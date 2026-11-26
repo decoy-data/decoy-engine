@@ -5,7 +5,7 @@ split out of `_unified_slice_admission.py` (pure move) to hold its size census.
 from __future__ import annotations
 
 import json
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
@@ -129,31 +129,6 @@ def frame_columns(
 
     carried = carried_columns(config, table=table, names=names, registry=registry)
     return tuple(name for name in names if name not in carried)
-
-
-def pandas_metadata_for(schema: pa.Schema, names: Collection[str]) -> dict[bytes, bytes] | None:
-    """`schema`'s metadata with its `b"pandas"` blob cut down to the fields in `names`.
-
-    `Table.select` keeps the schema metadata, and that blob can name columns and a stored index
-    the selection dropped, which makes `to_pandas()` look for them. A column entry survives when
-    its field is in `names`; an index entry survives when it is a range descriptor or a field in
-    `names`. An unreadable blob is returned as it is, so `to_pandas()` fails on it as it always
-    did and admission declines."""
-    meta = schema.metadata
-    raw = (meta or {}).get(_PANDAS)
-    if raw is None:
-        return meta
-    try:
-        blob = json.loads(raw)
-        wanted = set(names)
-        columns = [c for c in blob["columns"] if (c.get("field_name") or c.get("name")) in wanted]
-        index = [i for i in blob["index_columns"] if not isinstance(i, str) or i in wanted]
-    except (ValueError, KeyError, TypeError, AttributeError):
-        return meta
-    return {
-        **meta,
-        _PANDAS: json.dumps({**blob, "columns": columns, "index_columns": index}).encode(),
-    }
 
 
 def designates_stored_index(schema: pa.Schema, n_rows: int) -> bool:

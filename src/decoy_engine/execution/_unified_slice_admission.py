@@ -64,7 +64,6 @@ from decoy_engine.execution._unified_slice_resident_types import (
     designates_stored_index,
     deterministic_resident_types,
     frame_columns,
-    pandas_metadata_for,
     positional_resident_types,
 )
 from decoy_engine.execution._unified_slice_when import when_columns_admitted
@@ -354,18 +353,20 @@ def cheap_admission(
     # `schema.equals(check_metadata=True)`. Mirroring the oracle's per-column
     # routing keeps every non-group_key table on the plain path unchanged (the
     # sibling set is empty then).
-    if designates_stored_index(source.schema, source.num_rows):
+    if designates_stored_index(source.schema, source.num_rows) or any(
+        pa.types.is_null(field.type) for field in source.schema
+    ):
+        # An untyped column (`null`, a wholly-empty CSV column) has no reviewed behavior on this
+        # lane, whether a rule touches it or not, so it keeps the oracle.
         return None
     in_frame = frame_columns(config, table, source.column_names, registry or _default_registry())
     conversion_t0 = time.perf_counter()
     try:
         # Declared integers, group_key siblings and the columns a `when:` reads stay exact on the
         # oracle, so they must here too (one construction, shared with the adapter). Only the
-        # frame columns are converted: the source's pandas metadata is cut to them first, or
-        # `to_pandas()` would look for columns and a stored index the selection dropped.
-        frame_source = source.select(list(in_frame)).replace_schema_metadata(
-            pandas_metadata_for(source.schema, in_frame)
-        )
+        # frame columns are converted; pyarrow skips metadata entries for columns the selection
+        # dropped, and a stored index was declined above.
+        frame_source = source.select(list(in_frame))
         exact = lossless_int_columns_from_config(config, table, source) & set(in_frame)
         frame = (
             to_pandas_fk_safe(frame_source, exact)

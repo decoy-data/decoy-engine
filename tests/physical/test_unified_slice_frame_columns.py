@@ -22,7 +22,6 @@ from decoy_engine.execution._unified_slice import QUALITY_METRICS_KEY
 from decoy_engine.execution._unified_slice_resident_types import (
     designates_stored_index,
     frame_columns,
-    pandas_metadata_for,
 )
 from decoy_engine.execution.native._companion_status import native_kernel_availability
 from decoy_engine.providers_v2 import get_default_registry
@@ -236,16 +235,33 @@ def _pandas_written(tmp_path: Path) -> pa.Table:
     return pq.read_table(path)
 
 
-def test_u6_metadata_filter_drops_entries_for_missing_columns(tmp_path: Path) -> None:
-    source = _pandas_written(tmp_path)
-    assert "__index_level_0__" in source.column_names
-    meta = pandas_metadata_for(source.schema, ["s"])
-    assert meta is not None
-    blob = json.loads(meta[b"pandas"])
-    assert [c["field_name"] for c in blob["columns"]] == ["s"]
-    assert blob["index_columns"] == []
-    selected = source.select(["s"]).replace_schema_metadata(meta)
-    assert selected.to_pandas()["s"].dtype == pd.StringDtype()
+def test_u6_pandas_written_source_keeps_its_frame_dtype_and_carries_the_rest(
+    tmp_path: Path,
+) -> None:
+    """The source's pandas metadata names every column; the frame holds only some of them."""
+    frame = pd.DataFrame(
+        {
+            "s": pd.array([f"v{i}" for i in range(N)], dtype="string"),
+            "p": pd.array([i if i % 3 else None for i in range(N)], dtype="Int64"),
+            "q": [_D(i) for i in range(N)],
+        }
+    )
+    path = tmp_path / "pandas.parquet"
+    frame.to_parquet(path)
+    source = pq.read_table(path)
+    assert b"pandas" in (source.schema.metadata or {})
+    result = _run(tmp_path, source, [redact_col("s"), pass_col("p"), pass_col("q")])
+    assert QUALITY_METRICS_KEY in result.quality_metrics
+    out = result.outputs[TABLE]
+    assert out.column("p").equals(source.column("p"))
+    assert out.column("q").equals(source.column("q"))
+    assert out.to_pandas()["p"].dtype == pd.Int64Dtype()  # a carried column keeps its dtype hint
+
+
+def test_u6_a_null_typed_column_keeps_the_oracle(tmp_path: Path) -> None:
+    source = pa.table({"x": pa.array([None] * N), "y": pa.array([f"v{i}" for i in range(N)])})
+    result = _run(tmp_path, source, [pass_col("x"), redact_col("y")])
+    assert QUALITY_METRICS_KEY not in result.quality_metrics
 
 
 def _with_index(entries: list[Any]) -> pa.Schema:
@@ -278,14 +294,3 @@ def test_u6_unreadable_index_metadata_keeps_the_oracle() -> None:
     schema = pa.schema([pa.field("a", pa.int64())], metadata={b"pandas": b"{not json"})
     assert designates_stored_index(schema, 3) is True
     assert designates_stored_index(pa.schema([pa.field("a", pa.int64())]), 3) is False
-
-
-def test_u6_unreadable_metadata_is_left_for_the_caller_to_decline() -> None:
-    schema = pa.schema([pa.field("a", pa.int64())], metadata={b"pandas": b"{not json"})
-    assert pandas_metadata_for(schema, ["a"]) == schema.metadata
-
-
-@pytest.mark.parametrize("names", [["a"], []])
-def test_u6_schema_without_pandas_metadata_is_unchanged(names: list[str]) -> None:
-    schema = pa.schema([pa.field("a", pa.int64())])
-    assert pandas_metadata_for(schema, names) == schema.metadata
