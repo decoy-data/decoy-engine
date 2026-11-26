@@ -477,6 +477,40 @@ def test_b4_a_child_process_is_measured_under_ordinary_and_isolated_python(
     assert not (site / f"{impact_map.BOOT_NAME}.py").exists()
 
 
+def test_b4_a_child_started_outside_the_repo_is_still_measured(
+    venvs: SimpleNamespace, tmp_path: Path
+) -> None:
+    # A relative coverage `source` resolves against the child's cwd, so it must be absolute.
+    body = (
+        _child_test("", "child_ordinary", "data/ord.txt")
+        .replace("check=True)", "check=True, cwd=tmp_path)")
+        .replace("def test_child():", "def test_child(tmp_path):")
+    )
+    repo = _tiny_repo(tmp_path / "repo", CHILD_FILES | {"tests/test_outside.py": body})
+    out = tmp_path / "map.json.gz"
+    done = _build(venvs.build, repo, out)
+    assert done.returncode == 0, done.stderr
+    assert _executors(load_map(out), "src/pkg/mod.py", "child_ordinary") == {
+        "tests/test_outside.py"
+    }
+
+
+def test_b4_the_rcfile_holds_only_absolute_source_paths(
+    venvs: SimpleNamespace, tmp_path: Path
+) -> None:
+    repo = _tiny_repo(tmp_path / "repo", {})
+    rc = tmp_path / "rc.toml"
+    # The build venv is Python 3.12, which can read pyproject.toml; the test runner may be 3.10.
+    code = "import sys; from scripts.dev import impact_map as m; m.write_rcfile(*map(__import__('pathlib').Path, sys.argv[1:]))"
+    subprocess.run(  # noqa: S603 -- the build venv's python with fixed code
+        [str(venvs.build), "-c", code, str(repo), str(rc)], cwd=REPO, check=True, timeout=120
+    )
+    (line,) = [ln for ln in rc.read_text().splitlines() if ln.startswith("source = ")]
+    sources = json.loads(line.removeprefix("source = "))
+    assert sources == [str(repo.resolve() / "src")]
+    assert all(os.path.isabs(s) for s in sources)
+
+
 @pytest.mark.parametrize("launcher", ["-S", "base"])
 def test_b4_a_child_that_skips_the_hook_fails_the_build_and_keeps_the_old_map(
     venvs: SimpleNamespace, tmp_path: Path, launcher: str

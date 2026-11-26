@@ -238,9 +238,12 @@ def write_rcfile(repo: Path, dest: Path) -> None:
     run = cfg.get("tool", {}).get("coverage", {}).get("run", {})
     # Only branch and patch are overridden; source and omit stay what the repo configures.
     lines = ["[tool.coverage.run]"]
-    for key in ("source", "omit"):
-        if key in run:
-            lines.append(f"{key} = {json.dumps(run[key])}")
+    # A relative source would resolve against each child's cwd, not the repo.
+    if "source" in run:
+        absolute = [str((repo / s).resolve()) for s in run["source"]]
+        lines.append(f"source = {json.dumps(absolute)}")
+    if "omit" in run:
+        lines.append(f"omit = {json.dumps(run['omit'])}")
     lines += [
         "branch = false", 'patch = ["subprocess"]', "parallel = true", "relative_files = true",
         'context = "${DECOY_IMPACT_CONTEXT}"',
