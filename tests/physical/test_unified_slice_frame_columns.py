@@ -1,0 +1,291 @@
+"""UF-DOMAIN S2: the unified slice builds its pandas frame from the columns a rule changes or
+reads, so a passthrough column of any Arrow type no longer sends the table to the oracle.
+
+Plan: docs/plans/2026-11-22-uf-domain.md, acceptance tests U3, U4, U5, U5b, U6.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import decimal
+import json
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
+
+from decoy_engine.execution import run_pipeline
+from decoy_engine.execution._unified_slice import QUALITY_METRICS_KEY
+from decoy_engine.execution._unified_slice_resident_types import (
+    designates_stored_index,
+    frame_columns,
+    pandas_metadata_for,
+)
+from decoy_engine.execution.native._companion_status import native_kernel_availability
+from decoy_engine.providers_v2 import get_default_registry
+from tests.native._chunked_entry_support import key_provider
+from tests.unit.execution._auto_chunk_support import (
+    TABLE,
+    faker_col,
+    hash_col,
+    make_cfg,
+    pass_col,
+    redact_col,
+    write_source,
+)
+
+# hash and faker run on the compiled companion; without it they decline, so the control uses redact.
+_COMPANION = native_kernel_availability().crypto and native_kernel_availability().index
+
+_D = decimal.Decimal
+_NAN = float("nan")
+N = 40
+
+
+def _cells(values: list[Any], t: pa.DataType) -> pa.Array:
+    return pa.array([values[i % len(values)] for i in range(N)], t)
+
+
+def _lossy_columns() -> dict[str, pa.Array]:
+    """The types the pandas round trip changes or the passthrough domain excluded."""
+    return {
+        "c_dec": _cells([_D("1.50"), None, _D("-3.25")], pa.decimal128(12, 2)),
+        "c_i64_null": _cells([2**53 + 1, None, 5], pa.int64()),
+        "c_f64": _cells([1.5, _NAN, None], pa.float64()),
+        "c_date32": _cells([dt.date(2020, 1, 2), None, dt.date(1999, 12, 31)], pa.date32()),
+        "c_ts": _cells(
+            [dt.datetime(2020, 1, 2, 3, 4, 5, tzinfo=dt.timezone.utc), None, None],
+            pa.timestamp("ms", tz="UTC"),
+        ),
+        "c_large": _cells(["aa", None, "cc"], pa.large_string()),
+        "c_binary": _cells([b"\x00\x01", None, b"z"], pa.binary()),
+        "c_list": _cells([[1, 2], None, []], pa.list_(pa.int32())),
+        "c_struct": _cells([{"a": 1}, None, {"a": None}], pa.struct([("a", pa.int16())])),
+    }
+
+
+def _run(tmp_path: Path, source: pa.Table, columns: list[dict[str, Any]], **options: Any) -> Any:
+    # The file is only what the profile reads; a stored pandas index column is a plain column there.
+    path = write_source(source.replace_schema_metadata(None), tmp_path / "t.parquet")
+    return run_pipeline(
+        make_cfg(columns, path=path),
+        sources={TABLE: source},
+        engine_version="uf-domain-s2",
+        key_provider=key_provider(),
+        auto_chunk=False,
+        **{"unified_slice_enabled": True, **options},
+    )
+
+
+def _same(a: pa.ChunkedArray, b: pa.ChunkedArray) -> bool:
+    """Arrow `equals` treats NaN as unequal to itself, so cells compare by `repr`."""
+    return a.type == b.type and [repr(v) for v in a.to_pylist()] == [repr(v) for v in b.to_pylist()]
+
+
+def _o3(column: pa.ChunkedArray) -> pa.ChunkedArray:
+    """Carried text leaves as `string` on every route (O3)."""
+    return column.cast(pa.string()) if pa.types.is_large_string(column.type) else column
+
+
+# U3: any passthrough type runs on the unified route.
+
+
+def test_u3_passthrough_of_any_type_runs_unified_and_equals_source(tmp_path: Path) -> None:
+    typed = _lossy_columns()
+    source = pa.table({"h": pa.array([f"v{i}" for i in range(N)], pa.string()), **typed})
+    result = _run(tmp_path, source, [redact_col("h"), *[pass_col(c) for c in typed]])
+    assert QUALITY_METRICS_KEY in result.quality_metrics, "the table declined to the oracle"
+    out = result.outputs[TABLE]
+    assert out.column_names == source.column_names
+    for name in typed:
+        assert _same(out.column(name), _o3(source.column(name))), name
+    assert out.column("h").to_pylist() != source.column("h").to_pylist()  # the target ran
+
+
+# U4: the columns the lane always admitted give the output they gave before.
+
+
+def test_u4_string_int_bool_control_matches_the_oracle(tmp_path: Path) -> None:
+    source = pa.table(
+        {
+            "name": pa.array([f"n{i}" for i in range(N)], pa.string()),
+            "email": pa.array([f"e{i}@x.io" for i in range(N)], pa.string()),
+            "note": pa.array([f"t{i}" for i in range(N)], pa.string()),
+            "n": pa.array(list(range(N)), pa.int64()),
+            "flag": pa.array([i % 2 == 0 for i in range(N)], pa.bool_()),
+        }
+    )
+    columns = [
+        faker_col("name") if _COMPANION else redact_col("name"),
+        hash_col("email") if _COMPANION else redact_col("email"),
+        redact_col("note"),
+        pass_col("n"),
+        pass_col("flag"),
+    ]
+    on = _run(tmp_path, source, columns)
+    off = _run(tmp_path, source, columns, unified_slice_enabled=False)
+    assert QUALITY_METRICS_KEY in on.quality_metrics
+    assert QUALITY_METRICS_KEY not in off.quality_metrics
+    a, b = on.outputs[TABLE], off.outputs[TABLE]
+    assert a.column_names == b.column_names
+    for name in a.column_names:
+        assert _same(a.column(name), b.column(name)), name
+    assert a.schema.remove_metadata() == b.schema.remove_metadata()
+
+
+# U5: frame columns keep the round-trip guard and the domain check.
+
+
+def _group_key(name: str, group_by: str) -> dict[str, Any]:
+    return {
+        "name": name,
+        "strategy": "group_key",
+        "namespace": f"ns_{name}",
+        "provider_config": {"group_by": group_by},
+    }
+
+
+def _amounts() -> pa.Array:
+    return _cells([_D("1.50"), None, _D("-3.25")], pa.decimal128(12, 2))
+
+
+def test_u5_group_by_sibling_is_a_frame_column_and_declines_outside_the_domain(
+    tmp_path: Path,
+) -> None:
+    source = pa.table({"g": _amounts(), "k": pa.array([f"k{i}" for i in range(N)], pa.string())})
+    result = _run(tmp_path, source, [pass_col("g"), _group_key("k", "g")])
+    assert QUALITY_METRICS_KEY not in result.quality_metrics
+
+
+def test_u5_a_third_passthrough_decimal_alone_does_not_decline(tmp_path: Path) -> None:
+    source = pa.table(
+        {"h": pa.array([f"v{i}" for i in range(N)], pa.string()), "amount": _amounts()}
+    )
+    result = _run(tmp_path, source, [redact_col("h"), pass_col("amount")])
+    assert QUALITY_METRICS_KEY in result.quality_metrics
+    assert result.outputs[TABLE].schema.field("amount").type == pa.decimal128(12, 2)
+
+
+def test_u5_when_predicate_reading_a_decimal_column_declines(tmp_path: Path) -> None:
+    source = pa.table(
+        {"h": pa.array([f"v{i}" for i in range(N)], pa.string()), "amount": _amounts()}
+    )
+    guarded = {**redact_col("h"), "when": "amount > 1"}
+    result = _run(tmp_path, source, [guarded, pass_col("amount")])
+    assert QUALITY_METRICS_KEY not in result.quality_metrics
+
+
+# U5b: the frame set follows the declared reads of every entry.
+
+
+def _frame(columns: list[dict[str, Any]]) -> tuple[str, ...]:
+    config = {"tables": [{"name": "t", "columns": columns}]}
+    return frame_columns(config, "t", [c["name"] for c in columns], get_default_registry())
+
+
+def test_u5b_passthrough_outside_every_read_is_not_a_frame_column() -> None:
+    assert _frame([hash_col("h"), pass_col("a"), pass_col("b")]) == ("h",)
+
+
+def test_u5b_derived_reads_and_joint_mask_key_are_frame_columns() -> None:
+    cols = [
+        pass_col("a"),
+        pass_col("b"),
+        pass_col("k"),
+        pass_col("untouched"),
+        {"name": "d", "strategy": "derived", "provider_config": {"expression": "a + 1"}},
+        {
+            "name": "j",
+            "strategy": "joint_mask",
+            "provider_config": {"key_by": "k", "columns": ["j"]},
+        },
+    ]
+    got = _frame(cols)
+    assert {"a", "k", "d", "j"} <= set(got)
+    assert not {"b", "untouched"} & set(got)
+    assert list(got) == [c["name"] for c in cols if c["name"] in got]  # source order
+
+
+def test_u5b_a_reads_unknown_entry_makes_every_column_a_frame_column() -> None:
+    cols = [
+        pass_col("a"),
+        pass_col("b"),
+        {"name": "d", "strategy": "derived", "provider_config": {"expression": "a +* )"}},
+    ]
+    assert _frame(cols) == ("a", "b", "d")
+
+
+def test_u5b_a_when_gated_node_adds_its_target_and_its_reads() -> None:
+    cols = [{**hash_col("h"), "when": "a > 1"}, pass_col("a"), pass_col("b")]
+    assert set(_frame(cols)) == {"h", "a"}
+
+
+# U6: source pandas metadata that names columns the frame no longer holds.
+
+
+def _pandas_written(tmp_path: Path) -> pa.Table:
+    frame = pd.DataFrame(
+        {"s": pd.array([f"v{i}" for i in range(N)], dtype="string"), "p": list(range(N))},
+        index=pd.Index([10 * i for i in range(N)]),
+    )
+    path = tmp_path / "pandas.parquet"
+    frame.to_parquet(path)
+    return pq.read_table(path)
+
+
+def test_u6_metadata_filter_drops_entries_for_missing_columns(tmp_path: Path) -> None:
+    source = _pandas_written(tmp_path)
+    assert "__index_level_0__" in source.column_names
+    meta = pandas_metadata_for(source.schema, ["s"])
+    assert meta is not None
+    blob = json.loads(meta[b"pandas"])
+    assert [c["field_name"] for c in blob["columns"]] == ["s"]
+    assert blob["index_columns"] == []
+    selected = source.select(["s"]).replace_schema_metadata(meta)
+    assert selected.to_pandas()["s"].dtype == pd.StringDtype()
+
+
+def _with_index(entries: list[Any]) -> pa.Schema:
+    blob = {"index_columns": entries, "column_indexes": [], "columns": []}
+    return pa.schema([pa.field("a", pa.int64())], metadata={b"pandas": json.dumps(blob).encode()})
+
+
+_DEFAULT_RANGE = {"kind": "range", "name": None, "start": 0, "stop": 3, "step": 1}
+
+
+@pytest.mark.parametrize(
+    ("entries", "designated"),
+    [
+        ([], False),
+        ([_DEFAULT_RANGE], False),
+        ([{**_DEFAULT_RANGE, "name": "myidx"}], True),
+        ([{**_DEFAULT_RANGE, "step": 2, "stop": 6}], True),
+        ([{**_DEFAULT_RANGE, "start": 5, "stop": 8}], True),
+        (["__index_level_0__"], True),
+    ],
+    ids=["none", "default_range", "named_range", "step_two", "offset_range", "stored_column"],
+)
+def test_u6_a_designated_index_keeps_the_oracle(entries: list[Any], designated: bool) -> None:
+    """A column nothing reads is never converted, so the index a table's metadata names is read
+    from the metadata. A stored index column named in the config stays on the oracle, as before."""
+    assert designates_stored_index(_with_index(entries), 3) is designated
+
+
+def test_u6_unreadable_index_metadata_keeps_the_oracle() -> None:
+    schema = pa.schema([pa.field("a", pa.int64())], metadata={b"pandas": b"{not json"})
+    assert designates_stored_index(schema, 3) is True
+    assert designates_stored_index(pa.schema([pa.field("a", pa.int64())]), 3) is False
+
+
+def test_u6_unreadable_metadata_is_left_for_the_caller_to_decline() -> None:
+    schema = pa.schema([pa.field("a", pa.int64())], metadata={b"pandas": b"{not json"})
+    assert pandas_metadata_for(schema, ["a"]) == schema.metadata
+
+
+@pytest.mark.parametrize("names", [["a"], []])
+def test_u6_schema_without_pandas_metadata_is_unchanged(names: list[str]) -> None:
+    schema = pa.schema([pa.field("a", pa.int64())])
+    assert pandas_metadata_for(schema, names) == schema.metadata
