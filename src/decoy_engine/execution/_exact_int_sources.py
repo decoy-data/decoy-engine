@@ -50,6 +50,8 @@ def exact_int_faker_sources(
     frame: pd.DataFrame,
     nodes: Iterable[WorkNode],
     ops: Mapping[NodeKey, ResolvedOperation] | None = None,
+    *,
+    gate_releases_outputs: bool = False,
 ) -> dict[tuple[str, str], pa.ChunkedArray]:
     """Original Arrow columns for the table's exact-int Faker and ungated hash columns.
 
@@ -57,7 +59,9 @@ def exact_int_faker_sources(
     node writes (its own column or a secondary output such as a joint mask's) no longer holds
     the converted source, so it is not registered: a stale source key can never be read. The
     write set is the node's compiled record in `ops`; a caller with no compiled order gets the
-    node's own columns, as before.
+    node's own columns, as before. With `gate_releases_outputs` (the adapters' call) a gated node's
+    secondary outputs stay registered, and the gate releases one (`release_written_output`) only
+    when it writes rows into it; without it every declared output counts as written up front.
     """
     out: dict[tuple[str, str], pa.ChunkedArray] = {}
     written: set[str] = set()
@@ -78,7 +82,10 @@ def exact_int_faker_sources(
         ):
             out[(table, column)] = source.column(column)
         written.update(node.columns)
-        if ops is not None:
+        # With `gate_releases_outputs`, a gated node's secondary outputs stay registered: the gate
+        # writes them only for the rows it selects (none writes nothing) and drops the source then.
+        gated = gate_releases_outputs and isinstance(plan, ColumnSeed) and plan.when is not None
+        if ops is not None and not gated:
             written |= ops[node.key].writes
     return out
 
@@ -94,7 +101,16 @@ def register_exact_int_sources(
     The table's nodes and their writes come from the compiled `order`, so no node is resolved
     again here."""
     nodes = (n for n in order.ordered if n.table == table)
-    ctx.exact_int_sources.update(exact_int_faker_sources(table, source, frame, nodes, order.ops))
+    ctx.exact_int_sources.update(
+        exact_int_faker_sources(table, source, frame, nodes, order.ops, gate_releases_outputs=True)
+    )
+
+
+def release_written_output(ctx: StrategyContext, column: str) -> None:
+    """Drop the exact source of `column` once a gated handler has written rows into it."""
+    sources = getattr(ctx, "exact_int_sources", None)
+    if sources:
+        sources.pop((getattr(ctx, "current_table", ""), column), None)
 
 
 def release_table(sources: dict[tuple[str, str], pa.ChunkedArray], table: str) -> None:

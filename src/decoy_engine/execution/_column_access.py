@@ -177,17 +177,19 @@ def _derived_aggregate(entry: Mapping[str, Any]) -> ColumnAccess:
 
 def _joint_mask(entry: Mapping[str, Any]) -> ColumnAccess:
     pc = _provider_config(entry)
-    key = pc.get("key_by")
-    anchor = frozenset({key}) if isinstance(key, str) and key else frozenset()
+    from decoy_engine.execution._runner import source_anchor_sibling
+
+    key = source_anchor_sibling("joint_mask", pc)
+    anchor = frozenset({key}) if key else frozenset()
     return ColumnAccess(
         reads=_siblings(entry) | anchor, writes=_strings(pc.get("columns")), source_reads=anchor
     )
 
 
 def _date_shift(entry: Mapping[str, Any]) -> ColumnAccess:
-    from decoy_engine.execution._runner import group_by_sibling
+    from decoy_engine.execution._runner import source_anchor_sibling
 
-    group_by = group_by_sibling(_provider_config(entry))
+    group_by = source_anchor_sibling("date_shift", _provider_config(entry))
     anchor = frozenset({group_by}) if group_by else frozenset()
     return ColumnAccess(reads=_siblings(entry) | anchor, source_reads=anchor)
 

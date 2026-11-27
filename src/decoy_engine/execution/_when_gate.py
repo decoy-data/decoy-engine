@@ -38,7 +38,11 @@ import pandas as pd
 from decoy_engine import reasons
 from decoy_engine.errors import ValidationError
 from decoy_engine.execution._errors import StrategyError
-from decoy_engine.execution._exact_int_sources import gated_context, selected_positions
+from decoy_engine.execution._exact_int_sources import (
+    gated_context,
+    release_written_output,
+    selected_positions,
+)
 from decoy_engine.execution._gated_string_guard import (
     reject_gated_string_on_numeric,
     require_same_rows,
@@ -574,4 +578,6 @@ def run_with_when_gate(
             )
             widen_numeric_target_for_strings(df, out_col, produced)
         stitch_rows(df, out_col, produced, positions)
+        if out_col != column:
+            release_written_output(ctx, out_col)
     return df, warnings
