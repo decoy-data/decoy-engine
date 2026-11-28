@@ -16,12 +16,12 @@ from pathlib import Path
 
 import pytest
 
+from tests.sentry._ratchet import MIN_REASON
 from tests.sentry.defects._swallowed_except import swallowed_sites
 
 ROOT = Path(__file__).resolve().parents[3]
 SRC = ROOT / "src"
 BASELINE = ROOT / "tests" / "sentry" / "baselines" / "swallowed-broad-except.json"
-MIN_REASON = 15
 
 
 def _count(source: str) -> int:

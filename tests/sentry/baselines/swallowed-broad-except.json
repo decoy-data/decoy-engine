@@ -6,6 +6,10 @@
    "reason": "unclassified catch-all with no named failure; open 24zi follow-up",
    "max": 1
   },
+  "src/decoy_engine/_safe_text/__init__.py": {
+   "reason": "observation boundary: a log aid that finds the caller frame must not raise",
+   "max": 1
+  },
   "src/decoy_engine/config/_generate_relational/__init__.py": {
    "reason": "unclassified catch-all with no named failure; open 24zi follow-up",
    "max": 1
@@ -86,10 +90,6 @@
    "reason": "advisory output: the failure is recorded as a note and never fails the run",
    "max": 3
   },
-  "src/decoy_engine/execution/_pipeline_full_frame.py": {
-   "reason": "unclassified catch-all with no named failure; open 24zi follow-up",
-   "max": 1
-  },
   "src/decoy_engine/execution/_publication_observer.py": {
    "reason": "observation boundary: a telemetry or logger failure must not fail the run",
    "max": 4
@@ -122,10 +122,6 @@
    "reason": "unclassified catch-all with no named failure; open 24zi follow-up",
    "max": 2
   },
-  "src/decoy_engine/execution/native/_text_mask_native_splice.py": {
-   "reason": "unclassified catch-all with no named failure; open 24zi follow-up",
-   "max": 1
-  },
   "src/decoy_engine/execution/native/_text_redact_kernel.py": {
    "reason": "unclassified catch-all with no named failure; open 24zi follow-up",
    "max": 2
@@ -156,7 +152,7 @@
   },
   "src/decoy_engine/fileaccess/_errors.py": {
    "reason": "unclassified catch-all with no named failure; open 24zi follow-up",
-   "max": 3
+   "max": 2
   },
   "src/decoy_engine/fileaccess/_private.py": {
    "reason": "best-effort cleanup after the primary error is already raised or recorded",
