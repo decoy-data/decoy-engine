@@ -41,9 +41,17 @@ importers; no new module in `tests/unit/execution/` (the folder is already crowd
 
 ### E1: one build per module
 
-1. A module-scoped fixture `_built` loads the generator once and calls `gen.build()` once. It
-   returns `(gen, manifest)`. It is the only place in the module that calls `build(`.
-2. A function-scoped fixture `manifest` returns `copy.deepcopy` of the built manifest for each test.
+1. The build runs inside the first test that needs it, never in a module-scoped fixture. A
+   module-scoped fixture `_built` returns only an empty holder dict. The function-scoped fixture
+   `manifest` calls `_build_once(holder)`: if the holder is empty, it loads the generator, records
+   `_safe_text._strict_active()` in the holder, calls `gen.build()` and stores `(gen, manifest)`.
+   `_build_once` is the only place in the module that calls `build(`.
+   Why function scope: pytest sets up autouse fixtures before the other fixtures of the same scope.
+   So the one build runs after the function-scoped autouse fixtures in `tests/conftest.py`
+   (`_safe_text_strict`, `_file_access_latch_reset`, `_default_throwaway_secret`), exactly as each
+   build does today. A SafeText refusal during the build still raises. A module-scoped build would
+   run before them, and a refusal would only log a warning.
+2. `manifest` returns `copy.deepcopy` of the built manifest for each test.
    No test sees another test's change, and the value types are the same as today. A JSON round trip
    is not used: it would turn a tuple into a list and could pass an `isinstance(..., list)` check
    that fails today.
@@ -53,8 +61,8 @@ importers; no new module in `tests/unit/execution/` (the folder is already crowd
    instead of `_load_generator().build()`.
 5. `test_proof_manifest_is_up_to_date` serializes its own copy with the same
    `json.dumps(..., indent=2, sort_keys=False) + "\n"` and compares it to the committed file.
-6. If `build()` raises, the module fixture errors and every test that uses it reports the error.
-   No test can pass on a failed build.
+6. If `build()` raises, nothing is stored. The `manifest` fixture errors, and the next test builds
+   again and errors again. No test can pass on a failed build.
 
 Why this cannot serve a stale result: `build()` depends on the engine code, the generator script,
 the registries and the committed inputs it reads. All are fixed for the life of one pytest process.
@@ -64,23 +72,26 @@ native-companion.yml) the module runs on one worker, so there is one build per r
 ### E2: run each cell once per key
 
 1. A small class `CellMemo` in `test_auto_chunk_output_delta.py`, built around a runner function
-   (`matrix.run_cell` in the module fixture, a counting fake in its own tests). `CellMemo.get(cell)`
+   (`matrix.run_cell` in the module fixture, a counting fake in its own tests). `CellMemo.get(cell, monkeypatch, tmp_path)`
    returns `(src, lanes)`.
-2. The memo owns the inputs that the test passes today. It writes the source file to its own
-   directory (one path per cell, under a module-scoped `tmp_path_factory` dir). It runs the runner
-   with its own `pytest.MonkeyPatch()` and calls `undo()` in a `finally`. So the path and the
-   patches come from the key, not from whichever test ran first. (`run_cell` already undoes its
-   route patches through `monkeypatch.context()`; this keeps the outer patch object clean too.)
+2. `get(cell, monkeypatch, tmp_path)` takes the calling test's own `monkeypatch` and `tmp_path`.
+   On a miss it calls `runner(cell, monkeypatch, str(tmp_path / "src.parquet"))`, the same call the
+   test makes today. Every miss therefore starts from the caller's fresh, empty `tmp_path`: no
+   earlier `src.parquet` can exist when `make_cfg()` checks `Path(path).is_file()` before
+   validation. The memo owns no directory and no patch object.
 3. `CellMemo.key(cell)` holds everything the result depends on that can change inside one process:
    - the cell id (source table and column config);
    - `os.environ` as a sorted tuple of items, minus one name, `PYTEST_CURRENT_TEST` (pytest rewrites
      it for each test; test C9 proves `src/` never reads it). Any other env difference is a miss;
-   - the companion state: `support.COMPANION_PRESENT` and the identity of
-     `sys.modules.get("decoy_engine_native")` (missing, `None` when blocked, or a module object);
-   - the memo's source path for the cell (fixed by the cell, but in the key so the key names every
-     runner input).
-   The code version is not in the key: the memo never outlives the process (no disk, no
-   `cacheprovider`), and code does not change inside a process.
+   - the companion import state, read live at each call, not from the import-time constant
+     `support.COMPANION_PRESENT`: `"missing"` when `"decoy_engine_native"` is not in `sys.modules`,
+     `"blocked"` when the entry is `None`, else `("module", id(module))`. Missing and blocked are
+     different states (with the companion installed, the first imports it and the second refuses),
+     so they never share a key.
+   The source path is not in the key. It is always a fresh, empty directory with the same file name,
+   and the checked-in fixture, recorded in another directory, already pins that the lane records do
+   not depend on the directory. The code version is not in the key: the memo never outlives the
+   process (no disk, no `cacheprovider`), and code does not change inside a process.
    Fixtures the test requests, autouse ones included (for example `_default_throwaway_secret`), are
    the same fixture code for both route params of one test, so they are equal inputs by
    construction. The memo belongs to the one test function in this module.
@@ -91,8 +102,9 @@ native-companion.yml) the module runs on one worker, so there is one build per r
    runner again and raises again. Both params report the failure, as today.
 6. A hit returns fresh copies of the lane record dicts (`copy.deepcopy` of each record). Arrow tables
    are immutable and are shared.
-7. The test calls `memo.get(cell)` in place of
-   `matrix.run_cell(cell, monkeypatch, str(tmp_path / "src.parquet"))`. The route skip stays first,
+7. The test calls `memo.get(cell, monkeypatch, tmp_path)` in place of
+   `matrix.run_cell(cell, monkeypatch, str(tmp_path / "src.parquet"))`. A miss runs inside the test,
+   after its function-scoped autouse fixtures, as today. The route skip stays first,
    so a skipped native param never touches the memo. `_maybe_record` keeps calling
    `matrix.record_cell` directly: record mode is not memoized.
 
@@ -105,27 +117,33 @@ picks which dispatcher lane the guarantee-3 checks read. So both calls already n
 
 | Case | Result |
 |---|---|
-| `build()` raises (E1) | module fixture errors; all 8 tests error, none pass |
+| `build()` raises (E1) | nothing stored; each test builds again and errors, none pass |
+| SafeText refusal during the build (E1) | raises, because the build runs under the test's strict mode |
 | a test changes its `manifest` (E1) | other tests and the committed-file check have their own copy |
 | runner raises for a cell (E2) | not stored; both params run it and both fail |
 | env changes between the two params (E2) | key differs; the runner runs again |
-| companion blocked or loaded differently between params (E2) | key differs; the runner runs again |
+| companion missing, blocked or a different module between params (E2) | key differs; the runner runs again |
+| a miss after an earlier run of the same cell (E2) | runs in the caller's fresh `tmp_path`; no old `src.parquet` |
 | params not adjacent (other order, other worker) (E2) | one-entry miss; the runner runs again (slower, never wrong) |
 | a test changes a lane record (E2) | the next hit gets a fresh copy |
 
 ## Acceptance tests (red first)
 
-Red first: write E2's tests against a stub `CellMemo` whose `get` calls the runner every time and
-whose `key` returns the cell only. C1, C3, C4, C6 and C7 must fail by assertion on the stub. Write
-G1 and G2 before the E1 rewrite; both fail on today's module (8 `build(` calls, no `manifest`
-fixture). Record each failing id and its assertion line. `ImportError`, `TypeError` or a fixture
-error does not count as red.
+Red first: each new test must fail by assertion on a stub, never by `ImportError`, `TypeError` or a
+fixture error. Record each failing id and its assertion line.
+
+- E2 stub 1, "never hits" (`get` calls the runner every time): C1 must fail.
+- E2 stub 2, "always hits" (`key` returns a constant, `get` stores the first outcome including an
+  exception, and returns stored records without a copy): C2, C3, C4, C5, C6 and C7 must fail.
+- E1: write G1, G2 and G3 before the rewrite. G1 and G2 fail on today's module (8 `build(` calls, no
+  `manifest` fixture). G3 must fail on a stub `_build_once` that records `False` in the holder.
 
 E1, in `tests/sentry/test_proof_manifest.py` (the 8 existing tests stay, by name):
 
 | # | Test | Asserts |
 |---|---|---|
-| G1 | `test_build_is_called_only_in_the_module_fixture` | AST scan of this file: exactly one call whose attribute is `build`, inside the `_built` fixture |
+| G1 | `test_build_is_called_only_in_the_module_fixture` | AST scan of this file: exactly one call whose attribute is `build`, inside `_build_once` |
+| G3 | `test_build_ran_under_strict_safe_text` | the holder's recorded `_strict_active()` value is `True` |
 | G2 | `test_each_test_gets_its_own_copy` | `manifest == built`, `manifest is not built`, `manifest["hero"] is not built["hero"]`, `manifest["capabilities"] is not built["capabilities"]` |
 
 E2, in `tests/unit/execution/test_auto_chunk_output_delta.py`. A fake runner counts calls and returns
@@ -137,19 +155,20 @@ without the companion:
 | C1 | `test_memo_same_key_runs_once` | two `get("a")`: one runner call, equal results |
 | C2 | `test_memo_other_cell_misses` | `get("a")`, `get("b")`: two calls |
 | C3 | `test_memo_env_change_misses` | `get("a")`, `monkeypatch.setenv("DECOY_X", "1")`, `get("a")`: two calls |
-| C4 | `test_memo_companion_change_misses` | `get("a")`, `monkeypatch.setitem(sys.modules, "decoy_engine_native", None)`, `get("a")`: two calls |
+| C4 | `test_memo_missing_and_blocked_companion_differ` | `monkeypatch.delitem(sys.modules, "decoy_engine_native", raising=False)`, `get("a")`, then `monkeypatch.setitem(sys.modules, "decoy_engine_native", None)`, `get("a")`: two calls; then a stand-in module object, `get("a")`: three calls |
 | C5 | `test_memo_does_not_store_a_failure` | runner raises once, then returns: first `get` raises, second calls the runner again |
 | C6 | `test_memo_holds_one_entry` | `get("a")`, `get("b")`, `get("a")`: three calls |
 | C7 | `test_memo_returns_record_copies` | change a record from the first `get`; the second `get` returns the original |
-| C8 | `test_memo_owns_path_and_monkeypatch` | same cell gives the runner the same path; a patch the runner sets is undone after `get` |
+| C8 | `test_memo_miss_uses_the_callers_fresh_dir` | `get("a", mp, dir1)`, `get("b", mp, dir2)`, `get("a", mp, dir3)`: the third runner call gets `dir3/src.parquet`, and that file did not exist when the runner started (the fake runner records `is_file()` on entry, then writes the file) |
 | C9 | `test_pytest_current_test_is_not_read_by_the_engine` | no file under `src/` contains `PYTEST_CURRENT_TEST` (the reason the one env name is left out of the key) |
 
 ## Choke point and guard
 
-- E1: `_built` is the only `build(` call in the module. Guard G1; mutation M2. The copy rule: guard
-  G2; mutation M1.
+- E1: `_build_once` is the only `build(` call in the module. Guard G1; mutation M2. The copy rule:
+  guard G2; mutation M1. The build runs under the test's autouse fixtures: guard G3; mutation M11.
 - E2: `CellMemo.key` is the one place that decides a hit, and `get` is the one place that stores.
-  Guards C2, C3, C4 (one per key part), C5 (no stored failure), C7 (no shared records). Each has its
+  Guards C2, C3, C4 (one per key part), C5 (no stored failure), C7 (no shared records), C8 (fresh
+  directory on every miss). Each has its
   own mutation below.
 
 ## Mutations (required: the memo must not hide a failure or serve a stale result)
@@ -161,11 +180,13 @@ The builder runs each one on a node, records red, and reverts. Never on the devb
 | M1 | E1: return the built manifest instead of a deep copy | G2 |
 | M2 | E1: add `gen.build()` to `test_hero_has_input_output_and_audit_log` | G1 |
 | M3 | E1: change one generator sample in a scratch copy (for example `SAMPLE_ROWS = 4` in `scripts/gen_proof_manifest.py`) | `test_proof_manifest_is_up_to_date`, as on today's module |
+| M11 | E1: move the build into the module-scoped `_built` fixture (it then runs before `_safe_text_strict`) | G3 |
 | M4 | E2: drop the env snapshot from the key | C3 |
-| M5 | E2: drop the companion state from the key | C4 |
-| M6 | E2: key on a constant instead of the cell | C2 |
+| M5 | E2: key the companion as `sys.modules.get("decoy_engine_native")` (missing and blocked both give `None`) | C4 |
+| M6 | E2: key on a constant instead of the cell | C2 (the path is not in the key, so nothing else tells A from B) |
 | M7 | E2: store the exception and re-raise it from the memo | C5 |
 | M8 | E2: return the stored records without a copy | C7 |
+| M12 | E2: on a miss, reuse one memo-owned path per cell instead of the caller's `tmp_path` | C8 |
 | M9 | E2 end to end, companion present: one-line change in the auto-chunk lane in `src/` (for example drop field nullability on the masked column). Run the delta file on this branch and on an `origin/main` worktree with the same change | the two failing-id sets are equal and not empty; both route params of each affected cell are red |
 | M10 | E2 end to end, any venv: change one cell's oracle record in `auto_chunk_fixtures/output_delta.json`, on this branch and on `origin/main` | same failing ids on both |
 
@@ -176,8 +197,8 @@ ordinary engine venvs have no companion, so the native params skip and the memo 
 
 - T0: the two changed test modules.
 - Same pass set: run both files on this head and on `origin/main` in the same venv (the
-  companion-present venv for the delta file). Same collected count except the 11 added tests (G1,
-  G2, C1 to C9), same ids, same outcomes. Record each file's wall-clock (performance.md: workload,
+  companion-present venv for the delta file). Same collected count except the 12 added tests (G1
+  to G3, C1 to C9), same ids, same outcomes. Record each file's wall-clock (performance.md: workload,
   baseline and result together).
 - Expected: proof manifest file near 1/8 of its old time; delta file near half of its old time with
   the companion, unchanged without it.
@@ -193,7 +214,7 @@ ordinary engine venvs have no companion, so the native params skip and the memo 
 
 | File | Change | CODEMAP line | Size after |
 |---|---|---|---|
-| `tests/sentry/test_proof_manifest.py` | 3 fixtures, 8 tests rewired, G1, G2 | "Where Things Go" `tests/` row (`sentry/`) | about 200 lines |
+| `tests/sentry/test_proof_manifest.py` | `_built` holder, `_build_once`, `manifest` and `gen` fixtures, 8 tests rewired, G1 to G3 | "Where Things Go" `tests/` row (`sentry/`) | about 200 lines |
 | `tests/unit/execution/test_auto_chunk_output_delta.py` | `CellMemo`, module fixture, one call site, C1 to C9 | same row (`unit/`) | about 330 lines |
 
 No new file. No `src/`, `scripts/` or workflow change. Slice total about 260 changed lines. New
@@ -235,8 +256,8 @@ build-cache keying (Bazel action keys, ccache), and in-repo test caches (`grep -
 | Class | Topic | Closing structure | Test | Mutation |
 |---|---|---|---|---|
 | 1 | value-free logs | N/A: no new message | | |
-| 2 | cleanup | memo monkeypatch undone in `finally`; dir from `tmp_path_factory` | C8 | drop `undo()`: C8 red |
-| 3 | state | in-process only, one entry, copies out | C6, C7, G2 | M1, M8 |
+| 2 | cleanup | a miss uses the caller's fresh `tmp_path` and `monkeypatch`, so pytest cleans up as today | C8 | M12 |
+| 3 | state | in-process only, one entry, copies out; E1 build under the test's autouse fixtures | C6, C7, G2, G3 | M1, M8, M11 |
 | 4 | route | N/A: no route change | | |
 | 5 | referential | N/A | | |
 | 6 | untrusted input | N/A: no external input | | |
@@ -284,6 +305,6 @@ with `### Changed (test speed-ups, TEST-SPEED--E1-E2, <date>)`.
 
 | Slice | Content | Size | Tests |
 |---|---|---|---|
-| `TEST-SPEED--E1-E2` | E1 fixtures and guards; E2 `CellMemo`, its tests, the call-site change | about 260 lines | G1, G2, C1 to C9, M1 to M10 |
+| `TEST-SPEED--E1-E2` | E1 fixtures and guards; E2 `CellMemo`, its tests, the call-site change | about 260 lines | G1 to G3, C1 to C9, M1 to M12 |
 
 Test scope: T0 per edit, T1 on the head. No T3 (no escalation trigger).
