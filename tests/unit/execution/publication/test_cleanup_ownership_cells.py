@@ -8,10 +8,12 @@ retry that completes. See `test_cleanup_ownership_matrix.py` for the layout and 
 from __future__ import annotations
 
 import errno
+import os
 import shutil
 import stat
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -102,12 +104,16 @@ def fail_in_rmtree(
     monkeypatch.setattr(shutil, "rmtree", rmtree)
 
 
-def spy_remove_attempt(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+def spy_remove_attempt(
+    monkeypatch: pytest.MonkeyPatch, on_call: Callable[[str], None] | None = None
+) -> list[str]:
     seen: list[str] = []
     real = fileaccess.CleanupLedger.remove_attempt
 
     def remove_attempt(self: Any, operand: str, *args: Any, **kwargs: Any) -> Any:
         seen.append(operand)
+        if on_call is not None:
+            on_call(operand)
         return real(self, operand, *args, **kwargs)
 
     monkeypatch.setattr(fileaccess.CleanupLedger, "remove_attempt", remove_attempt)
@@ -146,8 +152,24 @@ def test_r1a_m_a_memory_fault_in_the_early_discard_is_the_not_published_reserve(
     before = snapshot(root)
     run = a_run(tmp_path, monkeypatch)
     fired: list[str] = []
+    real_lstat = os.lstat
+    armed: list[str] = []
+
+    def lstat(path: Any, *args: Any, **kwargs: Any) -> Any:
+        # Inside the early discard only: `shutil.rmtree` treats any error from its first lstat as
+        # ignorable on 3.10 and 3.11, so a discard that calls it directly would swallow this.
+        if armed and str(path) == armed[0] and not fired:
+            fired.append(str(path))
+            raise MemoryError(CANARY)
+        return real_lstat(path, *args, **kwargs)
+
+    def arm(operand: str) -> None:
+        if operand.endswith("staging_output"):
+            armed.append(operand)
+
+    spy_remove_attempt(monkeypatch, arm)
     with monkeypatch.context() as patch:
-        fail_in_rmtree(patch, "staging_output", MemoryError(CANARY), fired)
+        patch.setattr(os, "lstat", lstat)
         result = run.go(output=False, staging=root)
     assert fired
     memory(result, PublicationState.NOT_PUBLISHED, BEFORE_TEXT)
