@@ -33,6 +33,13 @@ from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
 from decoy_engine.fileaccess.adapters import pandas as pandas_adapter
 from decoy_engine.fileaccess.adapters.memory import StreamHandle
 from decoy_engine.internal.pandas_compat import arrow_to_frame
+from decoy_engine.profile._cloud_ranges import (
+    _RANGE_PIECE_BYTES,
+    Fetch,
+    _exact,
+    _fetch_span,
+    _RangeFileReader,
+)
 from decoy_engine.profile._readers import (
     PROOF_READ_ERRORS,
     ProfileSource,
@@ -52,15 +59,11 @@ _CSV_SAMPLE_WINDOW_BYTES = 1 << 20  # 1 MiB
 _CSV_ESTIMATE_ROWS = 1_000
 # A sample stops here: one huge quoted row must not pull a whole object into memory.
 _CSV_SAMPLE_MAX_BYTES = 64 << 20
-# The largest single ranged response; a Parquet column chunk over this is read in pieces.
-_RANGE_PIECE_BYTES = 8 << 20
 # `to_frame` Parquet batches this many rows: fewer, larger chunks make the Arrow-to-pandas copy
 # cheaper than the 65,536-row default and stay inside one row group's decode.
 _PARQUET_FRAME_BATCH_ROWS = 1 << 20
 # CSV `to_frame` streams the object to pandas in pieces this size.
 _CSV_STREAM_PIECE_BYTES = 1 << 20
-
-Fetch = Callable[[int, int], bytes]
 
 
 class SampleWindowExceeded(PermanentError):  # noqa: N818 - coded condition
@@ -74,84 +77,6 @@ class SampleWindowExceeded(PermanentError):  # noqa: N818 - coded condition
             "profile a local copy of the object instead.",
             kind="rejected",
         )
-
-
-def _exact(fetch: Fetch, start: int, end_inclusive: int, provider: str) -> bytes:
-    """One ranged fetch; fewer bytes than asked means the object changed under the read."""
-    data = fetch(start, end_inclusive)
-    if len(data) != end_inclusive - start + 1:
-        raise _clients.source_changed(provider)
-    return data
-
-
-def _fetch_span(fetch: Fetch, start: int, end_inclusive: int, provider: str) -> bytes:
-    """`start..end_inclusive` as requests of at most `_RANGE_PIECE_BYTES` each."""
-    out = bytearray()
-    for lo in range(start, end_inclusive + 1, _RANGE_PIECE_BYTES):
-        out += _exact(fetch, lo, min(lo + _RANGE_PIECE_BYTES, end_inclusive + 1) - 1, provider)
-    return bytes(out)
-
-
-# ---------------------------------------------------------------------
-# Seekable ranged file: lets pyarrow read a Parquet footer + batches from a
-# remote object via byte-range fetches instead of a whole-object download.
-# ---------------------------------------------------------------------
-
-
-class _RangeFileReader(io.RawIOBase):
-    """A read-only seekable file backed by a `fetch(start, end_inclusive)`.
-
-    pyarrow needs random access to read a Parquet footer (stored at the end of
-    the file) and then decode selected row groups; this adapter serves those
-    reads from byte-range requests so only the bytes pyarrow asks for cross the
-    wire. `fetch` returns the inclusive `[start, end]` byte range; one buffer is
-    filled with requests of at most `piece` bytes, each checked for a short read.
-    """
-
-    def __init__(
-        self, size: int, fetch: Fetch, provider: str, piece: int = _RANGE_PIECE_BYTES
-    ) -> None:
-        super().__init__()
-        self._size = size
-        self._fetch = fetch
-        self._provider = provider
-        self._piece = piece
-        self._pos = 0
-
-    def readable(self) -> bool:
-        return True
-
-    def seekable(self) -> bool:
-        return True
-
-    def tell(self) -> int:
-        return self._pos
-
-    def seek(self, offset: int, whence: int = io.SEEK_SET) -> int:
-        if whence == io.SEEK_SET:
-            self._pos = offset
-        elif whence == io.SEEK_CUR:
-            self._pos += offset
-        elif whence == io.SEEK_END:
-            self._pos = self._size + offset
-        else:  # pragma: no cover -- io module only defines the three above
-            raise ValueError(f"invalid whence {whence!r}")
-        return self._pos
-
-    def readinto(self, buffer: Any) -> int:
-        want = len(buffer)
-        if want == 0 or self._pos >= self._size:
-            return 0
-        view = memoryview(buffer).cast("B")
-        stop = min(self._pos + want, self._size)
-        done = 0
-        while self._pos < stop:
-            end = min(self._pos + self._piece, stop)
-            data = _exact(self._fetch, self._pos, end - 1, self._provider)
-            view[done : done + len(data)] = data
-            done += len(data)
-            self._pos = end
-        return done
 
 
 def _parquet(size: int, fetch: Fetch, provider: str) -> tuple[StreamHandle, pq.ParquetFile]:

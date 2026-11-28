@@ -395,12 +395,14 @@ def install_gcs(monkeypatch: pytest.MonkeyPatch, session: FakeGcsSession) -> Fak
     """Make every ``storage.Client(...)`` the engine builds run over ``session``."""
     from google.cloud import storage
 
-    real = storage.Client
+    # A second install in one test must wrap the real client, not the first install's builder.
+    real = getattr(storage.Client, "_decoy_real", storage.Client)
     from google.auth.credentials import AnonymousCredentials
 
     def build(*_a: Any, **_k: Any) -> Any:
         session.log.append("open")
         return real(project="p", credentials=AnonymousCredentials(), _http=session)
 
+    build._decoy_real = real  # type: ignore[attr-defined]
     monkeypatch.setattr(storage, "Client", build)
     return session
