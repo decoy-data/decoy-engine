@@ -26,7 +26,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from decoy_engine import reasons
 from decoy_engine.publication import CommitReceipt, SinkState
@@ -39,6 +39,9 @@ from decoy_engine.reasons import (
     ReasonContext,
     ReasonRecord,
 )
+
+if TYPE_CHECKING:
+    pass
 
 STORAGE_REF = "output"
 """The approved storage alias reported instead of any path or URI."""
@@ -136,7 +139,7 @@ def observed_commit(sink: Any) -> CommitReceipt | None:
 
     The run's post-scan gate speaks first: a required gate that has not run refuses the commit,
     before the evidence below, so a refusal is never recorded as a failed commit."""
-    from decoy_engine.execution.pipeline._post_scan import active_gate
+    from decoy_engine.execution.pipeline.post_scan import active_gate
 
     if (gate := active_gate()) is not None:
         gate.before_commit(sink)

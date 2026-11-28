@@ -120,6 +120,26 @@ def test_plan_hash_stable_for_identical_inputs(tmp_path: Path) -> None:
     assert inputs_a.plan_hash() == inputs_b.plan_hash()
 
 
+def test_plan_hash_ignores_the_validator_count_and_keeps_the_resident_fit(
+    tmp_path: Path,
+) -> None:
+    """EXPECT-OFF-ROUTE S2: validators do not change the plan hash's route inputs, and the
+    resident-fit verdict that replaced them in S2's scope still does."""
+    import dataclasses
+
+    from decoy_engine.execution.pipeline import ResidentFit
+
+    inputs = _flat_inputs(tmp_path)
+    counted = dataclasses.replace(inputs, validators=({"name": "luhn"}, {"name": "npi"}))
+    assert counted.plan_hash() == inputs.plan_hash()
+    fit = ResidentFit("FIT", "code", 1, 1, 1, 1, 1)
+    refused = ResidentFit("INSUFFICIENT", "code", 1, 1, 1, 1, 1)
+    assert (
+        dataclasses.replace(inputs, resident_fit=fit).plan_hash()
+        != dataclasses.replace(inputs, resident_fit=refused).plan_hash()
+    )
+
+
 def test_plan_hash_changes_with_execution_mode(tmp_path: Path) -> None:
     inputs_auto = _flat_inputs(tmp_path)
     inputs_forced = _flat_inputs(tmp_path, execution_mode="full_frame")
@@ -393,7 +413,6 @@ def test_plan_hash_digest_construction_is_pinned(tmp_path: Path) -> None:
         inputs.execution_mode,
         inputs.fidelity_report,
         inputs.vault_writer_present,
-        len(inputs.validators),
         inputs.auto_chunk,
         inputs.chunk_size_rows,
         inputs.auto_chunk_threshold_rows,
@@ -445,10 +464,13 @@ _FINGERPRINT_BEFORE_DRAW = "59125c9a0376ff4262b8064e9d2408256b0deb34d785b9269019
 
 
 def test_registry_fingerprint_moves_only_because_the_matrix_gained_draw(tmp_path: Path) -> None:
-    """The one-time move of `plan_hash` and `activation_hash` has a single cause: the `draw` key.
+    """The one-time move of `plan_hash` and `activation_hash` comes from two reviewed causes.
 
-    Rebuilding the fingerprint from the shipped registry with `draw` dropped from each dump
-    gives the digest main produced before the field existed, so no other provider fact moved."""
+    The `draw` key is new, and `lorem_text` became poolable (GEN-NONFAKER-DRAWS S2, plan
+    2026-11-22-gen-nonfaker-draws section 12, owner decision 2026-11-23). Rebuilding the
+    fingerprint from the shipped registry with `draw` dropped and `lorem_text` set back to not
+    poolable gives the digest main produced before either change, so no other provider fact
+    moved."""
     import hashlib
     from dataclasses import replace
 
@@ -461,7 +483,10 @@ def test_registry_fingerprint_moves_only_because_the_matrix_gained_draw(tmp_path
             tuple(
                 sorted(
                     (k, v)
-                    for k, v in registry.get_capabilities(name).model_dump().items()
+                    for k, v in {
+                        **registry.get_capabilities(name).model_dump(),
+                        **({"poolable": False} if name == "lorem_text" else {}),
+                    }.items()
                     if k != "draw"
                 )
             ),
