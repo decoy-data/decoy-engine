@@ -26,11 +26,11 @@ from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
 
 from decoy_engine import reasons
 from decoy_engine.generators.derivation import (
-    DEFAULT_GENERATE_LOCALE,
     TABLE_KEY,
     GenDeriveContext,
     pool_seeds,
 )
+from decoy_engine.internal.faker_locale import effective_locale
 
 if TYPE_CHECKING:
     from decoy_engine.generation.kinds._provider_group import BundleCache
@@ -76,7 +76,7 @@ def provider_column_values(
     The caller supplies the registry and the derivation context. A composite column, which needs
     its table's bundle cache, goes through `provider_table_values`.
     """
-    locale = str(col.get("locale") or instance_default_locale or DEFAULT_GENERATE_LOCALE)
+    locale = str(effective_locale(col.get("locale"), instance_default_locale))
     return provider_generate(col, n, gen_ctx, registry, locale)
 
 
@@ -97,7 +97,7 @@ def provider_table_values(
     from decoy_engine.providers_v2 import get_default_registry
 
     registry = get_default_registry()
-    locale = str(col.get("locale") or instance_default_locale or DEFAULT_GENERATE_LOCALE)
+    locale = str(effective_locale(col.get("locale"), instance_default_locale))
     if col.get("field") is not None:
         return provider_group_values(col, n, seed, derive_key, registry, locale, bundle_cache)
     ctx = GenDeriveContext.for_column(derive_key=derive_key, column_config=col, fallback_seed=seed)
