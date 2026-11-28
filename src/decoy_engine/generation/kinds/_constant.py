@@ -44,16 +44,18 @@ class ConstantStream:
         if isinstance(value, int):
             self._vector = -(2**63) <= value < 2**63
         elif isinstance(value, str):
-            # A masked string constant stays on the list path at any width: the mask runs after
-            # `pa.repeat` has written every row's bytes, so a large batch can pass 2 GiB first.
-            masked = float(col.get("null_probability") or 0.0) > 0
-            self._vector = not masked and len(value.encode("utf-8")) <= VECTOR_MAX_STRING_BYTES
+            self._vector = len(value.encode("utf-8")) <= VECTOR_MAX_STRING_BYTES
         else:
             self._vector = True
 
     @property
     def supports_array(self) -> bool:
         return self._vector
+
+    @property
+    def repeats_string(self) -> bool:
+        """`pa.repeat` writes every row's bytes, so a mask applied afterwards cannot save them."""
+        return isinstance(self._value, str)
 
     def next_array(self, offset: int, size: int) -> pa.Array:
         if self._value is None:

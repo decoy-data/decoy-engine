@@ -303,6 +303,10 @@ class NullMaskedStream:
 
     @property
     def supports_array(self) -> bool:
+        # A masked string constant stays on the list path at any width: a large batch of
+        # repeated bytes can pass the 2 GiB string offset limit before the mask runs.
+        if getattr(self._inner, "repeats_string", False):
+            return False
         return supports_array(self._inner)
 
     def next_array(self, offset: int, size: int) -> pa.Array:
