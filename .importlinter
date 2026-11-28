@@ -17,7 +17,7 @@ type = layers
 containers = decoy_engine
 exhaustive = true
 layers =
-    unmask : delivery : walks : identifiers : providers : records : support
+    unmask : delivery : walks : identifiers : providers : arrow_frames : records : support
     execution : kernel : quarantine : publication : validation : verification : vault
     plan : generation : generators : transforms : declared_casting : secret_providers : keyprovider : relationships : providers_v2 : reference_tables : quality : subset
     profile : profiling : detection : internal : progress : context : config : determinism : contracts : connectors : expressions : validators : sdk : run_result : signed_evidence
@@ -34,7 +34,6 @@ ignore_imports =
     decoy_engine.declared_casting._stream -> decoy_engine.execution.out_of_core._budget
     decoy_engine.declared_casting._stream -> decoy_engine.execution.out_of_core._scratch
     decoy_engine.errors -> decoy_engine.execution._row_error_summary
-    decoy_engine.fileaccess._errors -> decoy_engine.execution._isolated_common
     decoy_engine.generation._bounds -> decoy_engine.execution.out_of_core._budget
     decoy_engine.generation._streamed -> decoy_engine.execution._chunked_output_sink
     decoy_engine.generation._streamed -> decoy_engine.execution._mem_estimate
