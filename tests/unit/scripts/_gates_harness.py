@@ -119,7 +119,7 @@ if env_log:  # the thread caps this pass was started with (None when a knob is u
     knobs = ("POLARS_MAX_THREADS", "RAYON_NUM_THREADS", "OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")
     mark_arg = next((argv[i + 1] for i in reversed(range(len(argv) - 1)) if argv[i] == "-m"), "")
     with open(env_log, "a") as fh:
-        fh.write(json.dumps({"serial": mark_arg.endswith(" and serial"), "env": {k: os.environ.get(k) for k in knobs}}) + "\\n")
+        fh.write(json.dumps({"serial": mark_arg.endswith(" and serial"), "env": {k: os.environ.get(k) for k in knobs}, "extra": os.environ.get("EVIL_INJECT")}) + "\\n")
 xml = next(a.split("=", 1)[1] for a in argv if a.startswith("--junitxml="))
 order_log = os.environ.get("FAKE_ORDER_LOG")
 if order_log:  # what the suite would read as its collection order (parallel and serial pass alike)

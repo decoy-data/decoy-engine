@@ -889,5 +889,6 @@ def test_lib_threads_line_does_not_change_run_mode(tmp_path: Path) -> None:
         rc, out = _compare(
             clone, venv, stored, GATES_WORKERS="2", GATES_HOST_SLOTS=slots, FAKE_TOTAL="5"
         )
+        assert rc == 0, out
         assert "run mode differs" not in out, out
         assert re.search(r"^lib-threads: ", out, re.MULTILINE), out

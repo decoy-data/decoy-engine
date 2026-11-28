@@ -71,7 +71,7 @@ def _lib_env(n_workers: str, **env: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-@pytest.mark.parametrize("bad", ["0", "x", "-2", "1.5"])
+@pytest.mark.parametrize("bad", ["0", "x", "-2", "1.5", ""])
 def test_bad_host_slots_exit_64(bad: str) -> None:
     proc = _lib_env("4", GATES_HOST_SLOTS=bad)
     assert proc.returncode == 64, proc

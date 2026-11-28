@@ -509,9 +509,23 @@ def test_a_knob_the_caller_set_keeps_its_value_in_the_parallel_pass(tmp_path: Pa
     assert par["env"] == dict.fromkeys(KNOBS, "1") | {"POLARS_MAX_THREADS": "5"}, par
 
 
-def test_a_bad_host_slots_value_is_a_usage_error(tmp_path: Path) -> None:
+def test_a_multiline_caller_value_adds_no_other_variable(tmp_path: Path) -> None:
+    clone = parallel_clone(tmp_path)
+    venv, _log = recording_venv(tmp_path)
+    seen = tmp_path / "env.jsonl"
+    rc, out = run_gates(
+        clone, venv, *TESTS_ONLY, GATES_WORKERS="2", GATES_HOST_SLOTS=MANY_SLOTS,
+        POLARS_MAX_THREADS="5\nEVIL_INJECT=1", FAKE_ENV_LOG=str(seen), FAKE_TOTAL="3",
+    )  # fmt: skip
+    assert rc == 0, out
+    par, _ser = env_calls(seen)
+    assert par["extra"] is None, par
+
+
+@pytest.mark.parametrize("bad", ["0", ""])
+def test_a_bad_host_slots_value_is_a_usage_error(tmp_path: Path, bad: str) -> None:
     clone = parallel_clone(tmp_path)
     venv, log = recording_venv(tmp_path)
-    rc, out = run_gates(clone, venv, *TESTS_ONLY, GATES_WORKERS="2", GATES_HOST_SLOTS="0")
+    rc, out = run_gates(clone, venv, *TESTS_ONLY, GATES_WORKERS="2", GATES_HOST_SLOTS=bad)
     assert rc == 2 and "GATES_HOST_SLOTS" in out, out
     assert pytest_calls(log) == []

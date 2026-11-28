@@ -80,7 +80,7 @@ def choose(
 
 def host_slots(raw: str) -> int:
     """GATES_HOST_SLOTS: how many gate slots share this host's cores (a positive integer)."""
-    raw = (raw or "1").strip()
+    raw = raw.strip()
     if not raw.isdigit() or int(raw) < 1:
         raise ValueError(f"GATES_HOST_SLOTS must be a positive integer, got {raw!r}")
     return int(raw)
@@ -102,12 +102,14 @@ def lib_env_lines(nproc: int, workers: int, slots: int, environ: Mapping[str, st
         return ["reason: none (one worker runs alone, some serial tests measure parallel speedup)"]
     env = lib_thread_env(nproc, workers, slots, environ)
     kept = [k for k in LIB_THREAD_KNOBS if environ.get(k)]
+    # A caller-set knob is never printed: gates.sh would turn a multiline value into extra
+    # KEY=VALUE lines. It reaches pytest by plain inheritance instead.
     why = (
         f"{nproc} cpu // ({workers} workers * {slots} host slots), clamped to 1..{MAX_LIB_THREADS}"
     )
     if kept:
         why += f"; kept from env: {', '.join(kept)}"
-    return [*(f"{k}={v}" for k, v in env.items()), f"reason: {why}"]
+    return [*(f"{k}={v}" for k, v in env.items() if k not in kept), f"reason: {why}"]
 
 
 USAGE_EXIT = 64  # EX_USAGE: python itself exits 2 for a missing script, which is a crash here
