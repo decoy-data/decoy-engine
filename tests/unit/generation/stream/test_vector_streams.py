@@ -15,8 +15,8 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine.generation import _column_streams as cs
-
 from decoy_engine.generation.kinds import ConstantStream, ParametricStream
+from decoy_engine.generation.kinds import _constant as ck
 from decoy_engine.generators.derivation import GenDeriveContext, with_table
 from tests.parity import _f0_fixtures as fx
 from tests.parity._fr0_support import run_resident, run_streamed
@@ -203,6 +203,26 @@ def test_constant_outside_int64_keeps_the_list_path() -> None:
     assert (
         cs.supports_array(ConstantStream({"name": "v", "type": "constant", "value": "x"})) is True
     )
+
+
+def test_long_string_constant_keeps_the_list_path_ahead_of_the_mask() -> None:
+    """`pa.repeat` would write rows x len bytes before the mask; the list path masks references."""
+    limit = ck.VECTOR_MAX_STRING_BYTES
+
+    def col(value: str) -> dict[str, Any]:
+        return {"name": "v", "table": "t", "type": "constant", "value": value}
+
+    assert cs.supports_array(ConstantStream(col("x" * limit))) is True
+    assert cs.supports_array(ConstantStream(col("\u00e9" * (limit // 2)))) is True
+    assert cs.supports_array(ConstantStream(col("x" * (limit + 1)))) is False
+    assert cs.supports_array(ConstantStream(col("\u00e9" * (limit // 2 + 1)))) is False
+    # The mask wrapper follows the inner stream, so a masked long constant stays on lists too.
+    masked = cs.NullMaskedStream(ConstantStream(col("x" * (limit + 1))), _ctx(col("x")), 1.0)
+    assert cs.supports_array(masked) is False
+    # 32 KiB x 65,536 rows x p=1 is 65,536 nulls from references, with no repeated bytes.
+    huge = ConstantStream(col("x" * 32768))
+    got = cs.NullMaskedStream(huge, _ctx(col("x")), 1.0).next_batch(0, 65536)
+    assert got == [None] * 65536
 
 
 @pytest.mark.parametrize("name", _STREAM_NAMES)
