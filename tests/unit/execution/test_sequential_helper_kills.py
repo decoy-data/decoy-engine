@@ -15,7 +15,7 @@ import pytest
 
 from decoy_engine.execution import ExecutionError
 from decoy_engine.execution._sequential import table_topo_order
-from decoy_engine.execution._transactional_sink import is_whole_table_sink
+from decoy_engine.execution._whole_table_sink import is_whole_table_sink
 from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge, RelationshipGraph
 
 

@@ -14,7 +14,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from decoy_engine.execution import run_pipeline
-from decoy_engine.execution._transactional_sink import is_whole_table_sink
+from decoy_engine.execution._whole_table_sink import is_whole_table_sink
 from tests._declared_schema import declare_rest
 from tests.acceptance._f06_support import column, text_table
 

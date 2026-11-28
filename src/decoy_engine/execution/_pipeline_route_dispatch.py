@@ -26,8 +26,8 @@ from decoy_engine.declared_casting._boundary import open_cast_run
 from decoy_engine.execution import _pipeline_route_exec as _route_exec
 from decoy_engine.execution import _pipeline_sources as _psrc
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.execution._transactional_sink import is_whole_table_sink
 from decoy_engine.execution._transforms_admission import stamp_out_of_core_declined
+from decoy_engine.execution._whole_table_sink import is_whole_table_sink
 from decoy_engine.execution.out_of_core._duckdb import bind_duckdb_run, current_duckdb_run
 from decoy_engine.execution.pipeline.post_scan import attach_cast_run, tee_reader
 from decoy_engine.profile import LazySource
