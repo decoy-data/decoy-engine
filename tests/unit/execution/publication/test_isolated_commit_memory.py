@@ -12,14 +12,13 @@ One fault per run, injected into the real call, with the fake child and real sta
 from __future__ import annotations
 
 import sys
-from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from decoy_engine import reasons
-from decoy_engine.execution import _isolated_commit, _isolated_run
+from decoy_engine import fileaccess, reasons
+from decoy_engine.execution import _isolated_commit
 from decoy_engine.reasons import PublicationState
 from decoy_engine.reasons import decoy as _decoy
 from tests.unit.execution.publication._isolated_support import ENGINE_VERSION
@@ -218,38 +217,27 @@ def test_a14_a_fault_building_the_completed_result_is_unknown(
     committed(run)
 
 
-def test_a14_cleanup_faults_are_unknown_and_scratch_close_still_runs(
+def test_a14_cleanup_faults_are_unknown_and_the_ledger_retries_the_stage(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     scratch: Path,  # noqa: F811
 ) -> None:
+    """After the bind, the stage's first confirmed discard runs in the ledger's close and raises
+    after it delegates. The ledger still removes the job directory and retries the slot."""
     run = a_run(tmp_path, monkeypatch)
     order: list[str] = []
-    real_begin = _isolated_run.begin_publication
+    real = fileaccess.discard_publication_stage
 
-    def begin(*args: Any, **kwargs: Any) -> Any:
-        pub = real_begin(*args, **kwargs)
-        if hasattr(pub, "txn"):
-            real_abort = type(pub.txn).abort
+    def discard(*args: Any, **kwargs: Any) -> bool:
+        confirmed = real(*args, **kwargs)
+        order.append("discard")
+        if len(order) == 1:
+            raise MemoryError(CANARY)
+        return confirmed
 
-            def abort(self: Any) -> None:
-                real_abort(self)
-                if sys._getframe(1).f_code.co_name == "_run_isolated":  # the finalizer's call
-                    order.append("abort")
-                    raise MemoryError(CANARY)
-
-            monkeypatch.setattr(type(pub.txn), "abort", abort)
-        return pub
-
-    class Stack(ExitStack):
-        def close(self) -> None:
-            order.append("close")
-            super().close()
-
-    monkeypatch.setattr(f"{RUN}.begin_publication", begin)
-    monkeypatch.setattr(f"{RUN}.ExitStack", Stack)
+    monkeypatch.setattr(fileaccess, "discard_publication_stage", discard)
     result = run.go()
-    assert order == ["abort", "close"]
+    assert order == ["discard", "discard"]  # the fault, then the second pass
     unknown(result)
     committed(run)
     assert list(scratch.iterdir()) == []
@@ -350,13 +338,19 @@ def test_a15_a_fault_in_scratch_close_is_a_coded_result(
 ) -> None:
     run = a_run(tmp_path, monkeypatch)
 
-    class Stack(ExitStack):
-        def close(self) -> None:
-            super().close()
+    real_close = fileaccess.CleanupLedger.close
+    fired: list[str] = []
+
+    def close(self: Any) -> None:
+        job = any("decoy-isolated-run-" in (e.operand or "") for e in self._entries)
+        real_close(self)
+        if job and not fired:  # the run's own ledger, not a probe's
+            fired.append("close")
             raise MemoryError(CANARY)
 
-    monkeypatch.setattr(f"{RUN}.ExitStack", Stack)
+    monkeypatch.setattr(fileaccess.CleanupLedger, "close", close)
     result = run.go(output=output)
+    assert fired
     if output:
         unknown(result)
         committed(run)

@@ -12,10 +12,9 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from enum import Enum
-from pathlib import Path
 from typing import Any
 
-from decoy_engine import reasons
+from decoy_engine import fileaccess, reasons
 from decoy_engine.execution._errors import capacity_message
 from decoy_engine.execution._isolated_common import (
     IsolatedRunOutcome,
@@ -226,13 +225,20 @@ def reason_from_envelope(envelope: dict[str, Any]) -> ReasonRecord:
     return ReasonRecord.from_payload(envelope["reason"])
 
 
-def cleanup_state_of(staging: Path) -> CleanupState:
-    """How cleanup of a refused stage ended, confirmed by looking."""
-    return CleanupState.FAILED if staging.is_dir() else CleanupState.CONFIRMED
+_CLEANUP_OF = {
+    fileaccess.OBSERVED_REMOVED: CleanupState.CONFIRMED,
+    fileaccess.OBSERVED_PENDING: CleanupState.FAILED,
+}
 
 
-def commit_reason(exc: BaseException, staging: Path) -> ReasonRecord:
-    """A failed atomic commit: nothing was published, and cleanup is confirmed by looking."""
+def cleanup_state_of(observation: str) -> CleanupState:
+    """How cleanup of a refused stage ended, from the cleanup owner's recorded observation of
+    the stage path. Nothing is looked up here: an unattempted or indeterminate lookup is UNKNOWN."""
+    return _CLEANUP_OF.get(observation, CleanupState.UNKNOWN)
+
+
+def commit_reason(exc: BaseException, observation: str) -> ReasonRecord:
+    """A failed atomic commit: nothing was published; cleanup is what its owner recorded."""
     return reason_from_exception(
         exc,
         phase=Phase.PUBLISH,
@@ -240,20 +246,20 @@ def commit_reason(exc: BaseException, staging: Path) -> ReasonRecord:
             operation=Operation.COMMIT,
             storage_ref="output",
             publication_state=PublicationState.NOT_PUBLISHED,
-            cleanup_state=cleanup_state_of(staging),
+            cleanup_state=cleanup_state_of(observation),
         ),
     )
 
 
-def _not_published(staging: Path) -> tuple[PublicationState, CleanupState]:
-    """Nothing was published; cleanup is confirmed by looking, as for a failed commit."""
-    return PublicationState.NOT_PUBLISHED, cleanup_state_of(staging)
+def _not_published(observation: str) -> tuple[PublicationState, CleanupState]:
+    """Nothing was published; cleanup is the owner's recorded outcome, as for a failed commit."""
+    return PublicationState.NOT_PUBLISHED, cleanup_state_of(observation)
 
 
 def readback_refused(
     fit: ResidentFit,
     *,
-    staging: Path,
+    observation: str,
     receipt: CommitReceipt | None,
     extra: dict[str, Any],
     peak: float | None,
@@ -271,12 +277,14 @@ def readback_refused(
         kill_ceiling_bytes=fit.kill_ceiling_bytes,
         remedy=_READBACK_REMEDY,
     )
-    return _reserved_result(code, fixed_text, _not_published(staging), receipt, extra, peak, pid)
+    return _reserved_result(
+        code, fixed_text, _not_published(observation), receipt, extra, peak, pid
+    )
 
 
 def readback_memory_failure(
     *,
-    staging: Path,
+    observation: str,
     receipt: CommitReceipt | None,
     extra: dict[str, Any],
     peak: float | None,
@@ -287,7 +295,9 @@ def readback_memory_failure(
     Built from the registry, never from the exception: its message can carry sizes and names."""
     code = _decoy.PROCESS_OUT_OF_MEMORY
     fixed_text = f"{reasons.get(code.namespace, code).summary} {_READBACK_REMEDY}"
-    return _reserved_result(code, fixed_text, _not_published(staging), receipt, extra, peak, pid)
+    return _reserved_result(
+        code, fixed_text, _not_published(observation), receipt, extra, peak, pid
+    )
 
 
 def _reserved_result(

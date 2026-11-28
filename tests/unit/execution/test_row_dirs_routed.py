@@ -120,25 +120,29 @@ def _run_isolated(staging_dir: Path | None, monkeypatch: pytest.MonkeyPatch) -> 
 def test_isolated_default_work_root_comes_from_the_allocator(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    calls = _spy(monkeypatch, _isolated_run.fileaccess, "protected_scratch_dir")
+    calls = _spy(monkeypatch, _isolated_run.fileaccess, "allocate_protected_dir")
     (root,) = _run_isolated(None, monkeypatch)
-    assert len(calls) == 1 and calls[0][1] == {"prefix": "decoy-isolated-run-"}
+    assert len(calls) == 1 and calls[0][1]["prefix"] == "decoy-isolated-run-"
+    assert calls[0][1]["parent"] is None
     assert not root.exists()  # removed when the run returns
 
 
 def test_isolated_caller_named_staging_dir_comes_from_the_allocator(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    calls = _spy(monkeypatch, _isolated_run.fileaccess, "open_protected_dir")
+    opened = _spy(monkeypatch, _isolated_run.fileaccess, "open_protected_dir")
+    allocated = _spy(monkeypatch, _isolated_run.fileaccess, "allocate_protected_dir")
     staging = tmp_path / "work_root"
     old = os.umask(0)
     try:
         (root,) = _run_isolated(staging, monkeypatch)
     finally:
         os.umask(old)
-    assert root == staging and [c[1] for c in calls] == [{"create": True}]
+    assert [c[1] for c in opened] == [{"create": True}]
+    assert len(allocated) == 1 and allocated[0][1]["prefix"] == "decoy-isolated-run-"
+    assert root.parent == staging  # the run works in its own job directory under the caller's
     assert _mode(staging) == 0o700
-    assert staging.is_dir()  # a caller-named directory is left in place
+    assert list(staging.iterdir()) == []  # a caller-named directory stays; the job directory goes
 
 
 def test_isolated_symlinked_staging_dir_is_refused(

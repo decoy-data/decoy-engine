@@ -49,7 +49,6 @@ from decoy_engine.fileaccess._fdtree import (
     DESCRIPTOR_NAME,
     RESERVED_MEMBER_NAMES,
     STAGE_MARKER,
-    remove_tree,
     stage_entries,
 )
 from decoy_engine.fileaccess._local import (
@@ -102,7 +101,15 @@ from decoy_engine.fileaccess._types import (
     OutputTxn,
     StageDir,
 )
-from decoy_engine.fileaccess.cleanup import CleanupLedger, Deferred
+from decoy_engine.fileaccess.cleanup import (
+    OBSERVED_PENDING,
+    OBSERVED_REMOVED,
+    OBSERVED_UNKNOWN,
+    CleanupLedger,
+    Deferred,
+    capture_publication_stage,
+    discard_publication_stage,
+)
 
 # Public callables that install a policy for their call. A sentry fails on any public
 # callable that reaches `current()` without being listed and accepting `file_access=`.
@@ -171,6 +178,9 @@ __all__ = [
     "MEMORY_ERROR_MARKERS",
     "MEMORY_ERROR_PATTERNS",
     "MEMORY_TEXT",
+    "OBSERVED_PENDING",
+    "OBSERVED_REMOVED",
+    "OBSERVED_UNKNOWN",
     "RESERVED_MEMBER_NAMES",
     "STAGE_MARKER",
     "ClassifiedFailure",
@@ -209,10 +219,12 @@ __all__ = [
     "at_position",
     "bind_iterator",
     "capture",
+    "capture_publication_stage",
     "classified_failure",
     "config_relative",
     "create_protected_dir",
     "current",
+    "discard_publication_stage",
     "encode_field_key",
     "engine_dir_handle",
     "engine_handle",
@@ -237,7 +249,6 @@ __all__ = [
     "read_text",
     "reclaim_stages",
     "redact_locators",
-    "remove_tree",
     "require_ambient",
     "reset_for_tests",
     "run_in_context",

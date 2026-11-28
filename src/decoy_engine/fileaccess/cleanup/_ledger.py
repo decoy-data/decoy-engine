@@ -21,7 +21,7 @@ from collections.abc import Callable
 from typing import TypeVar
 
 from decoy_engine.fileaccess import _fdtree
-from decoy_engine.fileaccess._types import FileAccessUnavailable
+from decoy_engine.fileaccess._types import FileAccessUnavailable, OutputTxn
 
 T = TypeVar("T")
 
@@ -200,3 +200,30 @@ class CleanupLedger:
             self._pass(entries, 0)
         finally:
             self._pass(entries, 0)
+
+
+def capture_publication_stage(txn: OutputTxn) -> str | None:
+    """The local stage path of `txn`, taken once while the transaction is live; None for a strict
+    transaction, which has no path to look at. Keep the result: a later abort clears the txn's own
+    reference, and the owner confirms removal against this saved path."""
+    try:
+        return txn.local_stage_path()
+    except FileAccessUnavailable:
+        return None
+
+
+def discard_publication_stage(txn: OutputTxn, stage: str | None, slot: _Entry) -> bool:
+    """Abort `txn`, then record in `slot` what a no-follow lookup of its saved `stage` shows.
+
+    True only for confirmed absence (or a strict stage, which has no path to look at). A cleanup
+    `OSError` from the abort leaves the slot `unknown` and returns False so the owner retries; any
+    other failure, a `MemoryError` included, propagates."""
+    try:
+        txn.abort()
+    except OSError:
+        slot.observation = _fdtree.OBSERVED_UNKNOWN
+        return False
+    if stage is None:
+        return True
+    slot.observation = _fdtree.observe(stage)
+    return slot.observation == _fdtree.OBSERVED_REMOVED

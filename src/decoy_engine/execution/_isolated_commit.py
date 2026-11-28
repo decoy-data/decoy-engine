@@ -25,12 +25,12 @@ so the cleanup of a refused stage is confirmed by looking (F29).
 
 from __future__ import annotations
 
+import functools
 import json
 import signal
 import sys
 import uuid
 from collections.abc import Callable, Mapping
-from contextlib import ExitStack
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, TypeGuard
@@ -127,6 +127,12 @@ class Publication:
     request: PublicationRequest
     stage: Path
     target: Path
+    slot: fileaccess.Deferred
+
+    def discard(self) -> bool:
+        """Abort the stage and record whether its saved path is gone. The one cleanup of this
+        stage: the run's ledger retries it until it confirms."""
+        return fileaccess.discard_publication_stage(self.txn, str(self.stage), self.slot)
 
 
 @dataclass(frozen=True)
@@ -184,31 +190,44 @@ def _output(output_dir: Path) -> OutputDir:
 
 
 def begin_publication(
-    output_dir: Path, request: PublicationRequest | None
+    output_dir: Path, request: PublicationRequest | None, slot: fileaccess.Deferred
 ) -> Publication | CommitReceipt:
-    """Open the `publication` stage beside `output_dir` that the child stages into."""
+    """Open the `publication` stage beside `output_dir` that the child stages into.
+
+    `slot` is the run ledger's reserved entry for this stage. It is bound right after the stage
+    exists, to a discard that keeps the path captured now, so the ledger can retry the removal
+    until it is confirmed even after the transaction has cleared its own reference."""
     request = _request(request)
     out = _output(output_dir)
     try:
         txn = out.begin("dir", "exclusive", label="publication")
     except OSError as exc:  # errno only: a parent that cannot be made or opened
         return failed_receipt(request, os_errno=exc.errno)
-    return Publication(out, txn, request, Path(txn.local_stage_path()), output_dir)
+    stage = fileaccess.capture_publication_stage(txn)
+    slot.confirm = functools.partial(fileaccess.discard_publication_stage, txn, stage, slot)
+    return Publication(out, txn, request, Path(txn.local_stage_path()), output_dir, slot)
 
 
 def publish_resident(
     output_dir: Path, outputs: dict[str, pa.Table], request: PublicationRequest | None
-) -> tuple[CommitReceipt, Path | None]:
+) -> tuple[CommitReceipt, str | None]:
     """The fallback's publication: `publish_tables` into a `publication` stage beside
-    `output_dir`, each table as `<table>.parquet`. Returns the receipt and the stage path, so a
-    refusal's cleanup is confirmed by looking (the stage is already discarded unless bound)."""
+    `output_dir`, each table as `<table>.parquet`. Returns the receipt and what the stage's owner
+    recorded when it removed the stage (None when no stage was made)."""
     if not _names_ok(list(outputs)):  # the isolated route's refusal, so both modes agree
         return failed_receipt(_request(request)), None
     stages: list[str] = []
-    receipt = publish_tables(
-        _output(output_dir), outputs, _request(request), suffix=".parquet", on_stage=stages.append
-    )
-    return receipt, Path(stages[0]) if stages else None
+    with fileaccess.CleanupLedger() as ledger:
+        slot = ledger.defer()
+        receipt = publish_tables(
+            _output(output_dir),
+            outputs,
+            _request(request),
+            suffix=".parquet",
+            on_stage=stages.append,
+            slot=slot,
+        )
+        return receipt, slot.observation if stages else None
 
 
 def _names_ok(names: object) -> TypeGuard[list[str]]:
@@ -225,10 +244,9 @@ def _names_ok(names: object) -> TypeGuard[list[str]]:
     return len(set(components)) == len(components) and all(map(is_valid_component, components))
 
 
-def stage_sources(
-    work_root: Path, sources: dict[str, pa.Table], source_rollback: ExitStack | None = None
-) -> dict[str, dict[str, str]]:
-    """Stage each table under an opaque name in the private work root.
+def stage_sources(work_root: Path, sources: dict[str, pa.Table]) -> dict[str, dict[str, str]]:
+    """Stage each table under an opaque name in the run's private job directory, which the run's
+    ledger removes whole, so a partial file needs no entry of its own.
 
     Raises `UnsupportedColumnType` for a dictionary whose values are a dictionary or an extension
     type: Arrow IPC cannot read those back, and Parquet takes no dictionary."""
@@ -251,8 +269,6 @@ def stage_sources(
             # The stream format carries each chunk's own dictionary; the file format allows one.
             with arrow_adapter.ipc_new_stream(stage, component, table.schema) as writer:
                 arrow_adapter.ipc_write_exact(writer, table)
-        if source_rollback is not None:
-            source_rollback.callback(stage.remove, component)
         manifest[name] = {"path": str(work_root / component), "format": fmt}
     return manifest
 
@@ -418,7 +434,7 @@ def result_from_envelope(
     pid: int,
     staging_output_dir: Path,
     attempt: Attempt,
-    discard_scratch_stage: Callable[[], None],
+    discard: Callable[[], str],
     sources: Mapping[str, pa.Table] | None = None,
 ) -> IsolatedRunResult:
     """The result of a child that reported an outcome: its failure, or its staged tables read
@@ -436,16 +452,21 @@ def result_from_envelope(
     committed = None if pub is None else str(pub.target)
     row_errors = row_errors_of(envelope)
     collected = collect(envelope, staging_output_dir, pub, attempt, sources)
-    # Cleanup evidence below must observe the stage after its owner's removal attempt.
-    discard_scratch_stage()
+    # One owner attempt before the evidence is built, so the result carries its recorded outcome.
+    # A bound publication keeps its close-time attempt: after a bind the stage is already gone.
+    observation = (
+        discard()
+        if pub is None or not isinstance(collected, Collected)
+        else fileaccess.OBSERVED_UNKNOWN
+    )
     if isinstance(collected, CommitReceipt):
         # MED-1: a refused stage or a publication that did not commit is a classified result.
         fields = {"peak_rss_mb": peak, "returncode": 0, "isolated": True, "pid": pid}
-        return failed_publication(collected, staging_output_dir, **fields)
+        return failed_publication(collected, observation, **fields)
     if isinstance(collected, ReadbackRefused):
         return readback_refused(
             collected.fit,
-            staging=staging_output_dir,
+            observation=observation,
             receipt=collected.receipt,
             extra=collected.extra,
             peak=peak,
@@ -453,7 +474,7 @@ def result_from_envelope(
         )
     if isinstance(collected, ReadbackMemoryFailure):
         return readback_memory_failure(
-            staging=staging_output_dir,
+            observation=observation,
             receipt=collected.receipt,
             extra=collected.extra,
             peak=peak,
@@ -489,12 +510,13 @@ def _typed_error(receipt: CommitReceipt) -> BaseException:
 
 
 def failed_publication(
-    receipt: CommitReceipt, staging: Path | None, **fields: Any
+    receipt: CommitReceipt, observation: str | None, **fields: Any
 ) -> IsolatedRunResult:
     """A classified `crashed` result for a publication that did not commit: safe text, the F29
-    reason and the receipt. `staging` is the stage to look at for cleanup evidence, if any."""
+    reason and the receipt. `observation` is what the stage's owner recorded when it removed the
+    stage; None when no stage was made."""
     error = _typed_error(receipt)
-    if receipt.visible or staging is None:
+    if receipt.visible or observation is None:
         state = PublicationState.UNKNOWN if receipt.visible else PublicationState.NOT_PUBLISHED
         cleanup = CleanupState.NOT_NEEDED if receipt.visible else CleanupState.ATTEMPTED
         context = ReasonContext.build(
@@ -505,7 +527,7 @@ def failed_publication(
         )
         reason = reason_from_exception(error, phase=Phase.PUBLISH, context=context)
     else:
-        reason = commit_reason(error, staging)
+        reason = commit_reason(error, observation)
     return IsolatedRunResult(
         outcome="crashed",
         outputs=None,

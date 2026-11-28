@@ -2,7 +2,7 @@
 
 `shutil.rmtree(..., ignore_errors=True)` swallows a `MemoryError` on Python 3.10 and 3.11 (3.12
 propagates it), so a fault inside the real removal ended a scratch-only run as `completed`.
-`fileaccess.remove_tree` ignores ordinary filesystem errors and raises a memory error. Each case
+`_fdtree.remove_tree` ignores ordinary filesystem errors and raises a memory error. Each case
 faults `os.lstat` inside the real `rmtree` call, on the path the cleanup removes.
 
 The strict guard (`guarded_with_parser_errors`) must not leave the raw library error, which can
@@ -24,7 +24,7 @@ import pytest
 
 from decoy_engine import fileaccess
 from decoy_engine.execution import run_pipeline_isolated
-from decoy_engine.fileaccess import _errors, _local
+from decoy_engine.fileaccess import _errors, _fdtree, _local
 from tests.unit.execution.publication._isolated_support import ENGINE_VERSION, sources
 from tests.unit.execution.publication.test_isolated_commit_memory import CANARY, a_run
 from tests.unit.execution.publication.test_isolated_readback_cap import scratch  # noqa: F401
@@ -64,13 +64,13 @@ def removal_fault(mp: pytest.MonkeyPatch, marker: str) -> list[str]:
 def test_remove_tree_ignores_filesystem_errors_and_raises_memory_errors(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    fileaccess.remove_tree(tmp_path / "missing")  # an ordinary failure stays best-effort
+    _fdtree.remove_tree(tmp_path / "missing")  # an ordinary failure stays best-effort
     (tmp_path / "gone" / "inner").mkdir(parents=True)
-    fileaccess.remove_tree(tmp_path / "gone")
+    _fdtree.remove_tree(tmp_path / "gone")
     assert not (tmp_path / "gone").exists()
     (tmp_path / "held").mkdir()
     fired = removal_fault(monkeypatch, "held")
-    raises_memory(fileaccess.remove_tree, tmp_path / "held")
+    raises_memory(_fdtree.remove_tree, tmp_path / "held")
     assert fired
 
 
@@ -78,7 +78,7 @@ def test_remove_tree_ignores_only_filesystem_errors() -> None:
     """A NUL in the path raises `ValueError` from `os.lstat` on every Python version, not only
     on 3.12."""
     with pytest.raises(ValueError):
-        fileaccess.remove_tree("stage\0name")
+        _fdtree.remove_tree("stage\0name")
 
 
 def test_a_failed_abort_removal_still_closes_the_held_descriptor(
@@ -107,7 +107,7 @@ def test_a12_staged_decode_closes_its_file_even_if_arrow_retains_the_reader(
     read_table = pq.read_table
     retained: list[Any] = []
     closed_at_removal: list[bool] = []
-    remove_tree = fileaccess.remove_tree
+    remove_confirmed = _fdtree.remove_confirmed
 
     def read(source: Any, **kwargs: Any) -> pa.Table:
         # Model a scanner retaining its input. A pathname makes the scanner open its own file.
@@ -118,13 +118,13 @@ def test_a12_staged_decode_closes_its_file_even_if_arrow_retains_the_reader(
             raise MemoryError
         return table
 
-    def remove(path: Path) -> None:
-        if Path(path).name == "staging_output":
+    def remove(path: str, **kwargs: Any) -> bool:
+        if Path(path).name == "staging_output" and not closed_at_removal:
             closed_at_removal.extend(stream.closed for stream in retained)
-        remove_tree(path)
+        return remove_confirmed(path, **kwargs)
 
     monkeypatch.setattr(pq, "read_table", read)
-    monkeypatch.setattr(fileaccess, "remove_tree", remove)
+    monkeypatch.setattr(_fdtree, "remove_confirmed", remove)
     try:
         result = run.go(held={}, output=False)
         if memory_failure:
@@ -186,17 +186,6 @@ def test_pre_spawn_failure_allows_retry_in_the_same_root(
     route = Route(tmp_path, monkeypatch, True)
     root = tmp_path / "caller-stage"
 
-    stage = root / "staging_output"
-    removals: list[Path] = []
-    remove_tree = fileaccess.remove_tree
-
-    def remove(path: Path) -> None:
-        if path == stage:
-            removals.append(path)
-        remove_tree(path)
-
-    monkeypatch.setattr(fileaccess, "remove_tree", remove)
-
     def run(**kwargs: Any) -> Any:
         return run_pipeline_isolated(
             route.cfg, sources(route.cfg), engine_version=ENGINE_VERSION, staging_dir=root, **kwargs
@@ -208,7 +197,7 @@ def test_pre_spawn_failure_allows_retry_in_the_same_root(
     else:
 
         def spawn_fails(*args: Any, **kwargs: Any) -> None:
-            assert (root / "staging_output").is_dir()
+            assert len(list(root.glob("decoy-isolated-run-*/staging_output"))) == 1
             raise OSError("spawn failed")
 
         with monkeypatch.context() as mp:
@@ -216,40 +205,34 @@ def test_pre_spawn_failure_allows_retry_in_the_same_root(
             with pytest.raises(OSError, match="spawn failed"):
                 run()
 
-    assert removals == [stage] and root.is_dir() and not stage.exists()
-    assert not (root / "s0000.parquet").exists()
+    assert root.is_dir() and list(root.iterdir()) == []
     result = run()
     assert result.outcome == "completed" and set(result.outputs) == {"t1"}
-    assert removals == [stage, stage] and not stage.exists()
+    assert list(root.iterdir()) == []
 
 
-def test_a_caller_staging_output_that_already_exists_is_refused_and_kept(
+def test_a_caller_staging_output_that_already_exists_is_ignored_and_kept(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     scratch: Path,  # noqa: F811
 ) -> None:
-    """The parent removes only a scratch stage it made. A `staging_output` folder that was
-    already in the caller's `staging_dir` holds someone else's file, so the run refuses it."""
+    """The run works in its own job directory, so a `staging_output` folder that was already in
+    the caller's `staging_dir` holds someone else's file and is neither used nor removed."""
     route = Route(tmp_path, monkeypatch, True)
     root = fileaccess.open_protected_dir(tmp_path / "caller-stage", create=True)
     stage = fileaccess.open_protected_dir(root / "staging_output", create=True)
-    assert stage.stat().st_mode & 0o777 == 0o700
     keep = stage / "keep.txt"
     keep.write_bytes(b"keep")
-    refusal: BaseException | None = None
-    try:
-        run_pipeline_isolated(
-            route.cfg,
-            sources(route.cfg),
-            engine_version=ENGINE_VERSION,
-            isolate=True,
-            staging_dir=root,
-        )
-    except BaseException as exc:
-        refusal = exc
-    kept = keep.exists()
-    assert isinstance(refusal, fileaccess.ProtectedDirUnsafe), type(refusal).__name__
-    assert kept and keep.read_bytes() == b"keep"
+    result = run_pipeline_isolated(
+        route.cfg,
+        sources(route.cfg),
+        engine_version=ENGINE_VERSION,
+        isolate=True,
+        staging_dir=root,
+    )
+    assert result.outcome == "completed"
+    assert keep.read_bytes() == b"keep"
+    assert sorted(p.name for p in root.iterdir()) == ["staging_output"]
 
 
 # -- the strict guard keeps no library error in its frames --------------------------------------

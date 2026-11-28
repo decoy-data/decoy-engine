@@ -59,13 +59,13 @@ even spawned (fail fast, not a doomed child). Sprint 1a-part-2 (platform
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import os
 import subprocess
 import sys
 from collections.abc import Callable
-from contextlib import ExitStack
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -346,10 +346,10 @@ def _run_in_process(
         attempt.enter_publishing()
         # HIGH-2: honor output_dir in the fallback too, through the same publication as the
         # isolated path, so isolate=True/False never diverge on what lands on disk.
-        receipt, stage = publish_resident(output_dir, result.outputs, request)
+        receipt, observation = publish_resident(output_dir, result.outputs, request)
         if receipt.outcome not in COMMITTED:
             fields = {"peak_rss_mb": round(peak_rss_mb(), 1), "returncode": None}
-            return failed_publication(receipt, stage, isolated=False, **fields)
+            return failed_publication(receipt, observation, isolated=False, **fields)
 
     return IsolatedRunResult(
         outcome="completed",
@@ -381,36 +381,30 @@ def _run_isolated(
     run_pipeline_kwargs: dict[str, Any],
     request: PublicationRequest | None = None,
 ) -> IsolatedRunResult:
-    scratch = ExitStack()  # removes an engine-made work root; a caller-named one is left alone
-    work_root = (
-        fileaccess.open_protected_dir(staging_dir, create=True)
-        if staging_dir is not None
-        else scratch.enter_context(fileaccess.protected_scratch_dir(prefix="decoy-isolated-run-"))
-    )
-    # Until the one-job-directory rewrite: the ledger records the stage before it is made.
-    ledger = scratch.enter_context(fileaccess.CleanupLedger())
-    pub: Publication | CommitReceipt | None = None
-    owned_stage: Path | None = None
-
-    def discard_scratch_stage() -> None:
-        nonlocal owned_stage
-        if owned_stage is not None:
-            stage, owned_stage = owned_stage, None
-            fileaccess.remove_tree(stage)
-
-    try:
-        pub = begin_publication(Path(output_dir), request) if output_dir is not None else None
+    with fileaccess.CleanupLedger() as ledger:  # the one cleanup owner for this run
+        parent = (
+            fileaccess.open_protected_dir(staging_dir, create=True)
+            if staging_dir is not None
+            else None  # the caller's own directory: never removed
+        )
+        # Everything the run makes in a caller-named root goes inside one private, randomly named
+        # job directory, so a leaked entry can never block a later run in the same root.
+        work_root = fileaccess.allocate_protected_dir(
+            ledger, parent=parent, prefix="decoy-isolated-run-"
+        )
+        slot = ledger.defer()  # reserved before the publication stage exists
+        pub = begin_publication(Path(output_dir), request, slot) if output_dir is not None else None
         if isinstance(pub, CommitReceipt):
             return failed_publication(pub, None, peak_rss_mb=None, returncode=None, isolated=True)
         if pub is not None:
             attempt.failed_receipt_for(failed_receipt(pub.request))
             staging_output_dir = pub.stage
+            discard = slot.attempt
         else:
-            owned_stage = fileaccess.create_protected_dir(
+            staging_output_dir = fileaccess.create_protected_dir(
                 work_root / "staging_output", ledger=ledger
             )
-            staging_output_dir = owned_stage
-        source_rollback = scratch.enter_context(ExitStack())
+            discard = functools.partial(ledger.remove_attempt, str(staging_output_dir))
         payload_path = _write_payload(
             work_root,
             config,
@@ -419,7 +413,6 @@ def _run_isolated(
             mem_cap_bytes,
             rlimit_kind,
             staging_output_dir,
-            source_rollback,
         )
         return _spawn_and_classify(
             payload_path,
@@ -427,21 +420,12 @@ def _run_isolated(
             pub,
             sources or {},
             attempt,
-            source_rollback=source_rollback,
-            discard_scratch_stage=discard_scratch_stage,
+            discard=discard,
             on_spawn=on_spawn,
             timeout_s=timeout_s,
             mem_cap_bytes=mem_cap_bytes,
             rlimit_kind=rlimit_kind,
         )
-    finally:
-        try:
-            if isinstance(pub, Publication):
-                pub.txn.abort()  # a no-op once bound
-            else:
-                discard_scratch_stage()
-        finally:
-            scratch.close()
 
 
 def _write_payload(
@@ -452,9 +436,8 @@ def _write_payload(
     mem_cap_bytes: int | None,
     rlimit_kind: str,
     staging_output_dir: Path,
-    source_rollback: ExitStack | None = None,
 ) -> Path:
-    sources_manifest = stage_sources(work_root, sources or {}, source_rollback)
+    sources_manifest = stage_sources(work_root, sources or {})
 
     payload = {
         "config": config,
@@ -488,8 +471,7 @@ def _spawn_and_classify(
     sources: dict[str, pa.Table],
     attempt: Attempt,
     *,
-    source_rollback: ExitStack,
-    discard_scratch_stage: Callable[[], None],
+    discard: Callable[[], str],
     on_spawn: Callable[[int], None] | None,
     timeout_s: float | None,
     mem_cap_bytes: int | None,
@@ -506,7 +488,6 @@ def _spawn_and_classify(
 
     sampler = None
     try:
-        source_rollback.pop_all()  # retain a spawned job's handoff in a caller-named root
         # Started before on_spawn so a callback that kills the child still leaves samples;
         # inside the try so a construction error still kills and reaps the child.
         if mem_cap_bytes is not None:
@@ -558,7 +539,7 @@ def _spawn_and_classify(
         and envelope.get("outcome") in ISOLATED_OUTCOMES
     ):
         result = result_from_envelope(
-            envelope, pub, proc.pid, staging_output_dir, attempt, discard_scratch_stage, sources
+            envelope, pub, proc.pid, staging_output_dir, attempt, discard, sources
         )
         # A self-reported `crashed` names an exception, not its cause. Native code at the cap
         # can surface exhaustion as an unrelated type (an Arrow cancellation reaches Python as

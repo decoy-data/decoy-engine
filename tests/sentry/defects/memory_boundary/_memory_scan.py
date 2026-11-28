@@ -341,7 +341,7 @@ def file_findings(
 
 def rmtree_findings(tree: ast.Module, rel: str, names: Names, *, any_call: bool) -> list[str]:
     """`rmtree(..., ignore_errors=True)` swallows a `MemoryError` on Python 3.10 and 3.11, and any
-    other `rmtree` call in a scope file bypasses `fileaccess.remove_tree`."""
+    other `rmtree` call in a scope file bypasses `_fdtree.remove_tree`."""
     out: list[str] = []
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
@@ -362,7 +362,7 @@ def rmtree_findings(tree: ast.Module, rel: str, names: Names, *, any_call: bool)
         )
         if ignoring or any_call:
             out.append(
-                f"{rel}:{node.lineno}: rmtree here can hide a MemoryError; use fileaccess.remove_tree"
+                f"{rel}:{node.lineno}: rmtree here can hide a MemoryError; use _fdtree.remove_tree"
             )
     return out
 

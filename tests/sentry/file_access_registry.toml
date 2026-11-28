@@ -55,25 +55,6 @@ owner = "cam"
 reason = "process memory readout for the governor; no caller or config value reaches the path"
 
 [[entry]]
-module = "decoy_engine/execution/_isolated_reason.py"
-function = "cleanup_state_of"
-sink = "Path.is_dir"
-ordinal = 0
-rule = "the caller's staging_dir (or the engine-created staging under its temp_dir) that run_pipeline_isolated already refused under every policy but the ambient one (`_require_ambient_for_paths`, before any I/O)"
-owner = "cam"
-reason = "F29 cleanup evidence for a failed isolated commit: confirms by looking whether the staging directory is gone; the same path class as the _isolated_commit.py sinks"
-ambient_only = true
-
-[[entry]]
-module = "decoy_engine/execution/_transactional_sink.py"
-function = "ParquetTransactionalSink._cleanup_staging"
-sink = "Path.exists"
-ordinal = 0
-rule = "the engine-created stage directory of the ambient output transaction, as `OutputTxn.local_stage_path()` returns it after the sink's own `begin`; a strict transaction raises FileAccessUnavailable there, so no path is ever looked at under a strict policy"
-owner = "cam"
-reason = "F29 cleanup evidence: after abort the sink confirms by looking that its stage is gone (truthful `cleanup_state`), the same check the pre-E1 sink made on its own staging path"
-
-[[entry]]
 module = "decoy_engine/execution/_isolated_commit.py"
 function = "read_envelope"
 sink = "Path.read_text"
@@ -1916,16 +1897,6 @@ ordinal = 0
 rule = "the one best-effort tree removal that keeps a MemoryError; its callers pass an engine-created stage or scratch root, a stage name beside a LocalFileAccess locator, or a caller staging_dir reached only after `fileaccess.require_ambient` refused every policy but the ambient one"
 owner = "cam"
 reason = "one choke point for rmtree cleanup so a memory error is never swallowed on Python 3.10 and 3.11 (tests/sentry/defects/memory_boundary)"
-
-[[entry]]
-module = "decoy_engine/execution/_isolated_run.py"
-function = "_run_isolated.discard_scratch_stage"
-sink = "decoy_engine.fileaccess._fdtree.remove_tree"
-ordinal = 0
-rule = "the scratch stage returned by exclusive creation under this run's authorized work root"
-owner = "cam"
-reason = "the parent releases the stage it acquired, including on payload or spawn failure"
-ambient_only = true
 
 [[entry]]
 module = "decoy_engine/fileaccess/_local.py"

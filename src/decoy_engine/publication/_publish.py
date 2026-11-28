@@ -31,6 +31,7 @@ closed tokens, digests, counts and errno names; an exception text is never read.
 from __future__ import annotations
 
 import errno
+import functools
 import hashlib
 import os
 from collections.abc import Callable, Mapping, Sequence
@@ -39,11 +40,12 @@ from typing import TYPE_CHECKING, Literal
 
 import pyarrow as pa
 
-from decoy_engine import reasons
+from decoy_engine import fileaccess, reasons
 from decoy_engine.fileaccess import (
     DIRECTORY_PUBLISH_LABELS,
     RESERVED_MEMBER_NAMES,
     CommitUncertain,
+    Deferred,
     FileAccessDenied,
     LeafTooLarge,
     LockTimeout,
@@ -440,12 +442,14 @@ def publish_tables(
     *,
     suffix: str = "",
     on_stage: Callable[[str], None] | None = None,
+    slot: Deferred | None = None,
 ) -> CommitReceipt:
     """The resident entry: stage each table as Parquet into a ``publication`` stage of ``out``
     under its name plus ``suffix``, then ``publish_unit``. A staging failure aborts the stage.
 
-    ``on_stage`` is called with the stage's local path once it exists, so a caller can look at
-    the stage afterwards to confirm its cleanup (F29)."""
+    ``on_stage`` is called with the stage's local path once it exists. ``slot`` is the caller's
+    reserved cleanup entry: it is bound to the stage once it exists and attempted again after the
+    transaction exits without a bind, so the stage's owner confirms its removal (F29)."""
     from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
 
     names = check_request(request, list(tables))
@@ -461,14 +465,23 @@ def publish_tables(
     except OSError as exc:
         failure = _errno_name(exc)
     else:
-        with txn:  # aborts on every exit but a bind, also a fault before the first write
-            if on_stage is not None:
-                on_stage(txn.local_stage_path())
-            try:
-                for name, component in zip(names, components, strict=True):
-                    arrow_adapter.write_output_table(tables[name], txn, component)
-            except OSError as exc:
-                failure = _errno_name(exc)
-            else:
-                return publish_unit(out, txn, request, tables=components)
+        try:
+            with txn:  # aborts on every exit but a bind, also a fault before the first write
+                if slot is not None:  # captured inside the scope: a fault here still aborts
+                    stage = fileaccess.capture_publication_stage(txn)
+                    slot.confirm = functools.partial(
+                        fileaccess.discard_publication_stage, txn, stage, slot
+                    )
+                if on_stage is not None:
+                    on_stage(txn.local_stage_path())
+                try:
+                    for name, component in zip(names, components, strict=True):
+                        arrow_adapter.write_output_table(tables[name], txn, component)
+                except OSError as exc:
+                    failure = _errno_name(exc)
+                else:
+                    return publish_unit(out, txn, request, tables=components)
+        finally:
+            if slot is not None and slot.attempt() != fileaccess.OBSERVED_REMOVED:
+                slot.attempt()  # one more try with the saved path; the ledger retries at close
     return _receipt(request, "failed", reasons.decoy.PUBLICATION_FAILED, os_error=failure)
