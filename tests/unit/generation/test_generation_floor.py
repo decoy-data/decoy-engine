@@ -181,8 +181,12 @@ def test_floor_is_at_most_the_measured_allocation_of_its_own_part(
         # run returns, so the live Arrow allocation is at most the peak and at least the floor.
         before = pa.total_allocated_bytes()
         result = run_generation(config)
-        held = pa.total_allocated_bytes() - before
         assert result.tables is not None
+        # A column built zero-copy from a numpy buffer (sequence, distribution) holds real bytes
+        # that the Arrow pool counter never sees, so the table's own buffer size counts too.
+        held = max(
+            pa.total_allocated_bytes() - before, sum(t.nbytes for t in result.tables.values())
+        )
         assert floor <= held
 
 

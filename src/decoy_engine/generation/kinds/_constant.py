@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Any
 
+import pyarrow as pa
+
 from decoy_engine.config import constant_arrow_type
 
 __all__ = [
@@ -31,6 +33,18 @@ def constant_payload_bound(col: dict[str, Any]) -> int:
 class ConstantStream:
     def __init__(self, col: dict[str, Any]) -> None:
         self._value = col.get("value")
+        self._type = constant_arrow_type(col)
+        # An int outside int64 raises on the list path as well; leave that to it.
+        self._vector = not (isinstance(self._value, int) and not -(2**63) <= self._value < 2**63)
+
+    @property
+    def supports_array(self) -> bool:
+        return self._vector
+
+    def next_array(self, offset: int, size: int) -> pa.Array:
+        if self._value is None:
+            return pa.nulls(size, self._type)
+        return pa.repeat(pa.scalar(self._value, type=self._type), size)
 
     def next_batch(self, offset: int, size: int) -> list[Any]:
         return [self._value] * size
