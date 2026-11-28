@@ -268,7 +268,7 @@ cases: one added step path makes the derived set grow, one removed row makes it 
    - **Mac:** one plain `pytest --junitxml` over the Mac-eligible paths (the tree minus the paths in
      `~/.config/decoy/linux-only-paths`), then `_gates_skips.py` over that junit.
 
-   Every reason found that is not under a cover or pending path gets a `[[skip]]` row. Push only
+   Every reason found that is not under a cover or pending path gets a `[[skip]]` row. Merge only
    when each node shows zero findings, with pending equal to the 17 physical files. The PR lists
    the finding count per node, with the node named (for example `dell-wsl: 0`,
    `decoy-test-6: 0`, `mac: 0`), and the final reason list. All runs are on nodes, never on the
