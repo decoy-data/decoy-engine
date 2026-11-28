@@ -24,8 +24,12 @@ Regenerate the fixture with `DECOY_RECORD_OUTPUT_DELTA=1` in the companion venv.
 
 from __future__ import annotations
 
+import copy
 import json
 import os
+import sys
+import types
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -51,6 +55,57 @@ def _maybe_record(tmp_path_factory: pytest.TempPathFactory) -> None:
     path = str(tmp_path_factory.mktemp("record") / "src.parquet")
     record = {cell: matrix.record_cell(cell, mp, path) for cell in matrix.cell_ids()}
     FIXTURE.write_text(json.dumps(record, indent=1, sort_keys=True) + "\n")
+
+
+_COMPANION = "decoy_engine_native"
+_Lanes = dict[str, tuple[dict[str, Any], pa.Table | None]]
+_Runner = Callable[[str, pytest.MonkeyPatch, str], tuple[pa.Table, _Lanes]]
+
+
+class CellMemo:
+    """Run each cell once for the two route params of one test, never longer.
+
+    `native` and `oracle` both need the same `(src, lanes)` of a cell, and `run_cell` runs every
+    lane on both routes. The memo holds the last result only (pytest runs the two params of a cell
+    next to each other), so memory holds one cell and a miss is slower, never wrong.
+    """
+
+    def __init__(self, runner: _Runner) -> None:
+        self._runner = runner
+        self._key: tuple[Any, ...] | None = None
+        self._value: tuple[pa.Table, _Lanes] | None = None
+
+    @staticmethod
+    def key(cell: str) -> tuple[Any, ...]:
+        """Every input that can differ inside one process: the cell, the environment and the
+        companion import state. `PYTEST_CURRENT_TEST` is left out: pytest rewrites it for each
+        test, and the engine never reads it (see the test of that name below)."""
+        env = tuple(sorted((k, v) for k, v in os.environ.items() if k != "PYTEST_CURRENT_TEST"))
+        if _COMPANION not in sys.modules:
+            companion: Any = "missing"
+        elif sys.modules[_COMPANION] is None:
+            companion = "blocked"
+        else:
+            companion = ("module", id(sys.modules[_COMPANION]))
+        return (cell, env, companion)
+
+    def get(
+        self, cell: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> tuple[pa.Table, _Lanes]:
+        key = self.key(cell)
+        if self._value is None or self._key != key:
+            # Forget the old entry first: a runner failure must leave nothing behind.
+            self._key, self._value = None, None
+            value = self._runner(cell, monkeypatch, str(tmp_path / "src.parquet"))
+            self._key, self._value = key, value
+        src, lanes = self._value
+        # Arrow tables are immutable and shared; the record dicts are copied for each caller.
+        return src, {lane: (copy.deepcopy(rec), table) for lane, (rec, table) in lanes.items()}
+
+
+@pytest.fixture(scope="module")
+def _memo() -> CellMemo:
+    return CellMemo(matrix.run_cell)
 
 
 def test_fixture_covers_exactly_the_matrix() -> None:
@@ -79,11 +134,11 @@ def _check_masked_column(
 @pytest.mark.parametrize("route", ["native", "oracle"])
 @pytest.mark.parametrize("cell", matrix.cell_ids())
 def test_cell_matches_record_and_differences_are_guarantee_3(
-    cell: str, route: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    cell: str, route: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _memo: CellMemo
 ) -> None:
     if route == "native" and not support.COMPANION_PRESENT:
         pytest.skip("compiled companion not installed; the companion-present job covers this")
-    src, lanes = matrix.run_cell(cell, monkeypatch, str(tmp_path / "src.parquet"))
+    src, lanes = _memo.get(cell, monkeypatch, tmp_path)
     recorded = _fixture()[cell]
     for lane, (rec, _table) in lanes.items():
         if lane.startswith(matrix.LIVE_PREFIX):
@@ -147,3 +202,128 @@ def test_cell_matches_record_and_differences_are_guarantee_3(
                 want_field, want = want_field.with_type(pa.string()), want.cast(pa.string())
             assert disp.column(name).equals(want), f"{name}: passthrough values/type"
             assert disp.schema.field(name).equals(want_field, check_metadata=True)
+
+
+class _FakeRunner:
+    """Counts calls and returns a tiny result; no engine run, so it works without the companion."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str]] = []
+        self.file_existed_on_entry: list[bool] = []
+        self.fail_next = False
+
+    def __call__(
+        self, cell: str, monkeypatch: pytest.MonkeyPatch, path: str
+    ) -> tuple[pa.Table, _Lanes]:
+        self.calls.append((cell, path))
+        self.file_existed_on_entry.append(Path(path).is_file())
+        if self.fail_next:
+            self.fail_next = False
+            raise RuntimeError("runner failed")
+        Path(path).write_bytes(b"x")
+        table = pa.table({"x": [1]})
+        return table, {"legacy": ({"mode": "chunked"}, table)}
+
+
+def test_memo_same_key_runs_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    runner = _FakeRunner()
+    memo = CellMemo(runner)
+    first = memo.get("a", monkeypatch, tmp_path)
+    second = memo.get("a", monkeypatch, tmp_path)
+    assert len(runner.calls) == 1
+    assert first[0].equals(second[0])
+    assert first[1]["legacy"][0] == second[1]["legacy"][0]
+
+
+def test_memo_other_cell_misses(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    runner = _FakeRunner()
+    memo = CellMemo(runner)
+    memo.get("a", monkeypatch, tmp_path)
+    memo.get("b", monkeypatch, tmp_path)
+    assert len(runner.calls) == 2
+
+
+def test_memo_env_change_misses(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    runner = _FakeRunner()
+    memo = CellMemo(runner)
+    memo.get("a", monkeypatch, tmp_path)
+    monkeypatch.setenv("DECOY_X", "1")
+    memo.get("a", monkeypatch, tmp_path)
+    assert len(runner.calls) == 2
+
+
+def test_memo_missing_and_blocked_companion_differ(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runner = _FakeRunner()
+    memo = CellMemo(runner)
+    monkeypatch.delitem(sys.modules, _COMPANION, raising=False)
+    memo.get("a", monkeypatch, tmp_path)
+    monkeypatch.setitem(sys.modules, _COMPANION, None)  # type: ignore[arg-type]
+    memo.get("a", monkeypatch, tmp_path)
+    assert len(runner.calls) == 2
+    monkeypatch.setitem(sys.modules, _COMPANION, types.ModuleType(_COMPANION))
+    memo.get("a", monkeypatch, tmp_path)
+    assert len(runner.calls) == 3
+
+
+def test_memo_does_not_store_a_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    runner = _FakeRunner()
+    memo = CellMemo(runner)
+    runner.fail_next = True
+    with pytest.raises(RuntimeError):
+        memo.get("a", monkeypatch, tmp_path)
+    # Capture the second outcome first, so a stored failure shows as a wrong call count and
+    # not as a replayed exception.
+    error: BaseException | None = None
+    try:
+        memo.get("a", monkeypatch, tmp_path)
+    except RuntimeError as exc:
+        error = exc
+    assert len(runner.calls) == 2
+    assert error is None
+
+
+def test_memo_holds_one_entry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    runner = _FakeRunner()
+    memo = CellMemo(runner)
+    memo.get("a", monkeypatch, tmp_path)
+    memo.get("b", monkeypatch, tmp_path)
+    memo.get("a", monkeypatch, tmp_path)
+    assert len(runner.calls) == 3
+
+
+def test_memo_returns_record_copies(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    memo = CellMemo(_FakeRunner())
+    _, first = memo.get("a", monkeypatch, tmp_path)
+    first["legacy"][0]["mode"] = "changed"
+    first["extra"] = ({}, None)
+    _, second = memo.get("a", monkeypatch, tmp_path)
+    assert second["legacy"][0] == {"mode": "chunked"}
+    assert "extra" not in second
+
+
+def test_memo_miss_uses_the_callers_fresh_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runner = _FakeRunner()
+    memo = CellMemo(runner)
+    dirs = [tmp_path / name for name in ("d1", "d2", "d3")]
+    for d in dirs:
+        d.mkdir()
+    memo.get("a", monkeypatch, dirs[0])
+    memo.get("b", monkeypatch, dirs[1])
+    memo.get("a", monkeypatch, dirs[2])
+    assert len(runner.calls) == 3
+    assert runner.calls[2][1] == str(dirs[2] / "src.parquet")
+    assert runner.file_existed_on_entry[2] is False
+
+
+def test_pytest_current_test_is_not_read_by_the_engine() -> None:
+    src = Path(__file__).resolve().parents[3] / "src"
+    assert src.is_dir(), f"no src/ at {src}"
+    needle = b"PYTEST_CURRENT_" + b"TEST"
+    readers = [
+        str(f.relative_to(src)) for f in src.rglob("*") if f.is_file() and needle in f.read_bytes()
+    ]
+    assert not readers, f"the memo key leaves out this name, but src/ reads it: {readers}"
