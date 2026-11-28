@@ -22,6 +22,7 @@ from decoy_engine._config_text import (
     Refusal,
     config_position,
     config_refusal,
+    config_root_position,
 )
 from decoy_engine.errors import ConfigRuleError
 
@@ -50,7 +51,7 @@ class _Refused:
 def _position(index: int | None, param: str) -> ConfigPosition:
     if index is None:
         return config_position("params", Name(param))
-    return config_position("validators", index, "params", Name(param))
+    return config_root_position("validators", index, "params", Name(param))
 
 
 def _refusal(refused: _Refused, position: ConfigPosition) -> Refusal:
