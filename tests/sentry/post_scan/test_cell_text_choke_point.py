@@ -17,7 +17,7 @@ import ast
 import re
 from pathlib import Path
 
-SRC = Path(__file__).resolve().parents[2] / "src" / "decoy_engine"
+SRC = Path(__file__).resolve().parents[3] / "src" / "decoy_engine"
 SCANNED = ("detection/_scoring.py", "verification/postmask/runner.py")
 
 _TEXT_BUILTINS = frozenset({"str", "repr", "format", "ascii"})

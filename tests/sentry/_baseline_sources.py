@@ -399,8 +399,8 @@ SOURCES: tuple[Source, ...] = (
     ),
     Source(
         "cell-text-names",
-        "test_cell_text_choke_point.py",
-        in_code("test_cell_text_choke_point.py", "ALLOWLIST"),
+        "post_scan/test_cell_text_choke_point.py",
+        in_code("post_scan/test_cell_text_choke_point.py", "ALLOWLIST"),
     ),
     Source(
         "post-scan-route-exempt",

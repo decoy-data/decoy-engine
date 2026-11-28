@@ -6,7 +6,7 @@ and never as Python's `b'...'` or `<memory at ...>` form. Bytes that are not UTF
 `UnreadableCellError`, whose text is fixed: a decode error names the cell's bytes.
 
 This module is the only place the detectors and the runner turn a cell or a column into text
-(`tests/sentry/test_cell_text_choke_point.py`).
+(`tests/sentry/post_scan/test_cell_text_choke_point.py`).
 """
 
 from __future__ import annotations

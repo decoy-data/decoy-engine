@@ -83,13 +83,21 @@ def _whole(key: pd.DataFrame) -> pd.DataFrame:
     """pandas reads a nullable integer column as float, so read a float key column (NumPy or
     nullable extension) with at least one non-null value, all of them whole and in the Int64
     range, as Int64. The whole column decides; every other column keeps its dtype."""
-    whole = {c: "Int64" for c, col in key.items() if is_float_dtype(col.dtype) and _integral(col)}
-    return key.astype(whole) if whole else key
+    out = key.copy()
+    for c, col in key.items():
+        if is_float_dtype(col.dtype) and _integral(col):
+            # The view _integral validated, so NaN and NA both become null, never -2**63.
+            out[c] = _float_view(col).astype("Int64")
+    return out
+
+
+def _float_view(column: pd.Series) -> pd.Series:
+    # One NumPy view for every float dtype: a nullable Float column casts to Int64 by truncating.
+    return pd.Series(column.to_numpy(dtype="float64", na_value=np.nan), index=column.index)
 
 
 def _integral(column: pd.Series) -> bool:
-    # One NumPy view for every float dtype: a nullable Float column casts to Int64 by truncating.
-    values = pd.Series(column.to_numpy(dtype="float64", na_value=np.nan)).dropna()
+    values = _float_view(column).dropna()
     # An all-null column carries no evidence that it was an integer column.
     if values.empty:
         return False

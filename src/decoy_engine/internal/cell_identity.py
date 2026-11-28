@@ -404,6 +404,9 @@ def _cells(column: Column) -> list[object]:
 
 def _arrow_cells(array: pa.Array | pa.ChunkedArray) -> list[object]:
     values = array.to_pylist()
+    if pa.types.is_float32(array.type):
+        # Python floats are 64-bit, so "0.1" would never match a float32's own text.
+        return [None if v is None else np.float32(v) for v in values]
     if not pa.types.is_nested(array.type):
         return values
     return [_from_arrow(v, array.type) for v in values]
@@ -420,6 +423,8 @@ def _from_arrow(value: object, kind: pa.DataType) -> object:
         return [_from_arrow(v, kind.value_type) for v in value]  # type: ignore[attr-defined]
     if pa.types.is_struct(kind):
         return {f.name: _from_arrow(value[f.name], f.type) for f in kind}  # type: ignore[index]
+    if pa.types.is_float32(kind):
+        return np.float32(value)
     return value
 
 
@@ -583,7 +588,11 @@ class DistinctCounter:
     def add(self, column: Column) -> None:
         if isinstance(column, (pa.Array, pa.ChunkedArray)) and _ticks(column.type):
             # Ticks in the declared unit: one schema, so one unit for the whole column.
-            self._seen |= set(pc.cast(column.drop_null(), pa.int64()).to_pylist())
+            ticks = column.drop_null()
+            # date32 holds day counts as int32; Arrow refuses to cast it straight to int64.
+            if pa.types.is_date32(ticks.type):
+                ticks = ticks.cast(pa.int32())
+            self._seen |= set(pc.cast(ticks, pa.int64()).to_pylist())
         else:
             self._seen |= set(_forms(column))
         if len(self._seen) > self._limit:
