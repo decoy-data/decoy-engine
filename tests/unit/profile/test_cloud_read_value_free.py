@@ -119,7 +119,7 @@ def test_parquet_conversion_failure_is_scrubbed(
         monkeypatch.setattr(cr, "arrow_to_frame", broken)
         if read == "sample":
             monkeypatch.setattr(
-                "decoy_engine.profile._readers.arrow_to_frame", broken, raising=True
+                "decoy_engine.profile.arrow._arrow_sample.arrow_to_frame", broken, raising=True
             )
     else:
 
