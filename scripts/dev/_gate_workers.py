@@ -102,7 +102,9 @@ def lib_env_lines(nproc: int, workers: int, slots: int, environ: Mapping[str, st
         return ["reason: none (one worker runs alone, some serial tests measure parallel speedup)"]
     env = lib_thread_env(nproc, workers, slots, environ)
     kept = [k for k in LIB_THREAD_KNOBS if environ.get(k)]
-    why = f"{nproc} cpu // ({workers} workers * {slots} host slots), clamped to 1..{MAX_LIB_THREADS}"
+    why = (
+        f"{nproc} cpu // ({workers} workers * {slots} host slots), clamped to 1..{MAX_LIB_THREADS}"
+    )
     if kept:
         why += f"; kept from env: {', '.join(kept)}"
     return [*(f"{k}={v}" for k, v in env.items()), f"reason: {why}"]

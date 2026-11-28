@@ -880,7 +880,7 @@ def test_lib_threads_line_does_not_change_run_mode(tmp_path: Path) -> None:
     clone = seeded_clone(tmp_path)
     shutil.copy2(REPO / "tests" / "_xdist_safe_reports.py", clone / "tests")
     git(clone, "add", "-A")
-    git(clone, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "scrub")
+    git(clone, "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-qm", "scrub")
     main_sha = at_main(clone)
     venv, _log = recording_venv(tmp_path)
     stored = _stored(tmp_path, main_sha, workers=2, dist="loadfile", failing=[], collected=5)

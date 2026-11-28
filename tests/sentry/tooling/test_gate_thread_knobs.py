@@ -35,7 +35,7 @@ def test_gates_sh_names_no_thread_knob() -> None:
     [
         "export POLARS_MAX_THREADS=4",
         "env OMP_NUM_THREADS=2 python -m pytest",
-        "  RAYON_NUM_THREADS=1 \"$BIN/python\" -m pytest",
+        '  RAYON_NUM_THREADS=1 "$BIN/python" -m pytest',
         "export NUMEXPR_MAX_THREADS=8",
     ],
 )
