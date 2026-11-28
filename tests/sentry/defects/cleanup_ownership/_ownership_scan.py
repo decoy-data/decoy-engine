@@ -38,8 +38,10 @@ _PREDICATES = {"is_dir", "exists", "is_file", "is_symlink", "stat", "lstat", "is
 
 
 def _name(node: ast.AST) -> str | None:
-    chain = scan.attr_chain(node)
-    return chain[-1] if chain else None
+    """The called name: the attribute (also on a call result such as `Path(p).exists`) or id."""
+    if isinstance(node, ast.Attribute):
+        return node.attr
+    return node.id if isinstance(node, ast.Name) else None
 
 
 def _calls(tree: ast.AST) -> list[ast.Call]:
@@ -66,37 +68,45 @@ def _driver_findings(rel: str, tree: ast.Module) -> list[str]:
     return found
 
 
-def _acquire_create_args(tree: ast.Module) -> set[int]:
-    """Node ids inside the `create` argument of every `acquire(...)` call."""
+def _acquire_create_args(tree: ast.Module) -> tuple[set[int], set[str]]:
+    """Node ids inside the `create` argument of every `acquire(...)` call, and the names that
+    argument names: a callable passed bare, or the factory whose result is passed."""
     inside: set[int] = set()
+    names: set[str] = set()
     for call in _calls(tree):
         if _name(call.func) != "acquire":
             continue
         args = list(call.args[1:2]) + [k.value for k in call.keywords if k.arg == "create"]
         for arg in args:
-            inside.update(id(n) for n in ast.walk(arg))
-    return inside
+            for node in ast.walk(arg):
+                inside.add(id(node))
+                if isinstance(node, ast.Name):
+                    names.add(node.id)
+    return inside, names
 
 
 def _create_level_findings(rel: str, tree: ast.Module) -> list[str]:
+    """`_create_level` runs only in `_make` (caller-owned levels), inside acquire's `create`
+    argument, or in a function that argument names (the callback, or its factory)."""
     found: list[str] = []
-    allowed = _acquire_create_args(tree)
+    inside, names = _acquire_create_args(tree)
+    owners = names | {"_make"}
 
-    def walk(node: ast.AST, owner: str) -> None:
+    def walk(node: ast.AST, stack: tuple[str, ...]) -> None:
         for child in ast.iter_child_nodes(node):
-            current = (
-                child.name if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)) else owner
-            )
+            now = stack
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                now = (*stack, child.name)
             if (
                 isinstance(child, ast.Call)
                 and _name(child.func) == "_create_level"
-                and owner != "_make"
-                and id(child) not in allowed
+                and not owners.intersection(stack)
+                and id(child) not in inside
             ):
                 found.append(f"{rel}:{child.lineno}: _create_level runs outside acquire's create")
-            walk(child, current)
+            walk(child, now)
 
-    walk(tree, "")
+    walk(tree, ())
     return found
 
 
