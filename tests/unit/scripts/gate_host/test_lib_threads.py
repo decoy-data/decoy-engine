@@ -60,7 +60,9 @@ def test_lib_thread_env_is_the_allowlist() -> None:
 
 
 def _lib_env(n_workers: str, **env: str) -> subprocess.CompletedProcess[str]:
-    clean = {k: v for k, v in os.environ.items() if k != "GATES_HOST_SLOTS"}
+    # A test node may already export the knobs; those would count as caller-set and go unprinted.
+    drop = {"GATES_HOST_SLOTS", *workers.LIB_THREAD_KNOBS}
+    clean = {k: v for k, v in os.environ.items() if k not in drop}
     return subprocess.run(  # noqa: S603 -- fixed argv: this interpreter and the repo's own script
         [sys.executable, str(DEV / "_gates_report.py"), "--lib-env", n_workers],
         env=clean | env,
