@@ -1,22 +1,23 @@
-# TEST-SPEED: every companion-gated test has a runner (G1), and the baseline diff reads test ids
+# TEST-SPEED: every companion-gated test has a runner (G1)
 
 Status: plan
-Date: 2026-11-28 (rev 2: Dennis round 1, 7 HIGH fixed, 3 V2-LOG notes taken)
+Date: 2026-11-28 (rev 3: Codex round 2. Rev 3 deletes slice `TEST-SPEED--baseline-ids` and
+rewords VERIFY 1 and 4; nothing else changes. Rev 2: Dennis round 1, 7 HIGH fixed.)
 Author: Opus planner
-Roadmap row: TEST-SPEED (slices `TEST-SPEED--G1-rule`, `TEST-SPEED--baseline-ids`, and the held
-slice `TEST-SPEED--G1-cover`)
-Repo: decoy-engine only. One deploy step in `~/bin/decoy-vm-t3` on the devbox (not in a repo).
-Risk: R2 for both build slices. The slice records say R1, but both change the gate verdict
+Roadmap row: TEST-SPEED (slice `TEST-SPEED--G1-rule`, and the held slice `TEST-SPEED--G1-cover`).
+`TEST-SPEED--baseline-ids` is moved to the V2 list.
+Repo: decoy-engine only.
+Risk: R2 for `G1-rule`. The slice record says R1, but it changes the gate verdict
 (`gates.sh` exit rules and `_gates_report.py`), and a fail-open bug there lets a regression merge.
 FRAME puts "CI, gate or runtime machinery" at R2. `G1-cover` is R1 (one workflow job).
 Rules consulted: dev-rules README.md (routing), 00-universal.md, risk-and-exceptions.md,
-development-loop.md (PLAN), testing.md (Test depth, escalation triggers, baseline rule),
+development-loop.md (PLAN), testing.md (Test depth, escalation triggers),
 cross-cutting-concerns.md (choke point, guard test, ratchet allowlist); orchestrator-loop.md
 "Review scope and round cap" and "Plan and slice sizing"; engine CODEMAP rows "Dev tooling",
 "CI lane registries", "Sentry test".
 Anchors: vault `testing/TEST-REDUCTION-REPORT-2026-11-28.md` (G1); review
 `docs/handoffs/2026-11-28-testing-setup-review.md` on CLI branch `claude/lucid-wozniak-a7ej7e`
-(item 7, answer 6); vault `handoffs/2026-11-28-testing-review-answers.md`.
+(item 7); vault `handoffs/2026-11-28-testing-review-answers.md`.
 Siblings, not overlapped: `docs/plans/test-speed-threads-serial-lock.md` (branch
 `plan/test-speed`) and `docs/plans/test-speed-e1-e2.md` (branch `plan/test-speed-e1-e2`).
 
@@ -78,7 +79,7 @@ CLI repo, and pre-merge companion runs of `tests/physical` (V2 list).
 
 ## Behavior
 
-### Slice 1 `TEST-SPEED--G1-rule`
+### `TEST-SPEED--G1-rule`
 
 1. **Registry** `ci/companion-runs.toml`, closed schema (the existing R1 `_closed` helper):
    - `schema = 1`
@@ -91,7 +92,7 @@ CLI repo, and pre-merge companion runs of `tests/physical` (V2 list).
      The Dell junit has about 30 such reasons outside companion paths.
    - `[[pending]] path, question`: a companion-gated file with no runner yet. `question` names
      the owner question (`TEST-SPEED OQ1`). Seeded with the 17 `tests/physical` files from the
-     gap. Slice 3 removes them.
+     gap. `G1-cover` removes them.
 2. **Coverage now, at no measurable cost:** `core-companion-present` gains one step that runs the 4
    non-physical gap files by name (20 tests, existing job, expected well under a minute). They go
    in as `[[cover]]` rows, so none of them is pending. The output metadata canary step
@@ -195,64 +196,7 @@ CLI repo, and pre-merge companion runs of `tests/physical` (V2 list).
    today (`tests/native`, `tests/parity`, `tests/unit/execution`). They get no `[[skip]]` row (C6
    spirit: a companion skip is covered by path only).
 
-### Slice 2 `TEST-SPEED--baseline-ids`
-
-1. Baseline file `FORMAT_VERSION = 2` in `scripts/dev/_gates_baseline.py`. New fields:
-   - `ran`: sorted test functions (node id with any `[...]` parameter suffix stripped) that had
-     at least one case pass or fail (not skip) in the whole-suite run.
-   - `ran_sha`: the commit the junit came from (the run's `head_sha` at write time). It never
-     changes when a baseline is carried; `main_sha` and `head_sha` do.
-   - `failing_since`: `{id: "YYYY-MM-DD"}` for every id in `failing`.
-   The writer always writes version 2. `load_baseline` still reads version 1 so the slice's own
-   T3 can compare against today's saved file; with a v1 file the compare prints
-   `ids: not checked (baseline format 1; rewrite it)` and skips items 2 and 3. That window closes
-   at the next baseline write, which follows every code merge to main.
-2. **Stopped-running functions** (whole-suite stored compare only), at function level so that a
-   renamed or regenerated parameter id does not read as a lost test:
-   `lost = baseline.ran - branch.ran`, where both sides are sets of functions, and a function is
-   in `branch.ran` when any one of its cases ran. A function whose file is in the explained set is
-   dropped from `lost`. `gates.sh` writes the explained set once to `$OUT/explained-files`, the
-   union of:
-   - `git diff --name-only --no-renames <merge-base> HEAD` (the branch's own edits),
-   - `git diff --name-only --no-renames <merge-base> origin/main` (main moved under the branch),
-   - `git diff --name-only --no-renames <ran_sha> origin/main` (main moved since the junit in the
-     baseline was recorded, through carried baselines).
-   `--no-renames` lists both names of a moved file. `ran_sha` is read with
-   `_gates_report.py --stored-field ran_sha`; if `git` cannot resolve it (pruned), the explained
-   set is the whole tree and the check prints `stopped-running: not checked (ran_sha unknown)`,
-   since a guess would fail innocent branches. The reporter prints `STOPPED-RUNNING <function>`
-   lines and writes `$OUT/stopped-running`; `gates.sh` fails on a non-empty file, next to the
-   existing `skip-increase` rule. A selection run skips this check, as it already skips
-   now-passing.
-3. **Expiry:** the writer carries `failing_since` for ids still failing from `--carry-from FILE`
-   (the previous main baseline) and stamps today for new ones. If the run has failing ids and
-   neither `--carry-from FILE` nor `--carry-from none` is given, the write is refused (exit 2), so
-   a rewrite cannot reset the clock by accident. On compare, a baseline id older than
-   `FAILING_ID_DAYS` (OQ2, recommended 7) is expired. An expired id fails the gate only when the
-   branch run executed it and it failed again. An expired id that the branch run did not select,
-   deletes, or ran and passed prints `EXPIRED (not blocking: <why>) <id> since <date>` and the gate
-   goes on. A blocking one prints `EXPIRED <id> since <date>` and writes `$OUT/expired`, which
-   `gates.sh` fails on. This gives every known failure the owner and date testing.md asks for,
-   without blocking a branch that fixes or removes the test.
-4. **Deploy (devbox, after merge).** Both scripts are live and read by running jobs, so each edit
-   is made on a copy and `mv`'d into place.
-   - `~/bin/decoy-vm-t3`, `write` mode: passes `--carry-from ~/decoy/base-<label>.json` (the saved
-     baseline it already copies to the VM).
-   - `~/bin/decoy-vm-t3-promote`, `merged` mode: its two `_gates_report.py --write-baseline`
-     calls (lines 68 and 70 today) pass `--carry-from "$DEST"` (copied to the VM first, as
-     `write` mode does), so a promoted baseline keeps the old `failing_since` dates.
-   - `~/bin/decoy-vm-t3-promote`, `carry` mode: today it loads the JSON and resets `main_sha` and
-     `head_sha` (line 80). It must keep `ran`, `ran_sha` and `failing_since` unchanged. The python
-     one-liner already round-trips every field; the deploy step adds an assert after the rewrite
-     that the three fields are present and equal to the old file's, so a later edit cannot drop
-     them in silence.
-   - Its reader check (line 91) already runs `load_baseline`, so a malformed v2 file is refused
-     there.
-5. **Rollout:** after slice 2 merges, the saved main baseline is v1 until the next write. Open
-   branches must rebase onto the merge before their next T3, because a branch without slice 2
-   runs the old reporter, which refuses a version 2 file (`load_baseline` checks the version).
-
-### Slice 3 `TEST-SPEED--G1-cover` (held on OQ1)
+### `TEST-SPEED--G1-cover` (held on OQ1)
 
 Adds the companion lane for `tests/physical` the owner picks, as a whole-directory step, so new
 physical files are covered with no edit. Adds the `[[cover]]` row, deletes the 17 `[[pending]]`
@@ -275,16 +219,6 @@ rows and empties `FROZEN_PENDING`. If the job is new and automatic, it goes in
 | Workflow gains a companion step not in the registry | C1 sentry red |
 | Registry row the workflows no longer run | C1 sentry red |
 | Pending row for a file a lane now covers | C3 sentry red |
-| Baseline file is version 1 | compare runs, id checks reported "not checked" (one-merge window) |
-| Branch behind main, main added ids | explained by `merge-base..origin/main`, no finding |
-| Main moved since the baseline's junit (carried baseline) | explained by `ran_sha..origin/main`, no finding |
-| `ran_sha` not resolvable | stopped-running not checked, one notice line |
-| Parameter ids change but the function still runs a case | not lost (function level) |
-| Test renamed inside a file the branch edits | explained, no finding |
-| Write with failing ids and no `--carry-from` | write refused, exit 2 |
-| Expired id that fails again on the branch | `EXPIRED` line, gate exit 1 |
-| Expired id the branch passes, deletes or does not run | `EXPIRED (not blocking: ...)`, no failure |
-| Branch without slice 2 against a v2 baseline | old reader refuses (exit 2); rebase (Rollout) |
 
 ## Acceptance tests (red first)
 
@@ -294,7 +228,7 @@ the existing modules through `_gates_harness.py`. Junit inputs are small hand-wr
 in xunit1 shape (the shape `gates.sh` writes), including one collection-skip case copied from the
 Dell junit.
 
-Slice 1:
+`G1-rule`:
 
 | # | Test | Asserts |
 |---|---|---|
@@ -322,43 +256,30 @@ load in `try/except` that returns an empty registry or skips the audit (G9 and G
 so the builder runs them (orchestrator-loop "Mutations"). The C1 walk is proven by its seeded
 cases: one added step path makes the derived set grow, one removed row makes it shrink.
 
-Slice 2:
-
-| # | Test | Asserts |
-|---|---|---|
-| B1 | `gate_verdict/test_baseline_ids.py::test_v1_file_compares_with_ids_not_checked` | loads; the compare prints "not checked" and writes no `stopped-running` |
-| B2 | `...::test_write_stores_ran_and_failing_since` | version 2; ids and dates round-trip through `load_baseline` |
-| B3 | `...::test_write_with_failing_ids_needs_carry_from` | refused without it; `none` accepted |
-| B4 | `...::test_carry_keeps_the_old_date` | an id failing in both keeps the first date |
-| B5 | harness `test_gates_baseline_file.py::test_a_lost_function_fails_with_equal_collected_count` | one function swapped for another (same count): exit 1, `STOPPED-RUNNING` names it |
-| B6 | harness `...::test_a_lost_function_in_an_edited_file_is_explained` | file in the branch diff: exit 0 |
-| B7 | harness `...::test_an_expired_id_that_fails_again_fails` | date past the limit and the id fails on the branch: exit 1 with `EXPIRED` |
-| B8 | harness `...::test_an_expired_id_that_passes_on_the_branch_exits_0` | date past the limit, the branch runs it and it passes: exit 0, `EXPIRED (not blocking` line |
-| B9 | `gate_verdict/test_baseline_ids.py::test_changed_params_keep_the_function` | baseline ran `f[a]`, branch ran only `f[b]`: not lost |
-| B10 | `...::test_carried_baseline_explains_main_changes_since_ran_sha` | file changed in `ran_sha..origin/main` only: not lost; `ran_sha` unknown: "not checked" |
-| B11 | `...::test_carry_keeps_ran_ran_sha_and_failing_since` | the carry rewrite (the promote one-liner's logic, run on a fixture file) keeps the three fields |
-
-Guard for slice 2: B5. Mutations: drop the `stopped-running` exit line (B5 red); drop the
-explained-set subtraction (B6 red); compare dates with the wrong sign (B7 red); block on every
-expired id regardless of the branch result (B8 red); compare full ids instead of functions (B9
-red); leave `ran_sha..origin/main` out of the explained set (B10 red).
-
 ## VERIFY (on a node, never this devbox)
 
-1. **Mandatory, before push (slice 1).** One full gate run with every step (`gates.sh --full
-   --keep-going`, default step list) on the main head, once on each gate node class: the Dell
-   (`dell-wsl`), the Mac, and the GCP gate VM (decoy-test-6). Then run `_gates_skips.py` (it
-   reads files and runs no tests) over every step junit of each run: `tests`, `sentry`,
-   `licenses`, `layers`, and each `-serial` file. Every reason found that is not under a cover or
-   pending path gets a `[[skip]]` row. Push only when all three runs show zero findings, with
-   pending equal to the 17 physical files. The builder pastes the three finding counts and the
-   final reason list into the PR. These runs are three full suites on nodes, never on the
-   devbox; the orchestrator schedules them through `vm-run` like a T3.
+1. **Mandatory, before push.** One audit per gate node class. `_gates_skips.py` reads junit files
+   and runs no tests. Each node gets its own finding count.
+   - **Dell (`dell-wsl`):** one `gates.sh --full --keep-going` (default step list) on the main
+     head, then `_gates_skips.py` over every step junit: `tests`, `sentry`, `licenses`, `layers`
+     and each `-serial` file. This run gives the reason list of record.
+   - **GCP (decoy-test-6):** no extra run. The slice's own mandatory T3 (item 3) is pinned to
+     decoy-test-6, and the builder runs `_gates_skips.py` over its step junits.
+   - **Mac:** one plain `pytest --junitxml` over the Mac-eligible paths (the tree minus the paths in
+     `~/.config/decoy/linux-only-paths`), then `_gates_skips.py` over that junit.
+
+   Every reason found that is not under a cover or pending path gets a `[[skip]]` row. Push only
+   when each node shows zero findings, with pending equal to the 17 physical files. The PR lists
+   the finding count per node, with the node named (for example `dell-wsl: 0`,
+   `decoy-test-6: 0`, `mac: 0`), and the final reason list. All runs are on nodes, never on the
+   devbox; the orchestrator schedules them through `vm-run`.
 2. T1 on the exact head through `vm-run`.
-3. Full suite: yes for both slices. They change the gate tooling, an escalation trigger in
-   testing.md. One `decoy-vm-t3 ... stored` per merge head, against the saved main baseline (no
-   base-side rerun). After slice 2 merges, the next baseline write is the first v2 file.
-4. First CI run after slice 1: the new `core-companion-present` step ran 20 cases, no skips.
+3. Full suite: yes. The slice changes the gate tooling, an escalation trigger in testing.md. One
+   `decoy-vm-t3 ... stored` per merge head on decoy-test-6, against the saved main baseline (no
+   base-side rerun). Its junits are the GCP audit in item 1.
+4. First CI run after the merge: each of the 20 formerly skipped cases (the list in "Is the gap
+   real?" item 3) shows as run, not skipped, in the new `core-companion-present` step junit.
+   A step total of 20 is not enough on its own.
 
 ## Placement
 
@@ -370,19 +291,17 @@ red); leave `ran_sha..origin/main` out of the explained set (B10 red).
   policy (the CODEMAP `tests/sentry/ci_scan/` row says lane policy goes in
   `tests/sentry/tooling/`). A new file, because `test_ci_lanes.py` is already 818 lines.
 - `tests/unit/scripts/gate_verdict/`: new folder, as above.
-- Docs: the `gates.sh` header usage block (one paragraph per slice), the CODEMAP rows above, a
-  changelog fragment per slice (heading `### Changed (gate verdict, <SLICE-ID>, <date>)`;
+- Docs: the `gates.sh` header usage block (one paragraph), the CODEMAP rows above, a
+  changelog fragment (heading `### Changed (gate verdict, <SLICE-ID>, <date>)`;
   `scripts/dev/check_fragment.py --base origin/main` exits 0 before push). The vault TEST-RUNBOOK
   gets one line per new EVIDENCE section in the DOCUMENT step.
 
-Size: slice 1 about 750 to 800 lines (about 220 of them registry rows), slice 2 about 500,
-slice 3 about 60.
+Size: `G1-rule` about 750 to 800 lines (about 220 of them registry rows), `G1-cover` about 60.
 
 Sibling overlap and build order: the threads and serial-lock slices edit `gates.sh`
 (`split_pytest_cmds`, the serial run line), `_gate_workers.py`, `_gates_report.py --lib-env` and
 `_gates_harness.run()`. These slices edit other functions in the same files. Build order is
-fixed: `TEST-SPEED--threads`, then `TEST-SPEED--serial-lock`, then `TEST-SPEED--G1-rule`, then
-`TEST-SPEED--baseline-ids`. One writer at a time, and each slice starts from the merged head of
+fixed: `TEST-SPEED--threads`, then `TEST-SPEED--serial-lock`, then `TEST-SPEED--G1-rule`. One writer at a time, and each slice starts from the merged head of
 the one before (rebase if it started early). E1-E2 edits test files only, so there is no
 overlap.
 
@@ -393,16 +312,13 @@ overlap.
   and `_xmls`.
 - A registry that mirrors config, with a both-ways equality sentry, is the existing pattern of
   `ci/required-jobs.toml` and `ci/unlaned.toml` (rules R1 to R3, M1 to M7).
-- Quarantine with an expiry date is the common flaky-test practice (Google's flaky-test
-  quarantine; per-test expiry lists in pytest quarantine plugins). The review asks for the same on
-  baseline-failing ids.
 - Not used: a pytest plugin that records why a test skipped. Skip causes are free-form across
   about 100 files (`skipif`, `importorskip`, `pytest.skip` in a body), so a cause tracker would be
   a blocklist. The reason allowlist plus path coverage needs no cooperation from test files.
 
 ## Owner questions
 
-OQ1 (spend, slice 3). How should the ~700 companion-gated `tests/physical` tests run? The engine
+OQ1 (spend, `G1-cover`). How should the ~700 companion-gated `tests/physical` tests run? The engine
 repo is public, so GitHub-hosted minutes are not billed; the cost is runner concurrency and queue
 time. Estimate per run: about 20 to 25 minutes wall on a 4 vCPU runner (35 Dell test-minutes
 already run there without the companion, plus the 700 cells at a few seconds each, at 4 workers,
@@ -418,19 +334,10 @@ plus about 5 minutes to build the companion). Main had 4 to 15 pushes a day this
   Dell needs a Rust toolchain and the companion build, and the job queues behind merge gates.
 
 Recommended: A. It closes the gap on every merge at no billed cost and follows the existing
-pattern. Until OQ1 is answered, slice 1 keeps the 17 files as pending, and the C4 ratchet stops
+pattern. Until OQ1 is answered, `G1-rule` keeps the 17 files as pending, and the C4 ratchet stops
 any new file from joining them.
 
-OQ2 (slice 2). How long may an id stay failing in the main baseline before every gate fails?
-
-- A. 7 days, then every gate against that baseline fails until the test is fixed or removed.
-- B. 14 days, same effect.
-- C. Warn only, never fail.
-
-Recommended: A. Main's baseline has 0 failing ids today, and "red main is fixed first" already
-expects days, not weeks. C leaves open the hole the review found.
-
-The orchestrator runs `/advisor` on both before taking the recommended answers under standing
+The orchestrator runs `/advisor` on OQ1 before taking the recommended answer under standing
 approval.
 
 ## V2 list (outside the V1 bar)
@@ -443,18 +350,18 @@ approval.
 - Per-node skip reasons: a new node with a new missing extra fails the gate once until its reason
   is listed. A per-node reason table could absorb this.
 - The same rule for the CLI repo, which has no companion lane today.
-- `stopped-running` in selection runs (needs the selection's expected id set).
-- Refusing v1 baselines outright once every saved baseline is v2.
+- Baseline ids (stopped-running, `ran_sha`, failing-id expiry), formerly slice
+  `TEST-SPEED--baseline-ids`, with Codex round 2 findings 1 to 3 as design input. Rev 2 of this
+  plan holds the earlier design (commit `f10aa7e6e`).
 
 ## Slices
 
 | Key | Builds | Risk | Depends on | Full suite |
 |---|---|---|---|---|
-| `TEST-SPEED--G1-rule` | registry, sentry C1 to C7, `_gates_skips.py`, `--skip-audit` reporter flag and `gates.sh` wiring, 4 gap files and the canary node id in `core-companion-present` | R2 | threads, then serial-lock, merged | yes (gate tooling), plus VERIFY 1 on Dell, Mac and GCP |
-| `TEST-SPEED--baseline-ids` | baseline v2 (`ran`, `ran_sha`, `failing_since`), stopped-running at function level, expiry, `decoy-vm-t3` and `decoy-vm-t3-promote` deploy | R2 | G1-rule merged | yes (gate tooling) |
+| `TEST-SPEED--G1-rule` | registry, sentry C1 to C7, `_gates_skips.py`, `--skip-audit` reporter flag and `gates.sh` wiring, 4 gap files and the canary node id in `core-companion-present` | R2 | threads, then serial-lock, merged | yes (gate tooling), plus the VERIFY 1 audit on Dell, decoy-test-6 (the T3) and Mac |
 | `TEST-SPEED--G1-cover` | the OQ1 lane, pending rows removed | R1 | G1-rule and the OQ1 answer | no (workflow only; the lane sentry runs in T1) |
 
-Builder brief items for every slice: Conventional Commits subject, final line `cam`, no body
+Builder brief items for both slices: Conventional Commits subject, final line `cam`, no body
 unless it explains why; T0 per edit, T1 per commit through `vm-run`, never on the devbox; ruff
 check and format and mypy on the VM before push; the changelog fragment rule above; do not raise
 any cap, pin, baseline or allowlist; point to vault `TEST-RUNBOOK.md` for the done-state.
