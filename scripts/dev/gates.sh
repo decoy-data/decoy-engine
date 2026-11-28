@@ -164,6 +164,18 @@ if [ $WORKERS_RC != 0 ]; then
 fi
 WORKERS=${WORKERS_LINE%% *}
 WORKERS_WHY=${WORKERS_LINE#* }
+# Thread-pool caps for the parallel pass only (the reporter owns the knob list and the rule). The
+# serial pass and a one-worker run get none: they run alone. Same exit codes as the workers line.
+LIB_RC=0
+LIB_LINES=$("$BIN/python" "$ROOT/scripts/dev/_gates_report.py" --lib-env "$WORKERS") || LIB_RC=$?
+if [ $LIB_RC != 0 ]; then
+  if [ $LIB_RC = 64 ]; then exit 2; fi
+  echo "gates: FAIL: no complete EVIDENCE block (the reporter failed before the run)" >&2; exit 3
+fi
+LIB_ENV=(); LIB_WHY=
+while IFS= read -r l; do
+  case $l in reason:\ *) LIB_WHY=${l#reason: } ;; *=*) LIB_ENV+=("$l") ;; esac
+done <<<"$LIB_LINES"
 OUT=$(mktemp -d "${TMPDIR:-/tmp}/gates.XXXXXX")
 [ -n "$OUT" ] && [ -d "$OUT" ] || { echo "gates: FAIL: cannot create a temp dir" >&2; exit 3; }
 WT=$OUT/baseline-tree
@@ -452,7 +464,7 @@ split_pytest_cmds() {
     w=1; note=" (serial: this tree has no tests/_xdist_safe_reports.py)"
   fi
   if [ "$w" -gt 1 ]; then
-    cmd=(${PRE_PAR[@]+"${PRE_PAR[@]}"} ${jbase[@]+"${jbase[@]}"} -m "($PYTEST_MARK) and not serial" -n "$w" --dist loadfile ${LAYER_IGNORE[@]+"${LAYER_IGNORE[@]}"} ${SPLIT_PATHS[@]+"${SPLIT_PATHS[@]}"})
+    cmd=(env ${LIB_ENV[@]+"${LIB_ENV[@]}"} ${PRE_PAR[@]+"${PRE_PAR[@]}"} ${jbase[@]+"${jbase[@]}"} -m "($PYTEST_MARK) and not serial" -n "$w" --dist loadfile ${LAYER_IGNORE[@]+"${LAYER_IGNORE[@]}"} ${SPLIT_PATHS[@]+"${SPLIT_PATHS[@]}"})
     cmd2=(${PRE_SER[@]+"${PRE_SER[@]}"} -p no:cacheprovider -q -rfE -o junit_family=xunit1 "--junitxml=$OUT/$label-$name-serial.xml" "--basetemp=$TMP_ROOT/$label-$name-serial" ${tmpargs[@]+"${tmpargs[@]}"} -m "($PYTEST_MARK) and serial" ${LAYER_IGNORE[@]+"${LAYER_IGNORE[@]}"} ${SPLIT_PATHS[@]+"${SPLIT_PATHS[@]}"})
   else
     cmd=(${PRE_PAR[@]+"${PRE_PAR[@]}"} ${junit[@]+"${junit[@]}"} ${LAYER_IGNORE[@]+"${LAYER_IGNORE[@]}"} ${SPLIT_PATHS[@]+"${SPLIT_PATHS[@]}"})
@@ -562,6 +574,8 @@ ver() { local v; v=$("$@" 2>/dev/null | head -n 1); echo "${v:-not installed}"; 
   echo "pytest:     $(ver "$BIN/python" -m pytest --version)"
   echo "steps:      $STEPS (keep-going=$KEEP)"
   echo "workers:    $WORKERS ($WORKERS_WHY)"
+  # Not part of the run mode: a stored baseline compares across hosts with different caps.
+  echo "lib-threads: ${LIB_ENV[*]:-none} ($LIB_WHY)"
   echo "test paths: $SELECTION"
 } >"$OUT/meta"
 

@@ -25,12 +25,23 @@ def read_pins(pins: Path = DEV / "gate_pins.txt") -> list[str]:
     return sorted(ln for ln in lines if ln)
 
 
+def _lib_thread_knobs() -> tuple[str, ...]:
+    spec = importlib.util.spec_from_file_location("_gate_workers", DEV / "_gate_workers.py")
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return tuple(mod.LIB_THREAD_KNOBS)
+
+
 def run(
     argv: list[str], cwd: Path, check: bool = False, **extra: str
 ) -> subprocess.CompletedProcess[str]:
     # Point the scripts at the interpreter running this test so nothing is installed.
     # One worker unless a test asks for more: `auto` would depend on the host running the tests.
-    env = dict(os.environ, DECOY_VENV=sys.prefix, GATES_WORKERS="1") | extra
+    # A gate that runs inside a capped parallel gate would inherit its thread caps, so strip them;
+    # a case that tests the caller-wins rule passes a knob back in through `extra`.
+    parent = {k: v for k, v in os.environ.items() if k not in _lib_thread_knobs()}
+    env = dict(parent, DECOY_VENV=sys.prefix, GATES_WORKERS="1") | extra
     env.pop("VIRTUAL_ENV", None)
     return subprocess.run(  # noqa: S603 -- argv is test literals plus resolved tool paths
         argv, cwd=cwd, env=env, capture_output=True, text=True, timeout=600, check=check
@@ -103,6 +114,12 @@ if "--collect-only" in argv:
     for i in range(int(os.environ.get("FAKE_COLLECT", "0"))):
         print(f"tests/_seeded/test_gone.py::test_{i}")
     sys.exit(0)
+env_log = os.environ.get("FAKE_ENV_LOG")
+if env_log:  # the thread caps this pass was started with (None when a knob is unset)
+    knobs = ("POLARS_MAX_THREADS", "RAYON_NUM_THREADS", "OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")
+    mark_arg = next((argv[i + 1] for i in reversed(range(len(argv) - 1)) if argv[i] == "-m"), "")
+    with open(env_log, "a") as fh:
+        fh.write(json.dumps({"serial": mark_arg.endswith(" and serial"), "env": {k: os.environ.get(k) for k in knobs}}) + "\n")
 xml = next(a.split("=", 1)[1] for a in argv if a.startswith("--junitxml="))
 order_log = os.environ.get("FAKE_ORDER_LOG")
 if order_log:  # what the suite would read as its collection order (parallel and serial pass alike)
