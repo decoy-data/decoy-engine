@@ -317,8 +317,7 @@ def _classify(exc: BaseException, phase: Phase, context: ReasonContext | None) -
         if code is not None and reasons.find(namespace, code) is not None:
             return _record((namespace, code), phase, context)
         # The family record wins for a code registered in both namespaces. On a miss, a registry
-        # symbol re-wrapped by another family (a plan check wrapping a config or provider
-        # refusal) keeps the namespace it was raised with.
+        # symbol re-wrapped by another family (a plan check wrapping a refusal) keeps its namespace.
         own = getattr(code, "namespace", None)
         if isinstance(code, ReasonCode) and reasons.find(str(own), code) is not None:
             return _record((str(own), str(code)), phase, context)
