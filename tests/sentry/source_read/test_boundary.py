@@ -85,6 +85,16 @@ SEEDS = {
     "reference passed as a keyword value": (
         "import pandas as pd\n\n\ndef f(run):\n    return run(reader=pd.read_parquet)\n"
     ),
+    "adapter read from a new module": (
+        "from decoy_engine.fileaccess.adapters import pandas as pandas_adapter\n\n\n"
+        "def f(h):\n    return pandas_adapter.read_parquet(h)\n"
+    ),
+    "adapter read imported by name": (
+        "from decoy_engine.fileaccess.adapters.pandas import read_csv\n\n\ndef f(h):\n    return read_csv(h)\n"
+    ),
+    "pandas name re-imported from a module that binds it": (
+        "from ._cloud_readers import pd\n\n\ndef f(b):\n    return pd.read_parquet(b)\n"
+    ),
     "other pandas reader": "import pandas as pd\n\n\ndef f(b):\n    return pd.read_feather(b)\n",
     "unbound to_pandas": "import pyarrow as pa\n\n\ndef f(t):\n    return pa.Table.to_pandas(t)\n",
     "to_pandas with a types mapper": "def f(t, m):\n    return t.to_pandas(types_mapper=m)\n",
@@ -104,10 +114,10 @@ SEEDS = {
 
 @pytest.mark.parametrize("name", sorted(SEEDS))
 def test_each_seed_turns_the_guard_red(tree: dict[str, str], name: str) -> None:
-    seeded = {**tree, "execution/_seed_scratch.py": SEEDS[name]}
-    found = problems(seeded)
+    where = "profile/_seed_scratch.py"
+    found = problems({**tree, where: SEEDS[name]})
     assert found, name
-    assert all(p.startswith("unlisted execution/_seed_scratch.py::") for p in found), found
+    assert all(p.startswith(f"unlisted {where}::") for p in found), found
 
 
 def test_seeds_raise_the_walk_count_by_one_each(tree: dict[str, str]) -> None:
@@ -132,10 +142,33 @@ def test_a_public_helper_import_is_not_a_hit(tree: dict[str, str]) -> None:
     )
 
 
-def test_a_name_that_only_looks_like_pandas_is_not_a_hit(tree: dict[str, str]) -> None:
-    """`pandas_adapter.read_csv` is the guarded file-access wrapper, not the pandas function."""
+def test_a_new_adapter_caller_is_red_and_keyed_by_reader(tree: dict[str, str]) -> None:
+    """`pandas_adapter.read_csv` is the guarded wrapper, but a caller outside the list is new."""
     text = "from decoy_engine.fileaccess.adapters import pandas as pandas_adapter\n\n\ndef f(h):\n    return pandas_adapter.read_csv(h)\n"
-    assert problems({**tree, "execution/_seed_scratch.py": text}) == []
+    assert problems({**tree, "execution/_seed_scratch.py": text}) == [
+        "unlisted execution/_seed_scratch.py::f::adapter_read:read_csv x1"
+    ]
+
+
+def test_a_two_step_pandas_reimport_is_red(tree: dict[str, str]) -> None:
+    """`pd` flows from `_cloud_readers` through a middle module; the read is still bare pandas."""
+    middle = "from ._cloud_readers import pd\n"
+    text = "from ._seed_middle import pd\n\n\ndef f(b):\n    return pd.read_parquet(b)\n"
+    seeded = {**tree, "profile/_seed_middle.py": middle, "profile/_seed_scratch.py": text}
+    assert problems(seeded) == ["unlisted profile/_seed_scratch.py::f::pandas_read:read_parquet x1"]
+
+
+def test_swapping_the_reader_at_an_allowed_site_is_red(tree: dict[str, str]) -> None:
+    """The CSV sample site may call `read_csv`; `read_parquet` there is a different key."""
+    path = "profile/_cloud_readers.py"
+    text = tree[path]
+    start = text.index("def _csv_sample_from_window")
+    at = text.index("pd.read_csv", start)
+    seeded = {**tree, path: text[:at] + "pd.read_parquet" + text[at + len("pd.read_csv") :]}
+    assert problems(seeded) == [
+        f"unlisted {path}::_csv_sample_from_window::pandas_read:read_parquet x1",
+        f"stale {path}::_csv_sample_from_window::pandas_read:read_csv",
+    ]
 
 
 def test_a_new_function_in_the_choke_point_module_is_red(tree: dict[str, str]) -> None:
@@ -168,7 +201,7 @@ def test_a_removed_allowlisted_site_is_stale(tree: dict[str, str]) -> None:
     text = tree[path].replace("pd.read_parquet", "None", 1)
     assert text != tree[path]
     assert problems({**tree, path: text}) == [
-        "stale fileaccess/adapters/pandas.py::read_parquet::pandas_read"
+        "stale fileaccess/adapters/pandas.py::read_parquet::pandas_read:read_parquet"
     ]
 
 
@@ -206,7 +239,7 @@ def test_restoring_read_parquet_in_a_cloud_to_frame_is_red(tree: dict[str, str],
         "    def to_frame(self) -> pd.DataFrame:\n        return pd.read_parquet(io.BytesIO(b''))\n"
     )
     seeded = {**tree, path: text[:at] + body + text[end:]}
-    assert problems(seeded) == [f"unlisted {path}::{cls}.to_frame::pandas_read x1"]
+    assert problems(seeded) == [f"unlisted {path}::{cls}.to_frame::pandas_read:read_parquet x1"]
 
 
 def test_every_routed_file_is_free_of_bare_reads(tree: dict[str, str]) -> None:

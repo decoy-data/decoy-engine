@@ -14,19 +14,19 @@
    "reason": "the choke point: finds the failing column, and drops the library text it raised",
    "max": 1
   },
-  "fileaccess/adapters/pandas.py::read_csv::pandas_read": {
+  "fileaccess/adapters/pandas.py::read_csv::pandas_read:read_csv": {
    "reason": "guard wrapper for a CSV text parse; no Arrow temporal conversion happens",
    "max": 1
   },
-  "fileaccess/adapters/pandas.py::read_csv_parser_errors::pandas_read": {
+  "fileaccess/adapters/pandas.py::read_csv_parser_errors::pandas_read:read_csv": {
    "reason": "guard wrapper for a CSV text parse; the caller replaces the parser error",
    "max": 1
   },
-  "fileaccess/adapters/pandas.py::read_parquet::pandas_read": {
+  "fileaccess/adapters/pandas.py::read_parquet::pandas_read:read_parquet": {
    "reason": "guard wrapper with no src caller; tests and the file-access registry use it",
    "max": 1
   },
-  "profile/_cloud_readers.py::_csv_sample_from_window::pandas_read": {
+  "profile/_cloud_readers.py::_csv_sample_from_window::pandas_read:read_csv": {
    "reason": "CSV bytes parsed as text with lexeme options; no Arrow temporal conversion",
    "max": 1
   },
@@ -36,6 +36,26 @@
   },
   "profile/arrow/_recovery.py::recover_temporal_profile::to_pandas": {
    "reason": "one-column probe after the bounded profile failed; the error text is dropped and only a memory failure is re-raised",
+   "max": 1
+  },
+  "profile/_cloud_readers.py::_read_csv_frame::adapter_read:read_csv": {
+   "reason": "cloud CSV text parse through the guarded adapter; no Arrow temporal conversion",
+   "max": 1
+  },
+  "profile/_csv_reader.py::_read_whole::adapter_read:read_csv": {
+   "reason": "local CSV text parse through the guarded adapter; no Arrow temporal conversion",
+   "max": 1
+  },
+  "profile/_csv_reader.py::_read_whole::adapter_read:read_csv_parser_errors": {
+   "reason": "local CSV text parse through the guarded adapter variant that replaces the parser error",
+   "max": 1
+  },
+  "profile/_csv_reader.py::_read_chunks::adapter_read:read_csv_chunks": {
+   "reason": "chunked CSV text parse through the guarded adapter; no Arrow temporal conversion",
+   "max": 1
+  },
+  "profile/_csv_reader.py::_read_chunks::adapter_read:read_csv_chunks_parser_errors": {
+   "reason": "chunked CSV text parse through the guarded adapter variant that replaces the parser error",
    "max": 1
   }
  }

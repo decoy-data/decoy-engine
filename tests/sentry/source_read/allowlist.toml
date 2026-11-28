@@ -1,6 +1,6 @@
 # Source-read boundary exceptions: one row per (file, function, kind) that main already has.
 # `count` is the exact number of hits; it may go down and never up (the ratchet checks the baseline).
-# A new bare `to_pandas` or `pandas.read_*` goes through `internal/pandas_compat.py` instead.
+# A new bare `to_pandas`, `pandas.read_*` or pandas-adapter `read_*` goes through `internal/pandas_compat.py` instead.
 
 [[allow]]
 file = "internal/pandas_compat.py"
@@ -26,28 +26,28 @@ reason = "the choke point: finds the failing column, and drops the library text 
 [[allow]]
 file = "fileaccess/adapters/pandas.py"
 scope = "read_csv"
-kind = "pandas_read"
+kind = "pandas_read:read_csv"
 count = 1
 reason = "guard wrapper for a CSV text parse; no Arrow temporal conversion happens"
 
 [[allow]]
 file = "fileaccess/adapters/pandas.py"
 scope = "read_csv_parser_errors"
-kind = "pandas_read"
+kind = "pandas_read:read_csv"
 count = 1
 reason = "guard wrapper for a CSV text parse; the caller replaces the parser error"
 
 [[allow]]
 file = "fileaccess/adapters/pandas.py"
 scope = "read_parquet"
-kind = "pandas_read"
+kind = "pandas_read:read_parquet"
 count = 1
 reason = "guard wrapper with no src caller; tests and the file-access registry use it"
 
 [[allow]]
 file = "profile/_cloud_readers.py"
 scope = "_csv_sample_from_window"
-kind = "pandas_read"
+kind = "pandas_read:read_csv"
 count = 1
 reason = "CSV bytes parsed as text with lexeme options; no Arrow temporal conversion"
 
@@ -64,3 +64,38 @@ scope = "recover_temporal_profile"
 kind = "to_pandas"
 count = 1
 reason = "one-column probe after the bounded profile failed; the error text is dropped and only a memory failure is re-raised"
+
+[[allow]]
+file = "profile/_cloud_readers.py"
+scope = "_read_csv_frame"
+kind = "adapter_read:read_csv"
+count = 1
+reason = "cloud CSV text parse through the guarded adapter; no Arrow temporal conversion"
+
+[[allow]]
+file = "profile/_csv_reader.py"
+scope = "_read_whole"
+kind = "adapter_read:read_csv"
+count = 1
+reason = "local CSV text parse through the guarded adapter; no Arrow temporal conversion"
+
+[[allow]]
+file = "profile/_csv_reader.py"
+scope = "_read_whole"
+kind = "adapter_read:read_csv_parser_errors"
+count = 1
+reason = "local CSV text parse through the guarded adapter variant that replaces the parser error"
+
+[[allow]]
+file = "profile/_csv_reader.py"
+scope = "_read_chunks"
+kind = "adapter_read:read_csv_chunks"
+count = 1
+reason = "chunked CSV text parse through the guarded adapter; no Arrow temporal conversion"
+
+[[allow]]
+file = "profile/_csv_reader.py"
+scope = "_read_chunks"
+kind = "adapter_read:read_csv_chunks_parser_errors"
+count = 1
+reason = "chunked CSV text parse through the guarded adapter variant that replaces the parser error"

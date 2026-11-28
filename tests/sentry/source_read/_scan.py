@@ -4,12 +4,18 @@ Arrow to pandas conversion has one owner, `internal/pandas_compat.py`. Its funct
 pandas cannot hold into a coded error. A bare `to_pandas` or `pandas.read_*` elsewhere skips that
 and lets pandas and Arrow raise an error whose text quotes the cell.
 
-Three shapes are hits. Each hit is keyed by (file, enclosing function, kind):
+Four shapes are hits. Each hit is keyed by (file, enclosing function, kind):
 
 - `to_pandas`: any attribute named `to_pandas`, called or only referenced (`pa.Table.to_pandas(t)`,
   `t.to_pandas(types_mapper=m)`, a bound method passed as an argument).
-- `pandas_read`: an attribute `read_*` whose chain starts at a name bound to the `pandas` package
-  (`import pandas as p`, `from pandas import io`), or a `from pandas... import read_*`.
+- `pandas_read:<reader>`: an attribute `read_*` whose chain starts at a name bound to the `pandas`
+  package (`import pandas as p`, `from pandas import io`), or a `from pandas... import read_*`. A
+  name taken from another decoy_engine module that binds it to pandas counts too
+  (`from ._cloud_readers import pd`), followed through any chain of such imports. The reader name is
+  in the kind, so swapping `read_csv` for `read_parquet` at an allowed site is a new key.
+- `adapter_read:<reader>`: an attribute `read_*` of the guarded pandas adapter
+  (`fileaccess/adapters/pandas.py`), or a `from` import of one. The adapter wraps pandas, so a new
+  caller is a new route to a bare read and needs a listed reason.
 - `private_import`: a name that starts with an underscore, taken from the choke point module by
   `from ... import _x` (relative or absolute) or by attribute on an alias of the module.
 
@@ -30,6 +36,7 @@ ROOT = Path(__file__).resolve().parents[3]
 SRC = ROOT / "src" / "decoy_engine"
 CHOKE_POINT = "internal/pandas_compat.py"
 CHOKE_MODULE = "decoy_engine.internal.pandas_compat"
+ADAPTER_MODULE = "decoy_engine.fileaccess.adapters.pandas"
 
 Key = tuple[str, str, str]  # (file below src/decoy_engine, enclosing function, kind)
 
@@ -52,9 +59,13 @@ def _module_name(rel: str) -> tuple[str, bool]:
 class _Bindings:
     """Local names bound to the pandas package and to the choke point module, from every import."""
 
-    def __init__(self, rel: str, tree: ast.Module) -> None:
+    def __init__(
+        self, rel: str, tree: ast.Module, exported: Mapping[str, set[str]] | None = None
+    ) -> None:
         self.pandas: set[str] = set()
         self.choke: set[str] = set()
+        self.adapter: set[str] = set()
+        self.exported = exported or {}
         mod, is_pkg = _module_name(rel)
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
@@ -66,18 +77,24 @@ class _Bindings:
                 base = resolve_from(mod, is_pkg, node)
                 for a in node.names:
                     self._bind(a.asname or a.name, f"{base}.{a.name}")
+                    if a.name in self.exported.get(base, ()):
+                        self.pandas.add(a.asname or a.name)
 
     def _bind(self, local: str, target: str) -> None:
         if target == "pandas" or target.startswith("pandas."):
             self.pandas.add(local)
+        if target == ADAPTER_MODULE:
+            self.adapter.add(local)
         if target == CHOKE_MODULE:
             self.choke.add(local)
 
 
 class _Walker(ast.NodeVisitor):
-    def __init__(self, rel: str, tree: ast.Module) -> None:
+    def __init__(
+        self, rel: str, tree: ast.Module, exported: Mapping[str, set[str]] | None = None
+    ) -> None:
         self.rel = rel
-        self.bind = _Bindings(rel, tree)
+        self.bind = _Bindings(rel, tree, exported)
         self.mod, self.is_pkg = _module_name(rel)
         self.stack: list[str] = []
         self.hits: list[tuple[int, Key]] = []
@@ -100,7 +117,9 @@ class _Walker(ast.NodeVisitor):
         if node.attr == "to_pandas":
             self._hit(node, "to_pandas")
         elif chain and node.attr.startswith("read_") and chain[0] in self.bind.pandas:
-            self._hit(node, "pandas_read")
+            self._hit(node, f"pandas_read:{node.attr}")
+        elif chain and node.attr.startswith("read_") and chain[0] in self.bind.adapter:
+            self._hit(node, f"adapter_read:{node.attr}")
         elif (
             chain
             and node.attr.startswith("_")
@@ -114,17 +133,35 @@ class _Walker(ast.NodeVisitor):
         base = resolve_from(self.mod, self.is_pkg, node)
         for a in node.names:
             if (base == "pandas" or base.startswith("pandas.")) and a.name.startswith("read_"):
-                self._hit(node, "pandas_read")
+                self._hit(node, f"pandas_read:{a.name}")
+            if base == ADAPTER_MODULE and a.name.startswith("read_"):
+                self._hit(node, f"adapter_read:{a.name}")
             if base == CHOKE_MODULE and a.name.startswith("_") and self.rel != CHOKE_POINT:
                 self._hit(node, "private_import")
+
+
+def _pandas_exports(trees: Mapping[str, ast.Module]) -> dict[str, set[str]]:
+    """Module name to the names it binds to pandas, with names re-imported from such modules.
+
+    Repeats until no module gains a name, so a chain of re-imports resolves."""
+    exported: dict[str, set[str]] = {}
+    while True:
+        grown = {
+            _module_name(rel)[0]: _Bindings(rel, tree, exported).pandas
+            for rel, tree in trees.items()
+        }
+        if grown == exported:
+            return exported
+        exported = grown
 
 
 def hits(sources: Mapping[str, str]) -> list[tuple[int, Key]]:
     """Every hit as (line, key), for `{path below src/decoy_engine: source text}`."""
     out: list[tuple[int, Key]] = []
-    for rel in sorted(sources):
-        tree = ast.parse(sources[rel], filename=rel)
-        walker = _Walker(rel, tree)
+    trees = {rel: ast.parse(sources[rel], filename=rel) for rel in sorted(sources)}
+    exported = _pandas_exports(trees)
+    for rel, tree in trees.items():
+        walker = _Walker(rel, tree, exported)
         walker.visit(tree)
         out += walker.hits
     return out
