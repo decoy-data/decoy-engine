@@ -68,6 +68,17 @@ if TYPE_CHECKING:
     from decoy_engine.reasons import ReasonCode
 
 
+def is_whole_table_sink(sink: object) -> bool:
+    """True if `sink` has callable `write`, `commit` and `abort`.
+
+    The one decision for a transactional writer on a whole-table call: sequential execution and
+    resident delivery both ask it, so a callable that lacks any of the three (or carries them as
+    non-callable attributes) is a plain callable on both routes and receives every table through
+    the call. `write_batches` is not part of it: only the out-of-core runner calls it.
+    """
+    return all(callable(getattr(sink, name, None)) for name in ("write", "commit", "abort"))
+
+
 # NOTE: isinstance(obj, TransactionalSink) matches the four members by name only (runtime
 # Protocol), so a pre-SC1 write/commit/abort-only sink does not match; see
 # `_sequential.run_sequential`'s dispatch comment. Both shipped implementations have all four.

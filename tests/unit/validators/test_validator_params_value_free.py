@@ -155,3 +155,22 @@ def test_a_non_numeric_string_parameter_is_refused_without_its_text() -> None:
     with pytest.raises(ParamError) as caught:
         numeric_param({"min_rows": URL}, "min_rows", kind=int, default=1, validator="leak_check")
     _assert_value_free(caught.value)
+
+
+@pytest.mark.parametrize("value", [10**309, str(10**309)])
+def test_an_integer_beyond_float_range_is_still_a_valid_threshold(value: Any) -> None:
+    from decoy_engine.validators._params import numeric_param
+
+    assert (
+        numeric_param({"min_rows": value}, "min_rows", kind=int, default=1, validator="leak_check")
+        == 10**309
+    )
+    ValidationSession({"validators": [{"name": "leak_check", "params": {"min_rows": value}}]})
+
+
+@pytest.mark.parametrize("value", ["NaN", "inf", "-inf", float("nan"), float("inf")])
+def test_a_non_finite_float_parameter_is_still_refused(value: Any) -> None:
+    from decoy_engine.validators._params import ParamError, numeric_param
+
+    with pytest.raises(ParamError):
+        numeric_param({"x": value}, "x", kind=float, default=0.0, validator="leak_check")

@@ -126,15 +126,16 @@ def numeric_param(
         except ValueError:
             pass
         # "NaN" and "inf" parse as floats, and every comparison against NaN is false, so a
-        # non-finite threshold would switch its check off without a word.
-        if parsed is None or not math.isfinite(parsed):
+        # non-finite threshold would switch its check off without a word. An int is always
+        # finite, and `isfinite` would force a huge one through float and overflow.
+        if parsed is None or (kind is float and not math.isfinite(parsed)):
             raise _param_error(_Refused(validator, name, why), None)
         return parsed
     accepted = (int, float) if kind is float else (int,)
     if isinstance(value, bool) or not isinstance(value, accepted):
         raise _param_error(_Refused(validator, name, why), None)
     number = kind(value)
-    if not math.isfinite(number):
+    if kind is float and not math.isfinite(number):
         raise _param_error(_Refused(validator, name, why), None)
     return number
 

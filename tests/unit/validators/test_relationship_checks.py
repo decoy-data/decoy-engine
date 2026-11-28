@@ -13,6 +13,7 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine.validators import validate
+from decoy_engine.validators._relationship_checks import validate_reconciliation_holds
 
 
 def _rel(
@@ -305,3 +306,24 @@ class TestReconciliationHolds:
         }
         with pytest.raises(ValueError, match="reconciliation_holds"):
             validate(outputs, config)
+
+
+def test_a_missing_edge_error_shows_a_credential_bearing_parent_table_as_a_placeholder() -> None:
+    url = "https://user:hunter2-credential@host.example/path"
+    entry = {
+        "name": "reconciliation_holds",
+        "params": {
+            "parent_table": url,
+            "child_table": "c",
+            "parent_column": "amt",
+            "child_column": "amt",
+        },
+    }
+    config: dict[str, Any] = {"relationships": []}
+    with pytest.raises(ValueError) as caught:
+        validate_reconciliation_holds({}, entry, config)
+    assert str(caught.value) == (
+        "reconciliation_holds: found 0 relationship edge(s) linking "
+        "parent <name> -> child c (expected exactly 1). "
+        "Declare exactly one relationships: entry for this pair."
+    )

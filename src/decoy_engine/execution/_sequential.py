@@ -156,7 +156,6 @@ from decoy_engine.execution._output_projection import (
     enforce_output_projection,
 )
 from decoy_engine.execution._publication_observer import (
-    has_whole_table_contract,
     observed_abort,
     observed_commit,
     report_partial_publication,
@@ -174,6 +173,7 @@ from decoy_engine.execution._sequential_order import table_topo_order
 from decoy_engine.execution._transactional_sink import (
     TransactionalSink,
     _CallableSinkAdapter,
+    is_whole_table_sink,
 )
 from decoy_engine.execution.pipeline._source_types import table_from_pandas_keeping_source_types
 from decoy_engine.execution.pipeline.post_scan import note_quarantined, publish_after_gate
@@ -347,10 +347,8 @@ def run_sequential(
     collector = TimingCollector()
 
     # Resolve which sink protocol to use once, before the loop.
-    # isinstance with a runtime_checkable Protocol checks for write/write_batches/
-    # commit/abort; has_whole_table_contract additionally admits a
-    # write/commit/abort-only sink, which this call site never needs write_batches
-    # from (see the helper's docstring).
+    # is_whole_table_sink checks callable write/commit/abort; this call site never needs
+    # write_batches (see the helper's docstring).
     _tsink: TransactionalSink | None
     # False for a plain Callable sink even though it gets wrapped in
     # _CallableSinkAdapter below (making `_tsink` non-None): that adapter's
@@ -359,9 +357,7 @@ def run_sequential(
     # must not be taken for it -- a callable sink with a special
     # non-directory quarantine path (e.g. /dev/null) would otherwise crash
     # attempting to stage a temp file there.
-    _is_genuine_transactional_sink = isinstance(
-        sink, TransactionalSink
-    ) or has_whole_table_contract(sink)
+    _is_genuine_transactional_sink = is_whole_table_sink(sink)
     if _is_genuine_transactional_sink:
         _tsink = sink  # type: ignore[assignment]
     elif sink is not None:

@@ -14,7 +14,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from decoy_engine.execution import run_pipeline
-from decoy_engine.execution._publication_observer import has_whole_table_contract
+from decoy_engine.execution._transactional_sink import is_whole_table_sink
 from tests._declared_schema import declare_rest
 from tests.acceptance._f06_support import column, text_table
 
@@ -33,7 +33,7 @@ class _WriteOnlyCallable:
 
 
 def test_write_only_callable_is_not_a_whole_table_sink() -> None:
-    assert not has_whole_table_contract(_WriteOnlyCallable())
+    assert not is_whole_table_sink(_WriteOnlyCallable())
 
 
 def _two_table_job(tmp_path: Path) -> tuple[dict[str, Any], dict[str, pa.Table]]:
@@ -74,6 +74,36 @@ def test_a_write_only_callable_receives_every_table_on_both_routes(
 ) -> None:
     cfg, tables = _two_table_job(tmp_path)
     sink = _WriteOnlyCallable()
+    run_pipeline(
+        cfg,
+        tables,
+        engine_version="probe",
+        sink=sink,  # type: ignore[arg-type]
+        execution_mode=mode,  # type: ignore[arg-type]
+    )
+    assert sorted(sink.received) == ["child", "parent"]
+
+
+class _NonCallableCommit(_WriteOnlyCallable):
+    """Callable whose commit and abort are attributes, not methods."""
+
+    commit = False
+    abort = False
+
+    def write(self, table: str, data: pa.Table) -> None:  # pragma: no cover - must not be used
+        raise AssertionError("a callable without callable commit/abort is a plain callable")
+
+
+def test_non_callable_commit_and_abort_do_not_make_a_whole_table_sink() -> None:
+    assert not is_whole_table_sink(_NonCallableCommit())
+
+
+@pytest.mark.parametrize("mode", ["full_frame", "sequential"])
+def test_commit_false_callable_receives_every_table_on_both_routes(
+    tmp_path: Path, mode: str
+) -> None:
+    cfg, tables = _two_table_job(tmp_path)
+    sink = _NonCallableCommit()
     run_pipeline(
         cfg,
         tables,

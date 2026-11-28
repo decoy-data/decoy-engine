@@ -30,6 +30,7 @@ from typing import Any
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._config_text import Name
 from decoy_engine.validators._dates import OneFormatDates, require_columns
 from decoy_engine.validators._fk_validators import (
     _child_fk_values,
@@ -69,7 +70,8 @@ def _edge_for(
     if len(matches) != 1:
         raise ValueError(
             f"{validator_name}: found {len(matches)} relationship edge(s) linking "
-            f"parent {parent_table!r} -> child {child_table!r} (expected exactly 1). "
+            f"parent {Name(parent_table).shown()} -> child {Name(child_table).shown()} "
+            "(expected exactly 1). "
             "Declare exactly one relationships: entry for this pair."
         )
     return matches[0]
@@ -347,7 +349,7 @@ class ReconciliationFold:
     The child sums and the parent rows are kept until both tables are done, then compared, so
     the verdict does not depend on which table came first. One finding per parent table;
     `failing_row_indices` are the PARENT rows whose reconciliation failed. `detail` carries the
-    worst absolute delta observed.
+    failing-row count and the op and tolerance, never a cell value or a delta.
 
     Raises:
         ValueError: Missing params, unknown `op`, or zero/multiple matching relationship edges
