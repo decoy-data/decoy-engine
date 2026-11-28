@@ -35,14 +35,17 @@ ships the real binding).
 
 from __future__ import annotations
 
-from decoy_engine.config._delivery import DeliveryConfig
+from decoy_engine.config._delivery import DeliveryConfig, refuse_unreleased_delivery
 from decoy_engine.config._errors import PipelineConfigError
 from decoy_engine.config._fixed_width import FixedWidthColumn, FixedWidthLayout
 from decoy_engine.config._generate_option_catalog import (
     GenerateTypeOptions,
     generate_option_catalog,
 )
-from decoy_engine.config._generate_options import refuse_unlisted_generate_families
+from decoy_engine.config._generate_options import (
+    refuse_unlisted_generate_families,
+    same_batch_option,
+)
 from decoy_engine.config._generate_relational import (
     GenerateInputRef,
     aggregate_problems,
@@ -86,7 +89,7 @@ from decoy_engine.config._parse import (
     parse_relationship_config,
     pre_scan_hash_input,
 )
-from decoy_engine.config._pipeline import PipelineConfig
+from decoy_engine.config._pipeline import CONFIG_ROOT_KEYS, PipelineConfig
 from decoy_engine.config._post_scan import (
     NO_SINK_KIND,
     Dismissal,
@@ -155,6 +158,7 @@ from decoy_engine.config._transforms import (
 )
 
 __all__ = [
+    "CONFIG_ROOT_KEYS",
     "DERIVED_ORIGIN",
     "FILE_SOURCE_PATH_FIELDS",
     "NAMESPACE_PLACEHOLDER_PREFIX",
@@ -245,7 +249,9 @@ __all__ = [
     "refuse_fixed_width_output_types",
     "refuse_namespace_placeholder",
     "refuse_unlisted_generate_families",
+    "refuse_unreleased_delivery",
     "relationship_shape_error",
+    "same_batch_option",
     "self_reference_problems",
     "value_key",
 ]

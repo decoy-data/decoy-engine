@@ -24,9 +24,11 @@ import re
 from typing import Any
 
 from decoy_engine import reasons
+from decoy_engine._config_text import Problem, at_generate_column, config_position, config_refusal
+from decoy_engine._error_base import raise_bare
 from decoy_engine.config import relationship_shape_error
 from decoy_engine.generation.pool import unique_capacity_ok
-from decoy_engine.plan._errors import PlanCompileError
+from decoy_engine.plan._errors import PlanCompileError, refusal_error
 from decoy_engine.plan._pool_size import resolve_pool_size
 from decoy_engine.profile._types import Profile
 
@@ -335,7 +337,7 @@ def check_statistical_columns(
     """
     from decoy_engine.generation.statistical import check_degenerate, load_spec, spec_to_dict
     from decoy_engine.generation.statistical._spec import StatisticalSpecError
-    from decoy_engine.plan._generation import resolve_pinned_snapshot
+    from decoy_engine.plan._generation import resolve_pinned_snapshot, statistical_refusal
 
     pinned = pinned or {}
     column_specs: list[tuple[str, str, str, dict[str, Any]]] = []
@@ -350,24 +352,30 @@ def check_statistical_columns(
             col_name = col_entry.get("name", "?")
             col_type = col_entry.get("type")
             if col_type != "statistical" and "high_cardinality" in col_entry:
-                raise PlanCompileError(
-                    code=reasons.plan.STATISTICAL_HIGH_CARDINALITY_WRONG_TYPE,
-                    path=f"tables.{table_name}.generate_columns.{col_name}.high_cardinality",
-                    message=(
-                        f"generate column {col_name!r}: high_cardinality is only valid "
-                        f"for `type: statistical` columns (got type {col_type!r})."
-                    ),
+                with at_generate_column(table_name, col_name):
+                    refusal = config_refusal(
+                        config_position("high_cardinality"),
+                        Problem.NOT_ALLOWED,
+                        hint="Only statistical columns may set high_cardinality",
+                    )
+                raise_bare(
+                    refusal_error(reasons.plan.STATISTICAL_HIGH_CARDINALITY_WRONG_TYPE, refusal)
                 )
             if col_type == "statistical":
                 snapshot_file = col_entry.get("snapshot_file")
                 if not snapshot_file:
-                    raise PlanCompileError(
-                        code=reasons.plan.STATISTICAL_SNAPSHOT_FILE_REQUIRED,
-                        path=f"tables.{table_name}.generate_columns.{col_name}",
-                        message=f"statistical column {col_name!r} requires `snapshot_file`.",
+                    with at_generate_column(table_name, col_name):
+                        refusal = config_refusal(
+                            config_position("snapshot_file"),
+                            Problem.MISSING,
+                            hint="A statistical column requires snapshot_file",
+                        )
+                    raise_bare(
+                        refusal_error(reasons.plan.STATISTICAL_SNAPSHOT_FILE_REQUIRED, refusal)
                     )
                 snapshot_file = str(snapshot_file)
                 read = pinned.get(snapshot_file)
+                failure: PlanCompileError | None = None
                 try:
                     snap = resolve_pinned_snapshot(snapshot_file, pinned, failures)
                     dp_verified = (table_name, col_name) in dp_verified_columns
@@ -383,11 +391,10 @@ def check_statistical_columns(
                     )
                     check_degenerate(spec)
                 except StatisticalSpecError as exc:
-                    raise PlanCompileError(
-                        code=exc.code,
-                        path=f"tables.{table_name}.generate_columns.{col_name}",
-                        message=exc.message,
-                    ) from exc
+                    refusal = statistical_refusal(exc.code, snapshot_file, table_name, col_name)
+                    failure = refusal_error(exc.code, refusal)
+                if failure is not None:
+                    raise_bare(failure)
                 # condition_on ordering is checked by plan/checks/_generate_columns.py.
                 column_specs.append((table_name, col_name, snapshot_file, spec_to_dict(spec)))
     return column_specs
@@ -452,116 +459,6 @@ def check_text_mask_ner_available(config: dict[str, Any]) -> None:
     fail mode (dead at run without this check).
     """
     _check_ner_available_for_strategy(config, "text_mask")
-
-
-def check_fpe_checksum_scheme(config: dict[str, Any]) -> None:
-    """Reject FPE columns whose ``checksum`` param is unknown, unsupported, or charset-incompatible.
-
-    Compile-check ownership table row #15 (SP-04 / P5.INFRA.1 remediation).
-
-    Three failure modes caught here:
-
-    1. Unknown scheme (typo, e.g. ``checksum: ibna``): Decoy forbids silent
-       misconfiguration passthrough.  Any value not in
-       ``checksums._KNOWN_SCHEMES`` raises with code
-       ``fpe_checksum_unknown_scheme``.
-
-    2. IBAN (``checksum: iban``): per-country BBAN structure enforced by
-       ``stdnum.iban.validate`` cannot be satisfied by a format-preservation
-       permutation.  Raises with code ``fpe_checksum_iban_unsupported``.
-       IBAN columns may still use ``checksums.validate('iban', ...)`` for
-       validation-only use cases; only the FPE mode is rejected here.
-
-    3. Charset incompatible with scheme (e.g. ``checksum: vin`` with a
-       digits-only charset): a charset that cannot represent the scheme's
-       required alphabet causes values to pass through unmasked at runtime.
-       With ``preserve_separators=True`` (the default), missing characters are
-       treated as separators; the extracted body falls below the scheme's L1
-       min-length guard and the value is returned verbatim.  Raises with code
-       ``fpe_checksum_charset_incompatible``.  A charset that is a strict
-       superset of the required alphabet is accepted: the runtime already
-       constrains the permutation to the scheme's own alphabet.
-
-    Config-only (no profile, no source data): safe to run in --no-profile
-    mode and in ``run_config_only_checks``.
-    """
-    from decoy_engine.checksums import _KNOWN_SCHEMES, _SCHEME_REQUIRED_CHARSET
-    from decoy_engine.transforms.fpe import _CHARSETS as _FPE_CHARSETS
-
-    _FPE_UNSUPPORTED_SCHEMES = frozenset({"iban"})
-
-    tables = config.get("tables", []) if isinstance(config.get("tables"), list) else []
-    for table_entry in tables:
-        if not isinstance(table_entry, dict):
-            continue
-        table_name = table_entry.get("name", "?")
-        for col_entry in table_entry.get("columns", []) or []:
-            if not isinstance(col_entry, dict):
-                continue
-            if col_entry.get("strategy") != "fpe":
-                continue
-            provider_config = col_entry.get("provider_config") or {}
-            checksum = (
-                provider_config.get("checksum") if isinstance(provider_config, dict) else None
-            )
-            if not checksum:
-                continue
-            col_name = col_entry.get("name", "?")
-            if checksum not in _KNOWN_SCHEMES:
-                raise PlanCompileError(
-                    code=reasons.plan.FPE_CHECKSUM_UNKNOWN_SCHEME,
-                    path=f"tables.{table_name}.columns.{col_name}.provider_config.checksum",
-                    message=(
-                        f"column {col_name!r} in table {table_name!r} uses "
-                        f"strategy fpe with unknown checksum scheme {checksum!r}. "
-                        f"Known schemes: {sorted(_KNOWN_SCHEMES)}. "
-                        "Check for typos; valid fpe checksum schemes are "
-                        "luhn, npi, vin, isbn13, ean13, gtin "
-                        "(iban is not supported for FPE mode)."
-                    ),
-                )
-            if checksum in _FPE_UNSUPPORTED_SCHEMES:
-                raise PlanCompileError(
-                    code=reasons.plan.FPE_CHECKSUM_IBAN_UNSUPPORTED,
-                    path=f"tables.{table_name}.columns.{col_name}.provider_config.checksum",
-                    message=(
-                        f"column {col_name!r} in table {table_name!r} uses "
-                        "strategy fpe with checksum='iban'. FPE checksum mode "
-                        "does not support 'iban': per-country BBAN structure "
-                        "(enforced by stdnum.iban.validate) cannot be satisfied "
-                        "by a format-preservation permutation. "
-                        "Use validate-only or a different strategy for IBAN columns."
-                    ),
-                )
-            # Charset-vs-scheme compatibility: a charset missing characters
-            # required by the scheme causes values to pass through unmasked
-            # (silent no-op).  Fail closed at compile.
-            charset_spec = (
-                provider_config.get("charset", "digits")
-                if isinstance(provider_config, dict)
-                else "digits"
-            )
-            charset_str = _FPE_CHARSETS.get(str(charset_spec), str(charset_spec))
-            charset_set = frozenset(charset_str)
-            required = _SCHEME_REQUIRED_CHARSET.get(checksum)
-            if required is not None:
-                missing = required - charset_set
-                if missing:
-                    raise PlanCompileError(
-                        code=reasons.plan.FPE_CHECKSUM_CHARSET_INCOMPATIBLE,
-                        path=(f"tables.{table_name}.columns.{col_name}.provider_config.charset"),
-                        message=(
-                            f"column {col_name!r} in table {table_name!r} uses "
-                            f"strategy fpe with checksum={checksum!r} but the "
-                            f"configured charset {charset_spec!r} is missing "
-                            f"characters required by the {checksum!r} scheme: "
-                            f"{sorted(missing)!r}. A charset that cannot represent "
-                            "the scheme alphabet causes source values to pass through "
-                            "unmasked (silent no-op). Use a charset that is a superset "
-                            "of the scheme alphabet (e.g. 'ALPHANUM' for vin, "
-                            "'digits' for luhn/npi/ean13/isbn13/gtin)."
-                        ),
-                    )
 
 
 def check_derived_column_refs(config: dict[str, Any]) -> None:
