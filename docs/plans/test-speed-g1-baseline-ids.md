@@ -265,7 +265,7 @@ cases: one added step path makes the derived set grow, one removed row makes it 
      and each `-serial` file. This run gives the reason list of record.
    - **GCP (decoy-test-6):** no extra run. The slice's own mandatory T3 (item 3) is pinned to
      decoy-test-6, and the builder runs `_gates_skips.py` over its step junits.
-   - **Mac:** one plain `pytest --junitxml` over the Mac-eligible paths (the tree minus the paths in
+   - **Mac:** one plain `pytest -o junit_family=xunit1 --junitxml` (xunit1 keeps the `file` attribute the audit matches on) over the Mac-eligible paths (the tree minus the paths in
      `~/.config/decoy/linux-only-paths`), then `_gates_skips.py` over that junit.
 
    Every reason found that is not under a cover or pending path gets a `[[skip]]` row. Merge only
