@@ -219,6 +219,10 @@ def test_long_string_constant_keeps_the_list_path_ahead_of_the_mask() -> None:
     # The mask wrapper follows the inner stream, so a masked long constant stays on lists too.
     masked = cs.NullMaskedStream(ConstantStream(col("x" * (limit + 1))), _ctx(col("x")), 1.0)
     assert cs.supports_array(masked) is False
+    # A masked constant at the width limit stays on lists too: 1 KiB x 2,097,152 rows passes 2 GiB.
+    short_masked = {**col("x" * limit), "null_probability": 1.0}
+    assert cs.supports_array(ConstantStream(short_masked)) is False
+    assert cs.supports_array(ConstantStream({**col("US"), "null_probability": 0.25})) is False
     # 32 KiB x 65,536 rows x p=1 is 65,536 nulls from references, with no repeated bytes.
     huge = ConstantStream(col("x" * 32768))
     got = cs.NullMaskedStream(huge, _ctx(col("x")), 1.0).next_batch(0, 65536)
