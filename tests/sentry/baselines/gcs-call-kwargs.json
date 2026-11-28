@@ -120,9 +120,6 @@
       "reason": "MatchPath.update on a parsed document",
       "moved_from": "decoy_engine/execution/_strategies/_nested.py::NestedStrategyHandler.run::update::0"
     },
-    "decoy_engine/execution/_transactional_sink.py::ParquetTransactionalSink._cleanup_staging::exists::0": {
-      "reason": "pathlib Path.exists on a local path"
-    },
     "decoy_engine/execution/_transforms.py::_structured_references::update::0": {
       "reason": "set.update on a local set of names"
     },
