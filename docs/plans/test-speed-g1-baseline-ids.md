@@ -1,7 +1,7 @@
 # TEST-SPEED: every companion-gated test has a runner (G1), and the baseline diff reads test ids
 
 Status: plan
-Date: 2026-11-28
+Date: 2026-11-28 (rev 2: Dennis round 1, 7 HIGH fixed, 3 V2-LOG notes taken)
 Author: Opus planner
 Roadmap row: TEST-SPEED (slices `TEST-SPEED--G1-rule`, `TEST-SPEED--baseline-ids`, and the held
 slice `TEST-SPEED--G1-cover`)
@@ -94,7 +94,12 @@ CLI repo, and pre-merge companion runs of `tests/physical` (V2 list).
      gap. Slice 3 removes them.
 2. **Coverage now, at no measurable cost:** `core-companion-present` gains one step that runs the 4
    non-physical gap files by name (20 tests, existing job, expected well under a minute). They go
-   in as `[[cover]]` rows, so none of them is pending.
+   in as `[[cover]]` rows, so none of them is pending. The output metadata canary step
+   (`native-companion.yml` line 393) drops `-k auto_chunk_native` and names the node id
+   `'tests/security/test_output_metadata_canary.py::test_route_is_clean[auto_chunk_native]'`
+   instead (quoted for the shell). It selects the same one case, still under
+   `pytest_must_not_skip.py`, and becomes a node-id `[[cover]]` row. Without this the cell is a
+   companion skip with no cover row, because C1 gives a `-k` step no coverage.
 3. **Static sentry**, new helper `tests/sentry/tooling/_companion_runs.py` and test
    `tests/sentry/tooling/test_companion_runs.py`. It reuses `_ci_lanes.load`, `job_events`,
    `_pytest_args` and the shared `commands` tokenizer. It does not copy them. Rules:
@@ -111,6 +116,8 @@ CLI repo, and pre-merge companion runs of `tests/physical` (V2 list).
      the test listing the 17 files of this plan. Growing it means editing that constant, which a
      reviewer sees.
    - **C5** Every `[[skip]] runner` is `never: <text>` or names a `workflow:job` that exists.
+   - **C6** No `[[skip]] runner` names a job that uses `companion-env`. A companion skip must be
+     covered by path, never waved through as a listed reason.
 4. **Runtime audit**, new stdlib module `scripts/dev/_gates_skips.py`. One public function,
    `unrun_skips(roots, registry) -> SkipAudit` (findings, pending hits). For every `testcase`
    with a `<skipped>` child whose `type` is not `pytest.xfail`:
@@ -126,44 +133,124 @@ CLI repo, and pre-merge companion runs of `tests/physical` (V2 list).
    - The registry is read with `tomllib`, or `tomli` on Python 3.10 (the gate venv has it through
      the dev extra). If neither imports, the module raises and the reporter exits non-zero, so the
      gate fails with no EVIDENCE (exit 3). It never passes silently.
-5. **Wiring:** `_gates_report.main` calls the audit once over the branch junits of every pytest
-   step (`tests`, `sentry`, `licenses`, `layers`; `_xmls` already returns the serial file too),
-   prints `-- UNRUN SKIPS --` (findings, then `pending: <n> cases in <m> files`), and writes the
-   findings to `$OUT/unrun-skips`. `gates.sh` adds one line after the EVIDENCE checks and before
-   the mode branches: a non-empty `$OUT/unrun-skips` exits 1 with
+5. **Opt-in by flag, so other callers of the reporter are unaffected:** `_gates_report.py` runs
+   the audit only when it is given `--skip-audit FILE`. `gates.sh` always passes
+   `--skip-audit "$ROOT/ci/companion-runs.toml"`. A missing or bad file at that path still raises
+   (exit 3, item 4). A caller with no flag skips the audit. The one such caller today is
+   `~/bin/decoy-vm-t3-promote`, which runs the reporter from `~/decoy/gates-main-py/` with no repo
+   checkout to read a registry from, only to write a baseline.
+6. **Wiring:** with the flag, `_gates_report.main` calls the audit once over the branch junits of
+   every pytest step (`tests`, `sentry`, `licenses`, `layers`; `_xmls` already returns each
+   `-serial` file too), prints `-- UNRUN SKIPS --` (findings, then
+   `pending: <n> cases in <m> files`), and writes the findings to `$OUT/unrun-skips`. `gates.sh`
+   adds one line after the EVIDENCE checks and before the mode branches: a non-empty
+   `$OUT/unrun-skips` exits 1 with
    `gates: FAIL: <n> skipped tests have no runner; see UNRUN SKIPS`. It applies to every mode
    (selection, `--full`, `--baseline`, `--baseline-file`), so a PR gate fails before merge when it
    selects the new test, and the main-push gate fails on every merge.
-6. A venv that has the companion runs the companion tests instead of skipping them, so the audit
+7. A venv that has the companion runs the companion tests instead of skipping them, so the audit
    finds nothing to flag. Correct by construction.
+8. **Host-dependent reasons.** Skip reasons depend on what each node has installed (docker, spaCy
+   models, h3, hvac, paramiko, mimesis, semgrep, root, Windows). The registry must list every
+   reason each gate node class produces, or the first gate on that node fails. The Dell junit of
+   2026-11-27 has these 36 non-companion reasons (exact text, after normalization). VERIFY 1 adds
+   whatever the Mac and GCP runs show; the review counted 44 in all, and the builder's VERIFY 1
+   output is the list of record.
+   - `docker unavailable`
+   - `spacy or en_core_web_sm not installed (ner extra)`
+   - `spacy or en_core_web_md not installed (ner extra)`
+   - `de_core_news_sm not installed (locale model)`
+   - `could not import 'h3': No module named 'h3'`
+   - `could not import 'hvac': No module named 'hvac'`
+   - `could not import 'mimesis': No module named 'mimesis'`
+   - `could not import 'paramiko': No module named 'paramiko'`
+   - `needs the optional mimesis extra`
+   - ``decoy_engine.providers_v2.mimesis requires the optional 'mimesis' dependency. Install it with `pip install decoy-engine[mimesis]`.``
+   - `mutmut extra not installed (local/TQ runs only)`
+   - `wheel-build frontend not installed (packaging-gate only)`
+   - `semgrep not installed`
+   - `platform api.jobs.v2_runner not importable from engine tests`
+   - `drops privileges from root`
+   - `drops privileges from root; the non-root variant above covers other users`
+   - `Windows values`
+   - `the unpatched refusal is the Windows fact`
+   - `multi-GB forced-overflow reproducer; set DECOY_RUN_HEAVY=1 to run`
+   - `large tier not on disk (regenerate to enable this check)`
+   - `the stream core declines this type`
+   - `pinned mode does not admit this type`
+   - `date64 is stored as date32 in Parquet, so the lazy leg is the date32 case`
+   - `dense_union: refused by the engine with estimate routing off (known issue)`, and the same
+     sentence for `dictionary_float16`, `fixed_shape_tensor`, `ree_string_view`, `sparse_union`
+     and `time64_ns` (6 rows)
+   - `a blank predicate is normalized to None, not refused`
+   - `audited safe path`
+   - `baseline writer`
+   - `golden writer`
+   - `only a child stages for the parent`
+   - `pre-GA: synthetic baseline is sufficient; capture real artifacts at GA`
+   - `Sink does not advertise supports_multipart`
+
+   Three companion reasons that do not name the companion (`compiled index kernel not available`,
+   `needs the text span kernel`, `needs the text_redact span kernel`) all fall under cover paths
+   today (`tests/native`, `tests/parity`, `tests/unit/execution`). They get no `[[skip]]` row (C6
+   spirit: a companion skip is covered by path only).
 
 ### Slice 2 `TEST-SPEED--baseline-ids`
 
 1. Baseline file `FORMAT_VERSION = 2` in `scripts/dev/_gates_baseline.py`. New fields:
-   - `ran`: sorted node ids that passed or failed (not skipped) in the whole-suite run.
+   - `ran`: sorted test functions (node id with any `[...]` parameter suffix stripped) that had
+     at least one case pass or fail (not skip) in the whole-suite run.
+   - `ran_sha`: the commit the junit came from (the run's `head_sha` at write time). It never
+     changes when a baseline is carried; `main_sha` and `head_sha` do.
    - `failing_since`: `{id: "YYYY-MM-DD"}` for every id in `failing`.
    The writer always writes version 2. `load_baseline` still reads version 1 so the slice's own
    T3 can compare against today's saved file; with a v1 file the compare prints
    `ids: not checked (baseline format 1; rewrite it)` and skips items 2 and 3. That window closes
    at the next baseline write, which follows every code merge to main.
-2. **Stopped-running ids** (whole-suite stored compare only): `lost = baseline.ran - branch.ran`,
-   minus ids whose file is in the explained set. `gates.sh` writes the explained set once to
-   `$OUT/explained-files`: `git diff --name-only --no-renames <merge-base> HEAD` plus
-   `<merge-base> origin/main` (`--no-renames` lists both names of a moved file). The reporter
-   prints `STOPPED-RUNNING <id>` lines and writes `$OUT/stopped-running`; `gates.sh` fails on a
-   non-empty file, next to the existing `skip-increase` rule. A selection run skips this check, as
-   it already skips now-passing.
+2. **Stopped-running functions** (whole-suite stored compare only), at function level so that a
+   renamed or regenerated parameter id does not read as a lost test:
+   `lost = baseline.ran - branch.ran`, where both sides are sets of functions, and a function is
+   in `branch.ran` when any one of its cases ran. A function whose file is in the explained set is
+   dropped from `lost`. `gates.sh` writes the explained set once to `$OUT/explained-files`, the
+   union of:
+   - `git diff --name-only --no-renames <merge-base> HEAD` (the branch's own edits),
+   - `git diff --name-only --no-renames <merge-base> origin/main` (main moved under the branch),
+   - `git diff --name-only --no-renames <ran_sha> origin/main` (main moved since the junit in the
+     baseline was recorded, through carried baselines).
+   `--no-renames` lists both names of a moved file. `ran_sha` is read with
+   `_gates_report.py --stored-field ran_sha`; if `git` cannot resolve it (pruned), the explained
+   set is the whole tree and the check prints `stopped-running: not checked (ran_sha unknown)`,
+   since a guess would fail innocent branches. The reporter prints `STOPPED-RUNNING <function>`
+   lines and writes `$OUT/stopped-running`; `gates.sh` fails on a non-empty file, next to the
+   existing `skip-increase` rule. A selection run skips this check, as it already skips
+   now-passing.
 3. **Expiry:** the writer carries `failing_since` for ids still failing from `--carry-from FILE`
    (the previous main baseline) and stamps today for new ones. If the run has failing ids and
    neither `--carry-from FILE` nor `--carry-from none` is given, the write is refused (exit 2), so
    a rewrite cannot reset the clock by accident. On compare, a baseline id older than
-   `FAILING_ID_DAYS` (OQ2, recommended 7) prints `EXPIRED <id> since <date>` and fails the gate.
-   This gives every known failure the owner and date testing.md asks for.
-4. Deploy (devbox, after merge): `~/bin/decoy-vm-t3` write mode passes
-   `--carry-from ~/decoy/base-<label>.json` (the saved baseline it already copies to the VM). Edit
-   a copy and `mv` it into place, because running jobs read the script. `decoy-vm-t3-promote`
-   keeps the new fields already (it loads and dumps the whole JSON) and runs `load_baseline` as
-   its reader check.
+   `FAILING_ID_DAYS` (OQ2, recommended 7) is expired. An expired id fails the gate only when the
+   branch run executed it and it failed again. An expired id that the branch run did not select,
+   deletes, or ran and passed prints `EXPIRED (not blocking: <why>) <id> since <date>` and the gate
+   goes on. A blocking one prints `EXPIRED <id> since <date>` and writes `$OUT/expired`, which
+   `gates.sh` fails on. This gives every known failure the owner and date testing.md asks for,
+   without blocking a branch that fixes or removes the test.
+4. **Deploy (devbox, after merge).** Both scripts are live and read by running jobs, so each edit
+   is made on a copy and `mv`'d into place.
+   - `~/bin/decoy-vm-t3`, `write` mode: passes `--carry-from ~/decoy/base-<label>.json` (the saved
+     baseline it already copies to the VM).
+   - `~/bin/decoy-vm-t3-promote`, `merged` mode: its two `_gates_report.py --write-baseline`
+     calls (lines 68 and 70 today) pass `--carry-from "$DEST"` (copied to the VM first, as
+     `write` mode does), so a promoted baseline keeps the old `failing_since` dates.
+   - `~/bin/decoy-vm-t3-promote`, `carry` mode: today it loads the JSON and resets `main_sha` and
+     `head_sha` (line 80). It must keep `ran`, `ran_sha` and `failing_since` unchanged. The python
+     one-liner already round-trips every field; the deploy step adds an assert after the rewrite
+     that the three fields are present and equal to the old file's, so a later edit cannot drop
+     them in silence.
+   - Its reader check (line 91) already runs `load_baseline`, so a malformed v2 file is refused
+     there.
+5. **Rollout:** after slice 2 merges, the saved main baseline is v1 until the next write. Open
+   branches must rebase onto the merge before their next T3, because a branch without slice 2
+   runs the old reporter, which refuses a version 2 file (`load_baseline` checks the version).
 
 ### Slice 3 `TEST-SPEED--G1-cover` (held on OQ1)
 
@@ -180,7 +267,9 @@ rows and empties `FROZEN_PENDING`. If the job is new and automatic, it goes in
 | Skip under a pending path | counted as pending, no finding |
 | Reason listed but differs by one character | finding (exact match by design) |
 | A strict xfail (`type="pytest.xfail"`) | ignored |
-| Registry missing, unparsable, or schema not 1 | reporter raises, gate exit 3 (no EVIDENCE) |
+| `--skip-audit` given, registry missing, unparsable, or schema not 1 | reporter raises, gate exit 3 (no EVIDENCE) |
+| Reporter run with no `--skip-audit` (promote) | no audit, no `unrun-skips` file |
+| A `[[skip]]` row names a companion-env job | C6 sentry red |
 | No TOML reader in the venv | same, exit 3 |
 | Junit case with no `file` and no `classname` | finding with the raw name (fail closed) |
 | Workflow gains a companion step not in the registry | C1 sentry red |
@@ -188,9 +277,14 @@ rows and empties `FROZEN_PENDING`. If the job is new and automatic, it goes in
 | Pending row for a file a lane now covers | C3 sentry red |
 | Baseline file is version 1 | compare runs, id checks reported "not checked" (one-merge window) |
 | Branch behind main, main added ids | explained by `merge-base..origin/main`, no finding |
+| Main moved since the baseline's junit (carried baseline) | explained by `ran_sha..origin/main`, no finding |
+| `ran_sha` not resolvable | stopped-running not checked, one notice line |
+| Parameter ids change but the function still runs a case | not lost (function level) |
 | Test renamed inside a file the branch edits | explained, no finding |
 | Write with failing ids and no `--carry-from` | write refused, exit 2 |
-| Baseline-failing id older than the limit | `EXPIRED` line, gate exit 1 |
+| Expired id that fails again on the branch | `EXPIRED` line, gate exit 1 |
+| Expired id the branch passes, deletes or does not run | `EXPIRED (not blocking: ...)`, no failure |
+| Branch without slice 2 against a v2 baseline | old reader refuses (exit 2); rebase (Rollout) |
 
 ## Acceptance tests (red first)
 
@@ -211,14 +305,20 @@ Slice 1:
 | G5 | `...::test_collection_skip_reason_is_read_from_the_text_tuple` | "Skipped: could not import 'hvac'..." normalized and matched |
 | G6 | `...::test_xfail_is_ignored_and_pending_is_counted` | xfail no finding; pending case counted, no finding |
 | G7 | `...::test_bad_registry_raises` | missing file, bad TOML, `schema = 2` each raise |
-| G8 | `test_gates_baseline_file.py::test_unrun_skip_fails_every_mode` (harness) | fake junit with an unrun skip: exit 1 in selection, `--full` and `--baseline-file`; the same junit with the reason listed exits 0 |
+| G8 | `test_gates_baseline_file.py::test_unrun_skip_fails_every_mode` (harness) | fake junit with an unrun skip: exit 1 in selection, `--full`, `--baseline` and `--baseline-file`; the same junit with the reason listed exits 0 |
+| G9 | harness `...::test_missing_registry_exits_3` | `ci/companion-runs.toml` removed from the clone: `gates.sh` exits 3 with no EVIDENCE block |
+| G10 | `gate_verdict/test_skip_audit.py::test_no_flag_no_audit` | reporter without `--skip-audit` over a junit with an unrun skip: exit 0, no `unrun-skips` file |
+| G11 | same file `::test_unrun_skip_in_a_serial_or_sentry_junit_is_found` | a finding in `branch-sentry-serial.xml` alone is reported |
 | C1 | `tests/sentry/tooling/test_companion_runs.py::test_registry_matches_the_workflows` | real tree clean; seeded: drop a cover row, add a step path, add `-k` to a step, each red |
-| C2-C5 | same file, one test per rule | real tree clean; one seeded case each red (missing path, pending now covered, pending grows past `FROZEN_PENDING`, runner names a missing job) |
+| C2-C6 | same file, one test per rule | real tree clean; one seeded case each red (missing path, pending now covered, pending grows past `FROZEN_PENDING`, runner names a missing job, runner names `native-companion.yml:core-companion-present`) |
+| C7 | same file `::test_canary_cell_is_a_node_id_cover` | the real registry has the `test_route_is_clean[auto_chunk_native]` node-id row and no step for that file uses `-k` |
 
 Choke point and guard: `_gates_skips.unrun_skips` is the only code that decides whether a skip
-has a runner, called once from `_gates_report.main`. Guard test: G8. Mutations that must turn it
-red: (a) delete the `unrun-skips` exit line in `gates.sh` (G8); (b) make the cover match a bare
-`startswith(path)` (G3); (c) treat a missing reason as listed (G4). These are gate-verdict logic,
+has a runner, called once from `_gates_report.main`. Guard tests: G8 and G9. Mutations that must
+turn them red: (a) delete the `unrun-skips` exit line in `gates.sh` (G8); (b) make the cover match
+a bare `startswith(path)` (G3); (c) treat a missing reason as listed (G4); (d) wrap the registry
+load in `try/except` that returns an empty registry or skips the audit (G9 and G7 red); (e) drop
+`--skip-audit` from the `gates.sh` reporter call (G8 red). These are gate-verdict logic,
 so the builder runs them (orchestrator-loop "Mutations"). The C1 walk is proven by its seeded
 cases: one added step path makes the derived set grow, one removed row makes it shrink.
 
@@ -230,19 +330,30 @@ Slice 2:
 | B2 | `...::test_write_stores_ran_and_failing_since` | version 2; ids and dates round-trip through `load_baseline` |
 | B3 | `...::test_write_with_failing_ids_needs_carry_from` | refused without it; `none` accepted |
 | B4 | `...::test_carry_keeps_the_old_date` | an id failing in both keeps the first date |
-| B5 | harness `test_gates_baseline_file.py::test_a_lost_id_fails_with_equal_collected_count` | one id swapped for another (same count): exit 1, `STOPPED-RUNNING` names it |
-| B6 | harness `...::test_a_lost_id_in_an_edited_file_is_explained` | file in the branch diff: exit 0 |
-| B7 | harness `...::test_an_expired_failing_id_fails` | date past the limit: exit 1 with `EXPIRED` |
+| B5 | harness `test_gates_baseline_file.py::test_a_lost_function_fails_with_equal_collected_count` | one function swapped for another (same count): exit 1, `STOPPED-RUNNING` names it |
+| B6 | harness `...::test_a_lost_function_in_an_edited_file_is_explained` | file in the branch diff: exit 0 |
+| B7 | harness `...::test_an_expired_id_that_fails_again_fails` | date past the limit and the id fails on the branch: exit 1 with `EXPIRED` |
+| B8 | harness `...::test_an_expired_id_that_passes_on_the_branch_exits_0` | date past the limit, the branch runs it and it passes: exit 0, `EXPIRED (not blocking` line |
+| B9 | `gate_verdict/test_baseline_ids.py::test_changed_params_keep_the_function` | baseline ran `f[a]`, branch ran only `f[b]`: not lost |
+| B10 | `...::test_carried_baseline_explains_main_changes_since_ran_sha` | file changed in `ran_sha..origin/main` only: not lost; `ran_sha` unknown: "not checked" |
+| B11 | `...::test_carry_keeps_ran_ran_sha_and_failing_since` | the carry rewrite (the promote one-liner's logic, run on a fixture file) keeps the three fields |
 
 Guard for slice 2: B5. Mutations: drop the `stopped-running` exit line (B5 red); drop the
-explained-set subtraction (B6 red); compare dates with the wrong sign (B7 red).
+explained-set subtraction (B6 red); compare dates with the wrong sign (B7 red); block on every
+expired id regardless of the branch result (B8 red); compare full ids instead of functions (B9
+red); leave `ran_sha..origin/main` out of the explained set (B10 red).
 
 ## VERIFY (on a node, never this devbox)
 
-1. The builder runs `_gates_skips.py` (it reads files; it runs no tests) over the saved Dell junit
-   `dell-wsl:/tmp/gates.87GM32/branch-tests.xml` and over the newest Mac and decoy-test-6 gate
-   junits if present. Expected: zero findings, pending = the 17 physical files. Any node-only
-   reason found here goes into `[[skip]]` before push.
+1. **Mandatory, before push (slice 1).** One full gate run with every step (`gates.sh --full
+   --keep-going`, default step list) on the main head, once on each gate node class: the Dell
+   (`dell-wsl`), the Mac, and the GCP gate VM (decoy-test-6). Then run `_gates_skips.py` (it
+   reads files and runs no tests) over every step junit of each run: `tests`, `sentry`,
+   `licenses`, `layers`, and each `-serial` file. Every reason found that is not under a cover or
+   pending path gets a `[[skip]]` row. Push only when all three runs show zero findings, with
+   pending equal to the 17 physical files. The builder pastes the three finding counts and the
+   final reason list into the PR. These runs are three full suites on nodes, never on the
+   devbox; the orchestrator schedules them through `vm-run` like a T3.
 2. T1 on the exact head through `vm-run`.
 3. Full suite: yes for both slices. They change the gate tooling, an escalation trigger in
    testing.md. One `decoy-vm-t3 ... stored` per merge head, against the saved main baseline (no
@@ -264,14 +375,16 @@ explained-set subtraction (B6 red); compare dates with the wrong sign (B7 red).
   `scripts/dev/check_fragment.py --base origin/main` exits 0 before push). The vault TEST-RUNBOOK
   gets one line per new EVIDENCE section in the DOCUMENT step.
 
-Size: slice 1 about 650 to 750 lines (about 200 of them registry rows), slice 2 about 400,
+Size: slice 1 about 750 to 800 lines (about 220 of them registry rows), slice 2 about 500,
 slice 3 about 60.
 
-Sibling overlap: the threads and serial-lock slices edit `gates.sh` (`split_pytest_cmds`, the
-serial run line), `_gate_workers.py`, `_gates_report.py --lib-env` and `_gates_harness.run()`.
-These slices edit other functions in two of those files. Build them after `TEST-SPEED--serial-lock`
-merges, or rebase onto it; the harness change there (strip thread knobs, per-case serial lock)
-does not affect these tests. E1-E2 edits test files only, so there is no overlap.
+Sibling overlap and build order: the threads and serial-lock slices edit `gates.sh`
+(`split_pytest_cmds`, the serial run line), `_gate_workers.py`, `_gates_report.py --lib-env` and
+`_gates_harness.run()`. These slices edit other functions in the same files. Build order is
+fixed: `TEST-SPEED--threads`, then `TEST-SPEED--serial-lock`, then `TEST-SPEED--G1-rule`, then
+`TEST-SPEED--baseline-ids`. One writer at a time, and each slice starts from the merged head of
+the one before (rebase if it started early). E1-E2 edits test files only, so there is no
+overlap.
 
 ## Established solutions
 
@@ -337,8 +450,8 @@ approval.
 
 | Key | Builds | Risk | Depends on | Full suite |
 |---|---|---|---|---|
-| `TEST-SPEED--G1-rule` | registry, sentry C1 to C5, `_gates_skips.py`, reporter and `gates.sh` wiring, 4 gap files in `core-companion-present` | R2 | serial-lock merged, or rebase | yes (gate tooling) |
-| `TEST-SPEED--baseline-ids` | baseline v2, stopped-running, expiry, `decoy-vm-t3` deploy | R2 | G1-rule (same files) | yes (gate tooling) |
+| `TEST-SPEED--G1-rule` | registry, sentry C1 to C7, `_gates_skips.py`, `--skip-audit` reporter flag and `gates.sh` wiring, 4 gap files and the canary node id in `core-companion-present` | R2 | threads, then serial-lock, merged | yes (gate tooling), plus VERIFY 1 on Dell, Mac and GCP |
+| `TEST-SPEED--baseline-ids` | baseline v2 (`ran`, `ran_sha`, `failing_since`), stopped-running at function level, expiry, `decoy-vm-t3` and `decoy-vm-t3-promote` deploy | R2 | G1-rule merged | yes (gate tooling) |
 | `TEST-SPEED--G1-cover` | the OQ1 lane, pending rows removed | R1 | G1-rule and the OQ1 answer | no (workflow only; the lane sentry runs in T1) |
 
 Builder brief items for every slice: Conventional Commits subject, final line `cam`, no body
