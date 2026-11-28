@@ -413,7 +413,8 @@ def test_exact_integer_registration_reads_compiled_writes(
     entry: str, traps: _Traps, tmp_path: Path
 ) -> None:
     """Registration ran with a nullable integer above 2**53 and an eligible deterministic Faker,
-    and an earlier writer of the column prevents a stale registration. A per-node resolve inside
+    and an earlier ungated writer of the column prevents a stale registration (a gated writer
+    keeps it until its gate writes rows; see test_gated_secondary_output_exact_int). A per-node resolve inside
     registration would trip the armed trap."""
     big = [2**60, None, 2**60 + 1, 5]
     table = pa.table({"k": pa.array(list("abcd")), "n": pa.array(big, type=pa.int64())})
@@ -430,7 +431,7 @@ def test_exact_integer_registration_reads_compiled_writes(
     run(ws.plan([("n", faker)]), table, bound=(("n",),))
     assert traps.registered and ("t", "n") in traps.registered[-1]
     ref = ws.reference(tmp_path / "r.parquet", city=["JC"], n=[7])
-    writer_first = ws.plan([("city", ws.joint(ref, ["city", "n"], when="k == 'a'")), ("n", faker)])
+    writer_first = ws.plan([("city", ws.joint(ref, ["city", "n"])), ("n", faker)])
     traps.registered.clear()
     t2 = pa.table(
         {
