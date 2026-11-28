@@ -21,9 +21,20 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from decoy_engine.execution._adapter import StrategyHandler, StrategyInfo, StrategyOption
+from decoy_engine.contracts.strategy_requirements import SHAPE_REQUIREMENTS_BY_STRATEGY
+from decoy_engine.execution._adapter import (
+    StrategyHandler,
+    StrategyInfo,
+    StrategyOption,
+    StrategyShape,
+)
 from decoy_engine.execution._strategies._bucket_perturb import BucketPerturbStrategyHandler
-from decoy_engine.execution._strategies._bucketize import BucketizeStrategyHandler
+from decoy_engine.execution._strategies._bucketize import (
+    BucketizeSettings,
+    BucketizeStrategyHandler,
+    render_exceptional_bucket_labels,
+    resolve_bucketize_settings,
+)
 from decoy_engine.execution._strategies._categorical import CategoricalStrategyHandler
 from decoy_engine.execution._strategies._code_set import CodeSetHandler
 from decoy_engine.execution._strategies._date_shift import DateShiftStrategyHandler
@@ -43,8 +54,18 @@ from decoy_engine.execution._strategies._shuffle import ShuffleStrategyHandler
 from decoy_engine.execution._strategies._text_mask import TextMaskHandler
 from decoy_engine.execution._strategies._text_redact import TextRedactHandler
 from decoy_engine.execution._strategies._tokenize import TokenizeStrategyHandler
-from decoy_engine.execution._strategies._top_code import TopCodeStrategyHandler
-from decoy_engine.execution._strategies._truncate import TruncateHandler
+from decoy_engine.execution._strategies._top_code import (
+    TopCodeSettings,
+    TopCodeStrategyHandler,
+    render_exceptional_top_code,
+    resolve_top_code_settings,
+    top_code_warning,
+)
+from decoy_engine.execution._strategies._truncate import (
+    TruncateHandler,
+    truncate_params,
+    validated_truncate_params,
+)
 from decoy_engine.execution._strategies._windowed_date import WindowedDateStrategyHandler
 from decoy_engine.execution._strategies.nested import NestedStrategyHandler
 from decoy_engine.plan.checks import REQUIREMENTS_BY_STRATEGY, StrategyRequirement, requirements_for
@@ -111,6 +132,16 @@ def _catalog_row(handler: StrategyHandler) -> StrategyInfo:
         raise TypeError(
             f"strategy handler {handler.name!r}: requires a namespace it does not declare"
         )
+    shaped = SHAPE_REQUIREMENTS_BY_STRATEGY.get(handler.name)
+    shape = (
+        None
+        if shaped is None
+        else StrategyShape(
+            family=shaped.family,
+            declaration=(None if shaped.requirement is None else ".".join(shaped.requirement.path)),
+            admitted=tuple(sorted(s.value for s in shaped.admitted)),
+        )
+    )
     return StrategyInfo(
         name=handler.name,
         namespace_required=declared["namespace_required"],
@@ -118,6 +149,7 @@ def _catalog_row(handler: StrategyHandler) -> StrategyInfo:
         options=options,
         offer_in_wizard=declared["offer_in_wizard"],
         requirements=requirements,
+        shape=shape,
     )
 
 
@@ -160,6 +192,7 @@ def output_declaration(
 __all__ = [
     "SCALAR_HANDLERS",
     "BucketPerturbStrategyHandler",
+    "BucketizeSettings",
     "BucketizeStrategyHandler",
     "CategoricalStrategyHandler",
     "CodeSetHandler",
@@ -181,12 +214,21 @@ __all__ = [
     "ShuffleStrategyHandler",
     "StrategyInfo",
     "StrategyOption",
+    "StrategyShape",
     "TextMaskHandler",
     "TextRedactHandler",
     "TokenizeStrategyHandler",
+    "TopCodeSettings",
     "TopCodeStrategyHandler",
     "TruncateHandler",
     "WindowedDateStrategyHandler",
     "output_declaration",
+    "render_exceptional_bucket_labels",
+    "render_exceptional_top_code",
+    "resolve_bucketize_settings",
+    "resolve_top_code_settings",
     "strategy_catalog",
+    "top_code_warning",
+    "truncate_params",
+    "validated_truncate_params",
 ]

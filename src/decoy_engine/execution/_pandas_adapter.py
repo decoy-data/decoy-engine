@@ -205,7 +205,7 @@ class PandasExecutionAdapter:
         group_anchor_cols = source_snapshot_columns(order)
         lossless = lossless_int_columns(plan, registry, relationship_graph, ordered)
         converted = {
-            t: positional_frame(to_pandas_fk_safe(tbl, lossless.for_table(t, tbl)))
+            t: positional_frame(to_pandas_fk_safe(tbl, lossless.for_table(t, tbl), table_name=t))
             for t, tbl in sources.items()
         }
         frames: dict[str, pd.DataFrame] = {t: frame for t, (frame, _kept) in converted.items()}
@@ -340,6 +340,7 @@ class PandasExecutionAdapter:
             plan,
             sources,
             relationship_graph=relationship_graph,
+            registry=registry,
             enabled=pin_degenerate_faker,
         )
         conversion_ms += (time.perf_counter() - t1) * 1000.0
