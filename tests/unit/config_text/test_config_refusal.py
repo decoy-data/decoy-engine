@@ -112,6 +112,42 @@ def test_member_with_a_non_string_is_a_placeholder() -> None:
     assert config_root_position("pre_scan", Member(["x"])).key == "pre_scan/<file>"
 
 
+_MARKER = "marker"
+_REMOTE = {
+    "R1": f"https:\\\\h\\hook\\{_MARKER}",
+    "R2": f"https:\\/\\/h\\/hook\\/{_MARKER}",
+    "R3": f"https%3A%2F%2Fh%2Fhook%2F{_MARKER}",
+    "R4": f"https://u:{_MARKER}@h/x",
+    "R5": f"//id.example/callback?access_token={_MARKER}",
+    "R6": f"//server/share/{_MARKER}.csv",
+    "R7": f"https:/h/hook/{_MARKER}",
+    "pct": f"dir/%2F%2Fh%2F{_MARKER}",
+    "hash": "payroll#2026.csv",
+}
+
+
+@pytest.mark.parametrize("row", sorted(_REMOTE))
+def test_m1_member_that_is_not_provably_local_shows_as_a_placeholder(row: str) -> None:
+    assert Member(_REMOTE[row]).shown() == "<file>"
+
+
+def test_m1_a_local_member_shows_its_file_name_and_the_url_test_is_gone() -> None:
+    from decoy_engine._config_text import _refusal
+
+    assert Member("pipelines/claims.yaml").shown() == "claims.yaml"
+    assert not hasattr(_refusal, "_is_url")
+
+
+@pytest.mark.parametrize("row", ["R1", "R2", "R4", "R5", "R7"])
+def test_n1_a_name_that_is_not_plain_shows_as_a_placeholder(row: str) -> None:
+    assert Name(_REMOTE[row]).shown() == "<name>"
+
+
+@pytest.mark.parametrize("value", ["email", "First Name"])
+def test_n1_a_plain_name_is_shown(value: str) -> None:
+    assert Name(value).shown() == value
+
+
 def test_index_segments_render_in_brackets() -> None:
     assert _pos("files", 3, "name") == "files[3].name"
 
