@@ -20,8 +20,11 @@ The serial pass (tests marked `serial`, which assert on wall-clock, memory or CP
 quiet host. Today two slots can run their serial passes at the same moment, so those tests compete.
 
 Guarantee: S1 removes library pool oversubscription in the parallel pass; S2 makes serial passes
-on one host run one at a time. Non-goals: making a serial pass alone on the host against parallel
-passes, DuckDB pool sizing, core pinning (all in the V2 list).
+on one host run one at a time. Exception to S1: the native masking pool builds its own Rayon pool
+with an explicit `.num_threads(...)` from the host budget (`decoy-engine-native/src/threads.rs`),
+so `RAYON_NUM_THREADS` caps only Rayon's global pool, not that one. Non-goals: making a serial
+pass alone on the host against parallel passes, DuckDB pool sizing, the native masking pool size,
+core pinning (all in the V2 list).
 
 ## Behavior
 
@@ -56,7 +59,13 @@ S2 `TEST-SPEED--serial-lock`:
    points stdout and stderr at `LOG`, marks the lock fd inheritable and `execvp`s CMD. The child
    holds the lock until it exits.
 2. `gates.sh` runs `cmd2` through the helper instead of the shell redirect (the one `cmd2` run line
-   in `run_steps`). The heartbeat goes to the gates stderr stream that `vm-run` and the stall guard
+   in `run_steps`). The launch is `"$BIN/python" "$ROOT/scripts/dev/_serial_lock.py" ...`, where
+   `$ROOT` is the branch checkout that runs `gates.sh`, never `$tree`. A `--baseline` rerun of an
+   origin/main tree that predates S2 therefore still finds the helper. The existing launcher guard
+   (`_ALLOWED_PY_ARGS` in `tests/unit/scripts/test_gates_baseline_file.py`) gains exactly the entry
+   `("$ROOT/scripts/dev/_serial_lock.py",)`. Its seeded checks that reject any other Python program
+   stay as they are, plus one new seeded case: `"$BIN/python" "$tree/scripts/dev/_serial_lock.py"`
+   is rejected. The heartbeat goes to the gates stderr stream that `vm-run` and the stall guard
    watch, so a long wait does not trip the 15 minute stall kill.
 3. Lock path: `GATES_SERIAL_LOCK`, default `~/.cache/decoy-serial.lock`. This is a separate file
    from `~/.cache/pytest-one.lock`: the self-hosted gate workflow holds `pytest-one.lock` around
@@ -82,24 +91,41 @@ S2 `TEST-SPEED--serial-lock`:
 
 ## Acceptance tests (red first)
 
-All in `tests/unit/scripts/`. Gate tests run through `_gates_harness.py`, which drives a fake
-pytest. The fake pytest gains one recorder: `FAKE_ENV_LOG`, a file it appends the five knob values
-to on each call.
+Pure helper tests (A1 to A4, B1 to B5) go in a new subdirectory, `tests/unit/scripts/gate_host/`
+(`test_lib_threads.py`, `test_serial_lock.py`), because `tests/unit/scripts/` already holds 28
+direct modules. The tests that run a whole fake gate (A5, A6, A7, B6) extend the existing gate
+modules named in the table. They run through `_gates_harness.py`, which drives a fake pytest. The
+fake pytest gains one recorder: `FAKE_ENV_LOG`, a file it appends the five knob values to on each
+call.
+
+Harness isolation (both slices change `_gates_harness.run()` once):
+
+- The child env starts from `os.environ` with every name in `LIB_THREAD_KNOBS` removed. These
+  tests run inside a capped parallel gate, so without this the nested gate inherits the outer caps
+  and A5 and A6 cannot tell the gate's prefix from the parent's. A case that tests the
+  caller-wins rule passes the knob back in through `**extra`.
+- `GATES_SERIAL_LOCK` defaults to a file in the case's own temp dir (beside the clone, under
+  `tmp_path`), unless the case passes one. A nested fake gate then never waits on the host lock
+  behind a real serial suite on the same node. B1 and B6 pass one shared path on purpose to the
+  processes whose exclusion they check.
+- A5 and A6 run under a parent env that already sets all five knobs to 7, to prove the strip.
+  Mutation that must turn A5 red: drop the `env` prefix from the parallel pass command. Mutation
+  that must turn A6 red: remove the knob strip from `run()` (A6 then records 7).
 
 | # | Test | Asserts |
 |---|---|---|
-| A1 | `test_gate_workers.py::test_lib_thread_env_divides_by_workers_and_slots` | 26 cpu, 4 workers, 6 slots gives 1; 26, 4, 1 gives 2; 3, 4, 6 gives 1 |
-| A2 | `test_gate_workers.py::test_lib_thread_env_keeps_caller_value` | `POLARS_MAX_THREADS=8` in environ stays 8 |
-| A3 | `test_gate_workers.py::test_lib_thread_env_is_the_allowlist` | returned keys equal `LIB_THREAD_KNOBS` exactly |
-| A4 | `test_gate_workers.py::test_bad_host_slots_exit_64` | `GATES_HOST_SLOTS=0` and `=x` exit 64 |
+| A1 | `gate_host/test_lib_threads.py::test_lib_thread_env_divides_by_workers_and_slots` | 26 cpu, 4 workers, 6 slots gives 1; 26, 4, 1 gives 2; 3, 4, 6 gives 1 |
+| A2 | `gate_host/test_lib_threads.py::test_lib_thread_env_keeps_caller_value` | `POLARS_MAX_THREADS=8` in environ stays 8 |
+| A3 | `gate_host/test_lib_threads.py::test_lib_thread_env_is_the_allowlist` | returned keys equal `LIB_THREAD_KNOBS` exactly |
+| A4 | `gate_host/test_lib_threads.py::test_bad_host_slots_exit_64` | `GATES_HOST_SLOTS=0` and `=x` exit 64 |
 | A5 | `test_gates_parallel.py::test_parallel_pass_gets_thread_caps` | `GATES_WORKERS=2`: parallel call records caps, serial call records none |
 | A6 | `test_gates_parallel.py::test_one_worker_run_gets_no_caps` | `GATES_WORKERS=1`: no caps recorded |
 | A7 | `test_gates_baseline_file.py::test_lib_threads_line_does_not_change_run_mode` | a baseline written without the line compares clean |
-| B1 | `test_serial_lock.py::test_second_holder_waits_then_runs` | two helpers on one lock: the second starts after the first exits |
-| B2 | `test_serial_lock.py::test_heartbeat_while_waiting` | with a 1 s heartbeat override, stderr has a waiting line before the run |
-| B3 | `test_serial_lock.py::test_wait_bound_exits_75` | held lock, wait 1 s: exit 75 and the message |
-| B4 | `test_serial_lock.py::test_off_runs_unlocked` | `GATES_SERIAL_LOCK=off`: runs while another holder has the lock |
-| B5 | `test_serial_lock.py::test_child_output_goes_to_log` | CMD stdout and stderr land in `--out`, heartbeat does not |
+| B1 | `gate_host/test_serial_lock.py::test_second_holder_waits_then_runs` | two helpers on one lock: the second starts after the first exits |
+| B2 | `gate_host/test_serial_lock.py::test_heartbeat_while_waiting` | with a 1 s heartbeat override, stderr has a waiting line before the run |
+| B3 | `gate_host/test_serial_lock.py::test_wait_bound_exits_75` | held lock, wait 1 s: exit 75 and the message |
+| B4 | `gate_host/test_serial_lock.py::test_off_runs_unlocked` | `GATES_SERIAL_LOCK=off`: runs while another holder has the lock |
+| B5 | `gate_host/test_serial_lock.py::test_child_output_goes_to_log` | CMD stdout and stderr land in `--out`, heartbeat does not |
 | B6 | `test_gates_parallel.py::test_serial_pass_runs_under_lock` | fake serial pytest sees the lock held (probe with `LOCK_NB` fails) |
 
 Guard test (the choke point): A3, plus a check in `tests/sentry/tooling/` that parses `gates.sh`
@@ -107,8 +133,11 @@ and fails if any knob from `LIB_THREAD_KNOBS`, or any other `*_NUM_THREADS` / `*
 name, appears outside the `--lib-env` read. Mutation that must turn it red: add
 `export POLARS_MAX_THREADS=4` to `gates.sh`.
 
-Proof on a real node (VERIFY, S1): T3 on the Dell against the saved main baseline. Pass means the
-same failing ids, the same collected count, and a lower wall-clock than the baseline run.
+Proof on a real node (VERIFY, S1): T3 on the Dell against the saved main baseline, launched with
+`GATES_HOST_SLOTS=6` on the remote command (`decoy-vm-t3` calls `gates.sh` directly, so it does not
+get the `vm-run` export). Pass means: the same failing ids; a collected count higher than the
+baseline by exactly the new test ids of S1, each one listed; EVIDENCE `lib-threads:` showing 1 per
+knob; and a lower wall-clock than the baseline run.
 
 ## Choke point
 
@@ -122,8 +151,8 @@ same failing ids, the same collected count, and a lower wall-clock than the base
 | New file | Directory | CODEMAP line | Sits beside |
 |---|---|---|---|
 | `_serial_lock.py` | `scripts/dev/` | "Dev tooling: `scripts/dev/`" | `_gate_workers.py` |
-| `test_serial_lock.py` | `tests/unit/scripts/` | "Dev tooling" tests | `test_gates_parallel.py` |
-| `test_gate_workers.py` (if absent) | `tests/unit/scripts/` | "Dev tooling" tests | `test_gates_parallel.py` |
+| `test_serial_lock.py` | `tests/unit/scripts/gate_host/` (new subdirectory) | "Dev tooling" tests | `test_gates_parallel.py` one level up |
+| `test_lib_threads.py` | `tests/unit/scripts/gate_host/` | "Dev tooling" tests | the same |
 | thread-knob check | `tests/sentry/tooling/` | "Sentry test: test-tooling rules" | existing tooling sentries |
 
 No `src/` change. Sizes after the change: `_gate_workers.py` about 130 lines, `_serial_lock.py`
@@ -239,6 +268,10 @@ that run is also the proof run.
 - DuckDB `threads` per test connection (no env knob; needs a conftest hook).
 - Core pinning per slot and a higher worker cap (review item 2, owner gated; the Dell is WSL2).
 - Windows serial lock (`msvcrt.locking`).
+- B3 end to end: a held temp lock with a short wait through `gates.sh --baseline`, asserting the
+  gate stays red when the serial command never starts (the helper-level B3 covers exit 75 today).
+- The runner's 90-minute total limit can end a queued serial pass before the 5400 s wait bound.
+- Native masking pool size per worker (needs an engine thread-budget knob, not an env var).
 
 ## Owner questions
 
