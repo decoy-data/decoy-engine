@@ -93,7 +93,10 @@ def _integral(column: pd.Series) -> bool:
     # An all-null column carries no evidence that it was an integer column.
     if values.empty:
         return False
-    # pandas' safe cast refuses a fraction, an infinity and a value outside the Int64 range.
+    # Some pandas releases cast 2**63 to Int64 without refusing it, so the range is checked here.
+    if not values.between(-(2.0**63), 2.0**63, inclusive="left").all():
+        return False
+    # pandas' safe cast refuses a fraction, which leaves only whole values in range.
     try:
         with np.errstate(invalid="ignore"):
             values.astype("Int64")
