@@ -63,7 +63,7 @@ GUARDED_MODULES: tuple[str, ...] = (
     "execution/_pipeline.py",
     "execution/pipeline/_subset_stage.py",
     # PS-7: the post-scan gate core checks outputs before commit; no physical import.
-    "execution/pipeline/_post_scan.py",
+    "execution/pipeline/post_scan/_gate.py",
     "execution/_pipeline_routing.py",
     "execution/_pipeline_routing_signals.py",
     "execution/_pipeline_chunk_route.py",
@@ -114,6 +114,8 @@ GUARDED_MODULES: tuple[str, ...] = (
     "execution/_substrate.py",
     "execution/_runner.py",
     "execution/native/_dispatch.py",
+    "execution/native/chunked/_route_scan.py",
+    "execution/native/chunked/_oracle_route.py",
     "execution/native/_plan.py",
     "execution/native/_requirements.py",
     "execution/native/_capabilities.py",

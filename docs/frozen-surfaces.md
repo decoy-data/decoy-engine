@@ -80,6 +80,10 @@ pinning test says `accepted-known-limit: <id>`, and the id is listed under
 | `decoy.trust-policy/v1` | contract 3.1 | `src/decoy_engine/signed_evidence/_trust.py` | `tests/unit/signed_evidence/test_conformance_corpus.py`, `tests/sentry/release/test_tag_artifacts.py` |
 | `decoy.required-catalog/v1` | contract 3.1 | `src/decoy_engine/signed_evidence/_catalog.py` | `tests/unit/signed_evidence/test_conformance_corpus.py`, `tests/sentry/release/test_tag_artifacts.py` |
 
+The `decoy-run-result/v1` row also covers the optional `/route/sink` field (RUN-STREAM E6). It is left out of
+the written payload while unset. `tests/snapshots/frozen_schemas/run-result.schema.json` and the next-minor
+corpus cell pin it.
+
 ## Public names (contract 3.4)
 
 `tests/unit/test_public_api.py` (`test_all_lists_every_public_name`) holds `decoy_engine.__all__`
@@ -121,6 +125,7 @@ names as the registry, both ways.
 |---|---|---|---|
 | Connector SDK objects: `CheckResult`, `ConnectorConfig`, `FileMeta`, `FileSink`, `FileSource`, `PermanentError`, `TransientError`, `WriteResult`, `sdk.CheckResult`, `sdk.ConnectorConfig`, `sdk.FileMeta`, `sdk.FileSink`, `sdk.FileSource`, `sdk.PermanentError`, `sdk.TransientError`, `sdk.WriteResult` | `decoy_engine.__all__`, `decoy_engine.sdk.__all__` | `src/decoy_engine/sdk.py` | `tests/unit/test_sdk_smoke.py`, `tests/unit/test_public_api.py`, `accepted-known-limit: RGF1-KL-4`, `accepted-known-limit: SIGSENT-KL-2` |
 | Connector SDK constants: `CAP_DRY_RUN`, `CAP_INTROSPECTION`, `CAP_MULTIPART`, `CAP_RESUMABLE`, `CAP_SIGNED_URL`, `CAP_STREAMING`, `sdk.CAP_DRY_RUN`, `sdk.CAP_INTROSPECTION`, `sdk.CAP_MULTIPART`, `sdk.CAP_RESUMABLE`, `sdk.CAP_SIGNED_URL`, `sdk.CAP_STREAMING`, `SDK_VERSION`, `sdk.SDK_VERSION` | `decoy_engine.__all__`, `decoy_engine.sdk.__all__` | `src/decoy_engine/sdk.py` | `tests/unit/test_sdk_smoke.py`, `tests/unit/test_public_api.py`, `accepted-known-limit: RGF1-KL-4` |
+| Source-read conversion: `arrow_to_frame`, `arrow_to_frame_pair`, `arrow_to_series` | `decoy_engine.__all__` | `src/decoy_engine/internal/pandas_compat.py` | `tests/unit/test_public_api.py`, `tests/unit/internal/test_arrow_to_frame.py`, `accepted-known-limit: RGF1-KL-4` |
 | Provider registration: `atomic_swap_db_providers`, `load_custom_providers`, `register_faker_list_provider`, `register_faker_provider`, `register_faker_provider_v2`, `unregister_faker_provider` | `decoy_engine.__all__` | `src/decoy_engine/internal/faker_setup.py`, `src/decoy_engine/providers_v2/_faker_adapter.py`, `src/decoy_engine/providers.py` | `tests/unit/test_public_api.py`, `accepted-known-limit: RGF1-KL-4` |
 
 ## Other frozen surfaces

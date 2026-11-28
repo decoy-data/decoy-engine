@@ -49,14 +49,20 @@ from decoy_engine.profile._readers import (
     build_profile_source,
 )
 from decoy_engine.profile._serialize import profile_from_json, profile_to_json
-from decoy_engine.profile._source import profile_relationships_from_config, profile_source
+from decoy_engine.profile._source import (
+    profile_relationships_from_config,
+    profile_source,
+    source_schema,
+)
 from decoy_engine.profile._types import (
     ColumnProfile,
     PIIClass,
     Profile,
     Relationship,
     TableProfile,
+    column_key_fields,
 )
+from decoy_engine.profile._walk import observed_shape
 
 __all__ = [
     "ColumnProfile",
@@ -77,8 +83,10 @@ __all__ = [
     "build_lazy_source",
     "build_profile_source",
     "check_columns_declared",
+    "column_key_fields",
     "declaration_findings",
     "declared_columns",
+    "observed_shape",
     "prepare_declared_sources",
     "profile_from_json",
     "profile_hash",
@@ -89,4 +97,5 @@ __all__ = [
     "read_csv_source",
     "resolve_csv_dialect",
     "source_columns",
+    "source_schema",
 ]
