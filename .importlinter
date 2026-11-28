@@ -64,6 +64,7 @@ containers = decoy_engine.internal
 layers =
     cell_identity
     cell_text
+    cell_typed
     cell_atoms
     pandas_missing
 

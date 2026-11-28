@@ -52,6 +52,7 @@ from decoy_engine.internal.cell_text import (
     safe_text,
     temporal_spellings,
 )
+from decoy_engine.internal.cell_typed import common_pair, typed_array, valid_mask
 from decoy_engine.internal.pandas_missing import is_null_cell
 
 __all__ = [
@@ -428,80 +429,8 @@ def _from_arrow(value: object, kind: pa.DataType) -> object:
     return value
 
 
-_FAST = (
-    pa.types.is_integer,
-    pa.types.is_floating,
-    pa.types.is_boolean,
-    pa.types.is_string,
-    pa.types.is_large_string,
-    pa.types.is_timestamp,
-    pa.types.is_duration,
-    pa.types.is_date32,
-)
-
-
-def _typed(column: Column) -> pa.Array | None:
-    """`column` as one Arrow array when its type has an exact typed comparator, else None."""
-    if isinstance(column, pd.Series):
-        dtype = column.dtype
-        if isinstance(dtype, pd.CategoricalDtype):
-            return None
-        if isinstance(dtype, np.dtype) and (
-            dtype.kind not in "biufmM" or (dtype.kind == "f" and dtype.itemsize > 8)
-        ):
-            return None
-        try:
-            column = pa.array(column, from_pandas=True)
-        except (pa.ArrowException, TypeError, ValueError):
-            return None
-    if isinstance(column, pa.ChunkedArray):
-        column = column.combine_chunks()
-    return column if any(fast(column.type) for fast in _FAST) else None
-
-
-_FINER = ("s", "ms", "us", "ns")
-
-
-def _common(a: pa.Array, b: pa.Array) -> tuple[pa.Array, pa.Array] | None:
-    """Both arrays in one type that keeps every value exact, or None to take the scalar path."""
-    ta, tb = a.type, b.type
-    try:
-        if ta == tb:
-            return a, b
-        if pa.types.is_integer(ta) and pa.types.is_integer(tb):
-            return pc.cast(a, pa.int64()), pc.cast(b, pa.int64())
-        if pa.types.is_floating(ta) and pa.types.is_floating(tb):
-            return pc.cast(a, pa.float64()), pc.cast(b, pa.float64())
-        text = (pa.types.is_string, pa.types.is_large_string)
-        if any(t(ta) for t in text) and any(t(tb) for t in text):
-            return pc.cast(a, pa.large_string()), pc.cast(b, pa.large_string())
-        for same in (pa.types.is_timestamp, pa.types.is_duration):
-            if same(ta) and same(tb):
-                if pa.types.is_timestamp(ta) and (ta.tz is None) != (tb.tz is None):
-                    return None  # aware against naive: the scalar rule decides
-                unit = max(ta.unit, tb.unit, key=_FINER.index)
-                target = (
-                    pa.timestamp(unit, ta.tz)
-                    if same is pa.types.is_timestamp
-                    else pa.duration(unit)
-                )
-                # A safe cast refuses a value its target unit cannot hold.
-                return pc.cast(a, target, safe=True), pc.cast(b, target, safe=True)
-    except (pa.ArrowInvalid, pa.ArrowNotImplementedError):
-        return None
-    return None
-
-
-def _valid(array: pa.Array) -> pa.Array:
-    valid = pc.is_valid(array)
-    if pa.types.is_floating(array.type):
-        # A valid NaN is a null too, as pandas reads it.
-        valid = pc.and_(valid, pc.invert(pc.fill_null(pc.is_nan(array), False)))
-    return valid
-
-
 def _typed_facts(a: pa.Array, b: pa.Array) -> IdentityFacts:
-    va, vb = _valid(a), _valid(b)
+    va, vb = valid_mask(a), valid_mask(b)
     both = pc.and_(va, vb)
     equal = pc.fill_null(pc.and_(pc.equal(a, b), both), False)
     comparable = pc.sum(both).as_py() or 0
@@ -519,8 +448,8 @@ def identity_facts(src: Column, out: Column) -> IdentityFacts:
         raise ValueError("identity_facts: the columns differ in length")
     unreadable = False
     try:  # the one read boundary: no cast or overflow failure leaves the authority uncoded
-        typed_a, typed_b = _typed(src), _typed(out)
-        common = None if typed_a is None or typed_b is None else _common(typed_a, typed_b)
+        typed_a, typed_b = typed_array(src), typed_array(out)
+        common = None if typed_a is None or typed_b is None else common_pair(typed_a, typed_b)
         if common is not None:
             return _typed_facts(*common)
         pairs = zip(_cells(src), _cells(out), strict=True)
@@ -549,13 +478,13 @@ def _forms(column: Column) -> Iterator[object]:
 def _typed_distinct(array: pa.Array) -> int:
     if pa.types.is_floating(array.type):
         # Without NaN, and with -0.0 as 0.0, as the forms count them.
-        array = pc.add(array.filter(_valid(array)), pa.scalar(0.0, array.type))
+        array = pc.add(array.filter(valid_mask(array)), pa.scalar(0.0, array.type))
     return int(pc.count_distinct(array, mode="only_valid").as_py())
 
 
 def distinct_values(column: Column) -> int:
     """The non-null distinct count of `column` on the value forms. Raises as `identity_facts`."""
-    typed = _typed(column)
+    typed = typed_array(column)
     if typed is not None:
         return _typed_distinct(typed)
     return len(set(_forms(column)))
