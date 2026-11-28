@@ -1,4 +1,4 @@
-Status: plan, revision 2
+Status: plan, revision 3
 
 # ENGINE-EXPORT-REMOTE-PATH: no remote locator in a default library export
 
@@ -13,33 +13,17 @@ catalogs/recurring-defects (all 11 classes); engine CLAUDE.md (established metho
 module rule, library does not know its callers), CODEMAP.md ("Where things go" and line 86 for
 `reasons/`), `changelog.d/README.md`, `docs/methodology-registry.yaml`.
 
-## Changes in revision 2 (Dennis plan round 1, 1 HIGH, 7 MEDIUM, 7 LOW)
+## Revision 3 review against engine `550791eff`
 
-Each finding was checked against `550791eff`.
-
-- HIGH, backslash schemes: confirmed (`https:\\h\hook\T` exports as `T`). S1 now ends in `/` or
-  `\` (3.1). New rows U5 to U9, U43; carriers in U47, G1, M1.
-- M2: new today-vs-after table (3.5), each change with a row.
-- M3: `remote_changed` is computed from the projected input (3.3). Mutation M8.
-- M4: confirmed (`RecordEnvelopeRead` ignores extras; `_export.py:194` copies the raw). The walk
-  now covers the whole envelope except `id` and `payload_digest` (3.4). Only changed label keys
-  are validated.
-- M5: confirmed (`Name("https%3A%2F%2Fh%2Fhook%2FT").shown()` returns the text). The rule moves
-  to `reasons/_location.py` (tier 6, below `_config_text`), and `Name.shown` uses it (N1).
-  `approve_name` and the S3 endpoint validator are named follow-ups (section 9).
-- M6: `changelog.d/engine-export-remote-path.md` fragment in place of the `CHANGELOG.md` edit.
-- M7: one complete mutation list (5.4).
-- M8, Q1: the recommendation changes from "show the origin" to "show `(remote location)` for
-  every remote value" (Q1). This also removes the host parser from the build path.
-- LOW: G1 also asserts reserved kinds are withheld (L1); `_kinds.py` line refs fixed (L2); under
-  option A, bracket hosts go through `ipaddress` (L3); every `urllib` import spelling is seeded
-  in G2 (L4); fallback semantics stated (L5); methodology registry entry (L6); engine-vs-CLI
-  differences listed in Q3 (L7).
+- V1 (HIGH-1). The separator split at `records/_export_rules.py:23` exposes the last segment of a JSON-escaped reference. U49 and M17 cover both encodings.
+- V1 (MEDIUM-1). Evidence names in `records/_payloads.py:95` and `:137` and label names in `records/_envelope.py:55` can refer to different tables. X14 and X15 check identity across the record.
+- V1 (LOW 2 to 6). Sections 3.1 to 3.4 cover Unicode path boundaries, decoder failure, envelope-only id changes, caller ref names and stable record bytes.
+- V2-LOG (LOW 1, 7, 8). S1b specifies the scheme grammar, section 9 includes pipeline labels, and Q1 remains open. All host-form material applies **only if Q1 = A**.
 
 ## 1. Problem
 
 `decoy_engine.records.export_lines` without `keep_paths` promises "a record carries no raw path or
-locator". On `550791eff` it breaks that promise in five ways:
+locator". On `550791eff` it breaks that promise in six ways:
 
 1. `_export_rules.py:23` `file_name` keeps the last segment, split on `/` and `\`. Nothing asks
    first whether the value is remote, so `https://h/hook/<T>` and `https:\\h\hook\<T>` export as
@@ -55,6 +39,8 @@ locator". On `550791eff` it breaks that promise in five ways:
    leading `//`, so `Member("https:/h/hook/<T>").shown()` gives `<T>`. `Name.shown` uses
    `reasons.approve_name`, which refuses `://` but not an encoded form, so
    `Name("https%3A%2F%2Fh%2Fhook%2F<T>").shown()` returns the whole text.
+
+6. Header construction at `_export.py:231` rewrites ref targets and copies caller names verbatim.
 
 ### 1.1 Reuse inventory
 
@@ -72,17 +58,17 @@ config input, display nothing).
 
 ## 2. Guarantee and non-goals
 
-Guarantee. In the bytes of a default export (no `keep_paths`), no string value and no dict key of
+Under Q1 option B, in the bytes of a default export (no `keep_paths`), no string value and no dict key of
 any exported envelope, outside `id` and `payload_digest`, holds a remote value: a URL or a `//`
-reference in plain, collapsed (`https:/`), backslash (`https:\\`, `https:\/`), mixed-case or
-percent-encoded form. Each remote value becomes `(remote location)` (option B, Q1). Every map
-entry survives with its original value. Every exported record decodes as a known record and its id
+reference in plain, collapsed (`https:/`), backslash (`https:\\`, `https:\/`), mixed-case,
+JSON-escaped or percent-encoded form. Under B, remote paths become `(remote location)` (P).
+Remote names receive P or a numbered variant. Every retained map entry keeps its association. Every exported record decodes as a known record and its id
 and payload digest verify. With `keep_paths` the output is unchanged from today.
 `Member.shown()` and `Name.shown()` show a remote value as `<file>` and `<name>`.
 
 Non-goals:
 
-- A kept string that holds a URL after other text becomes `(remote location)` as a whole. No span
+- A kept string that holds a recognized URL after other text receives one allocated name. No span
   scan of free text.
 - `manifest_hash` inside an exported evidence payload is not recomputed (today's behavior).
 - The CLI display boundary (#416), `approve_name` and the S3 endpoint validator (section 9).
@@ -96,19 +82,22 @@ New module `src/decoy_engine/reasons/_location.py`, beside `approve_name` in `_r
 never raises. `RUN` is `[A-Za-z0-9+.-]`.
 
 - S1a: `RUN*://`, with no `RUN` character before the run (`://x` and `12://x` count).
-- S1b: `RUN*[A-Za-z]RUN+:` followed by `/` or `\`, with no `RUN` character before the run. The
-  run has two or more characters and a letter, so `C:/` and `C:\` stay drives. This catches
-  `https:/`, `https:\\`, `https:\/` and `https:/\`.
-- S2: `//` followed by a character that is not whitespace or `/`, where the character before is
-  not a path character `[A-Za-z0-9._~/\-]` (start of text is allowed).
-- Decoded layers: `urllib.parse.unquote` applied again and again until the text stops changing.
+- S1b: `(?<![A-Za-z0-9+.\-])[A-Za-z][A-Za-z0-9+.\-]+:[/\\]`. The first character is an ASCII
+  letter (RFC 3986 section 3.1). Requiring one more scheme character preserves one-letter drives.
+- S2: match `//` followed by a character other than whitespace or slash. The preceding character
+  must be absent or outside `[\w.~\/\\-]` in Python Unicode mode. This class includes Unicode
+  alphanumerics, underscore, dot, tilde, slash, backslash and hyphen.
+- Test S1a, S1b and S2 on the raw text and after each transformation. Alternate percent decoding
+  (`urllib.parse.unquote`) and JSON slash unescaping (replace each literal `\/` with `/`).
+  Count at most four transformations total, including no-ops. Return false after both operations
+  leave the text unchanged consecutively. At the cap return true unless stability was established.
+  Any match or decoder exception returns true immediately. Discard the exception without logging,
+  retaining or propagating it. Decode only for detection. Reduce local paths from their raw text.
 
-`is_remote(value)` is true when S1a, S1b or S2 matches anywhere in the value or in any decoded
-layer, or when the text has not stopped changing after 4 decodes (fail closed).
-`REMOTE_LOCATION = "(remote location)"`. `remote_form(value)` is `REMOTE_LOCATION` when
-`is_remote(value)`, else `None`. Neither output is remote, so both are fixed points.
+`REMOTE_LOCATION = "(remote location)"`. Under B, `remote_form(value)` returns this constant
+for a match and `None` otherwise.
 
-Option A (Q1, not recommended) keeps the same detection and adds a host form for a value that
+Only if Q1 = A, the host policy keeps the same detection and adds a host form for a value that
 starts with a raw marker: the last-`@` userinfo rule, refusal of whitespace, backslash, `%` or
 `/ ? #` in userinfo, `urlsplit` for host and port with its `ValueError` dropped, and bracket hosts
 checked with `ipaddress.IPv6Address` (so `https://[T]/x` and `https://[v1.x]/x` give the
@@ -116,56 +105,61 @@ placeholder on Python 3.10 too). The shown form would be `scheme://host[:port]` 
 
 ### 3.2 Uses of the rule
 
-- **Path fields** (the kind's `path_fields` pointers): `export_name(value)` is `REMOTE_LOCATION`
-  when `is_remote(value)`, else today's file name. `file_name` becomes `_file_name`, and
+- **Path fields** (the kind's `path_fields` pointers): check the raw value before taking its
+  basename. Under B return plain P for a remote input or a basename that itself tests remote.
+  Otherwise keep today's basename. `file_name` becomes `_file_name`, and
   `export_name` is its only caller.
-- **Every other string and every dict key** of the payload, after the kind's rule ran (the walk,
-  `retained`): the placeholder when remote, else unchanged.
-- **Keys.** One key map per payload. Collect every dict key at every depth and sort by code
-  point. A key that is not remote keeps its name and reserves it. Then, in sorted order, each
-  remote key takes `(remote location)` when that name is free, else `(remote location) (n)` with
-  the smallest free `n >= 2`. A kept string that equals a remote raw key takes that key's mapped
-  name, so `strategies[].table` still joins its row count.
-- **Envelope outside the payload** (3.4).
+- **Name positions.** Use one allocator per record for all retained dict keys and non-path
+  string leaves, including unknown envelope fields and each entry in `labels.tables`. Collect
+  names from the kind-rule output and the envelope portion defined in 3.4 before assigning names. Exclude
+  path-field values by their registered pointers and `labels.pipeline`. Path-map keys are names.
+- Reserve every unchanged name, including literal P and numbered variants in string leaves.
+  Sort distinct remote raw strings by Unicode code point. For each, assign P if free, else
+  the first free `(remote location) (n)` starting at 2. Reserve each assignment. Key this map
+  by exact raw input, including its encoding. Apply the same map at every name position.
+  Only if Q1 = A, use the approved host form as the candidate and suffix it on collision.
 - **Config refusals.** `Member.shown()` calls `is_remote` in place of `_is_url`, which is
-  deleted. `Name.shown()` returns `<name>` when `is_remote(value)`, before `approve_name`.
+  deleted. Check the extracted basename too, before display. `Name.shown()` returns `<name>` when `is_remote(value)`, before `approve_name`.
 - **Logging.** None. The codec writes no log lines and this change adds none.
 
-### 3.3 Order inside `_strip`, and `remote_changed`
+### 3.3 Order in the default export, and `remote_changed`
 
 1. Validate and project the payload (today). Call the result `projected`.
 2. `remote_changed = has_remote(projected)`: true when `is_remote` holds for any dict key or
    string leaf of `projected` at any depth. It is computed before the rule runs, so it does not
    depend on what the rule or the walk did.
 3. Run the kind's `export_rule` (scrub, path fields through `export_name`, locator drop).
-4. Run `retained` on its result. This is the choke point: it runs for every kind, including a
+4. Build the record allocator (3.2) with the envelope supplied by `export_lines`. Run `retained` on the kind-rule result with this allocator. This is the choke point: it runs for every kind, including a
    future kind with a custom `export_rule`.
-5. Validate against the write model. A refusal returns `None` (withhold). Under option B this
-   cannot happen for the current models, because the placeholder fits every name and path type
-   in use (`SafeName`, strict `RelPath`, the evidence `RelPath` and `Name`); X12 pins it.
-6. Return `(payload, changed, locator_removed or remote_changed)`.
+5. Validate the walked payload against the write model. Withhold on refusal. Write the walk
+   output itself. A model dump can insert unset fields and change otherwise stable bytes.
+6. Compare that output with the original payload for `changed`. Return the output, this flag,
+   and the loss flag. Include a basename detected only after reduction in that flag (also for pipeline labels).
 
-Under option A, step 5 adds a fallback: on a refusal, `retained` runs again on the step 3 output
-(not on the first walk's output) with every remote value and key mapped to the placeholder by the
-same key-map rule, then validates once more; a second refusal withholds.
+Only if Q1 = A, a payload or label type refusal retries the whole record with B. Start from the
+original inputs (including raw paths), rebuild the allocator and revalidate. A second refusal withholds.
 
 ### 3.4 Envelope and labels
 
-After the payload is settled, `export_lines` walks the rest of the copied envelope: every string
+With the allocator from step 4, `export_lines` walks the rest of the copied envelope: every string
 leaf and dict key outside `payload`, `id` and `payload_digest`, known or unknown. This covers
 `labels` (with unknown label keys), unknown top-level keys and unknown keys inside `links`
 entries. Known structural values (`record_schema`, `kind`, `payload_schema`, `created_at`,
 `invocation_id`, `producer`, link `id` and `rel`) are strict types that cannot hold a marker, so
-the walk leaves them alone without a special case.
+the walk preserves those known values. It still visits extras inside producer and link objects.
 
 - `labels.pipeline` goes through `export_name` (remote gives the placeholder, local gives the file
   name, as today).
-- Only the label keys the rule changed are validated, each against its own `Labels` field type.
-  A refusal withholds the record. Under option B this cannot happen (the placeholder is a valid
-  `RelPath` and `SafeName`); X8 pins that the record is exported.
+- Validate changed known label fields against their `Labels` field type. Preserve walked unknown fields.
+  Apply the refusal policy in 3.3. P fits both `RelPath` and `SafeName` (X8, X15).
 - `envelope_changed = has_remote(envelope outside payload, id, payload_digest)`, computed on the
   raw copy before the walk.
-- The record goes under `unstripped` when `locator_removed or remote_changed or envelope_changed`,
+- Any edit by the envelope walk sets `changed` and `stripped_any`, including a change confined to
+  an extra or label. Recompute the record id before filling `id_map`, `source_id` and `unstripped`.
+- For default header `refs` (`_export.py:83`), run the same allocator over the caller's keys in
+  a separate header scope. Preserve each target's existing id rewrite. A renamed ref sets
+  `paths_stripped`. A ref alone adds no record to `unstripped`.
+- The record goes under `unstripped` on any locator removal or remote redaction, including `remote_changed` and `envelope_changed`,
   and sets `paths_stripped`. Digest, id and link rewriting use today's code path.
 
 ### 3.5 Today versus after
@@ -211,14 +205,13 @@ the walk leaves them alone without a special case.
 
 ## 5. Acceptance tests
 
-Red before green: U1 to U34, X1 to X13, M1, N1 and G1 fail on `550791eff`. Builders may add
+Red before green: U1 to U34, U49, X1 to X16, M1, N1 and G1 fail on `550791eff`. Builders may add
 tests; none of these may be weakened. The sentinel is the lowercase word `marker` (written `T`
-below); every row asserts it is absent from the output and asserts the positive expected value.
+below); each redaction row asserts its absence and checks the expected output. X11 checks raw opt-in bytes.
 
 ### 5.1 Unit table (`tests/unit/reasons/test_location.py`)
 
-`P` is `(remote location)`. "Path" is `export_name(value)`. For a non-path string the result is
-`P` for a remote value and the value itself otherwise. The "A" column is the expected value only
+`P` is `(remote location)`. "Path" is `export_name(value)`. For an isolated remote name with no reserved names, the result is P. The "A" column is the expected value only
 if the owner picks option A in Q1.
 
 | # | Shape | Input | Path (B) | A |
@@ -234,8 +227,8 @@ if the owner picks option A in Q1.
 | U9 | mixed separators | `https:/\h/T` | `P` | `P` |
 | U10 | query token, `//` reference (CLI row 58) | `//id.example/callback?access_token=T` | `P` | `//id.example` |
 | U11 | query token, scheme | `https://h/cb?access_token=T` | `P` | `https://h` |
-| U12 | access_token case variants | `https://h/cb?ACCESS_TOKEN=T`, `?Access_Token=T`, `?x=1&aCCess_tOKen=T`, `#access_token=T`, `//id.example/cb#Access_Token=T` | `P` each | host form |
-| U13 | encoded query key; encoded userinfo | `https://h/cb?access%5Ftoken=T`, `https://u%3AT@h/x` | `P` | `https://h` |
+| U12 | access_token case variants | `https://h/cb?ACCESS_TOKEN=T`, `https://h/cb?Access_Token=T`, `https://h/cb?x=1&aCCess_tOKen=T`, `https://h/cb#access_token=T`, `//id.example/cb#Access_Token=T` | `P` each | host form |
+| U13 | encoded query key; encoded userinfo | `https://h/cb?access%5Ftoken=T`, `https://u%3AT@h/x` | `P` | `https://h`, `P` respectively |
 | U14 | fully encoded URL | `https%3A%2F%2Fh%2Fhook%2FT`, `HTTPS%3a%2f%2fh%2fT` | `P` | `P` |
 | U15 | encoded `//` reference | `%2F%2Fid.example%2Fcb%3Faccess_token%3DT` | `P` | `P` |
 | U16 | double encoded | `https%253A%252F%252Fh%252Fhook%252FT` | `P` | `P` |
@@ -266,30 +259,33 @@ if the owner picks option A in Q1.
 | U41 | Windows share | `\\server\share\f.csv` | `f.csv` | same |
 | U42 | encoded slash, no marker | `report%2F2026.csv` | unchanged | same |
 | U43 | triple slash | `///x` | `x` | same |
-| U44 | values that must not move | a `sha256:` tag, `2026-11-08T12:00:00.123456+00:00`, `0.9.0`, `médecins`, `faker.name`, `decoy-record/v1`, `P`, `(remote location) (2)` | unchanged | same |
+| U44 | kept values that must not move | a `sha256:` tag, `2026-11-08T12:00:00.123456+00:00`, `0.9.0`, `médecins`, `faker.name`, `decoy-record/v1`, `P`, `(remote location) (2)` | kept names unchanged; path `decoy-record/v1` gives `v1` | same |
+| U49 | JSON-escaped network reference and percent-wrapped form | `\/\/id.example\/cb?access_token=T`, `%5C%2F%5C%2Fh%5C%2FT` | `P` each | `P` each |
+| U50 | Unicode path before a double slash | `/data/médecins//out.csv`, `/data/médecinÉ//out.csv` | `out.csv` each | same |
 
 Properties in the same file:
 
-- **U45 fixed point.** For every output above, `is_remote(out)` is false, and `export_name(out)
+- **U45 fixed point.** Under B, for every path output above, `is_remote(out)` is false, and `export_name(out)
   == out` (failure mode 15).
 - **U46 no raise.** `is_remote` and `export_name` return for every hypothesis text, including
-  invalid escapes and lone surrogates (failure mode 13).
+  invalid escapes and lone surrogates. Inject a raising decoder on an otherwise local string.
+  Assert `is_remote(value) is True` and `export_name(value) == P` with no exception retained.
 - **U47 hypothesis carriers.** Text = prefix + carrier + suffix, with the sentinel `S` on both
   sides of each delimiter. Carriers: `https://u:{S}@h/x`, `https://{S}:pw@h/x`, `https://h/hook/{S}`,
-  `https://h/x?access_token={S}`, `//h/p#{S}`, `//u:{S}@h/p`, `https:/u:{S}@h/x`,
+  `https://h/x?access_token={S}`, `\/\/h\/{S}`, `\/\/u:{S}@h\/x`, `//h/p#{S}`, `//u:{S}@h/p`, `https:/u:{S}@h/x`,
   `https:/h/hook/{S}`, `https:\\h\hook\{S}`, `https:\/\/h\/{S}`, `HTTPS:\\H\{S}`, `https:/\h/{S}`,
   `https://u:{S}#{S}@h/x`, `//u:{S}/{S}@h/x`, `sftp://u:{S}@[::1]:22/{S}`, `https://h\{S}`, and the
-  percent-encoded form of each (encoded once and twice). S1 carriers get any prefix. S2 carriers
+  percent-encoded form of each (encoded once and twice). Use prefixes that preserve the specified marker boundary on the decoded layer. S2 carriers
   get a prefix that ends at the start of text, at whitespace or at a non-path character. Assert
   `is_remote` is true and `S` is absent from `export_name` and from the walk result.
-- **U48 no-op bound.** Hypothesis text with no `:/`, no `:\`, no `//` and no `%` is not remote and
+- **U48 no-op bound.** Hypothesis text with no `:/`, no `:\`, no `//`, no `\/` and no `%` is not remote and
   keeps today's `export_name` result. The drive forms `X:/...` and `X:\...` with one letter
   `X` are not remote.
 
 Display rows (`tests/unit/config_text/test_config_refusal.py`, extended):
 
 - **M1.** `Member(v).shown()` is `<file>` for `https:/h/hook/T`, `https:\\h\T`, `https:\/\/h\/T`
-  and `https%3A%2F%2Fh%2FT`. It is `claims.yaml` for `pipelines/claims.yaml`, `x` for `///x`, and
+  and `https%3A%2F%2Fh%2FT`. Also check `dir/%2F%2Fh%2FT`, whose basename decodes to `//h/T`. It is `claims.yaml` for `pipelines/claims.yaml`, `x` for `///x`, and
   stays `<file>` for `//h/x`. `_is_url` no longer exists.
 - **N1.** `Name(v).shown()` is `<name>` for `https%3A%2F%2Fh%2Fhook%2FT` and `https:\\h\T`, and
   stays `email` for `email`.
@@ -309,15 +305,23 @@ the matching U row.
 | X2 | CLI row 58: `input_fingerprints.claims.path = //id.example/callback?access_token=T` | that path is `P` |
 | X3 | CLI row 59: the `claims` entry of both fingerprint maps and `row_counts` re-keyed to `https://u:T@h/x` | each map has key `P` with the original entry (fingerprint, method, size, format, layout) or count; no other key changed |
 | X4 | CLI row 60: warning `{code: probe, provider: null, column: https://u:T@h/x, detail: {"note": "T"}}` | code `probe`, provider null, column `P`, detail `{}`; the bare text warning is gone (today) |
-| X5 | CLI rows 6, 36, 37, 51, 52 as complete values of `scan_baseline.path`, `output_fingerprints.ledger.path`, `input_fingerprints.médecins.path`, `project_manifest` (with `path_base`), and `https:\\h\hook\T` as a second record's `pipeline_path` | `P` in each named field |
-| X6 | `strategies[0].table` and the `row_counts` key both `https://u:T@h/x`; `timings[0].column = https:\/\/h\/T`; `key_label = //u:T@h` | strategy table equals the mapped `row_counts` key; timing column `P`; key label `P` |
+| X5 | In separate records, put each of CLI rows 6, 36, 37, 51 and 52 in each of `scan_baseline.path`, `output_fingerprints.ledger.path`, `input_fingerprints.médecins.path`, `project_manifest` (with `path_base`), and `https:\\h\hook\T` as a second record's `pipeline_path` | `P` in each named field |
+| X6 | `strategies[0].table` and the `row_counts` key both `https://u:T@h/x`; `timings[0].column = https:\/\/h\/T`; `key_label = //u:T@h` | strategy table equals the mapped `row_counts` key; timing column, key label and strategy table have three distinct allocated names |
 | X7 | `row_counts` keys `https://a:T@h/x` (1), `https://b:T@h/y` (2), `https://c:T@h/z` (3), `(remote location) (2)` (4); the a and b keys also in `input_fingerprints` | keys `(remote location) (2)`, `(remote location)`, `(remote location) (3)`, `(remote location) (4)`; values as a multiset `{1, 2, 3, 4}`; the a and b keys get the same names in `input_fingerprints` |
 | X8 | label `pipeline = https:/h/hook/T` (a valid `RelPath` today); second record `https%3A%2F%2Fh%2Fhook%2FT`; third record `https:\\h\T` is refused by `RelPath` at build and so is not a case | label `P` in both; both records exported, not withheld; SEC-2 (`proj/pipelines/claims.yaml` to `claims.yaml`) still passes |
 | X9 | each of X1 to X8 and X13 | header `unstripped` lists `{id: <new>, source_id: <raw id>}`, `paths_stripped` true, `withheld_records == ()`; a record with local paths only is not in `unstripped` |
 | X10 | all of X1 to X8 in one export, with a sample-run record linked to the evidence record | zero `marker` in the joined default export bytes; every line decodes as known; `record_id(raw) == id`; `payload_digest` matches; the sample-run link points at the new evidence id |
-| X11 | X10 with `keep_paths=True` | each named field holds the exact original carrier; each record's canonical bytes equal its input; `unstripped == ()` |
+| X11 | X10 with `keep_paths=True` | each planted field holds its exact original carrier; each record's canonical bytes equal its input; `unstripped == ()` |
 | X12 | run-result record with `links.log.path = https:/h/hook/T` (strict `RelPath`); sample-run record with `scratch_dir = https://u:T@h/x` and a `table_rows` key `https%3A%2F%2Fh%2Fhook%2FT` | each value or key is `P`; both records decode as known; both in `unstripped` |
-| X13 | stored envelope (re-sealed with `seal`) with an unknown label key `future: https://h/hook/T`, an unknown top-level key `note: https:\\h\T`, and an unknown key inside a link entry | each becomes `P`; the record decodes; its new id verifies |
+| X13 | stored envelope (re-sealed with `seal`) with an extra label entry `"https://h/hook/T": "local"`, an unknown top-level key `note: https:\\h\T`, and an unknown key inside a link entry | equal carriers share one allocated name and distinct carriers differ; the record decodes and its new id verifies |
+| X14 | `row_counts` key `https://a:T@h/x` has count 7 and `strategies[0].table = https://b:T@h/y` | count remains 7 at P and strategy table is `(remote location) (2)` (absent from row_counts) |
+| X15 | labels.tables contains encoded names `https%3A%2F%2Fa%2FT`, `https%3A%2F%2Fb%2FT`, the first again, and literal P. Use the first as a row_counts key and the second as a strategy table | labels are P (2), P (3), P (2), P in order (suffixes appended to P). Count and strategy match their respective labels. Both record id and digest verify. |
+| X16 | header refs with two remote names and literal P, targeting distinct verified records | all three refs retain the correct rewritten targets, all names differ, and default bytes omit the sentinel. With keep_paths the caller names survive. |
+
+For X13 also export an already stripped payload with only an envelope extra changed. Check its
+source id and a later link to its new id. Export a clean record with absent optional payload
+fields and already reduced paths. Compare its complete canonical record line with the base
+codec at the same timestamp, including the unchanged id and null source id.
 
 These existing tests stay green and unchanged: `test_export.py` (file names, ids, links, logs,
 SEC-1 to SEC-3), `test_evidence_export.py`, `test_scan_set_export.py` (claim rule and locator
@@ -352,20 +356,22 @@ named tests red.
 |---|---|---|---|
 | M1 | delete the `retained(...)` call in `_strip` | G1, X3, X4, X6 | class 1, 4 |
 | M2 | `_reduce` calls `_file_name` in place of `export_name` | G1, X1, X2, G2 | class 1 |
-| M3 | S1b accepts only `/` after the colon | U5 to U9, G1, M1 rows | class 1 |
-| M4 | no decoded layers | U7, U13 to U17, N1, G1 | class 1, 6 |
+| M3 | S1b accepts only `/` after the colon | U5, U7, U8, G1, M1 display rows | class 1 |
+| M4 | no decoded layers | U7, U14 to U17, U49, N1, G1 | class 1, 6 |
 | M5 | the 4-decode cap returns "not remote" | U17 | class 6 |
 | M6 | S1b allows a one-letter run | U37 to U39 | class 9 |
 | M7 | skip the envelope walk (3.4) | X8, X13, G1 | class 1 |
 | M8 | `remote_changed = False` (and `envelope_changed = False`) | X9 | class 8 |
-| M9 | key map built per dict | X7 | class 5 |
-| M10 | the walk catches and drops an error by returning the raw value | U46 with an injected raising `unquote` | class 6 |
+| M9 | name allocator built per dict | X7 | class 5 |
+| M10 | decoder exception returns false | U46: injected raising `unquote` must produce P | class 6 |
 | M11 | `Member.shown` back on `_is_url`; `Name.shown` without `is_remote` | M1, N1, G2 | class 1 |
 | M12 | `from urllib.parse import urlsplit` in `_export_rules.py` | G2 | class 1 |
 | M13 | `export_name` returns `P` for every value | U35 to U44 | class 9 |
 | M14 (option A only) | drop the step that refuses `/ ? #` in userinfo | U23, U24 | class 1 |
 | M15 (option A only) | drop the backslash and whitespace refusal | U25, U26 | class 1 |
 | M16 (option A only) | drop the type fallback | X12 | class 4 |
+| M17 | drop the JSON slash-unescape step | U49, U47 escaped reference carriers | class 1, 6 |
+| M18 | allocate only dict keys and map unmatched remote name leaves to plain P | X14, X15 | class 5 |
 
 ### 5.5 Test depth
 
@@ -376,7 +382,7 @@ baseline, because the change touches serialization (export record bytes) and sen
 
 1 (anchored): no `$` anchor; matches are positional; U29 covers a trailing line break. 2 and 4:
 the export still validates with the strict write model and decodes with the derived read model.
-3: `is_remote` raises nothing and catches nothing that carries a value (U46). 5: G2 normalizes the
+3: `is_remote` returns true on decoder failure and discards the exception (U46). 5: G2 normalizes the
 six `urllib` import spellings. 6: `records` and `_config_text` import from the `decoy_engine.reasons`
 package, not from `_location`. 7: no CI change. 8: local values that worked before are U35 to
 U44. 9: section 5.4. 10: no allowlisted helper is added. 11: no cap or ratchet moves.
@@ -384,8 +390,8 @@ U44. 9: section 5.4. 10: no allowlisted helper is added. 11: no cap or ratchet m
 ## 6. Established solutions
 
 Search run on 2026-11-28: the CLI plan's survey (D6 plan section 4; sources under
-`~/scratch/d6m-survey/`: libpq `fe-connect.c`, git `transport.c` and `urlmatch.c`), plus CPython
-3.11.2 `urllib.parse` run on this box against every shape in section 5.
+`~/scratch/d6m-survey/`: libpq `fe-connect.c`, git `transport.c` and `urlmatch.c`), and CPython
+3.11.2 `urllib.parse` probes from the original survey.
 
 - **Withhold, do not reduce.** The engine already treats a bucket, region and endpoint as
   locators that a default export removes (`config/_sources.py:271` to `:280`, `_kinds.py:85` to
@@ -402,7 +408,7 @@ Search run on 2026-11-28: the CLI plan's survey (D6 plan section 4; sources unde
   host form; CPython `netloc.rpartition("@")` for the userinfo split; `ipaddress` for brackets.
 
 Custom code that remains: the start rules (no library finds a URL inside a path value, or reads
-`https:/` and `https:\\` as schemes) and the key collision names.
+`https:/` and `https:\\` as schemes) and collision-free record and ref names.
 
 ## 7. Design notes
 
@@ -427,12 +433,12 @@ Custom code that remains: the start rules (no library finds a URL inside a path 
 | `src/decoy_engine/reasons/_location.py` | new: `is_remote`, `remote_form`, `REMOTE_LOCATION`; docstring with the `Pattern:` line | 0 | ~70 |
 | `src/decoy_engine/reasons/__init__.py` | export the three names | 141 | ~145 |
 | `src/decoy_engine/_config_text/_refusal.py` | `Member.shown` and `Name.shown` use `is_remote`; delete `_is_url` | 275 | ~273 |
-| `src/decoy_engine/records/_export_rules.py` | `_file_name`, `export_name`, `retained` (key map), `has_remote`; `_reduce` uses `export_name` | 91 | ~170 |
+| `src/decoy_engine/records/_export_rules.py` | `_file_name`, `export_name`, `retained` (record name allocator), `has_remote`; `_reduce` uses `export_name` | 91 | ~170 |
 | `src/decoy_engine/records/_export.py` | `_strip` steps 2 to 6, envelope walk, changed-label validation, `unstripped`, docstrings | 325 | ~360 |
 | `src/decoy_engine/records/_kinds.py` | none | 147 | 147 |
-| `tests/unit/reasons/test_location.py` | new: U1 to U48 | 0 | ~260 |
+| `tests/unit/reasons/test_location.py` | new: U1 to U50 | 0 | ~260 |
 | `tests/unit/config_text/test_config_refusal.py` | M1, N1 | - | +25 |
-| `tests/unit/records/test_export_remote.py` | new: X1 to X13 | 0 | ~310 |
+| `tests/unit/records/test_export_remote.py` | new: X1 to X16 | 0 | ~310 |
 | `tests/sentry/test_record_export_rules.py` | G1, G2 and the G2 self-test | 57 | ~190 |
 | `changelog.d/engine-export-remote-path.md` | new fragment: `### Security (Default export drops remote locations, ENGINE-EXPORT-REMOTE-PATH E1, 2026-11-28)`, checked by `scripts/dev/check_fragment.py` | 0 | ~8 |
 | `docs/methodology-registry.yaml` | entry for `src/decoy_engine/reasons/_location.py` with its pattern name (L6) | - | +6 |
@@ -456,7 +462,8 @@ a cited module and is not a ratchet. No public name is added to `decoy_engine.re
 
 Over-redacted on purpose (fail closed):
 
-- Every remote value, including a public host, an object-store bucket and `//tmp/...`, gives
+- Under B, a remote `labels.pipeline` becomes plain P, even when its basename is safe.
+- Every remote path, including a public host, an object-store bucket and `//tmp/...`, gives
   `(remote location)` (option B).
 - A local name whose decoded form holds a marker (`report%3A%2F2026.csv`) gives the placeholder.
 - A directory named like a scheme (`customer:/data/t.parquet`) gives the placeholder.
@@ -482,7 +489,7 @@ One engine slice, **E1**, R2: the rule, the export and envelope changes, the `Me
 changes, all tests, the changelog fragment, the registry entry and the CODEMAP line. The parts
 carry the same risk and the same tests, so splitting them would pay the slice cost twice.
 
-Review: risky tier (value leak), so Dennis then Codex on the plan and on the code. Gate: T1 plus
+Plan: Dennis round 2 was the final Dennis review. Code: risky-tier review on the implementation. Gate: T1 plus
 the full suite on the exact head, and the mutations of 5.4 on that head.
 
 The row closes after E1 merges, with the engine release and the CLI repin under the engine-repin
@@ -493,11 +500,11 @@ from the host to `(remote location)` before the repin (Q1).
 
 | # | Class | Closing structure | Proof (test) | Mutation |
 |---|---|---|---|---|
-| 1 | Value-bearing output (paths, tokens, userinfo in export bytes and refusal text) | `is_remote` is the one detector; `retained` in `_strip` and the envelope walk run for every kind | U1 to U34, X1 to X13, M1, N1, G1 seeded markers per kind | M1, M2, M3, M4, M7, M11, M12 |
+| 1 | Value-bearing output (paths, tokens, userinfo in export bytes and refusal text) | `is_remote` is the one detector; `retained` in `_strip` and the envelope walk run for every kind | U1 to U34, U49, X1 to X16, M1, N1, G1 seeded markers per kind | M1, M2, M3, M4, M7, M11, M12, M17 |
 | 2 | Cleanup on an exit path | N/A: the codec is pure, holds no resource and writes no file | none needed | none |
 | 3 | State machine and concurrency | N/A: no shared state; `export_lines` builds local lists per call | none needed | none |
 | 4 | Route parity and silent fallback | every writable kind passes the same walk; a type refusal ends in the existing withhold, listed in the header | G1 builder map equals the non-reserved kinds; reserved kinds withheld; X12 | M1, M16 |
-| 5 | Referential integrity | one key map per payload, so a remote key gets the same name in every map and in `strategies[].table` | X3, X6, X7 | M9 (key map per dict) |
+| 5 | Referential integrity | one allocator per record for remote keys and kept names, including labels | X3, X6, X7, X14, X15 | M9, M18 |
 | 6 | Untrusted producer | `is_remote` never raises; decode cap fails closed | U17, U46, U47 | M4, M5, M10 |
 | 7 | Check then use on a path (TOCTOU) | N/A: no file system access; the codec only reads strings | none needed | none |
 | 8 | Weak tests and overclaimed evidence | red-first list in section 5; every row asserts the sentinel absent and a positive value | rows run red on `550791eff` first | M8 (drop `remote_changed`) |
@@ -520,11 +527,7 @@ from the host to `(remote location)` before the repin (Q1).
 - Refusal display through `Member.shown` and `Name.shown` (`_config_text/_refusal.py:137`,
   `:167`).
 
-### 12.3 FK shapes
-
-N/A: the change touches record export and refusal text only; no table data or keys are joined.
-
-### 12.4 Fields
+### 12.3 Fields
 
 - Evidence path fields (`records/_kinds.py:27` to `:33`).
 - Run-result and sample-run path fields (`records/_kinds.py:34` to `:35`).
@@ -534,10 +537,10 @@ N/A: the change touches record export and refusal text only; no table data or ke
 - `labels.pipeline`, `labels.tables`, unknown label keys and unknown envelope keys
   (`records/_envelope.py:54` to `:55`, `records/_export.py:194`).
 
-### 12.5 Output surfaces
+### 12.4 Output surfaces
 
 - The record lines of a default export (canonical JSON bytes).
-- The header line (`unstripped`, `withheld_records`, `refs`; ids only).
+- The header line (`unstripped`, `withheld_records`, `refs`; caller names mapped to ids).
 - Config refusal text and its `path` (`Member.shown`, `Name.shown`).
 - Job-log lines: never written without `keep_paths` (`_export.py:242` to `:245`).
 
@@ -552,18 +555,7 @@ N/A: the change touches record export and refusal text only; no table data or ke
 - `keep_paths` output is byte for byte unchanged (X11).
 - `cli-local-1` and the other payload schemas do not change.
 
-## 14. Pre-mortem
-
-1. A backslash or JSON-escaped scheme that skips S1: U5 to U9, M3.
-2. A key re-keyed in one map but not the others: X3, X7, M9.
-3. An unknown label or envelope key that keeps a URL: X13, M7.
-4. An encoded URL that hides its marker: U14 to U17, M4.
-5. A local name or drive that turns into the placeholder: U35 to U44, M6, M13.
-6. A record left out of `unstripped`: X9, M8.
-7. A new kind with its own rule that skips the walk: G1, M1.
-8. A second detector left behind: G2, M11.
-
-## 15. Owner questions
+## 14. Owner questions
 
 **Q1. Remote paths: show the host or not. Recommendation changed in revision 2.**
 The conflict: CLI plan rows 57 to 60 expect `https://h`. But the engine already removes a bucket,
@@ -571,7 +563,7 @@ region and endpoint from scan-set exports as locators (`config/_sources.py:271`,
 `_kinds.py:85` to `:90`), and evidence today exports only `f.parquet` for an object-store path.
 Under A, one export would remove a bucket while another shows it, and internal host names would
 leave the machine for the first time.
-- B (recommended): every remote value becomes `(remote location)`. It matches the locator
+- B (recommended): each remote path becomes P and each remote name gets an allocated name based on P. It matches the locator
   policy, adds no new disclosure, and needs no host parser, userinfo rule or IPv6 check. CLI plan
   rows 57 to 60 change their expected value to `(remote location)`.
 - A: show `scheme://host[:port]` or `//host[:port]` as the CLI display does. It adds the host
@@ -585,7 +577,7 @@ leave the machine for the first time.
 **Q3. One rule across both repos.** Should the CLI's whole-value `display_location` later call
 the engine's rule? The rules differ today:
 1. The CLI scans spans inside free text; the engine judges whole values.
-2. The engine decodes percent layers; the CLI does not.
+2. The engine decodes percent layers and JSON slash escapes; the CLI does not.
 3. The engine reads `https:\\`, `https:\/` and `https:/\` as schemes; the CLI start rule needs
    `:/` after the scheme.
 4. Under B the engine shows no host; the CLI shows `scheme://host[:port]`.
