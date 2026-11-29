@@ -484,12 +484,14 @@ run_steps() {  # $1 label, $2 tree
       ruff) cmd=("$BIN/ruff" check --output-format concise ${RUFF_PATHS[@]+"${RUFF_PATHS[@]}"}) ;;
       format) cmd=("$BIN/ruff" format --check ${RUFF_PATHS[@]+"${RUFF_PATHS[@]}"}) ;;
       mypy) cmd=("$BIN/mypy" ${MYPY_ARGS[@]+"${MYPY_ARGS[@]}"}) ;;
-      # ratchet_check first (baselines never grow); skipped in trees that predate it (the baseline worktree)
+      # ratchet_check first (baselines never grow), with the base copy of the checker on the branch.
+      # Only the baseline label may lack the checker, and only when the tree listing proves it
+      # absent. Inherited waiver input is dropped: the checker sets its own for the base run.
       sentry)
         # strict: the gate venv is the certified profile, so a registry entry that cannot be
         # verified is a failure. ratchet_check runs first, serial, inside the main pass.
-        sentry_pre='if [ -f scripts/dev/ratchet_check.py ]; then "$0" scripts/dev/ratchet_check.py || exit 1; fi; exec "$0" "$@"'
-        PRE_PAR=(env DECOY_GATE_VENV_STRICT=1 bash -c "$sentry_pre" "$BIN/python" -m pytest)
+        sentry_pre='c=scripts/dev/ratchet_check.py; if [ -f "$c" ]; then f=--with-base; [ "$GATE_LABEL" = baseline ] && f=; "$0" "$c" $f || exit 1; elif [ "$GATE_LABEL" = baseline ] && l=$(git ls-tree -z HEAD -- "$c") && [ -z "$l" ]; then :; else echo "ratchet checker missing" >&2; exit 1; fi; exec "$0" "$@"'
+        PRE_PAR=(env -u RATCHET_SCHEMA_WAIVER DECOY_GATE_VENV_STRICT=1 "GATE_LABEL=$label" bash -c "$sentry_pre" "$BIN/python" -m pytest)
         PRE_SER=(env DECOY_GATE_VENV_STRICT=1 "$BIN/python" -m pytest)
         SPLIT_PATHS=(${SENTRY_PATHS[@]+"${SENTRY_PATHS[@]}"})
         split_pytest_cmds sentry ;;
@@ -530,6 +532,10 @@ run_steps() {  # $1 label, $2 tree
       echo "gates: [$label] $name ..." >&2
       (cd "$tree" && PYTHONPATH=$(pypath "$tree") ${cmd[@]+"${cmd[@]}"}) >"$OUT/$label-$name.log" 2>&1
       rc=$?
+      if [ "$name" = sentry ]; then
+        # Decision and waiver lines go to the gate's stderr even when the step passes.
+        grep -E '^ratchet: (decision |.*waived by checker_change)' "$OUT/$label-$name.log" | sed "s/^/  $label sentry| /" >&2 || true
+      fi
       if [ ${#cmd2[@]} -gt 0 ]; then
         # Unconditional: the serial pass must run (and be read) even when the parallel pass failed.
         echo "gates: [$label] $name (serial pass) ..." >&2
