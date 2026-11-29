@@ -318,3 +318,33 @@ def test_u7_unread_declared_integer_keeps_its_nullable_dtype_hint(tmp_path: Path
     widened = a.to_pandas()["n"]
     assert widened.dtype == pd.Int64Dtype()
     assert widened.iloc[0] == big
+
+
+def test_one_unrepresentable_unread_column_keeps_the_other_dtype_hints(tmp_path: Path) -> None:
+    """A dictionary column with duplicate labels is valid Arrow that pandas cannot hold, so the
+    legacy route refuses it. On the unified route it loses only its own hint: the unread `Int64`
+    column beside it keeps `Int64`, so a value past 2**53 reads back exactly, and its metadata
+    equals what the legacy route writes for the same table without the unholdable column."""
+    base = pa.Table.from_pandas(
+        pd.DataFrame({"h": ["a", "b"], "n": pd.array([2**53 + 1, None], dtype="Int64")}),
+        preserve_index=False,
+    )
+    labels = pa.DictionaryArray.from_arrays(pa.array([0, 1]), pa.array(["blue", "blue"]))
+    source = base.append_column("d", labels)
+    source.validate(full=True)
+    on = _run(tmp_path, source, [redact_col("h"), pass_col("n"), pass_col("d")])
+    assert QUALITY_METRICS_KEY in on.quality_metrics
+    out = on.outputs[TABLE]
+    read_back = out.select(["n"]).to_pandas()["n"]
+    assert read_back.dtype == "Int64"
+    assert int(read_back.iloc[0]) == 2**53 + 1
+    off = _run(
+        tmp_path, base, [redact_col("h"), pass_col("n")], unified_slice_enabled=False
+    ).outputs[TABLE]
+    assert _pandas_column_meta(out, "n") == _pandas_column_meta(off, "n")
+
+
+def _pandas_column_meta(table: pa.Table, name: str) -> dict[str, Any]:
+    meta = json.loads(table.schema.metadata[b"pandas"])
+    (entry,) = [c for c in meta["columns"] if c["name"] == name]
+    return entry

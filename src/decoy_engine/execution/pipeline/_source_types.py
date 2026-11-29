@@ -76,25 +76,32 @@ def _expected_index(source: pa.Table, stored: list[str]) -> pd.Index:
     return pd.RangeIndex(source.num_rows)
 
 
-def _carried_hints(
+def _carried_hint_frame(
     frame: pd.DataFrame, source: pa.Table, held: list[str], unread: list[str]
-) -> Mapping[bytes, bytes] | None:
-    """The pandas schema metadata of a zero-row frame holding every carried column, built the way
-    the oracle builds it: `from_pandas` of the pandas column. A column the frame holds gives its
-    own dtype; a carried column nothing reads is converted at zero rows only (never a cell), under
-    the source's own pandas metadata, so `string[pyarrow]` and `Int64` read as the oracle's do. A
-    column pandas cannot hold at zero rows gets no hint."""
+) -> pd.DataFrame:
+    """A zero-row frame holding every carried column, for the assembler to convert the way the
+    oracle does. A column the frame holds gives its own dtype; a carried column nothing reads is
+    converted at zero rows only (never a cell), under the source's own pandas metadata, so
+    `string[pyarrow]` and `Int64` read as the oracle's do. A column pandas cannot hold at zero
+    rows loses only its own hint, never another column's."""
     shown = frame[held].iloc[:0].reset_index(drop=True)
-    if unread:
-        try:
-            idle = arrow_to_frame(
-                source.select(unread).slice(0, 0),
-                on_unrepresentable=source_column_unrepresentable(),
-            )
-            shown = pd.concat([shown, idle.reset_index(drop=True)], axis=1)
-        except ExecutionError:
-            pass
-    return pa.Table.from_pandas(shown, preserve_index=False).schema.metadata
+    if not unread:
+        return shown
+    empty = source.select(unread).slice(0, 0)
+    idle: list[pd.DataFrame] = []
+    try:
+        idle.append(arrow_to_frame(empty, on_unrepresentable=source_column_unrepresentable()))
+    except ExecutionError:
+        for name in unread:
+            try:
+                idle.append(
+                    arrow_to_frame(
+                        empty.select([name]), on_unrepresentable=source_column_unrepresentable()
+                    )
+                )
+            except ExecutionError:
+                continue
+    return pd.concat([shown, *(part.reset_index(drop=True) for part in idle)], axis=1)
 
 
 def _rows_changed(detail: str) -> ExecutionError:
@@ -196,7 +203,9 @@ def table_from_pandas_keeping_source_types(
     # a zero-row conversion reads it without copying any cell.
     held = [c for c in names if c in carried and c in frame.columns]
     unread = [c for c in names if c in carried and c not in frame.columns]
-    hints = _carried_hints(frame, source, held, unread)
+    hints = pa.Table.from_pandas(
+        _carried_hint_frame(frame, source, held, unread), preserve_index=False
+    ).schema.metadata
     schema = attach_output_metadata(
         pa.schema(fields),
         built.schema.metadata,
