@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Any
 
+import pyarrow as pa
+
 from decoy_engine.config import constant_arrow_type
 
 __all__ = [
@@ -19,6 +21,11 @@ __all__ = [
 ]
 
 _UTF8_MAX_BYTES_PER_CHAR = 4
+
+# A string longer than this stays on the list path. `pa.repeat` writes rows x len bytes before the
+# null mask runs (and past 2 GiB overflows the 32-bit offsets of `pa.string()`), while the list
+# path holds one reference per row and the mask drops cells for free.
+VECTOR_MAX_STRING_BYTES = 1024
 
 
 def constant_payload_bound(col: dict[str, Any]) -> int:
@@ -31,6 +38,29 @@ def constant_payload_bound(col: dict[str, Any]) -> int:
 class ConstantStream:
     def __init__(self, col: dict[str, Any]) -> None:
         self._value = col.get("value")
+        self._type = constant_arrow_type(col)
+        # An int outside int64 raises on the list path as well; leave that to it.
+        value = self._value
+        if isinstance(value, int):
+            self._vector = -(2**63) <= value < 2**63
+        elif isinstance(value, str):
+            self._vector = len(value.encode("utf-8")) <= VECTOR_MAX_STRING_BYTES
+        else:
+            self._vector = True
+
+    @property
+    def supports_array(self) -> bool:
+        return self._vector
+
+    @property
+    def repeats_string(self) -> bool:
+        """`pa.repeat` writes every row's bytes, so a mask applied afterwards cannot save them."""
+        return isinstance(self._value, str)
+
+    def next_array(self, offset: int, size: int) -> pa.Array:
+        if self._value is None:
+            return pa.nulls(size, self._type)
+        return pa.repeat(pa.scalar(self._value, type=self._type), size)
 
     def next_batch(self, offset: int, size: int) -> list[Any]:
         return [self._value] * size
