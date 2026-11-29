@@ -314,6 +314,10 @@ approved_growth = [
 ]
 
 [[sentry]]
+id = "source-read-boundary"
+baseline = "tests/sentry/baselines/source-read-boundary.json"
+
+[[sentry]]
 id = "sentry-limits"
 baseline = "tests/sentry/baselines/sentry-limits.json"
 
