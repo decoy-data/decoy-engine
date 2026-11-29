@@ -1,4 +1,4 @@
-"""AT-6: `decoy_engine/_locator.py` is the only module that parses locator text.
+"""AT-6: `decoy_engine/_safe_text/_locator.py` is the only module that parses locator text.
 
 A second parser for `://`, `//`, `\\\\`, `@` or URL userinfo is a second answer to "does this
 locator carry credentials", which is how two PRs leaked one after the other. The walk
@@ -96,5 +96,5 @@ def test_clean_code_is_not_flagged() -> None:
 
 
 def test_a_recognizer_caller_is_not_a_parser() -> None:
-    src = "from decoy_engine._locator import scan_locator\nscan_locator(t).shown\n"
+    src = "from decoy_engine._safe_text._locator import scan_locator\nscan_locator(t).shown\n"
     assert scan_source(src, "ok.py") == set()

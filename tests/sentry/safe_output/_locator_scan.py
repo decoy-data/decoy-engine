@@ -1,6 +1,6 @@
 """The rules of the locator single-copy sentry (LOCATOR-CREDS section 5).
 
-`decoy_engine/_locator.py` is the one place that parses `://`, `//`, `@` or URL userinfo out of
+`decoy_engine/_safe_text/_locator.py` is the one place that parses `://`, `//`, `@` or URL userinfo out of
 a locator. This walk flags the spellings a contributor writes by habit; it is a tripwire, not a
 proof (deliberate evasion with `eval`, `getattr` on built strings or `codecs` is V2-LOG):
 
@@ -24,7 +24,7 @@ from pathlib import Path
 from tests.sentry._call_resolution import local_names
 
 MARKERS = ("://", ":/", ":\\", "//", "\\\\", "@")
-EXEMPT = "_locator.py"
+EXEMPT = "_safe_text/_locator.py"
 _REGEX_FUNCS = frozenset(
     {"compile", "match", "search", "fullmatch", "sub", "subn", "findall", "finditer", "split"}
 )

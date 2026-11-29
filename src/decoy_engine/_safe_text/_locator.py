@@ -7,7 +7,7 @@ authority ends at `/ ? #`, and at `\\` in the WHATWG reading), and where they di
 the reading that redacts more. Pip's `redact_netloc` and SQLAlchemy's `render_as_string` set the
 precedent for masking the whole userinfo; fsspec's `split_protocol` for treating a one-letter
 scheme as a drive letter; the Referrer Policy `strict-origin` rule for publishing origin only.
-Stdlib only, so it sits in the bottom tier and costs a capped worker nothing to import.
+Stdlib only, and nothing from the engine, so it costs a capped worker nothing to import.
 """
 
 from __future__ import annotations

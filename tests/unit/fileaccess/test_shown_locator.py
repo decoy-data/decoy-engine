@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from decoy_engine._locator import scan_locator
+from decoy_engine._safe_text._locator import scan_locator
 from decoy_engine.fileaccess import RootedFileAccess, scope, shown
 from decoy_engine.fileaccess._errors import encode_field_key
 

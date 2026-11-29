@@ -230,7 +230,7 @@ class Source:
 
 
 def locator_grammar_sites() -> set[str]:
-    """Live sites that parse locator text outside `decoy_engine/_locator.py`."""
+    """Live sites that parse locator text outside `decoy_engine/_safe_text/_locator.py`."""
     if str(ROOT) not in sys.path:
         sys.path.insert(0, str(ROOT))
     from tests.sentry.safe_output._locator_scan import scan_tree

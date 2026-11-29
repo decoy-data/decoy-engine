@@ -18,7 +18,7 @@ from hypothesis import strategies as st
 
 import decoy_engine
 from decoy_engine import safe_output
-from decoy_engine._locator import _ID_SCHEMES
+from decoy_engine._safe_text._locator import _ID_SCHEMES
 from decoy_engine.safe_output import LocatorKind, LocatorScan, scan_locator
 
 CASES: list[dict[str, Any]] = json.loads(
