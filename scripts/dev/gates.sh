@@ -562,6 +562,8 @@ run_steps() {  # $1 label, $2 tree
   done
 }
 
+lib_shown="${LIB_ENV[*]+${LIB_ENV[*]}}"
+lib_shown="${lib_shown:-none}"
 ver() { local v; v=$("$@" 2>/dev/null | head -n 1); echo "${v:-not installed}"; }
 {
   echo "repo:       $REPO_NAME @ $(git -C "$ROOT" rev-parse HEAD) ($(git -C "$ROOT" branch --show-current))"
@@ -575,7 +577,7 @@ ver() { local v; v=$("$@" 2>/dev/null | head -n 1); echo "${v:-not installed}"; 
   echo "steps:      $STEPS (keep-going=$KEEP)"
   echo "workers:    $WORKERS ($WORKERS_WHY)"
   # Not part of the run mode: a stored baseline compares across hosts with different caps.
-  echo "lib-threads: ${LIB_ENV[*]:-none} ($LIB_WHY)"
+  echo "lib-threads: $lib_shown ($LIB_WHY)"
   echo "test paths: $SELECTION"
 } >"$OUT/meta"
 
