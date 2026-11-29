@@ -228,8 +228,9 @@ def failing_ids(out: Path, label: str, only: str | None = None) -> list[str]:
 _PASSING = (0, -1, -2)
 # On the branch side a step that did not run (-2) proved nothing, so it is never a pass.
 _BRANCH_PASSING = (0, -1)
-# Every step here exits 1 when it ran to completion and found problems (pytest, ruff, mypy, the
-# ratchet check). Any other non-zero code is a crash, a kill or a timeout (124, 137, 139, pytest 2-5).
+# Every step here exits 1 when it ran to completion and found problems (pytest, ruff, mypy).
+# Any other non-zero code is a crash, a kill or a timeout (124, 137, 139, pytest 2-5), or 97:
+# the sentry step's ratchet checker failed. No comparison with main can clear any of them.
 _NORMAL_FAILURE_RC = 1
 _RUFF = re.compile(r"^(\S+?):\d+:\d+: ([A-Z]+\d+) (?:\[\*\] )?(.+)$")
 _MYPY = re.compile(r"^(\S+?):\d+(?::\d+)?: error: (.+?)(?:  \[([\w-]+)\])?$")

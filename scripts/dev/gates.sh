@@ -326,9 +326,20 @@ if [ -n "$SHARD" ]; then
   if [ -n "$BASEFILE$WRITEBASE" ]; then
     echo "gates: --shard cannot combine with --baseline-file or --write-baseline" >&2; exit 2
   fi
+  # Drops only the tests step; exits 0 only once it is certain no other requested step remains.
+  drop_tests_step() {
+    local rest
+    rest=$(printf ',%s,' "$STEPS" | sed 's/,tests,/,/; s/^,//; s/,$//') || { echo "gates: could not drop the tests step" >&2; exit 2; }
+    STEPS=$rest
+    if [ -z "$STEPS" ]; then [ -n "${1:-}" ] && echo "$1"; exit 0; fi
+  }
   if [ ${#PATHS[@]} -eq 0 ]; then
     # Nothing selected: shard 1 keeps the normal verdict (not applicable, or a required-test failure).
-    if [ "$SHARD_I" -gt 1 ]; then echo "gates: shard $SHARD: no tests selected; shard 1 reports it"; exit 0; fi
+    # Only the tests step is dropped: the other requested steps (a missing ratchet checker exits 97) still run.
+    if [ "$SHARD_I" -gt 1 ]; then
+      echo "gates: shard $SHARD: no tests selected; shard 1 reports it"
+      drop_tests_step
+    fi
   else
     # A git failure is a failed gate (exit 2); only grep's "no match" (exit 1) is tolerated.
     RAW=$(shard_expand | drop_layer_test; exit "${PIPESTATUS[0]}") || { echo "gates: --shard could not list the test files (git ls-files failed)" >&2; exit 2; }
@@ -349,8 +360,7 @@ EOT
     SELECTION="$SELECTION; shard $SHARD (${#PATHS[@]} of $n file(s))"
     if [ ${#PATHS[@]} -eq 0 ]; then
       # An empty slice is not a missing selection: drop the tests step instead of failing it.
-      STEPS=$(echo ",$STEPS," | sed 's/,tests,/,/' | sed 's/^,//; s/,$//')
-      if [ -z "$STEPS" ]; then echo "gates: shard $SHARD has no test files"; exit 0; fi
+      drop_tests_step "gates: shard $SHARD has no test files"
     fi
   fi
 fi
@@ -484,12 +494,16 @@ run_steps() {  # $1 label, $2 tree
       ruff) cmd=("$BIN/ruff" check --output-format concise ${RUFF_PATHS[@]+"${RUFF_PATHS[@]}"}) ;;
       format) cmd=("$BIN/ruff" format --check ${RUFF_PATHS[@]+"${RUFF_PATHS[@]}"}) ;;
       mypy) cmd=("$BIN/mypy" ${MYPY_ARGS[@]+"${MYPY_ARGS[@]}"}) ;;
-      # ratchet_check first (baselines never grow); skipped in trees that predate it (the baseline worktree)
+      # ratchet_check first (baselines never grow), with the base copy of the checker on the branch.
+      # Only the baseline label may lack the checker, and only when the tree listing proves it
+      # absent. Inherited waiver input is dropped: the checker sets its own for the base run.
       sentry)
         # strict: the gate venv is the certified profile, so a registry entry that cannot be
-        # verified is a failure. ratchet_check runs first, serial, inside the main pass.
-        sentry_pre='if [ -f scripts/dev/ratchet_check.py ]; then "$0" scripts/dev/ratchet_check.py || exit 1; fi; exec "$0" "$@"'
-        PRE_PAR=(env DECOY_GATE_VENV_STRICT=1 bash -c "$sentry_pre" "$BIN/python" -m pytest)
+        # verified is a failure. ratchet_check runs first, serial, inside the main pass. Its failure
+        # exits 97, which combine_rc passes through and the verdict treats as branch-only: no
+        # failure shared with main, in either pass, can clear it.
+        sentry_pre='c=scripts/dev/ratchet_check.py; if [ -f "$c" ]; then f=--with-base; [ "$GATE_LABEL" = baseline ] && f=; "$0" "$c" $f || exit 97; elif [ "$GATE_LABEL" = baseline ] && l=$(git ls-tree -z HEAD -- "$c") && [ -z "$l" ]; then :; else echo "ratchet checker missing" >&2; exit 97; fi; exec "$0" "$@"'
+        PRE_PAR=(env -u RATCHET_SCHEMA_WAIVER DECOY_GATE_VENV_STRICT=1 "GATE_LABEL=$label" bash -c "$sentry_pre" "$BIN/python" -m pytest)
         PRE_SER=(env DECOY_GATE_VENV_STRICT=1 "$BIN/python" -m pytest)
         SPLIT_PATHS=(${SENTRY_PATHS[@]+"${SENTRY_PATHS[@]}"})
         split_pytest_cmds sentry ;;
@@ -530,6 +544,10 @@ run_steps() {  # $1 label, $2 tree
       echo "gates: [$label] $name ..." >&2
       (cd "$tree" && PYTHONPATH=$(pypath "$tree") ${cmd[@]+"${cmd[@]}"}) >"$OUT/$label-$name.log" 2>&1
       rc=$?
+      if [ "$name" = sentry ]; then
+        # Decision and waiver lines go to the gate's stderr even when the step passes.
+        grep -E '^ratchet: (decision |.*waived by checker_change)' "$OUT/$label-$name.log" | sed "s/^/  $label sentry| /" >&2 || true
+      fi
       if [ ${#cmd2[@]} -gt 0 ]; then
         # Unconditional: the serial pass must run (and be read) even when the parallel pass failed.
         echo "gates: [$label] $name (serial pass) ..." >&2
