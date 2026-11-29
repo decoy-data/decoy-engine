@@ -172,6 +172,7 @@ from decoy_engine.execution._transactional_sink import (
 from decoy_engine.execution.pipeline._source_types import table_from_pandas_keeping_source_types
 from decoy_engine.execution.pipeline.post_scan import note_quarantined, publish_after_gate
 from decoy_engine.execution.sequential._when_reads import source_snapshot_columns
+from decoy_engine.execution.sequential._whole_table_sink import is_whole_table_sink
 from decoy_engine.execution.work_order import WorkOrderRun, compile_work_order
 from decoy_engine.execution.work_order.rows import positional_frame, take_source_snapshots
 from decoy_engine.fileaccess import FileAccess, entry_point
@@ -200,27 +201,6 @@ if TYPE_CHECKING:
 
 _NodeKey = tuple[str, tuple[str, ...]]
 _KeyTuple = tuple[object, ...]
-
-
-def _has_transactional_write_contract(sink: object) -> bool:
-    """True if `sink` implements write/commit/abort, independent of write_batches.
-
-    `run_sequential`'s whole-table path never calls `write_batches` (only the
-    out-of-core streaming runner does; see `_tsink.` call sites below), so a
-    sink built to the pre-SC1 three-method shape is still fully transactional
-    for THIS call site. `isinstance(sink, TransactionalSink)` alone rejects
-    such a sink now that the runtime_checkable Protocol requires all four
-    methods, silently misrouting it into `_CallableSinkAdapter` -- which calls
-    the sink object AS a function and raises `TypeError`. This restores the
-    back-compat dispatch without weakening `TransactionalSink` itself (the
-    out-of-core runner still requires `write_batches` from callers that need
-    streaming writes).
-    """
-    return (
-        callable(getattr(sink, "write", None))
-        and callable(getattr(sink, "commit", None))
-        and callable(getattr(sink, "abort", None))
-    )
 
 
 @entry_point
@@ -365,10 +345,8 @@ def run_sequential(
     collector = TimingCollector()
 
     # Resolve which sink protocol to use once, before the loop.
-    # isinstance with a runtime_checkable Protocol checks for write/write_batches/
-    # commit/abort; _has_transactional_write_contract additionally admits a
-    # write/commit/abort-only sink, which this call site never needs write_batches
-    # from (see the helper's docstring).
+    # is_whole_table_sink checks callable write/commit/abort; this call site never needs
+    # write_batches (see the helper's docstring).
     _tsink: TransactionalSink | None
     # False for a plain Callable sink even though it gets wrapped in
     # _CallableSinkAdapter below (making `_tsink` non-None): that adapter's
@@ -377,9 +355,7 @@ def run_sequential(
     # must not be taken for it -- a callable sink with a special
     # non-directory quarantine path (e.g. /dev/null) would otherwise crash
     # attempting to stage a temp file there.
-    _is_genuine_transactional_sink = isinstance(
-        sink, TransactionalSink
-    ) or _has_transactional_write_contract(sink)
+    _is_genuine_transactional_sink = is_whole_table_sink(sink)
     if _is_genuine_transactional_sink:
         _tsink = sink  # type: ignore[assignment]
     elif sink is not None:
