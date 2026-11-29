@@ -496,25 +496,22 @@ class _FakeMeasurement:
         return self.released
 
 
-# `OpenDpReleaseSession` was split into `dp_session.py` on a size-cap crossing
-# (CLAUDE.md's ~600-LOC cap). Re-export it here so the documented
-# `decoy_engine.quality.dp_budget.OpenDpReleaseSession` path (`quality/dp.py`,
-# the DP test suite) resolves unchanged.
-if TYPE_CHECKING:
-    pass
-
-
 def __getattr__(name: str) -> Any:
-    # Lazy re-export, NOT an eager bottom-of-module import: `dp_session` imports
-    # the backend/protocols/calibration primitives defined ABOVE from this
-    # module, so importing `dp_session` FIRST re-enters `dp_budget` and an eager
-    # `dp_session.OpenDpReleaseSession` read here would touch a still-initializing
-    # module (AttributeError, masked whenever `dp_budget` happens to import
-    # first). Defer the import to first attribute access, by which point
-    # `dp_session` is fully initialized regardless of which module was imported
-    # first, breaking the cycle.
+    """Deprecated alias: `OpenDpReleaseSession` moved to `quality.dp_session`.
+
+    Removal: v0.30. Lazy, not an eager import: `dp_session` imports names defined above from
+    this module, so an eager import here would re-enter a half-initialized module.
+    """
     if name == "OpenDpReleaseSession":
+        import warnings
+
         from decoy_engine.quality.dp_session import OpenDpReleaseSession
 
+        warnings.warn(
+            "decoy_engine.quality.dp_budget.OpenDpReleaseSession is deprecated and will be "
+            "removed in v0.30; import it from decoy_engine.quality.dp_session.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
         return OpenDpReleaseSession
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
