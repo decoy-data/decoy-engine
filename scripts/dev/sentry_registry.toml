@@ -213,7 +213,6 @@ id = "platform-census"
 baseline = "tests/sentry/baselines/platform-census.json"
 approved_growth = [
   { key = "decoy_engine/fileaccess/_reclaim.py", decision = "owner 2026-11-20 F26 publication stage modules" },
-  { key = "decoy_engine/fileaccess/_fdtree.py", decision = "owner 2026-11-20 F26 publication stage modules" },
 ]
 
 [[sentry]]
@@ -315,8 +314,15 @@ approved_growth = [
 ]
 
 [[sentry]]
+id = "source-read-boundary"
+baseline = "tests/sentry/baselines/source-read-boundary.json"
+
+[[sentry]]
 id = "sentry-limits"
 baseline = "tests/sentry/baselines/sentry-limits.json"
+approved_growth = [
+  { key = "test_outbound_clients.py::WALK_FLOOR", decision = "owner 2026-11-29 floor 146 to 144, G7-3 deletes two files the walk saw (question G7-3--walk-floor, approve-144)" },
+]
 
 # Owner decisions, each `"<id or path>" = "owner YYYY-MM-DD <reason of 15+ chars>"`. Printed by
 # `ratchet_check.py` as `decision` lines. A name already on the merge base does not count again.
