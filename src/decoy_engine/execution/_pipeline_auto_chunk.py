@@ -39,8 +39,8 @@ from decoy_engine.execution import _chunked_output_sink as _output_sink
 from decoy_engine.execution._adapter import ExecutionResult
 from decoy_engine.execution._errors import DeclaredCastRouteError, ExecutionError
 from decoy_engine.execution._substrate import require_bool, require_positive_int
-from decoy_engine.execution._validation_point import pair_chunks
 from decoy_engine.execution.pipeline import native_thread_clamp
+from decoy_engine.execution.pipeline._validation_point import pair_chunks
 from decoy_engine.fileaccess import ScratchArena
 from decoy_engine.profile._readers import LazySource
 

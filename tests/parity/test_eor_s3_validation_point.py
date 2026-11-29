@@ -349,3 +349,57 @@ def test_probe_streamed_auto_chunk_failing_check_never_seals(
     with pytest.raises(ValidatorFailedError):
         run(cfg, sources, sink=sink, quarantine_runtime=runtime, **_CHUNKED)
     assert sealed == []
+
+
+# --- 6. judging never changes what a streamed run publishes ---------------------------------------
+
+
+def _faker_int(name: str) -> dict[str, Any]:
+    return column(
+        name, "faker", provider="person_first_name", deterministic=True, namespace=f"{name}_ns"
+    )
+
+
+def _streamed_output(
+    tmp: Path, validators: list[dict[str, Any]]
+) -> tuple[list[dict[str, Any]], Any]:
+    """The rows a streamed run publishes and the route it took, with the given checks bound."""
+    tmp.mkdir(parents=True, exist_ok=True)
+    n = 30
+    data = pa.table(
+        {
+            "id": pa.array([str(i) for i in range(n)], pa.string()),
+            "n": pa.array(range(n), pa.int64()),
+            # Decomposed accents: pandas and arrow can normalise these differently.
+            "h": pa.array([f"e\u0301{i}\u0308" for i in range(n)], pa.string()),
+        }
+    )
+    src, dst = _parquet(tmp, "people", data)
+    cfg: dict[str, Any] = {
+        "version": 2,
+        "global_settings": {"seed": 7},
+        "sources": {"people": src},
+        "tables": [{"name": "people", "columns": [column("id"), _faker_int("n"), _hashed("h")]}],
+        "targets": {"people": dst},
+        "relationships": [],
+        "namespaces": {},
+        "validators": validators,
+    }
+    sink = ParquetTransactionalSink(tmp / "out")
+    result = run(
+        cfg,
+        {"people": data},
+        sink=sink,
+        auto_chunk=True,
+        chunk_size_rows=7,
+        auto_chunk_threshold_rows=1,
+    )
+    rows = pq.read_table(next((tmp / "out").rglob("*.parquet"))).to_pylist()
+    return rows, result.quality_metrics["chunked_route"]
+
+
+def test_a_passing_check_does_not_change_the_streamed_output(tmp_path: Path) -> None:
+    plain, plain_route = _streamed_output(tmp_path / "plain", [])
+    checked, checked_route = _streamed_output(tmp_path / "checked", _leak("people", "h"))
+    assert plain and checked == plain
+    assert checked_route == plain_route

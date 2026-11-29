@@ -353,7 +353,7 @@ def test_a_compared_table_no_route_paired_fails_closed_with_caller_sources_at_ha
 
 
 def test_a_judged_table_gives_the_whole_table_verdict() -> None:
-    from decoy_engine.execution._validation_point import judge_table
+    from decoy_engine.execution.pipeline._validation_point import judge_table
     from decoy_engine.validators import validate
 
     config, source, output = _leak_case()
@@ -368,7 +368,7 @@ def test_a_judged_table_gives_the_whole_table_verdict() -> None:
 
 
 def test_a_kept_index_list_drops_the_same_source_rows() -> None:
-    from decoy_engine.execution._validation_point import judge_table
+    from decoy_engine.execution.pipeline._validation_point import judge_table
     from decoy_engine.validators import validate
 
     config, source, output = _leak_case()
@@ -386,7 +386,7 @@ def test_a_kept_index_list_drops_the_same_source_rows() -> None:
 
 @pytest.mark.parametrize("sizes", [(3, 3, 4), (10,), (1,) * 10], ids=["threes", "one", "ones"])
 def test_teed_chunks_regrouped_by_the_masker_pair_row_for_row(sizes: tuple[int, ...]) -> None:
-    from decoy_engine.execution._validation_point import pair_chunks
+    from decoy_engine.execution.pipeline._validation_point import pair_chunks
     from decoy_engine.validators import validate
 
     config, source, output = _leak_case()
@@ -408,7 +408,7 @@ def test_teed_chunks_regrouped_by_the_masker_pair_row_for_row(sizes: tuple[int, 
 
 def test_masked_rows_past_the_teed_input_are_a_pairing_failure() -> None:
     from decoy_engine.errors import ValidatorStateError
-    from decoy_engine.execution._validation_point import pair_chunks
+    from decoy_engine.execution.pipeline._validation_point import pair_chunks
 
     config, source, output = _leak_case()
     with pytest.raises(ValidatorStateError) as caught, _bound(config):
@@ -419,7 +419,7 @@ def test_masked_rows_past_the_teed_input_are_a_pairing_failure() -> None:
 
 
 def test_a_table_with_no_compared_check_is_not_teed() -> None:
-    from decoy_engine.execution._validation_point import pair_chunks
+    from decoy_engine.execution.pipeline._validation_point import pair_chunks
 
     check = {"name": "regex_match", "columns": {"t": ["col"]}, "params": {"pattern": "."}}
     config = {"validators": [check]}

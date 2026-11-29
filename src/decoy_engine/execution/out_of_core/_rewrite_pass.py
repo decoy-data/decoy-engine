@@ -29,7 +29,6 @@ from decoy_engine.execution._output_projection import (
 )
 from decoy_engine.execution._strategies._text_mask import text_mask_sub_floor_warning
 from decoy_engine.execution._transactional_sink import TransactionalSink
-from decoy_engine.execution._validation_point import open_pair_feed
 from decoy_engine.execution.out_of_core import _join as _join_ooc
 from decoy_engine.execution.out_of_core import _runner
 from decoy_engine.execution.out_of_core._batch_join import ChildFkBatchJoiner
@@ -51,6 +50,7 @@ from decoy_engine.execution.out_of_core._stream_driver_support import (  # noqa:
     iter_source_batches as _iter_source_batches,
 )
 from decoy_engine.execution.out_of_core._vault_collect import collect_batch_vault
+from decoy_engine.execution.pipeline._validation_point import open_pair_feed
 from decoy_engine.progress import get_active_channel
 from decoy_engine.relationships._graph import OrphanPolicy
 from decoy_engine.safe_output import attach_output_metadata

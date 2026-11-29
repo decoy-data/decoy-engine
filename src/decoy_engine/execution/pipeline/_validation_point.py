@@ -26,6 +26,7 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine.errors import ValidatorStateError
+from decoy_engine.execution._chunked_input import _FixedSchemaChunks
 from decoy_engine.validators import ValidationSession, active_validation_session
 
 __all__ = ["PairFeed", "judge_table", "judge_then_seal", "open_pair_feed", "pair_chunks"]
@@ -64,7 +65,7 @@ class PairFeed:
         recording anything, beside the typed rows that survived the render."""
         typed_t, view = _as_table(typed), _as_table(masked)
         if self.cast_run is not None and self.table in self.cast_run.tables():
-            from decoy_engine.declared_casting._boundary import CastBatch
+            from decoy_engine.declared_casting import CastBatch
 
             probe = CastBatch(typed_t, list(range(view.num_rows)), 0, None)
             view, kept = self.cast_run.format_batch(self.table, view, probe, record=False)
@@ -104,6 +105,14 @@ def pair_chunks(
             queue.append(_as_table(chunk))
             yield chunk
 
+    # The dispatcher keys its fast path on the producer type, so a plain generator would move
+    # the whole table to pandas and change the bytes. Keep the schema guarantee and the close.
+    teed: Iterable[pa.Table] = (
+        _FixedSchemaChunks(inputs.source_schema, pulled, inputs.close)
+        if isinstance(inputs, _FixedSchemaChunks)
+        else pulled()
+    )
+
     def take(rows: int) -> pa.Table:
         parts: list[pa.Table] = []
         while rows > 0 and queue:
@@ -127,7 +136,7 @@ def pair_chunks(
             feed.add(take(chunk.num_rows), chunk)
             yield chunk
 
-    return pulled(), paired
+    return teed, paired
 
 
 def judge_then_seal(

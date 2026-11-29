@@ -35,7 +35,7 @@ FANOUT_ALLOWLIST: dict[str, int] = {
     # next modules: execution/native/draw/ or execution/native/chunked/.
     "src/decoy_engine/execution/native": 55,
     # next stream modules: execution/out_of_core/stream/.
-    "src/decoy_engine/execution/out_of_core": 44,
+    "src/decoy_engine/execution/out_of_core": 43,
     # next checks: plan/checks/.
     "src/decoy_engine/plan": 30,
     # new tools go in a topic folder such as scripts/dev/ or scripts/audit/.

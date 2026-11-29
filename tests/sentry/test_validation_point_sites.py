@@ -33,10 +33,10 @@ _HELPERS = frozenset({"seal_evidence", "close_resident_validation", "paired_sess
 _WATCHED = _FEEDS | _LOOKUPS | _HELPERS
 
 SITES: dict[tuple[str, str, str], int] = {
-    ("execution/_validation_point.py", "cast_run.finish", "judge_then_seal"): 1,
-    ("execution/_validation_point.py", "session.observe", "judge_table"): 1,
-    ("execution/_validation_point.py", "session.observe_unobserved", "judge_then_seal"): 1,
-    ("execution/_validation_point.py", "self.session.observe_pair", "add"): 1,
+    ("execution/pipeline/_validation_point.py", "cast_run.finish", "judge_then_seal"): 1,
+    ("execution/pipeline/_validation_point.py", "session.observe", "judge_table"): 1,
+    ("execution/pipeline/_validation_point.py", "session.observe_unobserved", "judge_then_seal"): 1,
+    ("execution/pipeline/_validation_point.py", "self.session.observe_pair", "add"): 1,
     (
         "execution/physical/_shadow_generation.py",
         "session.observe_unobserved",
