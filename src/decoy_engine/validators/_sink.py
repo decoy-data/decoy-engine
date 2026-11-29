@@ -29,6 +29,7 @@ if TYPE_CHECKING:
 
     import pyarrow as pa
 
+    from decoy_engine.reasons import ReasonCode
     from decoy_engine.validators._session import ValidationSession
 
 __all__ = ["job_has_checks", "observe_sink", "resident_route_reason"]
@@ -106,7 +107,7 @@ def job_has_checks(config: Mapping[str, Any]) -> bool:
     return bool(config.get("validators"))
 
 
-def resident_route_reason(config: Mapping[str, Any], sink: object | None) -> str | None:
+def resident_route_reason(config: Mapping[str, Any], sink: object | None) -> ReasonCode | None:
     """Why a job with validators must stay on a resident route, or None.
 
     Two jobs cannot stream. Quarantine on the ``validation_fail`` trigger removes the rows a
