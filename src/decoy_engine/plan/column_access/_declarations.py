@@ -163,8 +163,9 @@ def _derived(entry: Mapping[str, Any]) -> ColumnAccess:
     expr = _provider_config(entry).get("expression")
     try:
         refs = column_refs(compile_expr(str(expr))) if expr else None
-    except ValidationError:
-        # `compile_expr` raises only ValidationError for an expression it rejects.
+    except (ValidationError, ValueError):
+        # `compile_expr` rejects with ValidationError; `str()` of an integer past the digit limit
+        # raises ValueError first. Either way the reads are unknown, the conservative answer.
         refs = None
     if refs is None:
         return _union(ColumnAccess(reads=_siblings(entry)), _READS_UNKNOWN)
