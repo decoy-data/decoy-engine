@@ -494,3 +494,24 @@ class _FakeMeasurement:
         if self.released_fn is not None:
             return self.released_fn(values)
         return self.released
+
+
+def __getattr__(name: str) -> Any:
+    """Deprecated alias: `OpenDpReleaseSession` moved to `quality.dp_session`.
+
+    Removal: v0.30. Lazy, not an eager import: `dp_session` imports names defined above from
+    this module, so an eager import here would re-enter a half-initialized module.
+    """
+    if name == "OpenDpReleaseSession":
+        import warnings
+
+        from decoy_engine.quality.dp_session import OpenDpReleaseSession
+
+        warnings.warn(
+            "decoy_engine.quality.dp_budget.OpenDpReleaseSession is deprecated and will be "
+            "removed in v0.30; import it from decoy_engine.quality.dp_session.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return OpenDpReleaseSession
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
