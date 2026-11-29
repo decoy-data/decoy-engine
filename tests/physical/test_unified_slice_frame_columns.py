@@ -391,7 +391,7 @@ def test_any_pandas_failure_on_an_unread_column_costs_only_its_own_hint(tmp_path
     "raised",
     [
         pa.ArrowMemoryError("out of memory"),
-        pa.ArrowException("malloc of size 64 failed: out of memory"),
+        pa.ArrowException("Unknown error: Wrapping <value> failed"),
         MemoryError(),
     ],
     ids=["arrow-memory-error", "bare-arrow-memory-text", "memory-error"],
