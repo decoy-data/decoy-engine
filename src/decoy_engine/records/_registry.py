@@ -31,6 +31,8 @@ class KindSpec:
     patterns (``*`` matches every key or index) over the envelope, used by export.
     ``locator_fields`` use the same patterns for fields that locate a remote store but are not
     paths: export cannot reduce them, so a record that holds one is listed as unstripped.
+    ``name_fields`` use the same patterns for loose names; a last segment ``~keys`` selects the
+    keys of the map it reaches.
     """
 
     kind: str
@@ -39,6 +41,7 @@ class KindSpec:
     read_model: type[BaseModel] | None = None
     path_fields: tuple[str, ...] = ()
     locator_fields: tuple[str, ...] = ()
+    name_fields: tuple[str, ...] = ()
     # How the default export proves a payload free of paths and values; required for a writable
     # kind, so a new kind cannot ship an export that strips only what was remembered.
     export_rule: ExportRule | None = None
@@ -60,14 +63,20 @@ class KindSpec:
         if self.reserved and (
             self.path_fields
             or self.locator_fields
+            or self.name_fields
             or self.export_rule
             or self.claim_rule
             or self.diff_rule
             or self.canary_fixture
         ):
             raise ValueError("a reserved kind declares no paths, diff rule or canary")
-        if any(not p.startswith("/payload/") for p in (*self.path_fields, *self.locator_fields)):
+        pointers = (*self.path_fields, *self.locator_fields, *self.name_fields)
+        if any(not p.startswith("/payload/") for p in pointers):
             raise ValueError("path fields point into the payload")
+        if any("~keys" in p.split("/")[:-1] for p in self.name_fields) or any(
+            "~keys" in p.split("/") for p in (*self.path_fields, *self.locator_fields)
+        ):
+            raise ValueError("~keys ends a name pointer")
         if not self.reserved and (self.diff_rule is None or self.canary_fixture is None):
             raise ValueError("a writable kind declares a diff rule and a canary fixture")
         if not self.reserved and self.export_rule is None:
