@@ -88,7 +88,7 @@ def _rename(node: Any, segments: list[str], names: dict[str, str]) -> None:
         if isinstance(node, dict):
             renamed = {names.get(k, k): v for k, v in node.items()}
             node.clear()
-            node.update(renamed)
+            node |= renamed
         return
     if rest:
         for child in _children(node, head):
