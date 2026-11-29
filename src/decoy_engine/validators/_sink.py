@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 
     from decoy_engine.validators._session import ValidationSession
 
-__all__ = ["observe_sink", "resident_route_reason"]
+__all__ = ["job_has_checks", "observe_sink", "resident_route_reason"]
 
 _WHOLE_TABLE = ("write", "commit", "abort")
 
@@ -98,6 +98,12 @@ def observe_sink(sink: Any, session: ValidationSession | None) -> Any:
     if callable(getattr(sink, "write_batches", None)):
         return _ObservedStreamingSink(sink, session)
     return _ObservedSink(sink, session)
+
+
+def job_has_checks(config: Mapping[str, Any]) -> bool:
+    """True when the job configures at least one validator (the public answer for a caller that
+    must keep such a job whole, such as the chunked split)."""
+    return bool(config.get("validators"))
 
 
 def resident_route_reason(config: Mapping[str, Any], sink: object | None) -> str | None:

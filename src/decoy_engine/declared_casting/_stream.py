@@ -246,6 +246,11 @@ def render_batches(
         yield from rendered.to_batches() or [pa.RecordBatch.from_pylist([], schema=rendered.schema)]
 
 
+def is_declared(run: DeclaredCastRun | None, table: str) -> bool:
+    """True when ``table`` is a declared table of ``run``, so its published rows are rendered."""
+    return run is not None and table in run.tables()
+
+
 def maybe_render(
     run: DeclaredCastRun | None, table: str, batches: Iterable[pa.RecordBatch]
 ) -> Iterator[pa.RecordBatch]:

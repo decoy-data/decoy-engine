@@ -30,7 +30,6 @@ from decoy_engine.execution._transforms_admission import stamp_out_of_core_decli
 from decoy_engine.execution.out_of_core._duckdb import bind_duckdb_run, current_duckdb_run
 from decoy_engine.execution.pipeline.post_scan import attach_cast_run, tee_reader
 from decoy_engine.execution.sequential._whole_table_sink import is_whole_table_sink
-from decoy_engine.profile import LazySource
 from decoy_engine.validators import (
     ValidationSession,
     active_validation_session,
@@ -68,10 +67,6 @@ def with_post_scan_detectors(ctx: PipelineRunContext, detectors: Any) -> Pipelin
     return replace(ctx, post_scan_detectors=detectors)
 
 
-# Rows per batch when a lazy source is paired with its output; bounds what validation holds.
-_SOURCE_BATCH_ROWS = 65_536
-
-
 def _key_state_budget(ctx: PipelineRunContext) -> int:
     """The validators' own memory ceiling, resolved once. It is not charged to the generation
     ledger or the faker-pool carve."""
@@ -92,19 +87,7 @@ def complete_resident_validation(
     """
     from decoy_engine.execution._pipeline_finalize import stamp_validation
 
-    pending = session.unobserved_tables(result.outputs)
-    wanted = session.paired_tables() - session.paired_fed_tables()
-    every = session.reads_every_source()
-    resident: dict[str, Any] = {}
-    for name in pending:
-        source = ctx.caller_sources.get(name) if name in wanted or every else None
-        if isinstance(source, LazySource) and name in wanted:
-            batches = source.iter_batches(_SOURCE_BATCH_ROWS)
-            session.observe_source_batches(name, result.outputs[name], batches, source.schema)
-        elif isinstance(source, pa.Table):
-            resident[name] = source
-    session.observe_unobserved(result.outputs, resident)
-    report = session.close()
+    report = session.complete_resident(result.outputs, ctx.caller_sources)
     if "validation" not in result.quality_metrics:
         stamp_validation(result.quality_metrics, ctx.config, report)
     return result

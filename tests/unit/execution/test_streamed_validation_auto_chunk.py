@@ -171,7 +171,7 @@ def test_the_gate_still_reads_the_reference_sink_through_the_observer(tmp_path: 
     assert _statuses(result) == ["passed"]
 
 
-# --- the multi-table split streams every dispatched table ---------------------------------------
+# --- a validator job is not split; each of its tables is still judged ---------------------------------------
 
 
 def _split_job(tmp_path: Path, pattern: str) -> tuple[dict[str, Any], dict[str, pa.Table]]:
@@ -193,7 +193,7 @@ def _split_kwargs() -> dict[str, Any]:
     return mt.kw()
 
 
-def test_a_multi_table_split_judges_every_table_it_streams(
+def test_a_validator_job_is_not_split_and_every_table_is_judged(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from tests.unit.execution import _multi_table_support as mt
@@ -202,9 +202,8 @@ def test_a_multi_table_split_judges_every_table_it_streams(
     calls = mt.spy_split(monkeypatch)
     sink = ParquetTransactionalSink(tmp_path / "out")
     result = run_pipeline(cfg, sources=sources, sink=sink, **_split_kwargs())
-    assert len(calls) == 1, "the control job must take the split"
+    assert calls == [], "a validator job stays whole in V1: the split is not taken"
     assert _statuses(result) == ["passed"]
-    assert sorted(p.stem for p in (tmp_path / "out").glob("*.parquet")) == ["a", "b"]
 
 
 def test_a_failing_check_on_one_split_table_commits_neither(tmp_path: Path) -> None:

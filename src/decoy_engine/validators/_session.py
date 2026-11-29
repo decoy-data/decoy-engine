@@ -86,6 +86,14 @@ def bind_validation_session(
         _ACTIVE.reset(token)
 
 
+def close_resident_validation(outputs: Mapping[str, pa.Table]) -> None:
+    """Judge a no-sink route's outputs before it seals or publishes anything (no-op without a
+    bound session). Raises ``ValidatorFailedError`` on a failing check."""
+    session = _ACTIVE.get()
+    if session is not None:
+        session.complete_resident(outputs)
+
+
 def paired_session(table: str) -> ValidationSession | None:
     """The run's session when a check compares ``table``'s output to its source, else None.
 
@@ -232,6 +240,7 @@ class ValidationSession:
         self._fingerprint = _fingerprint(config)
         self._close_attempted = False
         self._refused = False
+        self._caller_sources: dict[str, Any] = {}
 
     @property
     def close_attempted(self) -> bool:
@@ -307,6 +316,7 @@ class ValidationSession:
         published offset; a lazy source is read in batches, narrowed to the compared columns,
         when its table is written.
         """
+        self._caller_sources = dict(sources)
         for table in self.paired_tables():
             source = sources.get(table)
             if source is None or table in self._explicit_source_rows:
@@ -386,6 +396,34 @@ class ValidationSession:
             code=reasons.runtime.VALIDATOR_SOURCE_PAIRING_MISMATCH,
             message=f"the source rows for table {table!r} do not match the published rows.",
         )
+
+    def complete_resident(
+        self, outputs: Mapping[str, pa.Table], sources: Mapping[str, Any] | None = None
+    ) -> ValidationReport:
+        """Feed every resident output no earlier observer completed, then judge the run.
+
+        A route that returns its tables (no sink) calls this before it seals or publishes
+        anything, so a failing check stops the run while nothing durable exists. A table already
+        fed is not fed again, and ``close`` is idempotent, so the dispatcher's later call over
+        the same outputs only returns the report.
+
+        Raises:
+            ValidatorFailedError: A finding falls on a table no caller judged.
+        """
+        available = self._caller_sources if sources is None else sources
+        wanted = self.paired_tables() - self.paired_fed_tables()
+        every = self.reads_every_source()
+        resident: dict[str, Any] = {}
+        for name in self.unobserved_tables(outputs):
+            source = available.get(name) if name in wanted or every else None
+            if isinstance(source, pa.Table):
+                resident[name] = source
+            elif source is not None and name in wanted and hasattr(source, "iter_batches"):
+                self.observe_source_batches(
+                    name, outputs[name], source.iter_batches(_BATCH_ROWS), source.schema
+                )
+        self.observe_unobserved(outputs, resident)
+        return self.close()
 
     def unobserved_tables(self, tables: Iterable[str]) -> list[str]:
         """The names in ``tables`` no observer has completed."""

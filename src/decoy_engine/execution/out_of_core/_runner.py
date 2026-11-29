@@ -88,6 +88,7 @@ from decoy_engine.execution.out_of_core._stream_driver_support import (  # noqa:
 )
 from decoy_engine.fileaccess import FileAccess, ScratchArena, entry_point
 from decoy_engine.progress import get_active_channel
+from decoy_engine.validators import close_resident_validation
 from decoy_engine.verification.postmask._route_guard import refuse_unchecked_route
 
 if TYPE_CHECKING:
@@ -350,6 +351,10 @@ def run_fk_out_of_core(
             **({"code_set_corpora": list(code_set_corpora.values())} if code_set_corpora else {}),
             **hash_run.metrics(),
         }
+        if sink is None:
+            close_resident_validation(
+                outputs
+            )  # before the seal: a failing check leaves no artifact
         seal = {"quarantine_access": seal_evidence(cast_run, quality_metrics)}  # last, pre-publish
         if sink is not None:
             receipt = observed_commit(sink)

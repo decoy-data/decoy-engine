@@ -190,7 +190,9 @@ def stream_table(
         if batch_rows is None:
             batch_rows = _join_ooc._JOIN_BATCH_ROWS
         source_schema = raw.schema
-        paired = paired_session(table_name)
+        # A declared table is rendered after phase 3, so its published values are judged where
+        # they are written (the session pairs them with the source); a raw/masked pair is not them.
+        paired = None if _declared.is_declared(cast_run, table_name) else paired_session(table_name)
         skip_columns = fk_child_skip_columns(incoming_edges)
         # Hash columns are decided once here, before any row is read (a column never changes backend).
         hash_plan = (hash_run or OocHashRun()).prepare_table(

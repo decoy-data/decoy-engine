@@ -188,6 +188,7 @@ from decoy_engine.quarantine import (
     finalize_committed_quarantine,
     quarantine_row_mask,
 )
+from decoy_engine.validators import close_resident_validation
 from decoy_engine.verification.postmask._route_guard import refuse_unchecked_route
 
 if TYPE_CHECKING:
@@ -581,6 +582,10 @@ def run_sequential(
             **ctx.date_preserve_metrics(),  # D1c: {} unless a column opted in
             **native_run.metrics(),  # D2a: {} unless the plan hashes a column
         }
+        if _tsink is None:
+            # No sink means no commit to judge at: close validation while nothing is sealed or
+            # published, so a failing check leaves no quarantine artifact behind.
+            close_resident_validation(outputs)
         quarantine_token = seal_evidence(cast_run, quality_metrics)  # last, before the commit
         if all_row_errors:
             row_error_counts: dict[str, int] = {}
