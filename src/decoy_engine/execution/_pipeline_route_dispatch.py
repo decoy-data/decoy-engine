@@ -31,7 +31,12 @@ from decoy_engine.execution.out_of_core._duckdb import bind_duckdb_run, current_
 from decoy_engine.execution.pipeline.post_scan import attach_cast_run, tee_reader
 from decoy_engine.execution.sequential._whole_table_sink import is_whole_table_sink
 from decoy_engine.profile import LazySource
-from decoy_engine.validators import ValidationSession, bind_validation_session
+from decoy_engine.validators import (
+    ValidationSession,
+    active_validation_session,
+    bind_validation_session,
+    observe_sink,
+)
 
 if TYPE_CHECKING:
     from decoy_engine.execution._adapter import ExecutionResult
@@ -88,7 +93,7 @@ def complete_resident_validation(
     from decoy_engine.execution._pipeline_finalize import stamp_validation
 
     pending = session.unobserved_tables(result.outputs)
-    wanted = session.paired_tables()
+    wanted = session.paired_tables() - session.paired_fed_tables()
     every = session.reads_every_source()
     resident: dict[str, Any] = {}
     for name in pending:
@@ -145,6 +150,14 @@ def execute_route(
             ctx.config, key_state_budget=lambda: _key_state_budget(ctx)
         ) as session,
     ):
+        if session is not None:
+            # Every write the routes make goes through the observer, so the session judges the
+            # bytes that are published. The sink-kind questions below see through it.
+            session.bind_sources(ctx.caller_sources)
+            observed = observe_sink(ctx.sink, session)
+            if observed is not ctx.sink:
+                ctx.publish.sink = observed
+                ctx = replace(ctx, sink=observed)
         # Before any sink write or route read: a callable sink delivers on `write`. The run
         # context and the gate's snapshot have already read source metadata.
         refusal = post_scan_sink_refusal(
@@ -182,6 +195,21 @@ def execute_route(
     return result
 
 
+def _loader_tee() -> Any:
+    """One callback for the loader's reads: the post-scan baseline and the validators' source
+    rows. Each keeps its own columns of a table the loader returned, so no read is repeated."""
+    session = active_validation_session()
+    tees = [t for t in (tee_reader(), None if session is None else session.tee_reader()) if t]
+    if len(tees) < 2:
+        return tees[0] if tees else None
+
+    def both(name: str, table: pa.Table) -> None:
+        for tee in tees:
+            tee(name, table)
+
+    return both
+
+
 def execute_sequential_route(ctx: PipelineRunContext, decision: RouteDecision) -> ExecutionResult:
     """Run the sequential route; the out-of-core decline (if any) is stamped on its result."""
     loader = _psrc.resolve_sequential_loader(
@@ -189,7 +217,7 @@ def execute_sequential_route(ctx: PipelineRunContext, decision: RouteDecision) -
         ctx.caller_sources,
         config=ctx.config,
         prepared=ctx.prepared.prepared,
-        tee=tee_reader(),
+        tee=_loader_tee(),
     )
     cast_run = open_cast_run(ctx.plan, ctx.quarantine_runtime)
     attach_cast_run(cast_run)

@@ -104,9 +104,9 @@ from decoy_engine.execution.out_of_core._stream_join import (
     JoinRowCursor,
     StreamFkJoiner,
 )
-from decoy_engine.execution.out_of_core._validate_batch import validate_delivered
 from decoy_engine.execution.out_of_core._vault_collect import collect_batch_vault
 from decoy_engine.relationships._graph import OrphanPolicy
+from decoy_engine.validators import paired_session
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
@@ -151,7 +151,6 @@ def stream_table(
     hash_run: OocHashRun | None = None,
     vault_writer: Any = None,
     vault_config: Mapping[str, Any] | None = None,
-    validators: Any = None,
     cast_run: Any = None,
     run_widths: dict[str, dict[str, TextWidthState]] | None = None,
 ) -> None:
@@ -191,6 +190,7 @@ def stream_table(
         if batch_rows is None:
             batch_rows = _join_ooc._JOIN_BATCH_ROWS
         source_schema = raw.schema
+        paired = paired_session(table_name)
         skip_columns = fk_child_skip_columns(incoming_edges)
         # Hash columns are decided once here, before any row is read (a column never changes backend).
         hash_plan = (hash_run or OocHashRun()).prepare_table(
@@ -380,6 +380,10 @@ def stream_table(
                     # (assemble_resident narrows from them); the spill path needs
                     # one stable schema across every write to its Arrow IPC stream.
                     masked_batch = reconcile_batch(masked_batch, payload_schema)
+                # The FK join rewrites only child-key columns, which a leak check never reads,
+                # so this batch carries the published value of every column it compares.
+                if paired is not None:
+                    paired.observe_pair(table_name, raw_batch, masked_batch)
                 store.append(masked_batch)
             # Finalize the spill now: phase 1 is done reading `raw`, and the
             # outgoing-relation build (below, or in `emit_to_sink`) reads this
@@ -428,10 +432,6 @@ def stream_table(
                     child_cursors.append(child_cursor)
 
                 # --- Phase 3: resolve FK columns from the payload store; no source read. ---
-                def _delivered(batches: Iterator[pa.RecordBatch]) -> Iterator[pa.RecordBatch]:
-                    # The validators judge what the sink or the resident table receives, after rendering.
-                    return validate_delivered(validators, table_name, batches)
-
                 def rewritten() -> Iterator[pa.RecordBatch]:
                     for row_nr_start, masked_batch in store.iter_batches():
                         out = masked_batch
@@ -471,7 +471,7 @@ def stream_table(
                         plan,
                         table_name,
                         raw_parent_source,
-                        _delivered(_declared.maybe_render(cast_run, table_name, rewritten())),
+                        _declared.maybe_render(cast_run, table_name, rewritten()),
                         fixed_schema=fixed_schema,
                         fk_components=fk_components,
                         outgoing_edges=outgoing_edges,
@@ -486,9 +486,7 @@ def stream_table(
                         masked_observed_types=payload_masked_observed,
                     )
                 else:
-                    batches = list(
-                        _delivered(_declared.maybe_render(cast_run, table_name, rewritten()))
-                    )
+                    batches = list(_declared.maybe_render(cast_run, table_name, rewritten()))
                     table_out = (
                         assemble_resident(batches, fk_components)
                         if batches

@@ -59,7 +59,6 @@ from decoy_engine.execution._output_projection import (
 from decoy_engine.execution._publication_observer import observed_abort, observed_commit
 from decoy_engine.execution._transactional_sink import TransactionalSink
 from decoy_engine.execution.out_of_core import _join as _join_ooc
-from decoy_engine.execution.out_of_core import _validate_batch
 from decoy_engine.execution.out_of_core._budget import (
     check_temp_disk_budget,
     resolve_temp_disk_budget,
@@ -213,9 +212,6 @@ def run_fk_out_of_core(
     )
     key_box, reorder_threshold_rows = pre.key_box, pre.reorder_threshold_rows
 
-    validators = _validate_batch.build_validator_collector(
-        config, plan, relationship_graph, sources
-    )
     committed = False
     # B4: the run-scoped faker pool lifecycle. Pools are Python/object memory
     # outside DuckDB's accounting, so bound them well inside the run budget and
@@ -319,7 +315,6 @@ def run_fk_out_of_core(
                 "hash_run": hash_run,
                 "vault_writer": vault_writer,
                 "vault_config": config,
-                "validators": validators,
                 "cast_run": cast_run,
                 "run_widths": run_widths,
             }
@@ -355,8 +350,6 @@ def run_fk_out_of_core(
             **({"code_set_corpora": list(code_set_corpora.values())} if code_set_corpora else {}),
             **hash_run.metrics(),
         }
-        # Before the publish: a failed validation commits nothing.
-        _validate_batch.finish_validation(validators, quality_metrics, tables=sources)
         seal = {"quarantine_access": seal_evidence(cast_run, quality_metrics)}  # last, pre-publish
         if sink is not None:
             receipt = observed_commit(sink)

@@ -138,9 +138,15 @@ def observed_commit(sink: Any) -> CommitReceipt | None:
     gives none. Exceptions propagate unchanged.
 
     The run's post-scan gate speaks first: a required gate that has not run refuses the commit,
-    before the evidence below, so a refusal is never recorded as a failed commit."""
+    before the evidence below, so a refusal is never recorded as a failed commit. The run's
+    validation session speaks first of all: it judges every table that reached the sink, and a
+    failing check raises here, before anything is committed."""
     from decoy_engine.execution.pipeline.post_scan import active_gate
+    from decoy_engine.validators import active_validation_session
 
+    if (session := active_validation_session()) is not None:
+        staged = getattr(sink, "staged_tables", None)
+        session.close(published=staged() if callable(staged) else ())
     if (gate := active_gate()) is not None:
         gate.before_commit(sink)
     evidence = evidence_of(sink)

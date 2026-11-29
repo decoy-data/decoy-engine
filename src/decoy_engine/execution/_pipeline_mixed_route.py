@@ -293,7 +293,7 @@ def _run_admitted(
         outputs = {} if streamed else stitch_generate_mask_outputs(generate_outputs, mask_outputs)
         if outputs and active_validation_session() is not None:
             # The rendered outputs against the same typed, row-aligned source masking read
-            # (streamed output declines validators), before the seal and the publish.
+            # (a streamed run judged each batch as the sink took it), before the seal and the publish.
             aligned = sources if cast_run is None else cast_run.align_sources(sources, mask_outputs)
             outputs, _ = _pipeline_finalize.finalize_validators_and_quarantine(
                 outputs,

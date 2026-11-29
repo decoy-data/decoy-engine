@@ -495,7 +495,7 @@ def input_modes(
     RUN-STREAM E5a: the routed table also stays `lazy` when the only thing keeping its output
     resident is the missing sink. `reason_with_sink` is `decide_output_mode`'s answer for the
     same run with a streaming sink: eligible, or the post-scan gate (which reads the collected
-    output), lets the lane collect the output itself; validators, quarantine, fidelity,
+    output), lets the lane collect the output itself; quarantine, fidelity,
     post-validation and declared casting read the sources whole or refuse the lane, so their
     input stays resident. Dispatched split tables never take this path."""
     dispatched = set(split.dispatched) if split is not None else set()

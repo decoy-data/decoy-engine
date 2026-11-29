@@ -74,8 +74,10 @@ from decoy_engine.validators._session import (
     active_validation_session,
     bind_validation_session,
     judging_config,
+    paired_session,
     run_resident_validation,
 )
+from decoy_engine.validators._sink import observe_sink, resident_route_reason
 from decoy_engine.validators._types import (
     FINDING_INDEX_CAP,
     QuarantineSummary,
@@ -100,7 +102,10 @@ __all__ = [
     "bind_validation_session",
     "finding_index_cap",
     "judging_config",
+    "observe_sink",
+    "paired_session",
     "plan_scope",
+    "resident_route_reason",
     "run_resident_validation",
     "unchecked_named_columns",
     "validate",
