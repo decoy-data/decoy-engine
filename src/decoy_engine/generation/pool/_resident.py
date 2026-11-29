@@ -119,11 +119,11 @@ def _opens_faker(col: Mapping[str, Any]) -> bool:
         return True
     if col.get("type") != "provider":
         return False
-    from decoy_engine.providers_v2 import get_default_registry
+    from decoy_engine.providers_v2 import ProviderError, get_default_registry
 
     try:
         caps = get_default_registry().get_capabilities(str(col.get("provider")))
-    except Exception:
+    except ProviderError:
         return False  # an unknown provider is refused by the plan check that runs next
     return caps.backend_type == "faker"
 
