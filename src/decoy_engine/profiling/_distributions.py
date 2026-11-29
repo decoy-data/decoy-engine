@@ -10,13 +10,14 @@ from __future__ import annotations
 import math
 from decimal import Decimal
 from itertools import pairwise
-from typing import Final
+from typing import Any, Final
 
 import numpy as np
 import pandas as pd
 
 from decoy_engine.detection.types import DetectorMatch
 from decoy_engine.internal.pandas_compat import histogram_for_range
+from decoy_engine.profiling._value_redaction import MIN_RELEASE_COUNT, Rule
 from decoy_engine.profiling.types import Distribution
 
 # Cardinality threshold for "categorical" object columns. Below this we group
@@ -199,3 +200,32 @@ def _build_distribution(
         return _distribution_freetext(non_null)
 
     return None
+
+
+def _k_tail_quantiles(quantiles: dict[str, float], finite_count: int) -> dict[str, float]:
+    """Keep `pNN` only when K rows lie on each side, so type 7 interpolation reads no tail cell."""
+    floor = 100 * MIN_RELEASE_COUNT
+    return {
+        key: value
+        for key, value in quantiles.items()
+        if int(key[1:]) * finite_count >= floor and (100 - int(key[1:])) * finite_count >= floor
+    }
+
+
+def _kept_year_edge(rule: Rule, stats: dict[str, Any]) -> str:
+    """The first or last instant of the folded ranges, so a draw is never clamped at a bound."""
+    ranges = stats["year_bins"]
+    if rule is Rule.KEPT_YEAR_START:
+        return f"{ranges[0]['start_year']:04d}-01-01T00:00:00"
+    return f"{ranges[-1]['end_year']:04d}-12-31T23:59:59.999999"
+
+
+def _is_bool(non_null: pd.Series) -> bool:
+    """A bool dtype, or an object column of bools (what a CSV with blanks reads as)."""
+    if pd.api.types.is_bool_dtype(non_null):
+        return True
+    return bool(
+        non_null.dtype == object
+        and len(non_null) > 0
+        and non_null.map(lambda cell: isinstance(cell, (bool, np.bool_))).all()
+    )
