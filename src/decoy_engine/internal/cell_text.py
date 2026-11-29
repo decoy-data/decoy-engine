@@ -361,8 +361,11 @@ def _json_key(key: object) -> str:
 def safe_text(render: Callable[[], str]) -> Iterator[str]:
     try:
         text = render()
-    except Exception:
+    except (AttributeError, OverflowError, TypeError, ValueError):
         # A spelling that cannot be built is not a spelling of this cell; the next is tried.
+        # AttributeError: `.item()` of a ns-unit NumPy time is an int with no `isoformat`.
+        # TypeError: sorting mixed-type keys. ValueError covers UnicodeError and pandas'
+        # out-of-bounds errors. MemoryError and OSError are not input errors and propagate.
         return
     yield text
 

@@ -124,7 +124,9 @@ def predicate_names(expr: str) -> set[str] | None:
                     return None
             elif kind not in _INERT_TOKEN_KINDS:
                 return None
-    except Exception:
+    except (tokenize.TokenError, SyntaxError, ValueError, TypeError):
+        # TokenError/SyntaxError: the tokenizer (including pandas' backtick SyntaxError);
+        # ValueError/TypeError: `ast.literal_eval` of a string token.
         return None
     return names
 
@@ -158,7 +160,8 @@ def _derived(entry: Mapping[str, Any]) -> ColumnAccess:
     expr = _provider_config(entry).get("expression")
     try:
         refs = column_refs(compile_expr(str(expr))) if expr else None
-    except Exception:
+    except ValidationError:
+        # `compile_expr` raises only ValidationError for an expression it rejects.
         refs = None
     if refs is None:
         return _union(ColumnAccess(reads=_siblings(entry)), _READS_UNKNOWN)
