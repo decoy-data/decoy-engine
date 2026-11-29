@@ -213,7 +213,6 @@ id = "platform-census"
 baseline = "tests/sentry/baselines/platform-census.json"
 approved_growth = [
   { key = "decoy_engine/fileaccess/_reclaim.py", decision = "owner 2026-11-20 F26 publication stage modules" },
-  { key = "decoy_engine/fileaccess/_fdtree.py", decision = "owner 2026-11-20 F26 publication stage modules" },
 ]
 
 [[sentry]]
