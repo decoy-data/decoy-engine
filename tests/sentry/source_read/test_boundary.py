@@ -89,6 +89,14 @@ SEEDS = {
         "from decoy_engine.fileaccess.adapters import pandas as pandas_adapter\n\n\n"
         "def f(h):\n    return pandas_adapter.read_parquet(h)\n"
     ),
+    "adapter read by fully qualified name": (
+        "import decoy_engine.fileaccess.adapters.pandas\n\n\n"
+        "def f(h):\n    return decoy_engine.fileaccess.adapters.pandas.read_parquet(h)\n"
+    ),
+    "adapter read through a package alias": (
+        "import decoy_engine.fileaccess.adapters as ad\n\n\n"
+        "def f(h):\n    return ad.pandas.read_parquet(h)\n"
+    ),
     "adapter read imported by name": (
         "from decoy_engine.fileaccess.adapters.pandas import read_csv\n\n\ndef f(h):\n    return read_csv(h)\n"
     ),

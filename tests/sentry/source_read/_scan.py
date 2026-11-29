@@ -65,6 +65,7 @@ class _Bindings:
         self.pandas: set[str] = set()
         self.choke: set[str] = set()
         self.adapter: set[str] = set()
+        self.targets: dict[str, str] = {}
         self.exported = exported or {}
         mod, is_pkg = _module_name(rel)
         for node in ast.walk(tree):
@@ -81,6 +82,7 @@ class _Bindings:
                         self.pandas.add(a.asname or a.name)
 
     def _bind(self, local: str, target: str) -> None:
+        self.targets[local] = target
         if target == "pandas" or target.startswith("pandas."):
             self.pandas.add(local)
         if target == ADAPTER_MODULE:
@@ -112,13 +114,20 @@ class _Walker(ast.NodeVisitor):
     visit_AsyncFunctionDef = _scope  # noqa: N815
     visit_ClassDef = _scope  # noqa: N815
 
+    def _is_adapter_read(self, chain: list[str]) -> bool:
+        """The chain minus its reader name resolves to the adapter module through any import."""
+        if chain[0] in self.bind.adapter:
+            return True
+        head = self.bind.targets.get(chain[0])
+        return head is not None and ".".join([head, *chain[1:-1]]) == ADAPTER_MODULE
+
     def visit_Attribute(self, node: ast.Attribute) -> None:
         chain = attr_chain(node)
         if node.attr == "to_pandas":
             self._hit(node, "to_pandas")
         elif chain and node.attr.startswith("read_") and chain[0] in self.bind.pandas:
             self._hit(node, f"pandas_read:{node.attr}")
-        elif chain and node.attr.startswith("read_") and chain[0] in self.bind.adapter:
+        elif chain and node.attr.startswith("read_") and self._is_adapter_read(chain):
             self._hit(node, f"adapter_read:{node.attr}")
         elif (
             chain
