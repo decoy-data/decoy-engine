@@ -21,6 +21,7 @@ from decoy_engine import fileaccess
 from decoy_engine.connectors import _postgres_session as ps_session
 from decoy_engine.connectors import postgres_snapshot as ps
 from decoy_engine.execution import _isolated_run
+from decoy_engine.execution._isolated_reason import Attempt
 from decoy_engine.execution.out_of_core import _runner, _scratch, run_fk_out_of_core
 from decoy_engine.fileaccess import ProtectedDirUnsafe
 from decoy_engine.providers_v2 import get_default_registry
@@ -103,6 +104,7 @@ def _run_isolated(staging_dir: Path | None, monkeypatch: pytest.MonkeyPatch) -> 
     result = _isolated_run._run_isolated(
         {},
         None,
+        Attempt.isolated(),
         mem_cap_bytes=None,
         rlimit_kind="data",
         staging_dir=staging_dir,
@@ -118,25 +120,29 @@ def _run_isolated(staging_dir: Path | None, monkeypatch: pytest.MonkeyPatch) -> 
 def test_isolated_default_work_root_comes_from_the_allocator(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    calls = _spy(monkeypatch, _isolated_run.fileaccess, "protected_scratch_dir")
+    calls = _spy(monkeypatch, _isolated_run.fileaccess, "allocate_protected_dir")
     (root,) = _run_isolated(None, monkeypatch)
-    assert len(calls) == 1 and calls[0][1] == {"prefix": "decoy-isolated-run-"}
+    assert len(calls) == 1 and calls[0][1]["prefix"] == "decoy-isolated-run-"
+    assert calls[0][1]["parent"] is None
     assert not root.exists()  # removed when the run returns
 
 
 def test_isolated_caller_named_staging_dir_comes_from_the_allocator(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    calls = _spy(monkeypatch, _isolated_run.fileaccess, "open_protected_dir")
+    opened = _spy(monkeypatch, _isolated_run.fileaccess, "open_protected_dir")
+    allocated = _spy(monkeypatch, _isolated_run.fileaccess, "allocate_protected_dir")
     staging = tmp_path / "work_root"
     old = os.umask(0)
     try:
         (root,) = _run_isolated(staging, monkeypatch)
     finally:
         os.umask(old)
-    assert root == staging and [c[1] for c in calls] == [{"create": True}]
+    assert [c[1] for c in opened] == [{"create": True}]
+    assert len(allocated) == 1 and allocated[0][1]["prefix"] == "decoy-isolated-run-"
+    assert root.parent == staging  # the run works in its own job directory under the caller's
     assert _mode(staging) == 0o700
-    assert staging.is_dir()  # a caller-named directory is left in place
+    assert list(staging.iterdir()) == []  # a caller-named directory stays; the job directory goes
 
 
 def test_isolated_symlinked_staging_dir_is_refused(
@@ -163,6 +169,7 @@ def test_isolated_work_root_is_removed_when_the_spawn_fails(
         _isolated_run._run_isolated(
             {},
             None,
+            Attempt.isolated(),
             mem_cap_bytes=None,
             rlimit_kind="data",
             staging_dir=None,

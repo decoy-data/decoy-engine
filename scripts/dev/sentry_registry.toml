@@ -137,6 +137,10 @@ id = "exception-context"
 baseline = "tests/sentry/baselines/exception-context.json"
 
 [[sentry]]
+id = "swallowed-broad-except"
+baseline = "tests/sentry/baselines/swallowed-broad-except.json"
+
+[[sentry]]
 id = "validation-name-messages"
 baseline = "tests/sentry/baselines/validation-name-messages.json"
 
@@ -273,6 +277,10 @@ approved_growth = [
 ]
 
 [[sentry]]
+id = "compile-once"
+baseline = "tests/sentry/baselines/compile-once.json"
+
+[[sentry]]
 id = "column-shape-classifier"
 baseline = "tests/sentry/baselines/column-shape-classifier.json"
 approved_growth = [
@@ -314,8 +322,15 @@ approved_growth = [
 ]
 
 [[sentry]]
+id = "source-read-boundary"
+baseline = "tests/sentry/baselines/source-read-boundary.json"
+
+[[sentry]]
 id = "sentry-limits"
 baseline = "tests/sentry/baselines/sentry-limits.json"
+approved_growth = [
+  { key = "test_outbound_clients.py::WALK_FLOOR", decision = "owner 2026-11-29 floor 146 to 144, G7-3 deletes two files the walk saw (question G7-3--walk-floor, approve-144)" },
+]
 
 # Owner decisions, each `"<id or path>" = "owner YYYY-MM-DD <reason of 15+ chars>"`. Printed by
 # `ratchet_check.py` as `decision` lines. A name already on the merge base does not count again.

@@ -230,6 +230,8 @@ def _errno_rebuild(exc: OSError) -> OSError:
     code = exc.errno or 0
     try:
         return type(exc)(code, os.strerror(code))
+    except MemoryError:
+        raise
     except Exception:
         return OSError(code, os.strerror(code))
 
@@ -239,6 +241,8 @@ def _fixed_text_rebuild(exc: BaseException) -> BaseException | None:
     result no longer reads as a memory failure."""
     try:
         rebuilt = type(exc)(MEMORY_TEXT)
+    except MemoryError:
+        raise
     except Exception:
         return None
     return rebuilt if is_memory_failure(rebuilt) else None
@@ -262,7 +266,8 @@ def classified_failure(exc: BaseException) -> ClassifiedFailure | None:
     """Classify `exc` for a boundary that must not forward its text, or None when it is none of
     these. A typed memory error anywhere in the chain wins; then a direct disk or quota
     `OSError`; then a direct failure the worker recognises by wording. Build the result in the
-    handler and raise `fresh` outside it (see `ClassifiedFailure`)."""
+    handler and raise `fresh` outside it (see `ClassifiedFailure`). Rebuilding `fresh` can raise
+    `MemoryError`, which is not swallowed."""
     member = typed_memory_member(exc)
     if member is not None:
         if isinstance(member, OSError):
@@ -331,7 +336,7 @@ def guarded_with_parser_errors(
     in hand, and a True answer re-raises it for a caller that replaces it with a coded refusal."""
     if not strict:
         return fn(*args, **kwargs)
-    resurfaced: Exception | None = None
+    caught: Exception
     try:
         return fn(*args, **kwargs)
     except (FileAccessDenied, FileAccessReadError, FileAccessUnavailable, StopIteration):
@@ -344,17 +349,26 @@ def guarded_with_parser_errors(
         raise
     except parser_errors:
         raise
+    except MemoryError:
+        raise
     except Exception as exc:
         if is_source_read_refusal(exc) or (
             decoder_passthrough is not None and decoder_passthrough(exc)
         ):
             raise
-        resurfaced = _resurface(exc)
-        if resurfaced is exc:
-            raise
-    if resurfaced is not None:
-        raise resurfaced from None
-    raise read_error(display) from None
+        caught = exc
+    # Rebuilt outside the handler: a rebuild fault then carries no library error as its context.
+    # `caught` is deleted on every exit, so no frame of the error raised here keeps the library
+    # error, which can carry a cell value.
+    try:
+        resurfaced = _resurface(caught)
+        if resurfaced is caught:
+            raise caught
+        if resurfaced is not None:
+            raise resurfaced from None
+        raise read_error(display) from None
+    finally:
+        del caught
 
 
 def read_error(field_key: str) -> FileAccessReadError:
