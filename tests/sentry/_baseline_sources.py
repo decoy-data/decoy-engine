@@ -229,6 +229,13 @@ def config_refusal_census() -> dict[str, int]:
     return baselined_counts(scan_tree(ROOT / "src" / "decoy_engine"))
 
 
+def source_read_census() -> dict[str, int]:
+    """The source-read boundary allowlist: ``file::function::kind`` to its exact hit count."""
+    path = SENTRY / "source_read" / "allowlist.toml"
+    rows = tomllib.loads(path.read_text(encoding="utf-8"))["allow"]
+    return {f"{r['file']}::{r['scope']}::{r['kind']}": int(r["count"]) for r in rows}
+
+
 @dataclass(frozen=True)
 class Source:
     sentry_id: str
@@ -294,6 +301,12 @@ SOURCES: tuple[Source, ...] = (
         "test_date_shift_window_reader.py",
         in_code("test_date_shift_window_reader.py", "CENSUS"),
         maxes=in_code("test_date_shift_window_reader.py", "MAX_HITS").maxes,
+    ),
+    Source(
+        "source-read-boundary",
+        "source_read/allowlist.toml",
+        lambda: set(source_read_census()),
+        maxes=source_read_census,
     ),
     Source(
         "column-shape-classifier",

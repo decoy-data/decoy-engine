@@ -30,6 +30,7 @@ from typing import Any
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._config_text import Name
 from decoy_engine.validators._dates import OneFormatDates, require_columns
 from decoy_engine.validators._fk_validators import (
     _child_fk_values,
@@ -43,6 +44,7 @@ from decoy_engine.validators._fold import (
     finding_index_cap,
     run_whole,
 )
+from decoy_engine.validators._params import numeric_param, string_param
 from decoy_engine.validators._types import RowSpan, SkippedColumn, ValidatorFinding
 
 
@@ -68,7 +70,8 @@ def _edge_for(
     if len(matches) != 1:
         raise ValueError(
             f"{validator_name}: found {len(matches)} relationship edge(s) linking "
-            f"parent {parent_table!r} -> child {child_table!r} (expected exactly 1). "
+            f"parent {Name(parent_table).shown()} -> child {Name(child_table).shown()} "
+            "(expected exactly 1). "
             "Declare exactly one relationships: entry for this pair."
         )
     return matches[0]
@@ -80,6 +83,9 @@ def _require_params(params: dict[str, Any], keys: list[str], validator_name: str
         raise ValueError(
             f"{validator_name} validator requires params {missing!r} (all are required strings)."
         )
+    # Checked before any edge lookup, which formats these names into its own error.
+    for key in keys:
+        string_param(params, key, validator=validator_name)
 
 
 # ---------------------------------------------------------------------------
@@ -343,7 +349,7 @@ class ReconciliationFold:
     The child sums and the parent rows are kept until both tables are done, then compared, so
     the verdict does not depend on which table came first. One finding per parent table;
     `failing_row_indices` are the PARENT rows whose reconciliation failed. `detail` carries the
-    worst absolute delta observed.
+    failing-row count and the op and tolerance, never a cell value or a delta.
 
     Raises:
         ValueError: Missing params, unknown `op`, or zero/multiple matching relationship edges
@@ -369,10 +375,14 @@ class ReconciliationFold:
         self._child_table: str = params["child_table"]
         self._child_column: str = params["child_column"]
         self._op: str = str(params.get("op", "sum"))
-        self._tolerance: float = float(params.get("tolerance", 1e-6))
+        self._tolerance: float = float(
+            numeric_param(
+                params, "tolerance", kind=float, default=1e-6, validator="reconciliation_holds"
+            )
+        )
         if self._op not in _OPS:
             raise ValueError(
-                f"reconciliation_holds: unknown op {self._op!r}. Known ops: {sorted(_OPS)}."
+                f"reconciliation_holds: params.op is not a known op. Known ops: {sorted(_OPS)}."
             )
         edge = _edge_for(
             config,
@@ -492,7 +502,6 @@ class ReconciliationFold:
         if not (self._child_seen and self._parent_has_column and self._child_has_column):
             return FoldResult((), (), self._skips())
         failing = CappedIndices(self._cap)
-        worst_delta = 0.0
         for index, key, parent_val in self._parent_rows:
             if key in self._bad:
                 failing.add(index)
@@ -507,7 +516,6 @@ class ReconciliationFold:
             delta = abs(parent_numeric - self._agg.get(key, 0.0))
             if delta > self._tolerance:
                 failing.add(index)
-                worst_delta = max(worst_delta, delta)
         checked = ((self._parent_table, self._parent_column),)
         if not failing.count:
             return FoldResult((), checked)
@@ -521,8 +529,7 @@ class ReconciliationFold:
                     detail=(
                         f"{failing.count} row(s) in {self._parent_table}.{self._parent_column} "
                         f"do not reconcile with {self._child_table}.{self._child_column} "
-                        f"({self._op}, tolerance={self._tolerance}); "
-                        f"worst absolute delta observed: {worst_delta}"
+                        f"({self._op}, tolerance={self._tolerance})"
                     ),
                     failing_row_count=failing.count,
                 ),
