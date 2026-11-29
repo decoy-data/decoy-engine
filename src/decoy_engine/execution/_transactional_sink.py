@@ -541,24 +541,19 @@ class ParquetTransactionalSink:
         txn, self._txn = self._txn, None
         if txn is None:
             return
-        # Confirm by looking where there is a path to look at (the ambient policy). A strict
-        # stage has none and its discard swallows removal errors: the discard ran but cannot be
-        # confirmed, which is F29's `attempted`. Abort is a no-op on a finished stage.
+        # Confirm where there is a path to look at (the ambient policy), through the same owner
+        # operation the isolated route uses. A strict stage has none and its discard swallows
+        # removal errors: the discard ran but cannot be confirmed, which is F29's `attempted`.
+        slot = fileaccess.CleanupLedger().defer()
         try:
-            txn.abort()
+            confirmed = fileaccess.discard_publication_stage(txn, self._stage_dir, slot)
         except Exception:
             evidence.cleanup = CleanupState.FAILED
             return
         if self._stage_dir is None:
             evidence.cleanup = CleanupState.ATTEMPTED
         else:
-            try:
-                still_there = Path(self._stage_dir).exists()
-            except OSError:
-                # The check cannot confirm the removal; never let it hide the original error.
-                evidence.cleanup = CleanupState.FAILED
-                return
-            evidence.cleanup = CleanupState.FAILED if still_there else CleanupState.CONFIRMED
+            evidence.cleanup = CleanupState.CONFIRMED if confirmed else CleanupState.FAILED
 
 
 _BOUND = frozenset({"published", "already_committed", "commit_uncertain"})
