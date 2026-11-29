@@ -39,6 +39,7 @@ from decoy_engine.contracts.distribution_snapshot import (
 )
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.internal.pandas_compat import finite_numeric_cells
+from decoy_engine.profiling._distributions import _is_bool, _k_tail_quantiles, _kept_year_edge
 from decoy_engine.profiling._value_redaction import (
     DATA_RULES,
     MIN_RELEASE_COUNT,
@@ -363,35 +364,6 @@ def _top_coded_stats(
             if _writable(stats, bins) and stats["bin_counts"] == counts:
                 return stats, False
     return numeric_stats(non_null, bins=1, domain=_FALLBACK_DOMAIN), True
-
-
-def _k_tail_quantiles(quantiles: dict[str, float], finite_count: int) -> dict[str, float]:
-    """Keep `pNN` only when K rows lie on each side, so type 7 interpolation reads no tail cell."""
-    floor = 100 * MIN_RELEASE_COUNT
-    return {
-        key: value
-        for key, value in quantiles.items()
-        if int(key[1:]) * finite_count >= floor and (100 - int(key[1:])) * finite_count >= floor
-    }
-
-
-def _kept_year_edge(rule: Rule, stats: dict[str, Any]) -> str:
-    """The first or last instant of the folded ranges, so a draw is never clamped at a bound."""
-    ranges = stats["year_bins"]
-    if rule is Rule.KEPT_YEAR_START:
-        return f"{ranges[0]['start_year']:04d}-01-01T00:00:00"
-    return f"{ranges[-1]['end_year']:04d}-12-31T23:59:59.999999"
-
-
-def _is_bool(non_null: pd.Series) -> bool:
-    """A bool dtype, or an object column of bools (what a CSV with blanks reads as)."""
-    if pd.api.types.is_bool_dtype(non_null):
-        return True
-    return bool(
-        non_null.dtype == object
-        and len(non_null) > 0
-        and non_null.map(lambda cell: isinstance(cell, (bool, np.bool_))).all()
-    )
 
 
 def _reads_as_free_text(non_null: pd.Series, col: dict[str, Any]) -> bool:
