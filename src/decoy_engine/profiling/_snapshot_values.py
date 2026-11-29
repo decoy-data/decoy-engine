@@ -54,7 +54,11 @@ from decoy_engine.profiling._value_redaction import (
     stamp_value_policy,
     value_sensitive_names,
 )
-from decoy_engine.profiling.cell_format import add_cell_format, scrub_cell_format
+from decoy_engine.profiling.cell_format import (
+    ascii_digits_mask,
+    learn_cell_format,
+    scrub_cell_format,
+)
 from decoy_engine.profiling.profiler import profile_columns
 from decoy_engine.quality.snapshot import (
     DEFAULT_CATEGORICAL_TOP_K,
@@ -413,16 +417,27 @@ def _floor_column(non_null: pd.Series, col: dict[str, Any], *, numeric_bins: int
             _collapse_counted_items(stats, key, keep=_held_by_k)
 
 
-def _to_freetext(df: pd.DataFrame, name: Any, col: dict[str, Any], *, numeric_bins: int) -> None:
-    """Rewrite a sentence-like categorical column as free text: length statistics only."""
-    only = df[[name]]
+def _to_freetext(non_null: pd.Series, col: dict[str, Any], *, numeric_bins: int) -> None:
+    """Rewrite a categorical column as free text: length statistics and the cell format only."""
     col["kind"] = "freetext"
-    col["stats"] = freetext_stats(only[name].dropna().astype(str), bins=numeric_bins)
-    add_cell_format({str(name): col}, only.rename(columns=str))
+    col["stats"] = freetext_stats(non_null.astype(str), bins=numeric_bins)
+    col["cell_format"] = learn_cell_format(non_null, "freetext")
+
+
+def _as_code_shape(non_null: pd.Series, col: dict[str, Any], *, numeric_bins: int) -> None:
+    """A withheld digit-code column keeps its lengths and digit class, not its labels."""
+    plain = col["kind"] == "categorical" and not col["stats"].get("high_cardinality")
+    if plain and len(non_null) and ascii_digits_mask(non_null).all():
+        _to_freetext(non_null, col, numeric_bins=numeric_bins)
 
 
 def _floor_document(
-    df: pd.DataFrame, doc: dict[str, Any], flagged: list[str], *, numeric_bins: int
+    df: pd.DataFrame,
+    doc: dict[str, Any],
+    flagged: list[str],
+    padded: Collection[str],
+    *,
+    numeric_bins: int,
 ) -> list[str]:
     """Withhold the flagged columns and floor the rest; return the names to list as redacted.
 
@@ -434,16 +449,18 @@ def _floor_document(
     listed = list(flagged)
     for name, col in doc["columns"].items():
         non_null = df[labels[name]].dropna()
-        if name in withheld:
-            _redact_column(non_null, col)
-            continue
-        if _reads_as_free_text(non_null, col):
-            _to_freetext(df, labels[name], col, numeric_bins=numeric_bins)
+        free_text = name not in withheld and _reads_as_free_text(non_null, col)
+        small = not (free_text or name in withheld) and _too_small_to_release(non_null, col)
+        if name in padded and (small or name in withheld):
+            _as_code_shape(non_null, col, numeric_bins=numeric_bins)
+        if free_text:
+            _to_freetext(non_null, col, numeric_bins=numeric_bins)
             withheld.add(name)
-        elif _too_small_to_release(non_null, col):
+        elif small or name in withheld:
             _redact_column(non_null, col)
-            withheld.add(name)
-            listed.append(name)
+            if small:
+                withheld.add(name)
+                listed.append(name)
         else:
             _floor_column(non_null, col, numeric_bins=numeric_bins)
     for joint in doc["joints"]:
@@ -535,13 +552,14 @@ def distribution_snapshot_document(
     high_cardinality_columns: Collection[str] = (),
     fanout_columns: Collection[str] = (),
     profile_row_cap: int | None = None,
+    padded_code_columns: Collection[str] = (),
 ) -> dict[str, Any]:
     """The snapshot JSON to write for `df`: the raw snapshot with sensitive columns' values withheld.
 
     Every other column is floored at `MIN_RELEASE_COUNT` rows and the document is
     `distribution-snapshot/v2`. `compute_distribution_snapshot` stays raw for in-memory callers. `include_values=True`
     keeps every value and adds a `raw` policy marker. `profile_row_cap` limits the rows the
-    sensitivity profile sees, the way `decoy scan` samples.
+    sensitivity profile sees. A withheld digit-code column in `padded_code_columns` keeps lengths only.
     """
     if type(include_values) is not bool:
         raise TypeError(f"include_values must be a bool, not {type(include_values).__name__}")
@@ -568,5 +586,5 @@ def distribution_snapshot_document(
     profile = profile_columns(profiled, source_label)
     names = value_sensitive_names(profile.to_dict()["fields"])
     if not include_values:
-        names = _floor_document(df, doc, names, numeric_bins=numeric_bins)
+        names = _floor_document(df, doc, names, padded_code_columns, numeric_bins=numeric_bins)
     return stamp_value_policy(doc, names, include_values=include_values)
