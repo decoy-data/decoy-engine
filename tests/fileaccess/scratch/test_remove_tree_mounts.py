@@ -116,6 +116,7 @@ _UNDISCOVERABLE: dict[str, Callable[[pytest.MonkeyPatch, ScratchArena], None]] =
     "stat_fails": lambda mp, a: _with_table(mp, _table("/", f"{a.local_path()}/t/gone")),
     "malformed": lambda mp, a: _with_table(mp, _table("/") + "garbage\n"),
     "unknown_host": lambda mp, a: mp.setattr(_fdtree, "_LINUX", False),
+    "empty_table": lambda mp, a: _with_table(mp, ""),
 }
 
 

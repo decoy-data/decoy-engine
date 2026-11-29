@@ -198,12 +198,17 @@ def _mount_roots(dir_fd: int) -> frozenset[tuple[int, int]]:
         raise _undiscoverable()
     prefix = base.rstrip("/") + "/"
     found: set[tuple[int, int]] = set()
+    seen = 0
     for line in records(_read_mount_table()):
         record = parse_record(line)
         if record is None:
             raise _undiscoverable()
+        seen += 1
         if record.mountpoint == base or record.mountpoint.startswith(prefix):
             found.add(_path_identity(record.mountpoint))
+    if not seen:
+        # A real table always lists the root mount; an empty one would hide every mount below.
+        raise _undiscoverable()
     return frozenset(found)
 
 
