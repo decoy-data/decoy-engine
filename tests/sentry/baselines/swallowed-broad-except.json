@@ -123,8 +123,8 @@
    "max": 2
   },
   "src/decoy_engine/execution/native/_text_redact_kernel.py": {
-   "reason": "unclassified catch-all with no named failure; open 24zi follow-up",
-   "max": 2
+   "reason": "3 fail-closed catches, true count; owner 2026-11-29 PROP-FALLBACK--redact-count record-3; open 24zi follow-up",
+   "max": 3
   },
   "src/decoy_engine/execution/out_of_core/_stream_driver.py": {
    "reason": "best-effort cleanup after the primary error is already raised or recorded",
