@@ -355,7 +355,13 @@ def cheap_admission(
         # An untyped column (`null`, a wholly-empty CSV column) has no reviewed behavior on this
         # lane, whether a rule touches it or not, so it keeps the oracle.
         return None
-    in_frame = frame_columns(config, table, source.column_names, registry or _default_registry())
+    # A declared lossless integer stays a frame column even if no rule reads it: the output's
+    # pandas hint comes from the nullable-dtype read, which a carried column would not give.
+    exact = lossless_int_columns_from_config(config, table, source)
+    rule_columns = set(
+        frame_columns(config, table, source.column_names, registry or _default_registry())
+    )
+    in_frame = tuple(name for name in source.column_names if name in rule_columns | exact)
     conversion_t0 = time.perf_counter()
     try:
         # Declared integers, group_key siblings and the columns a `when:` reads stay exact on the
@@ -363,7 +369,6 @@ def cheap_admission(
         # frame columns are converted; pyarrow skips metadata entries for columns the selection
         # dropped, and a stored index was declined above.
         frame_source = source.select(list(in_frame))
-        exact = lossless_int_columns_from_config(config, table, source) & set(in_frame)
         frame = (
             to_pandas_fk_safe(frame_source, exact, table_name=table)
             if in_frame

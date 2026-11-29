@@ -25,6 +25,7 @@ from decoy_engine.execution._unified_slice_resident_types import (
 )
 from decoy_engine.execution.native._companion_status import native_kernel_availability
 from decoy_engine.providers_v2 import get_default_registry
+from tests._column_shapes import INT_DECL
 from tests.native._chunked_entry_support import key_provider
 from tests.unit.execution._auto_chunk_support import (
     TABLE,
@@ -294,3 +295,26 @@ def test_u6_unreadable_index_metadata_keeps_the_oracle() -> None:
     schema = pa.schema([pa.field("a", pa.int64())], metadata={b"pandas": b"{not json"})
     assert designates_stored_index(schema, 3) is True
     assert designates_stored_index(pa.schema([pa.field("a", pa.int64())]), 3) is False
+
+
+# U7: a declared integer (cast from text at the boundary) nobody reads keeps the oracle's exact nullable-integer hint.
+
+
+def test_u7_unread_declared_integer_keeps_its_nullable_dtype_hint(tmp_path: Path) -> None:
+    big = 2**53 + 1
+    source = pa.table(
+        {
+            "h": pa.array([f"v{i}" for i in range(N)], pa.string()),
+            "n": pa.array([str(big) if i % 2 == 0 else None for i in range(N)], pa.string()),
+        }
+    )
+    columns = [redact_col("h"), {**pass_col("n"), **INT_DECL, "error_policy": "fail"}]
+    on = _run(tmp_path, source, columns)
+    off = _run(tmp_path, source, columns, unified_slice_enabled=False)
+    assert QUALITY_METRICS_KEY in on.quality_metrics, "the table declined to the oracle"
+    a, b = on.outputs[TABLE], off.outputs[TABLE]
+    assert a.schema.equals(b.schema, check_metadata=True)
+    assert a.column("n").to_pylist() == [big if i % 2 == 0 else None for i in range(N)]
+    widened = a.to_pandas()["n"]
+    assert widened.dtype == pd.Int64Dtype()
+    assert widened.iloc[0] == big
