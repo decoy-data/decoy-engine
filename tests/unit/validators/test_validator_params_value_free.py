@@ -174,3 +174,16 @@ def test_a_non_finite_float_parameter_is_still_refused(value: Any) -> None:
 
     with pytest.raises(ParamError):
         numeric_param({"x": value}, "x", kind=float, default=0.0, validator="leak_check")
+
+
+def test_a_refusal_located_at_a_validators_entry_is_a_refusal_not_a_type_error() -> None:
+    # `validators` is a config root key, so the entry position is a root position. A relative
+    # position starting at a root key raises TypeError instead of the refusal.
+    from decoy_engine.validators._params import ParamError, numeric_param
+
+    with pytest.raises(ParamError) as caught:
+        numeric_param({"min_rows": URL}, "min_rows", kind=int, default=1, validator="leak_check")
+    located = caught.value.at_entry(2)
+    assert isinstance(located, ParamError)
+    assert "validators" in str(located)
+    _assert_value_free(located)
