@@ -81,10 +81,13 @@ def _hint_part(empty: pa.Table) -> pd.DataFrame | None:
     try:
         return arrow_to_frame(empty, on_unrepresentable=source_column_unrepresentable())
     except ExecutionError as exc:
-        # A column pandas cannot hold only costs the hint. Resource failures and any other
-        # coded failure still propagate.
+        # A column pandas cannot hold only costs the hint; any other coded failure propagates.
         if exc.code != reasons.runtime.SOURCE_COLUMN_UNREPRESENTABLE:
             raise
+        return None
+    except (TypeError, ValueError, NotImplementedError, pa.ArrowException):
+        # Pandas raises these raw for shapes it does not classify (list-valued dictionary
+        # labels). Memory and OS failures are not listed, so they still propagate.
         return None
 
 
