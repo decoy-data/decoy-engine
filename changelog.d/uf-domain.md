@@ -6,6 +6,5 @@ column that nothing reads (no `group_by` sibling, `when:` or `derived` read, or 
 a `timestamp` column that no rule touches no longer sends the whole table to the full-frame
 route. Columns the lane converts keep the round-trip check and the per-strategy type check.
 The output bytes are the ones the previous change already wrote for untouched columns; only more
-tables now reach this route. The `pandas` schema metadata of the source is cut to the converted
-columns before conversion, so a stored index column that is a passthrough target no longer blocks
-admission.
+tables now reach this route. A source with a stored `pandas` index or a null-typed column keeps
+the full-frame route.
