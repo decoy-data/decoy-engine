@@ -36,6 +36,7 @@ from decoy_engine._nested_json import nested_children
 from decoy_engine.contracts.strategy_requirements import SIBLING_REFERENCE_KEYS
 from decoy_engine.errors import ValidationError
 from decoy_engine.expressions import parse_when, when_column_refs
+from decoy_engine.plan.column_access._anchors import source_anchor_sibling
 from decoy_engine.plan.column_access._transform_ops import transform_op_writes
 
 # Whether an entry reads its own column from the source or produces it. A created column is
@@ -180,8 +181,6 @@ def _derived_aggregate(entry: Mapping[str, Any]) -> ColumnAccess:
 
 def _joint_mask(entry: Mapping[str, Any]) -> ColumnAccess:
     pc = _provider_config(entry)
-    from decoy_engine.execution._runner import source_anchor_sibling
-
     key = source_anchor_sibling("joint_mask", pc)
     anchor = frozenset({key}) if key else frozenset()
     return ColumnAccess(
@@ -190,8 +189,6 @@ def _joint_mask(entry: Mapping[str, Any]) -> ColumnAccess:
 
 
 def _date_shift(entry: Mapping[str, Any]) -> ColumnAccess:
-    from decoy_engine.execution._runner import source_anchor_sibling
-
     group_by = source_anchor_sibling("date_shift", _provider_config(entry))
     anchor = frozenset({group_by}) if group_by else frozenset()
     return ColumnAccess(reads=_siblings(entry) | anchor, source_reads=anchor)
