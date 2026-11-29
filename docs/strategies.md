@@ -76,9 +76,20 @@ on the row number, never on the source value. In both modes a null source stays 
   The output column has that type.
 
 A namespace may not contain `/computed:`; the engine adds that suffix to keep
-these draws apart from pool draws in the same namespace. Computed providers run
-the whole frame: they are outside the chunked and out-of-core faker allowlists, so
-a forced out-of-core run refuses them and an auto-routed job runs the whole frame.
+these draws apart from pool draws in the same namespace.
+
+A draw whose output is exact `string` (`uuid`, and `random_choice` over strings) also
+runs on the sequential route's kernels, and on the out-of-core route when it is
+deterministic and its source is a string. The values equal the whole-frame run.
+`random_int_range` and a `random_choice` over numbers or booleans do not take those
+routes, because their output is not a string: sequential masks them on the whole
+frame, auto routing falls through to the whole frame, and a forced out-of-core run
+refuses them before it writes anything
+(`out_of_core_faker_computed_output_type_unsupported`). The chunked and unified
+routes do not run computed draws; an auto-routed job runs the whole frame.
+
+`lorem_text` builds a pool of Faker paragraphs and runs like the other pool providers.
+`address_full` is still refused at compile.
 
 ### hash
 
@@ -549,6 +560,9 @@ clinical notes or support tickets.
   unmatched policy and for per-span `redact` dispatch.
 - `min_days` / `max_days` (int, defaults -365 / 365): date-shift offset range
   for spans dispatched to `date_shift`.
+  A date span the shift would carry past year 1 or year 9999 (for example `9999-12-31`
+  with a positive offset) is replaced by `token`, as an unparseable date span is. The run
+  does not stop, and the output holds no part of the source date.
 - `sub_floor_span` (str, `"redact"` or `"synthetic"`, no default): required
   whenever the configured detectors can produce an `fpe`-dispatched span
   below FF1's minimum admissible domain (a bare 5-digit ZIP match is the
@@ -2199,6 +2213,20 @@ Draws numbers from a named family, with no source file. To shape a column like a
   only its own keys.
 - `min` / `max`: optional clip applied to each draw (`min` at most `max`).
 
+The fitted datetime sampler behind the SDK call `ColumnGenerator.generate_column` (type
+`distribution` with a `snapshot`) refuses a fitted bound outside the pandas nanosecond limits
+(1677-09-21 00:12 to 2262-04-11 23:47 UTC; an exact `pd.Timestamp.min` or `pd.Timestamp.max` is
+held), and a live year bin outside the snapshot's own min and max years, with
+`plan/generation_unbounded_column`.
+The refusal names the property (`min`, `max` or `year_bins`) and never a value. Year bins are read
+as UTC years. A snapshot whose max is before its min gives null cells only when both bounds lie
+inside the nanosecond range; a bound outside it is refused first.
+
+The statistical generator refuses a live datetime year bin outside years 1 to 9999 with the same
+code, on plan compile and on `sample_column`. A profile with a live 9999 bin (a `9999-12-31`
+sentinel) compiles and samples: the final year ends at its last instant. Window admission still
+refuses a live 9999 bin.
+
 ### lookup
 
 Draws each row from a list in a file or in a shipped code set, optionally weighted.
@@ -2381,6 +2409,14 @@ Parameters:
 Results are persisted to the evidence manifest under
 `quality_metrics["validation"]["validators"]` as a serialised `ValidationReport`
 (frozen dataclass with `passed`, `validators_run`, `findings`, `elapsed_ms`).
+
+On the resident routes a `validators:` block does not change the route. The unified slice, the mixed route and the
+physical drivers run a validator-bearing job as they run it without validators, and the run's one
+validation session judges the output they produce. The streamed and bounded routes (auto-chunk
+streamed to a sink, sequential foreign-key, out-of-core and the multi-table split) still keep such a
+job resident. Validators do not change what a plain callable `sink` receives. The out-of-core route
+writes each batch to its sink before the run's validation finishes, so use a `TransactionalSink` when
+a validator failure must leave nothing published.
 
 Fail-closed by default: any validator failure raises `ValidatorFailedError`
 (exported from `decoy_engine.errors`), which carries the `ValidationReport` for
