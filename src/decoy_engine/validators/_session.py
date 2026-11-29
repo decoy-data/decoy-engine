@@ -9,8 +9,12 @@ Three named entry points feed it, over one core, so a caller never passes a mode
 
 * ``observe`` takes one complete resident table.
 * ``observe_published`` takes the next batch of a table that is being written.
-* ``observe_pair`` takes a batch together with its source batch, for a route that already holds
-  the raw rows (the out-of-core join).
+* ``observe_pair`` takes a batch together with its source batch, for a route that masks a table
+  batch by batch and holds both halves.
+
+The session never reads a source itself: a check that compares output to input gets its source
+rows from the caller (``observe``'s ``source``, ``observe_pair``, or the ``sources`` given at
+open). A compared table that arrives without them fails closed.
 
 Established methodology: Apache Beam combine functions (an accumulator fed one element group at
 a time, one output at the end) and Great Expectations results (an exact `unexpected_count`
@@ -42,9 +46,6 @@ if TYPE_CHECKING:
 
     from decoy_engine.validators._fold import Fold
 
-
-# Rows per source batch when a lazy source is read to pair with its published rows.
-_BATCH_ROWS = 65_536
 
 _ACTIVE: ContextVar[ValidationSession | None] = ContextVar("decoy_validation_session", default=None)
 
@@ -86,24 +87,6 @@ def bind_validation_session(
         _ACTIVE.reset(token)
 
 
-def close_resident_validation(outputs: Mapping[str, pa.Table]) -> None:
-    """Judge a no-sink route's outputs before it seals or publishes anything (no-op without a
-    bound session). Raises ``ValidatorFailedError`` on a failing check."""
-    session = _ACTIVE.get()
-    if session is not None:
-        session.complete_resident(outputs)
-
-
-def paired_session(table: str) -> ValidationSession | None:
-    """The run's session when a check compares ``table``'s output to its source, else None.
-
-    A route that already holds the raw batch beside the published one feeds the session through
-    ``observe_pair`` when this returns a session, and skips the call when it does not.
-    """
-    session = _ACTIVE.get()
-    return session if session is not None and table in session.paired_tables() else None
-
-
 def run_resident_validation(
     outputs: Mapping[str, pa.Table], config: dict[str, Any], sources: Mapping[str, Any]
 ) -> ValidationReport | None:
@@ -121,63 +104,6 @@ def run_resident_validation(
         return _registry.validate(dict(outputs), config, sources=dict(sources))
     session.observe_unobserved(outputs, sources)
     return session.finish()
-
-
-class _SourceCursor:
-    """The source rows that pair with a table's published batches, read once and in order.
-
-    A lazy source is read a second time here, narrowed to the columns a check compares, one batch
-    at a time. ``take`` hands out exactly as many rows as the sink just received, so the cursor
-    never holds more than one source batch beyond the span it returns.
-    """
-
-    def __init__(self, source: Any, columns: list[str] | None, batch_rows: int) -> None:
-        self._source = source
-        self._columns = columns
-        self._batch_rows = batch_rows
-        self._batches: Iterator[pa.RecordBatch] | None = None
-        self._rest: pa.Table | None = None
-        self.started = False
-
-    def _schema(self) -> pa.Schema:
-        schema: pa.Schema = self._source.schema
-        if self._columns is None:
-            return schema
-        return pa.schema([schema.field(c) for c in self._columns if c in schema.names])
-
-    def _next(self) -> pa.Table | None:
-        if self._batches is None:
-            self.started = True
-            self._batches = iter(self._source.iter_batches(self._batch_rows, columns=self._columns))
-        for batch in self._batches:
-            if batch.num_rows:
-                return pa.Table.from_batches([batch])
-        return None
-
-    def take(self, count: int) -> pa.Table:
-        """The next ``count`` source rows, or a mismatch when the source runs out first."""
-        self.started = True
-        parts: list[pa.Table] = []
-        need = count
-        while need > 0:
-            if self._rest is None or self._rest.num_rows == 0:
-                self._rest = self._next()
-                if self._rest is None:
-                    raise _pairing_mismatch()
-            used = min(need, self._rest.num_rows)
-            parts.append(self._rest.slice(0, used))
-            self._rest = self._rest.slice(used)
-            need -= used
-        if not parts:
-            return self._schema().empty_table()
-        return parts[0] if len(parts) == 1 else pa.concat_tables(parts)
-
-    def exhausted(self) -> bool:
-        """True when every source row has been handed out."""
-        if self._rest is not None and self._rest.num_rows:
-            return False
-        self._rest = self._next()
-        return self._rest is None
 
 
 def _pairing_mismatch(table: str | None = None) -> ValidatorStateError:
@@ -240,7 +166,6 @@ class ValidationSession:
         self._fingerprint = _fingerprint(config)
         self._close_attempted = False
         self._refused = False
-        self._caller_sources: dict[str, Any] = {}
 
     @property
     def close_attempted(self) -> bool:
@@ -279,6 +204,11 @@ class ValidationSession:
         offset = self._rows.get(table, 0)
         self._feed(table, batch, self._source_rows(table, None, offset, batch))
 
+    def begin_pair(self, table: str) -> None:
+        """A route will feed ``table``'s compared checks through ``observe_pair``; no other feed
+        reaches them from now on, so none can feed them without the source rows."""
+        self._paired_fed.add(table)
+
     def observe_pair(
         self, table: str, source: pa.RecordBatch | pa.Table, output: pa.RecordBatch | pa.Table
     ) -> None:
@@ -309,50 +239,6 @@ class ValidationSession:
             self._feed(table, schema.empty_table(), self._source_rows(table, None, 0, None))
         self._complete_table(table)
 
-    def bind_sources(self, sources: Mapping[str, Any]) -> None:
-        """Offer the run's sources to the checks that compare output to input.
-
-        Only the tables a paired check reads are kept. A resident table is sliced at the
-        published offset; a lazy source is read in batches, narrowed to the compared columns,
-        when its table is written.
-        """
-        self._caller_sources = dict(sources)
-        for table in self.paired_tables():
-            source = sources.get(table)
-            if source is None or table in self._explicit_source_rows:
-                continue
-            if isinstance(source, pa.Table):
-                self._held[table] = source
-            elif hasattr(source, "iter_batches"):
-                self._held[table] = _SourceCursor(source, self._paired_columns(table), _BATCH_ROWS)
-
-    def tee_reader(self) -> Callable[[str, pa.Table], None] | None:
-        """The callback a loader-backed route tells each table it loads, or None when no check
-        compares output to input. It keeps the compared columns only, as the route read them."""
-        wanted = self.paired_tables()
-        if not wanted:
-            return None
-
-        def tee(name: str, table: pa.Table) -> None:
-            if name in wanted and name not in self._held:
-                columns = self._paired_columns(name)
-                keep = [c for c in (columns or table.column_names) if c in table.column_names]
-                self._held[name] = table.select(keep)
-
-        return tee
-
-    def _paired_columns(self, table: str) -> list[str] | None:
-        """The columns the paired checks compare for ``table``, or None to read them all."""
-        found: set[str] = set()
-        for fold, paired in zip(self._folds, self._fold_paired, strict=True):
-            if table not in paired:
-                continue
-            columns = getattr(fold, "paired_columns", None)
-            if columns is None:
-                return None
-            found |= columns(table)
-        return sorted(found)
-
     def observe_unobserved(
         self, outputs: Mapping[str, pa.Table], sources: Mapping[str, pa.Table]
     ) -> bool:
@@ -364,66 +250,6 @@ class ValidationSession:
                 self.observe(table, output, source if isinstance(source, pa.Table) else None)
                 fed = True
         return fed
-
-    def observe_source_batches(
-        self,
-        table: str,
-        output: pa.Table,
-        source_batches: Iterable[pa.RecordBatch],
-        source_schema: pa.Schema,
-    ) -> None:
-        """Feed one complete resident table against its source read batch by batch.
-
-        The source is never held whole: each batch is paired with the output rows at the same
-        positions, then the table is marked complete.
-        """
-        if table in self._complete:
-            return
-        offset = 0
-        for batch in source_batches:
-            if offset + batch.num_rows > output.num_rows:
-                break
-            self._feed(table, output.slice(offset, batch.num_rows), batch)
-            offset += batch.num_rows
-        else:
-            if offset == output.num_rows:
-                if offset == 0:
-                    self._feed(table, output, source_schema.empty_table())
-                self._explicit_source_rows[table] = offset
-                self._complete_table(table)
-                return
-        raise ValidatorStateError(
-            code=reasons.runtime.VALIDATOR_SOURCE_PAIRING_MISMATCH,
-            message=f"the source rows for table {table!r} do not match the published rows.",
-        )
-
-    def complete_resident(
-        self, outputs: Mapping[str, pa.Table], sources: Mapping[str, Any] | None = None
-    ) -> ValidationReport:
-        """Feed every resident output no earlier observer completed, then judge the run.
-
-        A route that returns its tables (no sink) calls this before it seals or publishes
-        anything, so a failing check stops the run while nothing durable exists. A table already
-        fed is not fed again, and ``close`` is idempotent, so the dispatcher's later call over
-        the same outputs only returns the report.
-
-        Raises:
-            ValidatorFailedError: A finding falls on a table no caller judged.
-        """
-        available = self._caller_sources if sources is None else sources
-        wanted = self.paired_tables() - self.paired_fed_tables()
-        every = self.reads_every_source()
-        resident: dict[str, Any] = {}
-        for name in self.unobserved_tables(outputs):
-            source = available.get(name) if name in wanted or every else None
-            if isinstance(source, pa.Table):
-                resident[name] = source
-            elif source is not None and name in wanted and hasattr(source, "iter_batches"):
-                self.observe_source_batches(
-                    name, outputs[name], source.iter_batches(_BATCH_ROWS), source.schema
-                )
-        self.observe_unobserved(outputs, resident)
-        return self.close()
 
     def unobserved_tables(self, tables: Iterable[str]) -> list[str]:
         """The names in ``tables`` no observer has completed."""
@@ -535,8 +361,6 @@ class ValidationSession:
         count = 0 if output is None else output.num_rows
         if isinstance(held, pa.Table):
             return held.slice(offset, count)
-        if isinstance(held, _SourceCursor):
-            return held.take(count)
         return None
 
     def _feed(
@@ -591,10 +415,7 @@ class ValidationSession:
                 continue
             held = self._held.get(table)
             source_rows = self._explicit_source_rows.get(table)
-            if isinstance(held, _SourceCursor):
-                if held.started and not held.exhausted():
-                    raise _pairing_mismatch(table)
-            elif source_rows is None and isinstance(held, pa.Table):
+            if source_rows is None and isinstance(held, pa.Table):
                 source_rows = held.num_rows
             if source_rows is not None and source_rows != published:
                 raise _pairing_mismatch(table)

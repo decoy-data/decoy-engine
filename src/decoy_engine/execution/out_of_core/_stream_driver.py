@@ -70,6 +70,7 @@ from decoy_engine.execution._output_projection import (
     enforce_output_projection,
 )
 from decoy_engine.execution._strategies._text_mask import text_mask_sub_floor_warning
+from decoy_engine.execution._validation_point import open_pair_feed
 from decoy_engine.execution.out_of_core import _join as _join_ooc
 from decoy_engine.execution.out_of_core._emit import (
     assemble_resident,
@@ -106,7 +107,6 @@ from decoy_engine.execution.out_of_core._stream_join import (
 )
 from decoy_engine.execution.out_of_core._vault_collect import collect_batch_vault
 from decoy_engine.relationships._graph import OrphanPolicy
-from decoy_engine.validators import paired_session
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
@@ -190,9 +190,8 @@ def stream_table(
         if batch_rows is None:
             batch_rows = _join_ooc._JOIN_BATCH_ROWS
         source_schema = raw.schema
-        # A declared table is rendered after phase 3, so its published values are judged where
-        # they are written (the session pairs them with the source); a raw/masked pair is not them.
-        paired = None if _declared.is_declared(cast_run, table_name) else paired_session(table_name)
+        # The raw batch is the typed source masking reads (declared sources are staged typed).
+        paired = open_pair_feed(table_name, cast_run)
         skip_columns = fk_child_skip_columns(incoming_edges)
         # Hash columns are decided once here, before any row is read (a column never changes backend).
         hash_plan = (hash_run or OocHashRun()).prepare_table(
@@ -385,7 +384,7 @@ def stream_table(
                 # The FK join rewrites only child-key columns, which a leak check never reads,
                 # so this batch carries the published value of every column it compares.
                 if paired is not None:
-                    paired.observe_pair(table_name, raw_batch, masked_batch)
+                    paired.add(raw_batch, masked_batch)
                 store.append(masked_batch)
             # Finalize the spill now: phase 1 is done reading `raw`, and the
             # outgoing-relation build (below, or in `emit_to_sink`) reads this

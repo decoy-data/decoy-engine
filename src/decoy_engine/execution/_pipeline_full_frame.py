@@ -26,6 +26,7 @@ from decoy_engine.execution import _pipeline_sources as _psrc
 from decoy_engine.execution._adapter import ExecutionResult
 from decoy_engine.execution._stitch import stitch_generate_mask_outputs
 from decoy_engine.execution._transforms_admission import stamp_out_of_core_declined
+from decoy_engine.execution._validation_point import judge_then_seal
 from decoy_engine.execution.pipeline.post_scan import active_gate
 from decoy_engine.generation.pool import PoolCache
 
@@ -62,10 +63,8 @@ def _render_and_seal(
     result = dataclasses.replace(result, outputs=outputs)
     if (gate := active_gate()) is not None:
         gate.run_resident(result.outputs, sources, table_kinds)
-    if cast_run is None:
-        return result
-    result.quality_metrics["declared_casting"], token = cast_run.finish()
-    return dataclasses.replace(result, quarantine_access=token)
+    token = judge_then_seal(cast_run, result.quality_metrics, outputs=result.outputs)
+    return result if cast_run is None else dataclasses.replace(result, quarantine_access=token)
 
 
 def run_full_frame_route(
@@ -280,10 +279,12 @@ def _run_full_frame(
         # called outside `execute_route` has no bound gate.
         if (gate := active_gate()) is not None:
             gate.run_resident(outputs, step.sources, ctx.table_kinds)
+        # Seal only once nothing failure-capable remains but the publish itself; a failure from
+        # here on still discards the sealed artifact through cast_run.abort().
+        quarantine_token = judge_then_seal(
+            cast_run, result.quality_metrics, sink=publish.active_sink, outputs=outputs
+        )
         if cast_run is not None:
-            # Seal only once nothing failure-capable remains but the publish itself; a failure
-            # from here on still discards the sealed artifact through cast_run.abort().
-            result.quality_metrics["declared_casting"], quarantine_token = cast_run.finish()
             result = dataclasses.replace(result, quarantine_access=quarantine_token)
         receipt = publish.commit()  # B6a: the run's last action; inert unless this run streamed
         return dataclasses.replace(result, publication_receipt=receipt)

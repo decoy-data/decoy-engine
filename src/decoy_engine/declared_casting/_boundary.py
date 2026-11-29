@@ -140,14 +140,6 @@ def remap_row_errors(records: Any, kept: Mapping[str, list[int]]) -> tuple[Any, 
     return tuple(out)
 
 
-def seal_evidence(cast_run: DeclaredCastRun | None, metrics: dict[str, Any]) -> Any:
-    """Seal the run's quarantine LAST and put its counts into ``metrics``; returns the token."""
-    if cast_run is None:
-        return None
-    metrics["declared_casting"], token = cast_run.finish()
-    return token
-
-
 def declared_integer_columns(plan: Any) -> dict[str, set[str]]:
     """Declared integer columns per table.
 
@@ -377,12 +369,13 @@ class DeclaredCastRun:
 
     def render_table(
         self, table: str, out: pa.Table, records: Any = ()
-    ) -> tuple[pa.Table, tuple[Any, ...]]:
-        """``out`` rendered, and the row errors re-pointed at the rows that remain."""
+    ) -> tuple[pa.Table, tuple[Any, ...], list[int] | None]:
+        """``out`` rendered, the row errors re-pointed at the rows that remain, and the kept row
+        indices when the render quarantined any (None when every row stayed)."""
         if table not in self._tables:
-            return out, tuple(records)
+            return out, tuple(records), None
         rendered, _, kept = self.post_mask({table: out}, {})
-        return rendered[table], remap_row_errors(records, kept)
+        return rendered[table], remap_row_errors(records, kept), kept.get(table)
 
     def finish(self) -> tuple[dict[str, Any], P.OpaqueRetrievalToken | None]:
         """Seal LAST: callers invoke this after every failure-capable validation, and ``abort``

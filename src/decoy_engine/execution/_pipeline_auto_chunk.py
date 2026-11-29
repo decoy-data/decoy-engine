@@ -1,22 +1,20 @@
 """Auto-chunk lane executor for `run_pipeline` (Rust engine program slice B2).
 
-`_pipeline_chunk_route.decide_chunk_route` decides WHEN a job runs chunked; this
-module owns the lane that executes a job already routed there. The dispatcher
-lane (default) masks the resident table in `chunk_size_rows`-row slices through
-B1's `run_mask_chunked`, which picks the native or the oracle route once for the
-whole table, and joins the chunks with `join_dispatcher_chunks`. The kill switch
-`dispatcher_enabled=False` runs the previous lane unchanged
-(`run_mask_pipeline_chunked` plus `concat_masked_chunks`). Both lanes call the entries'
-guard-free cores (`native.chunked._core.mask_chunked`, `_chunked_oracle._mask_pipeline_chunked`):
-this run does its own post-scan, so the post-scan route guard of the public entries does not apply.
+`_pipeline_chunk_route.decide_chunk_route` decides WHEN a job runs chunked; this module owns the
+lane that executes a job already routed there. The dispatcher lane (default) masks the resident
+table in `chunk_size_rows`-row slices through B1's `run_mask_chunked`, which picks the native or the
+oracle route once for the whole table, and joins the chunks with `join_dispatcher_chunks`. The kill
+switch `dispatcher_enabled=False` runs the previous lane unchanged (`run_mask_pipeline_chunked` plus
+`concat_masked_chunks`). Both lanes call the entries' guard-free cores
+(`native.chunked._core.mask_chunked`, `_chunked_oracle._mask_pipeline_chunked`): this run does its
+own post-scan, so the post-scan route guard of the public entries does not apply.
 
-Output contract of the dispatcher lane (plan 2026-10-01-dispatcher-auto-chunk,
-guarantee 3): masked columns keep their values, string-output columns (hash,
-truncate, string redact) are always `string`, passthrough columns are the source
-column exactly (type, values, field nullability, field metadata), and the output
-carries no schema metadata. The lane is fixed before the first chunk is masked
-(no mid-run fallback), and every routed result says which lane ran, why, and
-which backend masked each column (`quality_metrics["chunked_route"]`).
+Output contract of the dispatcher lane (plan 2026-10-01-dispatcher-auto-chunk, guarantee 3): masked
+columns keep their values, string-output columns (hash, truncate, string redact) are always
+`string`, passthrough columns are the source column exactly (type, values, field nullability, field
+metadata), and the output carries no schema metadata. The lane is fixed before the first chunk is
+masked (no mid-run fallback), and every routed result says which lane ran, why, and which backend
+masked each column (`quality_metrics["chunked_route"]`).
 """
 
 from __future__ import annotations
@@ -41,6 +39,7 @@ from decoy_engine.execution import _chunked_output_sink as _output_sink
 from decoy_engine.execution._adapter import ExecutionResult
 from decoy_engine.execution._errors import DeclaredCastRouteError, ExecutionError
 from decoy_engine.execution._substrate import require_bool, require_positive_int
+from decoy_engine.execution._validation_point import pair_chunks
 from decoy_engine.execution.pipeline import native_thread_clamp
 from decoy_engine.fileaccess import ScratchArena
 from decoy_engine.profile._readers import LazySource
@@ -374,7 +373,8 @@ def _run_streamed(
         native_threads=native_threads,
     )
     try:
-        first, stream = inputs.first, inputs.chunks
+        stream, paired = pair_chunks(table, inputs.chunks)
+        first = inputs.first
         if preresolved is not None:
             first = preresolved.substitute(first, 0, preresolved.schema_for(first.schema))
             stream = preresolved.wrap(stream)
@@ -401,7 +401,7 @@ def _run_streamed(
             table,
             # Every sink sees the source `large_string` field on each chunk: a writer fixes its
             # schema before chunk one.
-            widen_text_columns(chunks, wide_columns, arrived),
+            widen_text_columns(paired(chunks), wide_columns, arrived),
             fixed_columns=rule.string_columns | frozenset(rule.passthrough_types),
             align_row_groups=align_row_groups,
             empty_schema=first.schema if first.num_rows == 0 else None,

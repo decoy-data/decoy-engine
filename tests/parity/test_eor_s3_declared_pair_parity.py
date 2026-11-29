@@ -1,9 +1,9 @@
 """EXPECT-OFF-ROUTE S3 round 1: the paired check judges published values on a declared table.
 
 The out-of-core route renders a declared table after the join, so a raw/masked pair fed before the
-render compared values nobody publishes. The paired check now reads the published rows against the
-source (the same rows the full-frame route judges), so the two routes give one verdict and one
-report for a declared table.
+render compared values nobody publishes. The route now feeds the typed rows beside the rendered
+view of each batch (the same rows the full-frame route judges), so the two routes give one verdict
+and one report for a declared table.
 """
 
 from __future__ import annotations
@@ -64,6 +64,6 @@ def test_a_declared_table_gets_the_full_frame_verdict_out_of_core(
     full = _verdict(tmp_path, "full_frame")
     monkeypatch.setattr(ValidationSession, "observe_pair", observe_pair)
     assert _verdict(tmp_path, "out_of_core") == full
-    # The declared child is rendered after the join, so its pair is built from the published
-    # rows by the write path; the raw/masked pair (unrendered values) is never fed for it.
-    assert "child" not in paired
+    # The route pairs the declared child itself: its typed rows beside the rendered judging view
+    # of each masked batch. The session never reads the source to build the pair.
+    assert "child" in paired

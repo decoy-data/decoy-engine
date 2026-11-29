@@ -49,7 +49,6 @@ import pyarrow as pa
 
 from decoy_engine._arrow_types import TextWidthState
 from decoy_engine.declared_casting import _stream as _declared
-from decoy_engine.declared_casting._boundary import seal_evidence
 from decoy_engine.declared_casting._eligibility import declared_route_guard
 from decoy_engine.execution._adapter import ExecutionResult
 from decoy_engine.execution._errors import vault_requires_resident_output
@@ -58,6 +57,7 @@ from decoy_engine.execution._output_projection import (
 )
 from decoy_engine.execution._publication_observer import observed_abort, observed_commit
 from decoy_engine.execution._transactional_sink import TransactionalSink
+from decoy_engine.execution._validation_point import judge_then_seal
 from decoy_engine.execution.out_of_core import _join as _join_ooc
 from decoy_engine.execution.out_of_core._budget import (
     check_temp_disk_budget,
@@ -88,7 +88,6 @@ from decoy_engine.execution.out_of_core._stream_driver_support import (  # noqa:
 )
 from decoy_engine.fileaccess import FileAccess, ScratchArena, entry_point
 from decoy_engine.progress import get_active_channel
-from decoy_engine.validators import close_resident_validation
 from decoy_engine.verification.postmask._route_guard import refuse_unchecked_route
 
 if TYPE_CHECKING:
@@ -351,11 +350,9 @@ def run_fk_out_of_core(
             **({"code_set_corpora": list(code_set_corpora.values())} if code_set_corpora else {}),
             **hash_run.metrics(),
         }
-        if sink is None:
-            close_resident_validation(
-                outputs
-            )  # before the seal: a failing check leaves no artifact
-        seal = {"quarantine_access": seal_evidence(cast_run, quality_metrics)}  # last, pre-publish
+        # Last before the publish: a failing check leaves no sealed artifact.
+        token = judge_then_seal(cast_run, quality_metrics, sink=sink, outputs=outputs)
+        seal = {"quarantine_access": token}
         if sink is not None:
             receipt = observed_commit(sink)
             committed = True

@@ -73,9 +73,7 @@ from decoy_engine.validators._session import (
     ValidationSession,
     active_validation_session,
     bind_validation_session,
-    close_resident_validation,
     judging_config,
-    paired_session,
     run_resident_validation,
 )
 from decoy_engine.validators._sink import job_has_checks, observe_sink, resident_route_reason
@@ -101,13 +99,10 @@ __all__ = [
     "active_validation_session",
     "assemble_report",
     "bind_validation_session",
-    "close_resident_validation",
     "finding_index_cap",
-    "job_has_checks",
     "job_has_checks",
     "judging_config",
     "observe_sink",
-    "paired_session",
     "plan_scope",
     "resident_route_reason",
     "run_resident_validation",

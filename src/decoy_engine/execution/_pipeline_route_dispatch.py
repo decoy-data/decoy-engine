@@ -18,8 +18,6 @@ from contextlib import nullcontext
 from dataclasses import asdict, replace
 from typing import TYPE_CHECKING, Any
 
-import pyarrow as pa
-
 from decoy_engine import reasons
 from decoy_engine.config import post_scan_sink_kind, post_scan_sink_refusal
 from decoy_engine.declared_casting._boundary import open_cast_run
@@ -32,7 +30,6 @@ from decoy_engine.execution.pipeline.post_scan import attach_cast_run, tee_reade
 from decoy_engine.execution.sequential._whole_table_sink import is_whole_table_sink
 from decoy_engine.validators import (
     ValidationSession,
-    active_validation_session,
     bind_validation_session,
     observe_sink,
 )
@@ -78,16 +75,14 @@ def _key_state_budget(ctx: PipelineRunContext) -> int:
 def complete_resident_validation(
     session: ValidationSession, ctx: PipelineRunContext, result: ExecutionResult
 ) -> ExecutionResult:
-    """Finish the run's validation over the outputs a resident route returned.
+    """Close the run's validation after the route returned, and stamp the report once.
 
-    Tables no earlier observer completed are fed here; a table finalize already folded is not
-    fed again. `close` then fails the run on every table no judge acted on, whoever fed it; a
-    table finalize judged (raised, or covered by quarantine) is not raised twice. The report is
-    stored once.
+    Every route has fed and judged its tables at its validation point before it sealed; `close`
+    here refuses a table no route fed and raises a verdict no judge acted on. It is idempotent.
     """
     from decoy_engine.execution._pipeline_finalize import stamp_validation
 
-    report = session.complete_resident(result.outputs, ctx.caller_sources)
+    report = session.close()
     if "validation" not in result.quality_metrics:
         stamp_validation(result.quality_metrics, ctx.config, report)
     return result
@@ -136,7 +131,6 @@ def execute_route(
         if session is not None:
             # Every write the routes make goes through the observer, so the session judges the
             # bytes that are published. The sink-kind questions below see through it.
-            session.bind_sources(ctx.caller_sources)
             observed = observe_sink(ctx.sink, session)
             if observed is not ctx.sink:
                 ctx.publish.sink = observed
@@ -178,21 +172,6 @@ def execute_route(
     return result
 
 
-def _loader_tee() -> Any:
-    """One callback for the loader's reads: the post-scan baseline and the validators' source
-    rows. Each keeps its own columns of a table the loader returned, so no read is repeated."""
-    session = active_validation_session()
-    tees = [t for t in (tee_reader(), None if session is None else session.tee_reader()) if t]
-    if len(tees) < 2:
-        return tees[0] if tees else None
-
-    def both(name: str, table: pa.Table) -> None:
-        for tee in tees:
-            tee(name, table)
-
-    return both
-
-
 def execute_sequential_route(ctx: PipelineRunContext, decision: RouteDecision) -> ExecutionResult:
     """Run the sequential route; the out-of-core decline (if any) is stamped on its result."""
     loader = _psrc.resolve_sequential_loader(
@@ -200,7 +179,7 @@ def execute_sequential_route(ctx: PipelineRunContext, decision: RouteDecision) -
         ctx.caller_sources,
         config=ctx.config,
         prepared=ctx.prepared.prepared,
-        tee=_loader_tee(),
+        tee=tee_reader(),
     )
     cast_run = open_cast_run(ctx.plan, ctx.quarantine_runtime)
     attach_cast_run(cast_run)
