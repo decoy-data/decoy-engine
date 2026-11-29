@@ -26,7 +26,9 @@ from tests.unit.execution.when import _write_support as ws
 
 SRC = Path(__file__).resolve().parents[3] / "src" / "decoy_engine" / "execution"
 DECLARATIONS = SRC.parent / "plan" / "column_access" / "_declarations.py"
-DECLARATIONS_REL = "plan/column_access/_declarations.py"
+# The declarations moved to `plan/column_access`; the site label keeps its old name so the
+# registered baseline keys do not change.
+DECLARATIONS_REL = "_column_access.py"
 TRACKED = frozenset(
     {
         "compile_work_order",
