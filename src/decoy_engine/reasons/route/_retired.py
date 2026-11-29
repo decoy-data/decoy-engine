@@ -9,7 +9,7 @@ from __future__ import annotations
 from decoy_engine.reasons import _catalog
 from decoy_engine.reasons._types import UNRELEASED as UNRELEASED
 
-__all__ = ["POST_SCAN_INTEGRITY_REQUESTED", "VALIDATORS_PRESENT"]
+__all__ = ["POST_SCAN_INTEGRITY_REQUESTED", "VALIDATORS_PRESENT", "WHEN_READS_MASKED_COLUMN"]
 
 # Regex-only integrity no longer keeps a run resident; only a model ask does.
 POST_SCAN_INTEGRITY_REQUESTED = _catalog.route("decoy_engine.execution._pipeline_routing")(
@@ -25,4 +25,12 @@ VALIDATORS_PRESENT = _catalog.route("decoy_engine.execution.physical._reasons")(
     "Validators present.",
     deprecated_in=UNRELEASED,
     replaced_by=("route", "validators_need_transactional_sink"),
+)
+
+# A `when:` now reads original values on every route, so no table declines for reading a column an
+# earlier node masks (WHEN-READS-SOURCE). Retired with no successor: nothing replaces the decline.
+WHEN_READS_MASKED_COLUMN = _catalog.route("RouteDeclineCode")(
+    "when_reads_masked_column",
+    "When reads masked column.",
+    deprecated_in=UNRELEASED,
 )

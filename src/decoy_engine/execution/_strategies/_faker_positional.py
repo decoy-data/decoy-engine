@@ -21,11 +21,11 @@ import pandas as pd
 import pyarrow as pa
 
 from decoy_engine import reasons
-from decoy_engine.execution._adapter import (
+from decoy_engine.execution._positional_keys import (
     column_draw_identity,
     context_draw_identity,
+    positional_key_array,
 )
-from decoy_engine.execution._positional_keys import positional_key_array
 from decoy_engine.generation.pool import (
     ComputedDrawSpec,
     choice_from_index,

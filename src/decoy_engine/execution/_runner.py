@@ -150,7 +150,16 @@ def build_work_list(plan: Plan, registry: ProviderRegistry) -> list[WorkNode]:
     return work
 
 
-def date_shift_group_columns(plan: Plan, registry: ProviderRegistry) -> dict[str, set[str]]:
+def _nodes(
+    plan: Plan, registry: ProviderRegistry, work: Iterable[WorkNode] | None
+) -> Iterable[WorkNode]:
+    """The caller's compiled nodes, or the work list of a standalone caller that holds none."""
+    return build_work_list(plan, registry) if work is None else work
+
+
+def date_shift_group_columns(
+    plan: Plan, registry: ProviderRegistry, work: Iterable[WorkNode] | None = None
+) -> dict[str, set[str]]:
     """Per-table set of sibling columns named by a `date_shift` `group_by` (HC-3a).
 
     A `group_by` anchor column has the same two requirements as an FK-parent
@@ -168,18 +177,22 @@ def date_shift_group_columns(plan: Plan, registry: ProviderRegistry) -> dict[str
     from decoy_engine.execution._adapter import provider_config_to_dict
 
     out: dict[str, set[str]] = {}
-    for node in build_work_list(plan, registry):
+    for node in _nodes(plan, registry, work):
         if node.kind != "scalar" or node.strategy != "date_shift":
             continue
         if not isinstance(node.plan_slice, ColumnSeed):
             continue
-        group_by = group_by_sibling(provider_config_to_dict(node.plan_slice.provider_config))
+        group_by = source_anchor_sibling(
+            "date_shift", provider_config_to_dict(node.plan_slice.provider_config)
+        )
         if group_by is not None:
             out.setdefault(node.table, set()).add(group_by)
     return out
 
 
-def top_code_columns(plan: Plan, registry: ProviderRegistry) -> dict[str, set[str]]:
+def top_code_columns(
+    plan: Plan, registry: ProviderRegistry, work: Iterable[WorkNode] | None = None
+) -> dict[str, set[str]]:
     """Per-table set of columns masked by `top_code` (HC-3b).
 
     A top_code column must ingest LOSSLESSLY (nullable Int64), never via a bare
@@ -193,7 +206,7 @@ def top_code_columns(plan: Plan, registry: ProviderRegistry) -> dict[str, set[st
     float64 on every route already, so no chunk-dependent widening arises).
     """
     out: dict[str, set[str]] = {}
-    for node in build_work_list(plan, registry):
+    for node in _nodes(plan, registry, work):
         if node.kind != "scalar" or node.strategy != "top_code":
             continue
         for col in node.columns:
@@ -209,7 +222,24 @@ def group_by_sibling(provider_config: Mapping[str, Any] | None) -> str | None:
     return group_by if isinstance(group_by, str) and group_by else None
 
 
-def group_key_group_by_columns(plan: Plan, registry: ProviderRegistry) -> dict[str, set[str]]:
+def source_anchor_sibling(strategy: str, provider_config: Mapping[str, Any] | None) -> str | None:
+    """The sibling a strategy reads at its immutable SOURCE value, or None.
+
+    The one declaration of a source anchor (`date_shift` `group_by`, `joint_mask` `key_by`).
+    Lossless ingestion here and the pre-mask snapshot in `_column_access` both go through it, so
+    an anchor cannot be snapshotted yet rounded on ingestion, or the other way round.
+    """
+    if strategy == "date_shift":
+        return group_by_sibling(provider_config)
+    if strategy == "joint_mask":
+        key_by = (provider_config or {}).get("key_by")
+        return key_by if isinstance(key_by, str) and key_by else None
+    return None
+
+
+def group_key_group_by_columns(
+    plan: Plan, registry: ProviderRegistry, work: Iterable[WorkNode] | None = None
+) -> dict[str, set[str]]:
     """Per-table set of sibling columns named by a `group_key` `group_by` (Trap B).
 
     A group_by column needs the same lossless-ingest treatment as an FK
@@ -228,7 +258,7 @@ def group_key_group_by_columns(plan: Plan, registry: ProviderRegistry) -> dict[s
     from decoy_engine.execution._adapter import provider_config_to_dict
 
     out: dict[str, set[str]] = {}
-    for node in build_work_list(plan, registry):
+    for node in _nodes(plan, registry, work):
         if node.kind != "scalar" or node.strategy != "group_key":
             continue
         if not isinstance(node.plan_slice, ColumnSeed):
@@ -239,7 +269,9 @@ def group_key_group_by_columns(plan: Plan, registry: ProviderRegistry) -> dict[s
     return out
 
 
-def joint_mask_key_by_columns(plan: Plan, registry: ProviderRegistry) -> dict[str, set[str]]:
+def joint_mask_key_by_columns(
+    plan: Plan, registry: ProviderRegistry, work: Iterable[WorkNode] | None = None
+) -> dict[str, set[str]]:
     """Per-table set of `joint_mask` `key_by` SOURCE-key columns (cross-column V1).
 
     `key_by` selects the reference tuple off the SOURCE key value (its docstring:
@@ -254,16 +286,20 @@ def joint_mask_key_by_columns(plan: Plan, registry: ProviderRegistry) -> dict[st
     from decoy_engine.execution._adapter import provider_config_to_dict
 
     out: dict[str, set[str]] = {}
-    for node in build_work_list(plan, registry):
+    for node in _nodes(plan, registry, work):
         if node.strategy != "joint_mask" or not isinstance(node.plan_slice, ColumnSeed):
             continue
-        key_by = provider_config_to_dict(node.plan_slice.provider_config).get("key_by")
-        if isinstance(key_by, str) and key_by:
+        key_by = source_anchor_sibling(
+            "joint_mask", provider_config_to_dict(node.plan_slice.provider_config)
+        )
+        if key_by is not None:
             out.setdefault(node.table, set()).add(key_by)
     return out
 
 
-def source_anchor_columns(plan: Plan, registry: ProviderRegistry) -> dict[str, set[str]]:
+def source_anchor_columns(
+    plan: Plan, registry: ProviderRegistry, work: Iterable[WorkNode] | None = None
+) -> dict[str, set[str]]:
     """All columns a strategy reads at their immutable SOURCE value through the
     pre-mask `ctx.group_anchor_snapshots`: `date_shift` `group_by` anchors plus
     `joint_mask` `key_by` source keys. Both read a sibling's source value via the
@@ -272,8 +308,9 @@ def source_anchor_columns(plan: Plan, registry: ProviderRegistry) -> dict[str, s
     checklist). `group_key`'s `group_by` is NOT here: it reads the MASKED value
     under an ordering edge, not a source snapshot.
     """
-    out = date_shift_group_columns(plan, registry)
-    for table, cols in joint_mask_key_by_columns(plan, registry).items():
+    nodes = list(_nodes(plan, registry, work))
+    out = date_shift_group_columns(plan, registry, nodes)
+    for table, cols in joint_mask_key_by_columns(plan, registry, nodes).items():
         out.setdefault(table, set()).update(cols)
     return out
 
@@ -325,6 +362,25 @@ def _writer_node_map(work: list[WorkNode]) -> dict[tuple[str, str], set[_NodeKey
     return writer
 
 
+def node_entry(node: WorkNode) -> dict[str, Any] | None:
+    """The config entry a work node was built from, the shape `column_access` reads, or None for
+    a node with no `ColumnSeed` (a composite FK group). The one builder: ordering and operation
+    resolution both read a node's declaration through it."""
+    plan_slice = node.plan_slice
+    if not isinstance(plan_slice, ColumnSeed):
+        return None
+    from decoy_engine.execution._adapter import provider_config_to_dict
+
+    return {
+        "name": node.columns[0] if node.columns else None,
+        "strategy": plan_slice.strategy,
+        "provider": plan_slice.provider,
+        "provider_config": provider_config_to_dict(plan_slice.provider_config),
+        "coherent_with": list(plan_slice.coherent_with),
+        "when": plan_slice.when,
+    }
+
+
 def _masked_driver_columns(node: WorkNode) -> frozenset[str]:
     """The same-table sibling columns `node` reads for their MASKED value, so it
     must be ordered AFTER them (the cross-column V1 ordering edge).
@@ -336,18 +392,11 @@ def _masked_driver_columns(node: WorkNode) -> frozenset[str]:
     (including `joint_mask`, whose `key_by` is a SOURCE read via snapshot) imposes no
     ordering edge.
     """
-    plan_slice = node.plan_slice
-    if node.kind != "scalar" or not isinstance(plan_slice, ColumnSeed):
+    entry = node_entry(node)
+    if node.kind != "scalar" or entry is None:
         return frozenset()
-    from decoy_engine.execution._adapter import provider_config_to_dict
     from decoy_engine.execution._column_access import scalar_creating_reads
 
-    entry = {
-        "name": node.columns[0] if node.columns else None,
-        "strategy": plan_slice.strategy,
-        "provider_config": provider_config_to_dict(plan_slice.provider_config),
-        "coherent_with": list(plan_slice.coherent_with),
-    }
     return scalar_creating_reads(entry)
 
 
