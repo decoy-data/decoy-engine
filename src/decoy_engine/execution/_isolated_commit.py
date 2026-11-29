@@ -25,11 +25,13 @@ so the cleanup of a refused stage is confirmed by looking (F29).
 
 from __future__ import annotations
 
+import functools
 import json
 import signal
 import sys
 import uuid
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, TypeGuard
 
@@ -38,15 +40,32 @@ import pyarrow as pa
 from decoy_engine import fileaccess
 from decoy_engine.errors import DecoyError
 from decoy_engine.execution._isolated_common import IsolatedRunResult, commit_error_text
-from decoy_engine.execution._isolated_reason import commit_reason
+from decoy_engine.execution._isolated_reason import (
+    Attempt,
+    commit_reason,
+    envelope_failure,
+    readback_memory_failure,
+    readback_refused,
+)
 from decoy_engine.execution._row_errors import RowErrorRecord
 from decoy_engine.execution._transactional_sink import _validate_table_name
+from decoy_engine.execution.pipeline import (
+    INSUFFICIENT,
+    ResidentFit,
+    TableBytesSpec,
+    check_readback,
+    kill_ceiling,
+    lazy_spec,
+    lower_bound_bytes,
+    resident_spec,
+)
 from decoy_engine.fileaccess import (
     FileRequest,
     FileRole,
     OutputDir,
     OutputTxn,
     handed_stage_dir,
+    is_memory_failure,
     is_valid_component,
     own_entry,
 )
@@ -71,13 +90,18 @@ from decoy_engine.reasons import (
 
 __all__ = [
     "COMMITTED",
+    "Collected",
     "CommitError",
     "Publication",
+    "Readback",
+    "ReadbackMemoryFailure",
+    "ReadbackRefused",
     "begin_publication",
     "collect",
     "failed_publication",
     "publish_resident",
     "read_envelope",
+    "result_from_envelope",
     "row_errors_of",
     "signal_name",
     "stage_sources",
@@ -103,6 +127,57 @@ class Publication:
     request: PublicationRequest
     stage: Path
     target: Path
+    slot: fileaccess.Deferred
+
+    def discard(self) -> bool:
+        """Abort the stage and record whether its saved path is gone. The one cleanup of this
+        stage: the run's ledger retries it until it confirms."""
+        return fileaccess.discard_publication_stage(self.txn, str(self.stage), self.slot)
+
+
+@dataclass(frozen=True)
+class Readback:
+    """What the driver measured while reading the child's output back, as plain integers.
+
+    `floor_bytes` is the strict lower bound over the footers of the staged outputs, `held_bytes`
+    the measured buffer bytes of those already read, so a completed run shows the floor was not
+    above reality. `sources_bytes` is the caller's resident sources, which the driver also holds.
+    """
+
+    kill_ceiling_bytes: int | None
+    sources_bytes: int
+    floor_bytes: int
+    held_bytes: int
+    tables_read: int
+    tables_staged: int
+
+
+@dataclass(frozen=True)
+class Collected:
+    """The staged tables read back, and the publication receipt when there was an `output_dir`."""
+
+    outputs: dict[str, pa.Table]
+    receipt: CommitReceipt | None
+    extra: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class ReadbackRefused:
+    """The strict floor of the readback was over the kill ceiling; nothing more was read and the
+    stage is aborted. `receipt` is the failed receipt when there was an `output_dir`."""
+
+    fit: ResidentFit
+    receipt: CommitReceipt | None
+    extra: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class ReadbackMemoryFailure:
+    """A memory failure while the driver read the output back. It carries no exception: the
+    exception's text can name sizes and values."""
+
+    receipt: CommitReceipt | None
+    extra: dict[str, Any]
 
 
 def _request(request: PublicationRequest | None) -> PublicationRequest:
@@ -115,31 +190,44 @@ def _output(output_dir: Path) -> OutputDir:
 
 
 def begin_publication(
-    output_dir: Path, request: PublicationRequest | None
+    output_dir: Path, request: PublicationRequest | None, slot: fileaccess.Deferred
 ) -> Publication | CommitReceipt:
-    """Open the `publication` stage beside `output_dir` that the child stages into."""
+    """Open the `publication` stage beside `output_dir` that the child stages into.
+
+    `slot` is the run ledger's reserved entry for this stage. It is bound right after the stage
+    exists, to a discard that keeps the path captured now, so the ledger can retry the removal
+    until it is confirmed even after the transaction has cleared its own reference."""
     request = _request(request)
     out = _output(output_dir)
     try:
         txn = out.begin("dir", "exclusive", label="publication")
     except OSError as exc:  # errno only: a parent that cannot be made or opened
         return failed_receipt(request, os_errno=exc.errno)
-    return Publication(out, txn, request, Path(txn.local_stage_path()), output_dir)
+    stage = fileaccess.capture_publication_stage(txn)
+    slot.confirm = functools.partial(fileaccess.discard_publication_stage, txn, stage, slot)
+    return Publication(out, txn, request, Path(txn.local_stage_path()), output_dir, slot)
 
 
 def publish_resident(
     output_dir: Path, outputs: dict[str, pa.Table], request: PublicationRequest | None
-) -> tuple[CommitReceipt, Path | None]:
+) -> tuple[CommitReceipt, str | None]:
     """The fallback's publication: `publish_tables` into a `publication` stage beside
-    `output_dir`, each table as `<table>.parquet`. Returns the receipt and the stage path, so a
-    refusal's cleanup is confirmed by looking (the stage is already discarded unless bound)."""
+    `output_dir`, each table as `<table>.parquet`. Returns the receipt and what the stage's owner
+    recorded when it removed the stage (None when no stage was made)."""
     if not _names_ok(list(outputs)):  # the isolated route's refusal, so both modes agree
         return failed_receipt(_request(request)), None
     stages: list[str] = []
-    receipt = publish_tables(
-        _output(output_dir), outputs, _request(request), suffix=".parquet", on_stage=stages.append
-    )
-    return receipt, Path(stages[0]) if stages else None
+    with fileaccess.CleanupLedger() as ledger:
+        slot = ledger.defer()
+        receipt = publish_tables(
+            _output(output_dir),
+            outputs,
+            _request(request),
+            suffix=".parquet",
+            on_stage=stages.append,
+            slot=slot,
+        )
+        return receipt, slot.observation if stages else None
 
 
 def _names_ok(names: object) -> TypeGuard[list[str]]:
@@ -157,7 +245,8 @@ def _names_ok(names: object) -> TypeGuard[list[str]]:
 
 
 def stage_sources(work_root: Path, sources: dict[str, pa.Table]) -> dict[str, dict[str, str]]:
-    """Stage each table under an opaque name in the private work root.
+    """Stage each table under an opaque name in the run's private job directory, which the run's
+    ledger removes whole, so a partial file needs no entry of its own.
 
     Raises `UnsupportedColumnType` for a dictionary whose values are a dictionary or an extension
     type: Arrow IPC cannot read those back, and Parquet takes no dictionary."""
@@ -203,54 +292,231 @@ def _admit(stage: Path, names: list[str]) -> bool:
 
 
 def collect(
-    envelope: dict[str, Any], staging: Path, pub: Publication | None
-) -> tuple[dict[str, pa.Table], CommitReceipt | None] | CommitReceipt:
+    envelope: dict[str, Any],
+    staging: Path,
+    pub: Publication | None,
+    attempt: Attempt,
+    sources: Mapping[str, pa.Table] | None = None,
+) -> Collected | ReadbackRefused | ReadbackMemoryFailure | CommitReceipt:
     """Admit and read back the child's staged tables, then publish them when there is an
-    `output_dir`. Returns the tables and the receipt, or the receipt of a refusal or of a
-    publication that did not commit; a refused stage is already discarded."""
+    `output_dir`. `sources` are the caller's resident tables, which the driver also holds.
+
+    Returns the tables; a refusal (the strict floor of the readback is over the kill ceiling); a
+    memory failure; or the receipt of a refused stage, a failed read or a publication that did not
+    commit. Each of the last three aborts the transaction first; a refused stage is already
+    discarded. A refusal and a memory failure drop the tables read so far."""
     request = _request(pub.request if pub is not None else None)
     names = envelope.get("staged_tables")
+    reader = _Readback(staging, sources, attempt.extra)
+    admitted = False
+    memory = False
     code: int | None = None
-    outputs: dict[str, pa.Table] | None = None
     try:
         if _names_ok(names) and _admit(staging, names):
-            outputs = {n: _read_staged(staging, n) for n in names}
-    except (OSError, pa.ArrowException) as exc:
+            admitted = True
+            reader.run(names)
+    except MemoryError:
+        raise  # to memory_boundary: the window decides what the caller is told
+    except (OSError, pa.ArrowException, KeyboardInterrupt) as exc:
+        memory = is_memory_failure(exc)
+        if isinstance(exc, KeyboardInterrupt) and not memory:
+            raise  # a real interrupt; Arrow reports exhaustion at a cap as one with a memory cause
         code = exc.errno if isinstance(exc, OSError) else None
-    if outputs is None:
-        if pub is not None:
-            pub.txn.abort()
-        return failed_receipt(request, os_errno=code)
+        admitted = False
+    if admitted and reader.refusal is None:
+        return _publish(reader, pub, request, attempt)
+    reader.outputs.clear()
+    if pub is not None:
+        pub.txn.abort()
+    failed = failed_receipt(request, os_errno=code)
+    shown = failed if pub is not None else None
+    if reader.refusal is not None:
+        return ReadbackRefused(reader.refusal, shown, reader.extra)
+    return ReadbackMemoryFailure(shown, reader.extra) if memory else failed
+
+
+def _publish(
+    reader: _Readback, pub: Publication | None, request: PublicationRequest, attempt: Attempt
+) -> Collected | CommitReceipt:
+    """Bind the read-back tables when there is an `output_dir`; the refusals are all before this."""
+    outputs = reader.outputs
     if pub is None:
-        return outputs, None
+        return Collected(outputs, None, reader.extra)
     components = [f"{name}.parquet" for name in outputs]
+    attempt.enter_publishing()  # from here the target may exist: a memory failure is UNKNOWN
     receipt = publish_unit(pub.out, pub.txn, request, tables=components)
-    return (outputs, receipt) if receipt.outcome in COMMITTED else receipt
+    return Collected(outputs, receipt, reader.extra) if receipt.outcome in COMMITTED else receipt
+
+
+def _priced(table: pa.Table) -> TableBytesSpec:
+    """`table` measured for the bound: its Arrow buffers only. A metadata-free view shares the
+    buffers and skips the pandas metadata, which the driver never reads."""
+    return resident_spec(table.replace_schema_metadata(None), charge_pandas=False)
+
+
+class _Readback:
+    """The driver's readback of one admitted stage, table by table in envelope order.
+
+    Before each decode the strict lower bound over everything the driver would then hold is
+    compared with the kill ceiling (`check_readback`): the caller's resident sources and the
+    tables read so far at their measured bytes, and this table and the rest at their footer
+    floor. Only a bound over the ceiling refuses; an undetectable ceiling checks nothing."""
+
+    def __init__(
+        self, staging: Path, sources: Mapping[str, pa.Table] | None, extra: dict[str, Any]
+    ) -> None:
+        self.outputs: dict[str, pa.Table] = {}
+        self.refusal: ResidentFit | None = None
+        self._staging = staging
+        self._sources = sources or {}
+        self._ceiling: int | None = None
+        self._held: list[TableBytesSpec] = []
+        self._read: list[TableBytesSpec] = []
+        self._footers: list[TableBytesSpec] = []
+        self._staged = 0
+        self.extra = extra
+
+    def run(self, names: list[str]) -> None:
+        self._staged = len(names)
+        self._held = [_priced(table) for table in self._sources.values()]
+        self._ceiling = kill_ceiling()
+        self._footers = [self._footer(name) for name in names]
+        self._measure()
+        for index, name in enumerate(names):
+            fit = check_readback(
+                [*self._held, *self._read],
+                self._footers[index:],
+                kill_ceiling_bytes=self._ceiling,
+            )
+            if fit is not None and fit.verdict == INSUFFICIENT:
+                self.refusal = fit
+                return
+            table = _read_staged(self._staging, name)
+            self.outputs[name] = table
+            self._read.append(_priced(table))
+            self._measure()
+
+    def _measure(self) -> None:
+        """Take the figures after each step, inside the guarded readback, so the result that
+        reports them allocates nothing after a failure or a publication."""
+        figures = Readback(
+            kill_ceiling_bytes=self._ceiling,
+            sources_bytes=lower_bound_bytes(self._held),
+            floor_bytes=lower_bound_bytes(self._footers),
+            held_bytes=lower_bound_bytes(self._read),
+            tables_read=len(self._read),
+            tables_staged=self._staged,
+        )
+        self.extra["readback"] = asdict(figures)
+
+    def _footer(self, name: str) -> TableBytesSpec:
+        """The rows and Arrow schema from the footer alone; nothing is decoded and the file is
+        closed again before the table is read."""
+        request = _staged_request(self._staging, name)
+        with fileaccess.capture().open_read(request) as handle:
+            metadata = arrow_adapter.read_metadata(handle)
+        return lazy_spec(metadata.num_rows, metadata.schema.to_arrow_schema(), charge_pandas=False)
+
+
+def _staged_request(staging: Path, name: str) -> FileRequest:
+    return FileRequest(FileRole.TARGET_OUTPUT, "read", str(staging / f"{name}.parquet"), _FIELD_KEY)
 
 
 def _read_staged(staging: Path, name: str) -> pa.Table:
     """One admitted staged table, read through the file-access choke point."""
-    req = FileRequest(FileRole.TARGET_OUTPUT, "read", str(staging / f"{name}.parquet"), _FIELD_KEY)
-    with fileaccess.capture().open_read(req) as handle:
-        return arrow_adapter.read_table(handle)
+    with fileaccess.capture().open_read(_staged_request(staging, name)) as handle:
+        return arrow_adapter.read_staged_table(handle)
+
+
+def result_from_envelope(
+    envelope: dict[str, Any],
+    pub: Publication | None,
+    pid: int,
+    staging_output_dir: Path,
+    attempt: Attempt,
+    discard: Callable[[], str],
+    sources: Mapping[str, pa.Table] | None = None,
+) -> IsolatedRunResult:
+    """The result of a child that reported an outcome: its failure, or its staged tables read
+    back and published. A readback the driver would not survive is a `crashed` result.
+
+    A completed report opens the pre-call window first (`Attempt.enter_readback`); the memory
+    boundary around the attempt returns a reserved result if memory runs out before it is built."""
+    outcome = envelope["outcome"]
+    peak = envelope.get("peak_rss_mb")
+    if outcome != "completed":
+        return envelope_failure(envelope, pid=pid)
+
+    attempt.enter_readback(pid, peak)
+    attempt.extra["readback"] = asdict(Readback(None, 0, 0, 0, 0, 0))
+    committed = None if pub is None else str(pub.target)
+    row_errors = row_errors_of(envelope)
+    collected = collect(envelope, staging_output_dir, pub, attempt, sources)
+    # One owner attempt before the evidence is built, so the result carries its recorded outcome.
+    # A bound publication keeps its close-time attempt: after a bind the stage is already gone.
+    observation = (
+        discard()
+        if pub is None or not isinstance(collected, Collected)
+        else fileaccess.OBSERVED_UNKNOWN
+    )
+    if isinstance(collected, CommitReceipt):
+        # MED-1: a refused stage or a publication that did not commit is a classified result.
+        fields = {"peak_rss_mb": peak, "returncode": 0, "isolated": True, "pid": pid}
+        return failed_publication(collected, observation, **fields)
+    if isinstance(collected, ReadbackRefused):
+        return readback_refused(
+            collected.fit,
+            observation=observation,
+            receipt=collected.receipt,
+            extra=collected.extra,
+            peak=peak,
+            pid=pid,
+        )
+    if isinstance(collected, ReadbackMemoryFailure):
+        return readback_memory_failure(
+            observation=observation,
+            receipt=collected.receipt,
+            extra=collected.extra,
+            peak=peak,
+            pid=pid,
+        )
+    return IsolatedRunResult(
+        outcome="completed",
+        peak_rss_mb=peak,
+        outputs=collected.outputs,
+        quality_metrics=envelope.get("quality_metrics") or {},
+        table_kinds=envelope.get("table_kinds") or {},
+        returncode=0,
+        signal_number=None,
+        error=None,
+        isolated=True,
+        pid=pid,
+        committed_output_dir=committed,
+        row_errors=row_errors,
+        extra=collected.extra,
+        publication_receipt=collected.receipt,
+    )
 
 
 def _typed_error(receipt: CommitReceipt) -> BaseException:
     """The typed error a caller raises for this receipt's outcome (`raise_for_outcome`)."""
     try:
         raise_for_outcome(receipt)
+    except MemoryError:
+        raise
     except Exception as exc:
         return exc
     raise ValueError("a committed receipt is not a failure")
 
 
 def failed_publication(
-    receipt: CommitReceipt, staging: Path | None, **fields: Any
+    receipt: CommitReceipt, observation: str | None, **fields: Any
 ) -> IsolatedRunResult:
     """A classified `crashed` result for a publication that did not commit: safe text, the F29
-    reason and the receipt. `staging` is the stage to look at for cleanup evidence, if any."""
+    reason and the receipt. `observation` is what the stage's owner recorded when it removed the
+    stage; None when no stage was made."""
     error = _typed_error(receipt)
-    if receipt.visible or staging is None:
+    if receipt.visible or observation is None:
         state = PublicationState.UNKNOWN if receipt.visible else PublicationState.NOT_PUBLISHED
         cleanup = CleanupState.NOT_NEEDED if receipt.visible else CleanupState.ATTEMPTED
         context = ReasonContext.build(
@@ -261,7 +527,7 @@ def failed_publication(
         )
         reason = reason_from_exception(error, phase=Phase.PUBLISH, context=context)
     else:
-        reason = commit_reason(error, staging)
+        reason = commit_reason(error, observation)
     return IsolatedRunResult(
         outcome="crashed",
         outputs=None,

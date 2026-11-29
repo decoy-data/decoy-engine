@@ -23,15 +23,15 @@ Windows branch is verified only by the Windows lane (L0.1w).
 from __future__ import annotations
 
 import errno
+import functools
 import os
 import re
 import secrets
-import shutil
 import stat
 import sys
 import tempfile
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -39,8 +39,16 @@ from decoy_engine import reasons
 from decoy_engine.errors import DecoyError
 from decoy_engine.fileaccess import _osflags
 from decoy_engine.fileaccess._entry import require_ambient
-from decoy_engine.fileaccess._fdtree import _owned
+from decoy_engine.fileaccess._fdtree import (
+    _lstat,
+    _owned,
+    _raise_errno,
+    has_parent_component,
+    path_key,
+    remove_tree,
+)
 from decoy_engine.fileaccess._types import FileAccessUnavailable
+from decoy_engine.fileaccess.cleanup import CleanupLedger
 
 _MODE = 0o700
 _REPARSE_POINT = 0x400  # FILE_ATTRIBUTE_REPARSE_POINT: junction, mount point, placeholder
@@ -77,10 +85,6 @@ class ProtectedDirAclFailed(DecoyError, OSError):  # noqa: N818 - the plan names
 # -- the issued-root registry ------------------------------------------------------------------
 
 
-def _key(path: str | os.PathLike[str]) -> str:
-    return os.path.normcase(os.path.abspath(os.fspath(path)))
-
-
 def _live_root(key: str) -> str | None:
     """The root this module issued (and has not removed) that holds ``key``, else None."""
     with _LOCK:
@@ -90,7 +94,7 @@ def _live_root(key: str) -> str | None:
 def _vet_live(raw: str, path: str, root: str) -> None:
     """Refuse a ``..`` component, and any symlink or reparse point between the issued root and
     ``path``: containment is lexical, so a planted link would otherwise lead outside the root."""
-    if ".." in raw.replace("\\", "/").split("/"):
+    if has_parent_component(raw):
         raise ProtectedDirUnsafe
     current = path[: len(root)]
     for part in [p for p in path[len(root) :].split(os.sep) if p] or [""]:
@@ -105,12 +109,12 @@ def _vet_live(raw: str, path: str, root: str) -> None:
 def _register(path: str | os.PathLike[str]) -> None:
     """Make ``path`` a live issued root: it and its children are the engine's own paths."""
     with _LOCK:
-        _ISSUED.add(_key(path))
+        _ISSUED.add(path_key(path))
 
 
 def _unregister(path: str | os.PathLike[str]) -> None:
     with _LOCK:
-        _ISSUED.discard(_key(path))
+        _ISSUED.discard(path_key(path))
 
 
 def _owned_private(found: os.stat_result) -> bool:
@@ -119,23 +123,6 @@ def _owned_private(found: os.stat_result) -> bool:
 
 
 # -- filesystem calls, each with OS text and context stripped ----------------------------------
-
-
-def _raise_errno(code: int) -> None:
-    if code:
-        raise OSError(code, os.strerror(code))
-
-
-def _lstat(path: str) -> os.stat_result | None:
-    code, found = 0, None
-    try:
-        found = os.lstat(path)
-    except FileNotFoundError:
-        pass
-    except OSError as exc:
-        code = exc.errno or errno.EIO
-    _raise_errno(code)
-    return found
 
 
 def _mkdir(path: str) -> None:
@@ -165,10 +152,6 @@ def _is_empty(path: str) -> bool:
         code = exc.errno or errno.EIO
     _raise_errno(code)
     return not names
-
-
-def _remove(path: str) -> None:
-    shutil.rmtree(path, ignore_errors=True)
 
 
 # -- checking and creating ---------------------------------------------------------------------
@@ -211,7 +194,7 @@ def _create_level(path: str) -> None:
         try:
             _chmod_private(path)
         except ProtectedDirAclFailed:
-            _remove(path)  # no half-protected directory is left behind
+            remove_tree(path)  # no half-protected directory is left behind
             raise
     made = _lstat(path)
     if made is None:
@@ -219,7 +202,7 @@ def _create_level(path: str) -> None:
     try:
         _check(path, made, tighten=False)
     except ProtectedDirUnsafe:
-        _remove(path)
+        remove_tree(path)
         raise
 
 
@@ -253,6 +236,17 @@ def _open(path: str, *, create: bool, parents: bool) -> None:
     _check(path, found, tighten=True)
 
 
+def _authorized_path(path: str | os.PathLike[str]) -> str:
+    raw = os.fspath(path)
+    absolute = os.path.abspath(raw)  # every later call uses this, so the cwd cannot shift it
+    root = _live_root(path_key(absolute))
+    if root is None:
+        require_ambient(_WHAT)
+    else:
+        _vet_live(raw, absolute, root)
+    return absolute
+
+
 # -- public API --------------------------------------------------------------------------------
 
 
@@ -263,15 +257,56 @@ def open_protected_dir(
 
     Idempotent: a directory that passes is returned unchanged, so repeated opens do nothing. A
     caller path needs the ambient policy; a live issued root and its children do not."""
-    raw = os.fspath(path)
-    absolute = os.path.abspath(raw)  # every later call uses this, so the cwd cannot shift it
-    root = _live_root(_key(absolute))
-    if root is None:
-        require_ambient(_WHAT)
-    else:
-        _vet_live(raw, absolute, root)
+    absolute = _authorized_path(path)
     _open(absolute, create=create, parents=parents)
     return Path(absolute)
+
+
+def _create_level_at(operand: str) -> str:
+    """The ledger's create callable: make one protected level and return its operand."""
+    _create_level(operand)
+    return operand
+
+
+def create_protected_dir(path: str | os.PathLike[str], *, ledger: CleanupLedger) -> Path:
+    """A new protected directory at ``path``, created exclusively and recorded in ``ledger``
+    before it is made: a name that already exists is refused with `ProtectedDirUnsafe` and left
+    untouched, so a caller removes only what it made. The parent must exist. A caller path needs
+    the ambient policy, as in `open_protected_dir`. A ``..`` component is refused before any
+    rewrite can erase it, because a link followed by ``..`` leaves the lexical parent."""
+    if has_parent_component(os.fspath(path)):
+        raise FileAccessUnavailable("a protected directory path cannot hold a parent component.")
+    absolute = _authorized_path(path)
+    taken = False
+    made = absolute
+    try:
+        made = ledger.acquire(absolute, _create_level_at)
+    except FileExistsError:
+        taken = True
+    if taken:
+        raise ProtectedDirUnsafe
+    return Path(made)
+
+
+def _has_path_part(prefix: str) -> bool:
+    return (
+        os.path.isabs(prefix)
+        or os.sep in prefix
+        or (os.altsep is not None and os.altsep in prefix)
+        or bool(os.path.splitdrive(prefix)[0])
+    )
+
+
+def allocate_protected_dir(
+    ledger: CleanupLedger, *, parent: str | os.PathLike[str] | None = None, prefix: str
+) -> Path:
+    """A fresh protected directory under ``parent`` (default: ``scratch_root()``), recorded in
+    ``ledger`` before it is made. While it is held, it and its children are the engine's own
+    paths: the root is registered inside the create and unregistered only once its removal is
+    confirmed. The ledger removes it; a caller never does."""
+    if _has_path_part(prefix):
+        raise ProtectedDirUnsafe
+    return Path(_allocate(_parent_base(parent), prefix, ledger, register=True))
 
 
 @contextmanager
@@ -280,15 +315,8 @@ def protected_scratch_dir(
 ) -> Iterator[Path]:
     """A fresh protected directory under ``parent`` (default: ``scratch_root()``),
     removed on every exit. While it is open, it and its children are the engine's own paths."""
-    if os.sep in prefix or (os.altsep is not None and os.altsep in prefix):
-        raise ProtectedDirUnsafe
-    root = _allocate(_parent_base(parent), prefix)
-    _register(root)
-    try:
-        yield Path(root)
-    finally:
-        _unregister(root)
-        _remove(root)
+    with CleanupLedger() as ledger:
+        yield allocate_protected_dir(ledger, parent=parent, prefix=prefix)
 
 
 def scratch_root() -> Path:
@@ -313,14 +341,15 @@ def scratch_root() -> Path:
 
 
 def _takes_a_directory(base: str) -> bool:
-    """Whether a protected directory can be made under ``base``; the probe is removed."""
+    """Whether a protected directory can be made under ``base``; the probe is removed, and the
+    confirmed removal is the verdict (a parent that allows create but denies delete would gain
+    one directory per call)."""
     try:
-        probe = _allocate(base, ".decoy-probe-")
-        _remove(probe)  # best effort; the check below is what counts
+        with CleanupLedger() as ledger:
+            probe = _allocate(base, ".decoy-probe-", ledger)
+            return ledger.remove(probe)
     except (OSError, ProtectedDirUnsafe):
         return False
-    # A parent that allows create but denies delete would gain one directory per call.
-    return _lstat(probe) is None
 
 
 def _parent_base(parent: str | os.PathLike[str] | None) -> str:
@@ -328,29 +357,33 @@ def _parent_base(parent: str | os.PathLike[str] | None) -> str:
     policy check (a live issued root is accepted under every policy), made if it is missing."""
     if parent is None:
         return str(scratch_root())
-    base = os.path.abspath(os.fspath(parent))
-    root = _live_root(_key(base))
-    if root is None:
-        require_ambient(_WHAT)
-    else:
-        _vet_live(os.fspath(parent), base, root)
+    base = _authorized_path(parent)
     if _lstat(base) is None:
         _make(base, parents=True)
     return base
 
 
-def _allocate(base: str, prefix: str) -> str:
-    """Create a fresh protected directory ``prefix`` plus a random token under ``base``. The
-    caller registers it (``_register``) if it should count as an issued root."""
+def _creator(candidate: str, register: bool) -> Callable[[str], str]:
+    def create(operand: str) -> str:
+        _create_level(operand)
+        if register:  # inside the create, so a recorded root is never unregistered unseen
+            _register(candidate)
+        return candidate
+
+    return create
+
+
+def _allocate(base: str, prefix: str, ledger: CleanupLedger, *, register: bool = False) -> str:
+    """Create a fresh protected directory ``prefix`` plus a random token under ``base``, recorded
+    in ``ledger`` first. With ``register`` it also counts as an issued root until its removal is
+    confirmed."""
     for _ in range(8):
         candidate = os.path.join(base, prefix + secrets.token_hex(8))
-        clash = False
+        release = functools.partial(_unregister, candidate) if register else None
         try:
-            _create_level(candidate)
+            return ledger.acquire(candidate, _creator(candidate, register), on_release=release)
         except FileExistsError:
-            clash = True
-        if not clash:
-            return candidate
+            pass  # a rival took this token: try the next
     raise OSError(errno.EEXIST, os.strerror(errno.EEXIST))
 
 
