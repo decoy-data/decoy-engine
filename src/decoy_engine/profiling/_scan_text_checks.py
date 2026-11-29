@@ -18,6 +18,7 @@ from collections.abc import Iterable, Sequence
 import pandas as pd
 
 from decoy_engine.detection.detectors import run_all_detectors
+from decoy_engine.profiling.cell_format import leading_zero_mask
 
 # Detectors that recognise a value by its own shape. A name-hinted detector (person name,
 # address, first name) needs a column label to fire, and the guard labels its cells c0..cn so a
@@ -54,7 +55,7 @@ def header_looks_like_data(cells: Sequence[str]) -> bool:
 
 
 def count_leading_zeros(frames: Iterable[pd.DataFrame]) -> dict[str, int]:
-    """Per column, how many non-null text values start with `0` followed by a digit.
+    """Per column, how many non-null text values are a zero then a digit, after an optional sign.
 
     Each frame is consumed before the next arrives, so a chunked read of a large file holds
     one chunk at a time. `0.5` and a lone `0` do not count: no zero is lost there.
@@ -62,6 +63,6 @@ def count_leading_zeros(frames: Iterable[pd.DataFrame]) -> dict[str, int]:
     counts: dict[str, int] = {}
     for frame in frames:
         for column in frame.columns:
-            hits = frame[column].astype("string").str.match(r"0\d", na=False)
+            hits = leading_zero_mask(frame[column])
             counts[str(column)] = counts.get(str(column), 0) + int(hits.sum())
     return counts
