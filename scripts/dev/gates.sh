@@ -326,13 +326,19 @@ if [ -n "$SHARD" ]; then
   if [ -n "$BASEFILE$WRITEBASE" ]; then
     echo "gates: --shard cannot combine with --baseline-file or --write-baseline" >&2; exit 2
   fi
+  # Drops only the tests step; exits 0 only once it is certain no other requested step remains.
+  drop_tests_step() {
+    local rest
+    rest=$(printf ',%s,' "$STEPS" | sed 's/,tests,/,/; s/^,//; s/,$//') || { echo "gates: could not drop the tests step" >&2; exit 2; }
+    STEPS=$rest
+    if [ -z "$STEPS" ]; then [ -n "${1:-}" ] && echo "$1"; exit 0; fi
+  }
   if [ ${#PATHS[@]} -eq 0 ]; then
     # Nothing selected: shard 1 keeps the normal verdict (not applicable, or a required-test failure).
     # Only the tests step is dropped: the other requested steps (a missing ratchet checker exits 97) still run.
     if [ "$SHARD_I" -gt 1 ]; then
       echo "gates: shard $SHARD: no tests selected; shard 1 reports it"
-      STEPS=$(echo ",$STEPS," | sed 's/,tests,/,/' | sed 's/^,//; s/,$//')
-      if [ -z "$STEPS" ]; then exit 0; fi
+      drop_tests_step
     fi
   else
     # A git failure is a failed gate (exit 2); only grep's "no match" (exit 1) is tolerated.
@@ -354,8 +360,7 @@ EOT
     SELECTION="$SELECTION; shard $SHARD (${#PATHS[@]} of $n file(s))"
     if [ ${#PATHS[@]} -eq 0 ]; then
       # An empty slice is not a missing selection: drop the tests step instead of failing it.
-      STEPS=$(echo ",$STEPS," | sed 's/,tests,/,/' | sed 's/^,//; s/,$//')
-      if [ -z "$STEPS" ]; then echo "gates: shard $SHARD has no test files"; exit 0; fi
+      drop_tests_step "gates: shard $SHARD has no test files"
     fi
   fi
 fi
