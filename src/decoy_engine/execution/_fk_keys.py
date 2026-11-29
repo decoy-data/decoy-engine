@@ -367,8 +367,8 @@ def lossless_int_columns(
         group_key_group_by_columns,
         source_anchor_columns,
         top_code_columns,
-        when_read_columns,
     )
+    from decoy_engine.execution.sequential._when_reads import when_read_columns
 
     nodes = list(_nodes(plan, registry, work))
     exact: dict[str, set[str]] = {}
@@ -394,7 +394,8 @@ def lossless_int_columns_from_config(
     declared integers, `group_key` `group_by` siblings, and the columns a `when:` reads.
     Relationships are declined upstream and `date_shift`/`top_code` never reach it."""
     from decoy_engine._lexeme import integer_columns_by_table
-    from decoy_engine.execution._runner import group_by_sibling, when_columns_of
+    from decoy_engine.execution._runner import group_by_sibling
+    from decoy_engine.execution.sequential._when_reads import when_columns_of
 
     exact: set[str] = set(integer_columns_by_table(config).get(table, ()))
     entries = next(

@@ -23,7 +23,8 @@ from decoy_engine.execution._column_access import (
     creates_own_target,
     declared_access,
 )
-from decoy_engine.execution._runner import build_work_list, source_snapshot_columns
+from decoy_engine.execution._runner import build_work_list
+from decoy_engine.execution.sequential._when_reads import source_snapshot_columns
 from decoy_engine.execution.work_order import ResolvedOperation, compile_work_order
 from tests.unit.execution.when import _write_support as ws
 

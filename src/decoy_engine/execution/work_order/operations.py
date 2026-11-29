@@ -19,7 +19,8 @@ from decoy_engine.execution._column_access import (
     creates_own_target,
     declared_access,
 )
-from decoy_engine.execution._runner import node_entry, when_columns_of
+from decoy_engine.execution._runner import node_entry
+from decoy_engine.execution.sequential._when_reads import when_columns_of
 
 if TYPE_CHECKING:
     from decoy_engine.execution._runner import WorkNode
@@ -44,7 +45,7 @@ class ResolvedOperation:
     `reads_own_target` means the handler reads the prior version of its own target.
     `reads_unknown` means the declaration cannot name its reads, so every column of the table is
     read at its dispatch value. The `when:` predicate reads are separate: they come from the
-    node's seed (`_runner.source_snapshot_columns`).
+    node's seed (`sequential._when_reads.source_snapshot_columns`).
     """
 
     node: WorkNode

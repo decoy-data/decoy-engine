@@ -74,7 +74,9 @@ def take_source_snapshots(
     `snapshot_cols` is `source_snapshot_columns(order)`, computed once per order by the caller; the
     map is sparse, so a table with no entry gets no copies.
     """
-    from decoy_engine.execution._runner import gate_reads  # lazy: `_runner` reaches strategies
+    from decoy_engine.execution.sequential._when_reads import (
+        gate_reads,  # lazy: `_runner` reaches strategies
+    )
 
     present = set(frame.columns)
     for op in order.ops.values():

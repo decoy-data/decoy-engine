@@ -437,7 +437,7 @@ def test_a_composite_nodes_provider_output_is_snapshotted_for_a_when() -> None:
     """A lone `composite_name_email` keyed on `first_name` also writes `email`; a later
     `when: email == 'active'` still selects by the source email (Codex R2, V1)."""
     from decoy_engine.execution import PandasExecutionAdapter
-    from decoy_engine.execution._runner import source_snapshot_columns
+    from decoy_engine.execution.sequential._when_reads import source_snapshot_columns
     from decoy_engine.providers_v2 import get_default_registry
     from decoy_engine.relationships._graph import RelationshipGraph
     from decoy_engine.relationships._namespace import NamespaceBinding, NamespaceRegistry
@@ -483,7 +483,7 @@ def test_a_composite_nodes_provider_output_is_snapshotted_for_a_when() -> None:
 def test_every_column_a_handler_declares_written_is_snapshotted_when_read(provider: str) -> None:
     """Property over the declaration: each output column of a composite provider appears in the
     snapshot set once a `when:` reads it, whether or not the config names it."""
-    from decoy_engine.execution._runner import source_snapshot_columns
+    from decoy_engine.execution.sequential._when_reads import source_snapshot_columns
     from decoy_engine.generation.composite._validate import _COMPOSITE_OUTPUT_COLUMNS
     from decoy_engine.providers_v2 import get_default_registry
 
@@ -502,7 +502,7 @@ def test_every_column_a_handler_declares_written_is_snapshotted_when_read(provid
 
 
 def test_an_unknown_writer_snapshots_every_column_the_table_reads() -> None:
-    from decoy_engine.execution._runner import source_snapshot_columns
+    from decoy_engine.execution.sequential._when_reads import source_snapshot_columns
     from decoy_engine.providers_v2 import get_default_registry
 
     plan = _seed_plan(

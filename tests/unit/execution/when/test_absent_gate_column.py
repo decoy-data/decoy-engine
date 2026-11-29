@@ -19,8 +19,9 @@ import pytest
 
 from decoy_engine.execution import PandasExecutionAdapter, _when_gate
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.execution._runner import build_work_list, source_snapshot_columns
+from decoy_engine.execution._runner import build_work_list
 from decoy_engine.execution.physical.drivers._sequential import SequentialAdapter
+from decoy_engine.execution.sequential._when_reads import source_snapshot_columns
 from decoy_engine.execution.work_order import compile_work_order
 from decoy_engine.execution.work_order import rows as rows_module
 from decoy_engine.plan import GroupSeed

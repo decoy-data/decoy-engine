@@ -161,7 +161,7 @@ from decoy_engine.execution._publication_observer import (
     report_partial_publication,
 )
 from decoy_engine.execution._row_errors import RowErrorRecord, drain_row_errors
-from decoy_engine.execution._runner import WorkNode, build_work_list, source_snapshot_columns
+from decoy_engine.execution._runner import WorkNode, build_work_list
 from decoy_engine.execution._sequential_composite_chain import decline_composite_chain
 from decoy_engine.execution._sequential_native import SeqNativeRun
 from decoy_engine.execution._sequential_order import table_topo_order
@@ -171,6 +171,7 @@ from decoy_engine.execution._transactional_sink import (
 )
 from decoy_engine.execution.pipeline._source_types import table_from_pandas_keeping_source_types
 from decoy_engine.execution.pipeline.post_scan import note_quarantined, publish_after_gate
+from decoy_engine.execution.sequential._when_reads import source_snapshot_columns
 from decoy_engine.execution.work_order import WorkOrderRun, compile_work_order
 from decoy_engine.execution.work_order.rows import positional_frame, take_source_snapshots
 from decoy_engine.fileaccess import FileAccess, entry_point

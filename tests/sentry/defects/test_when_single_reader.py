@@ -178,9 +178,9 @@ _WORK_ORDER = _SRC / "work_order"
 
 
 def test_when_columns_of_is_the_one_reader_of_a_predicates_columns() -> None:
-    """`_runner.when_columns_of` answers for every predicate the declaration reads, and the
+    """`sequential._when_reads.when_columns_of` answers for every predicate the declaration reads, and the
     work-order package holds no second parser of the grammar."""
-    from decoy_engine.execution._runner import when_columns_of
+    from decoy_engine.execution.sequential._when_reads import when_columns_of
 
     for expr, expected in _VALID.values():
         assert when_columns_of([expr]) == expected, expr

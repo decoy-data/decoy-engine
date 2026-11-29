@@ -464,7 +464,7 @@ def when_source_frame(
 
     A `when:` selects rows by the ORIGINAL values it names, whatever earlier nodes masked. The
     pre-mask copies live in `ctx.group_anchor_snapshots` (built from
-    `_runner.source_snapshot_columns`). A read no node writes still holds its original value in
+    `sequential._when_reads.source_snapshot_columns`). A read no node writes still holds its original value in
     `df`. No snapshot set, a missing copy or an unalignable copy fails closed.
     """
     snapshot_set = ctx.source_snapshot_columns

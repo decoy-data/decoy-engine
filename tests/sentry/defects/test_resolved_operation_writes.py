@@ -19,8 +19,9 @@ import pytest
 
 from decoy_engine.execution import _column_access as ca
 from decoy_engine.execution._chunked_carry import passthrough_columns, untouched_columns
-from decoy_engine.execution._runner import build_work_list, source_snapshot_columns
+from decoy_engine.execution._runner import build_work_list
 from decoy_engine.execution._strategies import SCALAR_HANDLERS
+from decoy_engine.execution.sequential._when_reads import source_snapshot_columns
 from decoy_engine.execution.work_order import compile_work_order
 from tests.unit.execution.when import _write_support as ws
 
