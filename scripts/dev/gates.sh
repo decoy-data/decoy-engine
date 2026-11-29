@@ -489,8 +489,10 @@ run_steps() {  # $1 label, $2 tree
       # absent. Inherited waiver input is dropped: the checker sets its own for the base run.
       sentry)
         # strict: the gate venv is the certified profile, so a registry entry that cannot be
-        # verified is a failure. ratchet_check runs first, serial, inside the main pass.
-        sentry_pre='c=scripts/dev/ratchet_check.py; if [ -f "$c" ]; then f=--with-base; [ "$GATE_LABEL" = baseline ] && f=; "$0" "$c" $f || exit 1; elif [ "$GATE_LABEL" = baseline ] && l=$(git ls-tree -z HEAD -- "$c") && [ -z "$l" ]; then :; else echo "ratchet checker missing" >&2; exit 1; fi; exec "$0" "$@"'
+        # verified is a failure. ratchet_check runs first, serial, inside the main pass. Its failure
+        # exits 97, which combine_rc passes through and the verdict treats as branch-only: no
+        # failure shared with main, in either pass, can clear it.
+        sentry_pre='c=scripts/dev/ratchet_check.py; if [ -f "$c" ]; then f=--with-base; [ "$GATE_LABEL" = baseline ] && f=; "$0" "$c" $f || exit 97; elif [ "$GATE_LABEL" = baseline ] && l=$(git ls-tree -z HEAD -- "$c") && [ -z "$l" ]; then :; else echo "ratchet checker missing" >&2; exit 97; fi; exec "$0" "$@"'
         PRE_PAR=(env -u RATCHET_SCHEMA_WAIVER DECOY_GATE_VENV_STRICT=1 "GATE_LABEL=$label" bash -c "$sentry_pre" "$BIN/python" -m pytest)
         PRE_SER=(env DECOY_GATE_VENV_STRICT=1 "$BIN/python" -m pytest)
         SPLIT_PATHS=(${SENTRY_PATHS[@]+"${SENTRY_PATHS[@]}"})
