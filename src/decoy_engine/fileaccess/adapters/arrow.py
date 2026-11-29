@@ -65,6 +65,23 @@ def read_table(handle: FileHandle, **kwargs: Any) -> pa.Table:
     return guarded(handle.display, _strict(handle), pq.read_table, handle.library_path(), **kwargs)
 
 
+def _read_single_file(handle: FileHandle, read: Callable[[pa.NativeFile], _T]) -> _T:
+    """Close the input even when Arrow retains its scanner or rejects a corrupt footer."""
+    with guarded(
+        handle.display, _strict(handle), pa.input_stream, handle.library_path(), compression=None
+    ) as source:
+        return guarded(handle.display, _strict(handle), read, source)
+
+
+def read_staged_table(handle: FileHandle) -> pa.Table:
+    try:
+        return _read_single_file(handle, pq.read_table)
+    except FileNotFoundError:
+        # The path-based dataset reader reported a missing staged table by path alone.
+        pass
+    raise FileNotFoundError(handle.library_path())
+
+
 def parquet_file(handle: FileHandle, **kwargs: Any) -> pq.ParquetFile:
     return guarded(handle.display, _strict(handle), pq.ParquetFile, handle.library_path(), **kwargs)
 
@@ -136,7 +153,7 @@ def iter_staged_batches(parquet_file: pq.ParquetFile, **kwargs: Any) -> Iterator
 
 
 def read_metadata(handle: FileHandle) -> pq.FileMetaData:
-    return guarded(handle.display, _strict(handle), pq.read_metadata, handle.library_path())
+    return _read_single_file(handle, pq.read_metadata)
 
 
 class _FileBacked:
