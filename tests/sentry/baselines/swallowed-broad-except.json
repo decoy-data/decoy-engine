@@ -258,6 +258,10 @@
    "reason": "observation boundary: a telemetry or logger failure must not fail the run",
    "max": 1
   },
+  "src/decoy_engine/safe_output/_log_filter.py": {
+   "reason": "observation boundary: the log filter must not raise inside logging and replaces an unprintable record instead of passing it through",
+   "max": 2
+  },
   "src/decoy_engine/secret_providers/_buffer.py": {
    "reason": "unclassified catch-all with no named failure; open 24zi follow-up",
    "max": 1
