@@ -19,6 +19,7 @@ from _gates_harness import (
     BASH,
     DEV,
     GIT,
+    REPO,
     at_main,
     git,
     pytest_calls,
@@ -872,3 +873,22 @@ def test_an_inherited_test_from_a_real_run_has_a_rerunnable_id(
         "tests/test_child.py::TestChild::test_inherited"
     ]
     assert set(mod.file_seconds(out, "branch")) == {"tests/test_child.py"}
+
+
+def test_lib_threads_line_does_not_change_run_mode(tmp_path: Path) -> None:
+    """A baseline never records the thread caps, so one written on another host still compares."""
+    clone = seeded_clone(tmp_path)
+    shutil.copy2(REPO / "tests" / "_xdist_safe_reports.py", clone / "tests")
+    git(clone, "add", "-A")
+    git(clone, "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-qm", "scrub")
+    main_sha = at_main(clone)
+    venv, _log = recording_venv(tmp_path)
+    stored = _stored(tmp_path, main_sha, workers=2, dist="loadfile", failing=[], collected=5)
+    assert not any("thread" in key for key in json.loads(stored.read_text()))
+    for slots in ("1", "1000"):  # two different caps, one stored mode
+        rc, out = _compare(
+            clone, venv, stored, GATES_WORKERS="2", GATES_HOST_SLOTS=slots, FAKE_TOTAL="5"
+        )
+        assert rc == 0, out
+        assert "run mode differs" not in out, out
+        assert re.search(r"^lib-threads: ", out, re.MULTILINE), out
