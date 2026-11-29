@@ -76,8 +76,8 @@ def _chunked(tmp_path: Path, tag: str) -> dict[str, Any]:
 
 def _unified(tmp_path: Path, tag: str) -> dict[str, Any]:
     return {
-        "raw": parity._int_only(tmp_path, "quarantine"),
-        "sources": {"people": parity._source().drop_columns(["start"])},
+        "raw": parity._cfg(tmp_path, "quarantine"),
+        "sources": {"people": parity._source()},
         "kwargs": {"auto_chunk": False},
     }
 

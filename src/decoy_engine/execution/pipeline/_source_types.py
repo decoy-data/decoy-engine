@@ -6,7 +6,6 @@ changes their type on any route (UF-DOMAIN S1, plan 2026-11-22-uf-domain.md).
 
 from __future__ import annotations
 
-import json
 from collections.abc import Collection, Mapping
 
 import pandas as pd
@@ -77,23 +76,25 @@ def _expected_index(source: pa.Table, stored: list[str]) -> pd.Index:
     return pd.RangeIndex(source.num_rows)
 
 
-def _with_source_hints(
-    hints: Mapping[bytes, bytes] | None, source: pa.Table, names: Collection[str]
+def _carried_hints(
+    frame: pd.DataFrame, source: pa.Table, held: list[str], unread: list[str]
 ) -> Mapping[bytes, bytes] | None:
-    """`hints` plus the source's own pandas `columns` entry for each carried column the frame does
-    not hold (a passthrough nothing reads is never converted), so `to_pandas()` of the output gives
-    it the dtype the source named. An unreadable source blob adds nothing."""
-    raw = (source.schema.metadata or {}).get(b"pandas")
-    if raw is None or not names:
-        return hints
-    try:
-        listed = json.loads(raw)["columns"]
-        blob = json.loads((hints or {}).get(b"pandas", b'{"columns": []}'))
-        extra = [e for e in listed if e.get("field_name") in names]
-        blob["columns"] = [*blob["columns"], *extra]
-    except (ValueError, KeyError, TypeError, AttributeError):
-        return hints
-    return {**(hints or {}), b"pandas": json.dumps(blob).encode()}
+    """The pandas schema metadata of a zero-row frame holding every carried column, built the way
+    the oracle builds it: `from_pandas` of the pandas column. A column the frame holds gives its
+    own dtype; a carried column nothing reads is converted at zero rows only (never a cell), under
+    the source's own pandas metadata, so `string[pyarrow]` and `Int64` read as the oracle's do. A
+    column pandas cannot hold at zero rows gets no hint."""
+    shown = frame[held].iloc[:0].reset_index(drop=True)
+    if unread:
+        try:
+            idle = arrow_to_frame(
+                source.select(unread).slice(0, 0),
+                on_unrepresentable=source_column_unrepresentable(),
+            )
+            shown = pd.concat([shown, idle.reset_index(drop=True)], axis=1)
+        except ExecutionError:
+            pass
+    return pa.Table.from_pandas(shown, preserve_index=False).schema.metadata
 
 
 def _rows_changed(detail: str) -> ExecutionError:
@@ -194,8 +195,8 @@ def table_from_pandas_keeping_source_types(
     # A carried column's pandas dtype hint (`Int64`, `string`) is the one its frame column has;
     # a zero-row conversion reads it without copying any cell.
     held = [c for c in names if c in carried and c in frame.columns]
-    hints = pa.Table.from_pandas(frame[held].iloc[:0], preserve_index=False).schema.metadata
-    hints = _with_source_hints(hints, source, {c for c in names if c in carried} - set(held))
+    unread = [c for c in names if c in carried and c not in frame.columns]
+    hints = _carried_hints(frame, source, held, unread)
     schema = attach_output_metadata(
         pa.schema(fields),
         built.schema.metadata,
