@@ -187,7 +187,9 @@ def test_a_composite_provider_wins_over_passthrough_with_the_callers_registry():
     fixed = {**entry, "provider": "composite_name_email", "provider_config": {}}
     fixed_config = {"version": 2, "tables": [{"name": "t", "columns": [fixed]}]}
     known = written_columns_by_table(fixed_config, registry=get_default_registry(), **args)
-    assert isinstance(known["t"], KnownSet) and {"a", "b"} <= known["t"].columns
+    # `b` is a `coherent_with` member the provider does not output: read, never written.
+    assert isinstance(known["t"], KnownSet) and {"a"} <= known["t"].columns
+    assert "b" not in known["t"].columns
     plain = {**entry, "provider": None}
     plain_config = {"version": 2, "tables": [{"name": "t", "columns": [plain]}]}
     default = written_columns_by_table(plain_config, registry=get_default_registry(), **args)
