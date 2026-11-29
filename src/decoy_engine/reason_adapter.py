@@ -30,13 +30,13 @@ from functools import lru_cache
 from typing import Any
 
 from decoy_engine import reasons
-from decoy_engine.reasons import Operation, Phase, ReasonCode, ReasonContext, ReasonRecord
-from decoy_engine.reasons._adapter_tables import (
+from decoy_engine._capacity.adapter_tables import (
     _CODED,
     _FIXED,
     _IDENTIFIED,
 )
-from decoy_engine.reasons._adapter_tables import FILE_ACCESS_FIXED as FILE_ACCESS_FIXED
+from decoy_engine._capacity.adapter_tables import FILE_ACCESS_FIXED as FILE_ACCESS_FIXED
+from decoy_engine.reasons import Operation, Phase, ReasonCode, ReasonContext, ReasonRecord
 
 _CAPACITY_ERRNOS = frozenset({errno.ENOSPC, errno.EDQUOT})
 _PUBLICATION_OPERATIONS = frozenset(

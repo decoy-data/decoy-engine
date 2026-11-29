@@ -11,9 +11,9 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from decoy_engine import reasons
+from decoy_engine._capacity.codes import _DISK as _DISK
+from decoy_engine._capacity.codes import CAPACITY_EXCLUSIONS, CAPACITY_REASON_CODES
 from decoy_engine._error_base import ConnectorErrorKind, DecoyError
-from decoy_engine.reasons._capacity_codes import _DISK as _DISK
-from decoy_engine.reasons._capacity_codes import CAPACITY_EXCLUSIONS, CAPACITY_REASON_CODES
 
 if TYPE_CHECKING:
     from decoy_engine.execution._row_error_summary import RowErrorSummary
