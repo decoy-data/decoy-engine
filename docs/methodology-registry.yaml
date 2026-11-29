@@ -326,3 +326,8 @@ modules:
   - path: src/decoy_engine/publication/_sink_state.py
     pattern: a table-driven finite-state machine
     source: UML state machines and the W3C SCXML state-transition table; java.util.concurrent.FutureTask (state changed under a guard, the task run outside it)
+
+  # ENGINE-EXPORT-REMOTE-PATH E1 (2026-11-28): the one local-location rule of a default export.
+  - path: src/decoy_engine/reasons/_location.py
+    pattern: Allowlist validation (OWASP Input Validation Cheat Sheet; CWE-184)
+    source: OWASP Input Validation Cheat Sheet (allow list validation); CWE-184 Incomplete List of Disallowed Inputs
