@@ -65,9 +65,6 @@ def read_table(handle: FileHandle, **kwargs: Any) -> pa.Table:
     return guarded(handle.display, _strict(handle), pq.read_table, handle.library_path(), **kwargs)
 
 
-_T = TypeVar("_T")
-
-
 def _read_single_file(handle: FileHandle, read: Callable[[pa.NativeFile], _T]) -> _T:
     """Close the input even when Arrow retains its scanner or rejects a corrupt footer."""
     with guarded(
