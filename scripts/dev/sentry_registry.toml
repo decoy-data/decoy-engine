@@ -277,6 +277,10 @@ approved_growth = [
 ]
 
 [[sentry]]
+id = "compile-once"
+baseline = "tests/sentry/baselines/compile-once.json"
+
+[[sentry]]
 id = "column-shape-classifier"
 baseline = "tests/sentry/baselines/column-shape-classifier.json"
 approved_growth = [

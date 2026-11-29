@@ -38,32 +38,34 @@ ALLOWED: dict[tuple[str, str], str] = {
 }
 
 
-def _is_read(node: ast.AST) -> bool:
+def _is_read(node: ast.AST, key: str = KEY) -> bool:
     if isinstance(node, ast.Subscript):
-        return isinstance(node.slice, ast.Constant) and node.slice.value == KEY
+        return isinstance(node.slice, ast.Constant) and node.slice.value == key
     return (
         isinstance(node, ast.Call)
         and isinstance(node.func, ast.Attribute)
         and node.func.attr in ("get", "pop", "setdefault")
         and bool(node.args)
         and isinstance(node.args[0], ast.Constant)
-        and node.args[0].value == KEY
+        and node.args[0].value == key
     )
 
 
-def _walk(node: ast.AST, scope: tuple[str, ...], rel: str, out: set[tuple[str, str]]) -> None:
+def _walk(
+    node: ast.AST, scope: tuple[str, ...], rel: str, out: set[tuple[str, str]], key: str = KEY
+) -> None:
     for child in ast.iter_child_nodes(node):
         inner = scope
         if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             inner = (*scope, child.name)
-        if _is_read(child):
+        if _is_read(child, key):
             out.add((rel, ".".join(scope)))
-        _walk(child, inner, rel, out)
+        _walk(child, inner, rel, out, key)
 
 
-def readers(source: str, rel: str) -> set[tuple[str, str]]:
+def readers(source: str, rel: str, key: str = KEY) -> set[tuple[str, str]]:
     out: set[tuple[str, str]] = set()
-    _walk(ast.parse(source), (), rel, out)
+    _walk(ast.parse(source), (), rel, out, key)
     return out
 
 
