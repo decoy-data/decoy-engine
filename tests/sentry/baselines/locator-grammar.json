@@ -5,6 +5,12 @@
   "_canonical/_json.py::<module>::regex": {
    "reason": "matches the JSON escape of a lone surrogate (backslash-u); not a locator"
   },
+  "_config_text/_refusal.py::_is_url::marker-call": {
+   "reason": "withholds a manifest member name that has a scheme mark anywhere; broader than scan_locator, which reads only a leading scheme, and nothing is displayed from it"
+  },
+  "_config_text/_refusal.py::_is_url::marker-compare": {
+   "reason": "withholds a manifest member name that leads with two slashes; broader than scan_locator, which reads only a leading scheme, and nothing is displayed from it"
+  },
   "config/_sources.py::S3Source._endpoint_is_a_host::marker-literal": {
    "reason": "S3 endpoint validator, stricter than scan_locator by design; AT-7 pins that relation"
   },
@@ -35,6 +41,9 @@
   "detection/_patterns.py::<module>::regex": {
    "reason": "email and http URL value detectors for profiling cells; they classify data, not a configured locator"
   },
+  "execution/native/_text_redact_kernel.py::<module>::marker-literal": {
+   "reason": "a list of sample cells (one is an email) for the kernel known-answer probe; not a locator"
+  },
   "providers_v2/identifiers/_cusip.py::_char_value::marker-compare": {
    "reason": "compares a CUSIP character with the at sign to assign check value 37; not a locator"
   },
@@ -61,6 +70,12 @@
   },
   "support/_probe.py::<module>::marker-literal": {
    "reason": "a tuple of sample cell strings (one is an email) for a support probe; not a locator"
+  },
+  "transforms/_codeset_loader.py::<module>::regex": {
+   "reason": "strips userinfo and a query from a corpus path shown in a verify report; stricter than scan_locator, which keeps a question mark in a local path, and a loader test pins it"
+  },
+  "transforms/_codeset_loader.py::_display_path::regex": {
+   "reason": "strips userinfo and a query from a corpus path shown in a verify report; stricter than scan_locator, which keeps a question mark in a local path, and a loader test pins it"
   },
   "validation/post/_checks/_composite_coherence.py::_audit_name_email::marker-call": {
    "reason": "splits an email address at the at sign to compare its local part with a name; not a locator"
