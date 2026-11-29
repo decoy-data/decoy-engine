@@ -466,6 +466,11 @@ if __name__ == "__main__":
         import _gate_workers  # beside this script, stdlib only
 
         sys.exit(_gate_workers.main())
+    if sys.argv[1:2] == ["--lib-env"]:
+        # --lib-env WORKERS: KEY=VALUE thread caps plus a `reason:` line for the parallel pass.
+        import _gate_workers
+
+        sys.exit(_gate_workers.lib_env_main(sys.argv[2]))
     if sys.argv[1:2] == ["--order-map"]:
         # --order-map DEST SRC KEY: write the collection-order map gates.sh hands to the suite.
         try:
