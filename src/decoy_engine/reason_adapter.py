@@ -30,77 +30,19 @@ from functools import lru_cache
 from typing import Any
 
 from decoy_engine import reasons
+from decoy_engine._capacity.adapter_tables import (
+    _CODED,
+    _FIXED,
+    _IDENTIFIED,
+)
+from decoy_engine._capacity.adapter_tables import FILE_ACCESS_FIXED as FILE_ACCESS_FIXED
 from decoy_engine.reasons import Operation, Phase, ReasonCode, ReasonContext, ReasonRecord
-from decoy_engine.reasons._coded_families import CODED_FAMILIES as _CODED
 
 _CAPACITY_ERRNOS = frozenset({errno.ENOSPC, errno.EDQUOT})
 _PUBLICATION_OPERATIONS = frozenset(
     {Operation.STAGE, Operation.WRITE, Operation.CLOSE, Operation.COMMIT, Operation.SIDECAR}
 )
 _INTERRUPTS = (KeyboardInterrupt, SystemExit, GeneratorExit)
-# File-access failures with one meaning each, by class name (this module imports no family). The
-# publication lock map reads the same table, so a reason change is one edit (F22 reasons).
-FILE_ACCESS_FIXED: Mapping[str, ReasonCode] = {
-    "FileAccessDenied": reasons.decoy.FILE_ACCESS_DENIED,
-    "LockUnavailable": reasons.decoy.PUBLICATION_LOCK_UNAVAILABLE,
-    "LockTimeout": reasons.decoy.PUBLICATION_LOCK_TIMEOUT,
-}
-# Engine exceptions that carry no code but have one fixed meaning: (module, class, reason).
-_FIXED: tuple[tuple[str, str, ReasonCode], ...] = (
-    ("builtins", "MemoryError", reasons.decoy.PROCESS_OUT_OF_MEMORY),
-    ("decoy_engine.errors", "EmptyParentPoolError", reasons.config.FK_EMPTY_PARENT_POOL),
-    ("decoy_engine.errors", "UnknownFKColumnError", reasons.config.FK_UNKNOWN_COLUMN),
-    ("decoy_engine.errors", "ConfigError", reasons.config.UNTAGGED),
-    (
-        "decoy_engine._field_names",
-        "DuplicateFieldNamesError",
-        reasons.runtime.DUPLICATE_SOURCE_FIELD_NAMES,
-    ),
-    ("decoy_engine.config._errors", "PipelineConfigError", reasons.config.UNTAGGED),
-    ("decoy_engine.errors", "RowErrorsFailedError", reasons.decoy.ROW_ERRORS_FAILED),
-    ("decoy_engine.errors", "ValidatorFailedError", reasons.decoy.VERIFICATION_FAILED),
-    ("decoy_engine.execution._isolated_commit", "CommitError", reasons.decoy.PUBLICATION_FAILED),
-    ("decoy_engine.sdk", "TransientError", reasons.decoy.CONNECTOR_TRANSIENT_FAILURE),
-    ("decoy_engine.sdk", "PermanentError", reasons.decoy.CONNECTOR_PERMANENT_FAILURE),
-    *(("decoy_engine.fileaccess._types", n, r) for n, r in FILE_ACCESS_FIXED.items()),
-    ("decoy_engine.profiling.scan_set", "ScanSourceError", reasons.runtime.SCAN_SOURCE_FAILED),
-    ("decoy_engine.profiling.scan_set_read", "ScanSetReadError", reasons.config.UNTAGGED),
-    ("decoy_engine.internal.cell_text", "UnreadableCellError", reasons.runtime.CELL_UNREADABLE),
-    (
-        "decoy_engine.internal.cell_identity",
-        "DistinctBudgetError",
-        reasons.quality.HIGH_CARDINALITY_DISTINCT_LIMIT_EXCEEDED,
-    ),
-    # F22 errno-only file-access errors: one meaning each, whoever raised them.
-    (
-        "decoy_engine.fileaccess._types",
-        "CommitUncertain",
-        reasons.decoy.PUBLICATION_COMMIT_UNCERTAIN,
-    ),
-    # A bounded read over its cap; the publisher maps its own reads to a refusal first.
-    ("decoy_engine.fileaccess._types", "LeafTooLarge", reasons.decoy.PUBLICATION_FAILED),
-    # A target that cannot hard-link or ignores chmod (DL1): a delivery claim fails at open.
-    ("decoy_engine.fileaccess._types", "LinkUnsupported", reasons.decoy.PUBLICATION_FAILED),
-    ("decoy_engine.publication._current", "PointerUnreadable", reasons.decoy.PUBLICATION_FAILED),
-    (
-        "decoy_engine.verification.postmask._route_guard",
-        "PostScanRouteError",
-        reasons.route.POST_SCAN_MODELS_UNSUPPORTED,
-    ),
-    (
-        "decoy_engine.internal.cell_atoms",
-        "CellNotComparableError",
-        reasons.post_scan.CHECK_ERROR,
-    ),
-)
-
-
-# Engine exceptions that carry a registered reason identity of their own: (module, class). The
-# identity is read from the trusted ``.identity`` attribute and must be a registered ``ReasonCode``;
-# the exception's ``.code`` (a frozen wire token for a conformance vector) is never classified.
-_IDENTIFIED: tuple[tuple[str, str], ...] = (
-    ("decoy_engine.signed_evidence._errors", "SignedEvidenceError"),
-)
 
 
 @lru_cache(maxsize=1)
@@ -200,6 +142,10 @@ def _record(
     return ReasonRecord.for_reason(reason, phase=phase, context=context)
 
 
+# The record for a memory failure while classifying; phase and context are dropped on purpose.
+_OUT_OF_MEMORY = ReasonRecord.for_reason(reasons.decoy.PROCESS_OUT_OF_MEMORY)
+
+
 def reason_from_exception(
     exc: BaseException,
     *,
@@ -212,13 +158,15 @@ def reason_from_exception(
     ``.code`` of an unregistered class, and leaves ``exc`` untouched. ``phase`` and ``context``
     come from the operation that caught the failure, never from the exception.
     """
-    known = _lookup_captured(exc)
-    if known is not None:
-        # The engine already observed this exception at its boundary, with evidence a caller
-        # holding only the exception cannot reconstruct (phase, publication and cleanup state).
-        return known if context is None else known.with_context(context)
     try:
+        known = _lookup_captured(exc)
+        if known is not None:
+            # The engine already observed this exception at its boundary, with evidence a caller
+            # holding only the exception cannot reconstruct (phase, publication and cleanup).
+            return known if context is None else known.with_context(context)
         return _classify(exc, phase, context)
+    except MemoryError:
+        return _OUT_OF_MEMORY  # built at import: this handler allocates nothing
     except Exception:
         return _record(reasons.decoy.UNEXPECTED_ERROR, phase, context)
 
@@ -270,6 +218,8 @@ def _identified_reason(exc: BaseException) -> ReasonCode:
     """The exception's own registered identity, or ``decoy.unregistered_reason`` when it has none."""
     try:
         identity = exc.identity  # type: ignore[attr-defined]
+    except MemoryError:
+        raise
     except Exception:
         return reasons.decoy.UNREGISTERED_REASON
     if isinstance(identity, ReasonCode) and reasons.find(identity.namespace, identity) is not None:
@@ -281,6 +231,8 @@ def _read_code(exc: BaseException) -> str | None:
     """The exception's ``.code`` if reading it is safe and it is a string; else ``None``."""
     try:
         code = exc.code  # type: ignore[attr-defined]
+    except MemoryError:
+        raise
     except Exception:
         return None
     return code if isinstance(code, str) else None
@@ -423,6 +375,8 @@ def _lookup_captured(exc: BaseException) -> ReasonRecord | None:
             return None
         record = held._record
         record.validate()
+    except MemoryError:
+        raise
     except Exception:  # a hostile or slotted exception is simply not remembered
         return None
     return record
@@ -431,6 +385,8 @@ def _lookup_captured(exc: BaseException) -> ReasonRecord | None:
 def _remember(exc: BaseException, record: ReasonRecord) -> None:
     try:
         exc.__dict__[_ATTR] = _Captured(_TOKEN, record)
+    except MemoryError:
+        raise
     except Exception:
         pass
 
