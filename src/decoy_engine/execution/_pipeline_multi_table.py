@@ -9,7 +9,7 @@ in one full-frame adapter call, exactly as before.
 Two tables are independent when no FK edge touches the job: the only cross-table data read
 during masking is the FK machinery, and every other per-job structure is keyed by table.
 Jobs the split cannot reproduce faithfully stay whole (quarantine, a vault writer,
-a shuffle that draws without a seed, a non-deterministic categorical whose
+validators, a shuffle that draws without a seed, a non-deterministic categorical whose
 positional split is deferred). The plan is
 docs/plans/2026-10-01-multi-table-dispatch.md; the per-unit fallback with a recorded reason
 follows the pattern Apache Gluten and Spark RAPIDS use for a partly accelerated plan.
@@ -148,6 +148,7 @@ def _job_gates_hold(
         and substrate == "pandas"
         and not (config.get("quarantine") or {}).get("enabled")
         and not vault_writer_present
+        and not config.get("validators")
         and not unseeded_random_nodes(plan)
         and not position_keyed_deferred_nodes(plan)
     )
