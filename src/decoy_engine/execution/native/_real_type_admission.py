@@ -42,8 +42,12 @@ from typing import Any, Final
 
 import pyarrow as pa
 
-from decoy_engine.execution._operator_registry import OPERATORS
+from decoy_engine.execution._operator_registry import NUMERIC_BUCKET_SOURCE_TYPES, OPERATORS
 from decoy_engine.execution.native._chunked_group_key_gate import group_by_columns
+from decoy_engine.execution.native._faker_deterministic_admission import (
+    C5cIiAdmissionContext,
+    metadata_shape_admits,
+)
 from decoy_engine.execution.native._operator_config_rejections import (
     fpe_checksum_config_rejection,
     group_key_sibling_type_admitted,
@@ -203,6 +207,53 @@ def group_key_sibling_type_rejection(column: str, group_by: str, schema: pa.Sche
     if group_key_sibling_type_admitted(typ):
         return None
     return f"group_key_sibling_type_not_native:{column}:{group_by}:{typ}"
+
+
+def numeric_source_decline(
+    strategy: str,
+    column: str,
+    *,
+    table: str,
+    schema: pa.Schema,
+    admission: C5cIiAdmissionContext | None,
+) -> CodedDecline | None:
+    """The coded decline for a bucketize or top_code column that the native numeric operator
+    cannot take, or None to admit it. Three gates, in order: the real physical type is in the
+    numeric domain; the stream carries a guaranteed schema (`admission`, the chunk producer
+    guarantee, or the resident table schema on the unified route); and that schema's pandas
+    metadata is the closed identity shape, so the oracle's conversion keeps the value as it is.
+    A masked integer or an extension float has a numeric Arrow type but fails the third gate. The
+    detail names the strategy, column and type only, never a cell or a config value."""
+    index = schema.get_field_index(column)
+    typ = schema.field(index).type if index >= 0 else None
+    if typ not in NUMERIC_BUCKET_SOURCE_TYPES:
+        return coded(
+            f"{strategy}_source_type_not_numeric:{column}:{typ}",
+            RouteDeclineCode.SOURCE_TYPE_NOT_NUMERIC,
+            table,
+            column,
+        )
+    if admission is None:
+        return coded(
+            f"chunk_schema_not_guaranteed:{column}",
+            RouteDeclineCode.FALLBACK_POLICY_NOT_NATIVE,
+            table,
+            column,
+        )
+    guaranteed = admission.source_schema
+    if guaranteed.names.count(column) != 1 or not metadata_shape_admits(
+        guaranteed,
+        column=column,
+        ordinal=guaranteed.names.index(column),
+        target_types=NUMERIC_BUCKET_SOURCE_TYPES,
+    ):
+        return coded(
+            f"pandas_metadata_not_identity:{column}",
+            RouteDeclineCode.FALLBACK_POLICY_NOT_NATIVE,
+            table,
+            column,
+        )
+    return None
 
 
 def real_type_decline(

@@ -97,6 +97,7 @@ __all__ = [
     "SEQUENTIAL_BUCKET_PERTURB_DATE_OUT_OF_NATIVE_RANGE",
     "SEQUENTIAL_FK_KEY_INJECTIVITY_NOT_GUARANTEED",
     "SLICE_NATIVE_ADMITTED",
+    "SOURCE_TYPE_NOT_NUMERIC",
     "SOURCE_TYPE_NOT_STRING",
     "STRATEGY_VETOED_CHUNKED",
     "TEXT_MASK_EXTENSION_UNAVAILABLE",
@@ -146,6 +147,9 @@ NO_NATIVE_KERNEL_OR_POOL = _d("no_native_kernel_or_pool", "No native kernel or p
 NON_SCALAR_NODE = _d("non_scalar_node", "Non scalar node.")
 OTHER = _d("other", "Other.")
 RAW_HEX_EXT_UNAVAILABLE = _d("raw_hex_ext_unavailable", "Raw hex extension unavailable.")
+SOURCE_TYPE_NOT_NUMERIC = _d(
+    "source_type_not_numeric", "Source type not numeric.", since=UNRELEASED
+)
 SOURCE_TYPE_NOT_STRING = _d("source_type_not_string", "Source type not string.")
 STRATEGY_VETOED_CHUNKED = _d("strategy_vetoed_chunked", "Strategy vetoed chunked.")
 UNCONFIGURED_SET_MISMATCH = _d("unconfigured_set_mismatch", "Unconfigured set mismatch.")
