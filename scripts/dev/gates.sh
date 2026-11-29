@@ -328,7 +328,12 @@ if [ -n "$SHARD" ]; then
   fi
   if [ ${#PATHS[@]} -eq 0 ]; then
     # Nothing selected: shard 1 keeps the normal verdict (not applicable, or a required-test failure).
-    if [ "$SHARD_I" -gt 1 ]; then echo "gates: shard $SHARD: no tests selected; shard 1 reports it"; exit 0; fi
+    # Only the tests step is dropped: the other requested steps (a missing ratchet checker exits 97) still run.
+    if [ "$SHARD_I" -gt 1 ]; then
+      echo "gates: shard $SHARD: no tests selected; shard 1 reports it"
+      STEPS=$(echo ",$STEPS," | sed 's/,tests,/,/' | sed 's/^,//; s/,$//')
+      if [ -z "$STEPS" ]; then exit 0; fi
+    fi
   else
     # A git failure is a failed gate (exit 2); only grep's "no match" (exit 1) is tolerated.
     RAW=$(shard_expand | drop_layer_test; exit "${PIPESTATUS[0]}") || { echo "gates: --shard could not list the test files (git ls-files failed)" >&2; exit 2; }

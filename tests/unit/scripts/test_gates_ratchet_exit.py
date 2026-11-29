@@ -70,3 +70,14 @@ def test_the_report_never_clears_the_checker_exit_code(tmp_path: Path) -> None:
     for label in ("branch", "baseline"):
         (out / f"{label}.steps").write_text(f"sentry\t{CHECKER_RC}\tcmd\n")
     assert report_module().branch_only_steps(out) == ["sentry"]
+
+
+def test_a_deleted_checker_fails_sentry_on_an_empty_shard(tmp_path: Path) -> None:
+    """The only change from main is the checker's deletion: no test is selected, sentry still runs."""
+    clone = parallel_clone(tmp_path)
+    (clone / "scripts" / "dev" / "ratchet_check.py").unlink()
+    commit(clone, "delete checker")
+    venv, _log = recording_venv(tmp_path)
+    rc, out = run_gates(clone, venv, "--steps", "sentry", "--shard", "2/2", GATES_WORKERS="1")
+    assert rc != 0, out
+    assert sentry_rc(out) == CHECKER_RC, out
