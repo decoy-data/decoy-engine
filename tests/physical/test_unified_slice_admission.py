@@ -439,7 +439,7 @@ def test_cheap_admission_admits_a_default_range_index(tmp_path: Path) -> None:
     """The positive control for the two decline tests above: an ordinary
     resident table (no pandas index metadata at all) must still admit."""
     source = pa.table({"c": pa.array(["a", "b", "c"], type=pa.string())})
-    config, source = _build(tmp_path, [{"name": "c", "strategy": "redact"}], source)
+    config, source = _build(tmp_path, [{"name": "c", "strategy": "passthrough"}], source)
     profile, _ = _profile_and_plan(config, source)
     candidate = _cheap_ok(config, profile, source)
     assert candidate is not None
@@ -858,7 +858,7 @@ def test_cheap_admission_declines_transplanted_lying_pandas_metadata(tmp_path: P
     # the native kernel hashes the physical integers, so identical schemas
     # produce different tokens. The physical-consistency guard must decline it.
     plain = pa.table({"c": pa.array([1, 2, 3], type=pa.int64())})
-    config, _ = _build(tmp_path, [{"name": "c", "strategy": "redact"}], plain)
+    config, _ = _build(tmp_path, [{"name": "c", "strategy": "passthrough"}], plain)
     profile, _ = _profile_and_plan(config, plain)
     lying = pa.table({"c": pa.array([1, 2, 3], type=pa.int64())}).replace_schema_metadata(
         _lying_metadata()
@@ -866,21 +866,6 @@ def test_cheap_admission_declines_transplanted_lying_pandas_metadata(tmp_path: P
     # Sanity: the metadata really does make to_pandas reinterpret the ints as strings.
     assert list(lying.to_pandas()["c"]) == ["1", "2", "3"]
     assert _cheap_ok(config, profile, lying) is None
-
-
-def test_cheap_admission_does_not_convert_a_passthrough_nothing_reads(tmp_path: Path) -> None:
-    """UF-DOMAIN S2: the frame holds the columns a rule changes or reads. A passthrough column
-    outside it is written from the source, so metadata that lies about it cannot change a mask,
-    and the round-trip guard has no pandas view of it to check."""
-    plain = pa.table({"c": pa.array([1, 2, 3], type=pa.int64())})
-    config, _ = _build(tmp_path, [{"name": "c", "strategy": "passthrough"}], plain)
-    profile, _ = _profile_and_plan(config, plain)
-    lying = plain.replace_schema_metadata(_lying_metadata())
-    candidate = _cheap_ok(config, profile, lying)
-    assert candidate is not None
-    assert candidate.frame_columns == ()
-    assert len(candidate.source_frame) == 3
-    assert list(candidate.source_frame.columns) == []
 
 
 def test_cheap_admission_admits_parquet_csv_and_fixed_width_sources(tmp_path: Path) -> None:

@@ -55,14 +55,7 @@ def _full_frame(tmp_path: Path, tag: str) -> dict[str, Any]:
     return {
         "raw": parity._cfg(tmp_path, "quarantine"),
         "sources": {"people": parity._source()},
-        "kwargs": {
-            "execution_mode": "full_frame",
-            "auto_chunk": False,
-            # Pin the legacy full-frame executor: the unified slice now admits this source (the
-            # date and integer columns are passthroughs), and it seals through another publish
-            # path, covered by the "unified_slice" route below.
-            "unified_slice_enabled": False,
-        },
+        "kwargs": {"execution_mode": "full_frame", "auto_chunk": False},
     }
 
 
@@ -76,8 +69,8 @@ def _chunked(tmp_path: Path, tag: str) -> dict[str, Any]:
 
 def _unified(tmp_path: Path, tag: str) -> dict[str, Any]:
     return {
-        "raw": parity._cfg(tmp_path, "quarantine"),
-        "sources": {"people": parity._source()},
+        "raw": parity._int_only(tmp_path, "quarantine"),
+        "sources": {"people": parity._source().drop_columns(["start"])},
         "kwargs": {"auto_chunk": False},
     }
 
