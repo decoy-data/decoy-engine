@@ -385,3 +385,41 @@ def test_any_pandas_failure_on_an_unread_column_costs_only_its_own_hint(tmp_path
     read_back = out.select(["n"]).to_pandas()["n"]
     assert read_back.dtype == "Int64"
     assert int(read_back.iloc[0]) == 2**53 + 1
+
+
+@pytest.mark.parametrize(
+    "raised",
+    [
+        pa.ArrowMemoryError("out of memory"),
+        pa.ArrowException("malloc of size 64 failed: out of memory"),
+        MemoryError(),
+    ],
+    ids=["arrow-memory-error", "bare-arrow-memory-text", "memory-error"],
+)
+def test_a_memory_failure_in_a_hint_conversion_propagates(
+    monkeypatch: pytest.MonkeyPatch, raised: BaseException
+) -> None:
+    """Only a conversion failure costs the hint. A memory failure, typed or worded, still stops
+    the job, so a retry under pressure never emits output missing a valid dtype hint."""
+    from decoy_engine.execution.pipeline import _source_types
+
+    def fail(*_args: Any, **_kwargs: Any) -> pd.DataFrame:
+        raise raised
+
+    monkeypatch.setattr(_source_types, "arrow_to_frame", fail)
+    empty = pa.table({"c": pa.array([], pa.int64())})
+    with pytest.raises((MemoryError, pa.ArrowException)) as caught:
+        _source_types._hint_part(empty)
+    assert caught.value.__context__ is None and caught.value.__cause__ is None
+
+
+def test_a_plain_conversion_failure_in_a_hint_costs_only_the_hint(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from decoy_engine.execution.pipeline import _source_types
+
+    def fail(*_args: Any, **_kwargs: Any) -> pd.DataFrame:
+        raise TypeError("unhashable type: 'list'")
+
+    monkeypatch.setattr(_source_types, "arrow_to_frame", fail)
+    assert _source_types._hint_part(pa.table({"c": pa.array([], pa.int64())})) is None

@@ -15,6 +15,7 @@ from decoy_engine import reasons
 from decoy_engine._arrow_types import TextWidthState, is_text
 from decoy_engine._execution_error import source_column_unrepresentable
 from decoy_engine.execution._errors import ExecutionError
+from decoy_engine.fileaccess import classified_failure
 from decoy_engine.internal.pandas_compat import arrow_to_frame
 from decoy_engine.safe_output import attach_output_metadata
 
@@ -85,10 +86,19 @@ def _hint_part(empty: pa.Table) -> pd.DataFrame | None:
         if exc.code != reasons.runtime.SOURCE_COLUMN_UNREPRESENTABLE:
             raise
         return None
-    except (TypeError, ValueError, NotImplementedError, pa.ArrowException):
+    except (TypeError, ValueError, NotImplementedError, pa.ArrowException) as exc:
         # Pandas raises these raw for shapes it does not classify (list-valued dictionary
-        # labels). Memory and OS failures are not listed, so they still propagate.
-        return None
+        # labels). `pa.ArrowMemoryError` is also an `ArrowException`, and a scrubbed memory
+        # failure can arrive as a bare one, so the one memory classifier decides first.
+        failure = classified_failure(exc)
+        if failure is None:
+            return None
+        original = exc
+    # Raised outside the handler so the value-free twin carries no context from the original; a
+    # type that cannot be rebuilt keeps the original object, as `arrow_to_frame` does.
+    if failure.fresh is not None:
+        raise failure.fresh from None
+    raise original
 
 
 def _carried_hint_frame(
