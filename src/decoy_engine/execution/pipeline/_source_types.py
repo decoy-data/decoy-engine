@@ -80,9 +80,11 @@ def _hint_part(empty: pa.Table) -> pd.DataFrame | None:
     """The zero-row pandas frame for `empty`, or None when pandas cannot hold it (no hint)."""
     try:
         return arrow_to_frame(empty, on_unrepresentable=source_column_unrepresentable())
-    except MemoryError:
-        raise
-    except Exception:  # any pandas failure only costs the hint; only resource failures propagate
+    except ExecutionError as exc:
+        # A column pandas cannot hold only costs the hint. Resource failures and any other
+        # coded failure still propagate.
+        if exc.code != reasons.runtime.SOURCE_COLUMN_UNREPRESENTABLE:
+            raise
         return None
 
 
