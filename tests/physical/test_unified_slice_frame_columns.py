@@ -348,3 +348,40 @@ def _pandas_column_meta(table: pa.Table, name: str) -> dict[str, Any]:
     meta = json.loads(table.schema.metadata[b"pandas"])
     (entry,) = [c for c in meta["columns"] if c["name"] == name]
     return entry
+
+
+def test_any_pandas_failure_on_an_unread_column_costs_only_its_own_hint(tmp_path: Path) -> None:
+    """Pandas fails differently per dictionary shape (uint64 indices, list-valued labels). Each
+    such column passes through unchanged, the unified route still completes, and the nullable
+    `Int64` beside them keeps its exact value."""
+    base = pa.Table.from_pandas(
+        pd.DataFrame({"h": ["a", "b"], "n": pd.array([2**53 + 1, None], dtype="Int64")}),
+        preserve_index=False,
+    )
+    wide = pa.DictionaryArray.from_arrays(pa.array([0, 1], pa.uint64()), pa.array(["x", "y"]))
+    nested = pa.DictionaryArray.from_arrays(
+        pa.array([0, 1], pa.int32()), pa.array([[1, 2], [3]], pa.list_(pa.int64()))
+    )
+    source = base.append_column("d1", wide).append_column("d2", nested)
+    source.validate(full=True)
+    columns = [redact_col("h"), pass_col("n"), pass_col("d1"), pass_col("d2")]
+    # The file only feeds the profile: plain text there, since Parquet cannot store the list labels.
+    stored = source.set_column(2, "d1", pa.array(["x", "y"])).set_column(
+        3, "d2", pa.array(["x", "y"])
+    )
+    path = write_source(stored.replace_schema_metadata(None), tmp_path / "t.parquet")
+    on = run_pipeline(
+        make_cfg(columns, path=path),
+        sources={TABLE: source},
+        engine_version="uf-domain-s2",
+        key_provider=key_provider(),
+        auto_chunk=False,
+        unified_slice_enabled=True,
+    )
+    assert QUALITY_METRICS_KEY in on.quality_metrics, "the table declined to the oracle"
+    out = on.outputs[TABLE]
+    for name in ("d1", "d2"):
+        assert out.column(name).equals(source.column(name))
+    read_back = out.select(["n"]).to_pandas()["n"]
+    assert read_back.dtype == "Int64"
+    assert int(read_back.iloc[0]) == 2**53 + 1

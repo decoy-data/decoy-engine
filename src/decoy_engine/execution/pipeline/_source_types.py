@@ -76,6 +76,16 @@ def _expected_index(source: pa.Table, stored: list[str]) -> pd.Index:
     return pd.RangeIndex(source.num_rows)
 
 
+def _hint_part(empty: pa.Table) -> pd.DataFrame | None:
+    """The zero-row pandas frame for `empty`, or None when pandas cannot hold it (no hint)."""
+    try:
+        return arrow_to_frame(empty, on_unrepresentable=source_column_unrepresentable())
+    except MemoryError:
+        raise
+    except Exception:  # any pandas failure only costs the hint; only resource failures propagate
+        return None
+
+
 def _carried_hint_frame(
     frame: pd.DataFrame, source: pa.Table, held: list[str], unread: list[str]
 ) -> pd.DataFrame:
@@ -88,19 +98,16 @@ def _carried_hint_frame(
     if not unread:
         return shown
     empty = source.select(unread).slice(0, 0)
+    grouped = _hint_part(empty)
     idle: list[pd.DataFrame] = []
-    try:
-        idle.append(arrow_to_frame(empty, on_unrepresentable=source_column_unrepresentable()))
-    except ExecutionError:
+    if grouped is not None:
+        idle.append(grouped)
+    else:
+        # Retried here, outside the failed attempt's handler, so no error carries it as context.
         for name in unread:
-            try:
-                idle.append(
-                    arrow_to_frame(
-                        empty.select([name]), on_unrepresentable=source_column_unrepresentable()
-                    )
-                )
-            except ExecutionError:
-                continue
+            single = _hint_part(empty.select([name]))
+            if single is not None:
+                idle.append(single)
     return pd.concat([shown, *(part.reset_index(drop=True) for part in idle)], axis=1)
 
 
