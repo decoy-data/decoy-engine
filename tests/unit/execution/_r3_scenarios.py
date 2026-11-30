@@ -730,9 +730,7 @@ def f_knob_precedence(tmp: Path) -> dict[str, Any]:
         "post_validation_flag": {"post_validation": 1},
         "post_validation_sample": {"post_validation_sample_size": 0},
         "multi_table_flag": {"multi_table_dispatch_enabled": 1},
-        "stream_flag": {"stream_chunked_output": 1},
         "reorder_threshold": {"out_of_core_reorder_threshold_rows": -5},
-        "stream_then_chunk_count": {"stream_chunked_output": 1, "fpe_chunk_count": 0},
         "native_threads": {"native_threads": 0},
     }
     # Every knob alone, then every adjacent pair with BOTH invalid and the later knob listed
@@ -744,7 +742,6 @@ def f_knob_precedence(tmp: Path) -> dict[str, Any]:
         ("auto_chunk_threshold_rows", 0),
         ("native_threads", 0),
         ("chunked_dispatcher_enabled", 1),
-        ("stream_chunked_output", 1),
         ("multi_table_dispatch_enabled", 1),
         ("out_of_core_threshold_rows", 0),
         ("full_frame_reject_rows", 0),

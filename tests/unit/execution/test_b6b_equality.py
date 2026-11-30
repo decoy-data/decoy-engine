@@ -351,7 +351,7 @@ def test_a_resident_only_caller_differs_from_b6a_only_by_the_input_block(
     cfg, sources = _native_cfg(tmp_path)
     resident = b6b.twin_sources(sources)
     streamed = b6b.run(cfg, resident, b6b.b6a.RecordingSink(), chunk_size_rows=16)
-    off = b6b.run(cfg, resident, None, chunk_size_rows=16, **b6b.b6a.resident_kw())
+    off = b6b.run(cfg, resident, None, chunk_size_rows=16)
     block = streamed.quality_metrics["auto_chunk"]
     assert block.pop("input") == {"mode": "resident", "reason": "resident_source"}
     assert off.quality_metrics["auto_chunk"].pop("input") == {

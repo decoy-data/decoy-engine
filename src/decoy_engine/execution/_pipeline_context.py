@@ -198,7 +198,6 @@ def build_run_context(
     auto_chunk_threshold_rows: int,
     native_threads: int | None,
     chunked_dispatcher_enabled: bool,
-    stream_chunked_output: bool,
     multi_table_dispatch_enabled: bool,
     out_of_core_threshold_rows: int,
     full_frame_reject_rows: int,
@@ -259,7 +258,7 @@ def build_run_context(
     lane_threads = 1 if native_threads is None else native_threads
     _pipeline_auto_chunk.require_lane_knobs(lane_threads, chunked_dispatcher_enabled)
     threads = native_threads_for_run(native_threads)
-    publish = OutputPublish(sink, stream_chunked_output, post_validation)  # B6a; validates the knob
+    publish = OutputPublish(sink, post_validation)  # B6a
     require_bool("multi_table_dispatch_enabled", multi_table_dispatch_enabled)
     # SC2 out-of-core routing thresholds share the same fail-early contract.
     require_positive_int("out_of_core_threshold_rows", out_of_core_threshold_rows)

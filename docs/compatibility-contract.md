@@ -115,6 +115,12 @@ process registry with the cache disabled, and `SecretCachePolicy` has no per-run
 `StructuredEvents.fidelity` and `quarantine` methods and the `node_id` keyword of `emit_step` and `StructuredEvents.step` are removed.
 The earlier additive paragraphs above (F13, the 42, 46 and 47 counts) record their own dates and are not rewritten.
 
+**Pre-GA removal with PROP-SURFACE E-S1c (2026-11-30).** Breaking, no shim (section 1, pre-GA hard delete; only tests passed it):
+`run_pipeline` loses the keyword `stream_chunked_output`, so it has 43 frozen parameters. This replaces the 2026-10-02 paragraph
+on that keyword. A caller with a sink that needs resident outputs passes no sink and writes `result.outputs`; the streamed file is
+still byte-identical to `pq.write_table` of the resident table. The reason `route.streaming_disabled` is retired as a tombstone
+with no successor, because no run takes that decision any more. Its code stays resolvable.
+
 **Pre-GA additive function with F24 84-E2 (2026-11-18).** `decoy_engine.generation.generated_lifecycle_terms(config, spec_widths)`
 is a new name; it returns the resident bytes and the largest unique working set of a config's generate tables for
 `estimate_job`. `estimate_job` now fills the three lifecycle fields of `JobEstimate` for generate-only and mixed jobs

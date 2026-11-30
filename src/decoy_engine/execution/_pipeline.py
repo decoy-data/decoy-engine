@@ -139,7 +139,6 @@ def run_pipeline(
     auto_chunk_threshold_rows: int = _pipeline_finalize.AUTO_CHUNK_THRESHOLD_DEFAULT,
     native_threads: int | None = None,
     chunked_dispatcher_enabled: bool = True,
-    stream_chunked_output: bool = True,
     multi_table_dispatch_enabled: bool = True,
     out_of_core_threshold_rows: int = _OUT_OF_CORE_THRESHOLD_DEFAULT,
     full_frame_reject_rows: int = _FULL_FRAME_REJECT_DEFAULT,
@@ -219,8 +218,7 @@ def run_pipeline(
     auto-chunk routing) and `_pipeline_auto_chunk` (the chunked lane: `native_threads`
     is its kernel thread budget, `chunked_dispatcher_enabled=False` its kill switch;
     `multi_table_dispatch_enabled=False` keeps multi-table jobs whole; with a `sink` the lane
-    and a fully dispatched split stream into it, `stream_chunked_output=False` opts out, see
-    `_chunked_output_sink`). They are runtime kwargs, never `config` fields: resource policies
+    and a fully dispatched split stream into it, see `_chunked_output_sink`). They are runtime kwargs, never `config` fields: resource policies
     stay out of the profile-hashed, frozen-surface data contract. Masked values are route-neutral; on the
     auto-chunk route schema, types, nullability and metadata follow guarantee 3
     of docs/plans/2026-10-01-dispatcher-auto-chunk.md. The SC2 size thresholds
@@ -326,7 +324,6 @@ def run_pipeline(
                 auto_chunk_threshold_rows=auto_chunk_threshold_rows,
                 native_threads=native_threads,
                 chunked_dispatcher_enabled=chunked_dispatcher_enabled,
-                stream_chunked_output=stream_chunked_output,
                 multi_table_dispatch_enabled=multi_table_dispatch_enabled,
                 out_of_core_threshold_rows=out_of_core_threshold_rows,
                 full_frame_reject_rows=full_frame_reject_rows,
