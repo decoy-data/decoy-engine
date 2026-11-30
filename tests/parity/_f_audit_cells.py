@@ -290,9 +290,18 @@ def cfg_inherit() -> dict[str, Any]:
 
 
 def cfg_provider() -> dict[str, Any]:
-    return fx.config(
-        [_t("t", 30, [{"name": "x", "type": "provider", "provider": "synthetic_npi"}])]
-    )
+    """A keyed identifier, with and without a null mask (a pooled provider has its own tests)."""
+    cols = [
+        {"name": "x", "type": "provider", "provider": "synthetic_npi"},
+        {"name": "x_m", "type": "provider", "provider": "synthetic_npi", "null_probability": 0.3},
+    ]
+    return fx.config([_t("t", 40, cols)])
+
+
+def cfg_provider_batch() -> dict[str, Any]:
+    """The declined shape: a seeded batch call cannot continue across calls."""
+    col = {"name": "x", "type": "provider", "provider": "address_full"}
+    return fx.config([_t("t", 30, [col])])
 
 
 def cfg_fresh() -> dict[str, Any]:
@@ -668,6 +677,7 @@ def _cells(unmarked_windowed: Callable[..., list[Any]]) -> tuple[Cell, ...]:
             {("t", "x"): "lookup", ("t", "x_m"): "lookup"},
             mutants=m("lookup"),
         ),
+        Cell("provider", cfg_provider, {("t", "x"): "provider", ("t", "x_m"): "provider"}),
         Cell("constant", cfg_constant, {("t", "k"): "constant", ("t", "k_m"): "constant"}),
         Cell(
             "distribution",
@@ -767,7 +777,7 @@ def legacy_cells(unmarked_windowed: Callable[..., list[Any]]) -> tuple[Cell, ...
         Cell("group-key", fx.cfg_grouped_windowed, {}, admission_key=("gw", "gkey")),
         Cell("lookup-all-null", cfg_lookup_all_null, {}, admission_key=("t", "x")),
         Cell("inherit", cfg_inherit, {}, admission_key=("kids", "copied")),
-        Cell("provider", cfg_provider, {}, admission_key=("t", "x")),
+        Cell("provider-batch", cfg_provider_batch, {}, admission_key=("t", "x")),
         Cell(
             "determinism-fresh",
             cfg_fresh,

@@ -81,6 +81,7 @@ class Probe:
     anchor_ok: bool = True  # windowed_date only: earlier, eligible, supported-type anchor
     plan_decliner: bool = False  # the column is fine, another column of the plan declines
     lookup_all_null: bool = False  # lookup only: null_probability 1 (a declined shape)
+    provider_batch: bool = False  # provider only: the seeded-batch draw path (a declined shape)
 
 
 def standalone_admitted(p: Probe) -> bool:
@@ -95,6 +96,8 @@ def standalone_admitted(p: Probe) -> bool:
         return p.anchor_ok
     if p.kind == "lookup":
         return not p.lookup_all_null
+    if p.kind == "provider":
+        return not p.provider_batch
     return True
 
 
@@ -114,6 +117,8 @@ def reason_of(p: Probe) -> str:
         return "windowed_date_anchor"
     if p.kind == "lookup" and p.lookup_all_null:
         return "lookup_all_null_output"
+    if p.kind == "provider" and p.provider_batch:
+        return "provider_draw_path_declined"
     return "eligible"
 
 
@@ -162,6 +167,9 @@ def compute_of(p: Probe) -> str:
         return FORMULA
     if p.kind in {"derived", "derived_aggregate", "inherit"}:
         return NO_SELECTION
+    if p.kind == "provider" and not p.provider_batch:
+        # The probe is a keyed identifier: each row draws from its own row number, no selection.
+        return NO_SELECTION
     return LEGACY_SYNTHESIZE
 
 
@@ -174,7 +182,7 @@ def witness_of(p: Probe) -> tuple[str, str]:
     if p.kind == "provider":
         return (
             EXCLUDED,
-            "legacy-only; value equality is the GEN-PROVIDERS provider tests",
+            "value equality against the whole-table draw is the GEN-STREAM-ALL S2b provider tests",
         )
     if p.kind == "lookup" and p.lookup_all_null:
         return EXCLUDED, "legacy-only shape; proven by route and reason"
@@ -433,8 +441,14 @@ ROWS: Final[tuple[AuditRow, ...]] = (
     _row(
         "provider",
         Probe("provider"),
-        lambda p: _legacy_kind(p, "provider"),
-        "family declined (registry provider draw: pooled, keyed or seeded batch)",
+        lambda p: p.kind == "provider" and _clean(p) and not p.provider_batch,
+        "a pooled or keyed registry draw as one persistent stream",
+    ),
+    _row(
+        "provider-batch",
+        Probe("provider", provider_batch=True),
+        lambda p: _legacy_kind(p, "provider") and p.provider_batch,
+        "declined: the seeded batch call restarts per call, so a split would repeat values",
     ),
     _row(
         "determinism-fresh",
@@ -465,6 +479,7 @@ def probe_grid() -> list[Probe]:
     grid.append(Probe("categorical", fresh=True))
     grid.append(Probe("categorical", plan_decliner=True))
     grid.append(Probe("lookup", lookup_all_null=True))
+    grid.append(Probe("provider", provider_batch=True))
     for dist in ("random", "sequential", "weighted", "fitted"):
         for empty in (False, True):
             for repair in (False, True):
