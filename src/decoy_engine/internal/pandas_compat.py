@@ -187,7 +187,7 @@ def _projected_meta(table: pa.Table) -> pa.Table:
     A projection keeps the whole `b"pandas"` blob, and pyarrow reads every entry of it, so a
     malformed or mismatched descriptor of a field the table no longer has breaks or changes the
     read. The reduced blob keeps present entries verbatim. The same object comes back when
-    nothing is dropped, when an entry has no explicit string `field_name` (pyarrow then resolves
+    nothing is dropped, when an entry has no non-empty string `field_name` (pyarrow then resolves
     by position), or when the reduced blob would not validate."""
     if not isinstance(table, pa.Table):
         return table
@@ -197,7 +197,12 @@ def _projected_meta(table: pa.Table) -> pa.Table:
     columns, index = blob.get("columns"), blob.get("index_columns")
     if not isinstance(columns, list) or not isinstance(index, list):
         return table
-    if not all(isinstance(c, dict) and isinstance(c.get("field_name"), str) for c in columns):
+    if table.num_columns == 0:  # rebuilding the schema would drop the row count
+        return table
+    named = (c.get("field_name") for c in columns if isinstance(c, dict))
+    if not all(isinstance(c, dict) for c in columns) or not all(
+        isinstance(n, str) and n for n in named
+    ):
         return table
     names = set(table.schema.names)
     kept_columns = [c for c in columns if c["field_name"] in names]

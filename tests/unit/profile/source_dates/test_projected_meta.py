@@ -93,10 +93,10 @@ def _frames() -> dict[str, pd.DataFrame]:
     }
 
 
-_PROJECTIONS = [["a"], ["b"], ["a", "b"], ["b", "c"], ["a", "b", "c"]]
+_PROJECTIONS = [[], ["a"], ["b"], ["a", "b"], ["b", "c"], ["a", "b", "c"]]
 
 
-@pytest.mark.parametrize("projection", _PROJECTIONS, ids="+".join)
+@pytest.mark.parametrize("projection", _PROJECTIONS, ids=lambda p: "+".join(p) or "none")
 @pytest.mark.parametrize("kind", ["range", "named_index", "multi_index"])
 def test_the_filtered_read_equals_mains_read_where_main_reads(
     kind: str, projection: list[str]
@@ -125,3 +125,28 @@ def test_the_full_schema_with_a_missing_key_refuses_a_date_read() -> None:
     with pytest.raises(SourceDateTypeUnsupportedError) as caught:
         check_source_schema(table.schema, table="t", date_read={"c"})
     assert (caught.value.column, caught.value.kind) == (None, "pandas_metadata")
+
+
+def test_a_zero_column_projection_keeps_its_rows() -> None:
+    table = pa.Table.from_pandas(_frames()["range"])
+    frame = _convert(table.select([]))
+    assert frame.shape == (3, 0)
+    assert table.select([]).to_pandas().shape == (3, 0)
+
+
+@pytest.mark.parametrize("field_name", ["", None])
+def test_an_empty_field_name_keeps_the_name_fallback_zone_restore(field_name: str | None) -> None:
+    column = pa.array([1_000_000], pa.int64()).cast(pa.timestamp("us", "UTC"))
+    entry = {
+        "name": "c",
+        "field_name": field_name,
+        "pandas_type": "datetimetz",
+        "numpy_type": "datetime64[ns]",
+        "metadata": {"timezone": "America/New_York"},
+    }
+    blob = {"index_columns": [], "column_indexes": [], "columns": [entry]}
+    table = _with_blob(pa.table({"c": column}), blob)
+    expected = table.to_pandas()
+    assert str(expected["c"].dt.tz) == "America/New_York"
+    pd.testing.assert_frame_equal(_convert(table), expected)
+    assert _projected_meta(table) is table
