@@ -360,6 +360,25 @@ def _listing(fd: int, proof: str | None) -> list[tuple[str, bool]]:
     return found
 
 
+def _stored_name(parent_fd: int, fd: int) -> str:
+    """The name under `parent_fd` that is stored for the directory held as `fd`.
+
+    A caller's spelling does not count: a case-insensitive or normalizing volume opens the same
+    directory under many spellings, and only the stored one is tested against the reserved names.
+    The entry is found by `(st_dev, st_ino)`, not followed. No entry, or more than one, is `EBUSY`."""
+    held = os.fstat(fd)
+    with os.scandir(parent_fd) as listing:
+        found = [
+            e.name
+            for e in listing
+            if (st := e.stat(follow_symlinks=False)).st_ino == held.st_ino
+            and st.st_dev == held.st_dev
+        ]
+    if len(found) != 1:
+        raise OSError(errno.EBUSY, os.strerror(errno.EBUSY))
+    return found[0]
+
+
 def _admit(parent_fd: int, name: str, fd: int, entries: list[tuple[str, bool]]) -> None:
     """Let the walk empty directory `name` only when it is plain or a dead arena; else `EBUSY`.
 
@@ -367,7 +386,8 @@ def _admit(parent_fd: int, name: str, fd: int, entries: list[tuple[str, bool]]) 
     admitted only when `_judge_arena` finds it `dead` or `empty`; that judge's lock stays held
     until `fd` closes. A free lock alone never admits a directory: only an arena has the
     property that a free lock means its owner is gone."""
-    # Casefolded: on a case-insensitive volume an upper-case spelling opens the same directory.
+    # Casefolded too: belt and braces next to the stored-name rule, and a case-folded directory
+    # that really is another directory (a case-sensitive volume) stays reserved.
     reserved = name.casefold().startswith(_RESERVED_PREFIXES) or any(
         n == ARENA_MARKER for n, _ in entries
     )
@@ -400,7 +420,9 @@ def _rmtree_fd(dir_fd: int, parent_fd: int, proof: str | None, *, name: str | No
         root_dev = _mount_guard(dir_fd, os.fstat(parent_fd).st_dev, mounts).st_dev
         # One frame per held directory: its descriptor, the name to remove from the parent, its
         # device and its still-unremoved entries (None until listed).
-        frames: list[list[Any]] = [[dir_fd, name or "", root_dev, None]]
+        frames: list[list[Any]] = [
+            [dir_fd, "" if name is None else _stored_name(parent_fd, dir_fd), root_dev, None]
+        ]
         try:
             while frames:
                 top = frames[-1]

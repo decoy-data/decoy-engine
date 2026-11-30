@@ -328,7 +328,7 @@ def test_published_unit_inside_arena_is_removed(outer: ScratchArena) -> None:
 @pytest.mark.parametrize("kind", ["stage", "arena"])
 def test_upper_case_reserved_name_is_retained(outer: ScratchArena, kind: str, route: str) -> None:
     """On Linux the upper-case name is its own directory; on a case-insensitive volume it is the
-    live one. No marker is planted, so only the name can reserve it: the prefix test must fold case, so the walker never empties it."""
+    live one. No marker is planted, so only the name can reserve it: the stored-name rule keeps the walker from emptying it."""
     plain = outer.create_dir("p")
     where = Path(outer.local_path()) / "p"
     prefix = "._DECOY_PUBLICATION_PENDING_" if kind == "stage" else "DECOY-ARENA-V1-"
@@ -361,3 +361,64 @@ def test_upper_case_spelling_of_a_live_directory(outer: ScratchArena, kind: str)
             peer.kill()
         else:
             writer.finish("abort")
+
+
+# -- the caller's spelling does not count: the stored name is classified ------------------------
+
+
+def _walk_as(parent: Path, stored: str, spelled: str) -> None:
+    """Open the directory `stored` and hand the walker `spelled`, as a volume that ignores case or
+    a zero-width character would when it resolves the caller's name to the stored directory."""
+    from decoy_engine.fileaccess._fdtree import _rmtree_fd
+
+    parent_fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fd = os.open(stored, os.O_RDONLY | os.O_DIRECTORY, dir_fd=parent_fd)
+        try:
+            _rmtree_fd(fd, parent_fd, None, name=spelled)
+        finally:
+            os.close(fd)
+    finally:
+        os.close(parent_fd)
+
+
+@pytest.mark.parametrize("spelling", ["upper", "zero_width"])
+@pytest.mark.parametrize("prefix", ["._decoy_publication_pending_", FINAL])
+def test_caller_spelling_is_not_classified(outer: ScratchArena, prefix: str, spelling: str) -> None:
+    where = Path(outer.local_path())
+    stored = prefix + secrets.token_hex(8)
+    made = _plant(where, stored, marker=None)
+    before = snapshot(made)
+    spelled = stored.upper() if spelling == "upper" else prefix[:3] + "\u200c" + stored[3:]
+    with pytest.raises(OSError) as raised:
+        _walk_as(where, stored, spelled)
+    assert raised.value.errno == errno.EBUSY
+    assert snapshot(made) == before
+
+
+@pytest.mark.parametrize("how", ["moved_away", "removed"])
+def test_a_held_directory_with_no_entry_is_retained(outer: ScratchArena, how: str) -> None:
+    where = Path(outer.local_path())
+    made = _plant(where, "gone-soon", marker=None)
+    parent_fd = os.open(where, os.O_RDONLY | os.O_DIRECTORY)
+    fd = os.open("gone-soon", os.O_RDONLY | os.O_DIRECTORY, dir_fd=parent_fd)
+    try:
+        elsewhere = where / "elsewhere"
+        elsewhere.mkdir()
+        if how == "moved_away":
+            os.rename(made, elsewhere / "moved")
+            kept = elsewhere / "moved"
+        else:
+            (made / "a").unlink()
+            os.rmdir(made)
+            kept = None
+        from decoy_engine.fileaccess._fdtree import _rmtree_fd
+
+        with pytest.raises(OSError) as raised:
+            _rmtree_fd(fd, parent_fd, None, name="gone-soon")
+        # A removed directory fails earlier, in the mount lookup (ENOENT); both leave it alone.
+        assert raised.value.errno == (errno.EBUSY if kept else errno.ENOENT)
+        assert kept is None or (kept / "a").read_bytes() == b"data-a"
+    finally:
+        os.close(fd)
+        os.close(parent_fd)
