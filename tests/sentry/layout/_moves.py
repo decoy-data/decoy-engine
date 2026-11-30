@@ -214,10 +214,12 @@ def prove(
             gone = read_head(old_path) is None
             if not (gone and renamed_pair(old, new, shape, renames())):
                 return None
-            # A file-wide exemption follows a rename only when the bytes are identical: a similar
-            # file may have grown a guarded site. An edited rename is a finding or a declared move.
-            old_src = read_base(old_path)
-            return "git rename" if old_src is not None and old_src == read_head(new_path) else None
+            if not strict:  # a declared moved_from is the owner's word for an edited rename
+                return "git rename"
+            # An inferred file-wide exemption follows a rename only when the bytes are identical: a
+            # similar file may have grown a guarded site. This is the one choke point for it.
+            old_src, new_src = read_base(old_path), read_head(new_path)
+            return "git rename" if old_src is not None and old_src == new_src else None
         if not old.qualname or not new.qualname:
             return None
         old_src, new_src = read_base(old_path), read_head(new_path)
