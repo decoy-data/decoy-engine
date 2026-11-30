@@ -319,3 +319,45 @@ def test_published_unit_inside_arena_is_removed(outer: ScratchArena) -> None:
     assert (where / "out" / STAGE_MARKER).is_file()  # the unit keeps its marker as metadata
     assert outer.reclaim().disposition is Disposition.REMOVED
     assert not where.exists()
+
+
+# -- case-insensitive volumes: another spelling of a reserved name is the same directory --------
+
+
+@pytest.mark.parametrize("route", ["target", "parent"])
+@pytest.mark.parametrize("kind", ["stage", "arena"])
+def test_upper_case_reserved_name_is_retained(outer: ScratchArena, kind: str, route: str) -> None:
+    """On Linux the upper-case name is its own directory; on a case-insensitive volume it is the
+    live one. Either way the prefix test must fold case, so the walker never empties it."""
+    plain = outer.create_dir("p")
+    where = Path(outer.local_path()) / "p"
+    prefix = "._DECOY_PUBLICATION_PENDING_" if kind == "stage" else "DECOY-ARENA-V1-"
+    made = _plant(where, prefix + secrets.token_hex(8), marker=secrets.token_hex(8))
+    before = snapshot(made)
+    assert _remove(outer, plain, route, made.name).disposition is Disposition.RETAINED
+    assert snapshot(made) == before
+
+
+@pytest.mark.parametrize("kind", ["stage", "arena"])
+def test_upper_case_spelling_of_a_live_directory(outer: ScratchArena, kind: str) -> None:
+    plain = outer.create_dir("p")
+    where = Path(outer.local_path()) / "p"
+    peer: Child | None = None
+    if kind == "arena":
+        peer = Child(_PEER, str(where))
+        live = where / peer.first
+    else:
+        writer = LiveWriter(where / "out")
+        live = writer.stage
+    try:
+        spelled = live.parent / live.name.upper()
+        if not spelled.exists() or not os.path.samefile(spelled, live):
+            pytest.skip("a case-sensitive volume: the upper-case name is another directory")
+        before = snapshot(live)
+        assert plain.remove_tree(live.name.upper()).disposition is Disposition.RETAINED
+        assert snapshot(live) == before
+    finally:
+        if peer is not None:
+            peer.kill()
+        else:
+            writer.finish("abort")

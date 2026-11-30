@@ -367,7 +367,10 @@ def _admit(parent_fd: int, name: str, fd: int, entries: list[tuple[str, bool]]) 
     admitted only when `_judge_arena` finds it `dead` or `empty`; that judge's lock stays held
     until `fd` closes. A free lock alone never admits a directory: only an arena has the
     property that a free lock means its owner is gone."""
-    reserved = name.startswith(_RESERVED_PREFIXES) or any(n == ARENA_MARKER for n, _ in entries)
+    # Casefolded: on a case-insensitive volume an upper-case spelling opens the same directory.
+    reserved = name.casefold().startswith(_RESERVED_PREFIXES) or any(
+        n == ARENA_MARKER for n, _ in entries
+    )
     if reserved and _judge_arena(parent_fd, name, fd) not in ("dead", "empty"):
         raise OSError(errno.EBUSY, os.strerror(errno.EBUSY))
 
