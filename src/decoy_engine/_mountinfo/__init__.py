@@ -16,12 +16,11 @@ source may be empty, which is one more reason to split on single spaces.
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 
 __all__ = ["MountRecord", "parse_record", "records", "unescape"]
 
-_OCTAL = re.compile(r"\\([0-7]{3})")
+_OCTAL_DIGITS = frozenset("01234567")
 _SEPARATOR = " - "
 
 
@@ -37,7 +36,18 @@ class MountRecord:
 
 def unescape(field: str) -> str:
     """Undo the kernel's `\\ooo` octal escapes in a path field; any other backslash stays."""
-    return _OCTAL.sub(lambda found: chr(int(found.group(1), 8)), field)
+    # A plain scan, not a regex: the locator-grammar sentry admits regexes only in _locator.py.
+    out: list[str] = []
+    i = 0
+    while i < len(field):
+        code = field[i + 1 : i + 4]
+        if field[i] == "\\" and len(code) == 3 and set(code) <= _OCTAL_DIGITS:
+            out.append(chr(int(code, 8)))
+            i += 4
+        else:
+            out.append(field[i])
+            i += 1
+    return "".join(out)
 
 
 def records(text: str) -> list[str]:

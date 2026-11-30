@@ -1,0 +1,97 @@
+"""Preflight of an eligible generation plan: conservative upper bounds in bytes.
+
+Moved out of `_streamed.py` unchanged (S1b-B0) so that module stays under its line cap. The key
+columns come from `generation.pool.key_column_set`, the one place that finds them.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+from decoy_engine.generation._bounds import (
+    accumulator_bytes,
+    batch_buffer_bytes,
+    key_pool_bytes,
+    sink_buffer_bytes,
+)
+from decoy_engine.generation._faker_pool import pool_eligible, pool_opted_out
+from decoy_engine.generation.pool import (
+    DEFAULT_POOL_SIZE,
+    faker_pool_resident_bytes,
+    key_column_set,
+)
+from decoy_engine.internal.faker_locale import requested_locale
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping, Sequence
+
+
+def _payloads(table: dict[str, Any], bounds: Mapping[tuple[str, str], int | None]) -> list[int]:
+    return [bounds.get((table["name"], c["name"])) or 0 for c in table["generate_columns"]]
+
+
+def _bound_payload(
+    bounds: Mapping[tuple[str, str], int | None], table: str
+) -> Callable[[dict[str, Any]], int]:
+    return lambda col: bounds.get((table, col["name"])) or 0
+
+
+def _pooled_columns(
+    table: dict[str, Any], instance_default_locale: str | None
+) -> list[dict[str, Any]]:
+    rows = int(table.get("row_count") or 0)
+    return [
+        c
+        for c in table["generate_columns"]
+        if c.get("type") == "faker"
+        and pool_eligible(
+            c.get("faker_type", "word"),
+            requested_locale(c.get("locale"), instance_default_locale),
+            rows,
+            opted_out=pool_opted_out(c),
+        )
+    ]
+
+
+@dataclass
+class _Plan:
+    """Preflight figures for an eligible plan, all conservative upper bounds in bytes."""
+
+    key_pools: int
+    accumulators: int
+    stage_peak: int
+    sink_peak: int
+    layouts: int = 0
+
+    def streaming_peak(self) -> int:
+        return self.layouts + self.key_pools + self.stage_peak + self.sink_peak
+
+    def resident_peak(self) -> int:
+        return self.layouts + self.key_pools + self.accumulators + self.stage_peak
+
+
+def _preflight(
+    tables: Sequence[dict[str, Any]],
+    bounds: Mapping[tuple[str, str], int | None],
+    batch_rows_of: Callable[[dict[str, Any]], int],
+    instance_default_locale: str | None,
+    layouts: int = 0,
+) -> _Plan:
+    referenced = key_column_set(tables).reference_keys
+    key_total = accumulators = stage_peak = sink_peak = 0
+    for t in tables:
+        rows = int(t.get("row_count") or 0)
+        payloads = _payloads(t, bounds)
+        batch = batch_rows_of(t)
+        for c in t["generate_columns"]:
+            if (t["name"], c["name"]) in referenced:
+                key_total += key_pool_bytes(rows, bounds.get((t["name"], c["name"])) or 0)
+        accumulators += accumulator_bytes(rows, payloads)
+        pools = sum(
+            faker_pool_resident_bytes(DEFAULT_POOL_SIZE, bounds.get((t["name"], c["name"])) or 0)
+            for c in _pooled_columns(t, instance_default_locale)
+        )
+        stage_peak = max(stage_peak, batch_buffer_bytes(payloads, batch) + pools)
+        sink_peak = max(sink_peak, sink_buffer_bytes(payloads, batch))
+    return _Plan(key_total, accumulators, stage_peak, sink_peak, layouts)
