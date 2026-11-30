@@ -220,3 +220,32 @@ def test_from_dict_takes_the_documented_labels(name: str) -> None:
     from decoy_engine.transforms.code_set import CodeSetConfig
 
     CodeSetConfig.from_dict({"code_set": name, "corpus_source": "customer:/data/c.parquet"})
+
+
+def test_direct_construction_refuses_a_url_mark_and_evidence_never_sees_it(
+    tmp_path: Any,
+) -> None:
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    from decoy_engine.transforms.code_set import CodeSetConfig, describe_loaded_corpus
+
+    path = tmp_path / "c.parquet"
+    table = pa.table(
+        {"code": ["A01", "A02"]},
+        metadata={
+            b"decoy_corpus": b"x",
+            b"source": b"s",
+            b"source_version": b"1",
+            b"effective_date": b"2026-01-01",
+            b"license": b"l",
+        },
+    )
+    pq.write_table(table, str(path))
+    name = f"codes?token={_TOK}"
+    with pytest.raises(PlanCompileError) as info:
+        cfg = CodeSetConfig(code_set=name, corpus_source=f"customer:{path}")
+        evidence = describe_loaded_corpus(cfg)
+        assert _TOK not in repr(evidence)
+    assert info.value.code == "code_set_corpus_source_credentials"
+    assert _TOK not in str(info.value)

@@ -144,14 +144,20 @@ def validate_code_set_config(cfg: dict[str, Any]) -> None:
             )
         )
 
-    # A code_set value names a corpus, so it holds label characters only. A name that carries a
-    # URL mark (a token, userinfo) is refused here as at plan time, before any evidence names it.
+
+def check_code_set_label(name: str) -> None:
+    """Refuse a `code_set` value that holds anything but label characters.
+
+    A `code_set` value names a corpus, so a URL mark (a token, userinfo) never belongs in it.
+    `CodeSetConfig.__post_init__` calls this, so every construction path, `from_dict` and a
+    direct one, is covered before any evidence can name the value. Value-free.
+    """
     if not is_corpus_label(name):
         raise_bare(
             refusal_error(
                 reasons.plan.CODE_SET_CORPUS_SOURCE_CREDENTIALS,
                 config_refusal(
-                    at_name,
+                    config_position("provider_config", "code_set"),
                     Problem.NOT_ALLOWED,
                     hint=(
                         "A code_set name must hold only letters, digits and _ - . : and "
