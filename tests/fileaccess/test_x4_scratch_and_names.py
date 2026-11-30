@@ -38,13 +38,14 @@ def test_the_pool_spool_name_is_opaque_and_the_site_ran(
     from tests.native.test_pool_quality import _measure, _pool
 
     seen: list[Path] = []
-    real = module.pq.write_table
+    real = module.open_private
 
-    def spy(table: Any, path: Any, *args: Any, **kwargs: Any) -> None:
+    # The spool is written through a private file handle, so record the path it was opened at.
+    def spy(path: Any, *args: Any, **kwargs: Any) -> Any:
         seen.append(Path(path))
-        real(table, path, *args, **kwargs)
+        return real(path, *args, **kwargs)
 
-    monkeypatch.setattr(module.pq, "write_table", spy)
+    monkeypatch.setattr(module, "open_private", spy)
     work = tmp_path / "scratch"
     work.mkdir(mode=0o700)
     for column in WEIRD:
