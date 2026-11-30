@@ -328,11 +328,11 @@ def test_published_unit_inside_arena_is_removed(outer: ScratchArena) -> None:
 @pytest.mark.parametrize("kind", ["stage", "arena"])
 def test_upper_case_reserved_name_is_retained(outer: ScratchArena, kind: str, route: str) -> None:
     """On Linux the upper-case name is its own directory; on a case-insensitive volume it is the
-    live one. Either way the prefix test must fold case, so the walker never empties it."""
+    live one. No marker is planted, so only the name can reserve it: the prefix test must fold case, so the walker never empties it."""
     plain = outer.create_dir("p")
     where = Path(outer.local_path()) / "p"
     prefix = "._DECOY_PUBLICATION_PENDING_" if kind == "stage" else "DECOY-ARENA-V1-"
-    made = _plant(where, prefix + secrets.token_hex(8), marker=secrets.token_hex(8))
+    made = _plant(where, prefix + secrets.token_hex(8), marker=None)
     before = snapshot(made)
     assert _remove(outer, plain, route, made.name).disposition is Disposition.RETAINED
     assert snapshot(made) == before
