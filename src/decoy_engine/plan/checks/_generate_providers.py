@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 from decoy_engine import reasons
+from decoy_engine.internal.faker_locale import requested_locale
 
 __all__ = ["check_provider_column", "check_provider_groups", "registry_provider_names"]
 
@@ -54,7 +55,7 @@ def check_provider_column(
         raise _refusal(reasons.plan.GENERATE_PROVIDER_FIELD_REQUIRED, table, name, "field")
     elif col["field"] not in (*composite.output_columns, *composite.optional_columns):
         raise _refusal(reasons.plan.GENERATE_PROVIDER_FIELD_UNKNOWN, table, name, "field")
-    locale = col.get("locale") or default_locale
+    locale = requested_locale(col.get("locale"), default_locale)
     if locale is not None and locale not in caps.supported_locales:
         raise _refusal(reasons.plan.GENERATE_PROVIDER_LOCALE_UNSUPPORTED, table, name, "locale")
 
@@ -74,7 +75,7 @@ def check_provider_groups(table: str, columns: list[dict[str, Any]]) -> None:
     for col in columns:
         if col.get("type") != "provider" or col.get("field") is None:
             continue
-        key = (str(col["provider"]), group_of(col))
+        key = group_of(col)
         head = first.setdefault(key, col)
         fields = taken.setdefault(key, set())
         if col.get("locale") != head.get("locale"):

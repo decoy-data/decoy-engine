@@ -37,8 +37,9 @@ class TestPerCatalogEntry:
         for cap in catalog:
             assert isinstance(cap, CapabilityMatrix)
 
-    def test_every_entry_has_all_14_fields(self) -> None:
-        """Per S4 spec §4 M5: 14 fields including backend_version."""
+    def test_every_entry_has_all_15_fields(self) -> None:
+        """Per S4 spec §4 M5: 14 fields including backend_version, plus `draw` (computed
+        Faker draws, GEN-NONFAKER-DRAWS)."""
         catalog = get_default_catalog()
         for cap in catalog:
             data = cap.model_dump()
@@ -57,6 +58,7 @@ class TestPerCatalogEntry:
                 "format_regex",
                 "blocklist_validators",
                 "fallback_behavior",
+                "draw",
             }
 
 
@@ -120,7 +122,7 @@ class TestPoolableSubset:
         assert "person_email" in poolable_subset
         assert "address_zip" in poolable_subset
         assert "synthetic_member_id" in poolable_subset  # still Faker-bound
-        assert "lorem_text" not in poolable_subset
+        assert "lorem_text" in poolable_subset  # GEN-NONFAKER-DRAWS: a pool of paragraphs
         assert "uuid" not in poolable_subset
         assert "random_int_range" not in poolable_subset
         assert "address_full" not in poolable_subset

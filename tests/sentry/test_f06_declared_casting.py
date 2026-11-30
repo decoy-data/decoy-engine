@@ -52,23 +52,27 @@ ROUTE_APPLIERS = {
     "unified_slice": (
         "execution/_pipeline_full_frame.py",
         "_render_and_seal",
-        {"post_mask", "finish"},
+        {"post_mask", "judge_then_seal"},
     ),
     "chunked": (
         "execution/_pipeline_auto_chunk.py",
         "_declared_wrap",
         {"cast_stream", "format_stream"},
     ),
-    "mixed": ("execution/_pipeline_mixed_route.py", "_run_admitted", {"run_auto_chunk", "finish"}),
+    "mixed": (
+        "execution/_pipeline_mixed_route.py",
+        "_run_admitted",
+        {"run_auto_chunk", "judge_then_seal"},
+    ),
     "sequential": (
         "execution/_sequential.py",
         "run_sequential",
-        {"load_table", "render_table", "seal_evidence"},
+        {"load_table", "render_table", "judge_then_seal"},
     ),
     "out_of_core": (
         "execution/out_of_core/_runner.py",
         "run_fk_out_of_core",
-        {"run_staged", "seal_evidence"},
+        {"run_staged", "judge_then_seal"},
     ),
 }
 # Route executors that own the run's lifetime: they open the boundary and abort it on failure.

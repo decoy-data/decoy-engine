@@ -12,8 +12,6 @@ independent full-frame run or a literal, never against the output under test. Th
 from __future__ import annotations
 
 import dataclasses
-import inspect
-import math
 import shutil
 from collections import namedtuple
 from pathlib import Path
@@ -24,20 +22,13 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from decoy_engine.errors import ConfigError, ValidatorFailedError
+from decoy_engine.errors import ValidatorFailedError
 from decoy_engine.execution import ParquetTransactionalSink, run_pipeline
-from decoy_engine.execution import _pipeline_route_exec as route_exec
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.execution._pipeline_routing import decide_execution_route
-from decoy_engine.execution.out_of_core import _runner, _validate_batch
+from decoy_engine.execution.out_of_core import _budget as route_exec
+from decoy_engine.execution.out_of_core import _runner
 from decoy_engine.execution.out_of_core._stream_join import StreamFkJoiner
-from decoy_engine.execution.out_of_core._validate_batch import (
-    admitted_validators,
-    validators_ooc_safe,
-)
-from decoy_engine.plan._types import ColumnSeed, SeedEnvelope, TableSeed
-from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge, RelationshipGraph
-from decoy_engine.validators import _registry
+from decoy_engine.validators import ValidationSession
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 from tests.parity import _strict_compare as sc
 
@@ -336,423 +327,6 @@ class CountingSink(ParquetTransactionalSink):
 # ---------------------------------------------------------------------------
 
 
-class _Profile:
-    relationships = (object(),)
-
-
-def _graph() -> RelationshipGraph:
-    edge = RelationshipEdge("parent", ("id",), "child", ("parent_id",), "ns", OrphanPolicy.PRESERVE)
-    return RelationshipGraph(edges=(edge,), ordering=())
-
-
-def _cyclic() -> RelationshipGraph:
-    e1 = RelationshipEdge("a", ("id",), "b", ("ra",), "na", OrphanPolicy.PRESERVE)
-    e2 = RelationshipEdge("b", ("id",), "a", ("rb",), "nb", OrphanPolicy.PRESERVE)
-    return RelationshipGraph(edges=(e1, e2), ordering=())
-
-
-def decide(**kw: Any) -> tuple[str, str]:
-    base: dict[str, Any] = {
-        "has_generate_table": False,
-        "has_mask_table": True,
-        "validators": [object()],
-        "fidelity_report": False,
-        "vault_writer": None,
-        "execution_mode": "auto",
-        "graph": _graph(),
-        "out_of_core_compatible": True,
-        "largest_table_rows": 100,
-        "validators_ooc_safe": True,
-        "full_frame_fits_estimate": True,
-    }
-    base.update(kw)
-    return decide_execution_route(_Profile(), **base)
-
-
-def test_safe_validator_job_routes_out_of_core_when_it_fits() -> None:
-    assert decide() == _OOC
-
-
-@pytest.mark.parametrize("fits", [False, None])
-def test_safe_validator_job_that_does_not_fit_is_rejected(fits: bool | None) -> None:
-    # The fit-gate is the coarse RAM envelope: a non-fitting or unpriceable validator job is
-    # never admitted to OOC and keeps the existing reject (dropping the gate would admit it).
-    with pytest.raises(ExecutionError) as exc:
-        decide(full_frame_fits_estimate=fits)
-    assert exc.value.code == "fk_full_frame_oom_risk_rejected"
-
-
-@pytest.mark.parametrize("fits", [False, None])
-def test_probe_recovery_routes_full_frame_never_out_of_core(fits: bool | None) -> None:
-    assert decide(full_frame_fits_estimate=fits, probe_recovers_full_frame=True) == (
-        "full_frame",
-        "probe_recovered_full_frame",
-    )
-    # An inconclusive probe is not a recovery.
-    with pytest.raises(ExecutionError):
-        decide(full_frame_fits_estimate=fits, probe_recovers_full_frame=False)
-
-
-def test_probe_flag_off_ignores_a_recovery_signal() -> None:
-    with pytest.raises(ExecutionError):
-        decide(
-            full_frame_fits_estimate=False, probe_recovers_full_frame=True, use_probe_routing=False
-        )
-
-
-def test_unsafe_validator_job_stays_full_frame_when_it_fits() -> None:
-    assert decide(validators_ooc_safe=False) == ("full_frame", "byte_estimate_full_frame_fits")
-
-
-def test_unsafe_validator_job_that_is_too_big_is_still_rejected() -> None:
-    with pytest.raises(ExecutionError) as exc:
-        decide(validators_ooc_safe=False, full_frame_fits_estimate=False)
-    assert exc.value.code == "fk_full_frame_oom_risk_rejected"
-
-
-def test_the_signal_without_validators_changes_nothing() -> None:
-    # No validators: the plain pure-mask job, whatever the stale signal says.
-    assert decide(validators=[]) == decide(validators=[], validators_ooc_safe=False)
-    with pytest.raises(ExecutionError):
-        decide(
-            validators=[],
-            validators_ooc_safe=True,
-            has_mask_table=True,
-            fidelity_report=True,
-            full_frame_fits_estimate=False,
-        )
-
-
-@pytest.mark.parametrize(
-    ("extra", "rejects_when_too_big"),
-    [
-        ({"out_of_core_compatible": False}, True),  # SEQ-eligible but not OOC-compatible
-        ({"fk_ooc_dtype_hazard": True}, True),
-        ({"graph": _cyclic()}, True),
-        ({"fidelity_report": True}, True),
-        ({"post_validation": True}, True),
-        ({"resolved_substrate": "polars"}, True),
-        ({"vault_writer": object()}, True),
-        ({"has_generate_table": True}, False),  # outside the byte-estimate scope entirely
-        ({"has_mask_table": False}, False),
-    ],
-    ids=[
-        "ooc-incompatible",
-        "fk-dtype-hazard",
-        "cyclic",
-        "fidelity",
-        "post-validation",
-        "substrate",
-        "vault",
-        "generate",
-        "no-mask-table",
-    ],
-)
-def test_other_disqualifiers_still_beat_the_validator_admission(
-    extra: dict[str, Any], rejects_when_too_big: bool
-) -> None:
-    # Never out-of-core and never sequential (it has no validator hook): fit -> full-frame.
-    assert decide(**extra)[0] == "full_frame"
-    if rejects_when_too_big:
-        with pytest.raises(ExecutionError):
-            decide(full_frame_fits_estimate=False, **extra)
-
-
-def test_sequential_never_admits_validators() -> None:
-    # Neither a fitting nor a too-big validator job may land on the sequential route.
-    for fits in (True, False, None):
-        try:
-            route = decide(validators_ooc_safe=True, full_frame_fits_estimate=fits)[0]
-        except ExecutionError:
-            continue
-        assert route != "sequential"
-
-
-def test_rollback_flag_off_restores_the_old_validator_routing() -> None:
-    assert decide(use_byte_estimate_routing=False) == ("full_frame", "validators_present")
-    with pytest.raises(ExecutionError):
-        decide(use_byte_estimate_routing=False, largest_table_rows=10**9)
-
-
-@pytest.mark.parametrize("explicit", ["sequential", "out_of_core"])
-def test_explicit_modes_still_refuse_a_validator_job(explicit: str) -> None:
-    with pytest.raises(ConfigError):
-        decide(execution_mode=explicit)
-
-
-# --- admission: the validator allowlist and the column allowlist ------------------------
-
-
-def _seed(strategy: str, cfg: dict[str, Any] | None = None) -> ColumnSeed:
-    return ColumnSeed(
-        namespace="n",
-        strategy=strategy,
-        provider=strategy,
-        backend_type="faker",
-        backend_version="v",
-        cardinality_mode="reuse",
-        deterministic=True,
-        provider_config=tuple((cfg or {}).items()),
-        coherent_with=(),
-    )
-
-
-def _plan(seeds: dict[str, ColumnSeed], tables: tuple[str, ...] = ("child",)) -> Any:
-    return SimpleNamespace(
-        seed_envelope=SeedEnvelope(
-            job_seed=b"\x11" * 8,
-            per_table=tuple(
-                (t, TableSeed(per_column=tuple(seeds.items()), per_group=())) for t in tables
-            ),
-        )
-    )
-
-
-_NO_EDGES = RelationshipGraph(edges=(), ordering=())
-
-
-def _cfg(name: str = "luhn", table: str = "child", *cols: str, **extra: Any) -> dict[str, Any]:
-    entry: dict[str, Any] = {"name": name, "columns": {table: list(cols or ("c",))}}
-    if name == "regex_match":
-        entry["params"] = {"pattern": "x"}
-    if name == "column_in_set":
-        entry["params"] = {"allowed_values": ["a"]}
-    return {"validators": [entry], **extra}
-
-
-def _admit(
-    seed: ColumnSeed,
-    arrow_type: pa.DataType | None = None,
-    *,
-    name: str = "luhn",
-    graph: Any = _NO_EDGES,
-    **extra: Any,
-) -> bool:
-    schemas = {"child": pa.schema([("c", arrow_type or pa.string())])}
-    return admitted_validators(_cfg(name, **extra), graph, _plan({"c": seed}), schemas) is not None
-
-
-@pytest.mark.parametrize("name", ["luhn", "npi", "iban", "vin", "regex_match", "column_in_set"])
-def test_each_per_cell_validator_is_admitted(name: str) -> None:
-    assert _admit(_seed("passthrough"), name=name)
-
-
-@pytest.mark.parametrize(
-    "name",
-    [
-        "fk_intact",
-        "no_orphan_children",
-        "leak_check",
-        "reconciliation_holds",
-        "parent_window_respected",
-        "not_a_validator",
-        "",
-    ],
-)
-def test_cross_row_deferred_and_unknown_validators_decline(name: str) -> None:
-    assert not _admit(_seed("passthrough"), name=name)
-
-
-def test_a_mixed_job_declines_as_a_whole() -> None:
-    cfg = _cfg("luhn")
-    cfg["validators"].append({"name": "fk_intact"})
-    schemas = {"child": pa.schema([("c", pa.string())])}
-    assert admitted_validators(cfg, _NO_EDGES, _plan({"c": _seed("passthrough")}), schemas) is None
-    assert not validators_ooc_safe(cfg, _plan({"c": _seed("passthrough")}), _NO_EDGES, {})
-
-
-@pytest.mark.parametrize("entries", [None, [], "luhn", [None], ["luhn"], [{"columns": {}}]])
-def test_malformed_or_absent_validator_blocks_decline(entries: Any) -> None:
-    schemas = {"child": pa.schema([("c", pa.string())])}
-    cfg = {"validators": entries}
-    assert admitted_validators(cfg, _NO_EDGES, _plan({"c": _seed("passthrough")}), schemas) is None
-
-
-@pytest.mark.parametrize("columns", ["c", ["c"], {"child": "c"}, {"child": [1]}, {1: ["c"]}])
-def test_malformed_columns_map_declines(columns: Any) -> None:
-    cfg = {"validators": [{"name": "luhn", "columns": columns}]}
-    schemas = {"child": pa.schema([("c", pa.string())])}
-    assert admitted_validators(cfg, _NO_EDGES, _plan({"c": _seed("passthrough")}), schemas) is None
-
-
-@pytest.mark.parametrize(
-    "seed",
-    [
-        _seed("truncate", {"length": 3}),
-        _seed("redact", {"redact_with": "XXX"}),
-        _seed("redact"),
-        _seed("passthrough"),
-    ],
-    ids=["truncate", "redact", "redact-default", "passthrough"],
-)
-@pytest.mark.parametrize("arrow_type", [pa.string(), pa.large_string()])
-def test_route_stable_string_columns_are_admitted(
-    seed: ColumnSeed, arrow_type: pa.DataType
-) -> None:
-    assert _admit(seed, arrow_type)
-
-
-@pytest.mark.parametrize(
-    "seed",
-    [
-        _seed("hash"),
-        _seed("categorical", {"categories": ["a", "b"]}),
-        _seed("bucket_perturb"),
-        _seed("text_redact"),
-        _seed("text_mask"),
-        _seed("code_set"),
-        _seed("fpe"),
-        _seed("faker"),
-        _seed("date_shift"),
-    ],
-    ids=[
-        "hash",
-        "categorical",
-        "bucket_perturb",
-        "text_redact",
-        "text_mask",
-        "code_set",
-        "fpe",
-        "faker",
-        "date_shift",
-    ],
-)
-def test_hash_categorical_and_every_other_strategy_decline(seed: ColumnSeed) -> None:
-    # hash/categorical differ natively from the Python oracle under Unicode normalisation, and
-    # for categorical that changes WHICH category is selected, so even an ASCII output can differ.
-    assert not _admit(seed)
-
-
-@pytest.mark.parametrize("replacement", [7, 7.0, None, True])
-def test_numeric_resolved_output_declines(replacement: Any) -> None:
-    assert not _admit(_seed("redact", {"redact_with": replacement}))
-
-
-@pytest.mark.parametrize(
-    "arrow_type",
-    [
-        pa.int64(),
-        pa.float64(),
-        pa.bool_(),
-        pa.date32(),
-        pa.timestamp("us"),
-        pa.decimal128(10, 2),
-        pa.dictionary(pa.int8(), pa.string()),
-        pa.string_view(),
-    ],
-)
-@pytest.mark.parametrize("strategy", ["truncate", "redact", "passthrough"])
-def test_non_string_source_declines(strategy: str, arrow_type: pa.DataType) -> None:
-    assert not _admit(
-        _seed(strategy, {"length": 3} if strategy == "truncate" else None), arrow_type
-    )
-
-
-def test_binary_source_is_admitted_only_when_the_output_is_a_string() -> None:
-    assert _admit(_seed("redact"), pa.binary())
-    assert not _admit(_seed("passthrough"), pa.binary())  # output stays binary
-
-
-def test_a_validated_column_without_a_seed_declines() -> None:
-    schemas = {"child": pa.schema([("c", pa.string())])}
-    assert admitted_validators(_cfg(), _NO_EDGES, _plan({}), schemas) is None
-
-
-def test_absent_table_or_column_is_a_noop_the_oracle_skips() -> None:
-    plan = _plan({"c": _seed("passthrough")})
-    assert admitted_validators(_cfg(), _NO_EDGES, plan, {}) is not None
-    schemas = {"child": pa.schema([("other", pa.string())])}
-    assert admitted_validators(_cfg(), _NO_EDGES, plan, schemas) is not None
-
-
-def test_a_job_without_validators_is_not_admitted() -> None:
-    schemas = {"child": pa.schema([("c", pa.string())])}
-    plan = _plan({"c": _seed("passthrough")})
-    assert admitted_validators({}, _NO_EDGES, plan, schemas) is None
-    assert admitted_validators({"validators": []}, _NO_EDGES, plan, schemas) is None
-    assert admitted_validators(None, _NO_EDGES, plan, schemas) is None
-
-
-# --- incoming child-key columns (single, composite, overlap, multi-parent, self-ref) ------
-
-
-def _edge(pt: str, pc: tuple[str, ...], ct: str, cc: tuple[str, ...]) -> RelationshipEdge:
-    return RelationshipEdge(pt, pc, ct, cc, "ns", OrphanPolicy.PRESERVE)
-
-
-def _key_admit(validated: str, edges: tuple[RelationshipEdge, ...], table: str = "child") -> bool:
-    tabs = ("parent", "child", "mid", "p2")
-    cols = {c: _seed("passthrough") for c in ("a", "b", "k")}
-    schemas = {t: pa.schema([(c, pa.string()) for c in ("a", "b", "k", "id")]) for t in tabs}
-    cfg = {"validators": [{"name": "luhn", "columns": {table: [validated]}}]}
-    graph = RelationshipGraph(edges=edges, ordering=())
-    return admitted_validators(cfg, graph, _plan(cols, tabs), schemas) is not None
-
-
-def test_single_child_key_declines_and_the_parent_key_is_admitted() -> None:
-    edges = (_edge("parent", ("a",), "child", ("b",)),)
-    assert not _key_admit("b", edges, "child")
-    assert _key_admit("a", edges, "parent")  # parent keys are final at the mask step
-    assert _key_admit("k", edges, "child")
-
-
-def test_every_component_of_a_composite_child_key_declines() -> None:
-    edges = (_edge("parent", ("a", "b"), "child", ("a", "b")),)
-    assert not _key_admit("a", edges, "child")
-    assert not _key_admit("b", edges, "child")
-    assert _key_admit("k", edges, "child")
-
-
-def test_a_parent_key_that_is_also_a_child_key_declines() -> None:
-    edges = (_edge("parent", ("a",), "mid", ("a",)), _edge("mid", ("a",), "child", ("b",)))
-    assert not _key_admit("a", edges, "mid")
-
-
-def test_a_child_key_of_any_of_several_parents_declines() -> None:
-    edges = (_edge("parent", ("a",), "child", ("a",)), _edge("p2", ("id",), "child", ("b",)))
-    assert not _key_admit("a", edges, "child")
-    assert not _key_admit("b", edges, "child")
-    assert _key_admit("k", edges, "child")
-
-
-def test_a_self_referencing_child_key_declines() -> None:
-    edges = (_edge("child", ("a",), "child", ("b",)),)
-    assert not _key_admit("b", edges, "child")
-    assert _key_admit("a", edges, "child")
-
-
-def test_a_child_key_declines_even_when_absent_from_the_source() -> None:
-    edges = (_edge("parent", ("a",), "child", ("b",)),)
-    schemas = {"child": pa.schema([("k", pa.string())])}
-    cfg = {"validators": [{"name": "luhn", "columns": {"child": ["b"]}}]}
-    graph = RelationshipGraph(edges=edges, ordering=())
-    assert admitted_validators(cfg, graph, _plan({"k": _seed("passthrough")}), schemas) is None
-
-
-# --- quarantine coupling ---------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    ("quarantine", "admitted"),
-    [
-        ({"enabled": True, "triggers": ["validation_fail"]}, False),
-        ({"enabled": True, "triggers": ["row_error", "validation_fail"]}, False),
-        ({"enabled": True, "triggers": ["row_error"]}, True),
-        ({"enabled": True, "triggers": []}, True),
-        ({"enabled": False, "triggers": ["validation_fail"]}, True),
-        ({}, True),
-    ],
-)
-def test_quarantine_coupled_jobs_decline(quarantine: dict[str, Any], admitted: bool) -> None:
-    schemas = {"child": pa.schema([("c", pa.string())])}
-    plan = _plan({"c": _seed("passthrough")})
-    cfg = _cfg(quarantine=quarantine)
-    assert (admitted_validators(cfg, _NO_EDGES, plan, schemas) is not None) is admitted
-
-
-# --- end to end: the real pipeline picks the route -------------------------------------
-
-
 def test_admitted_job_runs_out_of_core_end_to_end(tmp_path: Path) -> None:
     cfg, tables = standard(
         tmp_path,
@@ -767,143 +341,6 @@ def test_admitted_job_runs_out_of_core_end_to_end(tmp_path: Path) -> None:
     result = run(cfg, tables)
     assert mode(result) == _OOC
     assert result.quality_metrics["validation"]["validators"]["passed"] is True
-
-
-def _declined_cases(tmp: Path) -> dict[str, tuple[dict[str, Any], dict[str, pa.Table]]]:
-    ok = _v(
-        "column_in_set", {"child": ["memo"]}, allowed_values=["m0", "m1", "m2", "m3", "m4", "m5"]
-    )
-    out: dict[str, tuple[dict[str, Any], dict[str, pa.Table]]] = {}
-
-    def build(
-        name: str, validators: list[dict[str, Any]], mutate: Any = None, **extra: Any
-    ) -> None:
-        sub = tmp / name
-        sub.mkdir()
-        tables, columns = _tables(), _columns()
-        if mutate is not None:
-            mutate(tables, columns)
-        out[name] = (job(sub, tables, columns, validators, **extra), tables)
-
-    build("fk-intact", [{"name": "fk_intact"}])
-    build("no-orphan-children", [{"name": "no_orphan_children"}])
-    build("mixed", [ok, {"name": "fk_intact"}])
-    build(
-        "hash-validated",
-        [_v("regex_match", {"parent": ["code"]}, pattern=".*")],
-        lambda t, c: c["parent"].__setitem__(5, _h("code", "code_ns")),
-    )
-    build(
-        "categorical-validated",
-        [_v("column_in_set", {"parent": ["code"]}, allowed_values=["a", "b"])],
-        lambda t, c: c["parent"].__setitem__(5, _cat("code", "code_ns", ["a", "b"])),
-    )
-    build(
-        "numeric-redact",
-        [_v("regex_match", {"parent": ["region"]}, pattern=".*")],
-        lambda t, c: c["parent"].__setitem__(6, _redact("region", "region_ns", 7)),
-    )
-    build(
-        "quarantine",
-        [ok],
-        quarantine={
-            "enabled": True,
-            "triggers": ["validation_fail"],
-            "output_path": str(tmp / "q.parquet"),
-        },
-    )
-
-    def child_key(t: dict[str, pa.Table], c: dict[str, list[dict[str, Any]]]) -> None:
-        c["parent"][0] = _pass("id", "ns")
-        c["child"][1] = _pass("parent_id", "ns")
-
-    build("child-key", [_v("regex_match", {"child": ["parent_id"]}, pattern=".*")], child_key)
-
-    def int_source(t: dict[str, pa.Table], c: dict[str, list[dict[str, Any]]]) -> None:
-        t["parent"] = t["parent"].set_column(
-            t["parent"].schema.get_field_index("region"), "region", pa.array(range(N), pa.int64())
-        )
-        c["parent"][6] = _pass("region", "region_ns")
-
-    build("int-source", [_v("regex_match", {"parent": ["region"]}, pattern=".*")], int_source)
-
-    def float_source(t: dict[str, pa.Table], c: dict[str, list[dict[str, Any]]]) -> None:
-        vals = [float("nan") if i % 5 == 0 else float(i) for i in range(N)]
-        t["parent"] = t["parent"].set_column(
-            t["parent"].schema.get_field_index("region"), "region", pa.array(vals, pa.float64())
-        )
-        c["parent"][6] = _pass("region", "region_ns")
-
-    build(
-        "nan-float-source", [_v("regex_match", {"parent": ["region"]}, pattern=".*")], float_source
-    )
-
-    def nullable_int(t: dict[str, pa.Table], c: dict[str, list[dict[str, Any]]]) -> None:
-        vals = [None if i % 4 == 0 else i for i in range(N)]
-        t["parent"] = t["parent"].set_column(
-            t["parent"].schema.get_field_index("region"), "region", pa.array(vals, pa.int64())
-        )
-        c["parent"][6] = _pass("region", "region_ns")
-
-    build(
-        "nullable-int-source",
-        [_v("regex_match", {"parent": ["region"]}, pattern=".*")],
-        nullable_int,
-    )
-    return out
-
-
-_DECLINED = [
-    "fk-intact",
-    "no-orphan-children",
-    "mixed",
-    "hash-validated",
-    "categorical-validated",
-    "numeric-redact",
-    "quarantine",
-    "child-key",
-    "int-source",
-    "nan-float-source",
-    "nullable-int-source",
-]
-
-
-@pytest.mark.parametrize("case", _DECLINED)
-def test_declined_jobs_stay_full_frame_and_keep_the_oracle_report(
-    case: str, tmp_path: Path
-) -> None:
-    cfg, tables = _declined_cases(tmp_path)[case]
-    got = outcome(cfg, tables)
-    assert _WITNESS.calls == 0, f"{case} entered the out-of-core runner"
-    assert got == outcome(cfg, tables, full=True)
-
-
-def test_a_declined_job_that_fails_validation_fails_in_the_full_frame_finalize(
-    tmp_path: Path,
-) -> None:
-    cfg, tables = _declined_cases(tmp_path)["hash-validated"]
-    cfg["validators"] = [_v("regex_match", {"parent": ["code"]}, pattern="^zz$")]
-    with pytest.raises(ValidatorFailedError):
-        run(cfg, tables)
-    assert _WITNESS.calls == 0
-
-
-def test_a_too_big_validator_job_rejects(tmp_path: Path) -> None:
-    budget = 64 * 1024 * 1024  # 64 MB floor; 200k rows is over it, so full-frame does not fit.
-    rows = 200_000
-    ids = [f"p{i}" for i in range(rows)]
-    tables = {
-        "parent": pa.table({"id": pa.array(ids), "v": pa.array([f"v{i}" for i in range(rows)])}),
-        "child": pa.table({"parent_id": pa.array(ids)}),
-    }
-    columns = {
-        "parent": [_h("id", "ns"), _pass("v", "vn")],
-        "child": [_h("parent_id", "ns")],
-    }
-    cfg = job(tmp_path, tables, columns, [_v("regex_match", {"parent": ["v"]}, pattern="v.*")])
-    with pytest.raises(ExecutionError) as exc:
-        run(cfg, tables, out_of_core_budget_bytes=budget)
-    assert exc.value.code == "fk_full_frame_oom_risk_rejected"
 
 
 def test_the_rollback_flag_runs_an_admitted_job_full_frame(tmp_path: Path) -> None:
@@ -978,15 +415,19 @@ def test_failures_spanning_batches_merge_to_whole_table_positions(
 def test_duplicate_entries_with_different_parameters_stay_separate(tmp_path: Path) -> None:
     vs = [
         _v("regex_match", {"parent": ["code"]}, pattern="^[a-z]+$"),
-        _v("regex_match", {"parent": ["code"]}, pattern="^ab.$"),
+        _v("regex_match", {"parent": ["code"]}, pattern="^zz$"),
         _v("regex_match", {"parent": ["code"]}, pattern="^[a-z]+$"),
     ]
     cfg, tables = standard(tmp_path, vs)
     kind, report = _assert_parity(cfg, tables)
     assert [f.validator for f in report.findings] == ["regex_match"] * 3
     assert report.validators_run == ("regex_match",)  # names dedup, findings do not
-    assert report.findings[0].failing_row_indices == report.findings[2].failing_row_indices
-    assert "'^ab.$'" in report.findings[1].detail and "'^ab.$'" not in report.findings[0].detail
+    first, middle, last = (f.failing_row_indices for f in report.findings)
+    assert first == last
+    # A finding never quotes its pattern (value-free), so the middle entry proves it used its own
+    # pattern by failing different rows: `^zz$` matches nothing, the others fail only a few.
+    assert middle != first and len(middle) > len(first)
+    assert all("^zz$" not in f.detail and "[a-z]" not in f.detail for f in report.findings)
 
 
 def test_a_repeated_column_in_one_entry_is_two_findings(tmp_path: Path) -> None:
@@ -1264,18 +705,38 @@ def test_a_passing_validated_run_still_commits_exactly_once(
     assert sorted(p.stem for p in (tmp_path / "sink_out").glob("*.parquet")) == ["child", "parent"]
 
 
-def test_a_direct_caller_with_an_unadmitted_validator_fails_closed(tmp_path: Path) -> None:
-    # `run_fk_out_of_core` is public: silently skipping a validator would report success for
-    # checks that never ran.
-    cfg, _ = standard(tmp_path, [{"name": "fk_intact"}])
-    plan = _plan({"c": _seed("passthrough")})
-    with pytest.raises(ExecutionError) as exc:
-        _validate_batch.build_validator_collector(cfg, plan, _NO_EDGES, {})
-    assert exc.value.code == "out_of_core_validators_not_admitted"
-    assert _validate_batch.build_validator_collector(None, plan, _NO_EDGES, {}) is None
-    assert (
-        _validate_batch.build_validator_collector({"validators": []}, plan, _NO_EDGES, {}) is None
-    )
+def test_a_no_sink_run_feeds_each_output_table_to_the_session_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The route returns resident tables, so the resident completion feeds each one exactly once;
+    # a paired check was fed by `observe_pair` at the join and is not fed again.
+    fed: dict[str, int] = {}
+    paired: list[str] = []
+    real_observe, real_pair = ValidationSession.observe, ValidationSession.observe_pair
+
+    def observe(self: ValidationSession, table: str, output: Any, source: Any = None) -> None:
+        fed[table] = fed.get(table, 0) + 1
+        real_observe(self, table, output, source)
+
+    def observe_pair(self: ValidationSession, table: str, source: Any, output: Any) -> None:
+        paired.append(table)
+        real_pair(self, table, source, output)
+
+    monkeypatch.setattr(ValidationSession, "observe", observe)
+    monkeypatch.setattr(ValidationSession, "observe_pair", observe_pair)
+    vs = [
+        _v("column_in_set", {"child": ["memo"]}, allowed_values=[f"m{i}" for i in range(6)]),
+        _v("leak_check", {"parent": ["code"]}, min_rows=5),
+    ]
+    columns = _columns()
+    columns["parent"][5] = _trunc("code", "code_ns", length=100)
+    tables = _tables()
+    cfg = job(tmp_path, tables, columns, vs)
+    got = outcome(cfg, tables)
+    assert _WITNESS.calls == 1
+    assert fed == {"parent": 1, "child": 1}
+    assert set(paired) == {"parent"}
+    assert got == outcome(cfg, tables, full=True)
 
 
 # ---------------------------------------------------------------------------
@@ -1347,75 +808,6 @@ def test_validated_output_equals_the_oracle_values_it_was_checked_on(tmp_path: P
 
 
 # ---------------------------------------------------------------------------
-# T6: bounded working memory (narrow, honest)
-# ---------------------------------------------------------------------------
-
-
-def test_validation_is_evaluated_per_batch_never_over_a_whole_column(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    small_batches(monkeypatch, 7)
-    seen: list[tuple[str, int]] = []
-    for name, fn in list(_registry._REGISTRY.items()):
-
-        def spy(outputs: Any, entry: Any, config: Any, *, _fn: Any = fn, **kw: Any) -> Any:
-            for table, data in outputs.items():
-                seen.append((table, data.num_rows))
-            return _fn(outputs, entry, config, **kw)
-
-        monkeypatch.setitem(_registry._REGISTRY, name, spy)
-    cfg, tables = standard(tmp_path)
-    with pytest.raises(ValidatorFailedError):
-        run(cfg, tables)
-    assert seen and max(rows for _, rows in seen) <= 7  # never a whole 30-row column
-    per_table = {t: sum(r for tab, r in seen if tab == t) for t in ("parent", "child")}
-    # parent: 5 occurrences x 30 rows; child: 1 occurrence x 30 rows (each exactly once).
-    assert per_table == {"parent": 5 * N, "child": N}
-    assert len([1 for t, _ in seen if t == "child"]) == math.ceil(N / 7)
-
-
-def test_the_validate_module_never_materialises_a_full_column() -> None:
-    source = inspect.getsource(_validate_batch)
-    assert "to_pylist" not in source and "to_pandas" not in source and "concat_tables" not in source
-
-
-def test_findings_are_retained_as_compact_index_arrays(tmp_path: Path) -> None:
-    from array import array
-
-    cfg, tables = standard(tmp_path)
-    collector = _validate_batch.build_validator_collector(
-        cfg, _plan_from_cfg(cfg), _graph(), {t: _Src(tab) for t, tab in tables.items()}
-    )
-    assert collector is not None
-    batch = tables["parent"].to_batches()[0]
-    collector.add_batch("parent", batch)
-    assert collector._failing and all(isinstance(v, array) for v in collector._failing.values())
-
-
-class _Src:
-    def __init__(self, table: pa.Table) -> None:
-        self.schema = table.schema
-
-
-def _plan_from_cfg(cfg: dict[str, Any]) -> Any:
-    seeds: dict[str, dict[str, ColumnSeed]] = {}
-    for tdef in cfg["tables"]:
-        for col in tdef["columns"]:
-            strategy = col["strategy"]
-            seeds.setdefault(tdef["name"], {})[col["name"]] = _seed(
-                strategy, col.get("provider_config")
-            )
-    return SimpleNamespace(
-        seed_envelope=SeedEnvelope(
-            job_seed=b"\x11" * 8,
-            per_table=tuple(
-                (t, TableSeed(per_column=tuple(c.items()), per_group=())) for t, c in seeds.items()
-            ),
-        )
-    )
-
-
-# ---------------------------------------------------------------------------
 # T7: verdict parity under OOC type/normalisation divergence
 # ---------------------------------------------------------------------------
 
@@ -1436,13 +828,20 @@ def test_an_admitted_string_job_has_identical_verdicts_on_both_routes(tmp_path: 
     _assert_parity(cfg, tables)
 
 
-def test_normalisation_sensitive_hash_and_categorical_outputs_decline(tmp_path: Path) -> None:
+def test_a_normalisation_sensitive_column_is_judged_on_the_bytes_the_route_published(
+    tmp_path: Path,
+) -> None:
+    from decoy_engine.validators import validate
+
     sensitive = "a̖ࢗ"
     for strategy in (_h("code", "code_ns"), _cat("code", "code_ns", [sensitive, "x"])):
         sub = tmp_path / strategy["strategy"]
         sub.mkdir()
         tables, columns = _tables(), _columns()
         columns["parent"][5] = strategy
-        cfg = job(sub, tables, columns, [_v("regex_match", {"parent": ["code"]}, pattern=".*")])
-        assert mode(run(cfg, tables)) == ("full_frame", "byte_estimate_full_frame_fits")
-        assert outcome(cfg, tables) == outcome(cfg, tables, full=True)
+        vs = [_v("regex_match", {"parent": ["code"]}, pattern=".*")]
+        cfg = job(sub, tables, columns, vs)
+        result = run(cfg, tables)
+        assert mode(result)[0] == "out_of_core"
+        reported = result.quality_metrics["validation"]["validators"]
+        assert reported["passed"] is validate(result.outputs, cfg).passed

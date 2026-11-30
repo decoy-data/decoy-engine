@@ -35,6 +35,7 @@ from decoy_engine.execution.out_of_core._faker_native import decline_reason
 from decoy_engine.execution.out_of_core._faker_pool import OocFakerPoolContext
 from decoy_engine.execution.out_of_core._hash_run import OocHashRun, fk_child_skip_columns
 from decoy_engine.generation.pool._runtime_pool_size import DEFAULT_POOL_SIZE
+from decoy_engine.generation.pool._value_pool import BUILD_HELD_BYTES_PER_VALUE
 from decoy_engine.providers_v2 import get_default_registry
 from tests.native._chunked_entry_support import NEEDS_COMPANION
 from tests.parity._faker_seq_data import faker_seed, positional_seed
@@ -182,7 +183,7 @@ _SEED_SHAPES: dict[str, Callable[[int | None], Any]] = {
     "positional_no_namespace": lambda size: positional_seed(None, pool_size=size),
     "deterministic_no_namespace": lambda size: faker_seed(None, pool_size=size),
     "unique": lambda size: faker_seed(mode="unique", pool_size=size),
-    "outside_allowlist": lambda size: faker_seed(provider="person_email", pool_size=size),
+    "outside_allowlist": lambda size: faker_seed(provider="person_dob", pool_size=size),
 }
 
 
@@ -214,7 +215,7 @@ def test_f2_the_seed_level_admission_points_ignore_the_pool_size(shape: str) -> 
         {"deterministic": True, "namespace": "ns"},
         {"deterministic": True},
         {"deterministic": True, "namespace": "ns", "cardinality_mode": "unique"},
-        {"deterministic": False, "provider": "person_email"},
+        {"deterministic": False, "provider": "person_dob"},
     ],
     ids=["nondet", "nondet_ns", "det_ns", "det_no_ns", "unique", "nondet_outside_allowlist"],
 )
@@ -262,7 +263,7 @@ def test_f2_the_unified_binding_ignores_the_pool_size(tmp_path: Path, determinis
 def test_f3_a_non_allowlisted_deterministic_provider_runs_the_chunked_oracle_leg(
     tmp_path: Path,
 ) -> None:
-    shape = {"provider": "person_email", "deterministic": True, "namespace": "ns_fdp"}
+    shape = {"provider": "person_dob", "deterministic": True, "namespace": "ns_fdp"}
     cfg, src = _job(tmp_path, [_column(**shape)], _source(120_000))
     got = _run(cfg, src)
     assert got.quality_metrics["auto_chunk"]["mode"] == "chunked"
@@ -465,18 +466,25 @@ def _three_pools() -> list[dict[str, Any]]:
     ]
 
 
-def _stub_registry() -> Any:
-    """`person_first_name` rebound to long values: each pool measures about 41.6 MB, so three
-    distinct ones exceed a 100 MiB budget while two fit."""
-    from tests.physical.test_unified_slice_faker import CountingAdapter, rebound_registry
-
-    return rebound_registry(CountingAdapter(lambda i: f"{i:06d}" + "x" * 4090))
+# Past this many values a stock string pool's construction floor alone exceeds the budget.
+_OVER_BUDGET_POOL_SIZE = _BUDGET // BUILD_HELD_BYTES_PER_VALUE + 1
 
 
-def _three_stub_pools() -> list[dict[str, Any]]:
+def _over_budget_pools() -> list[dict[str, Any]]:
+    """Two default pools that fit and a third whose declared size cannot fit.
+
+    Stock providers only: out-of-core declines a rebound pool adapter (no string guarantee), so
+    a job that reaches the pool budget has to use the stock bindings."""
     return [
-        _column(FIRST, name=name, deterministic=True, namespace=ns)
-        for name, ns in (("f1", "ns_a"), ("f2", "ns_b"), ("f3", "ns_c"))
+        _column(FIRST, name="f1", deterministic=True, namespace="ns_a"),
+        _column(LAST, name="f2", deterministic=True, namespace="ns_b"),
+        _column(
+            FIRST,
+            name="f3",
+            deterministic=True,
+            namespace="ns_c",
+            pool_size=_OVER_BUDGET_POOL_SIZE,
+        ),
     ]
 
 
@@ -494,19 +502,22 @@ def test_f6b_an_over_budget_job_fails_before_scratch_with_a_value_free_message(
         return real_fresh(*a, **k)
 
     monkeypatch.setattr(_runner.ScratchArena, "fresh", spy)
-    cfg, src = _fk_job(tmp_path, _three_stub_pools())
+    cfg, src = _fk_job(tmp_path, _over_budget_pools())
     with pytest.raises(ExecutionError) as info:
-        _run(
-            cfg,
-            src,
-            execution_mode="out_of_core",
-            out_of_core_budget_bytes=_BUDGET,
-            registry=_stub_registry(),
-        )
+        _run(cfg, src, execution_mode="out_of_core", out_of_core_budget_bytes=_BUDGET)
     assert info.value.code == "out_of_core_faker_pool_budget_exceeded"
     assert arenas == []
     message = str(info.value)
-    for fragment in (FIRST, LAST, str(DEFAULT), str(_BUDGET), "ns_a", "ns_b", "ns_c"):
+    for fragment in (
+        FIRST,
+        LAST,
+        str(DEFAULT),
+        str(_BUDGET),
+        str(_OVER_BUDGET_POOL_SIZE),
+        "ns_a",
+        "ns_b",
+        "ns_c",
+    ):
         assert fragment not in message
     assert not list(tmp_path.glob("*.out.parquet"))
 

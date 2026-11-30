@@ -50,6 +50,7 @@ from decoy_engine.execution.physical._plan import (
 from decoy_engine.execution.physical._shadow_bindings import execution_binding_for_slice_node
 from decoy_engine.execution.physical._types import DriverId
 from decoy_engine.execution.pipeline import require_resident_fit
+from decoy_engine.validators import judging_config
 
 if TYPE_CHECKING:
     from decoy_engine.execution._planner import ExecutionPlan
@@ -90,7 +91,6 @@ def layer1_route(inputs: PhysicalPlanInputs) -> tuple[str, str]:
         inputs.profile,
         has_generate_table=inputs.has_generate_table,
         has_mask_table=inputs.has_mask_table,
-        validators=list(inputs.validators),
         fidelity_report=inputs.fidelity_report,
         vault_writer=vault_writer_sentinel,
         post_scan_resident=_post_scan_resident(inputs),
@@ -173,7 +173,6 @@ def out_of_core_not_ready_reason(inputs: PhysicalPlanInputs) -> str:
     eligible, eligibility_reason = _sequential_eligible(
         inputs.profile,
         has_generate_table=inputs.has_generate_table,
-        validators=list(inputs.validators),
         fidelity_report=inputs.fidelity_report,
         vault_writer=vault_writer_sentinel,
         resolved_substrate=inputs.resolved_substrate,
@@ -436,6 +435,7 @@ def compile_physical_plan(inputs: PhysicalPlanInputs) -> PhysicalPlan:
         plan_hash=inputs.plan_hash(),
         synthesis=synthesis,
         tables=tuple(tables),
+        validation_config=judging_config(inputs.config),
     )
 
 
@@ -444,7 +444,4 @@ def _post_scan_resident(inputs: Any) -> Any:
     snapshot holds (the same call every runtime and estimator site makes)."""
     from decoy_engine.execution.physical._inputs import thaw_config
 
-    try:
-        return post_scan_resident_for(thaw_config(inputs.config))
-    except Exception:
-        return None
+    return post_scan_resident_for(thaw_config(inputs.config)) or inputs.sink_resident

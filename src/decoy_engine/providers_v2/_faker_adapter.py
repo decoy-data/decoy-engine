@@ -29,10 +29,16 @@ import faker as faker_module
 
 from decoy_engine import reasons
 from decoy_engine.providers_v2._adapter import (
+    BackendAdapter,
     CapabilityMatrix,
     ProviderSpec,
 )
 from decoy_engine.providers_v2._errors import AdapterError, ProviderError
+from decoy_engine.providers_v2._faker_draw_contracts import (
+    faker_draw_adapter_defaults,
+    faker_draw_method_view,
+)
+from decoy_engine.safe_output import safe_error_type
 
 # Semantic name -> Faker method name. Frozen; lookup table only.
 # Post-S6 (per spec §7): the 5 swap targets (synthetic_ssn / ein / npi /
@@ -40,7 +46,7 @@ from decoy_engine.providers_v2._errors import AdapterError, ProviderError
 # registry; FakerAdapter no longer routes them. The 3 remaining
 # synthetic identifiers (account_number, member_id, plan_id) stay
 # Faker-bound.
-_FAKER_METHOD_MAP: dict[str, str] = {
+_STATIC_METHOD_MAP: dict[str, str] = {
     # Identifiers (3 Faker-bound; 5 swapped to DecoyNative per S6)
     "synthetic_account_number": "bban",
     "synthetic_member_id": "numerify",
@@ -64,10 +70,9 @@ _FAKER_METHOD_MAP: dict[str, str] = {
     "address_full": "address",
     # Generic
     "lorem_text": "text",
-    "uuid": "uuid4",
-    "random_int_range": "random_int",
-    "random_choice": "random_element",
 }
+# The computed draws (uuid, random_int_range, random_choice) come from one contract.
+_FAKER_METHOD_MAP: dict[str, str] = {**_STATIC_METHOD_MAP, **faker_draw_method_view()}
 
 
 # Per-provider kwargs for Faker methods that need shape hints. Post-S6:
@@ -76,7 +81,7 @@ _FAKER_METHOD_MAP: dict[str, str] = {
 _FAKER_DEFAULT_KWARGS: dict[str, dict[str, Any]] = {
     "synthetic_member_id": {"text": "MBR########"},
     "synthetic_plan_id": {"text": "PLN######"},
-    "random_choice": {"elements": ("a", "b", "c")},
+    **{alias: dict(kwargs) for alias, kwargs in faker_draw_adapter_defaults().items()},
 }
 
 
@@ -162,7 +167,7 @@ class FakerAdapter:
             raise AdapterError(
                 code=reasons.provider.CAPABILITY_VIOLATION,
                 message=(
-                    f"FakerAdapter.generate({provider!r}) failed: {type(exc).__name__}: {exc}"
+                    f"FakerAdapter.generate({provider!r}) failed: {safe_error_type(exc).value}"
                 ),
             ) from exc
 
@@ -280,3 +285,30 @@ def _unregister_faker_provider_v2(name: str) -> None:
 def custom_provider_names() -> frozenset[str]:
     """Snapshot of the V2 custom-provider names; the one public reader of that process-global table."""
     return frozenset(_V2_CUSTOM_PROVIDERS.keys())
+
+
+def faker_callback_reachable(provider: str, adapter: BackendAdapter, locale: object) -> bool:
+    """True when drawing `provider` through the live `adapter` for `locale` can run a callback
+    registered with `register_faker_provider_v2`.
+
+    The one answer admission and dispatch share. Only a `FakerAdapter` consults the callback
+    table, so the walk follows each adapter's own locale resolution (`serving_adapter`: a Mimesis
+    adapter answers with its default locale and Faker fallback, a pool wrapper with the adapter it
+    wraps) until it reaches one. An empty or omitted `locale` is resolved by the adapter, not here.
+    The answer fails closed: an adapter that is not a `FakerAdapter` and does not say where it
+    draws, and a non-string locale, count as reachable. An adapter that draws the locale itself,
+    or refuses it for want of a fallback, reaches no callback."""
+    if provider not in _V2_CUSTOM_PROVIDERS:
+        return False
+    if locale is not None and not isinstance(locale, str):
+        return True
+    serving: Any = adapter
+    while not isinstance(serving, FakerAdapter):
+        resolve = getattr(serving, "serving_adapter", None)
+        if resolve is None:
+            return True
+        following = resolve(locale)
+        if following is None or following is serving:
+            return False
+        serving = following
+    return True

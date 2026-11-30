@@ -1,11 +1,8 @@
 """`LocalFileAccess`: today's ambient semantics, the no-policy CLI default.
 
-Paths are plain paths relative to the CWD, symlinks are followed, `display` is the path, and
-every open is lazy so a missing file fails inside the library call with the same text it always
-had. Output transactions use ordinary path calls (a stage directory in the target's parent, one
-`os.replace`), as the sinks did before the policy existed. This module (with `_local_chain.py`)
-is the one place ambient opens of caller or config paths are allowed. A durable directory
-publish fsyncs the stage tree, renames, then fsyncs each directory above it up to the mount.
+Paths are plain paths relative to the CWD, symlinks are followed, `display` is the path, and every
+open is lazy, so a missing file fails inside the library call. With `_local_chain.py` this is the
+one place ambient opens are allowed.
 """
 
 from __future__ import annotations
@@ -29,12 +26,16 @@ from typing import BinaryIO, Literal, TextIO
 from decoy_engine.fileaccess import _durable, _osflags
 from decoy_engine.fileaccess._component import validate_component, validate_publication_leaf
 from decoy_engine.fileaccess._errors import deny
+from decoy_engine.fileaccess._fdtree import remove_confirmed
 from decoy_engine.fileaccess._local_chain import (
     HeldStage,
     _ensure_dirs,
     _make_stage_dir,
+    _make_stage_dir_win,
     _open_dir,
     _publish_durable_dir,
+    anchored,
+    link_noclobber_beside,
 )
 from decoy_engine.fileaccess._output import (
     CREATES_PARENTS,
@@ -48,6 +49,7 @@ from decoy_engine.fileaccess._output import (
     create_private_child_at,
     make_stage_dir_at,
 )
+from decoy_engine.fileaccess._stage_claim import StageClaim, parent_identity_of
 from decoy_engine.fileaccess._stage_walk import PathStageWalk, StageLife
 from decoy_engine.fileaccess._types import (
     FileAccessUnavailable,
@@ -152,7 +154,7 @@ class LocalDirHandle:
         self.close()
 
 
-class _LocalStageDir(PathStageWalk):
+class _LocalStageDir(PathStageWalk, StageClaim):
     """Name-taking operations over one stage directory, by path."""
 
     strict = False
@@ -220,8 +222,7 @@ class _LocalStageDir(PathStageWalk):
 
 
 def _sync_dir(directory: Path) -> None:
-    """Best-effort fsync of a directory so a rename into it survives a crash. A directory that
-    cannot be opened, synced or closed is skipped: the rename has already published."""
+    """Best-effort fsync of a directory after a rename; any failure is skipped (already published)."""
     try:
         fd = os.open(directory, _osflags.RDONLY | _osflags.CLOEXEC)
     except OSError:
@@ -305,16 +306,13 @@ class LocalOutputTxn(_LocalStageDir):
             raise FileAccessUnavailable("the label does not fit this stage kind or mode")
         self._durable_dir = label in DIRECTORY_PUBLISH_LABELS and sys.platform != "win32"
         self._created: list[str] = []
-        # A durable stage is created and published through its parent's descriptor, opened
-        # before the stage exists, so no step after the link can fail for want of one.
+        # A durable stage publishes through a parent descriptor opened before the stage exists.
         self._parent_fd = -1
         self._held = HeldStage()  # a publication stage's descriptor, holding its lock
         stage: Path | None = None
         if kind == "dir":
             if sys.platform == "win32":
-                if label in CREATES_PARENTS:
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                stage = Path(tempfile.mkdtemp(prefix=STAGE_PREFIX[label], dir=target.parent))
+                stage = _make_stage_dir_win(target.parent, label)
             else:
                 stage, self._held.fd = _make_stage_dir(
                     target.parent,
@@ -367,11 +365,9 @@ class LocalOutputTxn(_LocalStageDir):
         return super().create_file(component)
 
     def _create_durable_stage(self) -> int:
-        """Open the parent, then create the stage beside the leaf through the private-file
-        choke point (mode exactly 0600). A failure here leaves nothing and keeps the ambient
-        error shape: the class and the target's path."""
-        # Before any syscall: the shared publish validates the leaf too, but only after the
-        # stage exists, and a refusal there would leave it.
+        """Create the 0600 stage beside the leaf through the private-file choke point; a failure
+        leaves nothing and keeps the ambient error shape (the class and the target's path)."""
+        # Validate first: the shared publish checks the leaf only after the stage exists.
         validate_component(self._target.name, "fileaccess.stage")
         name = f"{STAGE_PREFIX[self._label]}{secrets.token_hex(6)}"
         failed: OSError | None = None
@@ -415,9 +411,8 @@ class LocalOutputTxn(_LocalStageDir):
             self._close_parent()
 
     def _writes_through(self) -> bool:
-        """An existing special file (`/dev/null`) or symlink is written in place, as the
-        un-staged writer always did, because a stage beside it cannot be created or renamed
-        over it."""
+        """A special file (`/dev/null`) or symlink is written in place, as the un-staged writer
+        always did: a stage beside it cannot be renamed over it."""
         return self._target.is_symlink() or (self._target.exists() and not self._target.is_file())
 
     def local_stage_path(self) -> str:
@@ -462,7 +457,7 @@ class LocalOutputTxn(_LocalStageDir):
             return
         occupied = False
         try:
-            os.link(staged, self._target)
+            link_noclobber_beside(staged, self._target)
         except FileExistsError:
             occupied = True
         if occupied:  # raised outside the handler: the link error (both paths) never rides
@@ -481,13 +476,14 @@ class LocalOutputTxn(_LocalStageDir):
             )
 
     def abort(self) -> None:
-        if self._life.finished:
+        if self._life.finished and self._stage is None:
             return
         self._life.end()
-        if self._stage is not None:
-            shutil.rmtree(self._stage, ignore_errors=True)
-            self._stage = None
-        self._held.close()  # after the stage is gone: the lock outlives the name
+        try:
+            if self._stage is not None and remove_confirmed(str(self._stage)):
+                self._stage = None  # kept until the removal is proven, so a retry can finish it
+        finally:
+            self._held.close()  # after the stage is gone: the lock outlives the name
         if self._label in _durable.FD_STAGED_LABELS:
             self._unlink_stage()
             self._close_parent()
@@ -507,10 +503,13 @@ class LocalOutputDir:
     strict = False
 
     def __init__(self, req: FileRequest) -> None:
-        self._target = Path(req.locator)
-        self.display = req.locator
-        self.locator = req.locator
+        self._target = anchored(req.locator)
+        self.display = self.locator = req.locator
+        self.leaf = self._target.name
         self._field_key = req.field_key
+
+    def parent_identity(self) -> tuple[int, int]:
+        return parent_identity_of(self._parent_fd)
 
     def begin(
         self,

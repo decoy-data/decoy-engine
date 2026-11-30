@@ -15,7 +15,8 @@ resource estimate, determinism binding, or diagnostic-obligation set here.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
 import pyarrow as pa
@@ -84,7 +85,7 @@ class ExecutionBinding:
     COMPILE time (Task 4.4 C0; design doc section 8.1's per-node field list,
     scoped to the five strategies the shadow coordinator admits -- passthrough,
     redact, truncate, keyed hash, and (Task 4.6 slice 1) deterministic faker
-    over the frozen C1 provider allowlist). Populated only when the node's
+    over the faker operator's provider allowlist). Populated only when the node's
     compiled config was admitted to the corresponding native kernel or pool
     route; every other node leaves `PhysicalNode.execution` unset.
 
@@ -237,3 +238,7 @@ class PhysicalPlan:
     plan_hash: str
     synthesis: SynthesisStage | None
     tables: tuple[PhysicalTable, ...]
+    # What decides this plan's checks (entries, tables, relationships, quarantine), frozen with the
+    # captured inputs, so a run that executes the plan alone judges what was compiled. Judgement
+    # only: no route reads it, and it is not part of the plan's identity.
+    validation_config: Mapping[str, Any] | None = field(default=None, repr=False, compare=False)

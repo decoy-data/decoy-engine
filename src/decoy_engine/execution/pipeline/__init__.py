@@ -13,23 +13,36 @@ from decoy_engine.execution.pipeline._cgroup import (
     select_mount,
 )
 from decoy_engine.execution.pipeline._host import detect_usable_cpus, native_thread_clamp
-from decoy_engine.execution.pipeline._resident_fit import (
-    ResidentFit,
+from decoy_engine.execution.pipeline._resident_bytes import (
     TableBytesSpec,
     lazy_spec,
     lower_bound_bytes,
-    require_resident_fit,
     resident_spec,
+)
+from decoy_engine.execution.pipeline._resident_fit import (
+    INSUFFICIENT,
+    ResidentFit,
+    check_pre_read,
+    check_pre_transform,
+    check_readback,
+    kill_ceiling,
+    require_resident_fit,
+    store_resident_fit,
 )
 from decoy_engine.execution.pipeline._route_summary import RouteSummary, route_summary
 
 __all__ = [
+    "INSUFFICIENT",
     "CgroupMappingError",
     "Mount",
     "ResidentFit",
     "RouteSummary",
     "TableBytesSpec",
+    "check_pre_read",
+    "check_pre_transform",
+    "check_readback",
     "detect_usable_cpus",
+    "kill_ceiling",
     "lazy_spec",
     "lower_bound_bytes",
     "native_thread_clamp",
@@ -40,4 +53,5 @@ __all__ = [
     "resident_spec",
     "route_summary",
     "select_mount",
+    "store_resident_fit",
 ]

@@ -86,6 +86,7 @@ ADAPTERS: dict[tuple[str, str], str] = {
     ("errors.py", "FpeUnencryptableError.__init__"): _CTOR,
     ("errors.py", "PipelineValidationError.__init__"): _CTOR,
     ("errors.py", "ValidationError.__init__"): _CTOR,
+    ("errors.py", "ValidatorStateError.__init__"): _CTOR,
     ("_execution_error.py", "ExecutionError.__init__"): _CTOR,
     ("execution/_errors.py", "StrategyError.__init__"): _CTOR,
     ("execution/_mixed_admission.py", "MixedDeclineError.__init__"): _CTOR,
@@ -106,7 +107,7 @@ ADAPTERS: dict[tuple[str, str], str] = {
     ("quality/carriers.py", "CarrierError.__init__"): _CTOR,
     ("quality/dp.py", "DpError.__init__"): _CTOR,
     ("quality/dp_budget.py", "DpBudgetError.__init__"): _CTOR,
-    ("quality/dp_provenance.py", "ProvenanceError.__init__"): _CTOR,
+    ("quality/dp_record/_record.py", "ProvenanceError.__init__"): _CTOR,
     ("quality/snapshot.py", "DistributionSnapshotError.__init__"): _CTOR,
     ("subset/_errors.py", "SubsetError.__init__"): _CTOR,
     ("subset/_errors.py", "SubsetPreflightError.__init__"): _CTOR,
@@ -115,6 +116,13 @@ ADAPTERS: dict[tuple[str, str], str] = {
     ("delivery/resume/_plan.py", "ResumeRefusedError.__init__"): _CTOR,
     ("publication/_types.py", "raise_for_outcome"): (
         "re-raises a CommitReceipt's code; the receipt accepts only a registered `decoy` code"
+    ),
+    ("publication/_publish.py", "_locked"): (
+        "forwards the registered code `lock_reason` picks from the one lock-failure map"
+    ),
+    ("publication/_stage.py", "_stage_failure"): (
+        "raises the registry symbol `PUBLICATION_FAILED` (a module alias) as an exact `str`; "
+        "PublicationFailed takes only a registered `decoy` code"
     ),
     ("publication/_sink_state.py", "recover"): (
         "builds the RECOVERING refusal receipt from the registry symbol "
@@ -138,11 +146,17 @@ ADAPTERS: dict[tuple[str, str], str] = {
     # -- private helpers that forward a parameter --------------------------------------------
     ("execution/_positional_keys.py", "row_positions"): _HELPER,
     ("execution/_positional_keys.py", "positional_key_array"): _HELPER,
+    ("execution/_strategies/_faker_positional.py", "positional_pool_indices"): _HELPER,
+    ("execution/native/_operator_step.py", "sample_faker_array_positional"): _HELPER,
     ("execution/_transforms.py", "_reject_nested_keys"): _HELPER,
     ("execution/native/_crypto_reference.py", "_row_error"): _HELPER,
     ("generation/_pinned_compile.py", "_reject_column"): _HELPER,
     ("generation/_window_admission.py", "_refuse"): _HELPER,
     ("plan/_checks_dp.py", "_raise"): _HELPER,
+    ("generation/statistical/_spec.py", "_refuse"): _HELPER,
+    ("plan/_generation.py", "statistical_refusal"): _HELPER,
+    ("quality/dp_record/_record.py", "refusal_error"): _HELPER,
+    ("plan/_errors.py", "refusal_error"): _HELPER,
     ("plan/checks/_lookup_tables.py", "_lookup_refusal"): _HELPER,
     ("plan/checks/_required_settings.py", "check_required_strategy_settings"): (
         "forwards the registered plan symbol a frozen requirement descriptor holds; the descriptor "
@@ -166,7 +180,6 @@ ADAPTERS: dict[tuple[str, str], str] = {
         "its other callers pass a registry symbol"
     ),
     ("plan/_generation.py", "check_fitted_references"): _REWRAP,
-    ("plan/_serialize.py", "_pinned_snapshot_from_dict"): _REWRAP,
     ("plan/validate/_consolidator.py", "validate_plan"): _REWRAP,
     ("subset/_api.py", "_compute"): _REWRAP,
     ("unmask.py", "unmask_pipeline"): _REWRAP,
@@ -216,6 +229,8 @@ _KW_CODE = "`code` is keyword-only, so every caller is checked as a `code=` keyw
 NOT_POSITIONAL_SINKS: dict[tuple[str, str], str] = {
     ("execution/_positional_keys.py", "row_positions"): _KW_CODE,
     ("execution/_positional_keys.py", "positional_key_array"): _KW_CODE,
+    ("execution/_strategies/_faker_positional.py", "positional_pool_indices"): _KW_CODE,
+    ("execution/native/_operator_step.py", "sample_faker_array_positional"): _KW_CODE,
     ("execution/_transforms.py", "_reject_nested_keys"): _KW_CODE,
     ("plan/_checks_top_code.py", "_reject_unusable_bound"): _KW_CODE,
     ("generation/_pinned_compile.py", "_reject_column"): (
@@ -779,6 +794,42 @@ def test_forwarding_helper_callers_are_checked(tmp_path: Path) -> None:
     assert ("helper_callers.py", "bad_fstring") in found
     assert ("helper_callers.py", "bad_keyword") in found
     assert ("helper_callers.py", "good") not in found
+
+
+_KEYED_DRAW_BODY = """
+    from decoy_engine import reasons
+    def sample_faker_array_positional(source, *, code="x"):
+        return source
+    def positional_pool_indices(n, *, code="x"):
+        return n
+    def bad_sample():
+        return sample_faker_array_positional([], code="adhoc_unregistered")
+    def bad_pool():
+        return positional_pool_indices(1, code="adhoc_unregistered")
+    def good_sample():
+        return sample_faker_array_positional([], code=reasons.runtime.FAKER_POSITION_OUT_OF_DOMAIN)
+"""
+
+
+def test_keyed_draw_helpers_check_the_code_a_caller_passes(tmp_path: Path) -> None:
+    """A caller of a positional keyed-draw helper cannot pass an unregistered code: the code is
+    the scanned `code=` keyword, with no exemption for the helpers."""
+    root = _tree(tmp_path, "keyed_draw_callers", _KEYED_DRAW_BODY)
+    helpers = frozenset(
+        {
+            ("keyed_draw_callers.py", "sample_faker_array_positional"),
+            ("keyed_draw_callers.py", "positional_pool_indices"),
+        }
+    )
+    found = {k[:2] for k in violations(_scan(root, helpers)) if k[0] == "keyed_draw_callers.py"}
+    assert ("keyed_draw_callers.py", "bad_sample") in found
+    assert ("keyed_draw_callers.py", "bad_pool") in found
+    assert ("keyed_draw_callers.py", "good_sample") not in found
+    for identity in (
+        ("execution/_strategies/_faker_positional.py", "positional_pool_indices"),
+        ("execution/native/_operator_step.py", "sample_faker_array_positional"),
+    ):
+        assert NOT_POSITIONAL_SINKS[identity] == _KW_CODE
 
 
 def test_the_csv_reader_refusals_are_scanned_and_registry_backed() -> None:

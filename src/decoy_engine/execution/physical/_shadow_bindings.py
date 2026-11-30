@@ -3,7 +3,7 @@
 Called from the compiler's `_build_nodes` at compile time, for exactly the
 native-admitted slice strategies the shadow coordinator shadows: passthrough,
 redact, truncate, keyed hash (Task 4.4), (Task 4.6 slice 1) deterministic
-faker over the frozen C1 provider allowlist, and (Phase 5 Track B)
+faker over the faker operator's provider allowlist, and (Phase 5 Track B)
 deterministic categorical over string categories, plus the two position-keyed
 variants (the seeded non-deterministic categorical and the non-deterministic REUSE
 faker), which `positional_categorical_bindable` / `positional_faker_bindable` admit
@@ -31,7 +31,7 @@ from decoy_engine.execution._operator_registry import (
     OPERATORS,
     POSITIONAL_FAKER_SOURCE_TYPES,
 )
-from decoy_engine.execution._runner import group_by_sibling
+from decoy_engine.execution.native import fpe_checksum_config_rejection
 from decoy_engine.execution.native._capabilities import capabilities_for
 from decoy_engine.execution.native._categorical_prepared import (
     prepare_categorical,
@@ -59,6 +59,7 @@ from decoy_engine.execution.native._provider_class import classify_provider
 from decoy_engine.execution.native._requirements import resolve_input_arrow_type
 from decoy_engine.execution.physical._plan import ExecutionBinding, KeyBinding, PoolBinding
 from decoy_engine.plan._types import ColumnSeed
+from decoy_engine.plan.column_access import group_by_sibling
 
 if TYPE_CHECKING:
     from decoy_engine.execution._runner import WorkNode
@@ -315,10 +316,14 @@ def execution_binding_for_slice_node(
             # hash column never reaches here as a "native"-admitted node.
             return None
     elif strategy == "fpe":
-        # fpe is mask-keyed and namespaced; a checksum mode declines to the oracle (C6a §3g),
-        # so leaving the node unbound here is what sends a checksum column (and a namespace-less
-        # one, which the oracle raises `fpe_requires_namespace` for) to the full-frame oracle.
-        if caps.key_source is None or namespace is None or cfg.get("checksum"):
+        # fpe is mask-keyed and namespaced; a checksum the one decision declines leaves the node
+        # unbound here, which sends that column (and a namespace-less one, which the oracle
+        # raises `fpe_requires_namespace` for) to the full-frame oracle.
+        if (
+            caps.key_source is None
+            or namespace is None
+            or fpe_checksum_config_rejection(column, cfg, context="payload") is not None
+        ):
             return None
     elif strategy == "faker":
         # JC-5 already guarantees deterministic + reuse + a namespace; the pool size may be None

@@ -28,6 +28,7 @@ __all__ = [
     "DISPATCHER_DISABLED",
     "ELIGIBLE",
     "EMPTY_INPUT",
+    "FAKER_COMPUTED_OUTPUT_TYPE_UNSUPPORTED",
     "FAKER_METADATA_NOT_ALLOWLISTED",
     "FAKER_PROVIDER_NOT_NATIVE",
     "FAKER_PROVIDER_OUTPUT_NOT_STRING",
@@ -96,17 +97,16 @@ __all__ = [
     "SEQUENTIAL_BUCKET_PERTURB_DATE_OUT_OF_NATIVE_RANGE",
     "SEQUENTIAL_FK_KEY_INJECTIVITY_NOT_GUARANTEED",
     "SLICE_NATIVE_ADMITTED",
+    "SOURCE_TYPE_NOT_NUMERIC",
     "SOURCE_TYPE_NOT_STRING",
     "STRATEGY_VETOED_CHUNKED",
     "TEXT_MASK_EXTENSION_UNAVAILABLE",
     "TEXT_REDACT_EXTENSION_UNAVAILABLE",
     "UNCONFIGURED_SET_MISMATCH",
     "UNCOVERED_OR_MISSING_COLUMNS",
-    "VALIDATORS_PRESENT",
     "VAULT_WRITER_REQUESTED",
     "WHEN_OUTSIDE_SUBSET",
     "WHEN_PREDICATE_NOT_NATIVE",
-    "WHEN_READS_MASKED_COLUMN",
 ]
 
 _d = _catalog.route("RouteDeclineCode")
@@ -114,6 +114,11 @@ _d = _catalog.route("RouteDeclineCode")
 ADAPTER_REQUESTED = _d("adapter_requested", "Adapter requested.")
 CRYPTO_EXT_UNAVAILABLE = _d("crypto_ext_unavailable", "Crypto extension unavailable.")
 EMPTY_INPUT = _d("empty_input", "Empty input.")
+FAKER_COMPUTED_OUTPUT_TYPE_UNSUPPORTED = _d(
+    "faker_computed_output_type_unsupported",
+    "Faker computed output type unsupported.",
+    since=UNRELEASED,
+)
 FAKER_METADATA_NOT_ALLOWLISTED = _d(
     "faker_metadata_not_allowlisted", "Faker metadata not allowlisted."
 )
@@ -140,13 +145,15 @@ NO_NATIVE_KERNEL_OR_POOL = _d("no_native_kernel_or_pool", "No native kernel or p
 NON_SCALAR_NODE = _d("non_scalar_node", "Non scalar node.")
 OTHER = _d("other", "Other.")
 RAW_HEX_EXT_UNAVAILABLE = _d("raw_hex_ext_unavailable", "Raw hex extension unavailable.")
+SOURCE_TYPE_NOT_NUMERIC = _d(
+    "source_type_not_numeric", "Source type not numeric.", since=UNRELEASED
+)
 SOURCE_TYPE_NOT_STRING = _d("source_type_not_string", "Source type not string.")
 STRATEGY_VETOED_CHUNKED = _d("strategy_vetoed_chunked", "Strategy vetoed chunked.")
 UNCONFIGURED_SET_MISMATCH = _d("unconfigured_set_mismatch", "Unconfigured set mismatch.")
 UNCOVERED_OR_MISSING_COLUMNS = _d("uncovered_or_missing_columns", "Uncovered or missing columns.")
 WHEN_OUTSIDE_SUBSET = _d("when_outside_subset", "When outside subset.")
 WHEN_PREDICATE_NOT_NATIVE = _d("when_predicate_not_native", "When predicate not native.")
-WHEN_READS_MASKED_COLUMN = _d("when_reads_masked_column", "When reads masked column.")
 
 _d = _catalog.route("decoy_engine.execution._chunked_input")
 
@@ -268,17 +275,17 @@ _d = _catalog.route("decoy_engine.execution.pipeline._resident_fit")
 NONFK_FULL_FRAME_FITS = _d(
     "nonfk_full_frame_fits",
     "A job with no foreign keys fits in memory by the byte estimate.",
-    since=UNRELEASED,
+    since="1.34.0",
 )
 NONFK_FULL_FRAME_PROBE_FITS = _d(
     "nonfk_full_frame_probe_fits",
     "A job with no foreign keys fits in memory by a measured probe.",
-    since=UNRELEASED,
+    since="1.34.0",
 )
 NONFK_FULL_FRAME_UNVERIFIED = _d(
     "nonfk_full_frame_unverified",
     "A job with no foreign keys could not be shown to fit or not fit, so it runs as before.",
-    since=UNRELEASED,
+    since="1.34.0",
 )
 _d = _catalog.route("decoy_engine.execution.physical._reasons")
 NO_RELATIONSHIPS = _d("no_relationships", "No relationships.")
@@ -303,7 +310,6 @@ OVERRIDE_OUT_OF_CORE = _d("override_out_of_core", "Override out of core.")
 PROBE_RECOVERED_FULL_FRAME = _d("probe_recovered_full_frame", "Probe recovered full frame.")
 PURE_MASK_FK = _d("pure_mask_fk", "Pure mask FK.")
 RELATIONSHIP_ROUTE_DEFERRED = _d("relationship_route_deferred", "Relationship route deferred.")
-VALIDATORS_PRESENT = _d("validators_present", "Validators present.")
 VAULT_WRITER_REQUESTED = _d("vault_writer_requested", "Vault writer requested.")
 
 _d = _catalog.route("decoy_engine.execution.physical._shadow_bindings")

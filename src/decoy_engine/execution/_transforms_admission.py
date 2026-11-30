@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any
 import pyarrow as pa
 import pyarrow.compute as pc
 
+from decoy_engine.config import DERIVED_ORIGIN, final_bindings, parse_ops
 from decoy_engine.execution._transforms_gate import (
     PER_TABLE_TRANSFORMS_PRESENT,
     find_table_config,
@@ -69,11 +70,11 @@ def check_rejections_before_preparation(
     execution_mode: str,
     has_generate_table: bool,
     has_mask_table: bool,
-    validators: list[Any],
     fidelity_report: bool,
     vault_writer: Any,
     post_validation: bool,
     resolved_substrate: str,
+    sink: object | None = None,
 ) -> None:
     """Raise what routing would raise for this job, from the profile, graph and the
     residency of the sources alone, so a job that is going to be rejected never
@@ -93,12 +94,11 @@ def check_rejections_before_preparation(
     eligible, route_reason = _sequential_eligible(
         profile,
         has_generate_table=has_generate_table,
-        validators=validators,
         fidelity_report=fidelity_report,
         vault_writer=vault_writer,
         post_validation=post_validation,
         resolved_substrate=resolved_substrate,
-        post_scan_resident=post_scan_resident_for(config),
+        post_scan_resident=post_scan_resident_for(config, sink),
     )
     cyclic = _has_cross_table_fk_cycle(graph)
     if execution_mode == "sequential":
@@ -187,13 +187,8 @@ def _row_changing(config: Mapping[str, Any], name: str) -> bool:
 def _derived_names(config: Mapping[str, Any], name: str) -> set[str]:
     """Columns bound to a derived value after the table's ops (a dropped-then-derived
     name is derived; a derived-then-dropped name is gone)."""
-    derived: set[str] = set()
-    for op in (find_table_config(config, name) or {}).get("transforms") or []:
-        if op.get("op") == "derive":
-            derived.add(op["column"])
-        elif op.get("op") == "drop_column":
-            derived -= set(op.get("columns") or [])
-    return derived
+    ops = parse_ops((find_table_config(config, name) or {}).get("transforms") or [])
+    return {col for col, origin in final_bindings([], ops) if origin == DERIVED_ORIGIN}
 
 
 def _distinct_counts(

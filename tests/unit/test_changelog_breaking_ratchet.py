@@ -32,6 +32,88 @@ _KEY_CHARS = 60
 
 # (release, the entry's first 60 normalized characters) -> why it is not a separate break.
 TRIAGED: dict[tuple[str, str], str] = {
+    ("0.28.5", "- B4: with a float width, an integer source of any pandas dt"): (
+        "the Breaking bullet on bucketize with a float width on an int64[pyarrow] column covers it; the call raised before and now labels"
+    ),
+    ("0.28.5", "The Rust text_redact detector now declines a cell whose byte"): (
+        "a decline is not a failure: every released core sends a declined cell to the Python path; at or above 4 GiB the fallback can redact a match the old kernel missed, a correction"
+    ),
+    ("0.28.5", "Test tooling only; no engine behavior changes. `scripts/dev/"): (
+        "test tooling only: the checked diff is a repo change, not a consumer input"
+    ),
+    ("0.28.5", "`decoy_engine.publication` exports `DeliveryStage`, `StagedM"): (
+        "an addition: the stage and its receipts are new exports, and the refusals named are the new stage's own"
+    ),
+    ("0.28.5", "The engine hands in-memory sources to the isolated child wit"): (
+        "the Breaking bullet on Parquet output with a null fixed-size list cell covers it; the isolated run now returns a crashed result where the caller could raise"
+    ),
+    ("0.28.5", "Each validator now takes rows span by span and keeps an exac"): (
+        "the Breaking bullet on ValidatorFinding, ValidationReport and ValidatorStateError covers it; the new skip codes are warnings and the run still passes"
+    ),
+    ("0.28.5", "The no-FK capacity check now runs at the three points where "): (
+        "the Breaking bullet on nonfk_full_frame_capacity_exceeded in three more places covers it"
+    ),
+    ("0.28.5", "The route narrative in `docs/execution-backends.md` now cove"): (
+        "docs and a bench script only; the refusal it names is the one the Breaking bullet on nonfk_full_frame_capacity_exceeded covers"
+    ),
+    ("0.28.5", "An internal `SafeText` type holds text written as a string l"): (
+        "internal type with no public name; the build-time sentry applies to the engine's own source, not to a consumer input"
+    ),
+    ("0.28.5", "`starter_config` refuses a scan whose table carries `scan_he"): (
+        "a new refusal for a scan the profiler already flags scan_header_suspect, from an init scaffold builder that no frozen surface file names; a consumer who gets it fixes the header, so it is not a Breaking entry"
+    ),
+    ("0.28.5", "`delivery: {mode: best_effort}` now fails validation with th"): (
+        "the Breaking bullet on `PipelineConfig` and `compile_plan` refusing `delivery.mode: best_effort` covers it"
+    ),
+    ("0.28.5", "`split_subset_config` now checks the `subset:` edge directio"): (
+        "the Breaking bullet on run_pipeline with subset_request=skip covers it"
+    ),
+    ("0.28.5", "A `faker` column with `provider: uuid`, `random_int_range` o"): (
+        "an addition: these providers were refused at compile and now run; the new refusals cover arguments no earlier config could run"
+    ),
+    ("0.28.5", "- The new plan reasons `plan/computed_draw_range_invalid`, `"): (
+        "an addition: the new reasons refuse only arguments of the computed providers, which no earlier config could run"
+    ),
+    ("0.28.5", "- `address_full` and `lorem_text` are still refused at compi"): (
+        "unchanged behavior: the sentence says these providers stay refused"
+    ),
+    ("0.28.5", "- Computed providers run the whole frame. The chunked, unifi"): (
+        "an addition: computed providers had no route before; a forced out-of-core run refuses only a config that could not run there"
+    ),
+    ("0.28.4", "A `when:` column can now be written `source.<name>`, which m"): (
+        "an addition: `source.<name>` is new accepted syntax; `masked.` is reserved only in the new prefix form"
+    ),
+    ("0.28.4", "A faker column that leaves out `pool_size` now takes the def"): (
+        "the Breaking bullet on a faker column with no pool_size covers it"
+    ),
+    ("0.28.4", "The publisher now refuses a stage that holds any entry no me"): (
+        "a stray entry in a stage was never a valid publish input; the publisher only starts checking it"
+    ),
+    ("0.28.4", "A reader older than this release that meets a unit with `row"): (
+        "the older reader refuses and never overwrites; the new members appear only in units this release writes"
+    ),
+    ("0.28.4", "A `nested` target is `$` followed by `.name`, `.*`, `['name'"): (
+        "the Breaking bullet on the closed nested target subset covers it"
+    ),
+    ("0.28.4", "`bucket_perturb` no longer detects a date format from the ce"): (
+        "the Breaking bullet on bucket_perturb with no date_format covers it"
+    ),
+    ("0.28.4", "The full-frame, sequential and unified-slice routes now buil"): (
+        "the Breaking bullet on untouched columns written as stored covers the change; the two new "
+        "ExecutionError codes fire only on an engine invariant no job input can cause"
+    ),
+    ("0.28.4", "`bucket_perturb` now runs on a column that is already a date"): (
+        "an addition: a typed date column now runs; the refusals named are its own and no earlier config ran there"
+    ),
+    ("0.28.4", "`bucketize` and `top_code` no longer read numbers out of tex"): (
+        "the Breaking bullet on bucketize and top_code needing an F06 numeric declaration covers it"
+    ),
+    ("0.28.4", "A column the strategy cannot compute exactly is refused at c"): (
+        "the Breaking bullet on bucketize and top_code (decimal bound) covers it; these columns ran with wrong buckets before"
+    ),
+    ("0.28.4", "`run_mask_pipeline_chunked` no longer raises `unhashable typ"): (
+        "a fix: the call raised before and now runs"
+    ),
     ("0.28.3", "A `date_format` that is not text is refused on every column."): (
         "the Breaking bullet on `date_shift` for a number, boolean or decimal column covers it"
     ),

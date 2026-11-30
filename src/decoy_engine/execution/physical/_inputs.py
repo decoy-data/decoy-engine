@@ -100,6 +100,7 @@ if TYPE_CHECKING:
     from decoy_engine.plan._types import Plan
     from decoy_engine.profile._types import Profile
     from decoy_engine.providers_v2 import ProviderRegistry
+    from decoy_engine.reasons import ReasonCode
     from decoy_engine.relationships import RelationshipGraph
 
 __all__ = [
@@ -209,7 +210,9 @@ class PhysicalPlanInputs:
     execution_mode: str
     fidelity_report: bool
     vault_writer_present: bool
-    validators: tuple[Any, ...]
+    # Why a validator job must stay resident for this sink (a plain callable sink), or None.
+    # The routing replay needs it because the plan keeps only the sink's class token.
+    sink_resident: ReasonCode | None
     auto_chunk: bool
     chunk_size_rows: int
     auto_chunk_threshold_rows: int
@@ -254,10 +257,12 @@ class PhysicalPlanInputs:
         `PhysicalNode.provider_class`, so two same-name registries whose
         matrices differ (e.g. one `poolable=True`, the other `False`) route
         to different node shapes but, pre-fix, hashed identically. Every
-        `CapabilityMatrix` field is a frozen, required Pydantic field
+        `CapabilityMatrix` field is a frozen Pydantic field
         (`providers_v2/_adapter.py`), so `model_dump()` is a complete,
         stable-keyed serialization of exactly what `_build_nodes` /
-        `classify_provider` can observe -- no field selection needed.
+        `classify_provider` can observe -- no field selection needed. Every
+        field is frozen; `draw` has a default (`"pool"`) but is still dumped,
+        so a registry that adds a field moves this fingerprint once.
         """
         parts = tuple(
             (name, tuple(sorted(self.registry.get_capabilities(name).model_dump().items())))
@@ -334,7 +339,7 @@ def compute_plan_hash(inputs: PhysicalPlanInputs) -> str:
         inputs.execution_mode,
         inputs.fidelity_report,
         inputs.vault_writer_present,
-        len(inputs.validators),
+        *(() if inputs.sink_resident is None else (inputs.sink_resident,)),
         inputs.auto_chunk,
         inputs.chunk_size_rows,
         inputs.auto_chunk_threshold_rows,

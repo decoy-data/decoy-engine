@@ -170,6 +170,7 @@ def _execute_admitted(
 
     from decoy_engine.execution import _pipeline_finalize, _pipeline_route_exec
     from decoy_engine.execution._adapter import ExecutionResult
+    from decoy_engine.execution._chunked_carry import passthrough_columns
     from decoy_engine.execution._unified_slice_evidence import (
         assemble_node_evidence,
         reconstruct_source_shaped_output,
@@ -201,7 +202,7 @@ def _execute_admitted(
             execution_mode=execution_mode,
             fidelity_report=fidelity_report,
             vault_writer_present=vault_writer is not None,
-            validators=tuple(config.get("validators") or ()),
+            sink_resident=None,
             auto_chunk=auto_chunk,
             chunk_size_rows=chunk_size_rows,
             auto_chunk_threshold_rows=auto_chunk_threshold_rows,
@@ -241,8 +242,12 @@ def _execute_admitted(
             unified_slice_enabled=True,
         )
 
+        # The slice feeds its rendered bytes to the run's session (`_render_and_seal`).
         ctx = ShadowContext.from_key_provider(
-            plan=plan, key_provider=key_provider, native_threads=native_threads
+            plan=plan,
+            key_provider=key_provider,
+            native_threads=native_threads,
+            validation_owner="unified_slice",
         )
         snapshot = capture_shadow_snapshot({candidate.table: candidate.source})
 
@@ -288,14 +293,21 @@ def _execute_admitted(
 
         # `candidate.source` is the resident `pa.Table`; the `is not` identity check above
         # narrows its static type to a union for the rest of the function, so cast it back.
-        source_schema = cast("pa.Table", candidate.source).schema
+        source_table = cast("pa.Table", candidate.source)
+        source_schema = source_table.schema
         outputs = reconstruct_source_shaped_output(
             table=candidate.table,
             frame=candidate.source_frame,
+            source=source_table,
+            untouched=passthrough_columns(
+                config, table=candidate.table, names=source_schema.names, registry=registry
+            ),
             masked_table=shadow_result.outputs[candidate.table],
             nodes=physical_table.nodes,
             when_selected=when.selected,
-            degenerate_pin=deterministic_faker_pin_columns(config, candidate.table, source_schema),
+            degenerate_pin=deterministic_faker_pin_columns(
+                config, candidate.table, source_schema, registry
+            ),
         )
         boundary_conversion_ms = (
             candidate.boundary_conversion_ms + (time.perf_counter() - bridge_t0) * 1000.0
@@ -314,12 +326,13 @@ def _execute_admitted(
             caller_sources={candidate.table: candidate.source},
             execution_plan_decision=execution_plan_decision,
         )
-        # Post-validation declines the unified slice, so its quarantine keep-mask
-        # (second return) is unused here.
-        outputs, _ = _pipeline_finalize.finalize_validators_and_quarantine(
+        # Row errors only: validators judge the rendered bytes, so they run in the caller's
+        # `_render_and_seal` after declared casting formats these outputs. Post-validation
+        # declines the unified slice, so the quarantine keep-mask (second return) is unused.
+        outputs, _ = _pipeline_finalize.finalize_quarantine(
             outputs,
+            None,
             config=config,
-            caller_sources={candidate.table: candidate.source},
             mask_row_errors=tuple(shadow_result.row_errors),
             quality_metrics=quality_metrics,
         )

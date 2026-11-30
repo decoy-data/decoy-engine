@@ -3,7 +3,7 @@
 A position-keyed strategy draws for local row `i` the index kernel's draw for the canonical
 integer `row_offset + i`. The offset domain is `[0, 2**64 - 1]`, which int64 cannot hold, so
 the keys are a no-null `uint64` array. Categorical and Faker share this so the two cannot
-disagree on the domain check or the dtype.
+disagree on the domain check or the dtype. The (table, column) draw identity lives here too.
 """
 
 from __future__ import annotations
@@ -13,6 +13,8 @@ from typing import Any
 import numpy as np
 import pyarrow as pa
 
+from decoy_engine import reasons
+from decoy_engine.execution._errors import StrategyError
 from decoy_engine.generation.pool import GenerationError
 
 _UINT64_MAX = 2**64 - 1
@@ -62,3 +64,38 @@ def positional_key_array(
 
 
 __all__ = ["positional_key_array", "row_positions"]
+
+
+def column_draw_identity(table: str, column: str) -> str:
+    """`<len>:<table>/<len>:<column>`, the (table, column) identity a table-keyed draw binds.
+
+    Names are unrestricted strings, so a plain `table/column` join would let table `a/b` +
+    column `c` collide with table `a` + column `b/c`; the length prefixes rule that out."""
+    return f"{len(table)}:{table}/{len(column)}:{column}"
+
+
+def draw_column(ctx: Any, column: str) -> str:
+    """The column a draw is keyed on: the outer column when running as a nested child.
+
+    `getattr` because a handler may be given a minimal context that predates the field."""
+    return str(getattr(ctx, "nested_outer_column", "") or column)
+
+
+def context_draw_identity(ctx: Any, column: str, *, strategy: str) -> str:
+    """`column_draw_identity` of the context's table and `draw_column`, failing closed.
+
+    An unstamped table would key every same-named column of every table on one draw, so an
+    empty `current_table` raises instead. The code predates the second caller and keeps its
+    Faker-era name; `strategy` on the error says which handler hit it."""
+    table = getattr(ctx, "current_table", "")
+    if not table:
+        raise StrategyError(
+            code=reasons.runtime.FAKER_POSITIONAL_TABLE_UNKNOWN,
+            strategy=strategy,
+            message=(
+                f"column {column!r}: {strategy} keys its draw on the table and column, but the "
+                "strategy context carries no current table. Every dispatch path stamps it; a "
+                "caller that does not must set it."
+            ),
+        )
+    return column_draw_identity(table, draw_column(ctx, column))

@@ -568,7 +568,7 @@ def test_passthrough_input_and_output_schema_are_resident_not_profile(tmp_path: 
         execution_mode="auto",
         fidelity_report=False,
         vault_writer_present=False,
-        validators=(),
+        sink_resident=None,
         auto_chunk=True,
         chunk_size_rows=50_000,
         auto_chunk_threshold_rows=100_000,

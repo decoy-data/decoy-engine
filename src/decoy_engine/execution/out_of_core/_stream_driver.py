@@ -104,8 +104,8 @@ from decoy_engine.execution.out_of_core._stream_join import (
     JoinRowCursor,
     StreamFkJoiner,
 )
-from decoy_engine.execution.out_of_core._validate_batch import collect_batch_validation
 from decoy_engine.execution.out_of_core._vault_collect import collect_batch_vault
+from decoy_engine.execution.pipeline._validation_point import open_pair_feed
 from decoy_engine.relationships._graph import OrphanPolicy
 
 if TYPE_CHECKING:
@@ -151,7 +151,6 @@ def stream_table(
     hash_run: OocHashRun | None = None,
     vault_writer: Any = None,
     vault_config: Mapping[str, Any] | None = None,
-    validators: Any = None,
     cast_run: Any = None,
     run_widths: dict[str, dict[str, TextWidthState]] | None = None,
 ) -> None:
@@ -191,6 +190,8 @@ def stream_table(
         if batch_rows is None:
             batch_rows = _join_ooc._JOIN_BATCH_ROWS
         source_schema = raw.schema
+        # The raw batch is the typed source masking reads (declared sources are staged typed).
+        paired = open_pair_feed(table_name, cast_run)
         skip_columns = fk_child_skip_columns(incoming_edges)
         # Hash columns are decided once here, before any row is read (a column never changes backend).
         hash_plan = (hash_run or OocHashRun()).prepare_table(
@@ -371,7 +372,6 @@ def stream_table(
                 )
                 # Aligned source/masked pair, before the reorder and the type reconcile.
                 collect_batch_vault(vault_config, table_name, raw_batch, masked_batch, vault_writer)
-                collect_batch_validation(validators, table_name, masked_batch)
                 for col in payload_masked_observed:
                     idx = masked_batch.schema.get_field_index(col)
                     if idx >= 0:
@@ -381,6 +381,10 @@ def stream_table(
                     # (assemble_resident narrows from them); the spill path needs
                     # one stable schema across every write to its Arrow IPC stream.
                     masked_batch = reconcile_batch(masked_batch, payload_schema)
+                # The FK join rewrites only child-key columns, which a leak check never reads,
+                # so this batch carries the published value of every column it compares.
+                if paired is not None:
+                    paired.add(raw_batch, masked_batch)
                 store.append(masked_batch)
             # Finalize the spill now: phase 1 is done reading `raw`, and the
             # outgoing-relation build (below, or in `emit_to_sink`) reads this

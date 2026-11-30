@@ -109,7 +109,8 @@ payload_path = Path(sys.argv[1])
 with open(payload_path, encoding="utf-8") as fh:
     payload = json.load(fh)
 
-sources = {name: pq.read_table(path) for name, path in (payload.get("sources") or {}).items()}
+from decoy_engine.execution._isolated_worker import _load_sources
+sources = _load_sources(payload.get("sources") or {}, lazy=False)
 result = run_pipeline(payload["config"], sources, **payload["kwargs"])
 
 staging_output_dir = Path(payload["staging_output_dir"])
@@ -769,12 +770,18 @@ class TestPayloadFilePermissions:
         cfg = _mask_config(tmp_path, n_cols=1)
         sources = _mask_sources(tmp_path, n_rows=5, n_cols=1)
 
-        run_pipeline_isolated(cfg, sources, engine_version=_ENGINE_VERSION, staging_dir=staging_dir)
+        modes: list[int] = []
 
-        payload_path = staging_dir / "payload.json"
-        assert payload_path.exists()
-        mode = stat.S_IMODE(payload_path.stat().st_mode)
-        assert mode == 0o600
+        def on_spawn(_pid: int) -> None:
+            (job,) = staging_dir.glob("decoy-isolated-run-*")
+            modes.append(stat.S_IMODE((job / "payload.json").stat().st_mode))
+
+        run_pipeline_isolated(
+            cfg, sources, engine_version=_ENGINE_VERSION, staging_dir=staging_dir, on_spawn=on_spawn
+        )
+
+        assert modes == [0o600]
+        assert list(staging_dir.iterdir()) == []  # the job directory goes with the run
 
     def test_payload_is_0600_at_creation_on_a_caller_staging_dir(self, tmp_path, monkeypatch):
         from decoy_engine.execution._isolated_run import _write_payload

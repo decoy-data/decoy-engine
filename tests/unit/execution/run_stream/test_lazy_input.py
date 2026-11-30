@@ -14,7 +14,7 @@ import contextlib
 import copy
 import inspect
 import stat
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -27,8 +27,8 @@ from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.execution import _pipeline_auto_chunk as ac
 from decoy_engine.execution import _transactional_sink
 from decoy_engine.execution._pandas_adapter import PandasExecutionAdapter
-from decoy_engine.execution.pipeline import _post_scan
-from decoy_engine.execution.pipeline._post_scan import PostScanGate
+from decoy_engine.execution.pipeline.post_scan import _gate as _post_scan
+from decoy_engine.execution.pipeline.post_scan._gate import PostScanGate
 from decoy_engine.profile._readers import LazySource
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.verification.postmask import PostScanBlockedError
@@ -149,10 +149,21 @@ def test_a_relationship_job_with_a_disqualifier_names_nothing(
     assert _names(cfg, candidates, tmp_path, **override) == frozenset()
 
 
-def test_validators_disqualify_a_relationship_job(tmp_path: Path) -> None:
+def test_validators_do_not_disqualify_a_relationship_job(tmp_path: Path) -> None:
+    cfg, candidates = _fk(tmp_path)
+    plain = _names(cfg, candidates, tmp_path)
+    cfg["validators"] = [{"type": "row_count", "table": "parent", "min": 1}]
+    assert plain
+    assert _names(cfg, candidates, tmp_path) == plain
+
+
+def test_validators_with_a_plain_callable_sink_disqualify_a_relationship_job(
+    tmp_path: Path,
+) -> None:
+    # A callable cannot take a written table back, so the run stays resident and reads whole.
     cfg, candidates = _fk(tmp_path)
     cfg["validators"] = [{"type": "row_count", "table": "parent", "min": 1}]
-    assert _names(cfg, candidates, tmp_path) == frozenset()
+    assert _names(cfg, candidates, tmp_path, sink=lambda _name, _table: None) == frozenset()
 
 
 def test_a_model_post_scan_ask_disqualifies_a_relationship_job(tmp_path: Path) -> None:
@@ -279,7 +290,6 @@ def test_the_pre_pass_copies_no_eligibility_rule() -> None:
     ):
         assert rule not in source, f"{rule} belongs to bounded_admission, not a copy here"
     for code in (
-        "VALIDATORS_PRESENT",
         "FIDELITY_REPORT",
         "GENERATE_PLUS_MASK",
         "CROSS_TABLE_CYCLE",
@@ -983,12 +993,21 @@ def test_the_no_sink_collector_spills_beneath_its_own_run_root(
     assert not root.exists()
 
 
-@pytest.mark.parametrize("fail", [RuntimeError("injected spill failure"), KeyboardInterrupt()])
+# Factories, not instances: pytest keeps parameter objects for the whole session, and a raised
+# exception keeps its traceback frames (and the results they hold) alive with it.
+@pytest.mark.parametrize(
+    "make_fail",
+    [lambda: RuntimeError("injected spill failure"), lambda: KeyboardInterrupt()],
+    ids=["fail0", "fail1"],
+)
 def test_a_failure_after_the_first_spill_write_removes_the_hold_and_the_run_root(
-    fail: BaseException, spill_job: tuple[dict[str, Any], Path], monkeypatch: pytest.MonkeyPatch
+    make_fail: Callable[[], BaseException],
+    spill_job: tuple[dict[str, Any], Path],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # AT-E5s; M-E5s2 closes the scratch scope only on success and leaves the root behind.
     cfg, path = spill_job
+    fail = make_fail()
     spy = _ScratchSpy(monkeypatch, fail=fail)
     with pytest.raises(type(fail)):
         _spill_run(cfg, LazySource(path))
@@ -1138,6 +1157,7 @@ def _parity_case(tmp_path: Path, name: str) -> tuple[dict[str, Any], dict[str, A
         flags["post_validation"] = True
     elif name == "validators":
         cfg["validators"] = [{"type": "row_count", "table": "parent", "min": 1}]
+        flags["sink"] = lambda _name, _table: None
     elif name == "generate":
         cfg["tables"].append(
             {
@@ -1187,7 +1207,7 @@ def test_the_predicate_and_the_router_agree_on_bounded_admission(tmp_path: Path,
         "has_generate_table": "generate" in kinds.values(),
         "has_mask_table": True,
         "table_kinds": kinds,
-        "validators": cfg.get("validators") or [],
+        "sink": flags.get("sink"),
         "fidelity_report": flags["fidelity_report"],
         "post_validation": flags["post_validation"],
         "vault_writer": None,

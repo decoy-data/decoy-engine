@@ -22,14 +22,17 @@ from typing import TYPE_CHECKING, Any, Final
 import numpy as np
 import pyarrow as pa
 
+from decoy_engine._execution_error import source_column_unrepresentable
 from decoy_engine.execution import _unified_slice_admission as _admission
 from decoy_engine.execution._operator_registry import OPERATORS
 from decoy_engine.execution._unified_slice import UnifiedSliceInvariantError
 from decoy_engine.execution.native import _chunked_evidence
 from decoy_engine.execution.native._operator_params import FakerParams
+from decoy_engine.execution.pipeline._source_types import table_from_pandas_keeping_source_types
+from decoy_engine.internal.pandas_compat import arrow_to_series
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Collection, Iterable, Mapping
 
     import pandas as pd
 
@@ -192,40 +195,19 @@ def reconstruct_source_shaped_output(
     *,
     table: str,
     frame: pd.DataFrame,
+    source: pa.Table,
+    untouched: Collection[str],
     masked_table: pa.Table,
     nodes: Iterable[PhysicalNode],
     when_selected: Mapping[str, np.ndarray[Any, np.dtype[np.bool_]]] | None = None,
     degenerate_pin: frozenset[str] = frozenset(),
 ) -> dict[str, pa.Table]:
-    # CHANGE 2 (hardened D9 fix): SOURCE-SHAPED reconstruction, not a round-
-    # trip of the coordinator's own metadata-free output. `candidate.
-    # source_frame` is the SAME source-aware pandas conversion the legacy
-    # adapter performs (`_pandas_adapter.py:210`'s `to_pandas_fk_safe`; here
-    # `fk_columns` is empty (relationships declined) but a group_key `group_by`
-    # SIBLING is fk-safe-typed so an integer sibling reads as its nullable
-    # dtype exactly like the oracle -- see cheap_admission); leaving a passthrough
-    # column untouched on it reproduces the legacy `PassthroughHandler`
-    # exactly (it is a literal no-op, `_strategies/_passthrough.py`), and
-    # overlaying a masked column's `to_pylist()` POSITIONALLY reproduces
-    # every tokenizing handler's own `df[column] = masked.to_pylist()`
-    # assignment (`_redact.py` / `_truncate.py` / `_hash.py`). The closing
-    # `pa.Table.from_pandas(frame, preserve_index=False)` is then EXACTLY
-    # the legacy adapter's own conversion (`_pandas_adapter.py:325`),
-    # attaching the identical `b"pandas"` schema metadata by construction --
-    # not by hand-copying bytes. `candidate.source_frame` is single-use
-    # (admission built it once for this call only), so mutating it in place
-    # costs no extra conversion beyond the one admission already paid for.
-    # The output bridge (Arrow column extraction and overlay through the
-    # final `Table.from_pandas`) is added to the admission crossings, so
-    # `boundary_conversion_ms` covers all lane boundary work outside the
-    # per-node scopes and never overlaps `timings`.
-    # A ZERO-ROW overlay via to_pylist() assigns [], which pandas infers as
-    # float64 -- right for the tokenizing oracles (empty -> float64) but wrong
-    # for bucket_perturb, whose passed-through source object series is legacy
-    # null. For an empty table, to_pandas() carries the coordinator's
-    # authoritative empty dtype (from _assemble_column) through the
-    # reconstruction so flag-on matches flag-off's dtype + metadata; a non-empty
-    # column stays on to_pylist(), the exact legacy tokenizing assignment.
+    # Source-shaped reconstruction: `source_frame` is the same source-aware pandas conversion
+    # the full-frame adapter does, a masked column's `to_pylist()` is assigned positionally as
+    # each tokenizing handler does, and the one assembler writes the table: untouched columns
+    # come from the source Arrow column, the rest through `from_pandas`.
+    # A zero-row overlay of `to_pylist()` would give pandas `float64`, so an empty table assigns
+    # `to_pandas()`, which carries the coordinator's empty dtype for the column.
     empty = masked_table.num_rows == 0
     for node in nodes:
         if node.strategy == "passthrough":
@@ -235,12 +217,18 @@ def reconstruct_source_shaped_output(
         if node.execution is not None and node.execution.when_expression is not None:
             _write_back_when(frame, column, masked_col, _when_mask_of(node, when_selected))
             continue
-        frame[column] = masked_col.to_pandas() if empty else masked_col.to_pylist()
+        frame[column] = (
+            arrow_to_series(
+                masked_col, on_unrepresentable=source_column_unrepresentable(), name=column
+            )
+            if empty
+            else masked_col.to_pylist()
+        )
     from decoy_engine.execution._faker_degenerate_pin import pin_degenerate_to_string
 
     # C5c-ii option A: an all-null/empty admitted deterministic-Faker column over bool/int/uint is
     # `string` here too, matching the full-frame oracle so the flag-on/flag-off D9 parity holds.
     out = pin_degenerate_to_string(
-        pa.Table.from_pandas(frame, preserve_index=False), degenerate_pin
+        table_from_pandas_keeping_source_types(frame, source, untouched), degenerate_pin
     )
     return {table: out}

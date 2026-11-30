@@ -40,6 +40,7 @@ from decoy_engine import reasons
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._operator_registry import PYTHON_SCALAR
+from decoy_engine.execution.native import FpeChecksumContext, fpe_checksum_config_rejection
 from decoy_engine.execution.native._bucket_perturb_ext import native_bucket_perturb
 from decoy_engine.execution.native._categorical_ext import native_categorical
 from decoy_engine.execution.native._crypto_ext import FpeConfig, FpeConfigError
@@ -58,11 +59,7 @@ from decoy_engine.execution.native._operator_step import (
     sample_faker_array,
     sample_faker_array_positional,
 )
-from decoy_engine.execution.native._real_type_admission import (
-    C1_PROVIDER_ALLOWLIST,
-    string_source_type_rejection,
-)
-from decoy_engine.execution.native._requirements import faker_pool_precondition_met_seed
+from decoy_engine.execution.native._real_type_admission import string_source_type_rejection
 from decoy_engine.execution.native._text_redact_kernel import load_text_redact_kernel
 from decoy_engine.execution.out_of_core._bucket_native import (
     decline_reason as bucket_decline_reason,
@@ -78,6 +75,7 @@ from decoy_engine.execution.out_of_core._hash_native import (
     decline_reason,
     native_hash_array,
 )
+from decoy_engine.execution.sequential import faker_admit
 
 if TYPE_CHECKING:
     from decoy_engine.generation.pool import ValuePool
@@ -250,11 +248,12 @@ def _hash_apply(bound: BoundHashKernel, values: pa.Array, call: HashCall) -> Nat
     )
 
 
-def _fpe_config_reason(column: str, seed: ColumnSeed) -> str | None:
+def _fpe_config_reason(column: str, seed: ColumnSeed, *, context: FpeChecksumContext) -> str | None:
     # Gate order is part of the contract: checksum, namespace, config, then the source type.
     cfg = provider_config_to_dict(seed.provider_config)
-    if cfg.get("checksum"):
-        return f"fpe_checksum_not_native:{column}"
+    checksum_reason = fpe_checksum_config_rejection(column, cfg, context=context)
+    if checksum_reason is not None:
+        return checksum_reason
     if seed.namespace is None:
         return f"fpe_requires_namespace_stays_python:{column}"
     try:
@@ -267,11 +266,10 @@ def _fpe_config_reason(column: str, seed: ColumnSeed) -> str | None:
 def _fpe_admit(column: str, input_type: pa.DataType, seed: ColumnSeed) -> str | None:
     """Why an fpe column stays on Python, or None.
 
-    A truthy `checksum` is rejected before anything else, as the chunked admission does: the
-    compiled FF1 kernel has no checksum path. A config the handler would raise on (no namespace,
+    The checksum decision comes before anything else, as the chunked admission does. A config the handler would raise on (no namespace,
     a duplicate or degenerate charset) also stays Python so the handler raises it as before.
     The type check is exact `string`: `large_string` declines."""
-    reason = _fpe_config_reason(column, seed)
+    reason = _fpe_config_reason(column, seed, context="payload")
     if reason is None and input_type != pa.string():
         return f"fpe_source_type_not_string:{column}:{input_type}"
     return reason
@@ -283,7 +281,7 @@ def _fpe_key_admit(column: str, input_type: pa.DataType, seed: ColumnSeed) -> st
     Only a key qualifies: `to_pandas_fk_safe` keeps a key's integers exact, so the native cast
     and the Python handler's `str(v)` read the same value. An ordinary nullable integer payload
     is widened to float64 and stays on Python."""
-    reason = _fpe_config_reason(column, seed)
+    reason = _fpe_config_reason(column, seed, context="key")
     if reason is None and input_type != pa.string() and not pa.types.is_integer(input_type):
         return f"fpe_source_type_not_string:{column}:{input_type}"
     return reason
@@ -406,25 +404,6 @@ def _date_shift_admit(column: str, input_type: pa.DataType, seed: ColumnSeed) ->
     )
 
 
-def _faker_admit(column: str, input_type: pa.DataType, seed: ColumnSeed) -> str | None:
-    """Why a faker column stays on Python, or None.
-
-    Composed from the predicates the chunked route already gates on: the provider allowlist,
-    the ColumnSeed-level deterministic-REUSE precondition, and the exact-`string` source. The
-    non-deterministic leg is the REUSE mode only; UNIQUE, MATCH and SCALE need whole-column
-    RNG state. A deterministic config the oracle rejects (no namespace) also declines, so the
-    handler raises its own coded error. The built pool's output type is a separate check, made
-    by the seam once the pool exists."""
-    if seed.provider not in C1_PROVIDER_ALLOWLIST:
-        return f"faker_provider_not_native:{column}:{seed.provider}"
-    if seed.deterministic:
-        if not faker_pool_precondition_met_seed(seed):
-            return f"faker_not_deterministic_reuse_variant:{column}"
-    elif seed.cardinality_mode != "reuse":
-        return f"faker_nondeterministic_mode_stays_python:{column}:{seed.cardinality_mode}"
-    return string_source_type_rejection(FAKER, column, pa.schema([pa.field(column, input_type)]))
-
-
 def _faker_apply(bound: BoundIndexKernel, values: pa.Array, call: FakerCall) -> NativeResult:
     if call.leg == FAKER_DETERMINISTIC:
         return NativeResult(
@@ -515,7 +494,7 @@ def bucket_perturb_op(load_kernel: Callable[[int | None], Any]) -> NativeOp:
 
 
 def faker_op(load_kernel: Callable[[int | None], Any]) -> NativeOp:
-    return NativeOp(FAKER, SEQ_FAKER_DISPOSITION_KEY, load_kernel, _faker_admit, _faker_apply)
+    return NativeOp(FAKER, SEQ_FAKER_DISPOSITION_KEY, load_kernel, faker_admit, _faker_apply)
 
 
 def categorical_op(load_kernel: Callable[[int | None], Any]) -> NativeOp:

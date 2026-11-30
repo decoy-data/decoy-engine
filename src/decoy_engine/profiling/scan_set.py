@@ -40,6 +40,7 @@ from decoy_engine import reason_adapter, reasons
 from decoy_engine._field_names import repeated_names
 from decoy_engine.config import PipelineConfigError, SourceDescriptor
 from decoy_engine.config._pre_scan import PreScanConfig
+from decoy_engine.contracts.column_shape import ColumnShape, classify_column, source_format_for
 from decoy_engine.detection.types import DetectorRun
 from decoy_engine.errors import DecoyError, PipelineValidationError
 from decoy_engine.fileaccess import (
@@ -49,6 +50,8 @@ from decoy_engine.fileaccess import (
     FileAccessUnavailable,
     entry_point,
 )
+from decoy_engine.internal.cell_atoms import CellNotComparableError
+from decoy_engine.internal.cell_text import UnreadableCellError
 from decoy_engine.profiling import _scan_integrity
 from decoy_engine.profiling._basis import claim_keys, read_basis
 from decoy_engine.profiling._model_pass import (
@@ -307,7 +310,14 @@ def _scan_one(
 def passes_through(exc: BaseException) -> bool:
     """True when `exc` must reach the caller unchanged: the file-access and validation errors, a
     scan error, or any engine error family the reason adapter classifies. Only an unclassified
-    failure is stripped to its class name."""
+    failure is stripped to its class name.
+
+    A cell that cannot be read as text is the exception: it is a fact about the data, so the scan
+    or check that met it fails with its fixed class name and the other tables and checks still
+    run. Its registered code (`runtime/cell_unreadable`) names it wherever it does escape. A cell
+    the comparison authority refuses (a record, a cycle) is the same kind of fact (`check_error`)."""
+    if isinstance(exc, (UnreadableCellError, CellNotComparableError)):
+        return False
     return isinstance(exc, (*_PASS_THROUGH, ScanSourceError, *reason_adapter.loaded_families()))
 
 
@@ -370,12 +380,25 @@ def _read_and_profile(
         sample_strategy="full" if whole else strategy,
         sample_row_cap=row_cap,
         file_access=file_access,
+        shapes=_column_shapes(src, reader, descriptor, [str(c) for c in frame.columns]),
     )
     profile = replace(profile, basis=read_basis(profile.sample_strategy, row_cap, reached_end))
     models, position = model_pass
     hits = {} if models is None else models.run(frame, name, position)
     del frame
     return _table_scan(name, descriptor, profile, tuple(warned), total, exact, zero_counts, hits)
+
+
+def _column_shapes(
+    src: Any, reader: Any, descriptor: dict[str, Any], columns: Sequence[str]
+) -> dict[str, ColumnShape]:
+    """What the source says each of ``columns`` holds: its descriptor format first, then the
+    reader's cheap schema (Parquet and resident only; `source_schema` is None for CSV and fixed
+    width, whose format already decides). The classifier is the one type-to-shape mapping."""
+    schema = src.source_schema(reader)
+    types = {f.name: f.type for f in schema} if schema is not None else {}
+    fmt = source_format_for({"t": descriptor}, "t")
+    return {c: classify_column(source_format=fmt, arrow_type=types.get(c)) for c in columns}
 
 
 def _text_frames(

@@ -37,18 +37,34 @@ chunk was accepted.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import Any, Final
 
 import pyarrow as pa
 
-from decoy_engine.execution._operator_registry import OPERATORS
+from decoy_engine._pandas_meta import PLAIN_PAIRS
+from decoy_engine.execution._operator_registry import NUMERIC_BUCKET_SOURCE_TYPES, OPERATORS
 from decoy_engine.execution.native._chunked_group_key_gate import group_by_columns
+from decoy_engine.execution.native._faker_deterministic_admission import (
+    C5cIiAdmissionContext,
+    metadata_shape_admits,
+)
 from decoy_engine.execution.native._operator_config_rejections import (
+    fpe_checksum_config_rejection,
     group_key_sibling_type_admitted,
+)
+from decoy_engine.execution.native._provider_class import (
+    FakerVariant,
+    computed_output_decline,
+    resolve_faker_variant,
 )
 from decoy_engine.execution.native._requirements import hash_config_rejection
 from decoy_engine.execution.native._route_decline_codes import CodedDecline, RouteDeclineCode, coded
+from decoy_engine.providers_v2 import (
+    ProviderRegistry,
+    faker_callback_reachable,
+    get_default_registry,
+)
 
 # The frozen C1 recipe's faker providers, from the operator registry (edit the registry). An
 # unset allowlist admits no provider, so a registry edit cannot widen admission by accident.
@@ -58,6 +74,11 @@ C1_PROVIDER_ALLOWLIST: Final[frozenset[str]] = OPERATORS["faker"].provider_allow
 # `string_source_type_rejection`). Route-specific, so not an operator-registry field: the
 # chunked route keeps its own source-type gates with coded reasons (the unified domain for
 # these four happens to be `{string}` too, but the two routes are gated separately).
+# The Arrow types a numeric column's companions may have: the pandas type table's keys, the one
+# allowlist the metadata shape check already uses. Anything else (json, uuid, any other built-in
+# or registered extension type) declines instead of being listed on a deny list.
+_NUMERIC_COMPANION_TYPES: Final[frozenset[pa.DataType]] = frozenset(PLAIN_PAIRS)
+
 _STRING_SOURCE_STRATEGIES: Final = frozenset(
     {"categorical", "bucket_perturb", "date_shift", "text_redact", "fpe", "text_mask"}
 )
@@ -65,8 +86,8 @@ _STRING_SOURCE_STRATEGIES: Final = frozenset(
 
 def _fpe_checksum_decline(config: dict[str, Any], table: str, column: str) -> str | None:
     """The coded reason an fpe column declines to the oracle for a configured `checksum` mode,
-    or None. Checksum modes stay on the Python path (C6a plan §3g): the compiled FF1 kernel has
-    no checksum path, so a column with `checksum` set runs the whole table on the oracle."""
+    or None. Finds the column's provider config and asks the one checksum decision
+    (`fpe_checksum_config_rejection`); a declined column runs the whole table on the oracle."""
     for table_cfg in config.get("tables") or ():
         if not isinstance(table_cfg, dict) or table_cfg.get("name") != table:
             continue
@@ -74,20 +95,90 @@ def _fpe_checksum_decline(config: dict[str, Any], table: str, column: str) -> st
             if not isinstance(col, dict) or col.get("name") != column:
                 continue
             pc = col.get("provider_config")
-            if isinstance(pc, dict) and pc.get("checksum"):
-                return f"fpe_checksum_not_native:{column}"
+            if isinstance(pc, dict):
+                # A raw config may repeat a column; a later declaration can still decline.
+                reason = fpe_checksum_config_rejection(column, pc, context="payload")
+                if reason is not None:
+                    return reason
     return None
 
 
-def _providers(config: dict[str, Any], table: str) -> dict[str, Any]:
+def _column_values(config: dict[str, Any], table: str, key: str) -> dict[str, Any]:
+    """`key` of every column entry of `table` in the raw config, by column name."""
     for table_cfg in config.get("tables") or ():
         if isinstance(table_cfg, dict) and table_cfg.get("name") == table:
             return {
-                c["name"]: c.get("provider")
+                c["name"]: c.get(key)
                 for c in table_cfg.get("columns") or ()
                 if isinstance(c, dict) and "name" in c
             }
     return {}
+
+
+def _binding_matches_stock(
+    provider: object,
+    provider_config: Mapping[str, Any] | None,
+    variant: FakerVariant,
+    registry: ProviderRegistry | None,
+) -> bool:
+    """True when the live binding draws as the stock one does: the same variant, and for a pool
+    the same adapter class and no registered Faker callback that the live adapter can reach for
+    this column's locale, since the C1 allowlist's string-output guarantee belongs to the stock
+    backends. A rebinding to an adapter that returns other types fails this check."""
+    if variant != resolve_faker_variant(provider, provider_config):
+        return False
+    if variant.kind != "pool":
+        return True
+    live = registry if registry is not None else get_default_registry()
+    if not (isinstance(provider, str) and live.has(provider)):
+        return True
+    adapter = live.get_adapter(provider)
+    # A callback registered under the stock name replaces the string-returning method inside a
+    # Faker-backed adapter. The live adapter alone says whether this column's locale reaches it.
+    if faker_callback_reachable(provider, adapter, (provider_config or {}).get("locale")):
+        return False
+    stock = get_default_registry()
+    return not stock.has(provider) or type(adapter) is type(stock.get_adapter(provider))
+
+
+def faker_provider_decline(
+    column: str,
+    provider: object,
+    provider_config: Mapping[str, Any] | None,
+    *,
+    runs_computed: bool,
+    registry: ProviderRegistry | None = None,
+    stock_only: bool = False,
+) -> tuple[str, RouteDeclineCode] | None:
+    """The reason and decline code a route gives a faker column's provider, or None to admit it.
+
+    The live binding decides the variant (`resolve_faker_variant`). A pool provider must be on
+    the C1 allowlist. A computed draw has no pool: a route that `runs_computed` admits it when
+    its output is exact `string`, and every route declines any other output type (E11 and E13).
+    A route that does not run computed draws yet declines an exact-string one, and a computed
+    binding with no descriptor, as not native. `stock_only` is for a route whose schema is read
+    from the stock binding (out-of-core): a rebound provider that resolves to another variant than
+    the stock registry's is declined, and so is a pool binding on another adapter class than the stock
+    one, because only the stock pool bindings guarantee string output. The schema and the draw
+    cannot then disagree."""
+    variant = resolve_faker_variant(provider, provider_config, registry)
+    if stock_only and not _binding_matches_stock(provider, provider_config, variant, registry):
+        return (
+            f"faker_provider_not_native:{column}:{provider}",
+            RouteDeclineCode.FAKER_PROVIDER_NOT_NATIVE,
+        )
+    if variant.kind == "computed":
+        reason = computed_output_decline(column, provider, provider_config, registry)
+        if reason is not None:
+            return reason, RouteDeclineCode.FAKER_COMPUTED_OUTPUT_TYPE_UNSUPPORTED
+        if runs_computed:
+            return None
+    elif variant.kind == "pool" and provider in C1_PROVIDER_ALLOWLIST:
+        return None
+    return (
+        f"faker_provider_not_native:{column}:{provider}",
+        RouteDeclineCode.FAKER_PROVIDER_NOT_NATIVE,
+    )
 
 
 def string_source_type_rejection(strategy: str, column: str, schema: pa.Schema) -> str | None:
@@ -124,6 +215,67 @@ def group_key_sibling_type_rejection(column: str, group_by: str, schema: pa.Sche
     return f"group_key_sibling_type_not_native:{column}:{group_by}:{typ}"
 
 
+def numeric_source_decline(
+    strategy: str,
+    column: str,
+    *,
+    table: str,
+    schema: pa.Schema,
+    admission: C5cIiAdmissionContext | None,
+) -> CodedDecline | None:
+    """The coded decline for a bucketize or top_code column that the native numeric operator
+    cannot take, or None to admit it. Three gates, in order: the real physical type is in the
+    numeric domain; the stream carries a guaranteed schema (`admission`, the chunk producer
+    guarantee, or the resident table schema on the unified route); and that schema's pandas
+    metadata is the closed identity shape, so the oracle's conversion keeps the value as it is.
+    A masked integer or an extension float has a numeric Arrow type but fails the third gate. The
+    detail names the strategy, column and type only, never a cell or a config value."""
+    index = schema.get_field_index(column)
+    typ = schema.field(index).type if index >= 0 else None
+    guaranteed = None if admission is None else admission.source_schema
+    # The metadata gate speaks first when a guarantee exists, so a nullable Float32 (Arrow
+    # float32) reports its non-identity pandas dtype, not a plain type decline. It checks the
+    # shape only (`target_types` is the guaranteed column's own type); the domain check follows.
+    if guaranteed is not None and (
+        guaranteed.names.count(column) != 1
+        or not metadata_shape_admits(
+            guaranteed,
+            column=column,
+            ordinal=guaranteed.names.index(column),
+            target_types=frozenset({guaranteed.field(column).type}),
+            companion_types=_NUMERIC_COMPANION_TYPES,
+        )
+    ):
+        return coded(
+            f"pandas_metadata_not_identity:{column}",
+            RouteDeclineCode.FALLBACK_POLICY_NOT_NATIVE,
+            table,
+            column,
+        )
+    if typ not in NUMERIC_BUCKET_SOURCE_TYPES:
+        return coded(
+            f"{strategy}_source_type_not_numeric:{column}:{typ}",
+            RouteDeclineCode.SOURCE_TYPE_NOT_NUMERIC,
+            table,
+            column,
+        )
+    if guaranteed is None:
+        return coded(
+            f"chunk_schema_not_guaranteed:{column}",
+            RouteDeclineCode.FALLBACK_POLICY_NOT_NATIVE,
+            table,
+            column,
+        )
+    if guaranteed.field(column).type != typ:
+        return coded(
+            f"pandas_metadata_not_identity:{column}",
+            RouteDeclineCode.FALLBACK_POLICY_NOT_NATIVE,
+            table,
+            column,
+        )
+    return None
+
+
 def real_type_decline(
     config: dict[str, Any],
     node_routes: Iterable[Any],
@@ -131,6 +283,7 @@ def real_type_decline(
     *,
     table: str,
     profile: Any,
+    registry: ProviderRegistry | None = None,
 ) -> CodedDecline | None:
     """The first real-type decline as its legacy reason plus a structured record, or None.
     The column is the node under test, so attribution never reparses the reason string."""
@@ -144,7 +297,8 @@ def real_type_decline(
             [first_schema.field(n.column) for n in node_routes if n.strategy == "hash"]
         ).empty_table()
     }
-    providers = _providers(config, table)
+    providers = _column_values(config, table, "provider")
+    provider_configs = _column_values(config, table, "provider_config")
     group_by_of = group_by_columns(config, table)
     for node in node_routes:
         column = node.column
@@ -160,13 +314,17 @@ def real_type_decline(
             reason = hash_config_rejection(column, table, profile, resident_sources=resident)
             if reason is not None:
                 return coded(reason, RouteDeclineCode.HASH_CONFIG_REJECTED, table, column)
-        elif node.strategy == "faker" and providers.get(column) not in C1_PROVIDER_ALLOWLIST:
-            return coded(
-                f"faker_provider_not_native:{column}:{providers.get(column)}",
-                RouteDeclineCode.FAKER_PROVIDER_NOT_NATIVE,
-                table,
+        elif node.strategy == "faker" and (
+            provider_decline := faker_provider_decline(
                 column,
+                providers.get(column),
+                provider_configs.get(column),
+                runs_computed=False,
+                registry=registry,
             )
+        ):
+            reason, code = provider_decline
+            return coded(reason, code, table, column)
         elif node.strategy in _STRING_SOURCE_STRATEGIES:
             reason = string_source_type_rejection(node.strategy, column, first_schema)
             if reason is not None:

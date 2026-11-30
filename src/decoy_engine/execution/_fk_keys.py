@@ -56,6 +56,7 @@ import pandas as pd
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import full_frame_unrepresentable
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.internal.fk_tokens import (  # noqa: F401  re-exported for every FK route
     NULL_FK_KEY,
@@ -70,6 +71,7 @@ from decoy_engine.internal.pandas_compat import (
 )
 
 if TYPE_CHECKING:
+    from decoy_engine.execution._runner import WorkNode
     from decoy_engine.plan._types import Plan
     from decoy_engine.providers_v2 import ProviderRegistry
     from decoy_engine.relationships._graph import RelationshipEdge
@@ -314,27 +316,6 @@ def fk_columns_for_table(edges: Iterable[RelationshipEdge], table: str) -> set[s
     return cols
 
 
-def _when_read_columns(
-    per_table_columns: Iterable[tuple[str, Iterable[tuple[str, object]]]],
-) -> dict[str, set[str]]:
-    """Per table, the columns any column's `when:` predicate reads (an integer among them must
-    ingest losslessly, or a null widens it to float64 and the predicate compares rounded values)."""
-    from decoy_engine.errors import ValidationError
-    from decoy_engine.expressions._when_parser import parse_when_cached, when_column_refs
-
-    out: dict[str, set[str]] = {}
-    for table, columns in per_table_columns:
-        for _name, when in columns:
-            if not isinstance(when, str):
-                continue
-            try:
-                refs = [r.column for r in when_column_refs(parse_when_cached(when))]
-            except ValidationError:
-                continue  # the evaluator raises its coded error; nothing to protect here
-            out[table] = out.get(table, set()) | set(refs)
-    return out
-
-
 @dataclass(frozen=True)
 class LosslessInts:
     """The columns that must ingest as exact nullable integers, per table.
@@ -366,7 +347,12 @@ class LosslessInts:
         }
 
 
-def lossless_int_columns(plan: Plan, registry: ProviderRegistry, graph: Any) -> LosslessInts:
+def lossless_int_columns(
+    plan: Plan,
+    registry: ProviderRegistry,
+    graph: Any,
+    work: Iterable[WorkNode] | None = None,
+) -> LosslessInts:
     """Every column that must ingest as an exact nullable integer, per table.
 
     The ONE construction of the set every Arrow-to-pandas ingestion site passes to
@@ -377,30 +363,27 @@ def lossless_int_columns(plan: Plan, registry: ProviderRegistry, graph: Any) -> 
     """
     from decoy_engine.declared_casting._boundary import declared_integer_columns
     from decoy_engine.execution._runner import (
+        _nodes,
         group_key_group_by_columns,
         source_anchor_columns,
         top_code_columns,
     )
+    from decoy_engine.execution.sequential._when_reads import when_read_columns
 
+    nodes = list(_nodes(plan, registry, work))
     exact: dict[str, set[str]] = {}
     for edge in graph.edges:
         for table in (edge.parent_table, edge.child_table):
             exact[table] = exact.get(table, set()) | fk_columns_for_table(graph.edges, table)
     for source in (
-        source_anchor_columns(plan, registry),
-        top_code_columns(plan, registry),
-        group_key_group_by_columns(plan, registry),
+        source_anchor_columns(plan, registry, nodes),
+        top_code_columns(plan, registry, nodes),
+        group_key_group_by_columns(plan, registry, nodes),
         declared_integer_columns(plan),
     ):
         for table, cols in source.items():
             exact[table] = exact.get(table, set()) | set(cols)
-    when_read = _when_read_columns(
-        (table, ((n, seed.when) for n, seed in table_seed.per_column))
-        for table, table_seed in plan.seed_envelope.per_table
-    )
-    return LosslessInts(
-        {t: frozenset(c) for t, c in exact.items()}, {t: frozenset(c) for t, c in when_read.items()}
-    )
+    return LosslessInts({t: frozenset(c) for t, c in exact.items()}, when_read_columns(plan))
 
 
 def lossless_int_columns_from_config(
@@ -411,7 +394,8 @@ def lossless_int_columns_from_config(
     declared integers, `group_key` `group_by` siblings, and the columns a `when:` reads.
     Relationships are declined upstream and `date_shift`/`top_code` never reach it."""
     from decoy_engine._lexeme import integer_columns_by_table
-    from decoy_engine.execution._runner import group_by_sibling
+    from decoy_engine.execution.sequential._when_reads import when_columns_of
+    from decoy_engine.plan.column_access import group_by_sibling
 
     exact: set[str] = set(integer_columns_by_table(config).get(table, ()))
     entries = next(
@@ -421,13 +405,19 @@ def lossless_int_columns_from_config(
         group_by = group_by_sibling(entry.get("provider_config"))
         if entry.get("strategy") == "group_key" and group_by is not None:
             exact.add(group_by)
-    when_read = _when_read_columns([(table, ((e.get("name"), e.get("when")) for e in entries))])
-    return LosslessInts(
-        {table: frozenset(exact)}, {table: frozenset(when_read.get(table, ()))}
-    ).for_table(table, source)
+    when_read = when_columns_of(e.get("when") for e in entries)
+    return LosslessInts({table: frozenset(exact)}, {table: when_read}).for_table(table, source)
 
 
-def to_pandas_fk_safe(table: pa.Table, fk_columns: Collection[str]) -> pd.DataFrame:
+_FULL_FRAME_NOTE = (
+    " The full-frame pandas route converts every column to pandas; the default native (Rust) "
+    "route keeps columns in Arrow and does not hit this limit."
+)
+
+
+def to_pandas_fk_safe(
+    table: pa.Table, fk_columns: Collection[str], *, table_name: str | None = None
+) -> pd.DataFrame:
     """Convert one Arrow table to pandas, keeping every FK-relevant integer
     column exact.
 
@@ -479,6 +469,7 @@ def to_pandas_fk_safe(table: pa.Table, fk_columns: Collection[str]) -> pd.DataFr
         [col for col in fk_columns if col in table.column_names],
         types_mapper=_exact_fk_types_mapper,
         on_unconvertible=unsupported,
+        on_unrepresentable=full_frame_unrepresentable(table_name, _FULL_FRAME_NOTE),
     )
 
 
@@ -494,69 +485,6 @@ def _rebuilds_with_source_type(arrow_type: pa.DataType) -> bool:
     )
 
 
-def _with_source_types(
-    table: pa.Table, schema: pa.Schema | None, names: Collection[str]
-) -> pa.Table:
-    """Give each named column its source Arrow type back where pandas lost it.
-
-    A date strategy hands pandas ``datetime.date`` cells, which Arrow reads as ``date32`` (so a
-    ``date64`` source changes type) and, for an all-null chunk, as ``null`` (so chunk schemas
-    differ). Only those two losses are repaired; any other type difference is left as it is.
-    """
-    if schema is None:
-        return table
-    for name in names:
-        if name not in table.column_names or name not in schema.names:
-            continue
-        want = schema.field(name).type
-        have = table.schema.field(name).type
-        if have != want and (
-            pa.types.is_null(have) or (pa.types.is_date64(want) and have == pa.date32())
-        ):
-            position = table.schema.get_field_index(name)
-            table = table.set_column(position, name, table.column(position).cast(want))
-    return table
-
-
-def table_from_pandas_keeping_source_types(
-    frame: pd.DataFrame,
-    schema: pa.Schema | None,
-    untouched: Collection[str],
-    keep_types: Collection[str] = (),
-) -> pa.Table:
-    """`pa.Table.from_pandas(frame)` that gives every untouched nested column (list, large list,
-    fixed-size list, struct, map) the source's field type back. pandas holds those cells as
-    dicts, arrays or tuple lists, so inference loses the type (int32 fields widen, an all-null
-    column becomes `null`) or cannot infer it at all (map). `schema` is the source table's and
-    `untouched` the columns no strategy changed (`_chunked_carry.untouched_columns`): a masked
-    column holds the strategy's own values and converts as it always did. `keep_types` names the
-    date columns whose source type is restored on the way out."""
-    rebuilt = (
-        sorted(
-            (
-                f
-                for f in schema
-                if _rebuilds_with_source_type(f.type)
-                and f.name in frame.columns
-                and f.name in untouched
-            ),
-            key=lambda f: frame.columns.get_loc(f.name),
-        )
-        if schema is not None
-        else []
-    )
-    arrays = {f.name: pa.array(frame[f.name], type=f.type, from_pandas=True) for f in rebuilt}
-    rest = frame.drop(columns=list(arrays))
-    if arrays and rest.shape[1] == 0:
-        # from_pandas of an empty-column frame has zero rows, so the frame's own count is kept here.
-        table = pa.table(arrays)
-    else:
-        table = pa.Table.from_pandas(rest, preserve_index=False)
-        for name, array in arrays.items():
-            table = table.add_column(frame.columns.get_loc(name), name, array)
-    return _with_source_types(table, schema, keep_types)
-
-
 __all__ = [
     "FK_KEY_DTYPE_UNSUPPORTED_CODE",
     "NULL_FK_KEY",
@@ -570,6 +498,5 @@ __all__ = [
     "lossless_fk_int_values",
     "lossless_int_columns",
     "lossless_int_columns_from_config",
-    "table_from_pandas_keeping_source_types",
     "to_pandas_fk_safe",
 ]

@@ -28,6 +28,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.errors import ConfigError
 from decoy_engine.execution import ParquetTransactionalSink
 from decoy_engine.execution._pipeline import run_pipeline
@@ -214,7 +215,6 @@ class TestSequentialEligiblePredicate:
         eligible, reason = _sequential_eligible(
             _FakeProfile(()),
             has_generate_table=False,
-            validators=[],
             fidelity_report=False,
             vault_writer=None,
         )
@@ -224,27 +224,25 @@ class TestSequentialEligiblePredicate:
         eligible, reason = _sequential_eligible(
             _FakeProfile((object(),)),
             has_generate_table=True,
-            validators=[],
             fidelity_report=False,
             vault_writer=None,
         )
         assert (eligible, reason) == (False, "generate_plus_mask")
 
-    def test_validators_disqualifies(self) -> None:
+    def test_validator_jobs_that_cannot_stream_disqualify_with_their_own_reason(self) -> None:
         eligible, reason = _sequential_eligible(
             _FakeProfile((object(),)),
             has_generate_table=False,
-            validators=[{"name": "luhn"}],
             fidelity_report=False,
             vault_writer=None,
+            post_scan_resident=reasons.route.VALIDATORS_NEED_TRANSACTIONAL_SINK,
         )
-        assert (eligible, reason) == (False, "validators_present")
+        assert (eligible, reason) == (False, "validators_need_transactional_sink")
 
     def test_fidelity_report_disqualifies(self) -> None:
         eligible, reason = _sequential_eligible(
             _FakeProfile((object(),)),
             has_generate_table=False,
-            validators=[],
             fidelity_report=True,
             vault_writer=None,
         )
@@ -254,7 +252,6 @@ class TestSequentialEligiblePredicate:
         eligible, reason = _sequential_eligible(
             _FakeProfile((object(),)),
             has_generate_table=False,
-            validators=[],
             fidelity_report=False,
             vault_writer=object(),
         )
@@ -264,7 +261,6 @@ class TestSequentialEligiblePredicate:
         eligible, reason = _sequential_eligible(
             _FakeProfile((object(),)),
             has_generate_table=False,
-            validators=[],
             fidelity_report=False,
             vault_writer=None,
         )

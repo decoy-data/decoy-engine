@@ -83,6 +83,8 @@ declared integers, `date_shift` anchors, `top_code` columns and `group_key` sibl
 `NA` rule before, so they now mask more rows. A null-bearing integer column that a `when:` reads and
 that passes through is written as `int64` instead of `double`.
 
+**Pre-GA additive name with VALIDATE-SUBSET-EDGES E1 (2026-11-24).** `decoy_engine.subset.drop_subset_block(config) -> dict` returns the run config with its `subset` block set to `None`, or the input dict itself when it has no block. `split_subset_config` now also refuses a bad `subset.edge_directions` entry (`subset_unknown_edge`, `subset_dangling_not_acknowledged`) before any read; no reason code, schema or config key changes, and a config that passed before passes now.
+
 **Pre-GA additive name with GEN-CATALOG GC3-E (2026-11-17).** `decoy_engine.code_set_catalog() -> dict[str, str]` returns each shipped code set name with its one-line description, in name order, read from the engine registry. It returns a new dict per call and reads no corpus file. No reason code, schema, config key or exit code changes.
 
 **Pre-GA additive keyword with SUB-RUN E2 (2026-11-12).** `run_pipeline(..., subset_request:
@@ -115,6 +117,10 @@ changes. New note text: `lifecycle not priced: generated column {column} has no 
 request with `display_rows > 0`. `RunResult.sample: SampleMarker | None` (`rows`, `roots`, `head_tables`,
 `scratch`) is optional under `decoy-run-result/v1`; it is left out of the written payload when unset, so an old
 record reads unchanged. A sample stamps `quality_metrics["subset"]["sample"]`. `run_pipeline` is unchanged.
+
+**Pre-GA additive keyword with SAMPLE SE4 (2026-11-29).** `build_run_result` takes `sample: SampleMarker | None = None`
+and sets `RunResult.sample`; `decoy_engine.run_result` exports `SampleMarker`. With the default the document has no
+`sample` key, so it is byte-identical to the corpus `run-result-v1.json`.
 
 **Pre-GA additive field with NATIVE-MISSING-WARN (2026-11-21).** `ExecutionResult.native_fallback_code: str | None`
 (default `None`, hidden from `repr`, not compared) is `native_companion_missing` when the plan needs a compiled kernel
@@ -188,6 +194,10 @@ artifact tag changes. `DEFAULT_STRATEGY_BY_DETECTOR` is now derived from `profil
 content unchanged.
 
 PRE-SCAN-RUN E1 (additive): writing a `pre_scan` block now turns the run-start pre-scan on, so the dump keeps a written block even when every field is the default (it still drops a block that was never written, so a config without one dumps as before). `decoy_engine.config.pre_scan_requested(config)` is the one reader of that switch. `pre_scan` gains `on_findings: warn | fail` (default `warn`, omitted from the dump while `warn`; a reader from before this change refuses the key). The block stays out of the plan hash under `warn`. Under `fail` the hash takes `{on_findings, detectors, ner_model}` with their effective values (`ner_model` only when `ner` is listed), because those decide whether a run blocks. `decoy-run-result/v1` gains the check id `pre_scan` (a tolerant `RunResultRead` keeps an unknown id as a token), and `build_run_result(pre_checks=...)` accepts at most one `pre_scan` then at most one `scan_drift` check, in that order. New reasons, pending: `pre_scan.uncovered_pii`, `pre_scan.uncovered_pii_blocked` and `warning.drift_not_checked`. `scan_baseline.on_drift` is not read by any run yet: the run-start drift check is planned (row 32 DRIFT), and the run warns with `warning.drift_not_checked` until it lands.
+
+PRE-SCAN-RUN E2 (additive): `decoy_engine.profiling.evaluate_pre_scan(config, core)` returns a value-free `PreScanVerdict` (table names, column names and detector source names only) and `PreScanVerdict.to_check()` builds the `pre_scan` run result check. `PreScanBlockedError` (code `pre_scan.uncovered_pii_blocked`) and `PreScanFailedError` (code `pre_scan.profile_failed`) are registered coded families in the reason adapter, so the codes reach the run result instead of `decoy.unexpected_error`. `PreScanWarning` is a `UserWarning`. No run calls them yet.
+
+INIT-SCAN-SCAFFOLD E1 (frozen refusal, 2026-11-26): a `pre_scan.detectors` or `post_scan.detectors` list without `regex` is no longer refused with `config.detectors_invalid` ("detectors must include regex."). `canonical_detectors` adds `regex` and returns the canonical order, so `[ner]` parses as `[regex, ner]` and `[]` as `[regex]`. A repeated source and an unknown source still raise as before, and `ner_model` without `ner` still raises `config.pre_scan_ner_inactive`. Two configs that differ only in how they name regex now parse, dump and hash alike. Dumps always carry `regex`, so an older engine still reads them; an older engine refuses a hand-written list without it. `evaluate_pre_scan` reads the same rule through `PreScanConfig`, so its `detectors` field keeps its sorted bytes.
 
 **Pre-GA correction (one environment flag rule, DUP-FREEZE E3, 2026-11-14).** Every boolean engine flag reads
 through one parser (`decoy_engine.internal.env_flags.env_flag`). The accepted set, after `strip().lower()`, is
@@ -277,6 +287,14 @@ disguise application path (parked row PLATFORM-DISGUISE-DATE-FORMAT), `api/templ
 platform fixtures with `date_shift`, and any config built without `date_format`. The CLI follow-up
 (DATE-SHIFT-FORMAT-CLI) must merge before the CLI re-pins to the release that carries this.
 
+**Pre-GA change (starter model hits, INIT-SCAN-SCAFFOLD E2, 2026-11-26).** `ColumnSuggestion.live` changes meaning.
+It said "written into the config", which is true of every starter entry. It now says a deterministic rule chose the
+entry (regex, declared key, integer-unique hash, fallback) and is false when a classifier chose it. `starter_config`
+reads `TableScan.model_hits`: a high-band classifier hit writes its detector's entry only when no regex match is
+confident, and NER or review-band hits add note evidence only. `ColumnSuggestion.decided_by` is new and read-only.
+`starter_config` now refuses a scan with a `scan_header_suspect` table with the new reason `config/starter_header_suspect` (ships in 0.28.5, registry 1.35.0)
+(a coded, value-free `PipelineConfigError` at `tables[<index>]`).
+
 **Pre-GA correction (COLUMN-SHAPE E1a, 2026-11-21).** Breaking for stored artifacts, no shim. A profile
 column now carries `shape` (`text`, `date`, `timestamp_tz`, `timestamp_naive`, `integer`, `float`, `decimal`,
 `decimal_wide`, `boolean`, `other`, `unknown`). Profile JSON gains the field and `schema_version` stays 1: a
@@ -309,7 +327,7 @@ date columns keep their text output. Both new codes are registered unreleased. N
 
 **Pre-GA correction (COLUMN-SHAPE E2, 2026-11-22).** `bucket_perturb` no longer detects a date format from
 its cells. A text column (CSV, fixed width, a string column, a `nested` child) with no `provider_config.date_format`
-is refused at plan compile with `plan/column_shape_required` (new, registered unreleased); the config-only pass
+is refused at plan compile with `plan/column_shape_required` (new, ships in 0.28.4, registry 1.34.0); the config-only pass
 refuses it for CSV and fixed-width sources and defers a Parquet, database or Arrow column to compile, as for
 `date_shift`. A source column that is natively a date runs with no format, keeps its Arrow type, and shifts as a
 calendar date with no pandas date range limit; the digest input is its ISO text, so one namespace gives one
@@ -334,13 +352,29 @@ therefore stops compiling, and their per-row `format_error` can no longer come f
 `top_code` on an integer and `bucketize` on a decimal, and a preset on a declared integer is admitted. The plan
 hash and the physical plan hash move for any pipeline that uses `bucketize`, `top_code` or `fpe`. Adding the
 recommended declaration changes typed output: `bucketize` under `lower` writes integers where it wrote text.
-`column_shape_required` (plan and runtime) is registered unreleased.
+`column_shape_required` (plan and runtime) ships in 0.28.4 (registry 1.34.0).
+
+**Pre-GA correction (BUCKET-TOPCODE-NATIVE S1a, 2026-11-24).** Three byte changes in the `bucketize` handler, on every route that runs it. With an integer width, a finite value of magnitude 2**53 or more (B2) and either infinity (B3) now give one `format_error` row error with the reason `value is out of range under bucketize` and a null cell; before, the label was rounded or the cast failed with no code. A valid NaN stays ordinary missing. With quarantine on the row leaves the main output; with the fail policy the job fails before it publishes. With a float width, an integer source of any pandas dtype is converted to float64 with round-to-nearest before the division (B4), so `int64[pyarrow]` gives the labels NumPy `int64` and nullable `Int64` already gave and no longer raises with the value in the message: 9007199254740993 at width 2.5 gives lower `9007199254740992.0`. Values below 2**53 and float sources are unchanged. No plan hash, seed protocol, route or reason code moves.
+
+**Pre-GA determinism golden re-record (TESTFLIGHT-GOLDENS, 2026-11-25).** Breaking for the committed testflight fingerprints of two jobs, no shim. PR #770 (UF-DOMAIN S1) writes a column no rule changes from the source Arrow column on every pandas route. In job `d_longitudinal_visits`, `clinic_stays.clinic_id` (a nullable integer) is now `int64` and was `double`; in job `e_hostile_edge_cases`, the zero-row `empty_table.seq_id` is now `string` and was `null`. Row counts, null counts and every other column are unchanged, and the output is the same across `PYTHONHASHSEED` values. `testflight/golden_fingerprints.json` is re-recorded for those two jobs on Linux; the other jobs keep their golden. The nightly `testflight` workflow was red from 2026-11-23 to 2026-11-25 until this re-record.
 
 **Pre-GA correction (COMPANION-REDS, 2026-11-23).** The physical `plan_hash` and `activation_hash` of an auto-routed
-no-FK full-frame job move once (a forced full-frame job is excluded). The resident-fit verdict and its code join the hash (#767, unreleased), and its byte
+no-FK full-frame job move once (a forced full-frame job is excluded). The resident-fit verdict and its code join the hash (#767, ships in 0.28.4), and its byte
 figures stay out of it, so a lazy and a resident input of the same job on the same host give the same hash. The
 hash still covers `facts.budget_bytes`, so it can differ between hosts when no explicit budget is set.
 `pipeline_config_hash` does not move. No schema version moves.
+
+**Pre-GA correction (GEN-NONFAKER-DRAWS S1a, 2026-11-23).** The physical `plan_hash` and `activation_hash` move once
+for every unified-slice job, because `CapabilityMatrix` gains a `draw` field (`pool` or `computed`) and
+`registry_fingerprint()` hashes the dump of every provider's matrix. Both hashes are written to output evidence. No
+other input to the fingerprint changes: with `draw` removed the fingerprint equals the one on the previous main, and a test
+pins that. `pipeline_config_hash` does not move. No schema version moves.
+
+**Pre-GA correction (GEN-NONFAKER-DRAWS S2, 2026-11-24).** `lorem_text` becomes a poolable provider, so a generate
+column `provider: lorem_text` draws from a pool of Faker paragraphs instead of one seeded Faker call per row. Its values
+change; the type stays text. The masking side had refused `lorem_text` at compile, so no earlier masked output exists.
+The new reasons `route/faker_computed_output_type_unsupported` and
+`runtime/out_of_core_faker_computed_output_type_unsupported` are unreleased. No schema version moves.
 
 **Pre-GA correction (DELIV E2f, `decoy-publication/v1` members, 2026-11-23).** Breaking for older readers, no new
 version, no kept reader. In the `decoy-publication/v1` descriptor: `rows` is nullable (an int, or null; the key
@@ -426,8 +460,12 @@ enum values; the read model ignores added fields, reads a new enum value as a st
 reason it cannot validate as `null`. Numbers and flags are strict on both sides (`False` is not a `0`,
 `"1"` is not a `1`). The `schema` key is required on read and accepts only `decoy-run-result/v1`: a
 document of another major (`/v2`), free text or a missing key is refused, never read as v1; a reader
-that wants `/v2` support adds a new model under a new tag. Hand-authored corpus samples (the v1 sample and its cross-minor variants) are in
-`tests/integration/compat_corpus/run_result/`.
+that wants `/v2` support adds a new model under a new tag. `route.sink` (RUN-STREAM E6) is an
+optional reference under `/v1`: `"used"` or one reason code that says why the caller did not use an
+output sink. It is left out of the written payload while unset. An older writer omits it, and a
+reader reads the missing field as `null`. A value that is not a safe reference (free text, a path)
+is refused on write. `build_run_result` takes it as `sink=`, default `None`. Hand-authored corpus
+samples (the v1 sample and its cross-minor variants) are in `tests/integration/compat_corpus/run_result/`.
 
 `decoy-record/v1` is the envelope of the local record library (`decoy_engine.records`): kind, payload tag, a
 content-addressed `id` (SHA-256 of the canonical envelope without `id`, parsed first so a reformatted file keeps
@@ -872,6 +910,16 @@ only this site moves.
   (A5a): a `format: fixed_width` `FileSource` can now be read through these
   names instead of importing the private `decoy_engine.profile._fixed_width_reader`
   module, which the additive-only rule in §4.1 does not cover.
+  It also includes the experimental source-read conversions `arrow_to_frame`, `arrow_to_series`
+  and `arrow_to_frame_pair` (SOURCE-READ-BOUNDARY S1b-1, pre-release, not frozen): one Arrow-to-pandas
+  conversion that calls a required `on_unrepresentable(column)` callback, which must raise, for a
+  column pandas cannot hold, instead of leaking pandas' value-quoting error. `widen=True` is not
+  available yet.
+  The public chunked oracles `run_mask_chunked` and `run_mask_pipeline_chunked` raise the same
+  coded `ExecutionError` for such a column (`runtime/source_column_unrepresentable` from the
+  first-chunk profile read, `full_frame_value_unrepresentable` from a later chunk) where a raw
+  `ArrowInvalid`, `ArrowTypeError` or `ValueError` used to escape. Catch `ExecutionError` and read
+  `.code`.
   It also includes `generated_table_to_pandas(table)` (2026-11-08): converts a generated
   Arrow table to pandas with every integer column kept as a pandas nullable integer, so
   output written from the frame prints `1` where a plain `to_pandas()` prints `1.0`.
@@ -887,8 +935,10 @@ only this site moves.
   line in a `changelog.d` fragment that names the object and, for a parameter, the parameter, both in backticks.
   It also includes `read_csv_source`, `CsvDialect` and `resolve_csv_dialect`
   (CLI-DIALECT, 2026-11): `read_csv_source(path, dialect, *, table, dtype=None,
-  nrows=None, chunksize=None, file_access=None, field_key="source.path")` reads
-  a CSV source under its declared dialect. `dtype=str` with the default dialect
+  nrows=None, chunksize=None, file_access=None, field_key="source.path",
+  columns=None, compression="infer")` reads
+  a CSV source under its declared dialect. `compression` is pandas' argument; the default infers
+  it from the declared file name. `dtype=str` with the default dialect
   equals `pd.read_csv(path, dtype=str)`. A headerless file is width-checked and
   a refusal is `PipelineValidationError` with `source_file.column_count_mismatch`,
   `source_file.nul_byte` or `source_file.lone_cr`; the message is
@@ -930,13 +980,18 @@ only this site moves.
   base_row_offset=0, native_threads=1, route_evidence_sink=None,
   pool_cache=None)`: `config` and `chunks` are positional-or-keyword, everything
   after the `*` is keyword-only, and new parameters are additive. Its pinned
-  guarantees are value equality with `run_mask_pipeline_chunked` (one stated
-  exception: on the stock-adapter path, a passthrough column no `when:` predicate,
+  guarantees are value equality with `run_mask_pipeline_chunked` (stated
+  exceptions: on the stock-adapter path, a passthrough column no `when:` predicate,
   sibling-reading strategy or composite generator reads or writes is the source
-  column itself and never goes through pandas, so a value the oracle's round trip rounds or refuses, such as a
-  nullable integer above 2^53, comes back exact; a read passthrough column that
-  pandas refuses raises `chunked_passthrough_value_unrepresentable`, and a custom
-  or subclass adapter carries nothing), one output type per column per call (`string` for hash, truncate,
+  column itself and never goes through pandas. The oracle also writes an untouched column from the
+  source, so a nullable integer above 2^53 or a `timestamp[ns]` of `-2**63` is exact on both
+  entries. A value pandas refuses to convert, such as a `time64[ns]` with nanoseconds or a `date32`
+  outside pandas' range, raises on the oracle and comes back exact here; a read passthrough
+  column that pandas refuses raises `chunked_passthrough_value_unrepresentable`. An adapter that
+  is not exactly `PandasExecutionAdapter`, a subclass included, runs the oracle leg and carries
+  nothing (`reroute_reason="adapter_requested"` when the table would otherwise run natively;
+  an earlier reason such as `when_predicate_not_native:<col>` wins otherwise). The oracle types each chunk on its own,
+  so an all-null masked chunk can be `null` there), one output type per column per call (`string` for hash, truncate,
   string-redact and native-admissible deterministic categorical columns, the source type for passthrough, except
   that a pass-through `large_string` column is `string` while its values fit 32-bit offsets; see
   "Pass-through text width" in §3.4), no pandas
@@ -1055,7 +1110,8 @@ only this site moves.
   keeps the position-keyed draw of slice C5b-i, taken at the chunk's global row offset, so
   chunked output equals the whole-frame run for any chunk size. A column is admitted when it
   uses a provider in the C1
-  string-output allowlist (`person_first_name`, `person_last_name`), has no `when:` and is not
+  string-output allowlist (the `faker` operator's `provider_allowlist` in
+  `execution/_operator_registry.py`), has no `when:` and is not
   `unique`, `match_source_cardinality` or `scale_source_cardinality`; the namespace stays
   optional. A string source runs the compiled path and any other source type runs the chunked
   oracle leg with the same draw. A column that fails one of these conditions keeps running
@@ -1115,15 +1171,19 @@ only this site moves.
   `hash`, `redact`, `truncate` and deterministic `categorical` over a `string` source: the row mask
   is the oracle's own predicate function over the oracle's own conversion of the columns the
   predicate reads, per chunk, so a null in a nullable boolean mask selects nothing, exactly as
-  `df.loc[mask]` does. A predicate that reads a column an earlier work node (column-name order)
-  masks, a target that is not `string`, a predicate outside the grammar and every other strategy
-  keep the oracle leg, with the codes `when_predicate_reads_masked_column`,
-  `when_predicate_not_native` and `when_predicate_outside_native_subset`. The chunked output type
+  `df.loc[mask]` does. A target that is not `string`, a predicate outside the grammar and every
+  other strategy keep the oracle leg, with the codes `when_predicate_not_native` and
+  `when_predicate_outside_native_subset`. A `when:` picks rows by the row's ORIGINAL values, from
+  any column, on every route (2026-11-23, WHEN-READS-SOURCE S2): a predicate that names a column
+  an earlier work node masks reads the value the source held, so column order and names no longer
+  change which rows it selects, and the native lanes admit it. The reason codes
+  `route.when_reads_masked_column` and `runtime.when_predicate_reads_masked_column` are
+  deprecated and no longer produced. The chunked output type
   of a native-admitted `when:` column is pinned to `string` on both chunked legs; under
   ROUTE-OUTPUT-CONTRACT a whole-frame column that is empty or entirely null keeps the type pandas
   infers (Arrow `null`), while the chunked route yields `string`; values are unchanged. The
   auto-chunk planner keeps such a table chunked only when every column the predicate reads is a
-  `string`. The unified full-frame route and out-of-core still decline `when:`.
+  `string`. Out-of-core still refuses `when:`.
   The `when:` grammar gained reference forms (2026-11-22, WHEN-READS-SOURCE S1), additive: a column
   is a bare name or `source.<name>` (the same thing: the original value), a backtick-quoted name
   (`` `a.b` ``, with or without the prefix) for a name outside `[A-Za-z0-9_]`, or `masked.<name>`,
@@ -1153,6 +1213,29 @@ only this site moves.
   values, column names, other Arrow types, nullability and row-group layout do not change. The
   public names `output_schema` and `output_table` are additive. In-memory results returned
   to a caller are outside this promise.
+  ROUTE-OUTPUT-CONTRACT, untouched columns (UF-DOMAIN S1, 2026-11-22): on every pandas-built
+  route (full-frame, sequential, unified slice) a column no rule changes is written from the
+  source Arrow column as stored, not from a pandas round trip. A `decimal` keeps its precision,
+  a nullable integer not declared lossless stays an integer, carried text follows the
+  pass-through text width rule (O3) on every route, an all-null or zero-row column keeps its source type (not `null`), and a float
+  NaN stays NaN (pandas turned it into null); this is what the chunked lane already wrote. One function,
+  `table_from_pandas_keeping_source_types`, builds that output from the source table's row
+  count and column order, and raises `ExecutionError` (`output_assembly_rows_changed`, `output_assembly_columns_mismatch`)
+  before any output exists if the frame no longer holds the source's rows. A carried column keeps
+  the pandas dtype hint its source named.
+  The earlier output of those routes changes for the lossy types named above.
+  ROUTE-OUTPUT-CONTRACT, large non-FK tables (NONFK-OOM S2, S3 and S5, 2026-11-20 to 2026-11-25):
+  under `auto`, a large non-FK table whose only non-chunk-stable columns are unread passthrough
+  columns, or masked `hash`, `redact` or deterministic `faker` columns of an integer-with-nulls,
+  decimal or binary type, takes the chunked lane instead of the full-frame route. The output type of
+  those columns on a large table is now exact: `int64` for an integer with nulls above 2^53,
+  the declared `decimal128(p, s)`, the source dictionary index width, and the source binary, list,
+  struct and map types. The other columns keep their values. A table's output type therefore
+  depends on its size for these columns, until the routes converge. With
+  `chunked_dispatcher_enabled=False` the full-frame types return. Also under `auto`, a no-FK job
+  that stays on the full-frame route and cannot fit the host or cgroup memory ceiling is refused
+  with `runtime/nonfk_full_frame_capacity_exceeded` (a capacity code, `decoy run` exit 5) before
+  output opens, in place of an out-of-memory kill. No frozen artifact shape changes.
   `run_pipeline` gains one more keyword-only argument (2026-10-02),
   `multi_table_dispatch_enabled: bool = True`: with no FK edge in the job, each mask table
   that would auto-chunk alone dispatches on the same lane, so the auto-chunk shape above now
@@ -1169,7 +1252,12 @@ only this site moves.
   that passes a sink must accept that shape; a caller that passes none, or sets
   `stream_chunked_output=False`, gets the resident outputs as before. Validators,
   quarantine, `fidelity_report` and `post_validation` keep the run resident, each with a
-  recorded reason. With `ParquetTransactionalSink` the published file is byte-identical to
+  recorded reason. (EXPECT-OFF-ROUTE S2, 2026-11-24: validators no longer decline the unified
+  slice, the mixed route or the physical drivers; they run on the output of the route chosen.
+  The physical plan hash no longer includes the validator count. Validators do not change what a
+  plain callable `sink` receives. On the unified slice, full frame, the mixed route and the physical
+  drivers, a validator failure raises before the run returns. The out-of-core route validates each batch as the sink receives it, after declared formatting, and a `TransactionalSink` aborts on a failure; it does not take a plain callable sink.)
+  With `ParquetTransactionalSink` the published file is byte-identical to
   `pq.write_table` of the resident table whenever no row group was cut by the byte cap.
   `run_pipeline` now admits a `LazySource` in `sources` to auto-chunk and to the B7 split
   (2026-10-03, B6b). Routing reads each lazy table's Parquet footer once (row count, schema,
@@ -1177,7 +1265,12 @@ only this site moves.
   table. When the output streams, the table is read as record batches re-cut to the resident
   chunk boundaries and never materialized; otherwise it is materialized once before the lane.
   A gated column (an integer column, or a bucketize source column) with no footer null count
-  declines auto-chunk with `lazy_source_null_count_unavailable`. New error codes:
+  declines auto-chunk with `lazy_source_null_count_unavailable`. A compressed CSV source (gzip,
+  bzip2, xz, zip, tar or zstd, by the declared file name) now gets the lazy CSV backend too
+  (RUN-STREAM E6): pandas decompresses it as a stream, one chunk in memory, and a decoder
+  failure mid-stream is the value-free refusal `chunked_passthrough_value_unrepresentable`, never
+  the decoder's text. Before, `build_lazy_source` returned `None` for it and the run read the file
+  whole. New error codes:
   `lazy_source_changed` (the opened file's footer facts differ from the routing snapshot, raised
   before the first chunk), `lazy_source_row_count_mismatch` (the stream's row total differs from
   the footer's, raised before commit) and `hold_back_spill_unavailable` (a streamed run's schema
@@ -1186,7 +1279,15 @@ only this site moves.
   use_threads=True)`, which now returns an `OpenedLazyBatches` owner (`schema`, `num_rows`,
   row-group facts, `batches`, an idempotent `close()`) instead of a `(schema, iterator)` pair.
   `ParquetTransactionalSink.spill_parent` is a read-only property (the target's parent, where the
-  hold-back spills); it is not part of the `TransactionalSink` protocol. Every routed table's
+  hold-back spills); it is not part of the `TransactionalSink` protocol. A caller's own sink may
+  provide three optional members the engine reads by name (RUN-STREAM E6): `spill_parent`, a
+  directory on the output's filesystem for a schema hold-back (without it the run fails with
+  `hold_back_spill_unavailable`); `committed_table_path(table)`, the path the table is published
+  to, which the quarantine alias guard compares against the sidecar path; and
+  `bounded_write_batches = True`, the marker that `write_batches` appends one batch at a time and
+  never holds the stream (without it a generated table does not stream, reason
+  `sink_not_bounded`). None of the three is part of the `TransactionalSink` protocol, and a sink
+  that lacks one is still accepted. Every routed table's
   input block (`quality_metrics["auto_chunk"]["input"]`, written `auto_chunk.input`) records `mode`, `reason` and, for a lazy table,
   `source_row_groups` and `source_max_row_group_rows`; `execution.loaded_fully_in_memory` is
   `False` when every source of a streamed run was read lazily. A caller that passes resident
@@ -1219,6 +1320,20 @@ only this site moves.
   `SequentialAdapter.run` and `OutOfCoreAdapter.run`); a caller that passed none must now pass
   it. `run_pipeline` is unchanged: its resident auto-chunk lane calls guard-free cores and runs the
   post-scan itself.
+  PM-1a (2026-11) adds the keyword-only `writes=` to `run_post_mask` and `run_post_mask_tables`
+  (default `None`, so existing calls are unchanged): the run's writer query, which says per table
+  which columns may have been written. `None` computes it from the config and the output field
+  names. A passthrough column that another writer may own is now source-compared, so a
+  comparison that raised on it is an `error` finding where it was quiet. The private
+  `execution._column_access` module moved to `decoy_engine.plan.column_access`. A coded engine
+  error inside the policy comparison now propagates unchanged instead of becoming an `error`
+  finding. A deferred post-scan whose suite raised reports `pass_failed_with`, and under
+  `ner_findings: fail` its `check_error` raises `PostScanBlockedError` where the run delivered.
+  PM-1 (2026-11) routes every post-scan cell comparison through `internal.cell_identity`. A
+  policy column whose output is an export spelling of the source (a Decimal as its text, UTF-8
+  bytes as their text) now fails as unchanged where it passed as masked, and a record or a cyclic
+  cell gives that column an `error` finding instead of failing its table. No public signature
+  changes; the private `internal.canonical_cell` module is gone.
   SCAN-ML M4 (2026-11) adds `PostScanBlockedError` and model findings in the post-scan.
   `run_post_mask` takes a keyword `detectors` (a `DetectorSet`); `None`, the default and the
   platform hook's call, runs the regex detectors as before. `run_pipeline` with
@@ -1342,6 +1457,13 @@ nothing is coerced. While `name` is unset the config dump and
 excluded from the plan hash because it is data binding, not masking semantics.
 `tests/unit/config/test_pipeline_name.py` pins all of this.
 
+`PipelineConfig` refuses `delivery.mode: best_effort` with `config.delivery_best_effort_unreleased` (DELIV BE0-E,
+ships in 0.28.5, registry 1.35.0), at the location `delivery`. The mode was accepted before and no run
+implemented it, so the narrowing is pre-GA. `compile_plan` refuses the same value on a raw mapping through
+`decoy_engine.config.refuse_unreleased_delivery`. `DeliveryConfig`, `plan_delivery` and the frozen
+`pipeline-config.schema.json` keep `best_effort`, so row 61b lifts the refusal without a schema change and the
+lift is additive under §4.1. `tests/unit/config/test_delivery_config.py` pins it.
+
 **Declaration gate on the run, isolated and profile routes (CONFIG-EXPLICIT E2c).** `prepare_declared_sources`
 (`DeclarationRequest.for_run`, `for_descriptors`) is the one boundary. `profile_source` calls it first, or accepts the
 `PreparedDeclaredSources` that `build_run_context` already made for the same config object (`declared=`; a capability
@@ -1392,6 +1514,16 @@ namespace, registry unreleased): a `namespace` for `hash`, `fpe`, `date_shift`, 
 `provider_config.strategy` and `target` for `nested`. Missing means absent, `None`, an empty string or an empty
 collection. The requirements are `StrategyRequirement` descriptors in `decoy_engine.plan.checks`, and
 `StrategyInfo.requirements` carries the same rows. Specific earlier checks keep precedence.
+
+**Strategy shapes (COLUMN-SHAPE E5, 2026-11-26).** Pre-GA addition, no break. `StrategyInfo.shape` is a frozen
+`StrategyShape(family, declaration, admitted)`, or `None` for a strategy the shape table does not govern.
+`family` and `admitted` (sorted shape names) are read from `SHAPE_REQUIREMENTS_BY_STRATEGY`, the one table the
+plan check uses. `declaration` is the column-entry path that tells the engine how to read a text column
+(`provider_config.date_format` for the date family, `logical_type` for the number family, `None` for `fpe`).
+The starter config writes `date_format` for a text or unknown-shape date. When a date detector matches a typed
+date (a Parquet date or zoned timestamp) it writes a `date_shift` with no `date_format`; a zoned timestamp no
+detector matches still gets the fallback `redact`. It never writes a format the compiler would only warn about. Scan documents and
+the profile document do not change: the observed shape is not written into them.
 
 **Nested cell reading and output (F07 E1).** Recorded pre-GA semantic change (2026-11-17): the `nested`
 strategy reads each cell with `strict_json_read` under bounds (16 MiB, depth 64) and writes a number it did
@@ -1467,6 +1599,11 @@ change in any release. The registry is `src/decoy_engine/contracts/stability.py`
   1,186 names.
 - An experimental surface becomes frozen by moving its registry row and dropping the marker in a minor release. A
   frozen name never goes back to experimental inside a major.
+- The CLI package's Python API is experimental too. Its list lives in the CLI repository's `docs/release/versioning.md`.
+- The CLI census reads this registry through one seam in `decoy_engine.contracts.stability`: the tier labels,
+  `EXPERIMENTAL_MARKER`, `is_experimental_export` and `tier_key`. Both censuses call the two functions and keep no
+  copy of the rule. `is_experimental_export` takes a third argument, a function from module name to source text, so the
+  caller does the file read and `contracts` does none. Renaming or moving any of these names needs a CLI repin in the same release train.
 
 The experimental names at 1.0, one per line (the sentry compares this list with the registry):
 
@@ -1486,6 +1623,9 @@ PermanentError
 SDK_VERSION
 TransientError
 WriteResult
+arrow_to_frame
+arrow_to_frame_pair
+arrow_to_series
 atomic_swap_db_providers
 load_custom_providers
 register_faker_list_provider

@@ -18,6 +18,20 @@ fn eligibility_marks_the_boundary() {
     assert!(is_eligible("a b"));
 }
 
+#[cfg(not(feature = "test-detector-offset-limit"))]
+#[test]
+fn the_production_offset_limit_is_u32_max() {
+    assert_eq!(DETECTOR_OFFSET_LIMIT, u32::MAX as usize);
+}
+
+#[cfg(feature = "test-detector-offset-limit")]
+#[test]
+fn an_oversized_cell_is_ineligible_under_the_test_limit() {
+    let at_limit = "a".repeat(DETECTOR_OFFSET_LIMIT);
+    assert!(is_eligible(&at_limit));
+    assert!(!is_eligible(&format!("{at_limit}a")));
+}
+
 #[test]
 fn validators_match_the_reference_vectors() {
     assert!(luhn_valid("0000000000000"));
@@ -27,6 +41,12 @@ fn validators_match_the_reference_vectors() {
     assert!(npi_valid("1234567893"));
     assert!(npi_valid("123-456-7893"));
     assert!(!npi_valid("1234567890"));
+    // The detector keeps the plain CMS check (no NPPES leading 1 or 2 rule), unlike FPE `npi`.
+    assert!(npi_valid("3234567899"));
+    assert!(!crate::checksum::validate(
+        crate::checksum::Scheme::Npi,
+        &"3234567899".chars().collect::<Vec<_>>()
+    ));
     assert!(ipv4_valid("001.002.003.004"));
     assert!(!ipv4_valid("256.1.1.1"));
     assert!(!ipv4_valid("1.2.3"));

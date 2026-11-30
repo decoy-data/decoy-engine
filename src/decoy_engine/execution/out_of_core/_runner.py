@@ -49,7 +49,6 @@ import pyarrow as pa
 
 from decoy_engine._arrow_types import TextWidthState
 from decoy_engine.declared_casting import _stream as _declared
-from decoy_engine.declared_casting._boundary import seal_evidence
 from decoy_engine.declared_casting._eligibility import declared_route_guard
 from decoy_engine.execution._adapter import ExecutionResult
 from decoy_engine.execution._errors import vault_requires_resident_output
@@ -59,8 +58,10 @@ from decoy_engine.execution._output_projection import (
 from decoy_engine.execution._publication_observer import observed_abort, observed_commit
 from decoy_engine.execution._transactional_sink import TransactionalSink
 from decoy_engine.execution.out_of_core import _join as _join_ooc
-from decoy_engine.execution.out_of_core import _validate_batch
-from decoy_engine.execution.out_of_core._budget import check_temp_disk_budget
+from decoy_engine.execution.out_of_core._budget import (
+    check_temp_disk_budget,
+    resolve_temp_disk_budget,
+)
 from decoy_engine.execution.out_of_core._faker_pool import OocFakerPoolContext
 from decoy_engine.execution.out_of_core._hash_run import OocHashRun, fk_child_skip_columns
 from decoy_engine.execution.out_of_core._mask import mask_batch  # noqa: F401 -- patch seam
@@ -84,6 +85,7 @@ from decoy_engine.execution.out_of_core._stream_driver import stream_table
 from decoy_engine.execution.out_of_core._stream_driver_support import (  # noqa: F401 -- one resolver
     _code_set_records_and_evidence_for_table,
 )
+from decoy_engine.execution.pipeline._validation_point import judge_then_seal
 from decoy_engine.fileaccess import FileAccess, ScratchArena, entry_point
 from decoy_engine.progress import get_active_channel
 from decoy_engine.verification.postmask._route_guard import refuse_unchecked_route
@@ -191,7 +193,12 @@ def run_fk_out_of_core(
     if cast_run is not None and not _staged and cast_run.tables() & set(sources):
         # F06: declared sources are cast once into typed sources (see `run_staged`), then this
         # function runs again over them.
-        return _declared.run_staged(run_fk_out_of_core, dict(locals()), _join_ooc._JOIN_BATCH_ROWS)
+        return _declared.run_staged(
+            run_fk_out_of_core,
+            dict(locals()),
+            _join_ooc._JOIN_BATCH_ROWS,
+            resolve_temp_disk_budget,
+        )
     pre = run_preflight(
         plan,
         sources,
@@ -205,9 +212,6 @@ def run_fk_out_of_core(
     )
     key_box, reorder_threshold_rows = pre.key_box, pre.reorder_threshold_rows
 
-    validators = _validate_batch.build_validator_collector(
-        config, plan, relationship_graph, sources
-    )
     committed = False
     # B4: the run-scoped faker pool lifecycle. Pools are Python/object memory
     # outside DuckDB's accounting, so bound them well inside the run budget and
@@ -242,6 +246,9 @@ def run_fk_out_of_core(
     if _arena is None:
         _arena = owned = ScratchArena.fresh(under=temp_dir)
     root = Path(_arena.local_path())
+    if temp_disk_budget_bytes is None:
+        # A direct caller gets the same cap the route computes, measured on the arena itself.
+        temp_disk_budget_bytes = resolve_temp_disk_budget(root)
     try:
         parent_relations: dict[RelationshipEdge, ParentKeyRelation] = {}
         outputs: dict[str, pa.Table] = {}
@@ -308,7 +315,6 @@ def run_fk_out_of_core(
                 "hash_run": hash_run,
                 "vault_writer": vault_writer,
                 "vault_config": config,
-                "validators": validators,
                 "cast_run": cast_run,
                 "run_widths": run_widths,
             }
@@ -344,9 +350,9 @@ def run_fk_out_of_core(
             **({"code_set_corpora": list(code_set_corpora.values())} if code_set_corpora else {}),
             **hash_run.metrics(),
         }
-        # Before the publish: a failed validation commits nothing.
-        _validate_batch.finish_validation(validators, quality_metrics)
-        seal = {"quarantine_access": seal_evidence(cast_run, quality_metrics)}  # last, pre-publish
+        # Last before the publish: a failing check leaves no sealed artifact.
+        token = judge_then_seal(cast_run, quality_metrics, sink=sink, outputs=outputs)
+        seal = {"quarantine_access": token}
         if sink is not None:
             receipt = observed_commit(sink)
             committed = True

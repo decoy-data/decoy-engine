@@ -5,9 +5,14 @@ Public API::
     from decoy_engine.validators import validate
     report = validate(outputs, config)   # -> ValidationReport
 
-``validate()`` is the single entry point. It reads the ``validators:`` block
+``validate()`` is the whole-table entry point. It reads the ``validators:`` block
 from the pipeline config, runs each configured validator against the pipeline
-outputs (read-only), and returns a frozen ``ValidationReport``.
+outputs (read-only), and returns a frozen ``ValidationReport``. It is a one-span
+use of ``ValidationSession``, which a route that streams its output feeds batch by batch.
+
+Every validator is a fold with an exact failing-row count and at most ``FINDING_INDEX_CAP``
+listed row positions per finding (all of them under quarantine ``validation_fail``). The report
+lists one ``ValidatorResult`` per configured entry, passes and skips included.
 
 Built-in validators
 -------------------
@@ -61,17 +66,47 @@ Design constraints
 from __future__ import annotations
 
 from decoy_engine.errors import ValidatorFailedError
-from decoy_engine.validators._registry import validate
+from decoy_engine.validators._fold import FoldResult, assemble_report, finding_index_cap
+from decoy_engine.validators._registry import validate, validator_function
+from decoy_engine.validators._scope import plan_scope, unchecked_named_columns
+from decoy_engine.validators._session import (
+    ValidationSession,
+    active_validation_session,
+    bind_validation_session,
+    judging_config,
+    run_resident_validation,
+)
+from decoy_engine.validators._sink import job_has_checks, observe_sink, resident_route_reason
 from decoy_engine.validators._types import (
+    FINDING_INDEX_CAP,
     QuarantineSummary,
+    SkippedColumn,
     ValidationReport,
     ValidatorFinding,
+    ValidatorResult,
 )
 
 __all__ = [
+    "FINDING_INDEX_CAP",
+    "FoldResult",
     "QuarantineSummary",
+    "SkippedColumn",
     "ValidationReport",
+    "ValidationSession",
     "ValidatorFailedError",
     "ValidatorFinding",
+    "ValidatorResult",
+    "active_validation_session",
+    "assemble_report",
+    "bind_validation_session",
+    "finding_index_cap",
+    "job_has_checks",
+    "judging_config",
+    "observe_sink",
+    "plan_scope",
+    "resident_route_reason",
+    "run_resident_validation",
+    "unchecked_named_columns",
     "validate",
+    "validator_function",
 ]

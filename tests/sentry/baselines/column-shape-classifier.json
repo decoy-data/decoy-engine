@@ -8,13 +8,16 @@
   "classify_column::plan/checks/_column_shapes.py": {
    "reason": "classifies a source schema the profile has no entry for"
   },
+  "classify_column::profiling/scan_set.py": {
+   "reason": "the scan records each column's observed shape for the starter"
+  },
   "declared_shape::plan/checks/_column_shapes.py": {
    "reason": "maps an F06 declaration to its shape"
   },
   "observed_shape::profile/_walk.py": {
    "reason": "the walk records each column's shape"
   },
-  "observed_shape::execution/_chunked_profile.py": {
+  "observed_shape::profile/arrow/_walk_arrow.py": {
    "reason": "the Arrow twin of the walk records the same shape"
   }
  }

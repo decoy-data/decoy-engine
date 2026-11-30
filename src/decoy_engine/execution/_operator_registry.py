@@ -88,6 +88,10 @@ class OperatorSpec:
     # operator. A coordinator policy, not a capability fact: an operator whose
     # capabilities declare any diagnostic outside this set declines the unified slice.
     routed_diagnostics: frozenset[str] = frozenset()
+    # fpe only: the checksum schemes the compiled kernel runs. Empty until the Rust batch path
+    # lands, so every configured scheme still declines. Read only by
+    # `native._operator_config_rejections.fpe_checksum_rejection`.
+    checksum_schemes: frozenset[str] = frozenset()
 
 
 _STRING_ONLY = frozenset({pa.string()})
@@ -106,6 +110,22 @@ POSITIONAL_FAKER_SOURCE_TYPES: Final = frozenset(
         pa.uint64(),
         pa.bool_(),
         pa.float32(),
+        pa.float64(),
+    }
+)
+
+# The source families `bucketize` and `top_code` take natively: signed ints to int64, unsigned ints
+# to uint32 (uint64 can exceed the exact-integer bound) and float64. Wider or narrower numeric
+# families, decimals and bool stay on the oracle, named by `route/source_type_not_numeric`.
+NUMERIC_BUCKET_SOURCE_TYPES: Final = frozenset(
+    {
+        pa.int8(),
+        pa.int16(),
+        pa.int32(),
+        pa.int64(),
+        pa.uint8(),
+        pa.uint16(),
+        pa.uint32(),
         pa.float64(),
     }
 )
@@ -208,10 +228,28 @@ _SPECS = (
         full_frame_assembly="tokenizing",
         positional_resident_types=_STRING_ONLY | POSITIONAL_FAKER_SOURCE_TYPES,
         deterministic_resident_types=_STRING_ONLY | DETERMINISTIC_FAKER_SOURCE_TYPES,
-        # The frozen C1 recipe's providers (FIRST=person_first_name, LAST/MAIDEN=
-        # person_last_name). Every other pool_native provider is out of scope and is
-        # rejected with a coded reason rather than silently admitted.
-        provider_allowlist=frozenset({"person_first_name", "person_last_name"}),
+        # The string-pool providers proven by tests/parity/test_faker_native_widen.py. Every
+        # other pool_native provider is rejected with a coded reason rather than silently
+        # admitted; tests/sentry/defects/test_faker_native_allowlist_total.py walks the live
+        # registry so a new pool_native provider must be listed here or excluded there.
+        provider_allowlist=frozenset(
+            {
+                "person_first_name",
+                "person_last_name",
+                "person_name",
+                "person_full_name",
+                "person_email",
+                "person_phone",
+                "address_street",
+                "address_city",
+                "address_state",
+                "address_zip",
+                "synthetic_account_number",
+                "synthetic_member_id",
+                "synthetic_plan_id",
+                "lorem_text",
+            }
+        ),
     ),
     OperatorSpec(
         strategy="categorical",

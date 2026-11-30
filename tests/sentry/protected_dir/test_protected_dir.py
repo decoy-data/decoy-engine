@@ -30,7 +30,13 @@ CATEGORIES = frozenset(
 # Protected-root rows allowed outside the allocator. Every engine row directory goes through it,
 # so this is empty and only the allocator may own a protected_root row.
 PENDING_L0_2: tuple[str, ...] = ()
-_CREATOR_NAMES = ("mkdir", "makedirs", "mkdtemp", "TemporaryDirectory")
+# `mkstemp` and `NamedTemporaryFile` make a file in a directory that already exists.
+_FILE_ONLY = frozenset({"tempfile.mkstemp", "tempfile.NamedTemporaryFile"})
+_CREATOR_NAMES = (
+    "mkdir",
+    "makedirs",
+    *(n.rsplit(".", 1)[-1] for n in sorted(sinks.TEMP_CREATORS - _FILE_ONLY)),
+)
 
 
 def _creating_sinks() -> frozenset[str]:
@@ -134,9 +140,9 @@ def test_the_other_rows_have_their_expected_categories() -> None:
         "decoy_engine/connectors/postgres_snapshot.py::snapshot_tables_to_parquet::Path.mkdir::0": "output_parent",
         "decoy_engine/connectors/postgres_snapshot.py::snapshot_tables_to_parquet::Path.mkdir::1": "published_output",
         "decoy_engine/fileaccess/_local.py::_LocalStageDir.create_dir::Path.mkdir::0": "published_output",
-        "decoy_engine/fileaccess/_local.py::LocalOutputTxn.__init__::tempfile.mkdtemp::0": "published_output",
+        "decoy_engine/fileaccess/_local_chain.py::_make_stage_dir_win::tempfile.mkdtemp::0": "published_output",
         "decoy_engine/fileaccess/_local.py::LocalOutputDir.ensure_dir::Path.mkdir::1": "published_output",
-        "decoy_engine/fileaccess/_local.py::LocalOutputTxn.__init__::Path.mkdir::0": "output_parent",
+        "decoy_engine/fileaccess/_local_chain.py::_make_stage_dir_win::Path.mkdir::0": "output_parent",
         "decoy_engine/fileaccess/_local.py::LocalOutputTxn.create_file::Path.mkdir::0": "output_parent",
         "decoy_engine/fileaccess/_local.py::LocalOutputTxn.publish::Path.mkdir::0": "output_parent",
         "decoy_engine/fileaccess/_local.py::LocalOutputDir.ensure_dir::Path.mkdir::0": "output_parent",

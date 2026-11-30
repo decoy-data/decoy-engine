@@ -32,6 +32,7 @@ from decoy_engine.config import (
     pre_scan_hash_input,
     refuse_fixed_width_output_types,
     refuse_unlisted_generate_families,
+    refuse_unreleased_delivery,
 )
 
 # Note: imports from decoy_engine.relationships are deferred inside
@@ -57,8 +58,6 @@ from decoy_engine.fileaccess import FileAccess, entry_point
 from decoy_engine.plan._checks import (
     check_basic_uniqueness_pre_flight,
     check_composite_columns_length_match,
-    check_fpe_checksum_scheme,
-    check_non_poolable_provider_with_pool_backend,
     check_null_bearing_int_unsupported,
     check_text_mask_ner_available,
     check_text_redact_ner_available,
@@ -82,7 +81,7 @@ from decoy_engine.plan._checks_date_shift import (
 from decoy_engine.plan._checks_declared_casting import compile_declared_casting_contract
 from decoy_engine.plan._checks_dp import check_dp_generate_contract
 from decoy_engine.plan._checks_faker import check_faker_requires_provider
-from decoy_engine.plan._checks_fpe import check_fpe_charset_config
+from decoy_engine.plan._checks_fpe import check_fpe_charset_config, check_fpe_checksum_scheme
 from decoy_engine.plan._checks_fpe_join import check_fpe_join_groups
 from decoy_engine.plan._checks_freetext_advisory import check_freetext_advisory
 from decoy_engine.plan._checks_top_code import check_top_code_config
@@ -107,6 +106,7 @@ from decoy_engine.plan.checks import (
     DEFERRED,
     check_generate_columns,
     check_nested_targets,
+    check_pool_routing,
     check_required_strategy_settings,
     column_shape_warnings,
 )
@@ -165,7 +165,6 @@ def compile_plan(
     # Lazy import: see the module-level comment for cycle rationale.
     # Run the always-on checks. Each raises PlanCompileError on fail;
     # silence on pass means the check went into checks_passed.
-    #
     # S2 wiring (per spec §4): namespace_ambiguity check moves into
     # build_namespace_registry; fk_plan_ordering check moves into
     # build_relationship_graph; orphan_fk_policy_completeness lands new at
@@ -175,9 +174,8 @@ def compile_plan(
     # S5 wiring (per spec §6): pool_capacity_pre_flight (row 7) lives in
     # decoy_engine.generation.pool._validate. Lazy import same rationale
     # as the relationships block above.
-    # S6 wiring (per spec §6): deterministic_namespace_completeness (row 9)
-    # lives in decoy_engine.providers_v2.identifiers._validate. Lazy
-    # import for symmetry with rows 6 + 7.
+    # S6 wiring (per spec §6): deterministic_namespace_completeness (row 9) lives in
+    # decoy_engine.providers_v2.identifiers._validate, imported lazily like rows 6 and 7.
     from decoy_engine.generation.composite import composite_wiring_consistent
     from decoy_engine.generation.pool import check_pool_capacity_pre_flight
     from decoy_engine.providers_v2.identifiers import (
@@ -189,13 +187,14 @@ def compile_plan(
         check_orphan_fk_policy_completeness,
     )
 
+    refuse_unreleased_delivery(config)
     refuse_unapplied_subset(config)
     namespace_registry = build_namespace_registry(config, profile)
     check_unknown_provider(config)
     # Row 11 (audit H5, 2026-06-12): structural (config + registry only),
     # runs in both branches right after unknown_provider so a missing
     # provider still surfaces as row 2 first.
-    check_non_poolable_provider_with_pool_backend(config)
+    check_pool_routing(config)
     # DPS Scope B (guide 4.7/5): read-and-pin once so every check below sees the same bytes;
     # DP verification runs first, as check_statistical_columns needs its dp_verified verdicts.
     check_dp_generate_contract(config)  # Row 31 (DPS-3): config-only, so before any snapshot read
@@ -237,7 +236,7 @@ def compile_plan(
     # Row 23 (Sprint 13 / coercion-13 S3, GATE-1 Q4, 2026-07-03): reject
     # bucketize columns whose width cannot be resolved (sibling silent-
     # passthrough leak). Config-only; both branches + run_config_only_checks.
-    check_bucketize_config(config)
+    check_bucketize_config(config, column_shapes)
     # Row 28 (HC-3b, 2026-07-17): reject top_code columns with no resolvable
     # bound (silent-passthrough leak). Config-only; both branches +
     # run_config_only_checks.
@@ -524,7 +523,7 @@ def run_config_only_checks(
     check_when_with_coherent_with(config)
     check_when_grammar(config)
     deterministic_namespace_completeness(config)
-    check_non_poolable_provider_with_pool_backend(config)
+    check_pool_routing(config)
     # DPS Scope B (guide 4.7/5): same read-verify-validate order as above.
     check_dp_generate_contract(config)  # Row 31 (DPS-3), before any snapshot read
     # Row 12 (WS3): config plus its snapshot artifacts, so config-only callers catch a bad one.
@@ -552,7 +551,7 @@ def run_config_only_checks(
     # validation. Config-only: safe for decoy validate / validate-yaml.
     check_truncate_config(config)
     # Row 23 (Sprint 13 S3, GATE-1 Q4): bucketize width resolution.
-    check_bucketize_config(config)
+    check_bucketize_config(config, config_shapes)
     # Row 28 (HC-3b, 2026-07-17): reject top_code columns with no resolvable
     # bound (silent-passthrough leak). Config-only.
     check_top_code_config(config)

@@ -5,7 +5,7 @@
 # `dir_category` (protected_root, protected_child, output_parent, published_output, non_row) and
 # `dir_test` (an existing pytest node id; every category but protected_root) mark directory
 # creators for tests/sentry/protected_dir (G-ONE-PROTECTED-DIR).
-# Count: 202 (asserted by the sentry).
+# Count: 195 (asserted by the sentry).
 
 [[entry]]
 module = "decoy_engine/connectors/sftp.py"
@@ -55,25 +55,6 @@ owner = "cam"
 reason = "process memory readout for the governor; no caller or config value reaches the path"
 
 [[entry]]
-module = "decoy_engine/execution/_isolated_reason.py"
-function = "commit_reason"
-sink = "Path.exists"
-ordinal = 0
-rule = "the caller's staging_dir (or the engine-created staging under its temp_dir) that run_pipeline_isolated already refused under every policy but the ambient one (`_require_ambient_for_paths`, before any I/O)"
-owner = "cam"
-reason = "F29 cleanup evidence for a failed isolated commit: confirms by looking whether the staging directory is gone; the same path class as the _isolated_commit.py sinks"
-ambient_only = true
-
-[[entry]]
-module = "decoy_engine/execution/_transactional_sink.py"
-function = "ParquetTransactionalSink._cleanup_staging"
-sink = "Path.exists"
-ordinal = 0
-rule = "the engine-created stage directory of the ambient output transaction, as `OutputTxn.local_stage_path()` returns it after the sink's own `begin`; a strict transaction raises FileAccessUnavailable there, so no path is ever looked at under a strict policy"
-owner = "cam"
-reason = "F29 cleanup evidence: after abort the sink confirms by looking that its stage is gone (truthful `cleanup_state`), the same check the pre-E1 sink made on its own staging path"
-
-[[entry]]
 module = "decoy_engine/execution/_isolated_commit.py"
 function = "read_envelope"
 sink = "Path.read_text"
@@ -103,39 +84,18 @@ reason = "the subprocess and scratch route cannot carry a strict policy (D6 fail
 ambient_only = true
 
 [[entry]]
-module = "decoy_engine/execution/_isolated_run.py"
-function = "_spawn_and_classify"
-sink = "shutil.rmtree"
+module = "decoy_engine/execution/_isolated_worker.py"
+function = "_load_sources"
+sink = "pyarrow.parquet.read_table"
 ordinal = 0
-rule = "path derived from the caller's staging_dir, output_dir or temp_dir, or an engine-created `tempfile.mkdtemp`; reached only after `fileaccess.require_ambient` refused every policy but the ambient one"
+rule = "path handed over by the parent in the payload: an engine-created scratch file or stage directory"
 owner = "cam"
-reason = "the subprocess and scratch route cannot carry a strict policy (D6 fail-closed fallback), so a strict policy never gets here"
-ambient_only = true
-
-[[entry]]
-module = "decoy_engine/execution/_isolated_run.py"
-function = "_spawn_and_classify"
-sink = "shutil.rmtree"
-ordinal = 1
-rule = "path derived from the caller's staging_dir, output_dir or temp_dir, or an engine-created `tempfile.mkdtemp`; reached only after `fileaccess.require_ambient` refused every policy but the ambient one"
-owner = "cam"
-reason = "the subprocess and scratch route cannot carry a strict policy (D6 fail-closed fallback), so a strict policy never gets here"
-ambient_only = true
-
-[[entry]]
-module = "decoy_engine/execution/_isolated_run.py"
-function = "_result_from_envelope"
-sink = "shutil.rmtree"
-ordinal = 0
-rule = "path derived from the caller's staging_dir, output_dir or temp_dir, or an engine-created `tempfile.mkdtemp`; reached only after `fileaccess.require_ambient` refused every policy but the ambient one"
-owner = "cam"
-reason = "the subprocess and scratch route cannot carry a strict policy (D6 fail-closed fallback), so a strict policy never gets here"
-ambient_only = true
+reason = "the isolated child reads its payload and writes its staged output; the parent refused every policy but the ambient one before spawning it"
 
 [[entry]]
 module = "decoy_engine/execution/_isolated_worker.py"
 function = "_load_sources"
-sink = "pyarrow.parquet.read_table"
+sink = "decoy_engine.fileaccess.adapters.arrow.ipc_read_path"
 ordinal = 0
 rule = "path handed over by the parent in the payload: an engine-created scratch file or stage directory"
 owner = "cam"
@@ -161,11 +121,11 @@ owner = "cam"
 reason = "the isolated child reads its payload and writes its staged output; the parent refused every policy but the ambient one before spawning it"
 
 [[entry]]
-module = "decoy_engine/execution/_pipeline_route_exec.py"
+module = "decoy_engine/execution/out_of_core/_budget.py"
 function = "resolve_temp_disk_budget"
 sink = "shutil.disk_usage"
 ordinal = 0
-rule = "`default_ooc_temp_root()`, `tempfile.gettempdir()`"
+rule = "the `root` argument: `fileaccess.scratch_root()`, a run's own arena root, or the parent of the subset stage's scratch root"
 owner = "cam"
 reason = "free-disk probe on the engine's own temp filesystem"
 
@@ -267,7 +227,7 @@ module = "decoy_engine/execution/out_of_core/_budget.py"
 function = "temp_disk_bytes"
 sink = "Path.exists"
 ordinal = 0
-rule = "scratch root the out-of-core runner created (`tempfile.mkdtemp`) or `tempfile.gettempdir()`"
+rule = "scratch root the out-of-core runner created or `fileaccess.scratch_root()`"
 owner = "cam"
 reason = "disk-budget accounting over the engine's own spill space"
 
@@ -276,7 +236,7 @@ module = "decoy_engine/execution/out_of_core/_budget.py"
 function = "temp_disk_bytes"
 sink = "os.walk"
 ordinal = 0
-rule = "scratch root the out-of-core runner created (`tempfile.mkdtemp`) or `tempfile.gettempdir()`"
+rule = "scratch root the out-of-core runner created or `fileaccess.scratch_root()`"
 owner = "cam"
 reason = "disk-budget accounting over the engine's own spill space"
 
@@ -285,7 +245,7 @@ module = "decoy_engine/execution/out_of_core/_budget.py"
 function = "temp_disk_bytes"
 sink = "os.path.getsize"
 ordinal = 0
-rule = "scratch root the out-of-core runner created (`tempfile.mkdtemp`) or `tempfile.gettempdir()`"
+rule = "scratch root the out-of-core runner created or `fileaccess.scratch_root()`"
 owner = "cam"
 reason = "disk-budget accounting over the engine's own spill space"
 
@@ -294,7 +254,7 @@ module = "decoy_engine/execution/out_of_core/_budget.py"
 function = "_nearest_existing_ancestor"
 sink = "Path.exists"
 ordinal = 0
-rule = "scratch root the out-of-core runner created (`tempfile.mkdtemp`) or `tempfile.gettempdir()`"
+rule = "scratch root the out-of-core runner created or `fileaccess.scratch_root()`"
 owner = "cam"
 reason = "disk-budget accounting over the engine's own spill space"
 
@@ -303,7 +263,7 @@ module = "decoy_engine/execution/out_of_core/_budget.py"
 function = "check_disk_spill_preflight"
 sink = "shutil.disk_usage"
 ordinal = 0
-rule = "scratch root the out-of-core runner created (`tempfile.mkdtemp`) or `tempfile.gettempdir()`"
+rule = "scratch root the out-of-core runner created or `fileaccess.scratch_root()`"
 owner = "cam"
 reason = "disk-budget accounting over the engine's own spill space"
 
@@ -793,8 +753,8 @@ owner = "cam"
 reason = "ambient CLI semantics: the one policy that follows a caller path; never installed after forbid_ambient()"
 
 [[entry]]
-module = "decoy_engine/fileaccess/_local.py"
-function = "LocalOutputTxn.__init__"
+module = "decoy_engine/fileaccess/_local_chain.py"
+function = "_make_stage_dir_win"
 sink = "Path.mkdir"
 ordinal = 0
 dir_category = "output_parent"
@@ -804,8 +764,8 @@ owner = "cam"
 reason = "ambient CLI semantics: the one policy that follows a caller path; never installed after forbid_ambient()"
 
 [[entry]]
-module = "decoy_engine/fileaccess/_local.py"
-function = "LocalOutputTxn.__init__"
+module = "decoy_engine/fileaccess/_local_chain.py"
+function = "_make_stage_dir_win"
 sink = "tempfile.mkdtemp"
 ordinal = 0
 dir_category = "published_output"
@@ -968,13 +928,13 @@ owner = "cam"
 reason = "ambient CLI semantics: best-effort directory fsync after a published replace (main's fixed-width writer did it)"
 
 [[entry]]
-module = "decoy_engine/fileaccess/_local.py"
-function = "LocalOutputTxn.publish"
+module = "decoy_engine/fileaccess/_local_chain.py"
+function = "link_noclobber_beside"
 sink = "os.link"
 ordinal = 0
-rule = "the FileRequest.locator of a request served by LocalFileAccess (or a stage name generated beside it)"
+rule = "the stage name generated beside the FileRequest.locator of a request served by LocalFileAccess, and that locator"
 owner = "cam"
-reason = "ambient CLI semantics: the one policy that follows a caller path; never installed after forbid_ambient()"
+reason = "ambient CLI semantics on a backend whose os.link has no dir_fd (Windows): the plain two-path link, mapped by the same errno helper as the descriptor form; never installed after forbid_ambient()"
 
 [[entry]]
 module = "decoy_engine/fileaccess/_local.py"
@@ -989,15 +949,6 @@ reason = "ambient CLI semantics: the one policy that follows a caller path; neve
 module = "decoy_engine/fileaccess/_local.py"
 function = "LocalOutputTxn.publish"
 sink = "os.unlink"
-ordinal = 0
-rule = "the FileRequest.locator of a request served by LocalFileAccess (or a stage name generated beside it)"
-owner = "cam"
-reason = "ambient CLI semantics: the one policy that follows a caller path; never installed after forbid_ambient()"
-
-[[entry]]
-module = "decoy_engine/fileaccess/_local.py"
-function = "LocalOutputTxn.abort"
-sink = "shutil.rmtree"
 ordinal = 0
 rule = "the FileRequest.locator of a request served by LocalFileAccess (or a stage name generated beside it)"
 owner = "cam"
@@ -1093,70 +1044,7 @@ reason = "parses a string, not a file"
 
 [[entry]]
 module = "decoy_engine/profile/_cloud_readers.py"
-function = "_read_parquet_row_count"
-sink = "pyarrow.parquet.ParquetFile"
-ordinal = 0
-rule = "in-memory bytes buffer holding a cloud object's range; no file is opened"
-owner = "cam"
-reason = "pyarrow and pandas readers over `io.BytesIO` of data fetched from S3/GCS; the cloud route is the FA-2 follow-up"
-
-[[entry]]
-module = "decoy_engine/profile/_cloud_readers.py"
-function = "_read_parquet_schema"
-sink = "pyarrow.parquet.ParquetFile"
-ordinal = 0
-rule = "in-memory bytes buffer holding a cloud object's range; no file is opened"
-owner = "cam"
-reason = "pyarrow and pandas readers over `io.BytesIO` of data fetched from S3/GCS; the cloud route is the FA-2 follow-up"
-
-[[entry]]
-module = "decoy_engine/profile/_cloud_readers.py"
-function = "_read_parquet_sample"
-sink = "pyarrow.parquet.ParquetFile"
-ordinal = 0
-rule = "in-memory bytes buffer holding a cloud object's range; no file is opened"
-owner = "cam"
-reason = "pyarrow and pandas readers over `io.BytesIO` of data fetched from S3/GCS; the cloud route is the FA-2 follow-up"
-
-[[entry]]
-module = "decoy_engine/profile/_cloud_readers.py"
 function = "_csv_sample_from_window"
-sink = "pandas.read_csv"
-ordinal = 0
-rule = "in-memory bytes buffer holding a cloud object's range; no file is opened"
-owner = "cam"
-reason = "pyarrow and pandas readers over `io.BytesIO` of data fetched from S3/GCS; the cloud route is the FA-2 follow-up"
-
-[[entry]]
-module = "decoy_engine/profile/_cloud_readers.py"
-function = "S3ParquetSource.to_frame"
-sink = "pandas.read_parquet"
-ordinal = 0
-rule = "in-memory bytes buffer holding a cloud object's range; no file is opened"
-owner = "cam"
-reason = "pyarrow and pandas readers over `io.BytesIO` of data fetched from S3/GCS; the cloud route is the FA-2 follow-up"
-
-[[entry]]
-module = "decoy_engine/profile/_cloud_readers.py"
-function = "S3CsvSource.to_frame"
-sink = "pandas.read_csv"
-ordinal = 0
-rule = "in-memory bytes buffer holding a cloud object's range; no file is opened"
-owner = "cam"
-reason = "pyarrow and pandas readers over `io.BytesIO` of data fetched from S3/GCS; the cloud route is the FA-2 follow-up"
-
-[[entry]]
-module = "decoy_engine/profile/_cloud_readers.py"
-function = "GcsParquetSource.to_frame"
-sink = "pandas.read_parquet"
-ordinal = 0
-rule = "in-memory bytes buffer holding a cloud object's range; no file is opened"
-owner = "cam"
-reason = "pyarrow and pandas readers over `io.BytesIO` of data fetched from S3/GCS; the cloud route is the FA-2 follow-up"
-
-[[entry]]
-module = "decoy_engine/profile/_cloud_readers.py"
-function = "GcsCsvSource.to_frame"
 sink = "pandas.read_csv"
 ordinal = 0
 rule = "in-memory bytes buffer holding a cloud object's range; no file is opened"
@@ -1660,11 +1548,29 @@ owner = "cam"
 reason = "engine-owned staging and spill files hold source values, so they are created 0600 on their own descriptor whatever the umask"
 
 [[entry]]
-module = "decoy_engine/fileaccess/_protected_dir.py"
+module = "decoy_engine/fileaccess/_fdtree.py"
+function = "_physical_parent"
+sink = "os.path.realpath"
+ordinal = 0
+rule = "the parent directory of a path the cleanup ledger acquires, looks up or retries, or of a local publication stage the transaction creates: resolved once, strictly, so the identity and the operand name the same directory"
+owner = "cam"
+reason = "one physical-parent resolution gives acquisition, lookup and confirmation the same identity rule"
+
+[[entry]]
+module = "decoy_engine/fileaccess/_fdtree.py"
+function = "_physical_parent"
+sink = "os.stat"
+ordinal = 0
+rule = "the parent directory of a path the cleanup ledger acquires, looks up or retries, or of a local publication stage the transaction creates: resolved once, strictly, so the identity and the operand name the same directory"
+owner = "cam"
+reason = "one physical-parent resolution gives acquisition, lookup and confirmation the same identity rule"
+
+[[entry]]
+module = "decoy_engine/fileaccess/_fdtree.py"
 function = "_lstat"
 sink = "os.lstat"
 ordinal = 0
-rule = "a path from `protected_scratch_dir` / `open_protected_dir`: a fresh engine-named child of the system temp directory or a parent that is a live issued root or the ambient policy named, or a caller path reached only after `require_ambient` refused every policy but the ambient one (an issued root runs under every policy)"
+rule = "a path from `protected_scratch_dir`, `open_protected_dir` or exclusive `create_protected_dir`: a fresh engine-named child of the system temp directory or a parent that is a live issued root or the ambient policy named, or a caller path reached only after `require_ambient` refused every policy but the ambient one (an issued root runs under every policy)"
 owner = "cam"
 reason = "the single check-before and check-after lookup of the protected directory allocator"
 
@@ -1674,7 +1580,7 @@ function = "_mkdir"
 sink = "os.mkdir"
 ordinal = 0
 dir_category = "protected_root"
-rule = "a path from `protected_scratch_dir` / `open_protected_dir`: a fresh engine-named child of the system temp directory or a parent that is a live issued root or the ambient policy named, or a caller path reached only after `require_ambient` refused every policy but the ambient one (an issued root runs under every policy)"
+rule = "a path from `protected_scratch_dir`, `open_protected_dir` or exclusive `create_protected_dir`: a fresh engine-named child of the system temp directory or a parent that is a live issued root or the ambient policy named, or a caller path reached only after `require_ambient` refused every policy but the ambient one (an issued root runs under every policy)"
 owner = "cam"
 reason = "the allocator creates each protected directory 0700; the one place a directory holding Decoy rows is made"
 
@@ -1683,7 +1589,7 @@ module = "decoy_engine/fileaccess/_protected_dir.py"
 function = "_chmod_private"
 sink = "os.chmod"
 ordinal = 0
-rule = "a path from `protected_scratch_dir` / `open_protected_dir`: a fresh engine-named child of the system temp directory or a parent that is a live issued root or the ambient policy named, or a caller path reached only after `require_ambient` refused every policy but the ambient one (an issued root runs under every policy)"
+rule = "a path from `protected_scratch_dir`, `open_protected_dir` or exclusive `create_protected_dir`: a fresh engine-named child of the system temp directory or a parent that is a live issued root or the ambient policy named, or a caller path reached only after `require_ambient` refused every policy but the ambient one (an issued root runs under every policy)"
 owner = "cam"
 reason = "the allocator sets 0700 whatever the umask, so a directory is never left wider than owner-only"
 
@@ -1695,15 +1601,6 @@ ordinal = 0
 rule = "a path from `protected_scratch_dir` / `open_protected_dir`: a fresh engine-named child of the system temp directory or a parent that is a live issued root or the ambient policy named, or a caller path reached only after `require_ambient` refused every policy but the ambient one (an issued root runs under every policy)"
 owner = "cam"
 reason = "the allocator tightens an existing open directory only when it is empty"
-
-[[entry]]
-module = "decoy_engine/fileaccess/_protected_dir.py"
-function = "_remove"
-sink = "shutil.rmtree"
-ordinal = 0
-rule = "a path from `protected_scratch_dir` / `open_protected_dir`: a fresh engine-named child of the system temp directory or a parent that is a live issued root or the ambient policy named, or a caller path reached only after `require_ambient` refused every policy but the ambient one (an issued root runs under every policy)"
-owner = "cam"
-reason = "the allocator removes a directory it issued, or one it created that failed its own check"
 
 [[entry]]
 module = "decoy_engine/publication/_members.py"
@@ -1789,16 +1686,6 @@ disposition = "read"
 rule = "the publication stage this parent opened beside the caller's output_dir (`OutputTxn.local_stage_path()` of its own `begin`), or the engine-made staging under its work root, or a payload source file it just wrote there; `own_entry` itself calls `require_ambient` first, which refuses every policy but the ambient one"
 owner = "cam"
 reason = "F22 class 6 and V1-b: the parent repairs the mode of what it admits from the untrusted child through the entry's own descriptor (no link followed) and reads the admitted tables back; a strict policy never gets here"
-
-[[entry]]
-module = "decoy_engine/execution/_isolated_run.py"
-function = "_result_from_envelope"
-sink = "shutil.rmtree"
-ordinal = 1
-rule = "path derived from the caller's staging_dir, output_dir or temp_dir, or an engine-created `tempfile.mkdtemp`; reached only after `fileaccess.require_ambient` refused every policy but the ambient one"
-owner = "cam"
-reason = "the subprocess and scratch route cannot carry a strict policy (D6 fail-closed fallback), so a strict policy never gets here"
-ambient_only = true
 
 [[entry]]
 module = "decoy_engine/execution/_isolated_common.py"
@@ -1938,3 +1825,49 @@ disposition = "read"
 rule = "O_RDONLY|O_DIRECTORY|O_NOFOLLOW: a directory just listed under a held stage descriptor"
 owner = "cam"
 reason = "F26 G1(e): walks the stage tree by descriptor; a link is never followed"
+
+[[entry]]
+module = "decoy_engine/fileaccess/_fdtree.py"
+function = "remove_tree"
+sink = "shutil.rmtree"
+ordinal = 0
+rule = "the one best-effort tree removal that keeps a MemoryError; its callers pass an engine-created stage or scratch root, a stage name beside a LocalFileAccess locator, or a caller staging_dir reached only after `fileaccess.require_ambient` refused every policy but the ambient one"
+owner = "cam"
+reason = "one choke point for rmtree cleanup so a memory error is never swallowed on Python 3.10 and 3.11 (tests/sentry/defects/memory_boundary)"
+
+[[entry]]
+module = "decoy_engine/fileaccess/_local.py"
+function = "LocalOutputTxn.abort"
+sink = "decoy_engine.fileaccess._fdtree.remove_confirmed"
+ordinal = 0
+rule = "the FileRequest.locator of a request served by LocalFileAccess (or a stage name generated beside it)"
+owner = "cam"
+reason = "ambient CLI semantics: the one policy that follows a caller path; never installed after forbid_ambient()"
+
+[[entry]]
+module = "decoy_engine/fileaccess/_protected_dir.py"
+function = "_create_level"
+sink = "decoy_engine.fileaccess._fdtree.remove_tree"
+ordinal = 0
+rule = "a directory this call just created and found half-protected (the owner-only step failed) or failing its own check"
+owner = "cam"
+reason = "the allocator removes only a directory it created itself, so no half-protected directory is left behind"
+
+[[entry]]
+module = "decoy_engine/fileaccess/_protected_dir.py"
+function = "_create_level"
+sink = "decoy_engine.fileaccess._fdtree.remove_tree"
+ordinal = 1
+rule = "a directory this call just created and found half-protected (the owner-only step failed) or failing its own check"
+owner = "cam"
+reason = "the allocator removes only a directory it created itself, so no half-protected directory is left behind"
+
+
+[[entry]]
+module = "decoy_engine/fileaccess/cleanup/_ledger.py"
+function = "CleanupLedger._removal_confirmed"
+sink = "decoy_engine.fileaccess._fdtree.remove_confirmed"
+ordinal = 0
+rule = "the saved operand of an entry in INTENT, OWNED or REMOVED state; the holding check stands in for provenance"
+owner = "cam"
+reason = "the ledger removes only a path it recorded before creating it, after verifying the saved parent"

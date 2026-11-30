@@ -80,7 +80,6 @@ __all__ = [
     "OUT_OF_CORE_TEXT_REDACT_NATIVE_RESULT_INVALID",
     "OUT_OF_CORE_TEXT_REDACT_SOURCE_TYPE_DRIFT",
     "OUT_OF_CORE_TEXT_REDACT_UNPREPARED",
-    "OUT_OF_CORE_VALIDATORS_NOT_ADMITTED",
     "OUT_OF_CORE_VAULT_CONFIG_REQUIRED",
     "PARENT_LOOKUP_KEY_MISSING",
     "PARENT_LOOKUP_KEY_NOT_UNIQUE",
@@ -97,6 +96,7 @@ __all__ = [
     "RAW_HEX_BATCH_UNEXPECTED_NULL",
     "REFERENCE_BOUNDS_UNSATISFIED",
     "REFERENCE_PARENT_POOL_EMPTY",
+    "REFERENCE_TABLE_UNAVAILABLE",
     "REFERENCE_WEIGHTS_LENGTH_MISMATCH",
     "RELATIONSHIP_CYCLE",
     "ROW_EXCEEDS_MAX_ROW_BYTES",
@@ -211,9 +211,6 @@ OUT_OF_CORE_TEXT_REDACT_SOURCE_TYPE_DRIFT = _d(
 OUT_OF_CORE_TEXT_REDACT_UNPREPARED = _d(
     "out_of_core_text_redact_unprepared", "Out of core text redact unprepared."
 )
-OUT_OF_CORE_VALIDATORS_NOT_ADMITTED = _d(
-    "out_of_core_validators_not_admitted", "Out of core validators not admitted."
-)
 OUT_OF_CORE_VAULT_CONFIG_REQUIRED = _d(
     "out_of_core_vault_config_required", "Out of core vault config required."
 )
@@ -266,6 +263,11 @@ SPLIT_SINK_NEEDS_ALL_DISPATCHED = _d(
 )
 STREAMING_UNAVAILABLE = _d(
     "streaming_unavailable", "No streaming route applies to this job.", since="1.18.0"
+)
+REFERENCE_TABLE_UNAVAILABLE = _d(
+    "reference_table_unavailable",
+    "A reference table that ships with the engine could not be loaded. Reinstall the engine.",
+    since=UNRELEASED,
 )
 TRANSFORM_SOURCE_MISSING = _d("transform_source_missing", "Transform source missing.")
 UNDECLARED_OUTPUT_COLUMNS = _d("undeclared_output_columns", "Undeclared output columns.")

@@ -27,9 +27,6 @@ FK = "_fk_keys.py"
 ALLOWED: dict[str, dict[tuple[str, str], str]] = {
     "fk_columns_for_table": {
         ("execution/_fk_keys.py", "lossless_int_columns"): "the one construction of the set",
-        ("execution/_pipeline_full_frame.py", "_raise_if_source_value_unrepresentable"): (
-            "diagnostic only: it has no plan or registry and retries one column to attribute a failure"
-        ),
     },
     "lossless_int_columns": {
         ("execution/_pandas_adapter.py", "PandasExecutionAdapter.run"): "whole-frame ingestion",
@@ -44,7 +41,7 @@ ALLOWED: dict[str, dict[tuple[str, str], str]] = {
         ),
     },
     "adapter_fk_safe_columns": {
-        ("execution/_chunked_oracle.py", "_oracle_masked._masked"): "diagnosis of a failed chunk",
+        ("execution/chunked/_oracle_step.py", "oracle_chunk_step"): "diagnosis of a failed chunk",
         ("execution/native/_when_mask.py", "plan_when_masks"): "the native when mask's set",
         (
             "execution/native/_faker_null_mask.py",
@@ -58,9 +55,6 @@ ALLOWED: dict[str, dict[tuple[str, str], str]] = {
         ("execution/native/_when_mask.py", "when_mask"): "converts the columns a predicate reads",
         ("execution/native/_faker_null_mask.py", "faker_missing_mask"): "converts one column",
         ("execution/_chunked_carry.py", "CarryPlan.diagnose_adapter"): "diagnosis: indirect caller",
-        ("execution/_pipeline_full_frame.py", "_raise_if_source_value_unrepresentable"): (
-            "diagnostic only, as above"
-        ),
         (
             "execution/_mixed_fk_bridge.py",
             "_write_back_fk_column",
@@ -275,6 +269,6 @@ def test_group_by_sibling_is_the_one_reader(
     config: dict[str, object] | None, want: str | None
 ) -> None:
     """An empty or non-string `group_by` is never a real column, on the plan and config routes."""
-    from decoy_engine.execution._runner import group_by_sibling
+    from decoy_engine.plan.column_access import group_by_sibling
 
     assert group_by_sibling(config) == want

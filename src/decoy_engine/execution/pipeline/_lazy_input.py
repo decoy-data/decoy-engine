@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any
 import pyarrow as pa
 
 from decoy_engine.execution._pipeline_sources import materialize_source
+from decoy_engine.execution.pipeline._resident_fit import check_pre_read
 from decoy_engine.execution.pipeline._routing_facts import RoutingFacts, build_routing_facts
 from decoy_engine.profile._readers import LazySource
 
@@ -50,6 +51,8 @@ def read_resident_fallback(
     rejected = resident_fallback_tables(config, sources, facts=facts, **run_values)
     if not rejected:
         return facts
+    # Before the whole read: a footer lower bound beyond the kill ceiling refuses with nothing read.
+    check_pre_read(config, sources, rejected, graph=facts.graph)
     resident = {n: materialize_source(v) if n in rejected else v for n, v in sources.items()}
     if rebuild is None:
         return replace(facts, caller_sources=resident)
@@ -66,6 +69,7 @@ def resident_fallback_tables(
     fidelity_report: bool,
     post_validation: bool,
     vault_writer: Any,
+    sink: object | None = None,
     registry: ProviderRegistry | None = None,
     source_loader_schemas: Mapping[str, Any] | None = None,
     facts: RoutingFacts | None = None,
@@ -84,8 +88,9 @@ def resident_fallback_tables(
     if not candidates:
         return frozenset()
     if vault_writer is not None:
-        # The chunked lane refuses a vault, and a lazy table gives routing no fit estimate to
-        # lift it onto out-of-core.
+        # A vault run reads every lazy candidate whole: a lazy table gives routing no fit
+        # estimate, so the fallback charges input bytes only. The full-frame executor may still
+        # choose auto-chunk afterwards.
         return frozenset(candidates)
     kinds = classify_table_kinds(config)
     keep = {name for name in candidates if kinds.get(name) == "mask"}
@@ -115,6 +120,7 @@ def resident_fallback_tables(
             registry=resolved_registry,
             fidelity_report=fidelity_report,
             post_validation=post_validation,
+            sink=sink,
             table_kinds=kinds,
         )
         if not eligible:
@@ -131,6 +137,7 @@ def _relationship_job_is_bounded(
     fidelity_report: bool,
     post_validation: bool,
     table_kinds: dict[str, str],
+    sink: object | None = None,
 ) -> bool:
     """Whether routing would take a bounded route for this job, from the router's own answer."""
     from decoy_engine.execution import _pipeline_routing as routing
@@ -147,7 +154,7 @@ def _relationship_job_is_bounded(
         table_kinds=table_kinds,
         has_generate_table="generate" in table_kinds.values(),
         has_mask_table=True,
-        validators=config.get("validators") or [],
+        sink=sink,
         fidelity_report=fidelity_report,
         post_validation=post_validation,
         vault_writer=None,

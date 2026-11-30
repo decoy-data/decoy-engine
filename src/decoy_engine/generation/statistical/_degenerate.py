@@ -18,7 +18,13 @@ from itertools import pairwise
 from typing import TYPE_CHECKING, NoReturn
 
 from decoy_engine import reasons
-from decoy_engine.contracts.distribution_snapshot import names_unsupported_year
+from decoy_engine._config_text import Name, Problem, config_position, config_refusal
+from decoy_engine.contracts.distribution_snapshot import (
+    MAX_BIN_YEAR,
+    SAMPLED_YEARS_RULE,
+    names_unsupported_year,
+    names_year_beyond,
+)
 
 if TYPE_CHECKING:
     from decoy_engine.generation.statistical._spec import StatisticalSpec
@@ -26,7 +32,14 @@ if TYPE_CHECKING:
 _REFIT_HINT = "Refit, or use a larger epsilon if the snapshot was DP-noised."
 
 
-def refuse_degenerate(column: object, why: str) -> NoReturn:
+def column_label(column: object) -> str:
+    """What a message calls a statistical column: the name when it is a plain approvable string,
+    `<name>` for anything else (a list, a URL-shaped value), so a malformed name is never
+    rendered."""
+    return Name(column).shown()
+
+
+def refuse_degenerate(column: str, why: str) -> NoReturn:
     """Raise the one coded refusal for an unsampleable snapshot of `column`."""
     # Lazy: `_spec` imports the modules that import this one.
     from decoy_engine.generation.statistical._spec import StatisticalSpecError
@@ -128,6 +141,14 @@ def _datetime_finding(spec: StatisticalSpec) -> tuple[str, str] | None:
     return None
 
 
+def names_far_year(spec: StatisticalSpec) -> bool:
+    """True when a live year bin lies outside years 1 to 9999 (a zero-weight bin is never drawn)."""
+    buckets = spec.datetime_buckets
+    if buckets is None:
+        return names_unsupported_year(spec.stats)
+    return names_year_beyond(buckets, MAX_BIN_YEAR)
+
+
 def degenerate_finding(spec: StatisticalSpec) -> tuple[str, str] | None:
     """`(property, reason)` for the first degenerate rule `spec` breaks, else None.
 
@@ -145,8 +166,22 @@ def degenerate_finding(spec: StatisticalSpec) -> tuple[str, str] | None:
     return None
 
 
+def _refuse_far_year(spec: StatisticalSpec) -> NoReturn:
+    from decoy_engine.generation.statistical._spec import StatisticalSpecError
+
+    refusal = config_refusal(
+        config_position("statistical", Name(spec.column)),
+        Problem.NOT_ALLOWED,
+        hint=SAMPLED_YEARS_RULE,
+    )
+    raise StatisticalSpecError(code=reasons.plan.GENERATION_UNBOUNDED_COLUMN, message=refusal.text)
+
+
 def check_degenerate(spec: StatisticalSpec) -> None:
-    """Raise `STATISTICAL_STATS_DEGENERATE` when `spec`'s snapshot cannot be sampled."""
+    """Raise `STATISTICAL_STATS_DEGENERATE` when `spec`'s snapshot cannot be sampled, or
+    `GENERATION_UNBOUNDED_COLUMN` when a datetime snapshot names a year the sampler cannot hold."""
+    if spec.kind == "datetime" and names_far_year(spec):
+        _refuse_far_year(spec)
     finding = degenerate_finding(spec)
     if finding is not None:
-        refuse_degenerate(spec.column, f"{finding[1]}. {_REFIT_HINT}")
+        refuse_degenerate(column_label(spec.column), f"{finding[1]}. {_REFIT_HINT}")

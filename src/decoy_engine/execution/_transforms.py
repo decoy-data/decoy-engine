@@ -55,7 +55,8 @@ import pandas as pd
 import pyarrow as pa
 
 from decoy_engine import reasons
-from decoy_engine.config._transforms import (
+from decoy_engine._pandas_meta import stored_index_fields
+from decoy_engine.config import (
     DedupeOp,
     DeriveOp,
     DropColumnOp,
@@ -103,12 +104,6 @@ class TransformError(DecoyError):
         self.code = code
         self.message = message
         super().__init__(message)
-
-
-def stored_index_fields(schema: pa.Schema) -> set[str]:
-    """Physical fields the `pandas` metadata marks as index columns."""
-    meta = schema.pandas_metadata or {}
-    return {c for c in meta.get("index_columns", []) if isinstance(c, str)}
 
 
 def _structured_references(table_config: Mapping[str, Any], config: Mapping[str, Any]) -> set[str]:
@@ -204,7 +199,7 @@ def reject_config_references_stored_index(
         return
     import unicodedata
 
-    from decoy_engine.execution._column_access import column_access
+    from decoy_engine.plan.column_access import column_access
 
     table_config: Mapping[str, Any] = next(
         (t for t in config.get("tables") or [] if t.get("name") == table), {}

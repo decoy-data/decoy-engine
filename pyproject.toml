@@ -7,7 +7,7 @@ build-backend = "hatchling.build"
 # `decoy-engine`. The CLI dist renamed to `decoy-cli`; the engine
 # library dist did not.
 name = "decoy-engine"
-version = "0.28.3"
+version = "0.28.5"
 description = "Data masking and synthetic generation engine. Validates pipeline configs, compiles execution plans, runs masking + generate jobs on a pandas substrate. Used by the decoy-cli CLI and the decoy-platform commercial product."
 readme = "README.md"
 requires-python = ">=3.10,<3.13"
@@ -85,7 +85,10 @@ dependencies = [
     # expression surface evolves; the execution-substrate path is validated
     # against the 1.x I/O API, so cap below 2.0 until a 2.x validation pass.
     "polars>=1.0,<2.0",
-    "duckdb>=0.10.0",
+    # Capped below 2.0 like polars: the Postgres snapshot loads the postgres
+    # extension offline and fails closed on a version mismatch, so a fresh
+    # install must not pull an untested DuckDB major. Lift after a 2.x pass.
+    "duckdb>=0.10.0,<2.0",
     # QA Q16 (2026-05-30): execution/_transforms.py pins df.eval to engine=numexpr
     # so the Python-engine fallback (which can expose @var-based builtin escapes
     # for user-supplied filter / derive expressions) cannot trip silently.
@@ -789,7 +792,6 @@ module = [
     "decoy_engine.execution",
     "decoy_engine.execution._adapter",
     "decoy_engine.execution._errors",
-    "decoy_engine.execution._events",
     "decoy_engine.execution._pandas_adapter",
     "decoy_engine.execution._runner",
     "decoy_engine.execution._strategies",
