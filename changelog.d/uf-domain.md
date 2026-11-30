@@ -8,3 +8,8 @@ route. Columns the lane converts keep the round-trip check and the per-strategy 
 The output bytes are the ones the previous change already wrote for untouched columns; only more
 tables now reach this route. A source with a stored `pandas` index or a null-typed column keeps
 the full-frame route.
+
+An untouched column that `pandas` cannot hold, such as a `time64[ns]` value with nanoseconds or a
+`date32` past the year 9999, is now written unchanged when its table runs on the unified slice. On the
+full-frame route, for example a `hash` or `faker` table without the native companion, Decoy still
+refuses it with `full_frame_value_unrepresentable`.
