@@ -29,6 +29,26 @@ from decoy_engine.transforms.dates._format_rule import date_format_problem
 _FORMAT_HINT = "date_format must be an explicit pattern with a date directive, such as %Y-%m-%d."
 
 
+def _format_refusal(table_name: Any, col_name: Any, *, nested: bool) -> PlanCompileError:
+    """The refusal for a date_shift `date_format` that cannot write a date back. Value-free."""
+    if nested:
+        position = config_root_position(
+            "tables",
+            Name(table_name),
+            "columns",
+            Name(col_name),
+            "provider_config",
+            "strategy_config",
+            "date_format",
+        )
+    else:
+        position = config_root_position(
+            "tables", Name(table_name), "columns", Name(col_name), "provider_config", "date_format"
+        )
+    refusal = config_refusal(position, Problem.NOT_ALLOWED, hint=_FORMAT_HINT)
+    return refusal_error(reasons.plan.DATE_SHIFT_DATE_FORMAT_UNSUPPORTED, refusal)
+
+
 def check_date_shift_group_by_refs(config: dict[str, Any]) -> None:
     """Reject malformed / unsupported date_shift `group_by` refs.
 
@@ -267,21 +287,7 @@ def check_date_shift_window(config: dict[str, Any]) -> None:
                 # raised by the required-settings check; this rule judges a format that is there.
                 fmt = cfg.get("date_format")
                 if not requirement_missing(fmt) and date_format_problem(fmt) is not None:
-                    raise refusal_error(
-                        reasons.plan.DATE_SHIFT_DATE_FORMAT_UNSUPPORTED,
-                        config_refusal(
-                            config_root_position(
-                                "tables",
-                                Name(table_name),
-                                "columns",
-                                Name(col_name),
-                                *prefix,
-                                "date_format",
-                            ),
-                            Problem.NOT_ALLOWED,
-                            hint=_FORMAT_HINT,
-                        ),
-                    )
+                    raise _format_refusal(table_name, col_name, nested=len(prefix) > 1)
                 problem = shift_window_problem(cfg)
                 if problem is not None:
                     key, message = WINDOW_PROBLEMS[problem]
