@@ -38,12 +38,15 @@ def lazy_source_changed(table: str, detail: str) -> ExecutionError:
     )
 
 
-def _unrepresentable_text(column: str | None, table: str | None, note: str = "") -> str:
+def source_location_text(table: str | None, column: str | None) -> str:
+    """The table and column phrase every source-date and source-read refusal names."""
     if column is None:
-        where = f"a column of table {table!r}" if table is not None else "a column"
-    else:
-        where = f"table {table!r} column {column!r}" if table is not None else f"column {column!r}"
-    return f"{where} holds a value pandas cannot represent.{note}"
+        return f"a column of table {table!r}" if table is not None else "a column"
+    return f"table {table!r} column {column!r}" if table is not None else f"column {column!r}"
+
+
+def _unrepresentable_text(column: str | None, table: str | None, note: str = "") -> str:
+    return f"{source_location_text(table, column)} holds a value pandas cannot represent.{note}"
 
 
 # The `on_unrepresentable` callbacks of the source-read boundary (`arrow_to_frame`). Each names the

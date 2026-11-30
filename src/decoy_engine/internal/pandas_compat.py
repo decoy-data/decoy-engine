@@ -11,6 +11,7 @@ every pre-existing baseline digest.
 from __future__ import annotations
 
 import importlib
+import json
 import re
 from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, Any, Final, NoReturn
@@ -18,6 +19,8 @@ from typing import TYPE_CHECKING, Any, Final, NoReturn
 import numpy as np
 import pandas as pd
 import pyarrow as pa
+
+from decoy_engine._pandas_meta import MalformedMeta, decode_pandas_blob, source_meta_from
 
 if TYPE_CHECKING:
     from decoy_engine.fileaccess import ClassifiedFailure
@@ -178,6 +181,41 @@ def _no_widening(widen: bool) -> None:
         raise NotImplementedError("widening a column pandas cannot hold is not available yet")
 
 
+def _projected_meta(table: pa.Table) -> pa.Table:
+    """`table` carrying only the pandas descriptors of the fields it holds.
+
+    A projection keeps the whole `b"pandas"` blob, and pyarrow reads every entry of it, so a
+    malformed or mismatched descriptor of a field the table no longer has breaks or changes the
+    read. The reduced blob keeps present entries verbatim. The same object comes back when
+    nothing is dropped, when an entry has no non-empty string `field_name` (pyarrow then resolves
+    by position), or when the reduced blob would not validate."""
+    if not isinstance(table, pa.Table):
+        return table
+    blob = decode_pandas_blob(table.schema)
+    if not isinstance(blob, dict):
+        return table
+    columns, index = blob.get("columns"), blob.get("index_columns")
+    if not isinstance(columns, list) or not isinstance(index, list):
+        return table
+    if table.num_columns == 0:  # rebuilding the schema would drop the row count
+        return table
+    named = (c.get("field_name") for c in columns if isinstance(c, dict))
+    if not all(isinstance(c, dict) for c in columns) or not all(
+        isinstance(n, str) and n for n in named
+    ):
+        return table
+    names = set(table.schema.names)
+    kept_columns = [c for c in columns if c["field_name"] in names]
+    kept_index = [i for i in index if not isinstance(i, str) or i in names]
+    if len(kept_columns) == len(columns) and len(kept_index) == len(index):
+        return table
+    reduced = {**blob, "columns": kept_columns, "index_columns": kept_index}
+    if isinstance(source_meta_from(reduced, table.schema), MalformedMeta):
+        return table
+    metadata = {**(table.schema.metadata or {}), b"pandas": json.dumps(reduced).encode()}
+    return table.replace_schema_metadata(metadata)
+
+
 def arrow_to_frame(
     table: pa.Table,
     *,
@@ -195,8 +233,9 @@ def arrow_to_frame(
     name, instead of restoring a stored pandas index. Code outside this module does not call `to_pandas` itself.
     """
     _no_widening(widen)
+    converted = table if ignore_metadata else _projected_meta(table)
     try:
-        return table.to_pandas(types_mapper=types_mapper, ignore_metadata=ignore_metadata)
+        return converted.to_pandas(types_mapper=types_mapper, ignore_metadata=ignore_metadata)
     except _UNREPRESENTABLE as exc:
         failure = _classify(exc)
         original = exc

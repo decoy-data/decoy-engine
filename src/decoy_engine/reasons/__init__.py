@@ -40,6 +40,7 @@ from decoy_engine.reasons._identity import (
     reason_ref_payload,
     require_known,
 )
+from decoy_engine.reasons._location import REMOTE_LOCATION, is_remote, local_form
 from decoy_engine.reasons._record import (
     COUNT_KEYS,
     MAX_COUNTS,
@@ -90,6 +91,7 @@ __all__ = [
     "REGISTRY_SCHEMA",
     "REGISTRY_VERSION",
     "REGISTRY_VERSION_RE",
+    "REMOTE_LOCATION",
     "UNRELEASED",
     "CleanupState",
     "Kind",
@@ -118,6 +120,8 @@ __all__ = [
     "get_reason",
     "is_count",
     "is_registered",
+    "is_remote",
+    "local_form",
     "lookup",
     "manifest",
     "namespaces",
