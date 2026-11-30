@@ -137,7 +137,7 @@ def test_every_route_that_admits_a_cell_has_an_existing_parity_test() -> None:
 # Cells a route admits by capability but declines at its physical admission (a documented rule in
 # tests/acceptance/_f06_cells.py::DECLINE_RULES). The corpus still runs them and checks the
 # fallback publishes what the contract promises; growing this census is a reviewed decision.
-PINNED_DECLINED_CELLS = {"chunked": 18, "mixed": 12, "unified_slice": 48}
+PINNED_DECLINED_CELLS = {"chunked": 18, "mixed": 12}
 
 
 def _admitted(matrix: dict[str, Any]) -> set[tuple[str, str, str]]:
