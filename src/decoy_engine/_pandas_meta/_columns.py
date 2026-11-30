@@ -8,9 +8,11 @@ other's package for a schema fact. Imports only `pyarrow`.
 
 from __future__ import annotations
 
-import json
+from typing import Any
 
 import pyarrow as pa
+
+from decoy_engine._pandas_meta._source_meta import decode_pandas_blob
 
 _PANDAS_NULLABLE_DTYPES = frozenset(
     (
@@ -42,11 +44,9 @@ def pandas_nullable_columns(schema: pa.Schema) -> frozenset[str]:
     when no value is null, and pandas reads it back as the nullable extension dtype.
     Malformed metadata marks nothing.
     """
-    raw = (schema.metadata or {}).get(b"pandas")
-    if raw is None:
-        return frozenset()
     try:
-        columns = json.loads(raw)["columns"]
+        blob: Any = decode_pandas_blob(schema)
+        columns = blob["columns"]
         return frozenset(
             str(c.get("field_name") or c["name"])
             for c in columns
