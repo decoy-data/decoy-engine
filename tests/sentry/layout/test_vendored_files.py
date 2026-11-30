@@ -16,7 +16,7 @@ LAYOUT = Path(__file__).resolve().parent
 
 PINS: dict[str, str] = {
     "_layout.py": "090676684a73bc90bb73240b1a3909434cd15ed8348c15bc365b7d764d94e96c",
-    "_moves.py": "43e656fe463d16265a615cecf19f4048c43dc8a0cad115ae45959a2b103f1cba",
+    "_moves.py": "357e1510a1f5b03e09dd78db713b8e9dd41f231a156cd6de3601c9da4de19b17",
     "_ratchet_cases.py": "f787fd188a7767a066ae44539128ebda4457d01d00278e42ddbed8aac26c3d08",
 }
 
