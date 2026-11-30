@@ -259,3 +259,22 @@ def test_5_a_far_cell_with_an_unreadable_day_is_refused_value_free(
     assert_refused(exc, strategy="date_shift")
     for text in (str(exc), repr(exc), repr(exc.__cause__), repr(exc.__context__)):
         assert "9999" not in text and "123456789" not in text
+
+
+# 6. Two zones in one column. date_shift shifts a batch in one offset, so a column with New York
+# and Paris cells crashes on `.dt` before any row can be reported. It is the same on main without
+# DRS, and DATE-SHIFT-FORMAT S1 owns the fix ("shift each cell in its own offset").
+@pytest.mark.xfail(strict=True, reason="DATE-SHIFT-FORMAT S1", raises=Exception)
+@pytest.mark.parametrize("route", ROUTES)
+def test_6_a_column_with_two_zones_masks_without_crashing(tmp_path: Path, route: str) -> None:
+    table = source_table(
+        ["2024-03-05 12:00 America/New_York", "2024-03-05 12:00 Europe/Paris"], pa.string()
+    )
+    cfg = config(
+        tmp_path,
+        table,
+        strategy="date_shift",
+        provider_config={"min_days": -30, "max_days": 30, "date_format": ZONED},
+        parent=route == "sequential",
+    )
+    assert len(column(run_route(route, cfg, table))) == 2
