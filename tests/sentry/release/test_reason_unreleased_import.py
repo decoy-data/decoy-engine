@@ -55,7 +55,15 @@ def test_every_module_under_reasons_imports() -> None:
 # The reasons package root holds only the catalog machinery; specs live in subpackages, which
 # _reason_modules covers. A new module here must be added on purpose, after deciding which it is.
 TOP_LEVEL_INTERNALS = frozenset(
-    {"__init__.py", "_catalog.py", "_identity.py", "_record.py", "_registry.py", "_types.py"}
+    {
+        "__init__.py",
+        "_catalog.py",
+        "_identity.py",
+        "_location.py",
+        "_record.py",
+        "_registry.py",
+        "_types.py",
+    }
 )
 
 

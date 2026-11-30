@@ -24,7 +24,7 @@ from pathlib import PurePosixPath
 
 from decoy_engine import reasons
 from decoy_engine.fileaccess import at_position, position_key
-from decoy_engine.reasons import approve_name
+from decoy_engine.reasons import approve_name, is_remote
 
 
 class Problem(Enum):
@@ -154,22 +154,18 @@ class QuotedName(Name):
         return text if text == _NAME_SHOWN else f"'{text}'"
 
 
-def _is_url(value: str) -> bool:
-    """URL syntax: a scheme separator anywhere, or a network-path reference (`//host/x`)."""
-    return "://" in value or value.startswith("//")
-
-
 @dataclass(frozen=True, slots=True)
 class Member:
-    """A file name a manifest lists. Shown as the bare name when it passes the same checks as
-    `Name`, so `../x` and `/etc/x` show as `x`; anything else shows as `<file>`."""
+    """A file name a manifest lists. Shown as the bare name when the value is provably local and
+    the name passes the same checks as `Name`, so `../x` and `/etc/x` show as `x`; anything else
+    shows as `<file>`."""
 
     value: object
 
     def shown(self) -> str:
-        # A URL's last segment can be a bearer token that passes `approve_name`, so the raw
-        # value is checked for URL syntax before any basename is taken.
-        if type(self.value) is str and not _is_url(self.value):
+        # A remote value's last segment can be a bearer token that passes `approve_name`, so the
+        # raw value is judged by the location rule before any basename is taken.
+        if type(self.value) is str and not is_remote(self.value):
             bare = PurePosixPath(self.value).name
             approved = approve_name(bare)
             if approved is not None:
