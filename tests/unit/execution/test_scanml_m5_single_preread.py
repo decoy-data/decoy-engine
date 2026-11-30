@@ -95,6 +95,7 @@ def test_the_core_takes_exactly_the_public_entry_parameters(entry: str) -> None:
         assert entry_params["sources"].default is None
         assert entry_params["sources"].kind is inspect.Parameter.KEYWORD_ONLY
         assert core["sources"].kind is inspect.Parameter.KEYWORD_ONLY
+        assert core["sources"].default is inspect.Parameter.empty
         assert sig(p for p in core.values() if p.name != "sources") == sig(
             p for p in entry_params.values() if p.name != "sources"
         )

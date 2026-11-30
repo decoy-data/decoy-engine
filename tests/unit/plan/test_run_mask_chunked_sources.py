@@ -96,3 +96,23 @@ def test_e_empty_input_with_an_undeclared_column_is_refused_like_the_pipeline_en
         _run(_config("t"), [], sources=_facts(t=wide))
     assert getattr(pipeline.value, "code", None) == "source_file.undeclared_column"
     assert getattr(native.value, "code", None) == getattr(pipeline.value, "code", None)
+
+
+def test_f_empty_input_with_duplicate_field_names_is_refused_like_the_pipeline_entry() -> None:
+    from decoy_engine import run_mask_pipeline_chunked
+
+    dup = pa.schema([("x", pa.float64()), ("x", pa.float64())])
+    with pytest.raises(Exception) as pipeline:
+        list(
+            run_mask_pipeline_chunked(
+                _config("t"),
+                [],
+                table="t",
+                source_schema=dup,
+                engine_version="t",
+                key_provider=key_provider(),
+            )
+        )
+    with pytest.raises(Exception) as native:
+        _run(_config("t"), [], sources=_facts(t=dup))
+    assert type(native.value) is type(pipeline.value)

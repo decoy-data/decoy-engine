@@ -233,14 +233,16 @@ def _oracle_preflight_admitted(
     # the profile/plan/gate sequence runs for an empty source too; its return comes after.
     carry = None
     facts = table_source_facts(table, first.schema if first is not None else source_schema, sources)
-    if first is None and table in facts.schemas:
+    empty_schema = facts.schemas.get(table) if first is None else None
+    if empty_schema is not None:
         # No chunk to check: the caller's schema for this table is the only catalog there is,
-        # so it meets the declaration check a first chunk would (the stored index is not a column).
-        declared.check_names(table, arrow_columns(facts.schemas[table]))
+        # so it meets the checks a first chunk would (the stored index is not a column).
+        _guards.refuse_duplicate_field_names(table, empty_schema.names)
+        declared.check_names(table, arrow_columns(empty_schema))
     fmt = source_format_for(config.get("sources"), table, resident=facts.resident)
     seen: dict[str, Any] = {"table": table, "engine_version": engine_version, "source_format": fmt}
     if first is None:
-        profile = empty_input_profile(config, source_schema=source_schema, **seen)
+        profile = empty_input_profile(config, source_schema=empty_schema, **seen)
     elif not carry_passthrough:
         profile = first_chunk_profile(first, **seen)
     else:
