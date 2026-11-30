@@ -1,7 +1,7 @@
 """S2 (engine "Finish Open-Ended Surfaces" program) THE blocker proof.
 
 `run_pipeline`'s ROLLBACK routing (`execution_mode="auto"` with
-`use_byte_estimate_routing=False`, which these tests pin) routes a
+byte-estimate routing overridden off, which these tests pin) routes a
 relationship-bearing pure-mask job through `run_sequential` (see `_pipeline.py`,
 `_sequential_eligible`); TB-5's default byte-estimate routing would size these
 tiny fixtures as fitting full_frame, so the pin is what keeps them on the

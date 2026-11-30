@@ -49,6 +49,7 @@ from decoy_engine.profile._types import ColumnProfile, TableProfile
 from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge, RelationshipGraph
 from tests._column_shapes import INT_DECL
 from tests._declared_schema import declare_rest
+from tests._routing_overrides import override_routing
 from tests.parity import _ooc_temporal_fk as ooc_fk
 
 _MB = 1024 * 1024
@@ -666,14 +667,13 @@ class TestEndToEndWiring:
         assert result.quality_metrics["execution"]["execution_mode"] == "sequential"
         assert result.quality_metrics["execution"]["route_reason"] == "pure_mask_fk"
 
+    @override_routing(byte_estimate=False)
     def test_rollback_flag_off_matches_pre_b1b_behavior(self, tmp_path: Path) -> None:
         # Rollback: forcing the flag OFF restores the pre-B1b row-count path,
         # which routes this small pure-mask FK job to sequential.
         config = _fk_pure_mask_config(tmp_path)
         sources = _fk_sources(config)
-        result = run_pipeline(
-            config, sources, engine_version="0.1.0", use_byte_estimate_routing=False
-        )
+        result = run_pipeline(config, sources, engine_version="0.1.0")
         assert result.quality_metrics["execution"]["execution_mode"] == "sequential"
         assert result.quality_metrics["execution"]["route_reason"] == "pure_mask_fk"
 
@@ -686,7 +686,6 @@ class TestEndToEndWiring:
             config,
             sources,
             engine_version="0.1.0",
-            use_byte_estimate_routing=True,
             out_of_core_budget_bytes=1 * _GB,
         )
         assert result.quality_metrics["execution"]["execution_mode"] == "sequential"
@@ -703,7 +702,6 @@ class TestEndToEndWiring:
             config,
             sources,
             engine_version="0.1.0",
-            use_byte_estimate_routing=True,
             out_of_core_budget_bytes=1 * _GB,
             fidelity_report=True,
         )
@@ -728,7 +726,6 @@ class TestEndToEndWiring:
             config,
             sources,
             engine_version="0.1.0",
-            use_byte_estimate_routing=True,
             out_of_core_budget_bytes=64 * 1024 * 1024,  # resolve_budget's own floor
         )
         assert result.quality_metrics["execution"]["execution_mode"] != "full_frame"
@@ -744,7 +741,8 @@ class TestEndToEndWiring:
         eligible job) must produce output identical to an explicit full-frame run."""
         config = _fk_pure_mask_config(tmp_path)
         sources = _fk_sources(config)
-        off = run_pipeline(config, sources, engine_version="0.1.0", use_byte_estimate_routing=False)
+        with override_routing(byte_estimate=False):
+            off = run_pipeline(config, sources, engine_version="0.1.0")
         on = run_pipeline(
             config,
             sources,
@@ -796,6 +794,10 @@ class TestEndToEndWiring:
             }
         )
 
+        # The static byte estimate is what this test pins. With the probe on, the wide leg
+        # spawns a capped child that cannot succeed here and has been seen to stall until the
+        # probe's 600 s timeout.
+        @override_routing(probe=False)
         def _run(n_extra_cols: int) -> str:
             tag = f"w{n_extra_cols}"
             parent = _wide_parent(n_extra_cols)
@@ -843,10 +845,6 @@ class TestEndToEndWiring:
                     engine_version="0.1.0",
                     out_of_core_budget_bytes=budget,
                     fidelity_report=True,
-                    # The static byte estimate is what this test pins. With the probe on,
-                    # the wide leg spawns a capped child that cannot succeed here and has
-                    # been seen to stall until the probe's 600 s timeout.
-                    use_probe_routing=False,
                 )
             except ExecutionError as exc:
                 return exc.code

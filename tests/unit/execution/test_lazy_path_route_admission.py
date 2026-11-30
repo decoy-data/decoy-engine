@@ -16,7 +16,7 @@ data.
 TB-5 note: the SC7b lazy-path SIZE GATE is a property of the row-count routing
 path, which TB-5 preserved behind the rollback flag (`use_byte_estimate_routing`
 now defaults ON). The pure-mask reroute/routing tests below pin
-`use_byte_estimate_routing=False` so they keep exercising that size-gate
+the byte-estimate override off so they keep exercising that size-gate
 mechanism directly; the generate+mask reject tests are out of byte-estimate
 scope either way (byte estimation can't price generated columns), so they need
 no pin. The default byte-estimate routing is covered in

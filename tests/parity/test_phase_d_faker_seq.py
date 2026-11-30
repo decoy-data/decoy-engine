@@ -479,7 +479,7 @@ def test_byte_estimate_routing_for_a_faker_job(estimate: bool | None) -> None:
     ids=["below", "at", "far-above"],
 )
 def test_f7b_flag_off_row_threshold_routes_by_size(rows: int, expected: Any) -> None:
-    # `use_byte_estimate_routing=False` falls to the row-threshold path. The deterministic-REUSE
+    # Byte-estimate routing off falls to the row-threshold path. The deterministic-REUSE
     # faker job is out-of-core compatible (B4), so below the threshold it stays sequential and at
     # or above it diverts to the out-of-core route.
     assert (

@@ -12,7 +12,7 @@ TB-5: byte-estimate routing is the DEFAULT now, so these tests drive it
 directly -- a tight `out_of_core_budget_bytes` (standing in for a cgroup-limited
 container) makes the byte estimate exceed budget so a tiny fixture routes the
 same bounded path a multi-million-row job would, without materializing the data.
-`use_probe_routing=False` keeps the assertions off the probe subprocess (the
+The probe override (`probe=False`) keeps the assertions off the probe subprocess (the
 probe is covered in `test_probe.py`); the byte-estimate bounded dispatch and
 its full-frame parity are what this file pins.
 """

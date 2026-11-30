@@ -404,7 +404,7 @@ def test_sequential_small_fk_byte_estimate_off(
 
 
 def test_full_frame_fk_byte_estimate_fits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Default `use_byte_estimate_routing=True`: a tiny FK job confirms a
+    """Default byte-estimate routing: a tiny FK job confirms a
     full_frame fit and is routed there instead of sequential (§13)."""
     parent = pa.table({"id": pa.array(["p1", "p2"], type=pa.string())})
     child = pa.table({"pid": pa.array(["p1", "p2"], type=pa.string())})

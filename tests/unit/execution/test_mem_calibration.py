@@ -355,7 +355,7 @@ class TestEstimatorEndToEndUsesTheInterceptModel:
 class TestByteEstimateRoutingDefaultOn:
     """TB-5 flipped the OOM-avoidance routing flags to default-ON (each still
     forceable OFF for rollback). The byte-estimate router is now the DEFAULT
-    engine behavior; a caller opts OUT with `use_byte_estimate_routing=False`.
+    engine behavior; a test opts OUT with `routing_overrides`.
     """
 
     def test_use_byte_estimate_routing_default_is_true(self) -> None:

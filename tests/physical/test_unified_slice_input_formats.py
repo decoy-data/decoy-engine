@@ -168,10 +168,7 @@ def _write_fixed_width(
 
 
 def _run_both(
-    config: dict[str, Any],
-    sources: dict[str, pa.Table],
-    *,
-    use_byte_estimate_routing: bool = True,
+    config: dict[str, Any], sources: dict[str, pa.Table]
 ) -> tuple[ExecutionResult, ExecutionResult]:
     off = run_pipeline(
         config,

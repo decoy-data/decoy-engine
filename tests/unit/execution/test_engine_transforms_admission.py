@@ -17,6 +17,7 @@ from decoy_engine.execution import _transforms, _transforms_table
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.profile._readers import LazySource
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
+from tests._routing_overrides import override_routing
 from tests.unit.execution._transform_testkit import (
     ENGINE_VERSION,
     cleared,
@@ -245,9 +246,10 @@ class TestResidentJobsArePriced:
 
     def test_routing_equals_the_reference_routing_except_out_of_core(self, tmp_path):
         cfg, sources = _job(tmp_path)
-        kw = {"out_of_core_threshold_rows": 1, "use_byte_estimate_routing": False}
-        actual = _run(cfg, sources, **kw)
-        reference = reference_run(tmp_path, cfg, _reference_tables(sources, cfg), **kw)
+        kw = {"out_of_core_threshold_rows": 1}
+        with override_routing(byte_estimate=False):
+            actual = _run(cfg, sources, **kw)
+            reference = reference_run(tmp_path, cfg, _reference_tables(sources, cfg), **kw)
         assert _execution(reference)["execution_mode"] == "out_of_core"
         assert _execution(actual)["execution_mode"] == "sequential"
         small = _run(cfg, sources)
@@ -305,7 +307,8 @@ class TestWideJob:
         # left to pin is the transform-driven out-of-core decline.
         baseline = _run(cleared(cfg), sources, out_of_core_budget_bytes=_WIDE_BUDGET)
         assert _execution(baseline)["route_reason"] == "byte_estimate_bounded_out_of_core"
-        res = _run(cfg, sources, out_of_core_budget_bytes=_WIDE_BUDGET, use_probe_routing=False)
+        with override_routing(probe=False):
+            res = _run(cfg, sources, out_of_core_budget_bytes=_WIDE_BUDGET)
         assert _execution(res)["execution_mode"] == "sequential"
         assert _execution(res)["out_of_core_declined"] == "per_table_transforms_present"
         assert "d19" in res.outputs["parent"].column_names
@@ -318,8 +321,8 @@ class TestWideJob:
         kw = {"out_of_core_budget_bytes": _WIDE_BUDGET, "fidelity_report": True}
         baseline = _run(cleared(cfg), sources, **kw)
         assert _execution(baseline)["route_reason"] == "byte_estimate_full_frame_fits"
-        with pytest.raises(ExecutionError) as exc:
-            _run(cfg, sources, use_probe_routing=False, **kw)
+        with pytest.raises(ExecutionError) as exc, override_routing(probe=False):
+            _run(cfg, sources, **kw)
         assert exc.value.code == _REJECT
 
     def test_prepared_once_across_routing_probe_and_execution(
@@ -366,12 +369,8 @@ class TestLazySources:
     @pytest.mark.parametrize("flag", [True, False])
     def test_eligible_job_is_sequential_never_full_frame(self, tmp_path, kind, flag):
         cfg, sources = _job(tmp_path)
-        res = _run(
-            cfg,
-            _lazy_sources(cfg, kind, sources),
-            use_byte_estimate_routing=flag,
-            **_lazy_kwargs(kind, sources),
-        )
+        with override_routing(byte_estimate=flag):
+            res = _run(cfg, _lazy_sources(cfg, kind, sources), **_lazy_kwargs(kind, sources))
         assert _execution(res)["execution_mode"] == "sequential"
         expected = reference_run(
             tmp_path, cfg, _reference_tables(sources, cfg), execution_mode="sequential"
@@ -391,11 +390,10 @@ class TestLazySources:
         else:
             cfg, sources = _job(tmp_path)
             _disqualify(cfg)
-        with pytest.raises(ExecutionError) as exc:
+        with pytest.raises(ExecutionError) as exc, override_routing(byte_estimate=flag):
             _run(
                 cfg,
                 _lazy_sources(cfg, kind, sources),
-                use_byte_estimate_routing=flag,
                 full_frame_reject_rows=reject_rows,
                 **_lazy_kwargs(kind, sources),
             )
@@ -413,11 +411,10 @@ class TestLazySources:
                 "has_header": True,
                 "path": str(csv_path),
             }
-        with pytest.raises(ExecutionError) as exc:
+        with pytest.raises(ExecutionError) as exc, override_routing(byte_estimate=False):
             _run(
                 cfg,
                 {},
-                use_byte_estimate_routing=False,
                 full_frame_reject_rows=1,
                 source_loader=lambda name: sources[name],
                 source_loader_schemas={n: t.schema for n, t in sources.items()},
@@ -575,12 +572,13 @@ class TestExplainAndCaptureAgree:
         assert [t.driver.value for t in plan.tables] == ["full_frame", "full_frame"]
         assert inputs.out_of_core_facts.full_frame_fits_estimate is True
 
+    @override_routing(probe=False)
     def test_wide_job_with_the_probe_off(self, tmp_path):
         from decoy_engine.execution.physical import compile_physical_plan
         from decoy_engine.execution.physical._snapshot import capture_physical_plan_inputs
 
         cfg, sources = _wide_job(tmp_path)
-        kw = {"out_of_core_budget_bytes": _WIDE_BUDGET, "use_probe_routing": False}
+        kw = {"out_of_core_budget_bytes": _WIDE_BUDGET}
         run = _run(cfg, sources, **kw)
         inputs = capture_physical_plan_inputs(cfg, sources, engine_version=ENGINE_VERSION, **kw)
         plan = compile_physical_plan(inputs)
@@ -731,12 +729,8 @@ class TestGenerateMaskLazyRule:
     @pytest.mark.parametrize("flag", [True, False])
     def test_lazy_transform_bearing_table_is_rejected_under_auto(self, tmp_path, flag):
         cfg, sources = _generate_mask_job(tmp_path)
-        with pytest.raises(ExecutionError) as exc:
-            _run(
-                cfg,
-                _lazy_sources(cfg, "lazy_source", sources),
-                use_byte_estimate_routing=flag,
-            )
+        with pytest.raises(ExecutionError) as exc, override_routing(byte_estimate=flag):
+            _run(cfg, _lazy_sources(cfg, "lazy_source", sources))
         assert exc.value.code == _REJECT
 
     def test_explicit_full_frame_still_runs(self, tmp_path):

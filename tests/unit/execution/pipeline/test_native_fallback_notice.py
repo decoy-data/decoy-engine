@@ -116,6 +116,7 @@ def _run_unified(tmp: Path) -> Any:
     return _go(cfg, {"t": table}, key_provider=scenarios.key_provider())
 
 
+@override_routing(byte_estimate=False)
 def _run_auto_chunk(tmp: Path) -> Any:
     cfg, table = scenarios.single_table(tmp)
     return _go(
@@ -123,7 +124,6 @@ def _run_auto_chunk(tmp: Path) -> Any:
         {"t": table},
         auto_chunk_threshold_rows=10,
         chunk_size_rows=8,
-        use_byte_estimate_routing=False,
         key_provider=scenarios.key_provider(),
     )
 

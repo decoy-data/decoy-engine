@@ -38,6 +38,7 @@ from decoy_engine.execution._pandas_adapter import PandasExecutionAdapter
 from decoy_engine.generation.pool import PoolCache
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.secret_providers import PreparedKeyProvider
+from tests._routing_overrides import override_routing
 from tests.unit.execution import _r3_scenarios as sc
 
 pytestmark = pytest.mark.filterwarnings("ignore")
@@ -202,12 +203,11 @@ def test_the_admitted_call_gets_the_executors_pool_cache(
     assert seen["execute"][0]["caller_sources"] is seen["lane"][0]["caller_sources"]
 
 
+@override_routing(byte_estimate=False)
 def test_the_chunk_decision_reaches_cheap_admission(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    seen = _run(
-        tmp_path, monkeypatch, auto_chunk_threshold_rows=10, use_byte_estimate_routing=False
-    )
+    seen = _run(tmp_path, monkeypatch, auto_chunk_threshold_rows=10)
     assert seen["admission"][0]["route_chunked"] is True
     assert seen["admission"][0]["route"] == "full_frame"
     assert seen["execute"] == []  # a chunk-routed job is declined before admitted execution

@@ -47,6 +47,7 @@ from decoy_engine.profile._types import ColumnProfile, TableProfile
 from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge, RelationshipGraph
 from tests._column_shapes import INT_DECL
 from tests._declared_schema import declare_rest
+from tests._routing_overrides import override_routing
 
 _MB = 1024 * 1024
 _GB = 1024 * _MB
@@ -540,7 +541,6 @@ class TestEndToEndWiring:
             config,
             sources,
             engine_version="0.1.0",
-            use_byte_estimate_routing=True,
             out_of_core_budget_bytes=self._TIGHT_BUDGET,
         )
         assert result.quality_metrics["execution"]["execution_mode"] == "sequential"
@@ -568,8 +568,6 @@ class TestEndToEndWiring:
             config,
             sources,
             engine_version="0.1.0",
-            use_byte_estimate_routing=True,
-            use_probe_routing=True,
             out_of_core_budget_bytes=self._TIGHT_BUDGET,
             fidelity_report=True,
         )
@@ -597,8 +595,6 @@ class TestEndToEndWiring:
             config,
             sources,
             engine_version="0.1.0",
-            use_byte_estimate_routing=True,
-            use_probe_routing=True,
             out_of_core_budget_bytes=self._TIGHT_BUDGET,
         )
         assert result.quality_metrics["execution"]["execution_mode"] == "sequential"
@@ -617,16 +613,15 @@ class TestEndToEndWiring:
             config,
             sources,
             engine_version="0.1.0",
-            use_byte_estimate_routing=True,
-            use_probe_routing=True,
             out_of_core_budget_bytes=self._TIGHT_BUDGET,
         )
         assert result.quality_metrics["execution"]["execution_mode"] != "full_frame"
 
+    @override_routing(byte_estimate=False)
     def test_probe_flag_without_byte_estimate_flag_has_no_effect(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """`use_probe_routing=True` with byte-estimate routing forced OFF must
+        """The probe flag on with byte-estimate routing forced OFF must
         never even call the probe -- and must match the plain legacy
         row-count route exactly. (TB-5 made byte-estimate routing default-ON, so
         this must force it OFF to exercise the probe-composes-with-byte-estimate
@@ -638,8 +633,6 @@ class TestEndToEndWiring:
             config,
             sources,
             engine_version="0.1.0",
-            use_probe_routing=True,
-            use_byte_estimate_routing=False,
         )
         assert result.quality_metrics["execution"]["execution_mode"] == "sequential"
         assert result.quality_metrics["execution"]["route_reason"] == "pure_mask_fk"
@@ -667,7 +660,6 @@ class TestEndToEndWiring:
             config,
             sources,
             engine_version="0.1.0",
-            use_byte_estimate_routing=True,
             out_of_core_budget_bytes=self._TIGHT_BUDGET,
         )
         monkeypatch.setattr("decoy_engine.execution._probe.probe_peak_bytes", _fake_probe)
@@ -675,8 +667,6 @@ class TestEndToEndWiring:
             config,
             sources,
             engine_version="0.1.0",
-            use_byte_estimate_routing=True,
-            use_probe_routing=True,
             out_of_core_budget_bytes=self._TIGHT_BUDGET,
             fidelity_report=True,
         )
