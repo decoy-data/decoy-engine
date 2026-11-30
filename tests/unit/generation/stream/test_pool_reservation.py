@@ -31,6 +31,7 @@ from decoy_engine.generation.pool import (
     provider_init_bytes,
     run_faker_footprint,
 )
+from decoy_engine.generation.stream import _preflight
 from decoy_engine.internal.faker_locale import locale_entries
 from tests.parity._fr0_support import prepared_config
 from tests.unit.generation.stream._support import faker_config
@@ -187,7 +188,7 @@ def test_live_reservation_is_the_helper_figure_and_preflight_calls_the_same_help
 
         return call
 
-    monkeypatch.setattr(_streamed, "faker_pool_resident_bytes", spy("preflight"))
+    monkeypatch.setattr(_preflight, "faker_pool_resident_bytes", spy("preflight"))
     monkeypatch.setattr(_column_streams, "faker_pool_resident_bytes", spy("live"))
     ledger = GenerationBudgetLedger(1 << 40)
     _city_run(ledger)
