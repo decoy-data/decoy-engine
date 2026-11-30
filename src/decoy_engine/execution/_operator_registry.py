@@ -235,6 +235,8 @@ _SPECS = (
         provider_allowlist=frozenset(
             {
                 "person_first_name",
+                "person_first_name_female",
+                "person_first_name_male",
                 "person_last_name",
                 "person_name",
                 "person_full_name",
