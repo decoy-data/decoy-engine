@@ -26,9 +26,17 @@ the exact engine it was tested with (`decoy-engine==X.Y.Z`).
 - `run_mask_chunked` and `run_mask_pipeline_chunked` raise `ExecutionError` (`runtime/source_column_unrepresentable` or `full_frame_value_unrepresentable`) for a column pandas cannot hold, where a raw `ArrowInvalid`, `ArrowTypeError` or `ValueError` escaped before; catch `ExecutionError` and read `.code`.
 - a `faker` generate column with no `locale` now fails validation with `generate_locale_unknown` when the platform default locale is not a Faker locale; before, it fell back to `en_US`. Set `locale` on the column.
 
+### Fixed (Scratch cleanup keeps engine directories it cannot prove dead, F26 E3a-1, 2026-11-30)
+
+Removing a scratch arena or a subtree of one no longer deletes the files of a live nested arena, of a publication stage (live or dead), of a pending arena, or of a directory that carries an arena name or arena marker without proving it. Those directories are kept and the call reports `RETAINED`. Before, they were deleted and the call reported `REMOVED`. A nested arena whose owner is gone is still removed with the arena that holds it. `ScratchArena.remove_tree` applies the same check to the directory it is asked to remove. The owner of an arena also keeps its lock until the arena name is gone.
+
 ### Fixed (mountinfo escape decoding without a regex, ENGINE-MAIN-HOTFIX-MOUNTINFO, 2026-11-30)
 
 The mountinfo reader decodes the kernel's `\ooo` octal escapes with a plain character scan instead of a regex, so the locator-grammar sentry passes on main again. The decoded paths do not change.
+
+### Changed (pool locale-pair set generated from certified pairs, GEN-STREAM-ALL S1b-A, 2026-11-30)
+
+The set of Faker locale pairs that may use the pool path is now generated from the certified pairs file instead of a hand-written list, and a test fails when the committed set and the generator disagree. The set is the same 135 pairs, so generated output does not change.
 
 ### Changed (the unified slice takes passthrough columns of any Arrow type, UF-DOMAIN S2, 2026-11-26)
 
