@@ -335,8 +335,92 @@ def test_all_lists_every_public_name():
         "scan_sources",
         # PROJECT-LAYOUT E1: the one pipeline-name rule the CLI shares.
         "is_valid_pipeline_name",
+        # 24zj W0a: consumed types the root also exports, each its owning package's object.
+        "PipelineConfigError",
+        "FixedWidthLayout",
+        "GenerateColumnConfig",
+        "CustomDetectorSpec",
+        "FixedWidthWriteError",
+        "TokenVaultWriter",
+        "FileAccess",
+        "FileHandle",
+        "FileRequest",
+        "FileRole",
+        "OutputDir",
+        "OutputTxn",
+        "PlanCompileError",
+        "ColumnSeed",
+        "Plan",
+        "PlanCompileResult",
+        "SeedEnvelope",
+        "DpVerification",
+        "GenerationPlan",
+        "PinnedSnapshot",
+        "PinnedStatisticalSpec",
+        "LazySource",
+        "Profile",
+        "PublicationState",
+        "ConfigRef",
+        "Links",
+        "NativeRoute",
+        "TableDelivery",
     }
     assert set(decoy_engine.__all__) == expected
+
+
+W0A_ADDITIONS = [
+    ("PipelineConfigError", "config", "decoy_engine.config._errors"),
+    ("FixedWidthLayout", "config", "decoy_engine.config._fixed_width"),
+    ("GenerateColumnConfig", "config", "decoy_engine.config._tables"),
+    ("CustomDetectorSpec", "detection", "decoy_engine.detection.types"),
+    ("FixedWidthWriteError", "errors", "decoy_engine.errors"),
+    ("TokenVaultWriter", "execution", "decoy_engine.execution._adapter"),
+    ("FileAccess", "fileaccess", "decoy_engine.fileaccess._types"),
+    ("FileHandle", "fileaccess", "decoy_engine.fileaccess._types"),
+    ("FileRequest", "fileaccess", "decoy_engine.fileaccess._types"),
+    ("FileRole", "fileaccess", "decoy_engine.fileaccess._types"),
+    ("OutputDir", "fileaccess", "decoy_engine.fileaccess._types"),
+    ("OutputTxn", "fileaccess", "decoy_engine.fileaccess._types"),
+    ("PlanCompileError", "plan", "decoy_engine.plan._errors"),
+    ("ColumnSeed", "plan", "decoy_engine.plan._types"),
+    ("Plan", "plan", "decoy_engine.plan._types"),
+    ("PlanCompileResult", "plan", "decoy_engine.plan._types"),
+    ("SeedEnvelope", "plan", "decoy_engine.plan._types"),
+    ("DpVerification", "plan", "decoy_engine.plan._types"),
+    ("GenerationPlan", "plan", "decoy_engine.plan._types"),
+    ("PinnedSnapshot", "plan", "decoy_engine.plan._types"),
+    ("PinnedStatisticalSpec", "plan", "decoy_engine.plan._types"),
+    ("LazySource", "profile", "decoy_engine.profile._readers"),
+    ("Profile", "profile", "decoy_engine.profile._types"),
+    ("PublicationState", "reasons", "decoy_engine.reasons._record"),
+    ("ConfigRef", "run_result", "decoy_engine.run_result._model"),
+    ("Links", "run_result", "decoy_engine.run_result._model"),
+    ("NativeRoute", "run_result", "decoy_engine.run_result._model"),
+    ("TableDelivery", "run_result", "decoy_engine.run_result._model"),
+]
+
+
+@pytest.mark.parametrize(("name", "owner_name", "defining_module"), W0A_ADDITIONS)
+def test_w0_additions_are_their_owner_objects(name, owner_name, defining_module):
+    """24zj W0a: a root addition is the owning package's own object, imported from that
+    package, so `isinstance` and `except` agree on every path."""
+    import ast
+    import importlib
+    from pathlib import Path
+
+    owner = importlib.import_module(f"decoy_engine.{owner_name}")
+    assert name in decoy_engine.__all__
+    assert name in owner.__all__
+    obj = getattr(decoy_engine, name)
+    assert obj is getattr(owner, name)
+    assert obj.__module__ == defining_module
+    tree = ast.parse(Path(decoy_engine.__file__).read_text(encoding="utf-8"))
+    sources = [
+        node.module
+        for node in tree.body
+        if isinstance(node, ast.ImportFrom) and name in {a.name for a in node.names}
+    ]
+    assert sources == [f"decoy_engine.{owner_name}"]
 
 
 def test_quality_facade_exports_the_dp_request_check():
