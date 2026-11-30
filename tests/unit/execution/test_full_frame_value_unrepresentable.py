@@ -50,15 +50,21 @@ def _run(tmp_path, columns: list[dict], src: pa.Table):
 
 
 # A masked sibling forces the oracle to run (a table with nothing to mask never
-# converts to pandas); the overflow column rides along as passthrough.
+# converts to pandas).
 _MASK_SIBLING = {"name": "name", "strategy": "hash", "namespace": "n"}
+
+
+def _touched(name: str) -> dict:
+    # An untouched column stays in Arrow (UF-S2) and is never converted to pandas, so only a
+    # column a rule changes can hit the pandas limit.
+    return {"name": name, "strategy": "nullify"}
 
 
 def test_far_date_raises_coded_error_naming_the_column(tmp_path) -> None:
     # date32 at ~year 12921 (+4,000,000 days): valid in Arrow, overflows pandas.
     src = pa.table({"d": pa.array([4_000_000, 4_000_001], pa.date32()), "name": ["alice", "bob"]})
     with pytest.raises(ExecutionError) as exc:
-        _run(tmp_path, [{"name": "d", "strategy": "passthrough"}, _MASK_SIBLING], src)
+        _run(tmp_path, [_touched("d"), _MASK_SIBLING], src)
     assert exc.value.code == "full_frame_value_unrepresentable"
     assert "'d'" in str(exc.value)  # the offending column is named
     assert "'t'" in str(exc.value)  # and its table
@@ -68,7 +74,7 @@ def test_sub_microsecond_time_raises_coded_error(tmp_path) -> None:
     # time64[ns] with a non-zero nanosecond part: pandas cannot represent it.
     src = pa.table({"tod": pa.array([1, 2], pa.time64("ns")), "name": ["alice", "bob"]})
     with pytest.raises(ExecutionError) as exc:
-        _run(tmp_path, [{"name": "tod", "strategy": "passthrough"}, _MASK_SIBLING], src)
+        _run(tmp_path, [_touched("tod"), _MASK_SIBLING], src)
     assert exc.value.code == "full_frame_value_unrepresentable"
     assert "'tod'" in str(exc.value)
 
@@ -134,7 +140,7 @@ def _parquet_cfg(tmp_path: Path, table: pa.Table) -> dict:
             "tables": [
                 {
                     "name": "t",
-                    "columns": [{"name": "t", "strategy": "passthrough"}, _MASK_SIBLING],
+                    "columns": [_touched("t"), _MASK_SIBLING],
                 }
             ],
             "targets": {

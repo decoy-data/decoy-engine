@@ -259,6 +259,23 @@ def test_assemble_column_all_null(
     assert out.to_pylist() == [None, None]
 
 
+def test_assemble_column_text_passthrough_keeps_its_chunks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A text column wider than 32-bit offsets is split into legal `string` chunks, and those
+    chunks stay: combining them is the step that raises past 2 GiB. A small injected limit stands
+    in for 2 GiB."""
+    from decoy_engine import _arrow_types
+
+    monkeypatch.setattr(_arrow_types, "_OFFSET_LIMIT", 8)
+    parts = [pa.array(["aaaa", "bbbb", "cccc", "dddd", "eeee"], type=pa.large_string())]
+    out = assemble_column("passthrough", parts)
+    assert out.type.equals(pa.string())
+    assert isinstance(out, pa.ChunkedArray)
+    assert out.num_chunks > 1
+    assert out.to_pylist() == ["aaaa", "bbbb", "cccc", "dddd", "eeee"]
+
+
 def test_assemble_column_normal_case_keeps_native_type() -> None:
     parts = [pa.array(["a", None, "b"], type=pa.string())]
     out = assemble_column("redact", parts)

@@ -29,6 +29,7 @@ import pyarrow.compute as pc
 import pyarrow.csv as pa_csv
 
 from decoy_engine import fileaccess, reasons
+from decoy_engine._execution_error import source_location_text
 from decoy_engine.errors import DecoyError
 from decoy_engine.fileaccess import FileAccess, FileRequest, FileRole
 from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
@@ -101,6 +102,68 @@ class CsvMalformed(BoundedReadError):  # noqa: N818 - coded condition
 
 class UnsupportedColumnType(BoundedReadError):  # noqa: N818 - coded condition
     code = reasons.connector.UNSUPPORTED_COLUMN_TYPE
+
+
+class SourceDateUnrepresentableError(DecoyError):
+    """A source date or timestamp column holds a value the engine cannot hold.
+
+    The message names the table and the column. The count of offending cells is on the object
+    only, and no value reaches the text."""
+
+    code: str = reasons.runtime.SOURCE_DATE_UNREPRESENTABLE
+
+    def __init__(self, *, table: str, column: str, count: int) -> None:
+        self.table = table
+        self.column = column
+        self.count = count
+        where = source_location_text(table, column)
+        super().__init__(f"[{self.code}] {reasons.get('runtime', self.code).summary} {where}.")
+
+
+# The fixed sentence of each kind a date strategy read can be refused for (Q9 = A, Q10 = A).
+_STRATEGY_INPUT_FIXES = {
+    "dictionary": (
+        "A date strategy reads this column, and it is dictionary-encoded. "
+        "Cast it to a plain date or timestamp column."
+    ),
+    "pandas_metadata": (
+        "The pandas metadata stored with this table would change this column or cannot be read. "
+        "Remove or rewrite the pandas metadata, or cast the column to the zoned timestamp type "
+        "the metadata names."
+    ),
+    "date64_time_of_day": (
+        "A date strategy reads this column, and it holds a time of day. "
+        "Cast it to a plain date32 or timestamp column."
+    ),
+}
+
+
+class SourceDateTypeUnsupportedError(DecoyError):
+    """A source column holds dates in a type, encoding or pandas metadata the engine does not read.
+
+    `container` marks a type-gate refusal, whose `kind` is the outermost type kind (a dictionary
+    of a container is kind `dictionary` too). Otherwise `kind` is one of `dictionary`,
+    `pandas_metadata` and `date64_time_of_day` for a column a date strategy reads. `column` is
+    None for a pandas blob that cannot be read at all. The text is the location and a fixed
+    sentence: no value, count, child field name, metadata zone or descriptor."""
+
+    code: str = reasons.runtime.SOURCE_DATE_TYPE_UNSUPPORTED
+
+    def __init__(
+        self, *, table: str, column: str | None, kind: str, container: bool = False
+    ) -> None:
+        self.table = table
+        self.column = column
+        self.kind = kind
+        where = source_location_text(table, column)
+        where = where[:1].upper() + where[1:]
+        fix = None if container else _STRATEGY_INPUT_FIXES.get(kind)
+        if fix is None:
+            fix = (
+                f"{reasons.get('runtime', self.code).summary} Type kind {kind}. Drop the column, "
+                "select it out, or cast it to a plain date or text column before the run."
+            )
+        super().__init__(f"[{self.code}] {where}. {fix}")
 
 
 @dataclass(frozen=True)
@@ -404,6 +467,8 @@ __all__ = [
     "CsvMalformed",
     "CsvRecordExceedsMaxRowBytes",
     "RowExceedsMaxRowBytes",
+    "SourceDateTypeUnsupportedError",
+    "SourceDateUnrepresentableError",
     "UnsupportedColumnType",
     "csv_convert_options",
     "cut_batch",

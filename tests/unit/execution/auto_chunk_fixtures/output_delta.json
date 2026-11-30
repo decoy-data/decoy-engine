@@ -33367,8 +33367,30 @@
    "schema_metadata": []
   },
   "full": {
-   "code": "full_frame_value_unrepresentable",
-   "exc": "ExecutionError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "time64[ns]",
+     true,
+     false
+    ]
+   ],
+   "mode": "full_frame",
+   "schema_metadata": [
+    "pandas"
+   ]
   },
   "legacy": {
    "code": "full_frame_value_unrepresentable",
@@ -33425,8 +33447,30 @@
    "schema_metadata": []
   },
   "full": {
-   "code": "full_frame_value_unrepresentable",
-   "exc": "ExecutionError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "time64[ns]",
+     true,
+     false
+    ]
+   ],
+   "mode": "full_frame",
+   "schema_metadata": [
+    "pandas"
+   ]
   },
   "legacy": {
    "code": "source_column_unrepresentable",
@@ -33901,8 +33945,30 @@
    "schema_metadata": []
   },
   "full": {
-   "code": "full_frame_value_unrepresentable",
-   "exc": "ExecutionError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "time64[ns]",
+     true,
+     false
+    ]
+   ],
+   "mode": "full_frame",
+   "schema_metadata": [
+    "pandas"
+   ]
   },
   "legacy": {
    "code": "full_frame_value_unrepresentable",
@@ -33959,8 +34025,30 @@
    "schema_metadata": []
   },
   "full": {
-   "code": "full_frame_value_unrepresentable",
-   "exc": "ExecutionError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "time64[ns]",
+     true,
+     false
+    ]
+   ],
+   "mode": "full_frame",
+   "schema_metadata": [
+    "pandas"
+   ]
   },
   "legacy": {
    "code": "source_column_unrepresentable",
