@@ -29,12 +29,17 @@ from decoy_engine.fileaccess import _osflags
 from decoy_engine.fileaccess._component import validate_component
 from decoy_engine.fileaccess._entry import is_ambient, require_ambient
 from decoy_engine.fileaccess._errors import deny, guarded, guarded_iter
-from decoy_engine.fileaccess._fdtree import _close, _exact_stat, _rmtree_fd, _write_marker
+from decoy_engine.fileaccess._fdtree import (
+    _close,
+    _exact_stat,
+    _rmtree_fd,
+    _write_marker,
+    path_key,
+)
 from decoy_engine.fileaccess._output import _call, create_private_at, make_stage_dir_at
 from decoy_engine.fileaccess._protected_dir import (
     ProtectedDirUnsafe,
     _allocate,
-    _key,
     _live_root,
     _parent_base,
     _register,
@@ -46,6 +51,7 @@ from decoy_engine.fileaccess._scratch_reports import CleanupReport, Disposition
 from decoy_engine.fileaccess._stage_claim import StageClaim
 from decoy_engine.fileaccess._stage_walk import StageLife, StageWalk
 from decoy_engine.fileaccess._types import FileAccessUnavailable, FileRequest, FileRole
+from decoy_engine.fileaccess.cleanup import CleanupLedger
 
 if sys.platform != "win32":
     import fcntl
@@ -237,22 +243,23 @@ class ScratchArena(StageWalk, StageClaim):
         base = _parent_base(under)
         base_fd = _open_base(base)
         fd, pending, ours = -1, "", False
-        try:
-            pending = os.path.basename(_allocate(base, _PENDING_PREFIX))
-            fd = _open_dir(pending, base_fd)
-            # Not what the allocator made: change nothing on disk.
-            if not _exact(fd, stat.S_IFDIR, 0o700):
-                raise ProtectedDirUnsafe
-            ours = True
-            final = _mark_and_publish(fd, base_fd, pending)
-        except BaseException:
-            if ours:
-                _quietly(_rmtree_fd, fd, base_fd, _MARKER)
-                _quietly(_rmdir, pending, base_fd)
-            if fd >= 0:
-                _close(fd)
-            _close(base_fd)
-            raise
+        with CleanupLedger() as ledger:  # removes the pending name if every other cleanup missed it
+            try:
+                pending = os.path.basename(_allocate(base, _PENDING_PREFIX, ledger))
+                fd = _open_dir(pending, base_fd)
+                # Not what the allocator made: change nothing on disk.
+                if not _exact(fd, stat.S_IFDIR, 0o700):
+                    raise ProtectedDirUnsafe
+                ours = True
+                final = _mark_and_publish(fd, base_fd, pending)
+            except BaseException:
+                if ours:
+                    _quietly(_rmtree_fd, fd, base_fd, _MARKER)
+                    _quietly(_rmdir, pending, base_fd)
+                if fd >= 0:
+                    _close(fd)
+                _close(base_fd)
+                raise
         root = _Root(fd, base_fd, final, os.path.join(base, final), owning=True)
         _register(root.path)
         root.releases = under is None or is_ambient()  # the release rule is fixed at open
@@ -265,7 +272,7 @@ class ScratchArena(StageWalk, StageClaim):
         live issued root is taken under every policy (`open_protected_dir`'s rule); any other
         path needs the ambient policy."""
         target = os.path.abspath(os.fspath(path))
-        live = _live_root(_key(target))
+        live = _live_root(path_key(target))
         if live is None:
             require_ambient("a scratch directory named by path")
         else:

@@ -31,7 +31,6 @@ from decoy_engine.execution._operator_registry import (
     OPERATORS,
     POSITIONAL_FAKER_SOURCE_TYPES,
 )
-from decoy_engine.execution._runner import group_by_sibling
 from decoy_engine.execution.native import fpe_checksum_config_rejection
 from decoy_engine.execution.native._capabilities import capabilities_for
 from decoy_engine.execution.native._categorical_prepared import (
@@ -60,6 +59,7 @@ from decoy_engine.execution.native._provider_class import classify_provider
 from decoy_engine.execution.native._requirements import resolve_input_arrow_type
 from decoy_engine.execution.physical._plan import ExecutionBinding, KeyBinding, PoolBinding
 from decoy_engine.plan._types import ColumnSeed
+from decoy_engine.plan.column_access import group_by_sibling
 
 if TYPE_CHECKING:
     from decoy_engine.execution._runner import WorkNode

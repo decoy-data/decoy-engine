@@ -21,13 +21,6 @@ import pytest
 
 from decoy_engine import run_mask_chunked, run_mask_pipeline_chunked
 from decoy_engine.contracts.column_shape import NO_SOURCES
-from decoy_engine.execution import _column_access
-from decoy_engine.execution._column_access import (
-    SIBLING_REFERENCE_KEYS,
-    SURFACE_DECLARATIONS,
-    ColumnAccess,
-    column_access,
-)
 from decoy_engine.execution._pandas_adapter import PandasExecutionAdapter
 from decoy_engine.execution._runner import build_work_list
 from decoy_engine.execution._strategies import SCALAR_HANDLERS
@@ -38,6 +31,13 @@ from decoy_engine.generation.composite._city_state_zip import CompositeCityState
 from decoy_engine.generation.composite._name_email import CompositeNameEmail
 from decoy_engine.generation.composite._person import CompositePerson
 from decoy_engine.generation.composite._provider import CompositeProvider
+from decoy_engine.plan.column_access import (
+    SIBLING_REFERENCE_KEYS,
+    SURFACE_DECLARATIONS,
+    ColumnAccess,
+    column_access,
+)
+from decoy_engine.plan.column_access import _declarations as _column_access
 from decoy_engine.providers_v2 import get_default_registry
 from tests._declared_schema import chunked_entry_kwargs
 
@@ -132,7 +132,7 @@ _PINNED_DISPATCH_CALLS = frozenset(
     {
         "ExecutionError",
         "object.__setattr__",
-        "relationship_graph.parents_of",
+        "compile_work_order",
         "self._resolve_fk_node",
         "timed_strategy",
         "self._composite_handler.run",
@@ -249,17 +249,19 @@ _PINNED_RUN_CALLS = frozenset(
         "declared_date_shift_columns",
         "ctx.code_set_corpora_metrics",
         "ctx.date_preserve_metrics",
-        "source_anchor_columns",
+        "source_snapshot_columns",
         "dict",
         "drain_row_errors",
         "enforce_output_projection",
         "frames.items",
+        "converted.items",
         "frozenset",
-        "group_anchor_cols.items",
         "key_error_rows.setdefault",
         "lossless.for_table",
         "lossless_int_columns",
-        "order_work",
+        "compile_work_order",
+        "WorkOrderRun",
+        "list",
         "table_from_pandas_keeping_source_types",
         "untouched_columns",
         "apply_degenerate_faker_pin",
@@ -269,12 +271,14 @@ _PINNED_RUN_CALLS = frozenset(
         "require_mask_key",
         "row_error_records.extend",
         "run_chunk_ingest_guards",
-        "self._dispatch_mask_node",
+        "run_state.dispatch",
         "plan_column_shapes",
         "set",
         "sources.items",
         "time.perf_counter",
         "to_pandas_fk_safe",
+        "positional_frame",
+        "take_source_snapshots",
         "tuple",
         "use_collector",
         "validate_plan_when",
@@ -676,7 +680,7 @@ def test_untouched_columns_agree_with_the_column_access_registry(case: str) -> N
     `handler_written_columns` plus the own column of every non-passthrough entry; any column a
     handler writes or a strategy masks is touched, everything else is untouched."""
     from decoy_engine.execution._chunked_carry import passthrough_columns, untouched_columns
-    from decoy_engine.execution._column_access import handler_written_columns
+    from decoy_engine.plan.column_access import handler_written_columns
 
     columns, data, _required = _corpus()[case]
     names = list(data)
@@ -687,7 +691,7 @@ def test_untouched_columns_agree_with_the_column_access_registry(case: str) -> N
         pytest.skip("a declaration writes unknown columns; no registry set to compare")
     own_masked = {c["name"] for c in columns if c.get("strategy") != "passthrough"}
     expected = frozenset(names) - written - own_masked
-    assert untouched_columns(nodes, names, REG) == expected, case
+    assert untouched_columns(nodes, names) == expected, case
     # The lane's carry candidates are untouched columns that no `when:` entry guards.
     cfg = {"tables": [{"name": "t", "columns": columns}]}
     assert set(passthrough_columns(cfg, table="t", names=names, registry=REG)) <= expected
@@ -721,16 +725,16 @@ def test_composite_reads_the_first_sorted_group_column_and_writes_the_rest() -> 
     assert lone.reads == {"first_name"}
 
 
-def test_composite_writes_include_every_coherent_with_column() -> None:
-    # `z` is in the group but not in the bundle: declared anyway, never under-declared.
+def test_composite_writes_exclude_a_coherent_member_outside_the_bundle() -> None:
+    # `z` is group identity but not a bundle output, so the bundle never writes it.
     access = column_access(_custom("a", ["b", "z"], ["a", "b"]), REG)
-    assert access.writes == {"a", "b", "z"}
+    assert access.writes == {"a", "b"}
 
 
 def test_a_registry_composite_without_a_declaration_has_unknown_writes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(_column_access, "_is_composite", lambda provider, registry: True)
+    monkeypatch.setattr(_column_access, "provider_is_composite", lambda provider, registry: True)
     assert column_access({"name": "x", "provider": "composite_stub"}, REG).writes_unknown is True
 
 
