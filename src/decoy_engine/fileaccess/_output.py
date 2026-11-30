@@ -53,7 +53,7 @@ STAGE_PREFIX: dict[str, str] = {
     "subset": "_decoy_subset_stage_",
     "vault": "_decoy_vault_stage_",
     "pack": "_decoy_pack_stage_",
-    "publication": "._decoy_publication_pending_",
+    "publication": _fdtree.STAGE_PENDING_PREFIX,
     "delivery_slots": "._decoy_delivery_slots_",
     "pointer": "._decoy_pointer_stage_",
 }
