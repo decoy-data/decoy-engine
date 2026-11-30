@@ -181,7 +181,7 @@ class FpeProbeFailure:
     vector: str = "plain"
 
 
-class _ProbeStepFailed(CryptoExtensionUnavailableError):
+class _ProbeStepError(CryptoExtensionUnavailableError):
     """A probe step raised. `vector` is the scheme label (a fixed name, never a value), kept as an
     attribute so the failure record needs no exception text."""
 
@@ -217,7 +217,7 @@ def _probe_one(fpe_fn: Callable[..., Any], vec: FpeKatVector) -> str | None:
             and len(errors) == 0
         )
     except Exception as exc:
-        raise _ProbeStepFailed(label) from exc
+        raise _ProbeStepError(label) from exc
     return None if reproduces else label
 
 
@@ -225,7 +225,7 @@ def _probe(kernel: object) -> Callable[..., Any] | FpeProbeFailure:
     try:
         fpe_fn: Callable[..., Any] = kernel.fpe_transform_batch  # type: ignore[attr-defined]
     except Exception as exc:
-        raise _ProbeStepFailed("plain") from exc
+        raise _ProbeStepError("plain") from exc
     for vec in (FPE_KAT[0], *FPE_CHECKSUM_KAT):
         label = _probe_one(fpe_fn, vec)
         if label is not None:
@@ -241,7 +241,7 @@ def fpe_load_probe(kernel: object) -> Callable[..., Any] | FpeProbeFailure:
     `load-error` with the original exception, or `kat-corrupt` on a completed mismatch."""
     try:
         return _probe(kernel)
-    except _ProbeStepFailed as failed:
+    except _ProbeStepError as failed:
         return FpeProbeFailure("load-error", failed.__cause__, failed.vector)
 
 
