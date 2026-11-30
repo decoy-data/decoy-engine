@@ -83,3 +83,31 @@ def test_removed_members_are_gone() -> None:
         assert not hasattr(c, attr), attr
     with pytest.raises(TypeError):
         ExecutionContext(pool_resolver=lambda a, b: [])  # type: ignore[call-arg]
+
+
+class _BrokenHandler(logging.Handler):
+    def handle(self, record):  # type: ignore[override]
+        raise OSError("log destination is gone")
+
+
+def test_a_failing_sink_and_a_failing_log_handler_still_return_normally() -> None:
+    log = logging.getLogger(ctx_mod.__name__)
+    handler = _BrokenHandler(logging.DEBUG)
+    old_level = log.level
+    log.addHandler(handler)
+    log.setLevel(logging.DEBUG)
+    try:
+        emit_lineage(_Raises(RuntimeError("x")), "source", "a", "csv")
+        emit_step(_Raises(RuntimeError("x")), "read")
+        emit_throughput_sample(_Raises(RuntimeError("x")), 1.0)
+    finally:
+        log.removeHandler(handler)
+        log.setLevel(old_level)
+
+
+def test_a_raising_attribute_lookup_does_not_escape() -> None:
+    class Hostile:
+        def __getattr__(self, name):
+            raise RuntimeError("lookup failed")
+
+    emit_lineage(Hostile(), "source", "a", "csv")  # type: ignore[arg-type]

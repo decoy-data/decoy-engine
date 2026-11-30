@@ -104,13 +104,17 @@ def _dispatch_sink(logger: Logger | None, method: str, *args: Any, **kwargs: Any
     """
     if logger is None:
         return
-    fn = getattr(logger, method, None)
-    if fn is None:
-        return
     try:
+        fn = getattr(logger, method, None)
+        if fn is None:
+            return
         fn(*args, **kwargs)
     except Exception as exc:
-        _LOG.debug("structured sink %s() raised %s", method, type(exc).__name__)
+        # The diagnostic must not escape either: a broken log handler is the same boundary.
+        try:
+            _LOG.debug("structured sink %s() raised %s", method, type(exc).__name__)
+        except Exception:
+            pass
 
 
 def emit_step(
