@@ -270,13 +270,14 @@ def test_leading_zero_note_gives_the_count_not_a_value(
 ) -> None:
     note = _build(sources).notes[("customers", "zip5")]
     assert "10 sampled values" in note
+    assert "a 0 then another digit" in note
     assert "01234" not in note
 
 
 def test_a_column_without_leading_zeros_has_no_such_note(
     sources: dict[str, dict[str, Any]],
 ) -> None:
-    assert "start with 0" not in _build(sources).notes[("customers", "customer_id")]
+    assert "a 0 then another digit" not in _build(sources).notes[("customers", "customer_id")]
 
 
 def test_cloud_source_gets_the_cloud_note(sources: dict[str, dict[str, Any]]) -> None:
