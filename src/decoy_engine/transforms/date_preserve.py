@@ -59,12 +59,13 @@ from decoy_engine.contracts.calendar_range import (
     NS_LAST_DAY,
 )
 from decoy_engine.contracts.column_shape import TYPED_DATE_SHAPES, ColumnShape
-from decoy_engine.transforms._date_days import (
+from decoy_engine.transforms.dates._days import (
     _calendar_date,
     _calendar_parse,
     _day_number,
     _is_typed_date,
     _local_days,
+    _parse_text,
     _typed_days,
 )
 
@@ -161,15 +162,6 @@ def _parse_literal(entry: str) -> datetime.date | None:
         return datetime.date.fromisoformat(entry)
     except ValueError:
         return None
-
-
-def _parsed_hits(parsed: pd.Series, dates: frozenset[datetime.date]) -> np.ndarray[Any, Any]:
-    """Which parsed cells fall on a preserved calendar date (NaT never does)."""
-    if pd.api.types.is_datetime64_any_dtype(parsed.dtype):
-        calendar: Any = parsed.dt.date
-    else:  # mixed UTC offsets leave an object column of datetimes
-        calendar = parsed.map(lambda v: None if v is pd.NaT or pd.isna(v) else v.date())
-    return np.fromiter((d in dates for d in calendar), dtype=bool, count=len(parsed))
 
 
 # ---- the range table (one place) ---------------------------------------------------------------
@@ -284,7 +276,7 @@ class DateDomain:
             parsed = None
             days, valid = _typed_days(source)
         else:
-            parsed = pd.to_datetime(source, format=self.date_format, errors="coerce")
+            parsed = _parse_text(source, self.date_format)
             days, valid = _local_days(parsed)
             self._read_far_text(source, days, valid)
         sentinels = valid & np.isin(days, self._sentinel_days)
@@ -338,51 +330,6 @@ class DateDomain:
             if calendar is not None:
                 days[i] = _day_number(calendar)
                 valid[i] = True
-
-    def mask(self, series: pd.Series) -> np.ndarray[Any, Any]:
-        """True where a row is a sentinel, in one matching pass over ``series``.
-
-        Matching only: no range check. A caller that needs the range proof calls ``partition``.
-        """
-        n = len(series)
-        hits = np.zeros(n, dtype=bool)
-        if n == 0:
-            return hits
-        if pd.api.types.is_datetime64_any_dtype(series.dtype):
-            return _parsed_hits(series, self.sentinels)
-        values = series.astype(object) if pd.api.types.is_extension_array_dtype(series) else series
-        cells = values.to_numpy(dtype=object)
-        is_text = np.fromiter((isinstance(v, str) for v in cells), dtype=bool, count=n)
-        if is_text.any():
-            hits[is_text] = self._text_hits(values[is_text])
-        is_typed = np.fromiter((_is_typed_date(v) for v in cells), dtype=bool, count=n)
-        for i in np.flatnonzero(is_typed):
-            hits[i] = _calendar_date(cells[i]) in self.sentinels
-        return hits
-
-    def _text_hits(self, text: pd.Series) -> np.ndarray[Any, Any]:
-        if self.date_format is None:  # a natively typed column holds no text
-            return np.zeros(len(text), dtype=bool)
-        parsed = pd.to_datetime(text, format=self.date_format, errors="coerce")
-        hits = _parsed_hits(parsed, self.sentinels)
-        # pandas could not represent the cell. Retry only those under the same format with
-        # Python's wider year range; each distinct text is parsed once.
-        failed = parsed.isna().to_numpy()
-        if failed.any():
-            matching = {
-                s for s in pd.unique(text[failed]) if self._strptime_date(s) in self.sentinels
-            }
-            if matching:
-                hits |= failed & text.isin(matching).to_numpy()
-        return hits
-
-    def _strptime_date(self, text: str) -> datetime.date | None:
-        if self.date_format is None:
-            return None
-        try:
-            return datetime.datetime.strptime(text, self.date_format).date()
-        except (ValueError, OverflowError):
-            return None
 
     def render(self, series: pd.Series, preserved: np.ndarray[Any, Any]) -> list[Any]:
         """The output of each preserved row.
@@ -484,7 +431,11 @@ class DatePartition:
         """The parsed cells to compute (a text or zoned column only)."""
         if self.parsed is None:  # pragma: no cover - a native date has no parse step
             raise AssertionError("a native date partition holds no parsed series")
-        return self.parsed.iloc[self.compute_rows]
+        if not self.sentinel_count:
+            return self.parsed.iloc[self.compute_rows]
+        # Parse the remainder alone: a batch with several UTC offsets parses to an object
+        # series, while the rows left after the sentinels may share one offset.
+        return _parse_text(self.rest_source(), self.domain.date_format)
 
     def render_sentinels(self) -> list[Any]:
         """The output of each sentinel row, in order."""
@@ -532,8 +483,8 @@ def date_domain_from_config(
     base_low, base_high = _BASE_RANGE[_kind(shape)]
     down, up = _reach(strategy, window, bucket)
     low, high = base_low + datetime.timedelta(days=down), base_high - datetime.timedelta(days=up)
-    if low > high:
-        raise ValueError(f"{strategy}: the shift window or bucket leaves no date it can compute.")
+    # `low > high` is a window as wide as the whole domain: no date is computable, sentinels and
+    # nulls still pass, and every other date refuses.
     raw = cfg.get("date_format")
     typed = shape in TYPED_DATE_SHAPES and not text_output
     blank = not isinstance(raw, str) or not raw.strip()

@@ -374,6 +374,56 @@ def _window_of(partition: DatePartition) -> tuple[int, int]:
     return window[0], window[1] - window[0] + 1
 
 
+def _shift_text(
+    *,
+    partition: DatePartition,
+    anchor_col: pd.Series | None,
+    ctx: StrategyContext,
+    namespace: str,
+) -> tuple[list[Any], np.ndarray[Any, Any]]:
+    """The text or zoned path over the partition's rows to compute."""
+    domain = partition.domain
+    col = partition.rest_source()
+    min_days, range_size = _window_of(partition)
+    parsed = partition.rest_parsed()
+    zoned = isinstance(parsed.dtype, pd.DatetimeTZDtype)
+    unusable = parsed.isna().to_numpy()  # null source OR unparseable date
+    source_null = col.isna().to_numpy()
+
+    # `list(col)` (not `col.iloc[i]`) keeps the iteration scalars the old
+    # loop used, e.g. a Python int rather than numpy.int64 for numeric dtypes.
+    values = list(col)
+    shifts = _offsets(
+        values, np.flatnonzero(~unusable), anchor_col, ctx, namespace, min_days, range_size
+    )
+
+    if zoned:
+        shifted = _shift_zoned(parsed, shifts)
+    else:
+        shifted = parsed + pd.to_timedelta(shifts, unit="D")
+    fmt = domain.date_format
+    if domain.shape is ColumnShape.TIMESTAMP_TZ:
+        formatted = shifted
+    else:
+        formatted = shifted.dt.strftime(fmt) if fmt else shifted.astype(str)
+
+    # Sprint 2 honesty pack (D7): split `unusable` into source-null (keep
+    # original, no error -- unchanged behavior) vs non-null-unparseable
+    # (a per-row format error; the original value is still LEFT in the
+    # frame per trap T4, the pipeline-level rule guarantees it never
+    # reaches the main output).
+    #
+    # Assemble as a Python list: pandas infers the column dtype from the
+    # exact scalar objects, so unusable cells must be the very objects
+    # `col.iloc[i]` returns (a boxed or np.where'd source changes the
+    # dtype of all-null float32/float16, None, NaT and NA-only columns).
+    out = formatted.to_numpy(dtype=object).tolist()
+    for i in np.flatnonzero(unusable):
+        out[i] = col.iloc[i]
+    errors = np.flatnonzero(unusable & ~source_null)
+    return out, errors
+
+
 def _shift_rows(
     *,
     partition: DatePartition,
@@ -396,44 +446,13 @@ def _shift_rows(
             partition=partition, anchor_col=anchor_col, ctx=ctx, namespace=namespace
         )
     else:
-        min_days, range_size = _window_of(partition)
         col = partition.rest_source()
-        parsed = partition.rest_parsed()
-        zoned = isinstance(parsed.dtype, pd.DatetimeTZDtype)
-        unusable = parsed.isna().to_numpy()  # null source OR unparseable date
-        source_null = col.isna().to_numpy()
-
-        # `list(col)` (not `col.iloc[i]`) keeps the iteration scalars the old
-        # loop used, e.g. a Python int rather than numpy.int64 for numeric dtypes.
-        values = list(col)
-        shifts = _offsets(
-            values, np.flatnonzero(~unusable), anchor_col, ctx, namespace, min_days, range_size
-        )
-
-        if zoned:
-            shifted = _shift_zoned(parsed, shifts)
+        if len(col) == 0:  # every row is a sentinel: nothing to shift
+            out, errors = [], np.zeros(0, dtype=np.int64)
         else:
-            shifted = parsed + pd.to_timedelta(shifts, unit="D")
-        fmt = domain.date_format
-        if domain.shape is ColumnShape.TIMESTAMP_TZ:
-            formatted = shifted
-        else:
-            formatted = shifted.dt.strftime(fmt) if fmt else shifted.astype(str)
-
-        # Sprint 2 honesty pack (D7): split `unusable` into source-null (keep
-        # original, no error -- unchanged behavior) vs non-null-unparseable
-        # (a per-row format error; the original value is still LEFT in the
-        # frame per trap T4, the pipeline-level rule guarantees it never
-        # reaches the main output).
-        #
-        # Assemble as a Python list: pandas infers the column dtype from the
-        # exact scalar objects, so unusable cells must be the very objects
-        # `col.iloc[i]` returns (a boxed or np.where'd source changes the
-        # dtype of all-null float32/float16, None, NaT and NA-only columns).
-        out = formatted.to_numpy(dtype=object).tolist()
-        for i in np.flatnonzero(unusable):
-            out[i] = col.iloc[i]
-        errors = np.flatnonzero(unusable & ~source_null)
+            out, errors = _shift_text(
+                partition=partition, anchor_col=anchor_col, ctx=ctx, namespace=namespace
+            )
 
     if not partition.sentinel_count:
         return out, errors

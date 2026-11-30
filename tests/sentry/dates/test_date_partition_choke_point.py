@@ -79,6 +79,7 @@ def test_the_allowlist_names_real_functions() -> None:
 # Date arithmetic outside the primitives: each helper is reached only from a primitive.
 HELPERS = {
     ("execution/_strategies/_date_shift.py", "_shift_zoned"): "zoned shift, called by _shift_rows",
+    ("execution/_strategies/_date_shift.py", "_shift_text"): "text path body of _shift_rows",
     (
         "execution/native/_bucket_perturb_ext.py",
         "_bucket_start_and_size",

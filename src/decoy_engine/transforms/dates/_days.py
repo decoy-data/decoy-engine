@@ -1,7 +1,8 @@
 """Day-number readers for the date range check: calendar days of typed, parsed and far text cells.
 
-Split from ``date_preserve`` to keep that module under its size goal. Nothing here knows a
-strategy or a range; it turns a cell into a whole day number and says whether the cell holds one.
+Nothing here knows a strategy or a range. It turns a cell into a whole day number, says whether
+the cell holds one, and parses text without raising at the pandas bounds. The range owner is
+``transforms.date_preserve``.
 """
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ import datetime
 import re
 from typing import Any
 
+import dateutil.parser  # type: ignore[import-untyped,unused-ignore]
 import numpy as np
 import pandas as pd
 
@@ -79,6 +81,27 @@ _TICKS_PER_DAY = {
 _FRACTION = re.compile(r"(\.\d{6})\d+")
 
 
+def _parse_text(source: pd.Series, date_format: str | None) -> pd.Series:
+    """``pd.to_datetime(errors="coerce")``, kept total at the pandas bounds.
+
+    A zoned cell next to a bound can raise ``ValueError`` instead of coercing. Then each cell is
+    parsed alone and a failing cell becomes NaT, so the far-date reader and the range check see
+    it exactly as they see any other cell pandas cannot hold.
+    """
+    try:
+        return pd.to_datetime(source, format=date_format, errors="coerce")
+    except ValueError:
+        cells = []
+        for cell in source.to_numpy(dtype=object):
+            try:
+                cells.append(
+                    pd.to_datetime(pd.Series([cell]), format=date_format, errors="coerce").iloc[0]
+                )
+            except ValueError:
+                cells.append(pd.NaT)
+        return pd.Series(cells, index=source.index, dtype=object)
+
+
 def _calendar_parse(text: str, date_format: str) -> datetime.date | None:
     """The calendar date of ``text`` under ``date_format`` with Python's year range, or None.
 
@@ -89,9 +112,15 @@ def _calendar_parse(text: str, date_format: str) -> datetime.date | None:
     """
     try:
         if date_format in _PANDAS_ONLY_FORMATS:
-            return datetime.datetime.fromisoformat(
-                _FRACTION.sub(r"\1", text).replace("Z", "+00:00")
-            ).date()
+            try:
+                return datetime.datetime.fromisoformat(
+                    _FRACTION.sub(r"\1", text).replace("Z", "+00:00")
+                ).date()
+            except ValueError:
+                if date_format != "mixed":
+                    return None
+                # `mixed` also takes every non-ISO form pandas hands to dateutil.
+                return dateutil.parser.parse(text).date()
         try:
             return datetime.datetime.strptime(text, date_format).date()
         except ValueError:

@@ -209,3 +209,7 @@ def test_the_native_kernels_refuse_a_partition_that_reaches_a_pandas_bound() -> 
     shift = wide.partition(pd.Series(["1677-09-22"], dtype=object), arrow=pa.array(["1677-09-22"]))
     with pytest.raises(AssertionError, match="within reach|pandas"):
         native_date_shift(partition=shift, mask_key=b"k" * 32, namespace="n", index_kernel=object())
+
+
+def test_partition_is_the_only_sentinel_matcher() -> None:
+    assert not hasattr(DateDomain, "mask")
