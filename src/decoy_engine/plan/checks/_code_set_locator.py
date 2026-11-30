@@ -12,12 +12,18 @@ from collections.abc import Iterator
 from typing import Any
 
 from decoy_engine import reasons
+from decoy_engine._config_text import ConfigPosition, Problem, config_position, config_refusal
+from decoy_engine._error_base import raise_bare
 from decoy_engine._safe_text._locator import scan_locator
-from decoy_engine.plan._errors import PlanCompileError
+from decoy_engine.plan._errors import PlanCompileError, refusal_error
 
 _FIELDS = ("corpus_source", "code_set")
+_HINT = (
+    "A code_set corpus_source or code_set name must not carry credentials (URL userinfo, or a "
+    "query or fragment on a URL). Keep the secret out of the locator and give the file access "
+    "through the environment or a credentials file"
+)
 _PREFIX = "customer:"
-_NAME_MARKS = ("@", "?", "#")
 
 
 def _values(node: Any) -> Iterator[tuple[str, str]]:
@@ -33,6 +39,20 @@ def _values(node: Any) -> Iterator[tuple[str, str]]:
             yield from _values(item)
 
 
+def _refusal_at(at: ConfigPosition) -> PlanCompileError:
+    return refusal_error(
+        reasons.plan.CODE_SET_CORPUS_SOURCE_CREDENTIALS,
+        config_refusal(at, Problem.NOT_ALLOWED, hint=_HINT),
+    )
+
+
+def _credentials_refusal(field: str) -> PlanCompileError:
+    """The one refusal for a credential-bearing field; it names the field, never the value."""
+    if field == "code_set":
+        return _refusal_at(config_position("provider_config", "code_set"))
+    return _refusal_at(config_position("provider_config", "corpus_source"))
+
+
 def check_code_set_corpus_locators(config: dict[str, Any]) -> None:
     """Refuse a credential-bearing corpus_source or code_set before plan construction.
 
@@ -43,16 +63,5 @@ def check_code_set_corpus_locators(config: dict[str, Any]) -> None:
     """
     for field, text in _values(config.get("tables")):
         text = text.removeprefix(_PREFIX)
-        # A corpus name is a label, not a locator: one holding a URL mark is never a valid name.
-        if scan_locator(text).carries_credentials or (
-            field == "code_set" and any(mark in text for mark in _NAME_MARKS)
-        ):
-            raise PlanCompileError(
-                code=reasons.plan.CODE_SET_CORPUS_SOURCE_CREDENTIALS,
-                path=f"provider_config.{field}",
-                message=(
-                    f"a code_set {field} must not carry credentials (URL userinfo, or a "
-                    "query or fragment on a URL). Keep the secret out of the locator "
-                    "and give the file access through the environment or a credentials file."
-                ),
-            )
+        if scan_locator(text).carries_credentials:
+            raise_bare(_credentials_refusal(field))

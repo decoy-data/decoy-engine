@@ -167,7 +167,7 @@ def test_verify_corpus_report_hides_url_credentials() -> None:
     _no_secret(" ".join(report.problems))
 
 
-def test_unreadable_parquet_error_names_type_not_text(tmp_path: pathlib.Path) -> None:
+def test_unreadable_parquet_error_is_coded_and_names_no_text(tmp_path: pathlib.Path) -> None:
     from decoy_engine.transforms._codeset_loader import verify_corpus
 
     bad = tmp_path / "bad.parquet"
@@ -175,7 +175,9 @@ def test_unreadable_parquet_error_names_type_not_text(tmp_path: pathlib.Path) ->
     report = verify_corpus(bad)
     assert not report.ok
     problems = " ".join(report.problems)
-    assert "Arrow" in problems
+    # The refusal is the loader's closed text: a code and a problem, no parser message.
+    assert problems.startswith("code_set_corpus_read_error:")
+    _no_secret(problems)
     assert "Parquet magic" not in problems
     assert "__context__" not in problems
 

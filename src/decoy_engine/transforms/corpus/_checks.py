@@ -13,7 +13,7 @@ from typing import Any
 
 import pyarrow as pa
 
-from decoy_engine import reasons
+from decoy_engine import fileaccess, reasons
 from decoy_engine._config_text import (
     Expected,
     Name,
@@ -169,7 +169,7 @@ def _validate_provenance(
             "customer code_set corpus %r at %s has no provenance metadata "
             "(source, source_version, effective_date, license). Provenance is "
             "optional for customer corpora but recommended for audit evidence.",
-            name,
+            fileaccess.shown(name, "code_set.code_set"),
             "code_set.corpus_source",
         )
         return

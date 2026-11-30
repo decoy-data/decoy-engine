@@ -108,9 +108,11 @@ from pathlib import Path
 from typing import Any
 
 from decoy_engine import fileaccess, reasons
+from decoy_engine._config_text import Problem, config_position, config_refusal
+from decoy_engine._error_base import raise_bare
 from decoy_engine.determinism import derive, derive_index
 from decoy_engine.internal.crypto import hmac_hex
-from decoy_engine.plan._errors import PlanCompileError
+from decoy_engine.plan._errors import PlanCompileError, refusal_error
 from decoy_engine.transforms._codeset_config import CodeSetConfig as CodeSetConfig
 from decoy_engine.transforms._codeset_config_checks import (
     check_mode as check_mode,
@@ -408,15 +410,19 @@ def _apply_chapter_preserve(
             # Fail closed: the input's chapter is absent. Falling back to
             # full-corpus selection would return a code from a different chapter,
             # silently breaking the invariant (same posture as sole-member below).
-            raise PlanCompileError(
-                code=reasons.plan.CODE_SET_CHAPTER_ABSENT,
-                path="provider_config.chapter_preserve",
-                message=(
-                    "chapter_preserve: the chapter derived from the input is not present "
-                    "in the corpus. Cannot preserve the chapter "
-                    "invariant: no candidates exist in this chapter. Use a larger corpus "
-                    "that covers this chapter, or disable chapter_preserve for this field."
-                ),
+            raise_bare(
+                refusal_error(
+                    reasons.plan.CODE_SET_CHAPTER_ABSENT,
+                    config_refusal(
+                        config_position("provider_config", "chapter_preserve"),
+                        Problem.NOT_FOUND,
+                        hint=(
+                            "The chapter derived from the input is not present in the corpus, "
+                            "so the chapter cannot be preserved. Use a larger corpus that "
+                            "covers this chapter, or disable chapter_preserve for this field"
+                        ),
+                    ),
+                )
             )
 
         # Candidate set: bucket MINUS the input code (output != input guarantee).
@@ -427,14 +433,19 @@ def _apply_chapter_preserve(
         candidate_count = hole_candidate_count(len(bucket), position)
 
         if candidate_count == 0:
-            raise PlanCompileError(
-                code=reasons.plan.CODE_SET_SOLE_MEMBER_BUCKET,
-                path="provider_config.chapter_preserve",
-                message=(
-                    "chapter_preserve: the input's chapter has only one code "
-                    "in the corpus. Cannot produce output != input. "
-                    "Use a larger corpus or disable chapter_preserve for this field."
-                ),
+            raise_bare(
+                refusal_error(
+                    reasons.plan.CODE_SET_SOLE_MEMBER_BUCKET,
+                    config_refusal(
+                        config_position("provider_config", "chapter_preserve"),
+                        Problem.NOT_ALLOWED,
+                        hint=(
+                            "The input's chapter has only one code in the corpus, so the "
+                            "output cannot differ from the input. Use a larger corpus or "
+                            "disable chapter_preserve for this field"
+                        ),
+                    ),
+                )
             )
 
         if mode == "mask":
@@ -478,13 +489,18 @@ def _pick_mask(value: str, record: _CorpusRecord, *, mask_key: bytes, namespace:
         candidate_count = hole_candidate_count(len(rows), position)
         if candidate_count == 0:
             # Only one code in corpus and it equals the input -- cannot differ.
-            raise PlanCompileError(
-                code=reasons.plan.CODE_SET_SINGLE_ROW_CORPUS,
-                path="provider_config.code_set",
-                message=(
-                    "Corpus has only one code and it equals the input. "
-                    "Mask mode requires at least two distinct codes in the corpus."
-                ),
+            raise_bare(
+                refusal_error(
+                    reasons.plan.CODE_SET_SINGLE_ROW_CORPUS,
+                    config_refusal(
+                        config_position("provider_config", "code_set"),
+                        Problem.NOT_ALLOWED,
+                        hint=(
+                            "The corpus has only one code and it equals the input. Mask mode "
+                            "requires at least two distinct codes in the corpus"
+                        ),
+                    ),
+                )
             )
         return _pick_from_seq(
             value, rows, position, candidate_count, mask_key=mask_key, namespace=namespace
