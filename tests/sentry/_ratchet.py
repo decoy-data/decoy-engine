@@ -9,9 +9,10 @@ compare by count per site (see ``growth``). An entry that carries a numeric ``ma
 or lower it, never raise or drop it; one that carries a ``min`` may keep or raise it (see
 ``bound_loosened``); an owner-approved raise names the key in a fresh ``approved_growth`` row.
 The keys of a ``GUARD_KEYS`` baseline are guards: dropping one needs the same approval
-(see ``ratchet/_bounds.py``). A key of the form
-``<file>.py::<qualname>::<name>`` key of a ``REHOME_BY_BINDING`` sentry may also move 1:1 to a new
-entry that declares ``moved_from`` when the old site is gone from the source (see ``_rehome.rehomes``).
+(see ``ratchet/_bounds.py``). A key that only
+moved (same def in a new file, or the same site under a new qualname, or a file git renamed) is
+not growth when the entries match and the old site is gone; a new entry may also declare
+``moved_from`` (see ``ratchet/_rehome.py`` and ``layout/_moves.py``).
 Messages carry ids, paths and keys only.
 """
 
@@ -38,10 +39,9 @@ PLACEHOLDERS = frozenset({"todo", "tbd", "fixme", "xxx", "n/a", "none"})
 # Only sentries whose last key segment is a message digest may re-key; for any other sentry a
 # changed last segment can mean a different permitted thing, so it compares exactly.
 REKEY_PER_SITE = frozenset({"validation-name-messages"})
-# Only these sentries may move a key to a new home, and only by a declared ``moved_from``. Their
-# keys are ``<file under src/>::<qualname>::<name>``, optionally followed by ``::<ordinal>`` (the
-# call sites of one method in one function); other sentries use other key shapes (src-relative
-# paths) for which "the old site is gone" cannot be proven.
+# These two sentries keep their binding proof for a declared ``moved_from``: same bound name and
+# no reference left at the old site. Their keys are ``<file under src/>::<qualname>::<name>``,
+# optionally followed by ``::<ordinal>``. Every other sentry follows ``ratchet/_identity.py``.
 REHOME_BY_BINDING = frozenset({"secret-material-census", "gcs-call-kwargs"})
 
 
@@ -53,10 +53,10 @@ GUARD_KEYS = frozenset({"sentry-limits"})
 _HELPERS: dict[Path, ModuleType] = {}
 
 
-def _helper(name: str) -> ModuleType:
-    """A helper module beside this file, loaded by path so an extracted copy of the checker uses
-    its own helpers and never the head's."""
-    path = Path(__file__).resolve().parent / "ratchet" / f"{name}.py"
+def _helper(name: str, folder: str = "ratchet") -> ModuleType:
+    """A helper module under ``tests/sentry/<folder>``, loaded by path so an extracted copy of the
+    checker uses its own helpers and never the head's."""
+    path = Path(__file__).resolve().parent / folder / f"{name}.py"
     if path not in _HELPERS:
         spec = importlib.util.spec_from_file_location(f"_ratchet{name}_{len(_HELPERS)}", path)
         if spec is None or spec.loader is None:
@@ -265,11 +265,6 @@ def _git_show(root: Path, ref: str, rel: str) -> str | None:
         text=True,
     )
     return res.stdout if res.returncode == 0 else None
-
-
-def _max_of(entry: object) -> int | None:
-    value = entry.get("max") if isinstance(entry, dict) else None
-    return value if isinstance(value, int) else None
 
 
 def bound_loosened(head: object, base: object) -> bool:
@@ -531,17 +526,22 @@ def _check(
             report += [
                 f"{sid}: re-keyed permitted site {site} (review the message)" for site in rekeyed
             ]
-            if grown and sid in REHOME_BY_BINDING:
+            if grown and sid not in GUARD_KEYS | REKEY_PER_SITE:
                 lost = {k: e for k, e in old.items() if k not in base.keys}
-                grown, moved = _helper("_rehome").rehomes(
+                grown, moved, tied = _helper("_rehome").admit(
+                    sid,
+                    root,
                     tree,
+                    helper,
+                    _helper("_moves", "layout"),
+                    _helper("_identity"),
                     grown,
                     base.reasons,
                     lost,
-                    _max_of,
-                    lambda p: helper.open_input(head_side, p),
+                    sid in REHOME_BY_BINDING,
                 )
-                report += [f"{sid}: {line}" for line in moved]
+                report += moved
+                findings += tied
             approved = grown & frozenset(approvals.get(sid, {}))
             report += [
                 f"{sid}: approved growth {k} ({approvals[sid][k]})" for k in sorted(approved)
