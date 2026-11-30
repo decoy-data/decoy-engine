@@ -38,6 +38,7 @@ import calendar
 import datetime
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from decoy_engine import reasons
@@ -45,7 +46,7 @@ from decoy_engine._execution_error import ExecutionError
 from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.determinism import derive
 from decoy_engine.generation.pool._canonicalize import _canonicalize_source
-from decoy_engine.transforms.date_preserve import preserve_config_problem
+from decoy_engine.transforms.date_preserve import DatePartition, preserve_config_problem
 
 # The row error's reason, shared by the pandas handler and every native route so their
 # records compare equal. It never carries a cell value.
@@ -167,17 +168,13 @@ def _report_failed(
     failed: list[int],
     format_errors: list[int] | None,
     *,
-    out_of_range: bool = False,
+    typed: bool = False,
 ) -> None:
     """Record failed positions, or refuse when the caller has nowhere to report them.
 
-    ``out_of_range`` picks which fixed phrase finishes the count in the refusal text.
+    ``typed`` picks which fixed phrase finishes the count in the refusal text.
     """
-    cause = (
-        "are not dates, or leave the years 1 to 9999"
-        if out_of_range
-        else "do not parse under date_format"
-    )
+    cause = "are not dates" if typed else "do not parse under date_format"
     if not failed:
         return
     if format_errors is None:
@@ -191,53 +188,62 @@ def _report_failed(
     format_errors.extend(failed)
 
 
+def _scatter(partition: DatePartition, computed: pd.Series) -> pd.Series:
+    """``computed`` (one value per row to compute) on the whole batch, sentinel rows rendered."""
+    if not partition.sentinel_count:
+        return computed
+    result = partition.source.astype(object).copy()
+    result.iloc[partition.compute_rows] = computed.to_numpy(dtype=object)
+    result.iloc[np.flatnonzero(partition.sentinels)] = partition.render_sentinels()
+    return result
+
+
 def apply_bucket_perturb(
-    series: pd.Series,
-    bucket: str,
+    *,
+    partition: DatePartition,
     job_seed: bytes,
     namespace: str,
-    date_format: str,
     format_errors: list[int] | None = None,
 ) -> pd.Series:
-    """Apply bucket_perturb to a pandas Series of date strings.
+    """Apply bucket_perturb to the text dates a ``DatePartition`` cleared.
 
-    Each value is parsed, snapped to a deterministic position within its time bucket,
-    and reformatted. Nulls stay null. A non-null value that does not parse has its
-    position appended to ``format_errors``; it is never perturbed and never silently kept.
+    Each value is snapped to a deterministic position within its time bucket and reformatted.
+    Nulls stay null and sentinel rows come back as their rendered source. A non-null value that
+    does not parse has its position (within the partitioned batch) appended to ``format_errors``;
+    it is never perturbed and never silently kept. The bucket, the format and the parse come from
+    the partition, so no caller can compute a date the domain refused.
 
     Args:
-        series: Input pandas Series of date strings.
-        bucket: Time bucket name: ``"week"``, ``"month"``, or ``"quarter"``.
+        partition: The batch, split by ``DateDomain.partition``.
         job_seed: 32-byte job seed bytes (from the plan's SeedEnvelope).
         namespace: Column namespace for derive() isolation. Required.
-        date_format: strptime/strftime format string. Required: the format is never detected
-            from the data.
         format_errors: Receives the 0-based positions of non-null values that did not
             parse. When None and any value fails to parse, the call raises, so a route
             with no row-error channel cannot lose them.
 
     Returns:
-        A new pandas Series with perturbed dates (same format as input).
+        A new pandas Series, one value per row of the batch (same format as input).
 
     Raises:
-        ExecutionError: ``date_format`` is not a non-blank string
+        ExecutionError: the format is not a non-blank string
             (``bucket_perturb_requires_date_format``), or a value failed to parse with nowhere
             to report it (``bucket_perturb_unparseable_no_row_channel``). Neither message
             holds a value.
     """
     try:
-        fmt = require_date_format(date_format)
-        if pd.api.types.is_extension_array_dtype(series.dtype):
-            series = series.astype(object)
-
-        parsed = pd.to_datetime(series, format=fmt, errors="coerce")
+        domain = partition.domain
+        fmt = require_date_format(domain.date_format)
+        bucket = _bucket_of(partition)
+        series = partition.rest_source()
+        parsed = partition.rest_parsed()
         null_mask = series.isna()
         parse_failed = parsed.isna() & ~null_mask
 
         str_values = series.astype(str)
         result = series.astype(object).copy()
 
-        _report_failed([int(i) for i in parse_failed.to_numpy().nonzero()[0]], format_errors)
+        failed = [int(partition.compute_rows[i]) for i in parse_failed.to_numpy().nonzero()[0]]
+        _report_failed(failed, format_errors)
 
         for i in range(len(series)):
             if null_mask.iloc[i] or parse_failed.iloc[i]:
@@ -247,15 +253,22 @@ def apply_bucket_perturb(
             perturbed = _perturb_date(orig_date, bucket, job_seed, namespace, value_str)
             result.iloc[i] = perturbed.strftime(fmt)
 
-        return result
+        return _scatter(partition, result)
     except BaseException:
         del job_seed
         raise
 
 
+def _bucket_of(partition: DatePartition) -> str:
+    bucket = partition.domain.bucket
+    if bucket is None:  # pragma: no cover - a bucket_perturb domain always carries its bucket
+        raise AssertionError("a bucket_perturb partition carries no bucket")
+    return bucket
+
+
 def apply_bucket_perturb_dates(
-    series: pd.Series,
-    bucket: str,
+    *,
+    partition: DatePartition,
     job_seed: bytes,
     namespace: str,
     format_errors: list[int] | None = None,
@@ -265,14 +278,17 @@ def apply_bucket_perturb_dates(
     The cells are ``datetime.date`` values, so nothing is parsed and no format is read. A
     perturbed date is a ``datetime.date`` again, so the column keeps its type. The digest input
     is the date's ISO text, the same bytes a text column holding that ISO date gives. Nulls stay
-    null. A non-null cell that is not a date, or whose bucket leaves the years 1 to 9999, has its
-    position appended to ``format_errors`` and keeps its source value.
+    null and sentinel rows come back as their rendered source. A non-null cell that is not a date
+    has its position appended to ``format_errors`` and keeps its source value. The partition
+    proved every date lies a bucket inside years 1 to 9999, so the arithmetic cannot leave them.
 
     Raises:
         ExecutionError: a cell failed with nowhere to report it
             (``bucket_perturb_unparseable_no_row_channel``).
     """
     try:
+        bucket = _bucket_of(partition)
+        series = partition.rest_source()
         cells = list(series.astype(object))
         null_mask = series.isna().to_numpy()
         failed: list[int] = []
@@ -282,14 +298,11 @@ def apply_bucket_perturb_dates(
             if isinstance(cell, datetime.datetime):
                 cell = cell.date()  # a naive timestamp has no ISO date text; its calendar date does
             if not isinstance(cell, datetime.date):
-                failed.append(i)
+                failed.append(int(partition.compute_rows[i]))
                 continue
-            try:
-                cells[i] = _perturb_date(cell, bucket, job_seed, namespace, cell.isoformat())
-            except OverflowError:
-                failed.append(i)
-        _report_failed(failed, format_errors, out_of_range=True)
-        return pd.Series(cells, index=series.index, dtype=object)
+            cells[i] = _perturb_date(cell, bucket, job_seed, namespace, cell.isoformat())
+        _report_failed(failed, format_errors, typed=True)
+        return _scatter(partition, pd.Series(cells, index=series.index, dtype=object))
     except BaseException:
         del job_seed
         raise

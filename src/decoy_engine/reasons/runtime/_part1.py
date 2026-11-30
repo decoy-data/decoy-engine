@@ -262,6 +262,8 @@ OUT_OF_CORE_BUCKET_PERTURB_COLUMN_MISSING = _d(
 OUT_OF_CORE_BUCKET_PERTURB_DATE_OUT_OF_NATIVE_RANGE = _d(
     "out_of_core_bucket_perturb_date_out_of_native_range",
     "Out of core bucket perturb date out of native range.",
+    deprecated_in=UNRELEASED,
+    replaced_by=("runtime", "date_outside_strategy_range"),
 )
 OUT_OF_CORE_BUCKET_PERTURB_SOURCE_TYPE_DRIFT = _d(
     "out_of_core_bucket_perturb_source_type_drift", "Out of core bucket perturb source type drift."

@@ -88,7 +88,7 @@ ALLOWED_TYPED_DATE_READS = frozenset(
         ("contracts/strategy_requirements.py", "<module>"),
         ("plan/checks/_required_settings.py", "column_shape_warnings"),
         ("transforms/date_preserve.py", "preserve_config_problem"),
-        ("transforms/date_preserve.py", "preserve_set_from_config"),
+        ("transforms/date_preserve.py", "date_domain_from_config"),
     }
 )
 

@@ -21,18 +21,18 @@ from decoy_engine.plan._checks_date_shift import check_date_preserve_values
 from decoy_engine.plan._compile import run_config_only_checks
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.transforms.date_preserve import (
-    PreserveSet,
+    DateDomain,
+    date_domain_from_config,
     preserve_config_problem,
-    preserve_set_from_config,
 )
 
 _FK = "date_preserve_values_unsupported_fk_shape"
 
 
-def _pset(dates: list[str], fmt: str = "%Y-%m-%d") -> PreserveSet:
-    got = preserve_set_from_config({"preserve_values": dates, "date_format": fmt})
-    assert got is not None
-    return got
+def _pset(dates: list[str], fmt: str = "%Y-%m-%d") -> DateDomain:
+    return date_domain_from_config(
+        {"preserve_values": dates, "date_format": fmt}, strategy="bucket_perturb"
+    )
 
 
 # ---- matching -------------------------------------------------------------------------------
@@ -126,11 +126,11 @@ def test_an_escaped_percent_is_not_a_directive() -> None:
 def test_unset_and_empty_need_no_format_and_return_no_set() -> None:
     for cfg in ({}, {"preserve_values": []}, {"preserve_values": None}):
         assert preserve_config_problem(cfg) is None
-        assert preserve_set_from_config(cfg) is None
+        assert date_domain_from_config(cfg, strategy="bucket_perturb").sentinels == frozenset()
 
 
 def test_duplicates_collapse() -> None:
-    assert len(_pset(["2099-01-01", "2099-01-01"]).dates) == 1
+    assert len(_pset(["2099-01-01", "2099-01-01"]).sentinels) == 1
 
 
 # ---- plan-compile checks --------------------------------------------------------------------

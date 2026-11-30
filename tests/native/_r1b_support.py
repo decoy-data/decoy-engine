@@ -88,7 +88,10 @@ def _normalize(value: Any, pool: Any = None) -> Any:
 
 
 def _stub_result(kernel: str, args: tuple[Any, ...], kwargs: dict[str, Any]) -> Any:
-    source = args[0] if args else kwargs["source"]
+    if "partition" in kwargs:
+        source: Any = kwargs["partition"].source
+    else:
+        source = args[0] if args else kwargs["source"]
     rows = source.num_rows if isinstance(source, pa.Table) else len(source)
     out = pa.array(["x"] * rows, pa.string())
     derive_calls = kwargs.get("derive_calls")

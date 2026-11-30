@@ -16,7 +16,6 @@ Requires ``plan.namespace`` (same contract as date_shift): namespace is required
 
 from __future__ import annotations
 
-import numpy as np
 import pandas as pd
 
 from decoy_engine import reasons
@@ -40,17 +39,13 @@ from decoy_engine.transforms.bucket_perturb import (
     require_date_format,
     validate_bucket_perturb_config,
 )
-from decoy_engine.transforms.date_preserve import (
-    PreserveSet,
-    apply_excluding_preserved,
-    preserve_set_from_config,
-)
+from decoy_engine.transforms.date_preserve import DateDomain, date_domain_from_config
 
 
 def _validated_config(
     plan: ColumnSeed, shape: ColumnShape | None = None
-) -> tuple[str, str | None, PreserveSet | None]:
-    """Resolve ``(bucket, date_format, preserve)``, failing closed on an invalid config.
+) -> tuple[str, str | None, DateDomain]:
+    """Resolve ``(bucket, date_format, domain)``, failing closed on an invalid config.
 
     Validates before any data is touched. ``bucket`` defaults to "month" and the validator sees
     that default, not the possibly absent raw key. ``shape`` is the plan's proof that the column
@@ -68,14 +63,14 @@ def _validated_config(
         ) from exc
     date_format: str | None = cfg.get("date_format") or None
     try:
-        preserve = preserve_set_from_config(cfg, shape=shape)
+        domain = date_domain_from_config(cfg, strategy="bucket_perturb", shape=shape)
     except ValueError as exc:  # unreachable after validation; keeps the failure coded
         raise StrategyError(
             code=reasons.runtime.BUCKET_PERTURB_INVALID_CONFIG,
             strategy="bucket_perturb",
             message=BUCKET_PERTURB_INVALID_CONFIG_TEXT,
         ) from exc
-    return bucket, date_format, preserve
+    return bucket, date_format, domain
 
 
 class BucketPerturbStrategyHandler:
@@ -120,7 +115,7 @@ class BucketPerturbStrategyHandler:
             )
         namespace = plan.namespace
         shape = ctx.native_date_shape(column)
-        bucket, date_format, preserve = _validated_config(plan, shape)
+        _bucket, date_format, domain = _validated_config(plan, shape)
         # A column the plan lists as a date is read as it is and a set date_format is not used.
         # Any other column is text: never guess its format.
         if shape not in (None, ColumnShape.DATE):
@@ -142,45 +137,32 @@ class BucketPerturbStrategyHandler:
                 column,
                 namespace=namespace,
                 mask_key=ctx.mask_key,
-                bucket=bucket,
-                date_format=text_format,
-                preserve=preserve,
+                domain=domain,
             )
             if out is not None:
                 df[column] = out
                 return df, []
 
         col = df[column]
-        # Positions are within the series the transform sees; for a preserve-filtered
-        # remainder they are rebased to the frame below.
-        error_positions: list[int] = []
-
-        def perturb(series: pd.Series) -> pd.Series:
-            if text_format is None:
-                return apply_bucket_perturb_dates(
-                    series,
-                    bucket=bucket,
-                    job_seed=ctx.mask_key,
-                    namespace=namespace,
-                    format_errors=error_positions,
-                )
-            return apply_bucket_perturb(
-                series,
-                bucket=bucket,
+        partition = domain.partition(col, table=ctx.current_table, column=column)
+        # Positions are within the partitioned batch, sentinel rows included.
+        rows: list[int] = []
+        if text_format is None:
+            perturbed = apply_bucket_perturb_dates(
+                partition=partition,
                 job_seed=ctx.mask_key,
                 namespace=namespace,
-                date_format=text_format,
-                format_errors=error_positions,
+                format_errors=rows,
             )
-
-        if preserve is None:
-            perturbed = perturb(col)
-            rows = error_positions
         else:
-            perturbed, preserved = apply_excluding_preserved(col, preserve, perturb)
-            ctx.record_date_preserved(column, preserved)
-            kept = np.flatnonzero(~preserve.mask(col))
-            rows = [int(kept[p]) for p in error_positions]
+            perturbed = apply_bucket_perturb(
+                partition=partition,
+                job_seed=ctx.mask_key,
+                namespace=namespace,
+                format_errors=rows,
+            )
+        if domain.sentinels:
+            ctx.record_date_preserved(column, partition.sentinel_count)
         for i in rows:
             ctx.row_errors.append(
                 RowError(

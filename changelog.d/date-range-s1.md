@@ -1,0 +1,5 @@
+### Changed (Date range sentinel, DATE-RANGE-SENTINEL S1, 2026-11-30)
+
+`date_shift` and `bucket_perturb` now refuse a date they cannot compute, on every route and key, with the new reason `runtime/date_outside_strategy_range`. The error names the table, column and strategy and counts the dates. It never shows a value, and quarantine does not absorb it. A column keeps a date it declares in `preserve_values`.
+
+Behavior changes. A text date outside the pandas range, or within the shift window or bucket of its edge, used to be a `format_error` row error or a silent pass-through. It now stops the run. A typed date within the shift window or bucket of year 1 or year 9999 used to shift or fail as a row error. It now stops the run. The out-of-core native path no longer aborts near the pandas bounds with `runtime/out_of_core_bucket_perturb_date_out_of_native_range`, which is deprecated in favor of the new reason. The Python and native paths refuse the same dates. `apply_bucket_perturb` and `apply_bucket_perturb_dates` take a `DatePartition` (keyword `partition`).

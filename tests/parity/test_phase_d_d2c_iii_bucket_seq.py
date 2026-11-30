@@ -31,6 +31,8 @@ from decoy_engine.execution._sequential_native_ops import (
 from decoy_engine.execution.native._bucket_perturb_ext import native_range_exceeded
 from decoy_engine.execution.out_of_core import _bucket_native
 from decoy_engine.relationships._graph import OrphanPolicy
+from decoy_engine.transforms.date_preserve import DateRangeError
+from tests._date_domain import domain_for, widened_bucket_partition
 from tests.parity._d1a_hash_data import column_seed
 from tests.parity._d1b1_bucket_data import (
     TZ_COLUMNS,
@@ -282,37 +284,34 @@ def test_companion_absent_runs_the_python_handler_with_a_reason(
     assert result.outputs["P"].equals(run_full(shape).outputs["P"])
 
 
-# Data-aware range decline: the shared predicate decides, SEQ declines and never raises.
+# Data-aware range: a date within reach of the pandas bound is refused before any route computes it.
 
 
-def test_a_near_boundary_non_preserved_date_declines_the_whole_column_to_python(
+def test_a_near_boundary_non_preserved_date_is_refused_before_the_kernel(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     kernel = install_bucket(monkeypatch, ReferenceBucketKernel())
     shape = bucket_payload_shape({"b": (strs(NEAR_BOUNDARY), bucket_seed("month"))})
-    result = run_seq(shape)
-    [entry] = _entries(result)
+    with pytest.raises(DateRangeError) as exc:
+        run_seq(shape)
     assert kernel.calls == []
-    assert entry["executed_backend"] == PYTHON
-    assert entry["reason"] == "sequential_bucket_perturb_date_out_of_native_range"
-    assert result.outputs["P"].equals(run_full(shape).outputs["P"])  # the Python pick succeeds
-    assert SENTINEL not in repr(result.quality_metrics)
+    assert SENTINEL not in str(exc.value)
 
 
-def test_a_declined_column_leaves_the_preserved_count_to_the_python_handler(
+def test_two_declared_far_sentinels_run_natively_and_count_both(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    install_bucket(monkeypatch, ReferenceBucketKernel())
+    kernel = install_bucket(monkeypatch, ReferenceBucketKernel())
     cells = [*NEAR_BOUNDARY, "9999-12-31"]
-    seed = bucket_seed("month", extra=_preserve("9999-12-31"))
+    seed = bucket_seed("month", extra=_preserve("9999-12-31", SENTINEL))
     shape = bucket_payload_shape({"b": (strs(cells), seed)})
     result = run_seq(shape)
     oracle = run_full(shape)
     [entry] = _entries(result)
-    assert entry["reason"] == "sequential_bucket_perturb_date_out_of_native_range"
-    assert "preserved_rows" not in entry
+    assert entry["executed_backend"] == NATIVE and entry["preserved_rows"] == 2
+    assert sum(c.rows for c in kernel.calls) == 4
     assert result.quality_metrics["date_preserve"] == oracle.quality_metrics["date_preserve"]
-    assert result.quality_metrics["date_preserve"][0]["preserved_rows"] == 1
+    assert result.quality_metrics["date_preserve"][0]["preserved_rows"] == 2
     assert result.outputs["P"].equals(oracle.outputs["P"])
 
 
@@ -348,14 +347,12 @@ def test_a_preserved_near_boundary_sentinel_survives_without_triggering_the_rang
     assert result.quality_metrics["date_preserve"][0]["preserved_rows"] == 1
 
 
-def test_the_same_column_without_the_sentinel_in_the_preserve_list_declines(
+def test_the_same_column_without_the_sentinel_in_the_preserve_list_is_refused(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     seed = bucket_seed("month", extra=_preserve("2000-01-01"))
-    result, oracle, kernel = _preserve_run(monkeypatch, NEAR_BOUNDARY, seed)
-    assert kernel.calls == []
-    assert _entries(result)[0]["reason"] == "sequential_bucket_perturb_date_out_of_native_range"
-    _assert_matches_oracle(result, oracle)
+    with pytest.raises(DateRangeError):
+        _preserve_run(monkeypatch, NEAR_BOUNDARY, seed)
 
 
 def test_a_sentinel_outside_the_pandas_range_survives_natively(
@@ -530,9 +527,7 @@ def test_a_bucket_call_inside_a_remap_scope_returns_to_python_untouched() -> Non
     kwargs: dict[str, Any] = {
         "namespace": "n",
         "mask_key": b"k",
-        "bucket": "month",
-        "date_format": ISO,
-        "preserve": None,
+        "domain": domain_for("bucket_perturb", {"bucket": "month", "date_format": ISO}),
     }
     with run.remap_scope():
         assert run.bucket_column(ctx, df, "x", **kwargs) is None
@@ -739,11 +734,11 @@ def test_the_generalized_metrics_iterate_the_registered_descriptors() -> None:
     ]
 
 
-# The shared range predicate, and the out-of-core wrapper that must keep its exact error.
+# The native range invariant, and the retired out-of-core abort.
 
 
-def _values(*cells: str | None) -> pa.Array:
-    return pa.array(list(cells), pa.string())
+def _series(*cells: str | None) -> pd.Series:
+    return pd.Series(list(cells), dtype=object)
 
 
 @pytest.mark.parametrize(
@@ -751,7 +746,6 @@ def _values(*cells: str | None) -> pa.Array:
     [
         (["2024-03-05", None, "junk"], "month", False),
         ([None, None], "week", False),
-        (["9999-12-31", "0001-01-01"], "quarter", False),  # outside the range: NaT, no guard
         (["2262-04-10"], "month", True),
         (["1677-09-22"], "month", True),
         (["2262-04-04"], "week", True),
@@ -760,23 +754,16 @@ def _values(*cells: str | None) -> pa.Array:
         (["2262-01-01"], "quarter", False),
     ],
 )
-def test_the_range_predicate_flags_dates_within_one_bucket_of_the_pandas_bounds(
+def test_the_invariant_flags_dates_within_one_bucket_of_the_pandas_bounds(
     cells: list[str | None], bucket: str, expected: bool
 ) -> None:
-    assert native_range_exceeded(_values(*cells), bucket, ISO) is expected
+    assert native_range_exceeded(widened_bucket_partition(_series(*cells), bucket)) is expected
 
 
-def test_the_out_of_core_guard_keeps_its_exact_code_and_message() -> None:
-    assert _bucket_native.REASON_OUT_OF_NATIVE_RANGE == (
-        "out_of_core_bucket_perturb_date_out_of_native_range"
-    )
-    _bucket_native._guard_native_range(_values("2024-03-05"), "month", ISO, "d")  # in range: no-op
-    with pytest.raises(ExecutionError) as exc:
-        _bucket_native._guard_native_range(_values(SENTINEL), "month", ISO, "d")
-    assert exc.value.code == "out_of_core_bucket_perturb_date_out_of_native_range"
-    assert exc.value.message == (
-        "bucket_perturb column 'd' holds a date within one month of the range the native "
-        "operator can compute (1677-09-21 to 2262-04-11); the run is aborted rather than "
-        "consuming a possibly wrapped result. Run without the compiled companion to mask the "
-        "full calendar range."
-    )
+def test_the_out_of_core_abort_is_gone_and_its_reason_is_deprecated() -> None:
+    from decoy_engine import reasons
+
+    assert not hasattr(_bucket_native, "REASON_OUT_OF_NATIVE_RANGE")
+    assert not hasattr(_bucket_native, "_guard_native_range")
+    spec = reasons.runtime.OUT_OF_CORE_BUCKET_PERTURB_DATE_OUT_OF_NATIVE_RANGE
+    assert spec == "out_of_core_bucket_perturb_date_out_of_native_range"

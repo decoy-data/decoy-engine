@@ -330,9 +330,9 @@ calendar date with no pandas date range limit; the digest input is its ISO text,
 position across a CSV table and a Parquet table. A `date_format` on such a column is accepted and not used
 (`plan/column_shape_format_unused`), and `preserve_values` needs no format there. A zoned or naive timestamp,
 integer, float, decimal, boolean or other column is refused with `plan/column_shape_mismatch`. A bucket position
-that falls outside years 1 to 9999 on a typed date is a `format_error` row error. `apply_bucket_perturb` takes
-`date_format` as a required `str`; a missing, blank or non-text value raises
-`runtime/bucket_perturb_requires_date_format`. Detection stays in `decoy scan`, the starter config and the free
+that could fall outside years 1 to 9999 on a typed date stops the run with
+`runtime/date_outside_strategy_range`. `apply_bucket_perturb` takes a `DatePartition`, built from the column's
+`date_format`; a missing, blank or non-text format raises `runtime/bucket_perturb_requires_date_format`. Detection stays in `decoy scan`, the starter config and the free
 text strategies only (`tests/sentry/test_no_runtime_format_detection.py`). No stored format moves.
 
 **Pre-GA correction (COLUMN-SHAPE E3, 2026-11-21).** Breaking for configs, no shim. `bucketize` and `top_code`
