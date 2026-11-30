@@ -330,7 +330,11 @@ def test_a_selection_in_the_core_no_selection_column_is_flagged(
         def drawing(self: Any, offset: int, size: int) -> list[int]:
             return list(_column_streams.random.Random(3).choices([7, 8], k=size))
 
+        def drawing_array(self: Any, offset: int, size: int) -> Any:
+            return pa.array(drawing(self, offset, size), type=pa.int64())
+
         monkeypatch.setattr(_column_streams.SequenceStream, "next_batch", drawing)
+        monkeypatch.setattr(_column_streams.SequenceStream, "next_array", drawing_array)
         tables = _run()
     with pytest.raises(w.WitnessError, match="sequence must not select"):
         witness.classify(tables)

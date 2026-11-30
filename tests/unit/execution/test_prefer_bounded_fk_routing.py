@@ -67,7 +67,6 @@ def _route(**overrides: Any) -> tuple[str, str]:
     kwargs: dict[str, Any] = dict(
         has_generate_table=False,
         has_mask_table=True,
-        validators=[],
         fidelity_report=False,
         vault_writer=None,
         execution_mode="auto",
@@ -118,7 +117,6 @@ class TestT2CyclicJobIsNotRegressed:
         eligible, reason = _sequential_eligible(
             _profile(),
             has_generate_table=False,
-            validators=[],
             fidelity_report=False,
             vault_writer=None,
         )
@@ -168,7 +166,6 @@ class TestT3NonBoundedJobsStillRejectWhenTheyDoNotFit:
 
     def test_sequential_ineligible_job_stays_full_frame_on_a_fit(self) -> None:
         assert _route(fidelity_report=True) == _FITS_FULL_FRAME
-        assert _route(validators=["v"]) == _FITS_FULL_FRAME
 
     def test_sequential_ineligible_job_stays_full_frame_on_a_probe_fit(self) -> None:
         got = _route(fidelity_report=True, **_PROBE_FIT)
@@ -191,7 +188,6 @@ class TestT4RouteUnchangedClasses:
             SimpleNamespace(relationships=(), tables=()),
             has_generate_table=False,
             has_mask_table=True,
-            validators=[],
             fidelity_report=False,
             vault_writer=None,
             execution_mode="auto",

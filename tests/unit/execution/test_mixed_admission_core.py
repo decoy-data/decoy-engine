@@ -263,7 +263,6 @@ def _decide(mode: str, *, mixed_admitted: bool) -> tuple[str, str]:
         SimpleNamespace(relationships=()),
         has_generate_table=True,
         has_mask_table=True,
-        validators=[],
         fidelity_report=False,
         vault_writer=None,
         execution_mode=mode,

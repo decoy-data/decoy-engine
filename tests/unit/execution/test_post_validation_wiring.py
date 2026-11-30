@@ -402,7 +402,6 @@ class TestRoutingDeclinesBoundedRoutes:
         eligible, reason = _sequential_eligible(
             _FakeProfile((object(),)),
             has_generate_table=False,
-            validators=[],
             fidelity_report=False,
             vault_writer=None,
             post_validation=True,
@@ -418,7 +417,6 @@ class TestRoutingDeclinesBoundedRoutes:
         common: dict[str, Any] = dict(
             has_generate_table=False,
             has_mask_table=True,
-            validators=[],
             fidelity_report=False,
             vault_writer=None,
             execution_mode="auto",

@@ -98,7 +98,6 @@ def _sequential_eligible(
     profile: Any,
     *,
     has_generate_table: bool,
-    validators: list[Any],
     fidelity_report: bool,
     vault_writer: Any,
     post_validation: bool = False,
@@ -112,8 +111,7 @@ def _sequential_eligible(
 
     The sequential path streams/evicts table by table, so any run_pipeline
     post-mask step that needs every masked output resident at once
-    disqualifies it: job-level validators (compare positionally against all
-    sources), the fidelity report, the post-execution validation suite (it
+    disqualifies it: the fidelity report, the post-execution validation suite (it
     materializes whole columns to compare output against source), and the
     token-vault collection. Pure-generate and mixed generate+mask jobs are
     disqualified because generate tables are not masked table-by-table through
@@ -141,8 +139,6 @@ def _sequential_eligible(
         return False, reasons.route.NO_RELATIONSHIPS
     if has_generate_table:
         return False, reasons.route.GENERATE_PLUS_MASK
-    if validators:
-        return False, reasons.route.VALIDATORS_PRESENT
     if fidelity_report:
         return False, reasons.route.FIDELITY_REPORT_REQUESTED
     if post_validation:
@@ -186,11 +182,11 @@ def bounded_admission(
     table_kinds: dict[str, str],
     has_generate_table: bool,
     has_mask_table: bool,
-    validators: list[Any],
     fidelity_report: bool,
     post_validation: bool,
     vault_writer: Any,
     resolved_substrate: str = "pandas",
+    sink: object | None = None,
 ) -> BoundedAdmission:
     """The bounded-route admission for one job: sequential eligibility, the cross-table cycle
     test, out-of-core admission with the transform decline, and the FK dtype hazard, each from
@@ -203,12 +199,11 @@ def bounded_admission(
     eligible, _reason = _sequential_eligible(
         profile,
         has_generate_table=has_generate_table,
-        validators=validators,
         fidelity_report=fidelity_report,
         vault_writer=vault_writer,
         post_validation=post_validation,
         resolved_substrate=resolved_substrate,
-        post_scan_resident=post_scan_resident_for(config),
+        post_scan_resident=post_scan_resident_for(config, sink),
     )
     cyclic = _has_cross_table_fk_cycle(graph)
     if not (getattr(profile, "relationships", None) and has_mask_table):
@@ -276,7 +271,6 @@ def decide_execution_route(
     *,
     has_generate_table: bool,
     has_mask_table: bool,
-    validators: list[Any],
     fidelity_report: bool,
     vault_writer: Any,
     execution_mode: str,
@@ -297,7 +291,6 @@ def decide_execution_route(
     lazy_transform_bearing: bool = False,
     fk_ooc_dtype_hazard: bool = False,
     vault_ooc_safe: bool = False,
-    validators_ooc_safe: bool = False,
     mixed_admitted: bool = False,
 ) -> tuple[str, str]:
     """Decide `(route, route_reason)` -- `"out_of_core"`, `"sequential"`, `"mixed"`, or
@@ -308,7 +301,6 @@ def decide_execution_route(
     eligible, route_reason = _sequential_eligible(
         profile,
         has_generate_table=has_generate_table,
-        validators=validators,
         fidelity_report=fidelity_report,
         vault_writer=vault_writer,
         post_validation=post_validation,
@@ -327,28 +319,8 @@ def decide_execution_route(
         and _sequential_eligible(
             profile,
             has_generate_table=has_generate_table,
-            validators=validators,
             fidelity_report=fidelity_report,
             vault_writer=None,
-            post_validation=post_validation,
-            resolved_substrate=resolved_substrate,
-            post_scan_resident=post_scan_resident,
-        )[0]
-    )
-    # D3a: validators are the only disqualifier lifted here, and only onto out-of-core.
-    validators_ooc_ready = (
-        validators_ooc_safe
-        and bool(validators)
-        and not cyclic
-        and has_mask_table
-        and out_of_core_compatible
-        and not fk_ooc_dtype_hazard
-        and _sequential_eligible(
-            profile,
-            has_generate_table=has_generate_table,
-            validators=[],
-            fidelity_report=fidelity_report,
-            vault_writer=vault_writer,
             post_validation=post_validation,
             resolved_substrate=resolved_substrate,
             post_scan_resident=post_scan_resident,
@@ -429,8 +401,8 @@ def decide_execution_route(
         and not has_generate_table
     )
     if byte_estimate_in_scope:
-        if (vault_ooc_ready or validators_ooc_ready) and full_frame_fits_estimate is True:
-            # A vault (or per-cell validator) job that FITS takes the lower-memory OOC route (GAP6).
+        if vault_ooc_ready and full_frame_fits_estimate is True:
+            # A vault job that FITS takes the lower-memory OOC route (GAP6).
             # The vault accumulates O(distinct triples) in PYTHON memory, OUTSIDE the OOC spill
             # budget, so a NON-fitting or UNPRICEABLE vault job is NOT admitted here: it falls
             # through to the full-frame-fit check (which also fails) and is rejected, exactly as a

@@ -136,6 +136,7 @@ def test_serialized_code_values_are_pinned() -> None:
         "HASH_CONFIG_REJECTED": "hash_config_rejected",
         "FAKER_PROVIDER_NOT_NATIVE": "faker_provider_not_native",
         "SOURCE_TYPE_NOT_STRING": "source_type_not_string",
+        "SOURCE_TYPE_NOT_NUMERIC": "source_type_not_numeric",
         "GROUP_KEY_SIBLING_MISSING": "group_key_sibling_missing",
         "GROUP_KEY_SIBLING_TYPE_NOT_NATIVE": "group_key_sibling_type_not_native",
         "FAKER_PROVIDER_OUTPUT_NOT_STRING": "faker_provider_output_not_string",

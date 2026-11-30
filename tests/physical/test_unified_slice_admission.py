@@ -467,7 +467,7 @@ def _compile(config: dict, profile, plan, source: pa.Table):
         execution_mode="auto",
         fidelity_report=False,
         vault_writer_present=False,
-        validators=(),
+        sink_resident=None,
         auto_chunk=True,
         chunk_size_rows=50_000,
         auto_chunk_threshold_rows=100_000,

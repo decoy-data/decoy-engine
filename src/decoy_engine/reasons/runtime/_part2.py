@@ -80,7 +80,6 @@ __all__ = [
     "OUT_OF_CORE_TEXT_REDACT_NATIVE_RESULT_INVALID",
     "OUT_OF_CORE_TEXT_REDACT_SOURCE_TYPE_DRIFT",
     "OUT_OF_CORE_TEXT_REDACT_UNPREPARED",
-    "OUT_OF_CORE_VALIDATORS_NOT_ADMITTED",
     "OUT_OF_CORE_VAULT_CONFIG_REQUIRED",
     "PARENT_LOOKUP_KEY_MISSING",
     "PARENT_LOOKUP_KEY_NOT_UNIQUE",
@@ -211,9 +210,6 @@ OUT_OF_CORE_TEXT_REDACT_SOURCE_TYPE_DRIFT = _d(
 )
 OUT_OF_CORE_TEXT_REDACT_UNPREPARED = _d(
     "out_of_core_text_redact_unprepared", "Out of core text redact unprepared."
-)
-OUT_OF_CORE_VALIDATORS_NOT_ADMITTED = _d(
-    "out_of_core_validators_not_admitted", "Out of core validators not admitted."
 )
 OUT_OF_CORE_VAULT_CONFIG_REQUIRED = _d(
     "out_of_core_vault_config_required", "Out of core vault config required."

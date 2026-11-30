@@ -93,6 +93,9 @@ class ColumnFold:
     def paired_tables(self) -> frozenset[str]:
         return frozenset()
 
+    def retained_bytes(self) -> int:
+        return sum(tally.retained_bytes() for tally in self._tallies.values())
+
     def finish(self) -> FoldResult:
         findings: list[ValidatorFinding] = []
         checked: list[tuple[str, str | None]] = []
