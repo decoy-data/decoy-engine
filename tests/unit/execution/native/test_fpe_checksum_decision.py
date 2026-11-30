@@ -1,9 +1,8 @@
-"""The one fpe checksum decision (FPE-CHECKSUM-NATIVE S1).
+"""The one fpe checksum decision (FPE-CHECKSUM-NATIVE S1, S2b).
 
-Every route, the wrapper backstop and the unified binding ask `fpe_checksum_rejection`. S1 ships
-the registry field empty, so every configured scheme still declines. The tests that need a
-scheme to pass the registry clause patch a populated copy of the fpe spec, which is what S2b
-will ship.
+Every route, the wrapper backstop and the unified binding ask `fpe_checksum_rejection`. S2b lists
+the six native schemes in the registry. The registry-empty cases patch an emptied copy of the
+fpe spec to prove that a scheme missing from the registry still declines.
 """
 
 from __future__ import annotations
@@ -29,9 +28,9 @@ DECLINE = "fpe_checksum_not_native:c"
 
 
 @pytest.fixture
-def populated(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The registry as S2b ships it: the six schemes listed."""
-    spec = dataclasses.replace(registry.OPERATORS["fpe"], checksum_schemes=frozenset(SCHEMES))
+def empty_registry(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The registry as S1 shipped it: no scheme listed."""
+    spec = dataclasses.replace(registry.OPERATORS["fpe"], checksum_schemes=frozenset())
     monkeypatch.setattr(rej, "OPERATORS", MappingProxyType({**registry.OPERATORS, "fpe": spec}))
 
 
@@ -49,10 +48,11 @@ def _seed(config: dict[str, Any], namespace: str | None = "ns") -> ColumnSeed:
     )
 
 
-def test_registry_field_is_empty_in_s1() -> None:
-    assert registry.OPERATORS["fpe"].checksum_schemes == frozenset()
+def test_registry_lists_the_six_native_schemes() -> None:
+    assert registry.OPERATORS["fpe"].checksum_schemes == frozenset(SCHEMES)
 
 
+@pytest.mark.usefixtures("empty_registry")
 @pytest.mark.parametrize("scheme", SCHEMES)
 def test_every_scheme_declines_while_registry_is_empty(scheme: str) -> None:
     got = rej.fpe_checksum_rejection("c", scheme, "0123456789", context="payload")
@@ -66,7 +66,6 @@ def test_absent_scheme_passes(empty: str | None) -> None:
     assert fpe_checksum_config_rejection("c", {}, context="payload") is None
 
 
-@pytest.mark.usefixtures("populated")
 class TestPopulatedRegistry:
     @pytest.mark.parametrize("scheme", SCHEMES)
     def test_digit_charset_passes_on_payload(self, scheme: str) -> None:
@@ -122,14 +121,13 @@ class TestSequentialAndOutOfCorePrecedence:
         cfg = {"checksum": "luhn", "charset": "aab"}
         assert admit(cfg, None, pa.int64()) == DECLINE
 
+    @pytest.mark.usefixtures("empty_registry")
     def test_empty_registry_declines_a_valid_checksum_payload(self, admit: Any) -> None:
         assert admit({"checksum": "luhn"}, "ns", pa.string()) == DECLINE
 
-    @pytest.mark.usefixtures("populated")
     def test_eligible_checksum_payload_is_not_declined(self, admit: Any) -> None:
         assert admit({"checksum": "luhn"}, "ns", pa.string()) is None
 
-    @pytest.mark.usefixtures("populated")
     def test_namespace_then_config_then_type_after_the_checksum_passes(self, admit: Any) -> None:
         dup = {"checksum": "luhn", "charset": "00123456789"}
         assert admit(dup, None, pa.string()) == "fpe_requires_namespace_stays_python:c"
@@ -139,7 +137,6 @@ class TestSequentialAndOutOfCorePrecedence:
         )
 
 
-@pytest.mark.usefixtures("populated")
 def test_sequential_key_context_declines_a_checksum_key() -> None:
     seed = _seed({"checksum": "luhn"})
     assert seq._fpe_key_admit("c", pa.string(), seed) == DECLINE
@@ -152,7 +149,7 @@ def test_wrapper_refuses_a_checksum_config_before_the_ffi() -> None:
         raise AssertionError("the FFI must not be reached")
 
     kernel = _CompiledFpeKernel(boom)
-    cfg = FpeConfig.from_mapping({"checksum": "luhn"})
+    cfg = FpeConfig.from_mapping({"checksum": "luhn", "charset": "0123456789-"})
     for call in (kernel.encrypt_batch, kernel.decrypt_batch):
         with pytest.raises(ValueError) as info:
             call(
@@ -166,7 +163,6 @@ def test_wrapper_refuses_a_checksum_config_before_the_ffi() -> None:
         assert str(info.value) == "fpe_checksum_not_native"
 
 
-@pytest.mark.usefixtures("populated")
 def test_wrapper_forwards_an_admitted_checksum_config_to_the_ffi() -> None:
     seen: list[dict[str, Any]] = []
 
@@ -182,13 +178,11 @@ def test_wrapper_forwards_an_admitted_checksum_config_to_the_ffi() -> None:
         tweak_column="c",
         config=FpeConfig.from_mapping({"checksum": "luhn"}),
     )
-    assert len(seen) == 1
+    assert [kw["checksum"] for kw in seen] == ["luhn"]
 
 
 @pytest.mark.parametrize("scheme", [["luhn"], {"luhn": 1}, {"luhn"}, 7])
-def test_a_malformed_non_string_scheme_declines_coded_not_raises(
-    populated: None, scheme: Any
-) -> None:
+def test_a_malformed_non_string_scheme_declines_coded_not_raises(scheme: Any) -> None:
     """An unhashable or non-string scheme is malformed config. The decision keeps the coded
     decline it gave before the registry check existed, instead of raising `TypeError`."""
     assert fpe_checksum_config_rejection("c", {"checksum": scheme}, context="payload") == DECLINE

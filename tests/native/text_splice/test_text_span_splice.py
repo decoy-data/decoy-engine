@@ -411,7 +411,7 @@ def _good_legacy(*_a: Any, **_k: Any) -> Any:
 
 def _attrs(calls: _Calls, **override: Any) -> dict[str, Any]:
     attrs: dict[str, Any] = {
-        "abi_version": lambda: "decoy-native-abi-3",
+        "abi_version": lambda: "decoy-native-abi-4",
         "text_redact_catalog_version": lambda: CATALOG_VERSION,
         "text_redact_supported_ids": lambda: list(SUPPORTED_IDS),
         "text_redact_candidates": calls.wrap("candidates", _good_candidates),
@@ -457,7 +457,7 @@ def test_at6_a_compatible_companion_selects_all_three_capabilities() -> None:
 _BASE_SKEWS: dict[str, dict[str, Any]] = {
     "abi_mismatch": {"abi_version": lambda: "decoy-native-abi-2"},
     "abi_missing": {"abi_version": _MISSING},
-    "abi_not_callable": {"abi_version": "decoy-native-abi-3"},
+    "abi_not_callable": {"abi_version": "decoy-native-abi-4"},
     "catalog_str": {"text_redact_catalog_version": lambda: "2"},
     "catalog_bool": {"text_redact_catalog_version": lambda: True},
     "catalog_other": {"text_redact_catalog_version": lambda: CATALOG_VERSION + 1},
