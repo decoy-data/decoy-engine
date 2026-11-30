@@ -26,7 +26,7 @@ PRIMITIVES = (
 # A parameter that would let a caller hand the primitive raw cells or its own range.
 FORBIDDEN_PARAMS = {"series", "values", "source", "parsed", "date_format", "bucket", "low", "high"}
 # Date arithmetic that is not a primitive above, with the reason it needs no partition.
-ARITHMETIC_ALLOWLIST = {
+ARITHMETIC_EXEMPT = {
     (
         "execution/_strategies/_date_shift.py",
         "_shift_zoned",
@@ -72,7 +72,7 @@ def test_only_date_preserve_builds_a_partition() -> None:
 
 
 def test_the_allowlist_names_real_functions() -> None:
-    for rel, name in ARITHMETIC_ALLOWLIST:
+    for rel, name in ARITHMETIC_EXEMPT:
         _function(rel, name)
 
 

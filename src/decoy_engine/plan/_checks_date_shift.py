@@ -32,20 +32,32 @@ _FORMAT_HINT = "date_format must be an explicit pattern with a date directive, s
 def _format_refusal(table_name: Any, col_name: Any, *, nested: bool) -> PlanCompileError:
     """The refusal for a date_shift `date_format` that cannot write a date back. Value-free."""
     if nested:
-        position = config_root_position(
-            "tables",
-            Name(table_name),
-            "columns",
-            Name(col_name),
-            "provider_config",
-            "strategy_config",
-            "date_format",
+        refusal = config_refusal(
+            config_root_position(
+                "tables",
+                Name(table_name),
+                "columns",
+                Name(col_name),
+                "provider_config",
+                "strategy_config",
+                "date_format",
+            ),
+            Problem.NOT_ALLOWED,
+            hint=_FORMAT_HINT,
         )
     else:
-        position = config_root_position(
-            "tables", Name(table_name), "columns", Name(col_name), "provider_config", "date_format"
+        refusal = config_refusal(
+            config_root_position(
+                "tables",
+                Name(table_name),
+                "columns",
+                Name(col_name),
+                "provider_config",
+                "date_format",
+            ),
+            Problem.NOT_ALLOWED,
+            hint=_FORMAT_HINT,
         )
-    refusal = config_refusal(position, Problem.NOT_ALLOWED, hint=_FORMAT_HINT)
     return refusal_error(reasons.plan.DATE_SHIFT_DATE_FORMAT_UNSUPPORTED, refusal)
 
 
@@ -282,18 +294,19 @@ def check_date_shift_window(config: dict[str, Any]) -> None:
                     for c in nested_children(pc)
                     if c.strategy == "date_shift" and isinstance(c.strategy_config or {}, dict)
                 )
-            for cfg, prefix in targets:
+            for cfg, segments in targets:
+                prefix = ".".join((base, *segments))
                 # A missing format (absent, blank, not text) is `date_shift_requires_date_format`,
                 # raised by the required-settings check; this rule judges a format that is there.
                 fmt = cfg.get("date_format")
                 if not requirement_missing(fmt) and date_format_problem(fmt) is not None:
-                    raise _format_refusal(table_name, col_name, nested=len(prefix) > 1)
+                    raise _format_refusal(table_name, col_name, nested=len(segments) > 1)
                 problem = shift_window_problem(cfg)
                 if problem is not None:
                     key, message = WINDOW_PROBLEMS[problem]
                     raise PlanCompileError(
                         code=reasons.plan.DATE_SHIFT_WINDOW_INVALID,
-                        path=".".join((base, *prefix, key)),
+                        path=f"{prefix}.{key}",
                         message=f"date_shift column {col_name!r} in table {table_name!r}: {message}",
                     )
 
