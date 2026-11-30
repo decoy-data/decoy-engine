@@ -113,6 +113,20 @@ def test_serial_pass_runs_under_lock(tmp_path: Path) -> None:
     assert seen == {(False, False), (True, True)}, seen  # only the serial pass holds the lock
 
 
+def test_one_worker_run_holds_the_lock(tmp_path: Path) -> None:
+    # With one worker the serial tests run inside the single pass, so that pass takes the lock.
+    clone = parallel_clone(tmp_path)
+    venv, _log = recording_venv(tmp_path)
+    probe = tmp_path / "probe.jsonl"
+    rc, out = run_gates(
+        clone, venv, *TESTS_ONLY, GATES_WORKERS="1", FAKE_TOTAL="3",
+        FAKE_LOCK_PROBE=str(probe), GATES_SERIAL_LOCK=str(tmp_path / "host.lock"),
+    )  # fmt: skip
+    assert rc == 0, out
+    seen = {(r["serial"], r["held"]) for r in map(json.loads, probe.read_text().splitlines())}
+    assert seen == {(False, True)}, seen
+
+
 def test_an_empty_serial_pass_is_not_a_failure(tmp_path: Path) -> None:
     clone = parallel_clone(tmp_path)
     venv, _log = recording_venv(tmp_path)

@@ -16,7 +16,9 @@ HELPER = REPO / "scripts" / "dev" / "_serial_lock.py"
 FAST = {"GATES_SERIAL_POLL": "0.1"}
 
 
-def start(lock: str | Path, out: Path, code: str, **env: str) -> subprocess.Popen[str]:
+def start(
+    lock: str | Path, out: Path, code: str, cwd: Path | None = None, **env: str
+) -> subprocess.Popen[str]:
     import os
 
     return subprocess.Popen(  # noqa: S603 -- argv is test literals
@@ -34,6 +36,7 @@ def start(lock: str | Path, out: Path, code: str, **env: str) -> subprocess.Pope
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
+        cwd=cwd,
         env={**os.environ, **FAST, **env},
     )
 
@@ -85,12 +88,53 @@ def test_wait_bound_exits_75(tmp_path: Path) -> None:
 
 
 def test_off_runs_unlocked(tmp_path: Path) -> None:
-    lock, marks = tmp_path / "l", tmp_path / "marks"
-    holder = start(lock, tmp_path / "a.log", "import time; time.sleep(3)")
+    # A file named `off` is locked in the contender's own cwd: an `off` read as a filename would
+    # wait on it, and the short wait bound turns that into exit 75.
+    iso = tmp_path / "iso"
+    iso.mkdir()
+    holder = start(iso / "off", tmp_path / "a.log", "import time; time.sleep(3)")
+    wait_for(tmp_path / "a.log")
     time.sleep(0.5)
-    unlocked = start("off", tmp_path / "b.log", stamp(marks, "b-start"))
-    assert unlocked.wait(2.5) == 0, "an `off` run must not wait for the holder"
+    unlocked = start("off", tmp_path / "b.log", "pass", cwd=iso, GATES_SERIAL_LOCK_WAIT="1")
+    _out, err = unlocked.communicate(timeout=30)
+    assert unlocked.returncode == 0, err
     holder.wait(30)
+
+
+def test_relative_lock_path_is_refused(tmp_path: Path) -> None:
+    # A relative path would resolve against each tree the gate runs in, so each slot would get
+    # its own lock.
+    proc = start("gate.lock", tmp_path / "a.log", "pass", cwd=tmp_path)
+    _out, err = proc.communicate(timeout=30)
+    assert proc.returncode == 2, err
+    assert "must be an absolute path" in err and "gate.lock" in err, err
+    assert not (tmp_path / "gate.lock").exists()
+
+
+def test_a_waiter_past_its_deadline_never_runs(tmp_path: Path) -> None:
+    # The holder frees the lock before the next poll, but after the wait bound.
+    lock, marks = tmp_path / "l", tmp_path / "marks"
+    holder = start(lock, tmp_path / "a.log", "import time; time.sleep(0.6)")
+    wait_for(tmp_path / "a.log")
+    waiter = start(
+        lock,
+        tmp_path / "b.log",
+        stamp(marks, "b-start"),
+        GATES_SERIAL_LOCK_WAIT="0.2",
+        GATES_SERIAL_POLL="1",
+    )
+    _out, err = waiter.communicate(timeout=30)
+    holder.wait(30)
+    assert waiter.returncode == 75, err
+    assert not marks.exists(), "the command ran after the wait bound"
+
+
+def test_nonfinite_durations_are_refused(tmp_path: Path) -> None:
+    for name in ("GATES_SERIAL_LOCK_WAIT", "GATES_SERIAL_POLL", "GATES_SERIAL_HEARTBEAT"):
+        for bad in ("nan", "inf"):
+            proc = start(tmp_path / "l", tmp_path / "a.log", "pass", **{name: bad})  # type: ignore[arg-type]  # env names, never `cwd`
+            _out, err = proc.communicate(timeout=30)
+            assert proc.returncode == 64, (name, bad, err)
 
 
 def test_child_output_goes_to_log(tmp_path: Path) -> None:

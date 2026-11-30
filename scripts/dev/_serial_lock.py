@@ -13,10 +13,12 @@ GATES_SERIAL_HEARTBEAT (default 60) tune the wait loop. Exit codes: 75 wait boun
 
 from __future__ import annotations
 
+import math
 import os
 import sys
 import time
 from pathlib import Path
+from typing import NoReturn
 
 try:
     import fcntl
@@ -34,10 +36,23 @@ def _seconds(name: str, default: float) -> float:
         value = float(raw) if raw else default
     except ValueError:
         value = -1.0
-    if value <= 0:
+    if not math.isfinite(value) or value <= 0:
         print(f"gates: {name} must be a positive number, got {raw!r}", file=sys.stderr)
         sys.exit(64)
     return value
+
+
+def _try_lock(fd: int) -> bool:
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return False
+    return True
+
+
+def _give_up(wait: float, path: Path) -> NoReturn:
+    print(f"gates: serial pass lock wait over {wait:g} s: {path}", file=sys.stderr)
+    sys.exit(75)
 
 
 def _acquire(lock: str) -> int:
@@ -53,16 +68,11 @@ def _acquire(lock: str) -> int:
     beat = _seconds("GATES_SERIAL_HEARTBEAT", DEFAULT_HEARTBEAT)
     start = time.monotonic()
     next_beat = start + beat
-    while True:
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            break
-        except OSError:
-            pass
+    while not _try_lock(fd):
+        left = wait - (time.monotonic() - start)
+        if left <= 0:
+            _give_up(wait, path)
         now = time.monotonic()
-        if now - start >= wait:
-            print(f"gates: serial pass lock wait over {wait:g} s: {path}", file=sys.stderr)
-            sys.exit(75)
         if now >= next_beat:
             print(
                 f"gates: serial pass waiting for {path} ({now - start:.0f} s)",
@@ -70,7 +80,10 @@ def _acquire(lock: str) -> int:
                 flush=True,
             )
             next_beat = now + beat
-        time.sleep(poll)
+        time.sleep(min(poll, left))
+        # Past the bound the command never starts, even when the lock came free during the sleep.
+        if time.monotonic() - start >= wait:
+            _give_up(wait, path)
     waited = time.monotonic() - start
     print(f"gates: serial pass got {path} after {waited:.0f} s", file=sys.stderr, flush=True)
     os.set_inheritable(fd, True)
@@ -82,6 +95,13 @@ def main(argv: list[str]) -> int:
         print("usage: _serial_lock.py LOCK --out LOG -- CMD...", file=sys.stderr)
         return 2
     lock, out, cmd = argv[0], argv[2], argv[4:]
+    if lock != "off" and not Path(lock).expanduser().is_absolute():
+        # A relative path resolves against each tree the gate runs in: one lock per slot.
+        print(
+            f"gates: GATES_SERIAL_LOCK must be an absolute path or `off`, got {lock!r}",
+            file=sys.stderr,
+        )
+        return 2
     if lock == "off":
         pass
     elif fcntl is None:
