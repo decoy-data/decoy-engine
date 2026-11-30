@@ -25,6 +25,7 @@ from collections.abc import Callable
 from typing import Any
 
 import numpy as np
+import pyarrow as pa
 
 from decoy_engine.config import parametric_arrow_type
 from decoy_engine.generators.derivation import GenDeriveContext
@@ -66,11 +67,19 @@ class ParametricStream:
         self._high = col.get("max")
         self._rng = np.random.default_rng(ctx.base_int("dist"))
 
-    def next_batch(self, offset: int, size: int) -> list[Any]:
+    supports_array = True
+
+    def _draws(self, size: int) -> np.ndarray[Any, Any]:
         draws = self._draw(self._rng, size)
         if self._low is not None or self._high is not None:
             draws = np.clip(draws, self._low, self._high)
-        return list(draws.tolist())
+        return draws
+
+    def next_array(self, offset: int, size: int) -> pa.Array:
+        return pa.array(self._draws(size), type=pa.float64())
+
+    def next_batch(self, offset: int, size: int) -> list[Any]:
+        return list(self._draws(size).tolist())
 
 
 def parametric_values(col: dict[str, Any], n: int, ctx: GenDeriveContext) -> list[Any]:

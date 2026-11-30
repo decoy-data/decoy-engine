@@ -13,7 +13,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
-from decoy_engine import run_mask_chunked
+from decoy_engine import reasons, run_mask_chunked
 from decoy_engine.execution import _pandas_adapter
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._pandas_adapter import PandasExecutionAdapter
@@ -90,6 +90,13 @@ def _public_error(
 
 def _same_exc(a: BaseException | None, b: BaseException) -> None:
     assert a is not None and type(a) is type(b) and str(a) == str(b)
+
+
+def _same_refusal(a: BaseException | None, b: BaseException) -> None:
+    """The same coded refusal of the same column. A `when:` mask converts without the table name,
+    so the text may differ by it."""
+    assert isinstance(a, ExecutionError) and isinstance(b, ExecutionError)
+    assert a.code == b.code and a.column == b.column
 
 
 # ---------------------------------------------------------------------------
@@ -257,7 +264,7 @@ def test_refused_value_in_chunk_two_is_coded(
     config = _read_cfg("x", configured=configured)
     chunks = [_chunk(x=_T64.good), _chunk(x=_T64.good), _chunk(x=_T64.bad)]
     oracle_exc = _public_error(config, chunks, below_gate=not configured)
-    assert type(oracle_exc).__name__ == "ArrowInvalid"
+    assert type(oracle_exc).__name__ == "ExecutionError"
     sink: list[Any] = []
     kwargs = dict(
         table=TABLE,
@@ -278,7 +285,7 @@ def test_refused_value_in_chunk_two_is_coded(
     with pytest.raises(ExecutionError) as info:
         next(gen)
     _expect_coded(info, "x", 2)
-    _same_exc(info.value.__cause__, oracle_exc)
+    _same_refusal(info.value.__cause__, oracle_exc)
     assert len(sink) == 2
 
 
@@ -398,10 +405,10 @@ def test_sibling_reference_puts_the_passthrough_column_in_the_read_set(
     seen: list[pa.DataType] = []
     real = _pandas_adapter.to_pandas_fk_safe
 
-    def spy(table: pa.Table, fk: Any) -> Any:
+    def spy(table: pa.Table, fk: Any, **kwargs: Any) -> Any:
         if ref in table.column_names:
             seen.append(table.schema.field(ref).type)
-        return real(table, fk)
+        return real(table, fk, **kwargs)
 
     monkeypatch.setattr(_pandas_adapter, "to_pandas_fk_safe", spy)
     out, sink, ev = run_entry(config, chunks)
@@ -607,7 +614,7 @@ def _custom_pair(bundle: Any) -> list[dict[str, Any]]:
 
 
 def test_composite_custom_bundle_output_is_read() -> None:
-    from decoy_engine.execution._column_access import column_access
+    from decoy_engine.plan.column_access import column_access
 
     cols = _custom_pair(_BUNDLE)
     assert _scan(cols, ["c"]) == {"c"}
@@ -627,7 +634,7 @@ def test_malformed_composite_bundle_leaves_no_passthrough_column(bundle: Any) ->
     may be carried or restored (`handler_written_columns` is None), rather than an unknown
     read that sends every passthrough column through pandas."""
     from decoy_engine.execution._chunked_carry import passthrough_columns
-    from decoy_engine.execution._column_access import column_access, handler_written_columns
+    from decoy_engine.plan.column_access import column_access, handler_written_columns
 
     cols = _custom_pair(bundle)
     assert column_access(cols[0], REG).writes_unknown is True
@@ -641,7 +648,7 @@ def test_malformed_composite_bundle_leaves_no_passthrough_column(bundle: Any) ->
 def test_lone_fixed_composite_reads_its_other_canonical_columns(
     provider: str, strategy: str
 ) -> None:
-    from decoy_engine.execution._column_access import column_access
+    from decoy_engine.plan.column_access import column_access
 
     own, others = _FIXED[provider]
     entry = _composite_entry(own, provider, strategy)
@@ -651,7 +658,7 @@ def test_lone_fixed_composite_reads_its_other_canonical_columns(
 
 @pytest.mark.parametrize("provider", sorted(_FIXED))
 def test_lone_fixed_composite_with_when_keeps_the_full_declaration(provider: str) -> None:
-    from decoy_engine.execution._column_access import column_access
+    from decoy_engine.plan.column_access import column_access
 
     own, others = _FIXED[provider]
     entry = {**_composite_entry(own, provider), "when": f"{own} == 'never'"}
@@ -694,7 +701,9 @@ def test_masked_column_conversion_failure_is_not_wrapped() -> None:
     next(gen)
     with pytest.raises(Exception) as info:
         next(gen)
-    assert not isinstance(info.value, ExecutionError)
+    # Not wrapped by the chunked route: the choke point's own coded error comes through.
+    assert isinstance(info.value, ExecutionError)
+    assert info.value.code == "full_frame_value_unrepresentable"
     _same_exc(info.value, oracle_exc)
 
 
@@ -757,7 +766,9 @@ def test_custom_adapter_converting_a_refused_passthrough_raises_raw() -> None:
     next(gen)
     with pytest.raises(Exception) as info:
         next(gen)
-    assert not isinstance(info.value, ExecutionError)
+    # Not wrapped by the chunked route: the choke point's own coded error comes through.
+    assert isinstance(info.value, ExecutionError)
+    assert info.value.code == "full_frame_value_unrepresentable"
     _same_exc(info.value, oracle_exc)
 
 
@@ -776,9 +787,11 @@ def test_stock_adapter_subclass_is_not_wrapped_either() -> None:
         adapter=Sub(),
     )
     next(gen)
-    with pytest.raises(Exception) as info:
+    with pytest.raises(ExecutionError) as info:
         next(gen)
-    assert type(info.value).__name__ == "ArrowInvalid"
+    assert info.value.code == reasons.runtime.FULL_FRAME_VALUE_UNREPRESENTABLE
+    assert info.value.column == "x"
+    assert info.value.code != CODE
 
 
 # ---------------------------------------------------------------------------
@@ -850,7 +863,7 @@ def test_masked_and_read_nested_columns_run_in_either_source_order(order: tuple[
 def test_predicate_names_declines_every_non_plain_string_shape(expr: str) -> None:
     # PEP 701 (3.12) splits an f-string into FSTRING_* tokens that expose the braced names, so
     # a STRING-only check would collect `secret_col` instead of declining.
-    from decoy_engine.execution._column_access import predicate_names
+    from decoy_engine.plan.column_access import predicate_names
 
     assert predicate_names(expr) is None
 
@@ -860,7 +873,7 @@ def test_predicate_names_fails_closed_on_a_token_kind_it_does_not_know(monkeypat
     # future tokenizer (as FSTRING_START was) must decline, not be silently skipped.
     import pandas.core.computation.parsing as parsing
 
-    from decoy_engine.execution._column_access import predicate_names
+    from decoy_engine.plan.column_access import predicate_names
 
     unknown_kind = 9999
     monkeypatch.setattr(

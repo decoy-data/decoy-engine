@@ -26,7 +26,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from decoy_engine.fileaccess import STAGE_MARKER
+from decoy_engine.fileaccess import STAGE_MARKER, _fdtree
 from decoy_engine.publication import PublicationFailed, PublicationRefused, SinkState
 from decoy_engine.reasons import CleanupState
 from tests.unit.execution.publication._sink_support import (
@@ -191,26 +191,32 @@ def test_sink_transition_cells_writing(policy: str, tmp_path: Path) -> None:
     assert not (tmp_path / "out").exists()
 
 
+def unconfirmable_stage(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make the owner's confirmation lookup of a publication stage fail with EIO, on every
+    attempt: the removal runs but its absence cannot be proved, so the evidence is FAILED."""
+    real = _fdtree._lstat
+
+    def lstat(path: str, *args: Any, **kwargs: Any) -> Any:
+        if os.path.basename(str(path)).startswith(STAGE_PREFIX):
+            raise OSError(errno.EIO, "cannot confirm the stage")
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(_fdtree, "_lstat", lstat)
+
+
 @pytest.mark.parametrize("unconfirmable", [False, True], ids=["confirmed", "unconfirmable"])
 def test_sink_transition_cells_failed_write_with_a_pending_abort(
     unconfirmable: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A write that fails while an abort is pending still applies the abort: the stage is
     removed (or the failed confirmation is recorded) and the stream's own error propagates."""
-    real_exists = Path.exists
-
-    def exists(self: Path, *args: Any, **kwargs: Any) -> bool:
-        if self.name.startswith(STAGE_PREFIX):
-            raise PermissionError("cannot stat the stage")
-        return real_exists(self, *args, **kwargs)
-
     with sink_factory("ambient", tmp_path) as make:
         sink = make()
         parked = _ParkedWrite(sink, fail_after_release=True)
         sink.abort()  # pending while the write is parked
         assert len(stages(tmp_path)) == 1
         if unconfirmable:
-            monkeypatch.setattr(Path, "exists", exists)
+            unconfirmable_stage(monkeypatch)
         parked.finish()
         monkeypatch.undo()
         assert isinstance(parked.error, RuntimeError)
@@ -357,14 +363,7 @@ def test_sink_transition_cells_unconfirmable_cleanup_does_not_hide_the_commit_er
 ) -> None:
     (tmp_path / "out").mkdir()
     (tmp_path / "out" / "keep.txt").write_text("occupant", encoding="utf-8")
-    real_exists = Path.exists
-
-    def exists(self: Path, *args: Any, **kwargs: Any) -> bool:
-        if self.name.startswith(STAGE_PREFIX):
-            raise PermissionError("cannot stat the stage")
-        return real_exists(self, *args, **kwargs)
-
-    monkeypatch.setattr(Path, "exists", exists)
+    unconfirmable_stage(monkeypatch)
     with sink_factory("ambient", tmp_path) as make:
         sink = make()
         sink.write("customers", table("A"))

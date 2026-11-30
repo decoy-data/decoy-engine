@@ -181,10 +181,10 @@ def spies(monkeypatch: pytest.MonkeyPatch) -> Spies:
 
     real_convert = _fk_keys.to_pandas_fk_safe
 
-    def convert_spy(table: Any, cols: Any) -> Any:
+    def convert_spy(table: Any, cols: Any, **kw: Any) -> Any:
         if _has_dup(table.schema.names):
             s.dup_conversions += 1
-        return real_convert(table, cols)
+        return real_convert(table, cols, **kw)
 
     _replace_everywhere(monkeypatch, real_convert, convert_spy)
 
@@ -417,9 +417,9 @@ _SITECUSTOMIZE = textwrap.dedent(
                 fh.write(line + "\\n")
         from decoy_engine.execution import _fk_keys
         _real_convert = _fk_keys.to_pandas_fk_safe
-        def _convert(table, cols):
+        def _convert(table, cols, **kw):
             _log("convert")
-            return _real_convert(table, cols)
+            return _real_convert(table, cols, **kw)
         _fk_keys.to_pandas_fk_safe = _convert
         import decoy_engine.execution
         from decoy_engine.execution import _guards
@@ -479,7 +479,13 @@ def _spy_lines(log: Path) -> list[str]:
 
 
 def _isolated(
-    tmp_path: Path, cell: Cell, *, dup: str | None, isolate: bool, child: pa.Table | None = None
+    tmp_path: Path,
+    cell: Cell,
+    *,
+    dup: str | None,
+    isolate: bool,
+    child: pa.Table | None = None,
+    handoff: list[pa.Table] | None = None,
 ) -> Any:
     from decoy_engine.execution import run_pipeline_isolated
 
@@ -497,6 +503,14 @@ def _isolated(
     tables = {"parent": _parent(), "child": runtime}
     declare_rest(cfg, tables)
     spawned: list[int] = []
+
+    def on_spawn(pid: int) -> None:
+        spawned.append(pid)
+        if handoff is not None:  # the job directory is removed with the run: read it here
+            (job,) = (tmp_path / "staging").glob("decoy-isolated-run-*")
+            assert (job / "payload.json").exists()
+            handoff.append(_staged_child(job))
+
     result = run_pipeline_isolated(
         cfg,
         tables,
@@ -504,7 +518,7 @@ def _isolated(
         execution_mode=cell.route,
         isolate=isolate,
         staging_dir=tmp_path / "staging",
-        on_spawn=spawned.append,
+        on_spawn=on_spawn,
     )
     return result, spawned
 
@@ -599,8 +613,7 @@ def _staged_child(staging: Path) -> pa.Table:
         return pa.ipc.open_stream(source).read_all()
 
 
-def _assert_exact_handoff(staging: Path, expected: pa.Table) -> None:
-    staged = _staged_child(staging)
+def _assert_exact_handoff(staged: pa.Table, expected: pa.Table) -> None:
     assert str(staged.schema) == str(expected.schema)
     assert staged.equals(expected)
     assert staged.column(staged.num_columns - 1).to_pylist() == [pa.MonthDayNano([1, 2, 3])] * 12
@@ -613,7 +626,10 @@ def test_e3_unwritable_duplicate_reaches_the_child_refusal(
     # G-4), so the child refuses it as it refuses every other duplicate (E3).
     cell = Cell("auto", "res", "redact", row="0", label="CHARACTERIZATION")
     child = _unwritable_child(dup=True)
-    result, spawned = _isolated(tmp_path, cell, dup="qty", isolate=True, child=child)
+    handoff: list[pa.Table] = []
+    result, spawned = _isolated(
+        tmp_path, cell, dup="qty", isolate=True, child=child, handoff=handoff
+    )
     _assert_isolated_d(result, isolated=True)
     for name in (*_NAMES, "iv"):
         assert name not in repr(result.error), name
@@ -622,9 +638,9 @@ def test_e3_unwritable_duplicate_reaches_the_child_refusal(
     lines = _spy_lines(child_spy)
     assert lines.count("shared-raise") == 1
     assert "handler" not in lines and "convert" not in lines
-    staging = tmp_path / "staging"
-    assert (staging / "payload.json").exists()
-    _assert_exact_handoff(staging, child)
+    (staged,) = handoff
+    _assert_exact_handoff(staged, child)
+    assert list((tmp_path / "staging").iterdir()) == []
 
 
 def test_e3_unwritable_unique_control_fails_in_the_child(tmp_path: Path, spies: Spies) -> None:
@@ -632,14 +648,18 @@ def test_e3_unwritable_unique_control_fails_in_the_child(tmp_path: Path, spies: 
     # the failure is a classified child crash, not a raise out of the call.
     cell = Cell("auto", "res", "redact", row="0", label="CHARACTERIZATION")
     child = _unwritable_child(dup=False)
-    result, spawned = _isolated(tmp_path, cell, dup=None, isolate=True, child=child)
+    handoff: list[pa.Table] = []
+    result, spawned = _isolated(
+        tmp_path, cell, dup=None, isolate=True, child=child, handoff=handoff
+    )
     assert result.outcome == "crashed" and result.outputs is None
     assert result.isolated is True and result.error == "ArrowNotImplementedError"
     assert (result.reason.namespace, result.reason.code) == ("decoy", "unexpected_error")
     _assert_value_free_result(result)
     assert spawned and result.pid is not None and result.returncode == 0
     assert spies.raises == [] and spies.calls == 0
-    _assert_exact_handoff(tmp_path / "staging", child)
+    (staged,) = handoff
+    _assert_exact_handoff(staged, child)
 
 
 @pytest.mark.parametrize("isolate", [False, True])

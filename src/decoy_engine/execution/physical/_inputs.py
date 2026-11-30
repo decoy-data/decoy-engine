@@ -100,6 +100,7 @@ if TYPE_CHECKING:
     from decoy_engine.plan._types import Plan
     from decoy_engine.profile._types import Profile
     from decoy_engine.providers_v2 import ProviderRegistry
+    from decoy_engine.reasons import ReasonCode
     from decoy_engine.relationships import RelationshipGraph
 
 __all__ = [
@@ -209,7 +210,9 @@ class PhysicalPlanInputs:
     execution_mode: str
     fidelity_report: bool
     vault_writer_present: bool
-    validators: tuple[Any, ...]
+    # Why a validator job must stay resident for this sink (a plain callable sink), or None.
+    # The routing replay needs it because the plan keeps only the sink's class token.
+    sink_resident: ReasonCode | None
     auto_chunk: bool
     chunk_size_rows: int
     auto_chunk_threshold_rows: int
@@ -336,7 +339,7 @@ def compute_plan_hash(inputs: PhysicalPlanInputs) -> str:
         inputs.execution_mode,
         inputs.fidelity_report,
         inputs.vault_writer_present,
-        len(inputs.validators),
+        *(() if inputs.sink_resident is None else (inputs.sink_resident,)),
         inputs.auto_chunk,
         inputs.chunk_size_rows,
         inputs.auto_chunk_threshold_rows,

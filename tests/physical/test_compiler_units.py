@@ -120,6 +120,29 @@ def test_plan_hash_stable_for_identical_inputs(tmp_path: Path) -> None:
     assert inputs_a.plan_hash() == inputs_b.plan_hash()
 
 
+def test_plan_hash_keeps_the_resident_fit_and_the_sink_residency(
+    tmp_path: Path,
+) -> None:
+    """EXPECT-OFF-ROUTE: the resident-fit verdict and the reason a validator job keeps resident
+    for its sink are route inputs, so each changes the plan hash."""
+    import dataclasses
+
+    from decoy_engine import reasons
+    from decoy_engine.execution.pipeline import ResidentFit
+
+    inputs = _flat_inputs(tmp_path)
+    callable_sink = dataclasses.replace(
+        inputs, sink_resident=reasons.route.VALIDATORS_NEED_TRANSACTIONAL_SINK
+    )
+    assert callable_sink.plan_hash() != inputs.plan_hash()
+    fit = ResidentFit("FIT", "code", 1, 1, 1, 1, 1)
+    refused = ResidentFit("INSUFFICIENT", "code", 1, 1, 1, 1, 1)
+    assert (
+        dataclasses.replace(inputs, resident_fit=fit).plan_hash()
+        != dataclasses.replace(inputs, resident_fit=refused).plan_hash()
+    )
+
+
 def test_plan_hash_changes_with_execution_mode(tmp_path: Path) -> None:
     inputs_auto = _flat_inputs(tmp_path)
     inputs_forced = _flat_inputs(tmp_path, execution_mode="full_frame")
@@ -393,7 +416,6 @@ def test_plan_hash_digest_construction_is_pinned(tmp_path: Path) -> None:
         inputs.execution_mode,
         inputs.fidelity_report,
         inputs.vault_writer_present,
-        len(inputs.validators),
         inputs.auto_chunk,
         inputs.chunk_size_rows,
         inputs.auto_chunk_threshold_rows,
@@ -445,10 +467,13 @@ _FINGERPRINT_BEFORE_DRAW = "59125c9a0376ff4262b8064e9d2408256b0deb34d785b9269019
 
 
 def test_registry_fingerprint_moves_only_because_the_matrix_gained_draw(tmp_path: Path) -> None:
-    """The one-time move of `plan_hash` and `activation_hash` has a single cause: the `draw` key.
+    """The one-time move of `plan_hash` and `activation_hash` comes from two reviewed causes.
 
-    Rebuilding the fingerprint from the shipped registry with `draw` dropped from each dump
-    gives the digest main produced before the field existed, so no other provider fact moved."""
+    The `draw` key is new, and `lorem_text` became poolable (GEN-NONFAKER-DRAWS S2, plan
+    2026-11-22-gen-nonfaker-draws section 12, owner decision 2026-11-23). Rebuilding the
+    fingerprint from the shipped registry with `draw` dropped and `lorem_text` set back to not
+    poolable gives the digest main produced before either change, so no other provider fact
+    moved."""
     import hashlib
     from dataclasses import replace
 
@@ -461,7 +486,10 @@ def test_registry_fingerprint_moves_only_because_the_matrix_gained_draw(tmp_path
             tuple(
                 sorted(
                     (k, v)
-                    for k, v in registry.get_capabilities(name).model_dump().items()
+                    for k, v in {
+                        **registry.get_capabilities(name).model_dump(),
+                        **({"poolable": False} if name == "lorem_text" else {}),
+                    }.items()
                     if k != "draw"
                 )
             ),
@@ -588,9 +616,9 @@ def test_out_of_core_not_ready_reason_reports_incompatible_code_when_eligible(
 def test_out_of_core_not_ready_reason_validators_disqualify_before_compat_check(
     tmp_path: Path,
 ) -> None:
-    """H2's exact counterexample: a validators-bearing FK job is disqualified
-    at the FIRST conjunction operand (`_sequential_eligible` ->
-    `validators_present`), so the reason must name THAT disqualifier, never
+    """H2's exact counterexample: a validator job that cannot stream (a plain callable sink)
+    is disqualified at the FIRST conjunction operand (`_sequential_eligible` ->
+    `validators_need_transactional_sink`), so the reason must name THAT disqualifier, never
     fall through to `compatible`/size/threshold (which the pre-fix compiler
     never even checked eligibility before consulting).
     """
@@ -599,11 +627,12 @@ def test_out_of_core_not_ready_reason_validators_disqualify_before_compat_check(
     inputs = _fk_inputs(tmp_path, use_byte_estimate_routing=False)
     # Sanity: the same job without validators is sequential-eligible (the D4
     # corpus's test_sequential_small_fk_byte_estimate_off routes it
-    # `sequential`), so `validators_present` below is attributable to the
-    # `validators` field, not the job shape.
-    assert out_of_core_not_ready_reason(inputs) != "validators_present"
-    inputs = replace(inputs, validators=({"name": "fk_intact"},))
-    assert out_of_core_not_ready_reason(inputs) == "validators_present"
+    # `sequential`), so the reason below is attributable to `sink_resident`, not the job shape.
+    from decoy_engine import reasons
+
+    assert out_of_core_not_ready_reason(inputs) != "validators_need_transactional_sink"
+    inputs = replace(inputs, sink_resident=reasons.route.VALIDATORS_NEED_TRANSACTIONAL_SINK)
+    assert out_of_core_not_ready_reason(inputs) == "validators_need_transactional_sink"
 
 
 def test_out_of_core_not_ready_reason_fidelity_report_disqualifies(tmp_path: Path) -> None:

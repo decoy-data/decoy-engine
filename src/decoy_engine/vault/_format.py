@@ -272,6 +272,8 @@ def _decode_rows(payload: bytes) -> list[tuple[str, str, str]] | None:
                 (str(ns), str(masked), str(source))
                 for ns, masked, source in zip(*(c.to_pylist() for c in chunk.columns), strict=True)
             ]
+    except MemoryError:
+        raise  # memory pressure is not a malformed segment
     except (pa.ArrowException, KeyError, ValueError):
         pass
     return None

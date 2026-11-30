@@ -2,8 +2,8 @@
 
 A corpus_source or code_set name that holds URL userinfo, or a query or fragment on a URL, would
 be copied verbatim into the plan YAML and every file the CLI writes from it. The check refuses it
-at validate and compile, before the plan exists, with the detector the diagnostics use
-(`locator_carries_credentials`). It reads every `corpus_source` and `code_set` string under the
+at validate and compile, before the plan exists, with the one locator recognizer
+(`scan_locator`). It reads every `corpus_source` and `code_set` string under the
 tables, with or without the `customer:` prefix. The message names the config position, never the
 value.
 """
@@ -12,7 +12,7 @@ from collections.abc import Iterator
 from typing import Any
 
 from decoy_engine import reasons
-from decoy_engine._locator import locator_carries_credentials
+from decoy_engine._safe_text._locator import scan_locator
 from decoy_engine.plan._errors import PlanCompileError
 
 _FIELDS = ("corpus_source", "code_set")
@@ -44,7 +44,7 @@ def check_code_set_corpus_locators(config: dict[str, Any]) -> None:
     for field, text in _values(config.get("tables")):
         text = text.removeprefix(_PREFIX)
         # A corpus name is a label, not a locator: one holding a URL mark is never a valid name.
-        if locator_carries_credentials(text) or (
+        if scan_locator(text).carries_credentials or (
             field == "code_set" and any(mark in text for mark in _NAME_MARKS)
         ):
             raise PlanCompileError(

@@ -30,6 +30,12 @@ from functools import lru_cache
 from typing import Any
 
 from decoy_engine import reasons
+from decoy_engine._capacity.adapter_tables import (
+    _CODED,
+    _FIXED,
+    _IDENTIFIED,
+)
+from decoy_engine._capacity.adapter_tables import FILE_ACCESS_FIXED as FILE_ACCESS_FIXED
 from decoy_engine.reasons import Operation, Phase, ReasonCode, ReasonContext, ReasonRecord
 
 _CAPACITY_ERRNOS = frozenset({errno.ENOSPC, errno.EDQUOT})
@@ -37,139 +43,6 @@ _PUBLICATION_OPERATIONS = frozenset(
     {Operation.STAGE, Operation.WRITE, Operation.CLOSE, Operation.COMMIT, Operation.SIDECAR}
 )
 _INTERRUPTS = (KeyboardInterrupt, SystemExit, GeneratorExit)
-
-# (module, class, namespace of its ``.code``) for every engine family that carries a code.
-# Each module is the class's DEFINING module (``cls.__module__``), never a re-export: a live
-# exception guarantees only its defining module is imported, and `_loaded_families` reads
-# ``sys.modules`` without importing. A guard test enforces this for both tables.
-_CODED: tuple[tuple[str, str, str], ...] = (
-    ("decoy_engine.errors", "PipelineValidationError", "config"),
-    ("decoy_engine.errors", "ValidationError", "config"),
-    ("decoy_engine.relationships._namespace", "NamespaceConfigError", "config"),
-    ("decoy_engine.subset._errors", "SubsetConfigError", "config"),
-    ("decoy_engine._canonical._json", "CanonicalJsonError", "config"),
-    ("decoy_engine.plan._errors", "PlanCompileError", "plan"),
-    ("decoy_engine.contracts._declared_base", "DeclaredCastContractError", "plan"),
-    ("decoy_engine.execution._errors", "DeclaredCastRouteError", "route"),
-    ("decoy_engine.execution._errors", "DeclaredCastValueError", "runtime"),
-    ("decoy_engine.execution._errors", "QuarantineError", "runtime"),
-    ("decoy_engine.errors", "ParquetFixedListNullError", "runtime"),
-    ("decoy_engine.errors", "FixedWidthRecordOverlongError", "runtime"),
-    ("decoy_engine.plan.validate._consolidator", "PlanCheckError", "plan"),
-    ("decoy_engine.generation.statistical._spec", "StatisticalSpecError", "plan"),
-    ("decoy_engine.generation.composite._errors", "CompositeError", "plan"),
-    ("decoy_engine._reference_date", "PinnedModeError", "plan"),
-    ("decoy_engine.generation._window_admission", "GenerationAdmissionError", "plan"),
-    ("decoy_engine.generation._window_admission", "GenerationWindowError", "runtime"),
-    ("decoy_engine.generation._budget_ledger", "GenerationBudgetError", "runtime"),
-    ("decoy_engine.execution._errors", "ExecutionError", "runtime"),
-    ("decoy_engine.generation.pool._errors", "GenerationError", "runtime"),
-    ("decoy_engine.generation.pool._errors", "PoolCapacityError", "runtime"),
-    ("decoy_engine.execution._transforms", "TransformError", "runtime"),
-    ("decoy_engine.determinism._derive", "DeterminismError", "runtime"),
-    ("decoy_engine.transforms.windowed_date", "WindowedDateError", "runtime"),
-    ("decoy_engine.errors", "FpeUnencryptableError", "runtime"),
-    ("decoy_engine.errors", "ValidatorStateError", "runtime"),
-    ("decoy_engine.errors", "FpeChecksumError", "runtime"),
-    ("decoy_engine.errors", "MaskKeyDerivationError", "runtime"),
-    ("decoy_engine.errors", "MaskKeyRequiredError", "runtime"),
-    ("decoy_engine.errors", "EnvFlagError", "config"),
-    ("decoy_engine.errors", "PKDuplicatesError", "runtime"),
-    ("decoy_engine.transforms.windowed_date", "WindowedDateRowNumberError", "runtime"),
-    ("decoy_engine.keyprovider", "MaskSecretError", "runtime"),
-    ("decoy_engine.support._probe", "ProbeError", "runtime"),
-    ("decoy_engine.vault._format", "VaultError", "runtime"),
-    ("decoy_engine.execution._mixed_admission", "MixedDeclineError", "runtime"),
-    ("decoy_engine.execution._unified_slice", "UnifiedSliceInvariantError", "runtime"),
-    ("decoy_engine.execution.native._chunk_schema", "NativeChunkSchemaDriftError", "runtime"),
-    ("decoy_engine.execution.native._companion_status", "NativeCompanionCheckError", "runtime"),
-    ("decoy_engine.execution.native._crypto_ext", "CryptoExtensionUnavailableError", "runtime"),
-    ("decoy_engine.execution.native._crypto_ext", "FpeConfigError", "runtime"),
-    ("decoy_engine.execution.native.protocol.providers_base", "DrawSiteProtocolError", "runtime"),
-    ("decoy_engine.execution.native._pool_quality", "PoolQualityError", "runtime"),
-    ("decoy_engine.io.bounded_reader", "BoundedReadError", "runtime"),
-    ("decoy_engine.fileaccess._protected_dir", "ProtectedDirAclFailed", "runtime"),
-    ("decoy_engine.fileaccess._protected_dir", "ProtectedDirUnsafe", "runtime"),
-    ("decoy_engine.fileaccess._protected_dir", "ScratchRootUnusable", "runtime"),
-    ("decoy_engine.records._errors", "RecordError", "runtime"),
-    ("decoy_engine.subset._errors", "SubsetError", "subset"),
-    ("decoy_engine.subset._errors", "SubsetInternalError", "runtime"),
-    ("decoy_engine.providers_v2._errors", "ProviderError", "provider"),
-    ("decoy_engine.providers_v2.identifiers._errors", "IdentifierError", "provider"),
-    ("decoy_engine.detection.ner", "NerModelNameError", "config"),
-    ("decoy_engine.detection.ner", "NerUnavailableError", "provider"),
-    ("decoy_engine.detection._model_status", "ModelUnavailableError", "provider"),
-    ("decoy_engine.quality.carriers", "CarrierError", "quality"),
-    ("decoy_engine.quality.dp", "DpError", "quality"),
-    ("decoy_engine.quality.dp_budget", "DpBudgetError", "quality"),
-    ("decoy_engine.quality.dp_provenance", "ProvenanceError", "quality"),
-    ("decoy_engine.quality.snapshot", "DistributionSnapshotError", "quality"),
-    ("decoy_engine.verification.postmask._blocked", "PostScanBlockedError", "post_scan"),
-    ("decoy_engine.connectors._postgres_session", "PostgresSnapshotError", "connector"),
-    ("decoy_engine.execution.physical._shadow_diff_codes", "ShadowDifference", "physical"),
-    ("decoy_engine.publication._types", "PublicationRefused", "decoy"),
-    ("decoy_engine.publication._types", "PublicationFailed", "decoy"),
-    ("decoy_engine.delivery.resume._plan", "ResumeRefusedError", "decoy"),
-    ("decoy_engine.validation.starter_review", "ReviewInputError", "config"),
-    ("decoy_engine.validation.starter_review", "ReviewUnknownColumnError", "pre_scan"),
-    ("decoy_engine.validation.starter_review", "ReviewDuplicateError", "pre_scan"),
-    ("decoy_engine.validation.starter_review", "ReviewStaleError", "pre_scan"),
-    ("decoy_engine.validation.starter_review", "ReviewEmptyTableError", "pre_scan"),
-    ("decoy_engine.validation.finding_review", "ReviewDismissRefusedError", "post_scan"),
-    ("decoy_engine.validation.finding_review", "ReviewConflictError", "post_scan"),
-    ("decoy_engine.validation.finding_review", "ReviewIntegrityOffError", "post_scan"),
-    ("decoy_engine.profiling.bound_baseline", "BaselineBindingError", "pre_scan"),
-    ("decoy_engine.profiling.pre_scan._check", "PreScanBlockedError", "pre_scan"),
-    ("decoy_engine.profiling.pre_scan._check", "PreScanFailedError", "pre_scan"),
-    ("decoy_engine.profiling.pre_scan._check", "PreScanWarning", "pre_scan"),
-)
-# File-access failures with one meaning each, by class name (this module imports no family). The
-# publication lock map reads the same table, so a reason change is one edit (F22 reasons).
-FILE_ACCESS_FIXED: Mapping[str, ReasonCode] = {
-    "FileAccessDenied": reasons.decoy.FILE_ACCESS_DENIED,
-    "LockUnavailable": reasons.decoy.PUBLICATION_LOCK_UNAVAILABLE,
-    "LockTimeout": reasons.decoy.PUBLICATION_LOCK_TIMEOUT,
-}
-# Engine exceptions that carry no code but have one fixed meaning: (module, class, reason).
-_FIXED: tuple[tuple[str, str, ReasonCode], ...] = (
-    ("builtins", "MemoryError", reasons.decoy.PROCESS_OUT_OF_MEMORY),
-    ("decoy_engine.errors", "EmptyParentPoolError", reasons.config.FK_EMPTY_PARENT_POOL),
-    ("decoy_engine.errors", "UnknownFKColumnError", reasons.config.FK_UNKNOWN_COLUMN),
-    ("decoy_engine.errors", "ConfigError", reasons.config.UNTAGGED),
-    ("decoy_engine.config._errors", "PipelineConfigError", reasons.config.UNTAGGED),
-    ("decoy_engine.errors", "RowErrorsFailedError", reasons.decoy.ROW_ERRORS_FAILED),
-    ("decoy_engine.errors", "ValidatorFailedError", reasons.decoy.VERIFICATION_FAILED),
-    ("decoy_engine.execution._isolated_commit", "CommitError", reasons.decoy.PUBLICATION_FAILED),
-    ("decoy_engine.sdk", "TransientError", reasons.decoy.CONNECTOR_TRANSIENT_FAILURE),
-    ("decoy_engine.sdk", "PermanentError", reasons.decoy.CONNECTOR_PERMANENT_FAILURE),
-    *(("decoy_engine.fileaccess._types", n, r) for n, r in FILE_ACCESS_FIXED.items()),
-    ("decoy_engine.profiling.scan_set", "ScanSourceError", reasons.runtime.SCAN_SOURCE_FAILED),
-    ("decoy_engine.profiling.scan_set_read", "ScanSetReadError", reasons.config.UNTAGGED),
-    # F22 errno-only file-access errors: one meaning each, whoever raised them.
-    (
-        "decoy_engine.fileaccess._types",
-        "CommitUncertain",
-        reasons.decoy.PUBLICATION_COMMIT_UNCERTAIN,
-    ),
-    # A bounded read over its cap; the publisher maps its own reads to a refusal first.
-    ("decoy_engine.fileaccess._types", "LeafTooLarge", reasons.decoy.PUBLICATION_FAILED),
-    # A target that cannot hard-link or ignores chmod (DL1): a delivery claim fails at open.
-    ("decoy_engine.fileaccess._types", "LinkUnsupported", reasons.decoy.PUBLICATION_FAILED),
-    ("decoy_engine.publication._current", "PointerUnreadable", reasons.decoy.PUBLICATION_FAILED),
-    (
-        "decoy_engine.verification.postmask._route_guard",
-        "PostScanRouteError",
-        reasons.route.POST_SCAN_MODELS_UNSUPPORTED,
-    ),
-)
-
-
-# Engine exceptions that carry a registered reason identity of their own: (module, class). The
-# identity is read from the trusted ``.identity`` attribute and must be a registered ``ReasonCode``;
-# the exception's ``.code`` (a frozen wire token for a conformance vector) is never classified.
-_IDENTIFIED: tuple[tuple[str, str], ...] = (
-    ("decoy_engine.signed_evidence._errors", "SignedEvidenceError"),
-)
 
 
 @lru_cache(maxsize=1)
@@ -269,6 +142,10 @@ def _record(
     return ReasonRecord.for_reason(reason, phase=phase, context=context)
 
 
+# The record for a memory failure while classifying; phase and context are dropped on purpose.
+_OUT_OF_MEMORY = ReasonRecord.for_reason(reasons.decoy.PROCESS_OUT_OF_MEMORY)
+
+
 def reason_from_exception(
     exc: BaseException,
     *,
@@ -281,13 +158,15 @@ def reason_from_exception(
     ``.code`` of an unregistered class, and leaves ``exc`` untouched. ``phase`` and ``context``
     come from the operation that caught the failure, never from the exception.
     """
-    known = _lookup_captured(exc)
-    if known is not None:
-        # The engine already observed this exception at its boundary, with evidence a caller
-        # holding only the exception cannot reconstruct (phase, publication and cleanup state).
-        return known if context is None else known.with_context(context)
     try:
+        known = _lookup_captured(exc)
+        if known is not None:
+            # The engine already observed this exception at its boundary, with evidence a caller
+            # holding only the exception cannot reconstruct (phase, publication and cleanup).
+            return known if context is None else known.with_context(context)
         return _classify(exc, phase, context)
+    except MemoryError:
+        return _OUT_OF_MEMORY  # built at import: this handler allocates nothing
     except Exception:
         return _record(reasons.decoy.UNEXPECTED_ERROR, phase, context)
 
@@ -309,8 +188,7 @@ def _classify(exc: BaseException, phase: Phase, context: ReasonContext | None) -
         if code is not None and reasons.find(namespace, code) is not None:
             return _record((namespace, code), phase, context)
         # The family record wins for a code registered in both namespaces. On a miss, a registry
-        # symbol re-wrapped by another family (a plan check wrapping a config or provider
-        # refusal) keeps the namespace it was raised with.
+        # symbol re-wrapped by another family (a plan check wrapping a refusal) keeps its namespace.
         own = getattr(code, "namespace", None)
         if isinstance(code, ReasonCode) and reasons.find(str(own), code) is not None:
             return _record((str(own), str(code)), phase, context)
@@ -323,10 +201,25 @@ def _classify(exc: BaseException, phase: Phase, context: ReasonContext | None) -
     return _record(reasons.decoy.UNEXPECTED_ERROR, phase, context)
 
 
+def carries_registered_code(exc: BaseException) -> bool:
+    """True when `exc` is a coded engine failure whose code the registry knows: a family from
+    the coded table, not one of the fixed-meaning classes (an uncoded `ConfigError`, a connector
+    `PermanentError`), whose text a caller must not trust. Imports nothing."""
+    coded, _ = _loaded_families()
+    if _first_in_mro(exc, coded) is None:
+        return False
+    return _classify(exc, Phase.UNKNOWN, None).code not in {
+        reasons.decoy.UNREGISTERED_REASON,
+        reasons.decoy.UNEXPECTED_ERROR,
+    }
+
+
 def _identified_reason(exc: BaseException) -> ReasonCode:
     """The exception's own registered identity, or ``decoy.unregistered_reason`` when it has none."""
     try:
         identity = exc.identity  # type: ignore[attr-defined]
+    except MemoryError:
+        raise
     except Exception:
         return reasons.decoy.UNREGISTERED_REASON
     if isinstance(identity, ReasonCode) and reasons.find(identity.namespace, identity) is not None:
@@ -338,6 +231,8 @@ def _read_code(exc: BaseException) -> str | None:
     """The exception's ``.code`` if reading it is safe and it is a string; else ``None``."""
     try:
         code = exc.code  # type: ignore[attr-defined]
+    except MemoryError:
+        raise
     except Exception:
         return None
     return code if isinstance(code, str) else None
@@ -480,6 +375,8 @@ def _lookup_captured(exc: BaseException) -> ReasonRecord | None:
             return None
         record = held._record
         record.validate()
+    except MemoryError:
+        raise
     except Exception:  # a hostile or slotted exception is simply not remembered
         return None
     return record
@@ -488,6 +385,8 @@ def _lookup_captured(exc: BaseException) -> ReasonRecord | None:
 def _remember(exc: BaseException, record: ReasonRecord) -> None:
     try:
         exc.__dict__[_ATTR] = _Captured(_TOKEN, record)
+    except MemoryError:
+        raise
     except Exception:
         pass
 

@@ -10,7 +10,9 @@ RNG families), consumed incrementally:
 - sequence: no RNG, `start + step * global_i`;
 - categorical: one `random.Random(base_int("py"))`, `choices(k=batch)` per call;
 - per-row faker: `seed_instance(row_int("faker", global_i))` then the provider;
-- pooled faker: pool built once, then one persistent `default_rng(selection_seed)`;
+- pooled faker: pool built once, then one persistent `default_rng(selection_seed)`; its picks can
+  also leave as an Arrow array (`next_array`), which `stream/_batches.py` uses when no consumer
+  needs Python values;
 - reference (no repair): parent key set materialized once, one persistent `random.Random`;
 - constant: no draw, the one configured value;
 - distribution: one persistent `default_rng(base_int("dist"))`, `size` draws per call;
@@ -30,11 +32,18 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
+import pyarrow.compute as pc
 
 from decoy_engine.generation import _faker_pool
-from decoy_engine.generation._bounds import faker_pool_bytes
-from decoy_engine.generation._numeric_typing import sequence_affixes
+from decoy_engine.generation import stream as gen_stream
+from decoy_engine.generation._numeric_typing import _fits, sequence_affixes
 from decoy_engine.generation.kinds import ConstantStream, ParametricStream
+from decoy_engine.generation.pool import (
+    DEFAULT_POOL_SIZE,
+    faker_pool_resident_bytes,
+    int_from_index,
+)
 from decoy_engine.generation.relational import check_reference_pool
 from decoy_engine.generators.derivation import (
     TABLE_KEY,
@@ -42,7 +51,8 @@ from decoy_engine.generators.derivation import (
     column_identity,
     with_table,
 )
-from decoy_engine.internal.faker_setup import get_faker_providers, make_faker
+from decoy_engine.internal.faker_locale import open_column_faker, requested_locale
+from decoy_engine.internal.faker_setup import get_faker_providers
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -69,7 +79,7 @@ class WindowedDateStream:
     def __init__(self, col: dict[str, Any], seed: int) -> None:
         from decoy_engine.transforms.windowed_date import WindowedDateConfig
 
-        cfg: dict[str, Any] = {"anchor": col.get("anchor", "")}
+        cfg: dict[str, Any] = {"anchor": gen_stream.sibling_input(col, "windowed_date") or ""}
         for key in ("min_days", "max_days", "distribution"):
             if key in col:
                 cfg[key] = col[key]
@@ -123,12 +133,48 @@ class KeyPool:
 
 
 class SequenceStream:
-    def __init__(self, col: dict[str, Any], *, numeric: bool = False) -> None:
+    """`start + step * i` per global row, as ints (`numeric`) or as padded, affixed text.
+
+    With `rows` given (the streamed route) and every planned value inside int64, the stream can
+    also hand a batch over as an Arrow array. Without `rows` it cannot bound the values, so it
+    keeps the list path.
+    """
+
+    def __init__(
+        self, col: dict[str, Any], *, numeric: bool = False, rows: int | None = None
+    ) -> None:
         self._start = int(col.get("start", 1))
         self._step = int(col.get("step", 1))
         self._prefix, self._suffix = sequence_affixes(col)
         self._pad = int(col.get("pad_length", 0))
         self._numeric = numeric
+        self._rows = rows
+        self._vector = rows is not None and _fits(
+            self._start, self._start + max(rows - 1, 0) * self._step
+        )
+
+    @property
+    def supports_array(self) -> bool:
+        return self._vector
+
+    def next_array(self, offset: int, size: int) -> pa.Array:
+        # numpy wraps silently, so a read past the planned rows takes the exact Python loop.
+        if self._rows is None or offset + size > self._rows:
+            return pa.array(self.next_batch(offset, size), type=self._type())
+        values = int_from_index(
+            np.arange(offset, offset + size, dtype=np.int64), lo=self._start, step=self._step
+        )
+        if self._numeric:
+            return values
+        body = pc.cast(values, pa.string())
+        if self._pad > 0:
+            body = _zfill(body, self._pad)
+        return pc.binary_join_element_wise(  # type: ignore[attr-defined, no-any-return, no-untyped-call, unused-ignore]
+            pa.scalar(self._prefix), body, pa.scalar(self._suffix), ""
+        )
+
+    def _type(self) -> pa.DataType:
+        return pa.int64() if self._numeric else pa.string()
 
     def next_batch(self, offset: int, size: int) -> list[Any]:
         if self._numeric:
@@ -139,6 +185,16 @@ class SequenceStream:
             body = str(value).zfill(self._pad) if self._pad > 0 else str(value)
             out.append(f"{self._prefix}{body}{self._suffix}")
         return out
+
+
+def _zfill(text: pa.Array, width: int) -> pa.Array:
+    """`str.zfill(width)` over int64 text: a leading sign stays in front of the zeros."""
+    negative = pc.starts_with(text, "-")  # type: ignore[attr-defined, unused-ignore]
+    digits = pc.if_else(negative, pc.utf8_slice_codeunits(text, 1), text)  # type: ignore[attr-defined, unused-ignore]
+    padded = pc.utf8_lpad(digits, width=width, padding="0")  # type: ignore[attr-defined, unused-ignore]
+    short = pc.utf8_lpad(digits, width=max(width - 1, 0), padding="0")  # type: ignore[attr-defined, unused-ignore]
+    signed = pc.binary_join_element_wise(pa.scalar("-"), short, "")  # type: ignore[attr-defined, unused-ignore]
+    return pc.if_else(negative, signed, padded)  # type: ignore[no-any-return, attr-defined, unused-ignore]
 
 
 class CategoricalStream:
@@ -166,20 +222,12 @@ class PerRowFakerStream:
         from decoy_engine.generation.synthesize import _get_default_faker
 
         faker_type = col.get("faker_type", "word")
-        locale = col.get("locale")
         raw_kwargs = col.get("faker_kwargs") or {}
         self._kwargs: dict[str, Any] = raw_kwargs if isinstance(raw_kwargs, dict) else {}
         self._ctx = ctx
-        pre_seed: int | None
-        if locale:
-            self._inst = make_faker(locale)
-            pre_seed = None
-        elif instance_default_locale:
-            self._inst = make_faker(instance_default_locale)
-            pre_seed = seed
-        else:
-            self._inst = _get_default_faker()
-            pre_seed = seed
+        self._inst, pre_seed = open_column_faker(
+            col.get("locale"), instance_default_locale, seed, _get_default_faker
+        )
         providers = get_faker_providers(self._inst, provider_snapshot=provider_snapshot)
         self._provider = providers.get(faker_type) or providers["word"]
         if pre_seed is not None:
@@ -197,8 +245,15 @@ class PooledFakerStream:
     def __init__(self, selector: _faker_pool.PooledSelector) -> None:
         self._selector = selector
 
+    @property
+    def supports_array(self) -> bool:
+        return self._selector.has_arrow
+
     def next_batch(self, offset: int, size: int) -> list[Any]:
         return self._selector.select(size)
+
+    def next_array(self, offset: int, size: int) -> pa.Array:
+        return self._selector.take(size)
 
 
 class ReferenceStream:
@@ -246,6 +301,26 @@ class NullMaskedStream:
         self._p = probability
         self._rng = np.random.default_rng(ctx.base_int("np"))
 
+    @property
+    def supports_array(self) -> bool:
+        # A masked string constant stays on the list path at any width: a large batch of
+        # repeated bytes can pass the 2 GiB string offset limit before the mask runs.
+        if getattr(self._inner, "repeats_string", False):
+            return False
+        return supports_array(self._inner)
+
+    def next_array(self, offset: int, size: int) -> pa.Array:
+        """The inner array with the same mask positions nulled.
+
+        A take whose index is null gives a null slot with no value bytes, as `pa.array` does for
+        a `None` cell on the list path, so the written buffers match that path. `if_else` would
+        keep the generated value's bytes under each null.
+        """
+        arr: pa.Array = self._inner.next_array(offset, size)  # type: ignore[attr-defined]
+        masked = self._rng.random(size) < self._p
+        positions = pa.array(np.arange(size, dtype=np.int64), mask=masked)
+        return pc.take(arr, positions)  # type: ignore[no-untyped-call, unused-ignore]
+
     def next_batch(self, offset: int, size: int) -> list[Any]:
         return self.next_batch_from(offset, size, {})
 
@@ -256,6 +331,11 @@ class NullMaskedStream:
         for idx in np.flatnonzero(self._rng.random(size) < self._p):
             values[int(idx)] = None
         return values
+
+
+def supports_array(stream: object) -> bool:
+    """True when the stream can hand a batch over as an Arrow array (`next_array`)."""
+    return getattr(stream, "supports_array", False) is True
 
 
 def draw_batch(
@@ -291,7 +371,7 @@ def make_column_stream(
     kind = col.get("type")
     inner: ColumnStream
     if kind == "sequence":
-        inner = SequenceStream(col, numeric=numeric)
+        inner = SequenceStream(col, numeric=numeric, rows=rows)
     elif kind == "categorical":
         inner = CategoricalStream(col, ctx)
     elif kind == "faker":
@@ -341,22 +421,24 @@ def _faker_stream(
     faker_payload: int | None,
 ) -> ColumnStream:
     faker_type = col.get("faker_type", "word")
-    requested_locale = col.get("locale") or instance_default_locale
+    requested = requested_locale(col.get("locale"), instance_default_locale)
     # Pool admission is the TABLE row count, fixed for the column before the first batch.
     if _faker_pool.pool_eligible(
-        faker_type, requested_locale, rows, opted_out=_faker_pool.pool_opted_out(col)
+        faker_type, requested, rows, opted_out=_faker_pool.pool_opted_out(col)
     ):
         raw_kwargs = col.get("faker_kwargs") or {}
-        # Reserve before the 10_000 provider calls that build the pool allocate anything.
+        # Reserve before the provider calls that build the pool allocate anything.
         reservation = ledger.reserve(
             f"faker_pool_build:{label}",
-            faker_pool_bytes(10_000, faker_payload if faker_payload is not None else 0),
+            faker_pool_resident_bytes(
+                DEFAULT_POOL_SIZE, faker_payload if faker_payload is not None else 0
+            ),
         )
         selector = _faker_pool.open_pooled_selector(
             faker_type=faker_type,
             faker_kwargs=raw_kwargs if isinstance(raw_kwargs, dict) else {},
             gen_ctx=ctx,
-            effective_locale=requested_locale,
+            effective_locale=requested,
             provider_snapshot=provider_snapshot,
         )
         if selector is not None:
@@ -378,4 +460,5 @@ __all__ = [
     "WindowedDateStream",
     "draw_batch",
     "make_column_stream",
+    "supports_array",
 ]

@@ -39,7 +39,9 @@ from decoy_engine.fileaccess._errors import (
     ClassifiedFailure,
     classified_failure,
     encode_field_key,
+    is_conversion_memory_failure,
     is_memory_failure,
+    passes_by_type,
     redact_locators,
     scrub,
     typed_memory_member,
@@ -63,18 +65,13 @@ from decoy_engine.fileaccess._private import write_private
 from decoy_engine.fileaccess._protected_dir import (
     ProtectedDirAclFailed,
     ProtectedDirUnsafe,
+    allocate_protected_dir,
+    create_protected_dir,
     open_protected_dir,
     protected_scratch_dir,
     scratch_root,
 )
-from decoy_engine.fileaccess._read import (
-    keeps_class,
-    read_all,
-    read_checked,
-    read_text,
-    shown,
-    without_url_credentials,
-)
+from decoy_engine.fileaccess._read import keeps_class, read_all, read_checked, read_text, shown
 from decoy_engine.fileaccess._reclaim import reclaim_stages
 from decoy_engine.fileaccess._rooted import Root, RootedFileAccess
 from decoy_engine.fileaccess._scratch import ScratchArena, scratch_native, scratch_native_iter
@@ -104,6 +101,15 @@ from decoy_engine.fileaccess._types import (
     OutputDir,
     OutputTxn,
     StageDir,
+)
+from decoy_engine.fileaccess.cleanup import (
+    OBSERVED_PENDING,
+    OBSERVED_REMOVED,
+    OBSERVED_UNKNOWN,
+    CleanupLedger,
+    Deferred,
+    capture_publication_stage,
+    discard_publication_stage,
 )
 
 # Public callables that install a policy for their call. A sentry fails on any public
@@ -173,11 +179,16 @@ __all__ = [
     "MEMORY_ERROR_MARKERS",
     "MEMORY_ERROR_PATTERNS",
     "MEMORY_TEXT",
+    "OBSERVED_PENDING",
+    "OBSERVED_REMOVED",
+    "OBSERVED_UNKNOWN",
     "RESERVED_MEMBER_NAMES",
     "STAGE_MARKER",
     "ClassifiedFailure",
+    "CleanupLedger",
     "CleanupReport",
     "CommitUncertain",
+    "Deferred",
     "DirHandle",
     "FileAccess",
     "FileAccessDenied",
@@ -204,13 +215,17 @@ __all__ = [
     "RootedFileAccess",
     "ScratchArena",
     "StageDir",
+    "allocate_protected_dir",
     "ambient_forbidden",
     "at_position",
     "bind_iterator",
     "capture",
+    "capture_publication_stage",
     "classified_failure",
     "config_relative",
+    "create_protected_dir",
     "current",
+    "discard_publication_stage",
     "encode_field_key",
     "engine_dir_handle",
     "engine_handle",
@@ -219,6 +234,7 @@ __all__ = [
     "handed_stage_dir",
     "installed",
     "is_ambient",
+    "is_conversion_memory_failure",
     "is_memory_failure",
     "is_valid_component",
     "keeps_class",
@@ -226,6 +242,7 @@ __all__ = [
     "open_ambient_tree",
     "open_protected_dir",
     "own_entry",
+    "passes_by_type",
     "position_key",
     "probe_claim",
     "protected_scratch_dir",
@@ -245,6 +262,5 @@ __all__ = [
     "shown",
     "stage_entries",
     "typed_memory_member",
-    "without_url_credentials",
     "write_private",
 ]

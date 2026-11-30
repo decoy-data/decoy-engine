@@ -547,7 +547,7 @@ wheels = [
 
 [[package]]
 name = "decoy-engine"
-version = "0.28.4"
+version = "0.28.5"
 source = { editable = "." }
 dependencies = [
     { name = "cryptography" },
@@ -644,7 +644,7 @@ requires-dist = [
     { name = "cryptography", specifier = ">=49" },
     { name = "decoy-engine", extras = ["cloud"], marker = "extra == 'gcs'" },
     { name = "dp-accounting", specifier = "==0.6.0" },
-    { name = "duckdb", specifier = ">=0.10.0" },
+    { name = "duckdb", specifier = ">=0.10.0,<2.0" },
     { name = "faker", specifier = "==40.23.0" },
     { name = "furo", marker = "extra == 'docs'", specifier = ">=2024.1" },
     { name = "google-cloud-storage", marker = "extra == 'cloud'", specifier = ">=2.0" },

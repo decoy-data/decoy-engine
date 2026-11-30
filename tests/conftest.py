@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._copy_on_write import copy_on_write  # noqa: F401 - registers the fixture
 from tests._dp_cert import is_certified_dp_env, should_skip_dp
 from tests._lenient_checks import LENIENT_CHECK_TARGETS, lifted_check
 
@@ -111,6 +112,17 @@ def _refuse_unstable_ids(items: list[pytest.Item]) -> None:
             "test ids must not contain a memory address; give these params an explicit id:\n"
             + "\n".join(bad)
         )
+
+
+@pytest.fixture(autouse=True)
+def _safe_text_strict():
+    """F31: a SafeText literal-check failure raises in tests; production withholds and logs."""
+    from decoy_engine import _safe_text
+
+    previous = _safe_text._set_strict(True)
+    _safe_text._warned.clear()
+    yield
+    _safe_text._set_strict(previous)
 
 
 @pytest.fixture(autouse=True)

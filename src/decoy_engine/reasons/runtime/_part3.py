@@ -14,6 +14,7 @@ __all__ = [
     "CATEGORICAL_WEIGHTS_NONPOSITIVE",
     "CATEGORICAL_WEIGHTS_SHAPE",
     "CATEGORICAL_WEIGHT_BELOW_RESOLUTION",
+    "CELL_UNREADABLE",
     "CHECKSUM_INVALID",
     "CODE_SET_GEN_REQUIRES_NAMESPACE",
     "COLUMN_SHAPE_REQUIRED",
@@ -95,9 +96,12 @@ __all__ = [
     "UNIFIED_SLICE_INVARIANT_VIOLATION",
     "UNKNOWN_TRANSFORM_OP",
     "VALIDATOR_COLUMN_MISSING",
+    "VALIDATOR_CONFIG_NOT_OWNED",
     "VALIDATOR_KEY_STATE_OVER_BUDGET",
+    "VALIDATOR_SESSION_UNAVAILABLE",
     "VALIDATOR_SOURCE_PAIRING_MISMATCH",
     "VALIDATOR_SPAN_REPEATED",
+    "VALIDATOR_TABLE_NOT_OBSERVED",
     "VAULT_COMMIT_FAILED",
     "VAULT_CRYPTO_NOT_INSTALLED",
     "VAULT_ENTRY_TOO_LARGE",
@@ -115,7 +119,7 @@ __all__ = [
     "WHEN_OUTSIDE_CLOSED_GRAMMAR",
     "WHEN_PREDICATE_NOT_NATIVE",
     "WHEN_PREDICATE_OUTSIDE_NATIVE_SUBSET",
-    "WHEN_PREDICATE_READS_MASKED_COLUMN",
+    "WHEN_SOURCE_SNAPSHOT_MISSING",
     "WINDOWED_DATE_POSITION_OUT_OF_DOMAIN",
     "WINDOWED_DATE_ROW_NUMBER_OUT_OF_RANGE",
 ]
@@ -244,6 +248,11 @@ WHEN_MASKED_REFERENCE_UNSUPPORTED = _d(
     since="1.34.0",
 )
 WHEN_OUTSIDE_CLOSED_GRAMMAR = _d("when_outside_closed_grammar", "When outside closed grammar.")
+WHEN_SOURCE_SNAPSHOT_MISSING = _d(
+    "when_source_snapshot_missing",
+    "A when: read needs a pre-mask snapshot that the route did not build.",
+    since=UNRELEASED,
+)
 
 _d = _catalog.runtime("SubsetInternalError")
 
@@ -376,7 +385,7 @@ _d = _catalog.runtime("decoy_engine.execution._strategies._faker_positional")
 COMPUTED_DRAW_POSITION_OUT_OF_DOMAIN = _d(
     "computed_draw_position_out_of_domain",
     "Computed draw position out of domain.",
-    since=UNRELEASED,
+    since="1.35.0",
 )
 FAKER_POSITION_OUT_OF_DOMAIN = _d("faker_position_out_of_domain", "Faker position out of domain.")
 
@@ -404,9 +413,6 @@ WHEN_PREDICATE_NOT_NATIVE = _d("when_predicate_not_native", "When predicate not 
 WHEN_PREDICATE_OUTSIDE_NATIVE_SUBSET = _d(
     "when_predicate_outside_native_subset", "When predicate outside native subset."
 )
-WHEN_PREDICATE_READS_MASKED_COLUMN = _d(
-    "when_predicate_reads_masked_column", "When predicate reads masked column."
-)
 
 _d = _catalog.runtime("decoy_engine.generation._window_admission")
 
@@ -432,7 +438,7 @@ SCRATCH_ROOT_UNUSABLE = _d(
     "The directory a temp variable names cannot hold scratch files.",
     outcome=Outcome.CONFIGURATION,
     retry=RetryClass.CONFIGURATION_REPAIR,
-    since=UNRELEASED,
+    since="1.35.0",
 )
 
 _d = _catalog.runtime("RecordError")
@@ -444,6 +450,11 @@ RECORD_KIND_RESERVED = _d("record_kind_reserved", "Record kind reserved.", since
 _d = _catalog.runtime("ScanSourceError")
 
 SCAN_SOURCE_FAILED = _d("scan_source_failed", "A table could not be scanned.", since="1.10.0")
+
+# A detector or post-scan check met bytes that are not UTF-8; the summary names no cell.
+_d = _catalog.runtime("UnreadableCellError")
+
+CELL_UNREADABLE = _d("cell_unreadable", "A cell could not be read as text.", since=UNRELEASED)
 
 # An explicit `post_scan.integrity: true` is never run unchecked: these refuse what it cannot judge.
 _d = _catalog.runtime("ExecutionError")
@@ -526,7 +537,7 @@ PARQUET_FIXED_LIST_NULL = _d(
     "Parquet cannot store a null fixed-size list cell.",
     phases=(Phase.MASK, Phase.FINALIZE, Phase.PUBLISH, Phase.UNKNOWN),
     retry=RetryClass.NEVER,
-    since=UNRELEASED,
+    since="1.35.0",
 )
 
 _d = _catalog.runtime("ValidatorStateError")
@@ -534,20 +545,35 @@ _d = _catalog.runtime("ValidatorStateError")
 VALIDATOR_KEY_STATE_OVER_BUDGET = _d(
     "validator_key_state_over_budget",
     "A keyed validator would hold more state than its validation budget allows.",
-    since=UNRELEASED,
+    since="1.35.0",
 )
 VALIDATOR_SOURCE_PAIRING_MISMATCH = _d(
     "validator_source_pairing_mismatch",
     "The source rows read for a leak check do not line up with the published rows.",
+    since="1.35.0",
+)
+VALIDATOR_TABLE_NOT_OBSERVED = _d(
+    "validator_table_not_observed",
+    "A table was marked complete or left to an owner, but no validator ever saw its rows.",
     since=UNRELEASED,
 )
 VALIDATOR_COLUMN_MISSING = _d(
     "validator_column_missing",
     "A validator needs a parent key or window column that the parent table does not have.",
+    since="1.35.0",
+)
+VALIDATOR_CONFIG_NOT_OWNED = _d(
+    "validator_config_not_owned",
+    "The validation session bound to a run does not hold the validators the run is configured with.",
+    since=UNRELEASED,
+)
+VALIDATOR_SESSION_UNAVAILABLE = _d(
+    "validator_session_unavailable",
+    "A table was left to an owner, but no open validation session exists to judge it.",
     since=UNRELEASED,
 )
 VALIDATOR_SPAN_REPEATED = _d(
     "validator_span_repeated",
     "A validator that can only read a table whole was given the table in several batches.",
-    since=UNRELEASED,
+    since="1.35.0",
 )

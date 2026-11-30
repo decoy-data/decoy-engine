@@ -7,11 +7,12 @@ without a version bump. Internal code may still raise generic ValueError / Runti
 
 from __future__ import annotations
 
-import types
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any
 
 from decoy_engine import reasons
+from decoy_engine._capacity.codes import _DISK as _DISK
+from decoy_engine._capacity.codes import CAPACITY_EXCLUSIONS, CAPACITY_REASON_CODES
 from decoy_engine._error_base import ConnectorErrorKind, DecoyError
 
 if TYPE_CHECKING:
@@ -389,8 +390,9 @@ class ValidatorStateError(DecoyError):
 
     Raised by the validation session when a keyed check would outgrow its key-state budget
     (``validator_key_state_over_budget``) or when the source rows of a paired check do not line
-    up with the published rows (``validator_source_pairing_mismatch``). The message names the
-    table and column only, never a cell value.
+    up with the published rows (``validator_source_pairing_mismatch``), and at ``close`` when a
+    table was completed or deferred but never fed (``validator_table_not_observed``). The message
+    names the table and column only, never a cell value.
     """
 
     def __init__(self, *, code: str, message: str = "") -> None:
@@ -504,69 +506,6 @@ class FixedWidthWriteError(DecoyError):
     with the caught caster exception never attached as `__cause__`/`__context__`
     (the file may carry PII). See docs/security/error-reporting-and-data-exposure.md.
     """
-
-
-# The refusals a capacity check reports as an INSUFFICIENT verdict. One list so a caller does not
-# keep its own copy that drifts when an engine route adds a refusal.
-CAPACITY_REASON_CODES: frozenset[str] = frozenset(
-    {
-        reasons.runtime.GENERATION_BUDGET_EXCEEDED,
-        reasons.runtime.NONFK_FULL_FRAME_CAPACITY_EXCEEDED,
-        reasons.runtime.OUT_OF_CORE_INSUFFICIENT_MEMORY,
-        reasons.runtime.OUT_OF_CORE_FANIN_EXCEEDS_BUDGET,
-        reasons.runtime.OUT_OF_CORE_FAKER_POOL_BUDGET_EXCEEDED,
-        reasons.runtime.OUT_OF_CORE_REORDER_BUDGET_TOO_SMALL,
-        reasons.runtime.POOL_EXCEEDS_CACHE_BUDGET,
-        reasons.decoy.ISOLATED_WORKER_OUT_OF_MEMORY,
-        reasons.decoy.PROCESS_OUT_OF_MEMORY,
-    }
-)
-
-# Every other registered code whose name says memory, budget, capacity or OOM, with the reason it
-# is not a capacity verdict. A test walks the registry so a new such code must land in one set.
-_ROUTING = (
-    "a routing refusal decided before any row is read; the fix is the job's shape, not memory"
-)
-_SETTING = "a rejected budget setting; the value is invalid, the machine is not too small"
-_NOT_MEMORY = "a different resource or limit; more memory does not clear it"
-_NOT_SET = "a required budget or location was not set; the machine is not too small"
-_MALFORMED = "a malformed budget declaration; the setting is wrong, not the machine"
-_SHADOW = "a shadow-run comparison finding, not a refusal that stops a job"
-_DISK = "disk or quota, not memory"
-_POOL_SHORT = "a uniqueness shortfall in the value pool, not memory"
-_UNKNOWN = "the check could not read its input; no capacity verdict was reached"
-_VALIDATOR_RUN = (
-    "a validator's own run-time state ceiling, raised by the validation run; "
-    "no capacity check produces it"
-)
-CAPACITY_EXCLUSIONS: Final[Mapping[str, str]] = types.MappingProxyType(
-    {
-        reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED: _ROUTING,
-        reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED_ESTIMATED: _ROUTING,
-        reasons.runtime.OUT_OF_CORE_BUDGET_INVALID: _SETTING,
-        reasons.runtime.OUT_OF_CORE_FAKER_POOL_BUDGET_INVALID: _SETTING,
-        reasons.runtime.OUT_OF_CORE_REORDER_DISK_BUDGET_INVALID: _SETTING,
-        reasons.runtime.OUT_OF_CORE_REORDER_UNBUDGETED: _NOT_SET,
-        reasons.runtime.OUT_OF_CORE_MEMORY_DETECTION_FAILED: _UNKNOWN,
-        reasons.runtime.CAPACITY_SOURCE_UNPROFILABLE: _UNKNOWN,
-        reasons.runtime.POOL_CAPACITY_UNVERIFIABLE_NO_PROFILE: _UNKNOWN,
-        reasons.plan.POOL_CAPACITY_PRE_FLIGHT_UNIQUE: _POOL_SHORT,
-        reasons.decoy.STORAGE_CAPACITY_EXHAUSTED: _DISK,
-        reasons.runtime.SPOOL_DISK_FULL: _DISK,
-        reasons.plan.DP_BUDGET_EXCEEDED: _NOT_MEMORY,
-        reasons.plan.DP_BUDGET_DECLARATION_MALFORMED: _MALFORMED,
-        reasons.quality.DP_BUDGET_INFEASIBLE: _NOT_MEMORY,
-        reasons.quality.DP_BUDGET_CATEGORICAL_PAIR_UNSCHEDULED: _NOT_MEMORY,
-        reasons.subset.SUBSET_BUDGET_EXCEEDED: _NOT_MEMORY,
-        reasons.runtime.OUT_OF_CORE_TEMP_DISK_EXCEEDED: _DISK,
-        reasons.runtime.OUT_OF_CORE_REORDER_DISK_BUDGET_TOO_SMALL: _DISK,
-        reasons.runtime.OUT_OF_CORE_PREDICTED_SPILL_BYTES_INVALID: _SETTING,
-        reasons.runtime.HOLD_BACK_SPILL_UNAVAILABLE: _NOT_SET,
-        reasons.verification.CANARY_RESOURCE_LIMIT: _NOT_MEMORY,
-        reasons.physical.RESOURCE_LIMIT_BREACH: _SHADOW,
-        reasons.runtime.VALIDATOR_KEY_STATE_OVER_BUDGET: _VALIDATOR_RUN,
-    }
-)
 
 
 __all__ = [

@@ -49,7 +49,6 @@ import pyarrow as pa
 
 from decoy_engine._arrow_types import TextWidthState
 from decoy_engine.declared_casting import _stream as _declared
-from decoy_engine.declared_casting._boundary import seal_evidence
 from decoy_engine.declared_casting._eligibility import declared_route_guard
 from decoy_engine.execution._adapter import ExecutionResult
 from decoy_engine.execution._errors import vault_requires_resident_output
@@ -59,7 +58,6 @@ from decoy_engine.execution._output_projection import (
 from decoy_engine.execution._publication_observer import observed_abort, observed_commit
 from decoy_engine.execution._transactional_sink import TransactionalSink
 from decoy_engine.execution.out_of_core import _join as _join_ooc
-from decoy_engine.execution.out_of_core import _validate_batch
 from decoy_engine.execution.out_of_core._budget import (
     check_temp_disk_budget,
     resolve_temp_disk_budget,
@@ -87,6 +85,7 @@ from decoy_engine.execution.out_of_core._stream_driver import stream_table
 from decoy_engine.execution.out_of_core._stream_driver_support import (  # noqa: F401 -- one resolver
     _code_set_records_and_evidence_for_table,
 )
+from decoy_engine.execution.pipeline._validation_point import judge_then_seal
 from decoy_engine.fileaccess import FileAccess, ScratchArena, entry_point
 from decoy_engine.progress import get_active_channel
 from decoy_engine.verification.postmask._route_guard import refuse_unchecked_route
@@ -213,9 +212,6 @@ def run_fk_out_of_core(
     )
     key_box, reorder_threshold_rows = pre.key_box, pre.reorder_threshold_rows
 
-    validators = _validate_batch.build_validator_collector(
-        config, plan, relationship_graph, sources
-    )
     committed = False
     # B4: the run-scoped faker pool lifecycle. Pools are Python/object memory
     # outside DuckDB's accounting, so bound them well inside the run budget and
@@ -319,7 +315,6 @@ def run_fk_out_of_core(
                 "hash_run": hash_run,
                 "vault_writer": vault_writer,
                 "vault_config": config,
-                "validators": validators,
                 "cast_run": cast_run,
                 "run_widths": run_widths,
             }
@@ -355,9 +350,9 @@ def run_fk_out_of_core(
             **({"code_set_corpora": list(code_set_corpora.values())} if code_set_corpora else {}),
             **hash_run.metrics(),
         }
-        # Before the publish: a failed validation commits nothing.
-        _validate_batch.finish_validation(validators, quality_metrics)
-        seal = {"quarantine_access": seal_evidence(cast_run, quality_metrics)}  # last, pre-publish
+        # Last before the publish: a failing check leaves no sealed artifact.
+        token = judge_then_seal(cast_run, quality_metrics, sink=sink, outputs=outputs)
+        seal = {"quarantine_access": token}
         if sink is not None:
             receipt = observed_commit(sink)
             committed = True

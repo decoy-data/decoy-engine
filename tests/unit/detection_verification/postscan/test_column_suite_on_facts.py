@@ -24,7 +24,7 @@ from decoy_engine.verification.postmask import (
 )
 from decoy_engine.verification.postmask import _column_facts as column_facts_module
 from decoy_engine.verification.postmask import runner as runner_module
-from decoy_engine.verification.postmask._column_facts import column_facts
+from decoy_engine.verification.postmask._column_facts import column_facts, standalone_writes
 from decoy_engine.verification.postmask.policy_validation import (
     check_policy_validation,
     policy_findings,
@@ -38,6 +38,12 @@ CANARY = "CANARY-7f3a"
 LIMIT = "256MB"
 EMAILS = [f"user{i}@realmail.com" for i in range(100)]
 FAKE = [f"fake{i}@masked.example" for i in range(100)]
+
+
+def _findings(facts, config, failed=None):
+    """`residual_pii_findings` with the writer query the frame path computes for these tables."""
+    schemas = {table: list(columns) for table, columns in facts.items()}
+    return residual_pii_findings(facts, config, failed, writes=standalone_writes(config, schemas))
 
 
 def _cfg(*columns: tuple[str, str]) -> dict[str, Any]:
@@ -133,7 +139,7 @@ FIXTURES = {
 def test_the_facts_checks_equal_the_resident_frame_checks(name: str, size: int, tmp_path: Path):
     src, out, config = FIXTURES[name]
     src_t, out_t, facts = _facts(src, out, size, tmp_path)
-    assert residual_pii_findings(facts, config) == check_residual_pii(
+    assert _findings(facts, config) == check_residual_pii(
         {"t": out}, config, source_frames={"t": src}
     )
     assert policy_findings(config, src_t, out_t, facts) == check_policy_validation(
@@ -156,7 +162,7 @@ def test_run_post_mask_reports_what_the_frame_checks_report(name: str):
 def test_a_table_without_a_source_gets_the_detector_findings_only(tmp_path: Path):
     _src, out, config = FIXTURES["unconfigured"]
     _s, _o, facts = _facts(None, out, 7, tmp_path)
-    (finding,) = residual_pii_findings(facts, config)
+    (finding,) = _findings(facts, config)
     assert finding.source_compared is False and finding.severity == "warning"
     assert (
         policy_findings(config, {}, {"t": from_table("t", pa.Table.from_pandas(out))}, facts) == []
@@ -169,7 +175,7 @@ def test_a_column_near_min_rate_escalates_as_on_the_resident_path(tmp_path: Path
     src_df, out_df = pd.DataFrame({"email": EMAILS}), pd.DataFrame({"email": out})
     config = _cfg(("email", "faker"))
     src_t, out_t, facts = _facts(src_df, out_df, 7, tmp_path)
-    (finding,) = residual_pii_findings(facts, config)
+    (finding,) = _findings(facts, config)
     assert finding.severity == "warning"
     assert finding.source_identity_rate == 0.06
     assert [finding] == check_residual_pii({"t": out_df}, config, source_frames={"t": src_df})
@@ -186,7 +192,7 @@ def test_an_integer_column_holding_a_null_is_read_as_whole_numbers(tmp_path: Pat
     config = _cfg(("zip", "faker"))
     src_t, out_t = from_table("t", src), from_table("t", out)
     facts = {"t": column_facts(src_t, out_t, ["zip"], scratch=tmp_path, memory_limit=LIMIT)}
-    moved = residual_pii_findings(facts, config)
+    moved = _findings(facts, config)
     old = check_residual_pii({"t": out.to_pandas()}, config, source_frames={"t": src.to_pandas()})
     assert [f.detector_id for f in moved] == ["us_zip"]
     assert old == []
@@ -216,7 +222,8 @@ def test_a_coded_error_in_the_facts_pass_propagates_as_the_same_object(
     def boom(*_args: Any, **_kwargs: Any) -> Any:
         raise error
 
-    monkeypatch.setattr(column_facts_module, "column_distinct", boom)
+    # A frame's distinct counts are read from its cells, before the batch pass.
+    monkeypatch.setattr(column_facts_module, "distinct_values", boom)
     src, out, config = FIXTURES["synthetic_faker"]
     with pytest.raises(FileAccessReadError) as info:
         run_post_mask({"t": src}, {"t": out}, config=config)
@@ -319,15 +326,15 @@ def test_an_unconfigured_list_or_map_column_leaves_the_other_columns_findings(ce
     assert ("ssn", "fail") in {(f["column"], f["severity"]) for f in report["residual_pii"]}
 
 
-def test_a_configured_list_column_gets_its_own_policy_error_only():
+def test_a_configured_list_column_is_compared_like_any_other():
+    """List cells compare as lists on both paths, so a hash that left them unchanged fails."""
     frame = pa.table(
         {"ssn": SSN, "cells": pa.array([[1, 2], [3]] * 15, pa.list_(pa.int64()))}
     ).to_pandas()
     config = _cfg(("ssn", "faker"), ("cells", "hash"))
     report = run_post_mask({"t": frame}, {"t": frame}, config=config)
     by_column = {f["column"]: f for f in report["policy_validation"]}
-    assert by_column["cells"]["severity"] == "error"
-    assert "ValueError" in by_column["cells"]["message"]
+    assert by_column["cells"]["severity"] == "fail"
     assert by_column["ssn"]["severity"] == "fail"
     assert ("ssn", "fail") in {(f["column"], f["severity"]) for f in report["residual_pii"]}
 
@@ -404,16 +411,37 @@ def test_a_failed_source_comparison_is_an_error_finding_not_a_quiet_downgrade(
     assert "RuntimeError" in finding["message"] and CANARY not in repr(report)
 
 
-def test_a_failed_distinct_count_keeps_the_valid_identity_rate(monkeypatch: pytest.MonkeyPatch):
+def _distinct_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     def boom(*_args: Any, **_kwargs: Any) -> Any:
         raise RuntimeError("distinct failed")
 
+    # Both readers: the batch pass counts with DuckDB, a resident frame from its cells.
     monkeypatch.setattr(column_facts_module, "column_distinct", boom)
+    monkeypatch.setattr(column_facts_module, "distinct_values", boom)
+
+
+def test_a_failed_distinct_count_that_decides_the_grade_is_an_error(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Full identity fails a varied source and is fine on a constant one, so an uncounted
+    source is neither: the check reports that it could not decide, and keeps the rate."""
+    _distinct_fails(monkeypatch)
     frame = pd.DataFrame({"email": EMAILS})
     report = run_post_mask({"t": frame}, {"t": frame}, config=_cfg(("email", "faker")))
     (finding,) = report["residual_pii"]
-    assert finding["severity"] == "fail" and finding["source_compared"] is True
-    assert finding["source_identity_rate"] == 1.0
+    assert finding["severity"] == "error" and finding["source_compared"] is True
+    assert finding["source_identity_rate"] == 1.0 and "RuntimeError" in finding["message"]
+
+
+def test_a_failed_distinct_count_that_cannot_change_the_grade_keeps_it(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    _distinct_fails(monkeypatch)
+    src = pd.DataFrame({"email": EMAILS})
+    out = pd.DataFrame({"email": FAKE})
+    report = run_post_mask({"t": src}, {"t": out}, config=_cfg(("email", "faker")))
+    (finding,) = report["residual_pii"]
+    assert finding["severity"] == "info" and finding["source_identity_rate"] == 0.0
 
 
 def test_a_column_converted_natively_on_one_side_only_still_compares_equal_values():
@@ -489,7 +517,8 @@ def test_run_post_mask_tables_refuses_a_zero_memory_limit(tmp_path: Path):
 def test_a_failed_output_count_does_not_make_a_constant_source_escalate(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    real = column_facts_module.column_distinct
+    # A resident frame counts source then output from its cells, one call per column.
+    real = column_facts_module.distinct_values
     calls = {"n": 0}
 
     def second_fails(*args: Any, **kwargs: Any) -> Any:
@@ -498,7 +527,7 @@ def test_a_failed_output_count_does_not_make_a_constant_source_escalate(
             raise RuntimeError("output count failed")
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(column_facts_module, "column_distinct", second_fails)
+    monkeypatch.setattr(column_facts_module, "distinct_values", second_fails)
     frame = pd.DataFrame({"email": [EMAILS[0]] * 40})
     report = run_post_mask({"t": frame}, {"t": frame}, config=_cfg(("email", "faker")))
     (finding,) = report["residual_pii"]
@@ -562,3 +591,216 @@ def test_an_object_column_with_nat_keeps_the_identity_rate_of_the_real_values():
     out = pd.DataFrame({"ssn": pd.Series(values, dtype=object)})
     report = _parity({"t": src}, {"t": out}, _cfg(("ssn", "faker")))
     assert report["residual_pii"][0]["source_identity_rate"] == 1.0
+
+
+def _short_source(table: pa.Table) -> TableBatches:
+    """Declares `table`'s rows but reads back only the first one (a source that may drop rows,
+    so the row-count check does not refuse it)."""
+    full = from_table("t", table)
+
+    def read(columns: Sequence[str], batch_rows: int) -> Iterator[pa.RecordBatch]:
+        for batch in full.read(columns, batch_rows):
+            yield batch.slice(0, 1)
+            return
+
+    return replace(full, read=read, drops_rows=True)
+
+
+def test_output_rows_past_a_short_source_are_still_inspected(tmp_path: Path):
+    # The second output date is year 10000, which pandas cannot hold: the check must fail closed
+    # on it even though the source stream ended after one row.
+    day = pa.array([19000, 2_932_897], pa.date32())
+    src = pa.table({"d": pa.array([19000, 19001], pa.date32())})
+    out = pa.table({"d": day})
+    report = run_post_mask_tables(
+        {"t": _short_source(src)},
+        {"t": from_table("t", out)},
+        config=_cfg(("d", "hash")),
+        keys=(),
+        scratch=tmp_path,
+        memory_limit=LIMIT,
+    )
+    assert report["error_count"] >= 1
+    assert any(f["column"] == "d" and f["severity"] == "error" for f in report["residual_pii"])
+
+
+def test_an_unreadable_output_date_before_the_source_ends_stays_reported(tmp_path: Path):
+    # The unreadable value comes first, then the source stream ends early. The length mismatch
+    # must not erase the inspection failure: both stay on the column's facts and the gate still
+    # raises its unconditional error.
+    from decoy_engine import reasons
+
+    src = pa.table({"d": pa.array([19000, 19001, 19002], pa.date32())})
+    out = pa.table({"d": pa.array([2_932_897, 19001, 19002], pa.date32())})
+    facts = column_facts(
+        _short_source(src),
+        from_table("t", out),
+        ["d"],
+        scratch=tmp_path,
+        memory_limit=LIMIT,
+    )["d"]
+    assert facts.identity_error == reasons.runtime.POSTMASK_SOURCE_LENGTH_MISMATCH
+    assert facts.distinct_error == reasons.runtime.POSTMASK_COLUMN_NOT_INSPECTABLE
+    report = run_post_mask_tables(
+        {"t": _short_source(src)},
+        {"t": from_table("t", out)},
+        config=_cfg(("d", "hash")),
+        keys=(),
+        scratch=tmp_path,
+        memory_limit=LIMIT,
+    )
+    assert any(
+        f["column"] == "d"
+        and f["severity"] == "error"
+        and reasons.runtime.POSTMASK_COLUMN_NOT_INSPECTABLE in f["message"]
+        for f in report["residual_pii"]
+    )
+
+
+def test_a_failed_distinct_count_does_not_hide_the_inspection_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    # All three failures land on one column: an unreadable output value, a source that ends
+    # early, and an uncoded error from the distinct count. The inspection code must win on the
+    # facts, so the gate still raises its unconditional error.
+    from decoy_engine import reasons
+    from decoy_engine.verification.postmask import _column_facts
+
+    monkeypatch.setattr(_column_facts, "_distinct_or_error", lambda *a, **k: (0, "RuntimeError"))
+    src = pa.table({"d": pa.array([19000, 19001, 19002], pa.date32())})
+    out = pa.table({"d": pa.array([2_932_897, 19001, 19002], pa.date32())})
+    facts = column_facts(
+        _short_source(src),
+        from_table("t", out),
+        ["d"],
+        scratch=tmp_path,
+        memory_limit=LIMIT,
+    )["d"]
+    assert facts.identity_error == reasons.runtime.POSTMASK_SOURCE_LENGTH_MISMATCH
+    assert facts.distinct_error == reasons.runtime.POSTMASK_COLUMN_NOT_INSPECTABLE
+    report = run_post_mask_tables(
+        {"t": _short_source(src)},
+        {"t": from_table("t", out)},
+        config=_cfg(("d", "hash")),
+        keys=(),
+        scratch=tmp_path,
+        memory_limit=LIMIT,
+    )
+    assert any(
+        f["column"] == "d"
+        and f["severity"] == "error"
+        and reasons.runtime.POSTMASK_COLUMN_NOT_INSPECTABLE in f["message"]
+        for f in report["residual_pii"]
+    )
+
+
+def test_a_source_that_reads_short_marks_identity_unavailable(tmp_path: Path):
+    src = pa.table({"e": ["a@x.com", "b@x.com"]})
+    out = pa.table({"e": ["a@x.com", "c@x.com"]})
+    facts = column_facts(
+        _short_source(src),
+        from_table("t", out),
+        ["e"],
+        scratch=tmp_path,
+        memory_limit=LIMIT,
+    )["e"]
+    assert facts.identity_error is not None
+    assert facts.comparable_rows == 0 and not facts.bytes_identical
+
+
+def test_a_short_source_fails_every_compared_column_with_its_own_code_and_inspects_the_rest(
+    tmp_path: Path,
+):
+    from decoy_engine import reasons
+
+    emails = [f"user{i}@realmail.com" for i in range(60)]
+    src = pa.table({"e": emails, "n": list(range(60))})
+    out = pa.table({"e": emails, "n": list(range(60))})
+    facts = column_facts(
+        _short_source(src),
+        from_table("t", out),
+        ["e", "n"],
+        scratch=tmp_path,
+        memory_limit=LIMIT,
+    )
+    for column in ("e", "n"):
+        assert facts[column].identity_error == reasons.runtime.POSTMASK_SOURCE_LENGTH_MISMATCH
+        assert facts[column].comparable_rows == 0 and not facts[column].bytes_identical
+    # The output rows past the end of the source stream still reach the detectors.
+    assert facts["e"].detectors
+
+
+def _stored_index_table(case: str) -> tuple[pa.Table, list[tuple[str, str]]]:
+    emails = [f"user{i}@realmail.com" for i in range(20)]
+    others = [f"person{i}@othermail.com" for i in range(20)]
+    if case == "named":
+        frame = pd.DataFrame({"email": emails, "n": range(20)}).set_index("email")
+        columns = [("email", "redact")]
+    elif case == "unnamed":
+        frame = pd.DataFrame({"n": range(20)}, index=pd.Index(emails))
+        columns = [("__index_level_0__", "redact")]
+    else:
+        # An index and a data column both called "email": Arrow keeps two distinct fields.
+        frame = pd.DataFrame({"email": emails}, index=pd.Index(others, name="email"))
+        columns = [("email", "redact"), ("__index_level_0__", "redact")]
+    return pa.Table.from_pandas(frame), columns
+
+
+@pytest.mark.parametrize("case", ["named", "unnamed", "collision"])
+def test_a_stored_index_gets_the_same_verdict_on_the_resident_and_batch_gates(
+    case: str, tmp_path: Path
+):
+    from decoy_engine.execution.pipeline.post_scan._suite import suite_frames
+
+    table, columns = _stored_index_table(case)
+    config = _cfg(*columns)
+    src_frames, out_frames = suite_frames({"t": table}, {"t": table}, ["t"])
+    # Every physical field is a plain column under its own name, so the resident gate sees the
+    # column set the batch gate reads.
+    assert list(out_frames["t"].columns) == table.schema.names
+    resident = run_post_mask(src_frames, out_frames, config=config)
+    batch = run_post_mask_tables(
+        {"t": from_table("t", table)},
+        {"t": from_table("t", table)},
+        config=config,
+        keys=(),
+        scratch=tmp_path,
+        memory_limit=LIMIT,
+    )
+    for report in (resident, batch):
+        report.pop("generated_at")
+    assert resident["fail_count"] == batch["fail_count"] >= len(columns)
+    assert resident["residual_pii"] == batch["residual_pii"]
+    failed = {f["column"] for f in batch["residual_pii"] if f["severity"] == "fail"}
+    assert failed == {c for c, _ in columns}
+
+
+@pytest.mark.parametrize("arrow_type", [pa.int64(), pa.uint64()])
+def test_big_nullable_integers_get_the_same_verdict_on_the_resident_and_batch_gates(
+    arrow_type: pa.DataType, tmp_path: Path
+):
+    from decoy_engine.execution.pipeline.post_scan._suite import suite_frames
+
+    big = 2**53
+    src = pa.table({"n": pa.array([big, big + 2, None], arrow_type)})
+    out = pa.table({"n": pa.array([big + 1, big + 2, None], arrow_type)})
+    config = _cfg(("n", "redact"))
+    src_frames, out_frames = suite_frames({"t": src}, {"t": out}, ["t"])
+    resident = run_post_mask(src_frames, out_frames, config=config)
+    batch = run_post_mask_tables(
+        {"t": from_table("t", src)},
+        {"t": from_table("t", out)},
+        config=config,
+        keys=(),
+        scratch=tmp_path,
+        memory_limit=LIMIT,
+    )
+    for report in (resident, batch):
+        report.pop("generated_at")
+    assert resident == batch
+    # Compared exactly, the columns differ in one row, so they are not byte-identical.
+    facts = column_facts(
+        from_table("t", src), from_table("t", out), ["n"], scratch=tmp_path, memory_limit=LIMIT
+    )["n"]
+    assert not facts.bytes_identical
+    assert (out_frames["t"]["n"].astype(object).dropna().tolist()) == [big + 1, big + 2]

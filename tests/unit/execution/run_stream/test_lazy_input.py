@@ -27,8 +27,8 @@ from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.execution import _pipeline_auto_chunk as ac
 from decoy_engine.execution import _transactional_sink
 from decoy_engine.execution._pandas_adapter import PandasExecutionAdapter
-from decoy_engine.execution.pipeline import _post_scan
-from decoy_engine.execution.pipeline._post_scan import PostScanGate
+from decoy_engine.execution.pipeline.post_scan import _gate as _post_scan
+from decoy_engine.execution.pipeline.post_scan._gate import PostScanGate
 from decoy_engine.profile._readers import LazySource
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.verification.postmask import PostScanBlockedError
@@ -149,10 +149,21 @@ def test_a_relationship_job_with_a_disqualifier_names_nothing(
     assert _names(cfg, candidates, tmp_path, **override) == frozenset()
 
 
-def test_validators_disqualify_a_relationship_job(tmp_path: Path) -> None:
+def test_validators_do_not_disqualify_a_relationship_job(tmp_path: Path) -> None:
+    cfg, candidates = _fk(tmp_path)
+    plain = _names(cfg, candidates, tmp_path)
+    cfg["validators"] = [{"type": "row_count", "table": "parent", "min": 1}]
+    assert plain
+    assert _names(cfg, candidates, tmp_path) == plain
+
+
+def test_validators_with_a_plain_callable_sink_disqualify_a_relationship_job(
+    tmp_path: Path,
+) -> None:
+    # A callable cannot take a written table back, so the run stays resident and reads whole.
     cfg, candidates = _fk(tmp_path)
     cfg["validators"] = [{"type": "row_count", "table": "parent", "min": 1}]
-    assert _names(cfg, candidates, tmp_path) == frozenset()
+    assert _names(cfg, candidates, tmp_path, sink=lambda _name, _table: None) == frozenset()
 
 
 def test_a_model_post_scan_ask_disqualifies_a_relationship_job(tmp_path: Path) -> None:
@@ -279,7 +290,6 @@ def test_the_pre_pass_copies_no_eligibility_rule() -> None:
     ):
         assert rule not in source, f"{rule} belongs to bounded_admission, not a copy here"
     for code in (
-        "VALIDATORS_PRESENT",
         "FIDELITY_REPORT",
         "GENERATE_PLUS_MASK",
         "CROSS_TABLE_CYCLE",
@@ -1147,6 +1157,7 @@ def _parity_case(tmp_path: Path, name: str) -> tuple[dict[str, Any], dict[str, A
         flags["post_validation"] = True
     elif name == "validators":
         cfg["validators"] = [{"type": "row_count", "table": "parent", "min": 1}]
+        flags["sink"] = lambda _name, _table: None
     elif name == "generate":
         cfg["tables"].append(
             {
@@ -1196,7 +1207,7 @@ def test_the_predicate_and_the_router_agree_on_bounded_admission(tmp_path: Path,
         "has_generate_table": "generate" in kinds.values(),
         "has_mask_table": True,
         "table_kinds": kinds,
-        "validators": cfg.get("validators") or [],
+        "sink": flags.get("sink"),
         "fidelity_report": flags["fidelity_report"],
         "post_validation": flags["post_validation"],
         "vault_writer": None,

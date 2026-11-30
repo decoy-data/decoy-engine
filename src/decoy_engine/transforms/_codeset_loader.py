@@ -14,39 +14,66 @@ its ``ModelPackManifest``-imitating shape).
 
 from __future__ import annotations
 
+import logging
+import re
 from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from decoy_engine import fileaccess, reasons
+from decoy_engine._config_text import (
+    Expected,
+    Problem,
+    Refusal,
+    config_position,
+    config_refusal,
+    read_config,
+)
+from decoy_engine._error_base import raise_bare
 from decoy_engine.fileaccess import FileAccess, FileAccessDenied, FileHandle, FileRequest, FileRole
 from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
-from decoy_engine.plan._errors import PlanCompileError
-from decoy_engine.transforms._codeset._checks import (
+from decoy_engine.plan import PlanCompileError, refusal_error
+from decoy_engine.transforms._codeset_index import SelectionIndexes, build_selection_indexes
+from decoy_engine.transforms._codeset_provenance import CODESET_REGISTRY, CodeSetProvenance
+from decoy_engine.transforms.corpus._checks import (
     _check_corpus_schema,
-    _check_source_version_pin,
-    _unknown_shipped_corpus,
     _validate_provenance,
-    _where,
-    corpus_stat_error,
     provenance_summary,
 )
-from decoy_engine.transforms._codeset_index import SelectionIndexes, build_selection_indexes
-from decoy_engine.transforms._codeset_provenance import (
-    SHIPPED_CORPUS_NAMES as _SHIPPED_CORPORA,
-)
-from decoy_engine.transforms._codeset_provenance import CodeSetProvenance
+
+_LOG = logging.getLogger(__name__)
 
 # Shipped corpora live in this directory.
 _CODESETS_DIR = Path(__file__).parent.parent / "codesets"
 
 # Recognised shipped corpus names, derived from the single-source-of-truth
 # registry (HC-1 slice 1 item 5; transforms/_codeset_provenance.py).
+_SHIPPED_CORPORA = frozenset(CODESET_REGISTRY)
+# The names a refusal lists: engine-owned and constant, so they are safe text.
+SHIPPED_CORPUS_NAMES: tuple[str, ...] = tuple(sorted(_SHIPPED_CORPORA))
 
 # A shipped name resolves ONLY through this table, to a constant path: membership is checked
 # before any file-system call, so a name like "../x" or an absolute stem never reaches one.
 _SHIPPED_PATHS: dict[str, Path] = {n: _CODESETS_DIR / f"{n}.parquet" for n in _SHIPPED_CORPORA}
+
+
+def _read_error(refusal: Refusal) -> PlanCompileError:
+    return refusal_error(reasons.plan.CODE_SET_CORPUS_READ_ERROR, refusal)
+
+
+def _unknown_shipped_corpus() -> PlanCompileError:
+    """The one refusal for a name that is not a registry key; it echoes neither the name nor a
+    path."""
+    return refusal_error(
+        reasons.plan.CODE_SET_CORPUS_NOT_FOUND,
+        config_refusal(
+            config_position("provider_config", "code_set"),
+            Problem.NOT_FOUND,
+            expected=Expected.SHIPPED_NAME,
+            choices=SHIPPED_CORPUS_NAMES,
+        ),
+    )
 
 
 @dataclass(frozen=True)
@@ -115,11 +142,23 @@ _customer_cache: OrderedDict[tuple[str, int, int, int], _CorpusRecord] = Ordered
 
 
 def _open_customer(path: Path) -> FileHandle:
-    """The policy's handle for a customer corpus; the config position is named, never the path."""
-    return fileaccess.current().open_read(
-        FileRequest(
-            FileRole.CORPUS, "read", str(path), fileaccess.position_key("code_set.corpus_source")
-        )
+    """The policy's handle for a customer corpus; the config position is named, never the path.
+
+    The open runs inside `read_config`: an OS failure here (an unreadable parent directory) carries
+    the full locator in its text, and a URL-shaped locator can hold a credential.
+    """
+    return read_config(
+        lambda: fileaccess.current().open_read(
+            FileRequest(
+                FileRole.CORPUS,
+                "read",
+                str(path),
+                fileaccess.position_key("code_set.corpus_source"),
+            )
+        ),
+        config_position("provider_config", "corpus_source"),
+        _read_error,
+        passes=(FileAccessDenied, PlanCompileError),
     )
 
 
@@ -194,34 +233,49 @@ def _resolve_read_path(name: str, path: Path | None) -> Path:
             raise _unknown_shipped_corpus()
         shipped = _SHIPPED_PATHS[name]
         if not shipped.exists():
-            raise PlanCompileError(
-                code=reasons.plan.CODE_SET_CORPUS_NOT_FOUND,
-                path="provider_config.code_set",
-                message=(
-                    "a registered shipped corpus file is missing from this installation. "
-                    f"Available: {sorted(_SHIPPED_CORPORA)}."
-                ),
+            raise_bare(
+                refusal_error(
+                    reasons.plan.CODE_SET_CORPUS_NOT_FOUND,
+                    config_refusal(
+                        config_position("provider_config", "code_set"),
+                        Problem.NOT_FOUND,
+                        choices=SHIPPED_CORPUS_NAMES,
+                        hint="A registered shipped corpus file is missing from this installation",
+                    ),
+                )
             )
         return shipped
 
+    def _probe() -> bool:
+        handle = _open_customer(path)
+        try:
+            handle.stat()
+        except (FileNotFoundError, NotADirectoryError):
+            return True
+        finally:
+            handle.close()
+        return False
+
+    # The stat fails with the locator in its text when a parent directory is unreadable, so the
+    # probe is a protected read like every other corpus read.
+    absent = read_config(
+        _probe,
+        config_position("provider_config", "corpus_source"),
+        _read_error,
+        passes=(FileAccessDenied, PlanCompileError),
+    )
+    if absent:
+        raise_bare(
+            refusal_error(
+                reasons.plan.CODE_SET_CORPUS_PATH_NOT_FOUND,
+                config_refusal(
+                    config_position("provider_config", "corpus_source"),
+                    Problem.NOT_FOUND,
+                    expected=Expected.FILE,
+                ),
+            )
+        )
     return path
-
-
-def _check_exists(path: Path, shown: str) -> None:
-    """The existence check for a customer corpus, before any cache lookup. Its stat failure goes
-    through the same classifier as the cache-key stat, raised after the handle closes."""
-    handle = _open_customer(path)
-    err: PlanCompileError | None = None
-    try:
-        handle.stat()
-    except OSError as exc:
-        if fileaccess.keeps_class(exc):
-            raise
-        err = corpus_stat_error(exc, shown)
-    finally:
-        handle.close()
-    if err is not None:
-        raise err
 
 
 def _get_corpus_record(
@@ -230,7 +284,6 @@ def _get_corpus_record(
     *,
     is_shipped: bool,
     expected_source_version: str | None = None,
-    locator: str | None = None,
 ) -> _CorpusRecord:
     """Return the cached (or freshly-read) ``_CorpusRecord`` for this corpus.
 
@@ -250,12 +303,7 @@ def _get_corpus_record(
     different expectations (or none) must each be checked independently
     rather than only at the point the record is first read from disk.
     """
-    # The outward label is built once, from the locator exactly as configured: a `Path` has
-    # already collapsed a doubled separator and would hide a prefixed URL from the redactor.
     resolved = _resolve_read_path(name, path)
-    shown = _where(locator if locator is not None else resolved)  # a shipped load has no `path`
-    if path is not None:
-        _check_exists(resolved, shown)
     if is_shipped:
         # A registry-resolved corpus keys on its name (no file-system call); an explicit path
         # (an internal caller's override) keeps the resolved-path key.
@@ -264,26 +312,44 @@ def _get_corpus_record(
         if cached is not None:
             record = cached
         else:
-            record = _read_corpus_record(name, resolved, is_shipped=True, shown=shown)
+            record = _read_corpus_record(name, resolved, is_shipped=True)
             _shipped_cache[resolved_str] = record
-        _check_source_version_pin(name, shown, record, expected_source_version)
+        _check_source_version_pin(name, resolved, record, expected_source_version)
         return record
 
-    # A customer corpus can be missing or unreadable: translate the stat's OSError to the typed
-    # PlanCompileError (one classifier, `corpus_stat_error`). The handle is opened first so the
-    # policy decides before any cache lookup (a cached record is never served to a refused
-    # request).
+    # A customer corpus can disappear or become unreadable between
+    # `_resolve_read_path`'s existence check and this stat (TOCTOU). Translate
+    # the bare OSError to the loader's typed error contract (load_corpus
+    # documents PlanCompileError for missing/unreadable corpora) instead of
+    # leaking FileNotFoundError/PermissionError. The handle is opened first so the
+    # policy decides before any cache lookup: a cached record is never served to a
+    # request the policy refuses.
     handle = _open_customer(resolved)
     try:
-        err: PlanCompileError | None = None
+        gone = False
+        stat = None
         try:
-            stat = handle.stat()
-        except OSError as exc:
-            if fileaccess.keeps_class(exc):
-                raise
-            err = corpus_stat_error(exc, shown)
-        if err is not None:  # raised after the handler closes: no `__context__`
-            raise err
+            stat = read_config(
+                handle.stat,
+                config_position("provider_config", "corpus_source"),
+                _read_error,
+                passes=(FileNotFoundError,),
+            )
+        except FileNotFoundError:
+            gone = True
+        if gone:
+            raise_bare(
+                refusal_error(
+                    reasons.plan.CODE_SET_CORPUS_PATH_NOT_FOUND,
+                    config_refusal(
+                        config_position("provider_config", "corpus_source"),
+                        Problem.NOT_FOUND,
+                        expected=Expected.FILE,
+                        hint="The corpus became unavailable after the existence check",
+                    ),
+                )
+            )
+        assert stat is not None  # noqa: S101 - read_config returned a value, or raised
         # Best-effort file identity, not a content hash (see the module-level
         # comment on `_customer_cache` for why ctime is included and a hash is
         # not).
@@ -293,25 +359,57 @@ def _get_corpus_record(
             _customer_cache.move_to_end(cache_key)  # LRU: mark as most recently used.
             record = cached
         else:
-            record = _read_corpus_record(
-                name, resolved, is_shipped=False, handle=handle, shown=shown
-            )
+            record = _read_corpus_record(name, resolved, is_shipped=False, handle=handle)
             _customer_cache[cache_key] = record
             if len(_customer_cache) > _CUSTOMER_CACHE_MAX_ENTRIES:
                 _customer_cache.popitem(last=False)  # evict the least-recently-used entry.
     finally:
         handle.close()
-    _check_source_version_pin(name, shown, record, expected_source_version)
+    _check_source_version_pin(name, resolved, record, expected_source_version)
     return record
 
 
-def _read_corpus_record(
+def _check_source_version_pin(
     name: str,
-    path: Path,
-    *,
-    is_shipped: bool,
-    handle: FileHandle | None = None,
-    shown: str | None = None,
+    path: Path | None,
+    record: _CorpusRecord,
+    expected_source_version: str | None,
+) -> None:
+    """Fail closed when a config-pinned corpus release does not match (HC-2 D2a).
+
+    ``corpus_source_version`` (``CodeSetConfig``) is the plan author's
+    declared expectation of the corpus's SOURCE release id (e.g. "FY2024"),
+    independently verified here against the release actually embedded in the
+    loaded file's provenance (``CodeSetProvenance.source_version``). This is
+    distinct from ``corpus_version`` / ``CORPUS_METADATA_VERSION``, which is
+    the metadata FORMAT, not the source's release. Runs for BOTH shipped and
+    customer corpora: a shipped corpus update and a customer swapping in a
+    different release must fail exactly the same way. Unset (None) is a
+    no-op -- today's unpinned behavior is unchanged.
+    """
+    if expected_source_version is None:
+        return
+    actual = record.provenance.source_version if record.provenance else ""
+    if actual != expected_source_version:
+        raise_bare(
+            refusal_error(
+                reasons.plan.CODE_SET_CORPUS_VERSION_MISMATCH,
+                config_refusal(
+                    config_position("provider_config", "corpus_source_version"),
+                    Problem.MISMATCH,
+                    hint=(
+                        "The corpus at this name or path has changed since the plan was "
+                        "authored, or never carried the pinned release. Update "
+                        "corpus_source_version to match the corpus you intend to use, or "
+                        "remove the pin to accept whatever is loaded"
+                    ),
+                ),
+            )
+        )
+
+
+def _read_corpus_record(
+    name: str, path: Path, *, is_shipped: bool, handle: FileHandle | None = None
 ) -> _CorpusRecord:
     """Internal: read, validate, and index a corpus from disk (uncached).
 
@@ -320,52 +418,47 @@ def _read_corpus_record(
     corpus is package data the engine owns; any other path is read through the
     handle the caller's policy issued.
     """
-    if shown is None:
-        shown = _where(path)
     if handle is None:
         handle = fileaccess.engine_handle(path) if is_shipped else _open_customer(path)
         owned = True
     else:
         owned = False
+
+    def _load() -> _CorpusRecord:
+        # Read, check the schema, then convert: a corpus that fails the schema check is refused
+        # on its own fault before any unrelated cell is converted. Reading and every
+        # materialization run inside `read_config`, so a library failure is a value-free refusal.
+        tbl = arrow_adapter.read_table(handle)
+        _check_corpus_schema(tbl)
+
+        # Build row dicts and sort by code for stable HMAC-keyed access.
+        columns = tbl.schema.names
+        rows: list[dict[str, Any]] = []
+        for i in range(tbl.num_rows):
+            row = {col: tbl.column(col)[i].as_py() for col in columns}
+            rows.append(row)
+
+        rows.sort(key=lambda r: str(r["code"]))
+
+        # HC-1 slice 1/2: memoized selection indices, built once instead of
+        # re-derived / re-filtered per masked VALUE by code_set.py's selection.
+        selection = build_selection_indexes(rows)
+
+        provenance = CodeSetProvenance.from_parquet_metadata(tbl)
+        _validate_provenance(name, provenance, is_shipped=is_shipped)
+
+        return _CorpusRecord(rows=rows, provenance=provenance, selection=selection)
+
     try:
-        read_failure = ""
-        try:
-            tbl = arrow_adapter.read_table(handle)
-        except FileAccessDenied:
-            raise
-        except Exception as exc:
-            if fileaccess.keeps_class(exc):
-                raise
-            read_failure = type(exc).__name__
-        if read_failure:
-            raise PlanCompileError(
-                code=reasons.plan.CODE_SET_CORPUS_READ_ERROR,
-                path="provider_config.corpus_source",
-                message=f"failed to read corpus Parquet at {shown} ({read_failure}).",
-            )
+        return read_config(
+            _load,
+            config_position("provider_config", "corpus_source"),
+            _read_error,
+            passes=(FileAccessDenied, PlanCompileError),
+        )
     finally:
         if owned:
             handle.close()
-
-    _check_corpus_schema(tbl, shown)
-
-    # Build row dicts and sort by code for stable HMAC-keyed access.
-    columns = tbl.schema.names
-    rows: list[dict[str, Any]] = []
-    for i in range(tbl.num_rows):
-        row = {col: tbl.column(col)[i].as_py() for col in columns}
-        rows.append(row)
-
-    rows.sort(key=lambda r: str(r["code"]))
-
-    # HC-1 slice 1/2: memoized selection indices, built once instead of
-    # re-derived / re-filtered per masked VALUE by code_set.py's selection.
-    selection = build_selection_indexes(rows)
-
-    provenance = CodeSetProvenance.from_parquet_metadata(tbl)
-    _validate_provenance(name, shown, provenance, is_shipped=is_shipped)
-
-    return _CorpusRecord(rows=rows, provenance=provenance, selection=selection)
 
 
 # ── Standalone verification primitive (HC-2 item 1) ──────────────────────────
@@ -377,7 +470,8 @@ class CorpusVerifyReport:
 
     Attributes:
         ok: True when the corpus passed every check.
-        path: The verified file's path, as given (for display; not resolved).
+        path: The verified file's path for display, not resolved: as given with any credential
+            removed, or the config position under a strict policy.
         row_count: Row count on success. Always 0 on failure (``ok=False``):
             validation raises at the first failed check, before a row count is
             returned, so a partially-read corpus reports 0 rather than a
@@ -397,39 +491,72 @@ class CorpusVerifyReport:
     problems: tuple[str, ...] = ()
 
 
+_USERINFO = re.compile(r"[^/\\@]+@")
+
+
+def _display_path(path: Path) -> str:
+    """The path a report may show: the ambient CLI path with any credential removed, or, under a
+    strict policy, the config position (a locator never crosses).
+
+    A URL-shaped locator can hold `user:secret@host` or a `?token=...` query; an ordinary
+    directory and file name stay as given.
+    """
+    shown = fileaccess.shown(str(path), "code_set.corpus_source")
+    if not fileaccess.is_ambient():
+        return shown
+    base, *tail = re.split(r"[?#]", shown, maxsplit=1)
+    return _USERINFO.sub("<redacted>@", base) + ("?<redacted>" if tail else "")
+
+
 @fileaccess.entry_point
-def verify_corpus(path: Path | str, *, file_access: FileAccess | None = None) -> CorpusVerifyReport:
+def verify_corpus(path: Path, *, file_access: FileAccess | None = None) -> CorpusVerifyReport:
     """Validate a corpus Parquet file without running a masking job.
 
-    Runs the same schema check and provenance validation as the load path (the single
-    validation source for the CLI ``codesets verify``/``add`` and the platform upload check),
-    treating the file as a CUSTOMER corpus (``is_shipped=False``). Unlike
-    :func:`_read_corpus_record` this NEVER raises :class:`PlanCompileError`: every coded
-    failure becomes a ``problems`` entry. It does not use the module cache.
+    Runs the EXACT same schema check (:func:`_check_corpus_schema`) and
+    provenance validation (:func:`_validate_provenance`) the load path runs
+    in :func:`_read_corpus_record` -- the single validation source of truth
+    the CLI ``codesets verify``/``add`` and the platform upload check call
+    (both live in sibling repos; this is the primitive they call into).
+    Treats the file as a CUSTOMER corpus (``is_shipped=False``): a file under
+    review for upload has no registered shipped name to identity-check
+    against, and the shipped-only strictness (identity match, ``is_seed``,
+    metadata format version) does not apply to it.
+
+    Unlike :func:`_read_corpus_record`, this NEVER raises
+    :class:`PlanCompileError` -- that is the point of a standalone,
+    non-job-fatal check: every coded failure is caught and translated into
+    ``problems`` instead of propagating. Does not use the module cache (a
+    corpus under review is not yet a job's corpus).
 
     Args:
-        path: Path to the corpus Parquet file. A ``str`` is coerced.
+        path: Path to the corpus Parquet file to verify. A ``str`` is accepted
+            and coerced (the "never raises" contract must hold for a path-like
+            string too, not only a ``Path``).
 
     Returns:
-        A :class:`CorpusVerifyReport`; ``ok=False`` on any failure, with ``problems`` naming
-        what failed.
+        A :class:`CorpusVerifyReport`. ``ok=False`` on any failure (unreadable
+        file, missing/empty/duplicate/null code column, incomplete
+        provenance, ...); ``problems`` names exactly what failed.
     """
-    shown = _where(path)  # built from the locator as given, before any `Path` conversion
-    name = "corpus"  # never the file stem: it is user text and would reach `problems`
+    path = Path(path)
+    name = path.stem
     try:
-        record = _read_corpus_record(name, Path(path), is_shipped=False, shown=shown)
-    except PlanCompileError as failed:
+        record = _read_corpus_record(name, path, is_shipped=False)
+    except PlanCompileError as exc:
         return CorpusVerifyReport(
             ok=False,
-            path=shown,
+            path=_display_path(path),
             row_count=0,
             provenance=None,
-            problems=(f"{failed.code}: {failed.message}",),
+            problems=(f"{exc.code}: {exc.message}",),
         )
+
+    prov = record.provenance
+    summary = provenance_summary(prov)
     return CorpusVerifyReport(
         ok=True,
-        path=shown,
+        path=_display_path(path),
         row_count=len(record.rows),
-        provenance=provenance_summary(record.provenance),
+        provenance=summary,
         problems=(),
     )

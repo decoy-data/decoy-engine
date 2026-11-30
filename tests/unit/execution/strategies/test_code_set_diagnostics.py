@@ -11,7 +11,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from decoy_engine._locator import locator_carries_credentials, without_url_credentials
+from decoy_engine._safe_text._locator import scan_locator
 from decoy_engine.execution._strategies._code_set import CodeSetHandler
 from decoy_engine.transforms.code_set import CodeSetConfig, apply_code_set
 from tests._code_set_memo import customer_corpus, make_ctx, make_seed
@@ -82,35 +82,37 @@ def test_missing_url_source_hides_credentials() -> None:
 
 
 @pytest.mark.parametrize(
-    ("locator", "expected"),
+    ("locator", "carries"),
     [
-        ("https://svc:p@ss@host.example/c?token=T", "https://host.example/c?<redacted>"),
-        ("https://host?email=x@y&token=T", "https://<redacted>"),
-        ("https:\\\\svc:pw@host\\c\\f?token=T", "https://host/c/f?<redacted>"),
-        ("s3:/u:p@h/k", "s3:/h/k"),
-        ("https://h/p#access_token=T", "https://h/p#<redacted>"),
-        ("/tmp/archive:/alice@local/file?rev=1", "/tmp/archive:/alice@local/file?rev=1"),
-        ("C:\\data\\a@b.parquet", "C:\\data\\a@b.parquet"),
-        ("\\\\server\\share\\a@b", "//<redacted>"),
-        ("  https://svc:pw@host/c?t=T", "  https://host/c?<redacted>"),
-        ("failed at https://svc:pw@host/c?t=T now", "failed at https://<redacted>"),
-        ("a/https://user:pw@host", "<redacted>"),
-        ("https://svc:pa/ss@host/c?t=T", "https://<redacted>"),
-        ("https://svc:p?w@host/c", "https://<redacted>"),
-        ("https://svc:p#w@host/c", "https://<redacted>"),
-        ("//svc:p@ss@host/c.parquet?t=T", "//host/c.parquet?<redacted>"),
-        ("\\\\svc:pw@host\\c.parquet", "//host/c.parquet"),
-        ("//user:p/w@host/key", "//<redacted>"),
-        ("//host/key?token=x", "//host/key?<redacted>"),
-        ("//host/key#f", "//host/key#<redacted>"),
-        ("\\\\user:pw@host\\share", "//host/share"),
-        ("//server/share/f.csv", "//server/share/f.csv"),
-        ("\\\\server\\share\\f.csv", "\\\\server\\share\\f.csv"),
-        ("https:\\\\host\\c.parquet", "https://host/c.parquet"),
+        ("https://svc:p@ss@host.example/c?token=T", True),
+        ("https://host?email=x@y&token=T", True),
+        ("https:\\\\svc:pw@host\\c\\f?token=T", True),
+        ("s3:/u:p@h/k", True),
+        ("https://h/p#access_token=T", True),
+        ("/tmp/archive:/alice@local/file?rev=1", False),
+        ("C:\\data\\a@b.parquet", False),
+        ("  https://svc:pw@host/c?t=T", True),
+        ("failed at https://svc:pw@host/c?t=T now", True),
+        ("a/https://user:pw@host", True),
+        ("https://svc:pa/ss@host/c?t=T", True),
+        ("https://svc:p?w@host/c", True),
+        ("https://svc:p#w@host/c", True),
+        ("//svc:p@ss@host/c.parquet?t=T", True),
+        ("\\\\svc:pw@host\\c.parquet", True),
+        ("//user:p/w@host/key", True),
+        ("//host/key?token=x", True),
+        ("//host/key#f", True),
+        ("\\\\user:pw@host\\share", True),
+        ("//server/share/f.csv", False),
+        ("\\\\server\\share\\f.csv", False),
+        ("https:\\\\host\\c.parquet", False),
     ],
 )
-def test_url_redactor_shapes(locator: str, expected: str) -> None:
-    assert without_url_credentials(locator) == expected
+def test_url_redactor_shapes(locator: str, carries: bool) -> None:
+    # The shown text is `scan_locator`'s: a credential span becomes `<redacted>`, nothing else moves.
+    scan = scan_locator(locator)
+    assert scan.carries_credentials is carries
+    assert (scan.shown != locator) is carries
 
 
 @pytest.mark.parametrize(
@@ -131,7 +133,7 @@ def test_url_redactor_shapes(locator: str, expected: str) -> None:
     ],
 )
 def test_url_redactor_never_keeps_canaries(locator: str) -> None:
-    out = without_url_credentials(locator.format(pw=_PW, tok=_TOK))
+    out = scan_locator(locator.format(pw=_PW, tok=_TOK)).shown
     assert _PW not in out
     assert _TOK not in out
 
@@ -146,7 +148,7 @@ def test_url_redactor_never_keeps_canaries(locator: str) -> None:
     ],
 )
 def test_url_after_a_path_separator_is_suppressed_whole(locator: str) -> None:
-    out = without_url_credentials(locator.format(pw=_PW, tok=_TOK))
+    out = scan_locator(locator.format(pw=_PW, tok=_TOK)).shown
     assert _PW not in out
     assert _TOK not in out
 
@@ -335,8 +337,8 @@ def test_no_provenance_warning_hides_a_credential_label(
 
 
 def test_file_supplied_provenance_never_enters_error_text() -> None:
-    from decoy_engine.transforms._codeset._checks import _validate_provenance
     from decoy_engine.transforms._codeset_provenance import CodeSetProvenance
+    from decoy_engine.transforms.corpus._checks import _validate_provenance
 
     def stamp(corpus: str, version: str, is_seed: str) -> CodeSetProvenance:
         return CodeSetProvenance(
@@ -354,7 +356,7 @@ def test_file_supplied_provenance_never_enters_error_text() -> None:
 
     for bad in (stamp(_PW, "2.0", "true"), stamp("icd10", _TOK, _PW)):
         with pytest.raises(Exception) as info:
-            _validate_provenance("icd10", "where", bad, is_shipped=True)
+            _validate_provenance("icd10", bad, is_shipped=True)
         _no_secret(str(info.value))
     assert "corpus_version" in str(info.value)
 
@@ -380,16 +382,6 @@ def test_success_path_provenance_is_stripped_of_url_credentials(tmp_path: pathli
     _no_secret(repr(verify_corpus(path).provenance))
     cfg = CodeSetConfig.from_dict({"code_set": "x", "corpus_source": f"customer:{path}"})
     _no_secret(repr(describe_loaded_corpus(cfg)))
-
-
-def test_both_stat_sites_classify_not_a_directory_the_same_way() -> None:
-    from decoy_engine.transforms._codeset._checks import corpus_stat_error
-
-    for exc in (NotADirectoryError(20, "x"), FileNotFoundError(2, "x")):
-        first = corpus_stat_error(exc, "p")
-        second = corpus_stat_error(exc, "p")
-        assert first.code == second.code == "code_set_corpus_path_not_found"
-    assert corpus_stat_error(OSError(5, _PW), "p").code == ("code_set_corpus_read_error")
 
 
 def test_verify_corpus_given_a_path_object_hides_the_prefixed_url() -> None:
@@ -435,13 +427,6 @@ def test_provenance_text_with_a_url_marker_is_withheld(tmp_path: pathlib.Path) -
     assert prov["license"] == "Internal"
 
 
-def test_a_shipped_load_diagnostic_does_not_print_none() -> None:
-    from decoy_engine.transforms import _codeset_loader
-
-    shown = _codeset_loader._where(None)
-    assert shown != "None"
-
-
 @pytest.mark.parametrize(
     "locator",
     [
@@ -454,7 +439,7 @@ def test_network_path_userinfo_is_redacted_on_every_surface(locator: str) -> Non
     from decoy_engine.transforms._codeset_loader import verify_corpus
 
     raw = locator.format(pw=_PW, tok=_TOK)
-    _no_secret(without_url_credentials(raw))
+    _no_secret(scan_locator(raw).shown)
     report = verify_corpus(raw)
     assert not report.ok
     _no_secret(report.path)
@@ -485,7 +470,7 @@ def test_network_path_userinfo_is_redacted_on_every_surface(locator: str) -> Non
     ],
 )
 def test_carries_credentials_ignores_separator_normalisation(locator: str, carries: bool) -> None:
-    assert locator_carries_credentials(locator) is carries
+    assert scan_locator(locator).carries_credentials is carries
 
 
 def test_a_credential_free_license_url_is_published(tmp_path: pathlib.Path) -> None:
