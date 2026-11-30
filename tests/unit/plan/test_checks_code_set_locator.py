@@ -162,14 +162,25 @@ def _name_config(name: str) -> dict[str, Any]:
 
 @pytest.mark.parametrize(
     "name",
-    ["icd10", "icd10pcs", "hcpcs", "ndc", "mcc", "apr_drg", "my-corpus.v2", "customer:custom"],
+    [
+        "icd10",
+        "icd10pcs",
+        "hcpcs",
+        "ndc",
+        "mcc",
+        "apr_drg",
+        "my-corpus.v2",
+        "customer:custom",
+        "ICD:10",
+        "ICD-10 CM",
+    ],
 )
 def test_a_plain_corpus_name_passes(name: str) -> None:
     check_code_set_corpus_locators(_name_config(name))
 
 
 @pytest.mark.parametrize(
-    "name", [f"codes@{_TOK}", f"codes#{_TOK}", f"codes?token={_TOK}", "a b", "a/b", "caf\u00e9"]
+    "name", [f"codes@{_TOK}", f"codes#{_TOK}", f"codes?token={_TOK}", "a/b", "caf\u00e9"]
 )
 def test_a_name_outside_the_allowlist_is_refused_value_free(name: str) -> None:
     with pytest.raises(PlanCompileError) as info:
@@ -182,3 +193,30 @@ def test_a_name_outside_the_allowlist_is_refused_value_free(name: str) -> None:
 def test_a_documented_path_form_still_passes_in_corpus_source() -> None:
     check_code_set_corpus_locators(_config("customer:/data/corpora/c.parquet"))
     check_code_set_corpus_locators(_config("customer:C:\\data\\c.parquet"))
+
+
+def test_a_tuple_of_columns_is_checked_too() -> None:
+    cfg = _config(f"customer:s3://svc:{_PW}@bucket/key.parquet")
+    cfg["tables"][0]["columns"] = tuple(cfg["tables"][0]["columns"])
+    cfg["tables"] = tuple(cfg["tables"])
+    with pytest.raises(PlanCompileError) as info:
+        check_code_set_corpus_locators(cfg)
+    assert info.value.code == "code_set_corpus_source_credentials"
+    assert _PW not in str(info.value)
+
+
+@pytest.mark.parametrize("name", [f"codes?token={_TOK}", f"https://svc:{_PW}@host/c", f"a#{_TOK}"])
+def test_from_dict_refuses_a_customer_name_with_a_url_mark(name: str) -> None:
+    from decoy_engine.transforms.code_set import CodeSetConfig
+
+    with pytest.raises(PlanCompileError) as info:
+        CodeSetConfig.from_dict({"code_set": name, "corpus_source": "customer:/data/c.parquet"})
+    assert info.value.code == "code_set_corpus_source_credentials"
+    assert _TOK not in str(info.value) and _PW not in str(info.value)
+
+
+@pytest.mark.parametrize("name", ["ICD:10", "ICD-10 CM"])
+def test_from_dict_takes_the_documented_labels(name: str) -> None:
+    from decoy_engine.transforms.code_set import CodeSetConfig
+
+    CodeSetConfig.from_dict({"code_set": name, "corpus_source": "customer:/data/c.parquet"})

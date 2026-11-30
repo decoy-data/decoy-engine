@@ -27,6 +27,7 @@ from decoy_engine._config_text import (
     Problem,
     config_position,
     config_refusal,
+    is_corpus_label,
 )
 from decoy_engine._error_base import raise_bare
 from decoy_engine.plan import refusal_error
@@ -139,6 +140,23 @@ def validate_code_set_config(cfg: dict[str, Any]) -> None:
                     Problem.NOT_FOUND,
                     choices=SHIPPED_CORPUS_NAMES,
                     hint="To use a custom corpus, set corpus_source: customer:<path>",
+                ),
+            )
+        )
+
+    # A code_set value names a corpus, so it holds label characters only. A name that carries a
+    # URL mark (a token, userinfo) is refused here as at plan time, before any evidence names it.
+    if not is_corpus_label(name):
+        raise_bare(
+            refusal_error(
+                reasons.plan.CODE_SET_CORPUS_SOURCE_CREDENTIALS,
+                config_refusal(
+                    at_name,
+                    Problem.NOT_ALLOWED,
+                    hint=(
+                        "A code_set name must hold only letters, digits and _ - . : and "
+                        "spaces. Keep a path or URL, and any secret, out of the name"
+                    ),
                 ),
             )
         )

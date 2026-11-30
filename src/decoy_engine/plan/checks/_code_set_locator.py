@@ -12,7 +12,13 @@ from collections.abc import Iterator
 from typing import Any
 
 from decoy_engine import reasons
-from decoy_engine._config_text import ConfigPosition, Problem, config_position, config_refusal
+from decoy_engine._config_text import (
+    ConfigPosition,
+    Problem,
+    config_position,
+    config_refusal,
+    is_corpus_label,
+)
 from decoy_engine._error_base import raise_bare
 from decoy_engine._safe_text._locator import scan_locator
 from decoy_engine.plan._errors import PlanCompileError, refusal_error
@@ -24,15 +30,6 @@ _HINT = (
     "through the environment or a credentials file"
 )
 _PREFIX = "customer:"
-# A code_set value is a corpus name, never a locator (a path goes in corpus_source). The shipped
-# names and the customer labels in the docs hold ASCII letters, digits and these characters only.
-_NAME_EXTRA = "_-."
-
-
-def _is_label(text: str) -> bool:
-    """True when `text` holds only ASCII letters, digits and `_-.`: one allowlist, so a new
-    spelling of a URL mark needs no new rule."""
-    return all(ch.isascii() and (ch.isalnum() or ch in _NAME_EXTRA) for ch in text)
 
 
 def _values(node: Any) -> Iterator[tuple[str, str]]:
@@ -43,7 +40,7 @@ def _values(node: Any) -> Iterator[tuple[str, str]]:
                 yield key, value
             else:
                 yield from _values(value)
-    elif isinstance(node, list):
+    elif isinstance(node, (list, tuple)):
         for item in node:
             yield from _values(item)
 
@@ -72,5 +69,7 @@ def check_code_set_corpus_locators(config: dict[str, Any]) -> None:
     """
     for field, text in _values(config.get("tables")):
         text = text.removeprefix(_PREFIX)
-        if scan_locator(text).carries_credentials or (field == "code_set" and not _is_label(text)):
+        if scan_locator(text).carries_credentials or (
+            field == "code_set" and not is_corpus_label(text)
+        ):
             raise_bare(_credentials_refusal(field))

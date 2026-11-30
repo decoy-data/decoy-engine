@@ -48,7 +48,7 @@ def test_invalid_mode_is_refused_before_dispatch(
         )
 
 
-def test_version_pin_mismatch_hides_url_credentials(tmp_path: pathlib.Path) -> None:
+def test_a_url_name_with_a_version_pin_is_refused_value_free(tmp_path: pathlib.Path) -> None:
     cfg = {
         "code_set": _URL,
         "mode": "mask",
@@ -59,7 +59,8 @@ def test_version_pin_mismatch_hides_url_credentials(tmp_path: pathlib.Path) -> N
     df = pd.DataFrame({"c": pd.Series(["A01"], dtype=object)})
     with pytest.raises(Exception) as info:
         CodeSetHandler().run(df, "c", make_seed(cfg), make_ctx())
-    assert getattr(info.value, "code", None) == "code_set_corpus_version_mismatch"
+    # A credential-bearing name never reaches the loader: the config check refuses it first.
+    assert getattr(info.value, "code", None) == "code_set_corpus_source_credentials"
     text = str(info.value)
     assert _PW not in text
     assert _TOK not in text
@@ -200,7 +201,11 @@ def test_partial_provenance_and_evidence_hide_credentials(tmp_path: pathlib.Path
         ),
         str(partial),
     )
-    cfg = CodeSetConfig.from_dict({"code_set": _URL, "corpus_source": f"customer:{partial}"})
+    with pytest.raises(Exception) as refused:
+        CodeSetConfig.from_dict({"code_set": _URL, "corpus_source": f"customer:{partial}"})
+    assert getattr(refused.value, "code", None) == "code_set_corpus_source_credentials"
+    _no_secret(str(refused.value))
+    cfg = CodeSetConfig.from_dict({"code_set": "ab", "corpus_source": f"customer:{partial}"})
     with pytest.raises(Exception) as info:
         describe_loaded_corpus(cfg)
     assert getattr(info.value, "code", None) == "code_set_corpus_missing_provenance"
@@ -221,7 +226,7 @@ def test_partial_provenance_and_evidence_hide_credentials(tmp_path: pathlib.Path
         ),
         str(full),
     )
-    cfg = CodeSetConfig.from_dict({"code_set": _URL, "corpus_source": f"customer:{full}"})
+    cfg = CodeSetConfig.from_dict({"code_set": "ab", "corpus_source": f"customer:{full}"})
     _no_secret(repr(describe_loaded_corpus(cfg)))
 
 
@@ -327,15 +332,13 @@ def test_verify_corpus_keeps_the_given_locator_for_display() -> None:
     _no_secret(" ".join(report.problems))
 
 
-def test_no_provenance_warning_hides_a_credential_label(
-    tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture
+def test_no_provenance_warning_is_never_built_for_a_credential_label(
+    tmp_path: pathlib.Path,
 ) -> None:
-    cfg = CodeSetConfig.from_dict({"code_set": _URL, "corpus_source": _corpus(tmp_path)})
-    with caplog.at_level("DEBUG"):
-        describe_loaded_corpus_for(cfg)
-    assert any("no provenance" in r.getMessage() for r in caplog.records)
-    for rec in caplog.records:
-        _no_secret(rec.getMessage())
+    with pytest.raises(Exception) as info:
+        CodeSetConfig.from_dict({"code_set": _URL, "corpus_source": _corpus(tmp_path)})
+    assert getattr(info.value, "code", None) == "code_set_corpus_source_credentials"
+    _no_secret(str(info.value))
 
 
 def test_file_supplied_provenance_never_enters_error_text() -> None:
