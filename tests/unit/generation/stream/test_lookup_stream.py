@@ -129,3 +129,105 @@ def test_a_byte_budget_still_refuses_a_lookup_column(tmp_path: Path) -> None:
     with pytest.raises(GenerationUnboundedError) as exc:
         _streamed(config, kwargs, 64, budget_bytes=256 * 1024 * 1024)
     assert exc.value.code == reasons.runtime.GENERATION_COLUMN_UNBOUNDED
+
+
+# Round 1: a lookup column is admitted only when its streamed output provably equals the
+# resident output (the resident Arrow type comes from the emitted rows).
+
+
+def _parquet_list(tmp_path: Path, values: list[Any], type_: pa.DataType | None = None) -> str:
+    path = tmp_path / "typed.parquet"
+    pq.write_table(pa.table({"v": pa.array(values, type=type_)}), path)
+    return str(path)
+
+
+def _equal_to_legacy(config: dict[str, Any], kwargs: dict[str, Any]) -> GenerationResult:
+    legacy = _generate_tables_from_config(config, **kwargs)["t"]
+    result = _streamed(config, kwargs, 7)
+    assert result.tables is not None
+    got = result.tables["t"]
+    # repr, because NaN does not equal itself
+    assert repr(got.column("x").to_pylist()) == repr(legacy.column("x").to_pylist())
+    assert got.schema.field("x").type == legacy.schema.field("x").type
+    return result
+
+
+@pytest.mark.parametrize(
+    ("values", "reason"),
+    [
+        ([1, None, 3], "lookup_null_entry"),
+        (["a", None], "lookup_null_entry"),
+        ([1.0, float("nan")], "lookup_nan_entry"),
+    ],
+)
+def test_a_list_that_changes_the_resident_output_is_declined(
+    tmp_path: Path, values: list[Any], reason: str
+) -> None:
+    col = {"file": _parquet_list(tmp_path, values), "null_probability": 0.3}
+    config, kwargs = _plan_parts(col)
+    result = _equal_to_legacy(config, kwargs)
+    assert result.reason == f"legacy:t.x:{reason}"
+
+
+def test_an_integer_list_beyond_int64_is_declined(tmp_path: Path) -> None:
+    from decoy_engine.generation._admission import classify_plan
+
+    config, kwargs = _plan_parts({"file": _parquet_list(tmp_path, [1, 2**63], pa.uint64())})
+    column = classify_plan(config, lookup_lists=kwargs["lookup_lists"]).columns[0]
+    assert (column.eligible, column.reason) == (False, "lookup_value_type")
+
+
+def test_a_nan_list_keeps_the_resident_child_keys(tmp_path: Path) -> None:
+    list_path = _parquet_list(tmp_path, [float("nan"), 1.0, 2.0])
+    cols = [{"name": "x", "type": "lookup", "file": list_path}]
+    child = [
+        {
+            "name": "r",
+            "type": "reference",
+            "reference_table": "t",
+            "reference_column": "x",
+        }
+    ]
+    config = fx.config([fx.table("t", ROWS, cols), fx.table("c", ROWS, child)])
+    prepared = _plan_entry._prepare(plan_of(config), "test")
+    cfg, kwargs = prepared.config, prepared.run_kwargs()
+    legacy = _generate_tables_from_config(cfg, **kwargs)
+    result = _streamed(cfg, kwargs, 7)
+    assert result.reason.startswith("legacy:")
+    assert result.tables is not None
+    got = result.tables["c"].column("r").to_pylist()
+    want = legacy["c"].column("r").to_pylist()
+    assert [repr(v) for v in got] == [repr(v) for v in want]
+
+
+def test_all_null_output_keeps_the_resident_type(tmp_path: Path) -> None:
+    config, kwargs = _plan_parts({**_cases(tmp_path)["csv"], "null_probability": 1.0})
+    result = _equal_to_legacy(config, kwargs)
+    assert result.reason == "legacy:t.x:lookup_all_null_output"
+    assert result.tables is not None and result.tables["t"].schema.field("x").type == pa.null()
+
+
+def test_a_zero_row_table_keeps_the_resident_type() -> None:
+    from decoy_engine.generation._admission import classify_plan
+
+    config = fx.config([fx.table("t", 0, [{"name": "x", "type": "lookup", "codeset": "hcpcs"}])])
+    column = classify_plan(config).columns[0]
+    assert (column.eligible, column.reason) == (False, "lookup_empty_table")
+
+
+@pytest.mark.parametrize(
+    ("values", "type_"),
+    [
+        ([1, 2, 3], pa.int16()),
+        ([1, 2, 3], pa.uint8()),
+        ([1.5, 2.5], pa.float32()),
+        ([True, False], pa.bool_()),
+        (["a", "b"], pa.large_string()),
+    ],
+)
+def test_a_narrow_parquet_type_gives_the_resident_arrow_type(
+    tmp_path: Path, values: list[Any], type_: pa.DataType
+) -> None:
+    config, kwargs = _plan_parts({"file": _parquet_list(tmp_path, values, type_)})
+    result = _equal_to_legacy(config, kwargs)
+    assert result.reason == "no_sink"

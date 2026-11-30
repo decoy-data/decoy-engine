@@ -22,6 +22,7 @@ zero-row table used to infer `null`).
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -154,8 +155,37 @@ def _anchor_type_supported(arrow_type: pa.DataType | None) -> bool:
     )
 
 
+_INT64_MIN, _INT64_MAX = -(2**63), 2**63 - 1
+
+
+def _lookup_value_issue(lookup: LookupList) -> str | None:
+    """Why a list's values cannot stream with the resident output, or None when they can.
+
+    The resident draw builds each column from the Python values it drew, so its Arrow type is
+    inferred from them. A null or NaN entry changes that type or the key sets a child reads, and
+    an integer outside int64 makes the inferred type depend on which entries were drawn. Only
+    lists where the declared type and the inferred type are the same for every non-empty draw
+    are admitted.
+    """
+    kinds: set[str] = set()
+    for value in lookup.values:
+        if value is None:
+            return "lookup_null_entry"
+        if isinstance(value, float) and math.isnan(value):
+            return "lookup_nan_entry"
+        if isinstance(value, int) and not isinstance(value, bool):
+            if not _INT64_MIN <= value <= _INT64_MAX:
+                return "lookup_value_type"
+        kinds.add(type(value).__name__)
+    return (
+        None
+        if len(kinds) == 1 and kinds <= {"str", "int", "float", "bool"}
+        else "lookup_value_type"
+    )
+
+
 def lookup_arrow_type(lookup: LookupList) -> pa.DataType | None:
-    """The type the resident draw gives a list's values, or None when it is not a scalar type."""
+    """The type the resident draw gives a list's values, or None when it is not one scalar type."""
     try:
         found = pa.array(lookup.values).type
     except (pa.ArrowInvalid, pa.ArrowTypeError, OverflowError):
@@ -263,18 +293,24 @@ def classify_plan(
         return admit(table, col, pa.string())
 
     def classify_lookup(table: str, col: dict[str, Any]) -> ColumnAdmission:
+        # Admitted only when the streamed output provably equals the resident output. The
+        # resident type comes from the emitted rows, so a column that can emit no row value
+        # (no rows, or every row nulled) keeps the whole-table route.
+        if not int(tables[table].get("row_count") or 0):
+            return decline(table, col, "lookup_empty_table")
+        if float(col.get("null_probability") or 0.0) >= 1.0:
+            return decline(table, col, "lookup_all_null_output")
         found = (lookup_lists or {}).get((table, col["name"]))
         if found is None:
             # CSV cells and code-set values are text; only a Parquet file has typed values.
             if str(col.get("file", "")).lower().endswith(".parquet"):
                 return decline(table, col, "lookup_value_type_unknown")
             return admit(table, col, pa.string())
+        issue = _lookup_value_issue(found)
         arrow_type = lookup_arrow_type(found)
-        return (
-            admit(table, col, arrow_type)
-            if arrow_type
-            else decline(table, col, "lookup_value_type")
-        )
+        if issue is not None or arrow_type is None:
+            return decline(table, col, issue or "lookup_value_type")
+        return admit(table, col, arrow_type)
 
     def classify(table: str, col: dict[str, Any]) -> ColumnAdmission:
         key = (table, col["name"])
