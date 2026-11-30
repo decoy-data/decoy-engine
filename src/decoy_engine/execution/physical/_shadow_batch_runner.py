@@ -133,7 +133,7 @@ def run_shadow_batches(
 
     for table in plan.tables:
         source = snapshot.tables[table.table]
-        columns: dict[str, pa.Array] = {}
+        columns: dict[str, pa.Array | pa.ChunkedArray] = {}
         for node in in_work_order(table.table, table.nodes):
             fk_resolution = resolve_admitted_fk_node(node, table.table, source, columns, fk)
             if fk_resolution is not None:
