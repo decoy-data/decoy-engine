@@ -30,7 +30,9 @@ use fpe::ff1::{FlexibleNumeralString, FF1};
 
 use crate::checksum::{luhn_check_digit, Scheme};
 use crate::derive::{derive, DeriveError};
-use crate::fpe_checksum::{checksum_value, permutation_alphabet, ChecksumMode};
+use crate::fpe_checksum::{
+    checksum_value, length_ceiling, overlength_code, permutation_alphabet, ChecksumMode,
+};
 use crate::threads::shared_native_pool;
 
 /// The FF1 key-derivation label, pinned to `transforms.fpe.FF1_KEY_LABEL` (`b"ff1-key/v1"`).
@@ -309,6 +311,15 @@ fn fpe_pure_value(ctx: &RowCtx<'_>, s: &[char], forward: bool) -> Result<String,
 /// the non-preserve branch fails closed on any out-of-charset character.
 fn fpe_one(ctx: &RowCtx<'_>, value: &str, forward: bool) -> Result<String, &'static str> {
     let cfg = ctx.cfg;
+    // A fixed-width scheme refuses an overlength cell without the row buffers below.
+    if let Some(limit) = ctx.checksum.and_then(|m| length_ceiling(m.scheme)) {
+        let in_charset = |ch: char| cfg.char_to_idx.contains_key(&ch);
+        if let Some(code) =
+            overlength_code(value.chars(), in_charset, cfg.preserve_separators, limit)
+        {
+            return Err(code);
+        }
+    }
     let chars: Vec<char> = value.chars().collect();
     if cfg.preserve_separators {
         let positions: Vec<usize> = chars

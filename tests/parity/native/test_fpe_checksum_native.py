@@ -194,6 +194,28 @@ def test_k3_a_wide_charset_is_refused_by_a_direct_wrapper_call_before_the_ffi(
         )
 
 
+# --- the overlength bound: a huge cell is refused before any row buffer -------------------
+
+_CEILING = {"npi": 10, "ean13": 13, "isbn13": 13, "gtin": 14, "vin": 17}
+
+
+@pytest.mark.parametrize("scheme", sorted(_CEILING))
+@pytest.mark.parametrize("preserve", [True, False], ids=["keep_separators", "drop_separators"])
+def test_an_overlength_cell_returns_the_oracles_code_in_order(scheme: str, preserve: bool) -> None:
+    ok = valid_ids(scheme, 3)
+    alphabet = "0123456789" if scheme != "vin" else "0123456789ABCDEFGHJKLMNPRSTUVWXYZ"
+    huge = (alphabet * (400_000 // len(alphabet) + 1))[:400_000]
+    spaced = "-".join(huge[i : i + 5] for i in range(0, 4_000, 5)) + "-" * 100_000
+    rows = [ok[0], huge, None, ok[1], spaced if preserve else huge[:200_000] + "#", ok[2]]
+    native, reference = _both(scheme, rows, preserve=preserve, forward=True)
+    assert native.values.to_pylist() == reference.values.to_pylist()
+    assert native.errors == reference.errors
+    codes = {e.row_index: e.code for e in native.errors}
+    assert codes[1] == "fpe_checksum_unsupported"
+    assert codes[4] == ("fpe_checksum_unsupported" if preserve else "fpe_unencryptable_value")
+    assert [e.row_index for e in native.errors] == [1, 4]
+
+
 # --- K5: the raw entry point -------------------------------------------------------------
 
 
