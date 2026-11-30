@@ -36,7 +36,7 @@
   },
   "src/decoy_engine/context.py": {
    "reason": "observation boundary: a telemetry or logger failure must not fail the run",
-   "max": 6
+   "max": 2
   },
   "src/decoy_engine/declared_casting/_boundary.py": {
    "reason": "best-effort cleanup after the primary error is already raised or recorded",
