@@ -119,18 +119,7 @@ def test_compile_never_yields_a_plan_holding_the_secret(
     assert _PW not in plan_to_yaml(plan)
 
 
-@pytest.mark.parametrize(
-    "name",
-    [
-        f"https://svc:{_PW}@host/c",
-        # Not a locator: the shared recognizer reads no credential in a bare label with a query
-        # mark, so this stays red until the owner decides a name rule (see the slice report).
-        pytest.param(
-            f"icd10?token={_TOK}",
-            marks=pytest.mark.xfail(strict=True, reason="bare label with a query mark"),
-        ),
-    ],
-)
+@pytest.mark.parametrize("name", [f"https://svc:{_PW}@host/c", f"icd10?token={_TOK}"])
 def test_a_credential_bearing_corpus_name_is_refused(name: str) -> None:
     cfg = {
         "tables": [

@@ -24,6 +24,7 @@ _HINT = (
     "through the environment or a credentials file"
 )
 _PREFIX = "customer:"
+_NAME_MARKS = ("@", "?", "#")
 
 
 def _values(node: Any) -> Iterator[tuple[str, str]]:
@@ -63,5 +64,9 @@ def check_code_set_corpus_locators(config: dict[str, Any]) -> None:
     """
     for field, text in _values(config.get("tables")):
         text = text.removeprefix(_PREFIX)
-        if scan_locator(text).carries_credentials:
+        # A code_set name is a label, not a locator, so the recognizer does not judge it: one
+        # holding a URL mark is never a valid name.
+        if scan_locator(text).carries_credentials or (
+            field == "code_set" and any(mark in text for mark in _NAME_MARKS)
+        ):
             raise_bare(_credentials_refusal(field))

@@ -13,7 +13,7 @@ from typing import Any
 
 import pyarrow as pa
 
-from decoy_engine import fileaccess, reasons
+from decoy_engine import reasons
 from decoy_engine._config_text import (
     Expected,
     Name,
@@ -24,6 +24,7 @@ from decoy_engine._config_text import (
 from decoy_engine._error_base import raise_bare
 from decoy_engine._safe_text._locator import scan_locator
 from decoy_engine.plan import refusal_error
+from decoy_engine.reasons import approve_name
 from decoy_engine.transforms._codeset_provenance import CodeSetProvenance
 
 _LOG = logging.getLogger(__name__)
@@ -169,7 +170,7 @@ def _validate_provenance(
             "customer code_set corpus %r at %s has no provenance metadata "
             "(source, source_version, effective_date, license). Provenance is "
             "optional for customer corpora but recommended for audit evidence.",
-            fileaccess.shown(name, "code_set.code_set"),
+            _label(name),
             "code_set.corpus_source",
         )
         return
@@ -262,6 +263,12 @@ def _validate_provenance(
             ),
         )
     )
+
+
+def _label(name: str) -> str:
+    """A corpus name for a log line: the name only when it passes `approve_name` (as a `Name`
+    segment does), else the config position."""
+    return approve_name(name) or config_position("provider_config", "code_set").key
 
 
 def _publishable(text: str) -> str:
