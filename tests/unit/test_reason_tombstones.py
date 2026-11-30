@@ -19,6 +19,15 @@ def test_a_reason_may_retire_with_no_successor() -> None:
     assert reasons.check_integrity([spec]) == []
 
 
+def test_streaming_disabled_is_a_tombstone_with_no_successor() -> None:
+    specs = {s.identity: s for s in reasons.specs()}
+    spec = specs[("route", "streaming_disabled")]
+    assert spec.deprecated_in is not None and spec.replaced_by is None
+    assert spec.summary == "Streamed chunked output is disabled for this run."
+    assert spec.owner == "decoy_engine.execution._chunked_output_sink"
+    assert reasons.check_integrity([spec]) == []
+
+
 def test_a_successor_that_is_missing_or_retired_is_rejected() -> None:
     live = next(s for s in reasons.specs() if s.deprecated_in is None)
     retired = next(s for s in reasons.specs() if s.deprecated_in and s.replaced_by is None)

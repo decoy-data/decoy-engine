@@ -2,7 +2,7 @@
 
 Frozen method: both route families (`native`, `oracle`) at 2,000,000 and 10,000,000 rows;
 per cell, three discarded warmup rounds and twenty measured rounds; each round runs the
-resident (`stream_chunked_output=False`) and the streamed configuration once, in an order
+resident (no sink, `pq.write_table`) and the streamed configuration once, in an order
 shuffled by a `random.Random` seeded from `20261002` and the cell name; one fresh subprocess
 per trial, one trial at a time, each trial under `/home/cam/.cache/pytest-one.lock` (the
 machine-wide test lock, taken per trial so other test runs interleave between trials, never

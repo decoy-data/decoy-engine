@@ -102,7 +102,6 @@ def test_the_route_decision_carries_the_new_code_for_a_model_ask() -> None:
 def test_the_output_mode_streams_for_regex_and_stays_resident_for_a_model_ask() -> None:
     def mode(config: dict[str, Any]) -> str:
         return decide_output_mode(
-            stream_chunked_output=True,
             sink=ParquetTransactionalSink(Path("unused")),
             dispatcher_enabled=True,
             config=config,

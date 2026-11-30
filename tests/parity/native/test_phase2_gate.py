@@ -37,6 +37,7 @@ from decoy_engine.execution.native._dispatch import (
     run_native_or_oracle_chunked,
 )
 from decoy_engine.keyprovider import SecretKeyProvider
+from tests._routing_overrides import override_routing
 from tests.parity.native._fixtures import (
     DEFAULT_ALLOWED_PHYSICAL_DIFFS,
     LogicalResult,
@@ -156,6 +157,7 @@ def _run_native(
     return pa.concat_tables(chunks).combine_chunks(), sink[0]
 
 
+@override_routing(byte_estimate=False, probe=False)
 def _run_oracle(config: dict, source: pa.Table) -> LogicalResult:
     result = run_pipeline(
         config,
@@ -164,8 +166,6 @@ def _run_oracle(config: dict, source: pa.Table) -> LogicalResult:
         execution_mode="full_frame",
         auto_chunk=False,
         key_provider=_key_provider(),
-        use_byte_estimate_routing=False,
-        use_probe_routing=False,
     )
     return LogicalResult.from_execution_result(result)
 

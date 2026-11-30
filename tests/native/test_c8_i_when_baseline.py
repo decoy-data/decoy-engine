@@ -24,6 +24,7 @@ from decoy_engine.execution import run_pipeline
 from decoy_engine.execution._fk_keys import to_pandas_fk_safe
 from decoy_engine.execution._when_gate import _eval_predicate
 from tests._declared_schema import declare_rest
+from tests._routing_overrides import override_routing
 from tests.native._c8_i_support import (
     chunk_by_sizes,
     run_public_oracle_below_gate,
@@ -140,6 +141,7 @@ def _scenario(name: str) -> tuple[pa.Table, str]:
 _DEGENERATE = {"zero_row", "all_null"}
 
 
+@override_routing(byte_estimate=False, probe=False)
 def _whole_frame(config: dict[str, Any], source: pa.Table, tmp_path: Path) -> pa.Table:
     path = str(tmp_path / "source.parquet")
     pq.write_table(source, path)
@@ -154,8 +156,6 @@ def _whole_frame(config: dict[str, Any], source: pa.Table, tmp_path: Path) -> pa
         execution_mode="full_frame",
         auto_chunk=False,
         key_provider=key_provider(),
-        use_byte_estimate_routing=False,
-        use_probe_routing=False,
     )
     return result.outputs[TABLE]
 

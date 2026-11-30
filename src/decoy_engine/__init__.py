@@ -31,6 +31,10 @@ Public API (the contract CLI and platform code depend on):
                       inversions and CI gates read. Pre-GA: hard-delete is allowed
                       and the compatibility contract is advisory. The platform reads RELEASE_PHASE in process and keeps no copy.
 
+Consumed types (24zj W0a): the config, plan, profile, file-access, reason and run-result types
+    that callers receive or catch are also exported here, each the same object as in its
+    owning package (decoy_engine.plan.Plan is decoy_engine.Plan).
+
 Public exceptions (also in decoy_engine.errors):
     DecoyError, ConfigError, PipelineValidationError,
     ConnectorError, ConnectorAuthError, FixedWidthParseError
@@ -51,7 +55,10 @@ from decoy_engine.arrow_frames import arrow_to_frame, arrow_to_frame_pair, arrow
 from decoy_engine.config import (
     FILE_SOURCE_PATH_FIELDS,
     Dismissal,
+    FixedWidthLayout,
+    GenerateColumnConfig,
     PipelineConfig,
+    PipelineConfigError,
     PreScanConfig,
     parse_pipeline_config,
 )
@@ -60,9 +67,7 @@ from decoy_engine.context import (
     ExecutionContext,
     Logger,
     StructuredEvents,
-    emit_fidelity,
     emit_lineage,
-    emit_quarantine,
     emit_step,
     emit_throughput_sample,
     make_key_resolver,
@@ -73,6 +78,7 @@ from decoy_engine.data_discovery import (
     run_discovery_sql,
 )
 from decoy_engine.detection import (
+    CustomDetectorSpec,
     DetectorMatch,
     ModelStatus,
     ModelUnavailableError,
@@ -95,6 +101,7 @@ from decoy_engine.errors import (
     ConnectorError,
     DecoyError,
     FixedWidthParseError,
+    FixedWidthWriteError,
     PipelineValidationError,
     ValidationError,
 )
@@ -107,6 +114,7 @@ from decoy_engine.execution import (
     JobEstimate,
     PandasExecutionAdapter,
     StrategyError,
+    TokenVaultWriter,
     classify_table_kinds,
     estimate_job,
     estimate_job_capacity,
@@ -123,7 +131,16 @@ from decoy_engine.execution.native._companion_status import (
 )
 from decoy_engine.execution.out_of_core import resolve_conservative_ooc_budget_bytes
 from decoy_engine.execution.pipeline import detect_usable_cpus, route_summary
-from decoy_engine.fileaccess import open_protected_dir, protected_scratch_dir
+from decoy_engine.fileaccess import (
+    FileAccess,
+    FileHandle,
+    FileRequest,
+    FileRole,
+    OutputDir,
+    OutputTxn,
+    open_protected_dir,
+    protected_scratch_dir,
+)
 from decoy_engine.generation import generated_table_to_pandas
 from decoy_engine.generation.composite import (
     CompositeAdapter,
@@ -160,6 +177,15 @@ from decoy_engine.keyprovider import (
     WeakMaskSecret,
 )
 from decoy_engine.plan import (
+    ColumnSeed,
+    DpVerification,
+    GenerationPlan,
+    PinnedSnapshot,
+    PinnedStatisticalSpec,
+    Plan,
+    PlanCompileError,
+    PlanCompileResult,
+    SeedEnvelope,
     compile_plan,
     job_seed_for_config,
     pipeline_config_hash,
@@ -170,6 +196,7 @@ from decoy_engine.plan.validate import (
     PlanValidationResult,
     validate_plan,
 )
+from decoy_engine.profile import LazySource, Profile
 from decoy_engine.profile._csv_reader import CsvDialect, read_csv_source, resolve_csv_dialect
 from decoy_engine.profile._declared_columns import (
     DeclarationRequest,
@@ -235,7 +262,7 @@ from decoy_engine.providers_v2 import (
     register_faker_provider_v2,
 )
 from decoy_engine.reason_adapter import reason_from_exception, reasons_from_report
-from decoy_engine.reasons import ReasonContext, ReasonRecord
+from decoy_engine.reasons import PublicationState, ReasonContext, ReasonRecord
 from decoy_engine.records import DecodedRecord, OpaqueRecord, RecordError, RecordNeedsNewer
 from decoy_engine.relationships import (
     NamespaceBinding,
@@ -250,7 +277,16 @@ from decoy_engine.relationships import (
 )
 from decoy_engine.release import RELEASE_PHASE, ReleasePhase, is_pre_ga
 from decoy_engine.release import __version__ as __version__
-from decoy_engine.run_result import RUN_RESULT_SCHEMA, RunResult, RunResultRead, derive_outcome
+from decoy_engine.run_result import (
+    RUN_RESULT_SCHEMA,
+    ConfigRef,
+    Links,
+    NativeRoute,
+    RunResult,
+    RunResultRead,
+    TableDelivery,
+    derive_outcome,
+)
 from decoy_engine.safe_output import ConfigProblem, output_schema, output_table
 
 # Connector SDK.
@@ -321,6 +357,7 @@ __all__ = [
     "CheckpointEvent",
     "CheckpointInfo",
     "ColumnProfile",
+    "ColumnSeed",
     "CompositeAdapter",
     "CompositeCoherenceReport",
     "CompositeCustom",
@@ -330,11 +367,13 @@ __all__ = [
     "CompositeProvider",
     "ConfigError",
     "ConfigProblem",
+    "ConfigRef",
     "ConfigRuleError",
     "ConnectorAuthError",
     "ConnectorConfig",
     "ConnectorError",
     "CsvDialect",
+    "CustomDetectorSpec",
     "DeclarationRequest",
     "DecodedRecord",
     "DecoyError",
@@ -345,22 +384,33 @@ __all__ = [
     "Dismissal",
     "DistinctCount",
     "Domain",
+    "DpVerification",
     "ExecutionAdapter",
     "ExecutionContext",
     "ExecutionError",
     "ExecutionResult",
     "FieldStats",
+    "FileAccess",
+    "FileHandle",
     "FileMeta",
+    "FileRequest",
+    "FileRole",
     "FileSink",
     "FileSource",
+    "FixedWidthLayout",
     "FixedWidthParseError",
+    "FixedWidthWriteError",
     "FkValidityReport",
+    "GenerateColumnConfig",
     "GenerationError",
+    "GenerationPlan",
     "IdentityDomain",
     "JobEstimate",
     "KeyProvider",
     "KeyedColumn",
     "KeyedStrategyRequiresSecret",
+    "LazySource",
+    "Links",
     "Logger",
     "MaskSecretError",
     "MissingMaskSecret",
@@ -372,15 +422,24 @@ __all__ = [
     "NamespaceConfigError",
     "NamespaceRegistry",
     "NativeCompanionStatus",
+    "NativeRoute",
     "NullCount",
     "OpaqueRecord",
     "OrphanPolicy",
+    "OutputDir",
+    "OutputTxn",
     "PandasExecutionAdapter",
     "PermanentError",
     "PhaseEvent",
+    "PinnedSnapshot",
+    "PinnedStatisticalSpec",
     "PipelineConfig",
+    "PipelineConfigError",
     "PipelineValidationError",
+    "Plan",
     "PlanCheckError",
+    "PlanCompileError",
+    "PlanCompileResult",
     "PlanValidationResult",
     "PoolAdapter",
     "PoolBuilder",
@@ -391,11 +450,13 @@ __all__ = [
     "PostValidationRunner",
     "PreScanConfig",
     "PreparedDeclaredSources",
+    "Profile",
     "ProgressSink",
     "ProviderError",
     "ProviderRegistry",
     "ProviderSpec",
     "PublicationInfo",
+    "PublicationState",
     "QualitySummary",
     "QualityWarning",
     "RateSample",
@@ -421,6 +482,7 @@ __all__ = [
     "SecretProviderError",
     "SecretProviderRegistry",
     "SecretRef",
+    "SeedEnvelope",
     "SeedKeyProvider",
     "SentinelFlag",
     "StrategyError",
@@ -428,8 +490,10 @@ __all__ = [
     "StrategyOption",
     "StructuredEvents",
     "StructuredEventsSink",
+    "TableDelivery",
     "TableScan",
     "TerminalEvent",
+    "TokenVaultWriter",
     "TransientError",
     "UnmaskColumnReport",
     "UnmaskResult",
@@ -467,9 +531,7 @@ __all__ = [
     "derive_value",
     "detect_usable_cpus",
     "distribution_snapshot_document",
-    "emit_fidelity",
     "emit_lineage",
-    "emit_quarantine",
     "emit_step",
     "emit_throughput_sample",
     "estimate_job",

@@ -236,8 +236,6 @@ def _resident_case(name: str, tmp_path: Path) -> tuple[dict[str, Any], dict[str,
         extra["post_scan"] = {"integrity": True, "detectors": ["regex", "ner"]}
         # A foreign sink refuses an explicit integrity check, so this case uses the engine's own.
         sink = ParquetTransactionalSink(tmp_path / "published")
-    elif name == "streaming_disabled":
-        kwargs["stream_chunked_output"] = False
     elif name == "no_sink":
         sink = None
     elif name == "sink_not_streaming":
@@ -251,7 +249,6 @@ def _resident_case(name: str, tmp_path: Path) -> tuple[dict[str, Any], dict[str,
 @pytest.mark.parametrize(
     "reason",
     [
-        "streaming_disabled",
         "no_sink",
         "sink_not_streaming",
         "legacy_lane",
@@ -290,30 +287,6 @@ def test_an_eligible_run_records_streamed_with_a_reason(tmp_path: Path) -> None:
     assert mode == "streamed" and isinstance(reason, str) and reason
 
 
-@pytest.mark.parametrize("value", [None, 0, "yes"])
-def test_an_invalid_knob_fails_before_profiling(
-    value: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    import decoy_engine.profile as profile_pkg
-
-    def poison(*_a: Any, **_k: Any) -> Any:
-        raise AssertionError("profile_source ran before the knob was validated")
-
-    monkeypatch.setattr(profile_pkg, "profile_source", poison)
-    cfg, src = _job(tmp_path)
-    with pytest.raises(ExecutionError) as err:
-        b6a.run_streamed(cfg, src, b6a.RecordingSink(), stream_chunked_output=value)
-    assert err.value.code == "invalid_execution_knob"
-
-
-def _strip_ms(value: Any) -> Any:
-    if isinstance(value, dict):
-        return {k: _strip_ms(v) for k, v in value.items() if not str(k).endswith("_ms")}
-    if isinstance(value, (list, tuple)):
-        return [_strip_ms(v) for v in value]
-    return value
-
-
 def _fk_run(tmp_path: Path, mode: str, sink: Any, **extra: Any) -> Any:
     config, manifest = _fk_config(tmp_path)
     sources = {name: pq.read_table(entry["path"]) for name, entry in manifest.items()}
@@ -340,39 +313,23 @@ def test_non_routed_runs_never_enter_the_new_code(
     monkeypatch.setattr(
         mod, "decide_output_mode", lambda *a, **k: (entered.append(1), real(*a, **k))[1]
     )
-    results = {}
-    sinks = {}
-    shared = tmp_path / "shared"
-    shared.mkdir()
-    shared_job = _job(shared)
-    for label, extra in (("new", {}), ("off", b6a.resident_kw())):
-        sink = b6a.RecordingSink()
-        sinks[label] = sink
-        if case in ("sequential", "out_of_core"):
-            run_dir = tmp_path / label
-            run_dir.mkdir()
-            # Declared keys are gated before commit and the gate reads only the engine's own
-            # sink class back, so the bounded routes take that class, with its calls recorded.
-            sink = traced_engine_sink(ParquetTransactionalSink(run_dir / "published"))
-            sinks[label] = sink
-            results[label] = _fk_run(run_dir, case, sink, **extra)
-            continue
-        cfg, src = shared_job
+    sink: Any = b6a.RecordingSink()
+    if case in ("sequential", "out_of_core"):
+        # Declared keys are gated before commit and the gate reads only the engine's own
+        # sink class back, so the bounded routes take that class, with its calls recorded.
+        sink = traced_engine_sink(ParquetTransactionalSink(tmp_path / "published"))
+        result = _fk_run(tmp_path, case, sink)
+    else:
+        cfg, src = _job(tmp_path)
         kwargs: dict[str, Any] = {"auto_chunk_threshold_rows": 10_000}
         if case == "plain_full_frame":
             kwargs["unified_slice_enabled"] = False
         if case == "auto_chunk_off":
             kwargs["auto_chunk"] = False
             kwargs["auto_chunk_threshold_rows"] = 10
-        results[label] = b6a.run_streamed(cfg, src, sink, **{**kwargs, **extra})
+        result = b6a.run_streamed(cfg, src, sink, **kwargs)
     assert entered == []
-    new, off = results["new"], results["off"]
-    assert sinks["new"].calls == sinks["off"].calls
-    assert list(new.outputs) == list(off.outputs)
-    for name in new.outputs:
-        assert new.outputs[name].equals(off.outputs[name], check_metadata=True)
-    assert _strip_ms(new.quality_metrics) == _strip_ms(off.quality_metrics)
-    assert "output" not in new.quality_metrics.get("auto_chunk", {})
+    assert "output" not in result.quality_metrics.get("auto_chunk", {})
 
 
 # ---------------------------------------------------------------------------
@@ -387,7 +344,7 @@ def test_streamed_result_shape_and_evidence(
     if route == "oracle":
         support.remove_companion(monkeypatch)
     cfg, src = _job(tmp_path)
-    resident = b6a.run_streamed(cfg, src, None, **b6a.resident_kw())
+    resident = b6a.run_streamed(cfg, src, None)
     first = b6a.run_streamed(cfg, src, b6a.RecordingSink())
     second = b6a.run_streamed(cfg, src, b6a.RecordingSink())
     assert first.outputs == {} and first.row_errors == ()
@@ -459,7 +416,7 @@ def test_a_vault_writer_keyed_differently_is_rejected_before_anything_is_staged(
 def test_an_open_session_left_uncommitted_on_a_normal_exit_aborts_and_raises() -> None:
     mod = b6a.sink_module()
     sink = b6a.RecordingSink()
-    session = mod.OutputPublish(sink, True, False)
+    session = mod.OutputPublish(sink, False)
     with pytest.raises(ExecutionError) as err, session:
         session.start_streaming()
     assert err.value.code == "internal_publish_not_committed"
@@ -469,9 +426,9 @@ def test_an_open_session_left_uncommitted_on_a_normal_exit_aborts_and_raises() -
 def test_a_committed_or_unopened_session_exits_quietly() -> None:
     mod = b6a.sink_module()
     sink = b6a.RecordingSink()
-    with mod.OutputPublish(sink, True, False):
+    with mod.OutputPublish(sink, False):
         pass
-    committed = mod.OutputPublish(sink, True, False)
+    committed = mod.OutputPublish(sink, False)
     with committed:
         committed.start_streaming()
         committed.commit()
@@ -491,7 +448,7 @@ def test_an_abort_error_that_is_not_an_exception_still_propagates_like_the_seque
             raise KeyboardInterrupt
 
     sink = Interrupting()
-    session = mod.OutputPublish(sink, True, False)
+    session = mod.OutputPublish(sink, False)
     with pytest.raises(KeyboardInterrupt), session:
         session.start_streaming()
         raise RuntimeError("original")

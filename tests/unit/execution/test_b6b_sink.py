@@ -115,7 +115,6 @@ def _chunk_results(route: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
         None,
         chunk_size_rows=16,
         auto_chunk_threshold_rows=1,
-        **b6b.b6a.resident_kw(),
     )
     return list(spy.result_lists[b6b.TABLE])
 

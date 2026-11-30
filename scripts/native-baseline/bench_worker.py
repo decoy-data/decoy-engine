@@ -15,11 +15,13 @@ from __future__ import annotations
 import json
 import sys
 import time
+from unittest import mock
 
 import numpy as np
 import pyarrow as pa
 
 from decoy_engine.config._pipeline import PipelineConfig
+from decoy_engine.execution import _pipeline_routing
 from decoy_engine.execution._pipeline import run_pipeline
 from decoy_engine.keyprovider import SecretKeyProvider
 
@@ -139,20 +141,20 @@ def main() -> None:
     cfg = build_config(source_path)
 
     t0 = time.perf_counter()
-    result = run_pipeline(
-        cfg,
-        sources,
-        engine_version="phase2-baseline",
-        execution_mode="full_frame",
-        auto_chunk=False,
-        key_provider=key_provider,
-        # full_frame is forced, so route-selection signals are moot. Disable
-        # them to bypass an engine size-estimator crash on tz-timestamp cols
-        # (sample_average_string_bytes calls .encode() on a datetime). Has no
-        # effect on the executed masking path.
-        use_byte_estimate_routing=False,
-        use_probe_routing=False,
-    )
+    # full_frame is forced, so route-selection signals are moot. Disable them to bypass an
+    # engine size-estimator crash on tz-timestamp cols (sample_average_string_bytes calls
+    # .encode() on a datetime). Has no effect on the executed masking path.
+    with mock.patch.multiple(
+        _pipeline_routing, USE_BYTE_ESTIMATE_ROUTING=False, USE_PROBE_ROUTING=False
+    ):
+        result = run_pipeline(
+            cfg,
+            sources,
+            engine_version="phase2-baseline",
+            execution_mode="full_frame",
+            auto_chunk=False,
+            key_provider=key_provider,
+        )
     t1 = time.perf_counter()
 
     out = result.outputs["w2"]

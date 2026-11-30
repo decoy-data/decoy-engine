@@ -21,6 +21,7 @@ from decoy_engine.execution._operator_registry import PYTHON_SCALAR, RUST_COMPAN
 from decoy_engine.execution._pipeline import run_pipeline
 from decoy_engine.execution.out_of_core import _mask
 from decoy_engine.execution.out_of_core._hash_run import OocHashRun
+from tests._routing_overrides import override_routing
 from tests.parity._d1a_hash_data import chain_plan, install_companion, run_chain
 from tests.parity._d1b2_categorical_data import categorical_seed, install_index_companion
 from tests.parity._ooc_fpe_data import (
@@ -490,6 +491,7 @@ def test_fpe_is_not_on_the_native_key_surface(monkeypatch: pytest.MonkeyPatch) -
 # --- O5: run_pipeline routes a large fpe-payload FK job to the out-of-core route ---------------
 
 
+@override_routing(probe=False)
 def test_run_pipeline_routes_an_fpe_payload_job_and_reports_the_fpe_backend(
     tmp_path: Path,
 ) -> None:
@@ -501,7 +503,6 @@ def test_run_pipeline_routes_an_fpe_payload_job_and_reports_the_fpe_backend(
         sources,
         engine_version="0.1.0",
         out_of_core_budget_bytes=64 * 1024 * 1024,
-        use_probe_routing=False,
     )
     assert routed.quality_metrics["execution"]["execution_mode"] == "out_of_core"
     entries = {(e["table"], e["column"]): e for e in routed.quality_metrics[KEY]}
