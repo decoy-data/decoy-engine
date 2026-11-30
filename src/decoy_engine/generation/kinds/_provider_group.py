@@ -82,7 +82,7 @@ def _requested(
         if (
             other.get("type") == "provider"
             and other.get("field") is not None
-            and (str(other["provider"]), group_of(dict(other))) == key
+            and group_of(dict(other)) == key
         ):
             fields.add(str(other["field"]))
     return frozenset(fields)
