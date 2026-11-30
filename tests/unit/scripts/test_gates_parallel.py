@@ -442,3 +442,90 @@ def test_every_perf_item_carries_serial_at_collection() -> None:
     everything = collected_ids(expr, "tests/perf")
     assert perf and perf == everything
     assert collected_ids(f"({expr}) and not serial", "tests/perf") == set()
+
+
+# --- TEST-SPEED--threads: library thread caps on the parallel pass --------------------------
+
+KNOBS = (
+    "POLARS_MAX_THREADS",
+    "RAYON_NUM_THREADS",
+    "OMP_NUM_THREADS",
+    "OPENBLAS_NUM_THREADS",
+    "MKL_NUM_THREADS",
+)
+# A host with this many slots leaves one thread per pool on any machine, so the value is fixed.
+MANY_SLOTS = "1000"
+
+
+def env_calls(path: Path) -> list[dict[str, object]]:
+    """What each fake pytest call saw: whether it was the serial pass, and the five knob values."""
+    return [json.loads(ln) for ln in path.read_text().splitlines()]
+
+
+def test_parallel_pass_gets_thread_caps(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    for knob in KNOBS:  # the harness must strip these, or the nested gate reads the outer caps
+        monkeypatch.setenv(knob, "7")
+    clone = parallel_clone(tmp_path)
+    venv, _log = recording_venv(tmp_path)
+    seen = tmp_path / "env.jsonl"
+    rc, out = run_gates(
+        clone, venv, *TESTS_ONLY, GATES_WORKERS="2", GATES_HOST_SLOTS=MANY_SLOTS,
+        FAKE_ENV_LOG=str(seen), FAKE_TOTAL="3",
+    )  # fmt: skip
+    assert rc == 0, out
+    par, ser = env_calls(seen)
+    assert par["serial"] is False and ser["serial"] is True
+    assert par["env"] == dict.fromkeys(KNOBS, "1"), par
+    assert ser["env"] == dict.fromkeys(KNOBS), ser  # None: the serial pass runs alone, uncapped
+    assert re.search(r"^lib-threads: .*POLARS_MAX_THREADS=1", out, re.MULTILINE), out
+
+
+def test_one_worker_run_gets_no_caps(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    for knob in KNOBS:
+        monkeypatch.setenv(knob, "7")
+    clone = parallel_clone(tmp_path)
+    venv, _log = recording_venv(tmp_path)
+    seen = tmp_path / "env.jsonl"
+    rc, out = run_gates(
+        clone, venv, *TESTS_ONLY, GATES_WORKERS="1", GATES_HOST_SLOTS=MANY_SLOTS,
+        FAKE_ENV_LOG=str(seen),
+    )  # fmt: skip
+    assert rc == 0, out
+    (only,) = env_calls(seen)
+    assert only["env"] == dict.fromkeys(KNOBS), only
+    assert "lib-threads: none" in out, out
+
+
+def test_a_knob_the_caller_set_keeps_its_value_in_the_parallel_pass(tmp_path: Path) -> None:
+    clone = parallel_clone(tmp_path)
+    venv, _log = recording_venv(tmp_path)
+    seen = tmp_path / "env.jsonl"
+    rc, out = run_gates(
+        clone, venv, *TESTS_ONLY, GATES_WORKERS="2", GATES_HOST_SLOTS=MANY_SLOTS,
+        POLARS_MAX_THREADS="5", FAKE_ENV_LOG=str(seen), FAKE_TOTAL="3",
+    )  # fmt: skip
+    assert rc == 0, out
+    par, _ser = env_calls(seen)
+    assert par["env"] == dict.fromkeys(KNOBS, "1") | {"POLARS_MAX_THREADS": "5"}, par
+
+
+def test_a_multiline_caller_value_adds_no_other_variable(tmp_path: Path) -> None:
+    clone = parallel_clone(tmp_path)
+    venv, _log = recording_venv(tmp_path)
+    seen = tmp_path / "env.jsonl"
+    rc, out = run_gates(
+        clone, venv, *TESTS_ONLY, GATES_WORKERS="2", GATES_HOST_SLOTS=MANY_SLOTS,
+        POLARS_MAX_THREADS="5\nEVIL_INJECT=1", FAKE_ENV_LOG=str(seen), FAKE_TOTAL="3",
+    )  # fmt: skip
+    assert rc == 0, out
+    par, _ser = env_calls(seen)
+    assert par["extra"] is None, par
+
+
+@pytest.mark.parametrize("bad", ["0", ""])
+def test_a_bad_host_slots_value_is_a_usage_error(tmp_path: Path, bad: str) -> None:
+    clone = parallel_clone(tmp_path)
+    venv, log = recording_venv(tmp_path)
+    rc, out = run_gates(clone, venv, *TESTS_ONLY, GATES_WORKERS="2", GATES_HOST_SLOTS=bad)
+    assert rc == 2 and "GATES_HOST_SLOTS" in out, out
+    assert pytest_calls(log) == []

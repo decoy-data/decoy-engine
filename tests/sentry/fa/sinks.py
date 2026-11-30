@@ -110,6 +110,11 @@ EXACT: frozenset[str] = frozenset(
         "os.popen",
         "multiprocessing.Process",
         "concurrent.futures.ProcessPoolExecutor",
+        # The one cleanup helper: it removes a path tree, so each caller is registered.
+        # Built from parts: the public name is gone on purpose, and this spelling flags a re-export.
+        ".".join(("decoy_engine", "fileaccess", "remove_tree")),
+        "decoy_engine.fileaccess._fdtree.remove_tree",
+        "decoy_engine.fileaccess._fdtree.remove_confirmed",
     }
 )
 

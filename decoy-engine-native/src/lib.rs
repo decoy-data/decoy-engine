@@ -40,6 +40,7 @@ pub mod ffi_import;
 // wrapper over the `fpe` crate's FF1 + AES-256) builds without PyO3 so cargo tests exercise it
 // directly; the `#[pyfunction]` boundary lives in `arrow_ffi` behind the extension-module feature.
 pub mod fpe;
+pub mod fpe_checksum;
 // C6c-ii: the text_redact span kernel. Its pure detector/validator/predicate core builds without
 // PyO3 (so cargo tests exercise it directly); only the `#[pyfunction]` wrappers and `register` are
 // gated behind the PyO3 boundary feature, like `arrow_ffi`.

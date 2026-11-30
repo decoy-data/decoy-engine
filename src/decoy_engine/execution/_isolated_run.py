@@ -59,14 +59,13 @@ even spawned (fail fast, not a doomed child). Sprint 1a-part-2 (platform
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import os
-import shutil
 import subprocess
 import sys
 from collections.abc import Callable
-from contextlib import ExitStack
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -79,11 +78,10 @@ from decoy_engine.execution._isolated_commit import (
     COMMITTED,
     Publication,
     begin_publication,
-    collect,
     failed_publication,
     publish_resident,
     read_envelope,
-    row_errors_of,
+    result_from_envelope,
     stage_sources,
 )
 from decoy_engine.execution._isolated_commit import signal_name as _signal_name
@@ -101,13 +99,19 @@ from decoy_engine.execution._isolated_common import (
 )
 from decoy_engine.execution._isolated_memwatch import error_suffix, evidence_of, start_sampler
 from decoy_engine.execution._isolated_reason import (
-    envelope_failure,
+    Attempt,
     in_process_failure,
+    memory_boundary,
 )
 from decoy_engine.execution._pipeline import run_pipeline
 from decoy_engine.fileaccess import FileAccess, FileRequest, FileRole, entry_point
 from decoy_engine.profile import DeclarationRequest
-from decoy_engine.publication import CommitReceipt, PublicationRequest, check_request
+from decoy_engine.publication import (
+    CommitReceipt,
+    PublicationRequest,
+    check_request,
+    failed_receipt,
+)
 from decoy_engine.reasons import ReasonRecord
 from decoy_engine.reasons import decoy as _decoy_reasons
 from decoy_engine.safe_output import safe_error_type
@@ -214,8 +218,8 @@ def run_pipeline_isolated(
             known kind, or `config`/`run_pipeline_kwargs` is not
             JSON-serializable. Always raised BEFORE any subprocess is
             spawned.
-        TypeError, NotImplementedError: `request` is not a `PublicationRequest`, or carries a
-            vault (`publication.check_request`). Raised before any I/O.
+        TypeError: `request` is not a `PublicationRequest`, or its vault writer is not a
+            `VaultWriter` (`publication.check_request`). Raised before any I/O.
     """
     _reject_unserializable_kwargs(run_pipeline_kwargs)
     if mem_cap_bytes is not None and rlimit_kind not in RLIMIT_KINDS:
@@ -263,19 +267,30 @@ def run_pipeline_isolated(
                 "per-job sample; do not feed it into telemetry recalibration."
             )
         output_dir_path = Path(output_dir) if output_dir is not None else None
-        return _run_in_process(config, sources, run_pipeline_kwargs, output_dir_path, request)
+        resident = Attempt.resident()
+        return memory_boundary(
+            resident,
+            lambda: _run_in_process(
+                config, sources, run_pipeline_kwargs, output_dir_path, request, resident
+            ),
+        )
 
-    return _run_isolated(
-        config,
-        sources,
-        mem_cap_bytes=mem_cap_bytes,
-        rlimit_kind=rlimit_kind,
-        staging_dir=staging_dir,
-        output_dir=output_dir,
-        on_spawn=on_spawn,
-        timeout_s=timeout_s,
-        run_pipeline_kwargs=run_pipeline_kwargs,
-        request=request,
+    attempt = Attempt.isolated()
+    return memory_boundary(
+        attempt,
+        lambda: _run_isolated(
+            config,
+            sources,
+            attempt,
+            mem_cap_bytes=mem_cap_bytes,
+            rlimit_kind=rlimit_kind,
+            staging_dir=staging_dir,
+            output_dir=output_dir,
+            on_spawn=on_spawn,
+            timeout_s=timeout_s,
+            run_pipeline_kwargs=run_pipeline_kwargs,
+            request=request,
+        ),
     )
 
 
@@ -317,21 +332,24 @@ def _run_in_process(
     sources: dict[str, pa.Table] | None,
     run_pipeline_kwargs: dict[str, Any],
     output_dir: Path | None,
-    request: PublicationRequest | None = None,
+    request: PublicationRequest | None,
+    attempt: Attempt,
 ) -> IsolatedRunResult:
     try:
         result = run_pipeline(config, sources, **run_pipeline_kwargs)
-    except BaseException as exc:
+    except BaseException as exc:  # the run's own failure: outside every window
         return in_process_failure(exc)
+    attempt.enter_readback(None, None)  # from here a memory error is the boundary's, not the run's
 
     receipt: CommitReceipt | None = None
     if output_dir is not None:
+        attempt.enter_publishing()
         # HIGH-2: honor output_dir in the fallback too, through the same publication as the
         # isolated path, so isolate=True/False never diverge on what lands on disk.
-        receipt, stage = publish_resident(output_dir, result.outputs, request)
+        receipt, observation = publish_resident(output_dir, result.outputs, request)
         if receipt.outcome not in COMMITTED:
             fields = {"peak_rss_mb": round(peak_rss_mb(), 1), "returncode": None}
-            return failed_publication(receipt, stage, isolated=False, **fields)
+            return failed_publication(receipt, observation, isolated=False, **fields)
 
     return IsolatedRunResult(
         outcome="completed",
@@ -352,6 +370,7 @@ def _run_in_process(
 def _run_isolated(
     config: dict[str, Any],
     sources: dict[str, pa.Table] | None,
+    attempt: Attempt,
     *,
     mem_cap_bytes: int | None,
     rlimit_kind: str,
@@ -362,19 +381,30 @@ def _run_isolated(
     run_pipeline_kwargs: dict[str, Any],
     request: PublicationRequest | None = None,
 ) -> IsolatedRunResult:
-    scratch = ExitStack()  # removes an engine-made work root; a caller-named one is left alone
-    work_root = (
-        fileaccess.open_protected_dir(staging_dir, create=True)
-        if staging_dir is not None
-        else scratch.enter_context(fileaccess.protected_scratch_dir(prefix="decoy-isolated-run-"))
-    )
-    pub: Publication | CommitReceipt | None = None
-    try:
-        pub = begin_publication(Path(output_dir), request) if output_dir is not None else None
+    with fileaccess.CleanupLedger() as ledger:  # the one cleanup owner for this run
+        parent = (
+            fileaccess.open_protected_dir(staging_dir, create=True)
+            if staging_dir is not None
+            else None  # the caller's own directory: never removed
+        )
+        # Everything the run makes in a caller-named root goes inside one private, randomly named
+        # job directory, so a leaked entry can never block a later run in the same root.
+        work_root = fileaccess.allocate_protected_dir(
+            ledger, parent=parent, prefix="decoy-isolated-run-"
+        )
+        slot = ledger.defer()  # reserved before the publication stage exists
+        pub = begin_publication(Path(output_dir), request, slot) if output_dir is not None else None
         if isinstance(pub, CommitReceipt):
             return failed_publication(pub, None, peak_rss_mb=None, returncode=None, isolated=True)
-        # The child stages into the publication stage beside `output_dir`, or into scratch.
-        staging_output_dir = pub.stage if pub is not None else work_root / "staging_output"
+        if pub is not None:
+            attempt.failed_receipt_for(failed_receipt(pub.request))
+            staging_output_dir = pub.stage
+            discard = slot.attempt
+        else:
+            staging_output_dir = fileaccess.create_protected_dir(
+                work_root / "staging_output", ledger=ledger
+            )
+            discard = functools.partial(ledger.remove_attempt, str(staging_output_dir))
         payload_path = _write_payload(
             work_root,
             config,
@@ -388,15 +418,14 @@ def _run_isolated(
             payload_path,
             staging_output_dir,
             pub,
+            sources or {},
+            attempt,
+            discard=discard,
             on_spawn=on_spawn,
             timeout_s=timeout_s,
             mem_cap_bytes=mem_cap_bytes,
             rlimit_kind=rlimit_kind,
         )
-    finally:
-        if isinstance(pub, Publication):
-            pub.txn.abort()  # a no-op once bound
-        scratch.close()
 
 
 def _write_payload(
@@ -439,25 +468,19 @@ def _spawn_and_classify(
     payload_path: Path,
     staging_output_dir: Path,
     pub: Publication | None,
+    sources: dict[str, pa.Table],
+    attempt: Attempt,
     *,
+    discard: Callable[[], str],
     on_spawn: Callable[[int], None] | None,
     timeout_s: float | None,
     mem_cap_bytes: int | None,
     rlimit_kind: str,
 ) -> IsolatedRunResult:
-    # HIGH-1: the envelope is a known FILE in work_root (payload_path's own
-    # parent), never stdout's last line -- see `_isolated_common.RESULT_
-    # FILENAME`'s docstring for the stdout-contamination class this
-    # replaces. stdout/stderr below remain captured for diagnostics only.
+    # Only the result file carries the envelope. A child may write anything to stdout.
     result_path = payload_path.parent / RESULT_FILENAME
     cmd = [sys.executable, "-m", _WORKER_MODULE, str(payload_path)]
-    # _CAPPED_ENV must land BEFORE the child interpreter starts: glibc reads
-    # MALLOC_ARENA_MAX at startup and pyarrow reads ARROW_DEFAULT_MEMORY_POOL
-    # at import, so `env=` at spawn time is the only place this can work.
-    # ISOLATED_WORKER_ENV marks the child as "inside an isolated worker" so a
-    # re-entrant `run_pipeline_isolated` call (probe/governor routing inside
-    # the child's `run_pipeline`) runs in-process instead of spawning a
-    # grandchild -- see that marker's docstring for the runaway it prevents.
+    # The allocator reads its limits at startup. The worker marker prevents recursive spawning.
     env = {**os.environ, **CAPPED_ENV, ISOLATED_WORKER_ENV: "1"}
     proc = subprocess.Popen(  # noqa: S603
         cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
@@ -483,7 +506,6 @@ def _spawn_and_classify(
         proc.kill()
         _stdout, _stderr = proc.communicate()
         finished = sampler.finish() if sampler else None
-        shutil.rmtree(staging_output_dir, ignore_errors=True)
         return IsolatedRunResult(
             outcome="crashed",
             peak_rss_mb=None,
@@ -516,7 +538,9 @@ def _spawn_and_classify(
         and envelope is not None
         and envelope.get("outcome") in ISOLATED_OUTCOMES
     ):
-        result = _result_from_envelope(envelope, pub, proc.pid, staging_output_dir)
+        result = result_from_envelope(
+            envelope, pub, proc.pid, staging_output_dir, attempt, discard, sources
+        )
         # A self-reported `crashed` names an exception, not its cause. Native code at the cap
         # can surface exhaustion as an unrelated type (an Arrow cancellation reaches Python as
         # KeyboardInterrupt), so a crash that sat at its cap carries the pressure suspicion.
@@ -526,12 +550,7 @@ def _spawn_and_classify(
             memory_evidence=evidence_of(finished, abnormal=envelope["outcome"] == "crashed"),
         )
 
-    # The child died too hard to self-report (a harder rlimit trip the
-    # kernel turned into a signal, or an external SIGKILL -- the governor
-    # simulation teeth). Classify from the outside; nothing was ever
-    # committed to output_dir, so discard whatever the child may have
-    # started staging.
-    shutil.rmtree(staging_output_dir, ignore_errors=True)
+    # Without a usable envelope the parent classifies the exit from process evidence.
     outcome = classify_abnormal_exit(proc.returncode, stderr)
     signal_number = -proc.returncode if proc.returncode < 0 else None
     signal_name = _signal_name(signal_number)
@@ -558,40 +577,4 @@ def _spawn_and_classify(
             if outcome == "oom_killed"
             else _decoy_reasons.ISOLATED_WORKER_DIED
         ),
-    )
-
-
-def _result_from_envelope(
-    envelope: dict[str, Any], pub: Publication | None, pid: int, staging_output_dir: Path
-) -> IsolatedRunResult:
-    outcome = envelope["outcome"]
-    peak = envelope.get("peak_rss_mb")
-    if outcome != "completed":
-        # A self-reported failure may have staged part of its output; nothing commits it.
-        shutil.rmtree(staging_output_dir, ignore_errors=True)
-        return envelope_failure(envelope, pid=pid)
-
-    # Read back before publishing, so `outputs` is right with or without an `output_dir`.
-    collected = collect(envelope, staging_output_dir, pub)
-    if pub is None:
-        shutil.rmtree(staging_output_dir, ignore_errors=True)  # nothing to publish it to
-    if isinstance(collected, CommitReceipt):
-        # MED-1: a refused stage or a publication that did not commit is a classified result.
-        fields = {"peak_rss_mb": peak, "returncode": 0, "isolated": True, "pid": pid}
-        return failed_publication(collected, staging_output_dir, **fields)
-    outputs, receipt = collected
-    return IsolatedRunResult(
-        outcome="completed",
-        peak_rss_mb=peak,
-        outputs=outputs,
-        quality_metrics=envelope.get("quality_metrics") or {},
-        table_kinds=envelope.get("table_kinds") or {},
-        returncode=0,
-        signal_number=None,
-        error=None,
-        isolated=True,
-        pid=pid,
-        committed_output_dir=None if pub is None else str(pub.target),
-        row_errors=row_errors_of(envelope),
-        publication_receipt=receipt,
     )

@@ -17,10 +17,10 @@ from decoy_engine.contracts.column_shape import NO_SOURCES
 
 ROOT = Path(__file__).resolve().parents[3] / "src" / "decoy_engine"
 KEY = "group_by"
-HELPER = ("execution/_runner.py", "group_by_sibling")
+HELPER = ("plan/column_access/_anchors.py", "group_by_sibling")
 
+# The helper is the one reader, not a debt, so it stays out of the registered ALLOWED baseline.
 ALLOWED: dict[tuple[str, str], str] = {
-    HELPER: "the one reader",
     (
         "execution/_transforms.py",
         "_structured_references",
@@ -38,50 +38,53 @@ ALLOWED: dict[tuple[str, str], str] = {
 }
 
 
-def _is_read(node: ast.AST) -> bool:
+def _is_read(node: ast.AST, key: str = KEY) -> bool:
     if isinstance(node, ast.Subscript):
-        return isinstance(node.slice, ast.Constant) and node.slice.value == KEY
+        return isinstance(node.slice, ast.Constant) and node.slice.value == key
     return (
         isinstance(node, ast.Call)
         and isinstance(node.func, ast.Attribute)
         and node.func.attr in ("get", "pop", "setdefault")
         and bool(node.args)
         and isinstance(node.args[0], ast.Constant)
-        and node.args[0].value == KEY
+        and node.args[0].value == key
     )
 
 
-def _walk(node: ast.AST, scope: tuple[str, ...], rel: str, out: set[tuple[str, str]]) -> None:
+def _walk(
+    node: ast.AST, scope: tuple[str, ...], rel: str, out: set[tuple[str, str]], key: str = KEY
+) -> None:
     for child in ast.iter_child_nodes(node):
         inner = scope
         if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             inner = (*scope, child.name)
-        if _is_read(child):
+        if _is_read(child, key):
             out.add((rel, ".".join(scope)))
-        _walk(child, inner, rel, out)
+        _walk(child, inner, rel, out, key)
 
 
-def readers(source: str, rel: str) -> set[tuple[str, str]]:
+def readers(source: str, rel: str, key: str = KEY) -> set[tuple[str, str]]:
     out: set[tuple[str, str]] = set()
-    _walk(ast.parse(source), (), rel, out)
+    _walk(ast.parse(source), (), rel, out, key)
     return out
 
 
 def _all_readers() -> set[tuple[str, str]]:
     found: set[tuple[str, str]] = set()
-    for path in sorted((ROOT / "execution").rglob("*.py")):
+    # The helper sits below `execution/` so plan-level access can share it; it is scanned too.
+    for path in sorted([*(ROOT / "execution").rglob("*.py"), ROOT / HELPER[0]]):
         rel = path.relative_to(ROOT).as_posix()
         found |= readers(path.read_text(encoding="utf-8"), rel)
     return found
 
 
 def test_no_second_direct_group_by_reader() -> None:
-    extra = _all_readers() - ALLOWED.keys()
+    extra = _all_readers() - ALLOWED.keys() - {HELPER}
     assert not extra, f"read the group_by sibling through group_by_sibling: {sorted(extra)}"
 
 
 def test_every_allowed_reader_still_exists() -> None:
-    stale = ALLOWED.keys() - _all_readers()
+    stale = (ALLOWED.keys() | {HELPER}) - _all_readers()
     assert not stale, f"drop stale allowlist rows: {sorted(stale)}"
 
 
