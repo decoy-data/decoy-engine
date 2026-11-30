@@ -249,3 +249,26 @@ def test_direct_construction_refuses_a_url_mark_and_evidence_never_sees_it(
         assert _TOK not in repr(evidence)
     assert info.value.code == "code_set_corpus_source_credentials"
     assert _TOK not in str(info.value)
+
+
+_SECRET = "SECRET123"
+_CONTAINERS = [
+    [f"names?token={_SECRET}"],
+    {"k": f"names?token={_SECRET}"},
+]
+
+
+@pytest.mark.parametrize("field", ["code_set", "corpus_source"])
+@pytest.mark.parametrize("value", _CONTAINERS)
+def test_a_container_under_a_corpus_field_is_refused_value_free(
+    field: str, value: Any, simple_config: dict, simple_profile: Profile
+) -> None:
+    cfg = _config("shipped", simple_config)
+    cfg["tables"][0]["columns"][-1]["provider_config"][field] = value
+    with pytest.raises(PlanCompileError) as info:
+        compile_plan(cfg, simple_profile, decoy_engine_version="0.1.0", sources=NO_SOURCES)
+    exc = info.value
+    assert exc.code == "code_set_corpus_source_credentials"
+    assert exc.path == f"provider_config.{field}"
+    for seen in (str(exc), repr(exc), repr(exc.__cause__), repr(exc.__context__)):
+        assert _SECRET not in seen

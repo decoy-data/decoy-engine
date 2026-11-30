@@ -32,11 +32,16 @@ _HINT = (
 _PREFIX = "customer:"
 
 
-def _values(node: Any) -> Iterator[tuple[str, str]]:
-    """Every `(field, text)` pair of a corpus field under `node`, at any depth."""
+def _values(node: Any) -> Iterator[tuple[str, Any]]:
+    """Every `(field, value)` pair of a corpus field under `node`, at any depth.
+
+    The value is yielded whatever its type, so a list or mapping under a corpus field reaches the
+    check with its field name and is refused there, instead of being walked as an anonymous
+    container whose strings go unchecked.
+    """
     if isinstance(node, dict):
         for key, value in node.items():
-            if key in _FIELDS and isinstance(value, str):
+            if key in _FIELDS:
                 yield key, value
             else:
                 yield from _values(value)
@@ -67,8 +72,13 @@ def check_code_set_corpus_locators(config: dict[str, Any]) -> None:
     Raises:
         PlanCompileError: `code_set_corpus_source_credentials`.
     """
-    for field, text in _values(config.get("tables")):
-        text = text.removeprefix(_PREFIX)
+    for field, value in _values(config.get("tables")):
+        if value is None:
+            continue
+        if not isinstance(value, str):
+            # Both fields are plain strings in the schema; a container could carry a secret.
+            raise_bare(_credentials_refusal(field))
+        text = value.removeprefix(_PREFIX)
         if scan_locator(text).carries_credentials or (
             field == "code_set" and not is_corpus_label(text)
         ):
