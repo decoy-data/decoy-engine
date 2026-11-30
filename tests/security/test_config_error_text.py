@@ -48,7 +48,7 @@ def _config() -> dict[str, Any]:
             }
         },
         "tables": [{"name": "customers_prod", "columns": [{"name": "a", "strategy": "redact"}]}],
-        "targets": {"out": {"type": "file", "format": "csv", "path": "out.csv"}},
+        "targets": {"customers_prod": {"type": "file", "format": "csv", "path": "out.csv"}},
     }
 
 
@@ -239,7 +239,7 @@ def test_public_model_matrix_is_value_free_and_covers_the_core_types() -> None: 
 
 def test_union_tag_is_covered_by_the_full_config() -> None:
     bad = _config()
-    bad["targets"]["out"]["type"] = VALUE
+    bad["targets"]["customers_prod"]["type"] = VALUE
     assert "union_tag_invalid" in {p.code for p in _problems(bad).problems}
 
 
