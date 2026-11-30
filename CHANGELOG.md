@@ -50,6 +50,10 @@ refuses it with `full_frame_value_unrepresentable`.
 
 `arrow_to_frame` now passes pyarrow only the pandas descriptors of the fields the table still holds. A malformed or mismatched descriptor of a column that a projection removed no longer breaks the conversion or changes another column. The signature is unchanged.
 
+### Added (composite person sex and age, 24p E3, 2026-11-30)
+
+`composite_person` can emit `sex` and `age` when a generation group asks for them. `sex` is `F` or `M`, drawn from the row's own derive, and the first name then comes from the matching female or male pool (new registry names `person_first_name_female` and `person_first_name_male`). `age` is whole years from the row's `dob` to the fixed anchor date, with the birthday rule; it reads no clock. A group that asks for neither field gives the same output as before.
+
 ### Added (Checked source dates, DATE-RANGE-SENTINEL S5a-1a, 2026-11-30)
 
 Two reason codes for the checked source read: `runtime/source_date_unrepresentable` and `runtime/source_date_type_unsupported`. No run route raises either yet. The checker `decoy_engine.io.check_source_dates` refuses a column that holds dates inside a container type. For a column a date strategy reads, it also refuses a date dictionary, pandas metadata that would change the column or cannot be read, and a `date64` with a time of day. The error names the table and the column, and no value.
