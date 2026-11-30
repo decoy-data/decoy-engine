@@ -14,7 +14,7 @@ import hashlib
 import json
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -26,7 +26,8 @@ from tests._declared_schema import declare_rest
 from tests.native._chunked_entry_support import key_provider
 
 GOLDEN_FILE = Path(__file__).resolve().parents[2] / "fixtures" / "golden" / "fk_lane_bytes.json"
-ROUTES = ("full_frame", "sequential")
+Route = Literal["full_frame", "sequential"]
+ROUTES: tuple[Route, ...] = ("full_frame", "sequential")
 
 
 def _t(**cols: tuple[pa.DataType, list[Any]]) -> pa.Table:
@@ -123,7 +124,7 @@ FIXTURES: dict[str, Callable[[], tuple[dict[str, pa.Table], list[dict[str, Any]]
     "nullable_fk": _nullable_fk,
     "big_key": _big_key,
 }
-CELLS = [f"{f}/{r}" for f in FIXTURES for r in ROUTES]
+CELLS = [(f, r) for f in FIXTURES for r in ROUTES]
 
 
 def _config(tmp_path: Path, tables: dict[str, pa.Table], rels: list[dict[str, Any]]) -> dict:
@@ -191,7 +192,7 @@ def _digests(outputs: dict[str, pa.Table]) -> dict[str, str]:
     return {n: hashlib.sha256(canonical_bytes(t)).hexdigest() for n, t in outputs.items()}
 
 
-def _run(fixture: str, route: str, tmp_path: Path) -> dict[str, pa.Table]:
+def _run(fixture: str, route: Route, tmp_path: Path) -> dict[str, pa.Table]:
     tables, rels = FIXTURES[fixture]()
     result = run_pipeline(
         _config(tmp_path, tables, rels),
@@ -209,9 +210,9 @@ def _golden() -> dict[str, dict[str, str]]:
     return json.loads(GOLDEN_FILE.read_text(encoding="utf-8"))
 
 
-@pytest.mark.parametrize("cell", CELLS)
-def test_fk_lane_output_bytes(cell: str, tmp_path: Path) -> None:
-    fixture, route = cell.split("/")
+@pytest.mark.parametrize(("fixture", "route"), CELLS, ids=[f"{f}-{r}" for f, r in CELLS])
+def test_fk_lane_output_bytes(fixture: str, route: Route, tmp_path: Path) -> None:
+    cell = f"{fixture}/{route}"
     outputs = _run(fixture, route, tmp_path)
     got = _digests(outputs)
     want = _golden().get(cell, {})
@@ -232,4 +233,4 @@ def test_fk_lane_output_bytes(cell: str, tmp_path: Path) -> None:
 
 
 def test_golden_has_exactly_the_cells() -> None:
-    assert sorted(_golden()) == sorted(CELLS)
+    assert sorted(_golden()) == sorted(f"{f}/{r}" for f, r in CELLS)
