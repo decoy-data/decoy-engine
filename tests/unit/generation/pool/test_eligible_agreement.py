@@ -1,0 +1,106 @@
+"""GEN-STREAM-ALL S1b-A, A1: the generated eligible set is the old set, and the writer agrees with it.
+
+`pool/_eligible.py` is written by `scripts/faker-determinism/write_eligible.py` from
+`certified_pairs.json`. The move out of `_faker_pool.py` changes no byte of behavior: the pair
+set keeps the digest it had as a literal.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import json
+import sys
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+
+from decoy_engine.execution.physical._shadow_generation import SHADOW_ADMISSIBLE_FAKER_TYPES
+from decoy_engine.generation import _faker_pool, _reproducibility
+from decoy_engine.generation.pool import POOL_ELIGIBLE_LOCALE_PAIRS, _eligible
+
+ENGINE_ROOT = Path(__file__).resolve().parents[4]
+WRITER_PATH = ENGINE_ROOT / "scripts" / "faker-determinism" / "write_eligible.py"
+
+# SHA-256 of the sorted pair list, JSON-encoded with compact separators, taken from the 135-pair
+# `POOL_ELIGIBLE_LOCALE_PAIRS` literal in `_faker_pool.py` on main before the move (2026-11-30).
+OLD_LITERAL_PAIR_COUNT = 135
+OLD_LITERAL_PAIR_DIGEST = "ef720ce70726fbfefd29321e9945a57544940798c861e414705f787cf39b7572"
+
+# Section 2 item 4: identifier types never pool.
+IDENTIFIER_TYPES = frozenset(
+    {"uuid4", "ssn", "credit_card_number", "iban", "ean", "isbn10", "isbn13", "license_plate"}
+)
+
+
+def _load_writer() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("write_eligible", WRITER_PATH)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["write_eligible"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+writer = _load_writer()
+
+
+def _pair_digest(pairs: frozenset[tuple[str, str]]) -> str:
+    encoded = json.dumps(sorted(pairs), separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def test_eligible_module_is_the_writer_output() -> None:
+    """The committed file is byte for byte what the writer renders for the committed JSON."""
+    assert Path(_eligible.__file__).read_text(encoding="utf-8") == writer.expected_text()
+
+
+def test_eligible_set_equals_the_filtered_certified_rows() -> None:
+    rows = json.loads(writer.CERTIFIED_PAIRS_PATH.read_text(encoding="utf-8"))
+    expected = frozenset(
+        (row["faker_type"], row["locale"])
+        for row in rows
+        if row["kwargs"] == {} and row["faker_type"] not in _faker_pool.POOL_ELIGIBLE_FAKER_TYPES
+    )
+    assert expected == _eligible.POOL_ELIGIBLE_LOCALE_PAIRS
+
+
+def test_the_pair_set_is_the_old_literal() -> None:
+    """S1b-A moves the 135 pairs byte for byte. S1b-B replaces this with a subset check."""
+    assert len(_eligible.POOL_ELIGIBLE_LOCALE_PAIRS) == OLD_LITERAL_PAIR_COUNT
+    assert _pair_digest(_eligible.POOL_ELIGIBLE_LOCALE_PAIRS) == OLD_LITERAL_PAIR_DIGEST
+
+
+def test_one_set_object_reaches_every_caller() -> None:
+    assert POOL_ELIGIBLE_LOCALE_PAIRS is _eligible.POOL_ELIGIBLE_LOCALE_PAIRS
+    assert _faker_pool.POOL_ELIGIBLE_LOCALE_PAIRS is _eligible.POOL_ELIGIBLE_LOCALE_PAIRS
+
+
+def test_no_eligible_type_reads_the_clock_or_is_an_identifier() -> None:
+    types = {faker_type for faker_type, _ in _eligible.POOL_ELIGIBLE_LOCALE_PAIRS}
+    assert not [t for t in types if _reproducibility.is_clock_dependent_faker_type(t)]
+    assert not types & IDENTIFIER_TYPES
+
+
+def test_the_writer_drops_a_legacy_ten_row() -> None:
+    legacy = _faker_pool.POOL_ELIGIBLE_FAKER_TYPES
+    rows = [
+        {"faker_type": "first_name", "locale": "en_US", "kwargs": {}},
+        {"faker_type": "bs", "locale": "en_US", "kwargs": {}},
+        {"faker_type": "bs", "locale": "de_DE", "kwargs": {"x": 1}},
+    ]
+    assert writer.eligible_pairs(rows, legacy) == {("bs", "en_US")}
+
+
+def test_shadow_admissible_set_is_the_legacy_ten() -> None:
+    assert SHADOW_ADMISSIBLE_FAKER_TYPES == _faker_pool.POOL_ELIGIBLE_FAKER_TYPES
+    paired = {faker_type for faker_type, _ in _eligible.POOL_ELIGIBLE_LOCALE_PAIRS}
+    assert not paired & SHADOW_ADMISSIBLE_FAKER_TYPES
+
+
+@pytest.mark.parametrize("faker_type", sorted(_faker_pool.POOL_ELIGIBLE_FAKER_TYPES))
+def test_the_legacy_ten_pool_in_a_locale_the_json_never_names(faker_type: str) -> None:
+    named = {locale for _, locale in _eligible.POOL_ELIGIBLE_LOCALE_PAIRS}
+    assert "pt_BR" not in named
+    assert _faker_pool.pool_eligible(faker_type, "pt_BR", _faker_pool.N_THRESHOLD, opted_out=False)

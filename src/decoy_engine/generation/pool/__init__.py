@@ -61,6 +61,7 @@ from decoy_engine.generation.pool._computed_draw import (
     uuid_from_bits,
     uuid_from_hex,
 )
+from decoy_engine.generation.pool._eligible import POOL_ELIGIBLE_LOCALE_PAIRS
 from decoy_engine.generation.pool._errors import (
     GenerationError,
     PoolCapacityError,
@@ -102,6 +103,7 @@ __all__ = [
     "DEFAULT_POOL_SIZE",
     "INT64_MAX",
     "INT64_MIN",
+    "POOL_ELIGIBLE_LOCALE_PAIRS",
     "STR_OBJECT_OVERHEAD_BYTES",
     "CacheStats",
     "CardinalityMode",
