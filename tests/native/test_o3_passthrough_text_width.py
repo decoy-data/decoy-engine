@@ -178,14 +178,14 @@ def test_o3a_unified_slice_declines_large_string_and_writes_string(tmp_path: Pat
     assert got.outputs["t"].column("p").to_pylist() == table.column("p").to_pylist()
 
 
+@r3._ROW_ROUTING
 def test_o3a_sequential_writes_string(tmp_path: Path) -> None:
     cfg, tables = r3.fk_job(tmp_path)
-    want = r3._go(cfg, tables, execution_mode="sequential", **r3._ROW_ROUTING)
+    want = r3._go(cfg, tables, execution_mode="sequential")
     got = r3._go(
         cfg,
         {n: _large_text(t) for n, t in tables.items()},
         execution_mode="sequential",
-        **r3._ROW_ROUTING,
     )
     assert got.quality_metrics["execution"]["execution_mode"] == "sequential"
     _no_large_text(got.outputs)
@@ -526,12 +526,10 @@ def test_o3e_pandas_routes_succeed_under_a_small_limit(small_limit: None, tmp_pa
     assert got.outputs[TABLE].schema.field("keep").type == pa.string()
     assert got.outputs[TABLE].column("keep").to_pylist() == values
     cfg, tables = r3.fk_job(tmp_path)
-    seq = r3._go(
-        cfg,
-        {n: _large_text(t) for n, t in tables.items()},
-        execution_mode="sequential",
-        **r3._ROW_ROUTING,
-    )
+    with override_routing(byte_estimate=False):
+        seq = r3._go(
+            cfg, {n: _large_text(t) for n, t in tables.items()}, execution_mode="sequential"
+        )
     _no_large_text(seq.outputs)
 
 
