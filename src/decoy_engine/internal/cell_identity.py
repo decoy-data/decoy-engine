@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from fractions import Fraction
 from functools import partial
-from typing import Any, TypeAlias
+from typing import Any, TypeAlias, cast
 
 import numpy as np
 import pandas as pd
@@ -425,7 +425,7 @@ def _from_arrow(value: object, kind: pa.DataType) -> object:
     if pa.types.is_struct(kind):
         return {f.name: _from_arrow(value[f.name], f.type) for f in kind}  # type: ignore[index]
     if pa.types.is_float32(kind):
-        return np.float32(value)
+        return np.float32(cast("float", value))
     return value
 
 
