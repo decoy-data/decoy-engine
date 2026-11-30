@@ -169,7 +169,6 @@ def _estimate(config_dump: dict[str, Any], base_dir: Path | str) -> JobEstimate:
         profile,
         has_generate_table=has_generate,
         has_mask_table=has_mask,
-        validators=(config.get("validators") or []),
         fidelity_report=False,
         vault_writer=None,
         execution_mode="auto",

@@ -304,24 +304,20 @@ def test_observe_unobserved_reports_when_there_was_nothing_to_feed() -> None:
     assert session.observe_unobserved({"a": bad}, {}) is False
 
 
-# --- a lazy paired source is read in batches, never whole ---------------------------------------
+# --- the session never looks a source up: a route pairs, or the compared table fails closed -----
 
 
-def _leak_case(tmp_path: Path) -> tuple[dict[str, Any], pa.Table, pa.Table, Any]:
-    from decoy_engine.profile import LazySource
-
+def _leak_case() -> tuple[dict[str, Any], pa.Table, pa.Table]:
     src = [f"v{i}" for i in range(10)]
     source = pa.table({"col": src})
     # Rows 0 and 7 leak; the rest are masked.
     output = pa.table({"col": [v if i in (0, 7) else v + "_m" for i, v in enumerate(src)]})
-    path = tmp_path / "t.parquet"
-    pq.write_table(source, path)
     config = {
         "validators": [{"name": "leak_check"}],
         "tables": [{"name": "t", "columns": [{"name": "col", "strategy": "hash"}]}],
         "relationships": [],
     }
-    return config, source, output, LazySource(path=path)
+    return config, source, output
 
 
 def _report_or_error(call: Any) -> Any:
@@ -334,100 +330,101 @@ def _report_or_error(call: Any) -> Any:
     return "passed"
 
 
-def test_a_lazy_paired_source_is_read_in_batches_with_the_resident_verdict(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def _bound(config: dict[str, Any]) -> Any:
+    from decoy_engine.validators import bind_validation_session
+
+    return bind_validation_session(config, key_state_budget=lambda: None)
+
+
+def test_a_compared_table_no_route_paired_fails_closed_with_caller_sources_at_hand() -> None:
+    """The caller's sources are never read: completion without a route's pair cannot pass."""
     from types import SimpleNamespace
 
-    from decoy_engine.profile import LazySource
-    from decoy_engine.validators import validate
-
-    config, source, output, lazy = _leak_case(tmp_path)
-    whole: list[str] = []
-    real_to_table = LazySource.to_table
-
-    def to_table(self: LazySource, *args: Any, **kwargs: Any) -> pa.Table:
-        whole.append(str(self.path))
-        return real_to_table(self, *args, **kwargs)
-
-    monkeypatch.setattr(LazySource, "to_table", to_table)
-    monkeypatch.setattr(dispatch, "_SOURCE_BATCH_ROWS", 3, raising=False)
-    oracle = validate({"t": output}, config, sources={"t": source})
-    assert oracle.passed is False
-    ctx = SimpleNamespace(caller_sources={"t": lazy}, config=config)
-    result = SimpleNamespace(outputs={"t": output}, quality_metrics={})
-    verdict = _report_or_error(
-        lambda: dispatch.complete_resident_validation(ValidationSession(config), ctx, result)
-    )
-    assert whole == [], "the lazy source was read whole"
-    assert verdict == dataclasses.replace(oracle, elapsed_ms=0.0)
-
-
-def test_a_lazy_source_shorter_than_its_output_is_a_pairing_failure(tmp_path: Path) -> None:
-    from types import SimpleNamespace
-
-    from decoy_engine.errors import ValidatorStateError
-
-    config, _, output, lazy = _leak_case(tmp_path)
-    longer = pa.concat_tables([output, output.slice(0, 2)])
-    ctx = SimpleNamespace(caller_sources={"t": lazy}, config=config)
-    result = SimpleNamespace(outputs={"t": longer}, quality_metrics={})
-    with pytest.raises(ValidatorStateError) as caught:
-        dispatch.complete_resident_validation(ValidationSession(config), ctx, result)
-    assert caught.value.code == "validator_source_pairing_mismatch"
-
-
-def test_a_resident_paired_source_gives_the_resident_verdict(tmp_path: Path) -> None:
-    from types import SimpleNamespace
-
-    from decoy_engine.validators import validate
-
-    config, source, output, _ = _leak_case(tmp_path)
-    oracle = validate({"t": output}, config, sources={"t": source})
+    config, source, output = _leak_case()
     ctx = SimpleNamespace(caller_sources={"t": source}, config=config)
     result = SimpleNamespace(outputs={"t": output}, quality_metrics={})
-    verdict = _report_or_error(
-        lambda: dispatch.complete_resident_validation(ValidationSession(config), ctx, result)
+    session = ValidationSession(config)
+
+    def route_then_complete() -> None:
+        session.observe_unobserved(result.outputs, {})  # what `judge_then_seal` feeds
+        dispatch.complete_resident_validation(session, ctx, result)
+
+    assert _report_or_error(route_then_complete) == "raised ValueError"
+
+
+def test_a_judged_table_gives_the_whole_table_verdict() -> None:
+    from decoy_engine.execution.pipeline._validation_point import judge_table
+    from decoy_engine.validators import validate
+
+    config, source, output = _leak_case()
+    oracle = validate({"t": output}, config, sources={"t": source})
+    assert oracle.passed is False
+    with pytest.raises(ValidatorFailedError) as caught, _bound(config) as session:
+        judge_table("t", source, output)
+        session.close()
+    assert dataclasses.replace(caught.value.report, elapsed_ms=0.0) == dataclasses.replace(
+        oracle, elapsed_ms=0.0
     )
-    assert verdict == dataclasses.replace(oracle, elapsed_ms=0.0)
 
 
-def test_a_lazy_source_longer_than_its_output_is_a_pairing_failure(tmp_path: Path) -> None:
-    from types import SimpleNamespace
+def test_a_kept_index_list_drops_the_same_source_rows() -> None:
+    from decoy_engine.execution.pipeline._validation_point import judge_table
+    from decoy_engine.validators import validate
 
+    config, source, output = _leak_case()
+    kept = [i for i in range(10) if i not in (0, 7)]
+    survivors = output.take(pa.array(kept))
+    with _bound(config) as session:
+        judge_table("t", source, survivors, kept)
+        report = session.close()
+    oracle = validate({"t": survivors}, config, sources={"t": source.take(pa.array(kept))})
+    assert oracle.passed is True
+    assert dataclasses.replace(report, elapsed_ms=0.0) == dataclasses.replace(
+        oracle, elapsed_ms=0.0
+    )
+
+
+@pytest.mark.parametrize("sizes", [(3, 3, 4), (10,), (1,) * 10], ids=["threes", "one", "ones"])
+def test_teed_chunks_regrouped_by_the_masker_pair_row_for_row(sizes: tuple[int, ...]) -> None:
+    from decoy_engine.execution.pipeline._validation_point import pair_chunks
+    from decoy_engine.validators import validate
+
+    config, source, output = _leak_case()
+    inputs = [source.slice(sum(sizes[:i]), n) for i, n in enumerate(sizes)]
+    with pytest.raises(ValidatorFailedError) as caught, _bound(config) as session:
+        pulled, paired = pair_chunks("t", inputs)
+        # The masker regroups: it emits 4-row chunks whatever it pulled.
+        whole = pa.concat_tables(list(pulled))
+        masked = [output.slice(0, 4), output.slice(4, 4), output.slice(8)]
+        for chunk in paired(masked):
+            session.observe_published("t", chunk)
+        assert whole.num_rows == 10
+        session.close()
+    oracle = validate({"t": output}, config, sources={"t": source})
+    assert dataclasses.replace(caught.value.report, elapsed_ms=0.0) == dataclasses.replace(
+        oracle, elapsed_ms=0.0
+    )
+
+
+def test_masked_rows_past_the_teed_input_are_a_pairing_failure() -> None:
     from decoy_engine.errors import ValidatorStateError
+    from decoy_engine.execution.pipeline._validation_point import pair_chunks
 
-    config, _, output, lazy = _leak_case(tmp_path)
-    ctx = SimpleNamespace(caller_sources={"t": lazy}, config=config)
-    result = SimpleNamespace(outputs={"t": output.slice(0, 7)}, quality_metrics={})
-    with pytest.raises(ValidatorStateError) as caught:
-        dispatch.complete_resident_validation(ValidationSession(config), ctx, result)
+    config, source, output = _leak_case()
+    with pytest.raises(ValidatorStateError) as caught, _bound(config):
+        pulled, paired = pair_chunks("t", [source.slice(0, 7)])
+        list(pulled)
+        list(paired([output]))
     assert caught.value.code == "validator_source_pairing_mismatch"
 
 
-def test_an_empty_lazy_source_and_output_pass(tmp_path: Path) -> None:
-    from types import SimpleNamespace
+def test_a_table_with_no_compared_check_is_not_teed() -> None:
+    from decoy_engine.execution.pipeline._validation_point import pair_chunks
 
-    from decoy_engine.profile import LazySource
-    from decoy_engine.validators import validate
-
-    config, source, output, _ = _leak_case(tmp_path)
-    path = tmp_path / "empty.parquet"
-    pq.write_table(source.slice(0, 0), path)
-    session = ValidationSession(config)
-    ctx = SimpleNamespace(caller_sources={"t": LazySource(path=path)}, config=config)
-    result = SimpleNamespace(outputs={"t": output.slice(0, 0)}, quality_metrics={})
-    dispatch.complete_resident_validation(session, ctx, result)
-    oracle = validate({"t": output.slice(0, 0)}, config, sources={"t": source.slice(0, 0)})
-    report = dataclasses.replace(session.finish(), elapsed_ms=0.0)
-    assert report == dataclasses.replace(oracle, elapsed_ms=0.0)
-    assert session.unobserved_tables({"t": output}) == []
-
-
-def test_source_batches_for_a_complete_table_add_nothing(tmp_path: Path) -> None:
-    config, source, output, lazy = _leak_case(tmp_path)
-    session = ValidationSession(config)
-    clean = pa.table({"col": [v.as_py() + "_m" for v in source.column("col")]})
-    session.observe_source_batches("t", clean, lazy.iter_batches(4), lazy.schema)
-    session.observe_source_batches("t", output, lazy.iter_batches(4), lazy.schema)
-    assert session.finish().passed is True
+    check = {"name": "regex_match", "columns": {"t": ["col"]}, "params": {"pattern": "."}}
+    config = {"validators": [check]}
+    inputs = [pa.table({"col": ["a"]})]
+    with _bound(config):
+        pulled, paired = pair_chunks("t", inputs)
+        assert pulled is inputs
+        assert list(paired(inputs)) == inputs

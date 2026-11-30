@@ -172,6 +172,10 @@ class CappedIndices:
         elif index < -self._heap[0]:
             heapq.heapreplace(self._heap, -index)
 
+    def retained_bytes(self) -> int:
+        """Bytes held for the kept positions (eight per position): the bound a streamed run keeps."""
+        return 8 * (len(self._all) + len(self._heap))
+
     def indices(self) -> tuple[int, ...]:
         """The kept positions in row order."""
         if self._cap is None:

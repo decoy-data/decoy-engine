@@ -20,7 +20,6 @@ import pytest
 
 from decoy_engine.errors import ValidatorFailedError
 from decoy_engine.execution import run_pipeline
-from decoy_engine.execution.out_of_core import _validate_batch
 from decoy_engine.validators import ValidationSession
 from decoy_engine.validators._registry import _REGISTRY
 from tests._declared_schema import declare_rest
@@ -121,18 +120,18 @@ def test_out_of_core_validates_the_rendered_bytes_as_full_frame(
     assert via_ooc == full, "the out-of-core verdict covered bytes it did not deliver"
 
 
-def test_out_of_core_collects_each_batch_as_it_is_delivered(
+def test_out_of_core_judges_the_cells_as_delivered(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     seen: list[str] = []
-    real = _validate_batch.collect_batch_validation
+    real = ValidationSession.observe
 
-    def spy(collector: Any, table: str, batch: Any) -> None:
-        if table == "child" and "memo" in batch.schema.names:
-            seen.extend(v for v in batch.column("memo").to_pylist() if v is not None)
-        real(collector, table, batch)
+    def spy(self: ValidationSession, table: str, output: Any, source: Any = None) -> None:
+        if table == "child" and "memo" in output.schema.names:
+            seen.extend(v for v in output.column("memo").to_pylist() if v is not None)
+        real(self, table, output, source)
 
-    monkeypatch.setattr(_validate_batch, "collect_batch_validation", spy)
+    monkeypatch.setattr(ValidationSession, "observe", spy)
     columns = ooc._columns()
     columns["child"] = [_declared_text(c) if c["name"] == "memo" else c for c in columns["child"]]
     tables = ooc._tables()

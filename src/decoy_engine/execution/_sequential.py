@@ -142,7 +142,6 @@ import pyarrow as pa
 from decoy_engine.declared_casting._boundary import (
     declared_date_shift_columns,
     plan_column_shapes,
-    seal_evidence,
 )
 from decoy_engine.declared_casting._eligibility import declared_route_guard
 from decoy_engine.errors import RowErrorsFailedError
@@ -170,6 +169,7 @@ from decoy_engine.execution._transactional_sink import (
     _CallableSinkAdapter,
 )
 from decoy_engine.execution.pipeline._source_types import table_from_pandas_keeping_source_types
+from decoy_engine.execution.pipeline._validation_point import judge_table, judge_then_seal
 from decoy_engine.execution.pipeline.post_scan import note_quarantined, publish_after_gate
 from decoy_engine.execution.sequential._when_reads import source_snapshot_columns
 from decoy_engine.execution.sequential._whole_table_sink import is_whole_table_sink
@@ -509,10 +509,14 @@ def run_sequential(
                     ),
                     faker_pin,
                 )
-                del src
                 conversion_ms += (time.perf_counter() - t1) * 1000.0
+                kept = None
                 if cast_run is not None:  # after the parent maps were built from the typed frame
-                    out, table_records = cast_run.render_table(table, out, table_records)
+                    out, table_records, kept = cast_run.render_table(table, out, table_records)
+                # Full-frame's order: the rendered rows beside the typed rows masking read, before
+                # the row-error filter below removes any.
+                judge_table(table, src, out, kept)
+                del src
 
                 # DE-03: fail-closed output projection before this table is
                 # written/evicted. The sequential route is pure-mask by
@@ -581,7 +585,8 @@ def run_sequential(
             **ctx.date_preserve_metrics(),  # D1c: {} unless a column opted in
             **native_run.metrics(),  # D2a: {} unless the plan hashes a column
         }
-        quarantine_token = seal_evidence(cast_run, quality_metrics)  # last, before the commit
+        # Last before the commit: a failing check leaves no sealed quarantine artifact behind.
+        quarantine_token = judge_then_seal(cast_run, quality_metrics, sink=_tsink, outputs=outputs)
         if all_row_errors:
             row_error_counts: dict[str, int] = {}
             for rec in all_row_errors:

@@ -69,6 +69,7 @@ def resident_fallback_tables(
     fidelity_report: bool,
     post_validation: bool,
     vault_writer: Any,
+    sink: object | None = None,
     registry: ProviderRegistry | None = None,
     source_loader_schemas: Mapping[str, Any] | None = None,
     facts: RoutingFacts | None = None,
@@ -119,6 +120,7 @@ def resident_fallback_tables(
             registry=resolved_registry,
             fidelity_report=fidelity_report,
             post_validation=post_validation,
+            sink=sink,
             table_kinds=kinds,
         )
         if not eligible:
@@ -135,6 +137,7 @@ def _relationship_job_is_bounded(
     fidelity_report: bool,
     post_validation: bool,
     table_kinds: dict[str, str],
+    sink: object | None = None,
 ) -> bool:
     """Whether routing would take a bounded route for this job, from the router's own answer."""
     from decoy_engine.execution import _pipeline_routing as routing
@@ -151,7 +154,7 @@ def _relationship_job_is_bounded(
         table_kinds=table_kinds,
         has_generate_table="generate" in table_kinds.values(),
         has_mask_table=True,
-        validators=config.get("validators") or [],
+        sink=sink,
         fidelity_report=fidelity_report,
         post_validation=post_validation,
         vault_writer=None,

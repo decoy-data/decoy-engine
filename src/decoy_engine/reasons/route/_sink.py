@@ -16,6 +16,7 @@ __all__ = [
     "SPLIT_EXTRA_SOURCES_PRESENT",
     "SPLIT_FULL_FRAME_PRESENT",
     "STREAMING_DISABLED",
+    "VALIDATORS_NEED_TRANSACTIONAL_SINK",
 ]
 
 _d = _catalog.route("decoy_engine.execution._chunked_output_sink")
@@ -43,4 +44,9 @@ POST_VALIDATION = _d(
 )
 POST_SCAN_INTEGRITY = _d(
     "post_scan_integrity", "Resident output required by the requested Post-scan integrity checks."
+)
+VALIDATORS_NEED_TRANSACTIONAL_SINK = _d(
+    "validators_need_transactional_sink",
+    "Validators run before a plain callable sink receives any table, so the output stays resident.",
+    since=UNRELEASED,
 )

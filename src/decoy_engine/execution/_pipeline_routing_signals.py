@@ -508,10 +508,10 @@ def resolve_execution_route(
     table_kinds: dict[str, str],
     has_mask_table: bool,
     has_generate_table: bool,
-    validators: list[Any],
     fidelity_report: bool,
     post_validation: bool = False,
     vault_writer: Any,
+    sink: object | None = None,
     execution_mode: str,
     resolved_substrate: str,
     out_of_core_threshold_rows: int,
@@ -547,7 +547,6 @@ def resolve_execution_route(
     """
     from decoy_engine.execution._pipeline_routing import decide_execution_route
     from decoy_engine.execution._pipeline_routing_fk_dtype import fk_out_of_core_dtype_hazard
-    from decoy_engine.execution.out_of_core._validate_batch import validators_ooc_safe
     from decoy_engine.execution.out_of_core._vault_collect import vault_ooc_safe
 
     ooc_ok, ooc_code, rows, rows_exact = out_of_core_routing_signals(
@@ -576,10 +575,9 @@ def resolve_execution_route(
         profile,
         has_generate_table=has_generate_table,
         has_mask_table=has_mask_table,
-        validators=validators,
         fidelity_report=fidelity_report,
         post_validation=post_validation,
-        post_scan_resident=post_scan_resident_for(config),
+        post_scan_resident=post_scan_resident_for(config, sink),
         vault_writer=vault_writer,
         execution_mode=execution_mode,
         graph=graph,
@@ -598,7 +596,6 @@ def resolve_execution_route(
         fk_ooc_dtype_hazard=ooc_ok
         and fk_out_of_core_dtype_hazard(plan, graph, caller_sources=caller_sources),
         vault_ooc_safe=ooc_ok and vault_ooc_safe(config, plan, graph, caller_sources, vault_writer),
-        validators_ooc_safe=ooc_ok and validators_ooc_safe(config, plan, graph, caller_sources),
         mixed_admitted=mixed_admitted,
     )
     if route == "out_of_core":

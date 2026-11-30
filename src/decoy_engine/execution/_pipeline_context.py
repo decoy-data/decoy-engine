@@ -19,8 +19,7 @@ and caches keep whatever mutability the code relied on. The context carries RESO
 under the plain names (the raw arguments are not kept), so no executor can reach for the
 unresolved form by mistake.
 
-`classify_table_kinds` is owned by `decoy_engine.config`; it is re-exported here and by
-`_pipeline`, so its public import paths are unchanged.
+`classify_table_kinds` lives in `decoy_engine.config`; it is re-exported here and by `_pipeline`.
 """
 
 from __future__ import annotations
@@ -365,6 +364,7 @@ def build_run_context(
             fidelity_report=fidelity_report,
             post_validation=post_validation,
             vault_writer=vault_writer,
+            sink=sink,
             registry=resolved_registry,
             source_loader_schemas=source_loader_schemas,
         )
@@ -405,7 +405,7 @@ def build_run_context(
         execution_mode=execution_mode,
         has_generate_table=has_generate_table,
         has_mask_table=has_mask_table,
-        validators=(config.get("validators") or []),
+        sink=sink,
         fidelity_report=fidelity_report,
         vault_writer=vault_writer,
         post_validation=post_validation,
@@ -520,7 +520,7 @@ def decide_route(ctx: PipelineRunContext) -> RouteDecision:
         table_kinds=ctx.table_kinds,
         has_mask_table=ctx.has_mask_table,
         has_generate_table=ctx.has_generate_table,
-        validators=(ctx.config.get("validators") or []),
+        sink=ctx.sink,
         fidelity_report=ctx.fidelity_report,
         post_validation=ctx.post_validation,
         vault_writer=ctx.vault_writer,

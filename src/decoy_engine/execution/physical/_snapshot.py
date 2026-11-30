@@ -33,6 +33,7 @@ from decoy_engine.execution.physical._inputs import (
     deep_freeze_config,
 )
 from decoy_engine.profile._readers import LazySource
+from decoy_engine.validators import resident_route_reason
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -137,11 +138,9 @@ def capture_physical_plan_inputs(
 
     resolved_registry = registry if registry is not None else get_default_registry()
     caller_sources: dict[str, pa.Table | LazySource] = dict(sources) if sources else {}
-    # Validators are a config-only, route-affecting input (a truthy list disqualifies
-    # the bounded routes via _sequential_eligible -> "validators_present"). run_pipeline
-    # reads them only from config (`_pipeline.py`: validators=config.get("validators") or []),
-    # so the snapshot must too -- never from a caller kwarg, which could diverge.
-    config_validators = list(config.get("validators") or [])
+    # A validator job keeps resident for a plain callable sink; the routing replay needs that
+    # fact because the plan keeps only the sink's class token.
+    sink_resident = resident_route_reason(config, sink)
 
     # Frozen against post-capture mutation (Task 4.3 remediation H1): a plain
     # dict returned by `classify_table_kinds` is otherwise mutable in place,
@@ -193,7 +192,7 @@ def capture_physical_plan_inputs(
         execution_mode=execution_mode,
         has_generate_table=any(kind == "generate" for kind in table_kinds.values()),
         has_mask_table=has_mask_table,
-        validators=config_validators,
+        sink=sink,
         fidelity_report=fidelity_report,
         vault_writer=vault_writer,
         post_validation=False,
@@ -269,7 +268,7 @@ def capture_physical_plan_inputs(
         execution_mode=execution_mode,
         fidelity_report=fidelity_report,
         vault_writer_present=vault_writer is not None,
-        validators=tuple(config_validators),
+        sink_resident=sink_resident,
         auto_chunk=auto_chunk,
         chunk_size_rows=chunk_size_rows,
         auto_chunk_threshold_rows=auto_chunk_threshold_rows,

@@ -60,6 +60,7 @@ from decoy_engine.execution._mixed_static import MixedStaticPlan, write_order
 from decoy_engine.execution._stitch import stitch_generate_mask_outputs
 from decoy_engine.execution._transforms_admission import stamp_out_of_core_declined
 from decoy_engine.execution.pipeline import store_resident_fit
+from decoy_engine.execution.pipeline._validation_point import judge_then_seal
 from decoy_engine.execution.pipeline.post_scan import attach_cast_run
 from decoy_engine.profile._readers import LazySource
 from decoy_engine.validators import active_validation_session
@@ -293,7 +294,7 @@ def _run_admitted(
         outputs = {} if streamed else stitch_generate_mask_outputs(generate_outputs, mask_outputs)
         if outputs and active_validation_session() is not None:
             # The rendered outputs against the same typed, row-aligned source masking read
-            # (streamed output declines validators), before the seal and the publish.
+            # (a streamed run judged each batch as the sink took it), before the seal and the publish.
             aligned = sources if cast_run is None else cast_run.align_sources(sources, mask_outputs)
             outputs, _ = _pipeline_finalize.finalize_validators_and_quarantine(
                 outputs,
@@ -302,10 +303,10 @@ def _run_admitted(
                 mask_row_errors=(),
                 quality_metrics=quality_metrics,
             )
-        quarantine_token = None
-        if cast_run is not None:
-            # Seal last: only the publish itself remains.
-            quality_metrics["declared_casting"], quarantine_token = cast_run.finish()
+        # Seal last: only the publish itself remains.
+        quarantine_token = judge_then_seal(
+            cast_run, quality_metrics, sink=publish.active_sink, outputs=outputs
+        )
         result = ExecutionResult(
             outputs=outputs,
             timings=tuple(timings),

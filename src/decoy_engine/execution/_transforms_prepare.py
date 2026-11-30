@@ -51,11 +51,11 @@ def prepare_transform_sources(
     execution_mode: str,
     has_generate_table: bool,
     has_mask_table: bool,
-    validators: list[Any],
     fidelity_report: bool,
     vault_writer: Any,
     post_validation: bool,
     resolved_substrate: str,
+    sink: object | None = None,
 ) -> PreparedSources:
     """`run_pipeline`'s one call before routing: refuse what routing would refuse from
     the profile, graph and source residency alone (so a rejected run never transforms
@@ -70,7 +70,7 @@ def prepare_transform_sources(
         execution_mode=execution_mode,
         has_generate_table=has_generate_table,
         has_mask_table=has_mask_table,
-        validators=validators,
+        sink=sink,
         fidelity_report=fidelity_report,
         vault_writer=vault_writer,
         post_validation=post_validation,
