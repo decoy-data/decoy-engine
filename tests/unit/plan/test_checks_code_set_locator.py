@@ -153,3 +153,32 @@ def test_no_plan_yaml_is_produced_for_a_bad_source(
             decoy_engine_version="0.1.0",
             sources=NO_SOURCES,
         )
+
+
+def _name_config(name: str) -> dict[str, Any]:
+    col = {"name": "dx", "strategy": "code_set", "provider_config": {"code_set": name}}
+    return {"tables": [{"name": "t", "columns": [col]}]}
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["icd10", "icd10pcs", "hcpcs", "ndc", "mcc", "apr_drg", "my-corpus.v2", "customer:custom"],
+)
+def test_a_plain_corpus_name_passes(name: str) -> None:
+    check_code_set_corpus_locators(_name_config(name))
+
+
+@pytest.mark.parametrize(
+    "name", [f"codes@{_TOK}", f"codes#{_TOK}", f"codes?token={_TOK}", "a b", "a/b", "caf\u00e9"]
+)
+def test_a_name_outside_the_allowlist_is_refused_value_free(name: str) -> None:
+    with pytest.raises(PlanCompileError) as info:
+        check_code_set_corpus_locators(_name_config(name))
+    assert info.value.code == "code_set_corpus_source_credentials"
+    assert info.value.path == "provider_config.code_set"
+    assert _TOK not in str(info.value)
+
+
+def test_a_documented_path_form_still_passes_in_corpus_source() -> None:
+    check_code_set_corpus_locators(_config("customer:/data/corpora/c.parquet"))
+    check_code_set_corpus_locators(_config("customer:C:\\data\\c.parquet"))

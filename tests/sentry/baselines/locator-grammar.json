@@ -38,9 +38,6 @@
   "execution/native/_text_redact_kernel.py::<module>::marker-literal": {
    "reason": "a list of sample cells (one is an email) for the kernel known-answer probe; not a locator"
   },
-  "plan/checks/_code_set_locator.py::<module>::marker-literal": {
-   "reason": "a code_set name is a label, not a locator; a name holding @, ? or # is refused, which the recognizer does not judge"
-  },
   "providers_v2/identifiers/_cusip.py::_char_value::marker-compare": {
    "reason": "compares a CUSIP character with the at sign to assign check value 37; not a locator"
   },
