@@ -69,3 +69,19 @@ def test_a_new_caller_and_a_missing_name_are_seen(tmp_path: Path) -> None:
     (pkg / "extra.py").write_text("def go(a, b):\n    _rmtree_fd(a, b, None)\n")
     sites, problems = callers(tmp_path)
     assert ("decoy_engine/extra.py", "go") in sites and len(problems) == 1
+
+
+def test_every_engine_directory_prefix_is_reserved() -> None:
+    """A stage or arena prefix the engine creates is on the walker's reserved list. A new label in
+    the registry is reserved by derivation, and a prefix spelled anywhere else fails here."""
+    from decoy_engine.fileaccess import _fdtree, _output
+
+    created = {
+        *_output.STAGE_PREFIX.values(),
+        _fdtree.STAGE_RECLAIM_PREFIX,
+        _fdtree.ARENA_PREFIX,
+        _fdtree.ARENA_RECLAIM_PREFIX,
+        _fdtree.ARENA_PENDING_PREFIX,
+    }
+    assert created <= set(_fdtree._RESERVED_PREFIXES)
+    assert _output.STAGE_PREFIX is _fdtree.STAGE_PREFIX

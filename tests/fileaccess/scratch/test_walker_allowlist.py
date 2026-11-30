@@ -422,3 +422,18 @@ def test_a_held_directory_with_no_entry_is_retained(outer: ScratchArena, how: st
     finally:
         os.close(fd)
         os.close(parent_fd)
+
+
+@pytest.mark.parametrize("route", ["target", "parent"])
+@pytest.mark.parametrize("label", ["delivery_slots", "pointer", "hold", "table_sink", "vault"])
+def test_every_stage_label_is_retained(outer: ScratchArena, label: str, route: str) -> None:
+    """A live stage of any label under a plain directory of an arena is never emptied. Its name
+    carries the label's prefix; it has no marker, so only the reserved list can keep it."""
+    from decoy_engine.fileaccess._output import STAGE_PREFIX
+
+    plain = outer.create_dir("p")
+    where = Path(outer.local_path()) / "p"
+    made = _plant(where, STAGE_PREFIX[label] + secrets.token_hex(6), marker=None)
+    before = snapshot(made)
+    assert _remove(outer, plain, route, made.name).disposition is Disposition.RETAINED
+    assert snapshot(made) == before

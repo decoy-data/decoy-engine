@@ -39,6 +39,20 @@ STAGE_MAGIC = b"decoy-publication-stage-v1:"
 STAGE_HEX = "[0-9a-f]{12}"  # the token_hex(6) a stage name carries
 STAGE_PENDING_PREFIX = "._decoy_publication_pending_"
 STAGE_RECLAIM_PREFIX = "._decoy_publication_reclaim_"
+# The one registry of output stage prefixes: a closed label picks a prefix. `_output` re-exports it.
+STAGE_PREFIX: dict[str, str] = {
+    "table_sink": "_decoy_stage_",
+    "quarantine": "_decoy_quarantine_stage_",
+    "quarantine_direct": "_decoy_quarantine_stage_",
+    "isolated": "_decoy_isolated_stage_",
+    "hold": "_decoy_hold_",
+    "subset": "_decoy_subset_stage_",
+    "vault": "_decoy_vault_stage_",
+    "pack": "_decoy_pack_stage_",
+    "publication": STAGE_PENDING_PREFIX,
+    "delivery_slots": "._decoy_delivery_slots_",
+    "pointer": "._decoy_pointer_stage_",
+}
 # Scratch arena names and proof. The one place that spells them; `_scratch.py` imports them.
 ARENA_PREFIX = "decoy-arena-v1-"
 ARENA_RECLAIM_PREFIX = "._decoy_arena_reclaim_"
@@ -47,12 +61,13 @@ ARENA_MARKER = ".decoy-arena"
 ARENA_MAGIC = b"decoy-arena-v1:"
 ARENA_HEX = "[0-9a-f]{16}"  # the token_hex(8) an arena name carries
 # A directory with one of these names is an engine directory the walker may not empty on its own.
+# Every stage prefix the engine creates is reserved, so a new label is retained by default.
 _RESERVED_PREFIXES = (
     ARENA_PREFIX,
     ARENA_RECLAIM_PREFIX,
     ARENA_PENDING_PREFIX,
-    STAGE_PENDING_PREFIX,
     STAGE_RECLAIM_PREFIX,
+    *sorted(set(STAGE_PREFIX.values())),
 )
 _ARENA_NAME = re.compile(
     f"(?:{re.escape(ARENA_PREFIX)}|{re.escape(ARENA_RECLAIM_PREFIX)})({ARENA_HEX})"
