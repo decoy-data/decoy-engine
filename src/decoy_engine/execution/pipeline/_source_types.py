@@ -15,7 +15,6 @@ from decoy_engine import reasons
 from decoy_engine._arrow_types import TextWidthState, is_text
 from decoy_engine._execution_error import source_column_unrepresentable
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.fileaccess import classified_failure
 from decoy_engine.internal.pandas_compat import arrow_to_frame
 from decoy_engine.safe_output import attach_output_metadata
 
@@ -75,55 +74,6 @@ def _expected_index(source: pa.Table, stored: list[str]) -> pd.Index:
                 return found
             break
     return pd.RangeIndex(source.num_rows)
-
-
-def _hint_part(empty: pa.Table) -> pd.DataFrame | None:
-    """The zero-row pandas frame for `empty`, or None when pandas cannot hold it (no hint)."""
-    try:
-        return arrow_to_frame(empty, on_unrepresentable=source_column_unrepresentable())
-    except ExecutionError as exc:
-        # A column pandas cannot hold only costs the hint; any other coded failure propagates.
-        if exc.code != reasons.runtime.SOURCE_COLUMN_UNREPRESENTABLE:
-            raise
-        return None
-    except (TypeError, ValueError, NotImplementedError, pa.ArrowException) as exc:
-        # Pandas raises these raw for shapes it does not classify (list-valued dictionary
-        # labels). `pa.ArrowMemoryError` is also an `ArrowException`, and a scrubbed memory
-        # failure can arrive as a bare one, so the one memory classifier decides first.
-        failure = classified_failure(exc)
-        if failure is None:
-            return None
-        original = exc
-    # Raised outside the handler so the value-free twin carries no context from the original; a
-    # type that cannot be rebuilt keeps the original object, as `arrow_to_frame` does.
-    if failure.fresh is not None:
-        raise failure.fresh from None
-    raise original
-
-
-def _carried_hint_frame(
-    frame: pd.DataFrame, source: pa.Table, held: list[str], unread: list[str]
-) -> pd.DataFrame:
-    """A zero-row frame holding every carried column, for the assembler to convert the way the
-    oracle does. A column the frame holds gives its own dtype; a carried column nothing reads is
-    converted at zero rows only (never a cell), under the source's own pandas metadata, so
-    `string[pyarrow]` and `Int64` read as the oracle's do. A column pandas cannot hold at zero
-    rows loses only its own hint, never another column's."""
-    shown = frame[held].iloc[:0].reset_index(drop=True)
-    if not unread:
-        return shown
-    empty = source.select(unread).slice(0, 0)
-    grouped = _hint_part(empty)
-    idle: list[pd.DataFrame] = []
-    if grouped is not None:
-        idle.append(grouped)
-    else:
-        # Retried here, outside the failed attempt's handler, so no error carries it as context.
-        for name in unread:
-            single = _hint_part(empty.select([name]))
-            if single is not None:
-                idle.append(single)
-    return pd.concat([shown, *(part.reset_index(drop=True) for part in idle)], axis=1)
 
 
 def _rows_changed(detail: str) -> ExecutionError:
@@ -237,10 +187,7 @@ def table_from_pandas_keeping_source_types(
     # A carried column's pandas dtype hint (`Int64`, `string`) is the one its frame column has;
     # a zero-row conversion reads it without copying any cell.
     held = [c for c in names if c in carried and c in frame.columns]
-    unread = [c for c in names if c in carried and c not in frame.columns]
-    hints = pa.Table.from_pandas(
-        _carried_hint_frame(frame, source, held, unread), preserve_index=False
-    ).schema.metadata
+    hints = pa.Table.from_pandas(frame[held].iloc[:0], preserve_index=False).schema.metadata
     schema = attach_output_metadata(
         pa.schema(fields),
         built.schema.metadata,

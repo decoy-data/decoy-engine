@@ -51,7 +51,7 @@ _NULL_ON_EMPTY_STRATEGIES = frozenset(
 )
 
 
-def assemble_column(strategy: str, parts: list[pa.Array]) -> pa.Array | pa.ChunkedArray:
+def assemble_column(strategy: str, parts: list[pa.Array]) -> pa.Array:
     """Reconcile the concatenated native output onto the oracle's own
     pandas-round-trip schema for this slice's two degenerate shapes (C3): a
     zero-row column and an all-null (non-empty) column. `_batches` always
@@ -67,14 +67,6 @@ def assemble_column(strategy: str, parts: list[pa.Array]) -> pa.Array | pa.Chunk
     reconciliation track the oracle's real behavior instead of the
     profiler's.
     """
-    if strategy not in _TOKENIZING_STRATEGIES and strategy not in _NULL_ON_EMPTY_STRATEGIES:
-        # passthrough is value-identity: every pandas-built route writes the column as the source
-        # holds it (UF-DOMAIN S1, `table_from_pandas_keeping_source_types`), so the shadow output
-        # is the native column, with text narrowed by the O3 rule as the assembler does. Text
-        # keeps the chunks the narrowing made: one array over 2 GiB cannot hold 32-bit offsets.
-        if parts and is_text(parts[0].type):
-            return TextWidthState().observe_column(pa.chunked_array(parts))
-        return pa.concat_arrays(parts)
     combined = pa.concat_arrays(parts)
     n = len(combined)
     if strategy in _TOKENIZING_STRATEGIES:
@@ -84,8 +76,16 @@ def assemble_column(strategy: str, parts: list[pa.Array]) -> pa.Array | pa.Chunk
         if n == 0:
             return pa.array([], type=pa.float64())
         return pa.nulls(n, type=pa.null()) if combined.null_count == n else combined
-    # empty + all-null -> null, else string
-    return pa.nulls(n, type=pa.null()) if combined.null_count == n else combined
+    if strategy in _NULL_ON_EMPTY_STRATEGIES:  # empty + all-null -> null, else string
+        return pa.nulls(n, type=pa.null()) if combined.null_count == n else combined
+    # passthrough is value-identity: every pandas-built route writes the column as the source
+    # holds it (UF-DOMAIN S1, `table_from_pandas_keeping_source_types`), so the shadow output is
+    # the native column, with text narrowed by the O3 rule as the assembler does.
+    return (
+        TextWidthState().observe_column(combined).combine_chunks()
+        if is_text(combined.type)
+        else combined
+    )
 
 
 def fpe_node_warnings(

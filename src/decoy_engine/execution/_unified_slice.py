@@ -231,7 +231,6 @@ def _execute_admitted(
             plan=plan,
             registry=registry,
             graph=graph,
-            frame_names=candidate.frame_columns,
         )
         if physical_table is None:
             return None

@@ -61,9 +61,7 @@ from decoy_engine.execution._operator_registry import OPERATORS
 from decoy_engine.execution._unified_slice_resident_types import (
     _ADMITTED_RESIDENT_TYPES,
     _group_key_sibling_admitted,
-    designates_stored_index,
     deterministic_resident_types,
-    frame_columns,
     positional_resident_types,
 )
 from decoy_engine.execution._unified_slice_when import when_columns_admitted
@@ -71,7 +69,7 @@ from decoy_engine.execution.native._companion_status import native_kernel_availa
 from decoy_engine.profile._readers import LazySource
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Mapping
+    from collections.abc import Callable, Mapping
 
     from decoy_engine.execution._transactional_sink import TransactionalSink
     from decoy_engine.execution.physical._plan import PhysicalPlan, PhysicalTable
@@ -178,11 +176,6 @@ class CheapCandidate:
     _execute_admitted` reuses it verbatim for source-shaped output assembly
     rather than converting a second time.
 
-    `frame_columns` are the columns `source_frame` holds, in source order: the columns a rule
-    changes or reads. Every other column is a passthrough nothing reads; it stays in `source`
-    and is written from there, so its Arrow type is not limited to the masking domain. It is
-    computed once here and carried, so admission and assembly cannot disagree on it.
-
     `boundary_conversion_ms` is the wall-clock cost of the two Arrow/pandas
     crossings `cheap_admission` pays (the `to_pandas_fk_safe` conversion and
     the admission-only round-trip `Table.from_pandas` consistency check).
@@ -197,7 +190,6 @@ class CheapCandidate:
     table: str
     source: pa.Table
     source_frame: pd.DataFrame
-    frame_columns: tuple[str, ...]
     boundary_conversion_ms: float
 
 
@@ -349,30 +341,12 @@ def cheap_admission(
     # `schema.equals(check_metadata=True)`. Mirroring the oracle's per-column
     # routing keeps every non-group_key table on the plain path unchanged (the
     # sibling set is empty then).
-    if designates_stored_index(source.schema, source.num_rows) or any(
-        pa.types.is_null(field.type) for field in source.schema
-    ):
-        # An untyped column (`null`, a wholly-empty CSV column) has no reviewed behavior on this
-        # lane, whether a rule touches it or not, so it keeps the oracle.
-        return None
-    # A declared lossless integer stays a frame column even if no rule reads it: the output's
-    # pandas hint comes from the nullable-dtype read, which a carried column would not give.
-    exact = lossless_int_columns_from_config(config, table, source)
-    rule_columns = set(
-        frame_columns(config, table, source.column_names, registry or _default_registry())
-    )
-    in_frame = tuple(name for name in source.column_names if name in rule_columns | exact)
     conversion_t0 = time.perf_counter()
     try:
         # Declared integers, group_key siblings and the columns a `when:` reads stay exact on the
-        # oracle, so they must here too (one construction, shared with the adapter). Only the
-        # frame columns are converted; pyarrow skips metadata entries for columns the selection
-        # dropped, and a stored index was declined above.
-        frame_source = source.select(list(in_frame))
-        frame = (
-            to_pandas_fk_safe(frame_source, exact, table_name=table)
-            if in_frame
-            else pd.DataFrame(index=pd.RangeIndex(source.num_rows))
+        # oracle, so they must here too (one construction, shared with the adapter).
+        frame = to_pandas_fk_safe(
+            source, lossless_int_columns_from_config(config, table, source), table_name=table
         )
     except Exception:
         # Total-to-decline: any Arrow->pandas failure declines to the legacy
@@ -389,7 +363,7 @@ def cheap_admission(
         # column at all) or a non-default range would become an extra
         # output column -- or shift row identity -- on the legacy route.
         return None
-    if list(frame.columns) != list(in_frame):
+    if list(frame.columns) != list(source.column_names):
         # A PHYSICAL named index: pyarrow's `to_pandas()` pulls a real index
         # column out of `frame.columns` and into `frame.index`, so the
         # column set no longer matches the resident schema.
@@ -400,19 +374,18 @@ def cheap_admission(
     # to strings under `to_pandas()`. The legacy route masks THAT reconstructed
     # frame (hashing the strings), while the native coordinator masks the resident
     # physical array (hashing the integers), so identical schemas produce
-    # different tokens. Require every frame column's pandas-to-Arrow round trip to be
+    # different tokens. Require every column's pandas-to-Arrow round trip to be
     # type- AND value-identical to the resident input, so both routes operate on
     # the same values; decline any column where the metadata disagrees with the
     # physical buffer. (Ignore schema metadata here -- this is a physical-
-    # consistency gate, distinct from the D9 output-metadata parity assertion.) A column
-    # outside the frame is written from the source, so no pandas view of it exists to check.
+    # consistency gate, distinct from the D9 output-metadata parity assertion.)
     round_trip_t0 = time.perf_counter()
     try:
         round_trip = pa.Table.from_pandas(frame, preserve_index=False)
     except Exception:
         return None
     boundary_conversion_ms += (time.perf_counter() - round_trip_t0) * 1000.0
-    for name in in_frame:
+    for name in source.column_names:
         resident_col = source.column(name).combine_chunks()
         if resident_col.null_count == len(resident_col):
             # An all-null column masks to all-null on either route regardless of
@@ -428,7 +401,6 @@ def cheap_admission(
         table=table,
         source=source,
         source_frame=frame,
-        frame_columns=in_frame,
         boundary_conversion_ms=boundary_conversion_ms,
     )
 
@@ -441,7 +413,6 @@ def resident_contract_admission(
     plan: Plan,
     registry: ProviderRegistry,
     graph: RelationshipGraph,
-    frame_names: Collection[str] | None = None,
 ) -> PhysicalTable | None:
     """The dominating, ALL-NODE resident-contract gate (root-cause fix,
     replacing the prior hash-only resident guard): proves the compiled plan
@@ -478,10 +449,6 @@ def resident_contract_admission(
     py:186-191`'s own reject, re-run here on the admitted source so the
     unified slice declines to the identical old-route failure rather than
     diverging). Any miss declines to the unchanged old route.
-
-    `frame_names` names the columns the lane converts to pandas (`CheapCandidate.frame_columns`).
-    A passthrough node outside it is written from the source and nothing reads it, so its type
-    is outside the domain check; `None` (every column in the frame) keeps the full check.
     """
     from decoy_engine.execution.physical._types import DriverId
 
@@ -532,7 +499,6 @@ def resident_contract_admission(
             covered.append(column)
             continue
         resident_type = source.schema.field(column).type
-        outside_frame = frame_names is not None and column not in frame_names
         # Structural shape only (see the docstring): the type-equality half of
         # this check is dropped as tautological now that `input_schema` is
         # itself built from `resident_type`.
@@ -550,7 +516,7 @@ def resident_contract_admission(
             domain = deterministic_resident_types(node.strategy, binding.params)
         if domain is None:
             domain = _ADMITTED_RESIDENT_TYPES.get(node.strategy, frozenset())
-        if resident_type not in domain and not (outside_frame and node.strategy == "passthrough"):
+        if resident_type not in domain:
             return None
         if binding.operator_id in _COMPANION_DEPENDENT_OPERATOR_IDS:
             # hash / categorical / bucket_perturb / date_shift / faker consume their namespace
@@ -589,9 +555,3 @@ def resident_contract_admission(
     except ExecutionError:
         return None
     return physical_table
-
-
-def _default_registry() -> ProviderRegistry:
-    from decoy_engine.providers_v2 import get_default_registry
-
-    return get_default_registry()
