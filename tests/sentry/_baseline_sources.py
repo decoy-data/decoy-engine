@@ -191,6 +191,25 @@ def exception_text_copy_census() -> dict[str, int]:
     return census(scan_tree(ROOT / "src" / "decoy_engine"))
 
 
+def swallowed_broad_except_counts() -> dict[str, int]:
+    """Live count of swallowing broad handlers per `src/` file (the sentry's ``max`` per key)."""
+    import ast
+
+    path = SENTRY / "defects" / "_swallowed_except.py"
+    spec = importlib.util.spec_from_file_location("_bl_swallowed_except", path)
+    if spec is None or spec.loader is None:
+        raise ImportError(path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod  # the module's dataclass looks itself up here
+    spec.loader.exec_module(mod)
+    counts: dict[str, int] = {}
+    for src in sorted((ROOT / "src").rglob("*.py")):
+        n = len(mod.swallowed_sites(ast.parse(src.read_text(encoding="utf-8"))))
+        if n:
+            counts[src.relative_to(ROOT).as_posix()] = n
+    return counts
+
+
 def self_maxes(name: str) -> Callable[[], dict[str, int]]:
     """For a baseline its own sentry reads as the source of truth: the ``max`` it records."""
 
@@ -208,6 +227,13 @@ def config_refusal_census() -> dict[str, int]:
     from tests.sentry.defects._config_refusal_scan import baselined_counts, scan_tree
 
     return baselined_counts(scan_tree(ROOT / "src" / "decoy_engine"))
+
+
+def source_read_census() -> dict[str, int]:
+    """The source-read boundary allowlist: ``file::function::kind`` to its exact hit count."""
+    path = SENTRY / "source_read" / "allowlist.toml"
+    rows = tomllib.loads(path.read_text(encoding="utf-8"))["allow"]
+    return {f"{r['file']}::{r['scope']}::{r['kind']}": int(r["count"]) for r in rows}
 
 
 @dataclass(frozen=True)
@@ -275,6 +301,12 @@ SOURCES: tuple[Source, ...] = (
         "test_date_shift_window_reader.py",
         in_code("test_date_shift_window_reader.py", "CENSUS"),
         maxes=in_code("test_date_shift_window_reader.py", "MAX_HITS").maxes,
+    ),
+    Source(
+        "source-read-boundary",
+        "source_read/allowlist.toml",
+        lambda: set(source_read_census()),
+        maxes=source_read_census,
     ),
     Source(
         "column-shape-classifier",
@@ -356,6 +388,11 @@ SOURCES: tuple[Source, ...] = (
         in_code("defects/test_lossless_int_columns.py", "ALLOWED", nested=True),
     ),
     Source(
+        "compile-once",
+        "defects/test_compile_once.py",
+        in_code("defects/test_compile_once.py", "ALLOWED"),
+    ),
+    Source(
         "output-assembly-one-path",
         "defects/test_output_assembly_one_path.py",
         in_code("defects/test_output_assembly_one_path.py", "ALLOWED"),
@@ -396,6 +433,11 @@ SOURCES: tuple[Source, ...] = (
         "file-access-entry-seams",
         "test_file_access_entry_points.py",
         in_code("test_file_access_entry_points.py", "INTERNAL_SEAMS"),
+    ),
+    Source(
+        "cell-text-names",
+        "post_scan/test_cell_text_choke_point.py",
+        in_code("post_scan/test_cell_text_choke_point.py", "ALLOWLIST"),
     ),
     Source(
         "post-scan-route-exempt",
@@ -492,6 +534,12 @@ SOURCES: tuple[Source, ...] = (
         lambda: set(
             json.loads((BASELINES / "serial-resources.json").read_text(encoding="utf-8"))["entries"]
         ),
+    ),
+    Source(
+        "swallowed-broad-except",
+        "tests/sentry/baselines/swallowed-broad-except.json",
+        lambda: set(swallowed_broad_except_counts()),
+        maxes=swallowed_broad_except_counts,
     ),
     Source(  # keys of the ratchet-schema baseline itself
         "exception-context",
