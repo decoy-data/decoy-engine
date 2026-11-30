@@ -20,7 +20,6 @@ __all__ = [
     "COLUMN_SHAPE_REQUIRED",
     "COMPUTED_DRAW_POSITION_OUT_OF_DOMAIN",
     "CONFIG_REFERENCES_STORED_INDEX",
-    "DATE_OUTSIDE_STRATEGY_RANGE",
     "DATE_PRESERVE_VALUES_WITH_GROUP_BY_UNSUPPORTED",
     "DATE_SHIFT_GROUP_ANCHOR_SNAPSHOT_MISALIGNED",
     "DATE_SHIFT_GROUP_ANCHOR_SNAPSHOT_MISSING",
@@ -596,15 +595,6 @@ SOURCE_DATE_TYPE_UNSUPPORTED = _d(
     "source_date_type_unsupported",
     "The source column holds dates in a type, encoding or pandas metadata the engine does not read.",
     phases=_SOURCE_READ,
-    retry=RetryClass.NEVER,
-    since=UNRELEASED,
-)
-
-_d = _catalog.runtime("DateRangeError")
-
-DATE_OUTSIDE_STRATEGY_RANGE = _d(
-    "date_outside_strategy_range",
-    "A date is outside the range its strategy can compute, and the column does not declare it.",
     retry=RetryClass.NEVER,
     since=UNRELEASED,
 )

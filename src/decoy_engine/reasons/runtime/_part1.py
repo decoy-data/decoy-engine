@@ -27,6 +27,7 @@ __all__ = [
     "CSV_MALFORMED",
     "CSV_RECORD_EXCEEDS_MAX_ROW_BYTES",
     "CYCLIC_WORK_ORDERING",
+    "DATE_OUTSIDE_STRATEGY_RANGE",
     "DERIVED_EVALUATION_FAILED",
     "DERIVED_REF_MISSING",
     "FK_FULL_FRAME_OOM_RISK_REJECTED",
@@ -433,5 +434,14 @@ POST_SCAN_COLUMN_NOT_INSPECTABLE = _d(
 SOURCE_COLUMN_UNREPRESENTABLE = _d(
     "source_column_unrepresentable",
     "A source column holds a value pandas cannot represent.",
+    since=UNRELEASED,
+)
+
+_d = _catalog.runtime("DateRangeError")
+
+DATE_OUTSIDE_STRATEGY_RANGE = _d(
+    "date_outside_strategy_range",
+    "A date is outside the range its strategy can compute, and the column does not declare it.",
+    retry=RetryClass.NEVER,
     since=UNRELEASED,
 )
