@@ -34,6 +34,43 @@ pub(crate) struct ChecksumMode<'a> {
     pub(crate) ff1: Option<&'a FF1<Aes256>>,
 }
 
+/// The longest value a fixed-width scheme can accept, `None` for luhn (any length of 2 or more).
+pub(crate) fn length_ceiling(scheme: Scheme) -> Option<usize> {
+    match scheme {
+        Scheme::Luhn => None,
+        Scheme::Npi => Some(10),
+        Scheme::Ean13 | Scheme::Isbn13 => Some(13),
+        Scheme::Gtin => Some(14),
+        Scheme::Vin => Some(17),
+    }
+}
+
+/// Decide an overlength cell before any row buffer exists, in the oracle's order. Counts the
+/// in-charset characters and stops at the first one past `limit` when separators are preserved
+/// (`fpe_checksum_unsupported`, as the oracle does after its fixed digit count). Without
+/// separators every character must be in the charset first, so an out-of-charset character
+/// anywhere still wins (`fpe_unencryptable_value`) and the scan reads the whole cell, still
+/// without copying it. `None` means the cell is within the ceiling: the normal path decides.
+pub(crate) fn overlength_code(
+    chars: impl Iterator<Item = char>,
+    in_charset: impl Fn(char) -> bool,
+    preserve_separators: bool,
+    limit: usize,
+) -> Option<&'static str> {
+    let mut count = 0usize;
+    for ch in chars {
+        if in_charset(ch) {
+            count += 1;
+            if preserve_separators && count > limit {
+                return Some(CODE_CHECKSUM_UNSUPPORTED);
+            }
+        } else if !preserve_separators {
+            return Some(crate::fpe::CODE_UNENCRYPTABLE_VALUE);
+        }
+    }
+    (count > limit).then_some(CODE_CHECKSUM_UNSUPPORTED)
+}
+
 /// The alphabet the body is permuted over (`_fpe_checksum_permute`): canonical digits, or for vin
 /// the configured charset kept in order and filtered to the VIN alphabet, with digits when fewer
 /// than two symbols remain.
@@ -111,4 +148,63 @@ fn with_pinned(scheme: Scheme, prefix: &[char], middle: String) -> String {
     let mut out: String = body.into_iter().collect();
     out.push(check);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    fn digit(ch: char) -> bool {
+        ch.is_ascii_digit()
+    }
+
+    #[test]
+    fn the_scan_stops_one_past_the_ceiling_when_separators_are_kept() {
+        let read = Cell::new(0usize);
+        let cell = std::iter::repeat_n('7', 1_000_000).inspect(|_| read.set(read.get() + 1));
+        let code = overlength_code(cell, digit, true, 10);
+        assert_eq!(code, Some(CODE_CHECKSUM_UNSUPPORTED));
+        assert_eq!(
+            read.get(),
+            11,
+            "the eleventh digit decides, nothing after it is read"
+        );
+    }
+
+    #[test]
+    fn separators_between_digits_do_not_count_toward_the_ceiling() {
+        let cell = "1-2-3-4-5-6-7-8-9-0".chars();
+        assert_eq!(overlength_code(cell, digit, true, 10), None);
+    }
+
+    #[test]
+    fn without_separators_an_out_of_charset_character_beats_the_length_rule() {
+        let cell = "12345678901234x";
+        assert_eq!(
+            overlength_code(cell.chars(), digit, false, 10),
+            Some(crate::fpe::CODE_UNENCRYPTABLE_VALUE)
+        );
+        let digits_only = "12345678901234";
+        assert_eq!(
+            overlength_code(digits_only.chars(), digit, false, 10),
+            Some(CODE_CHECKSUM_UNSUPPORTED)
+        );
+    }
+
+    #[test]
+    fn every_fixed_width_scheme_has_a_ceiling_and_luhn_has_none() {
+        let fixed = [
+            (Scheme::Npi, 10),
+            (Scheme::Ean13, 13),
+            (Scheme::Isbn13, 13),
+            (Scheme::Gtin, 14),
+            (Scheme::Vin, 17),
+        ];
+        for (scheme, ceiling) in fixed {
+            assert_eq!(length_ceiling(scheme), Some(ceiling));
+            assert!(!length_ok(scheme, ceiling + 1));
+        }
+        assert_eq!(length_ceiling(Scheme::Luhn), None);
+    }
 }

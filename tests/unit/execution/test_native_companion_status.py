@@ -89,8 +89,9 @@ def _good_derive_hex_raw_batch() -> Callable[..., pa.Array]:
 
 
 def _good_fpe_transform_batch() -> Callable[..., object]:
-    """A reference-backed `fpe_transform_batch`: the C6a probe runs one FPE_KAT vector through
-    it, so the fake reproduces the real FF1 output via the shipped value primitive."""
+    """A reference-backed `fpe_transform_batch`: the shared load probe runs the plain FPE_KAT
+    vector and one vector per checksum scheme through it, so the fake reproduces the real FF1
+    output, checksum schemes included, via the shipped value primitive."""
     from decoy_engine.determinism import derive
     from decoy_engine.errors import FpeUnencryptableError
     from decoy_engine.execution._strategies._fpe import (
@@ -111,6 +112,7 @@ def _good_fpe_transform_batch() -> Callable[..., object]:
         validate_luhn: bool,
         forward: bool,
         native_threads: object = None,
+        checksum: str | None = None,
     ) -> tuple[pa.Array, list[tuple[int, str]]]:
         key = derive(mask_key, namespace, FF1_KEY_LABEL)
         transform = fpe_encrypt_value if forward else fpe_decrypt_value
@@ -126,7 +128,9 @@ def _good_fpe_transform_batch() -> Callable[..., object]:
                 continue
             try:
                 out.append(
-                    transform(text, key, charset, tweak, preserve_separators, validate_luhn, None)
+                    transform(
+                        text, key, charset, tweak, preserve_separators, validate_luhn, checksum
+                    )
                 )
             except FpeUnencryptableError as exc:
                 out.append(None)
