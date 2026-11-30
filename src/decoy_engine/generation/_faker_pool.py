@@ -41,13 +41,19 @@ from faker import VERSION as _FAKER_VERSION
 from faker import Faker
 
 from decoy_engine.determinism import seed_bytes_to_int
-from decoy_engine.generation.pool import DEFAULT_POOL_SIZE, POOL_ELIGIBLE_LOCALE_PAIRS, pool_take
+from decoy_engine.generation.pool import (
+    DEFAULT_POOL_SIZE,
+    KEY_OPT_OUT_TYPES,
+    POOL_ELIGIBLE_LOCALE_PAIRS,
+    pool_take,
+)
 from decoy_engine.generation.pool._cardinality import CardinalityMode
 from decoy_engine.generation.pool._sampler import PoolSampler
 from decoy_engine.generation.pool._value_pool import ValuePool, _freeze_array
 from decoy_engine.generators.derivation import (  # noqa: F401  (the families are re-exported)
     POOL_BUILD_FAMILY,
     POOL_SELECTION_FAMILY,
+    TABLE_KEY,
     GenDeriveContext,
 )
 from decoy_engine.generators.derivation import pool_seeds as _pool_seeds
@@ -96,15 +102,22 @@ N_THRESHOLD = 50_000
 # today, which is a SEED_PROTOCOL_VERSION-worthy break, not a casual rename.
 
 
-def pool_opted_out(col: Mapping[str, Any]) -> bool:
+def pool_opted_out(
+    col: Mapping[str, Any], *, table: str, key_columns: frozenset[tuple[str, str]]
+) -> bool:
     """Whether a column opted out of pooling: the one reader of the column's `pooled` key.
 
     Only an explicit `pooled: false` opts out; absent, null and `true` leave admission to
     `pool_eligible`. `unique: true` also opts out: a pool holds about 10,000 values and draws
-    from them with replacement, so it cannot promise distinct values. Every admission site
-    passes this as `opted_out`, so a further opt-out reason is added here once.
+    from them with replacement, so it cannot promise distinct values. So does a column that
+    other columns join on (`key_columns`, from `key_column_set`) when its type is one of
+    `KEY_OPT_OUT_TYPES`: a pooled key repeats values, which a parent key must not. Legacy-ten and
+    original certified-pair types keep pooling as keys. Every admission site passes this as
+    `opted_out`, so a further opt-out reason is added here once.
     """
-    return col.get("pooled") is False or col.get("unique") is True
+    if col.get("pooled") is False or col.get("unique") is True:
+        return True
+    return (table, col.get("name")) in key_columns and col.get("faker_type") in KEY_OPT_OUT_TYPES
 
 
 def pool_eligible(faker_type: str, requested_locale: Any, n: int, *, opted_out: bool) -> bool:
@@ -152,6 +165,7 @@ def try_pool(
     instance_default_locale: str | None,
     faker_kwargs: dict[str, Any],
     *,
+    key_columns: frozenset[tuple[str, str]],
     provider_snapshot: Mapping[str, Callable[[Faker], Any]] | None = None,
 ) -> list[Any] | None:
     """`_faker`'s one-call entry point into the GP2 pool bridge.
@@ -170,7 +184,8 @@ def try_pool(
     """
     faker_type = col.get("faker_type", "word")
     requested = requested_locale(col.get("locale"), instance_default_locale)
-    if not pool_eligible(faker_type, requested, n, opted_out=pool_opted_out(col)):
+    opted_out = pool_opted_out(col, table=col.get(TABLE_KEY, ""), key_columns=key_columns)
+    if not pool_eligible(faker_type, requested, n, opted_out=opted_out):
         return None
     gen_ctx = GenDeriveContext.for_column(
         derive_key=derive_key, column_config=col, fallback_seed=seed

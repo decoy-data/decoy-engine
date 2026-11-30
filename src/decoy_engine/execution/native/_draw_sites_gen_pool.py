@@ -46,7 +46,8 @@ GEN_POOL_DRAW_SITES: tuple[DrawSite, ...] = (
         provider_version=f"{_V6} (GenDeriveContext.family_bytes); Faker seed_instance",
         notes=(
             "Eligibility (closed allowlist + n >= N_THRESHOLD + not opted out via "
-            "`pooled: false`, further gated by a locked resolver snapshot for custom-"
+            "`pooled: false`, `unique: true`, or a reference or inherit key column of a "
+            "KEY_OPT_OUT_TYPES type, further gated by a locked resolver snapshot for custom-"
             "override/locale availability) decides whether THIS site or gen.faker_per_row "
             "fires for a given faker column -- GEN_KIND_TO_SITE maps the `faker` kind to "
             "gen.faker_per_row only and cannot express that split; the predicate-aware "

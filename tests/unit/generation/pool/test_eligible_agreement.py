@@ -1,8 +1,8 @@
-"""GEN-STREAM-ALL S1b-A, A1: the generated eligible set is the old set, and the writer agrees with it.
+"""GEN-STREAM-ALL A1: the generated eligible set keeps the old pairs, and the writer agrees with it.
 
 `pool/_eligible.py` is written by `scripts/faker-determinism/write_eligible.py` from
-`certified_pairs.json`. The move out of `_faker_pool.py` changes no byte of behavior: the pair
-set keeps the digest it had as a literal.
+`certified_pairs.json`. The 135 pairs that S1b-A moved out of `_faker_pool.py` keep the digest they had as a literal.
+S1b-B adds only pairs of the group A and B types.
 """
 
 from __future__ import annotations
@@ -28,6 +28,11 @@ WRITER_PATH = ENGINE_ROOT / "scripts" / "faker-determinism" / "write_eligible.py
 OLD_LITERAL_PAIR_COUNT = 135
 OLD_LITERAL_PAIR_DIGEST = "ef720ce70726fbfefd29321e9945a57544940798c861e414705f787cf39b7572"
 
+# The 183 `golden_digests.json` entries of the 40 old types, as they stood before S1b-B.
+OLD_GOLDEN_COUNT = 183
+OLD_GOLDEN_DIGEST = "3e9ad1cb9ecc55f9b930db05f4810513b43e7f8d54bcf17cddd6abf32c03570f"
+GOLDEN_PATH = ENGINE_ROOT / "scripts" / "faker-determinism" / "golden_digests.json"
+
 # Section 2 item 4: identifier types never pool.
 IDENTIFIER_TYPES = frozenset(
     {"uuid4", "ssn", "credit_card_number", "iban", "ean", "isbn10", "isbn13", "license_plate"}
@@ -44,6 +49,7 @@ def _load_writer() -> ModuleType:
 
 
 writer = _load_writer()
+NEW_TYPES = frozenset(writer.GROUP_A + writer.GROUP_B)
 
 
 def _pair_digest(pairs: frozenset[tuple[str, str]]) -> str:
@@ -66,10 +72,31 @@ def test_eligible_set_equals_the_filtered_certified_rows() -> None:
     assert expected == _eligible.POOL_ELIGIBLE_LOCALE_PAIRS
 
 
-def test_the_pair_set_is_the_old_literal() -> None:
-    """S1b-A moves the 135 pairs byte for byte. S1b-B replaces this with a subset check."""
-    assert len(_eligible.POOL_ELIGIBLE_LOCALE_PAIRS) == OLD_LITERAL_PAIR_COUNT
-    assert _pair_digest(_eligible.POOL_ELIGIBLE_LOCALE_PAIRS) == OLD_LITERAL_PAIR_DIGEST
+def test_the_old_135_pairs_are_a_subset_and_the_difference_is_group_a_and_b() -> None:
+    """S1b-B adds pairs of the writer's group A and B types and changes no old pair."""
+    new_types = frozenset(writer.GROUP_A + writer.GROUP_B)
+    pairs = _eligible.POOL_ELIGIBLE_LOCALE_PAIRS
+    old = frozenset(p for p in pairs if p[0] not in new_types)
+    assert len(old) == OLD_LITERAL_PAIR_COUNT
+    assert _pair_digest(old) == OLD_LITERAL_PAIR_DIGEST
+    added = pairs - old
+    assert added
+    assert {t for t, _ in added} <= new_types
+    assert {loc for _, loc in added} <= {"de_DE", "en_GB", "en_US", "es_ES", "fr_FR"}
+
+
+def test_the_key_opt_out_types_are_the_writers_group_a_and_b() -> None:
+    assert frozenset(writer.GROUP_A + writer.GROUP_B) == _eligible.KEY_OPT_OUT_TYPES
+    assert not _eligible.KEY_OPT_OUT_TYPES & _faker_pool.POOL_ELIGIBLE_FAKER_TYPES
+
+
+def test_golden_digests_that_existed_before_s1b_b_are_unchanged() -> None:
+    """The mechanical stop: a changed old entry means the Faker pin or a pair moved."""
+    golden = json.loads(GOLDEN_PATH.read_text(encoding="utf-8"))
+    kept = {k: v for k, v in golden.items() if k.split("|")[0] not in NEW_TYPES}
+    assert len(kept) == OLD_GOLDEN_COUNT
+    encoded = json.dumps(sorted(kept.items()), separators=(",", ":")).encode("utf-8")
+    assert hashlib.sha256(encoded).hexdigest() == OLD_GOLDEN_DIGEST
 
 
 def test_one_set_object_reaches_every_caller() -> None:

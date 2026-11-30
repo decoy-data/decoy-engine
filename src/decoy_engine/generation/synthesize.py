@@ -62,6 +62,7 @@ from decoy_engine.generation.kinds import (
 )
 from decoy_engine.generation.kinds._lookup import lookup_column_values
 from decoy_engine.generation.kinds._provider import provider_table_values
+from decoy_engine.generation.pool import key_column_set
 from decoy_engine.generation.relational import reference_draw_extras, reference_policies
 from decoy_engine.generation.relational._aggregate import aggregate_values, with_aggregates
 from decoy_engine.generation.relational._self_reference import reference_parents, self_reference
@@ -153,6 +154,7 @@ def _generate_tables_from_config(
     # Parents-before-children, ties by declaration and first-reference order (never a `set`).
     ordered = [name for name, _parents in generation_order(config)]
     numeric = numeric_plan(config, provider_snapshot=provider_snapshot)
+    key_columns = key_column_set(tables_list).opt_out
     policies = reference_policies(config)
     types = reader_types(config, provider_snapshot=provider_snapshot)
     pools: dict[str, pa.Table] = {}
@@ -203,6 +205,7 @@ def _generate_tables_from_config(
                     on_warning=on_warning,
                     siblings=gcols,
                     bundles=bundles,
+                    key_columns=key_columns,
                 )
                 warn_on_unseen_parents(
                     col,
@@ -319,6 +322,7 @@ def _generate_column(
     on_warning: Callable[[QualityWarning], None] | None = None,
     siblings: Sequence[Mapping[str, Any]] = (),
     bundles: BundleCache | None = None,
+    key_columns: frozenset[tuple[str, str]] = frozenset(),
 ) -> list[Any]:
     """Dispatch a generate column to its generator by ``type`` (mirrors V1
     ``ColumnGenerator.generators``), then apply the V1 ``null_probability``
@@ -344,7 +348,13 @@ def _generate_column(
         values = _categorical(col, n, seed, derive_key, generated)
     elif kind == "faker":
         values = _faker(
-            col, n, seed, derive_key, instance_default_locale, provider_snapshot=provider_snapshot
+            col,
+            n,
+            seed,
+            derive_key,
+            instance_default_locale,
+            provider_snapshot=provider_snapshot,
+            key_columns=key_columns,
         )
     elif kind == "formula":
         values = _formula(col, n, seed, derive_key)
@@ -462,6 +472,7 @@ def _faker(
     instance_default_locale: str | None = None,
     *,
     provider_snapshot: Mapping[str, Callable[[Faker], Any]] | None = None,
+    key_columns: frozenset[tuple[str, str]] = frozenset(),
 ) -> list[Any]:
     """Faker-driven values, parity-frozen vs V1 ``_generate_faker_column``
     (``columns.py:205-276``), except the GP2 pool path below.
@@ -477,13 +488,11 @@ def _faker(
     drop, ``columns.py:253-259``). GP2: an eligible pooled column dispatches to
     ``_faker_pool.try_pool`` first (see its docstring); else falls through unchanged.
 
-    ``provider_snapshot`` (5a-faker, additive): threaded to both the pooled
-    and per-row custom-provider resolution below. ``None`` (the default)
-    resolves against the live custom-provider registry exactly as before --
-    this parameter exists so a caller comparing two independent
-    `generate_tables` calls (the shadow-parity harness) can pin both to the
-    SAME captured registry state instead of two live reads that a
-    concurrent register/unregister could straddle.
+    ``provider_snapshot`` (5a-faker, additive): threaded to both the pooled and per-row
+    custom-provider resolution below. ``None`` resolves against the live registry exactly as
+    before; a caller comparing two independent `generate_tables` calls (the shadow-parity
+    harness) passes one captured state, so a concurrent register or unregister cannot straddle
+    them. ``key_columns`` is the plan's join keys (`key_column_set`), read by the pool opt-out.
     """
     faker_type = col.get("faker_type", "word")
     locale = col.get("locale")
@@ -496,6 +505,7 @@ def _faker(
         derive_key,
         instance_default_locale,
         faker_kwargs,
+        key_columns=key_columns,
         provider_snapshot=provider_snapshot,
     )
     if pooled is not None:

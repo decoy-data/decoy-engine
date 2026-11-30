@@ -358,6 +358,7 @@ def make_column_stream(
     instance_default_locale: str | None,
     provider_snapshot: Mapping[str, Callable[[Faker], Any]] | None,
     key_pools: Mapping[tuple[str, str], list[Any]],
+    key_columns: frozenset[tuple[str, str]],
     ledger: GenerationBudgetLedger,
     stage: ExitStack,
     faker_payload: int | None,
@@ -383,6 +384,7 @@ def make_column_stream(
             seed,
             instance_default_locale,
             provider_snapshot,
+            key_columns,
             ledger,
             stage,
             faker_payload,
@@ -416,6 +418,7 @@ def _faker_stream(
     seed: int,
     instance_default_locale: str | None,
     provider_snapshot: Mapping[str, Callable[[Faker], Any]] | None,
+    key_columns: frozenset[tuple[str, str]],
     ledger: GenerationBudgetLedger,
     stage: ExitStack,
     faker_payload: int | None,
@@ -423,9 +426,8 @@ def _faker_stream(
     faker_type = col.get("faker_type", "word")
     requested = requested_locale(col.get("locale"), instance_default_locale)
     # Pool admission is the TABLE row count, fixed for the column before the first batch.
-    if _faker_pool.pool_eligible(
-        faker_type, requested, rows, opted_out=_faker_pool.pool_opted_out(col)
-    ):
+    opted_out = _faker_pool.pool_opted_out(col, table=col[TABLE_KEY], key_columns=key_columns)
+    if _faker_pool.pool_eligible(faker_type, requested, rows, opted_out=opted_out):
         raw_kwargs = col.get("faker_kwargs") or {}
         # Reserve before the provider calls that build the pool allocate anything.
         reservation = ledger.reserve(
