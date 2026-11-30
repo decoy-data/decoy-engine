@@ -660,6 +660,11 @@ SOURCES: tuple[Source, ...] = (
         ),
     ),
     Source(
+        "date-arithmetic-exempt",
+        "dates/test_date_partition_choke_point.py",
+        in_code("dates/test_date_partition_choke_point.py", "ARITHMETIC_EXEMPT"),
+    ),
+    Source(
         "strategy-docs-agree",
         "tests/sentry/baselines/strategy-docs-agree.json",
         lambda: set(
