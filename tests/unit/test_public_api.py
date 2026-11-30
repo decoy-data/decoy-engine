@@ -97,8 +97,6 @@ def test_all_lists_every_public_name():
         "StructuredEvents",
         "emit_step",
         "emit_lineage",
-        "emit_fidelity",
-        "emit_quarantine",
         "emit_throughput_sample",
         "make_key_resolver",
         "validate_config",

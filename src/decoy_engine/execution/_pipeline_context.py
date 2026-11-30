@@ -65,11 +65,7 @@ if TYPE_CHECKING:
     from decoy_engine.profile._types import Profile
     from decoy_engine.providers_v2 import ProviderRegistry
     from decoy_engine.relationships import RelationshipGraph
-    from decoy_engine.secret_providers import (
-        AdmissionScope,
-        SecretCachePolicy,
-        SecretProviderRegistry,
-    )
+    from decoy_engine.secret_providers import AdmissionScope
 
 __all__ = [
     "PipelineRunContext",
@@ -215,8 +211,6 @@ def build_run_context(
     provider_snapshot: Mapping[str, Callable[[Faker], Any]] | None,
     prepare_sources: Callable[..., PreparedSources],
     secret_scope: AdmissionScope,
-    secret_registry: SecretProviderRegistry | None = None,
-    secret_cache_policy: SecretCachePolicy | None = None,
     quarantine_runtime: Any = None,
     out_of_core_threads: int | None = None,
     base_dir: str | Path | None = None,
@@ -324,14 +318,7 @@ def build_run_context(
     # `job_seed` fallback for keyed work. `run_pipeline` closes `secret_scope` on every exit.
     from decoy_engine.keyprovider import mask_key_from_provider
 
-    admitted = secret_scope.adopt(
-        admit_mask_key(
-            config,
-            key_provider=key_provider,
-            registry=secret_registry,
-            cache_policy=secret_cache_policy,
-        )
-    )
+    admitted = secret_scope.adopt(admit_mask_key(config, key_provider=key_provider))
 
     if (source_loader is None) != (source_loader_schemas is None):
         raise ValueError("run_pipeline: source_loader and source_loader_schemas go together.")
