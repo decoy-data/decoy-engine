@@ -2,12 +2,6 @@
  "sentry_id": "wave-b-string-target-exempt",
  "created_in": "X0a",
  "entries": {
-  "tests/sentry/ratchet/test_moved_keys.py::decoy_engine.p.new.f": {
-   "reason": "fixture: made-up module path in the MK-E1 move tests; new entry, category fixture is open to new entries"
-  },
-  "tests/sentry/ratchet/test_moved_keys.py::decoy_engine.p.old.f": {
-   "reason": "fixture: made-up module path in the MK-E1 move tests; new entry, category fixture is open to new entries"
-  },
   "tests/sentry/test_ga_stub_exports.py::decoy_engine.license": {
    "reason": "initial X0a inventory of test_engine_string_targets.py; existing entry, reviewed by its own sentry"
   },

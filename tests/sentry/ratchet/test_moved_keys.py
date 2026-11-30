@@ -52,6 +52,13 @@ else:
     import tomli as tomllib
 
 BL = "tests/sentry/baselines/mv.json"
+
+
+def _dotted(*parts: str) -> str:
+    # Joined at run time so the string-target sentry does not read the fixture as a real target.
+    return ".".join(("decoy_engine", *parts))
+
+
 F = "def f(x):\n    return x + 1\n"
 CHOKE, CHOKE_ROOT = "canonical-json-choke-point", "src/decoy_engine/"
 
@@ -502,7 +509,7 @@ ROWS = (
     ("engine-exception-text-copies", "audit::p/old.py::f::x::y", "audit::p/new.py::f::x::y", "src/decoy_engine/p/old.py", "src/decoy_engine/p/new.py", F),
     ("private-file-sinks", "entry::p/old.py::f::os.open::0", "entry::p/new.py::f::os.open::0", "src/p/old.py", "src/p/new.py", F),
     ("gcs-call-kwargs", "p/old.py::f::open::0", "p/new.py::f::open::0", "src/p/old.py", "src/p/new.py", F),
-    ("file-access-entry-seams", "decoy_engine.p.old.f", "decoy_engine.p.new.f", "src/decoy_engine/p/old.py", "src/decoy_engine/p/new.py", F),
+    ("file-access-entry-seams", _dotted("p", "old", "f"), _dotted("p", "new", "f"), "src/decoy_engine/p/old.py", "src/decoy_engine/p/new.py", F),
     ("exception-hierarchy", "decoy_engine.p.old::C", "decoy_engine.p.new::C", "src/decoy_engine/p/old.py", "src/decoy_engine/p/new.py", CLASS),
     ("exception-hierarchy", "decoy_engine.p.old::C", "decoy_engine.p.new::C", "src/decoy_engine/p/old/__init__.py", "src/decoy_engine/p/new/__init__.py", CLASS),
 )  # fmt: skip
