@@ -37,6 +37,16 @@ _VALIDATORS = [
     {"name": "regex_match", "columns": {"parent": ["note"]}, "params": {"pattern": ".*"}}
 ]
 
+# Validators alone stream like any other job now. A validator job stays resident only when
+# quarantine on `validation_fail` has to remove rows after the fact (`quarantine_enabled`).
+_QUARANTINE_ON_VALIDATION_FAIL = {"enabled": True, "triggers": ["validation_fail"]}
+
+
+def _disqualify(cfg: dict[str, Any]) -> None:
+    cfg["validators"] = _VALIDATORS
+    cfg["quarantine"] = _QUARANTINE_ON_VALIDATION_FAIL
+
+
 P_OPS = [
     {"op": "derive", "column": "wide", "expression": "n * 1000"},
     {"op": "filter", "expression": "n >= 2"},
@@ -197,10 +207,11 @@ class TestResidentJobsArePriced:
         if kind == "validators":
             cfg["validators"] = _VALIDATORS
         res = _run(cfg, sources, **_special_kwargs(kind))
-        # A plain job is bounded-eligible and takes its bounded route; the special
-        # kinds need every output resident, so the confirmed fit admits full-frame.
+        # A plain job and a validator job are bounded-eligible and take their bounded route;
+        # the other special kinds need every output resident, so the confirmed fit admits
+        # full-frame.
         assert _execution(res)["execution_mode"] == (
-            "sequential" if kind == "plain" else "full_frame"
+            "sequential" if kind in ("plain", "validators") else "full_frame"
         )
         expected = reference_run(
             tmp_path, cfg, _reference_tables(sources, cfg), **_special_kwargs(kind)
@@ -379,7 +390,7 @@ class TestLazySources:
             cfg, sources = _cyclic_job(tmp_path)
         else:
             cfg, sources = _job(tmp_path)
-            cfg["validators"] = _VALIDATORS
+            _disqualify(cfg)
         with pytest.raises(ExecutionError) as exc:
             _run(
                 cfg,
@@ -392,7 +403,7 @@ class TestLazySources:
 
     def test_estimated_row_count_still_gets_the_base_code(self, tmp_path):
         cfg, sources = _job(tmp_path)
-        cfg["validators"] = _VALIDATORS
+        _disqualify(cfg)
         for name, tbl in sources.items():
             csv_path = tmp_path / f"{name}.csv"
             tbl.to_pandas().to_csv(csv_path, index=False)
@@ -513,7 +524,7 @@ class TestExplicitModes:
         self, tmp_path, monkeypatch
     ):
         cfg, sources = _job(tmp_path)
-        cfg["validators"] = _VALIDATORS
+        _disqualify(cfg)
         self._poison(monkeypatch)
         with pytest.raises(ConfigError):
             _run(cfg, sources, execution_mode="sequential")
@@ -582,7 +593,7 @@ class TestExplainAndCaptureAgree:
         from decoy_engine.execution.physical._snapshot import capture_physical_plan_inputs
 
         cfg, sources = _job(tmp_path)
-        cfg["validators"] = _VALIDATORS
+        _disqualify(cfg)
         lazy = _lazy_sources(cfg, "lazy_source", sources)
         with pytest.raises(ExecutionError) as run_exc:
             _run(cfg, lazy)
@@ -765,7 +776,7 @@ class TestLazyRejectionBeforePreparation:
 
         monkeypatch.setattr(_transforms, "check_transform_source_schema", spy)
         cfg, sources = _job(tmp_path)
-        cfg["validators"] = _VALIDATORS
+        _disqualify(cfg)
         mixed = {
             "parent": sources["parent"],
             "child": LazySource(path=Path(cfg["sources"]["child"]["path"])),
@@ -860,7 +871,7 @@ class TestCaptureAndMessages:
         self, tmp_path
     ):
         cfg, sources = _job(tmp_path)
-        cfg["validators"] = _VALIDATORS
+        _disqualify(cfg)
         with pytest.raises(ExecutionError) as exc:
             _run(cfg, _lazy_sources(cfg, "lazy_source", sources))
         text = exc.value.message

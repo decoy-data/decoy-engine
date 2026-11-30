@@ -261,7 +261,7 @@ Two independent routing layers compose in `_pipeline_routing.py`, in a fixed dec
    relationship-bearing (FK) jobs -- it runs first and early-returns
    before the layer-2 chunk classifier is ever consulted for routing.
    For a relationship-bearing PURE-MASK job (no generate tables, no
-   validators, no fidelity_report, no vault_writer -- see
+   fidelity_report, no vault_writer -- see
    `_sequential_eligible`) under `execution_mode="auto"` it picks, in
    priority order (SC2):
 
@@ -294,7 +294,7 @@ Two independent routing layers compose in `_pipeline_routing.py`, in a fixed dec
         `_pipeline_route_exec.run_sequential_route` executes + packages it.
    - c. **full_frame** -- the adapter-selected `run` path -- for a job with
         no relationships, and for a relationship job disqualified from
-        sequential (generate+mask, validators, fidelity, vault,
+        sequential (generate+mask, fidelity, vault,
         non-pandas substrate) that is small enough to be full-frame-safe.
 
    And it REJECTS before the read/mask step (fail-closed
@@ -337,7 +337,7 @@ Two independent routing layers compose in `_pipeline_routing.py`, in a fixed dec
    with FK edges or a `relationships` block (`_planner._chunked_rejection`),
    so a relationship-bearing job that reaches this layer (e.g.
    generate+mask FK, or an FK job disqualified from sequential by
-   validators) cannot be misrouted into the chunked path either -- the
+   a fidelity report) cannot be misrouted into the chunked path either -- the
    two layers compose without overlap: (1) owns relationship routing
    (sequential vs. full_frame); (2) owns non-relationship routing, single
    table in `_pipeline_routing.py` and per table in `_pipeline_multi_table` (B7). When the job classifies `chunked`,
@@ -428,10 +428,10 @@ out-of-core route (which collects the vault per batch) instead of full-frame-or-
 It never enables sequential, which has no vault collector, and the byte-estimate flag
 OFF restores the old behaviour.
 
-`validators_ooc_safe` (D3a, `out_of_core._validate_batch.validators_ooc_safe`): every
-validator is a per-cell check on a route-stable string column, with no quarantine. Such a
-FITTING job takes out-of-core; a probe-recovered job still routes full-frame, and sequential
-stays closed to validators.
+A `validators:` block never changes the route. Every check runs on the bytes the route
+publishes, through the write proxy and the run's validation session. Two validator jobs stay
+resident: quarantine on `validation_fail`, and a plain callable sink that cannot take a written
+table back (`validators_need_transactional_sink`, passed to the router as `post_scan_resident`).
 
 Priority (SC2), for a relationship-bearing PURE-MASK job under `auto`:
 out-of-core (when compat-admitted; AND large when the row-count gate is in force) > sequential (bounded but

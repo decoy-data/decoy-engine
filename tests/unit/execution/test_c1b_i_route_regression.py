@@ -271,7 +271,6 @@ def _decide(plan: Any, graph: RelationshipGraph, **overrides: Any) -> tuple[str,
     kwargs: dict[str, Any] = {
         "has_generate_table": False,
         "has_mask_table": True,
-        "validators": [],
         "fidelity_report": False,
         "vault_writer": None,
         "execution_mode": "auto",

@@ -118,6 +118,10 @@ request with `display_rows > 0`. `RunResult.sample: SampleMarker | None` (`rows`
 `scratch`) is optional under `decoy-run-result/v1`; it is left out of the written payload when unset, so an old
 record reads unchanged. A sample stamps `quality_metrics["subset"]["sample"]`. `run_pipeline` is unchanged.
 
+**Pre-GA additive keyword with SAMPLE SE4 (2026-11-29).** `build_run_result` takes `sample: SampleMarker | None = None`
+and sets `RunResult.sample`; `decoy_engine.run_result` exports `SampleMarker`. With the default the document has no
+`sample` key, so it is byte-identical to the corpus `run-result-v1.json`.
+
 **Pre-GA additive field with NATIVE-MISSING-WARN (2026-11-21).** `ExecutionResult.native_fallback_code: str | None`
 (default `None`, hidden from `repr`, not compared) is `native_companion_missing` when the plan needs a compiled kernel
 and none that it needs is available. It is never written to a document. The reason `warning/native_companion_missing`
