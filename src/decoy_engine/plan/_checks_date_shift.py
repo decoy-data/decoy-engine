@@ -22,6 +22,7 @@ from decoy_engine.contracts.column_shape import ColumnShapes
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.transforms.date_preserve import has_preserve_values, preserve_config_problem
 from decoy_engine.transforms.date_shift import WINDOW_PROBLEMS, shift_window_problem
+from decoy_engine.transforms.dates._format_rule import date_format_problem
 
 
 def check_date_shift_group_by_refs(config: dict[str, Any]) -> None:
@@ -258,6 +259,16 @@ def check_date_shift_window(config: dict[str, Any]) -> None:
                     if c.strategy == "date_shift" and isinstance(c.strategy_config or {}, dict)
                 )
             for cfg, prefix in targets:
+                format_problem = date_format_problem(cfg.get("date_format"))
+                if format_problem is not None:
+                    raise PlanCompileError(
+                        code=reasons.plan.DATE_SHIFT_DATE_FORMAT_UNSUPPORTED,
+                        path=f"{prefix}.date_format",
+                        message=(
+                            f"date_shift column {col_name!r} in table {table_name!r}: "
+                            f"{format_problem}"
+                        ),
+                    )
                 problem = shift_window_problem(cfg)
                 if problem is not None:
                     key, message = WINDOW_PROBLEMS[problem]

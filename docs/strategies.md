@@ -243,7 +243,11 @@ output as it came in. Needs a namespace.
   refused (`date_shift_window_invalid`) if it is.
 - `date_format`: a strftime format. Required on a text column: a `date_shift` column of text
   without one is refused at plan compile (`date_shift_requires_date_format`), and nothing guesses
-  it from the cells. A source column that is already a date (Parquet, DuckDB, a database or an
+  it from the cells. It must be an explicit pattern with a date directive, such as `%Y-%m-%d`.
+  `mixed`, `ISO8601` and a pattern with no date directive (`foo`, `%H:%M:%S`) are refused at plan
+  compile (`date_shift_date_format_unsupported`), at the top level and in a `nested` child. On
+  earlier releases they wrote the format name over every date. `bucket_perturb` applies the same
+  rule. A source column that is already a date (Parquet, DuckDB, a database or an
   Arrow table) or a zoned timestamp needs none. The column's type comes from the source schema,
   and the output keeps it: a date stays a date (a `date64` source stays `date64`, and an all-null
   chunk keeps the source type), and a zoned timestamp keeps its unit and its zone. A zoned
@@ -363,7 +367,9 @@ every route, backend and key. A cell on a declared sentinel date is kept first. 
 date outside the range stops the run with `date_outside_strategy_range` before a row is
 computed, naming the table, column and strategy and counting the dates, never showing one.
 The error is not a row error, so quarantine does not absorb it. A null, or text that is not a
-date, is handled as before (the format error).
+date, is handled as before (the format error). Every format is an explicit pattern, so a far
+date is read with `strptime` and the verdict matches pandas: a token pandas rejects as out of
+bounds is a far date, and any other failure is a format error.
 
 | Column | Range |
 | --- | --- |

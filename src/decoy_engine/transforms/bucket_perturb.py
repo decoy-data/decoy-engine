@@ -47,6 +47,7 @@ from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.determinism import derive
 from decoy_engine.generation.pool._canonicalize import _canonicalize_source
 from decoy_engine.transforms.date_preserve import DatePartition, preserve_config_problem
+from decoy_engine.transforms.dates._format_rule import date_format_problem
 
 # The row error's reason, shared by the pandas handler and every native route so their
 # records compare equal. It never carries a cell value.
@@ -61,14 +62,6 @@ BUCKET_PERTURB_INVALID_CONFIG_TEXT = (
     f"bucket_perturb: provider_config is invalid. bucket must be one of {sorted(_VALID_BUCKETS)}; "
     "check date_format and preserve_values."
 )
-
-# strftime directives by what they write back. bucket_perturb perturbs the
-# calendar date, so only DATE directives let a date survive the round trip; the
-# TIME/other ones are legal but write midnight, zero or nothing. Anything else is
-# unknown. `%C %h %e %D %F` are absent on purpose: pandas cannot parse them.
-_DATE_DIRECTIVES = frozenset("YyGmbBdjUWVaAuwxc")
-_OTHER_DIRECTIVES = frozenset("HIMSpfzZX")
-_FORMAT_ADVICE = "Use a concrete pattern such as %Y-%m-%d."
 
 # Quarter start month by quarter index (0-based: 0=Q1, 1=Q2, 2=Q3, 3=Q4).
 _QUARTER_START_MONTH = [1, 4, 7, 10]
@@ -308,41 +301,6 @@ def apply_bucket_perturb_dates(
         raise
 
 
-def bucket_perturb_date_format_problem(date_format: Any) -> str | None:
-    """Why ``date_format`` cannot write a perturbed date back, or None if it can.
-
-    The same format both parses a value and writes the perturbed date back with
-    ``strftime``. With no date directive ``strftime`` returns the format text, so
-    every parsed date would be overwritten by it. None and "" mean absent and are
-    accepted here; a missing format is refused by ``require_date_format``. The whole string is scanned with ``%%`` consumed as a
-    literal percent. The reason never carries a data value.
-    """
-    if date_format is None or (isinstance(date_format, str) and date_format == ""):
-        return None
-    if not isinstance(date_format, str):
-        return f"date_format must be a string, got {type(date_format).__name__}. {_FORMAT_ADVICE}"
-    has_date = False
-    i = 0
-    while i < len(date_format):
-        if date_format[i] != "%":
-            i += 1
-            continue
-        if i + 1 == len(date_format):
-            return f"date_format ends with a bare '%' (write '%%' for a literal). {_FORMAT_ADVICE}"
-        directive = date_format[i + 1]
-        if directive in _DATE_DIRECTIVES:
-            has_date = True
-        elif directive != "%" and directive not in _OTHER_DIRECTIVES:
-            return f"date_format has the unsupported directive '%{directive}'. {_FORMAT_ADVICE}"
-        i += 2
-    if not has_date:
-        return (
-            "date_format has no date directive, so a perturbed date cannot be "
-            f"written back and the format text would replace every value. {_FORMAT_ADVICE}"
-        )
-    return None
-
-
 def validate_bucket_perturb_config(cfg: dict[str, Any], shape: ColumnShape | None = None) -> None:
     """Validate bucket_perturb config dict; raise ValueError on any invalid field.
 
@@ -366,7 +324,7 @@ def validate_bucket_perturb_config(cfg: dict[str, Any], shape: ColumnShape | Non
             f"Supported values: {sorted(_VALID_BUCKETS)}."
         )
     if "date_format" in cfg:
-        problem = bucket_perturb_date_format_problem(cfg["date_format"])
+        problem = date_format_problem(cfg["date_format"])
         if problem is not None:
             raise ValueError(f"bucket_perturb: {problem}")
     problem = preserve_config_problem(cfg, shape)

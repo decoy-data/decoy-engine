@@ -99,8 +99,8 @@ def bucket_perturb_config_rejection(
     # kernel keeps tz-aware Timestamps. Imported lazily so the pandas-bearing
     # kernel module stays off the planning boundary's module-load path.
     from decoy_engine.execution.native._bucket_perturb_ext import has_timezone_directive
-    from decoy_engine.transforms.bucket_perturb import bucket_perturb_date_format_problem
     from decoy_engine.transforms.date_preserve import preserve_config_problem
+    from decoy_engine.transforms.dates._format_rule import date_format_problem
 
     if has_timezone_directive(date_format):
         return f"bucket_perturb_timezone_directive:{name}"
@@ -110,7 +110,7 @@ def bucket_perturb_config_rejection(
         return f"bucket_perturb_special_date_format:{name}"
     # The shared rule compile and the handlers apply, so compile rejection
     # implies native rejection; the declines above stay native-only.
-    if bucket_perturb_date_format_problem(date_format) is not None:
+    if date_format_problem(date_format) is not None:
         return f"bucket_perturb_date_format_unsupported:{name}"
     # An invalid `preserve_values` declines so the oracle raises its coded config error; a valid
     # one is admitted (the wrapper carves the sentinel rows out around the kernel).

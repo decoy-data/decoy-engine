@@ -87,6 +87,7 @@ from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.transforms.date_preserve import DatePartition, date_domain_from_config
 from decoy_engine.transforms.date_shift import shift_window
+from decoy_engine.transforms.dates._format_rule import date_format_problem
 
 
 def _is_declared(column: str, ctx: StrategyContext) -> bool:
@@ -98,8 +99,9 @@ def _required_format(
 ) -> str | None:
     """The column's `date_format`, or None when the plan proves it a date and nothing needs parsing.
 
-    Plan compile refuses a missing format before any read, so this is the backstop for a caller
-    that reaches the handler without compile. A native date or zoned timestamp never uses a
+    Plan compile refuses a missing format and a format that cannot write a date back (`mixed`,
+    `ISO8601`, no date directive) before any read, so this is the backstop for a caller that
+    reaches the handler without compile. A native date or zoned timestamp never uses a
     `date_format`, even one set by hand: the strategy reads the typed value and writes the same
     type back. A declared date column takes its shape from its declared parse format. It does not
     detect a format from the cells.
@@ -108,6 +110,18 @@ def _required_format(
         return None
     fmt = cfg.get("date_format")
     if not requirement_missing(fmt):
+        if date_format_problem(fmt) is not None:
+            # Same rule as plan compile (`date_shift_date_format_unsupported`). It reuses the
+            # runtime "needs a usable date_format" code, so the registry gains no runtime row.
+            raise StrategyError(
+                code=reasons.runtime.DATE_SHIFT_REQUIRES_DATE_FORMAT,
+                strategy="date_shift",
+                message=(
+                    f"column {ctx.nested_outer_column or column!r} uses date_shift with a "
+                    "date_format that cannot write a shifted date back. "
+                    "Use a concrete pattern such as %Y-%m-%d."
+                ),
+            )
         return str(fmt)
     if _is_declared(column, ctx):
         return None

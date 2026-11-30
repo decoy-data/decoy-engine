@@ -30,12 +30,10 @@ def _job(
 
 
 @pytest.mark.parametrize("route", ROUTES)
-def test_1_a_non_iso_far_date_under_mixed_is_refused_not_quarantined(
-    tmp_path: Path, route: str
-) -> None:
+def test_1_a_non_iso_far_date_is_refused_not_quarantined(tmp_path: Path, route: str) -> None:
     quarantine = tmp_path / "q.jsonl"
     cfg, table = _job(
-        tmp_path, ["2024-03-05", "12/31/9999"], {**SHIFT, "date_format": "mixed"}, quarantine
+        tmp_path, ["03/05/2024", "12/31/9999"], {**SHIFT, "date_format": "%m/%d/%Y"}, quarantine
     )
     assert_refused(refusal(route, cfg, table), strategy="date_shift")
     assert not quarantine.exists()

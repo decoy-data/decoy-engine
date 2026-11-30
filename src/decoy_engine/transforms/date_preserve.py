@@ -68,6 +68,7 @@ from decoy_engine.transforms.dates._days import (
     _parse_text,
     _typed_days,
 )
+from decoy_engine.transforms.dates._format_rule import PANDAS_ONLY_FORMATS
 
 PRESERVE_KEY = "preserve_values"
 
@@ -76,9 +77,8 @@ PRESERVE_KEY = "preserve_values"
 _LITERAL = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 # `%f` and `%Z`: pandas and `strptime` disagree on them and neither describes a date-only
-# sentinel. `ISO8601` and `mixed` are pandas-only `format=` values.
+# sentinel.
 _UNSUPPORTED_DIRECTIVES = frozenset("fZ")
-_PANDAS_ONLY_FORMATS = frozenset({"ISO8601", "mixed"})
 
 
 def _directives(date_format: str) -> Iterator[str]:
@@ -142,7 +142,7 @@ def preserve_config_problem(cfg: Mapping[str, Any], shape: ColumnShape | None = 
             f"{PRESERVE_KEY} requires an explicit date_format, so a preserved row has a "
             "defined text form. Add a date_format such as %Y-%m-%d."
         )
-    if date_format in _PANDAS_ONLY_FORMATS:
+    if date_format in PANDAS_ONLY_FORMATS:
         return (
             f"{PRESERVE_KEY} cannot be combined with date_format {date_format!r}, which has no "
             "strftime meaning. Use a concrete pattern such as %Y-%m-%d."

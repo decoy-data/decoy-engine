@@ -11,12 +11,10 @@ import datetime
 import re
 from typing import Any
 
-import dateutil.parser  # type: ignore[import-untyped,unused-ignore]
 import numpy as np
 import pandas as pd
 
 _EPOCH = datetime.date(1970, 1, 1)
-_PANDAS_ONLY_FORMATS = frozenset({"ISO8601", "mixed"})
 
 
 def _is_typed_date(value: Any) -> bool:
@@ -106,26 +104,16 @@ def _calendar_parse(text: str, date_format: str) -> datetime.date | None:
     """The calendar date of ``text`` under ``date_format`` with Python's year range, or None.
 
     pandas holds only 1677 to 2262, so a far date comes back NaT there. This reads the same token
-    with the standard library: ``strptime`` for a real pattern (a fraction longer than six digits
-    is cut to six when the pattern has ``%f``), ``fromisoformat`` for the pandas-only names
-    ``ISO8601`` and ``mixed``. A token that fails here is genuinely malformed.
+    with ``strptime`` (a fraction longer than six digits is cut to six when the pattern has
+    ``%f``). Plan compile and the handlers refuse ``ISO8601`` and ``mixed`` for these operators, so
+    every format here is an explicit pattern. A token that fails here is genuinely malformed.
     """
     try:
-        if date_format in _PANDAS_ONLY_FORMATS:
-            try:
-                return datetime.datetime.fromisoformat(
-                    _FRACTION.sub(r"\1", text).replace("Z", "+00:00")
-                ).date()
-            except ValueError:
-                if date_format != "mixed":
-                    return None
-                # `mixed` also takes every non-ISO form pandas hands to dateutil.
-                return dateutil.parser.parse(text).date()
+        return datetime.datetime.strptime(text, date_format).date()
+    except ValueError:
+        if "%f" not in date_format:
+            return None
         try:
-            return datetime.datetime.strptime(text, date_format).date()
-        except ValueError:
-            if "%f" not in date_format:
-                return None
             return datetime.datetime.strptime(_FRACTION.sub(r"\1", text), date_format).date()
-    except (ValueError, OverflowError):
-        return None
+        except ValueError:
+            return None

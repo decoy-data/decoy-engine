@@ -79,6 +79,7 @@ __all__ = [
     "COMPOSITE_WIRING_INCONSISTENT",
     "DATE_PRESERVE_VALUES_UNSUPPORTED_FK_SHAPE",
     "DATE_PRESERVE_VALUES_WITH_GROUP_BY_UNSUPPORTED",
+    "DATE_SHIFT_DATE_FORMAT_UNSUPPORTED",
     "DATE_SHIFT_GROUP_BY_ON_FK_COLUMN_UNSUPPORTED",
     "DATE_SHIFT_GROUP_BY_UNSUPPORTED_IN_NESTED",
     "DATE_SHIFT_GROUP_BY_WITH_WHEN_UNSUPPORTED",
@@ -350,6 +351,11 @@ DATE_PRESERVE_VALUES_UNSUPPORTED_FK_SHAPE = _d(
 DATE_PRESERVE_VALUES_WITH_GROUP_BY_UNSUPPORTED = _d(
     "date_preserve_values_with_group_by_unsupported",
     "Date preserve values with group by unsupported.",
+)
+DATE_SHIFT_DATE_FORMAT_UNSUPPORTED = _d(
+    "date_shift_date_format_unsupported",
+    "A date_shift date_format cannot write a shifted date back.",
+    since=UNRELEASED,
 )
 DATE_SHIFT_GROUP_BY_ON_FK_COLUMN_UNSUPPORTED = _d(
     "date_shift_group_by_on_fk_column_unsupported", "Date shift group by on FK column unsupported."
