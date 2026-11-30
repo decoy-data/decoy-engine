@@ -75,3 +75,24 @@ def test_d_without_facts_every_case_is_refused(sources: SourceFacts | None) -> N
     with pytest.raises(PlanCompileError) as zero_chunks:
         _run(_config("t"), [], sources=sources)
     assert zero_chunks.value.code == "column_shape_required"
+
+
+def test_e_empty_input_with_an_undeclared_column_is_refused_like_the_pipeline_entry() -> None:
+    from decoy_engine import run_mask_pipeline_chunked
+
+    wide = pa.schema([("x", pa.float64()), ("extra", pa.int64())])
+    with pytest.raises(Exception) as pipeline:
+        list(
+            run_mask_pipeline_chunked(
+                _config("t"),
+                [],
+                table="t",
+                source_schema=wide,
+                engine_version="t",
+                key_provider=key_provider(),
+            )
+        )
+    with pytest.raises(Exception) as native:
+        _run(_config("t"), [], sources=_facts(t=wide))
+    assert getattr(pipeline.value, "code", None) == "source_file.undeclared_column"
+    assert getattr(native.value, "code", None) == getattr(pipeline.value, "code", None)

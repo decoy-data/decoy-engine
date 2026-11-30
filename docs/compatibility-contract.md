@@ -978,7 +978,7 @@ only this site moves.
   `run_mask_chunked(config, chunks, *, table, engine_version, registry=None,
   adapter=None, vault_writer=None, chunk_result_sink=None, key_provider=None,
   base_row_offset=0, native_threads=1, route_evidence_sink=None,
-  pool_cache=None, sources=None)`: `config` and `chunks` are positional-or-keyword, everything
+  pool_cache=None, file_access=None, sources=None)`: `config` and `chunks` are positional-or-keyword, everything
   after the `*` is keyword-only, and new parameters are additive. `sources` (COLUMN-SHAPE-RULE E6,
   2026-11-30) is an additive keyword: a `SourceFacts` with the caller's schemas for the config's
   other tables and for the masked table when `chunks` is empty. `None` is `NO_SOURCES`, as before,
