@@ -523,6 +523,7 @@ fn fpe_transform_batch_checked(
                 charset,
                 preserve_separators,
                 validate_luhn,
+                None,
                 forward,
                 threads,
             )

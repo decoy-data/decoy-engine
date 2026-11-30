@@ -269,6 +269,6 @@ def test_group_by_sibling_is_the_one_reader(
     config: dict[str, object] | None, want: str | None
 ) -> None:
     """An empty or non-string `group_by` is never a real column, on the plan and config routes."""
-    from decoy_engine.execution._runner import group_by_sibling
+    from decoy_engine.plan.column_access import group_by_sibling
 
     assert group_by_sibling(config) == want

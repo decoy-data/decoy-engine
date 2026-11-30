@@ -20,7 +20,10 @@
 
 use std::path::PathBuf;
 
+use _kernel::checksum::Scheme;
+use _kernel::fpe::fpe_transform_array;
 use aes::Aes256;
+use arrow_array::{Array, StringArray};
 use fpe::ff1::{FlexibleNumeralString, FF1};
 use num_bigint::BigUint;
 use serde::Deserialize;
@@ -139,4 +142,92 @@ fn calculate_b_matches_exact_integer_over_full_grid() {
             );
         }
     }
+}
+
+// K2: the end-to-end checksum corpus runs through the production batch entry in both directions.
+
+#[derive(Deserialize)]
+struct ChecksumFixture {
+    format_version: u32,
+    groups: Vec<ChecksumGroup>,
+}
+
+#[derive(Deserialize)]
+struct ChecksumGroup {
+    note: String,
+    scheme: String,
+    charset: String,
+    preserve_separators: bool,
+    mask_key_hex: String,
+    namespace: String,
+    tweak_hex: String,
+    rows: Vec<ChecksumRow>,
+}
+
+#[derive(Deserialize)]
+struct ChecksumRow {
+    source: String,
+    ciphertext: String,
+    inverse: String,
+}
+
+fn run_group(
+    g: &ChecksumGroup,
+    scheme: Scheme,
+    inputs: Vec<&str>,
+    forward: bool,
+    threads: usize,
+) -> Vec<String> {
+    let charset: Vec<char> = g.charset.chars().collect();
+    let array = StringArray::from(inputs);
+    let out = fpe_transform_array(
+        &array,
+        Some(&hex_to_bytes(&g.mask_key_hex)),
+        &g.namespace,
+        &hex_to_bytes(&g.tweak_hex),
+        &charset,
+        g.preserve_separators,
+        false,
+        Some(scheme),
+        forward,
+        threads,
+    )
+    .unwrap_or_else(|e| panic!("{}: batch failed: {}", g.note, e.code()));
+    assert!(
+        out.errors.is_empty(),
+        "{}: row errors {:?}",
+        g.note,
+        out.errors
+    );
+    (0..out.values.len())
+        .map(|i| out.values.value(i).to_string())
+        .collect()
+}
+
+#[test]
+fn checksum_batch_matches_python_in_both_directions() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("vectors")
+        .join("fpe_checksum_kat.json");
+    let raw = std::fs::read_to_string(path).expect("read fpe_checksum_kat.json");
+    let fixture: ChecksumFixture = serde_json::from_str(&raw).expect("parse fpe_checksum_kat.json");
+    assert_eq!(fixture.format_version, 1, "unknown corpus version");
+    let rows: usize = fixture.groups.iter().map(|g| g.rows.len()).sum();
+    assert!(rows >= 1200, "corpus has only {rows} rows");
+
+    let mut schemes = std::collections::BTreeSet::new();
+    for g in &fixture.groups {
+        let scheme = Scheme::parse(&g.scheme).unwrap_or_else(|| panic!("{}: bad scheme", g.note));
+        schemes.insert(g.scheme.clone());
+        for threads in [1usize, 4] {
+            let sources: Vec<&str> = g.rows.iter().map(|r| r.source.as_str()).collect();
+            let forward = run_group(g, scheme, sources, true, threads);
+            let cts: Vec<&str> = g.rows.iter().map(|r| r.ciphertext.as_str()).collect();
+            assert_eq!(forward, cts, "{}: forward, threads={threads}", g.note);
+            let back = run_group(g, scheme, cts, false, threads);
+            let inv: Vec<&str> = g.rows.iter().map(|r| r.inverse.as_str()).collect();
+            assert_eq!(back, inv, "{}: inverse, threads={threads}", g.note);
+        }
+    }
+    assert_eq!(schemes.len(), 6, "every scheme must be covered");
 }

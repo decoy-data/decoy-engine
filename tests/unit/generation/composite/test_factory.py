@@ -11,9 +11,10 @@ from __future__ import annotations
 import pyarrow as pa
 import pytest
 
-from decoy_engine.execution._column_access import _FIXED_COMPOSITES, column_access
 from decoy_engine.generation.composite import COMPOSITES, CompositeDescriptor, _generator
 from decoy_engine.generation.composite import _validate as wiring
+from decoy_engine.plan.column_access import column_access
+from decoy_engine.plan.column_access._declarations import _FIXED_COMPOSITES
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.validation.post._checks._composite_coherence import _audit
 from decoy_engine.validators._leak_check import _COMPOSITE_PROVIDERS

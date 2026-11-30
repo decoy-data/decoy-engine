@@ -5,7 +5,8 @@ adapter sees a null placeholder and the output takes the source column back. Tha
 correct when no handler reads the column and none writes it, because
 `CarryPlan.reattach` would overwrite a handler's output with the source value. The read
 set is therefore the union of what every dispatch surface declares here, never a scan of
-config strings.
+config strings. The post-scan reads the same declarations (`written_columns_by_table`) to
+decide which columns a run may have written.
 
 One declaration per surface, registered in `SURFACE_DECLARATIONS`:
 
@@ -17,9 +18,9 @@ One declaration per surface, registered in `SURFACE_DECLARATIONS`:
 
 `tests/native/test_column_access_surfaces.py` pins the inventory against the handler
 tables, the dispatcher's AST and a run of the stock adapter, so a new surface without a
-declaration is a test failure. This module imports only config-level helpers (the derived
-expression parser, the composite generators' output columns), never the adapter or a
-handler.
+declaration is a test failure. This module sits in `plan` so execution and verification both
+import it downward. It imports only config-level helpers (the expression parsers, the
+composite generators' output columns), never execution, the adapter or a handler.
 """
 
 from __future__ import annotations
@@ -32,18 +33,17 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from decoy_engine._nested_json import nested_children
+from decoy_engine.contracts.strategy_requirements import SIBLING_REFERENCE_KEYS
 from decoy_engine.errors import ValidationError
-from decoy_engine.expressions._when_parser import parse_when, when_column_refs
+from decoy_engine.expressions import parse_when, when_column_refs
 from decoy_engine.generation.composite import COMPOSITES
+from decoy_engine.plan.column_access._anchors import source_anchor_sibling
+from decoy_engine.plan.column_access._transform_ops import transform_op_writes
 
 # Whether an entry reads its own column from the source or produces it. A created column is
 # exempt from "declared but missing from the source" only through `created_targets`.
 OWN_TARGET_SOURCE = "source"
 OWN_TARGET_CREATES = "creates"
-
-# provider_config keys that name a sibling column for any strategy. Shared with
-# `native/_requirements._required_input_columns` so the two cannot drift.
-SIBLING_REFERENCE_KEYS: tuple[str, ...] = ("group_by", "order_by", "anchor", "reference_column")
 
 
 @dataclass(frozen=True)
@@ -60,6 +60,9 @@ class ColumnAccess:
 
     reads: frozenset[str] = frozenset()
     writes: frozenset[str] = frozenset()
+    # The subset of `reads` the handler takes from the pre-mask snapshot (`joint_mask` `key_by`,
+    # `date_shift` `group_by`); the rest are read at their value when the handler runs.
+    source_reads: frozenset[str] = frozenset()
     reads_unknown: bool = False
     writes_unknown: bool = False
     # `source` unless the strategy writes its own target without reading it. The default is the
@@ -126,7 +129,9 @@ def predicate_names(expr: str) -> set[str] | None:
                     return None
             elif kind not in _INERT_TOKEN_KINDS:
                 return None
-    except Exception:
+    except (tokenize.TokenError, SyntaxError, ValueError, TypeError):
+        # TokenError/SyntaxError: the tokenizer (including pandas' backtick SyntaxError);
+        # ValueError/TypeError: `ast.literal_eval` of a string token.
         return None
     return names
 
@@ -160,7 +165,9 @@ def _derived(entry: Mapping[str, Any]) -> ColumnAccess:
     expr = _provider_config(entry).get("expression")
     try:
         refs = column_refs(compile_expr(str(expr))) if expr else None
-    except Exception:
+    except (ValidationError, ValueError):
+        # `compile_expr` rejects with ValidationError; `str()` of an integer past the digit limit
+        # raises ValueError first. Either way the reads are unknown, the conservative answer.
         refs = None
     if refs is None:
         return _union(ColumnAccess(reads=_siblings(entry)), _READS_UNKNOWN)
@@ -175,9 +182,17 @@ def _derived_aggregate(entry: Mapping[str, Any]) -> ColumnAccess:
 
 def _joint_mask(entry: Mapping[str, Any]) -> ColumnAccess:
     pc = _provider_config(entry)
-    key = pc.get("key_by")
-    reads = _siblings(entry) | (frozenset({key}) if isinstance(key, str) and key else frozenset())
-    return ColumnAccess(reads=reads, writes=_strings(pc.get("columns")))
+    key = source_anchor_sibling("joint_mask", pc)
+    anchor = frozenset({key}) if key else frozenset()
+    return ColumnAccess(
+        reads=_siblings(entry) | anchor, writes=_strings(pc.get("columns")), source_reads=anchor
+    )
+
+
+def _date_shift(entry: Mapping[str, Any]) -> ColumnAccess:
+    group_by = source_anchor_sibling("date_shift", _provider_config(entry))
+    anchor = frozenset({group_by}) if group_by else frozenset()
+    return ColumnAccess(reads=_siblings(entry) | anchor, source_reads=anchor)
 
 
 def _nested(entry: Mapping[str, Any]) -> ColumnAccess:
@@ -215,6 +230,7 @@ def _union(a: ColumnAccess, b: ColumnAccess) -> ColumnAccess:
     return ColumnAccess(
         reads=a.reads | b.reads,
         writes=a.writes | b.writes,
+        source_reads=a.source_reads | b.source_reads,
         reads_unknown=a.reads_unknown or b.reads_unknown,
         writes_unknown=a.writes_unknown or b.writes_unknown,
         # Differing own-target claims fall back to reading the source, the fail-closed side.
@@ -232,19 +248,25 @@ def _creates(declare: Declaration) -> Declaration:
 
 
 def _transforms(table_entry: Mapping[str, Any]) -> ColumnAccess:
-    """The table's `derive` ops in order: each target is written, and an expression reads the
-    source columns it names, or an earlier target (which is not a source read)."""
+    """The table's ops in order, classified by `transform_op_writes`: each `derive` target is
+    written, and an expression reads the source columns it names, or an earlier target (which is
+    not a source read)."""
     reads: set[str] = set()
     writes: set[str] = set()
     for op in table_entry.get("transforms") or []:
-        if not isinstance(op, Mapping) or op.get("op") != "derive":
+        written = transform_op_writes(op)
+        if written is None:
+            # A malformed or unknown op may read and write any column.
+            return ColumnAccess(
+                reads_unknown=True, writes_unknown=True, own_target=OWN_TARGET_CREATES
+            )
+        if not written:
             continue
         names = predicate_names(str(op.get("expression")))
         if names is None:
             return replace(_READS_UNKNOWN, own_target=OWN_TARGET_CREATES)
         reads |= names - writes
-        if isinstance(op.get("column"), str):
-            writes.add(op["column"])
+        writes |= written
     if not writes:
         return _NOTHING
     return ColumnAccess(
@@ -271,9 +293,9 @@ def _composite(outputs: Callable[[Mapping[str, Any]], frozenset[str] | None]) ->
         if written is None:
             return ColumnAccess(reads=frozenset(group[:1]), writes_unknown=True)
         # The deterministic key is the first sorted group column's source values.
-        return ColumnAccess(
-            reads=frozenset(group[:1]), writes=written | _strings(entry.get("coherent_with"))
-        )
+        # A `coherent_with` member the provider does not output is read as part of the group
+        # identity but never written.
+        return ColumnAccess(reads=frozenset(group[:1]), writes=written)
 
     return declare
 
@@ -339,6 +361,7 @@ SURFACE_DECLARATIONS: dict[str, Declaration] = {
     },
     "scalar:derived": _creates(_derived),
     "scalar:derived_aggregate": _creates(_derived_aggregate),
+    "scalar:date_shift": _date_shift,
     "scalar:joint_mask": _joint_mask,
     "scalar:nested": _nested,
     **{f"composite:{name}": _composite(_fixed_outputs(name)) for name in _FIXED_COMPOSITES},
@@ -356,13 +379,22 @@ SURFACE_DECLARATIONS: dict[str, Declaration] = {
 }
 
 
-def _is_composite(provider: Any, registry: Any) -> bool:
-    """Whether `build_work_list` makes this entry a composite node under `registry`."""
-    if not isinstance(provider, str) or not provider:
-        return False
-    from decoy_engine.execution._runner import provider_is_composite
+def provider_is_composite(provider: Any, registry: Any) -> bool:
+    """Whether a column's provider fans out to a multi-column composite node.
 
-    return provider_is_composite(provider, registry)
+    The single source of the provider-composite predicate: a registry-bound provider whose
+    capability `backend_type == "composite"`. `build_work_list` sets `WorkNode.kind` from it,
+    the native planning boundary reads it, and so does every declaration here, so none of them
+    can disagree on whether a column is composite.
+    """
+    if not isinstance(provider, str) or not provider or not registry.has(provider):
+        return False
+    return bool(registry.get_capabilities(provider).backend_type == "composite")
+
+
+# The passthrough handler returns its frame unchanged, so an output cell is the input cell. The
+# handler's `output_is_input` and the writer query both read this one fact.
+PASSTHROUGH_OUTPUT_IS_INPUT = True
 
 
 def column_access(entry: Mapping[str, Any], registry: Any) -> ColumnAccess:
@@ -371,17 +403,17 @@ def column_access(entry: Mapping[str, Any], registry: Any) -> ColumnAccess:
     `registry` is the one `build_work_list` receives: it decides whether the entry is a
     composite node, so a caller registry that rebinds or adds a composite is honored.
     """
-    provider = entry.get("provider")
-    if _is_composite(provider, registry):
-        declare = SURFACE_DECLARATIONS.get(f"composite:{provider}")
-        access = _WRITES_UNKNOWN if declare is None else declare(entry)
-        # The when gate is not applied to composite nodes, but the declaration stays
-        # conservative: the predicate's names count as read too.
-        return _with_when(access, entry)
-    declare = SURFACE_DECLARATIONS.get(f"scalar:{entry.get('strategy')}")
-    # An undeclared strategy may write anything: fail closed.
-    access = _WRITES_UNKNOWN if declare is None else declare(entry)
-    return _with_when(access, entry)
+    return declared_access(entry, provider_is_composite(entry.get("provider"), registry))
+
+
+def declared_access(entry: Mapping[str, Any], composite: bool) -> ColumnAccess:
+    """`column_access` for a caller that already knows whether the entry is a composite node
+    (a `WorkNode` records it in `kind`), so it needs no registry."""
+    key = f"composite:{entry.get('provider')}" if composite else f"scalar:{entry.get('strategy')}"
+    declare = SURFACE_DECLARATIONS.get(key)
+    # An undeclared provider or strategy may write anything: fail closed. A composite's `when:`
+    # is not gated, but its names count as read too.
+    return _with_when(_WRITES_UNKNOWN if declare is None else declare(entry), entry)
 
 
 def _with_when(access: ColumnAccess, entry: Mapping[str, Any]) -> ColumnAccess:
@@ -394,6 +426,13 @@ def _with_when(access: ColumnAccess, entry: Mapping[str, Any]) -> ColumnAccess:
     return replace(merged, own_target=access.own_target)
 
 
+def creates_own_target(entry: Mapping[str, Any]) -> bool:
+    """Whether a scalar entry writes its own target without reading it, so the column may be
+    absent from the source until the entry runs."""
+    declare = SURFACE_DECLARATIONS.get(f"scalar:{entry.get('strategy')}")
+    return declare is not None and declare(entry).own_target == OWN_TARGET_CREATES
+
+
 def scalar_creating_reads(entry: Mapping[str, Any]) -> frozenset[str]:
     """The sibling columns a scalar entry that creates its own target reads, else empty.
 
@@ -401,8 +440,8 @@ def scalar_creating_reads(entry: Mapping[str, Any]) -> frozenset[str]:
     admits by, so a created column runs after every column its value reads. An entry that does
     not create its target orders after nothing. Reads that cannot be named (`reads_unknown`)
     never drop the ones that can, so a dependent never reads a driver before it is masked.
-    A `when:` predicate adds no edge: the gate reads the frame as it stands when the entry
-    runs, and ordering on it would change which rows match and could form a new cycle.
+    A `when:` predicate adds no edge: the gate reads original values, so no ordering changes
+    which rows match, and an edge could only form a new cycle.
     """
     declare = SURFACE_DECLARATIONS.get(f"scalar:{entry.get('strategy')}")
     if declare is None:
@@ -515,9 +554,9 @@ def touched_columns(entries: Iterable[Mapping[str, Any]], registry: Any) -> froz
 def handler_written_columns(
     entries: Iterable[Mapping[str, Any]], registry: Any
 ) -> frozenset[str] | None:
-    """Columns some handler writes (own columns of composites included), or None when some
-    declaration has `writes_unknown`, meaning every source field is potentially written. An
-    unknown read never makes this None."""
+    """Columns some handler writes across config `entries`, or None when a declaration cannot
+    name its writes (every source field is then potentially written). The carry side, which holds
+    the table config and no work list, reads the same declaration the resolver does."""
     written: set[str] = set()
     for entry in entries:
         access = column_access(entry, registry)
@@ -535,5 +574,5 @@ def composite_provider_offenders(
     return [
         (str(c.get("name", "?")), f"composite provider {c['provider']}")
         for c in columns
-        if isinstance(c, Mapping) and _is_composite(c.get("provider"), registry)
+        if isinstance(c, Mapping) and provider_is_composite(c.get("provider"), registry)
     ]
