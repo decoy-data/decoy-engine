@@ -1,0 +1,127 @@
+"""AT-M3 (unit part): `arrow_to_frame` hands pyarrow only the descriptors of the fields it holds.
+
+The projection filter lives in `internal.pandas_compat._projected_meta`. A descriptor of a field
+the table no longer carries must not break or change the read of the fields it does carry.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import pandas as pd
+import pyarrow as pa
+import pytest
+
+from decoy_engine._execution_error import source_column_unrepresentable
+from decoy_engine.internal.pandas_compat import _projected_meta, arrow_to_frame
+from decoy_engine.io import SourceDateTypeUnsupportedError, check_source_schema
+
+
+def _blob(table: pa.Table) -> dict[str, Any]:
+    return json.loads(table.schema.metadata[b"pandas"])  # type: ignore[no-any-return]
+
+
+def _with_blob(table: pa.Table, blob: dict[str, Any]) -> pa.Table:
+    return table.replace_schema_metadata({b"pandas": json.dumps(blob).encode()})
+
+
+def _convert(table: pa.Table) -> pd.DataFrame:
+    return arrow_to_frame(table, on_unrepresentable=source_column_unrepresentable("t"))
+
+
+def _two_column(break_x: str) -> pa.Table:
+    frame = pd.DataFrame(
+        {
+            "c": pd.to_datetime(["2020-01-01", "2020-01-02"]),
+            "x": pd.to_datetime(["2021-01-01", "2021-01-02"]),
+        }
+    )
+    table = pa.Table.from_pandas(frame, preserve_index=False)
+    blob = _blob(table)
+    x = next(e for e in blob["columns"] if e["field_name"] == "x")
+    if break_x == "missing_numpy_type":
+        del x["numpy_type"]
+    else:  # a zone descriptor on a naive timestamp
+        x.update(pandas_type="datetimetz")
+        x["metadata"] = {"timezone": "America/New_York"}
+    return _with_blob(table, blob)
+
+
+@pytest.mark.parametrize("break_x", ["missing_numpy_type", "zone_mismatch"])
+def test_a_projected_away_descriptor_does_not_break_the_read(break_x: str) -> None:
+    projected = _two_column(break_x).select(["c"])
+    frame = _convert(projected)
+    expected = pa.table({"c": projected["c"]}).to_pandas()
+    pd.testing.assert_frame_equal(frame, expected)
+
+
+def test_the_dropped_descriptor_was_a_real_failure_on_the_unfiltered_read() -> None:
+    projected = _two_column("missing_numpy_type").select(["c"])
+    with pytest.raises(KeyError):
+        projected.to_pandas()
+
+
+def test_nothing_dropped_returns_the_same_table() -> None:
+    table = pa.Table.from_pandas(pd.DataFrame({"a": [1], "b": ["x"]}), preserve_index=False)
+    assert _projected_meta(table) is table
+
+
+def test_a_table_without_explicit_field_names_is_left_alone() -> None:
+    table = pa.Table.from_pandas(pd.DataFrame({"a": [1], "b": [2]}), preserve_index=False)
+    blob = _blob(table)
+    del blob["columns"][0]["field_name"]
+    legacy = _with_blob(table, blob).select(["b"])
+    assert _projected_meta(legacy) is legacy
+
+
+def test_a_reduced_blob_that_would_not_validate_keeps_the_original() -> None:
+    table = _two_column("zone_mismatch")
+    blob = _blob(table)
+    c = next(e for e in blob["columns"] if e["field_name"] == "c")
+    del c["pandas_type"]  # the kept entry is itself malformed
+    broken = _with_blob(table, blob).select(["c"])
+    assert _projected_meta(broken) is broken
+
+
+def _frames() -> dict[str, pd.DataFrame]:
+    base = pd.DataFrame({"a": [1, 2, 3], "b": [1.0, 2.0, 3.0], "c": ["x", "y", "z"]})
+    return {
+        "range": base,
+        "named_index": base.set_index("c"),
+        "multi_index": base.set_index(["a", "c"]),
+    }
+
+
+_PROJECTIONS = [["a"], ["b"], ["a", "b"], ["b", "c"], ["a", "b", "c"]]
+
+
+@pytest.mark.parametrize("projection", _PROJECTIONS, ids="+".join)
+@pytest.mark.parametrize("kind", ["range", "named_index", "multi_index"])
+def test_the_filtered_read_equals_mains_read_where_main_reads(
+    kind: str, projection: list[str]
+) -> None:
+    table = pa.Table.from_pandas(_frames()[kind])
+    kept = [n for n in projection if n in table.schema.names]
+    projected = table.select(kept)
+    try:
+        expected = projected.to_pandas()
+    except Exception:
+        _convert(projected)
+        return
+    pd.testing.assert_frame_equal(_convert(projected), expected)
+
+
+def test_a_date_read_field_with_a_mismatched_descriptor_refuses_at_the_schema() -> None:
+    table = _two_column("zone_mismatch")
+    with pytest.raises(SourceDateTypeUnsupportedError) as caught:
+        check_source_schema(table.schema, table="t", date_read={"x"})
+    assert (caught.value.column, caught.value.kind) == ("x", "pandas_metadata")
+    check_source_schema(table.schema, table="t", date_read={"c"})
+
+
+def test_the_full_schema_with_a_missing_key_refuses_a_date_read() -> None:
+    table = _two_column("missing_numpy_type")
+    with pytest.raises(SourceDateTypeUnsupportedError) as caught:
+        check_source_schema(table.schema, table="t", date_read={"c"})
+    assert (caught.value.column, caught.value.kind) == (None, "pandas_metadata")

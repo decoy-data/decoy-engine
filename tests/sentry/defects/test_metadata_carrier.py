@@ -49,6 +49,14 @@ OUTPUT_BOUND = (
     "execution/_faker_degenerate_pin.py",
     "execution/_chunked_output_sink.py",
 )
+# Read-side rebuilds (S5a-1a): a source table's own pandas blob, reduced to the fields the table
+# still holds, handed to `to_pandas` and never published. (path, function) -> reason. Shrink-only.
+READ_SIDE = {
+    ("internal/pandas_compat.py", "_projected_meta"): (
+        "drops the descriptors of absent fields from the source blob before to_pandas; the "
+        "table stays in memory and is never written"
+    ),
+}
 SANITIZED = frozenset({"output_schema", "attach_output_metadata"})
 SEEDED = "execution/out_of_core/_x.py"
 
@@ -305,11 +313,20 @@ def _baseline() -> dict[str, dict[str, object]]:
 
 
 def test_metadata_reaches_a_schema_only_through_attach_output_metadata() -> None:
-    bad = [f for f in _all_findings() if f.rule != "whole-schema-reuse"]
+    bad = [
+        f
+        for f in _all_findings()
+        if f.rule != "whole-schema-reuse" and (f.path, f.function) not in READ_SIDE
+    ]
     assert not bad, (
         "source metadata reaches a schema without attach_output_metadata:\n"
         + "\n".join(f"{f.path}:{f.line} {f.function} ({f.rule})" for f in bad)
     )
+
+
+def test_every_read_side_row_matches_a_site() -> None:
+    seen = {(f.path, f.function) for f in _all_findings() if f.rule == "metadata-argument"}
+    assert set(READ_SIDE) <= seen, "read-side rows no longer match a site (delete them)"
 
 
 def test_whole_schema_reuse_is_baselined() -> None:

@@ -75,6 +75,8 @@ __all__ = [
     "SORT_ASCENDING_LENGTH_MISMATCH",
     "SORT_COLUMN_MISSING",
     "SORT_UNSUPPORTED_TYPE",
+    "SOURCE_DATE_TYPE_UNSUPPORTED",
+    "SOURCE_DATE_UNREPRESENTABLE",
     "SPOOL_DISK_FULL",
     "SUBSET_CLOSURE_INVARIANT_VIOLATED",
     "SUBSET_CLOSURE_NONTERMINATION",
@@ -576,4 +578,23 @@ VALIDATOR_SPAN_REPEATED = _d(
     "validator_span_repeated",
     "A validator that can only read a table whole was given the table in several batches.",
     since="1.35.0",
+)
+_d = _catalog.runtime("SourceDateUnrepresentableError")
+_SOURCE_READ: tuple[Phase, ...] = (Phase.RESOLVE, Phase.COMPILE, Phase.MASK)
+_SOURCE_READ += (Phase.GENERATE, Phase.FINALIZE, Phase.UNKNOWN)
+SOURCE_DATE_UNREPRESENTABLE = _d(
+    "source_date_unrepresentable",
+    "The source date column holds a date outside the supported calendar range, outside the "
+    "nanosecond range, or in an unknown time zone.",
+    phases=_SOURCE_READ,
+    retry=RetryClass.NEVER,
+    since=UNRELEASED,
+)
+_d = _catalog.runtime("SourceDateTypeUnsupportedError")
+SOURCE_DATE_TYPE_UNSUPPORTED = _d(
+    "source_date_type_unsupported",
+    "The source column holds dates in a type, encoding or pandas metadata the engine does not read.",
+    phases=_SOURCE_READ,
+    retry=RetryClass.NEVER,
+    since=UNRELEASED,
 )
