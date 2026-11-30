@@ -123,6 +123,11 @@ def _sources() -> dict[str, pa.Table]:
     }
 
 
+# The job must change column `t`: an untouched column stays in Arrow (UF-S2) and is never
+# converted to pandas, so only a column a rule changes can hit the pandas limit.
+_TOUCHED_T = {"name": "t", "strategy": "nullify"}
+
+
 def _parquet_cfg(tmp_path: Path, table: pa.Table) -> dict:
     path = tmp_path / "t.parquet"
     pq.write_table(table, path)
@@ -134,7 +139,7 @@ def _parquet_cfg(tmp_path: Path, table: pa.Table) -> dict:
             "tables": [
                 {
                     "name": "t",
-                    "columns": [{"name": "t", "strategy": "passthrough"}, _MASK_SIBLING],
+                    "columns": [_TOUCHED_T, _MASK_SIBLING],
                 }
             ],
             "targets": {
