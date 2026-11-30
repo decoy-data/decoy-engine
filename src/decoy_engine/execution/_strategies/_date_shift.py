@@ -228,7 +228,9 @@ class DateShiftStrategyHandler:
                         "adapter wiring error, not a config error."
                     ),
                 )
-            anchor_col = snapshot
+            # `snapshot_rows` is positional, so give it the frame's labels: the partition checks the
+            # companion row for row, labels included.
+            anchor_col = snapshot.set_axis(col.index)
             if pd.api.types.is_extension_array_dtype(anchor_col.dtype):
                 anchor_col = anchor_col.astype(object)
 
