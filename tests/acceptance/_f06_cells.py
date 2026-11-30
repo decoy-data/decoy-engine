@@ -129,8 +129,6 @@ DECLINE_RULES = {
     "rebuilt per chunk), so the planner keeps the job off the chunked lane",
     "mixed": "the mixed route classifies its mask table with the chunked planner, so the same "
     "unrendered decimal/currency exclusion applies",
-    "unified_slice": "the unified slice masks scalar string/integer columns; date32 and decimal128 "
-    "columns decline to the full-frame lane",
 }
 
 
@@ -139,8 +137,8 @@ def physical_decline(route: str, key: str) -> str | None:
     unrendered = desc.direction == "parse" and desc.logical in ("decimal", "currency")
     if route in ("chunked", "mixed") and unrendered:
         return DECLINE_RULES[route]
-    if route == "unified_slice" and desc.logical in ("decimal", "currency", "date"):
-        return DECLINE_RULES[route]
+    # The unified slice has no per-type decline here: every cell's column is a passthrough that no
+    # rule reads, so it is written from the source in any Arrow type (UF-DOMAIN S2).
     return None
 
 

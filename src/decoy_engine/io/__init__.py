@@ -14,6 +14,8 @@ from decoy_engine.io.bounded_reader import (
     CsvMalformed,
     CsvRecordExceedsMaxRowBytes,
     RowExceedsMaxRowBytes,
+    SourceDateTypeUnsupportedError,
+    SourceDateUnrepresentableError,
     UnsupportedColumnType,
     csv_convert_options,
     cut_batch,
@@ -21,6 +23,7 @@ from decoy_engine.io.bounded_reader import (
     iter_parquet_chunks,
     own_array,
 )
+from decoy_engine.io.source_dates import check_source_dates, check_source_schema
 
 __all__ = [
     "PANDAS_DEFAULT_NA_VALUES",
@@ -29,7 +32,11 @@ __all__ = [
     "CsvMalformed",
     "CsvRecordExceedsMaxRowBytes",
     "RowExceedsMaxRowBytes",
+    "SourceDateTypeUnsupportedError",
+    "SourceDateUnrepresentableError",
     "UnsupportedColumnType",
+    "check_source_dates",
+    "check_source_schema",
     "csv_convert_options",
     "csv_framer",
     "cut_batch",

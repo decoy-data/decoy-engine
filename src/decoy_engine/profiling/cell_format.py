@@ -143,14 +143,32 @@ def _resolution(non_null: pd.Series) -> str:
     return "microsecond"
 
 
-# ASCII 0-9 only, whole cell: `\d` and `str.isdigit()` accept Unicode digits, and `$` a trailing newline.
+# ASCII 0-9 only: `\d` and `str.isdigit()` accept Unicode digits, and `$` a trailing newline.
 _DIGITS_PATTERN: Final = "[0-9]+"
+_PADDED_PATTERN: Final = "[+-]?0[0-9]"
+
+
+def _text(cells: pd.Series) -> pd.Series:
+    return cells.astype("string")
+
+
+def ascii_digits_mask(cells: pd.Series) -> pd.Series:
+    """True per cell that is wholly ASCII digits (`[0-9]+`, no sign); false for a missing cell."""
+    return _text(cells).str.fullmatch(_DIGITS_PATTERN).fillna(False).astype(bool)
+
+
+def leading_zero_mask(cells: pd.Series) -> pd.Series:
+    """True per cell that is an optional sign, a zero, then another ASCII digit (`007`, `-01`).
+
+    `0`, `0.5` and a Unicode digit after the zero do not count. A missing cell is false.
+    """
+    return _text(cells).str.match(_PADDED_PATTERN).fillna(False).astype(bool)
 
 
 def _all_digits(cells: pd.Series) -> bool:
     """True when there is a non-blank cell and every non-blank cell is ASCII digits only."""
     filled = cells[cells != ""]
-    return len(filled) > 0 and bool(filled.str.fullmatch(_DIGITS_PATTERN).all())
+    return len(filled) > 0 and bool(ascii_digits_mask(filled).all())
 
 
 def learn_cell_format(non_null: pd.Series, kind: str) -> dict[str, Any]:

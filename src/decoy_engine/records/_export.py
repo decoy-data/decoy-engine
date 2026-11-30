@@ -29,12 +29,15 @@ from decoy_engine.records._codec import decode, json_object, project, utc_stamp,
 from decoy_engine.records._envelope import (
     ENVELOPE_SCHEMA,
     DecodedRecord,
+    Labels,
+    Link,
     OpaqueRecord,
     Producer,
+    RecordEnvelope,
     RecordNeedsNewer,
 )
 from decoy_engine.records._errors import RecordError
-from decoy_engine.records._export_rules import file_name
+from decoy_engine.records._export_rules import declared_pass, export_name, holds_refused
 from decoy_engine.records._grammar import RecordId, family_major, is_record_id
 from decoy_engine.records._read_model import read_model_of
 from decoy_engine.records._registry import KindSpec, kind_spec
@@ -124,9 +127,13 @@ class BadLine:
     code: str
 
 
-def _strip(spec: KindSpec, payload: dict[str, Any]) -> tuple[dict[str, Any], bool, bool] | None:
-    """The payload as ``spec``'s export rule leaves it, as ``(payload, changed, locator_removed)``;
-    ``None`` when the payload does not fit the kind's model or the rule cannot prove it safe."""
+def _strip(
+    spec: KindSpec, payload: dict[str, Any], reserved: tuple[str, ...]
+) -> tuple[dict[str, Any], bool, bool] | None:
+    """The payload as a default export leaves it, as ``(payload, changed, lossy)``; ``None`` when
+    the payload does not fit the kind's model, the rule cannot prove it safe, or what is left no
+    longer fits the model. ``lossy`` is true when a locator was dropped or a declared position
+    held a value that became a placeholder. ``reserved`` are names the placeholders must avoid."""
     model = spec.write_model
     if model is None or spec.export_rule is None:
         return None
@@ -134,11 +141,44 @@ def _strip(spec: KindSpec, payload: dict[str, Any]) -> tuple[dict[str, Any], boo
         projected = project(validated(payload, model, ("payload",)))
     except RecordError:
         return None
+    # Judged before any rule runs, so the flag does not depend on what the rule did.
+    replaced = holds_refused(projected, spec.path_fields, spec.name_fields)
     result = spec.export_rule(projected)
     if result is None:
         return None
-    out, removed = result
-    return out, out != payload, removed
+    ruled, removed = result
+    out = declared_pass(ruled, spec.path_fields, spec.name_fields, reserved)
+    try:
+        validated(out, model, ("payload",))
+    except RecordError:
+        return None
+    return out, out != payload, removed or replaced
+
+
+_ENVELOPE_PARTS: dict[str, type[BaseModel]] = {"producer": Producer, "labels": Labels}
+
+
+def _known_envelope(raw: Mapping[str, Any]) -> tuple[dict[str, Any], bool]:
+    """A copy of ``raw`` with only the keys the envelope models declare, and whether any key was
+    left out. The read models ignore unknown keys, so an extra key would otherwise leave as stored.
+    """
+    rec = {k: copy.deepcopy(raw[k]) for k in RecordEnvelope.model_fields if k in raw}
+    for key, model in _ENVELOPE_PARTS.items():
+        if isinstance(rec.get(key), dict):
+            rec[key] = {k: v for k, v in rec[key].items() if k in model.model_fields}
+    if isinstance(rec.get("links"), list):
+        rec["links"] = [
+            {k: v for k, v in link.items() if k in Link.model_fields}
+            if isinstance(link, dict)
+            else link
+            for link in rec["links"]
+        ]
+    return rec, rec != raw
+
+
+def _label_tables(raw: Mapping[str, Any]) -> tuple[str, ...]:
+    tables = raw["labels"].get("tables")
+    return tuple(t for t in tables if isinstance(t, str)) if isinstance(tables, list) else ()
 
 
 def export_lines(
@@ -156,8 +196,10 @@ def export_lines(
     Every envelope's links are rewritten through the old-to-new id map built so far and its id is
     recomputed; a record whose links and payload are both unchanged keeps its id and gets
     ``source_id: null``. Without ``keep_paths`` a record carries no raw path or
-    locator: path fields are reduced to file names, locator fields (a bucket or endpoint) are removed
-    and the record is listed under ``unstripped``, and a record this version cannot read well
+    locator: a provably local path is reduced to its file name and any other location becomes
+    ``(remote location)``, a name ``approve_name`` refuses gets a numbered placeholder, locator
+    fields (a bucket or endpoint) and envelope keys the models do not declare are removed, and
+    such a record is listed under ``unstripped``. A record this version cannot read well
     enough to strip is left out and its id listed under ``withheld_records``. A link to a record outside the export keeps its id and is counted.
 
     Every envelope in ``records`` must be a v1 envelope: this function refuses a later major with
@@ -179,7 +221,7 @@ def export_lines(
         if not keep_paths:
             spec = kind_spec(raw["kind"])
             if spec is not None and raw["payload_schema"] == spec.payload_schema:
-                reduced = _strip(spec, raw["payload"])
+                reduced = _strip(spec, raw["payload"], _label_tables(raw))
             if reduced is None:
                 # This version cannot tell which fields are paths, so the record stays out.
                 withheld_records.append(raw["id"])
@@ -191,7 +233,11 @@ def export_lines(
             if spec is not None and spec.claim_rule is not None:
                 candidate = spec.claim_rule(copy.deepcopy(raw["payload"]))
                 unclaimed = candidate if candidate != raw["payload"] else None
-        rec = copy.deepcopy(dict(raw))
+        dropped = False
+        if keep_paths:
+            rec = copy.deepcopy(dict(raw))
+        else:
+            rec, dropped = _known_envelope(raw)
         links = []
         for link in rec["links"]:
             if link["id"] in id_map:
@@ -199,7 +245,8 @@ def export_lines(
             else:
                 external += 1
                 links.append(link)
-        changed = links != rec["links"]
+        changed = links != rec["links"] or dropped
+        stripped_any = stripped_any or dropped
         rec["links"] = links
         if reduced is not None and reduced[1]:
             rec["payload"] = reduced[0]
@@ -210,12 +257,15 @@ def export_lines(
             rec["payload_digest"] = payload_digest(unclaimed)
             changed = True
         pipeline = rec["labels"].get("pipeline")
-        if not keep_paths and isinstance(pipeline, str) and file_name(pipeline) != pipeline:
-            rec["labels"]["pipeline"] = file_name(pipeline)
+        pipeline_remote = False
+        if not keep_paths and isinstance(pipeline, str) and export_name(pipeline) != pipeline:
+            # A label already at the placeholder is unchanged, so only a new refusal is a loss.
+            pipeline_remote = reasons.is_remote(pipeline)
+            rec["labels"]["pipeline"] = export_name(pipeline)
             changed = stripped_any = True
         if changed:
             rec["id"] = record_id(rec)
-        if reduced is not None and reduced[2]:
+        if (reduced is not None and reduced[2]) or dropped or pipeline_remote:
             unstripped.append({"id": rec["id"], "source_id": raw["id"] if changed else None})
         id_map[raw["id"]] = rec["id"]
         lines.append({"type": "record", "source_id": raw["id"] if changed else None, "record": rec})

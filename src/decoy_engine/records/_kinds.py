@@ -31,7 +31,32 @@ _EVIDENCE_PATHS = (
     "/payload/input_fingerprints/*/path",
     "/payload/output_fingerprints/*/path",
 )
-_RUN_RESULT_PATHS = ("/payload/tables/*/delivery/output", "/payload/links/log/path")
+# Every loose name of the evidence payload (``Name``): export keeps one that passes
+# ``approve_name`` and gives any other a placeholder (``tests/sentry`` G3 proves the list whole).
+_EVIDENCE_NAMES = (
+    "/payload/run_id",
+    "/payload/run_timestamp",
+    "/payload/cli_version",
+    "/payload/engine_version",
+    "/payload/key_label",
+    "/payload/input_fingerprints/~keys",
+    "/payload/output_fingerprints/~keys",
+    "/payload/row_counts/~keys",
+    "/payload/warnings/*",
+    "/payload/warnings/*/code",
+    "/payload/warnings/*/provider",
+    "/payload/warnings/*/column",
+    "/payload/timings/*/strategy_type",
+    "/payload/timings/*/column",
+    "/payload/strategies/*/table",
+    "/payload/strategies/*/column",
+    "/payload/strategies/*/strategy",
+)
+_RUN_RESULT_PATHS = (
+    "/payload/tables/*/delivery/output",
+    "/payload/links/log/path",
+    "/payload/sample/scratch",
+)
 _SAMPLE_PATHS = ("/payload/scratch_dir", "/payload/outputs/*/path")
 
 
@@ -110,6 +135,7 @@ EVIDENCE = register_kind(
         write_model=EvidencePayload,
         read_model=read_model_of(EvidencePayload),
         path_fields=_EVIDENCE_PATHS,
+        name_fields=_EVIDENCE_NAMES,
         export_rule=pointer_rule(_EVIDENCE_PATHS, scrub=_evidence_scrub),
         diff_rule="evidence",
         canary_fixture="evidence",
