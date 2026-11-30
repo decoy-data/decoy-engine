@@ -17,7 +17,7 @@ import pytest
 from pandas.errors import OutOfBoundsDatetime
 
 from decoy_engine.errors import RowErrorsFailedError
-from decoy_engine.transforms.dates._days import _calendar_parse, _parse_text
+from decoy_engine.transforms.dates._days import _out_of_bounds, _parse_text
 from tests.parity.date_range._routes import column, config, run_route, source_table
 from tests.parity.date_range.test_date_range_sentinel import assert_refused, refusal
 
@@ -61,7 +61,7 @@ def engine_verdict(text: str, fmt: str) -> Verdict:
     parsed = _parse_text(pd.Series([text]), fmt)
     if not parsed.isna().iloc[0]:
         return "date"
-    return "malformed" if _calendar_parse(text, fmt) is None else "far"
+    return "far" if _out_of_bounds(text, fmt) else "malformed"
 
 
 @pytest.mark.parametrize(("fmt", "text", "expected"), TABLE)

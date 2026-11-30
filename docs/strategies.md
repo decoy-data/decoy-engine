@@ -367,9 +367,10 @@ every route, backend and key. A cell on a declared sentinel date is kept first. 
 date outside the range stops the run with `date_outside_strategy_range` before a row is
 computed, naming the table, column and strategy and counting the dates, never showing one.
 The error is not a row error, so quarantine does not absorb it. A null, or text that is not a
-date, is handled as before (the format error). Every format is an explicit pattern, so a far
-date is read with `strptime` and the verdict matches pandas: a token pandas rejects as out of
-bounds is a far date, and any other failure is a format error.
+date, is handled as before (the format error). Every format is an explicit pattern, and pandas
+alone says which kind a failed cell is: a token pandas rejects as out of bounds is a far date,
+and any other failure is a format error. `strptime` only reads the day of a far date so a
+declared sentinel can match it. A far date whose day it cannot read is refused.
 
 | Column | Range |
 | --- | --- |

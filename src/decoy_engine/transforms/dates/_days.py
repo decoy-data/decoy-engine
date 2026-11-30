@@ -8,12 +8,15 @@ the cell holds one, and parses text without raising at the pandas bounds. The ra
 from __future__ import annotations
 
 import datetime
-import re
 from typing import Any
 
 import numpy as np
 import pandas as pd
+from pandas.errors import OutOfBoundsDatetime
 
+# The day of a far cell whose calendar date strptime cannot read. No sentinel matches it, and it is
+# outside every range, so the cell is refused.
+FAR_UNKNOWN_DAY = int(np.iinfo(np.int64).max)
 _EPOCH = datetime.date(1970, 1, 1)
 
 
@@ -76,7 +79,6 @@ _TICKS_PER_DAY = {
     "us": 86_400_000_000,
     "ns": 86_400_000_000_000,
 }
-_FRACTION = re.compile(r"(\.\d{6})\d+")
 
 
 def _parse_text(source: pd.Series, date_format: str | None) -> pd.Series:
@@ -103,17 +105,39 @@ def _parse_text(source: pd.Series, date_format: str | None) -> pd.Series:
 def _calendar_parse(text: str, date_format: str) -> datetime.date | None:
     """The calendar date of ``text`` under ``date_format`` with Python's year range, or None.
 
-    pandas holds only 1677 to 2262, so a far date comes back NaT there. This reads the same token
-    with ``strptime`` (a fraction longer than six digits is cut to six when the pattern has
-    ``%f``). Plan compile and the handlers refuse ``ISO8601`` and ``mixed`` for these operators, so
-    every format here is an explicit pattern. A token that fails here is genuinely malformed.
+    Only a far cell reaches here, to give a declared sentinel its day. It is one ``strptime``
+    attempt; a token it cannot read has an unknown day, never a different class.
     """
     try:
         return datetime.datetime.strptime(text, date_format).date()
     except ValueError:
-        if "%f" not in date_format:
-            return None
+        return None
+
+
+def _out_of_bounds(text: str, date_format: str) -> bool:
+    """Whether pandas rejects ``text`` because the date is outside its range, not because it is bad.
+
+    pandas is the only judge: ``OutOfBoundsDatetime`` is the one out-of-range signal. Any other
+    ``ValueError`` is a malformed cell. A zoned cell at the ns bound raises a plain ``ValueError``
+    even under ``errors="coerce"``, and that also counts as out of range. The pandas exception is
+    never chained or logged, because its message holds the cell text.
+    """
+    try:
+        pd.to_datetime(text, format=date_format)
+    except OutOfBoundsDatetime:
+        return True
+    except ValueError:
         try:
-            return datetime.datetime.strptime(_FRACTION.sub(r"\1", text), date_format).date()
+            pd.to_datetime(pd.Series([text]), format=date_format, errors="coerce")
         except ValueError:
-            return None
+            return True
+        return False
+    return False
+
+
+def _far_day(text: str, date_format: str) -> int | None:
+    """The day number of an out-of-range cell, ``FAR_UNKNOWN_DAY`` if unreadable, None if in range."""
+    if not _out_of_bounds(text, date_format):
+        return None
+    calendar = _calendar_parse(text, date_format)
+    return FAR_UNKNOWN_DAY if calendar is None else _day_number(calendar)

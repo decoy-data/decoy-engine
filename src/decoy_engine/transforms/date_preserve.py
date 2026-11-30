@@ -23,9 +23,11 @@ Matching is date-granular and parses each batch once:
 
 - pandas is the authority wherever it parses (the operators' own ``pd.to_datetime``), so a row is
   never matched differently from how it would otherwise be masked;
-- a cell pandas turns into NaT gets one calendar parse under the same format. That covers a
-  date-only date outside the pandas range (``9999-12-31`` is the one that matters) and nothing
-  else, because the operators already pass a NaT cell through;
+- a cell pandas turns into NaT is asked of pandas again with errors raised. Only an
+  ``OutOfBoundsDatetime`` (or a zoned cell that overflows at the ns bound) is a far date; any
+  other failure is a malformed cell the operators already pass through as a row error. A far
+  cell's calendar day comes from one ``strptime``, only so a declared sentinel can match; if
+  that cannot read it the cell is refused;
 - a typed source (datetime64, ``datetime.date``) is compared by its calendar date.
 
 The format domain of a sentinel declaration is restricted for the same reason. ``%f`` and ``%Z``
@@ -61,8 +63,8 @@ from decoy_engine.contracts.calendar_range import (
 from decoy_engine.contracts.column_shape import TYPED_DATE_SHAPES, ColumnShape
 from decoy_engine.transforms.dates._days import (
     _calendar_date,
-    _calendar_parse,
     _day_number,
+    _far_day,
     _is_typed_date,
     _local_days,
     _parse_text,
@@ -306,29 +308,28 @@ class DateDomain:
     def _read_far_text(
         self, source: pd.Series, days: np.ndarray[Any, Any], valid: np.ndarray[Any, Any]
     ) -> None:
-        """Fill in the day of each cell pandas could not hold but the calendar can.
+        """Fill in the day of each cell pandas could not hold because the date is out of its range.
 
-        Those are the far dates (9999-12-31): a text cell read with Python's year range, and a
-        ``datetime.date`` object that the format-driven parse turned into NaT. A text cell that
-        fails here too stays invalid, so the strategy reports it as the format error it is. An
-        in-range token pandas failed on reads as in range and keeps its old handling.
+        Those are the far dates (9999-12-31): a text cell pandas reports as out of bounds, and a
+        ``datetime.date`` object that the format-driven parse turned into NaT. A text cell pandas
+        calls malformed stays invalid, so the strategy reports it as the format error it is.
         """
         cells = source.to_numpy(dtype=object)
-        found: dict[str, datetime.date | None] = {}
+        found: dict[str, int | None] = {}
         for i in np.flatnonzero(~valid):
             cell = cells[i]
             if isinstance(cell, str):
                 if self.date_format is None:
                     continue
                 if cell not in found:
-                    found[cell] = _calendar_parse(cell, self.date_format)
-                calendar = found[cell]
+                    found[cell] = _far_day(cell, self.date_format)
+                day = found[cell]
             elif _is_typed_date(cell):
-                calendar = _calendar_date(cell)
+                day = _day_number(_calendar_date(cell))
             else:
                 continue
-            if calendar is not None:
-                days[i] = _day_number(calendar)
+            if day is not None:
+                days[i] = day
                 valid[i] = True
 
     def render(self, series: pd.Series, preserved: np.ndarray[Any, Any]) -> list[Any]:
