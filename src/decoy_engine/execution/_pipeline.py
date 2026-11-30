@@ -101,7 +101,6 @@ if TYPE_CHECKING:
     from decoy_engine.execution._transactional_sink import TransactionalSink
     from decoy_engine.keyprovider import KeyProvider
     from decoy_engine.providers_v2 import ProviderRegistry
-    from decoy_engine.secret_providers import SecretCachePolicy, SecretProviderRegistry
     from decoy_engine.subset import SubsetRequest
 
 
@@ -152,10 +151,7 @@ def run_pipeline(
     out_of_core_reorder_threshold_rows: int | None = None,
     unified_slice_enabled: bool = True,
     progress: ProgressSink | None = None,
-    progress_interval_s: float = 1.0,
     quarantine_runtime: Any = None,
-    secret_registry: SecretProviderRegistry | None = None,
-    secret_cache_policy: SecretCachePolicy | None = None,
     _provider_snapshot: Mapping[str, Callable[[Faker], Any]] | None = None,
     file_access: FileAccess | None = None,
     quarantine_path: str | None = None,
@@ -243,13 +239,12 @@ def run_pipeline(
     path; the sequential route is pandas-only regardless of this knob -- see `_pipeline_routing`):
 
     - `fpe_chunk_count`: FPE per-value chunk parallelism on the pandas adapter.
-    - `progress` / `progress_interval_s`: an optional `decoy_engine.progress.ProgressSink`
+    - `progress`: an optional `decoy_engine.progress.ProgressSink`
       that receives value-free run events (phases, route, per-table rate samples at most
-      once per interval, terminal). Observation only: output bytes never depend on it and
+      once per second, terminal). Observation only: output bytes never depend on it and
       a raising sink is counted, never propagated.
-    - `secret_registry` / `secret_cache_policy`: optional `secret_providers` registry and
-      cross-run cache policy (default: the process registry, cache disabled). The keyed-mask
-      secret is admitted before any source is read.
+    - The keyed-mask secret is admitted before any source is read, through the process
+      `secret_providers` registry with the cache disabled.
 
     It forwards to `select_execution_adapter`, which validates it up front: a non-positive-int count
     knob raises `ExecutionError` ``code='invalid_execution_knob'``, both BEFORE any profiling or
@@ -299,7 +294,7 @@ def run_pipeline(
         auto_chunk = False
     with (
         AdmissionScope() as secret_scope,
-        use_progress(progress, interval_s=progress_interval_s) as _progress,
+        use_progress(progress) as _progress,
         _progress.run_scope(),
         stage,
     ):
@@ -346,8 +341,6 @@ def run_pipeline(
                 prepare_sources=prepare_transform_sources,
                 quarantine_runtime=quarantine_runtime,
                 secret_scope=secret_scope,
-                secret_registry=secret_registry,
-                secret_cache_policy=secret_cache_policy,
                 base_dir=base_dir,
                 subset_stage=stage,
                 resident_fallback=resident_fallback,
