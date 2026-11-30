@@ -18,7 +18,7 @@ from decoy_engine.providers_v2 import get_default_registry
 
 
 def test_registry_contains_exactly_documented_names() -> None:
-    """Exact pinned set: 34 names. Any catalog change is a discrete diff.
+    """Exact pinned set: 36 names. Any catalog change is a discrete diff.
 
     Drift guard: the canonical canary cell is
     `test_documented_allowlist_matches_registry` in
@@ -67,6 +67,9 @@ def test_registry_contains_exactly_documented_names() -> None:
             "composite_address",
             "composite_provider",
             "composite_custom",
+            # GEN-PROVIDERS E3: the sex-keyed first names composite_person draws from (2)
+            "person_first_name_female",
+            "person_first_name_male",
         }
     )
     assert expected == get_default_registry().known_providers()
