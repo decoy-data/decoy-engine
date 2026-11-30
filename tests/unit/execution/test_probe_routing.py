@@ -31,6 +31,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._pipeline import run_pipeline
 from decoy_engine.execution._pipeline_routing import decide_execution_route
 from decoy_engine.execution._pipeline_routing_signals import resolve_probe_recovery
@@ -693,3 +694,42 @@ def test_fixed_list_probe_inconclusive(tmp_path):
         cfg, sources, reference_table="t", target_rows=3, floor_rows=3, engine_version="fixed-list"
     )
     assert not result.conclusive and "outcome='crashed'" in result.reason
+
+
+def test_routing_overrides_turn_the_probe_off(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, routing_overrides: Any
+) -> None:
+    """AT-3: the override reaches the route. A fidelity report leaves no bounded route, so the
+    probe's recovered fit admits full-frame by default; with the probe off the same job is
+    rejected before the read."""
+
+    def _fake_probe(*args: Any, **kwargs: Any) -> ProbeResult:
+        return ProbeResult(
+            conclusive=True,
+            reason="measured",
+            estimated_peak_bytes=1 * _MB,
+            slope_bytes_per_row=1.0,
+            intercept_bytes=0.0,
+            low_point=ProbePoint(rows=1, peak_bytes=1),
+            high_point=ProbePoint(rows=2, peak_bytes=2),
+        )
+
+    monkeypatch.setattr("decoy_engine.execution._probe.probe_peak_bytes", _fake_probe)
+    config = _fk_pure_mask_config(tmp_path)
+    sources = _fk_sources(config)
+    kwargs: dict[str, Any] = {
+        "out_of_core_budget_bytes": TestEndToEndWiring._TIGHT_BUDGET,
+        "fidelity_report": True,
+    }
+
+    default = run_pipeline(config, sources, engine_version="0.1.0", **kwargs)
+    execution = default.quality_metrics["execution"]
+    assert (execution["execution_mode"], execution["route_reason"]) == (
+        "full_frame",
+        "probe_recovered_full_frame",
+    )
+
+    routing_overrides(probe=False)
+    with pytest.raises(ExecutionError) as raised:
+        run_pipeline(config, sources, engine_version="0.1.0", **kwargs)
+    assert raised.value.code == "fk_full_frame_oom_risk_rejected"

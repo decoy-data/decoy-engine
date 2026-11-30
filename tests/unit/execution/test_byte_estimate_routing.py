@@ -49,6 +49,7 @@ from decoy_engine.profile._types import ColumnProfile, TableProfile
 from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge, RelationshipGraph
 from tests._column_shapes import INT_DECL
 from tests._declared_schema import declare_rest
+from tests.parity import _ooc_temporal_fk as ooc_fk
 
 _MB = 1024 * 1024
 _GB = 1024 * _MB
@@ -856,3 +857,26 @@ class TestEndToEndWiring:
         # Same rows, same budget, WIDER schema (many extra string cols) -> more
         # bytes -> no longer fits, and no bounded route applies -> rejected.
         assert _run(20) == "fk_full_frame_oom_risk_rejected"
+
+
+def test_routing_overrides_turn_byte_estimate_routing_off(
+    tmp_path: Path, routing_overrides: Any
+) -> None:
+    """AT-2: the override reaches the route. At a one-row threshold an out-of-core pure-mask FK
+    job is routed by bytes by default and by the row count (`out_of_core_large_fk`) with the flag
+    off."""
+    keys = pa.array(list(range(20)), pa.int64())
+    config, sources = ooc_fk.job(tmp_path, keys, keys)
+    kwargs: dict[str, Any] = {"out_of_core_threshold_rows": 1, "out_of_core_budget_bytes": _GB}
+
+    default = run_pipeline(config, sources, engine_version="0.1.0", **kwargs)
+    execution = default.quality_metrics["execution"]
+    assert execution["route_reason"].startswith("byte_estimate_"), execution
+
+    routing_overrides(byte_estimate=False)
+    off = run_pipeline(config, sources, engine_version="0.1.0", **kwargs)
+    execution = off.quality_metrics["execution"]
+    assert (execution["execution_mode"], execution["route_reason"]) == (
+        "out_of_core",
+        "out_of_core_large_fk",
+    )

@@ -269,6 +269,11 @@ def build_run_context(
         require_positive_int("out_of_core_threads", out_of_core_threads)
     require_bool("use_byte_estimate_routing", use_byte_estimate_routing)
     require_bool("use_probe_routing", use_probe_routing)
+    # A caller's `False` and a test override each turn a flag off; both default on.
+    use_byte_estimate_routing = (
+        use_byte_estimate_routing and _pipeline_routing.USE_BYTE_ESTIMATE_ROUTING
+    )
+    use_probe_routing = use_probe_routing and _pipeline_routing.USE_PROBE_ROUTING
     require_bool("unified_slice_enabled", unified_slice_enabled)
     # A1 post-validation knobs share the substrate knobs' fail-early contract.
     require_bool("post_validation", post_validation)

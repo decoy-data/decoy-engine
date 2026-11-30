@@ -359,12 +359,10 @@ class TestByteEstimateRoutingDefaultOn:
     """
 
     def test_use_byte_estimate_routing_default_is_true(self) -> None:
-        from decoy_engine.execution._pipeline import run_pipeline
+        from decoy_engine.execution import _pipeline_routing
         from decoy_engine.execution._pipeline_routing import decide_execution_route
 
-        assert (
-            inspect.signature(run_pipeline).parameters["use_byte_estimate_routing"].default is True
-        )
+        assert _pipeline_routing.USE_BYTE_ESTIMATE_ROUTING is True
         assert (
             inspect.signature(decide_execution_route)
             .parameters["use_byte_estimate_routing"]
@@ -373,10 +371,10 @@ class TestByteEstimateRoutingDefaultOn:
         )
 
     def test_probe_routing_default_is_true(self) -> None:
-        from decoy_engine.execution._pipeline import run_pipeline
+        from decoy_engine.execution import _pipeline_routing
         from decoy_engine.execution._pipeline_routing import decide_execution_route
 
-        assert inspect.signature(run_pipeline).parameters["use_probe_routing"].default is True
+        assert _pipeline_routing.USE_PROBE_ROUTING is True
         assert (
             inspect.signature(decide_execution_route).parameters["use_probe_routing"].default
             is True
