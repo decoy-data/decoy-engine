@@ -118,10 +118,6 @@ def test_non_identity_pandas_metadata_declines(case: str) -> None:
     schema = _masked_cases()[case]
     decline = _decline(schema)
     assert decline is not None, case
-    if schema.field("v").type not in NUMERIC_BUCKET_SOURCE_TYPES:
-        # The type gate declines first (Float32); the oracle still runs.
-        assert decline.record.code is RouteDeclineCode.SOURCE_TYPE_NOT_NUMERIC
-        return
     assert decline.record.code is RouteDeclineCode.FALLBACK_POLICY_NOT_NATIVE
     assert decline.reason == "pandas_metadata_not_identity:v"
 
@@ -189,3 +185,38 @@ def test_later_chunk_type_drift_is_refused_by_the_existing_check() -> None:
     with pytest.raises(NativeChunkSchemaDriftError):
         validate_chunk_schema(first.schema, later, table="t", chunk_index=1)
     assert all(c.name != "SOURCE_TYPE_DRIFT" for c in RouteDeclineCode)
+
+
+def test_nullable_float32_declines_as_metadata_not_float32_type() -> None:
+    """AT-A1-2: a nullable pandas Float32 has Arrow float32, but the metadata gate speaks first."""
+    schema = _masked_cases()["Float32"]
+    assert schema.field("v").type == pa.float32()
+    decline = _decline(schema)
+    assert decline is not None
+    assert decline.record.code is RouteDeclineCode.FALLBACK_POLICY_NOT_NATIVE
+    assert decline.reason == "pandas_metadata_not_identity:v"
+    # AT-A1-1: a plain float32 has no pandas metadata and stays a type decline.
+    plain = _decline(_plain(pa.float32()))
+    assert plain is not None
+    assert plain.record.code is RouteDeclineCode.SOURCE_TYPE_NOT_NUMERIC
+
+
+def _builtin_extension_companions() -> list[pa.DataType]:
+    found = [pa.json_(pa.string())]
+    if hasattr(pa, "uuid"):
+        found.append(pa.uuid())
+    return found
+
+
+@pytest.mark.parametrize("companion", _builtin_extension_companions(), ids=str)
+def test_companion_outside_the_allowlist_declines(companion: pa.DataType) -> None:
+    """AT-A1-5: a metadata-free schema with an int64 target and a built-in extension companion
+    is not admitted; any companion type outside the allowlist declines with its code."""
+    schema = pa.schema([pa.field("v", pa.int64()), pa.field("p", companion)])
+    decline = _decline(schema)
+    assert decline is not None
+    assert decline.record.code is RouteDeclineCode.FALLBACK_POLICY_NOT_NATIVE
+    assert decline.reason == "pandas_metadata_not_identity:v"
+    ts = pa.schema([pa.field("v", pa.int64()), pa.field("p", pa.timestamp("us"))])
+    ts_decline = _decline(ts)
+    assert ts_decline is not None and ts_decline.reason == "pandas_metadata_not_identity:v"
