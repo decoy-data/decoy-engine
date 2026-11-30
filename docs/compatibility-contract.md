@@ -978,8 +978,11 @@ only this site moves.
   `run_mask_chunked(config, chunks, *, table, engine_version, registry=None,
   adapter=None, vault_writer=None, chunk_result_sink=None, key_provider=None,
   base_row_offset=0, native_threads=1, route_evidence_sink=None,
-  pool_cache=None)`: `config` and `chunks` are positional-or-keyword, everything
-  after the `*` is keyword-only, and new parameters are additive. Its pinned
+  pool_cache=None, sources=None)`: `config` and `chunks` are positional-or-keyword, everything
+  after the `*` is keyword-only, and new parameters are additive. `sources` (COLUMN-SHAPE-RULE E6,
+  2026-11-30) is an additive keyword: a `SourceFacts` with the caller's schemas for the config's
+  other tables and for the masked table when `chunks` is empty. `None` is `NO_SOURCES`, as before,
+  and a first chunk's schema outranks the caller's schema for the masked table. Its pinned
   guarantees are value equality with `run_mask_pipeline_chunked` (stated
   exceptions: on the stock-adapter path, a passthrough column no `when:` predicate,
   sibling-reading strategy or composite generator reads or writes is the source
