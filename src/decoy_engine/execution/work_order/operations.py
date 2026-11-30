@@ -13,14 +13,14 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
-from decoy_engine.execution._column_access import (
+from decoy_engine.execution._runner import node_entry
+from decoy_engine.execution.sequential._when_reads import when_columns_of
+from decoy_engine.plan.column_access import (
     OWN_TARGET_SOURCE,
     ColumnAccess,
     creates_own_target,
     declared_access,
 )
-from decoy_engine.execution._runner import node_entry
-from decoy_engine.execution.sequential._when_reads import when_columns_of
 
 if TYPE_CHECKING:
     from decoy_engine.execution._runner import WorkNode

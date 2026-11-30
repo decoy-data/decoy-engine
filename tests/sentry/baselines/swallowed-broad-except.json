@@ -66,10 +66,6 @@
    "reason": "fail closed: the handler returns the refusing value",
    "max": 4
   },
-  "src/decoy_engine/execution/_column_access.py": {
-   "reason": "unclassified catch-all with no named failure; open 24zi follow-up",
-   "max": 2
-  },
   "src/decoy_engine/execution/_isolated_commit.py": {
    "reason": "returns the caught exception as a value for the caller to report",
    "max": 1
@@ -304,14 +300,6 @@
   },
   "src/decoy_engine/validation/post/_runner.py": {
    "reason": "returns the caught exception as a value for the caller to report",
-   "max": 1
-  },
-  "src/decoy_engine/verification/postmask/policy_validation.py": {
-   "reason": "fail closed: the handler returns the refusing value",
-   "max": 1
-  },
-  "src/decoy_engine/verification/postmask/residual_pii.py": {
-   "reason": "unclassified catch-all with no named failure; open 24zi follow-up",
    "max": 1
   }
  }

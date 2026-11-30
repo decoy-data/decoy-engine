@@ -17,15 +17,17 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
-from decoy_engine.execution import _column_access as ca
 from decoy_engine.execution._chunked_carry import passthrough_columns, untouched_columns
 from decoy_engine.execution._runner import build_work_list
 from decoy_engine.execution._strategies import SCALAR_HANDLERS
 from decoy_engine.execution.sequential._when_reads import source_snapshot_columns
 from decoy_engine.execution.work_order import compile_work_order
+from decoy_engine.plan.column_access import _declarations as ca
 from tests.unit.execution.when import _write_support as ws
 
 SRC = Path(__file__).resolve().parents[3] / "src" / "decoy_engine" / "execution"
+DECLARATIONS = SRC.parent / "plan" / "column_access" / "_declarations.py"
+DECLARATIONS_REL = "plan/column_access/_declarations.py"
 
 
 class _AuxHandler:
@@ -106,13 +108,13 @@ def test_the_compiled_record_carries_the_secondary_output(aux_declared: None) ->
 # (path, enclosing function) allowed to call each raw reader.
 _PINNED_CALLERS: dict[str, set[tuple[str, str]]] = {
     "declared_access": {
-        ("_column_access.py", "column_access"),
+        (DECLARATIONS_REL, "column_access"),
         ("work_order/operations.py", "resolve_operation"),
     },
     "column_access": {
-        ("_column_access.py", "handler_written_columns"),
-        ("_column_access.py", "touched_columns"),
-        ("_column_access.py", "created_columns"),
+        (DECLARATIONS_REL, "handler_written_columns"),
+        (DECLARATIONS_REL, "touched_columns"),
+        (DECLARATIONS_REL, "created_columns"),
         ("_mixed_static.py", "_mask_table_config"),
         ("_transforms.py", "reject_config_references_stored_index"),
     },
@@ -136,7 +138,7 @@ def _callers(name: str) -> set[tuple[str, str]]:
     """(path, enclosing function) of every call to `name`: a bare call, an aliased import, or a
     module-qualified call (`mod.name(...)`)."""
     found: set[tuple[str, str]] = set()
-    for path in SRC.rglob("*.py"):
+    for path in [*SRC.rglob("*.py"), DECLARATIONS]:
         tree = ast.parse(path.read_text())
         spellings = _aliases(tree, name)
         for fn in ast.walk(tree):
@@ -150,7 +152,14 @@ def _callers(name: str) -> set[tuple[str, str]]:
                 if isinstance(func, ast.Attribute) and func.attr in spellings:
                     called = func.attr
                 if called in spellings:
-                    found.add((str(path.relative_to(SRC)), fn.name))
+                    found.add(
+                        (
+                            DECLARATIONS_REL
+                            if path == DECLARATIONS
+                            else str(path.relative_to(SRC)),
+                            fn.name,
+                        )
+                    )
     return found
 
 

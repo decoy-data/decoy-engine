@@ -17,15 +17,15 @@ from typing import Any
 
 import pytest
 
-from decoy_engine.execution._column_access import (
+from decoy_engine.execution._runner import build_work_list
+from decoy_engine.execution.sequential._when_reads import source_snapshot_columns
+from decoy_engine.execution.work_order import ResolvedOperation, compile_work_order
+from decoy_engine.plan.column_access import (
     OWN_TARGET_SOURCE,
     SURFACE_DECLARATIONS,
     creates_own_target,
     declared_access,
 )
-from decoy_engine.execution._runner import build_work_list
-from decoy_engine.execution.sequential._when_reads import source_snapshot_columns
-from decoy_engine.execution.work_order import ResolvedOperation, compile_work_order
 from tests.unit.execution.when import _write_support as ws
 
 SIBLINGS = (

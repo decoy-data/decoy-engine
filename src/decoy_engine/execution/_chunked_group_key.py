@@ -73,10 +73,10 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine.execution._adapter import provider_config_to_dict
-from decoy_engine.execution._runner import group_by_sibling
 from decoy_engine.execution._strategies._text_redact import _DEFAULT_TOKEN
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.plan._types import ColumnSeed
+from decoy_engine.plan.column_access import group_by_sibling
 
 if TYPE_CHECKING:
     from decoy_engine.execution._runner import WorkNode

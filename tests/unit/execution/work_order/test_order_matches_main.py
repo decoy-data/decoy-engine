@@ -14,10 +14,10 @@ from typing import Any
 
 import pytest
 
-from decoy_engine.execution._column_access import SURFACE_DECLARATIONS
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._runner import build_work_list
 from decoy_engine.execution.work_order import compile_work_order
+from decoy_engine.plan.column_access import SURFACE_DECLARATIONS
 from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge, RelationshipGraph
 from tests.unit.execution.when import _write_support as ws
 from tests.unit.execution.work_order import _main_order_oracle as oracle

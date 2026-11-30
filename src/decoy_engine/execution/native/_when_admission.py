@@ -27,7 +27,6 @@ from typing import Any
 import pyarrow as pa
 
 from decoy_engine import reasons
-from decoy_engine.execution._column_access import has_when
 from decoy_engine.execution.native._route_decline_codes import (
     CodedDecline,
     RouteDeclineCode,
@@ -38,6 +37,7 @@ from decoy_engine.expressions._when_parser import (
     parse_when,
     when_column_refs,
 )
+from decoy_engine.plan.column_access import has_when
 
 NOT_NATIVE_CODE = reasons.runtime.WHEN_PREDICATE_NOT_NATIVE
 OUTSIDE_SUBSET_CODE = reasons.runtime.WHEN_PREDICATE_OUTSIDE_NATIVE_SUBSET

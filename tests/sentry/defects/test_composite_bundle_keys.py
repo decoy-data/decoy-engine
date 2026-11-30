@@ -11,13 +11,13 @@ from __future__ import annotations
 
 import pytest
 
-from decoy_engine.execution._column_access import SURFACE_DECLARATIONS
 from decoy_engine.generation.composite._address import CompositeAddress
 from decoy_engine.generation.composite._city_state_zip import CompositeCityStateZip
 from decoy_engine.generation.composite._name_email import CompositeNameEmail
 from decoy_engine.generation.composite._person import CompositePerson
 from decoy_engine.generation.composite._provider import CompositeProvider
 from decoy_engine.generation.composite._validate import _COMPOSITE_OUTPUT_COLUMNS
+from decoy_engine.plan.column_access import SURFACE_DECLARATIONS
 from decoy_engine.providers_v2._adapter import ProviderSpec
 
 _SEED = (0x0123456789).to_bytes(8, "big")

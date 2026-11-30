@@ -28,6 +28,11 @@ from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 from decoy_engine import reasons
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.plan._types import ColumnSeed, GroupSeed
+from decoy_engine.plan.column_access import (
+    group_by_sibling,
+    provider_is_composite,
+    source_anchor_sibling,
+)
 
 if TYPE_CHECKING:
     from decoy_engine.execution.native._requirements import NodeRequirements
@@ -81,21 +86,6 @@ class WorkNode:
     @property
     def key(self) -> _NodeKey:
         return work_order_key(self.table, self.columns)
-
-
-def provider_is_composite(provider: str | None, registry: ProviderRegistry) -> bool:
-    """Whether a column's provider fans out to a multi-column composite node.
-
-    The single source of the provider-composite predicate: a registry-bound
-    provider whose capability ``backend_type == "composite"``. ``build_work_list``
-    uses it to set ``WorkNode.kind == "composite"``, and the native planning
-    boundary reads the same helper so ``native_route_eligibility`` and
-    ``compile_native_plan`` never disagree on whether a column is composite.
-    Null-guarded before ``registry.has``, which expects a provider string.
-    """
-    if not provider or not registry.has(provider):
-        return False
-    return registry.get_capabilities(provider).backend_type == "composite"
 
 
 def build_work_list(plan: Plan, registry: ProviderRegistry) -> list[WorkNode]:
@@ -212,29 +202,6 @@ def top_code_columns(
         for col in node.columns:
             out.setdefault(node.table, set()).add(col)
     return out
-
-
-def group_by_sibling(provider_config: Mapping[str, Any] | None) -> str | None:
-    """The `group_by` sibling a `group_key` column names, or None. The one reading of that key:
-    an empty or non-string value is never a real column (the plan walker and unified admission
-    both go through here)."""
-    group_by = (provider_config or {}).get("group_by")
-    return group_by if isinstance(group_by, str) and group_by else None
-
-
-def source_anchor_sibling(strategy: str, provider_config: Mapping[str, Any] | None) -> str | None:
-    """The sibling a strategy reads at its immutable SOURCE value, or None.
-
-    The one declaration of a source anchor (`date_shift` `group_by`, `joint_mask` `key_by`).
-    Lossless ingestion here and the pre-mask snapshot in `_column_access` both go through it, so
-    an anchor cannot be snapshotted yet rounded on ingestion, or the other way round.
-    """
-    if strategy == "date_shift":
-        return group_by_sibling(provider_config)
-    if strategy == "joint_mask":
-        key_by = (provider_config or {}).get("key_by")
-        return key_by if isinstance(key_by, str) and key_by else None
-    return None
 
 
 def group_key_group_by_columns(
@@ -395,7 +362,7 @@ def _masked_driver_columns(node: WorkNode) -> frozenset[str]:
     entry = node_entry(node)
     if node.kind != "scalar" or entry is None:
         return frozenset()
-    from decoy_engine.execution._column_access import scalar_creating_reads
+    from decoy_engine.plan.column_access import scalar_creating_reads
 
     return scalar_creating_reads(entry)
 

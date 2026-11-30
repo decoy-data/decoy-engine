@@ -87,7 +87,7 @@ def _masked_driver_columns(node: WorkNode) -> frozenset[str]:
     if node.kind != "scalar" or not isinstance(plan_slice, ColumnSeed):
         return frozenset()
     from decoy_engine.execution._adapter import provider_config_to_dict
-    from decoy_engine.execution._column_access import scalar_creating_reads
+    from decoy_engine.plan.column_access import scalar_creating_reads
 
     entry = {
         "name": node.columns[0] if node.columns else None,

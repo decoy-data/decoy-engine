@@ -95,7 +95,11 @@ def test_the_probe_sees_an_eager_import(tmp_path: Path) -> None:
 
 def test_column_access_never_imports_the_work_order_package() -> None:
     """The dependency runs work_order -> `_column_access`, never back."""
-    tree = ast.parse((EXECUTION / "_column_access.py").read_text(encoding="utf-8"))
+    tree = ast.parse(
+        (EXECUTION.parent / "plan" / "column_access" / "_declarations.py").read_text(
+            encoding="utf-8"
+        )
+    )
     imported = [
         n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and (n.level == 0)
     ] + [a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names]
@@ -108,7 +112,7 @@ def test_column_access_never_imports_the_work_order_package() -> None:
         "decoy_engine",
         f"{WORK_ORDER}.rows",
         f"{WORK_ORDER}.operations",
-        "decoy_engine.execution._column_access",
+        "decoy_engine.plan.column_access",
         "decoy_engine.execution._strategies._date_shift",
         "decoy_engine.execution._strategies._joint_mask",
     ],

@@ -25,6 +25,10 @@ import pytest
 from tests.unit.execution.when import _write_support as ws
 
 SRC = Path(__file__).resolve().parents[3] / "src" / "decoy_engine" / "execution"
+DECLARATIONS = SRC.parent / "plan" / "column_access" / "_declarations.py"
+# The declarations moved to `plan/column_access`; the site label keeps its old name so the
+# registered baseline keys do not change.
+DECLARATIONS_REL = "_column_access.py"
 TRACKED = frozenset(
     {
         "compile_work_order",
@@ -58,7 +62,7 @@ ALLOWED: dict[Site, str] = {
     ("work_order/operations.py", "resolve_operation", "parents_of"): _COMPILE,
     ("work_order/operations.py", "resolve_operation", "declared_access"): _COMPILE,
     (
-        "_column_access.py",
+        DECLARATIONS_REL,
         "handler_written_columns",
         "column_access",
     ): "the carry side holds config entries and no work list",
@@ -132,15 +136,15 @@ ALLOWED: dict[Site, str] = {
     ("_runner.py", "source_anchor_columns", "joint_mask_key_by_columns"): (
         "projection of the same node list"
     ),
-    ("_column_access.py", "column_access", "declared_access"): _DECL_API,
-    ("_column_access.py", "created_columns", "column_access"): _DECL_API,
-    ("_column_access.py", "touched_columns", "column_access"): _DECL_API,
-    ("_column_access.py", "declared_access", "SURFACE_DECLARATIONS"): _DECL_API,
-    ("_column_access.py", "creates_own_target", "SURFACE_DECLARATIONS"): _DECL_API,
-    ("_column_access.py", "scalar_creating_reads", "SURFACE_DECLARATIONS"): _DECL_API,
-    ("_column_access.py", "_with_when", "SURFACE_DECLARATIONS"): _DECL_API,
-    ("_column_access.py", "_nested", "SURFACE_DECLARATIONS"): _DECL_API,
-    ("_column_access.py", "_predicate_reads", "SURFACE_DECLARATIONS"): _DECL_API,
+    (DECLARATIONS_REL, "column_access", "declared_access"): _DECL_API,
+    (DECLARATIONS_REL, "created_columns", "column_access"): _DECL_API,
+    (DECLARATIONS_REL, "touched_columns", "column_access"): _DECL_API,
+    (DECLARATIONS_REL, "declared_access", "SURFACE_DECLARATIONS"): _DECL_API,
+    (DECLARATIONS_REL, "creates_own_target", "SURFACE_DECLARATIONS"): _DECL_API,
+    (DECLARATIONS_REL, "scalar_creating_reads", "SURFACE_DECLARATIONS"): _DECL_API,
+    (DECLARATIONS_REL, "_with_when", "SURFACE_DECLARATIONS"): _DECL_API,
+    (DECLARATIONS_REL, "_nested", "SURFACE_DECLARATIONS"): _DECL_API,
+    (DECLARATIONS_REL, "_predicate_reads", "SURFACE_DECLARATIONS"): _DECL_API,
 }
 
 
@@ -199,7 +203,7 @@ def _all_sites() -> set[Site]:
     out: set[Site] = set()
     for path in SRC.rglob("*.py"):
         out |= find_sites(path.read_text(), path.relative_to(SRC).as_posix())
-    return out
+    return out | find_sites(DECLARATIONS.read_text(), DECLARATIONS_REL)
 
 
 def test_every_resolution_site_is_named_with_its_reason() -> None:
