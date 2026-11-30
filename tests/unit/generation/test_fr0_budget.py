@@ -23,6 +23,7 @@ from decoy_engine.generation._budget_ledger import (
 )
 from decoy_engine.generation._streamed import run_generation
 from decoy_engine.generation.pool import provider_init_bytes, run_faker_footprint
+from decoy_engine.generation.stream._preflight import _preflight
 from tests.parity import _f0_fixtures as fx
 from tests.parity._fr0_support import fingerprints, prepared_config
 
@@ -511,7 +512,7 @@ def test_budget_that_fits_resident_but_not_streaming_declines_with_the_sink_unto
     )
     tables = [t for t in config["tables"]]
     bounds = compute_payload_bounds(config)
-    plan = _streamed._preflight(tables, bounds, lambda t: 4096, None)
+    plan = _preflight(tables, bounds, lambda t: 4096, None)
     assert plan.resident_peak() < plan.streaming_peak()
     band = _streamed._fit_band()
     ceiling = int(plan.streaming_peak() * (1 + band))  # streaming does not fit, resident does

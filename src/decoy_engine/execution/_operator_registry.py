@@ -61,6 +61,8 @@ class OperatorSpec:
     """The facts about one native slice operator that more than one module needs.
 
     `unified_resident_types` is the target-column type domain the unified slice admits;
+    for passthrough it applies only to a column in the unified frame (one a rule reads),
+    because a passthrough column outside the frame is written from the source in any type;
     `None` means "no target type gate", which is group_key (its admission checks the
     sibling column instead, so it has no entry in the derived table).
     `required_kernel` names the compiled kernel the operator loads, `None` for the

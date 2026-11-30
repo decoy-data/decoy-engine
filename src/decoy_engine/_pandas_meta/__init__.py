@@ -21,13 +21,25 @@ from decoy_engine._pandas_meta._descriptors import (
     column_metadata,
     pairs_for,
 )
+from decoy_engine._pandas_meta._source_meta import (
+    MalformedMeta,
+    SourceMeta,
+    decode_pandas_blob,
+    parse_source_meta,
+    source_meta_from,
+)
 
 __all__ = [
     "COLUMN_INDEX_ENTRY",
     "PLAIN_PAIRS",
+    "MalformedMeta",
+    "SourceMeta",
     "arrow_columns",
     "column_metadata",
+    "decode_pandas_blob",
     "pairs_for",
     "pandas_nullable_columns",
+    "parse_source_meta",
+    "source_meta_from",
     "stored_index_fields",
 ]

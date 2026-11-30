@@ -82,8 +82,9 @@ _DATE_NO_FORMAT_NOTE = (
     "it stays redact until you choose one."
 )
 _LEADING_ZERO_NOTE = (
-    "{count} sampled values in this column start with 0. The scan read it as a number, but "
-    "`decoy run` reads CSV as text, so check that the strategy keeps leading zeros."
+    "{count} sampled values in this column are a 0 then another digit, after an optional sign. "
+    "The scan read it as a number, but `decoy run` reads CSV as text, so check that the "
+    "strategy keeps leading zeros."
 )
 _CLOUD_NOTE = (
     "`decoy run` does not read or write S3 or GCS until the CLI-CLOUD row lands. The target "
