@@ -75,6 +75,19 @@ NATIVE_ONLY_TIME64_CELLS = {
     for role in ("redact", "truncate")
 }
 CONTROL_TYPE = "time64_ns_aligned"
+# The fixture is recorded with the companion, where the unified slice keeps an untouched time64
+# column in Arrow and the full-frame lane succeeds. Without the companion the full-frame lane
+# still converts every source column to pandas first and refuses, as it did before the unified
+# slice took passthrough columns.
+FULL_REFUSED_WITHOUT_COMPANION = {
+    "code": "full_frame_value_unrepresentable",
+    "exc": "ExecutionError",
+}
+FULL_REFUSED_WITHOUT_COMPANION_CELLS = {
+    f"time64_ns_nonaligned|{role}|{nulls}"
+    for role in ("pass", "uncfg")
+    for nulls in ("none", "mixed")
+}
 
 
 def _fixture() -> dict[str, Any]:
@@ -187,7 +200,14 @@ def test_cell_matches_record_and_differences_are_guarantee_3(
     for lane, (rec, _table) in lanes.items():
         if lane.startswith(matrix.LIVE_PREFIX):
             continue
-        assert rec == recorded[lane], f"{cell}: live {lane} record differs from the fixture"
+        want = recorded[lane]
+        if (
+            lane == "full"
+            and not support.COMPANION_PRESENT
+            and cell in FULL_REFUSED_WITHOUT_COMPANION_CELLS
+        ):
+            want = FULL_REFUSED_WITHOUT_COMPANION
+        assert rec == want, f"{cell}: live {lane} record differs from the fixture"
     # The shipped lane (no patch) equals the fixture lane: record and table.
     if f"disp_{route}" in lanes:
         live_rec, live = lanes[f"{matrix.LIVE_PREFIX}{route}"]

@@ -4,6 +4,8 @@ split out of `_unified_slice_admission.py` (pure move) to hold its size census.
 
 from __future__ import annotations
 
+import json
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
@@ -12,6 +14,8 @@ from decoy_engine.execution._operator_registry import OPERATORS
 
 if TYPE_CHECKING:
     from decoy_engine.execution.physical._plan import PhysicalTable
+
+_PANDAS = b"pandas"
 
 # The fixed, reviewed resident-type domain per slice strategy -- the actual
 # set the 4.4 shadow corpus characterizes, not the compiler's coarse profile
@@ -110,3 +114,40 @@ def _group_key_sibling_admitted(
         if group_by in other.columns and other.strategy != "passthrough":
             return False
     return True
+
+
+def frame_columns(
+    config: Mapping[str, Any], table: str, names: Sequence[str], registry: Any
+) -> tuple[str, ...]:
+    """The columns the unified slice converts to pandas, in source order: every column a rule
+    changes or reads (a node's target, a `group_by` sibling, a `when:` or `derived` read, a
+    `joint_mask` `key_by`). The rest are passthrough columns nothing reads, so any Arrow type is
+    fine for them and they are written from the source. It is the complement of the chunked
+    lane's `carried_columns`, so both lanes agree on which columns pandas never sees; a node whose
+    reads cannot be named puts every column in the frame."""
+    from decoy_engine.execution._chunked_carry import carried_columns
+
+    carried = carried_columns(config, table=table, names=names, registry=registry)
+    return tuple(name for name in names if name not in carried)
+
+
+def designates_stored_index(schema: pa.Schema, n_rows: int) -> bool:
+    """Whether the schema's `b"pandas"` metadata names an index other than the default
+    `RangeIndex(n_rows)`, or cannot be read. Such a table keeps the oracle: the oracle reads the
+    index out of the frame (a named range, or a column pulled out of it), and the lane decides
+    that from metadata alone because a column nothing reads is never converted to check it."""
+    raw = (schema.metadata or {}).get(_PANDAS)
+    if raw is None:
+        return False
+    try:
+        listed = json.loads(raw)["index_columns"]
+        for entry in listed:
+            if not isinstance(entry, dict) or entry.get("kind") != "range":
+                return True
+            if entry.get("name") is not None:
+                return True
+            if range(entry["start"], entry["stop"], entry["step"]) != range(n_rows):
+                return True
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return True
+    return False
