@@ -16,7 +16,11 @@ ROOT = Path(__file__).resolve().parents[3] / "src" / "decoy_engine"
 
 def _key_by_readers() -> set[tuple[str, str]]:
     found: set[tuple[str, str]] = set()
-    for rel in ("plan/column_access/_anchors.py", "plan/column_access/_declarations.py"):
+    for rel in (
+        "execution/_runner.py",
+        "plan/column_access/_anchors.py",
+        "plan/column_access/_declarations.py",
+    ):
         found |= group_by_reader.readers((ROOT / rel).read_text(encoding="utf-8"), rel, "key_by")
     return found
 
