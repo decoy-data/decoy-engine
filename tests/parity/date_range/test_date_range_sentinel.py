@@ -295,10 +295,10 @@ def test_at_r10_the_refusal_names_no_value_and_keeps_no_context(
     far, marker = ("9999-12-31", "9999") if shape == "date32" else ("9876-05-04", "9876")
     cfg, table = job(tmp_path, strategy, shape, ["2024-03-05", far], route)
     exc = refusal(route, cfg, table)
-    assert_refused(exc, strategy=strategy)
     for text in (str(exc), repr(exc), caplog.text):
         assert marker not in text and "05-04" not in text and "04/05" not in text
     assert exc.__cause__ is None and exc.__context__ is None
+    assert_refused(exc, strategy=strategy)
 
 
 def _reach_cases() -> list[tuple[str, dict[str, Any], int, int]]:

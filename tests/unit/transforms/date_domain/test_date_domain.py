@@ -12,6 +12,7 @@ import pickle
 from typing import Any
 
 import pandas as pd
+import pyarrow as pa
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
@@ -112,6 +113,7 @@ def test_a_refusal_counts_cells_and_names_no_value() -> None:
             column="shipped",
         )
     exc = caught.value
+    assert "9876" not in str(exc) and "9875" not in str(exc) and "9876" not in repr(exc)
     assert (exc.table, exc.column, exc.strategy, exc.count) == (
         "orders",
         "shipped",
@@ -178,3 +180,32 @@ def test_the_config_is_validated_once() -> None:
         )
     with pytest.raises(ValueError):
         date_domain_from_config({}, strategy="hash")
+
+
+def test_the_native_kernels_refuse_a_partition_that_reaches_a_pandas_bound() -> None:
+    """The guard inside each kernel entry fires before any kernel use (M-14)."""
+    from decoy_engine.execution.native._bucket_perturb_ext import native_bucket_perturb
+    from decoy_engine.execution.native._date_shift_ext import native_date_shift
+    from tests._date_domain import widened_bucket_partition
+
+    part = widened_bucket_partition(
+        pd.Series(["1677-09-22"], dtype=object), arrow=pa.array(["1677-09-22"])
+    )
+    with pytest.raises(AssertionError, match="within reach"):
+        native_bucket_perturb(
+            partition=part, mask_key=b"k" * 32, namespace="n", index_kernel=object()
+        )
+    base = domain_for("date_shift", {"date_format": "%Y-%m-%d", "min_days": -5, "max_days": 5})
+    wide: Any = DateDomain(
+        base.strategy,
+        base.shape,
+        base.sentinels,
+        base.date_format,
+        CAL_FIRST,
+        CAL_LAST,
+        base.window,
+        base.bucket,
+    )
+    shift = wide.partition(pd.Series(["1677-09-22"], dtype=object), arrow=pa.array(["1677-09-22"]))
+    with pytest.raises(AssertionError, match="within reach|pandas"):
+        native_date_shift(partition=shift, mask_key=b"k" * 32, namespace="n", index_kernel=object())

@@ -74,3 +74,54 @@ def test_only_date_preserve_builds_a_partition() -> None:
 def test_the_allowlist_names_real_functions() -> None:
     for rel, name in ARITHMETIC_ALLOWLIST:
         _function(rel, name)
+
+
+# Date arithmetic outside the primitives: each helper is reached only from a primitive.
+HELPERS = {
+    ("execution/_strategies/_date_shift.py", "_shift_zoned"): "zoned shift, called by _shift_rows",
+    (
+        "execution/native/_bucket_perturb_ext.py",
+        "_bucket_start_and_size",
+    ): "bucket maths of the kernel",
+    ("transforms/bucket_perturb.py", "_bucket_start_and_size"): "bucket maths of the oracle",
+    ("transforms/bucket_perturb.py", "_perturb_date"): "per-date offset, called by the primitives",
+}
+_ARITHMETIC = {"timedelta", "to_timedelta", "Timedelta", "DateOffset"}
+_PRIMITIVE_KEYS = set(PRIMITIVES)
+
+
+def _scanned_modules() -> list[Path]:
+    """The date-strategy modules: those importing date_preserve, plus the primitive files."""
+    names = {Path(rel).name for rel, _ in PRIMITIVES}
+    found = []
+    for path in SRC.rglob("*.py"):
+        text_tree = _tree(path)
+        imports = any(
+            isinstance(n, ast.ImportFrom) and (n.module or "").endswith("date_preserve")
+            for n in ast.walk(text_tree)
+        )
+        if imports or path.name in names:
+            found.append(path)
+    return found
+
+
+def test_date_arithmetic_lives_only_in_a_primitive_or_a_listed_helper() -> None:
+    offenders = []
+    for path in _scanned_modules():
+        rel = str(path.relative_to(SRC))
+        for node in ast.walk(_tree(path)):
+            if not isinstance(node, ast.FunctionDef):
+                continue
+            uses = any(
+                (isinstance(n, ast.Attribute) and n.attr in _ARITHMETIC)
+                or (isinstance(n, ast.Name) and n.id in _ARITHMETIC)
+                for n in ast.walk(node)
+            )
+            if uses and (rel, node.name) not in _PRIMITIVE_KEYS | set(HELPERS):
+                offenders.append((rel, node.name))
+    assert offenders == []
+
+
+def test_every_helper_row_names_a_real_function() -> None:
+    for rel, name in HELPERS:
+        _function(rel, name)
