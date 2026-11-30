@@ -27,6 +27,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 
+import pyarrow as pa
 import pytest
 
 from decoy_engine.generation import _column_streams, _plan_entry, _streamed, synthesize
@@ -111,6 +112,16 @@ class AuditWitness(w.EndToEndWitness):
             return produced
 
         mp.setattr(_column_streams.SequenceStream, "next_batch", seq)
+
+        real_seq_array = _column_streams.SequenceStream.next_array
+
+        def seq_array(self: Any, offset: int, size: int) -> pa.Array:
+            arr = real_seq_array(self, offset, size)
+            produced = [marker(v) for v in arr.to_pylist()]
+            outer._emit("sequence", produced)
+            return pa.array(produced, type=arr.type)
+
+        mp.setattr(_column_streams.SequenceStream, "next_array", seq_array)
 
         real_ref = _column_streams.ReferenceStream.next_batch
 

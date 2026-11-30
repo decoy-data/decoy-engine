@@ -70,11 +70,11 @@ def check_rejections_before_preparation(
     execution_mode: str,
     has_generate_table: bool,
     has_mask_table: bool,
-    validators: list[Any],
     fidelity_report: bool,
     vault_writer: Any,
     post_validation: bool,
     resolved_substrate: str,
+    sink: object | None = None,
 ) -> None:
     """Raise what routing would raise for this job, from the profile, graph and the
     residency of the sources alone, so a job that is going to be rejected never
@@ -94,12 +94,11 @@ def check_rejections_before_preparation(
     eligible, route_reason = _sequential_eligible(
         profile,
         has_generate_table=has_generate_table,
-        validators=validators,
         fidelity_report=fidelity_report,
         vault_writer=vault_writer,
         post_validation=post_validation,
         resolved_substrate=resolved_substrate,
-        post_scan_resident=post_scan_resident_for(config),
+        post_scan_resident=post_scan_resident_for(config, sink),
     )
     cyclic = _has_cross_table_fk_cycle(graph)
     if execution_mode == "sequential":

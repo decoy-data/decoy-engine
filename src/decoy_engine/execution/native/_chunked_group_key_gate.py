@@ -21,7 +21,7 @@ from typing import Any
 
 import pyarrow as pa
 
-from decoy_engine.execution._runner import group_by_sibling
+from decoy_engine.plan.column_access import group_by_sibling
 
 
 def group_by_columns(config: dict[str, Any], table: str) -> dict[str, str]:

@@ -40,7 +40,7 @@ approved_growth = [
   { key = "decoy_engine/signed_evidence/_signer.py::ResolvedSigner.sign_signing_input::signing_input", decision = "owner 2026-11-17 F33 census rows for sign_signing_input" },
   { key = "decoy_engine/generation/kinds/_provider.py::_draw::build_seed", decision = "owner 2026-11-20 GEN-PROVIDERS E1 named provider seeds" },
   { key = "decoy_engine/generation/kinds/_provider.py::_draw::selection_seed", decision = "owner 2026-11-20 GEN-PROVIDERS E1 named provider seeds" },
-  { key = "decoy_engine/generation/kinds/_provider.py::_draw_keyed::value_seed", decision = "owner 2026-11-20 GEN-PROVIDERS E1 named provider seeds" },
+  { key = "decoy_engine/generation/kinds/_provider.py::keyed_draw::value_seed", decision = "owner 2026-11-20 GEN-PROVIDERS E1 named provider seeds" },
   { key = "decoy_engine/generation/pool/_sampler.py::derive_validated_indices::mask_key", decision = "owner 2026-11-21 GEN-WINDOWED-BATCH S2 shared batch-draw helper replaces WindowedDateProvider.row_seed_int" },
   { key = "decoy_engine/transforms/windowed_date.py::_draw_offsets::seed", decision = "owner 2026-11-21 GEN-WINDOWED-BATCH S2 batched offset draw split from apply_windowed_date" },
   { key = "decoy_engine/transforms/bucket_perturb.py::apply_bucket_perturb_dates::job_seed", decision = "owner 2026-11-22 standing go-with-recommended authority (orchestrator applied, pending owner confirmation): COLUMN-SHAPE-RULE E2 typed date path (plan 2026-11-21-column-shape-rule section 3.3); the seed is wiped on every exit" },
@@ -135,6 +135,10 @@ baseline = "tests/sentry/baselines/reason-unchecked-helpers.json"
 [[sentry]]
 id = "exception-context"
 baseline = "tests/sentry/baselines/exception-context.json"
+
+[[sentry]]
+id = "swallowed-broad-except"
+baseline = "tests/sentry/baselines/swallowed-broad-except.json"
 
 [[sentry]]
 id = "validation-name-messages"
@@ -273,6 +277,10 @@ approved_growth = [
 ]
 
 [[sentry]]
+id = "compile-once"
+baseline = "tests/sentry/baselines/compile-once.json"
+
+[[sentry]]
 id = "column-shape-classifier"
 baseline = "tests/sentry/baselines/column-shape-classifier.json"
 approved_growth = [
@@ -301,6 +309,10 @@ id = "faker-native-allowlist-total"
 baseline = "tests/sentry/baselines/faker-native-allowlist-total.json"
 
 [[sentry]]
+id = "cell-text-names"
+baseline = "tests/sentry/baselines/cell-text-names.json"
+
+[[sentry]]
 id = "config-refusal-text"
 baseline = "tests/sentry/baselines/config-refusal-text.json"
 
@@ -320,6 +332,9 @@ baseline = "tests/sentry/baselines/source-read-boundary.json"
 [[sentry]]
 id = "sentry-limits"
 baseline = "tests/sentry/baselines/sentry-limits.json"
+approved_growth = [
+  { key = "test_outbound_clients.py::WALK_FLOOR", decision = "owner 2026-11-29 floor 146 to 144, G7-3 deletes two files the walk saw (question G7-3--walk-floor, approve-144)" },
+]
 
 # Owner decisions, each `"<id or path>" = "owner YYYY-MM-DD <reason of 15+ chars>"`. Printed by
 # `ratchet_check.py` as `decision` lines. A name already on the merge base does not count again.

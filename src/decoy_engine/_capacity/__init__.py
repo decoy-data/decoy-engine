@@ -31,6 +31,10 @@ post-pass that blanks cells after the values are drawn is not capacity.
 
 A per-parent maximum on a generated reference column is the same pigeonhole
 question: ``max_per_parent * parents`` slots must hold every child row.
+
+The submodules `codes` (which registered reason codes a capacity check reports as
+INSUFFICIENT) and `adapter_tables` (the exception-family tables `reason_adapter` classifies by)
+import the reason registry. This package root does not, so it stays a leaf for the config layer.
 """
 
 from __future__ import annotations

@@ -76,10 +76,11 @@ def out_of_core_admission(
     job reroutes instead of being admitted and aborting mid-run (B4). It is a
     cheap schema read, so it stays off the per-row path.
     """
-    from decoy_engine.execution._runner import build_work_list, order_work
+    from decoy_engine.execution._runner import build_work_list
     from decoy_engine.execution.out_of_core._compat import check_out_of_core_compatibility
+    from decoy_engine.execution.work_order import compile_work_order
 
-    work = order_work(build_work_list(plan, registry), graph)
+    work = list(compile_work_order(build_work_list(plan, registry), graph).ordered)
     compat = check_out_of_core_compatibility(
         plan, work, graph, source_types=source_types, registry=registry
     )
@@ -507,10 +508,10 @@ def resolve_execution_route(
     table_kinds: dict[str, str],
     has_mask_table: bool,
     has_generate_table: bool,
-    validators: list[Any],
     fidelity_report: bool,
     post_validation: bool = False,
     vault_writer: Any,
+    sink: object | None = None,
     execution_mode: str,
     resolved_substrate: str,
     out_of_core_threshold_rows: int,
@@ -546,7 +547,6 @@ def resolve_execution_route(
     """
     from decoy_engine.execution._pipeline_routing import decide_execution_route
     from decoy_engine.execution._pipeline_routing_fk_dtype import fk_out_of_core_dtype_hazard
-    from decoy_engine.execution.out_of_core._validate_batch import validators_ooc_safe
     from decoy_engine.execution.out_of_core._vault_collect import vault_ooc_safe
 
     ooc_ok, ooc_code, rows, rows_exact = out_of_core_routing_signals(
@@ -575,10 +575,9 @@ def resolve_execution_route(
         profile,
         has_generate_table=has_generate_table,
         has_mask_table=has_mask_table,
-        validators=validators,
         fidelity_report=fidelity_report,
         post_validation=post_validation,
-        post_scan_resident=post_scan_resident_for(config),
+        post_scan_resident=post_scan_resident_for(config, sink),
         vault_writer=vault_writer,
         execution_mode=execution_mode,
         graph=graph,
@@ -597,7 +596,6 @@ def resolve_execution_route(
         fk_ooc_dtype_hazard=ooc_ok
         and fk_out_of_core_dtype_hazard(plan, graph, caller_sources=caller_sources),
         vault_ooc_safe=ooc_ok and vault_ooc_safe(config, plan, graph, caller_sources, vault_writer),
-        validators_ooc_safe=ooc_ok and validators_ooc_safe(config, plan, graph, caller_sources),
         mixed_admitted=mixed_admitted,
     )
     if route == "out_of_core":

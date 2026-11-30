@@ -5,10 +5,9 @@ the validator list: a `validators` subscript or `.get`, a name, parameter, attri
 spelled like the list, a truthiness test of it, or an import of a private `decoy_engine.validators`
 module. Lifecycle code goes through the public session helpers, which this guard does not see.
 
-`S3_PENDING` pins each read that remains, by module, kind and enclosing function, with a count.
-Those reads feed the sequential and out-of-core route choice that slice S3 migrates. The pin is
-exact: a new read anywhere fails, including a second read in a function already listed, and a
-pinned read that is gone fails until its entry is removed, so the list only shrinks.
+No read is allowed: a `validators:` block takes the route the same job takes without it, and the
+two cases that cannot stream (quarantine on `validation_fail`, a plain callable sink) are answered
+by the public `resident_route_reason` helper, which this guard does not see.
 """
 
 from __future__ import annotations
@@ -27,83 +26,9 @@ _PREFIXES = ("validators_ooc_",)
 _KEY = "validators"
 _PRIVATE_PREFIX = "decoy_engine." + "validators" + "._"
 
-# Each read still allowed, as (module, kind, enclosing function) -> count. The count may only go
-# down; a new site, even in a listed module or function, fails. Every remaining read feeds a route
-# decision or a streamed-route check that slice S3 migrates.
-S3_PENDING: dict[tuple[str, str, str], int] = {
-    # Output-mode choice for streamed sinks: S3.
-    ("_chunked_output_sink.py", "get", "decide_output_mode"): 1,
-    # Bounded-memory estimate mirrors the routing decline: S3.
-    ("_job_estimate.py", "keyword validators", "_estimate"): 1,
-    ("_job_estimate.py", "get", "_estimate"): 1,
-    # Builds the routing inputs for decide_execution_route: S3.
-    ("_pipeline_context.py", "keyword validators", "build_run_context"): 1,
-    ("_pipeline_context.py", "get", "build_run_context"): 1,
-    ("_pipeline_context.py", "keyword validators", "decide_route"): 1,
-    ("_pipeline_context.py", "get", "decide_route"): 1,
-    # Multi-table gate for the streamed lane: S3.
-    ("_pipeline_multi_table.py", "get", "_job_gates_hold"): 1,
-    # The decline itself and the D3a out-of-core lift: S3.
-    ("_pipeline_routing.py", "parameter validators", "_sequential_eligible"): 1,
-    ("_pipeline_routing.py", "name validators", "_sequential_eligible"): 1,
-    ("_pipeline_routing.py", "parameter validators", "bounded_admission"): 1,
-    ("_pipeline_routing.py", "keyword validators", "bounded_admission"): 1,
-    ("_pipeline_routing.py", "name validators", "bounded_admission"): 1,
-    ("_pipeline_routing.py", "parameter validators", "decide_execution_route"): 1,
-    ("_pipeline_routing.py", "parameter validators_ooc_safe", "decide_execution_route"): 1,
-    ("_pipeline_routing.py", "name validators_ooc_ready", "decide_execution_route"): 2,
-    ("_pipeline_routing.py", "name validators_ooc_safe", "decide_execution_route"): 1,
-    ("_pipeline_routing.py", "keyword validators", "decide_execution_route"): 3,
-    ("_pipeline_routing.py", "name validators", "decide_execution_route"): 3,
-    # Signal resolution forwarding to decide_execution_route: S3.
-    ("_pipeline_routing_signals.py", "parameter validators", "resolve_execution_route"): 1,
-    ("_pipeline_routing_signals.py", "keyword validators", "resolve_execution_route"): 1,
-    ("_pipeline_routing_signals.py", "name validators", "resolve_execution_route"): 1,
-    ("_pipeline_routing_signals.py", "keyword validators_ooc_safe", "resolve_execution_route"): 1,
-    ("_pipeline_routing_signals.py", "name validators_ooc_safe", "resolve_execution_route"): 1,
-    # Transform admission forwards to the routing decline: S3.
-    ("_transforms_admission.py", "parameter validators", "check_rejections_before_preparation"): 1,
-    ("_transforms_admission.py", "keyword validators", "check_rejections_before_preparation"): 1,
-    ("_transforms_admission.py", "name validators", "check_rejections_before_preparation"): 1,
-    ("_transforms_prepare.py", "parameter validators", "prepare_transform_sources"): 1,
-    ("_transforms_prepare.py", "keyword validators", "prepare_transform_sources"): 1,
-    ("_transforms_prepare.py", "name validators", "prepare_transform_sources"): 1,
-    # The lane's physical plan must compile the route runtime takes, which still declines: S3.
-    ("_unified_slice.py", "keyword validators", "_execute_admitted"): 1,
-    ("_unified_slice.py", "get", "_execute_admitted"): 1,
-    # Capacity estimate mirrors the routing decline: S3.
-    ("capacity.py", "keyword validators", "estimate_job_capacity"): 2,
-    ("capacity.py", "get", "estimate_job_capacity"): 2,
-    # The out-of-core route's own batch validation: S3.
-    ("out_of_core/_rewrite_pass.py", "parameter validators", "_stream_table"): 1,
-    ("out_of_core/_rewrite_pass.py", "name validators", "_delivered"): 1,
-    ("out_of_core/_runner.py", "name validators", "run_fk_out_of_core"): 3,
-    ("out_of_core/_stream_driver.py", "parameter validators", "stream_table"): 1,
-    ("out_of_core/_stream_driver.py", "name validators", "_delivered"): 1,
-    ("out_of_core/_validate_batch.py", "get", "admitted_validators"): 1,
-    ("out_of_core/_validate_batch.py", "get", "validators_ooc_safe"): 1,
-    ("out_of_core/_validate_batch.py", "get", "build_validator_collector"): 1,
-    # The physical plan replays decide_execution_route on captured inputs: S3.
-    ("physical/_compiler.py", "keyword validators", "layer1_route"): 1,
-    ("physical/_compiler.py", "attribute validators", "layer1_route"): 1,
-    ("physical/_compiler.py", "keyword validators", "out_of_core_not_ready_reason"): 1,
-    ("physical/_compiler.py", "attribute validators", "out_of_core_not_ready_reason"): 1,
-    ("physical/_inputs.py", "name validators", "PhysicalPlanInputs"): 1,
-    ("physical/_live_inputs.py", "parameter validators", "build_live_physical_plan_inputs"): 1,
-    ("physical/_live_inputs.py", "keyword validators", "build_live_physical_plan_inputs"): 1,
-    ("physical/_live_inputs.py", "name validators", "build_live_physical_plan_inputs"): 1,
-    ("physical/_snapshot.py", "name config_validators", "capture_physical_plan_inputs"): 3,
-    ("physical/_snapshot.py", "get", "capture_physical_plan_inputs"): 1,
-    ("physical/_snapshot.py", "keyword validators", "capture_physical_plan_inputs"): 2,
-    # Lazy-input boundedness mirrors the routing decline: S3.
-    ("pipeline/_lazy_input.py", "keyword validators", "_relationship_job_is_bounded"): 1,
-    ("pipeline/_lazy_input.py", "get", "_relationship_job_is_bounded"): 1,
-}
-
-
 # What a plan carries to judge its result, and the sites allowed to touch it. Carriage and
 # judgement only: a read of the carried config in a route decision is a route off validators, so a
-# new site anywhere fails, exactly as in `S3_PENDING`. The context fields are the caller's own
+# new site anywhere fails, exactly as for the validator list itself. The context fields are the caller's own
 # config; the plan field and its compile site carry it; `enforce_validators` judges with it.
 _JUDGEMENT_NAMES = frozenset({"validation_config", "plan_config", "judging_config"})
 JUDGEMENT_SITES: dict[tuple[str, str, str], int] = {
@@ -261,14 +186,8 @@ def _scan() -> Counter[tuple[str, str, str]]:
     return _scan_execution(sites)
 
 
-def test_no_read_beyond_the_pinned_sites() -> None:
-    extra = _scan() - Counter(S3_PENDING)
-    assert dict(extra) == {}
-
-
-def test_the_pinned_sites_all_still_read_it() -> None:
-    stale = Counter(S3_PENDING) - _scan()
-    assert dict(stale) == {}
+def test_no_module_under_execution_reads_the_validator_list() -> None:
+    assert dict(_scan()) == {}
 
 
 def test_a_new_site_in_a_listed_function_fails() -> None:

@@ -213,6 +213,8 @@ SPECIFIC_SINKS = {
     "sink_pa_create_memory_map": "pyarrow.create_memory_map",
     "sink_pa_orc": "pyarrow.orc.read_table",
     "sink_np_loadtxt": "numpy.loadtxt",
+    "sink_remove_tree_public": ".".join(("decoy_engine", "fileaccess", "remove_tree")),
+    "sink_remove_tree_internal": "decoy_engine.fileaccess._fdtree.remove_tree",
     "sink_np_fromfile": "numpy.fromfile",
     "sink_np_memmap": "numpy.memmap",
     "sink_pd_hdfstore": "pandas.HDFStore",
@@ -238,6 +240,30 @@ def test_sentry_flags_the_specific_sink(fixture_scan, name: str, sink: str) -> N
     violations, _ = classify(fixture_scan, FIXTURE_ROLES, {})
     flagged = {v.site.sink for v in violations if v.site.module == f"fx/plain/{name}.py"}
     assert sink in flagged, f"{name}: expected {sink}, flagged {sorted(flagged)}"
+
+
+@pytest.mark.parametrize("name", ["sink_remove_tree_public", "sink_remove_tree_internal"])
+def test_an_unregistered_remove_tree_call_fails_against_the_real_registry(
+    fixture_scan,  # type: ignore[no-untyped-def]
+    name: str,
+) -> None:
+    registry = registry_index(load_registry(REGISTRY_PATH))
+    violations, _ = classify(fixture_scan, FIXTURE_ROLES, registry)
+    assert any(v.site.module == f"fx/plain/{name}.py" for v in violations), name
+
+
+def test_the_protected_dir_module_has_exactly_the_registered_remove_tree_calls(engine_scan) -> None:  # type: ignore[no-untyped-def]
+    """The module has no forwarder: each call is registered under its own function."""
+    where = [
+        (s.function, s.ordinal)
+        for s in engine_scan
+        if s.module == "decoy_engine/fileaccess/_protected_dir.py"
+        and s.sink.endswith("remove_tree")
+    ]
+    assert sorted(where) == [
+        ("_create_level", 0),
+        ("_create_level", 1),
+    ]
 
 
 @pytest.mark.parametrize("name", ["bad_str_param", "bad_module_constant"])

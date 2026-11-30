@@ -85,7 +85,10 @@ dependencies = [
     # expression surface evolves; the execution-substrate path is validated
     # against the 1.x I/O API, so cap below 2.0 until a 2.x validation pass.
     "polars>=1.0,<2.0",
-    "duckdb>=0.10.0",
+    # Capped below 2.0 like polars: the Postgres snapshot loads the postgres
+    # extension offline and fails closed on a version mismatch, so a fresh
+    # install must not pull an untested DuckDB major. Lift after a 2.x pass.
+    "duckdb>=0.10.0,<2.0",
     # QA Q16 (2026-05-30): execution/_transforms.py pins df.eval to engine=numexpr
     # so the Python-engine fallback (which can expose @var-based builtin escapes
     # for user-supplied filter / derive expressions) cannot trip silently.

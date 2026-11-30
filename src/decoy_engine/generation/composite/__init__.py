@@ -39,6 +39,11 @@ from decoy_engine.generation.composite._custom import (
     composite_custom,
 )
 from decoy_engine.generation.composite._errors import CompositeError
+from decoy_engine.generation.composite._factory import (
+    COMPOSITES,
+    CompositeDescriptor,
+    CompositeFactory,
+)
 from decoy_engine.generation.composite._generator import (
     CompositeAdapter,
     CompositeGenerator,
@@ -56,16 +61,23 @@ from decoy_engine.generation.composite._provider import (
     CompositeProvider,
     composite_provider,
 )
+from decoy_engine.generation.composite._validate import (
+    _COMPOSITE_OUTPUT_COLUMNS as COMPOSITE_OUTPUT_COLUMNS,
+)
 from decoy_engine.generation.composite._validate import composite_wiring_consistent
 
 __all__ = [
+    "COMPOSITES",
     "COMPOSITE_BACKEND",
+    "COMPOSITE_OUTPUT_COLUMNS",
     "BundlePool",
     "CompositeAdapter",
     "CompositeAddress",
     "CompositeCityStateZip",
     "CompositeCustom",
+    "CompositeDescriptor",
     "CompositeError",
+    "CompositeFactory",
     "CompositeGenerator",
     "CompositeNameEmail",
     "CompositePerson",

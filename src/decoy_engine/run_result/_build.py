@@ -31,6 +31,7 @@ from decoy_engine.run_result._model import (
     ProducerInfo,
     Route,
     RunResult,
+    SampleMarker,
     Timings,
     WarningEntry,
 )
@@ -223,6 +224,7 @@ def build_run_result(
     phases: Sequence[tuple[str, float]],
     pre_checks: Sequence[Check] = (),
     sink: str | None = None,
+    sample: SampleMarker | None = None,
 ) -> RunResult:
     """``producer`` is the CLI version; the engine and registry versions are the builder's own.
 
@@ -235,7 +237,9 @@ def build_run_result(
     accepted, at most one of each. A pre-check cannot claim to block unless it failed.
 
     ``sink`` is the caller's own fact about its output sink: ``"used"`` or one reason code for
-    why none was used. It is a ``SafeRef`` on the document, so free text is refused."""
+    why none was used. It is a ``SafeRef`` on the document, so free text is refused.
+
+    ``sample`` is the marker of a ``--sample`` run. Left unset, the document has no ``sample`` key."""
     if tables.run_failed != (failure is not None):
         raise ValueError("tables.run_failed disagrees with failure")
     pre = tuple(_pre_check(c) for c in pre_checks)
@@ -281,4 +285,5 @@ def build_run_result(
             phases=tuple(PhaseTiming(name=n, elapsed_s=s) for n, s in phases),
         ),
         links=links,
+        sample=sample,
     )
