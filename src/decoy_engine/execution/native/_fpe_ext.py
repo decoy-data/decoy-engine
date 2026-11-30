@@ -4,13 +4,13 @@ Split from `_crypto_ext` (module-size ratchet): the keyed-derivation loader and 
 loader share the contract types + the ABI tag defined in `_crypto_ext`, but the compiled FPE
 entry point (`decoy_engine_native._kernel.fpe_transform_batch`, C6a) has its own load-time
 known-answer self-test and its own wrapper. `load_compiled_fpe_kernel` parallels
-`load_compiled_crypto_kernel`: import the companion, check the ABI tag, run one `FPE_KAT`
-vector through the FF1 entry point at load, and return a thin wrapper, else raise
+`load_compiled_crypto_kernel`: import the companion, check the ABI tag, run the FPE
+known-answer vectors through the entry point at load (`fpe_load_probe`), and return a thin wrapper, else raise
 `CryptoExtensionUnavailableError` before any output (the fail-before-output contract).
 
-The compiled kernel reproduces only the non-checksum FF1 path today: a checksum config declines
-to the pandas oracle at route admission, and the wrapper refuses it through the same decision
-(`fpe_checksum_rejection`). Config-level fail-closed cases (duplicate / degenerate
+The compiled kernel runs plain FF1 and the six checksum schemes the registry lists. Route
+admission and the wrapper share one decision (`fpe_checksum_rejection`): a checksum config it
+rejects stays on the pandas oracle, and a direct wrapper call is refused before FFI. Config-level fail-closed cases (duplicate / degenerate
 charset, missing namespace, tweak construction) are handled before dispatch so the oracle's
 shipped handler raises them (plan §3d grading split). This wrapper therefore sees only
 valid configs the checksum decision admits; it computes NO warnings (the Rust kernel computes none, and the
@@ -19,7 +19,9 @@ route adapter computes them from the original input at the oracle invocation sco
 
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any, Literal
 
 import pyarrow as pa
 
@@ -33,10 +35,12 @@ from decoy_engine.transforms.fpe import (
 
 from ._crypto_ext import (
     _EXPECTED_ABI_VERSION,
+    FPE_CHECKSUM_KAT,
     FPE_KAT,
     CryptoExtensionUnavailableError,
     FpeBatchResult,
     FpeConfig,
+    FpeKatVector,
     FpeKernel,
     _require_mask_key,
 )
@@ -44,6 +48,8 @@ from ._crypto_reference import _row_error
 from ._operator_config_rejections import fpe_checksum_rejection
 
 __all__ = [
+    "FpeProbeFailure",
+    "fpe_load_probe",
     "load_compiled_fpe_kernel",
     "native_fpe",
 ]
@@ -152,6 +158,7 @@ class _CompiledFpeKernel:
                     validate_luhn=validate_luhn,
                     forward=forward,
                     native_threads=native_threads,
+                    checksum=checksum,
                 )
             except ValueError as exc:
                 raise _translate_compiled_fpe_error(exc) from exc
@@ -162,12 +169,81 @@ class _CompiledFpeKernel:
             raise
 
 
+@dataclass(frozen=True)
+class FpeProbeFailure:
+    """A failed load probe. `load-error` carries the original exception (a missing symbol, a
+    raising call, a malformed result). `kat-corrupt` is a completed call whose output differs
+    from the pinned vector: no exception exists, and `vector` names the scheme without any
+    value."""
+
+    reason: Literal["load-error", "kat-corrupt"]
+    cause: BaseException | None = None
+    vector: str = "plain"
+
+
+def _probe_one(fpe_fn: Callable[..., Any], vec: FpeKatVector) -> str | None:
+    """Run one vector. None when it reproduces; the vector's label on a completed mismatch."""
+    charset, preserve_sep, validate_luhn, checksum = vec.config._resolve()
+    label = checksum or "plain"
+    tweak = build_ff1_tweak(FF1_TWEAK_SCOPE_COLUMN, vec.tweak_column)
+    try:
+        out, errors = fpe_fn(
+            pa.array([vec.plaintext], type=pa.string()),
+            mask_key=vec.mask_key,
+            namespace=vec.namespace,
+            tweak=tweak,
+            charset=charset,
+            preserve_separators=preserve_sep,
+            validate_luhn=validate_luhn,
+            forward=True,
+            native_threads=1,
+            checksum=checksum,
+        )
+        # A malformed companion can return `errors=None` or a non-array `out`; judging the
+        # result inside the guard keeps a bad self-check a failed probe, never an exception.
+        reproduces = (
+            isinstance(out, pa.Array)
+            and out.type == pa.string()
+            and out.to_pylist() == [vec.ciphertext]
+            and len(errors) == 0
+        )
+    except Exception as exc:
+        raise CryptoExtensionUnavailableError(label) from exc
+    return None if reproduces else label
+
+
+def _probe(kernel: object) -> Callable[..., Any] | FpeProbeFailure:
+    try:
+        fpe_fn: Callable[..., Any] = kernel.fpe_transform_batch  # type: ignore[attr-defined]
+    except Exception as exc:
+        raise CryptoExtensionUnavailableError("plain") from exc
+    for vec in (FPE_KAT[0], *FPE_CHECKSUM_KAT):
+        label = _probe_one(fpe_fn, vec)
+        if label is not None:
+            return FpeProbeFailure("kat-corrupt", None, label)
+    return fpe_fn
+
+
+def fpe_load_probe(kernel: object) -> Callable[..., Any] | FpeProbeFailure:
+    """The one FPE load probe: the loader and the companion status record both call it.
+
+    Looks up `fpe_transform_batch`, then runs the plain `FPE_KAT[0]` vector and one vector per
+    checksum scheme through it. Returns the tested callable on success, else the first failure:
+    `load-error` with the original exception, or `kat-corrupt` on a completed mismatch."""
+    try:
+        return _probe(kernel)
+    except CryptoExtensionUnavailableError as failed:
+        # Raised only by the two guards above: the message is the vector's label, no value.
+        return FpeProbeFailure("load-error", failed.__cause__, str(failed))
+
+
 def load_compiled_fpe_kernel() -> FpeKernel:
     """Load the compiled FF1 FPE kernel, or fail before any output.
 
     Imports the canonical compiled module (`decoy_engine_native._kernel`), checks its
-    `abi_version()` against `_EXPECTED_ABI_VERSION` (abi-3 adds the `fpe_transform_batch`
-    entry point), runs one `FPE_KAT` vector through it at load, and returns a thin wrapper.
+    `abi_version()` against `_EXPECTED_ABI_VERSION` (abi-4 adds the `checksum`
+    keyword on `fpe_transform_batch`), runs the plain and six checksum known-answer vectors
+    through it at load, and returns a thin wrapper.
     Any failure (the companion is absent, its import raises, its ABI tag does not match, its
     entry point is missing/not callable/raises, or it does not reproduce the reference FPE
     output) raises `CryptoExtensionUnavailableError` BEFORE returning, so a caller never holds
@@ -192,50 +268,28 @@ def load_compiled_fpe_kernel() -> FpeKernel:
         raise CryptoExtensionUnavailableError(
             f"the decoy-engine-native companion reports ABI {reported_abi!r}, "
             f"expected {_EXPECTED_ABI_VERSION!r}; refusing to run against a stale "
-            "or incompatible binary (abi-3 adds the fpe_transform_batch entry point)."
+            "or incompatible binary (abi-4 adds the checksum keyword on fpe_transform_batch)."
         )
 
     # A matching ABI tag is necessary but not sufficient (same reasoning as
-    # `load_compiled_crypto_kernel`): run one known-answer FPE vector through the entry point
-    # HERE, at load, inside a guard, so a missing / non-callable / raising / mis-built FF1 kernel
-    # becomes a fail-closed load error rather than a mid-encrypt failure.
-    try:
-        fpe_fn = _kernel.fpe_transform_batch
-        probe = FPE_KAT[0]
-        charset, preserve_sep, validate_luhn, checksum = probe.config._resolve()
-        tweak = build_ff1_tweak(FF1_TWEAK_SCOPE_COLUMN, probe.tweak_column)
-        out, errors = fpe_fn(
-            pa.array([probe.plaintext], type=pa.string()),
-            mask_key=probe.mask_key,
-            namespace=probe.namespace,
-            tweak=tweak,
-            charset=charset,
-            preserve_separators=preserve_sep,
-            validate_luhn=validate_luhn,
-            forward=True,
-            native_threads=1,
-        )
-        probe_reproduces_reference = (
-            checksum is None
-            and isinstance(out, pa.Array)
-            and out.type == pa.string()
-            and out.to_pylist() == [probe.ciphertext]
-            and len(errors) == 0
-        )
-    except Exception as exc:
+    # `load_compiled_crypto_kernel`): run the known-answer vectors through the entry point HERE,
+    # at load, so a missing / non-callable / raising / mis-built FF1 or checksum kernel becomes a
+    # fail-closed load error rather than a mid-encrypt failure.
+    probed = fpe_load_probe(_kernel)
+    if isinstance(probed, FpeProbeFailure):
+        if probed.reason == "load-error":
+            raise CryptoExtensionUnavailableError(
+                "the decoy-engine-native companion's 'fpe_transform_batch' entry point is "
+                "missing, not callable, or raised during the load-time self-test; treating it "
+                "as incompatible rather than returning a half-initialized kernel that would "
+                "fail mid-encrypt."
+            ) from probed.cause
         raise CryptoExtensionUnavailableError(
-            "the decoy-engine-native companion's 'fpe_transform_batch' entry point is missing, "
-            "not callable, or raised during the load-time self-test; treating it as incompatible "
-            "rather than returning a half-initialized kernel that would fail mid-encrypt."
-        ) from exc
-
-    if not probe_reproduces_reference:
-        raise CryptoExtensionUnavailableError(
-            "the decoy-engine-native companion failed its load-time known-answer FPE self-test; "
-            "refusing to run a binary that does not reproduce the reference FF1 encryption."
+            "the decoy-engine-native companion failed its load-time known-answer FPE self-test"
+            f" ({probed.vector}); refusing to run a binary that does not reproduce the "
+            "reference FF1 encryption."
         )
-
-    return _CompiledFpeKernel(fpe_fn)
+    return _CompiledFpeKernel(probed)
 
 
 def native_fpe(

@@ -88,9 +88,8 @@ class OperatorSpec:
     # operator. A coordinator policy, not a capability fact: an operator whose
     # capabilities declare any diagnostic outside this set declines the unified slice.
     routed_diagnostics: frozenset[str] = frozenset()
-    # fpe only: the checksum schemes the compiled kernel runs. Empty until the Rust batch path
-    # lands, so every configured scheme still declines. Read only by
-    # `native._operator_config_rejections.fpe_checksum_rejection`.
+    # fpe only: the checksum schemes the compiled kernel runs. A scheme missing here declines to
+    # the oracle. Read only by `native._operator_config_rejections.fpe_checksum_rejection`.
     checksum_schemes: frozenset[str] = frozenset()
 
 
@@ -310,6 +309,7 @@ _SPECS = (
         # -- exactly the tokenizing reconciliation (C6a plan §3i). fpe stays OUT of the chunked
         # string-pinning set; its degenerate chunk types are reconciled in `_chunk_masking`.
         full_frame_assembly="tokenizing",
+        checksum_schemes=frozenset({"luhn", "npi", "ean13", "gtin", "isbn13", "vin"}),
         # fpe emits two residual-risk warnings (Python-computed, transported on
         # `ExecutionResult.warnings`, never on the output); the fail-closed kill is a
         # `StrategyError`, not a routed RowError, so it carries no row-error obligation.

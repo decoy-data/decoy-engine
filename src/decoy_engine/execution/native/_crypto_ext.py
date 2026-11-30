@@ -289,6 +289,34 @@ FPE_KAT: tuple[FpeKatVector, ...] = (
     ),
 )
 
+# One forward vector per checksum scheme, each pinned to its row of the generated end-to-end
+# corpus (`decoy-engine-native/vectors/fpe_checksum_kat.json`, first row of the canonical plain
+# group; vin runs over ALPHANUM). The load probe runs them beside `FPE_KAT[0]`, so a companion
+# that does the plain FF1 path right but a checksum body wrong is refused at load.
+_CHECKSUM_KAT_NS = "people.identifier"
+_CHECKSUM_KAT_COLUMN = "identifier"
+
+
+def _checksum_kat(scheme: str, charset: str, plaintext: str, ciphertext: str) -> FpeKatVector:
+    return FpeKatVector(
+        _KAT_MASK_KEY,
+        _CHECKSUM_KAT_NS,
+        _CHECKSUM_KAT_COLUMN,
+        FpeConfig(charset=charset, preserve_separators=False, checksum=scheme),
+        plaintext,
+        ciphertext,
+    )
+
+
+FPE_CHECKSUM_KAT: tuple[FpeKatVector, ...] = (
+    _checksum_kat("luhn", "digits", "0642066", "4569612"),
+    _checksum_kat("npi", "digits", "1857697126", "1102421652"),
+    _checksum_kat("ean13", "digits", "6841684952490", "5006212394055"),
+    _checksum_kat("gtin", "digits", "36775026", "26053394"),
+    _checksum_kat("isbn13", "digits", "9782078047583", "9787283360120"),
+    _checksum_kat("vin", "ALPHANUM", "YSKMZ5B30WHVFLFB0", "WR2V4B1S53GFVLH7M"),
+)
+
 
 # ---------------------------------------------------------------------------
 # Kernel protocols.
@@ -356,7 +384,7 @@ def _require_mask_key(mask_key: bytes | None, kernel: str) -> bytes:
 # CryptoExtensionUnavailableError rather than run a binary whose framing this core
 # did not pin. Whether to fall back to the reference kernel is the caller's
 # preflight decision, not this loader's.
-_EXPECTED_ABI_VERSION = "decoy-native-abi-3"
+_EXPECTED_ABI_VERSION = "decoy-native-abi-4"
 
 
 def _translate_compiled_kernel_error(exc: ValueError) -> Exception:
@@ -524,6 +552,7 @@ def load_compiled_crypto_kernel() -> KeyedDerivationKernel:
 
 __all__ = [
     "CRYPTO_EXT_ABI",
+    "FPE_CHECKSUM_KAT",
     "FPE_KAT",
     "HASH_KAT",
     "CryptoExtensionUnavailableError",

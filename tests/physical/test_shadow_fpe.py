@@ -42,6 +42,7 @@ from decoy_engine.execution.physical._shadow_snapshot import capture_shadow_snap
 from decoy_engine.execution.physical._snapshot import capture_physical_plan_inputs
 from decoy_engine.keyprovider import SecretKeyProvider
 from decoy_engine.plan._types import ColumnSeed
+from tests.parity.native._fpe_checksum_ids import CHARSET, SCHEMES, valid_ids
 from tests.physical import _shadow_helpers
 from tests.physical._shadow_helpers import (
     ENGINE_VERSION,
@@ -156,6 +157,57 @@ def test_coordinator_matches_oracle_byte_identical(
     assert_every_node_bound(run.plan)
     assert_shadow_matches_oracle(run)  # value + null + order + rows + field type + warnings
     assert run.shadow.row_errors == ()
+
+
+@_NEEDS_COMPANION
+@pytest.mark.parametrize("scheme", SCHEMES)
+def test_checksum_scheme_binds_and_matches_the_oracle(tmp_path: Path, scheme: str) -> None:
+    """K4, unified slice: 2,000 valid identifiers plus a null and an empty string."""
+    values: list[Any] = [*valid_ids(scheme, 2000), None, ""]
+    source = pa.table({"c": pa.array(values, type=pa.string())})
+    write_read_only_fixture(tmp_path, source, "fpe")
+    config = build_config(
+        tmp_path,
+        "t",
+        tmp_path / "fpe.parquet",
+        [_fpe_column(checksum=scheme, charset=CHARSET[scheme])],
+    )
+    run = run_shadow_and_oracle(config, "t", source, key_provider=_kp(), batch_size_rows=700)
+    assert_every_node_bound(run.plan)
+    assert_shadow_matches_oracle(run)
+    assert run.shadow.row_errors == ()
+    (evidence,) = run.shadow.route_evidence.values()
+    assert evidence.compiled_kernel_executed is True
+
+
+@_NEEDS_COMPANION
+def test_checksum_assembled_type_per_shape(tmp_path: Path) -> None:
+    """The degenerate reconciliation holds for a checksum column too: empty -> double,
+    all-null -> null, all-empty -> string, on the shadow and the pandas oracle alike."""
+    expected = {
+        "populated": pa.string(),
+        "empty": pa.float64(),
+        "all_null": pa.null(),
+        "all_empty": pa.string(),
+    }
+    populated = valid_ids("luhn", 8)
+    shapes = {
+        "populated": populated,
+        "empty": [],
+        "all_null": [None, None, None],
+        "all_empty": ["", "", ""],
+    }
+    for label, values in shapes.items():
+        source = pa.table({"c": pa.array(values, type=pa.string())})
+        sub = tmp_path / label
+        sub.mkdir()
+        write_read_only_fixture(sub, source, "fpe")
+        config = build_config(
+            sub, "t", sub / "fpe.parquet", [_fpe_column(checksum="luhn", charset="digits")]
+        )
+        run = run_shadow_and_oracle(config, "t", source, key_provider=_kp())
+        assert run.shadow.outputs["t"].schema.field("c").type == expected[label], label
+        assert run.oracle.outputs["t"].schema.field("c").type == expected[label], label
 
 
 @_NEEDS_COMPANION
@@ -439,7 +491,9 @@ def test_unified_slice_parquet_round_trip(tmp_path: Path) -> None:
 def test_checksum_declines_to_oracle(tmp_path: Path) -> None:
     source = pa.table({"c": pa.array(["4111111111111111"], type=pa.string())})
     path = write_read_only_fixture(tmp_path, source, "fpe")
-    config = build_config(tmp_path, "t", path, [_fpe_column(checksum="luhn")])
+    config = build_config(
+        tmp_path, "t", path, [_fpe_column(checksum="luhn", charset="0123456789-")]
+    )
     off, on = _run(config, path, flag=False), _run(config, path, flag=True)
     assert QUALITY_METRICS_KEY not in on.quality_metrics
     assert off.outputs["t"].column("c").to_pylist() == on.outputs["t"].column("c").to_pylist()

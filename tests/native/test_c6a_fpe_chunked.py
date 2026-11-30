@@ -27,6 +27,7 @@ from decoy_engine.execution.native._fpe_ext import native_fpe
 from tests._declared_schema import declared_schema
 from tests.native._b8_support import assert_same_as_oracle, run_pair
 from tests.native._chunked_entry_support import ENGINE_VERSION, TABLE, key_provider, make_config
+from tests.parity.native._fpe_checksum_ids import CHARSET, SCHEMES, valid_ids
 
 _NEEDS_COMPANION = pytest.mark.skipif(
     not native_companion_status().ok,
@@ -283,12 +284,59 @@ def test_fail_closed_first_failure_in_later_chunk() -> None:
     assert native_exc.code == oracle_exc.code
 
 
+# ── Checksum schemes on the native chunked route (FPE S2b, K4) ──
+
+
+@_NEEDS_COMPANION
+@pytest.mark.parametrize("scheme", SCHEMES)
+def test_native_chunked_checksum_matches_the_oracle_over_three_chunks(scheme: str) -> None:
+    """120,000 identifiers in three native chunks: byte-equal to the forced-oracle leg, with the
+    same Arrow schema, and the native leg really admitted (`run_pair` checks both legs' route)."""
+    values = [*valid_ids(scheme, 119_998), None, ""]
+    chunks = [pa.table({"c": _col(values[i : i + 50_000])}) for i in range(0, len(values), 50_000)]
+    assert len(chunks) == 3
+    native, forced = run_pair([fpe_col(checksum=scheme, charset=CHARSET[scheme])], chunks)
+    assert_same_as_oracle(native, forced)
+    assert native.ev[0].native_admitted is True
+    assert native.out[0].schema.equals(forced.out[0].schema, check_metadata=True)
+
+
+@_NEEDS_COMPANION
+def test_native_chunked_checksum_null_typed_later_chunk_matches_the_oracle() -> None:
+    ids = valid_ids("npi", 6)
+    chunks = [
+        pa.table({"c": _col(ids[:3])}),
+        pa.table({"c": _col([None, None], pa.null())}),
+        pa.table({"c": _col(ids[3:])}),
+    ]
+    native, forced = run_pair([fpe_col(checksum="npi")], chunks)
+    assert_same_as_oracle(native, forced)
+
+
+@_NEEDS_COMPANION
+@pytest.mark.parametrize("scheme", ["luhn", "npi", "vin"])
+def test_native_chunked_checksum_failure_matches_the_oracle_code_and_is_value_free(
+    scheme: str,
+) -> None:
+    good = valid_ids(scheme, 8)
+    bad_check = good[4][:-1] + ("1" if good[4][-1] != "1" else "2")
+    if scheme == "vin":
+        bad_check = good[4][:8] + ("0" if good[4][8] != "0" else "1") + good[4][9:]
+    chunks = [pa.table({"c": _col([*good[:4], bad_check, good[5][:-1], *good[6:]])})]
+    config = make_config([fpe_col(checksum=scheme, charset=CHARSET[scheme])])
+    native_exc = _native_raises(config, chunks)
+    oracle_exc = _oracle_raises(config, chunks)
+    assert native_exc.code == oracle_exc.code == "fpe_checksum_invalid_source"
+    for cell in (bad_check, good[5][:-1], *good):
+        assert cell not in str(native_exc)
+
+
 # ── Checksum decline to the oracle (§3g) ──
 
 
 @_NEEDS_COMPANION
 def test_checksum_declines_to_oracle() -> None:
-    config = make_config([fpe_col(checksum="luhn")])
+    config = make_config([fpe_col(checksum="luhn", charset="0123456789-")])
     chunks = [pa.table({"c": _col(["4111111111111111", "4012888888881881"])})]
     sink: list[Any] = []
     out = list(
@@ -323,7 +371,9 @@ def test_checksum_declines_to_oracle() -> None:
 def test_checksum_decline_on_a_repeated_column_declaration_is_not_skipped() -> None:
     """A raw config may declare a column twice. The first declaration has no checksum, the
     later one does; the later decline must still reroute the table to the oracle."""
-    config = make_config([fpe_col(checksum="luhn")])  # model validation rejects duplicates
+    config = make_config(
+        [fpe_col(checksum="luhn", charset="0123456789-")]
+    )  # model validation rejects duplicates
     cols = config["tables"][0]["columns"]
     plain = make_config([fpe_col()])["tables"][0]["columns"][0]
     cols.insert(0, plain)

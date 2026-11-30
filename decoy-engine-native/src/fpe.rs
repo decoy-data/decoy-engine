@@ -11,7 +11,7 @@
 //! This module ports the deployable-profile WRAPPER from `decoy_engine.transforms.fpe`
 //! (`_fpe_value` / `_fpe_pure_value` / `_permute` / `_luhn_check_digit`) and the per-row
 //! orchestration from `decoy_engine.execution.native._crypto_reference._ReferenceFpe._run`
-//! (the non-checksum path only: checksum modes decline to the Python oracle, C6a plan §3g).
+//! (both paths: plain FF1, and the six checksum schemes through `fpe_checksum.rs`).
 //! Config-level fail-closed cases (duplicate / degenerate charset, missing namespace, tweak
 //! construction) are raised in Python against the shipped handler before this kernel runs; this
 //! kernel reproduces only the three per-row UNENCRYPTABLE status codes, in the handler's pinned
@@ -83,6 +83,9 @@ pub enum FpeKernelError {
     KeyNotAes256,
     /// A thread-pool construction failure surfaced from the shared native pool.
     Pool(DeriveError),
+    /// The checksum scheme name is not one of the six native schemes. The plan check rejects an
+    /// unknown scheme at compile; this is the backstop for a raw call.
+    UnknownChecksumScheme,
 }
 
 impl From<DeriveError> for FpeKernelError {
@@ -99,6 +102,7 @@ impl FpeKernelError {
             FpeKernelError::InputNotString => "fpe_input_not_string",
             FpeKernelError::KeyNotAes256 => "fpe_key_not_aes256",
             FpeKernelError::Pool(e) => e.code,
+            FpeKernelError::UnknownChecksumScheme => "fpe_checksum_unknown_scheme",
         }
     }
 
@@ -117,6 +121,10 @@ impl FpeKernelError {
                 "derived FF1 key was not 32 bytes (AES-256)".to_string()
             }
             FpeKernelError::Pool(e) => e.detail.clone(),
+            FpeKernelError::UnknownChecksumScheme => {
+                "the fpe checksum scheme is not one of luhn, npi, ean13, gtin, isbn13, vin"
+                    .to_string()
+            }
         }
     }
 }
