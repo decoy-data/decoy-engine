@@ -52,7 +52,7 @@ class CodeSetConfig:
     def __post_init__(self) -> None:
         # The one choke point for the name's characters: `from_dict` and a direct construction
         # both pass here, so `describe_loaded_corpus` never sees a URL mark.
-        check_code_set_label(self.code_set)
+        check_code_set_label(self.code_set, self.corpus_source)
 
     @classmethod
     def from_dict(cls, cfg: dict[str, Any]) -> CodeSetConfig:
