@@ -114,6 +114,22 @@ POSITIONAL_FAKER_SOURCE_TYPES: Final = frozenset(
     }
 )
 
+# The source families `bucketize` and `top_code` take natively: signed ints to int64, unsigned ints
+# to uint32 (uint64 can exceed the exact-integer bound) and float64. Wider or narrower numeric
+# families, decimals and bool stay on the oracle, named by `route/source_type_not_numeric`.
+NUMERIC_BUCKET_SOURCE_TYPES: Final = frozenset(
+    {
+        pa.int8(),
+        pa.int16(),
+        pa.int32(),
+        pa.int64(),
+        pa.uint8(),
+        pa.uint16(),
+        pa.uint32(),
+        pa.float64(),
+    }
+)
+
 # C5c-ii: the DETERMINISTIC-Faker source families. bool/signed int/unsigned int only: the draw
 # keys from the source VALUE through `_canonicalize_source`, which hard-errors on float and has no
 # proven temporal sentinel path yet, so float and temporal are NOT admitted (unlike the

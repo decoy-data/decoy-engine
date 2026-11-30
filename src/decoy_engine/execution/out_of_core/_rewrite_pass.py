@@ -30,7 +30,7 @@ from decoy_engine.execution._output_projection import (
 from decoy_engine.execution._strategies._text_mask import text_mask_sub_floor_warning
 from decoy_engine.execution._transactional_sink import TransactionalSink
 from decoy_engine.execution.out_of_core import _join as _join_ooc
-from decoy_engine.execution.out_of_core import _runner, _validate_batch
+from decoy_engine.execution.out_of_core import _runner
 from decoy_engine.execution.out_of_core._batch_join import ChildFkBatchJoiner
 from decoy_engine.execution.out_of_core._emit import (
     assemble_resident,
@@ -50,6 +50,7 @@ from decoy_engine.execution.out_of_core._stream_driver_support import (  # noqa:
     iter_source_batches as _iter_source_batches,
 )
 from decoy_engine.execution.out_of_core._vault_collect import collect_batch_vault
+from decoy_engine.execution.pipeline._validation_point import open_pair_feed
 from decoy_engine.progress import get_active_channel
 from decoy_engine.relationships._graph import OrphanPolicy
 from decoy_engine.safe_output import attach_output_metadata
@@ -90,7 +91,6 @@ def _stream_table(
     hash_run: OocHashRun | None = None,
     vault_writer: Any = None,
     vault_config: Mapping[str, Any] | None = None,
-    validators: Any = None,
     cast_run: Any = None,
     run_widths: dict[str, dict[str, TextWidthState]] | None = None,
 ) -> None:
@@ -124,6 +124,8 @@ def _stream_table(
         if batch_rows is None:
             batch_rows = _join_ooc._JOIN_BATCH_ROWS
         source_schema = raw.schema
+        # The raw batch is the typed source masking reads (declared sources are staged typed).
+        paired = open_pair_feed(table_name, cast_run)
         skip_columns = fk_child_skip_columns(incoming_edges)
         # Hash columns are decided once here, before any row is read (a column never changes backend).
         hash_plan = (hash_run or OocHashRun()).prepare_table(
@@ -195,10 +197,6 @@ def _stream_table(
             )
             orphan_totals = [0] * len(joiners)
 
-            def _delivered(batches: Iterator[pa.RecordBatch]) -> Iterator[pa.RecordBatch]:
-                # The validators judge what the sink or the resident table receives, after rendering.
-                return _validate_batch.validate_delivered(validators, table_name, batches)
-
             def rewritten() -> Iterator[pa.RecordBatch]:
                 for raw_batch in _runner._iter_source_batches(
                     raw, batch_rows, fixed_schema=sink is not None
@@ -240,6 +238,8 @@ def _stream_table(
                         # the source values, not an earlier edge's rewrite.
                         out, orphans = joiner.join_batch(out, key_source=raw_batch)
                         orphan_totals[join_idx] += orphans
+                    if paired is not None:
+                        paired.add(raw_batch, out)
                     yield out
 
             def _release_joiners() -> None:
@@ -252,7 +252,7 @@ def _stream_table(
                     plan,
                     table_name,
                     raw,
-                    _delivered(_declared.maybe_render(cast_run, table_name, rewritten())),
+                    _declared.maybe_render(cast_run, table_name, rewritten()),
                     fixed_schema=fixed_schema,
                     fk_components=fk_components,
                     outgoing_edges=outgoing_edges,
@@ -266,9 +266,7 @@ def _stream_table(
                     on_stream_consumed=_release_joiners,
                 )
             else:
-                batches = list(
-                    _delivered(_declared.maybe_render(cast_run, table_name, rewritten()))
-                )
+                batches = list(_declared.maybe_render(cast_run, table_name, rewritten()))
                 table_out = (
                     assemble_resident(batches, fk_components)
                     if batches

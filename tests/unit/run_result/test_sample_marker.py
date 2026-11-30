@@ -93,3 +93,62 @@ def test_the_serialization_schema_keeps_the_document_fields(model: Any) -> None:
     assert set(ser["properties"]) == set(val["properties"])
     assert "sample" in ser["properties"]
     assert "sample" not in ser.get("required", [])
+
+
+# --- SAMPLE SE4 (AT-E1): build_run_result sets the marker -----------------------------------------
+
+
+def _marker(**over: Any) -> Any:
+    from decoy_engine.run_result import SampleMarker
+
+    return SampleMarker.model_validate({**MARKER, **over})
+
+
+def _built(**over: Any) -> Any:
+    from tests.unit.run_result.test_build import build
+
+    return build(**over)
+
+
+def test_at_e1_the_builder_sets_a_marker_that_round_trips() -> None:
+    record = _built(sample=_marker())
+    payload = record.to_payload()
+    assert payload["sample"] == MARKER
+    assert RunResult.model_validate(payload).to_payload() == payload
+    assert RunResultRead.model_validate(payload).sample is not None
+
+
+def test_at_e1_without_the_keyword_the_dump_has_no_sample_key() -> None:
+    record = _built()
+    assert record.sample is None
+    assert "sample" not in record.to_payload()
+    assert "sample" not in record.model_dump(mode="json", by_alias=True)
+    assert "sample" not in json.loads(record.model_dump_json(by_alias=True))
+    assert _built(sample=None).to_payload() == record.to_payload()
+
+
+def test_at_e1_the_unset_dump_keeps_the_frozen_corpus_keys() -> None:
+    assert set(_built().to_payload()) == set(_old())
+
+
+@pytest.mark.parametrize(
+    "over",
+    [{"scratch": "../x"}, {"scratch": "/abs/path"}, {"rows": True}],
+)
+def test_at_e1_a_malformed_marker_never_reaches_the_builder(over: Any) -> None:
+    with pytest.raises(ValidationError):
+        _marker(**over)
+
+
+def test_at_e1_the_builder_refuses_a_marker_that_is_not_one() -> None:
+    with pytest.raises(ValidationError):
+        _built(sample=dict(MARKER, rows=True))
+    with pytest.raises(ValidationError):
+        _built(sample=dict(MARKER, scratch="../x"))
+
+
+def test_at_e1_sample_marker_is_exported() -> None:
+    import decoy_engine.run_result as run_result
+
+    assert "SampleMarker" in run_result.__all__
+    assert run_result.SampleMarker is not None

@@ -97,13 +97,13 @@ __all__ = [
     "SEQUENTIAL_BUCKET_PERTURB_DATE_OUT_OF_NATIVE_RANGE",
     "SEQUENTIAL_FK_KEY_INJECTIVITY_NOT_GUARANTEED",
     "SLICE_NATIVE_ADMITTED",
+    "SOURCE_TYPE_NOT_NUMERIC",
     "SOURCE_TYPE_NOT_STRING",
     "STRATEGY_VETOED_CHUNKED",
     "TEXT_MASK_EXTENSION_UNAVAILABLE",
     "TEXT_REDACT_EXTENSION_UNAVAILABLE",
     "UNCONFIGURED_SET_MISMATCH",
     "UNCOVERED_OR_MISSING_COLUMNS",
-    "VALIDATORS_PRESENT",
     "VAULT_WRITER_REQUESTED",
     "WHEN_OUTSIDE_SUBSET",
     "WHEN_PREDICATE_NOT_NATIVE",
@@ -145,6 +145,9 @@ NO_NATIVE_KERNEL_OR_POOL = _d("no_native_kernel_or_pool", "No native kernel or p
 NON_SCALAR_NODE = _d("non_scalar_node", "Non scalar node.")
 OTHER = _d("other", "Other.")
 RAW_HEX_EXT_UNAVAILABLE = _d("raw_hex_ext_unavailable", "Raw hex extension unavailable.")
+SOURCE_TYPE_NOT_NUMERIC = _d(
+    "source_type_not_numeric", "Source type not numeric.", since=UNRELEASED
+)
 SOURCE_TYPE_NOT_STRING = _d("source_type_not_string", "Source type not string.")
 STRATEGY_VETOED_CHUNKED = _d("strategy_vetoed_chunked", "Strategy vetoed chunked.")
 UNCONFIGURED_SET_MISMATCH = _d("unconfigured_set_mismatch", "Unconfigured set mismatch.")
@@ -307,7 +310,6 @@ OVERRIDE_OUT_OF_CORE = _d("override_out_of_core", "Override out of core.")
 PROBE_RECOVERED_FULL_FRAME = _d("probe_recovered_full_frame", "Probe recovered full frame.")
 PURE_MASK_FK = _d("pure_mask_fk", "Pure mask FK.")
 RELATIONSHIP_ROUTE_DEFERRED = _d("relationship_route_deferred", "Relationship route deferred.")
-VALIDATORS_PRESENT = _d("validators_present", "Validators present.")
 VAULT_WRITER_REQUESTED = _d("vault_writer_requested", "Vault writer requested.")
 
 _d = _catalog.route("decoy_engine.execution.physical._shadow_bindings")

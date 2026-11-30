@@ -414,8 +414,8 @@ jobs:
       - name: Guard -- the harness actually executed (passed>0, none skipped/errored/failed)
         run: python scripts/dev/junit_ran.py determinism.xml
 
-  # duckdb2-gate: uv.lock pins duckdb 1.5.4 but pyproject allows >=0.10.0, so a user install can
-  # resolve 2.x. DuckDB 2 rejects conn.register() while an earlier SELECT result is unfinished,
+  # duckdb2-gate: pyproject caps duckdb below 2.0 until 2.x is validated (the Postgres snapshot
+  # loads its extension offline). This lane keeps 2.x tested ahead of lifting the cap. DuckDB 2 rejects conn.register() while an earlier SELECT result is unfinished,
   # which made the post-scan gate report check_error on every run. This lane overrides the lock
   # with duckdb 2.0.0 on Python 3.12 (2.x needs 3.11+) and runs the DuckDB-touching suites.
   duckdb2-gate:
