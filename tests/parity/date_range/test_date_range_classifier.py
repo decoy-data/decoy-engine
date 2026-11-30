@@ -20,6 +20,7 @@ from pandas.errors import OutOfBoundsDatetime
 
 from decoy_engine.errors import RowErrorsFailedError
 from decoy_engine.transforms.date_preserve import DateDomain, DateRangeError
+from decoy_engine.transforms.dates._days import _parse_text
 from tests.parity.date_range._routes import ROUTES, column, config, run_route, source_table
 from tests.parity.date_range.test_date_range_sentinel import assert_refused, refusal
 
@@ -78,6 +79,46 @@ def _engine_far(text: str, fmt: str) -> bool:
 @pytest.mark.parametrize(("fmt", "text"), FAR)
 def test_1_a_far_cell_is_out_of_range(fmt: str, text: str) -> None:
     assert _engine_far(text, fmt)
+
+
+# pandas raises pytz's DST errors (not ValueError) for a wall time that does not exist (spring
+# gap) or happens twice (autumn fold) under a named zone. Both are malformed cells.
+ZONED = "%Y-%m-%d %H:%M %Z"
+DST = [
+    (ZONED, "2024-03-10 02:30 America/New_York"),
+    (ZONED, "2024-11-03 01:30 America/New_York"),
+]
+
+
+@pytest.mark.parametrize(("fmt", "text"), DST)
+def test_1_a_dst_transition_cell_is_malformed_and_raises_nothing(fmt: str, text: str) -> None:
+    assert not _engine_far(text, fmt)
+    parsed = _parse_text(pd.Series(["2024-03-05 12:00 America/New_York", text]), fmt)
+    assert bool(parsed.isna().iloc[1])
+
+
+@pytest.mark.parametrize("route", ["full_frame", "chunked"])
+@pytest.mark.parametrize(("fmt", "text"), DST)
+def test_1_a_dst_transition_cell_is_a_format_error_not_an_exception(
+    tmp_path: Path, route: str, fmt: str, text: str
+) -> None:
+    quarantine = tmp_path / "q.jsonl"
+    table = source_table(["2024-03-05 12:00 America/New_York", text], pa.string())
+    cfg = config(
+        tmp_path,
+        table,
+        strategy="date_shift",
+        provider_config={"min_days": -30, "max_days": 30, "date_format": fmt},
+        quarantine=quarantine,
+    )
+    if route == "full_frame":
+        assert len(column(run_route(route, cfg, table))) == 1
+        assert quarantine.exists()
+        return
+    exc = refusal(route, cfg, table)
+    assert isinstance(exc, RowErrorsFailedError)
+    for out in (str(exc), repr(exc), repr(exc.__cause__), repr(exc.__context__)):
+        assert "New_York" not in out and "2024-03-10" not in out and "2024-11-03" not in out
 
 
 def test_1_a_time_only_cell_is_in_range() -> None:

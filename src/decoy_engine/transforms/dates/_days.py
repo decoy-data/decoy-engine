@@ -13,11 +13,16 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from pandas.errors import OutOfBoundsDatetime
+from pytz.exceptions import InvalidTimeError  # type: ignore[import-untyped]
 
 # The day of a far cell whose calendar date strptime cannot read. No sentinel matches it, and it is
 # outside every range, so the cell is refused.
 FAR_UNKNOWN_DAY = int(np.iinfo(np.int64).max)
 _EPOCH = datetime.date(1970, 1, 1)
+
+# What pandas raises for a cell it cannot hold, bar OutOfBoundsDatetime. pytz's DST errors
+# (a spring-gap or autumn-fold wall time under a named zone) are not ValueError subclasses.
+_MALFORMED = (ValueError, InvalidTimeError)
 
 
 def _is_typed_date(value: Any) -> bool:
@@ -90,16 +95,18 @@ def _parse_text(source: pd.Series, date_format: str | None) -> pd.Series:
     """
     try:
         return pd.to_datetime(source, format=date_format, errors="coerce")
-    except ValueError:
+    except _MALFORMED:
         cells = []
         for cell in source.to_numpy(dtype=object):
             try:
                 cells.append(
                     pd.to_datetime(pd.Series([cell]), format=date_format, errors="coerce").iloc[0]
                 )
-            except ValueError:
+            except _MALFORMED:
                 cells.append(pd.NaT)
-        return pd.Series(cells, index=source.index, dtype=object)
+        # Let pandas infer the dtype: one zone with NaT stays a zoned column the strategies read,
+        # and mixed offsets still come back as an object column.
+        return pd.Series(cells, index=source.index)
 
 
 def _calendar_parse(text: str, date_format: str) -> datetime.date | None:
@@ -118,19 +125,21 @@ def _out_of_bounds(text: str, date_format: str) -> bool:
     """Whether pandas rejects ``text`` because the date is outside its range, not because it is bad.
 
     pandas is the only judge: ``OutOfBoundsDatetime`` is the one out-of-range signal. Any other
-    ``ValueError`` is a malformed cell. A zoned cell at the ns bound raises a plain ``ValueError``
-    even under ``errors="coerce"``, and that also counts as out of range. The pandas exception is
-    never chained or logged, because its message holds the cell text.
+    failure is a malformed cell, including pytz's DST errors. A zoned cell at the ns bound raises
+    a plain ``ValueError`` even under ``errors="coerce"``, and that also counts as out of range.
+    The pandas exception is never chained or logged, because its message holds the cell text.
     """
     try:
         pd.to_datetime(text, format=date_format)
     except OutOfBoundsDatetime:
         return True
-    except ValueError:
+    except _MALFORMED:
         try:
             pd.to_datetime(pd.Series([text]), format=date_format, errors="coerce")
         except ValueError:
             return True
+        except InvalidTimeError:
+            return False
         return False
     return False
 
