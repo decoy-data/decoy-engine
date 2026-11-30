@@ -442,6 +442,18 @@ def test_a_rename_with_an_edit_does_not_carry_the_exemption(repo: Path) -> None:
     assert not _moved_lines(res)
 
 
+def test_a_declared_move_still_admits_an_edited_rename(repo: Path) -> None:
+    root = "src/decoy_engine/"
+    _seed(repo, EVAL, root, {"p/a.py": BODY}, {"p/a.py": {}})
+    _git(repo, "mv", f"{root}p/a.py", f"{root}p/b.py")
+    _write(repo, f"{root}p/b.py", BODY + "code = compile(src, 'x', 'exec')\n")
+    _git(repo, "add", "-A")
+    _put(repo, EVAL, {"p/b.py": {"moved_from": "p/a.py"}})
+    res = _run(repo)
+    assert res.returncode == 0, _out(res)
+    assert f"{EVAL}: moved p/a.py -> p/b.py (declared; git rename)" in res.stdout
+
+
 def test_a_rename_git_has_not_recorded_stays_growth(repo: Path) -> None:
     root = "src/decoy_engine/"
     _seed(repo, EVAL, root, {"p/a.py": BODY}, {"p/a.py": {}})
