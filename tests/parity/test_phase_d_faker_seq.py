@@ -40,6 +40,7 @@ from decoy_engine.execution.native._requirements import (
 )
 from decoy_engine.generation.pool import GenerationError
 from decoy_engine.relationships._graph import OrphanPolicy
+from tests._routing_overrides import override_routing
 from tests.native._chunked_faker_support import oracle_pool_for
 from tests.parity import _d2b_shapes as s
 from tests.parity._d1a_hash_data import JOB_SEED, MASK_KEY
@@ -591,14 +592,15 @@ def test_default_routing_runs_a_small_deterministic_faker_job_out_of_core(tmp_pa
 
 @pytest.mark.parametrize("deterministic", [True, False])
 @pytest.mark.parametrize(
-    "kw",
-    [{"use_byte_estimate_routing": False}, {"execution_mode": "sequential"}],
+    ("byte_estimate", "kw"),
+    [(False, {}), (None, {"execution_mode": "sequential"})],
     ids=["flag-off", "explicit-sequential"],
 )
 def test_sequential_route_reports_its_reason_and_its_faker_backend(
-    tmp_path: Path, kw: dict[str, Any], deterministic: bool
+    tmp_path: Path, byte_estimate: bool | None, kw: dict[str, Any], deterministic: bool
 ) -> None:
-    result = _run(tmp_path, deterministic, **kw)
+    with override_routing(byte_estimate=byte_estimate):
+        result = _run(tmp_path, deterministic, **kw)
     assert _visible(result) == _SEQUENTIAL
     [entry] = faker_entries(result)
     assert (entry["column"], entry["path"], entry["executed_backend"]) == (
@@ -610,6 +612,7 @@ def test_sequential_route_reports_its_reason_and_its_faker_backend(
 
 
 @pytest.mark.parametrize("threshold", [3, 4, 5], ids=["below", "at", "above"])
+@override_routing(byte_estimate=False)
 def test_f7b_flag_off_threshold_routes_a_faker_job_by_size_and_runs_it_native(
     tmp_path: Path, threshold: int
 ) -> None:
@@ -617,7 +620,7 @@ def test_f7b_flag_off_threshold_routes_a_faker_job_by_size_and_runs_it_native(
     # rows, so thresholds 3 and 4 sit at or below it (out-of-core) and 5 above it (sequential).
     # Either way the faker column runs native (B4 out-of-core, or the B-phase sequential seam),
     # never the oracle.
-    result = _run(tmp_path, use_byte_estimate_routing=False, out_of_core_threshold_rows=threshold)
+    result = _run(tmp_path, out_of_core_threshold_rows=threshold)
     if threshold <= 4:
         assert _visible(result) == _OUT_OF_CORE_LARGE
         [entry] = result.quality_metrics[_OOC_FAKER_KEY]

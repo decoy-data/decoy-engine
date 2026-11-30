@@ -29,6 +29,7 @@ from decoy_engine.execution.pipeline import _native_notice, route_summary
 from decoy_engine.plan import compile_plan
 from decoy_engine.profile import profile_source
 from tests._declared_schema import declare_rest
+from tests._routing_overrides import override_routing
 from tests.unit.execution import _auto_chunk_support as support
 from tests.unit.execution import _r3_scenarios as scenarios
 from tests.unit.execution._r3_project import project
@@ -256,6 +257,7 @@ def test_group_key_alone_reports_when_only_raw_hex_is_missing(tmp_path: Path) ->
 # AT-8
 
 
+@override_routing(byte_estimate=False)
 def test_the_code_agrees_with_the_route_summary_on_the_real_probe(tmp_path: Path) -> None:
     cfg, table = scenarios.single_table(tmp_path)
     result = run_pipeline(
@@ -265,7 +267,6 @@ def test_the_code_agrees_with_the_route_summary_on_the_real_probe(tmp_path: Path
         key_provider=scenarios.key_provider(),
         auto_chunk_threshold_rows=10,
         chunk_size_rows=8,
-        use_byte_estimate_routing=False,
         native_threads=1,
     )
     summary = route_summary(result.quality_metrics)

@@ -113,7 +113,6 @@ def run_shadow_and_oracle(
     auto_chunk_threshold_rows: int | None = None,
     chunk_size_rows: int | None = None,
     out_of_core_threshold_rows: int | None = None,
-    use_byte_estimate_routing: bool = True,
     derive_key: Any = None,
     instance_default_locale: str | None = None,
     sink: TransactionalSink | None = None,
@@ -158,8 +157,8 @@ def run_shadow_and_oracle(
     omitted `auto_chunk` would have compiled CHUNKED under the old default and
     now compiles FULL_FRAME.
 
-    `out_of_core_threshold_rows` / `use_byte_estimate_routing` (Task 4.6
-    slice 3) drive the OUT_OF_CORE disposition, forwarded only to
+    `out_of_core_threshold_rows` (Task 4.6
+    slice 3) drives the OUT_OF_CORE disposition, forwarded only to
     `capture_physical_plan_inputs` -- never to the oracle's `run_pipeline`
     call, which always passes `execution_mode="full_frame"` and so returns
     before OOC selection runs regardless of these knobs (the oracle stays
@@ -212,7 +211,6 @@ def run_shadow_and_oracle(
         auto_chunk=auto_chunk,
         chunk_size_rows=resolved_chunk_size,
         auto_chunk_threshold_rows=resolved_threshold,
-        use_byte_estimate_routing=use_byte_estimate_routing,
         sink=sink,
         source_loader=source_loader,
         vault_writer=vault_writer,

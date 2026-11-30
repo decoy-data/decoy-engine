@@ -51,6 +51,7 @@ from decoy_engine.generation.pool import PoolSampler as _PoolSampler
 from decoy_engine.keyprovider import SecretKeyProvider
 from decoy_engine.profile import ColumnProfile, Profile, TableProfile
 from decoy_engine.providers_v2 import get_default_registry
+from tests._routing_overrides import override_routing
 
 _COMPANION_PRESENT = importlib.util.find_spec("decoy_engine_native") is not None
 _NEEDS_COMPANION = pytest.mark.skipif(
@@ -742,6 +743,7 @@ def _config_on_disk(source: pa.Table, *columns: dict, seed: int = 20260830) -> d
     return PipelineConfig.model_validate(raw).model_dump()
 
 
+@override_routing(byte_estimate=False, probe=False)
 def _run_oracle(config: dict, source: pa.Table, key_provider: SecretKeyProvider) -> pa.Table:
     result = run_pipeline(
         config,
@@ -750,8 +752,6 @@ def _run_oracle(config: dict, source: pa.Table, key_provider: SecretKeyProvider)
         execution_mode="full_frame",
         auto_chunk=False,
         key_provider=key_provider,
-        use_byte_estimate_routing=False,
-        use_probe_routing=False,
     )
     return result.outputs["t"]
 

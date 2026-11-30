@@ -179,7 +179,6 @@ def _run_both(
         engine_version=ENGINE_VERSION,
         key_provider=_key_provider(),
         unified_slice_enabled=False,
-        use_byte_estimate_routing=use_byte_estimate_routing,
     )
     on = run_pipeline(
         config,
@@ -187,7 +186,6 @@ def _run_both(
         engine_version=ENGINE_VERSION,
         key_provider=_key_provider(),
         unified_slice_enabled=True,
-        use_byte_estimate_routing=use_byte_estimate_routing,
     )
     return off, on
 

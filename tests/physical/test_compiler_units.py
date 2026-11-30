@@ -26,6 +26,7 @@ from decoy_engine.execution.physical._compiler import (
     select_driver,
 )
 from tests._declared_schema import declare_rest
+from tests._routing_overrides import override_routing
 
 
 def _write(tmp_path: Path, table: pa.Table, name: str) -> Path:
@@ -613,6 +614,7 @@ def test_out_of_core_not_ready_reason_reports_incompatible_code_when_eligible(
     assert out_of_core_not_ready_reason(inputs) == (facts.reject_code or "out_of_core_incompatible")
 
 
+@override_routing(byte_estimate=False)
 def test_out_of_core_not_ready_reason_validators_disqualify_before_compat_check(
     tmp_path: Path,
 ) -> None:
@@ -624,7 +626,7 @@ def test_out_of_core_not_ready_reason_validators_disqualify_before_compat_check(
     """
     from dataclasses import replace
 
-    inputs = _fk_inputs(tmp_path, use_byte_estimate_routing=False)
+    inputs = _fk_inputs(tmp_path)
     # Sanity: the same job without validators is sequential-eligible (the D4
     # corpus's test_sequential_small_fk_byte_estimate_off routes it
     # `sequential`), so the reason below is attributable to `sink_resident`, not the job shape.
@@ -635,6 +637,7 @@ def test_out_of_core_not_ready_reason_validators_disqualify_before_compat_check(
     assert out_of_core_not_ready_reason(inputs) == "validators_need_transactional_sink"
 
 
+@override_routing(byte_estimate=False)
 def test_out_of_core_not_ready_reason_fidelity_report_disqualifies(tmp_path: Path) -> None:
     """Kills mutants that drop `fidelity_report` from the forwarded
     `_sequential_eligible` call (`out_of_core_not_ready_reason` mutating it
@@ -642,30 +645,32 @@ def test_out_of_core_not_ready_reason_fidelity_report_disqualifies(tmp_path: Pat
     a fidelity-report job)."""
     from dataclasses import replace
 
-    inputs = _fk_inputs(tmp_path, use_byte_estimate_routing=False)
+    inputs = _fk_inputs(tmp_path)
     assert out_of_core_not_ready_reason(inputs) != "fidelity_report_requested"
     inputs = replace(inputs, fidelity_report=True)
     assert out_of_core_not_ready_reason(inputs) == "fidelity_report_requested"
 
 
+@override_routing(byte_estimate=False)
 def test_out_of_core_not_ready_reason_vault_writer_disqualifies(tmp_path: Path) -> None:
     """Kills mutants that force `vault_writer_sentinel`/`vault_writer` to
     `None` regardless of `inputs.vault_writer_present`."""
     from dataclasses import replace
 
-    inputs = _fk_inputs(tmp_path, use_byte_estimate_routing=False)
+    inputs = _fk_inputs(tmp_path)
     assert out_of_core_not_ready_reason(inputs) != "vault_writer_requested"
     inputs = replace(inputs, vault_writer_present=True)
     assert out_of_core_not_ready_reason(inputs) == "vault_writer_requested"
 
 
+@override_routing(byte_estimate=False)
 def test_out_of_core_not_ready_reason_generate_plus_mask_disqualifies(tmp_path: Path) -> None:
     """Kills mutants that drop `has_generate_table` from the forwarded call.
     `has_generate_table` is a property derived from `table_kinds`, so a
     generate-kind table is added to an otherwise-unchanged FK snapshot."""
     from dataclasses import replace
 
-    inputs = _fk_inputs(tmp_path, use_byte_estimate_routing=False)
+    inputs = _fk_inputs(tmp_path)
     assert out_of_core_not_ready_reason(inputs) != "generate_plus_mask"
     mutated_kinds = dict(inputs.table_kinds)
     mutated_kinds["extra_generated"] = "generate"
@@ -674,6 +679,7 @@ def test_out_of_core_not_ready_reason_generate_plus_mask_disqualifies(tmp_path: 
     assert out_of_core_not_ready_reason(inputs) == "generate_plus_mask"
 
 
+@override_routing(byte_estimate=False)
 def test_out_of_core_not_ready_reason_non_pandas_substrate_disqualifies(tmp_path: Path) -> None:
     """Kills mutants that drop `resolved_substrate` from the forwarded call
     (the compiler's own `resolved_substrate=inputs.resolved_substrate`
@@ -683,16 +689,15 @@ def test_out_of_core_not_ready_reason_non_pandas_substrate_disqualifies(tmp_path
     a synthetic non-pandas value."""
     from dataclasses import replace
 
-    inputs = _fk_inputs(tmp_path, use_byte_estimate_routing=False)
+    inputs = _fk_inputs(tmp_path)
     assert out_of_core_not_ready_reason(inputs) != "non_pandas_substrate_requested"
     inputs = replace(inputs, resolved_substrate="future_substrate")
     assert out_of_core_not_ready_reason(inputs) == "non_pandas_substrate_requested"
 
 
+@override_routing(byte_estimate=False)
 def test_out_of_core_not_ready_reason_reports_below_threshold(tmp_path: Path) -> None:
-    inputs = _fk_inputs(
-        tmp_path, use_byte_estimate_routing=False, out_of_core_threshold_rows=1_000_000
-    )
+    inputs = _fk_inputs(tmp_path, out_of_core_threshold_rows=1_000_000)
     facts = inputs.out_of_core_facts
     assert facts.compatible is True
     assert facts.largest_table_rows is not None
@@ -724,8 +729,9 @@ def test_select_driver_full_frame_records_attempted_chunked(
     assert DriverId.SEQUENTIAL not in by_driver
 
 
+@override_routing(byte_estimate=False)
 def test_select_driver_sequential_records_out_of_core_alternative(tmp_path: Path) -> None:
-    inputs = _fk_inputs(tmp_path, use_byte_estimate_routing=False)
+    inputs = _fk_inputs(tmp_path)
     selection = select_driver(inputs)
     assert selection.driver == DriverId.SEQUENTIAL
     assert len(selection.rejected_alternatives) == 1
