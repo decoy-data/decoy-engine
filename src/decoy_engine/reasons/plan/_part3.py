@@ -205,7 +205,7 @@ GENERATE_FAKER_TYPE_IS_DOMAIN_PROVIDER = _d(
 GENERATE_PROVIDER_FIELD_DUPLICATE = _d(
     "generate_provider_field_duplicate",
     "Generate columns take the same composite field twice in one group.",
-    since=UNRELEASED,
+    since="1.36.0",
 )
 GENERATE_PROVIDER_FIELD_REQUIRED = _d(
     "generate_provider_field_required",
@@ -220,12 +220,12 @@ GENERATE_PROVIDER_FIELD_UNEXPECTED = _d(
 GENERATE_PROVIDER_FIELD_UNKNOWN = _d(
     "generate_provider_field_unknown",
     "Generate column names a field the composite provider does not have.",
-    since=UNRELEASED,
+    since="1.36.0",
 )
 GENERATE_PROVIDER_GROUP_MISMATCH = _d(
     "generate_provider_group_mismatch",
     "Generate columns in one composite group disagree on locale or determinism.",
-    since=UNRELEASED,
+    since="1.36.0",
 )
 GENERATE_PROVIDER_LOCALE_UNSUPPORTED = _d(
     "generate_provider_locale_unsupported",
