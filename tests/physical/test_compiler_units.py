@@ -120,18 +120,21 @@ def test_plan_hash_stable_for_identical_inputs(tmp_path: Path) -> None:
     assert inputs_a.plan_hash() == inputs_b.plan_hash()
 
 
-def test_plan_hash_ignores_the_validator_count_and_keeps_the_resident_fit(
+def test_plan_hash_keeps_the_resident_fit_and_the_sink_residency(
     tmp_path: Path,
 ) -> None:
-    """EXPECT-OFF-ROUTE S2: validators do not change the plan hash's route inputs, and the
-    resident-fit verdict that replaced them in S2's scope still does."""
+    """EXPECT-OFF-ROUTE: the resident-fit verdict and the reason a validator job keeps resident
+    for its sink are route inputs, so each changes the plan hash."""
     import dataclasses
 
+    from decoy_engine import reasons
     from decoy_engine.execution.pipeline import ResidentFit
 
     inputs = _flat_inputs(tmp_path)
-    counted = dataclasses.replace(inputs, validators=({"name": "luhn"}, {"name": "npi"}))
-    assert counted.plan_hash() == inputs.plan_hash()
+    callable_sink = dataclasses.replace(
+        inputs, sink_resident=reasons.route.VALIDATORS_NEED_TRANSACTIONAL_SINK
+    )
+    assert callable_sink.plan_hash() != inputs.plan_hash()
     fit = ResidentFit("FIT", "code", 1, 1, 1, 1, 1)
     refused = ResidentFit("INSUFFICIENT", "code", 1, 1, 1, 1, 1)
     assert (
@@ -613,9 +616,9 @@ def test_out_of_core_not_ready_reason_reports_incompatible_code_when_eligible(
 def test_out_of_core_not_ready_reason_validators_disqualify_before_compat_check(
     tmp_path: Path,
 ) -> None:
-    """H2's exact counterexample: a validators-bearing FK job is disqualified
-    at the FIRST conjunction operand (`_sequential_eligible` ->
-    `validators_present`), so the reason must name THAT disqualifier, never
+    """H2's exact counterexample: a validator job that cannot stream (a plain callable sink)
+    is disqualified at the FIRST conjunction operand (`_sequential_eligible` ->
+    `validators_need_transactional_sink`), so the reason must name THAT disqualifier, never
     fall through to `compatible`/size/threshold (which the pre-fix compiler
     never even checked eligibility before consulting).
     """
@@ -624,11 +627,12 @@ def test_out_of_core_not_ready_reason_validators_disqualify_before_compat_check(
     inputs = _fk_inputs(tmp_path, use_byte_estimate_routing=False)
     # Sanity: the same job without validators is sequential-eligible (the D4
     # corpus's test_sequential_small_fk_byte_estimate_off routes it
-    # `sequential`), so `validators_present` below is attributable to the
-    # `validators` field, not the job shape.
-    assert out_of_core_not_ready_reason(inputs) != "validators_present"
-    inputs = replace(inputs, validators=({"name": "fk_intact"},))
-    assert out_of_core_not_ready_reason(inputs) == "validators_present"
+    # `sequential`), so the reason below is attributable to `sink_resident`, not the job shape.
+    from decoy_engine import reasons
+
+    assert out_of_core_not_ready_reason(inputs) != "validators_need_transactional_sink"
+    inputs = replace(inputs, sink_resident=reasons.route.VALIDATORS_NEED_TRANSACTIONAL_SINK)
+    assert out_of_core_not_ready_reason(inputs) == "validators_need_transactional_sink"
 
 
 def test_out_of_core_not_ready_reason_fidelity_report_disqualifies(tmp_path: Path) -> None:

@@ -419,7 +419,6 @@ def _route(shape: s.Shape, **kw: Any) -> tuple[str, str]:
         SimpleNamespace(relationships=(object(),), tables=()),
         has_generate_table=False,
         has_mask_table=True,
-        validators=[],
         fidelity_report=False,
         vault_writer=None,
         execution_mode=kw.pop("execution_mode", "auto"),

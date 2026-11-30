@@ -211,9 +211,21 @@ def _index_layout_ok(obj: dict[str, Any], *, num_fields: int) -> bool:
     return column_indexes == [_COLUMN_INDEX_SHAPE]
 
 
-def metadata_shape_admits(schema: pa.Schema, *, column: str, ordinal: int) -> bool:
-    """True iff ``schema`` matches the closed metadata-shape allowlist for the Faker target
-    ``column`` at position ``ordinal`` (section 10). Two shapes admit; everything else declines.
+def metadata_shape_admits(
+    schema: pa.Schema,
+    *,
+    column: str,
+    ordinal: int,
+    target_types: frozenset[pa.DataType] = DETERMINISTIC_FAKER_SOURCE_TYPES,
+    companion_types: frozenset[pa.DataType] | None = None,
+) -> bool:
+    """True iff ``schema`` matches the closed metadata-shape allowlist for the target
+    ``column`` at position ``ordinal`` (section 10). ``target_types`` is the physical family the
+    target must belong to: the Faker set by default, the numeric bucket set for bucketize and
+    top_code. ``companion_types``, when given, is an allowlist for every OTHER field's Arrow
+    type: any field outside it declines in both shapes, so a built-in extension type (json,
+    uuid) cannot pass as an ordinary companion. None keeps the Faker behaviour. Two shapes
+    admit; everything else declines.
 
     Shape 1 -- metadata absent: schema metadata empty, every field's metadata empty, no field
     an Arrow extension type. The target is a plain bool/int/uint field.
@@ -237,11 +249,15 @@ def metadata_shape_admits(schema: pa.Schema, *, column: str, ordinal: int) -> bo
         return False
     if any(_field_has_metadata(f) for f in schema):
         return False
+    if companion_types is not None and any(
+        f.type not in companion_types for i, f in enumerate(schema) if i != ordinal
+    ):
+        return False
 
     schema_meta = schema.metadata
     if schema_meta is None or len(schema_meta) == 0:
         # Shape 1: the target must be a plain admitted physical type.
-        return schema.field(ordinal).type in DETERMINISTIC_FAKER_SOURCE_TYPES
+        return schema.field(ordinal).type in target_types
 
     # Shape 2: exactly the b"pandas" key, nothing else.
     if set(schema_meta) != {b"pandas"}:
@@ -259,7 +275,7 @@ def metadata_shape_admits(schema: pa.Schema, *, column: str, ordinal: int) -> bo
             return False
     # The target itself must be an admitted physical family (the table also lists float/string
     # for companions, so the per-entry check above does not by itself bound the target).
-    return schema.field(ordinal).type in DETERMINISTIC_FAKER_SOURCE_TYPES
+    return schema.field(ordinal).type in target_types
 
 
 def deterministic_faker_decline(

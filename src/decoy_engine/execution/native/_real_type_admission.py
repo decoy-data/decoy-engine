@@ -42,8 +42,13 @@ from typing import Any, Final
 
 import pyarrow as pa
 
-from decoy_engine.execution._operator_registry import OPERATORS
+from decoy_engine._pandas_meta import PLAIN_PAIRS
+from decoy_engine.execution._operator_registry import NUMERIC_BUCKET_SOURCE_TYPES, OPERATORS
 from decoy_engine.execution.native._chunked_group_key_gate import group_by_columns
+from decoy_engine.execution.native._faker_deterministic_admission import (
+    C5cIiAdmissionContext,
+    metadata_shape_admits,
+)
 from decoy_engine.execution.native._operator_config_rejections import (
     fpe_checksum_config_rejection,
     group_key_sibling_type_admitted,
@@ -69,6 +74,11 @@ C1_PROVIDER_ALLOWLIST: Final[frozenset[str]] = OPERATORS["faker"].provider_allow
 # `string_source_type_rejection`). Route-specific, so not an operator-registry field: the
 # chunked route keeps its own source-type gates with coded reasons (the unified domain for
 # these four happens to be `{string}` too, but the two routes are gated separately).
+# The Arrow types a numeric column's companions may have: the pandas type table's keys, the one
+# allowlist the metadata shape check already uses. Anything else (json, uuid, any other built-in
+# or registered extension type) declines instead of being listed on a deny list.
+_NUMERIC_COMPANION_TYPES: Final[frozenset[pa.DataType]] = frozenset(PLAIN_PAIRS)
+
 _STRING_SOURCE_STRATEGIES: Final = frozenset(
     {"categorical", "bucket_perturb", "date_shift", "text_redact", "fpe", "text_mask"}
 )
@@ -203,6 +213,67 @@ def group_key_sibling_type_rejection(column: str, group_by: str, schema: pa.Sche
     if group_key_sibling_type_admitted(typ):
         return None
     return f"group_key_sibling_type_not_native:{column}:{group_by}:{typ}"
+
+
+def numeric_source_decline(
+    strategy: str,
+    column: str,
+    *,
+    table: str,
+    schema: pa.Schema,
+    admission: C5cIiAdmissionContext | None,
+) -> CodedDecline | None:
+    """The coded decline for a bucketize or top_code column that the native numeric operator
+    cannot take, or None to admit it. Three gates, in order: the real physical type is in the
+    numeric domain; the stream carries a guaranteed schema (`admission`, the chunk producer
+    guarantee, or the resident table schema on the unified route); and that schema's pandas
+    metadata is the closed identity shape, so the oracle's conversion keeps the value as it is.
+    A masked integer or an extension float has a numeric Arrow type but fails the third gate. The
+    detail names the strategy, column and type only, never a cell or a config value."""
+    index = schema.get_field_index(column)
+    typ = schema.field(index).type if index >= 0 else None
+    guaranteed = None if admission is None else admission.source_schema
+    # The metadata gate speaks first when a guarantee exists, so a nullable Float32 (Arrow
+    # float32) reports its non-identity pandas dtype, not a plain type decline. It checks the
+    # shape only (`target_types` is the guaranteed column's own type); the domain check follows.
+    if guaranteed is not None and (
+        guaranteed.names.count(column) != 1
+        or not metadata_shape_admits(
+            guaranteed,
+            column=column,
+            ordinal=guaranteed.names.index(column),
+            target_types=frozenset({guaranteed.field(column).type}),
+            companion_types=_NUMERIC_COMPANION_TYPES,
+        )
+    ):
+        return coded(
+            f"pandas_metadata_not_identity:{column}",
+            RouteDeclineCode.FALLBACK_POLICY_NOT_NATIVE,
+            table,
+            column,
+        )
+    if typ not in NUMERIC_BUCKET_SOURCE_TYPES:
+        return coded(
+            f"{strategy}_source_type_not_numeric:{column}:{typ}",
+            RouteDeclineCode.SOURCE_TYPE_NOT_NUMERIC,
+            table,
+            column,
+        )
+    if guaranteed is None:
+        return coded(
+            f"chunk_schema_not_guaranteed:{column}",
+            RouteDeclineCode.FALLBACK_POLICY_NOT_NATIVE,
+            table,
+            column,
+        )
+    if guaranteed.field(column).type != typ:
+        return coded(
+            f"pandas_metadata_not_identity:{column}",
+            RouteDeclineCode.FALLBACK_POLICY_NOT_NATIVE,
+            table,
+            column,
+        )
+    return None
 
 
 def real_type_decline(

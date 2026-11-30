@@ -9,8 +9,12 @@ Three named entry points feed it, over one core, so a caller never passes a mode
 
 * ``observe`` takes one complete resident table.
 * ``observe_published`` takes the next batch of a table that is being written.
-* ``observe_pair`` takes a batch together with its source batch, for a route that already holds
-  the raw rows (the out-of-core join).
+* ``observe_pair`` takes a batch together with its source batch, for a route that masks a table
+  batch by batch and holds both halves.
+
+The session never reads a source itself: a check that compares output to input gets its source
+rows from the caller (``observe``'s ``source``, ``observe_pair``, or the ``sources`` given at
+open). A compared table that arrives without them fails closed.
 
 Established methodology: Apache Beam combine functions (an accumulator fed one element group at
 a time, one output at the end) and Great Expectations results (an exact `unexpected_count`
@@ -102,6 +106,14 @@ def run_resident_validation(
     return session.finish()
 
 
+def _pairing_mismatch(table: str | None = None) -> ValidatorStateError:
+    where = "a table" if table is None else f"table {table!r}"
+    return ValidatorStateError(
+        code=reasons.runtime.VALIDATOR_SOURCE_PAIRING_MISMATCH,
+        message=f"the source rows for {where} do not match the published rows.",
+    )
+
+
 class ValidationSession:
     """One run's validators. Open it, feed it spans, finish it once.
 
@@ -125,9 +137,9 @@ class ValidationSession:
         sources: dict[str, pa.Table] | None = None,
         key_state_budget_bytes: int | None = None,
     ) -> None:
-        self._sources = sources
+        self._held: dict[str, Any] = dict(sources or {})
         cap = finding_index_cap(config)
-        budget = KeyStateBudget(key_state_budget_bytes)
+        budget = self._budget = KeyStateBudget(key_state_budget_bytes)
         entries: list[Any] = config.get("validators") or []
         self._names: list[str] = []
         self._folds: list[Fold] = []
@@ -138,6 +150,9 @@ class ValidationSession:
             self._names.append(name)
             self._folds.append(fold)
         self._rows: dict[str, int] = {}
+        self._pair_rows: dict[str, int] = {}
+        self._paired_fed: set[str] = set()
+        self._fold_paired = [fold.paired_tables() for fold in self._folds]
         self._complete: set[str] = set()
         # Plan section 3a: completion is not judgement. A fed table is judged by a caller that
         # records this session's verdict, or else by `close`; an external verdict and a deferral
@@ -189,11 +204,40 @@ class ValidationSession:
         offset = self._rows.get(table, 0)
         self._feed(table, batch, self._source_rows(table, None, offset, batch))
 
+    def begin_pair(self, table: str) -> None:
+        """A route will feed ``table``'s compared checks through ``observe_pair``; no other feed
+        reaches them from now on, so none can feed them without the source rows."""
+        self._paired_fed.add(table)
+
     def observe_pair(
         self, table: str, source: pa.RecordBatch | pa.Table, output: pa.RecordBatch | pa.Table
     ) -> None:
-        """Feed a published batch with the raw batch it came from."""
-        self._feed(table, output, source)
+        """Feed a published batch with the raw batch it came from, to the checks that compare them.
+
+        A route that already holds the raw rows (the out-of-core join) feeds the paired checks
+        here, so every other feed of this table leaves those checks alone and no row is
+        compared twice.
+        """
+        if self._report is not None:
+            raise ValueError("the validation session is finished; open a new one")
+        self._paired_fed.add(table)
+        started = time.perf_counter()
+        span = RowSpan(self._pair_rows.get(table, 0), output, source)
+        for fold, paired in zip(self._folds, self._fold_paired, strict=True):
+            if table in paired:
+                fold.add(table, span)
+        self._pair_rows[table] = span.offset + output.num_rows
+        self._elapsed += time.perf_counter() - started
+
+    def observe_written(self, table: str, data: pa.Table) -> None:
+        """A sink took one whole table: feed it, then it is complete."""
+        self.observe(table, data)
+
+    def observe_written_end(self, table: str, schema: pa.Schema) -> None:
+        """A sink took a table's last batch. A table with no batch is an empty published table."""
+        if table not in self._rows:
+            self._feed(table, schema.empty_table(), self._source_rows(table, None, 0, None))
+        self._complete_table(table)
 
     def observe_unobserved(
         self, outputs: Mapping[str, pa.Table], sources: Mapping[str, pa.Table]
@@ -207,38 +251,6 @@ class ValidationSession:
                 fed = True
         return fed
 
-    def observe_source_batches(
-        self,
-        table: str,
-        output: pa.Table,
-        source_batches: Iterable[pa.RecordBatch],
-        source_schema: pa.Schema,
-    ) -> None:
-        """Feed one complete resident table against its source read batch by batch.
-
-        The source is never held whole: each batch is paired with the output rows at the same
-        positions, then the table is marked complete.
-        """
-        if table in self._complete:
-            return
-        offset = 0
-        for batch in source_batches:
-            if offset + batch.num_rows > output.num_rows:
-                break
-            self._feed(table, output.slice(offset, batch.num_rows), batch)
-            offset += batch.num_rows
-        else:
-            if offset == output.num_rows:
-                if offset == 0:
-                    self._feed(table, output, source_schema.empty_table())
-                self._explicit_source_rows[table] = offset
-                self._complete_table(table)
-                return
-        raise ValidatorStateError(
-            code=reasons.runtime.VALIDATOR_SOURCE_PAIRING_MISMATCH,
-            message=f"the source rows for table {table!r} do not match the published rows.",
-        )
-
     def unobserved_tables(self, tables: Iterable[str]) -> list[str]:
         """The names in ``tables`` no observer has completed."""
         return [table for table in tables if table not in self._complete]
@@ -246,6 +258,18 @@ class ValidationSession:
     def paired_tables(self) -> frozenset[str]:
         """The tables a check reads a source for, so a caller loads only those sources."""
         return frozenset().union(*(fold.paired_tables() for fold in self._folds))
+
+    def retained_bytes(self) -> int:
+        """Bytes the checks hold between batches: the kept row positions plus the keyed state.
+
+        A streamed run keeps at most ``FINDING_INDEX_CAP`` positions per finding and a key state
+        bounded by the validation budget, whatever the table size."""
+        held = sum(getattr(fold, "retained_bytes", lambda: 0)() for fold in self._folds)
+        return int(held) + self._budget.used
+
+    def paired_fed_tables(self) -> frozenset[str]:
+        """The tables whose paired checks ``observe_pair`` already fed."""
+        return frozenset(self._paired_fed)
 
     def reads_every_source(self) -> bool:
         """True when a whole-table function is open: it may read the source of any table."""
@@ -285,8 +309,11 @@ class ValidationSession:
         """Fed tables no judge has acted on yet."""
         return sorted(t for t in self._rows if t not in self._judged and t not in self._external)
 
-    def close(self) -> ValidationReport:
+    def close(self, published: Iterable[str] = ()) -> ValidationReport:
         """Finish, then judge every fed table no caller judged, whoever fed it.
+
+        ``published`` names the tables a sink holds staged for commit; one the session never
+        saw reached the sink around the write proxy and is refused like any unobserved table.
 
         Raises:
             ValidatorStateError: A table was completed or deferred but never fed or judged
@@ -295,7 +322,9 @@ class ValidationSession:
         """
         self._close_attempted = True
         report = self.finish()
-        unseen = sorted((self._complete | self._deferred) - self._rows.keys() - self._external)
+        unseen = sorted(
+            (self._complete | self._deferred | set(published)) - self._rows.keys() - self._external
+        )
         if unseen:
             raise ValidatorStateError(
                 code=reasons.runtime.VALIDATOR_TABLE_NOT_OBSERVED,
@@ -324,14 +353,15 @@ class ValidationSession:
         table: str,
         explicit: pa.Table | None,
         offset: int,
-        output: pa.RecordBatch | pa.Table,
+        output: pa.RecordBatch | pa.Table | None,
     ) -> pa.RecordBatch | pa.Table | None:
         if explicit is not None:
             return explicit
-        held = (self._sources or {}).get(table)
-        if not isinstance(held, pa.Table):
-            return None
-        return held.slice(offset, output.num_rows)
+        held = self._held.get(table)
+        count = 0 if output is None else output.num_rows
+        if isinstance(held, pa.Table):
+            return held.slice(offset, count)
+        return None
 
     def _feed(
         self,
@@ -343,7 +373,9 @@ class ValidationSession:
             raise ValueError("the validation session is finished; open a new one")
         started = time.perf_counter()
         span = RowSpan(self._rows.get(table, 0), output, source)
-        for fold in self._folds:
+        for fold, paired in zip(self._folds, self._fold_paired, strict=True):
+            if table in paired and table in self._paired_fed:
+                continue  # `observe_pair` feeds these
             fold.add(table, span)
         self._rows[table] = span.offset + output.num_rows
         self._elapsed += time.perf_counter() - started
@@ -352,6 +384,11 @@ class ValidationSession:
         if table in self._complete:
             return
         self._complete.add(table)
+        held = self._held.get(table)
+        if isinstance(held, pa.Table) and table in self._rows:
+            # The rows are compared; keep the count for the pairing check, not the table.
+            self._explicit_source_rows.setdefault(table, held.num_rows)
+            del self._held[table]
         started = time.perf_counter()
         for fold in self._folds:
             fold.table_complete(table)
@@ -372,26 +409,18 @@ class ValidationSession:
 
     def _check_pairing(self) -> None:
         """A paired check needs as many source rows as published rows, table by table."""
-        held: dict[str, int] = {
-            **{
-                name: tbl.num_rows
-                for name, tbl in (self._sources or {}).items()
-                if isinstance(tbl, pa.Table)
-            },
-            **self._explicit_source_rows,
-        }
-        for fold in self._folds:
-            for table in fold.paired_tables():
-                source_rows = held.get(table)
-                if table in self._rows and source_rows is not None:
-                    if source_rows != self._rows[table]:
-                        raise ValidatorStateError(
-                            code=reasons.runtime.VALIDATOR_SOURCE_PAIRING_MISMATCH,
-                            message=(
-                                f"the source rows for table {table!r} do not match the "
-                                "published rows."
-                            ),
-                        )
+        for table in self.paired_tables():
+            published = self._rows.get(table)
+            if published is None:
+                continue
+            held = self._held.get(table)
+            source_rows = self._explicit_source_rows.get(table)
+            if source_rows is None and isinstance(held, pa.Table):
+                source_rows = held.num_rows
+            if source_rows is not None and source_rows != published:
+                raise _pairing_mismatch(table)
+            if table in self._paired_fed and self._pair_rows.get(table, 0) != published:
+                raise _pairing_mismatch(table)
 
 
 # The config keys that decide what a run's checks judge: the entries, the table list a default

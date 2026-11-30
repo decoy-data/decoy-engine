@@ -343,6 +343,22 @@ def _sub_sequence(inner: Any) -> Any:
     return next_batch
 
 
+def _sub_sequence_array(inner: Any) -> Any:
+    def next_array(self: Any, offset: int, size: int) -> pa.Array:
+        inner(self, offset, size)
+        return pa.array(_sub_sequence(lambda *a: None)(self, offset, size))
+
+    return next_array
+
+
+def _both(*installs: Callable[..., None]) -> Callable[..., None]:
+    def install(mp: pytest.MonkeyPatch) -> None:
+        for one in installs:
+            one(mp)
+
+    return install
+
+
 def _sub_reference_sequential(inner: Any) -> Any:
     def next_batch(self: Any, offset: int, size: int) -> list[Any]:
         inner(self, offset, size)
@@ -480,7 +496,10 @@ def mutants_for(row_id: str, unmarked_windowed: Callable[..., list[Any]]) -> tup
         "sequence": (
             Mutant(
                 "recomputed-sequence",
-                _outer(cs.SequenceStream, "next_batch", _sub_sequence),
+                _both(
+                    _outer(cs.SequenceStream, "next_batch", _sub_sequence),
+                    _outer(cs.SequenceStream, "next_array", _sub_sequence_array),
+                ),
                 "sequence output is not what the column holds",
             ),
         ),

@@ -37,9 +37,13 @@ import pyarrow.compute as pc
 
 from decoy_engine.generation import _faker_pool
 from decoy_engine.generation import stream as gen_stream
-from decoy_engine.generation._numeric_typing import sequence_affixes
+from decoy_engine.generation._numeric_typing import _fits, sequence_affixes
 from decoy_engine.generation.kinds import ConstantStream, ParametricStream
-from decoy_engine.generation.pool import DEFAULT_POOL_SIZE, faker_pool_resident_bytes
+from decoy_engine.generation.pool import (
+    DEFAULT_POOL_SIZE,
+    faker_pool_resident_bytes,
+    int_from_index,
+)
 from decoy_engine.generation.relational import check_reference_pool
 from decoy_engine.generators.derivation import (
     TABLE_KEY,
@@ -129,12 +133,48 @@ class KeyPool:
 
 
 class SequenceStream:
-    def __init__(self, col: dict[str, Any], *, numeric: bool = False) -> None:
+    """`start + step * i` per global row, as ints (`numeric`) or as padded, affixed text.
+
+    With `rows` given (the streamed route) and every planned value inside int64, the stream can
+    also hand a batch over as an Arrow array. Without `rows` it cannot bound the values, so it
+    keeps the list path.
+    """
+
+    def __init__(
+        self, col: dict[str, Any], *, numeric: bool = False, rows: int | None = None
+    ) -> None:
         self._start = int(col.get("start", 1))
         self._step = int(col.get("step", 1))
         self._prefix, self._suffix = sequence_affixes(col)
         self._pad = int(col.get("pad_length", 0))
         self._numeric = numeric
+        self._rows = rows
+        self._vector = rows is not None and _fits(
+            self._start, self._start + max(rows - 1, 0) * self._step
+        )
+
+    @property
+    def supports_array(self) -> bool:
+        return self._vector
+
+    def next_array(self, offset: int, size: int) -> pa.Array:
+        # numpy wraps silently, so a read past the planned rows takes the exact Python loop.
+        if self._rows is None or offset + size > self._rows:
+            return pa.array(self.next_batch(offset, size), type=self._type())
+        values = int_from_index(
+            np.arange(offset, offset + size, dtype=np.int64), lo=self._start, step=self._step
+        )
+        if self._numeric:
+            return values
+        body = pc.cast(values, pa.string())
+        if self._pad > 0:
+            body = _zfill(body, self._pad)
+        return pc.binary_join_element_wise(  # type: ignore[attr-defined, no-any-return, no-untyped-call, unused-ignore]
+            pa.scalar(self._prefix), body, pa.scalar(self._suffix), ""
+        )
+
+    def _type(self) -> pa.DataType:
+        return pa.int64() if self._numeric else pa.string()
 
     def next_batch(self, offset: int, size: int) -> list[Any]:
         if self._numeric:
@@ -145,6 +185,16 @@ class SequenceStream:
             body = str(value).zfill(self._pad) if self._pad > 0 else str(value)
             out.append(f"{self._prefix}{body}{self._suffix}")
         return out
+
+
+def _zfill(text: pa.Array, width: int) -> pa.Array:
+    """`str.zfill(width)` over int64 text: a leading sign stays in front of the zeros."""
+    negative = pc.starts_with(text, "-")  # type: ignore[attr-defined, unused-ignore]
+    digits = pc.if_else(negative, pc.utf8_slice_codeunits(text, 1), text)  # type: ignore[attr-defined, unused-ignore]
+    padded = pc.utf8_lpad(digits, width=width, padding="0")  # type: ignore[attr-defined, unused-ignore]
+    short = pc.utf8_lpad(digits, width=max(width - 1, 0), padding="0")  # type: ignore[attr-defined, unused-ignore]
+    signed = pc.binary_join_element_wise(pa.scalar("-"), short, "")  # type: ignore[attr-defined, unused-ignore]
+    return pc.if_else(negative, signed, padded)  # type: ignore[no-any-return, attr-defined, unused-ignore]
 
 
 class CategoricalStream:
@@ -253,6 +303,10 @@ class NullMaskedStream:
 
     @property
     def supports_array(self) -> bool:
+        # A masked string constant stays on the list path at any width: a large batch of
+        # repeated bytes can pass the 2 GiB string offset limit before the mask runs.
+        if getattr(self._inner, "repeats_string", False):
+            return False
         return supports_array(self._inner)
 
     def next_array(self, offset: int, size: int) -> pa.Array:
@@ -317,7 +371,7 @@ def make_column_stream(
     kind = col.get("type")
     inner: ColumnStream
     if kind == "sequence":
-        inner = SequenceStream(col, numeric=numeric)
+        inner = SequenceStream(col, numeric=numeric, rows=rows)
     elif kind == "categorical":
         inner = CategoricalStream(col, ctx)
     elif kind == "faker":

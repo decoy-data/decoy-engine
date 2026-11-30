@@ -124,6 +124,16 @@ class LeakCheckFold:
         """
         return frozenset(col.table for col in self._plan.columns if col.skip is None)
 
+    def retained_bytes(self) -> int:
+        return sum(state.identical.retained_bytes() for state in self._state)
+
+    def paired_columns(self, table: str) -> frozenset[str]:
+        """The columns of ``table`` in this check's scope, so a lazy source reads only those.
+
+        A skipped column stays in: the check tells a skipped column from an absent one by finding
+        it in the source."""
+        return frozenset(col.column for col in self._plan.columns if col.table == table)
+
     def table_complete(self, table: str) -> None:
         return None
 

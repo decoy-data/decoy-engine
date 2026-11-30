@@ -91,7 +91,7 @@ def decide_output_mode(
     """`(mode, reason)`, decided once before the first chunk is masked.
 
     The first failing condition names the reason and the run stays resident. The
-    consumers declined last (validators, quarantine, fidelity, post-validation,
+    consumers declined last (quarantine, fidelity, post-validation,
     post_scan_integrity) read the whole output after the mask step, so a run that has one cannot
     stream."""
     if not stream_chunked_output:
@@ -111,8 +111,6 @@ def decide_output_mode(
         # F06: the rendered rows of a declared table are published after the whole run is known
         # to have passed, and a quarantine seal must follow every other failure-capable step.
         return "resident", reasons.route.DECLARED_CASTING
-    if config.get("validators"):
-        return "resident", reasons.route.VALIDATORS_PRESENT
     if (config.get("quarantine") or {}).get("enabled"):
         return "resident", reasons.route.QUARANTINE_ENABLED
     if fidelity_report:

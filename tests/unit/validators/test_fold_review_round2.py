@@ -179,17 +179,6 @@ def test_assemble_report_builds_status_skips_and_totals_from_outcomes() -> None:
     assert report.elapsed_ms == 5.0
 
 
-def test_the_out_of_core_collector_uses_the_public_builder() -> None:
-    import inspect
-
-    from decoy_engine.execution.out_of_core import _validate_batch
-
-    source = inspect.getsource(_validate_batch)
-    assert "validators._types" not in source
-    assert "validators._registry" not in source
-    assert "assemble_report" in source
-
-
 def test_validator_function_is_the_registered_function_and_refuses_an_unknown_name() -> None:
     from decoy_engine.validators import validator_function
     from decoy_engine.validators._registry import _REGISTRY

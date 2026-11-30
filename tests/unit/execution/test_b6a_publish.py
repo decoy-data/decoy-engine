@@ -225,11 +225,7 @@ def _resident_case(name: str, tmp_path: Path) -> tuple[dict[str, Any], dict[str,
     extra: dict[str, Any] = {}
     kwargs: dict[str, Any] = {}
     sink: Any = b6a.RecordingSink()
-    if name == "validators_present":
-        extra["validators"] = [
-            {"name": "regex_match", "columns": {"t": ["h"]}, "params": {"pattern": ".+"}}
-        ]
-    elif name == "quarantine_enabled":
+    if name == "quarantine_enabled":
         extra["quarantine"] = {"enabled": True, "output_path": str(tmp_path / "q.parquet")}
     elif name == "fidelity_report":
         kwargs["fidelity_report"] = True
@@ -259,7 +255,6 @@ def _resident_case(name: str, tmp_path: Path) -> tuple[dict[str, Any], dict[str,
         "no_sink",
         "sink_not_streaming",
         "legacy_lane",
-        "validators_present",
         "quarantine_enabled",
         "fidelity_report",
         "post_validation",

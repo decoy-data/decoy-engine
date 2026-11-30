@@ -118,6 +118,10 @@ request with `display_rows > 0`. `RunResult.sample: SampleMarker | None` (`rows`
 `scratch`) is optional under `decoy-run-result/v1`; it is left out of the written payload when unset, so an old
 record reads unchanged. A sample stamps `quality_metrics["subset"]["sample"]`. `run_pipeline` is unchanged.
 
+**Pre-GA additive keyword with SAMPLE SE4 (2026-11-29).** `build_run_result` takes `sample: SampleMarker | None = None`
+and sets `RunResult.sample`; `decoy_engine.run_result` exports `SampleMarker`. With the default the document has no
+`sample` key, so it is byte-identical to the corpus `run-result-v1.json`.
+
 **Pre-GA additive field with NATIVE-MISSING-WARN (2026-11-21).** `ExecutionResult.native_fallback_code: str | None`
 (default `None`, hidden from `repr`, not compared) is `native_companion_missing` when the plan needs a compiled kernel
 and none that it needs is available. It is never written to a document. The reason `warning/native_companion_missing`
@@ -1167,15 +1171,19 @@ only this site moves.
   `hash`, `redact`, `truncate` and deterministic `categorical` over a `string` source: the row mask
   is the oracle's own predicate function over the oracle's own conversion of the columns the
   predicate reads, per chunk, so a null in a nullable boolean mask selects nothing, exactly as
-  `df.loc[mask]` does. A predicate that reads a column an earlier work node (column-name order)
-  masks, a target that is not `string`, a predicate outside the grammar and every other strategy
-  keep the oracle leg, with the codes `when_predicate_reads_masked_column`,
-  `when_predicate_not_native` and `when_predicate_outside_native_subset`. The chunked output type
+  `df.loc[mask]` does. A target that is not `string`, a predicate outside the grammar and every
+  other strategy keep the oracle leg, with the codes `when_predicate_not_native` and
+  `when_predicate_outside_native_subset`. A `when:` picks rows by the row's ORIGINAL values, from
+  any column, on every route (2026-11-23, WHEN-READS-SOURCE S2): a predicate that names a column
+  an earlier work node masks reads the value the source held, so column order and names no longer
+  change which rows it selects, and the native lanes admit it. The reason codes
+  `route.when_reads_masked_column` and `runtime.when_predicate_reads_masked_column` are
+  deprecated and no longer produced. The chunked output type
   of a native-admitted `when:` column is pinned to `string` on both chunked legs; under
   ROUTE-OUTPUT-CONTRACT a whole-frame column that is empty or entirely null keeps the type pandas
   infers (Arrow `null`), while the chunked route yields `string`; values are unchanged. The
   auto-chunk planner keeps such a table chunked only when every column the predicate reads is a
-  `string`. The unified full-frame route and out-of-core still decline `when:`.
+  `string`. Out-of-core still refuses `when:`.
   The `when:` grammar gained reference forms (2026-11-22, WHEN-READS-SOURCE S1), additive: a column
   is a bare name or `source.<name>` (the same thing: the original value), a backtick-quoted name
   (`` `a.b` ``, with or without the prefix) for a name outside `[A-Za-z0-9_]`, or `masked.<name>`,
@@ -1312,6 +1320,20 @@ only this site moves.
   `SequentialAdapter.run` and `OutOfCoreAdapter.run`); a caller that passed none must now pass
   it. `run_pipeline` is unchanged: its resident auto-chunk lane calls guard-free cores and runs the
   post-scan itself.
+  PM-1a (2026-11) adds the keyword-only `writes=` to `run_post_mask` and `run_post_mask_tables`
+  (default `None`, so existing calls are unchanged): the run's writer query, which says per table
+  which columns may have been written. `None` computes it from the config and the output field
+  names. A passthrough column that another writer may own is now source-compared, so a
+  comparison that raised on it is an `error` finding where it was quiet. The private
+  `execution._column_access` module moved to `decoy_engine.plan.column_access`. A coded engine
+  error inside the policy comparison now propagates unchanged instead of becoming an `error`
+  finding. A deferred post-scan whose suite raised reports `pass_failed_with`, and under
+  `ner_findings: fail` its `check_error` raises `PostScanBlockedError` where the run delivered.
+  PM-1 (2026-11) routes every post-scan cell comparison through `internal.cell_identity`. A
+  policy column whose output is an export spelling of the source (a Decimal as its text, UTF-8
+  bytes as their text) now fails as unchanged where it passed as masked, and a record or a cyclic
+  cell gives that column an `error` finding instead of failing its table. No public signature
+  changes; the private `internal.canonical_cell` module is gone.
   SCAN-ML M4 (2026-11) adds `PostScanBlockedError` and model findings in the post-scan.
   `run_post_mask` takes a keyword `detectors` (a `DetectorSet`); `None`, the default and the
   platform hook's call, runs the regex detectors as before. `run_pipeline` with

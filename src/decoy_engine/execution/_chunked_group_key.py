@@ -73,10 +73,10 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine.execution._adapter import provider_config_to_dict
-from decoy_engine.execution._runner import group_by_sibling
 from decoy_engine.execution._strategies._text_redact import _DEFAULT_TOKEN
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.plan._types import ColumnSeed
+from decoy_engine.plan.column_access import group_by_sibling
 
 if TYPE_CHECKING:
     from decoy_engine.execution._runner import WorkNode
@@ -311,9 +311,9 @@ def reject_unsafe_group_key_group_by_dtype(
     Raises:
         PlanCompileError: ``code='chunked_group_key_group_by_dtype_unsupported'``.
     """
-    from decoy_engine.execution._runner import build_work_list, order_work
+    from decoy_engine.execution.work_order import compile_plan_order
 
-    ordered_work = order_work(build_work_list(plan, registry), relationship_graph)
+    ordered_work = list(compile_plan_order(plan, registry, relationship_graph).ordered)
     offending = unsafe_group_key_group_by_columns(ordered_work, source_schema, table=table)
     if not offending:
         return

@@ -9,7 +9,12 @@ a leaf of the dependency graph.
 from __future__ import annotations
 
 from decoy_engine._lexeme import lexeme_columns_by_table, profile_descriptors
-from decoy_engine.declared_casting._boundary import DeclaredCastRun, arrow_type, arrow_type_for_spec
+from decoy_engine.declared_casting._boundary import (
+    CastBatch,
+    DeclaredCastRun,
+    arrow_type,
+    arrow_type_for_spec,
+)
 from decoy_engine.declared_casting._catalog import (
     FormatDescriptor,
     capability_manifest,
@@ -56,6 +61,7 @@ from decoy_engine.declared_casting._types import CastOutcome
 
 __all__ = [
     "ROUTES",
+    "CastBatch",
     "CastIssue",
     "CastIssueLedger",
     "CastOutcome",
