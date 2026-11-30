@@ -41,6 +41,8 @@ if TYPE_CHECKING:
 
     from faker import Faker
 
+    from decoy_engine.generation.kinds import LookupList
+
 # Every generator kind `GenerateColumnConfig.type` allows, with its admission and the reason.
 # `tests/unit/generation/test_fr0_admission.py` fails if a kind is added to the config Literal
 # without a row here.
@@ -54,7 +56,10 @@ ADMISSION_MATRIX: dict[str, tuple[bool, str]] = {
         True,
         "one persistent numpy Generator from the dist family; n draws equal batched draws",
     ),
-    "lookup": (False, "file-backed lookup; resident only in this row"),
+    "lookup": (
+        True,
+        "one persistent random.Random over the pinned list; same draw as the resident",
+    ),
     "provider": (
         False,
         "registry provider; a pooled, keyed or seeded-batch draw, resident only in this row",
@@ -149,12 +154,32 @@ def _anchor_type_supported(arrow_type: pa.DataType | None) -> bool:
     )
 
 
+def lookup_arrow_type(lookup: LookupList) -> pa.DataType | None:
+    """The type the resident draw gives a list's values, or None when it is not a scalar type."""
+    try:
+        found = pa.array(lookup.values).type
+    except (pa.ArrowInvalid, pa.ArrowTypeError, OverflowError):
+        return None
+    scalar = (
+        pa.types.is_string(found)
+        or pa.types.is_integer(found)
+        or pa.types.is_floating(found)
+        or pa.types.is_boolean(found)
+    )
+    return found if scalar else None
+
+
 def classify_plan(
     config: dict[str, Any],
     *,
     provider_snapshot: Mapping[str, Callable[[Faker], Any]] | None = None,
+    lookup_lists: Mapping[tuple[str, str], LookupList] | None = None,
 ) -> PlanAdmission:
-    """Classify every generate column of the plan's configuration."""
+    """Classify every generate column of the plan's configuration.
+
+    `lookup_lists` are the pinned lists of the run. They give a `lookup` column the type of its
+    values; without one, a CSV file or a code set is text and a Parquet file is declined.
+    """
     from decoy_engine.generation._reproducibility import reproducibility_exclusions
 
     tables = {t["name"]: t for t in (config.get("tables") or []) if t.get("generate_columns")}
@@ -237,6 +262,20 @@ def classify_plan(
             return decline(table, col, "windowed_date_anchor_type_unsupported")
         return admit(table, col, pa.string())
 
+    def classify_lookup(table: str, col: dict[str, Any]) -> ColumnAdmission:
+        found = (lookup_lists or {}).get((table, col["name"]))
+        if found is None:
+            # CSV cells and code-set values are text; only a Parquet file has typed values.
+            if str(col.get("file", "")).lower().endswith(".parquet"):
+                return decline(table, col, "lookup_value_type_unknown")
+            return admit(table, col, pa.string())
+        arrow_type = lookup_arrow_type(found)
+        return (
+            admit(table, col, arrow_type)
+            if arrow_type
+            else decline(table, col, "lookup_value_type")
+        )
+
     def classify(table: str, col: dict[str, Any]) -> ColumnAdmission:
         key = (table, col["name"])
         if key in memo:
@@ -268,6 +307,8 @@ def classify_plan(
             result = admit(table, col, parametric_arrow_type(col))
         elif kind == "windowed_date":
             result = classify_windowed_date(table, col)
+        elif kind == "lookup":
+            result = classify_lookup(table, col)
         elif kind == "faker":
             faker_type = col.get("faker_type", "word")
             if isinstance(faker_type, str) and faker_is_built_in(faker_type, provider_snapshot):
