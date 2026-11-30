@@ -103,7 +103,6 @@ __all__ = [
     "TEXT_REDACT_EXTENSION_UNAVAILABLE",
     "UNCONFIGURED_SET_MISMATCH",
     "UNCOVERED_OR_MISSING_COLUMNS",
-    "VALIDATORS_PRESENT",
     "VAULT_WRITER_REQUESTED",
     "WHEN_OUTSIDE_SUBSET",
     "WHEN_PREDICATE_NOT_NATIVE",
@@ -307,7 +306,6 @@ OVERRIDE_OUT_OF_CORE = _d("override_out_of_core", "Override out of core.")
 PROBE_RECOVERED_FULL_FRAME = _d("probe_recovered_full_frame", "Probe recovered full frame.")
 PURE_MASK_FK = _d("pure_mask_fk", "Pure mask FK.")
 RELATIONSHIP_ROUTE_DEFERRED = _d("relationship_route_deferred", "Relationship route deferred.")
-VALIDATORS_PRESENT = _d("validators_present", "Validators present.")
 VAULT_WRITER_REQUESTED = _d("vault_writer_requested", "Vault writer requested.")
 
 _d = _catalog.route("decoy_engine.execution.physical._shadow_bindings")

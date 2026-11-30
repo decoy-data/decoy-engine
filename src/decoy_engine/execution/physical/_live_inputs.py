@@ -32,6 +32,7 @@ if TYPE_CHECKING:
     from decoy_engine.plan._types import Plan
     from decoy_engine.profile._types import Profile
     from decoy_engine.providers_v2 import ProviderRegistry
+    from decoy_engine.reasons import ReasonCode
     from decoy_engine.relationships import RelationshipGraph
 
 __all__ = ["build_live_physical_plan_inputs"]
@@ -57,7 +58,7 @@ def build_live_physical_plan_inputs(
     execution_mode: str,
     fidelity_report: bool,
     vault_writer_present: bool,
-    validators: tuple[Any, ...],
+    sink_resident: ReasonCode | None,
     auto_chunk: bool,
     chunk_size_rows: int,
     auto_chunk_threshold_rows: int,
@@ -162,7 +163,7 @@ def build_live_physical_plan_inputs(
         execution_mode=execution_mode,
         fidelity_report=fidelity_report,
         vault_writer_present=vault_writer_present,
-        validators=validators,
+        sink_resident=sink_resident,
         auto_chunk=auto_chunk,
         chunk_size_rows=chunk_size_rows,
         auto_chunk_threshold_rows=auto_chunk_threshold_rows,

@@ -105,6 +105,8 @@ GUARDED_MODULES: tuple[str, ...] = (
     "execution/_chunked_input.py",
     "execution/_pipeline_sources.py",
     "execution/_pipeline_finalize.py",
+    # The validation point every route feeds and seals through; no physical import.
+    "execution/pipeline/_validation_point.py",
     "execution/_planner.py",
     "execution/_pandas_adapter.py",
     "execution/_sequential.py",

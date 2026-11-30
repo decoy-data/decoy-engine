@@ -318,7 +318,6 @@ def decide(**kw: Any) -> tuple[str, str]:
     base: dict[str, Any] = {
         "has_generate_table": False,
         "has_mask_table": True,
-        "validators": [],
         "fidelity_report": False,
         "vault_writer": object(),
         "execution_mode": "auto",
@@ -365,7 +364,6 @@ def test_unsafe_vault_job_that_is_too_big_is_still_rejected() -> None:
         ({"out_of_core_compatible": False}, True),  # SEQ-eligible but not OOC-compatible
         ({"fk_ooc_dtype_hazard": True}, True),
         ({"graph": _cyclic()}, True),
-        ({"validators": ["v"]}, True),
         ({"fidelity_report": True}, True),
         ({"post_validation": True}, True),
         ({"resolved_substrate": "polars"}, True),
@@ -376,7 +374,6 @@ def test_unsafe_vault_job_that_is_too_big_is_still_rejected() -> None:
         "ooc-incompatible",
         "fk-dtype-hazard",
         "cyclic",
-        "validators",
         "fidelity",
         "post-validation",
         "substrate",

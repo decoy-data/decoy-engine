@@ -202,7 +202,7 @@ def _execute_admitted(
             execution_mode=execution_mode,
             fidelity_report=fidelity_report,
             vault_writer_present=vault_writer is not None,
-            validators=tuple(config.get("validators") or ()),
+            sink_resident=None,
             auto_chunk=auto_chunk,
             chunk_size_rows=chunk_size_rows,
             auto_chunk_threshold_rows=auto_chunk_threshold_rows,

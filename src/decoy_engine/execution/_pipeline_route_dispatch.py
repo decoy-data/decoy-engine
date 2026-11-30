@@ -18,8 +18,6 @@ from contextlib import nullcontext
 from dataclasses import asdict, replace
 from typing import TYPE_CHECKING, Any
 
-import pyarrow as pa
-
 from decoy_engine import reasons
 from decoy_engine.config import post_scan_sink_kind, post_scan_sink_refusal
 from decoy_engine.declared_casting._boundary import open_cast_run
@@ -30,8 +28,11 @@ from decoy_engine.execution._transforms_admission import stamp_out_of_core_decli
 from decoy_engine.execution.out_of_core._duckdb import bind_duckdb_run, current_duckdb_run
 from decoy_engine.execution.pipeline.post_scan import attach_cast_run, tee_reader
 from decoy_engine.execution.sequential._whole_table_sink import is_whole_table_sink
-from decoy_engine.profile import LazySource
-from decoy_engine.validators import ValidationSession, bind_validation_session
+from decoy_engine.validators import (
+    ValidationSession,
+    bind_validation_session,
+    observe_sink,
+)
 
 if TYPE_CHECKING:
     from decoy_engine.execution._adapter import ExecutionResult
@@ -63,10 +64,6 @@ def with_post_scan_detectors(ctx: PipelineRunContext, detectors: Any) -> Pipelin
     return replace(ctx, post_scan_detectors=detectors)
 
 
-# Rows per batch when a lazy source is paired with its output; bounds what validation holds.
-_SOURCE_BATCH_ROWS = 65_536
-
-
 def _key_state_budget(ctx: PipelineRunContext) -> int:
     """The validators' own memory ceiling, resolved once. It is not charged to the generation
     ledger or the faker-pool carve."""
@@ -78,27 +75,13 @@ def _key_state_budget(ctx: PipelineRunContext) -> int:
 def complete_resident_validation(
     session: ValidationSession, ctx: PipelineRunContext, result: ExecutionResult
 ) -> ExecutionResult:
-    """Finish the run's validation over the outputs a resident route returned.
+    """Close the run's validation after the route returned, and stamp the report once.
 
-    Tables no earlier observer completed are fed here; a table finalize already folded is not
-    fed again. `close` then fails the run on every table no judge acted on, whoever fed it; a
-    table finalize judged (raised, or covered by quarantine) is not raised twice. The report is
-    stored once.
+    Every route has fed and judged its tables at its validation point before it sealed; `close`
+    here refuses a table no route fed and raises a verdict no judge acted on. It is idempotent.
     """
     from decoy_engine.execution._pipeline_finalize import stamp_validation
 
-    pending = session.unobserved_tables(result.outputs)
-    wanted = session.paired_tables()
-    every = session.reads_every_source()
-    resident: dict[str, Any] = {}
-    for name in pending:
-        source = ctx.caller_sources.get(name) if name in wanted or every else None
-        if isinstance(source, LazySource) and name in wanted:
-            batches = source.iter_batches(_SOURCE_BATCH_ROWS)
-            session.observe_source_batches(name, result.outputs[name], batches, source.schema)
-        elif isinstance(source, pa.Table):
-            resident[name] = source
-    session.observe_unobserved(result.outputs, resident)
     report = session.close()
     if "validation" not in result.quality_metrics:
         stamp_validation(result.quality_metrics, ctx.config, report)
@@ -145,6 +128,13 @@ def execute_route(
             ctx.config, key_state_budget=lambda: _key_state_budget(ctx)
         ) as session,
     ):
+        if session is not None:
+            # Every write the routes make goes through the observer, so the session judges the
+            # bytes that are published. The sink-kind questions below see through it.
+            observed = observe_sink(ctx.sink, session)
+            if observed is not ctx.sink:
+                ctx.publish.sink = observed
+                ctx = replace(ctx, sink=observed)
         # Before any sink write or route read: a callable sink delivers on `write`. The run
         # context and the gate's snapshot have already read source metadata.
         refusal = post_scan_sink_refusal(
