@@ -429,6 +429,19 @@ def test_a_git_rename_moves_a_file_level_key(repo: Path) -> None:
     assert f"{EVAL}: moved p/a.py -> p/b.py (inferred; git rename)" in res.stdout
 
 
+def test_a_rename_with_an_edit_does_not_carry_the_exemption(repo: Path) -> None:
+    """Similarity alone must not admit a file-wide exemption: a new bare compile() would ride it."""
+    root = "src/decoy_engine/"
+    _seed(repo, EVAL, root, {"p/a.py": BODY}, {"p/a.py": {}})
+    _git(repo, "mv", f"{root}p/a.py", f"{root}p/b.py")
+    _write(repo, f"{root}p/b.py", BODY + "code = compile(src, 'x', 'exec')\n")  # still similar
+    _git(repo, "add", "-A")
+    _put(repo, EVAL, {"p/b.py": {}})
+    res = _run(repo)
+    _red(res, "p/b.py")
+    assert not _moved_lines(res)
+
+
 def test_a_rename_git_has_not_recorded_stays_growth(repo: Path) -> None:
     root = "src/decoy_engine/"
     _seed(repo, EVAL, root, {"p/a.py": BODY}, {"p/a.py": {}})

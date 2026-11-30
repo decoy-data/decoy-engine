@@ -6,7 +6,7 @@ everything that touches the outside world: the base and head source readers and 
 A key that cannot be parsed or proven is simply "not a move"; nothing here raises on odd input.
 
 A move pairs one lost key with one grown key of the same identity: same prefix and bound, and
-exactly one of file or qualname kept (file-only keys pair by git's reported rename). The pair is
+exactly one of file or qualname kept (file-only keys pair by git's reported rename and move only when the contents are identical). The pair is
 admitted only when the entries match (``entry_match``), the two defs are equal once their own name
 is masked, and the old site is gone from the head tree. Ties are findings; there is no tie-break.
 """
@@ -202,7 +202,7 @@ def prove(
 ) -> str | None:
     """Why ``old`` (at the base) moved to ``new`` (at the head), or ``None`` when it is not proven.
 
-    A file-only key needs git's rename record and the old path gone. A def key needs the def at
+    A file-only key needs git's rename record, the old path gone and identical file contents. A def key needs the def at
     both ends, the old qualified def gone from the head tree and, when ``strict``, equal
     normalized defs. A read or parse failure never proves anything.
     """
@@ -212,7 +212,12 @@ def prove(
             return None
         if not old.qualname and not new.qualname:
             gone = read_head(old_path) is None
-            return "git rename" if gone and renamed_pair(old, new, shape, renames()) else None
+            if not (gone and renamed_pair(old, new, shape, renames())):
+                return None
+            # A file-wide exemption follows a rename only when the bytes are identical: a similar
+            # file may have grown a guarded site. An edited rename is a finding or a declared move.
+            old_src = read_base(old_path)
+            return "git rename" if old_src is not None and old_src == read_head(new_path) else None
         if not old.qualname or not new.qualname:
             return None
         old_src, new_src = read_base(old_path), read_head(new_path)
