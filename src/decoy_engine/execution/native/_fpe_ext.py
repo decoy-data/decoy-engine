@@ -181,6 +181,15 @@ class FpeProbeFailure:
     vector: str = "plain"
 
 
+class _ProbeStepFailed(CryptoExtensionUnavailableError):
+    """A probe step raised. `vector` is the scheme label (a fixed name, never a value), kept as an
+    attribute so the failure record needs no exception text."""
+
+    def __init__(self, vector: str) -> None:
+        super().__init__(vector)
+        self.vector = vector
+
+
 def _probe_one(fpe_fn: Callable[..., Any], vec: FpeKatVector) -> str | None:
     """Run one vector. None when it reproduces; the vector's label on a completed mismatch."""
     charset, preserve_sep, validate_luhn, checksum = vec.config._resolve()
@@ -208,7 +217,7 @@ def _probe_one(fpe_fn: Callable[..., Any], vec: FpeKatVector) -> str | None:
             and len(errors) == 0
         )
     except Exception as exc:
-        raise CryptoExtensionUnavailableError(label) from exc
+        raise _ProbeStepFailed(label) from exc
     return None if reproduces else label
 
 
@@ -216,7 +225,7 @@ def _probe(kernel: object) -> Callable[..., Any] | FpeProbeFailure:
     try:
         fpe_fn: Callable[..., Any] = kernel.fpe_transform_batch  # type: ignore[attr-defined]
     except Exception as exc:
-        raise CryptoExtensionUnavailableError("plain") from exc
+        raise _ProbeStepFailed("plain") from exc
     for vec in (FPE_KAT[0], *FPE_CHECKSUM_KAT):
         label = _probe_one(fpe_fn, vec)
         if label is not None:
@@ -232,9 +241,8 @@ def fpe_load_probe(kernel: object) -> Callable[..., Any] | FpeProbeFailure:
     `load-error` with the original exception, or `kat-corrupt` on a completed mismatch."""
     try:
         return _probe(kernel)
-    except CryptoExtensionUnavailableError as failed:
-        # Raised only by the two guards above: the message is the vector's label, no value.
-        return FpeProbeFailure("load-error", failed.__cause__, str(failed))
+    except _ProbeStepFailed as failed:
+        return FpeProbeFailure("load-error", failed.__cause__, failed.vector)
 
 
 def load_compiled_fpe_kernel() -> FpeKernel:
