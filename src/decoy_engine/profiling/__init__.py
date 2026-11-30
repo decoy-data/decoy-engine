@@ -63,6 +63,7 @@ from decoy_engine.profiling.bound_baseline import (
     bind_baseline,
     evaluate_drift,
 )
+from decoy_engine.profiling.cell_format import ascii_digits_mask, leading_zero_mask
 from decoy_engine.profiling.pre_scan import (
     PreScanBlockedError,
     PreScanFailedError,
@@ -160,6 +161,7 @@ __all__ = [
     "TableDiff",
     "TableScan",
     "TopValue",
+    "ascii_digits_mask",
     "bind_baseline",
     "build_entry",
     "check_starter_config",
@@ -175,6 +177,7 @@ __all__ = [
     "is_value_sensitive",
     "key_facts",
     "known_detector_ids",
+    "leading_zero_mask",
     "passes_through",
     "pii_bucket",
     "profile_columns",
