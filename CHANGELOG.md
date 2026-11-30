@@ -9,6 +9,10 @@ the exact engine it was tested with (`decoy-engine==X.Y.Z`).
 
 ## [Unreleased]
 
+### Changed (Checksum FPE in the companion, FPE-CHECKSUM-NATIVE S2b, 2026-11-30)
+
+The native companion now runs `fpe` with a `checksum` scheme (luhn, npi, ean13, gtin, isbn13, vin). Before, a checksum FPE column fell back to the pandas oracle. The masked values, the inverse and the row error codes are the same as the oracle's on every route. A fixed-width scheme refuses an overlength value with `fpe_checksum_unsupported` before it copies the cell, so a very long cell no longer allocates a buffer of its size. The companion ABI tag moves from `decoy-native-abi-3` to `decoy-native-abi-4`; an older companion is refused at load and the job runs on the oracle.
+
 ## [0.28.5] - 2026-11-27
 
 ### Breaking for consumers
