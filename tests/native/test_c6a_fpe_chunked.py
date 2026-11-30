@@ -298,7 +298,10 @@ def test_native_chunked_checksum_matches_the_oracle_over_three_chunks(scheme: st
     native, forced = run_pair([fpe_col(checksum=scheme, charset=CHARSET[scheme])], chunks)
     assert_same_as_oracle(native, forced)
     assert native.ev[0].native_admitted is True
-    assert native.out[0].schema.equals(forced.out[0].schema, check_metadata=True)
+    # The forced leg carries an extra force column, so compare the masked field itself.
+    assert (
+        native.out[0].schema.field("c").equals(forced.out[0].schema.field("c"), check_metadata=True)
+    )
 
 
 @_NEEDS_COMPANION

@@ -2,8 +2,8 @@
 
 Workload: one string `fpe` column of valid NPI identifiers (`checksum: npi`, digits charset),
 run through `run_pipeline` on one table. `native` takes the unified slice (the compiled kernel);
-`oracle` turns the unified slice off, which is the pandas route the audit measured at 39.8 s per
-120,000 rows. Each mode runs in its own process so peak RSS belongs to that mode.
+`oracle` is the pinned pandas route (`full_frame`, no auto chunking, unified slice off) that the
+audit measured at 39.8 s per 120,000 rows. Each mode runs in its own process so peak RSS belongs to that mode.
 
 `python -m tests.perf._fpe_checksum_bench --mode native|oracle --rows N [--rounds R]` prints one
 JSON object: per-round wall seconds, peak RSS and a digest of the masked column.
@@ -67,12 +67,18 @@ def run(mode: str, rows: int, rounds: int) -> dict[str, Any]:
         for _ in range(rounds):
             table = pq.read_table(source)
             start = time.perf_counter()
+            # The oracle is the pinned pandas route; any other setting lets an eligible column
+            # reach the compiled kernel through the chunked or sequential routes.
+            route: dict[str, Any] = (
+                {} if mode == "native" else {"execution_mode": "full_frame", "auto_chunk": False}
+            )
             result = run_pipeline(
                 config,
                 {"t": table},
                 engine_version="fpe-checksum-bench",
                 key_provider=provider,
                 unified_slice_enabled=(mode == "native"),
+                **route,
             )
             walls.append(time.perf_counter() - start)
             masked = result.outputs["t"].column("c").to_pylist()
