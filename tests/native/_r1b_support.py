@@ -37,6 +37,7 @@ from decoy_engine.execution.physical._plan import ExecutionBinding
 from decoy_engine.execution.physical._shadow_operators import OperatorCallEvidence, run_operator
 from decoy_engine.execution.physical._snapshot import capture_physical_plan_inputs
 from decoy_engine.generation.pool import PoolCache
+from decoy_engine.transforms.date_preserve import DatePartition
 from tests.native._chunked_entry_support import MASK_KEY
 from tests.physical._shadow_helpers import build_config
 
@@ -82,6 +83,16 @@ def _normalize(value: Any, pool: Any = None) -> Any:
         return "<raw_hex_kernel>"
     if isinstance(value, list):
         return "<derive_calls>"
+    if isinstance(value, DatePartition):
+        # The kernels take one partition, which carries the format, window and bucket. Spelling
+        # those out keeps a default changed on both routes visible.
+        return {
+            "date_format": value.domain.date_format,
+            "window": value.domain.window,
+            "bucket": value.domain.bucket,
+            "sentinels": sorted(d.isoformat() for d in value.domain.sentinels),
+            "source": value.source.tolist(),
+        }
     if pool is not None and value is pool:
         return "<pool>"
     return value

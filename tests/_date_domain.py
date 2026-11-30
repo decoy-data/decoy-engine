@@ -70,11 +70,14 @@ def shift_partition(
 
 
 def widened_bucket_partition(
-    series: pd.Series, bucket: str = "month", arrow: Any = None
+    series: pd.Series,
+    bucket: str = "month",
+    arrow: Any = None,
+    date_format: str = "%Y-%m-%d",
 ) -> DatePartition:
     """A partition whose domain spans the whole calendar, so a date the real text range refuses
     reaches a native kernel. Only the native range invariant tests use it."""
-    base = domain_for("bucket_perturb", {"bucket": bucket, "date_format": "%Y-%m-%d"})
+    base = domain_for("bucket_perturb", {"bucket": bucket, "date_format": date_format})
     wide = DateDomain(
         base.strategy,
         base.shape,
