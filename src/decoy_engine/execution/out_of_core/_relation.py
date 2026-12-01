@@ -517,9 +517,10 @@ def _build_relation(
         # the STAGED parquet, never `parent_keys` again, so the exhausted
         # registration just rides along until conn.close() in the finally.
         # Each COPY target is created 0600 first and written in place (`_PRIVATE_COPY`).
-        staged = _sql_string(precreate_private(staged_path))
-        conn.execute(f"COPY parent_keys TO {staged} ({_PRIVATE_COPY})")
+        staged = precreate_private(staged_path)
+        conn.execute(f"COPY parent_keys TO ? ({_PRIVATE_COPY})", [staged])
         staged_sql = f"read_parquet({_sql_string(str(staged_path))})"
+        winners = precreate_private(winners_path)
         conn.execute(
             f"""
             COPY (
@@ -527,11 +528,13 @@ def _build_relation(
                        max(__decoy_row_nr) AS __decoy_win_row_nr
                 FROM {staged_sql}
                 GROUP BY __decoy_fk_join_key
-            ) TO {_sql_string(precreate_private(winners_path))} ({_PRIVATE_COPY})
-            """
+            ) TO ? ({_PRIVATE_COPY})
+            """,
+            [winners],
         )
         winners_sql = f"read_parquet({_sql_string(str(winners_path))})"
         masked_select = ", ".join(f"s.{col} AS {col}" for col in masked_columns)
+        out = precreate_private(out_path)
         conn.execute(
             f"""
             COPY (
@@ -542,7 +545,7 @@ def _build_relation(
                  AND s.__decoy_row_nr = w.__decoy_win_row_nr
             ) TO ? ({_PRIVATE_COPY})
             """,
-            [precreate_private(out_path)],
+            [out],
         )
     except BaseException:
         # A mid-build failure may have left a partially written output
