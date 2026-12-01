@@ -8,10 +8,11 @@ A key may not be added, except a key the registry lists under that baseline's `a
 (an exact key plus a dated `owner YYYY-MM-DD ...` decision; stale or malformed rows fail), and that for sentries in REKEY_PER_SITE the
 `permitted::<file>::<site>::<digest>` keys count per site: re-keying a site (same count, new
 digest) passes and prints a review line; a higher count or a new site fails.
-For sentries in REHOME_BY_BINDING, a `<file>.py::<qualname>::<name>` key may move to a new key
-only when the new entry declares `moved_from: <old key>`, the old key has the same bound name,
-was lost from this baseline, carries no numeric max, is claimed once, and the old site is
-proven gone from the source (AST proof); the key count never grows.
+A key that only moved is not growth: one lost and one grown key of the same sentry with the same
+bound, one location part kept, matching entries (max may fall), equal defs and the old site gone
+(`tests/sentry/layout/_moves.py`; file-level keys need git's rename record). A new entry may also
+declare `moved_from: <old key>`. Each admission prints `<id>: moved <old> -> <new> (...)`; a tie
+is a finding.
 The logic lives in tests/sentry/_ratchet.py so the unit tests and this gate step share it.
 """
 
@@ -52,6 +53,7 @@ CHECKER = "scripts/dev/ratchet_check.py"
 REGISTRY = "scripts/dev/sentry_registry.toml"
 BASELINES = "tests/sentry/baselines"
 HELPERS = "tests/sentry/ratchet"
+LAYOUT_HELPERS = "tests/sentry/layout"
 RATCHET = "tests/sentry/_ratchet.py"
 EXTRACT = ("scripts/dev", "tests/sentry")
 WAIVER_ENV = "RATCHET_SCHEMA_WAIVER"
@@ -161,7 +163,7 @@ def _waivers(root: Path, sha: str) -> list[list[str]]:
     def loaded(path: str) -> bool:  # the checker, its helper and the helpers it loads, not tests
         return not path.rsplit("/", 1)[1].startswith("test_")
 
-    if not any(_differs(root, sha, d, loaded) for d in (CHECKER, RATCHET, HELPERS)):
+    if not any(_differs(root, sha, d, loaded) for d in (CHECKER, RATCHET, HELPERS, LAYOUT_HELPERS)):
         raise _BaseRunError(refusal + "no checker edit in the diff")
     return pairs
 

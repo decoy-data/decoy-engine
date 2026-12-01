@@ -23,6 +23,10 @@ from typing import Any
 
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._operator_registry import OPERATORS
+from decoy_engine.execution._strategies import (
+    resolve_bucketize_settings,
+    resolve_top_code_settings,
+)
 from decoy_engine.execution._strategies._faker_positional import faker_selection_namespace
 from decoy_engine.execution._strategies._text_redact import _DEFAULT_TOKEN
 from decoy_engine.execution.native._categorical_prepared import PreparedCategorical
@@ -31,6 +35,7 @@ from decoy_engine.transforms.date_shift import shift_window
 
 __all__ = [
     "BucketPerturbParams",
+    "BucketizeParams",
     "CategoricalParams",
     "DateShiftParams",
     "FakerParams",
@@ -42,6 +47,7 @@ __all__ = [
     "RedactParams",
     "TextMaskParams",
     "TextRedactParams",
+    "TopCodeParams",
     "TruncateParams",
     "is_positional_faker_seed",
     "positional_faker_params",
@@ -151,8 +157,8 @@ class FpeParams:
     namespace: str | None
     # The deployable-profile config, resolved exactly as `FpeConfig.from_mapping` / the handler:
     # a named preset or a literal charset, the separator / luhn flags, and the checksum / join
-    # group. A column with `checksum` set never reaches here (it declines to the oracle at
-    # admission, C6a plan §3g), but the field is carried so the resolver stays a pure copy.
+    # group. `checksum` is forwarded to the kernel unchanged; the one checksum decision
+    # (`fpe_checksum_rejection`) already decided at admission whether the column runs native.
     charset: str
     preserve_separators: bool
     validate_luhn: bool
@@ -161,6 +167,23 @@ class FpeParams:
     # The target column name, framed into the per-column FF1 tweak (the join group replaces it
     # when set, so grouped columns share ciphertext).
     tweak_column: str
+
+
+@dataclass(frozen=True)
+class BucketizeParams:
+    # Copied field for field from `BucketizeSettings`, the one object the handler reads.
+    width: int | float
+    fmt: str
+    declared_integer_output: bool
+
+
+@dataclass(frozen=True)
+class TopCodeParams:
+    # Copied field for field from `TopCodeSettings`, the one object the handler reads.
+    cap: int | float
+    over_label: str
+    floor: int | float | None
+    under_label: str | None
 
 
 OperatorParams = (
@@ -176,6 +199,8 @@ OperatorParams = (
     | BucketPerturbParams
     | GroupKeyParams
     | DateShiftParams
+    | BucketizeParams
+    | TopCodeParams
 )
 
 
@@ -297,6 +322,16 @@ def resolve_operator_params(
             max_days,
             namespace,
             preserve_set_from_config(cfg),
+        )
+    if strategy == "bucketize":
+        # Admission declined an oversized width and a declared integer output, so the settings
+        # resolve here exactly as the handler resolves them.
+        bucketize = resolve_bucketize_settings(cfg, target)
+        return BucketizeParams(bucketize.width, bucketize.fmt, bucketize.declared_integer_output)
+    if strategy == "top_code":
+        top_code = resolve_top_code_settings(cfg, target)
+        return TopCodeParams(
+            top_code.cap, top_code.over_label, top_code.floor, top_code.under_label
         )
     raise AssertionError(f"no native operator parameters for strategy {strategy!r}")
 

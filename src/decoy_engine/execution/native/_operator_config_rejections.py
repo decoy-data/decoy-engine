@@ -16,6 +16,7 @@ from typing import Any, Literal
 
 import pyarrow as pa
 
+from decoy_engine.contracts.bucketize_width import is_oversized_integer_width
 from decoy_engine.execution._operator_registry import OPERATORS
 from decoy_engine.execution.native._categorical_prepared import prepare_categorical
 from decoy_engine.execution.native._requirements import resolve_input_arrow_type
@@ -363,9 +364,25 @@ def text_mask_config_rejection(name: str, provider_config: Mapping[str, Any]) ->
     return None
 
 
+def bucketize_config_rejection(name: str, provider_config: Mapping[str, Any]) -> str | None:
+    """The coded reason a `bucketize` column cannot run natively, or None.
+
+    An integer width at or above 2**53 has no exact bucket bounds, and the oracle refuses it too.
+    A declared integer output keeps the lower bound an integer for the later formatter, which the
+    string labels of the native operator cannot do. Both config dispatchers call this ONE
+    predicate.
+    """
+    if is_oversized_integer_width(provider_config):
+        return f"bucketize_integer_width_out_of_range:{name}"
+    if provider_config.get("declared_integer_output"):
+        return f"bucketize_declared_integer_output:{name}"
+    return None
+
+
 __all__ = [
     "FpeChecksumContext",
     "bucket_perturb_config_rejection",
+    "bucketize_config_rejection",
     "categorical_config_rejection",
     "date_shift_config_rejection",
     "fpe_checksum_config_rejection",
