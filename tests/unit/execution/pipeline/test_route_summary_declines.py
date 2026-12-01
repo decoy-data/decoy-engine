@@ -17,7 +17,7 @@ from decoy_engine import reasons
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution._unified_slice import DECLINE_KEY
 from decoy_engine.execution.native._companion_status import native_companion_status
-from decoy_engine.execution.pipeline import RouteDecline, route_summary
+from decoy_engine.execution.pipeline import RouteDecline, RouteSummary, route_summary
 from tests.physical.test_unified_slice_faker import Case
 from tests.unit.execution import _auto_chunk_support as support
 from tests.unit.execution import _multi_table_support as mt
@@ -131,6 +131,8 @@ def test_malformed_decline_records_are_skipped_not_raised() -> None:
             "decline_records": [
                 {"table": "t", "column": "a", "table_wide": False},
                 {"code": "kernel_less_whole_column", "table": "t", "column": 7},
+                {"code": "kernel_less_whole_column", "table": "t", "column": []},
+                {"code": "kernel_less_whole_column", "table": "t", "column": {}},
                 {"code": "not_a_registered_code", "table": "t", "column": "a"},
                 "junk",
                 good,
@@ -225,8 +227,9 @@ def test_partial_split_adds_the_oracle_for_a_nonempty_full_frame_table(tmp_path:
     run = _split(tmp_path, mt.SMALL)
     tables = {t["table"]: t for t in run.quality_metrics["auto_chunk"]["tables"]}
     assert tables["big"]["dispatched"] is True and tables["small"]["dispatched"] is False
-    got = route_summary(run.quality_metrics).executed_backends
-    assert got == ("pandas_oracle", "rust_companion")
+    summary = route_summary(run.quality_metrics)
+    assert summary.executed_backends == ("pandas_oracle", "rust_companion")
+    assert "big" not in {d.table for d in summary.declines}  # big ran natively
 
 
 @NEEDS_COMPANION
@@ -234,7 +237,9 @@ def test_partial_split_with_an_empty_small_table_stays_compiled_only(tmp_path: P
     run = _split(tmp_path, 0)
     tables = {t["table"]: t for t in run.quality_metrics["auto_chunk"]["tables"]}
     assert tables["small"]["dispatched"] is False and tables["small"]["source_rows"] == 0
-    assert route_summary(run.quality_metrics).executed_backends == ("rust_companion",)
+    summary = route_summary(run.quality_metrics)
+    assert summary.executed_backends == ("rust_companion",)
+    assert "big" not in {d.table for d in summary.declines}
 
 
 @pytest.mark.parametrize(
@@ -266,3 +271,59 @@ def test_no_evidence_means_empty_and_values_never_leak(tmp_path: Path) -> None:
     assert route_summary(None).executed_backends == ()
     run = _chunked(tmp_path, [FAKER_DOB], ("x",))
     assert SENTINEL not in json.dumps(repr(route_summary(run.quality_metrics)))
+
+
+def test_malformed_columns_evidence_never_raises() -> None:
+    good = {"code": "kernel_less_whole_column", "table": "t", "column": "a", "table_wide": False}
+    for columns in (5, "junk", [[], {}, {"column": []}, {"column": {}}, 3]):
+        metrics = {
+            "chunked_route": {
+                "columns": columns,
+                "decline_records": [good],
+                "executed_backend": 1,
+            }
+        }
+        got = route_summary(metrics)
+        assert [d.code for d in got.declines] == [good["code"]]
+        assert got.declines[0].strategy is None
+        assert got.executed_backends == ()
+    assert route_summary({"auto_chunk": {"tables": 5}}).executed_backends == ()
+    assert route_summary({"chunked_route": {"decline_records": 5}}).declines == ()
+
+
+def test_a_natively_admitted_table_gets_no_entry_from_the_table_wide_slice_block() -> None:
+    block = {
+        "code": "slice_not_single_mask_table",
+        "table": "big",
+        "column": None,
+        "table_wide": True,
+        "strategy": None,
+    }
+    metrics = {
+        "unified_slice_decline": block,
+        "auto_chunk": {"tables": [{"table": "big", "dispatched": True, "source_rows": 40}]},
+        "chunked_route_by_table": {
+            "big": {"table": "big", "native_admitted": True, "decline_records": []}
+        },
+    }
+    assert route_summary(metrics).declines == ()
+
+
+def test_a_table_the_chunked_lane_declined_without_records_keeps_the_slice_record() -> None:
+    block = {
+        "code": "slice_not_single_mask_table",
+        "table": "big",
+        "column": None,
+        "table_wide": True,
+        "strategy": None,
+    }
+    metrics = {"unified_slice_decline": block}
+    assert [d.table for d in route_summary(metrics).declines] == ["big"]
+
+
+def test_route_summary_keeps_its_new_fields_optional() -> None:
+    import dataclasses
+
+    fields = {f.name: f for f in dataclasses.fields(RouteSummary)}
+    for name in ("declines", "executed_backends"):
+        assert fields[name].default == ()
