@@ -336,6 +336,11 @@ def test_unhashable_evidence_scalars_never_raise() -> None:
     assert (
         route_summary({"resources": {"out_of_core": {"applied": 5}}}).duckdb_threads_applied == ()
     )
+    by_table = {"123": {"table": "123", "native_admitted": True, "columns": []}}
+    for name in (123, [], {}):
+        tables = [{"table": name, "dispatched": True}]
+        metrics = {"auto_chunk": {"tables": tables}, "chunked_route_by_table": by_table}
+        assert route_summary(metrics).native_executed is None
 
 
 def test_a_table_the_chunked_lane_declined_without_records_keeps_the_slice_record() -> None:

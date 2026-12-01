@@ -123,7 +123,9 @@ def _units(metrics: Mapping[str, Any]) -> list[_Unit]:
     if by_table:
         entries = _mappings(lane, "tables")
         return [
-            _Unit(t, _block(by_table, str(t.get("table")))) for t in entries if t.get("dispatched")
+            _Unit(t, _block(by_table, name))
+            for t in entries
+            if t.get("dispatched") and isinstance(name := t.get("table"), str)
         ]
     mixed = _block(_block(metrics, "mixed_route"), "mask_tables")
     if mixed:
