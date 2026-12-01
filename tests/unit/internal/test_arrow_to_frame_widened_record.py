@@ -308,18 +308,22 @@ def test_r1_a_memory_failure_in_the_probe_keeps_its_class(monkeypatch: pytest.Mo
         arrow_to_frame(pa.table({"d": _date32(FAR, 0)}), on_unrepresentable=_refuse, widen=True)
 
 
-@pytest.mark.parametrize("ignore_metadata", [True, False])
-def test_r2_a_null_index_columns_footer_never_raises_a_bare_type_error(
-    ignore_metadata: bool,
-) -> None:
-    table = pa.table({"d": _date32(FAR)}).replace_schema_metadata(
+def _null_index_footer() -> pa.Table:
+    return pa.table({"d": _date32(FAR)}).replace_schema_metadata(
         {b"pandas": b'{"index_columns": null}'}
     )
-    try:
-        frame = arrow_to_frame(
-            table, on_unrepresentable=_refuse, widen=True, ignore_metadata=ignore_metadata
-        )
-    except _RefusedError:
-        assert not ignore_metadata  # the footer is only read when it is not ignored
-        return
+
+
+def test_r2_a_null_index_columns_footer_is_not_read_when_metadata_is_ignored() -> None:
+    frame = arrow_to_frame(
+        _null_index_footer(), on_unrepresentable=_refuse, widen=True, ignore_metadata=True
+    )
     assert widened_columns(frame) == {"d": "date32[day]"}
+
+
+def test_r2_a_null_index_columns_footer_fails_as_pyarrow_does_when_it_is_read() -> None:
+    # pyarrow itself rejects this footer; the choke point adds no error of its own.
+    with pytest.raises(Exception) as native:
+        _null_index_footer().to_pandas()
+    with pytest.raises(type(native.value)):
+        arrow_to_frame(_null_index_footer(), on_unrepresentable=_refuse, widen=True)
