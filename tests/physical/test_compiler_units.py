@@ -467,14 +467,18 @@ def test_registry_fingerprint_changes_with_capability_matrix(tmp_path: Path) -> 
 _FINGERPRINT_BEFORE_DRAW = "59125c9a0376ff4262b8064e9d2408256b0deb34d785b92690193d96e5450024"
 
 
+_ADDED_BY_24P_E3 = frozenset({"person_first_name_female", "person_first_name_male"})
+
+
 def test_registry_fingerprint_moves_only_because_the_matrix_gained_draw(tmp_path: Path) -> None:
-    """The one-time move of `plan_hash` and `activation_hash` comes from two reviewed causes.
+    """The one-time move of `plan_hash` and `activation_hash` comes from three reviewed causes.
 
     The `draw` key is new, and `lorem_text` became poolable (GEN-NONFAKER-DRAWS S2, plan
-    2026-11-22-gen-nonfaker-draws section 12, owner decision 2026-11-23). Rebuilding the
-    fingerprint from the shipped registry with `draw` dropped and `lorem_text` set back to not
-    poolable gives the digest main produced before either change, so no other provider fact
-    moved."""
+    2026-11-22-gen-nonfaker-draws section 12, owner decision 2026-11-23). The registry also
+    gained `person_first_name_female` and `person_first_name_male` (GEN-PROVIDERS 24p E3, plan
+    section E3). Rebuilding the fingerprint from the shipped registry without the two new names,
+    with `draw` dropped and `lorem_text` set back to not poolable, gives the digest main
+    produced before all three changes, so no other provider fact moved."""
     import hashlib
     from dataclasses import replace
 
@@ -495,7 +499,7 @@ def test_registry_fingerprint_moves_only_because_the_matrix_gained_draw(tmp_path
                 )
             ),
         )
-        for name in sorted(registry.known_providers())
+        for name in sorted(registry.known_providers() - _ADDED_BY_24P_E3)
     )
     legacy = hashlib.sha256(repr(legacy_parts).encode("utf-8")).hexdigest()
     assert legacy == _FINGERPRINT_BEFORE_DRAW

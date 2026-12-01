@@ -43,20 +43,9 @@ from decoy_engine.fileaccess._stage_claim import StageClaim
 from decoy_engine.fileaccess._stage_walk import StageLife, StageWalk
 from decoy_engine.fileaccess._types import FileAccessUnavailable, StageLabel
 
-# The only names a caller can influence: a closed label picks a prefix, never a path.
-STAGE_PREFIX: dict[str, str] = {
-    "table_sink": "_decoy_stage_",
-    "quarantine": "_decoy_quarantine_stage_",
-    "quarantine_direct": "_decoy_quarantine_stage_",
-    "isolated": "_decoy_isolated_stage_",
-    "hold": "_decoy_hold_",
-    "subset": "_decoy_subset_stage_",
-    "vault": "_decoy_vault_stage_",
-    "pack": "_decoy_pack_stage_",
-    "publication": "._decoy_publication_pending_",
-    "delivery_slots": "._decoy_delivery_slots_",
-    "pointer": "._decoy_pointer_stage_",
-}
+# The only names a caller can influence: a closed label picks a prefix, never a path. The table
+# lives in the leaf, where the walker derives its reserved names from it.
+STAGE_PREFIX: dict[str, str] = _fdtree.STAGE_PREFIX
 STAGE_SUFFIX: dict[str, str] = {"quarantine": ".jsonl", "quarantine_direct": ".jsonl"}
 DURABLE_REPLACE_LABELS: frozenset[str] = frozenset({"pointer"})  # stage fsync, rename, parent fsync
 # Labels whose stage holds secrets or real data (0600 at creation), durable-replace ones included.
