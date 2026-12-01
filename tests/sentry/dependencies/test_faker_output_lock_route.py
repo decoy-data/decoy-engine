@@ -323,6 +323,7 @@ def test_an_admitted_pair_whose_adapter_raises_is_refused() -> None:
         _check_admitted_adapter_cells(_load_lock()["locales"], registry)
 
 
+@pytest.mark.serial
 def test_identifier_locales_are_the_lock_locales() -> None:
     from decoy_engine.providers_v2 import get_default_registry
     from decoy_engine.providers_v2.identifiers._locale import ENGINE_LOCALES

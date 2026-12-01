@@ -350,5 +350,6 @@ baseline = "tests/sentry/baselines/date-arithmetic-exempt.json"
 [retired]
 
 [retired_files]
+"tests/sentry/dependencies/test_faker_output_lock_providers.py" = "owner 2026-12-01 per-provider digest tables replaced by the route cells in test_faker_output_lock_route.py (FAKER-MIGRATE S1b plan)"
 
 [checker_change]
