@@ -19,6 +19,7 @@ from typing import Any
 
 from decoy_engine import reasons
 from decoy_engine.execution._operator_registry import OPERATORS
+from decoy_engine.execution.native._chunked_evidence import PANDAS_ORACLE
 
 ROUTE_UNKNOWN = "unknown"
 ROUTE_AUTO_CHUNK = "auto_chunk"
@@ -35,6 +36,20 @@ _NOT_INSTALLED_SUFFIXES = ("_extension_unavailable", "_ext_unavailable")
 _COMPILED_BACKENDS = frozenset(
     spec.planned_backend for spec in OPERATORS.values() if spec.required_kernel is not None
 )
+
+
+@dataclass(frozen=True)
+class RouteDecline:
+    """The first cause that kept one routed table off the native lane.
+
+    `column` and `strategy` are `None` for a table-wide cause. `code` is a registered `route`
+    reason and `summary` its fixed text; no value, expression or exception text is carried."""
+
+    table: str
+    column: str | None
+    strategy: str | None
+    code: str
+    summary: str
 
 
 @dataclass(frozen=True)
@@ -58,6 +73,12 @@ class RouteSummary:
     # compiled one. False: lane evidence exists but no compiled kernel ran (a decline, an idle
     # kernel, a Python-planned column). None: no lane evidence.
     native_executed: bool | None
+    # Per routed table, its first decline: the unified-slice block, else the first usable
+    # chunked `decline_records` entry. Empty when nothing declined.
+    declines: tuple[RouteDecline, ...]
+    # Sorted distinct `executed_backend` over every lane column (unified-slice nodes and chunked
+    # columns). Empty when no lane evidence exists.
+    executed_backends: tuple[str, ...]
 
 
 def _block(metrics: Mapping[str, Any], key: str) -> Mapping[str, Any]:
@@ -170,6 +191,67 @@ def _agreed_mode(units: list[_Unit], key: str) -> str | None:
     return modes.pop() if len(modes) == 1 else None
 
 
+def _slice_decline(metrics: Mapping[str, Any]) -> RouteDecline | None:
+    block = _block(metrics, "unified_slice_decline")
+    return _decline(block, _text_or_none(block.get("strategy")))
+
+
+def _decline(entry: Mapping[str, Any], strategy: str | None) -> RouteDecline | None:
+    """One decline from a record dict, or None when the entry is malformed or unregistered."""
+    code, table, column = entry.get("code"), entry.get("table"), entry.get("column")
+    if not isinstance(code, str) or not isinstance(table, str):
+        return None
+    if column is not None and not isinstance(column, str):
+        return None
+    spec = reasons.find("route", code)
+    if spec is None:
+        return None
+    return RouteDecline(table, column, strategy if column is not None else None, code, spec.summary)
+
+
+def _chunked_decline(chunked: Mapping[str, Any]) -> RouteDecline | None:
+    strategies = {
+        c.get("column"): _text_or_none(c.get("strategy"))
+        for c in chunked.get("columns", ())
+        if isinstance(c, Mapping)
+    }
+    for entry in chunked.get("decline_records", ()):
+        if not isinstance(entry, Mapping):
+            continue
+        found = _decline(entry, strategies.get(entry.get("column")))
+        if found is not None:
+            return found
+    return None
+
+
+def _declines(metrics: Mapping[str, Any], units: list[_Unit]) -> tuple[RouteDecline, ...]:
+    found = [_slice_decline(metrics), *(_chunked_decline(u.chunked) for u in units)]
+    return tuple(d for d in found if d is not None)
+
+
+def _split_ran_pandas(metrics: Mapping[str, Any]) -> bool:
+    """A split table that was not dispatched ran full frame on the pandas adapter.
+
+    `source_rows` of 0 means nothing ran; `None` (unknown) counts as not empty."""
+    return any(
+        isinstance(t, Mapping) and t.get("dispatched") is False and t.get("source_rows") != 0
+        for t in _block(metrics, "auto_chunk").get("tables", ())
+    )
+
+
+def _executed_backends(metrics: Mapping[str, Any], units: list[_Unit]) -> tuple[str, ...]:
+    nodes = _block(_block(metrics, "unified_slice_activation"), "nodes").values()
+    chunked = (c for u in units for c in u.chunked.get("columns", ()))
+    found = {
+        b
+        for c in (*nodes, *chunked)
+        if isinstance(c, Mapping) and isinstance(b := c.get("executed_backend"), str)
+    }
+    if _split_ran_pandas(metrics):
+        found.add(PANDAS_ORACLE)
+    return tuple(sorted(found))
+
+
 def route_summary(
     quality_metrics: Mapping[str, Any] | None,
     *,
@@ -217,4 +299,6 @@ def route_summary(
         ),
         native=_native_status(units),
         native_executed=_native_executed(units),
+        declines=_declines(metrics, units),
+        executed_backends=_executed_backends(metrics, units),
     )
