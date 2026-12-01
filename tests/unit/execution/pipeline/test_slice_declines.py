@@ -733,11 +733,14 @@ def _timestamp_positional_faker() -> tuple[list[dict[str, Any]], pa.Table, C, st
 # are decided elsewhere (the chunked dispatcher and the slice binding), so it must stay silent.
 _REAL_TYPE_DOES_NOT_OWN_THE_CAUSE = (
     _float_faker,
-    _int_pool_faker,
     _timestamp_positional_faker,
     _group_key_masked_sibling,
     _group_key_self_anchor,
 )
+
+# Both lanes refuse the int source first, but the real-type check has no source-type step and
+# reaches its own provider refusal: person_dob is outside the native string pool.
+_REAL_TYPE_REPORTS_ITS_OWN_CAUSE = {_int_pool_faker: C.FAKER_PROVIDER_NOT_NATIVE}
 
 
 @NEEDS_COMPANION
@@ -781,6 +784,11 @@ def test_same_decline_code_across_lanes(tmp_path: Path, make: Any) -> None:
     real = real_type_decline(config, nodes, table.schema, table="t", profile=profile)
     if make in _REAL_TYPE_DOES_NOT_OWN_THE_CAUSE:
         assert real is None
+        assert sliced.code is expected
+        return
+    if make in _REAL_TYPE_REPORTS_ITS_OWN_CAUSE:
+        assert real is not None
+        assert real.record.code is _REAL_TYPE_REPORTS_ITS_OWN_CAUSE[make]
         assert sliced.code is expected
         return
     assert real is not None
