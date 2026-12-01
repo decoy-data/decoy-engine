@@ -39,6 +39,7 @@ from tests.sentry.dependencies._faker_output_lock_support import (  # noqa: F401
     full_capture,
     output_lock,
     small_baseline,
+    small_baseline_routes,
 )
 
 
@@ -161,13 +162,13 @@ def test_calendar_independent(full_capture: dict[str, Any]) -> None:
 
 @pytest.mark.faker_output_lock
 @pytest.mark.timeout(180)
-def test_changed_pair_is_named(small_baseline: dict[str, Any], tmp_path: Path) -> None:
+def test_changed_pair_is_named(small_baseline_routes: dict[str, Any], tmp_path: Path) -> None:
     stub = _stub(
         tmp_path,
         "from faker.providers.person.en_US import Provider as P\n"
         "P.first_name = lambda self: 'SECRET-CHANGED'\n",
     )
-    diff = _small_diff(small_baseline, stub)
+    diff = _small_diff(small_baseline_routes, stub, routes=True)
     assert "en_US reflected first_name per_seed" in diff["changed"]
     assert "en_US reflected first_name per_seed" in _names(diff)
     assert "SECRET-CHANGED" not in _names(diff)
@@ -182,13 +183,15 @@ def test_removed_pair_is_named(small_baseline: dict[str, Any], tmp_path: Path) -
         "_orig = faker.Faker.__dir__\n"
         "faker.Faker.__dir__ = lambda self: [n for n in _orig(self) if n != 'job']\n",
     )
-    diff = _small_diff(small_baseline, stub)
+    diff = _small_diff(small_baseline, stub, routes=False)
     assert "en_US reflected job" in diff["removed"]
 
 
 @pytest.mark.faker_output_lock
 @pytest.mark.timeout(180)
-def test_added_pair_is_named_additive(small_baseline: dict[str, Any], tmp_path: Path) -> None:
+def test_added_pair_is_named_additive(
+    small_baseline_routes: dict[str, Any], tmp_path: Path
+) -> None:
     stub = _stub(
         tmp_path,
         "from faker.providers import BaseProvider\n"
@@ -203,7 +206,7 @@ def test_added_pair_is_named_additive(small_baseline: dict[str, Any], tmp_path: 
         "    self.add_provider(Extra)\n"
         "px.Faker.__init__ = _init\n",
     )
-    diff = _small_diff(small_baseline, stub)
+    diff = _small_diff(small_baseline_routes, stub, routes=True)
     assert "en_US reflected brand_new_probe" in diff["added"]
     assert not diff["changed"]
 
@@ -245,7 +248,7 @@ def test_unstable_set_in_the_lock_is_not_compared_by_digest() -> None:
 
 @pytest.mark.faker_output_lock
 @pytest.mark.timeout(180)
-def test_raise_is_recorded_by_class(small_baseline: dict[str, Any], tmp_path: Path) -> None:
+def test_raise_is_recorded_by_class(tmp_path: Path) -> None:
     stub = _stub(
         tmp_path,
         "from faker.providers.person.en_US import Provider as P\n"
@@ -253,7 +256,7 @@ def test_raise_is_recorded_by_class(small_baseline: dict[str, Any], tmp_path: Pa
         "    raise ValueError('SECRET-MESSAGE')\n"
         "P.first_name = boom\n",
     )
-    observed = output_lock.capture(locales=SMALL, stub=stub, routes=False)
+    observed = output_lock.capture(locales=SMALL, stub=stub)
     cell = observed["en_US"]["reflected"]["first_name"]
     assert cell["per_seed"] == "raises:ValueError" and cell["sequential"] == "raises:ValueError"
     assert observed["en_US"]["adapter"]["person_first_name"]["batch"] == (
@@ -289,7 +292,7 @@ def test_adapter_surface_covered(small_baseline: dict[str, Any], tmp_path: Path)
         "from decoy_engine.providers_v2 import _faker_adapter as a\n"
         "a._FAKER_DEFAULT_KWARGS.clear()\n",
     )
-    diff = _small_diff(small_baseline, stub)
+    diff = _small_diff(small_baseline, stub, routes=False)
     assert any(" adapter " in n for n in diff["changed"]), "adapter defaults are not covered"
 
 
@@ -327,7 +330,7 @@ def test_seed_dependent_output_that_starts_at_a_later_seed_is_caught(
         "P.first_name = lambda self: _orig(self) + ('x' if int(os.environ['PYTHONHASHSEED']) > 1 "
         "else '')\n",
     )
-    diff = _small_diff(small_baseline, stub)
+    diff = _small_diff(small_baseline, stub, routes=False)
     assert "en_US reflected first_name per_seed" in diff["newly unstable"]
 
 
@@ -344,7 +347,7 @@ def test_raw_text_mask_address_shape_is_locked(
         "_orig = a.Provider.address\n"
         "a.Provider.address = lambda self: _orig(self).replace(chr(10), ', ')\n",
     )
-    diff = _small_diff(small_baseline, stub)
+    diff = _small_diff(small_baseline, stub, routes=False)
     assert "en_US raw text_mask.address draws" in diff["changed"]
     assert "en_US reflected address per_seed" not in diff["changed"]
     assert "en_US raw text_mask.person_name draws" not in diff["changed"]
