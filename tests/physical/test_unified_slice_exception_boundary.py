@@ -24,7 +24,11 @@ import pyarrow.parquet as pq
 import pytest
 
 from decoy_engine.execution import run_pipeline
-from decoy_engine.execution._unified_slice import QUALITY_METRICS_KEY, UnifiedSliceInvariantError
+from decoy_engine.execution._unified_slice import (
+    DECLINE_KEY,
+    QUALITY_METRICS_KEY,
+    UnifiedSliceInvariantError,
+)
 from tests.physical._shadow_helpers import build_config, write_read_only_fixture
 from tests.physical.test_unified_slice_admission import _build, _cheap_ok, _profile_and_plan
 from tests.physical.test_unified_slice_parity import _assert_outputs_cell_identical, _key_provider
@@ -233,7 +237,16 @@ def test_unexpected_exception_reroutes_to_legacy(
     assert tuple(off.warnings) == tuple(on.warnings)
     assert off.table_kinds == on.table_kinds
     assert tuple(off.row_errors) == tuple(on.row_errors)
-    assert on.quality_metrics == off.quality_metrics
+    # The only allowed difference is the new decline leaf: the reroute is coded, the exit is not.
+    assert DECLINE_KEY not in off.quality_metrics
+    assert on.quality_metrics[DECLINE_KEY] == {
+        "code": "slice_runtime_reroute",
+        "table": "t",
+        "column": None,
+        "table_wide": True,
+        "strategy": None,
+    }
+    assert {k: v for k, v in on.quality_metrics.items() if k != DECLINE_KEY} == off.quality_metrics
 
     reroute_records = [r for r in caplog.records if _STABLE_CODE in r.getMessage()]
     assert reroute_records, f"{stage_id}: expected the stable reroute code to fire"
@@ -327,4 +340,6 @@ def test_admission_declines_quarantine_so_finalize_write_branch_is_unreachable(
     profile, _ = _profile_and_plan(config, source)
     config = dict(config)
     config["quarantine"] = {"enabled": True, "triggers": ["validation_fail"]}
-    assert _cheap_ok(config, profile, source) is None
+    declined = _cheap_ok(config, profile, source)
+    assert declined is not None
+    assert declined.code.value == "slice_quarantine_present"

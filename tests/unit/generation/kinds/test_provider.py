@@ -94,7 +94,7 @@ def test_the_type_is_present_in_every_registry_that_lists_generate_types() -> No
     opts = GENERATE_OPTIONS["provider"]
     assert set(opts.keys) == {"provider", "locale", "field", "group"}
     assert tuple(opts.required) == ("provider",)
-    assert ADMISSION_MATRIX["provider"][0] is False
+    assert ADMISSION_MATRIX["provider"][0] is True
     assert "provider" in REJECTED_TYPES
     # A provider reads no sibling column, so the one input resolver yields no edge for it.
     assert iter_generate_input_refs({"name": "t"}, {"name": "c", "type": "provider"}) == ()
@@ -248,8 +248,8 @@ def test_the_null_digest_is_committed() -> None:
 # ---- routes ----------------------------------------------------------------------------------
 
 
-def test_streamed_admission_declines_and_the_fallback_equals_the_resident_output() -> None:
-    config = one(prov("synthetic_npi", "x"), rows=300)
+def test_the_seeded_batch_path_declines_and_the_fallback_equals_the_resident_output() -> None:
+    config = one(prov("address_full", "x"), rows=300)
     adm = classify_plan(json.loads(plan_of(config).generation.config_json))
     assert not adm.eligible
     direct = generate(config)["t"].column("x").to_pylist()

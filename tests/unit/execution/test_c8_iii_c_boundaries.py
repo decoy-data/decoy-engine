@@ -21,6 +21,7 @@ from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._unified_slice_when import compute_when_masks, when_columns_admitted
 from decoy_engine.execution._when_gate import _eval_predicate, run_with_when_gate
 from decoy_engine.execution.native._dispatch import run_native_or_oracle_chunked
+from decoy_engine.execution.native._route_decline_codes import RouteDeclineCode
 from decoy_engine.execution.native._when_admission import when_native_rejection
 from decoy_engine.execution.native._when_mask import WhenSpec, when_mask, when_specs
 from decoy_engine.expressions._when_parser import WhenRead
@@ -140,7 +141,9 @@ def test_native_admission_declines_with_the_outside_subset_code() -> None:
 
 def test_unified_admission_returns_false() -> None:
     source = pa.table({"s": ["a", "b"], "x": ["c", "d"]})
-    assert when_columns_admitted(_entries(BAD), source, get_default_registry(), table="t") is False
+    declined = when_columns_admitted(_entries(BAD), source, get_default_registry(), table="t")
+    assert declined is not None
+    assert declined.code is RouteDeclineCode.WHEN_OUTSIDE_SUBSET
 
 
 def test_when_specs_raises_the_typed_grammar_error() -> None:

@@ -224,6 +224,15 @@ def test_serialized_code_values_are_pinned() -> None:
         "SLICE_OUTPUT_TYPE_INDETERMINATE": "slice_output_type_indeterminate",
         "SLICE_SOURCE_IDENTITY_CHANGED": "slice_source_identity_changed",
         "SLICE_RUNTIME_REROUTE": "slice_runtime_reroute",
+        "SLICE_QUARANTINE_PRESENT": "slice_quarantine_present",
+        "NON_PANDAS_SUBSTRATE_REQUESTED": "non_pandas_substrate_requested",
+        "FIDELITY_REPORT_REQUESTED": "fidelity_report_requested",
+        "POST_VALIDATION_REQUESTED": "post_validation_requested",
+        "VAULT_WRITER_REQUESTED": "vault_writer_requested",
+        "POST_SCAN_MODELS_RESIDENT": "post_scan_models_resident",
+        "DECLARED_CAST_ROUTE_UNSUPPORTED": "declared_cast_route_unsupported",
+        "DECLARED_CAST_INPUT_TYPE_INCOMPATIBLE": "declared_cast_input_type_incompatible",
+        "PROTECTED_QUARANTINE_UNAVAILABLE": "protected_quarantine_unavailable",
         "OTHER": "other",
     }
 
@@ -307,7 +316,7 @@ def test_composite_nodes_give_one_table_wide_record_beside_a_column_record() -> 
     ]
     ev = _plan(make_config(cols), _strings(4, "first_name", "last_name", "email", "c"))
     assert sorted(_recs(ev), key=lambda r: r[0].value) == [
-        (C.FALLBACK_POLICY_NOT_NATIVE, "c", False),
+        (C.CATEGORICAL_CATEGORIES_NOT_ALL_STRING, "c", False),
         (C.NON_SCALAR_NODE, None, True),
     ]
     assert sum(r.table_wide for r in ev.decline_records) == 1
@@ -316,7 +325,7 @@ def test_composite_nodes_give_one_table_wide_record_beside_a_column_record() -> 
 def test_fallback_policy_not_native_names_its_column() -> None:
     ev = _plan(make_config([redact("r"), force_oracle("c")]), _strings(4, "r", "c"))
     assert ev.reroute_reason == FORCE_REASON.replace(FORCE, "c")
-    assert _recs(ev) == [(C.FALLBACK_POLICY_NOT_NATIVE, "c", False)]
+    assert _recs(ev) == [(C.CATEGORICAL_CATEGORIES_NOT_ALL_STRING, "c", False)]
 
 
 def test_strategy_veto_and_missing_kernel_are_column_scoped(
@@ -382,7 +391,7 @@ def test_when_override_keeps_earlier_records_and_the_legacy_reason() -> None:
     # static record survives, in decision order.
     assert (ev.reroute_reason or "").startswith("when_predicate_not_native:z")
     assert _recs(ev) == [
-        (C.FALLBACK_POLICY_NOT_NATIVE, "c", False),
+        (C.CATEGORICAL_CATEGORIES_NOT_ALL_STRING, "c", False),
         (C.WHEN_PREDICATE_NOT_NATIVE, "z", False),
     ]
 
@@ -576,7 +585,7 @@ def test_records_reach_the_public_payload_on_every_chunk_and_the_fold() -> None:
     config = make_config([redact("r"), force_oracle("c")])
     src = _strings(11, "r", "c")
     run = run_one(config, split(src, 4))
-    want = [column_decline(C.FALLBACK_POLICY_NOT_NATIVE, TABLE, "c").to_payload()]
+    want = [column_decline(C.CATEGORICAL_CATEGORIES_NOT_ALL_STRING, TABLE, "c").to_payload()]
     assert len(run.sink) == 3
     for res in run.sink:
         assert res.quality_metrics["chunked_route"]["decline_records"] == want
