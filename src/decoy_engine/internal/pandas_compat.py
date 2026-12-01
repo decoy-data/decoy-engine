@@ -19,7 +19,7 @@ import numpy as np
 import pandas as pd
 import pyarrow as pa
 
-from decoy_engine._pandas_meta import present_fields_meta
+from decoy_engine._pandas_meta import WIDENED_ATTR, present_fields_meta
 
 if TYPE_CHECKING:
     from decoy_engine.fileaccess import ClassifiedFailure
@@ -180,9 +180,6 @@ def _first_failing_column(
     return failing
 
 
-_WIDENED_ATTR: Final = "decoy_engine.widened_columns"
-
-
 def _is_widenable(arrow_type: pa.DataType) -> bool:
     """The types a read-only consumer can hold losslessly: dates, and nanosecond times of day."""
     if pa.types.is_date(arrow_type):
@@ -244,15 +241,10 @@ def _widened(table: pa.Table, names: Iterable[str]) -> tuple[pa.Table, dict[str,
 def _stamped(frame: pd.DataFrame, record: Mapping[str, str]) -> pd.DataFrame:
     """`frame` whose widened record is this conversion's own: one restored from stored pandas
     metadata names no real widening and could carry any text, so it is dropped."""
-    frame.attrs.pop(_WIDENED_ATTR, None)
+    frame.attrs.pop(WIDENED_ATTR, None)
     if record:
-        frame.attrs[_WIDENED_ATTR] = dict(record)
+        frame.attrs[WIDENED_ATTR] = dict(record)
     return frame
-
-
-def stored_attrs(stored: Mapping[str, Any]) -> dict[str, Any]:
-    """`attrs` read from a file, without a widened record: only a conversion may set one."""
-    return {k: v for k, v in stored.items() if k != _WIDENED_ATTR}
 
 
 # The widenable types by name; a record naming anything else is not one a conversion wrote.
@@ -261,7 +253,7 @@ _UNWIDENED: Final = {str(t): t for t in (pa.date32(), pa.date64(), pa.time64("ns
 
 def widened_columns(frame: pd.DataFrame | pd.Series) -> Mapping[str, str]:
     """Experimental: column name to the Arrow type it had before widening; empty when none was."""
-    record = frame.attrs.get(_WIDENED_ATTR)
+    record = frame.attrs.get(WIDENED_ATTR)
     if not isinstance(record, Mapping):
         return {}
     return {k: v for k, v in record.items() if isinstance(k, str) and v in _UNWIDENED}
@@ -363,7 +355,7 @@ def arrow_to_series(
         try:
             series = current.to_pandas(types_mapper=types_mapper)
             if attempt:
-                series.attrs[_WIDENED_ATTR] = {name: str(array.type)}
+                series.attrs[WIDENED_ATTR] = {name: str(array.type)}
             return series
         except _UNREPRESENTABLE as exc:
             failure = _classify(exc)

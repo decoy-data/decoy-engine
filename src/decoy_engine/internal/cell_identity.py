@@ -507,7 +507,13 @@ def _typed_distinct(array: pa.Array) -> int:
 
 def distinct_values(column: Column) -> int:
     """The non-null distinct count of `column` on the value forms. Raises as `identity_facts`."""
-    column = unwidened(column)
+    unreadable = False
+    try:  # the read boundary `identity_facts` uses, so a refused cast is coded the same way
+        column = unwidened(column)
+    except (OverflowError, pa.ArrowException):
+        unreadable = True
+    if unreadable:
+        raise UnreadableCellError
     typed = typed_array(column)
     if typed is not None:
         return _typed_distinct(typed)

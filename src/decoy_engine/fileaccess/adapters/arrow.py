@@ -13,10 +13,10 @@ import pyarrow as pa
 import pyarrow.ipc
 import pyarrow.parquet as pq
 
+from decoy_engine._pandas_meta import stored_attrs
 from decoy_engine.errors import ParquetFixedListNullError
 from decoy_engine.fileaccess._errors import guarded, guarded_iter
 from decoy_engine.fileaccess._types import FileHandle, StageDir
-from decoy_engine.internal.pandas_compat import stored_attrs
 from decoy_engine.safe_output import output_schema, output_table
 
 _T = TypeVar("_T")
