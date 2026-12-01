@@ -18,9 +18,9 @@ ROOT_SURFACE_PATH = (
 )
 _NAME = r"[A-Za-z_][A-Za-z0-9_]*"
 TARGETS = {
-    "cli": r"src/decoy/[\w/]+\.py",
-    "platform": r"api/[\w/]+\.py",
-    "type-of": rf"{_NAME}(?:\.{_NAME})*",
+    "cli": r"src/decoy/(?:\w+/)*\w+\.py",
+    "platform": r"api/(?:\w+/)*\w+\.py",
+    "type-of": rf"{_NAME}|decoy_engine(?:\.{_NAME})+",
     "contract": r"§3\.[1-6]",
     "pairs-with": _NAME,
     "pending": r"W[2-7]",
