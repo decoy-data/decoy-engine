@@ -24,7 +24,7 @@ import pytest
 from decoy_engine import fileaccess
 from decoy_engine.execution.out_of_core import _runner, run_fk_out_of_core
 from decoy_engine.fileaccess import ProtectedDirUnsafe, ScratchArena
-from decoy_engine.fileaccess._scratch import ARENA_PREFIX
+from decoy_engine.fileaccess._scratch import ARENA_PREFIX, ARENA_RECLAIM_PREFIX
 from decoy_engine.plan._types import TableSeed
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge, RelationshipGraph
@@ -146,7 +146,7 @@ def test_handed_arena_is_the_route_root(monkeypatch: pytest.MonkeyPatch) -> None
 
 class _Created:
     """Every directory `os.mkdir` makes and every file `os.open` creates, as absolute paths kept
-    current across `os.rename` (the arena is renamed from its pending name).
+    current across `os.rename` (the arena is renamed from its pending name, not to its reclaim name).
 
     Recorded, not judged at the call: a creator restores the mode on the new descriptor after
     the umask-masked call returns, so the mode is read on the tree while the run is live."""
@@ -174,6 +174,8 @@ class _Created:
 
         def rename(src: Any, dst: Any, **fds: int | None) -> None:
             real_rename(src, dst, **fds)
+            if os.fsdecode(dst).startswith(ARENA_RECLAIM_PREFIX):
+                return  # the run's own removal rename: the walks saw the tree under its live name
             old, new = at(src, fds.get("src_dir_fd")), at(dst, fds.get("dst_dir_fd"))
 
             def moved(p: str) -> str:
