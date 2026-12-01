@@ -9,7 +9,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from decoy_engine.transforms._codeset_config_checks import validate_code_set_config
+from decoy_engine.transforms._codeset_config_checks import (
+    check_code_set_label,
+    validate_code_set_config,
+)
 
 
 @dataclass(frozen=True)
@@ -45,6 +48,11 @@ class CodeSetConfig:
     chapter_preserve: bool = False
     corpus_source: str = "shipped"
     corpus_source_version: str | None = None
+
+    def __post_init__(self) -> None:
+        # The one choke point for the name's characters: `from_dict` and a direct construction
+        # both pass here, so `describe_loaded_corpus` never sees a URL mark.
+        check_code_set_label(self.code_set, self.corpus_source)
 
     @classmethod
     def from_dict(cls, cfg: dict[str, Any]) -> CodeSetConfig:

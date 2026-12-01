@@ -38,6 +38,7 @@ from decoy_engine.contracts.strategy_requirements import (
     shape_requirement_for,
 )
 from decoy_engine.plan._errors import PlanCompileError
+from decoy_engine.plan.checks._code_set_locator import check_code_set_corpus_locators
 from decoy_engine.plan.checks._column_shapes import build_column_shapes, shape_reading_columns
 from decoy_engine.relationships import composite_bindings
 
@@ -235,6 +236,8 @@ def check_required_strategy_settings(
     Raises:
         PlanCompileError: the code of the missing setting's descriptor.
     """
+    # A code_set locator that carries credentials would be copied into the plan: refuse it first.
+    check_code_set_corpus_locators(config)
     config_only = shapes is None
     resolved = build_column_shapes(config, sources=sources) if shapes is None else shapes
     tables = config.get("tables")
