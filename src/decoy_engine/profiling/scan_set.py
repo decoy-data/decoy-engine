@@ -76,7 +76,7 @@ from decoy_engine.profiling._scan_integrity import RelationshipFacts
 from decoy_engine.profiling._scan_text_checks import count_leading_zeros, header_looks_like_data
 from decoy_engine.profiling.profiler import profile_columns
 from decoy_engine.profiling.types import ColumnProfile, FieldStats
-from decoy_engine.progress import safe_error_class
+from decoy_engine.safe_output import safe_error_type
 
 SCAN_SET_SCHEMA: Final = "scan-set/v1"
 
@@ -272,7 +272,7 @@ def _integrity_facts(
     except Exception as exc:
         if passes_through(exc):
             raise
-        cause = safe_error_class(type(exc).__name__)
+        cause = safe_error_type(exc).value
     raise ScanSourceError("relationships", cause or "Exception")
 
 
@@ -303,7 +303,7 @@ def _scan_one(
     except Exception as exc:
         if passes_through(exc):
             raise
-        cause = safe_error_class(type(exc).__name__)
+        cause = safe_error_type(exc).value
     raise ScanSourceError(name, cause or "Exception")
 
 

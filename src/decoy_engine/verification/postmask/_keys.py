@@ -18,8 +18,8 @@ import pyarrow as pa
 from decoy_engine import reasons
 from decoy_engine.config import RelationshipConfig
 from decoy_engine.profiling import KeyBatches, key_facts, passes_through
-from decoy_engine.progress import safe_error_class
 from decoy_engine.reasons import ReasonCode, reason_ref_payload
+from decoy_engine.safe_output import safe_error_type
 from decoy_engine.verification.postmask._stream_input import (
     TableBatches,
     from_table,
@@ -358,7 +358,7 @@ class _Run:
 
 def _class_of(exc: Exception) -> str:
     # The class name only: a DuckDB or reader message can quote key values.
-    return safe_error_class(type(exc).__name__) or "Exception"
+    return safe_error_type(exc).value
 
 
 def _union(parts: Sequence[KeyBatches]) -> KeyBatches:

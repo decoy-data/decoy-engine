@@ -48,8 +48,8 @@ from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.internal.memory_limit import require_megabytes
 from decoy_engine.profile import LazySource
 from decoy_engine.profiling import MEMORY_LIMIT, passes_through
-from decoy_engine.progress import safe_error_class
 from decoy_engine.reasons import reason_ref_payload
+from decoy_engine.safe_output import safe_error_type
 from decoy_engine.verification.postmask import (
     SCHEMA_VERSION,
     KeyResult,
@@ -197,7 +197,7 @@ class PostScanGate:
         except Exception as exc:
             if passes_through(exc):
                 raise
-            failed = safe_error_class(type(exc).__name__)
+            failed = safe_error_type(exc).value
         report: dict[str, Any] = {"schema_version": SCHEMA_VERSION}
         if suite is not None:
             try:
@@ -205,7 +205,7 @@ class PostScanGate:
             except Exception as exc:
                 if passes_through(exc):
                     raise
-                failed = failed or safe_error_class(type(exc).__name__)
+                failed = failed or safe_error_type(exc).value
         report["keys"] = keys_report(keys)
         if failed:
             report["pass_failed_with"] = failed
@@ -284,7 +284,7 @@ class PostScanGate:
         except Exception as exc:
             if passes_through(exc):
                 raise
-            failed = safe_error_class(type(exc).__name__)
+            failed = safe_error_type(exc).value
             report = {"schema_version": SCHEMA_VERSION, "pass_failed_with": failed}
         ner_findings = post_scan_ner_findings(self._config)
         verdict = post_scan_verdict(report, ner_findings=ner_findings)
