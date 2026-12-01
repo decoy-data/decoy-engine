@@ -1,0 +1,85 @@
+# Seeded corpus for the routed-write rule: the first three writes are routed (no finding), the
+# rest must stay P2 findings.
+import duckdb
+import pyarrow.parquet as pq
+
+from pf.scratch import open_private, precreate_private
+
+_PRIVATE_COPY = "FORMAT PARQUET, USE_TMP_FILE false"
+
+
+def routed_with(table, path):
+    with open_private(path) as h:
+        pq.write_table(table, h)
+
+
+def routed_assign(table, path):
+    h = open_private(path)
+    pq.write_table(table, h)
+    h.close()
+
+
+def routed_copy(path):
+    conn = duckdb.connect()
+    target = precreate_private(path)
+    conn.execute(f"COPY (SELECT 1) TO ? ({_PRIVATE_COPY})", [target])
+
+
+def reassigned_handle(table, path, other):
+    h = open_private(path)
+    h = open(other, "wb")
+    pq.write_table(table, h)
+
+
+def unlink_then_reopen(path):
+    conn = duckdb.connect()
+    target = precreate_private(path)
+    path.unlink()
+    open(target, "wb").close()
+    conn.execute(f"COPY (SELECT 1) TO ? ({_PRIVATE_COPY})", [target])
+
+
+def handle_through_helper(table, path):
+    h = open_private(path)
+    _write(table, h)
+
+
+def _write(table, h):
+    pq.write_table(table, h)
+
+
+def aliased_handle(table, path):
+    h = open_private(path)
+    h2 = h
+    pq.write_table(table, h2)
+
+
+def plain_open_handle(table, path):
+    h = open(path, "wb")
+    pq.write_table(table, h)
+
+
+def copy_option_omitted(path):
+    conn = duckdb.connect()
+    target = precreate_private(path)
+    conn.execute("COPY (SELECT 1) TO ? (FORMAT PARQUET)", [target])
+
+
+def copy_option_true(path):
+    conn = duckdb.connect()
+    target = precreate_private(path)
+    conn.execute("COPY (SELECT 1) TO ? (FORMAT PARQUET, USE_TMP_FILE true)", [target])
+
+
+def copy_option_dynamic(path, options):
+    conn = duckdb.connect()
+    target = precreate_private(path)
+    conn.execute(f"COPY (SELECT 1) TO ? ({options})", [target])
+
+
+def copy_option_conflict(path):
+    conn = duckdb.connect()
+    target = precreate_private(path)
+    conn.execute(
+        "COPY (SELECT 1) TO ? (USE_TMP_FILE false, USE_TMP_FILE true)", [target]
+    )
