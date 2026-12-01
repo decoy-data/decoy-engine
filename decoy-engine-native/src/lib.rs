@@ -54,10 +54,13 @@ pub mod threads;
 /// A mismatch or absence is treated as an incompatible extension: the core reroutes to the
 /// pandas oracle rather than running against a stale binary.
 #[cfg(feature = "extension-module")]
+// abi-4 (was abi-3): `fpe_transform_batch` gains the keyword-only `checksum` argument. PyO3 rejects
+// an unknown keyword with a `TypeError`, so an abi-3 binary would fail on the first checksum batch
+// mid-run; the tag moves that failure to a clean load-time decline.
 // abi-3 (was abi-2): C6a adds the `fpe_transform_batch` FF1 entry point. A pre-C6a abi-2
 // binary lacks it, so the core's `load_compiled_fpe_kernel` must reject it at load by tag
 // rather than crash on the first fpe call. abi-2 added `native_threads` on `derive_batch`.
-const ABI_VERSION: &str = "decoy-native-abi-3";
+const ABI_VERSION: &str = "decoy-native-abi-4";
 
 #[cfg(feature = "extension-module")]
 #[pyfunction]

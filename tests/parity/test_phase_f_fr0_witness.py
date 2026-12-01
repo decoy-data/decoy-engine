@@ -43,7 +43,7 @@ def _core_config() -> dict[str, Any]:
             "faker_type": "last_name",
             "null_probability": 0.2,
         },
-        {"name": "live", "type": "faker", "faker_type": "email"},
+        {"name": "live", "type": "faker", "faker_type": "ssn"},
         {"name": "live_optout", "type": "faker", "faker_type": "city", "pooled": False},
     ]
     child: list[dict[str, Any]] = [

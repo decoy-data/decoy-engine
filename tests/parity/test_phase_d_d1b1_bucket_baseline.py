@@ -18,14 +18,17 @@ import pytest
 
 from decoy_engine.execution._errors import ExecutionError, StrategyError
 from decoy_engine.keyprovider import SecretKeyProvider
+from decoy_engine.transforms.date_preserve import DateRangeError
 from tests.parity._d1a_hash_data import SECRET, run_chain
 from tests.parity._d1b1_bucket_data import (
+    BOUNDARY_INSIDE_REACH,
+    BOUNDARY_OUTSIDE_REACH,
     DMY,
     ISO,
     MAIN_SEEDS,
     SHAPE_SEEDS,
     TZ_COLUMNS,
-    boundary_column,
+    boundary_rows,
     bucket_seed,
     declined_sources,
     main_payload,
@@ -121,15 +124,35 @@ def test_tz_directive_format_keeps_its_python_output(mode: str, tmp_path: Path) 
 
 
 @pytest.mark.parametrize("batch_rows", [None, 2])
-def test_dates_within_one_bucket_of_the_pandas_range_bounds_mask_on_python(
+def test_dates_inside_the_reach_of_the_pandas_range_bounds_mask_on_python(
     batch_rows: int | None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The Python path has the full calendar range; the native route fails closed here instead
-    (see the native suite), so this pin hides the companion to stay on the Python path."""
+    """A week bucket reaches eight days, so a date that far inside the pandas bounds still
+    masks. The native route refuses the same column the Python path refuses (see the native
+    suite), so this pin hides the companion to stay on the Python path."""
     force_companion_unavailable(monkeypatch)
     seeds = (("b_boundary", bucket_seed("week", "%Y-%m-%d %H:%M:%S")),)
-    run = run_chain(pa.table({"b_boundary": boundary_column()}), seeds, batch_rows=batch_rows)
-    _check(run.tables, ["b_boundary"])
+    run = run_chain(
+        pa.table({"b_boundary": boundary_rows(BOUNDARY_INSIDE_REACH)}), seeds, batch_rows=batch_rows
+    )
+    got = run.tables["t"].column("b_boundary").to_pylist()
+    assert got == [EXPECTED["b_boundary"][i] for i in BOUNDARY_INSIDE_REACH]
+
+
+@pytest.mark.parametrize("batch_rows", [None, 2])
+def test_dates_outside_the_reach_of_the_pandas_range_bounds_refuse_on_python(
+    batch_rows: int | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """AT-R12: a date within the bucket's reach of a bound cannot be computed, so the batch
+    refuses instead of masking it."""
+    force_companion_unavailable(monkeypatch)
+    seeds = (("b_boundary", bucket_seed("week", "%Y-%m-%d %H:%M:%S")),)
+    with pytest.raises(DateRangeError):
+        run_chain(
+            pa.table({"b_boundary": boundary_rows(BOUNDARY_OUTSIDE_REACH)}),
+            seeds,
+            batch_rows=batch_rows,
+        )
 
 
 _RAISES: list[tuple[str, object, type[Exception], str]] = [

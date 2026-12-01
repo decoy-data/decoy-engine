@@ -53,8 +53,12 @@ OUTPUT_BOUND = (
 # still holds, handed to `to_pandas` and never published. (path, function) -> reason. Shrink-only.
 READ_SIDE = {
     ("internal/pandas_compat.py", "_projected_meta"): (
-        "drops the descriptors of absent fields from the source blob before to_pandas; the "
+        "puts the reduced source blob of present_fields_meta on the table before to_pandas; the "
         "table stays in memory and is never written"
+    ),
+    ("_pandas_meta/_source_meta.py", "present_fields_meta"): (
+        "drops the descriptors of absent fields from a source schema's blob; the schema is "
+        "judged or converted in memory and never written"
     ),
 }
 SANITIZED = frozenset({"output_schema", "attach_output_metadata"})

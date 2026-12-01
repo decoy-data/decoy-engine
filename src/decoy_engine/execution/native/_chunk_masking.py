@@ -202,6 +202,8 @@ def _mask_chunk_native(
                     row_offset=row_offset,
                     job_seed=job_seed,
                     missing_mask=(faker_missing or {}).get(name),
+                    table=table,
+                    column=name,
                 )
             else:
                 result = run_kernel_step(
@@ -216,6 +218,8 @@ def _mask_chunk_native(
                     row_offset=row_offset,
                     job_seed=job_seed,
                     missing_mask=(faker_missing or {}).get(name),
+                    table=table,
+                    column=name,
                 )
             out = result.out
             if preserved_rows is not None and getattr(params, "preserve", None) is not None:

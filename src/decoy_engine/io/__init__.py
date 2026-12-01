@@ -23,7 +23,7 @@ from decoy_engine.io.bounded_reader import (
     iter_parquet_chunks,
     own_array,
 )
-from decoy_engine.io.source_dates import check_source_dates, check_source_schema
+from decoy_engine.io.source_dates import bind_date_read, check_source_dates, check_source_schema
 
 __all__ = [
     "PANDAS_DEFAULT_NA_VALUES",
@@ -35,6 +35,7 @@ __all__ = [
     "SourceDateTypeUnsupportedError",
     "SourceDateUnrepresentableError",
     "UnsupportedColumnType",
+    "bind_date_read",
     "check_source_dates",
     "check_source_schema",
     "csv_convert_options",
