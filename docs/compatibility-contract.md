@@ -334,9 +334,9 @@ calendar date with no pandas date range limit; the digest input is its ISO text,
 position across a CSV table and a Parquet table. A `date_format` on such a column is accepted and not used
 (`plan/column_shape_format_unused`), and `preserve_values` needs no format there. A zoned or naive timestamp,
 integer, float, decimal, boolean or other column is refused with `plan/column_shape_mismatch`. A bucket position
-that falls outside years 1 to 9999 on a typed date is a `format_error` row error. `apply_bucket_perturb` takes
-`date_format` as a required `str`; a missing, blank or non-text value raises
-`runtime/bucket_perturb_requires_date_format`. Detection stays in `decoy scan`, the starter config and the free
+that could fall outside years 1 to 9999 on a typed date stops the run with
+`runtime/date_outside_strategy_range`. `apply_bucket_perturb` takes a `DatePartition`, built from the column's
+`date_format`; a missing, blank or non-text format raises `runtime/bucket_perturb_requires_date_format`. Detection stays in `decoy scan`, the starter config and the free
 text strategies only (`tests/sentry/test_no_runtime_format_detection.py`). No stored format moves.
 
 **Pre-GA correction (COLUMN-SHAPE E3, 2026-11-21).** Breaking for configs, no shim. `bucketize` and `top_code`
@@ -374,7 +374,7 @@ pins that. `pipeline_config_hash` does not move. No schema version moves.
 column `provider: lorem_text` draws from a pool of Faker paragraphs instead of one seeded Faker call per row. Its values
 change; the type stays text. The masking side had refused `lorem_text` at compile, so no earlier masked output exists.
 The new reasons `route/faker_computed_output_type_unsupported` and
-`runtime/out_of_core_faker_computed_output_type_unsupported` are unreleased. No schema version moves.
+`runtime/out_of_core_faker_computed_output_type_unsupported` ship in 0.28.6 (registry 1.36.0). No schema version moves.
 
 **Pre-GA correction (DELIV E2f, `decoy-publication/v1` members, 2026-11-23).** Breaking for older readers, no new
 version, no kept reader. In the `decoy-publication/v1` descriptor: `rows` is nullable (an int, or null; the key
@@ -792,13 +792,19 @@ member, which the planner does not compile today.
 
 `fpe` payload columns also mask on the companion on the sequential route (slice D2c-i),
 through the same compiled kernel the chunked route uses. Unlike hash, FPE does NOT NFC-normalize,
-so its native output is byte-identical to the Python handler with NO Unicode-version nuance. Only
-a NON-KEY `fpe` column runs native: an `fpe` column used as an FK key stays on Python (the native
-REMAP minting path is hash-only). Admission is configuration-aware: a column with any checksum
-scheme, a non-`string` Arrow type, no namespace, or an invalid charset declines to the Python
-handler (which raises its usual coded error). A per-cell encryption error (out-of-charset,
-sub-minimum domain, over-length) fails the run closed before any value is written, so the table
-publishes nothing. The handler's residual-risk warnings (`fpe_partial_plaintext_disclosure`,
+so its native output is byte-identical to the Python handler with NO Unicode-version nuance. A
+string or fixed-width integer `fpe` FK key also runs on the companion: the parent derives once,
+matched children inherit its tokens, and REMAP orphans are minted by the parent's kernel call.
+Admission is configuration-aware: a column with a non-`string` Arrow type (an integer key
+excepted), no namespace or an invalid charset declines to the Python handler (which raises its
+usual coded error). A `checksum` scheme (luhn, npi, ean13, gtin, isbn13, vin) runs native on a
+payload column whose charset is inside the scheme's ASCII alphabet (digits, and for vin ASCII
+letters and digits); a wider charset, `iban` or an unknown scheme declines. A checksum FK key
+declines too, and its REMAP orphans stay on Python
+(`fpe_remap_parent_stays_python:<parent column>`). A per-cell encryption error (out-of-charset,
+sub-minimum domain, over-length, a bad check digit) fails the run closed before any value is
+written, so the table publishes nothing. The handler's residual-risk warnings
+(`fpe_partial_plaintext_disclosure`,
 `fpe_join_group_active`) still emit on the native path. `quality_metrics["sequential_fpe"]`
 records the backend per column.
 

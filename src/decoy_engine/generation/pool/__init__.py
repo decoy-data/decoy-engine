@@ -61,6 +61,7 @@ from decoy_engine.generation.pool._computed_draw import (
     uuid_from_bits,
     uuid_from_hex,
 )
+from decoy_engine.generation.pool._eligible import POOL_ELIGIBLE_LOCALE_PAIRS
 from decoy_engine.generation.pool._errors import (
     GenerationError,
     PoolCapacityError,
@@ -73,6 +74,7 @@ from decoy_engine.generation.pool._events import (
     emit_generation_warning,
 )
 from decoy_engine.generation.pool._identity import effective_pool_size
+from decoy_engine.generation.pool._key_columns import KeyColumns, key_column_set
 from decoy_engine.generation.pool._pool_adapter import PoolAdapter
 from decoy_engine.generation.pool._resident import (
     STR_OBJECT_OVERHEAD_BYTES,
@@ -101,6 +103,7 @@ __all__ = [
     "DEFAULT_POOL_SIZE",
     "INT64_MAX",
     "INT64_MIN",
+    "POOL_ELIGIBLE_LOCALE_PAIRS",
     "STR_OBJECT_OVERHEAD_BYTES",
     "CacheStats",
     "CardinalityMode",
@@ -108,6 +111,7 @@ __all__ = [
     "DetailValue",
     "DrawRefusal",
     "GenerationError",
+    "KeyColumns",
     "PoolAdapter",
     "PoolBuilder",
     "PoolCache",
@@ -130,6 +134,7 @@ __all__ = [
     "faker_pool_resident_parts",
     "get_default_pool_cache",
     "int_from_index",
+    "key_column_set",
     "native_type_not_admitted_error",
     "parse_computed_draw",
     "pool_take",

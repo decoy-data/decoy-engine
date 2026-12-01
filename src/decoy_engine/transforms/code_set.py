@@ -107,11 +107,16 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from decoy_engine import reasons
+from decoy_engine import fileaccess, reasons
+from decoy_engine._config_text import Problem, config_position, config_refusal
+from decoy_engine._error_base import raise_bare
 from decoy_engine.determinism import derive, derive_index
 from decoy_engine.internal.crypto import hmac_hex
-from decoy_engine.plan._errors import PlanCompileError
+from decoy_engine.plan._errors import PlanCompileError, refusal_error
 from decoy_engine.transforms._codeset_config import CodeSetConfig as CodeSetConfig
+from decoy_engine.transforms._codeset_config_checks import (
+    check_mode as check_mode,
+)
 from decoy_engine.transforms._codeset_config_checks import (  # noqa: F401 -- re-exported
     validate_code_set_config,
 )
@@ -127,6 +132,7 @@ from decoy_engine.transforms._codeset_loader import (
 )
 from decoy_engine.transforms._codeset_loader import load_corpus as load_corpus
 from decoy_engine.transforms._codeset_provenance import CODESET_REGISTRY
+from decoy_engine.transforms.corpus._checks import provenance_summary
 
 # Stable salt for HMAC-keyed row derivation. Same purpose as
 # reference_tables._KEYED_ACCESS_SALT: determinism, not secrecy.
@@ -209,16 +215,20 @@ def describe_loaded_corpus(
     """
     if record is None:
         record = resolve_corpus_record(config)
-    prov = record.provenance
-    return {
-        "code_set": config.code_set,
-        "source": prov.source if prov else "",
-        "source_version": prov.source_version if prov else "",
-        "effective_date": prov.effective_date if prov else "",
-        "license": prov.license if prov else "",
-        "is_seed": prov.is_seed if prov else False,
-        "row_count": len(record.rows),
+    empty = {
+        "source": "",
+        "source_version": "",
+        "effective_date": "",
+        "license": "",
+        "is_seed": False,
     }
+    summary = provenance_summary(record.provenance) or empty
+    # A shipped name is a registry key; any other label is configured text, so it goes through
+    # the one locator recognizer like every other displayed locator.
+    label = config.code_set
+    if label not in _SHIPPED_CORPORA:
+        label = fileaccess.shown(label, "code_set.code_set")
+    return {"code_set": label, **summary, "row_count": len(record.rows)}
 
 
 def _resolve_corpus_path(config: CodeSetConfig) -> tuple[str, Path | None]:
@@ -310,14 +320,9 @@ def apply_code_set(
         ValueError: Unsupported mode.
     """
     try:
+        check_mode(mode)
         if corpus_record is None:
-            corpus_name, override_path = _resolve_corpus_path(config)
-            record = _get_corpus_record(
-                corpus_name,
-                override_path,
-                is_shipped=override_path is None,
-                expected_source_version=config.corpus_source_version,
-            )
+            record = resolve_corpus_record(config)
         else:
             record = corpus_record
             # Defense-in-depth (Codex HIGH): a caller that resolved this record
@@ -355,7 +360,7 @@ def apply_code_set(
                     ),
                 )
             return _pick_gen(rows, job_seed=job_seed, namespace=namespace, row_index=row_index)
-        raise ValueError(f"code_set: unsupported mode {mode!r}. Use 'mask' or 'gen'.")
+        raise ValueError("code_set: unsupported mode. Use 'mask' or 'gen'.")
     except BaseException:
         del job_seed
         raise
@@ -405,15 +410,19 @@ def _apply_chapter_preserve(
             # Fail closed: the input's chapter is absent. Falling back to
             # full-corpus selection would return a code from a different chapter,
             # silently breaking the invariant (same posture as sole-member below).
-            raise PlanCompileError(
-                code=reasons.plan.CODE_SET_CHAPTER_ABSENT,
-                path="provider_config.chapter_preserve",
-                message=(
-                    f"chapter_preserve: chapter {input_chapter!r} (derived from input "
-                    f"{value!r}) is not present in the corpus. Cannot preserve the chapter "
-                    "invariant: no candidates exist in this chapter. Use a larger corpus "
-                    "that covers this chapter, or disable chapter_preserve for this field."
-                ),
+            raise_bare(
+                refusal_error(
+                    reasons.plan.CODE_SET_CHAPTER_ABSENT,
+                    config_refusal(
+                        config_position("provider_config", "chapter_preserve"),
+                        Problem.NOT_FOUND,
+                        hint=(
+                            "The chapter derived from the input is not present in the corpus, "
+                            "so the chapter cannot be preserved. Use a larger corpus that "
+                            "covers this chapter, or disable chapter_preserve for this field"
+                        ),
+                    ),
+                )
             )
 
         # Candidate set: bucket MINUS the input code (output != input guarantee).
@@ -424,14 +433,19 @@ def _apply_chapter_preserve(
         candidate_count = hole_candidate_count(len(bucket), position)
 
         if candidate_count == 0:
-            raise PlanCompileError(
-                code=reasons.plan.CODE_SET_SOLE_MEMBER_BUCKET,
-                path="provider_config.chapter_preserve",
-                message=(
-                    f"chapter_preserve: chapter {input_chapter!r} has only one code "
-                    f"({value!r}) in the corpus. Cannot produce output != input. "
-                    f"Use a larger corpus or disable chapter_preserve for this field."
-                ),
+            raise_bare(
+                refusal_error(
+                    reasons.plan.CODE_SET_SOLE_MEMBER_BUCKET,
+                    config_refusal(
+                        config_position("provider_config", "chapter_preserve"),
+                        Problem.NOT_ALLOWED,
+                        hint=(
+                            "The input's chapter has only one code in the corpus, so the "
+                            "output cannot differ from the input. Use a larger corpus or "
+                            "disable chapter_preserve for this field"
+                        ),
+                    ),
+                )
             )
 
         if mode == "mask":
@@ -475,13 +489,18 @@ def _pick_mask(value: str, record: _CorpusRecord, *, mask_key: bytes, namespace:
         candidate_count = hole_candidate_count(len(rows), position)
         if candidate_count == 0:
             # Only one code in corpus and it equals the input -- cannot differ.
-            raise PlanCompileError(
-                code=reasons.plan.CODE_SET_SINGLE_ROW_CORPUS,
-                path="provider_config.code_set",
-                message=(
-                    f"Corpus has only one code ({value!r}) and it equals the input. "
-                    "Mask mode requires at least two distinct codes in the corpus."
-                ),
+            raise_bare(
+                refusal_error(
+                    reasons.plan.CODE_SET_SINGLE_ROW_CORPUS,
+                    config_refusal(
+                        config_position("provider_config", "code_set"),
+                        Problem.NOT_ALLOWED,
+                        hint=(
+                            "The corpus has only one code and it equals the input. Mask mode "
+                            "requires at least two distinct codes in the corpus"
+                        ),
+                    ),
+                )
             )
         return _pick_from_seq(
             value, rows, position, candidate_count, mask_key=mask_key, namespace=namespace

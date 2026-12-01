@@ -65,6 +65,7 @@ from decoy_engine.generation.pool._canonicalize import _canonicalize_source
 from decoy_engine.keyprovider import SecretKeyProvider
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.transforms.bucket_perturb import apply_bucket_perturb
+from tests._date_domain import domain_for
 from tests.physical._shadow_helpers import (
     ENGINE_VERSION,
     assert_every_node_bound,
@@ -494,7 +495,12 @@ def test_no_date_format_is_refused_at_compile(tmp_path: Path) -> None:
 # ── Runtime fail-closed guards at dispatch ───────────────────────────
 
 
-_FULL_PARAMS = BucketPerturbParams("month", "%Y-%m-%d", "ns")
+_FULL_PARAMS = BucketPerturbParams(
+    "month",
+    "%Y-%m-%d",
+    "ns",
+    domain_for("bucket_perturb", {"bucket": "month", "date_format": "%Y-%m-%d"}),
+)
 
 
 def _binding(**overrides: Any) -> ExecutionBinding:

@@ -207,7 +207,7 @@ def _native_route(
 
     # The oracle's own predicate function decides each `when:` column's rows (see `_when_mask`).
     when = plan_when_masks(col_seed_by_name, state, table=table)
-    faker_nulls = plan_faker_null_masks(col_seed_by_name, state, table=table)
+    faker_nulls = plan_faker_null_masks(col_seed_by_name, when.protected, state.carry, table=table)
     # The native text_mask columns, so the per-chunk dtype guard below matches the oracle leg's:
     # a later null-typed or non-string chunk is rejected, not cast (C6b-i 3d).
     native_text_mask_cols = [

@@ -311,6 +311,7 @@ def run_operator(
     row_offset: int = 0,
     when_mask: pa.Array | None = None,
     source_slice: pa.Table | None = None,
+    table: str = "",
 ) -> tuple[pa.Array, tuple[RowError, ...]]:
     """Dispatch one batch to `binding`'s bound operator, directly. Raises a
     coded `ShadowDifference(native_companion_unavailable)` -- never falls
@@ -375,6 +376,8 @@ def run_operator(
                     if positional_faker and source_slice is not None and column is not None
                     else None
                 ),
+                table=table,
+                column=column or "",
             )
         else:
             result = run_kernel_step(
@@ -393,6 +396,8 @@ def run_operator(
                     if positional_faker and source_slice is not None and column is not None
                     else None
                 ),
+                table=table,
+                column=column or "",
             )
     except CryptoExtensionUnavailableError as exc:
         detail = _COMPANION_UNAVAILABLE_DETAIL.get(binding.operator_id)

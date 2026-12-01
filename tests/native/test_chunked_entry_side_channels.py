@@ -627,14 +627,15 @@ class _UnconvertibleAdapter(PandasExecutionAdapter):
         return dataclasses.replace(result, outputs={TABLE: out})
 
 
-# `ISO8601` is a pandas-only format the native lane declines, so the table stays on the oracle leg
-# that appends the failing chunk unnormalized. (`bucketize` over text needs an F06 declaration,
+# A `%z` directive makes the native lane decline, so the table stays on the oracle leg that appends
+# the failing chunk unnormalized. (This used `date_format: ISO8601`, a pandas-only name that
+# date_shift now refuses at compile, so the oracle-only trigger moved to a timezone directive.) (`bucketize` over text needs an F06 declaration,
 # and a declared bad value is a hard error rather than a row error.)
 _ORACLE_ONLY_DATE_SHIFT: dict[str, Any] = {
     "name": "age",
     "strategy": "date_shift",
     "namespace": "age_ns",
-    "provider_config": {"min_days": 30, "max_days": 60, "date_format": "ISO8601"},
+    "provider_config": {"min_days": 30, "max_days": 60, "date_format": "%Y-%m-%d %z"},
 }
 
 
@@ -643,13 +644,13 @@ def _row_error_setup() -> tuple[dict[str, Any], list[pa.Table]]:
     good = pa.table(
         {
             "s": pa.array(["a", "b"], pa.string()),
-            "age": pa.array(["2020-01-01", "2020-01-03"], pa.string()),
+            "age": pa.array(["2020-01-01 +0000", "2020-01-03 +0000"], pa.string()),
         }
     )
     bad = pa.table(
         {
             "s": pa.array(["c", "d"], pa.string()),
-            "age": pa.array(["2020-01-01", "oops"], pa.string()),
+            "age": pa.array(["2020-01-01 +0000", "oops"], pa.string()),
         }
     )
     return config, [good, bad]
@@ -684,7 +685,7 @@ def test_row_error_chunk_with_an_unconvertible_column_raises_row_errors_not_mism
     bad = pa.table(
         {
             "s": pa.array(["c", "d"], pa.string()),
-            "age": pa.array(["2020-01-01", "oops"], pa.string()),
+            "age": pa.array(["2020-01-01 +0000", "oops"], pa.string()),
         }
     )
     sink: list[Any] = []

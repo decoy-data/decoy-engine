@@ -744,3 +744,13 @@ def test_a_malformed_identity_beside_a_removed_code_is_dropped() -> None:
         record, _ = reasons.ReasonRecord.parse_payload(_record_naming(namespace, code))
         assert record.code == "unknown_reason_from_future"
         assert record.context.original_identity is None
+
+
+def test_date_range_error_maps_to_its_reason() -> None:
+    from decoy_engine.reason_adapter import reason_from_exception
+    from decoy_engine.transforms.date_preserve import DateRangeError
+
+    record = reason_from_exception(
+        DateRangeError(table="t", column="d", strategy="date_shift", count=1)
+    )
+    assert (record.namespace, record.code) == ("runtime", "date_outside_strategy_range")

@@ -739,6 +739,7 @@ _ALLOWED_PY_ARGS = (
     (
         "$ROOT/scripts/dev/_select_tests.py",
     ),  # picks test files from imports; never reads the baseline
+    ("$ROOT/scripts/dev/_serial_lock.py",),  # host lock around the serial pass; runs the pytest cmd
     ('${junit[@]+"${junit[@]}"}',),  # args for the `bash -c` wrapper, built by gates.sh itself
 )
 
@@ -786,6 +787,7 @@ def test_gates_sh_runs_python_only_through_allow_listed_programs() -> None:
         "PY=$BIN/python",
         'jq .main_sha "$BASEFILE"',
         "x=$(echo '{}' | jq -r .a)",
+        '"$BIN/python" "$tree/scripts/dev/_serial_lock.py" "$LOCK" --out x -- cmd',
     ],
 )
 def test_the_gates_sh_guard_refuses_each_seeded_reader(line: str) -> None:
