@@ -10,11 +10,11 @@ import pyarrow.parquet as pq
 import pytest
 
 from decoy_engine.execution import ParquetTransactionalSink
-from decoy_engine.generation import _faker_pool, _streamed
+from decoy_engine.generation import _faker_pool, _plan_entry, _streamed
 from decoy_engine.generation._streamed import GenerationResult, run_generation
 from tests.parity import _f_audit_cells as cells
 from tests.parity import _f_audit_matrix as mx
-from tests.parity._fr0_support import partition_from_cuts, prepared_config
+from tests.parity._fr0_support import partition_from_cuts, plan_of
 
 
 def prepare(cell: cells.Cell, mp: pytest.MonkeyPatch) -> None:
@@ -38,9 +38,14 @@ def run_cell(
     cell: cells.Cell, route: str, tmp_path: Path
 ) -> tuple[GenerationResult, dict[str, pa.Table]]:
     """The cell through `run_generation` over irregular partitions, on one route."""
-    config = prepared_config(cell.build())
+    prepared = _plan_entry._prepare(plan_of(cell.build()), "audit")
+    config = prepared.config
     partition = partition_from_cuts({t["name"]: cells.CUTS for t in config["tables"]})
-    kw: dict[str, Any] = {"partition": partition, "provider_snapshot": cell.provider_snapshot}
+    kw: dict[str, Any] = {
+        "partition": partition,
+        "provider_snapshot": cell.provider_snapshot,
+        "legacy_kwargs": prepared.run_kwargs(),
+    }
     if route == mx.RESIDENT:
         result = run_generation(config, **kw)
         assert result.tables is not None
