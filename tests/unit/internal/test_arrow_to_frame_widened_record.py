@@ -1,0 +1,258 @@
+"""DATE-SHIFT-TYPED S1b-2b: the widened record is keyed by the returned frame's own label.
+
+The build-time checks of plan section 4.3 sit first; the memory rule (AT-5), the out-of-day
+cells (AT-6) and the positional record cells (AT-16 to AT-22) follow.
+"""
+
+from __future__ import annotations
+
+import json
+import traceback
+from typing import Any, NoReturn
+
+import pandas as pd
+import pyarrow as pa
+import pytest
+
+from decoy_engine.fileaccess import is_memory_failure
+from decoy_engine.internal.pandas_compat import (
+    arrow_to_frame,
+    arrow_to_frame_pair,
+    arrow_to_series,
+    widened_columns,
+)
+
+FAR = 2_932_897  # 10000-01-01
+DAY = 86_400 * 10**9
+
+
+class _RefusedError(Exception):
+    def __init__(self, column: str | None) -> None:
+        super().__init__(f"column {column}")
+        self.column = column
+
+
+def _refuse(column: str | None) -> NoReturn:
+    raise _RefusedError(column) from None
+
+
+def _date32(*days: int | None) -> pa.Array:
+    return pa.array(days, pa.int32()).cast(pa.date32())
+
+
+def _footer(table: pa.Table) -> dict[str, Any]:
+    return json.loads((table.schema.metadata or {})[b"pandas"])
+
+
+def _with_footer(table: pa.Table, meta: dict[str, Any]) -> pa.Table:
+    return table.replace_schema_metadata({b"pandas": json.dumps(meta).encode()})
+
+
+def _relabelled(field: str, label: str, values: pa.Array) -> pa.Table:
+    """Field `field` holding `values` whose pandas footer names it `label`."""
+    table = pa.Table.from_pandas(
+        pd.DataFrame({label: list(range(len(values))), "n": list(range(len(values)))}),
+        preserve_index=False,
+    )
+    meta = _footer(table)
+    for entry in meta["columns"]:
+        if entry["field_name"] == label:
+            entry["field_name"] = field
+    table = table.rename_columns([field if n == label else n for n in table.column_names])
+    table = table.set_column(0, field, values)
+    return _with_footer(table, meta)
+
+
+# ------------------------------------------------------------------ build-time checks (4.3)
+
+
+def test_build_check_arrow_dtype_keeps_the_footer_labels_and_index() -> None:
+    table = _relabelled("foo", "logical", _date32(0, 1))
+    real = table.to_pandas()
+    probe = table.slice(0, 0).to_pandas(types_mapper=pd.ArrowDtype)
+    assert list(real.columns) == list(probe.columns) == ["logical", "n"]
+    assert real.index.equals(pd.RangeIndex(2)) and probe.index.equals(pd.RangeIndex(0))
+    stored = pa.Table.from_pandas(pd.DataFrame({"v": [1, 2]}, index=pd.Index([7, 8], name="k")))
+    assert list(stored.to_pandas().columns) == list(
+        stored.slice(0, 0).to_pandas(types_mapper=pd.ArrowDtype).columns
+    )
+
+
+def test_build_check_an_unwidened_date_under_a_caller_mapper_is_not_m_or_m() -> None:
+    def mapper(arrow_type: pa.DataType) -> Any:
+        return pd.ArrowDtype(arrow_type) if pa.types.is_integer(arrow_type) else None
+
+    frame = pa.table({"d": _date32(0, 1), "i": [1, 2]}).to_pandas(types_mapper=mapper)
+    assert frame["d"].dtype.kind not in "mM"
+
+
+def test_build_check_pandas_has_arrow_dtype() -> None:
+    assert hasattr(pd, "ArrowDtype")
+
+
+# ------------------------------------------------------------------ AT-5 memory rule
+
+
+def _memory_mapper(arrow_type: pa.DataType) -> Any:
+    if pa.types.is_date32(arrow_type):
+        raise pa.ArrowInvalid("Unknown error: Wrapping 123456789 failed")
+    return None
+
+
+def _text(exc: BaseException) -> str:
+    return "".join(traceback.format_exception(exc)) + repr(exc) + str(exc)
+
+
+def test_at5_a_widenable_columns_memory_failure_is_not_widened_away() -> None:
+    table = pa.table({"d": _date32(FAR, 0), "ok": [1, 2]})
+    with pytest.raises(pa.ArrowInvalid) as caught:
+        arrow_to_frame(table, on_unrepresentable=_refuse, widen=True, types_mapper=_memory_mapper)
+    assert is_memory_failure(caught.value)
+    assert caught.value.__cause__ is None and caught.value.__context__ is None
+    assert "123456789" not in _text(caught.value)
+
+
+def test_at5_the_series_memory_failure_is_not_widened_away() -> None:
+    with pytest.raises(pa.ArrowInvalid) as caught:
+        arrow_to_series(
+            _date32(FAR, 0),
+            on_unrepresentable=_refuse,
+            widen=True,
+            types_mapper=_memory_mapper,
+            name="d",
+        )
+    assert is_memory_failure(caught.value)
+    assert caught.value.__cause__ is None and caught.value.__context__ is None
+    assert "123456789" not in _text(caught.value)
+
+
+def test_at5_a_non_widenable_columns_memory_text_keeps_the_callback() -> None:
+    def mapper(arrow_type: pa.DataType) -> Any:
+        if pa.types.is_string(arrow_type):
+            raise pa.ArrowInvalid("Unknown error: Wrapping 123456789 failed")
+        return None
+
+    table = pa.table({"s": ["a"], "d": _date32(FAR)})
+    with pytest.raises(_RefusedError) as caught:
+        arrow_to_frame(table, on_unrepresentable=_refuse, widen=True, types_mapper=mapper)
+    assert caught.value.column == "s"
+
+
+# ------------------------------------------------------------------ AT-6 out-of-day and bounds
+
+
+def _time(*ticks: int | None) -> pa.Table:
+    return pa.table({"t": pa.array(ticks, pa.time64("ns"))})
+
+
+def test_at6_a_time_widens_only_inside_one_day() -> None:
+    widened = arrow_to_frame(_time(1, DAY - 1), on_unrepresentable=_refuse, widen=True)
+    assert widened_columns(widened) == {"t": "time64[ns]"}
+    for ticks in ((1, DAY), (-1, 1)):
+        with pytest.raises(_RefusedError) as caught:
+            arrow_to_frame(_time(*ticks), on_unrepresentable=_refuse, widen=True)
+        assert caught.value.column == "t"
+
+
+def test_at6_an_all_null_time_converts_as_null_and_a_date_widens_past_9999_only() -> None:
+    nulls = arrow_to_frame(_time(None, None), on_unrepresentable=_refuse, widen=True)
+    assert nulls["t"].isna().all() and widened_columns(nulls) == {}
+    inside = arrow_to_frame(
+        pa.table({"d": _date32(0, 2_932_896)}), on_unrepresentable=_refuse, widen=True
+    )
+    assert widened_columns(inside) == {}
+    outside = arrow_to_frame(
+        pa.table({"d": _date32(0, FAR)}), on_unrepresentable=_refuse, widen=True
+    )
+    assert widened_columns(outside) == {"d": "date32[day]"}
+
+
+# ------------------------------------------------------------------ AT-16 to AT-22
+
+
+def test_at16_a_relabelled_field_is_recorded_under_the_frame_label() -> None:
+    far = arrow_to_frame(
+        _relabelled("foo", "logical", _date32(0, FAR)), on_unrepresentable=_refuse, widen=True
+    )
+    assert list(far.columns) == ["logical", "n"]
+    assert widened_columns(far) == {"logical": "date32[day]"}
+    twin = arrow_to_frame(
+        _relabelled("foo", "logical", _date32(0, 1)), on_unrepresentable=_refuse, widen=True
+    )
+    assert widened_columns(twin) == {}
+
+
+def test_at17_a_relabelled_pair_widens_both_sides_under_the_label() -> None:
+    source = _relabelled("foo", "logical", _date32(0, FAR))
+    output = _relabelled("foo", "logical", _date32(0, 1))
+    src, out = arrow_to_frame_pair(source, output, on_unrepresentable=_refuse, widen=True)
+    assert str(src["logical"].dtype) == str(out["logical"].dtype) == "datetime64[ms]"
+    assert widened_columns(src) == widened_columns(out) == {"logical": "date32[day]"}
+
+
+def test_at18_ignore_metadata_keeps_the_physical_name() -> None:
+    table = _relabelled("foo", "logical", _date32(0, FAR))
+    frame = arrow_to_frame(table, on_unrepresentable=_refuse, widen=True, ignore_metadata=True)
+    assert list(frame.columns) == ["foo", "n"]
+    assert widened_columns(frame) == {"foo": "date32[day]"}
+
+
+def test_at19_a_numeric_footer_label_survives_as_an_int_key() -> None:
+    table = pa.Table.from_pandas(pd.DataFrame({1: [0, 1], 2: [3, 4]}), preserve_index=False)
+    meta = _footer(table)
+    meta["columns"][0].update(name="01", field_name="01")
+    table = table.rename_columns(["01", table.column_names[1]]).set_column(0, "01", _date32(0, FAR))
+    frame = arrow_to_frame(_with_footer(table, meta), on_unrepresentable=_refuse, widen=True)
+    assert 1 in frame.columns
+    assert widened_columns(frame) == {1: "date32[day]"}
+
+
+def test_at20_a_stored_index_named_like_a_column_is_not_recorded() -> None:
+    table = pa.Table.from_pandas(
+        pd.DataFrame(
+            {"d": pd.to_datetime(["2020-01-01", "2020-01-02"]).astype("datetime64[ms]")},
+            index=pd.Index([1, 2], name="idx"),
+        )
+    )
+    meta = _footer(table)
+    meta["index_columns"] = ["d_idx"]
+    table = table.append_column("d_idx", _date32(0, FAR)).drop(["idx"])
+    meta["columns"] = [c for c in meta["columns"] if c["field_name"] != "idx"] + [
+        {
+            "name": "d",
+            "field_name": "d_idx",
+            "pandas_type": "date",
+            "numpy_type": "object",
+            "metadata": None,
+        }
+    ]
+    frame = arrow_to_frame(_with_footer(table, meta), on_unrepresentable=_refuse, widen=True)
+    assert list(frame.columns) == ["d"]
+    assert widened_columns(frame) == {}
+    assert str(frame["d"].dtype).startswith("datetime64")
+
+
+def test_at21_a_duplicate_label_over_a_widened_column_is_refused() -> None:
+    table = pa.table({"a": _date32(0, FAR), "b": [1, 2]})
+    meta = _footer(pa.Table.from_pandas(pd.DataFrame({"dup": [0, 1], "dup2": [1, 2]})))
+    meta["index_columns"] = []
+    for entry, field in zip(meta["columns"], ("a", "b"), strict=True):
+        entry.update(name="dup", field_name=field)
+    meta["columns"] = [c for c in meta["columns"] if c["field_name"] in ("a", "b")]
+    with pytest.raises(_RefusedError) as caught:
+        arrow_to_frame(_with_footer(table, meta), on_unrepresentable=_refuse, widen=True)
+    assert caught.value.__cause__ is None and caught.value.__context__ is None
+
+
+def test_at22_the_probe_uses_the_projected_footer() -> None:
+    table = pa.Table.from_pandas(
+        pd.DataFrame({"d": [0, 1], "x": [1, 2]}), preserve_index=False
+    ).set_column(0, "d", _date32(FAR, 0))
+    meta = _footer(table)
+    for entry in meta["columns"]:
+        if entry["field_name"] == "x":
+            del entry["numpy_type"]
+    selected = _with_footer(table, meta).select(["d"])
+    frame = arrow_to_frame(selected, on_unrepresentable=_refuse, widen=True)
+    assert list(frame.columns) == ["d"]
+    assert widened_columns(frame) == {"d": "date32[day]"}

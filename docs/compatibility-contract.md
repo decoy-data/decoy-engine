@@ -931,6 +931,8 @@ only this site moves.
   column pandas cannot hold, instead of leaking pandas' value-quoting error. With `widen=True`
   (read-only callers) a failing `date32`, `date64` or nanosecond `time64` column converts to
   `datetime64[ms]` or `timedelta64[ns]`, and `widened_columns(frame)` names its Arrow type.
+  A widenable column whose own conversion fails with a memory error raises that value-free memory
+  error and is not widened.
   The public chunked oracles `run_mask_chunked` and `run_mask_pipeline_chunked` raise the same
   coded `ExecutionError` for such a column (`runtime/source_column_unrepresentable` from the
   first-chunk profile read, `full_frame_value_unrepresentable` from a later chunk) where a raw

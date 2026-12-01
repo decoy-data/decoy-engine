@@ -435,7 +435,7 @@ def _profile_columns_inner(
             f = _profile_column(
                 df[col], total, custom_detectors, shapes.get(str(col), ColumnShape.UNKNOWN)
             )
-            f.source_arrow_type = widened.get(str(col))
+            f.source_arrow_type = widened.get(col)
             fields.append(f)
             for dm in f.detector_matches or []:
                 detector_hits[dm.detector_id] = detector_hits.get(dm.detector_id, 0) + 1

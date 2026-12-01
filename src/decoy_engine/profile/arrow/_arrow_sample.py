@@ -2,8 +2,7 @@
 contract.
 
 A Parquet reader hands the bounded profile the `pa.Table` it converts to pandas. The profile
-converts it with `arrow_to_frame`, as the reader's `sample_frame` does; only when that fails on a flat
-temporal schema does it read the table column by column (`profile.arrow._recovery`).
+converts it with `arrow_to_frame`, as the reader's `sample_frame` does, with widening on.
 """
 
 from __future__ import annotations
@@ -43,7 +42,7 @@ def head_table_from_batches(
 def sample_table_frame(table: pa.Table) -> pd.DataFrame:
     """A bounded sample as a DataFrame through the one source-read conversion; a column pandas
     cannot hold is a coded error naming it."""
-    return arrow_to_frame(table, on_unrepresentable=source_column_unrepresentable())
+    return arrow_to_frame(table, on_unrepresentable=source_column_unrepresentable(), widen=True)
 
 
 @runtime_checkable

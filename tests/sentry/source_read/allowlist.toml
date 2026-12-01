@@ -4,10 +4,17 @@
 
 [[allow]]
 file = "internal/pandas_compat.py"
-scope = "arrow_to_frame"
+scope = "_convert"
 kind = "to_pandas"
 count = 1
 reason = "the choke point: the one table conversion, with the coded callback"
+
+[[allow]]
+file = "internal/pandas_compat.py"
+scope = "_record_from_frame"
+kind = "to_pandas"
+count = 1
+reason = "zero-row probe of the same table: it holds no cell, so it cannot quote a value"
 
 [[allow]]
 file = "internal/pandas_compat.py"
@@ -57,13 +64,6 @@ scope = "_empty_frame"
 kind = "to_pandas"
 count = 1
 reason = "converts an empty table typed by the layout; it holds no value to fail on"
-
-[[allow]]
-file = "profile/arrow/_recovery.py"
-scope = "recover_temporal_profile"
-kind = "to_pandas"
-count = 1
-reason = "one-column probe after the bounded profile failed; the error text is dropped and only a memory failure is re-raised"
 
 [[allow]]
 file = "profile/_cloud_readers.py"

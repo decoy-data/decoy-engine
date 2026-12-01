@@ -157,14 +157,14 @@ def _raise_resource(failure: ClassifiedFailure | None, original: BaseException) 
 
 def _first_failing_column(
     table: pa.Table, types_mapper: _Mapper | None, *, collect: bool = False
-) -> list[str]:
+) -> list[tuple[str, ClassifiedFailure | None]]:
     """The first column that does not convert alone (every such column with `collect`), or [].
 
-    A recognized conversion failure counts as that column failing: its text may quote a cell and
-    is dropped here, never chained. A resource failure, or any other exception, propagates as
-    itself.
+    Each entry carries the column's own classified failure (a memory text), or None. A recognized
+    conversion failure counts as that column failing: its text may quote a cell and is dropped
+    here, never chained. A resource failure, or any other exception, propagates as itself.
     """
-    failing: list[str] = []
+    failing: list[tuple[str, ClassifiedFailure | None]] = []
     for position, name in enumerate(table.column_names):
         try:
             table.column(position).to_pandas(types_mapper=types_mapper)
@@ -174,7 +174,7 @@ def _first_failing_column(
         else:
             continue
         _raise_resource(failure, original)
-        failing.append(name)
+        failing.append((name, failure))
         if not collect:
             break
     return failing
@@ -256,7 +256,7 @@ def widened_columns(frame: pd.DataFrame | pd.Series) -> Mapping[str, str]:
     record = frame.attrs.get(WIDENED_ATTR)
     if not isinstance(record, Mapping):
         return {}
-    return {k: v for k, v in record.items() if isinstance(k, str) and v in _UNWIDENED}
+    return {k: v for k, v in record.items() if v in _UNWIDENED}
 
 
 def unwidened(column: Any) -> Any:
@@ -266,7 +266,7 @@ def unwidened(column: Any) -> Any:
     value: a widened date compares as a date, not as the midnight that starts it."""
     if not isinstance(column, pd.Series):
         return column
-    original = _UNWIDENED.get(widened_columns(column).get(str(column.name), ""))
+    original = _UNWIDENED.get(widened_columns(column).get(column.name, ""))
     if original is None or column.dtype.kind not in "mM":
         return column
     wide = pa.array(column, from_pandas=True)
@@ -310,14 +310,78 @@ def arrow_to_frame(
     it. Columns that convert normally keep their normal dtype. Only read-only consumers widen: a
     caller that writes the frame back to Arrow would change the column type.
     """
+    frame, physical = _convert(
+        table,
+        on_unrepresentable=on_unrepresentable,
+        widen=widen,
+        types_mapper=types_mapper,
+        ignore_metadata=ignore_metadata,
+    )
+    return _stamp_by_position(frame, table, physical, ignore_metadata, on_unrepresentable)
+
+
+def _record_from_frame(
+    frame: pd.DataFrame,
+    original: pa.Table,
+    ignore_metadata: bool,
+    on_unrepresentable: _OnUnrepresentable,
+) -> dict[Any, str]:
+    """`{label: original Arrow type}` for each widened column, keyed by the frame's own label.
+
+    A zero-row conversion of the unwidened table goes through the same footer path as the real
+    one (same labels, order and projected metadata), so column `i` is the same column in both.
+    The footer can relabel a field, so the physical name is never the key."""
+    source = original if ignore_metadata else _projected_meta(original)
+    try:
+        probe = source.slice(0, 0).to_pandas(
+            types_mapper=pd.ArrowDtype, ignore_metadata=ignore_metadata
+        )
+    except _UNREPRESENTABLE:
+        probe = None
+    if probe is None or not probe.columns.equals(frame.columns):
+        _fail(on_unrepresentable, None)
+    record: dict[Any, str] = {}
+    for position, (dtype, kind) in enumerate(zip(probe.dtypes, frame.dtypes, strict=True)):
+        arrow_type = getattr(dtype, "pyarrow_dtype", None)
+        if kind.kind not in "mM" or arrow_type is None or not _is_widenable(arrow_type):
+            continue
+        label = frame.columns[position]
+        if len(frame.columns.get_indexer_for([label])) > 1:
+            _fail(on_unrepresentable, str(label))
+        record[label] = str(arrow_type)
+    return record
+
+
+def _stamp_by_position(
+    frame: pd.DataFrame,
+    original: pa.Table,
+    physical: Mapping[str, str],
+    ignore_metadata: bool,
+    on_unrepresentable: _OnUnrepresentable,
+) -> pd.DataFrame:
+    positional = (
+        _record_from_frame(frame, original, ignore_metadata, on_unrepresentable) if physical else {}
+    )
+    return _stamped(frame, positional)
+
+
+def _convert(
+    table: pa.Table,
+    *,
+    on_unrepresentable: _OnUnrepresentable,
+    widen: bool,
+    types_mapper: _Mapper | None,
+    ignore_metadata: bool,
+) -> tuple[pd.DataFrame, dict[str, str]]:
+    """The conversion and widening retry; the record is keyed by physical field name."""
     record: dict[str, str] = {}
     current = table
-    failing: list[str] = []
+    failing: list[tuple[str, ClassifiedFailure | None]] = []
     for attempt in range(2):
         converted = current if ignore_metadata else _projected_meta(current)
         try:
             frame = converted.to_pandas(types_mapper=types_mapper, ignore_metadata=ignore_metadata)
-            return _stamped(frame, record)
+            return frame, record
         except _UNREPRESENTABLE as exc:
             failure = _classify(exc)
             original = exc
@@ -328,12 +392,23 @@ def arrow_to_frame(
         failing = _first_failing_column(current, types_mapper, collect=True)
         if attempt or not widen or not failing:
             break
-        wide, added = _widened(current, failing)
-        failing = [c for c in failing if c not in added]
+        # A memory failure of a widenable column is the caller's to classify, never widened away.
+        for name, own in failing:
+            position = current.schema.get_field_index(name)
+            if (
+                own is None
+                or position < 0
+                or not _is_widenable(current.schema.field(position).type)
+            ):
+                continue
+            if own.fresh is not None:
+                raise own.fresh from None
+        wide, added = _widened(current, [n for n, own in failing if own is None])
+        failing = [(n, own) for n, own in failing if n not in added]
         if failing:
             break
         current, record = wide, added
-    column = failing[0] if failing else None
+    column = failing[0][0] if failing else None
     if column is None and twin is not None:
         raise twin from None
     _fail(on_unrepresentable, column)
@@ -363,6 +438,8 @@ def arrow_to_series(
         _raise_resource(failure, original)
         if attempt or not widen or not _is_widenable(array.type):
             break
+        if failure is not None and failure.fresh is not None:
+            raise failure.fresh from None  # a memory failure is never widened away
         if not _widens_exactly(array):
             break
         current = _widen_array(array)
@@ -400,15 +477,19 @@ def arrow_to_frame_pair(
         "types_mapper": types_mapper,
         "ignore_metadata": ignore_metadata,
     }
-    src, out = arrow_to_frame(source, **kwargs), arrow_to_frame(output, **kwargs)
-    union = set(widened_columns(src)) | set(widened_columns(out))
-    if union - set(widened_columns(src)):
-        wide, record = _widened(source, union)
-        src = _stamped(arrow_to_frame(wide, **{**kwargs, "widen": False}), record)
-    if union - set(widened_columns(out)):
-        wide, record = _widened(output, union)
-        out = _stamped(arrow_to_frame(wide, **{**kwargs, "widen": False}), record)
-    return src, out
+    frames: list[pd.DataFrame] = []
+    converted = [_convert(t, **kwargs) for t in (source, output)]
+    union = set(converted[0][1]) | set(converted[1][1])
+    for table, (frame, physical) in zip((source, output), converted, strict=True):
+        if union - set(physical):
+            wide, physical = _widened(table, union)
+            frame, _ = _convert(wide, **{**kwargs, "widen": False})
+        frames.append(
+            _stamp_by_position(
+                frame, table, physical, kwargs["ignore_metadata"], on_unrepresentable
+            )
+        )
+    return frames[0], frames[1]
 
 
 def table_to_pandas_exact_ints(

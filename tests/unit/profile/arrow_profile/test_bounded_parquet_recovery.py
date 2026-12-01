@@ -1,10 +1,9 @@
-"""PREFLIGHT-ARROW-PROFILE S1b: the bounded Parquet profile recovers a flat date/time schema.
+"""DATE-SHIFT-TYPED S1b-2b: a far date or nanosecond time profiles like its in-range twin.
 
 A valid Parquet file can hold a `time64[ns]` with a sub-microsecond part or a `date32` past year
-9999. The whole-sample conversion to pandas fails; the profile then reads the sample column by
-column and profiles the unholdable temporal column from Arrow (plan rev 6, sections 3 to 7).
-Every other profile is the base one. The reference is built in `support` from pyarrow and
-pandas alone. Do not edit it to pass a cell.
+9999. Pandas cannot hold it, so the profile reads with widening on and labels the column the way
+its in-range twin is labelled. Every other profile is the base one. The reference is built in
+`support` from pyarrow and pandas alone. Do not edit it to pass a cell.
 """
 
 from __future__ import annotations
@@ -17,10 +16,8 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.profile import _source
-from decoy_engine.profile.arrow import _recovery
 from tests.unit.profile.arrow_profile.support import (
-    PARQUET_KINDS,
+    READER_KINDS,
     BaseRaisedError,
     assert_matches_base,
     base_profile,
@@ -61,7 +58,7 @@ def _profile(table: pa.Table, kind: str, tmp_path: Path, mp: pytest.MonkeyPatch,
 # ------------------------------------------------------------------ AT-1 / AT-2
 
 
-@pytest.mark.parametrize("kind", PARQUET_KINDS)
+@pytest.mark.parametrize("kind", READER_KINDS)
 @pytest.mark.parametrize("fixture", sorted(TEMPORAL))
 def test_at2_a_value_pandas_cannot_hold_is_profiled(
     fixture: str, kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -69,7 +66,7 @@ def test_at2_a_value_pandas_cannot_hold_is_profiled(
     bad, good = TEMPORAL[fixture]
     ours = _profile(pa.table({"t": bad, "email": EMAILS}), kind, tmp_path, monkeypatch)
     control_table = pa.table({"t": good, "email": EMAILS})
-    control = base_profile(kind, control_table, parquet_bytes(control_table))
+    control = base_profile(kind, control_table, parquet_bytes(control_table), twin=True)
     t = _column(ours, "t")
     assert (t.dtype, t.null_count, t.distinct_count) == ("object", 0, 4)
     assert (t.avg_length, t.max_length, t.sampled) == (None, None, False)
@@ -84,7 +81,7 @@ WITH_NULL = {
 }
 
 
-@pytest.mark.parametrize("kind", PARQUET_KINDS)
+@pytest.mark.parametrize("kind", READER_KINDS)
 @pytest.mark.parametrize("fixture", sorted(WITH_NULL))
 def test_at2_a_missing_value_beside_the_bad_one(
     fixture: str, kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -95,7 +92,7 @@ def test_at2_a_missing_value_beside_the_bad_one(
     assert t.dtype == "object"
 
 
-@pytest.mark.parametrize("kind", PARQUET_KINDS)
+@pytest.mark.parametrize("kind", READER_KINDS)
 @pytest.mark.parametrize("bad_at", ["first", "middle", "last"])
 def test_at2_companions_and_order_hold_wherever_the_bad_field_sits(
     bad_at: str, kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -112,13 +109,13 @@ def test_at2_companions_and_order_hold_wherever_the_bad_field_sits(
 
     ours = _profile(build(_times()), kind, tmp_path, monkeypatch)
     twin = build(_times(3000))
-    control = base_profile(kind, twin, parquet_bytes(twin))
+    control = base_profile(kind, twin, parquet_bytes(twin), twin=True)
     assert [c.name for c in ours.columns] == layout
     for name in ("email", "n"):
         assert _column(ours, name) == _column(control, name)
 
 
-@pytest.mark.parametrize("kind", PARQUET_KINDS)
+@pytest.mark.parametrize("kind", READER_KINDS)
 def test_at2_key_fields_follow_the_recovered_and_the_companion_columns(
     kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -130,7 +127,7 @@ def test_at2_key_fields_follow_the_recovered_and_the_companion_columns(
     reader = make_reader(kind, table, parquet_bytes(table), tmp_path, monkeypatch)
     ours = bounded_profile(reader, kind, **keys)
     twin = pa.table({"t": _times(3000), "email": EMAILS})
-    control = base_profile(kind, twin, parquet_bytes(twin), **keys)
+    control = base_profile(kind, twin, parquet_bytes(twin), twin=True, **keys)
     t, email = _column(ours, "t"), _column(ours, "email")
     assert (t.declared_pk, t.is_fk, t.fk_target) == (True, True, ("parent", "tm"))
     assert t.is_candidate_key_sampled is True
@@ -144,7 +141,7 @@ def test_at2_key_fields_follow_the_recovered_and_the_companion_columns(
     )
 
 
-@pytest.mark.parametrize("kind", PARQUET_KINDS)
+@pytest.mark.parametrize("kind", READER_KINDS)
 def test_at2_two_bad_temporals_and_a_good_one(
     kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -180,7 +177,7 @@ def test_at6_the_bad_value_counts_only_inside_the_bounded_sample(
         n,
         True,
     )
-    assert rng.getstate() == state  # recovery draws nothing
+    assert rng.getstate() == state  # the widened read draws nothing
     if bad_row < 10_000:
         assert t.dtype == "object"
         assert t.distinct_count == len(set(values[:10_000]))
@@ -251,7 +248,7 @@ def test_at3_every_type_profiles_as_base_does(
     assert_matches_base(table, kind, tmp_path, monkeypatch, sample_rows=sample)
 
 
-@pytest.mark.parametrize("kind", [*PARQUET_KINDS, "resident"])
+@pytest.mark.parametrize("kind", READER_KINDS)
 def test_at3_zero_rows_and_table_level_fields(
     kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -265,68 +262,15 @@ def test_at3_zero_rows_and_table_level_fields(
 
 def test_at3_time64_ns_counts_one_to_five(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     table = pa.table({"t": pa.array([1, 2, 3, 4, 5], pa.time64("ns"))})
-    # Base now raises the coded error for a resident table (#799) and for Parquet; only the
-    # flat Parquet schema recovers.
+    # Base raises the coded error for a resident table (#799) and for Parquet; widening profiles
+    # both, equal to the in-range twin (the strong branch of `assert_matches_base`).
     with pytest.raises(BaseRaisedError):
         base_profile("resident", table, b"")
     assert not assert_matches_base(table, "resident", tmp_path, monkeypatch)
-    recovered = _profile(table, "local", tmp_path, monkeypatch)
-    assert _column(recovered, "t").distinct_count == 5
+    widened = _profile(table, "local", tmp_path, monkeypatch)
+    assert _column(widened, "t").distinct_count == 5
     holdable = pa.table({"t": pa.array([1000, 2000, 3000, 4000, 5000], pa.time64("ns"))})
     assert_matches_base(holdable, "local", tmp_path, monkeypatch)
-
-
-# ------------------------------------------------------------------ AT-4: dispatch counts
-
-
-class _Spy:
-    def __init__(self, mp: pytest.MonkeyPatch) -> None:
-        self.recover = 0
-        self.arrow: list[str] = []
-        real_recover = _source.recover_temporal_profile
-        real_arrow = _recovery.arrow_column_profile
-
-        def recover(*a: Any, **k: Any) -> Any:
-            self.recover += 1
-            return real_recover(*a, **k)
-
-        def arrow(name: str, *a: Any, **k: Any) -> Any:
-            self.arrow.append(name)
-            return real_arrow(name, *a, **k)
-
-        mp.setattr(_source, "recover_temporal_profile", recover)
-        mp.setattr(_recovery, "arrow_column_profile", arrow)
-
-
-def test_at4_success_never_enters_recovery(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    spy = _Spy(monkeypatch)
-    table = pa.table({"t": _times(3000), "email": EMAILS})
-    for kind in ("resident", "local"):
-        _profile(table, kind, tmp_path, monkeypatch)
-    assert (spy.recover, spy.arrow) == (0, [])
-
-
-def test_at4_recovery_runs_once_and_profiles_only_the_bad_temporals(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    spy = _Spy(monkeypatch)
-    table = pa.table({"d": _dates(3_000_000), "email": EMAILS, "t": _times(), "ok": _dates(7)})
-    _profile(table, "local", tmp_path, monkeypatch)
-    assert spy.recover == 1
-    assert spy.arrow == ["d", "t"]
-
-
-def test_at4_an_ineligible_failure_never_profiles_from_arrow(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    import decimal
-
-    spy = _Spy(monkeypatch)
-    table = pa.table({"t": _times(), "dec": pa.array([decimal.Decimal("1.5")] * 4)})
-    with pytest.raises(ExecutionError) as caught:
-        _profile(table, "local", tmp_path, monkeypatch)
-    assert caught.value.code == "source_column_unrepresentable"
-    assert spy.arrow == []
 
 
 class _BrokenTable:
@@ -360,76 +304,18 @@ class _BrokenReader:
         raise AssertionError("the bounded profile reads the sample as a table")
 
 
-def test_at4_a_key_error_at_conversion_is_labelled_and_never_recovers(
+def test_at4_a_key_error_at_conversion_is_labelled(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     table = pa.table({"t": _times(), "email": EMAILS})
     reader = _BrokenReader(make_reader("local", table, parquet_bytes(table), tmp_path, monkeypatch))
-    spy = _Spy(monkeypatch)
     with pytest.raises(ValueError) as caught:
         bounded_profile(reader, "local")  # type: ignore[arg-type]
     assert str(caught.value) == "bounded source profile failed (KeyError)"
     assert caught.value.__cause__ is None and caught.value.__context__ is None
-    assert (spy.recover, spy.arrow) == (0, [])
 
 
-# ------------------------------------------------------------------ eligibility cells
-
-
-def _schema(**fields: pa.DataType) -> pa.Schema:
-    return pa.schema(list(fields.items()))
-
-
-ELIGIBLE = _schema(t=pa.time64("ns"), e=pa.string(), n=pa.int16(), u=pa.uint64(), d=pa.date32())
-
-
-def test_the_eligible_schema_is_exactly_the_closed_set() -> None:
-    assert _recovery._eligible(ELIGIBLE)
-    assert _recovery._eligible(_schema(d=pa.date32()))
-    bad = {
-        "decimal": _schema(t=pa.time64("ns"), x=pa.decimal128(10, 2)),
-        "float": _schema(t=pa.time64("ns"), x=pa.float64()),
-        "large_string": _schema(t=pa.time64("ns"), x=pa.large_string()),
-        "dictionary": _schema(t=pa.time64("ns"), x=pa.dictionary(pa.int32(), pa.string())),
-        "date64": _schema(t=pa.time64("ns"), x=pa.date64()),
-        "time64_us": _schema(t=pa.time64("us")),
-        "no_temporal": _schema(e=pa.string(), n=pa.int64()),
-        "nested": _schema(t=pa.time64("ns"), x=pa.list_(pa.int64())),
-        "timestamp": _schema(t=pa.time64("ns"), x=pa.timestamp("us")),
-    }
-    for label, schema in bad.items():
-        assert not _recovery._eligible(schema), label
-    for blob in (b"{}", b"", b"not json", b'{"columns": []}'):
-        assert not _recovery._eligible(ELIGIBLE.with_metadata({b"pandas": blob})), blob
-    assert _recovery._eligible(ELIGIBLE.with_metadata({b"other": b"x"}))
-    duplicate = pa.schema([("t", pa.time64("ns")), ("t", pa.string())])
-    assert not _recovery._eligible(duplicate)
-
-
-# ------------------------------------------------------------------ the physical explanation
-
-
-def test_the_physical_values_must_explain_the_failure() -> None:
-    day = 86_400_000_000_000
-
-    def check(values: list[int | None], t: pa.DataType) -> bool:
-        return _recovery._explains_failure(pa.chunked_array([pa.array(values, t)]))
-
-    ns = pa.time64("ns")
-    assert check([0, 1, 2000], ns)  # sub-microsecond
-    assert not check([0, 1000, 2000], ns)  # nothing to explain
-    assert check([1, day - 1], ns)  # inside the civil day and fractional
-    assert not check([1, day], ns)  # out of the civil day
-    assert not check([None, None], ns)
-    assert check([None, 1, 1000], ns)
-    assert check([0, 3_000_000], pa.date32())
-    assert check([-1_000_000, 1], pa.date32())
-    assert not check([0, 2_932_896], pa.date32())  # year 9999-12-31 holds
-    assert check([0, 2_932_897], pa.date32())
-    assert not check([None], pa.date32())
-
-
-@pytest.mark.parametrize("kind", PARQUET_KINDS)
+@pytest.mark.parametrize("kind", READER_KINDS)
 def test_an_out_of_day_time_beside_a_fractional_one_is_refused(
     kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -458,3 +344,11 @@ def test_a_dense_union_column_has_no_distinct_count() -> None:
     with pytest.raises(pa.ArrowNotImplementedError):
         pc.count_distinct(union)
     assert arrow_column_profile("u", union).distinct_count is None
+
+
+def test_far_date_profiles_on_the_floor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """AT-15 (b): read on the pandas floor (2.0.3) it asserts the profile directly, no base pin."""
+    table = pa.table({"d": pa.array([0, 2_932_897, 2_932_897, None], pa.date32())})
+    d = _column(_profile(table, "local", tmp_path, monkeypatch), "d")
+    assert (d.dtype, d.null_count, d.distinct_count) == ("object", 1, 2)
+    assert (d.avg_length, d.max_length) == (None, None)

@@ -128,7 +128,9 @@ def _read_parquet_frame(size: int, fetch: Fetch, provider: str) -> pd.DataFrame:
     """The object as `pd.read_parquet` gives it, one column chunk per request. The schema keeps
     the pandas metadata (index, categoricals, timezones) and a file with no row groups valid."""
     handle, pf = _parquet(size, fetch, provider)
-    convert = partial(arrow_to_frame, on_unrepresentable=source_column_unrepresentable())
+    convert = partial(
+        arrow_to_frame, on_unrepresentable=source_column_unrepresentable(), widen=True
+    )
     # The conversion and the `attrs` step run inside the strict read guard: its coded refusal
     # for a column pandas cannot hold passes unchanged, and any other failure is scrubbed.
     return arrow_adapter.collect_batches(
