@@ -214,7 +214,7 @@ def test_removed_kwarg_is_removed(small_baseline: dict[str, Any]) -> None:
     # The locked copy names a keyword argument that the installed provider does not have.
     lock = copy.deepcopy(small_baseline)
     lock["en_US"]["reflected"]["first_name"]["kwargs"] = ["gender_probe"]
-    observed = output_lock.capture(locales=SMALL)
+    observed = output_lock.capture(locales=SMALL, routes=False)
     diff = output_lock.diff_locales(lock, observed)
     assert "en_US reflected first_name keyword argument gender_probe" in diff["removed"]
 
@@ -230,7 +230,7 @@ def test_clock_a_hash_seed_disagreement_is_unstable(
         "from faker.providers.person.en_US import Provider as P\n"
         "P.first_name = lambda self: os.environ['PYTHONHASHSEED']\n",
     )
-    observed = output_lock.capture(locales=SMALL, stub=stub)
+    observed = output_lock.capture(locales=SMALL, stub=stub, routes=False)
     assert observed["en_US"]["reflected"]["first_name"]["per_seed"] == "unstable"
     diff = output_lock.diff_locales(small_baseline, observed)
     assert "en_US reflected first_name per_seed" in diff["newly unstable"]
@@ -253,7 +253,7 @@ def test_raise_is_recorded_by_class(small_baseline: dict[str, Any], tmp_path: Pa
         "    raise ValueError('SECRET-MESSAGE')\n"
         "P.first_name = boom\n",
     )
-    observed = output_lock.capture(locales=SMALL, stub=stub)
+    observed = output_lock.capture(locales=SMALL, stub=stub, routes=False)
     cell = observed["en_US"]["reflected"]["first_name"]
     assert cell["per_seed"] == "raises:ValueError" and cell["sequential"] == "raises:ValueError"
     assert observed["en_US"]["adapter"]["person_first_name"]["batch"] == (
@@ -301,7 +301,7 @@ def test_lock_covers_engine_surface(small_baseline: dict[str, Any], tmp_path: Pa
         "from decoy_engine.internal.faker_setup import register_faker_provider\n"
         "register_faker_provider('custom_probe_name', lambda fake: 'x')\n",
     )
-    observed = output_lock.capture(locales=SMALL, stub=stub)
+    observed = output_lock.capture(locales=SMALL, stub=stub, routes=False)
     import _engine_access as access
 
     for loc in SMALL:
@@ -463,7 +463,7 @@ def test_argument_only_changes_are_locked(
     name: str, small_baseline: dict[str, Any], tmp_path: Any
 ) -> None:
     body, named = _STUBS[name]
-    after = output_lock.capture(locales=SMALL, stub=_stub(tmp_path, body))
+    after = output_lock.capture(locales=SMALL, stub=_stub(tmp_path, body), routes=False)
     diff = output_lock.diff_locales(small_baseline, after)
     changed = [n for n in diff["changed"] if " argumented " in n]
     assert any(f" argumented {named}" in n for n in changed), changed
@@ -479,6 +479,6 @@ def test_decade_relative_case_crosses_clock_boundary() -> None:
     # The exact instants plan AT-L2 names: the same day and time, across month, year and decade.
     assert output_lock.CLOCK_A == "2026-10-16T12:00:00Z"
     assert output_lock.CLOCK_B == "2030-01-16T12:00:00Z"
-    cells = output_lock.capture(locales=["en_US"])["en_US"]["argumented"]
+    cells = output_lock.capture(locales=["en_US"], routes=False)["en_US"]["argumented"]
     for helper in ("date_this_decade", "date_this_year", "date_this_month"):
         assert cells[f"formula.{helper}.after_today_true"]["calendar"] is True, helper

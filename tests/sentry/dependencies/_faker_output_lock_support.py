@@ -161,7 +161,7 @@ _WRONG_TYPES: tuple[Any, ...] = (True, 7, 8.0, "7", "x", None, [], {})
 
 @pytest.fixture(scope="module")
 def small_baseline() -> dict[str, Any]:
-    return output_lock.capture(locales=SMALL)
+    return output_lock.capture(locales=SMALL, routes=False)
 
 
 # The full capture is nine workers (eight clock-A hash seeds, one clock B). One test cell carries
@@ -189,7 +189,7 @@ def full_capture(
 
 
 def _small_diff(baseline: dict[str, Any], stub: str) -> dict[str, list[str]]:
-    observed = output_lock.capture(locales=SMALL, stub=stub)
+    observed = output_lock.capture(locales=SMALL, stub=stub, routes=False)
     return output_lock.diff_locales(baseline, observed)
 
 

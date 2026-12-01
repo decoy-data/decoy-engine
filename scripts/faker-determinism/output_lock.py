@@ -22,6 +22,7 @@ against the file in seven kinds. Plan: docs/plans/2026-11-18-faker-migrate.md.
 from __future__ import annotations
 
 import argparse
+import functools
 import hashlib
 import json
 import os
@@ -196,7 +197,7 @@ def _norm(value: Any) -> Any:
 
 
 def run_worker_in_process(
-    clock: str, locales: list[str] | None, stub: str | None
+    clock: str, locales: list[str] | None, stub: str | None, routes: bool = True
 ) -> dict[str, Any]:
     import time_machine  # before faker and decoy_engine: freezes default arguments read at import
 
@@ -226,9 +227,11 @@ def run_worker_in_process(
             "argumented": argumented_cells(
                 locale, access, faker, digest=_digest, cls=_cls, norm=_norm
             ),
-            "route": route_cells(locale, access, _digest),
-            "mask_pool": mask_pool_cells(locale, access, _digest),
-            "composite": composite_cells(locale, access, _digest),
+            # The three route surfaces build 10,000-value pools and cost about 25 CPU-seconds per
+            # locale; a caller that does not read them (`routes=False`) gets empty surfaces.
+            "route": route_cells(locale, access, _digest) if routes else {},
+            "mask_pool": mask_pool_cells(locale, access, _digest) if routes else {},
+            "composite": composite_cells(locale, access, _digest) if routes else {},
         }
     return out
 
@@ -429,10 +432,13 @@ def run_worker(
     locales: list[str] | None = None,
     stub: str | None = None,
     python_exe: str | None = None,
+    routes: bool = True,
 ) -> dict[str, Any]:
     cmd = [python_exe or sys.executable, str(HERE / "output_lock.py"), "--worker", "--clock", clock]
     if locales:
         cmd += ["--locales", *locales]
+    if not routes:
+        cmd += ["--no-routes"]
     if stub:
         cmd += ["--stub", stub]
     try:
@@ -472,11 +478,12 @@ def gather(
     stub: str | None = None,
     python_exe: str | None = None,
     runner: Any = None,
+    routes: bool = True,
 ) -> list[dict[str, Any]]:
     """Run one worker per `(clock, hash seed)` job, at most one per usable CPU at a time.
 
     More at once would only slow each worker toward its timeout. Results keep the job order."""
-    run = runner or run_worker
+    run = runner or (run_worker if routes else functools.partial(run_worker, routes=False))
     with ThreadPoolExecutor(max_workers=max(1, min(len(jobs), _usable_cpus()))) as pool:
         futs = [pool.submit(run, clock, s, locales, stub, python_exe) for clock, s in jobs]
         return [f.result() for f in futs]
@@ -487,6 +494,7 @@ def capture(
     stub: str | None = None,
     python_exe: str | None = None,
     runner: Any = None,
+    routes: bool = True,
 ) -> dict[str, Any]:
     """Run clock A at hash seeds `A_SEEDS` and clock B at seed 0, and classify.
 
@@ -497,9 +505,12 @@ def capture(
     and the chance differs between CPython minors (3.11 changed the str hash). Every locale runs at
     every seed, so a provider that turns seed-dependent after a Faker change shows as a digest that
     differs at one seed, whatever the baseline held. The hash seed is fixed when the interpreter
-    starts, so each seed is its own process."""
+    starts, so each seed is its own process.
+
+    `routes=False` leaves the `route`, `mask_pool` and `composite` surfaces empty. Tests that never
+    read those surfaces pass it: they would otherwise pay for 9 workers of 10,000-value pools."""
     docs = gather(
-        [(CLOCK_A, s) for s in A_SEEDS] + [(CLOCK_B, 0)], locales, stub, python_exe, runner
+        [(CLOCK_A, s) for s in A_SEEDS] + [(CLOCK_B, 0)], locales, stub, python_exe, runner, routes
     )
     return classify(docs[:-1], docs[-1])
 
@@ -573,11 +584,16 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--clock", help="ISO 8601 instant for --worker")
     ap.add_argument("--locales", nargs="*", help="narrow --worker to these locales (tests only)")
     ap.add_argument("--stub", help="python file the worker runs before capture (tests only)")
+    ap.add_argument("--no-routes", action="store_true", help="skip the route surfaces (tests only)")
     args = ap.parse_args(argv)
     if args.worker:
         if not args.clock:
             ap.error("--worker needs --clock")
-        print(json.dumps(run_worker_in_process(args.clock, args.locales, args.stub)))
+        print(
+            json.dumps(
+                run_worker_in_process(args.clock, args.locales, args.stub, not args.no_routes)
+            )
+        )
         return 0
     if args.write:
         return write_lock()

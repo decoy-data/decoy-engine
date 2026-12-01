@@ -358,10 +358,9 @@ def _route_digest_in_this_process(provider: str, locale: str) -> str:
 
 @pytest.mark.faker_output_lock
 @pytest.mark.timeout(180)
-def test_route_change_is_named(tmp_path: Path) -> None:
+def test_route_change_is_named(first_name_after_eight_diff: dict[str, list[str]]) -> None:
     lock = _load_lock()["locales"]
-    baseline = {"en_US": lock["en_US"]}
-    diff = _small_diff_en_us(baseline, _stub(tmp_path, _FIRST_NAME_AFTER_EIGHT))
+    diff = first_name_after_eight_diff
     assert "en_US route person_first_name draws" in diff["changed"]
     assert "en_US adapter person_first_name batch" not in diff["changed"]
     assert not [n for n in diff["changed"] if " route " in n and not n.endswith(" draws")]
@@ -375,11 +374,21 @@ def _small_diff_en_us(baseline: dict[str, Any], stub: str) -> dict[str, list[str
     return output_lock.diff_locales(baseline, observed)
 
 
+@pytest.fixture(scope="module")
+def first_name_after_eight_diff(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> dict[str, list[str]]:
+    """One en_US capture under the `first_name` stub: three cells read it, and each capture is
+    nine workers that build every route pool, so it runs once per module."""
+    stub = _stub(tmp_path_factory.mktemp("first_name_stub"), _FIRST_NAME_AFTER_EIGHT)
+    baseline = {"en_US": _load_lock()["locales"]["en_US"]}
+    return _small_diff_en_us(baseline, stub)
+
+
 @pytest.mark.faker_output_lock
 @pytest.mark.timeout(180)
-def test_composite_route_change_is_named(tmp_path: Path) -> None:
-    baseline = {"en_US": _load_lock()["locales"]["en_US"]}
-    diff = _small_diff_en_us(baseline, _stub(tmp_path, _FIRST_NAME_AFTER_EIGHT))
+def test_composite_route_change_is_named(first_name_after_eight_diff: dict[str, list[str]]) -> None:
+    diff = first_name_after_eight_diff
     changed = set(diff["changed"])
     for cell in (
         "composite_person.first_name",
@@ -399,10 +408,9 @@ def test_composite_route_change_is_named(tmp_path: Path) -> None:
 
 @pytest.mark.faker_output_lock
 @pytest.mark.timeout(180)
-def test_mask_pool_change_is_named(tmp_path: Path) -> None:
+def test_mask_pool_change_is_named(first_name_after_eight_diff: dict[str, list[str]]) -> None:
     """AT-L29: a value that moves after draw 8 changes the pool cell, not the 8-draw adapter cell."""
-    baseline = {"en_US": _load_lock()["locales"]["en_US"]}
-    diff = _small_diff_en_us(baseline, _stub(tmp_path, _FIRST_NAME_AFTER_EIGHT))
+    diff = first_name_after_eight_diff
     assert "en_US mask_pool person_first_name draws" in diff["changed"]
     assert "en_US adapter person_first_name batch" not in diff["changed"]
 
