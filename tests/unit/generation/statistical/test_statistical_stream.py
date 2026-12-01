@@ -410,7 +410,10 @@ def test_an_estimate_without_specs_uses_the_sum_of_the_tables(tmp_path: Path, ca
     result = run_generation(
         config, legacy_kwargs=kwargs, sink=ParquetTransactionalSink(tmp_path / "o")
     )
-    assert (result.mode, result.reason, result.declines) == ("streamed", "eligible", ())
+    if case == "datetime_anchor":  # a column reading a statistical one runs whole-table
+        assert result.declines == ("a.w:statistical_dependent",)
+    else:
+        assert (result.mode, result.reason, result.declines) == ("streamed", "eligible", ())
     shortfall = resident_floor_shortfall(config, available)
     assert shortfall is not None
     base = _bounds.generated_lifecycle_terms(config, classify_plan(config), {})
