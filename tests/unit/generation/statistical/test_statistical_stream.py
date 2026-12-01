@@ -147,9 +147,29 @@ def test_a_reference_rooted_in_a_statistical_column_runs_whole_table(
         config, legacy_kwargs=kwargs, sink=ParquetTransactionalSink(tmp_path / "o")
     )
     assert result.mode == "resident"
-    assert "c.r:reference_statistical_root" in result.declines
+    assert "c.r:statistical_dependent" in result.declines
     assert result.tables is not None
     _same(result.tables["c"], want["c"])
+
+
+@pytest.mark.parametrize(
+    ("rows", "extra"), [(1, {"null_probability": 1.0}), (6, {})], ids=["all_null", "plain"]
+)
+def test_a_windowed_date_anchored_to_a_statistical_column_runs_whole_table(
+    tmp_path: Path, rows: int, extra: dict[str, Any]
+) -> None:
+    win = {"name": "w", "type": "windowed_date", "anchor": "ts", "min_days": 1, "max_days": 3}
+    config, kwargs = _parts(
+        fx.table("t", rows, [_stat("ts", _snapshot(tmp_path)), {**win, **extra}])
+    )
+    want = _generate_tables_from_config(config, **kwargs)
+    result = run_generation(
+        config, legacy_kwargs=kwargs, sink=ParquetTransactionalSink(tmp_path / "o")
+    )
+    assert result.mode == "resident"
+    assert "t.w:statistical_dependent" in result.declines
+    assert result.tables is not None
+    _same(result.tables["t"], want["t"])
 
 
 # T2 seed

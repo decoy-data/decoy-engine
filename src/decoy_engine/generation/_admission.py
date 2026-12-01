@@ -32,7 +32,6 @@ from decoy_engine.config import (
     categorical_arrow_type,
     is_self_reference,
     per_parent_bounds,
-    reference_root,
 )
 from decoy_engine.generation import stream as gen_stream
 from decoy_engine.generation._numeric_typing import numeric_plan
@@ -205,9 +204,34 @@ def lookup_arrow_type(lookup: LookupList) -> pa.DataType | None:
     return found if scalar else None
 
 
-def _column_type(tables: Mapping[str, dict[str, Any]], key: tuple[str, str]) -> Any:
-    cols = (tables.get(key[0]) or {}).get("generate_columns", [])
-    return next((c.get("type") for c in cols if c["name"] == key[1]), None)
+def _reads_statistical(
+    tables: Mapping[str, dict[str, Any]], table: str, col: dict[str, Any]
+) -> bool:
+    """True when the column takes a statistical column as input, through any chain.
+
+    Legacy infers the Arrow type of such a column from its values (an empty or fully masked one
+    is `null`), where the stream declares the input's type, so S3a-1 admits a statistical column
+    for its own values only. The inputs are a reference's target and a windowed_date's anchor.
+    """
+    todo, seen = [(table, col)], set()
+    while todo:
+        tbl, c = todo.pop()
+        if c.get("type") == "reference":
+            key = (str(c.get("reference_table")), str(c.get("reference_column")))
+        elif c.get("type") == "windowed_date":
+            key = (tbl, str(gen_stream.sibling_input(c)))
+        else:
+            continue
+        if key in seen:
+            continue
+        seen.add(key)
+        cols = (tables.get(key[0]) or {}).get("generate_columns", [])
+        nxt = next((x for x in cols if x["name"] == key[1]), None)
+        if nxt is not None and nxt.get("type") == "statistical":
+            return True
+        if nxt is not None:
+            todo.append((key[0], nxt))
+    return False
 
 
 def _statistical_arrow_type(spec: StatisticalSpec) -> pa.DataType | None:
@@ -291,17 +315,16 @@ def classify_plan(
         # A tree over the table's own rows reads rows a batch has not finished, so it runs whole.
         if is_self_reference(table, col):
             return decline(table, col, "reference_to_own_table")
-        # Legacy infers an empty or fully masked reference from its values (Arrow null); the
-        # stream declares the parent's type, so no spelling of that case can be told apart here.
-        root = reference_root(tables, (table, col["name"]))
-        if _column_type(tables, root) == "statistical":
-            return decline(table, col, "reference_statistical_root")
+        if _reads_statistical(tables, table, col):
+            return decline(table, col, "statistical_dependent")
         parent_adm = classify(parent_name, parent_col)
         if not parent_adm.eligible or parent_adm.arrow_type is None:
             return decline(table, col, "reference_parent_ineligible")
         return admit(table, col, parent_adm.arrow_type)
 
     def classify_windowed_date(table: str, col: dict[str, Any]) -> ColumnAdmission:
+        if _reads_statistical(tables, table, col):
+            return decline(table, col, "statistical_dependent")
         # The anchor is a parent row's column, reached by a lookup no batch can do.
         if col.get("anchor_via") is not None:
             return decline(table, col, "windowed_date_anchor_via")
