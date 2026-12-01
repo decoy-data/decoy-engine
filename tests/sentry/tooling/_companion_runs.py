@@ -184,9 +184,11 @@ def findings(tree: lanes.Tree, registry: Registry, root: Path = lanes.ROOT) -> l
             out.append(
                 f"C6 skip {row.reason!r}: runner {runner!r} is a companion job; cover it by path"
             )
+        elif row.kind != "host":
+            continue  # an extra row: the job exists and is not a companion job
         elif (host := job_os(jobs[runner])) is None:
             out.append(f"C7 skip {row.reason!r}: runner {runner!r} has no recognised runs-on OS")
-        elif host in row.skips_on or "any" in row.skips_on:
+        elif host in row.skips_on:
             out.append(
                 f"C7 skip {row.reason!r}: runner {runner!r} runs on {host}, "
                 f"so the row cannot accept a skip on {host}"

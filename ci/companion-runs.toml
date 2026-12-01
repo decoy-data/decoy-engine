@@ -7,7 +7,10 @@
 # [[skip]]    a skip reason that is not a companion skip, and the CI job that runs the test, or
 #             `never: <why>` for a static skip. The reason must match exactly. `skips_on` lists
 #             the hosts (linux, darwin, win32, any) where this skip is correct: the audit
-#             accepts it only there. A row whose runner job runs on a listed OS is refused.
+#             accepts it only there. `kind` is required. `host`: a probe of the machine (OS,
+#             CPU, library build) that fails on the hosts in `skips_on`; its runner job must run
+#             on another OS. `extra`: a missing extra, service or precondition; `skips_on` is
+#             ["any"] because the named CI job installs it and runs the test.
 # [[pending]] a companion-gated file with no companion lane yet. It can only shrink. Remove the
 #             row when a lane covers it.
 schema = 1
@@ -263,229 +266,275 @@ question = "TEST-SPEED OQ1: tests/perf file with no companion lane; found by the
 [[skip]]
 reason = "docker unavailable"
 runner = "ci.yml:pg-gate"
-skips_on = ["darwin", "win32"]
+skips_on = ["any"]
+kind = "extra"
 
 [[skip]]
 reason = "spacy or en_core_web_sm not installed (ner extra)"
 runner = "ci.yml:ner-gate"
-skips_on = ["darwin", "win32"]
+skips_on = ["any"]
+kind = "extra"
 
 [[skip]]
 reason = "spacy or en_core_web_md not installed (ner extra)"
 runner = "ci.yml:ner-gate"
-skips_on = ["darwin", "win32"]
+skips_on = ["any"]
+kind = "extra"
 
 [[skip]]
 reason = "de_core_news_sm not installed (locale model)"
 runner = "ci.yml:ner-gate"
-skips_on = ["darwin", "win32"]
+skips_on = ["any"]
+kind = "extra"
 
 [[skip]]
 reason = "could not import 'h3': No module named 'h3'"
 runner = "never: the geo extra is in no lane that runs tests/unit/transforms; dev nodes with the extra run it"
 skips_on = ["any"]
+kind = "extra"
 
 [[skip]]
 reason = "could not import 'hvac': No module named 'hvac'"
 runner = "never: the vault extra is in no lane that runs tests/secret_providers; dev nodes with the extra run it"
 skips_on = ["any"]
+kind = "extra"
 
 [[skip]]
 reason = "could not import 'mimesis': No module named 'mimesis'"
 runner = "never: the mimesis extra is in no lane that runs these tests; dev nodes with the extra run it"
 skips_on = ["any"]
+kind = "extra"
 
 [[skip]]
 reason = "could not import 'paramiko': No module named 'paramiko'"
 runner = "never: the sftp extra is in no lane that runs tests/connectors/test_sftp.py; dev nodes with the extra run it"
 skips_on = ["any"]
+kind = "extra"
 
 [[skip]]
 reason = "needs the optional mimesis extra"
 runner = "never: the mimesis extra is in no lane that runs these tests; dev nodes with the extra run it"
 skips_on = ["any"]
+kind = "extra"
 
 [[skip]]
 reason = "decoy_engine.providers_v2.mimesis requires the optional 'mimesis' dependency. Install it with `pip install decoy-engine[mimesis]`."
 runner = "never: the mimesis extra is in no lane that runs this test; dev nodes with the extra run it"
 skips_on = ["any"]
+kind = "extra"
 
 [[skip]]
 reason = "mutmut extra not installed (local/TQ runs only)"
 runner = "never: mutation runs are local and TQ only by design"
 skips_on = ["any"]
+kind = "extra"
 
 [[skip]]
 reason = "wheel-build frontend not installed (packaging-gate only)"
 runner = "ci.yml:packaging-gate"
-skips_on = ["darwin", "win32"]
+skips_on = ["any"]
+kind = "extra"
 
 [[skip]]
 reason = "semgrep not installed"
 runner = "security.yml:secret-provider-semgrep"
-skips_on = ["darwin", "win32"]
+skips_on = ["any"]
+kind = "extra"
 
 [[skip]]
 reason = "platform api.jobs.v2_runner not importable from engine tests"
 runner = "never: the platform package is not part of the engine repository"
 skips_on = ["any"]
+kind = "extra"
 
 [[skip]]
 reason = "drops privileges from root"
 runner = "never: needs a root user; no CI lane runs as root"
 skips_on = ["any"]
+kind = "extra"
 
 [[skip]]
 reason = "drops privileges from root; the non-root variant above covers other users"
 runner = "never: needs a root user; no CI lane runs as root"
 skips_on = ["any"]
+kind = "extra"
 
 [[skip]]
 reason = "Windows values"
 runner = "never: a Windows-only fact; the engine has no Windows test lane"
 skips_on = ["linux", "darwin"]
+kind = "host"
 
 [[skip]]
 reason = "the unpatched refusal is the Windows fact"
 runner = "never: a Windows-only fact; the engine has no Windows test lane"
 skips_on = ["linux", "darwin"]
+kind = "host"
 
 [[skip]]
 reason = "multi-GB forced-overflow reproducer; set DECOY_RUN_HEAVY=1 to run"
 runner = "never: opt-in by DECOY_RUN_HEAVY=1; a multi-GB run is not a CI job"
 skips_on = ["any"]
+kind = "extra"
 
 [[skip]]
 reason = "large tier not on disk (regenerate to enable this check)"
 runner = "never: the large perf fixture tier is generated on the bench nodes, never in CI"
 skips_on = ["any"]
+kind = "extra"
 
 [[skip]]
 reason = "the stream core declines this type"
 runner = "never: a static case that does not apply to this type"
 skips_on = ["any"]
+kind = "extra"
 
 [[skip]]
 reason = "pinned mode does not admit this type"
 runner = "never: a static case that does not apply to this type"
 skips_on = ["any"]
+kind = "extra"
 
 [[skip]]
 reason = "date64 is stored as date32 in Parquet, so the lazy leg is the date32 case"
 runner = "never: a static case that does not apply to this type"
 skips_on = ["any"]
+kind = "extra"
 
 [[skip]]
 reason = "dense_union: refused by the engine with estimate routing off (known issue)"
 runner = "never: known issue, a static skip until estimate routing admits the type"
 skips_on = ["any"]
+kind = "extra"
 
 [[skip]]
 reason = "dictionary_float16: refused by the engine with estimate routing off (known issue)"
 runner = "never: known issue, a static skip until estimate routing admits the type"
 skips_on = ["any"]
+kind = "extra"
 
 [[skip]]
 reason = "fixed_shape_tensor: refused by the engine with estimate routing off (known issue)"
 runner = "never: known issue, a static skip until estimate routing admits the type"
 skips_on = ["any"]
+kind = "extra"
 
 [[skip]]
 reason = "ree_string_view: refused by the engine with estimate routing off (known issue)"
 runner = "never: known issue, a static skip until estimate routing admits the type"
 skips_on = ["any"]
+kind = "extra"
 
 [[skip]]
 reason = "sparse_union: refused by the engine with estimate routing off (known issue)"
 runner = "never: known issue, a static skip until estimate routing admits the type"
 skips_on = ["any"]
+kind = "extra"
 
 [[skip]]
 reason = "time64_ns: refused by the engine with estimate routing off (known issue)"
 runner = "never: known issue, a static skip until estimate routing admits the type"
 skips_on = ["any"]
+kind = "extra"
 
 [[skip]]
 reason = "a blank predicate is normalized to None, not refused"
 runner = "never: a static case that does not apply"
 skips_on = ["any"]
+kind = "extra"
 
 [[skip]]
 reason = "audited safe path"
 runner = "never: a static case: the audited safe path has nothing to scan"
 skips_on = ["any"]
+kind = "extra"
 
 [[skip]]
 reason = "baseline writer"
 runner = "never: a writer run by hand to refresh a baseline, never a check"
 skips_on = ["any"]
+kind = "extra"
 
 [[skip]]
 reason = "golden writer"
 runner = "never: a writer run by hand to refresh a golden file, never a check"
 skips_on = ["any"]
+kind = "extra"
 
 [[skip]]
 reason = "only a child stages for the parent"
 runner = "never: a static case that applies to the child process only"
 skips_on = ["any"]
+kind = "extra"
 
 [[skip]]
 reason = "pre-GA: synthetic baseline is sufficient; capture real artifacts at GA"
 runner = "never: static until GA, when real artifacts replace the synthetic baseline"
 skips_on = ["any"]
+kind = "extra"
 
 [[skip]]
 reason = "Sink does not advertise supports_multipart"
 runner = "never: a static case for sinks without multipart support"
 skips_on = ["any"]
+kind = "extra"
 
 [[skip]]
 reason = "reroute ladder exhausted on this host: inconclusive, not a proof failure"
 runner = "never: host-dependent memory measure; inconclusive on a host under memory pressure"
 skips_on = ["any"]
+kind = "extra"
 
 [[skip]]
 reason = "full_frame never tripped in this run: inconclusive on this host, not a proof failure"
 runner = "never: host-dependent memory measure; inconclusive on a host with a loose calibration window"
 skips_on = ["any"]
+kind = "extra"
 
 [[skip]]
 reason = "rerouted past out_of_core on this host: inconclusive, not a proof failure"
 runner = "never: host-dependent memory measure; inconclusive on a host with a thin margin"
 skips_on = ["any"]
+kind = "extra"
 
 [[skip]]
 reason = "out_of_core finished too close to the kill line: inconclusive, not a proof failure"
 runner = "never: host-dependent memory measure; inconclusive on a host with a thin margin"
 skips_on = ["any"]
+kind = "extra"
 
 [[skip]]
 reason = "out_of_core completed but reported no peak_rss_mb -- cannot verify the margin to the kill line, so this run is not a usable calibration read"
 runner = "never: host-dependent memory measure; no peak was reported"
 skips_on = ["any"]
+kind = "extra"
 
 [[skip]]
 reason = "openat2 is not available here"
 runner = "never: openat2 is a Linux syscall; no CI lane runs this file off Linux"
 skips_on = ["darwin", "win32"]
+kind = "host"
 
 [[skip]]
 reason = "longdouble is no wider than a double here"
 runner = "never: arm64 macOS and Windows long double is a binary64; Linux x86-64 runs the cases"
 skips_on = ["darwin", "win32"]
+kind = "host"
 
 [[skip]]
 reason = "the policy tests are Linux file-access tests"
 runner = "never: Linux file-access policy; the Linux lanes that run tests/unit/scripts run it"
 skips_on = ["darwin", "win32"]
+kind = "host"
 
 [[skip]]
 reason = "requires the certified DP proof-stack; this env is not it"
 runner = "ci.yml:dp-certified-gate"
 skips_on = ["darwin", "win32"]
+kind = "host"
 
 [[skip]]
 reason = "live Vault not provided (DECOY_TEST_VAULT_ADDR/TOKEN)"
 runner = "never: no CI lane provides a live Vault server; a dev node with one runs it"
 skips_on = ["any"]
+kind = "extra"

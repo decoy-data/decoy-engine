@@ -912,7 +912,7 @@ def _registry(clone: Path, text: str) -> None:
 def _own_registry(clone: Path) -> None:
     _registry(
         clone,
-        f'schema = 1\n\n[[skip]]\nreason = "{LISTED}"\nrunner = "never: test"\nskips_on = ["any"]\n',
+        f'schema = 1\n\n[[skip]]\nreason = "{LISTED}"\nrunner = "never: test"\nskips_on = ["any"]\nkind = "extra"\n',
     )
 
 
@@ -949,8 +949,8 @@ def test_unrun_skip_fails_every_mode(tmp_path: Path, mode: str) -> None:
         "schema = 2\n",
         "schema = true\n",
         "schema = 1\nbogus = 1\n",
-        'schema = 1\n[[skip]]\nreason = "x"\nrunner = "never: y"\nskips_on = ["any"]\n'
-        '\n[[skip]]\nreason = "x"\nrunner = "never: y"\nskips_on = ["any"]\n',
+        'schema = 1\n[[skip]]\nreason = "x"\nrunner = "never: y"\nskips_on = ["any"]\nkind = "extra"\n'
+        '\n[[skip]]\nreason = "x"\nrunner = "never: y"\nskips_on = ["any"]\nkind = "extra"\n',
     ],
 )
 def test_missing_registry_exits_3(tmp_path: Path, registry: str | None) -> None:

@@ -81,8 +81,10 @@ def test_pending_only_shrinks() -> None:
 
 def test_skip_runner_names_a_real_job_or_never() -> None:
     _tree, doc = seeded()
-    doc["skip"].append({"reason": "x", "runner": "ci.yml:no-such-job", "skips_on": ["any"]})
-    doc["skip"].append({"reason": "y", "runner": "never: ", "skips_on": ["any"]})
+    doc["skip"].append(
+        {"reason": "x", "runner": "ci.yml:no-such-job", "skips_on": ["any"], "kind": "extra"}
+    )
+    doc["skip"].append({"reason": "y", "runner": "never: ", "skips_on": ["any"], "kind": "extra"})
     out = found(doc=doc)
     assert has(out, "C5 skip 'x'") and has(out, "C5 skip 'y'")
 
@@ -94,6 +96,7 @@ def test_skip_runner_cannot_be_a_companion_job() -> None:
             "reason": "z",
             "runner": "native-companion.yml:core-companion-present",
             "skips_on": ["any"],
+            "kind": "extra",
         }
     )
     assert has(found(doc=doc), "C6 skip 'z'")
@@ -115,6 +118,8 @@ def test_registry_schema_is_closed_in_the_one_loader() -> None:
         "entry keys": lambda d: d["cover"][0].update(extra="x"),
         "non-empty": lambda d: d["skip"][0].update(reason=" "),
         "skips_on": lambda d: d["skip"][0].pop("skips_on"),
+        "kind must": lambda d: d["skip"][0].update(kind="other"),
+        "extra row needs": lambda d: d["skip"][0].update(skips_on=["linux"]),
         "duplicate": lambda d: d["cover"].append(dict(d["cover"][0])),
     }
     for text, mutate in cases.items():
@@ -131,12 +136,12 @@ def test_the_sentry_has_no_loader_of_its_own() -> None:
 
 def test_a_skip_row_cannot_accept_a_skip_on_its_runner_s_own_os() -> None:
     _tree, doc = seeded()
-    row = {"reason": "k", "runner": "ci.yml:pg-gate", "skips_on": ["linux"]}
+    row = {"reason": "k", "runner": "ci.yml:pg-gate", "skips_on": ["linux"], "kind": "host"}
     doc["skip"].append(row)
     assert has(found(doc=doc), "C7 skip 'k'")
-    row["skips_on"] = ["any"]
-    assert has(found(doc=doc), "C7 skip 'k'")
     row["skips_on"] = ["darwin", "win32"]
+    assert not has(found(doc=doc), "C7 skip 'k'")
+    row.update(skips_on=["any"], kind="extra")  # an extra row is not an OS claim
     assert not has(found(doc=doc), "C7 skip 'k'")
 
 

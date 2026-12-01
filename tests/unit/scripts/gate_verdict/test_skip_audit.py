@@ -37,7 +37,7 @@ def reg(
 ) -> skips.Registry:
     return skips.Registry(
         tuple(skips.CoverRow(c, "w:j") for c in cover),
-        tuple(skips.SkipRow(r, "never: t", ("any",)) for r in reasons),
+        tuple(skips.SkipRow(r, "never: t", ("any",), "extra") for r in reasons),
         tuple(skips.PendingRow(p, "q") for p in pending),
     )
 
@@ -177,14 +177,14 @@ REGISTRY = Path(__file__).resolve().parents[4] / "ci" / "companion-runs.toml"
 
 def test_a_row_accepts_only_the_hosts_it_lists() -> None:
     roots = [suite(case("tests/x/test_a.py", "t", "no openat2"))]
-    row = skips.SkipRow("no openat2", "never: t", ("darwin",))
+    row = skips.SkipRow("no openat2", "never: t", ("darwin",), "host")
     scoped = skips.Registry(skips=(row,))
     assert skips.unrun_skips(roots, scoped, platform="darwin").findings == []
     for host in ("linux", "linux2", "win32"):
         assert skips.unrun_skips(roots, scoped, platform=host).findings == [
             "UNRUN-SKIP tests/x/test_a.py::t (no openat2)"
         ]
-    anywhere = skips.Registry(skips=(skips.SkipRow("no openat2", "never: t", ("any",)),))
+    anywhere = skips.Registry(skips=(skips.SkipRow("no openat2", "never: t", ("any",), "extra"),))
     assert skips.unrun_skips(roots, anywhere, platform="linux").findings == []
 
 
@@ -211,7 +211,7 @@ def test_the_real_registry_lists_the_vault_skip_everywhere_and_the_dp_skip_off_l
 
 # --- the loader applies the closed schema (finding 4) -------------------------------------------
 
-ROW = '[[skip]]\nreason = "x"\nrunner = "never: y"\nskips_on = ["any"]\n'
+ROW = '[[skip]]\nreason = "x"\nrunner = "never: y"\nskips_on = ["any"]\nkind = "extra"\n'
 
 
 @pytest.mark.parametrize(
@@ -224,8 +224,11 @@ ROW = '[[skip]]\nreason = "x"\nrunner = "never: y"\nskips_on = ["any"]\n'
         'schema = "1"\n',
         "schema = 1.0\n",
         'schema = 1\n[[skip]]\nreason = "x"\nrunner = "never: y"\n',
-        'schema = 1\n[[skip]]\nreason = "x"\nrunner = "never: y"\nskips_on = []\n',
-        'schema = 1\n[[skip]]\nreason = "x"\nrunner = "never: y"\nskips_on = ["mac"]\n',
+        'schema = 1\n[[skip]]\nreason = "x"\nrunner = "never: y"\nskips_on = []\nkind = "extra"\n',
+        'schema = 1\n[[skip]]\nreason = "x"\nrunner = "never: y"\nskips_on = ["mac"]\nkind = "host"\n',
+        'schema = 1\n[[skip]]\nreason = "x"\nrunner = "never: y"\nskips_on = ["any"]\nkind = "host"\n',
+        'schema = 1\n[[skip]]\nreason = "x"\nrunner = "never: y"\nskips_on = ["linux"]\nkind = "extra"\n',
+        'schema = 1\n[[skip]]\nreason = "x"\nrunner = "never: y"\nskips_on = ["any"]\nkind = "other"\n',
         ROW.replace('["any"]', '["any"]\nextra = "z"'),
     ],
 )
@@ -238,8 +241,12 @@ def test_the_loader_refuses_what_the_sentry_refuses(tmp_path: Path, text: str) -
 
 def test_the_loader_reads_skips_on(tmp_path: Path) -> None:
     path = tmp_path / "r.toml"
-    path.write_text("schema = 1\n" + ROW.replace('["any"]', '["linux", "darwin"]'))
-    assert skips.load_registry(path).skips == (skips.SkipRow("x", "never: y", ("linux", "darwin")),)
+    path.write_text(
+        "schema = 1\n" + ROW.replace('["any"]', '["linux", "darwin"]').replace("extra", "host")
+    )
+    assert skips.load_registry(path).skips == (
+        skips.SkipRow("x", "never: y", ("linux", "darwin"), "host"),
+    )
 
 
 # --- every pytest pass that ran must leave its report (finding 3) -------------------------------
@@ -290,3 +297,13 @@ def test_an_unparsable_report_and_a_missing_manifest_are_findings(tmp_path: Path
     (out / "branch.junit-expected").unlink()
     report._skip_audit(out, registry)
     assert "MISSING-REPORT branch.junit-expected" in (out / "unrun-skips").read_text()
+
+
+def test_an_extra_row_accepts_its_skip_on_a_linux_host_and_a_host_row_refuses_it() -> None:
+    registry = skips.load_registry(REGISTRY)
+    docker = suite(case("tests/x/test_a.py", "t", "docker unavailable"))
+    openat2 = suite(case("tests/x/test_a.py", "t", "openat2 is not available here"))
+    for host in ("linux", "darwin"):
+        assert skips.unrun_skips([docker], registry, platform=host).findings == []
+    assert skips.unrun_skips([openat2], registry, platform="darwin").findings == []
+    assert len(skips.unrun_skips([openat2], registry, platform="linux").findings) == 1

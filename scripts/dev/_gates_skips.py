@@ -26,6 +26,7 @@ else:
 
 __all__ = [
     "HOSTS",
+    "KINDS",
     "CoverRow",
     "PendingRow",
     "Registry",
@@ -41,10 +42,11 @@ _COLLECTION = "collection skipped"
 _SKIPPED = "Skipped: "
 _TABLES = {
     "cover": ("path", "job"),
-    "skip": ("reason", "runner", "skips_on"),
+    "skip": ("reason", "runner", "skips_on", "kind"),
     "pending": ("path", "question"),
 }
 HOSTS = ("linux", "darwin", "win32", "any")
+KINDS = ("host", "extra")
 
 
 class RegistryError(ValueError):
@@ -62,6 +64,7 @@ class SkipRow:
     reason: str
     runner: str
     skips_on: tuple[str, ...]
+    kind: str
 
 
 @dataclass(frozen=True)
@@ -98,9 +101,16 @@ def _row(table: str, entry: object, where: str) -> CoverRow | SkipRow | PendingR
             set(hosts)
         ) != len(hosts):
             raise RegistryError(f"{where}: [[skip]] skips_on must be a list of distinct {HOSTS}")
+        kind = entry["kind"]
+        if kind not in KINDS:
+            raise RegistryError(f"{where}: [[skip]] kind must be one of {KINDS}")
+        if (kind == "extra") != (hosts == ["any"]):
+            raise RegistryError(
+                f"{where}: [[skip]] an extra row needs skips_on = ['any'] and a host row lists hosts"
+            )
         if not (_text(entry["reason"]) and _text(entry["runner"])):
             raise RegistryError(f"{where}: [[skip]] reason and runner must be non-empty strings")
-        return SkipRow(entry["reason"], entry["runner"], tuple(hosts))
+        return SkipRow(entry["reason"], entry["runner"], tuple(hosts), kind)
     if not all(_text(entry[k]) for k in keys):
         raise RegistryError(f"{where}: [[{table}]] values must be non-empty strings")
     return (CoverRow if table == "cover" else PendingRow)(*(entry[k] for k in keys))
