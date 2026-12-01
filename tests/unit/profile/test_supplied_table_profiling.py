@@ -104,24 +104,10 @@ def test_a_resident_table_goes_through_the_resident_reader(
     assert ResidentTableSource in readers
 
 
-def test_a_date_pandas_cannot_hold_fails_the_profile_with_a_coded_value_free_error(
-    tmp_path: Path,
-) -> None:
+def test_a_date_pandas_cannot_hold_is_profiled(tmp_path: Path) -> None:
     far = pa.table({"d": pa.array([4_000_000, 4_000_001], pa.date32()), "n": [1, 2]})
     for residency in ("bounded", "full"):
-        with pytest.raises(ExecutionError) as exc:
-            profile_source(
-                _config(tmp_path), seed=1, residency=residency, supplied_sources={"s": far}
-            )
-        err = exc.value
-        assert err.code == reasons.runtime.SOURCE_COLUMN_UNREPRESENTABLE
-        assert "'d'" in str(err)
-        # The cell text ("12932", the year, or pandas/Arrow wording) must not ride along.
-        for text in (str(err), repr(err)):
-            assert "4000000" not in text
-            assert "out of bounds" not in text.lower()
-        assert err.__cause__ is None
-        assert err.__context__ is None
+        profile_source(_config(tmp_path), seed=1, residency=residency, supplied_sources={"s": far})
 
 
 def test_invalid_utf8_in_a_supplied_string_column_fails_coded_and_value_free(

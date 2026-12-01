@@ -4,7 +4,7 @@
 
 [[allow]]
 file = "internal/pandas_compat.py"
-scope = "arrow_to_frame"
+scope = "_try_to_pandas"
 kind = "to_pandas"
 count = 1
 reason = "the choke point: the one table conversion, with the coded callback"
@@ -13,12 +13,12 @@ reason = "the choke point: the one table conversion, with the coded callback"
 file = "internal/pandas_compat.py"
 scope = "arrow_to_series"
 kind = "to_pandas"
-count = 2
-reason = "the choke point: the one column conversion and its retry that tells a memory failure apart"
+count = 3
+reason = "the choke point: the one column conversion, its widened retry, and the retry that tells a memory failure apart"
 
 [[allow]]
 file = "internal/pandas_compat.py"
-scope = "_first_failing_column"
+scope = "_failing_columns"
 kind = "to_pandas"
 count = 1
 reason = "the choke point: finds the failing column, and drops the library text it raised"
@@ -99,3 +99,41 @@ scope = "_read_chunks"
 kind = "adapter_read:read_csv_chunks_parser_errors"
 count = 1
 reason = "chunked CSV text parse through the guarded adapter variant that replaces the parser error"
+
+# W1 (widened columns, `datetime64[ms]` past year 9999): operations that stay in the consumer scope.
+# Counts only go down. A new operation, or a higher count, fails `test_widened.py`.
+
+[[widened]]
+file = "internal/pandas_compat.py"
+scope = "utc_naive_datetimes"
+kind = "dt.tz_convert"
+count = 1
+reason = "timezone shift of tz-aware inputs only; a widened column is naive"
+
+[[widened]]
+file = "internal/pandas_compat.py"
+scope = "utc_naive_datetimes"
+kind = "dt.tz_localize"
+count = 1
+reason = "drops the zone after the UTC shift; runs only on tz-aware inputs"
+
+[[widened]]
+file = "profiling/_distributions.py"
+scope = "_distribution_numeric"
+kind = "pd.cut"
+count = 1
+reason = "bins numeric columns only; dates take the decade path"
+
+[[widened]]
+file = "profiling/sentinels.py"
+scope = "_to_date"
+kind = "date"
+count = 2
+reason = "a Timestamp past year 9999 returns before the first call; the parsed branch is range guarded"
+
+[[widened]]
+file = "profiling/sentinels.py"
+scope = "_to_date"
+kind = "to_pydatetime"
+count = 1
+reason = "range guarded: a parsed Timestamp outside years 1 to 9999 returns None first"

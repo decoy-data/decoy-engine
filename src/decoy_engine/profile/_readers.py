@@ -418,7 +418,7 @@ class ParquetFileSource(_PolicyBound):
 
     def to_frame(self) -> pd.DataFrame:
         return arrow_to_frame(
-            self._lazy().to_table(), on_unrepresentable=source_column_unrepresentable()
+            self._lazy().to_table(), on_unrepresentable=source_column_unrepresentable(), widen=True
         )
 
 

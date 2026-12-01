@@ -78,6 +78,9 @@ class FieldStats:
     distinct_count: int
     unique_rate: float
     is_likely_unique: bool
+    # The Arrow type the source column had before it was widened to read (`date32[day]` for a date
+    # past year 9999), else None. Value-free: a type name.
+    source_arrow_type: str | None = None
 
     # Numeric
     min_value: str | None = None
@@ -219,4 +222,6 @@ class ColumnProfile:
         out = asdict(self)
         for field_doc in out["fields"]:
             field_doc.pop("shape", None)
+            if field_doc["source_arrow_type"] is None:  # absent unless a column was widened
+                field_doc.pop("source_arrow_type")
         return out

@@ -38,6 +38,7 @@ def test_all_lists_every_public_name():
         "arrow_to_frame",
         "arrow_to_frame_pair",
         "arrow_to_series",
+        "widened_columns",
         "composite_address",
         "composite_custom",
         "composite_name_email",

@@ -101,6 +101,11 @@ def _distribution_numeric(non_null: pd.Series) -> Distribution | None:
     )
 
 
+def _iso_day(stamp: pd.Timestamp) -> str:
+    """`YYYY-MM-DD` from the fields, because `Timestamp.date()` stops at year 9999."""
+    return f"{stamp.year:04d}-{stamp.month:02d}-{stamp.day:02d}"
+
+
 def _distribution_date(non_null: pd.Series) -> Distribution | None:
     """Decade bins on parsed date values."""
     coerced = pd.to_datetime(non_null, errors="coerce").dropna()
@@ -112,8 +117,8 @@ def _distribution_date(non_null: pd.Series) -> Distribution | None:
         kind="date",
         data=[float(c) for c in by_decade.values],
         labels=[f"{int(d)}s" for d in by_decade.index],
-        min=coerced.min().date().isoformat(),
-        max=coerced.max().date().isoformat(),
+        min=_iso_day(coerced.min()),
+        max=_iso_day(coerced.max()),
     )
 
 

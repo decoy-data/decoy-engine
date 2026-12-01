@@ -31,6 +31,7 @@ from decoy_engine.detection.types import (
     DetectorMatch,
 )
 from decoy_engine.fileaccess import FileAccess, entry_point
+from decoy_engine.internal.pandas_compat import widened_columns
 from decoy_engine.profiling._basis import read_basis
 from decoy_engine.profiling._classification import (
     _classify_alphabet,
@@ -429,10 +430,12 @@ def _profile_columns_inner(
         # Tally detector hits as columns are profiled so we can emit
         # a one-line summary of which detectors fired -- saves the
         # operator from manually counting in the field table.
+        widened = widened_columns(df)
         for col in df.columns:
             f = _profile_column(
                 df[col], total, custom_detectors, shapes.get(str(col), ColumnShape.UNKNOWN)
             )
+            f.source_arrow_type = widened.get(str(col))
             fields.append(f)
             for dm in f.detector_matches or []:
                 detector_hits[dm.detector_id] = detector_hits.get(dm.detector_id, 0) + 1

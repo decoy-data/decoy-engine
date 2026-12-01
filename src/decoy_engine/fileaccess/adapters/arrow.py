@@ -132,7 +132,7 @@ def parquet_table_to_pandas(
     frame = convert(table)
     metadata = table.schema.metadata
     if metadata and b"PANDAS_ATTRS" in metadata:
-        frame.attrs = json.loads(metadata[b"PANDAS_ATTRS"])
+        frame.attrs = {**frame.attrs, **json.loads(metadata[b"PANDAS_ATTRS"])}
     return frame
 
 
