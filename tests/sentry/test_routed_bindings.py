@@ -57,6 +57,7 @@ BINDINGS = {
     "del": "del {N}\n",
     "except_as": "try:\n    pass\nexcept Exception as {N}:\n    pass\n",
     "second_import": "from pf.other import {N}\n",
+    "wildcard_import": "from pf.other import *\n",
     "second_same_import": "from pf.{M} import {N}\n",
     "import_as": "import os as {N}\n",
 }

@@ -9,7 +9,7 @@ C   `t = precreate_private(p)` then `conn.execute(f"COPY ... TO ? ({PRIVATE_COPY
     one COPY statement with one `?`.
 
 The helper and the option constant are bare names that resolve through imports to the configured
-engine names (`RoutedNames`) and have exactly one binding in the module, the import. Nothing is
+engine names (`RoutedNames`), and the import is the only place in the module that could bind them. Nothing is
 searched for across the function, so a rebound name, an attribute handle, an inline helper call and a second
 statement in the COPY text are all refused. Named limit: a `?` inside an interpolated SQL part
 is not read (DuckDB fails the statement on a parameter count mismatch).
@@ -68,23 +68,27 @@ def _module_tree(path: Path) -> ast.Module:
     return ast.parse(path.read_text(encoding="utf-8"))
 
 
-def _bound_names(node: ast.AST) -> Iterable[str]:
-    """Names a node binds, by any form: import, assignment, target, def, class, argument, match."""
-    if isinstance(node, (ast.Import, ast.ImportFrom)):
-        for alias in node.names:
-            yield alias.asname or alias.name.split(".")[0]
-    elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-        yield node.name
-    elif isinstance(node, ast.arg):
-        yield node.arg
-    elif isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
-        yield node.id
-    elif isinstance(node, (ast.Global, ast.Nonlocal)):
-        yield from node.names
-    elif isinstance(node, (ast.ExceptHandler, ast.MatchAs, ast.MatchStar)) and node.name:
-        yield node.name
-    elif isinstance(node, ast.MatchMapping) and node.rest:
-        yield node.rest
+def _occurrences(tree: ast.Module, name: str) -> int:
+    """How many places in the module could bind `name`. An allowlist, not a list of binding forms.
+
+    Every AST string field equal to `name` counts, so a new syntax (type parameters in 3.12, a
+    future target form) counts by default. Only the spellings that cannot bind are skipped: a
+    read (`Name` in load context), a string constant, an attribute name, a call keyword, and the
+    source name of an aliased import. A wildcard import counts too, because it can supply any name.
+    """
+    count = 0
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+            continue
+        if isinstance(node, (ast.Constant, ast.Attribute, ast.keyword)):
+            continue
+        if isinstance(node, ast.alias):
+            count += node.name == "*" or (node.asname or node.name.split(".")[0]) == name
+            continue
+        for _, value in ast.iter_fields(node):
+            values = value if isinstance(value, list) else [value]
+            count += sum(1 for v in values if isinstance(v, str) and v == name)
+    return count
 
 
 def _resolves(name: str, expected: str, site: Site, root: Path) -> bool:
@@ -100,9 +104,8 @@ def _resolves(name: str, expected: str, site: Site, root: Path) -> bool:
     found = found or build_import_map(tree.body, current, package).get(name)
     if found != expected:
         return False
-    # Exactly one binding of the name in the module, and it is the import found above.
-    bindings = sum(list(_bound_names(n)).count(name) for n in ast.walk(tree))
-    return bindings == 1
+    # The import found above is the only place in the module that could bind the name.
+    return _occurrences(tree, name) == 1
 
 
 def _statement_lists(
