@@ -289,7 +289,10 @@ def test_baseline_file_fails_without_a_completed_whole_suite_run(
     venv, _log = recording_venv(tmp_path)
     rc, out = _compare(clone, venv, _stored(tmp_path, _origin_main(clone)), *args, **env)
     assert rc != 0, out
-    assert "needs a completed whole-suite tests step" in out or "no step ran" in out, out
+    assert any(
+        text in out
+        for text in ("needs a completed whole-suite tests step", "no step ran", "MISSING-REPORT")
+    ), out
 
 
 def test_baseline_file_fails_when_the_branch_skips_more_than_the_baseline(tmp_path: Path) -> None:
@@ -907,7 +910,10 @@ def _registry(clone: Path, text: str) -> None:
 
 
 def _own_registry(clone: Path) -> None:
-    _registry(clone, f'schema = 1\n\n[[skip]]\nreason = "{LISTED}"\nrunner = "never: test"\n')
+    _registry(
+        clone,
+        f'schema = 1\n\n[[skip]]\nreason = "{LISTED}"\nrunner = "never: test"\nskips_on = ["any"]\n',
+    )
 
 
 def _mode_args(mode: str, tmp_path: Path, clone: Path) -> list[str]:
@@ -935,7 +941,18 @@ def test_unrun_skip_fails_every_mode(tmp_path: Path, mode: str) -> None:
     assert "UNRUN-SKIP" not in out and "-- UNRUN SKIPS --" in out, out
 
 
-@pytest.mark.parametrize("registry", [None, "this is = not toml [", "schema = 2\n"])
+@pytest.mark.parametrize(
+    "registry",
+    [
+        None,
+        "this is = not toml [",
+        "schema = 2\n",
+        "schema = true\n",
+        "schema = 1\nbogus = 1\n",
+        'schema = 1\n[[skip]]\nreason = "x"\nrunner = "never: y"\nskips_on = ["any"]\n'
+        '\n[[skip]]\nreason = "x"\nrunner = "never: y"\nskips_on = ["any"]\n',
+    ],
+)
 def test_missing_registry_exits_3(tmp_path: Path, registry: str | None) -> None:
     clone = seeded_clone(tmp_path)
     if registry is None:
@@ -947,3 +964,13 @@ def test_missing_registry_exits_3(tmp_path: Path, registry: str | None) -> None:
     assert rc == 3, out
     assert "no complete EVIDENCE block" in out, out
     assert "-- UNRUN SKIPS --" not in out, out
+
+
+@pytest.mark.parametrize("mode", ["selection", "full", "baseline", "baseline-file"])
+def test_a_missing_junit_report_fails_every_mode(tmp_path: Path, mode: str) -> None:
+    clone = seeded_clone(tmp_path)
+    _own_registry(clone)
+    venv, _log = recording_venv(tmp_path)
+    rc, out = run_gates(clone, venv, *_mode_args(mode, tmp_path, clone), FAKE_NOJUNIT="1")
+    assert rc == 1, out
+    assert "MISSING-REPORT branch-tests.xml" in out, out

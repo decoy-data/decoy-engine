@@ -17,17 +17,34 @@ import sys
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 if sys.version_info >= (3, 11):
     import tomllib
 else:
     import tomli as tomllib
 
-__all__ = ["Registry", "RegistryError", "SkipAudit", "load_registry", "unrun_skips"]
+__all__ = [
+    "HOSTS",
+    "CoverRow",
+    "PendingRow",
+    "Registry",
+    "RegistryError",
+    "SkipAudit",
+    "SkipRow",
+    "load_registry",
+    "parse_registry",
+    "unrun_skips",
+]
 
 _COLLECTION = "collection skipped"
 _SKIPPED = "Skipped: "
-_FIELDS = {"cover": ("path", "job"), "skip": ("reason", "runner"), "pending": ("path", "question")}
+_TABLES = {
+    "cover": ("path", "job"),
+    "skip": ("reason", "runner", "skips_on"),
+    "pending": ("path", "question"),
+}
+HOSTS = ("linux", "darwin", "win32", "any")
 
 
 class RegistryError(ValueError):
@@ -35,10 +52,29 @@ class RegistryError(ValueError):
 
 
 @dataclass(frozen=True)
+class CoverRow:
+    path: str
+    job: str
+
+
+@dataclass(frozen=True)
+class SkipRow:
+    reason: str
+    runner: str
+    skips_on: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class PendingRow:
+    path: str
+    question: str
+
+
+@dataclass(frozen=True)
 class Registry:
-    cover: tuple[str, ...]
-    pending: tuple[str, ...]
-    reasons: frozenset[str]
+    cover: tuple[CoverRow, ...] = ()
+    skips: tuple[SkipRow, ...] = ()
+    pending: tuple[PendingRow, ...] = ()
 
 
 @dataclass
@@ -48,27 +84,55 @@ class SkipAudit:
     pending_files: set[str] = field(default_factory=set)
 
 
+def _text(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _row(table: str, entry: object, where: str) -> CoverRow | SkipRow | PendingRow:
+    keys = _TABLES[table]
+    if not isinstance(entry, dict) or set(entry) != set(keys):
+        raise RegistryError(f"{where}: [[{table}]] entry keys must be exactly {sorted(keys)}")
+    if table == "skip":
+        hosts = entry["skips_on"]
+        if not (isinstance(hosts, list) and hosts and all(h in HOSTS for h in hosts)) or len(
+            set(hosts)
+        ) != len(hosts):
+            raise RegistryError(f"{where}: [[skip]] skips_on must be a list of distinct {HOSTS}")
+        if not (_text(entry["reason"]) and _text(entry["runner"])):
+            raise RegistryError(f"{where}: [[skip]] reason and runner must be non-empty strings")
+        return SkipRow(entry["reason"], entry["runner"], tuple(hosts))
+    if not all(_text(entry[k]) for k in keys):
+        raise RegistryError(f"{where}: [[{table}]] values must be non-empty strings")
+    return (CoverRow if table == "cover" else PendingRow)(*(entry[k] for k in keys))
+
+
+def parse_registry(doc: dict[str, object], where: str = "registry") -> Registry:
+    """The one closed-schema check: unknown keys, duplicate rows, a non-int schema all raise."""
+    schema = doc.get("schema")
+    if type(schema) is not int or schema != 1:
+        raise RegistryError(f"{where}: schema must be the integer 1")
+    unknown = sorted(set(doc) - set(_TABLES) - {"schema"})
+    if unknown:
+        raise RegistryError(f"{where}: unknown top-level keys {unknown}")
+    parsed: dict[str, tuple[Any, ...]] = {}
+    for table in _TABLES:
+        entries = doc.get(table, [])
+        if not isinstance(entries, list):
+            raise RegistryError(f"{where}: {table} must be an array of tables")
+        rows = tuple(_row(table, e, where) for e in entries)
+        if len(set(rows)) != len(rows):
+            raise RegistryError(f"{where}: duplicate [[{table}]] row")
+        parsed[table] = rows
+    return Registry(parsed["cover"], parsed["skip"], parsed["pending"])
+
+
 def load_registry(path: Path) -> Registry:
     """Read ci/companion-runs.toml. Any problem raises, so the gate fails instead of auditing nothing."""
     try:
         doc = tomllib.loads(path.read_text())
     except (OSError, tomllib.TOMLDecodeError) as exc:
         raise RegistryError(f"cannot read {path}: {exc}") from exc
-    if doc.get("schema") != 1:
-        raise RegistryError(f"{path}: schema must be 1")
-    rows: dict[str, list[dict[str, object]]] = {}
-    for table, keys in _FIELDS.items():
-        rows[table] = doc.get(table, [])
-        for entry in rows[table]:
-            if set(entry) != set(keys) or not all(
-                isinstance(entry[k], str) and str(entry[k]).strip() for k in keys
-            ):
-                raise RegistryError(f"{path}: [[{table}]] entries need non-empty {keys}")
-    return Registry(
-        cover=tuple(str(e["path"]) for e in rows["cover"]),
-        pending=tuple(str(e["path"]) for e in rows["pending"]),
-        reasons=frozenset(str(e["reason"]) for e in rows["skip"]),
-    )
+    return parse_registry(doc, str(path))
 
 
 def _is_glob(path: str) -> bool:
@@ -101,22 +165,32 @@ def _reason(skipped: ET.Element) -> str:
     return reason.removeprefix(_SKIPPED)
 
 
-def unrun_skips(roots: list[ET.Element], registry: Registry) -> SkipAudit:
+def _accepts(registry: Registry, reason: str, platform: str) -> bool:
+    """A reason row accepts the skip only on a host it lists (or `any`)."""
+    host = "linux" if platform.startswith("linux") else platform
+    return any(r.reason == reason and ({host, "any"} & set(r.skips_on)) for r in registry.skips)
+
+
+def unrun_skips(
+    roots: list[ET.Element], registry: Registry, platform: str = sys.platform
+) -> SkipAudit:
     from _gates_report import _case_id  # lazy: the reporter imports this module
 
+    cover = tuple(c.path for c in registry.cover)
+    pending = tuple(p.path for p in registry.pending)
     audit = SkipAudit()
     for case in (c for root in roots for c in root.iter("testcase")):
         skipped = case.find("skipped")
         if skipped is None or skipped.get("type") == "pytest.xfail":
             continue
         case_id = _case_id(case)
-        if _under(case_id, registry.cover) is not None:
+        if _under(case_id, cover) is not None:
             continue
-        if _under(case_id, registry.pending) is not None:
+        if _under(case_id, pending) is not None:
             audit.pending_cases += 1
             audit.pending_files.add(case_id.split("::", 1)[0])
             continue
         reason = _reason(skipped)
-        if reason not in registry.reasons:
+        if not _accepts(registry, reason, platform):
             audit.findings.append(f"UNRUN-SKIP {case_id} ({reason})")
     return audit

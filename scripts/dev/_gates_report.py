@@ -398,14 +398,36 @@ def write_baseline(
     )
 
 
-def _skip_audit(out: Path, registry: Path) -> None:
-    """Print UNRUN SKIPS for every branch pytest step; findings also go to `unrun-skips`.
+def _expected_reports(out: Path, label: str) -> list[Path] | None:
+    """The report paths gates.sh recorded for the pytest passes it launched; None if no manifest."""
+    manifest = out / f"{label}.junit-expected"
+    if not manifest.exists():
+        return None
+    return [Path(line) for line in manifest.read_text().splitlines() if line.strip()]
 
-    A bad registry raises, so the reporter exits non-zero and the gate has no EVIDENCE (exit 3)."""
+
+def _skip_audit(out: Path, registry: Path) -> None:
+    """Print UNRUN SKIPS for every pytest pass that ran; findings also go to `unrun-skips`.
+
+    A bad registry raises, so the reporter exits non-zero and the gate has no EVIDENCE (exit 3).
+    A pass whose report is missing or unreadable is a finding, never zero cases."""
     from _gates_skips import load_registry, unrun_skips
 
-    roots = [r for name, _rc, _cmd in _steps(out, "branch") for r in _roots(out, "branch", name)]
-    audit = unrun_skips(roots, load_registry(registry))
+    loaded = load_registry(registry)
+    expected = _expected_reports(out, "branch")
+    roots: list[ET.Element] = []
+    problems: list[str] = []
+    if expected is None:
+        problems.append("MISSING-REPORT branch.junit-expected (no manifest of the pytest passes)")
+    for path in expected or []:
+        try:
+            roots.append(ET.parse(path).getroot())  # noqa: S314 -- pytest JUnit output this run wrote
+        except OSError:
+            problems.append(f"MISSING-REPORT {path.name}")
+        except ET.ParseError:
+            problems.append(f"BAD-REPORT {path.name}")
+    audit = unrun_skips(roots, loaded)
+    audit.findings[:0] = problems
     print("-- UNRUN SKIPS --")
     for line in audit.findings:
         print(f"  {line}")

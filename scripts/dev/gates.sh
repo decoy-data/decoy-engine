@@ -497,9 +497,19 @@ branch_step_ok() {
   awk -F'\t' -v n="$1" '$1 == n { found = 1; if ($2 == 0 || $2 == -1) ok = 1 } END { exit !(found && ok) }' "$OUT/branch.steps"
 }
 
+# Every pytest pass this run launches lists its report path here, so the skip audit reads the
+# reports of the passes that ran and a missing one is an error, never zero cases. $1 label, rest = argv.
+expect_junit() {
+  local label=$1 arg; shift
+  for arg in "$@"; do
+    case $arg in --junitxml=*) printf '%s\n' "${arg#--junitxml=}" >>"$OUT/$label.junit-expected" ;; esac
+  done
+}
+
 run_steps() {  # $1 label, $2 tree
   local label=$1 tree=$2 name rc rc2 stop=0 p cmd cmd2 shown tests=() lic=() pyt w note tpaths=()
   : >"$OUT/$label.steps"
+  : >"$OUT/$label.junit-expected"
   for name in ${STEPS//,/ }; do
     plain=0 cmd2=() note= lock_main=0
     # tmp_path_retention_policy=failed: a passing test's tmp_path is deleted at its teardown.
@@ -559,6 +569,7 @@ run_steps() {  # $1 label, $2 tree
     elif [ "$name" = env ] && [ "$label" = baseline ]; then rc=-1; cmd=("(same venv as branch)")
     else
       echo "gates: [$label] $name ..." >&2
+      expect_junit "$label" ${cmd[@]+"${cmd[@]}"}
       if [ "$lock_main" = 1 ]; then
         (cd "$tree" && PYTHONPATH=$(pypath "$tree") "$BIN/python" "$ROOT/scripts/dev/_serial_lock.py" "${GATES_SERIAL_LOCK:-$HOME/.cache/decoy-serial.lock}" --out "$OUT/$label-$name.log" -- ${cmd[@]+"${cmd[@]}"})
       else
@@ -572,6 +583,7 @@ run_steps() {  # $1 label, $2 tree
       if [ ${#cmd2[@]} -gt 0 ]; then
         # Unconditional: the serial pass must run (and be read) even when the parallel pass failed.
         echo "gates: [$label] $name (serial pass) ..." >&2
+        expect_junit "$label" "${cmd2[@]}"
         # The helper comes from $ROOT (never $tree) so a --baseline rerun of an older tree finds it.
         (cd "$tree" && PYTHONPATH=$(pypath "$tree") "$BIN/python" "$ROOT/scripts/dev/_serial_lock.py" "${GATES_SERIAL_LOCK:-$HOME/.cache/decoy-serial.lock}" --out "$OUT/$label-$name-serial.log" -- ${cmd2[@]+"${cmd2[@]}"})
         rc2=$?

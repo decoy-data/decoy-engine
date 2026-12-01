@@ -14,18 +14,31 @@ nothing. A node-id argument keeps its `::` part. `--deselect` is not read (V2-LO
 
 from __future__ import annotations
 
+import importlib.util
 import sys
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 from tests.sentry.ci_scan._shell_tokens import base, commands
 from tests.sentry.tooling import _ci_lanes as lanes
 
-if sys.version_info >= (3, 11):
-    import tomllib
-else:
-    import tomli as tomllib
 
+def _gates_skips() -> ModuleType:
+    """scripts/dev/_gates_skips.py, the one registry loader (also the gate's runtime audit)."""
+    name = "_gates_skips"
+    if name in sys.modules:
+        return sys.modules[name]
+    spec = importlib.util.spec_from_file_location(name, lanes.ROOT / "scripts/dev/_gates_skips.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+skips = _gates_skips()
+Registry = skips.Registry
 COMPANION_ENV = "./.github/actions/companion-env"
 REGISTRY = "ci/companion-runs.toml"
 RUNNER = "never: "
@@ -55,17 +68,12 @@ FROZEN_PENDING: frozenset[str] = frozenset(
         "tests/perf/test_gap9_native_thread_grant_perf.py",
     }
 )
-_TABLES = {
-    "cover": ("path", "job"),
-    "skip": ("reason", "runner"),
-    "pending": ("path", "question"),
-}
 _MUST_NOT_SKIP = "pytest_must_not_skip.py"
 _OPT_WITH_VALUE = lanes._VALUE_OPTS | {"-m", "-o", "--allow-skip"}
 
 
-def load(root: Path = lanes.ROOT) -> dict[str, Any]:
-    return tomllib.loads((root / REGISTRY).read_text())
+def load(root: Path = lanes.ROOT) -> Registry:
+    return skips.load_registry(root / REGISTRY)
 
 
 def _test_args(cmd: list[str]) -> list[str] | None:
@@ -121,29 +129,6 @@ def derived(tree: lanes.Tree) -> set[tuple[str, str]]:
     return found
 
 
-def _closed(doc: dict[str, Any]) -> list[str]:
-    out = []
-    if doc.get("schema") != 1:
-        out.append("R1 companion-runs: schema must be 1")
-    out += [
-        f"R1 companion-runs: unknown table {t!r}"
-        for t in sorted(set(doc) - set(_TABLES) - {"schema"})
-    ]
-    for table, keys in _TABLES.items():
-        seen: list[tuple[str, ...]] = []
-        for entry in doc.get(table, []):
-            if set(entry) != set(keys):
-                out.append(f"R1 companion-runs: [[{table}]] entry keys must be {sorted(keys)}")
-                continue
-            if not all(isinstance(entry[k], str) and entry[k].strip() for k in keys):
-                out.append(f"R1 companion-runs: [[{table}]] values must be non-empty strings")
-            ident = tuple(str(entry[k]) for k in keys)
-            if ident in seen:
-                out.append(f"R1 companion-runs: duplicate [[{table}]] entry {ident[0]}")
-            seen.append(ident)
-    return out
-
-
 def _matches(root: Path, path: str) -> bool:
     """The tree holds this path: a file, a directory, a node id's file, or a glob that hits a file."""
     file = path.split("::", 1)[0]
@@ -157,18 +142,26 @@ def _covers(cover: list[str], path: str) -> bool:
     return any(path == c or path.startswith((c + "/", c + "::")) for c in cover if "*" not in c)
 
 
-def findings(tree: lanes.Tree, doc: dict[str, Any], root: Path = lanes.ROOT) -> list[str]:
-    out = _closed(doc)
-    cover = [(e.get("path", ""), e.get("job", "")) for e in doc.get("cover", [])]
-    pending = [e.get("path", "") for e in doc.get("pending", [])]
+_OS_WORDS = (("ubuntu", "linux"), ("linux", "linux"), ("macos", "darwin"), ("windows", "win32"))
+
+
+def job_os(job: dict[str, Any]) -> str | None:
+    """The host OS a job's `runs-on` names, or None when no label says."""
+    labels = job.get("runs-on", "")
+    text = " ".join(labels if isinstance(labels, list) else [str(labels)]).lower()
+    return next((os_ for word, os_ in _OS_WORDS if word in text), None)
+
+
+def findings(tree: lanes.Tree, registry: Registry, root: Path = lanes.ROOT) -> list[str]:
+    """Cross-checks of a loaded registry against the workflows (the schema is the loader's)."""
+    cover = {(c.path, c.job) for c in registry.cover}
+    pending = [p.path for p in registry.pending]
     want = derived(tree)
-    out += [
+    out = [
         f"C1 {p} ({j}): a companion job runs it but the registry has no cover row"
-        for p, j in sorted(want - set(cover))
+        for p, j in sorted(want - cover)
     ]
-    out += [
-        f"C1 {p} ({j}): cover row that no companion job runs" for p, j in sorted(set(cover) - want)
-    ]
+    out += [f"C1 {p} ({j}): cover row that no companion job runs" for p, j in sorted(cover - want)]
     out += [
         f"C2 {p}: path not in the tree"
         for p in sorted({p for p in [c[0] for c in cover] + pending if not _matches(root, p)})
@@ -178,23 +171,24 @@ def findings(tree: lanes.Tree, doc: dict[str, Any], root: Path = lanes.ROOT) -> 
     out += [
         f"C4 {p}: pending path is not in FROZEN_PENDING" for p in pending if p not in FROZEN_PENDING
     ]
-    jobs = {f"{n}:{k}" for n, d in tree.workflows.items() for k in d.get("jobs", {})}
-    companion = {
-        f"{n}:{k}"
-        for n, d in tree.workflows.items()
-        for k, j in d.get("jobs", {}).items()
-        if has_companion(j)
-    }
-    for entry in doc.get("skip", []):
-        runner = str(entry.get("runner", ""))
+    jobs = {f"{n}:{k}": j for n, d in tree.workflows.items() for k, j in d.get("jobs", {}).items()}
+    for row in registry.skips:
+        runner = row.runner
         if runner.startswith(RUNNER) and runner[len(RUNNER) :].strip():
             continue
         if runner not in jobs:
             out.append(
-                f"C5 skip {entry.get('reason')!r}: runner {runner!r} is not never: <why> or a workflow:job"
+                f"C5 skip {row.reason!r}: runner {runner!r} is not never: <why> or a workflow:job"
             )
-        elif runner in companion:
+        elif has_companion(jobs[runner]):
             out.append(
-                f"C6 skip {entry.get('reason')!r}: runner {runner!r} is a companion job; cover it by path"
+                f"C6 skip {row.reason!r}: runner {runner!r} is a companion job; cover it by path"
+            )
+        elif (host := job_os(jobs[runner])) is None:
+            out.append(f"C7 skip {row.reason!r}: runner {runner!r} has no recognised runs-on OS")
+        elif host in row.skips_on or "any" in row.skips_on:
+            out.append(
+                f"C7 skip {row.reason!r}: runner {runner!r} runs on {host}, "
+                f"so the row cannot accept a skip on {host}"
             )
     return out

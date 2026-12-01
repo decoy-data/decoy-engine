@@ -9,17 +9,19 @@ from __future__ import annotations
 import copy
 from typing import Any
 
+import pytest
+
 from tests.sentry.tooling import _ci_lanes as lanes
 from tests.sentry.tooling import _companion_runs as runs
 
 TREE = lanes.load()
-DOC = runs.load()
+DOC = runs.skips.tomllib.loads((lanes.ROOT / runs.REGISTRY).read_text())
 PRESENT = ("native-companion.yml", "core-companion-present")
 CANARY = "tests/security/test_output_metadata_canary.py::test_route_is_clean[auto_chunk_native]"
 
 
 def found(tree: lanes.Tree | None = None, doc: dict[str, Any] | None = None) -> list[str]:
-    return runs.findings(tree or TREE, doc or DOC)
+    return runs.findings(tree or TREE, runs.skips.parse_registry(doc or DOC))
 
 
 def has(findings: list[str], text: str) -> bool:
@@ -79,15 +81,21 @@ def test_pending_only_shrinks() -> None:
 
 def test_skip_runner_names_a_real_job_or_never() -> None:
     _tree, doc = seeded()
-    doc["skip"].append({"reason": "x", "runner": "ci.yml:no-such-job"})
-    doc["skip"].append({"reason": "y", "runner": "never: "})
+    doc["skip"].append({"reason": "x", "runner": "ci.yml:no-such-job", "skips_on": ["any"]})
+    doc["skip"].append({"reason": "y", "runner": "never: ", "skips_on": ["any"]})
     out = found(doc=doc)
     assert has(out, "C5 skip 'x'") and has(out, "C5 skip 'y'")
 
 
 def test_skip_runner_cannot_be_a_companion_job() -> None:
     _tree, doc = seeded()
-    doc["skip"].append({"reason": "z", "runner": "native-companion.yml:core-companion-present"})
+    doc["skip"].append(
+        {
+            "reason": "z",
+            "runner": "native-companion.yml:core-companion-present",
+            "skips_on": ["any"],
+        }
+    )
     assert has(found(doc=doc), "C6 skip 'z'")
 
 
@@ -99,15 +107,46 @@ def test_canary_cell_is_a_node_id_cover() -> None:
             assert " -k " not in run
 
 
-def test_registry_schema_is_closed() -> None:
+def test_registry_schema_is_closed_in_the_one_loader() -> None:
     cases = {
-        "schema must be 1": lambda d: d.update(schema=2),
-        "unknown table": lambda d: d.update(bogus=[]),
+        "schema must be": lambda d: d.update(schema=2),
+        "schema must be ": lambda d: d.update(schema=True),
+        "unknown top-level": lambda d: d.update(bogus=[]),
         "entry keys": lambda d: d["cover"][0].update(extra="x"),
         "non-empty": lambda d: d["skip"][0].update(reason=" "),
+        "skips_on": lambda d: d["skip"][0].pop("skips_on"),
         "duplicate": lambda d: d["cover"].append(dict(d["cover"][0])),
     }
     for text, mutate in cases.items():
         _tree, doc = seeded()
         mutate(doc)
-        assert has(found(doc=doc), "R1"), text
+        with pytest.raises(runs.skips.RegistryError, match=text.strip()):
+            runs.skips.parse_registry(doc)
+
+
+def test_the_sentry_has_no_loader_of_its_own() -> None:
+    assert not hasattr(runs, "_closed") and runs.load is not None
+    assert runs.skips.__file__.endswith("scripts/dev/_gates_skips.py")
+
+
+def test_a_skip_row_cannot_accept_a_skip_on_its_runner_s_own_os() -> None:
+    _tree, doc = seeded()
+    row = {"reason": "k", "runner": "ci.yml:pg-gate", "skips_on": ["linux"]}
+    doc["skip"].append(row)
+    assert has(found(doc=doc), "C7 skip 'k'")
+    row["skips_on"] = ["any"]
+    assert has(found(doc=doc), "C7 skip 'k'")
+    row["skips_on"] = ["darwin", "win32"]
+    assert not has(found(doc=doc), "C7 skip 'k'")
+
+
+def test_the_four_companion_gated_files_run_through_the_must_not_skip_wrapper() -> None:
+    names = (
+        "test_sampler_native_index_parity.py",
+        "test_f31_translator_canary.py",
+        "test_windowed_date_offsets.py",
+        "test_bucket_perturb_shape.py",
+    )
+    runs_ = [s.get("run", "") for s in steps(TREE) if all(n in s.get("run", "") for n in names)]
+    assert len(runs_) == 1
+    assert "pytest_must_not_skip.py" in runs_[0] and "--require-companion" in runs_[0]

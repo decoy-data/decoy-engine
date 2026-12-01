@@ -408,7 +408,13 @@ jobs:
       # sampler parity, the F31 translator canary, windowed date offsets, bucket perturb shape).
       # Without this step they skip in every lane. ci/companion-runs.toml lists them as cover.
       - name: Companion-gated generation, security and strategy files (companion-present case)
-        run: pytest tests/unit/generation/pool/test_sampler_native_index_parity.py tests/security/test_f31_translator_canary.py tests/unit/generation/test_windowed_date_offsets.py tests/unit/strategies/test_bucket_perturb_shape.py -v --tb=short
+        run: >
+          python scripts/ci/pytest_must_not_skip.py --require-companion
+          -- tests/unit/generation/pool/test_sampler_native_index_parity.py
+          tests/security/test_f31_translator_canary.py
+          tests/unit/generation/test_windowed_date_offsets.py
+          tests/unit/strategies/test_bucket_perturb_shape.py
+          -v --tb=short
 
       # Every tests/native file, so a companion-gated test that no step above names cannot rot
       # (58 such tests were red on main before this step existed). Same two-pass split as ci.yml:

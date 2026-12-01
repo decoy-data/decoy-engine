@@ -35,7 +35,11 @@ def suite(*cases: str) -> ET.Element:
 def reg(
     cover: tuple[str, ...] = (), pending: tuple[str, ...] = (), reasons: tuple[str, ...] = ()
 ) -> skips.Registry:
-    return skips.Registry(cover, pending, frozenset(reasons))
+    return skips.Registry(
+        tuple(skips.CoverRow(c, "w:j") for c in cover),
+        tuple(skips.SkipRow(r, "never: t", ("any",)) for r in reasons),
+        tuple(skips.PendingRow(p, "q") for p in pending),
+    )
 
 
 def test_skip_outside_cover_with_unknown_reason_is_a_finding() -> None:
@@ -128,6 +132,7 @@ def _out(tmp_path: Path, step: str, xml_name: str, *cases: str) -> Path:
     out.mkdir()
     (out / "meta").write_text("meta\n")
     (out / "branch.steps").write_text(f"{step}\t0\tcmd\n")
+    (out / "branch.junit-expected").write_text(f"{out / xml_name}\n")
     ET.ElementTree(suite(*cases)).write(out / xml_name)
     return out
 
@@ -152,3 +157,136 @@ def test_unrun_skip_in_a_serial_or_sentry_junit_is_found(
     assert report.main(out, False, registry) == 0
     assert "UNRUN-SKIP tests/s/test_a.py::t (no runner)" in capsys.readouterr().out
     assert (out / "unrun-skips").read_text() == "UNRUN-SKIP tests/s/test_a.py::t (no runner)\n"
+
+
+# --- skips_on: a reason is accepted only on the hosts its row lists --------------------------------
+
+MAC_SKIPS = (
+    ("tests/unit/fileaccess/test_denial_kind.py", "openat2 is not available here"),
+    (
+        "tests/unit/detection_verification/postscan/test_text_fallback_parity.py",
+        "longdouble is no wider than a double here",
+    ),
+    (
+        "tests/unit/scripts/test_parallel_tests_support.py",
+        "the policy tests are Linux file-access tests",
+    ),
+)
+REGISTRY = Path(__file__).resolve().parents[4] / "ci" / "companion-runs.toml"
+
+
+def test_a_row_accepts_only_the_hosts_it_lists() -> None:
+    roots = [suite(case("tests/x/test_a.py", "t", "no openat2"))]
+    row = skips.SkipRow("no openat2", "never: t", ("darwin",))
+    scoped = skips.Registry(skips=(row,))
+    assert skips.unrun_skips(roots, scoped, platform="darwin").findings == []
+    for host in ("linux", "linux2", "win32"):
+        assert skips.unrun_skips(roots, scoped, platform=host).findings == [
+            "UNRUN-SKIP tests/x/test_a.py::t (no openat2)"
+        ]
+    anywhere = skips.Registry(skips=(skips.SkipRow("no openat2", "never: t", ("any",)),))
+    assert skips.unrun_skips(roots, anywhere, platform="linux").findings == []
+
+
+def test_the_real_registry_accepts_the_healthy_mac_skips_and_flags_them_on_linux() -> None:
+    registry = skips.load_registry(REGISTRY)
+    roots = [suite(*(case(f, "t", r) for f, r in MAC_SKIPS))]
+    assert skips.unrun_skips(roots, registry, platform="darwin").findings == []
+    assert len(skips.unrun_skips(roots, registry, platform="linux").findings) == len(MAC_SKIPS)
+
+
+def test_the_real_registry_lists_the_vault_skip_everywhere_and_the_dp_skip_off_linux() -> None:
+    registry = skips.load_registry(REGISTRY)
+    vault = suite(
+        case("tests/x/test_a.py", "t", "live Vault not provided (DECOY_TEST_VAULT_ADDR/TOKEN)")
+    )
+    dp = suite(
+        case("tests/x/test_a.py", "t", "requires the certified DP proof-stack; this env is not it")
+    )
+    for host in ("linux", "darwin"):
+        assert skips.unrun_skips([vault], registry, platform=host).findings == []
+    assert skips.unrun_skips([dp], registry, platform="darwin").findings == []
+    assert len(skips.unrun_skips([dp], registry, platform="linux").findings) == 1
+
+
+# --- the loader applies the closed schema (finding 4) -------------------------------------------
+
+ROW = '[[skip]]\nreason = "x"\nrunner = "never: y"\nskips_on = ["any"]\n'
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "schema = 1\nbogus = 1\n",
+        "schema = 1\n[[bogus]]\na = 1\n",
+        f"schema = 1\n{ROW}\n{ROW}",
+        "schema = true\n",
+        'schema = "1"\n',
+        "schema = 1.0\n",
+        'schema = 1\n[[skip]]\nreason = "x"\nrunner = "never: y"\n',
+        'schema = 1\n[[skip]]\nreason = "x"\nrunner = "never: y"\nskips_on = []\n',
+        'schema = 1\n[[skip]]\nreason = "x"\nrunner = "never: y"\nskips_on = ["mac"]\n',
+        ROW.replace('["any"]', '["any"]\nextra = "z"'),
+    ],
+)
+def test_the_loader_refuses_what_the_sentry_refuses(tmp_path: Path, text: str) -> None:
+    path = tmp_path / "r.toml"
+    path.write_text(text)
+    with pytest.raises(skips.RegistryError):
+        skips.load_registry(path)
+
+
+def test_the_loader_reads_skips_on(tmp_path: Path) -> None:
+    path = tmp_path / "r.toml"
+    path.write_text("schema = 1\n" + ROW.replace('["any"]', '["linux", "darwin"]'))
+    assert skips.load_registry(path).skips == (skips.SkipRow("x", "never: y", ("linux", "darwin")),)
+
+
+# --- every pytest pass that ran must leave its report (finding 3) -------------------------------
+
+
+def _manifest_out(tmp_path: Path, listed: list[str], present: tuple[str, ...]) -> Path:
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "meta").write_text("meta\n")
+    (out / "branch.steps").write_text("tests\t0\tcmd\n")
+    (out / "branch.junit-expected").write_text("".join(f"{out / n}\n" for n in listed))
+    for name in present:
+        ET.ElementTree(suite()).write(out / name)
+    return out
+
+
+PAR, SER = "branch-tests.xml", "branch-tests-serial.xml"
+
+
+@pytest.mark.parametrize(
+    ("listed", "present", "findings"),
+    [
+        ([PAR], (), [f"MISSING-REPORT {PAR}"]),
+        ([PAR, SER], (PAR,), [f"MISSING-REPORT {SER}"]),
+        ([PAR, SER], (SER,), [f"MISSING-REPORT {PAR}"]),
+        ([PAR, SER], (), [f"MISSING-REPORT {PAR}", f"MISSING-REPORT {SER}"]),
+        ([PAR, SER], (PAR, SER), []),
+        ([], (), []),
+    ],
+)
+def test_a_missing_report_of_a_pass_that_ran_is_a_finding(
+    tmp_path: Path, listed: list[str], present: tuple[str, ...], findings: list[str]
+) -> None:
+    out = _manifest_out(tmp_path, listed, present)
+    registry = tmp_path / "r.toml"
+    registry.write_text("schema = 1\n")
+    assert report.main(out, False, registry) == 0
+    assert (out / "unrun-skips").read_text().splitlines() == findings
+
+
+def test_an_unparsable_report_and_a_missing_manifest_are_findings(tmp_path: Path) -> None:
+    out = _manifest_out(tmp_path, [PAR], ())
+    (out / PAR).write_text("<testsuite")
+    registry = tmp_path / "r.toml"
+    registry.write_text("schema = 1\n")
+    report._skip_audit(out, registry)
+    assert (out / "unrun-skips").read_text() == f"BAD-REPORT {PAR}\n"
+    (out / "branch.junit-expected").unlink()
+    report._skip_audit(out, registry)
+    assert "MISSING-REPORT branch.junit-expected" in (out / "unrun-skips").read_text()
