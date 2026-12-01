@@ -264,3 +264,45 @@ def test_at22_the_probe_uses_the_projected_footer() -> None:
     frame = arrow_to_frame(selected, on_unrepresentable=_refuse, widen=True)
     assert list(frame.columns) == ["d"]
     assert widened_columns(frame) == {"d": "date32[day]"}
+
+
+# ------------------------------------------------------------------ Codex R1 fixes
+
+
+def test_r1_only_the_positions_that_widened_are_recorded() -> None:
+    """A readable `date64` held as an Arrow dtype (kind M) beside a widened `date32`."""
+
+    def mapper(arrow_type: pa.DataType) -> Any:
+        return pd.ArrowDtype(arrow_type) if pa.types.is_date64(arrow_type) else None
+
+    near = pa.array([86_400_000, 0], pa.date64())
+    table = pa.table({"far": _date32(FAR, 0), "near": near})
+    frame = arrow_to_frame(table, on_unrepresentable=_refuse, widen=True, types_mapper=mapper)
+    assert frame["near"].dtype.kind == "M"
+    assert widened_columns(frame) == {"far": "date32[day]"}
+
+
+def test_r1_a_whole_table_memory_failure_is_never_followed_by_a_widen_retry() -> None:
+    calls: list[int] = []
+
+    def mapper(arrow_type: pa.DataType) -> Any:
+        calls.append(1)
+        if len(calls) == 1:  # the whole-table attempt under a cap
+            raise pa.ArrowInvalid("Unknown error: Wrapping 123456789 failed")
+        return None
+
+    table = pa.table({"s": ["a", "b"], "d": _date32(FAR, 0)})
+    with pytest.raises(pa.ArrowInvalid) as caught:
+        arrow_to_frame(table, on_unrepresentable=_refuse, widen=True, types_mapper=mapper)
+    assert is_memory_failure(caught.value)
+    assert caught.value.__cause__ is None and caught.value.__context__ is None
+    assert "123456789" not in _text(caught.value)
+
+
+def test_r1_a_memory_failure_in_the_probe_keeps_its_class(monkeypatch: pytest.MonkeyPatch) -> None:
+    def exhausted(_arrow_type: pa.DataType) -> Any:
+        raise pa.ArrowMemoryError("out of memory")
+
+    monkeypatch.setattr("decoy_engine.internal.pandas_compat.pd.ArrowDtype", exhausted)
+    with pytest.raises(MemoryError):
+        arrow_to_frame(pa.table({"d": _date32(FAR, 0)}), on_unrepresentable=_refuse, widen=True)

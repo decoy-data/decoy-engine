@@ -300,10 +300,9 @@ def arrow_to_frame(
     """Experimental: the one Arrow-to-pandas conversion of a table (source-read boundary, S1b).
 
     A column pandas cannot hold calls `on_unrepresentable(column)` (None when no single column
-    reproduces the failure) after the conversion's own
-    handler has closed, so the coded error it raises carries no pandas or Arrow text (which
-    quotes the value). `ignore_metadata` keeps every physical field a plain column under its own
-    name, instead of restoring a stored pandas index. Code outside this module does not call `to_pandas` itself.
+    reproduces the failure) after the conversion's handler has closed, so the coded error carries
+    no pandas or Arrow text (which quotes the value). `ignore_metadata` keeps every physical
+    field a plain column under its own name, instead of restoring a stored pandas index.
 
     With `widen=True` a `date32`, `date64` or nanosecond `time64` column pandas cannot hold is
     converted to `datetime64[ms]` or `timedelta64[ns]` instead, and `widened_columns(frame)` names
@@ -317,52 +316,55 @@ def arrow_to_frame(
         types_mapper=types_mapper,
         ignore_metadata=ignore_metadata,
     )
-    return _stamp_by_position(frame, table, physical, ignore_metadata, on_unrepresentable)
+    return _stamped(
+        frame, _record_from_frame(frame, table, physical, ignore_metadata, on_unrepresentable)
+    )
 
 
 def _record_from_frame(
     frame: pd.DataFrame,
     original: pa.Table,
+    physical: Mapping[str, str],
     ignore_metadata: bool,
     on_unrepresentable: _OnUnrepresentable,
 ) -> dict[Any, str]:
     """`{label: original Arrow type}` for each widened column, keyed by the frame's own label.
 
-    A zero-row conversion of the unwidened table goes through the same footer path as the real
-    one (same labels, order and projected metadata), so column `i` is the same column in both.
-    The footer can relabel a field, so the physical name is never the key."""
+    A zero-row conversion of the unwidened table takes the same footer path as the real one, so
+    it maps each widened field (`physical`) to its frame position. The footer can relabel a
+    field, so the physical name is never the key, and a datetime dtype alone records nothing."""
+    if not physical:
+        return {}
     source = original if ignore_metadata else _projected_meta(original)
+    failure: ClassifiedFailure | None = None
     try:
         probe = source.slice(0, 0).to_pandas(
             types_mapper=pd.ArrowDtype, ignore_metadata=ignore_metadata
         )
-    except _UNREPRESENTABLE:
-        probe = None
-    if probe is None or not probe.columns.equals(frame.columns):
+        stored = source.schema.pandas_metadata or {}
+    except (*_UNREPRESENTABLE, TypeError, KeyError) as exc:
+        failure, raised = _classify(exc), exc
+    else:
+        raised = None
+    if raised is not None:  # outside the handler: memory and resource failures keep their class
+        _raise_resource(failure, raised)
+        if failure is not None and failure.fresh is not None:
+            raise failure.fresh from None
+        _fail(on_unrepresentable, None)
+    index = {c for c in stored.get("index_columns", []) if isinstance(c, str)}
+    index = set() if ignore_metadata else index
+    fields = [n for n in source.schema.names if n not in index]
+    if not probe.columns.equals(frame.columns) or len(fields) != len(frame.columns):
         _fail(on_unrepresentable, None)
     record: dict[Any, str] = {}
-    for position, (dtype, kind) in enumerate(zip(probe.dtypes, frame.dtypes, strict=True)):
-        arrow_type = getattr(dtype, "pyarrow_dtype", None)
-        if kind.kind not in "mM" or arrow_type is None or not _is_widenable(arrow_type):
+    for position, name in enumerate(fields):
+        if name not in physical or frame.dtypes.iloc[position].kind not in "mM":
             continue
         label = frame.columns[position]
         if len(frame.columns.get_indexer_for([label])) > 1:
             _fail(on_unrepresentable, str(label))
-        record[label] = str(arrow_type)
+        record[label] = physical[name]
     return record
-
-
-def _stamp_by_position(
-    frame: pd.DataFrame,
-    original: pa.Table,
-    physical: Mapping[str, str],
-    ignore_metadata: bool,
-    on_unrepresentable: _OnUnrepresentable,
-) -> pd.DataFrame:
-    positional = (
-        _record_from_frame(frame, original, ignore_metadata, on_unrepresentable) if physical else {}
-    )
-    return _stamped(frame, positional)
 
 
 def _convert(
@@ -407,6 +409,8 @@ def _convert(
         failing = [(n, own) for n, own in failing if n not in added]
         if failing:
             break
+        if twin is not None:
+            raise twin from None  # a whole-table memory failure is never widened away
         current, record = wide, added
     column = failing[0][0] if failing else None
     if column is None and twin is not None:
@@ -484,11 +488,10 @@ def arrow_to_frame_pair(
         if union - set(physical):
             wide, physical = _widened(table, union)
             frame, _ = _convert(wide, **{**kwargs, "widen": False})
-        frames.append(
-            _stamp_by_position(
-                frame, table, physical, kwargs["ignore_metadata"], on_unrepresentable
-            )
+        record = _record_from_frame(
+            frame, table, physical, kwargs["ignore_metadata"], on_unrepresentable
         )
+        frames.append(_stamped(frame, record))
     return frames[0], frames[1]
 
 
