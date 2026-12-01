@@ -21,6 +21,7 @@ from decoy_engine.execution.native._index_ext import (
     _CompiledIndexKernel,
     load_compiled_index_kernel,
 )
+from decoy_engine.transforms.date_preserve import DateRangeError
 from tests.parity import _strict_compare as sc
 from tests.parity._d2b_shapes import run_full, run_seq, strs
 from tests.parity._d2c_bucket_data import (
@@ -156,29 +157,36 @@ def test_non_ascii_unparseable_cells_are_the_same_row_errors_on_both_routes(
     assert "日本" not in str(seq.value)
 
 
-def test_a_near_boundary_date_declines_to_python_and_the_job_still_succeeds(
+def test_a_near_boundary_date_is_refused_on_both_routes_before_the_kernel(
     kernel_rows: list[int],
 ) -> None:
+    """DATE-RANGE-SENTINEL: a date within one bucket of the pandas bound is refused, not declined
+    to Python, unless the column declares it in preserve_values."""
     cells = ["2024-03-05", "2262-04-10", None, "1677-09-22", "2021-01-01"]
     shape = bucket_payload_shape({"b": (strs(cells), bucket_seed("month"))})
-    oracle, seq = run_full(shape), run_seq(shape)
-    _assert_strict(oracle, seq)
+    with pytest.raises(DateRangeError) as full:
+        run_full(shape)
+    with pytest.raises(DateRangeError) as seq:
+        run_seq(shape)
+    assert full.value.code == seq.value.code == "date_outside_strategy_range"
     assert kernel_rows == []
-    [entry] = seq.quality_metrics["sequential_bucket_perturb"]
-    assert entry["executed_backend"] == "python_scalar"
-    assert entry["reason"] == "sequential_bucket_perturb_date_out_of_native_range"
+    assert "2262-04-10" not in str(seq.value)
 
 
 @pytest.mark.parametrize("sentinel", ["2262-04-10", "1677-09-22", "9999-12-31", "2024-03-05"])
 def test_preserved_sentinels_survive_and_the_count_matches_the_python_handler(
     sentinel: str, kernel_rows: list[int]
 ) -> None:
+    # Both near-boundary dates must be declared or the batch is refused, so the declared set is
+    # the two of them plus the parametrised sentinel.
+    declared = {"2262-04-10", "1677-09-22", sentinel}
     cells = ["2024-03-05", "2262-04-10", "1677-09-22", None, sentinel, "2023-07-19"]
-    seed = bucket_seed("month", extra=(("preserve_values", [sentinel]),))
+    seed = bucket_seed("month", extra=(("preserve_values", sorted(declared)),))
     shape = bucket_payload_shape({"b": (strs(cells), seed)})
     oracle, seq = run_full(shape), run_seq(shape)
     _assert_strict(oracle, seq)
-    assert oracle.quality_metrics["date_preserve"][0]["preserved_rows"] == cells.count(sentinel)
+    expected = sum(c in declared for c in cells)
+    assert oracle.quality_metrics["date_preserve"][0]["preserved_rows"] == expected
 
 
 def test_preserved_near_boundary_rows_keep_the_column_on_the_kernel(
