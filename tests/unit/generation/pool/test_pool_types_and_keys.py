@@ -188,13 +188,13 @@ def test_preflight_pool_term_skips_the_reference_target() -> None:
     """The run-level figure: one pool less for a table whose email is a reference target."""
     bounds = {(PARENT, "k"): 320, (PARENT, "o"): 320}
 
-    def stage_peak(cfg: dict[str, Any]) -> int:
+    def pool_charge(cfg: dict[str, Any]) -> int:
         tables = prepared_config(cfg)["tables"]
         return _preflight._preflight(tables, bounds, lambda t: 1, None).stage_peak
 
     keyed = _keyed_cfg("email", ROWS)
     unkeyed = {**keyed, "tables": [t for t in keyed["tables"] if t["name"] == PARENT]}
-    assert stage_peak(keyed) < stage_peak(unkeyed)
+    assert pool_charge(keyed) < pool_charge(unkeyed)
 
 
 def test_preflight_still_charges_a_company_target() -> None:

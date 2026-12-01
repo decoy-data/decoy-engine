@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from decoy_engine.config import iter_generate_input_refs
+from decoy_engine.config import generate_columns_of, iter_generate_input_refs
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -44,7 +44,7 @@ def key_column_set(tables: Sequence[Mapping[str, Any]]) -> KeyColumns:
     reference: set[tuple[str, str]] = set()
     inherit: dict[tuple[str, str], set[str]] = {}
     for t in tables:
-        for c in t.get("generate_columns") or ():
+        for c in generate_columns_of(t):
             kind = c.get("type")
             if kind == "reference":
                 reference.add((c["reference_table"], c["reference_column"]))
