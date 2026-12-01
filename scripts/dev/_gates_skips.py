@@ -65,6 +65,7 @@ class SkipRow:
     runner: str
     skips_on: tuple[str, ...]
     kind: str
+    tests: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -93,8 +94,11 @@ def _text(value: object) -> bool:
 
 def _row(table: str, entry: object, where: str) -> CoverRow | SkipRow | PendingRow:
     keys = _TABLES[table]
-    if not isinstance(entry, dict) or set(entry) != set(keys):
-        raise RegistryError(f"{where}: [[{table}]] entry keys must be exactly {sorted(keys)}")
+    optional = {"tests"} if table == "skip" else set()
+    if not isinstance(entry, dict) or not set(keys) <= set(entry) <= set(keys) | optional:
+        raise RegistryError(
+            f"{where}: [[{table}]] entry keys must be {sorted(keys)} (+{sorted(optional)})"
+        )
     if table == "skip":
         hosts = entry["skips_on"]
         if not (isinstance(hosts, list) and hosts and all(h in HOSTS for h in hosts)) or len(
@@ -104,13 +108,21 @@ def _row(table: str, entry: object, where: str) -> CoverRow | SkipRow | PendingR
         kind = entry["kind"]
         if kind not in KINDS:
             raise RegistryError(f"{where}: [[skip]] kind must be one of {KINDS}")
-        if (kind == "extra") != (hosts == ["any"]):
-            raise RegistryError(
-                f"{where}: [[skip]] an extra row needs skips_on = ['any'] and a host row lists hosts"
-            )
+        if kind == "extra" and hosts != ["any"]:
+            raise RegistryError(f"{where}: [[skip]] an extra row needs skips_on = ['any']")
+        if kind == "host" and "any" in hosts:
+            raise RegistryError(f"{where}: [[skip]] a host row lists hosts and never 'any'")
+        tests = entry.get("tests", [])
+        if "tests" in entry and (
+            kind != "extra"
+            or not tests
+            or not isinstance(tests, list)
+            or not all(map(_text, tests))
+        ):
+            raise RegistryError(f"{where}: [[skip]] tests is a non-empty list on an extra row only")
         if not (_text(entry["reason"]) and _text(entry["runner"])):
             raise RegistryError(f"{where}: [[skip]] reason and runner must be non-empty strings")
-        return SkipRow(entry["reason"], entry["runner"], tuple(hosts), kind)
+        return SkipRow(entry["reason"], entry["runner"], tuple(hosts), kind, tuple(tests))
     if not all(_text(entry[k]) for k in keys):
         raise RegistryError(f"{where}: [[{table}]] values must be non-empty strings")
     return (CoverRow if table == "cover" else PendingRow)(*(entry[k] for k in keys))
@@ -200,6 +212,8 @@ def unrun_skips(
             audit.pending_cases += 1
             audit.pending_files.add(case_id.split("::", 1)[0])
             continue
+        if any(_under(case_id, row.tests) for row in registry.skips if row.tests):
+            continue  # an extra row names this test: the CI job runs it, so any reason is fine
         reason = _reason(skipped)
         if not _accepts(registry, reason, platform):
             audit.findings.append(f"UNRUN-SKIP {case_id} ({reason})")

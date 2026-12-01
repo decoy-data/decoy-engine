@@ -230,6 +230,9 @@ ROW = '[[skip]]\nreason = "x"\nrunner = "never: y"\nskips_on = ["any"]\nkind = "
         'schema = 1\n[[skip]]\nreason = "x"\nrunner = "never: y"\nskips_on = ["linux"]\nkind = "extra"\n',
         'schema = 1\n[[skip]]\nreason = "x"\nrunner = "never: y"\nskips_on = ["any"]\nkind = "other"\n',
         ROW.replace('["any"]', '["any"]\nextra = "z"'),
+        ROW.replace('["any"]', '["darwin", "any"]').replace("extra", "host"),
+        ROW + "tests = []\n",
+        ROW.replace("extra", "host").replace('["any"]', '["darwin"]') + 'tests = ["tests/x"]\n',
     ],
 )
 def test_the_loader_refuses_what_the_sentry_refuses(tmp_path: Path, text: str) -> None:
@@ -307,3 +310,49 @@ def test_an_extra_row_accepts_its_skip_on_a_linux_host_and_a_host_row_refuses_it
         assert skips.unrun_skips([docker], registry, platform=host).findings == []
     assert skips.unrun_skips([openat2], registry, platform="darwin").findings == []
     assert len(skips.unrun_skips([openat2], registry, platform="linux").findings) == 1
+
+
+def test_an_extra_row_with_tests_accepts_any_skip_reason_under_them() -> None:
+    row = skips.SkipRow("docker unavailable", "ci.yml:pg-gate", ("any",), "extra", ("tests/conn",))
+    registry = skips.Registry(skips=(row,))
+    inside = suite(case("tests/conn/test_a.py", "t", "cannot start postgres container"))
+    outside = suite(case("tests/other/test_a.py", "t", "cannot start postgres container"))
+    assert skips.unrun_skips([inside], registry, platform="linux").findings == []
+    assert len(skips.unrun_skips([outside], registry, platform="linux").findings) == 1
+
+
+def test_the_loader_reads_tests_on_an_extra_row(tmp_path: Path) -> None:
+    path = tmp_path / "r.toml"
+    path.write_text("schema = 1\n" + ROW + 'tests = ["tests/a"]\n')
+    assert skips.load_registry(path).skips[0].tests == ("tests/a",)
+
+
+@pytest.mark.parametrize(
+    "attrs",
+    ['tests="1" skipped="1"', 'tests="2" skipped="0"', 'tests="1" skipped="0"'],
+)
+def test_a_report_whose_declared_counts_miss_its_cases_is_bad(tmp_path: Path, attrs: str) -> None:
+    out = _manifest_out(tmp_path, [PAR], ())
+    body = case("tests/x/test_a.py", "t", "r") if attrs.endswith('skipped="0"') else ""
+    (out / PAR).write_text(
+        f'<testsuites><testsuite name="pytest" {attrs}>{body}</testsuite></testsuites>'
+    )
+    registry = tmp_path / "r.toml"
+    registry.write_text("schema = 1\n")
+    report._skip_audit(out, registry)
+    assert (out / "unrun-skips").read_text().startswith(f"BAD-REPORT {PAR}")
+
+
+def test_an_empty_pass_and_a_matching_report_are_fine(tmp_path: Path) -> None:
+    out = _manifest_out(tmp_path, [PAR, SER], ())
+    (out / PAR).write_text(
+        '<testsuites><testsuite name="pytest" tests="0" skipped="0"/></testsuites>'
+    )
+    (out / SER).write_text(
+        f'<testsuites><testsuite name="pytest" tests="1" skipped="1">{case("tests/d/t.py", "t", "r")}'
+        "</testsuite></testsuites>"
+    )
+    registry = tmp_path / "r.toml"
+    registry.write_text("schema = 1\n")
+    report._skip_audit(out, registry)
+    assert (out / "unrun-skips").read_text() == "UNRUN-SKIP tests/d/t.py::t (r)\n"

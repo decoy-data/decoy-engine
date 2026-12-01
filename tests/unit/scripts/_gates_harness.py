@@ -195,10 +195,21 @@ def failing_case(t):
 
 
 ok = (' file="tests/a.py" time="0.25"' if xunit1 else "")
-cases = "".join(
-    f'<testcase classname="tests.a" name="n{i}"{ok}/>' for i in range(total - len(failing))
-) + "".join(failing_case(t) for t in failing)
-n_skipped = int(os.environ.get("FAKE_SKIPPED", "0"))
+n_skipped = min(int(os.environ.get("FAKE_SKIPPED", "0")), total - len(failing))
+
+
+def ok_case(i):  # the first n_skipped passing cases skip, so the report's counts reconcile
+    if i >= n_skipped:
+        return f'<testcase classname="tests.a" name="n{i}"{ok}/>'
+    return (
+        f'<testcase classname="tests.a" name="n{i}"{ok}>'
+        '<skipped type="pytest.skip" message="docker unavailable"/></testcase>'
+    )
+
+
+cases = "".join(ok_case(i) for i in range(total - len(failing))) + "".join(
+    failing_case(t) for t in failing
+)
 skip_reason = os.environ.get("FAKE_SKIP_REASON")
 if skip_reason:  # one extra skipped case, with this reason, in a file outside every cover path
     cases += (

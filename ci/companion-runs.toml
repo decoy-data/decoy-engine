@@ -10,7 +10,8 @@
 #             accepts it only there. `kind` is required. `host`: a probe of the machine (OS,
 #             CPU, library build) that fails on the hosts in `skips_on`; its runner job must run
 #             on another OS. `extra`: a missing extra, service or precondition; `skips_on` is
-#             ["any"] because the named CI job installs it and runs the test.
+#             ["any"] because the named CI job installs it and runs the test. An extra row
+#             may add `tests` (paths): any skip under them is accepted, whatever its reason text.
 # [[pending]] a companion-gated file with no companion lane yet. It can only shrink. Remove the
 #             row when a lane covers it.
 schema = 1
@@ -268,6 +269,7 @@ reason = "docker unavailable"
 runner = "ci.yml:pg-gate"
 skips_on = ["any"]
 kind = "extra"
+tests = ["tests/connectors"]
 
 [[skip]]
 reason = "spacy or en_core_web_sm not installed (ner extra)"
@@ -334,12 +336,14 @@ reason = "wheel-build frontend not installed (packaging-gate only)"
 runner = "ci.yml:packaging-gate"
 skips_on = ["any"]
 kind = "extra"
+tests = ["tests/packaging"]
 
 [[skip]]
 reason = "semgrep not installed"
 runner = "security.yml:secret-provider-semgrep"
 skips_on = ["any"]
 kind = "extra"
+tests = ["tests/sentry/test_secret_provider_semgrep.py"]
 
 [[skip]]
 reason = "platform api.jobs.v2_runner not importable from engine tests"
@@ -538,3 +542,4 @@ reason = "live Vault not provided (DECOY_TEST_VAULT_ADDR/TOKEN)"
 runner = "never: no CI lane provides a live Vault server; a dev node with one runs it"
 skips_on = ["any"]
 kind = "extra"
+tests = ["tests/secret_providers/test_vault_live.py"]

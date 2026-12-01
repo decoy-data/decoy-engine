@@ -406,6 +406,19 @@ def _expected_reports(out: Path, label: str) -> list[Path] | None:
     return [Path(line) for line in manifest.read_text().splitlines() if line.strip()]
 
 
+def _counts_reconcile(root: ET.Element) -> bool:
+    """Each suite's declared `tests` and `skipped` equal the cases it holds (an empty pass is fine)."""
+    for suite in _suites_of([root]):
+        cases = list(suite.iter("testcase"))
+        skipped = sum(1 for c in cases if c.find("skipped") is not None)
+        if (
+            int(suite.get("tests", len(cases))) != len(cases)
+            or int(suite.get("skipped", skipped)) != skipped
+        ):
+            return False
+    return True
+
+
 def _skip_audit(out: Path, registry: Path) -> None:
     """Print UNRUN SKIPS for every pytest pass that ran; findings also go to `unrun-skips`.
 
@@ -421,7 +434,11 @@ def _skip_audit(out: Path, registry: Path) -> None:
         problems.append("MISSING-REPORT branch.junit-expected (no manifest of the pytest passes)")
     for path in expected or []:
         try:
-            roots.append(ET.parse(path).getroot())  # noqa: S314 -- pytest JUnit output this run wrote
+            root = ET.parse(path).getroot()  # noqa: S314 -- pytest JUnit output this run wrote
+            if not _counts_reconcile(root):
+                problems.append(f"BAD-REPORT {path.name} (declared counts differ from its cases)")
+                continue
+            roots.append(root)
         except OSError:
             problems.append(f"MISSING-REPORT {path.name}")
         except ET.ParseError:
