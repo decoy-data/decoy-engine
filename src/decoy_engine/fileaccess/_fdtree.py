@@ -375,6 +375,19 @@ def _listing(fd: int, proof: str | None) -> list[tuple[str, bool]]:
     return found
 
 
+def _without_marker(fd: int, proof: str, listed: list[tuple[str, bool]]) -> list[tuple[str, bool]]:
+    """`listed` minus the entry that is the marker `proof` opened, matched by inode, not spelling.
+
+    A case-insensitive volume lists the marker as `.DECOY-ARENA` while the proof looked up the
+    lowercase name; a name compare would then unlink the marker mid-walk."""
+    marker = os.stat(proof, dir_fd=fd, follow_symlinks=False).st_ino
+    with os.scandir(fd) as scan:
+        spelled = {
+            e.name for e in scan if not e.is_dir(follow_symlinks=False) and e.inode() == marker
+        }
+    return [entry for entry in listed if entry[0] not in spelled]
+
+
 def _stored_name(parent_fd: int, fd: int) -> str:
     """The name under `parent_fd` that is stored for the directory held as `fd`.
 
@@ -454,7 +467,7 @@ def _rmtree_fd(
                     own = len(frames) == 1 and proof is not None
                     listed = _listing(top[0], proof if own else ARENA_MARKER)
                     if own and keep_proof:
-                        listed = [entry for entry in listed if entry[0] != proof]
+                        listed = _without_marker(top[0], proof, listed)
                     top[3] = listed
                     if not own:
                         above = frames[-2][0] if len(frames) > 1 else parent_fd
@@ -566,10 +579,9 @@ def _rmdir_empty_held(scope_fd: int, name: str, fd: int) -> str:
     verdict = _judge_arena(scope_fd, name, fd)
     if verdict != "empty":
         return verdict
-    if not _osflags.WINDOWS:
-        try:
-            os.rmdir(name, dir_fd=scope_fd)
-        except OSError:
-            return "failed"
-        return "removed"
-    return verdict
+    # No win32 guard: without `fcntl` the judge returns `lock_unavailable`, never `empty`.
+    try:
+        os.rmdir(name, dir_fd=scope_fd)
+    except OSError:
+        return "failed"
+    return "removed"

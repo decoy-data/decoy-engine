@@ -292,3 +292,47 @@ def test_owner_rename_failure_is_retained(temp_root: Path, monkeypatch: pytest.M
     report: CleanupReport = arena.reclaim()
     assert report.disposition is Disposition.RETAINED
     assert (final / MARKER).is_file() and _names(temp_root) == [final.name]
+
+
+# -- R1 findings: the rename must hit the held directory, and the walk must keep the marker -------
+
+
+def test_moved_arena_never_renames_another_entry(temp_root: Path) -> None:
+    arena = ScratchArena.fresh()
+    final = Path(arena.local_path())
+    reclaim = temp_root / (RECLAIM + final.name.removeprefix(FINAL))
+    os.rename(final, temp_root / "moved-aside")
+    final.write_bytes(b"first")
+    reclaim.write_bytes(b"second")
+    assert arena.reclaim().disposition is Disposition.RETAINED
+    assert final.read_bytes() == b"first" and reclaim.read_bytes() == b"second"
+
+
+def test_walk_keeps_a_marker_the_listing_spells_differently(
+    temp_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    arena = ScratchArena.fresh()
+    os.close(arena.create_file("f"))
+    real = os.scandir
+
+    class _Entry:
+        def __init__(self, entry: Any) -> None:
+            self._entry = entry
+            self.name = ".DECOY-ARENA" if entry.name == MARKER else entry.name
+
+        def __getattr__(self, attr: str) -> Any:
+            return getattr(self._entry, attr)
+
+    class _Listing:
+        def __init__(self, scan: Any) -> None:
+            self._scan = scan
+
+        def __enter__(self) -> list[_Entry]:
+            return [_Entry(e) for e in self._scan.__enter__()]
+
+        def __exit__(self, *exc: Any) -> None:
+            self._scan.__exit__(*exc)
+
+    monkeypatch.setattr(_fdtree.os, "scandir", lambda fd: _Listing(real(fd)))
+    assert arena.reclaim().disposition is Disposition.REMOVED
+    assert _names(temp_root) == []

@@ -154,6 +154,17 @@ class _Root(
         self.children: list[_Fd] = []
 
 
+def _require_same_dir(fd: int, base_fd: int, name: str) -> None:
+    """`EBUSY` unless `name` under `base_fd`, not followed, is the directory held as `fd`."""
+    held = os.fstat(fd)
+    try:
+        now = os.stat(name, dir_fd=base_fd, follow_symlinks=False)
+    except OSError:
+        now = None
+    if now is None or (now.st_dev, now.st_ino) != (held.st_dev, held.st_ino):
+        raise OSError(errno.EBUSY, os.strerror(errno.EBUSY))
+
+
 def _apply_arena_reclaim(fd: int, base_fd: int, name: str) -> None:
     """The one arm that removes an arena the caller holds as `fd`, named `name` under `base_fd`.
 
@@ -168,6 +179,7 @@ def _apply_arena_reclaim(fd: int, base_fd: int, name: str) -> None:
     if found is None or _prove_marker(fd, _MARKER, _MAGIC, ARENA_HEX) != found.group(1):
         raise OSError(errno.EBUSY, os.strerror(errno.EBUSY))
     _rmtree_fd(fd, base_fd, _MARKER, keep_proof=True)
+    _require_same_dir(fd, base_fd, name)  # a moved arena must not make the rename hit another entry
     if name.startswith(ARENA_PREFIX):
         _rename(name, (name := ARENA_RECLAIM_PREFIX + found.group(1)), base_fd)
     _unlink(_MARKER, fd)
