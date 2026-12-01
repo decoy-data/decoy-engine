@@ -286,23 +286,30 @@ TWO_ZONES = [
 ]
 
 
+# Each cell shifted +10 days in the offset it was written with (pinned, not read from a route).
+TWO_ZONES_OUT = [
+    "2024-03-15 12:00 UTC-05:00",
+    "2024-04-04 12:00 UTC+01:00",
+    "2024-07-15 12:00 UTC-04:00",
+    "2024-03-15 12:00 UTC",
+]
+
+
 def _two_zone_run(tmp_path: Path, route: str, cells: list[str | None]) -> list[str | None]:
     table = source_table(cells, pa.string())
     cfg = config(
         tmp_path,
         table,
         strategy="date_shift",
-        provider_config={"min_days": -30, "max_days": 30, "date_format": ZONED},
+        provider_config={"min_days": 10, "max_days": 10, "date_format": ZONED},
         parent=route == "sequential",
     )
     return column(run_route(route, cfg, table, chunk=1))
 
 
 @pytest.mark.parametrize("route", ROUTES)
-def test_6_b_two_zones_match_the_oracle_on_every_route(tmp_path: Path, route: str) -> None:
-    assert _two_zone_run(tmp_path, route, TWO_ZONES) == _two_zone_run(
-        tmp_path, "full_frame", TWO_ZONES
-    )
+def test_6_b_two_zones_match_the_pinned_rows_on_every_route(tmp_path: Path, route: str) -> None:
+    assert _two_zone_run(tmp_path, route, TWO_ZONES) == TWO_ZONES_OUT
 
 
 @pytest.mark.parametrize("route", ["full_frame", "auto", "sequential"])
