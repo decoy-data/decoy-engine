@@ -153,9 +153,6 @@ def stage_typed_sources(
         writer: Any = None
         offset = 0
         sink: Any = None
-        if arena is None:
-            with _scratch_write():
-                sink = open_private(base / name)
         batches: Any = None
         try:
             batches = open_fn(table, src) if open_fn is not None else src.iter_batches(batch_rows)
@@ -164,22 +161,22 @@ def stage_typed_sources(
                 offset += batch.num_rows
                 with _scratch_write():
                     if writer is None:
-                        writer = (
-                            pq.ParquetWriter(sink, cast.schema)
-                            if arena is None
-                            else parquet_writer(arena, name, cast.schema)
-                        )
+                        if arena is None:
+                            sink = open_private(base / name)
+                            writer = pq.ParquetWriter(sink, cast.schema)
+                        else:
+                            writer = parquet_writer(arena, name, cast.schema)
                     writer.write_table(cast)
                 if max_bytes is not None:
                     check_temp_disk_budget(base, max_bytes=max_bytes)
             if writer is None:  # a zero-row source still needs a typed, readable file
                 empty = empty_fn(table, src)
                 with _scratch_write():
-                    writer = (
-                        pq.ParquetWriter(sink, empty.schema)
-                        if arena is None
-                        else parquet_writer(arena, name, empty.schema)
-                    )
+                    if arena is None:
+                        sink = open_private(base / name)
+                        writer = pq.ParquetWriter(sink, empty.schema)
+                    else:
+                        writer = parquet_writer(arena, name, empty.schema)
                     writer.write_table(empty)
         finally:
             try:

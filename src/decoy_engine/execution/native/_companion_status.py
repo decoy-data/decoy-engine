@@ -32,9 +32,8 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine.errors import DecoyError
-from decoy_engine.transforms.fpe import FF1_TWEAK_SCOPE_COLUMN, build_ff1_tweak
 
-from ._crypto_ext import _EXPECTED_ABI_VERSION, FPE_KAT, HASH_KAT
+from ._crypto_ext import _EXPECTED_ABI_VERSION, HASH_KAT
 from ._group_key_ext import RAW_HEX_KAT
 from ._index_ext import INDEX_KAT
 
@@ -222,46 +221,21 @@ def _probe_raw_hex_kat(kernel: object, abi_actual: str) -> tuple[Reason, BaseExc
 
 
 def _probe_fpe_kat(kernel: object, abi_actual: str) -> tuple[Reason, BaseException] | None:
-    """Run `FPE_KAT[0]` through `kernel.fpe_transform_batch`, mirroring
-    `load_compiled_fpe_kernel`'s load-time FF1 self-test exactly (same vector, same
-    tweak framing, same Arrow-type-and-value check). A companion built before the FF1
-    kernel existed (abi-2) lacks `fpe_transform_batch` entirely, caught here as a
-    `load-error`; a built-but-wrong kernel reproduces the wrong ciphertext and is
-    classified `kat-corrupt`, so the overall probe never reports `present-ok` for it."""
-    probe = FPE_KAT[0]
-    charset, preserve_sep, validate_luhn, _checksum = probe.config._resolve()
-    tweak = build_ff1_tweak(FF1_TWEAK_SCOPE_COLUMN, probe.tweak_column)
-    try:
-        fpe_fn = kernel.fpe_transform_batch  # type: ignore[attr-defined]
-        out, errors = fpe_fn(
-            pa.array([probe.plaintext], type=pa.string()),
-            mask_key=probe.mask_key,
-            namespace=probe.namespace,
-            tweak=tweak,
-            charset=charset,
-            preserve_separators=preserve_sep,
-            validate_luhn=validate_luhn,
-            forward=True,
-            native_threads=1,
-        )
-    except Exception as exc:
-        return "load-error", exc
-    # A malformed companion can return `errors=None` or a non-array `out`; judging the result
-    # inside the guard keeps a bad self-check a failed probe, never an exception.
-    try:
-        reproduces = (
-            isinstance(out, pa.Array)
-            and out.type == pa.string()
-            and out.to_pylist() == [probe.ciphertext]
-            and len(errors) == 0
-        )
-    except Exception as exc:
-        return "load-error", exc
-    if reproduces:
+    """Adapt the one shared FPE load probe (`fpe_load_probe`, also the loader's) to a status
+    reason. A companion built before the FF1 kernel existed lacks `fpe_transform_batch` and is a
+    `load-error` with the lookup exception; a call that completes with a wrong ciphertext (plain
+    FF1 or any checksum scheme) is `kat-corrupt`, so the overall probe never reports
+    `present-ok` for it."""
+    from ._fpe_ext import FpeProbeFailure, fpe_load_probe
+
+    probed = fpe_load_probe(kernel)
+    if not isinstance(probed, FpeProbeFailure):
         return None
+    if probed.reason == "load-error" and probed.cause is not None:
+        return "load-error", probed.cause
     return "kat-corrupt", NativeCompanionCheckError(
         "the decoy-engine-native companion's fpe_transform_batch reproduced the "
-        "wrong value for the pinned FPE_KAT known-answer vector",
+        f"wrong value for a pinned FPE known-answer vector ({probed.vector})",
         reason="kat-corrupt",
         abi_expected=_EXPECTED_ABI_VERSION,
         abi_actual=abi_actual,

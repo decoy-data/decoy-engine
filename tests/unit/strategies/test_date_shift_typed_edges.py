@@ -18,9 +18,8 @@ import pytest
 
 from decoy_engine import run_mask_chunked, run_mask_pipeline_chunked
 from decoy_engine.contracts.column_shape import ColumnShape
-from decoy_engine.errors import RowErrorsFailedError
 from decoy_engine.plan import PlanCompileError, run_config_only_checks
-from decoy_engine.transforms.date_preserve import preserve_config_problem
+from decoy_engine.transforms.date_preserve import DateRangeError, preserve_config_problem
 from tests.native._chunked_entry_support import key_provider
 from tests.unit.strategies.test_date_shift_typed import (
     DATES,
@@ -83,12 +82,18 @@ def test_far_dates_shift_without_pandas_bounds(tmp_path: Path, route: str) -> No
             assert 1 <= (before - after).days <= 30
 
 
-def test_shift_past_the_last_year_is_a_row_error(tmp_path: Path) -> None:
-    """A date that cannot move inside years 1 to 9999 fails the run, it never keeps its value."""
+def test_shift_past_the_last_year_is_refused(tmp_path: Path) -> None:
+    """A date that can move past year 9999 under the window stops the run (it was a row error),
+    while 9999-06-01 shifts inside the year as before."""
     table = _table([dt.date(9999, 12, 31)], pa.date32())
     cfg = _cfg(tmp_path, table, provider_config={"min_days": 5, "max_days": 30})
-    with pytest.raises(RowErrorsFailedError):
+    with pytest.raises(DateRangeError):
         _run(cfg, table, "full_frame")
+    near = _table([dt.date(9999, 6, 1)], pa.date32())
+    shifted = _run(
+        _cfg(tmp_path, near, provider_config={"min_days": 5, "max_days": 30}), near, "full_frame"
+    )
+    assert 5 <= (shifted.column("d").to_pylist()[0] - dt.date(9999, 6, 1)).days <= 30
 
 
 @pytest.mark.parametrize("route", ROUTES)

@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from decoy_engine.generation import _faker_pool
+from decoy_engine.generation.pool import POOL_ELIGIBLE_LOCALE_PAIRS
 from decoy_engine.generators.derivation import GenDeriveContext, with_table
 
 ENGINE_ROOT = Path(__file__).resolve().parents[3]
@@ -146,12 +147,12 @@ class TestEmptyRunDefaultStaysPerRow:
     def test_try_pool_declines_an_empty_run_default(self) -> None:
         col = with_table({"name": "v", "type": "faker", "faker_type": "first_name_female"}, "t")
         args = (col, _faker_pool.N_THRESHOLD, 7, None)
-        assert _faker_pool.try_pool(*args, "", {}) is None  # type: ignore[arg-type]
+        assert _faker_pool.try_pool(*args, "", {}, key_columns=frozenset()) is None  # type: ignore[arg-type]
 
     def test_try_pool_still_pools_an_absent_run_default(self) -> None:
         col = with_table({"name": "v", "type": "faker", "faker_type": "first_name_female"}, "t")
         args = (col, _faker_pool.N_THRESHOLD, 7, None)
-        assert _faker_pool.try_pool(*args, None, {}) is not None  # type: ignore[arg-type]
+        assert _faker_pool.try_pool(*args, None, {}, key_columns=frozenset()) is not None  # type: ignore[arg-type]
 
 
 def test_pool_eligible_locale_pairs_matches_harness_filtered_new_set() -> None:
@@ -165,7 +166,7 @@ def test_pool_eligible_locale_pairs_matches_harness_filtered_new_set() -> None:
         for row in certified
         if row["kwargs"] == {} and row["faker_type"] not in _faker_pool.POOL_ELIGIBLE_FAKER_TYPES
     )
-    assert expected == _faker_pool.POOL_ELIGIBLE_LOCALE_PAIRS
+    assert expected == POOL_ELIGIBLE_LOCALE_PAIRS
 
 
 def test_none_and_en_us_build_the_same_pool_under_the_same_seeds() -> None:

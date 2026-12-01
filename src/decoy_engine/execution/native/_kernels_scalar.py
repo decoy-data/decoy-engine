@@ -54,6 +54,7 @@ from decoy_engine.errors import FpeUnencryptableError, PipelineValidationError
 from decoy_engine.execution._errors import text_mask_unsupported_pair_error
 from decoy_engine.execution._strategies import validated_truncate_params
 from decoy_engine.execution._strategies._text_redact import _splice
+from decoy_engine.execution.native._operator_params import BucketizeParams, TopCodeParams
 from decoy_engine.execution.native._text_mask_native_fpe import (
     encrypt_spans,
     has_native_span,
@@ -71,7 +72,15 @@ from decoy_engine.execution.native._text_redact_kernel import (
     merge_text_redact_spans,
     requested_rust_ids,
 )
-from decoy_engine.kernel import passthrough_array, redact_array, truncate_array
+from decoy_engine.kernel import (
+    BucketizeResult,
+    TopCodeResult,
+    bucketize_array,
+    passthrough_array,
+    redact_array,
+    top_code_array,
+    truncate_array,
+)
 from decoy_engine.transforms.text_mask import mask_cell, mask_cell_with_spans
 
 
@@ -117,6 +126,21 @@ def native_truncate(
     """
     validated_truncate_params(length, keep, mask_char)
     return truncate_array(array, length=length, keep=keep, mask_char=mask_char)
+
+
+def native_bucketize(array: pa.Array | pa.ChunkedArray, params: BucketizeParams) -> BucketizeResult:
+    """String bucket labels for a numeric array, and the rows an integer width cannot label.
+
+    The width, format and rounding rules live in `bucketize_array`; params carry the handler's own
+    resolved settings, so this adds no rule of its own. Exit positions are for the caller to turn
+    into row errors.
+    """
+    return bucketize_array(array, params.width, params.fmt)
+
+
+def native_top_code(array: pa.Array | pa.ChunkedArray, params: TopCodeParams) -> TopCodeResult:
+    """Top-coded string labels for a numeric array, with the over and under counts."""
+    return top_code_array(array, params.cap, params.over_label, params.floor, params.under_label)
 
 
 # Cells per kernel call: bounds the resident candidate-list memory independent of column size.

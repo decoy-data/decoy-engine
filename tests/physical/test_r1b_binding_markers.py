@@ -26,6 +26,7 @@ from decoy_engine.execution.native._operator_params import (
     RedactParams,
 )
 from decoy_engine.execution.physical._plan import ExecutionBinding, PoolBinding
+from tests._date_domain import domain_for
 
 _FMT = "%Y-%m-%d"
 _SCHEMA = pa.schema([pa.field("c", pa.string())])
@@ -49,8 +50,16 @@ def _binding(params: OperatorParams | None, **extra: Any) -> ExecutionBinding:
     )
 
 
-_BUCKET = BucketPerturbParams("month", _FMT, "ns")
-_DATE_SHIFT = DateShiftParams(_FMT, -365, 365, "ns")
+_BUCKET = BucketPerturbParams(
+    "month", _FMT, "ns", domain_for("bucket_perturb", {"bucket": "month", "date_format": _FMT})
+)
+_DATE_SHIFT = DateShiftParams(
+    _FMT,
+    -365,
+    365,
+    "ns",
+    domain_for("date_shift", {"min_days": -365, "max_days": 365, "date_format": _FMT}),
+)
 _CATEGORICAL = CategoricalParams(PreparedCategorical(("a", "b"), None), "ns")
 _POSITIONAL = CategoricalParams(PreparedCategorical(("a", "b"), None, positional=True), "ns")
 _GROUP_KEY = GroupKeyParams("g", 16, "", "group_key/c")

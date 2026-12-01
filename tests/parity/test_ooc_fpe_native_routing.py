@@ -27,7 +27,6 @@ from tests.parity._d1b2_categorical_data import categorical_seed, install_index_
 from tests.parity._ooc_fpe_data import (
     BAD_DOMAIN,
     BAD_VALUE,
-    DIGITS,
     KEY,
     SOURCE,
     FpeConsumedWitness,
@@ -164,7 +163,7 @@ def test_an_all_null_batch_reports_a_native_execution(monkeypatch: pytest.Monkey
 
 _DECLINES = {
     "checksum": (
-        fpe_seed(config=(*DIGITS, ("checksum", "luhn"))),
+        fpe_seed(config=(("charset", "0123456789-"), ("checksum", "luhn"))),
         _payload(["4111111111111111", "5555555555554444", None, "4012888888881881"]),
         "fpe_checksum_not_native:a",
     ),

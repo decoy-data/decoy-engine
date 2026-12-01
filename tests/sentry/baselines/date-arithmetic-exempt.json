@@ -1,0 +1,9 @@
+{
+ "sentry_id": "date-arithmetic-exempt",
+ "created_in": "DATE-RANGE-SENTINEL S1",
+ "entries": {
+  "execution/_strategies/_date_shift.py::_shift_zoned": {
+   "reason": "a zoned timestamp is shifted on its own typed path, called by _shift_rows; shrink-only, one row"
+  }
+ }
+}

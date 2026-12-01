@@ -55,6 +55,8 @@ def test_group_key_has_no_target_resident_types_and_faker_has_the_allowlist() ->
     assert OPERATORS["faker"].provider_allowlist == frozenset(
         {
             "person_first_name",
+            "person_first_name_female",
+            "person_first_name_male",
             "person_last_name",
             "person_name",
             "person_full_name",

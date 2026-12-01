@@ -7,7 +7,16 @@ the post-scan cannot disagree on which columns a config entry reads or writes.
 from __future__ import annotations
 
 from decoy_engine.contracts.strategy_requirements import SIBLING_REFERENCE_KEYS
-from decoy_engine.plan.column_access._anchors import group_by_sibling, source_anchor_sibling
+from decoy_engine.plan.column_access._anchors import (
+    group_by_sibling,
+    source_anchor_sibling,
+    windowed_date_anchor,
+)
+from decoy_engine.plan.column_access._date_reads import (
+    config_date_reads,
+    date_strategy_columns,
+    plan_date_reads,
+)
 from decoy_engine.plan.column_access._declarations import (
     OWN_TARGET_CREATES,
     OWN_TARGET_SOURCE,
@@ -53,18 +62,22 @@ __all__ = [
     "column_access",
     "composite_provider_offenders",
     "config_child_keys",
+    "config_date_reads",
     "created_columns",
     "creates_own_target",
+    "date_strategy_columns",
     "declared_access",
     "group_by_sibling",
     "handler_written_columns",
     "has_when",
     "may_write",
+    "plan_date_reads",
     "predicate_names",
     "provider_is_composite",
     "scalar_creating_reads",
     "source_anchor_sibling",
     "touched_columns",
     "transform_op_writes",
+    "windowed_date_anchor",
     "written_columns_by_table",
 ]

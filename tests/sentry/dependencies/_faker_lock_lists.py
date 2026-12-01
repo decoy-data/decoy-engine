@@ -172,7 +172,9 @@ EXPECTED_RAISES: dict[tuple[str, str], Entry] = {
         ARG_RAISES_REASON,
         "adapter.address_city.unexpected_keyword adapter.address_full.unexpected_keyword "
         "adapter.address_state.unexpected_keyword adapter.address_street.unexpected_keyword "
-        "adapter.person_first_name.unexpected_keyword adapter.person_full_name.unexpected_keyword "
+        "adapter.person_first_name.unexpected_keyword "
+        "adapter.person_first_name_female.unexpected_keyword "
+        "adapter.person_first_name_male.unexpected_keyword adapter.person_full_name.unexpected_keyword "
         "adapter.person_last_name.unexpected_keyword adapter.person_name.unexpected_keyword "
         "adapter.person_phone.unexpected_keyword "
         "adapter.synthetic_account_number.unexpected_keyword "

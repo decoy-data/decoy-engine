@@ -43,6 +43,8 @@ from decoy_engine.transforms.bucket_perturb import (
     apply_bucket_perturb,
     apply_bucket_perturb_dates,
 )
+from decoy_engine.transforms.date_preserve import DateRangeError
+from tests._date_domain import bucket_partition
 from tests.native._chunked_entry_support import key_provider
 
 NS = "ns_bucket_typed"
@@ -178,11 +180,12 @@ def test_blank_format_is_refused_like_a_missing_one(tmp_path: Path) -> None:
 def test_transform_does_not_detect() -> None:
     """Clean ISO values that detection would read still need the format, at the transform."""
     series = pd.Series(["2024-06-15", "2024-08-20"])
-    with pytest.raises(TypeError):
-        apply_bucket_perturb(series, "month", SEED, "d")  # type: ignore[call-arg]
+    with pytest.raises(TypeError):  # a bare series is no longer accepted: it needs its partition
+        apply_bucket_perturb(series, "month", SEED, "d")  # type: ignore[call-arg, misc]
     for missing in (None, "", "  "):
+        partition = bucket_partition(series, date_format=None if missing is None else missing)
         with pytest.raises(ExecutionError) as exc:
-            apply_bucket_perturb(series, "month", SEED, "d", missing)  # type: ignore[arg-type]
+            apply_bucket_perturb(partition=partition, job_seed=SEED, namespace="d")
         assert exc.value.code == reasons.runtime.BUCKET_PERTURB_REQUIRES_DATE_FORMAT
         assert "2024" not in str(exc.value)
 
@@ -196,16 +199,18 @@ _NEEDS_COMPANION = pytest.mark.skipif(
 
 def test_native_parity_unchanged_for_explicit_format() -> None:
     """Valid text input gives the bytes it gave before detection was removed."""
-    out = apply_bucket_perturb(pd.Series(_PINNED_INPUT), "month", SEED, "d", "%Y-%m-%d")
+    partition = bucket_partition(pd.Series(_PINNED_INPUT))
+    out = apply_bucket_perturb(partition=partition, job_seed=SEED, namespace="d")
     assert out.tolist() == _PINNED_MONTH
 
 
 @_NEEDS_COMPANION
 def test_native_parity_unchanged_for_explicit_format_on_the_native_kernel() -> None:
+    partition = bucket_partition(
+        pd.Series(_PINNED_INPUT, dtype=object), arrow=pa.array(_PINNED_INPUT, type=pa.string())
+    )
     out, positions = native_bucket_perturb(
-        pa.array(_PINNED_INPUT, type=pa.string()),
-        bucket="month",
-        date_format="%Y-%m-%d",
+        partition=partition,
         mask_key=SEED,
         namespace="d",
         index_kernel=load_compiled_index_kernel(),
@@ -305,9 +310,13 @@ def test_typed_date_stays_in_its_bucket(tmp_path: Path, bucket: str) -> None:
 def test_typed_date_matches_the_same_date_as_iso_text() -> None:
     """One namespace gives one offset for a Parquet date and its ISO text."""
     present = [d for d in DATES if d is not None]
-    typed = apply_bucket_perturb_dates(pd.Series(present), "month", SEED, NS)
+    typed = apply_bucket_perturb_dates(
+        partition=bucket_partition(pd.Series(present), shape=ColumnShape.DATE, date_format=None),
+        job_seed=SEED,
+        namespace=NS,
+    )
     text = pd.Series([d.isoformat() for d in present])
-    from_text = apply_bucket_perturb(text, "month", SEED, NS, "%Y-%m-%d")
+    from_text = apply_bucket_perturb(partition=bucket_partition(text), job_seed=SEED, namespace=NS)
     assert [d.isoformat() for d in typed] == from_text.tolist()
 
 
@@ -330,26 +339,39 @@ def test_preserve_values_on_a_date_column_needs_no_format(tmp_path: Path) -> Non
     assert got[DATES.index(dt.date(2024, 2, 3))] == dt.date(2024, 2, 3)
 
 
-def test_a_bucket_past_year_9999_is_a_row_error_not_a_value() -> None:
-    last = dt.date(9999, 12, 30)  # a week position can land after 9999-12-31
-    hits = 0
+def test_a_bucket_never_lands_past_year_9999() -> None:
+    """The last date a week can start from keeps every perturbed date inside year 9999."""
+    last = dt.date(9999, 12, 23)
     for i in range(12):
-        errors: list[int] = []
-        out = apply_bucket_perturb_dates(pd.Series([last]), "week", SEED, f"ns{i}", errors)
-        if errors:
-            hits += 1
-            assert errors == [0] and out.iloc[0] == last  # reported, source value untouched
-        else:
-            assert out.iloc[0] <= dt.date(9999, 12, 31)
-    assert hits > 0
+        out = apply_bucket_perturb_dates(
+            partition=bucket_partition(
+                pd.Series([last]), "week", shape=ColumnShape.DATE, date_format=None
+            ),
+            job_seed=SEED,
+            namespace=f"ns{i}",
+        )
+        assert out.iloc[0] <= dt.date(9999, 12, 31)
+
+
+def test_a_date_whose_week_could_pass_year_9999_is_refused() -> None:
+    """The refusal replaces the row error: a week position could land after 9999-12-31."""
+    with pytest.raises(DateRangeError):
+        bucket_partition(
+            pd.Series([dt.date(9999, 12, 30)]), "week", shape=ColumnShape.DATE, date_format=None
+        )
 
 
 def test_a_cell_that_is_not_a_date_needs_a_row_channel() -> None:
+    partition = bucket_partition(
+        pd.Series(["not a date"]), "week", shape=ColumnShape.DATE, date_format=None
+    )
     errors: list[int] = []
-    apply_bucket_perturb_dates(pd.Series(["not a date"]), "week", SEED, NS, errors)
+    apply_bucket_perturb_dates(
+        partition=partition, job_seed=SEED, namespace=NS, format_errors=errors
+    )
     assert errors == [0]
     with pytest.raises(ExecutionError) as exc:  # no channel: refuse, never lose the cell
-        apply_bucket_perturb_dates(pd.Series(["not a date"]), "week", SEED, NS)
+        apply_bucket_perturb_dates(partition=partition, job_seed=SEED, namespace=NS)
     assert exc.value.code == reasons.runtime.BUCKET_PERTURB_UNPARSEABLE_NO_ROW_CHANNEL
 
 

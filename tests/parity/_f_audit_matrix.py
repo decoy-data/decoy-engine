@@ -80,6 +80,7 @@ class Probe:
     referenced: bool = False  # formula only: reads sibling columns
     anchor_ok: bool = True  # windowed_date only: earlier, eligible, supported-type anchor
     plan_decliner: bool = False  # the column is fine, another column of the plan declines
+    lookup_all_null: bool = False  # lookup only: null_probability 1 (a declined shape)
 
 
 def standalone_admitted(p: Probe) -> bool:
@@ -92,6 +93,8 @@ def standalone_admitted(p: Probe) -> bool:
         return p.faker != "custom"
     if p.kind == "windowed_date":
         return p.anchor_ok
+    if p.kind == "lookup":
+        return not p.lookup_all_null
     return True
 
 
@@ -109,6 +112,8 @@ def reason_of(p: Probe) -> str:
         return "faker_custom_or_unresolved_provider"
     if p.kind == "windowed_date" and not p.anchor_ok:
         return "windowed_date_anchor"
+    if p.kind == "lookup" and p.lookup_all_null:
+        return "lookup_all_null_output"
     return "eligible"
 
 
@@ -124,7 +129,7 @@ def _pool_gate(mode: str) -> bool:
     if mode == "opt_out":
         return _faker_pool.pool_eligible("city", None, n, opted_out=True)
     if mode == "uncertified":
-        return _faker_pool.pool_eligible("email", None, n, opted_out=False)
+        return _faker_pool.pool_eligible("ssn", None, n, opted_out=False)
     # Eligible ONLY through POOL_ELIGIBLE_LOCALE_PAIRS: not a legacy global type, so the locale
     # decides. de_DE is a certified pair for street_name; ja_JP is not.
     if mode == "locale_pair":
@@ -137,7 +142,7 @@ def _pool_gate(mode: str) -> bool:
 def compute_of(p: Probe) -> str:
     if p.kind == "sequence":
         return NO_SELECTION
-    if p.kind == "categorical":
+    if p.kind in {"categorical", "lookup"} and not p.lookup_all_null:
         return PYTHON_RNG
     if p.kind in {"constant", "distribution"}:
         # A parametric draw is not a selection among values: no backend event to witness.
@@ -171,11 +176,8 @@ def witness_of(p: Probe) -> tuple[str, str]:
             EXCLUDED,
             "legacy-only; value equality is the GEN-PROVIDERS provider tests",
         )
-    if p.kind == "lookup":
-        return (
-            EXCLUDED,
-            "legacy-only and file-backed; value equality is the GEN-TYPES E3 lookup tests",
-        )
+    if p.kind == "lookup" and p.lookup_all_null:
+        return EXCLUDED, "legacy-only shape; proven by route and reason"
     if p.kind == "inherit":
         return (
             EXCLUDED,
@@ -413,8 +415,14 @@ ROWS: Final[tuple[AuditRow, ...]] = (
     _row(
         "lookup",
         Probe("lookup"),
-        lambda p: _legacy_kind(p, "lookup"),
-        "family declined (file-backed list pinned in the plan); one random.Random.choices call",
+        lambda p: p.kind == "lookup" and _clean(p) and not p.lookup_all_null,
+        "one persistent random.Random.choices stream over the pinned list",
+    ),
+    _row(
+        "lookup-all-null",
+        Probe("lookup", lookup_all_null=True),
+        lambda p: _legacy_kind(p, "lookup") and p.lookup_all_null,
+        "declined: every row nulled, the resident type comes from the emitted rows",
     ),
     _row(
         "inherit",
@@ -456,6 +464,7 @@ def probe_grid() -> list[Probe]:
         grid.append(Probe(kind))
     grid.append(Probe("categorical", fresh=True))
     grid.append(Probe("categorical", plan_decliner=True))
+    grid.append(Probe("lookup", lookup_all_null=True))
     for dist in ("random", "sequential", "weighted", "fitted"):
         for empty in (False, True):
             for repair in (False, True):

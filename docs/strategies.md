@@ -243,15 +243,21 @@ output as it came in. Needs a namespace.
   refused (`date_shift_window_invalid`) if it is.
 - `date_format`: a strftime format. Required on a text column: a `date_shift` column of text
   without one is refused at plan compile (`date_shift_requires_date_format`), and nothing guesses
-  it from the cells. A source column that is already a date (Parquet, DuckDB, a database or an
+  it from the cells. It must be an explicit pattern with a date directive, such as `%Y-%m-%d`.
+  `mixed`, `ISO8601` and a pattern with no date directive (`foo`, `%H:%M:%S`) are refused at plan
+  compile (`date_shift_date_format_unsupported`), at the top level and in a `nested` child. On
+  earlier releases they wrote the format name over every date. `bucket_perturb` applies the same
+  rule. A source column that is already a date (Parquet, DuckDB, a database or an
   Arrow table) or a zoned timestamp needs none. The column's type comes from the source schema,
   and the output keeps it: a date stays a date (a `date64` source stays `date64`, and an all-null
   chunk keeps the source type), and a zoned timestamp keeps its unit and its zone. A zoned
   timestamp moves by whole calendar days in its own zone, so its wall-clock time holds across a
   DST change, as with PostgreSQL `timestamptz + interval '1 day'`. A local time that does not
-  exist moves forward, and one that occurs twice keeps the source row's DST flag. A typed date
-  shifts as a calendar date, so `0001` and `9999` dates shift like any other; a date that would
-  leave years 1 to 9999 is a row error. A `date_format` set on such a column is not used, and
+  exist moves forward, and one that occurs twice keeps the source row's DST flag. A zoned text cell (`%z` or `%Z`) keeps the UTC
+  offset it was written with, whatever the other cells hold, and the literals `now` and `today`
+  are format errors, not the current time. A typed date
+  shifts as a calendar date, so `0001` and `9999` dates shift like any other; a date within the
+  shift window of year 1 or year 9999 stops the run with `date_outside_strategy_range`. A `date_format` set on such a column is not used, and
   compile adds the warning `column_shape_format_unused`. A `date_format` that is not text is
   refused on every column. A timestamp with no time zone is refused
   at compile (`column_shape_mismatch`); cast it to a date or a zoned timestamp, or write it as
@@ -319,10 +325,12 @@ out as if it were masked. A caller that reaches the strategy with no `date_forma
 column the plan does not list as a date (a run that skipped plan compile) stops with
 `bucket_perturb_requires_date_format`. The out-of-core
 route has no row-error channel, so on that route a value that does not parse stops
-the run with `bucket_perturb_unparseable_no_row_channel`. On a text column, a date outside pandas' range (before 1677 or after 2262, such as
-9999-12-31) is also a row error; a date column has no such limit, and only a bucket position outside the years 1
-to 9999 is a row error. To keep a known sentinel as it is, list it in `preserve_values`:
-it is kept unchanged even when it is out of that range.
+the run with `bucket_perturb_unparseable_no_row_channel`. A date the strategy cannot compute stops the run with
+`date_outside_strategy_range` unless the column lists it in `preserve_values` (see
+[Date range](#date-range-and-sentinels)). That is a text or zoned column date before
+1677-09-22 or after 2262-04-10, widened inward by one bucket, and on a date column a date
+within one bucket of year 1 or year 9999. It is not a row error and quarantine does not
+cover it.
 
 ```yaml
 columns:
@@ -348,12 +356,36 @@ derives from the Unicode NFC-normalized value, so a `date_format` with a literal
 suffix holding a codepoint newer than the running Python's Unicode version can pick
 a different day on the two paths; the companion result is canonical, and ordinary
 ASCII formats never differ. And the companion computes buckets on pandas Timestamps
-(1677-09-21 to 2262-04-11): a date that parses but sits within one bucket of either
-bound fails the job with `out_of_core_bucket_perturb_date_out_of_native_range`
-rather than risk a wrapped date. Dates outside the range entirely (such as
-`9999-12-31`) do not parse, so they are unparseable values (see above); list them in
-`preserve_values` to keep them. Run without the companion to perturb parseable dates
-near these bounds.
+(1677-09-21 to 2262-04-11). A date within one bucket of either bound stops the job with
+`date_outside_strategy_range` on both paths, before any row is computed, so the two paths
+agree. Declare such a date in `preserve_values` to keep it. The reason
+`out_of_core_bucket_perturb_date_out_of_native_range` is deprecated and no longer raised.
+
+(date-range-and-sentinels)=
+#### Date range
+
+Each `date_shift` or `bucket_perturb` column has one range of days it can compute, the same on
+every route, backend and key. A cell on a declared sentinel date is kept first. Any other
+date outside the range stops the run with `date_outside_strategy_range` before a row is
+computed, naming the table, column and strategy and counting the dates, never showing one.
+The error is not a row error, so quarantine does not absorb it. A null, or text that is not a
+date, is handled as before (the format error). Every format is an explicit pattern, and pandas
+alone says which kind a failed cell is: a token pandas rejects as out of bounds is a far date,
+and any other failure is a format error. `strptime` only reads the day of a far date so a
+declared sentinel can match it. A far date whose day it cannot read is refused.
+
+| Column | Range |
+| --- | --- |
+| Text, or a zoned timestamp | 1677-09-22 to 2262-04-10, less the reach below on each side |
+| Date column | 0001-01-01 to 9999-12-31, less the reach below on each side |
+
+The reach is how far the strategy can move a date. For `date_shift` it is the resolved window:
+the low edge gives up `max(0, -min_days)` days and the high edge `max(0, max_days)` days (a
+reversed pair is sorted first, and `jitter_days` or the default is a window both ways). A zoned
+timestamp gives up one more day on each side for its offset. For `bucket_perturb` it is 8 days
+for `week`, 32 for `month` and 93 for `quarter`, on both sides. This replaces the old row error
+for a shift past year 9999 and the out-of-core abort near the pandas bounds: a date that could
+leave the range now stops the run, even if one key would not have moved it out.
 
 (sentinel-dates-preserve-values)=
 #### Sentinel dates (preserve_values)
@@ -373,10 +405,9 @@ provider_config:
   zoned timestamp column (a date only, for `bucket_perturb`) needs none, and its sentinel rows keep their source value and type.
   The sentinel is matched by calendar date, so `01/01/2099` under `%d/%m/%Y` matches `2099-01-01` and a
   time of day is ignored. `%f`, `%Z`, `ISO8601` and `mixed` are rejected with it.
-- `9999-12-31` is matched explicitly. Without the option, pandas cannot represent
-  it, so `date_shift` leaves it unchanged and `bucket_perturb` reports a row error
-  for it. A date such as `2099-01-01` is in range, so without the option it is
-  perturbed.
+- `9999-12-31` is matched explicitly. Without the option the run stops with
+  `date_outside_strategy_range`. A date such as `2099-01-01` is in range, so without
+  the option it is perturbed.
 - A string source is emitted byte for byte. A typed date or timestamp source is
   rendered from its calendar date with `date_format`, so the output column stays
   text. The exception is `date_shift` or `bucket_perturb` on a source column that is natively a

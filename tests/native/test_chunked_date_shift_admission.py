@@ -32,6 +32,7 @@ from decoy_engine.execution.native._requirements import CHUNKED_ROUTE_VETOED_STR
 from decoy_engine.execution.native._when_admission import when_native_rejection
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.providers_v2 import get_default_registry
+from tests._date_domain import shift_partition
 from tests.native._b8_support import FORCE_REASON, identical
 from tests.native._chunked_date_shift_support import (
     FORCE,
@@ -410,15 +411,21 @@ class _CountingKernel:
 def test_native_date_shift_keeps_its_two_tuple_return_and_reports_derive_calls_on_request() -> None:
     kernel = _CountingKernel(_dispatch.load_compiled_index_kernel())
     common: dict[str, Any] = {
-        "min_days": -3,
-        "max_days": 3,
-        "date_format": "%Y-%m-%d",
         "mask_key": bytes(range(32)),
         "namespace": "ns",
         "index_kernel": kernel,
     }
+
+    def part(values: pa.Array) -> Any:
+        return shift_partition(
+            values.to_pandas().astype(object),
+            min_days=-3,
+            max_days=3,
+            arrow=values,
+        )
+
     valued = pa.array([date_value(1), None, "junk"], pa.string())
-    result = native_date_shift(valued, **common)
+    result = native_date_shift(partition=part(valued), **common)
     assert isinstance(result, tuple) and len(result) == 2
     assert result[1] == (2,)
     assert kernel.calls == 1
@@ -431,7 +438,7 @@ def test_native_date_shift_keeps_its_two_tuple_return_and_reports_derive_calls_o
     ):
         calls: list[int] = []
         before = kernel.calls
-        native_date_shift(values, derive_calls=calls, **common)
+        native_date_shift(partition=part(values), derive_calls=calls, **common)
         assert sum(calls) == expected
         assert kernel.calls - before == expected
 
@@ -460,9 +467,9 @@ def test_the_branch_passes_exact_config_and_reuses_the_preflight_index_kernel(
         # The resolved caller key, not a constant: a hard-coded key would survive every
         # other assertion here.
         assert kwargs["mask_key"] == key_provider().mask_key()
-        assert kwargs["min_days"] == -5
-        assert kwargs["max_days"] == 9
-        assert kwargs["date_format"] == "%Y-%m-%d"
+        domain = kwargs["partition"].domain
+        assert domain.window == (-5, 9)
+        assert domain.date_format == "%Y-%m-%d"
         assert kwargs["namespace"] == "ns_d"
         assert kwargs["native_threads"] == threads
         assert kwargs["index_kernel"] is kernel

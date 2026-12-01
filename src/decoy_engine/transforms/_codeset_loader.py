@@ -36,7 +36,11 @@ from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
 from decoy_engine.plan import PlanCompileError, refusal_error
 from decoy_engine.transforms._codeset_index import SelectionIndexes, build_selection_indexes
 from decoy_engine.transforms._codeset_provenance import CODESET_REGISTRY, CodeSetProvenance
-from decoy_engine.transforms.corpus._checks import _check_corpus_schema, _validate_provenance
+from decoy_engine.transforms.corpus._checks import (
+    _check_corpus_schema,
+    _validate_provenance,
+    provenance_summary,
+)
 
 _LOG = logging.getLogger(__name__)
 
@@ -548,17 +552,7 @@ def verify_corpus(path: Path, *, file_access: FileAccess | None = None) -> Corpu
         )
 
     prov = record.provenance
-    summary = (
-        {
-            "source": prov.source,
-            "source_version": prov.source_version,
-            "effective_date": prov.effective_date,
-            "license": prov.license,
-            "is_seed": prov.is_seed,
-        }
-        if prov is not None
-        else None
-    )
+    summary = provenance_summary(prov)
     return CorpusVerifyReport(
         ok=True,
         path=_display_path(path),
