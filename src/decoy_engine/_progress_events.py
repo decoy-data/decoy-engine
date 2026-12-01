@@ -64,21 +64,9 @@ def _sanitize_names(event: Any, optional: tuple[str, ...]) -> None:
             object.__setattr__(event, name, None)
 
 
-def pyarrow_error_classes() -> frozenset[type[BaseException]]:
-    """The exception classes ``pyarrow.lib`` defines: fixed library names, never user data."""
-    import pyarrow.lib as arrow_lib
-
-    return frozenset(
-        v
-        for v in vars(arrow_lib).values()
-        if isinstance(v, type)
-        and issubclass(v, BaseException)
-        and v.__module__ == arrow_lib.__name__
-    )
-
-
 def _safe_error_names() -> frozenset[str]:
     from decoy_engine import errors
+    from decoy_engine._arrow_types import pyarrow_error_classes
     from decoy_engine.reason_adapter import registered_family_names
 
     names = {

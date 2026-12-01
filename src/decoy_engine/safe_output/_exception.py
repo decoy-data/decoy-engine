@@ -21,7 +21,7 @@ from functools import lru_cache
 from typing import TYPE_CHECKING
 
 from decoy_engine import errors, reason_adapter
-from decoy_engine._progress_events import pyarrow_error_classes
+from decoy_engine._arrow_types import pyarrow_error_classes
 
 _EXCEPTION = "Exception"
 
