@@ -361,7 +361,6 @@ def _floor_by_table(
         slot = _LEGACY_SLOT_BYTES * rows
         known = None if col.arrow_type is None else _arrow_column_floor(col.arrow_type, rows)
         if unresolved:
-            # The widest type the config can declare: its own output_type or its root's.
             key = (col.table, col.column)
             wide = (declared.get(key), declared.get(reference_root(by_name, key)))
             return max(slot, known or 0, *(_arrow_column_floor(t, rows) for t in wide if t))
@@ -383,7 +382,7 @@ def generation_floor_bytes(
     frees each table's list slots before the next table starts, so only the largest table's slots
     count there. The sizing follows the Arrow columnar format: a fixed-width column is
     `bit_width` bits per value and a variable-width column carries one int32 offset per value.
-    With `unresolved` (a statistical spec the caller cannot see) the floors add: the sum bounds both routes.
+    `unresolved` (a statistical spec the caller cannot see) sums, which bounds both routes.
     """
     floors = _floor_by_table(config, admission, unresolved).values()
     return max(floors, default=0) if not admission.eligible and not unresolved else sum(floors)
@@ -556,7 +555,6 @@ def generated_lifecycle_terms(
             earlier += arrow_of[name]
     stat = admission.eligible and any(c.kind == "statistical" for c in admission.columns)
     if unresolved or stat:
-        # The fidelity sample sits beside the Arrow output; `unresolved` also takes that peak.
         from decoy_engine.generation._fidelity_gate import fidelity_peak_bytes
 
         peak = max(peak, sum(arrow_of.values()) + unique) if unresolved else peak
