@@ -30,6 +30,10 @@ from decoy_engine.fileaccess._component import validate_component
 from decoy_engine.fileaccess._entry import is_ambient, require_ambient
 from decoy_engine.fileaccess._errors import deny, guarded, guarded_iter
 from decoy_engine.fileaccess._fdtree import (
+    ARENA_MAGIC,
+    ARENA_MARKER,
+    ARENA_PENDING_PREFIX,
+    ARENA_PREFIX,
     _close,
     _exact_stat,
     _rmtree_fd,
@@ -56,10 +60,7 @@ from decoy_engine.fileaccess.cleanup import CleanupLedger
 if sys.platform != "win32":
     import fcntl
 
-ARENA_PREFIX = "decoy-arena-v1-"
-_PENDING_PREFIX = "decoy-arena-pending-"
-_MARKER = ".decoy-arena"
-_MAGIC = b"decoy-arena-v1:"
+_PENDING_PREFIX, _MARKER, _MAGIC = ARENA_PENDING_PREFIX, ARENA_MARKER, ARENA_MAGIC
 _DISPLAY = "engine.scratch"
 _ISSUER = object()
 T = TypeVar("T")
@@ -110,10 +111,11 @@ def _remove_tree_at(name: str, dir_fd: int) -> None:
     # V2-LOG: a same-user rename of the held child after open moves the directory, and the final
     # `rmdir` acts on whatever now has the name (the L6 same-user interference limit).
     try:
-        _rmtree_fd(child, dir_fd, None)  # the same mount-aware walk as every descendant
+        # No proof: the walker judges the target itself like every directory below it.
+        _rmtree_fd(child, dir_fd, None, name=name)
+        _rmdir(name, dir_fd)  # before the close: a judged target's lock covers its removal
     finally:
         _close(child)
-    _rmdir(name, dir_fd)
 
 
 def _quietly(fn: Callable[..., object], *args: object) -> None:

@@ -21,7 +21,7 @@ ALLOWED: frozenset[Site] = frozenset(
     {
         ("publication/_current.py", "LocalPointerStore._publish", "keyword:label"),
         ("fileaccess/_types.py", "StageLabel", "subscript-element"),
-        ("fileaccess/_output.py", "STAGE_PREFIX", "dict-key"),
+        ("fileaccess/_fdtree.py", "STAGE_PREFIX", "dict-key"),
         ("fileaccess/_output.py", "DURABLE_REPLACE_LABELS", "set-element"),
     }
 )
@@ -149,7 +149,7 @@ def test_allowed_sites_pass_in_a_scratch_copy(tmp_path: Path) -> None:
                 "class LocalPointerStore:\n    def _publish(self, leaf):\n"
                 '        leaf.begin("file", "replace", label="pointer")\n'
             ),
-            "fileaccess/_output.py": 'STAGE_PREFIX = {"pointer": "p"}\n',
+            "fileaccess/_fdtree.py": 'STAGE_PREFIX = {"pointer": "p"}\n',
         },
     )
     assert violations(root) == []
