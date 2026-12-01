@@ -236,7 +236,11 @@ def _declines(metrics: Mapping[str, Any], units: list[_Unit]) -> tuple[RouteDecl
     # A table-wide slice block (for example "not a single mask table" on a split job) must not
     # shadow a table's own chunked record, nor blame a table the chunked lane ran natively.
     own = {d.table for d in chunked}
-    native = {u.chunked.get("table") for u in units if u.chunked.get("native_admitted") is True}
+    native = {
+        t
+        for u in units
+        if u.chunked.get("native_admitted") is True and isinstance(t := u.chunked.get("table"), str)
+    }
     sliced = _slice_decline(metrics)
     if sliced is not None and sliced.table not in own | native:
         return (sliced, *chunked)

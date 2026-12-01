@@ -309,6 +309,22 @@ def test_a_natively_admitted_table_gets_no_entry_from_the_table_wide_slice_block
     assert route_summary(metrics).declines == ()
 
 
+def test_a_malformed_admitted_table_name_never_raises() -> None:
+    block = {
+        "code": "slice_not_single_mask_table",
+        "table": "big",
+        "column": None,
+        "table_wide": True,
+        "strategy": None,
+    }
+    for table in ([], {}, 5):
+        metrics = {
+            "unified_slice_decline": block,
+            "chunked_route": {"table": table, "native_admitted": True, "decline_records": []},
+        }
+        assert [d.table for d in route_summary(metrics).declines] == ["big"]
+
+
 def test_a_table_the_chunked_lane_declined_without_records_keeps_the_slice_record() -> None:
     block = {
         "code": "slice_not_single_mask_table",
