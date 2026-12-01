@@ -9,8 +9,8 @@ C   `t = precreate_private(p)` then `conn.execute(f"COPY ... TO ? ({PRIVATE_COPY
     one COPY statement with one `?`.
 
 The helper and the option constant are bare names that resolve through imports to the configured
-engine names (`RoutedNames`) and are bound nowhere else in the module. Nothing is searched for
-across the function, so a rebound name, an attribute handle, an inline helper call and a second
+engine names (`RoutedNames`) and have exactly one binding in the module, the import. Nothing is
+searched for across the function, so a rebound name, an attribute handle, an inline helper call and a second
 statement in the COPY text are all refused. Named limit: a `?` inside an interpolated SQL part
 is not read (DuckDB fails the statement on a parameter count mismatch).
 """
@@ -69,8 +69,11 @@ def _module_tree(path: Path) -> ast.Module:
 
 
 def _bound_names(node: ast.AST) -> Iterable[str]:
-    """Names a node binds other than by `import` (assignment, def, class, argument, target)."""
-    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+    """Names a node binds, by any form: import, assignment, target, def, class, argument, match."""
+    if isinstance(node, (ast.Import, ast.ImportFrom)):
+        for alias in node.names:
+            yield alias.asname or alias.name.split(".")[0]
+    elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
         yield node.name
     elif isinstance(node, ast.arg):
         yield node.arg
@@ -78,12 +81,14 @@ def _bound_names(node: ast.AST) -> Iterable[str]:
         yield node.id
     elif isinstance(node, (ast.Global, ast.Nonlocal)):
         yield from node.names
-    elif isinstance(node, ast.ExceptHandler) and node.name:
+    elif isinstance(node, (ast.ExceptHandler, ast.MatchAs, ast.MatchStar)) and node.name:
         yield node.name
+    elif isinstance(node, ast.MatchMapping) and node.rest:
+        yield node.rest
 
 
 def _resolves(name: str, expected: str, site: Site, root: Path) -> bool:
-    """`name` is bound only by an import of `expected`, in the site's function or the module."""
+    """`name` has one binding in the module, the import of `expected`."""
     scope = site.scope_info.node if site.scope_info is not None else None
     path = root / site.module
     if not isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -95,13 +100,9 @@ def _resolves(name: str, expected: str, site: Site, root: Path) -> bool:
     found = found or build_import_map(tree.body, current, package).get(name)
     if found != expected:
         return False
-    imported = {
-        build_import_map([n], current, package).get(name)
-        for n in ast.walk(tree)
-        if isinstance(n, (ast.Import, ast.ImportFrom))
-    }
-    rebound = any(name in _bound_names(n) for n in ast.walk(tree))
-    return imported - {None} == {expected} and not rebound
+    # Exactly one binding of the name in the module, and it is the import found above.
+    bindings = sum(list(_bound_names(n)).count(name) for n in ast.walk(tree))
+    return bindings == 1
 
 
 def _statement_lists(
