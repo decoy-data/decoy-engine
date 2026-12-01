@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from pathlib import Path
 from typing import NamedTuple
 
@@ -15,6 +16,13 @@ import decoy_engine
 
 ROOT_SURFACE_PATH = (
     Path(__file__).resolve().parents[3] / "tests" / "sentry" / "baselines" / "root-surface.json"
+)
+EXCLUSIONS_PATH = (
+    Path(__file__).resolve().parents[3]
+    / "tests"
+    / "sentry"
+    / "baselines"
+    / "root-closure-exclusions.json"
 )
 _NAME = r"[A-Za-z_][A-Za-z0-9_]*"
 TARGETS = {
@@ -25,6 +33,43 @@ TARGETS = {
     "pairs-with": _NAME,
     "pending": r"W[2-7]",
 }
+EXCLUSION_CATEGORIES = frozenset(
+    {
+        "access-capability",
+        "column-shape",
+        "commit-receipt",
+        "compiled-plan",
+        "composite-generation",
+        "config-model",
+        "contract-run-result",
+        "contract-scan",
+        "declaration-input",
+        "detector-mode",
+        "detector-pack",
+        "detector-result",
+        "engine-sink",
+        "estimate-band",
+        "execution-result",
+        "execution-timing",
+        "lazy-reader",
+        "native-route",
+        "pool-cache",
+        "post-scan-verdict",
+        "profile-model",
+        "profile-statistic",
+        "progress-event-base",
+        "reason-record",
+        "route-summary",
+        "scan-integrity",
+        "strategy-metadata",
+        "subset-input",
+        "validation-base",
+        "vault-commit",
+        "vault-secret",
+    }
+)
+# Rows a reviewer need not read: config models and the contract's scan and run-result types.
+UNREVIEWED_CATEGORIES = frozenset({"config-model", "contract-scan", "contract-run-result"})
 KEPT_KINDS = frozenset({"cli", "platform", "contract", "pairs-with"})
 _REASON = re.compile(r"(?P<kind>[a-z-]+):(?P<target>\S+) (?P<evidence>\S.*)")
 
@@ -64,3 +109,57 @@ def kept_starts() -> dict[str, object]:
         for name, basis in root_surface().items()
         if basis.kind in KEPT_KINDS
     }
+
+
+class Exclusion(NamedTuple):
+    via: str
+    category: str
+    text: str
+
+
+def closure_exclusions() -> dict[str, Exclusion]:
+    """Qualified name to its edge source, category and evidence text."""
+    doc = json.loads(EXCLUSIONS_PATH.read_text(encoding="utf-8"))
+    out: dict[str, Exclusion] = {}
+    for name, row in doc["entries"].items():
+        reason = row["reason"]
+        match = re.fullmatch(r"via:(?P<via>\S+) (?P<text>\S.*)", reason)
+        if match is None:
+            raise ValueError(f"{name}: reason {reason!r} is not 'via:<source> <text>'")
+        out[name] = Exclusion(match["via"], row["category"], match["text"])
+    return out
+
+
+def owner_review_rows() -> list[str]:
+    """Qualified names the owner reads in the PR body: every row outside the free categories."""
+    rows = closure_exclusions()
+    return sorted(n for n, e in rows.items() if e.category not in UNREVIEWED_CATEGORIES)
+
+
+_OPEN, _CLOSE = "<!-- owner-review-rows -->", "<!-- /owner-review-rows -->"
+
+
+def check_pr_body(body: str) -> list[str]:
+    """Problems between the PR body's marked section and `owner_review_rows()`; empty when equal."""
+    lines = body.splitlines()
+    if _OPEN not in lines or _CLOSE not in lines:
+        return [f"the PR body has no {_OPEN} ... {_CLOSE} section"]
+    inside = lines[lines.index(_OPEN) + 1 : lines.index(_CLOSE)]
+    listed = sorted(ln.strip().removeprefix("- ").strip("`") for ln in inside if ln.strip())
+    want = owner_review_rows()
+    return [f"missing from the PR body: {n}" for n in sorted(set(want) - set(listed))] + [
+        f"not an owner-review row: {n}" for n in sorted(set(listed) - set(want))
+    ]
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) == 2 and argv[0] == "--check-pr-body":
+        problems = check_pr_body(Path(argv[1]).read_text(encoding="utf-8"))
+        print("\n".join(problems))
+        return 1 if problems else 0
+    print("usage: --check-pr-body <file>", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

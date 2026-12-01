@@ -679,6 +679,15 @@ SOURCES: tuple[Source, ...] = (
         "tests/sentry/baselines/root-surface.json",
         _root_surface_keys,
     ),
+    Source(  # keys of the ratchet-schema baseline itself
+        "root-closure-exclusions",
+        "tests/sentry/baselines/root-closure-exclusions.json",
+        lambda: set(
+            json.loads((BASELINES / "root-closure-exclusions.json").read_text(encoding="utf-8"))[
+                "entries"
+            ]
+        ),
+    ),
 )
 
 # Committed data a sentry reads that is a pinned contract, not an allowlist that could grow.

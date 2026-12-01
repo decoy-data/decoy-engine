@@ -7,8 +7,12 @@ removal drops the row with no approval.
 
 from __future__ import annotations
 
+import functools
 import importlib
 import inspect
+import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -16,6 +20,7 @@ import pytest
 import decoy_engine
 from tests.sentry.layout import section
 from tests.sentry.release import _root_surface as rs
+from tests.sentry.release import _type_closure as tc
 
 CONTRACT = (Path(__file__).resolve().parents[3] / "docs" / "compatibility-contract.md").read_text(
     encoding="utf-8"
@@ -139,3 +144,139 @@ def test_kept_starts_are_the_root_objects_of_kept_names() -> None:
     expected = {n for n, b in rs.root_surface().items() if b.kind in KEPT_KINDS}
     assert starts and set(starts) == expected
     assert all(starts[n] is getattr(decoy_engine, n) for n in starts)
+
+
+@functools.cache
+def _closure() -> tc.Closure:
+    return tc.closure(rs.kept_starts())
+
+
+def _root_objects() -> dict[str, str]:
+    """Qualified name to root name, for every root object that has a qualified name."""
+    out: dict[str, str] = {}
+    for name in decoy_engine.__all__:
+        obj = getattr(decoy_engine, name)
+        if hasattr(obj, "__qualname__") and hasattr(obj, "__module__"):
+            out[tc.qualified(obj)] = name
+    return out
+
+
+def _chain(target: str) -> str:
+    """One edge chain from a kept start to `target`, for a failure message."""
+    parent: dict[str, tuple[str, str]] = {}
+    for src, dst, label in sorted(_closure().edges):
+        parent.setdefault(dst, (src, label))
+    parts, node = [target], target
+    while node in parent and len(parts) < 40:
+        node, label = parent[node]
+        parts.append(f"<-[{label}]- {node}")
+    return " ".join(parts)
+
+
+def _edge_source(via: str) -> str:
+    """The qualified name an edge source names, for a root name or a qualified name."""
+    if "." in via or via not in decoy_engine.__all__:
+        return via
+    return tc.qualified(getattr(decoy_engine, via))
+
+
+def test_type_closure_is_complete() -> None:
+    """AT-c2a: a kept name reaches an engine type that is neither at the root nor excluded."""
+    allowed = set(_root_objects()) | set(rs.closure_exclusions())
+    unknown = sorted(set(_closure().reached) - allowed)
+    assert not unknown, "reached with no root name and no exclusion row:\n" + "\n".join(
+        f"  {name}  ({_chain(name)})" for name in unknown
+    )
+
+
+def test_closure_exclusions_are_reached() -> None:
+    """AT-c2b: an exclusion row that nothing reaches, or whose `via:` source has no edge to it."""
+    closure = _closure()
+    problems: list[str] = []
+    for name, row in rs.closure_exclusions().items():
+        if name not in closure.reached:
+            problems.append(f"{name}: no longer reached; drop the row with a named removed edge")
+        elif not any(
+            src in {row.via, _edge_source(row.via)} and dst == name for src, dst, _ in closure.edges
+        ):
+            problems.append(f"{name}: no edge from via:{row.via}")
+    assert not problems, "\n".join(problems)
+
+
+def test_type_of_reasons_hold() -> None:
+    """AT-c2c: a `type-of:X` reason needs a closure edge from X to the row's object."""
+    problems: list[str] = []
+    for name, basis in rs.root_surface().items():
+        if basis.kind != "type-of":
+            continue
+        target, source = tc.qualified(getattr(decoy_engine, name)), _edge_source(basis.target)
+        if not any(src == source and dst == target for src, dst, _ in _closure().edges):
+            problems.append(f"{name}: no edge from {basis.target} to {target}")
+    assert not problems, "\n".join(problems)
+
+
+def test_pending_names_are_not_reached() -> None:
+    """AT-c2d: a name the stack will remove must not be one the kept closure still needs."""
+    objects = _root_objects()
+    needed = sorted(
+        objects[q]
+        for q in _closure().reached
+        if q in objects and rs.root_surface()[objects[q]].kind == "pending"
+    )
+    assert not needed, f"pending names the closure reaches (owner decision): {needed}"
+
+
+def test_exclusion_rows_are_well_formed() -> None:
+    """AT-c2e: a category outside the closed set, a row that is a root object, or a bad reason."""
+    doc = json.loads(rs.EXCLUSIONS_PATH.read_text(encoding="utf-8"))["entries"]
+    roots = _root_objects()
+    problems = [
+        f"{name}: {why}"
+        for name, row in doc.items()
+        for why in (
+            "category not in EXCLUSION_CATEGORIES"
+            if row["category"] not in rs.EXCLUSION_CATEGORIES
+            else "",
+            "is a root object" if name in roots else "",
+            "reason does not start with via:" if not row["reason"].startswith("via:") else "",
+        )
+        if why
+    ]
+    assert not problems, "\n".join(problems)
+
+
+def test_owner_review_rows_match_the_exclusions() -> None:
+    """AT-c2f part 1: the owner-review list is every row outside the three free categories."""
+    free = {"config-model", "contract-scan", "contract-run-result"}
+    expected = sorted(n for n, e in rs.closure_exclusions().items() if e.category not in free)
+    assert rs.owner_review_rows() == expected
+    assert expected, "no owner-review rows at all"
+
+
+def test_pr_body_check_compares_the_marked_section() -> None:
+    """AT-c2f part 2: the gate step passes on the exact list and fails on a dropped row."""
+    rows = rs.owner_review_rows()
+    body = "intro\n<!-- owner-review-rows -->\n" + "\n".join(f"- {r}" for r in rows)
+    assert rs.check_pr_body(body + "\n<!-- /owner-review-rows -->\n") == []
+    short = body.rsplit("\n", 1)[0] + "\n<!-- /owner-review-rows -->\n"
+    assert rs.check_pr_body(short) == [f"missing from the PR body: {rows[-1]}"]
+    assert rs.check_pr_body("no markers here")
+
+
+def test_pr_body_gate_exits_nonzero_on_a_dropped_row(tmp_path: Path) -> None:
+    rows = rs.owner_review_rows()
+    good = tmp_path / "good.md"
+    bad = tmp_path / "bad.md"
+    section = "<!-- owner-review-rows -->\n{}\n<!-- /owner-review-rows -->\n"
+    good.write_text(section.format("\n".join(rows)), encoding="utf-8")
+    bad.write_text(section.format("\n".join(rows[1:])), encoding="utf-8")
+    root = Path(__file__).resolve().parents[3]
+
+    def run(path: Path) -> int:
+        cmd = [sys.executable, "-m", "tests.sentry.release._root_surface", "--check-pr-body"]
+        return subprocess.run(  # noqa: S603 - fixed argv, our own module
+            [*cmd, str(path)], cwd=root, capture_output=True, check=False
+        ).returncode
+
+    assert run(good) == 0
+    assert run(bad) == 1
