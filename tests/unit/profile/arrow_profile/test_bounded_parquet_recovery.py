@@ -236,14 +236,66 @@ def _catalogue() -> dict[str, pa.Array]:
 PARITY = _catalogue()
 
 
-@pytest.mark.parametrize("kind", ["local", "resident"])
-@pytest.mark.parametrize("ratio", ["whole", "capped"])
-@pytest.mark.parametrize("case", sorted(PARITY))
+# Parity cases whose Arrow type Parquet cannot store. The file-backed kind has no file to profile
+# for them, so only these are dropped from it; the resident kind keeps every case.
+# test_at3_parquet_unstorable_set_is_exact keeps the list true.
+PARQUET_UNSTORABLE = frozenset(
+    {
+        "cat_dense_union_nonull",
+        "cat_dense_union_null",
+        "cat_dictionary_string_view_nonull",
+        "cat_dictionary_string_view_null",
+        "cat_fixed_shape_tensor_null",
+        "cat_fixed_size_list_null",
+        "cat_large_list_view_nonull",
+        "cat_large_list_view_null",
+        "cat_list_view_nonull",
+        "cat_list_view_null",
+        "cat_month_day_nano_interval_nonull",
+        "cat_month_day_nano_interval_null",
+        "cat_ree_float_nonull",
+        "cat_ree_float_null",
+        "cat_ree_int_nonull",
+        "cat_ree_int_null",
+        "cat_ree_string_nonull",
+        "cat_ree_string_null",
+        "cat_ree_string_view_nonull",
+        "cat_ree_string_view_null",
+        "cat_sparse_union_nonull",
+        "cat_sparse_union_null",
+    }
+)
+
+_PARITY_PARAMS = [
+    pytest.param(case, ratio, kind, id=f"{case}-{ratio}-{kind}")
+    for kind in ("local", "resident")
+    for ratio in ("whole", "capped")
+    for case in sorted(PARITY)
+    if kind == "resident" or case not in PARQUET_UNSTORABLE
+]
+
+
+def _parity_table(case: str) -> pa.Table:
+    arr = PARITY[case]
+    return pa.table({"x": arr, "s": pa.array([f"v{i}" for i in range(len(arr))])})
+
+
+def test_at3_parquet_unstorable_set_is_exact() -> None:
+    refused = set()
+    for case in PARITY:
+        try:
+            parquet_bytes(_parity_table(case))
+        except (pa.ArrowNotImplementedError, pa.ArrowInvalid, pa.ArrowTypeError):
+            refused.add(case)
+    assert refused == PARQUET_UNSTORABLE
+
+
+@pytest.mark.parametrize(("case", "ratio", "kind"), _PARITY_PARAMS)
 def test_at3_every_type_profiles_as_base_does(
     case: str, ratio: str, kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     arr = PARITY[case]
-    table = pa.table({"x": arr, "s": pa.array([f"v{i}" for i in range(len(arr))])})
+    table = _parity_table(case)
     sample = len(arr) if ratio == "whole" else max(1, len(arr) // 10)
     assert_matches_base(table, kind, tmp_path, monkeypatch, sample_rows=sample)
 
