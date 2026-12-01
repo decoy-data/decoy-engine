@@ -53,6 +53,7 @@ def test_only_the_prefix_stable_families_are_admitted() -> None:
         "constant",
         "distribution",
         "lookup",
+        "provider",
     }
     assert "CHANGED" in ADMISSION_MATRIX["windowed_date"][1]
 

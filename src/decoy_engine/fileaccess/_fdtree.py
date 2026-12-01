@@ -365,11 +365,29 @@ def _mount_guard(fd: int, parent_dev: int, mounts: frozenset[tuple[int, int]]) -
     return found
 
 
-def _listing(fd: int, proof: str | None) -> list[tuple[str, bool]]:
+def _marker_inode(fd: int, proof: str) -> int:
+    """The inode of the marker `proof` under `fd`, not followed."""
+    leaf = _open_leaf(proof, fd)
+    try:
+        return os.fstat(leaf).st_ino
+    finally:
+        os.close(leaf)
+
+
+def _listing(fd: int, proof: str | None, skip_inode: int | None = None) -> list[tuple[str, bool]]:
     """`(name, is a real directory)` of each entry, in the order the walk pops them (from the
-    end). The entry named `proof` is put first, so it is removed after everything else."""
+    end). The entry named `proof` is put first, so it is removed after everything else.
+
+    A non-directory entry whose inode is `skip_inode` is left out: it is the marker the caller
+    keeps, matched by identity, not spelling. A case-insensitive volume lists the marker as
+    `.DECOY-ARENA` while the proof looked up the lowercase name; a name compare would then
+    unlink the marker mid-walk."""
     with os.scandir(fd) as listing:
-        found = [(e.name, e.is_dir(follow_symlinks=False)) for e in listing]
+        found = [
+            (e.name, e.is_dir(follow_symlinks=False))
+            for e in listing
+            if skip_inode is None or e.is_dir(follow_symlinks=False) or e.inode() != skip_inode
+        ]
     if proof is not None:
         found.sort(key=lambda entry: entry[0] != proof)
     return found
@@ -410,7 +428,14 @@ def _admit(parent_fd: int, name: str, fd: int, entries: list[tuple[str, bool]]) 
         raise OSError(errno.EBUSY, os.strerror(errno.EBUSY))
 
 
-def _rmtree_fd(dir_fd: int, parent_fd: int, proof: str | None, *, name: str | None = None) -> None:
+def _rmtree_fd(
+    dir_fd: int,
+    parent_fd: int,
+    proof: str | None,
+    *,
+    name: str | None = None,
+    keep_proof: bool = False,
+) -> None:
     """Remove everything beneath `dir_fd` without following any link or crossing a mount.
 
     One iterative walk holds an explicit stack of descriptors, at most `_MAX_TREE_DEPTH`, so no
@@ -422,13 +447,15 @@ def _rmtree_fd(dir_fd: int, parent_fd: int, proof: str | None, *, name: str | No
     Exactly one of `proof` and `name` is given (`EINVAL` otherwise). `proof` names the marker at
     the root of the caller's own tree (a stage or an arena marker): the caller made it or proved it
     dead, so the root is not judged, and the marker goes last, so a removal stopped part way leaves
-    the proof a later reclaim needs. `name` is the root's name under `parent_fd`, for a caller
+    the proof a later reclaim needs. `keep_proof` leaves that root marker in place, for a caller
+    that renames the root and unlinks the marker itself (`_scratch._apply_arena_reclaim`); it needs
+    a `proof`. `name` is the root's name under `parent_fd`, for a caller
     with no proof: the root is judged like any directory below it. Every directory but an own
     root is admitted by `_admit` before one entry of it is removed, and is listed with the arena
     marker last. A limit, a mount, mounts that cannot be discovered or a directory that is not
     admitted raise `OSError` (`EMFILE`, `EBUSY`) for the caller to report as retained. A no-op on
     win32."""
-    if (proof is None) == (name is None):
+    if (proof is None) == (name is None) or (keep_proof and proof is None):
         raise OSError(errno.EINVAL, os.strerror(errno.EINVAL))
     if not _osflags.WINDOWS:
         mounts = _mount_roots(dir_fd)
@@ -443,7 +470,8 @@ def _rmtree_fd(dir_fd: int, parent_fd: int, proof: str | None, *, name: str | No
                 top = frames[-1]
                 if top[3] is None:
                     own = len(frames) == 1 and proof is not None
-                    listed = _listing(top[0], proof if own else ARENA_MARKER)
+                    skip = _marker_inode(top[0], proof) if own and keep_proof and proof else None
+                    listed = _listing(top[0], proof if own else ARENA_MARKER, skip)
                     top[3] = listed
                     if not own:
                         above = frames[-2][0] if len(frames) > 1 else parent_fd
@@ -490,10 +518,11 @@ def _try_exclusive(fd: int) -> str | None:
     return None
 
 
-def _same_entry(dir_fd: int, name: str, fd: int) -> bool:
+def _same_entry(dir_fd: int, name: str, fd: int, *, exact: bool = True) -> bool:
     """`name` under `dir_fd`, not followed, is still the held directory `fd`: same inode, and an
     owned directory with mode exactly 0700 (the post-lock recheck of a name, systemd's
-    `xopenat_lock_full_label` pattern)."""
+    `xopenat_lock_full_label` pattern). With `exact=False` only the identity is compared, for a
+    caller that holds the directory and asks no more than "is this name still that directory"."""
     if not _osflags.WINDOWS:
         try:
             found = os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
@@ -501,10 +530,9 @@ def _same_entry(dir_fd: int, name: str, fd: int) -> bool:
         except OSError:
             return False
         same = (found.st_dev, found.st_ino) == (held.st_dev, held.st_ino)
-        return (
-            same
-            and _exact_stat(found, stat.S_IFDIR, 0o700)
-            and _exact_stat(held, stat.S_IFDIR, 0o700)
+        return same and (
+            not exact
+            or (_exact_stat(found, stat.S_IFDIR, 0o700) and _exact_stat(held, stat.S_IFDIR, 0o700))
         )
     return False
 
