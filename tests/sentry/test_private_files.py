@@ -399,13 +399,30 @@ def test_private_baseline_is_only_primitives() -> None:
     assert _kept() == {registry_key(k) for k in PRIMITIVE_ROWS}
 
 
-def _copy_option_pairs(options: str) -> dict[str, str]:
-    pairs = (item.split() for item in options.split(","))
-    return {words[0].upper(): words[1].lower() for words in pairs}
+# The one accepted spelling. An exact match leaves no room for a SQL comment or an extra option
+# that turns `USE_TMP_FILE false` off and lets DuckDB replace the private file with a 0644 one.
+CANONICAL_PRIVATE_COPY = "FORMAT PARQUET, USE_TMP_FILE false"
+
+
+def _in_place_copy(options: str) -> bool:
+    return options == CANONICAL_PRIVATE_COPY
 
 
 def test_private_copy_options_are_in_place_writes() -> None:
-    assert _copy_option_pairs(PRIVATE_COPY) == {"FORMAT": "parquet", "USE_TMP_FILE": "false"}
+    assert _in_place_copy(PRIVATE_COPY)
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        "FORMAT PARQUET /* , USE_TMP_FILE false */",
+        "FORMAT PARQUET, USE_TMP_FILE false -- ",
+        "FORMAT PARQUET, USE_TMP_FILE true",
+        "FORMAT PARQUET",
+    ],
+)
+def test_a_non_canonical_copy_option_string_is_red(options: str) -> None:
+    assert not _in_place_copy(options)
 
 
 def test_private_baseline_has_no_stale_keys() -> None:
