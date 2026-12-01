@@ -209,6 +209,16 @@ def test_file_as_temp_root_raises_without_a_cause(
     assert seen.value.__cause__ is None and seen.value.__context__ is None
 
 
+def test_failed_temp_discovery_is_scope_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
+    for var in ("TMPDIR", "TEMP", "TMP"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setattr(tempfile, "tempdir", None)
+    monkeypatch.setattr(tempfile, "_candidate_tempdir_list", lambda: ["/dev/null/scratch"])
+    report = sweep_scratch(apply=False)
+    _only(report, scope_unavailable=1)
+    _value_free(report, "/dev/null")
+
+
 def test_apply_is_not_built() -> None:
     with pytest.raises(NotImplementedError):
         sweep_scratch(apply=True)

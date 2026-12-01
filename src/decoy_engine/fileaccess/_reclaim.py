@@ -107,8 +107,8 @@ def sweep_scratch(*, apply: bool) -> ReclaimReport:
     if _fdtree.fcntl is None:  # no flock here (win32): nothing can be proved dead
         return ReclaimReport()
     require_ambient("sweeping scratch arenas")
-    root = os.fspath(scratch_root())
-    scope = _open_arena_scope(root)
+    root = _resolve_root()
+    scope = -1 if root is None else _open_arena_scope(root)
     if scope < 0:
         return ReclaimReport(scope_unavailable=1)
     try:
@@ -123,6 +123,18 @@ def sweep_scratch(*, apply: bool) -> ReclaimReport:
     finally:
         _close(scope)
     return ReclaimReport(**{outcome.value: n for outcome, n in counts.items()})
+
+
+def _resolve_root() -> str | None:
+    """`scratch_root()` as a path. With no temp variable set, the stdlib's discovery can raise an
+    `OSError` whose text names candidate paths and the cwd: that is `None`, never raised. An
+    explicit variable that cannot hold scratch still raises `ScratchRootUnusable`."""
+    failed = False
+    try:
+        path = os.fspath(scratch_root())
+    except OSError:
+        failed = True
+    return None if failed else path
 
 
 def _open_arena_scope(path: str) -> int:
