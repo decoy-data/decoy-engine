@@ -269,7 +269,7 @@ reason = "docker unavailable"
 runner = "ci.yml:pg-gate"
 skips_on = ["any"]
 kind = "extra"
-tests = ["tests/connectors"]
+tests = ["tests/connectors/test_postgres_snapshot.py"]
 
 [[skip]]
 reason = "spacy or en_core_web_sm not installed (ner extra)"

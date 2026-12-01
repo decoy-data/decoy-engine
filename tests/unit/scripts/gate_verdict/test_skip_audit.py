@@ -343,6 +343,19 @@ def test_a_report_whose_declared_counts_miss_its_cases_is_bad(tmp_path: Path, at
     assert (out / "unrun-skips").read_text().startswith(f"BAD-REPORT {PAR}")
 
 
+def test_a_teardown_skip_counted_twice_in_tests_is_fine(tmp_path: Path) -> None:
+    # pytest 9 on a passing test whose fixture skips in teardown: tests="2", one testcase.
+    out = _manifest_out(tmp_path, [SER], ())
+    (out / SER).write_text(
+        f'<testsuites><testsuite name="pytest" tests="2" skipped="1">{case("tests/d/t.py", "t", "r")}'
+        "</testsuite></testsuites>"
+    )
+    registry = tmp_path / "r.toml"
+    registry.write_text("schema = 1\n")
+    report._skip_audit(out, registry)
+    assert (out / "unrun-skips").read_text() == "UNRUN-SKIP tests/d/t.py::t (r)\n"
+
+
 def test_an_empty_pass_and_a_matching_report_are_fine(tmp_path: Path) -> None:
     out = _manifest_out(tmp_path, [PAR, SER], ())
     (out / PAR).write_text(

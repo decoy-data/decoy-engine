@@ -407,14 +407,13 @@ def _expected_reports(out: Path, label: str) -> list[Path] | None:
 
 
 def _counts_reconcile(root: ET.Element) -> bool:
-    """Each suite's declared `tests` and `skipped` equal the cases it holds (an empty pass is fine)."""
+    """Each suite's declared `skipped` count equals the skipped outcomes it holds.
+
+    Only skips are reconciled: pytest counts a teardown skip of a passing test twice in `tests`
+    but writes one `<testcase>`, so the `tests` count can exceed the cases on a good report."""
     for suite in _suites_of([root]):
-        cases = list(suite.iter("testcase"))
-        skipped = sum(1 for c in cases if c.find("skipped") is not None)
-        if (
-            int(suite.get("tests", len(cases))) != len(cases)
-            or int(suite.get("skipped", skipped)) != skipped
-        ):
+        skipped = sum(1 for c in suite.iter("testcase") for _ in c.iter("skipped"))
+        if int(suite.get("skipped", skipped)) != skipped:
             return False
     return True
 
