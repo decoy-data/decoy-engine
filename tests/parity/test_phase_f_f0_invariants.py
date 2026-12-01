@@ -170,7 +170,7 @@ def test_admission_threshold_edges_use_the_table_total() -> None:
     assert _faker_pool.pool_eligible("city", None, 50_000, opted_out=False)
     assert not _faker_pool.pool_eligible("city", None, 50_000, opted_out=True)
     # An ineligible type never pools however large the table is.
-    assert not _faker_pool.pool_eligible("email", None, 10**7, opted_out=False)
+    assert not _faker_pool.pool_eligible("ssn", None, 10**7, opted_out=False)
     # A certified (type, locale) pair pools only in its certified locale.
     assert _faker_pool.pool_eligible("street_name", "de_DE", 50_000, opted_out=False)
     assert not _faker_pool.pool_eligible("street_name", "ja_JP", 50_000, opted_out=False)

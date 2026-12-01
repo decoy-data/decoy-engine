@@ -156,8 +156,13 @@ class TestAT7Routes:
 
 class TestAT9Pooling:
     def test_pool_opt_out_includes_unique(self):
-        assert _faker_pool.pool_opted_out({"unique": True}) is True
-        assert _faker_pool.pool_opted_out({"unique": False}) is False
+        assert (
+            _faker_pool.pool_opted_out({"unique": True}, table="t", key_columns=frozenset()) is True
+        )
+        assert (
+            _faker_pool.pool_opted_out({"unique": False}, table="t", key_columns=frozenset())
+            is False
+        )
 
     def test_a_unique_column_builds_no_pool(self, monkeypatch):
         def boom(**_):
@@ -171,7 +176,7 @@ class TestAT9Pooling:
             "unique": True,
             "_table": "t",
         }
-        assert _faker_pool.try_pool(col, 60_000, 1, None, None, {}) is None
+        assert _faker_pool.try_pool(col, 60_000, 1, None, None, {}, key_columns=frozenset()) is None
 
     def test_pooled_true_with_unique_is_refused(self):
         from pydantic import ValidationError

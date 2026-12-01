@@ -47,6 +47,7 @@ if str(HERE) not in sys.path:  # loaded by file path in tests: the sibling modul
 from _engine_access import _faker_pool  # noqa: E402
 from harness_locales import DEFAULT_LOCALES  # noqa: E402
 from worker_env import worker_env  # noqa: E402
+from write_eligible import GROUP_A, GROUP_B  # noqa: E402
 
 DEFAULT_WORKER = HERE / "pool_determinism_worker.py"
 DEFAULT_GOLDEN_PATH = HERE / "golden_digests.json"
@@ -99,7 +100,8 @@ TIER_2: tuple[str, ...] = (
     "current_country",
 )
 
-DEFAULT_TYPES: tuple[str, ...] = tuple(sorted(set(POSITIVE_CONTROL) | set(TIER_1) | set(TIER_2)))
+# Group A and B come from the eligible-set writer's list; a type left out is dropped on the next run.
+DEFAULT_TYPES = tuple(sorted({*POSITIVE_CONTROL, *TIER_1, *TIER_2, *GROUP_A, *GROUP_B}))
 
 _ENGINE_COMMIT_CACHE: str | None = None
 
