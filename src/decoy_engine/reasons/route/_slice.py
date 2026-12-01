@@ -69,6 +69,7 @@ __all__ = [
     "SLICE_NULL_BEARING_INTEGER",
     "SLICE_OPERATOR_OBLIGATION_NOT_ROUTED",
     "SLICE_OUTPUT_TYPE_INDETERMINATE",
+    "SLICE_QUARANTINE_PRESENT",
     "SLICE_RESIDENT_SOURCES_MISMATCH",
     "SLICE_RESIDENT_TYPE_NOT_ADMITTED",
     "SLICE_RUNTIME_REROUTE",
@@ -509,5 +510,10 @@ SLICE_SOURCE_IDENTITY_CHANGED = _d(
 SLICE_RUNTIME_REROUTE = _d(
     "slice_runtime_reroute",
     "The unified slice stopped at run time and the table ran on the pandas oracle.",
+    since=UNRELEASED,
+)
+SLICE_QUARANTINE_PRESENT = _d(
+    "slice_quarantine_present",
+    "The job quarantines rows.",
     since=UNRELEASED,
 )

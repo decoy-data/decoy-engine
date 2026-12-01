@@ -36,6 +36,7 @@ from decoy_engine.generation.kinds import (
     output_arrow_type,
     parametric_arrow_type,
 )
+from decoy_engine.generation.stream._provider import stream_decline
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -62,8 +63,9 @@ ADMISSION_MATRIX: dict[str, tuple[bool, str]] = {
         "one persistent random.Random over the pinned list; same draw as the resident",
     ),
     "provider": (
-        False,
-        "registry provider; a pooled, keyed or seeded-batch draw, resident only in this row",
+        True,
+        "registry provider; one persistent pooled or keyed draw. The seeded-batch path and a "
+        "composite group stay on the whole-table route",
     ),
     "formula": (False, "whole-column pandas coercion"),
     "statistical": (False, "whole-column fit/condition_on, pinned-snapshot sampler"),
@@ -339,6 +341,9 @@ def classify_plan(
             result = classify_windowed_date(table, col)
         elif kind == "lookup":
             result = classify_lookup(table, col)
+        elif kind == "provider":
+            why = stream_decline(col)
+            result = decline(table, col, why) if why else admit(table, col, pa.string())
         elif kind == "faker":
             faker_type = col.get("faker_type", "word")
             if isinstance(faker_type, str) and faker_is_built_in(faker_type, provider_snapshot):

@@ -202,6 +202,8 @@ def _assert_full_parity(off: ExecutionResult, on: ExecutionResult) -> dict[str, 
     assert tuple(off.row_errors) == tuple(on.row_errors)
     assert QUALITY_METRICS_KEY not in off.quality_metrics
     assert QUALITY_METRICS_KEY in on.quality_metrics, "the unified slice did not admit this job"
+    assert "unified_slice_decline" not in on.quality_metrics
+    assert "unified_slice_decline" not in off.quality_metrics
     leaf = on.quality_metrics[QUALITY_METRICS_KEY]
     on_without_leaf = {k: v for k, v in on.quality_metrics.items() if k != QUALITY_METRICS_KEY}
     assert on_without_leaf == off.quality_metrics

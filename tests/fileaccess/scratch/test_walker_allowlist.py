@@ -71,9 +71,9 @@ sys.stdin.readline()
 class Child:
     """A child process at a barrier. `kill()` ends it, so whatever it owns is dead and unlocked."""
 
-    def __init__(self, script: str, arg: str) -> None:
+    def __init__(self, script: str, arg: str, *more: str) -> None:
         self.proc = subprocess.Popen(  # noqa: S603 -- static argv: sys.executable and a literal script
-            [sys.executable, "-c", script, arg],
+            [sys.executable, "-c", script, arg, *more],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             text=True,
