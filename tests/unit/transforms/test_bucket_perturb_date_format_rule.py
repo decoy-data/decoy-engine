@@ -13,10 +13,8 @@ from typing import Any
 
 import pytest
 
-from decoy_engine.transforms.bucket_perturb import (
-    bucket_perturb_date_format_problem,
-    validate_bucket_perturb_config,
-)
+from decoy_engine.transforms.bucket_perturb import validate_bucket_perturb_config
+from decoy_engine.transforms.dates._format_rule import date_format_problem
 
 _REJECTED: list[Any] = [
     "ISO8601",
@@ -70,17 +68,17 @@ _ACCEPTED: list[str | None] = [
 
 @pytest.mark.parametrize("fmt", _REJECTED, ids=[repr(f) for f in _REJECTED])
 def test_unwritable_format_is_rejected_with_a_reason(fmt: Any) -> None:
-    reason = bucket_perturb_date_format_problem(fmt)
+    reason = date_format_problem(fmt)
     assert isinstance(reason, str) and reason
 
 
 @pytest.mark.parametrize("fmt", _ACCEPTED, ids=[repr(f) for f in _ACCEPTED])
 def test_writable_or_autodetect_format_is_accepted(fmt: str | None) -> None:
-    assert bucket_perturb_date_format_problem(fmt) is None
+    assert date_format_problem(fmt) is None
 
 
 def test_the_reason_asks_for_a_concrete_pattern() -> None:
-    reason = bucket_perturb_date_format_problem("mixed")
+    reason = date_format_problem("mixed")
     assert reason is not None
     assert "%Y-%m-%d" in reason
 

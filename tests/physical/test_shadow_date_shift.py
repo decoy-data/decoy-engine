@@ -78,6 +78,7 @@ from decoy_engine.keyprovider import SecretKeyProvider
 from decoy_engine.plan import PlanCompileError
 from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.providers_v2 import get_default_registry
+from tests._date_domain import domain_for
 from tests.physical import _shadow_helpers
 from tests.physical._shadow_helpers import (
     ENGINE_VERSION,
@@ -970,7 +971,13 @@ def test_quarantine_configured_job_takes_oracle(tmp_path: Path) -> None:
 # ── Runtime fail-closed guards at dispatch ───────────────────────────
 
 
-_FULL_PARAMS = DateShiftParams(_FMT, -365, 365, "ns")
+_FULL_PARAMS = DateShiftParams(
+    _FMT,
+    -365,
+    365,
+    "ns",
+    domain_for("date_shift", {"min_days": -365, "max_days": 365, "date_format": _FMT}),
+)
 
 
 def _binding(**overrides: Any) -> ExecutionBinding:

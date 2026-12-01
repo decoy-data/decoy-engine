@@ -16,7 +16,8 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
-from decoy_engine.execution.native import _chunked_entry
+from decoy_engine.execution import _chunked_carry
+from decoy_engine.execution.native import _chunked_entry, _faker_null_mask
 from tests.native._b8_support import (
     FORCE,
     Run,
@@ -105,6 +106,44 @@ def test_1_every_admitted_family_equals_the_chunked_oracle(typ: pa.DataType, nul
         assert_same_as_oracle(native, forced)
         assert native.ev[0].node_routes[0].route == "native_pool"
         assert {o.schema.field("f").type for o in native.out} == {pa.string()}
+
+
+@NEEDS_COMPANION
+def test_faker_null_masks_take_the_when_planners_set(monkeypatch: pytest.MonkeyPatch) -> None:
+    """One native table computes the protected set once, in the `when:` planner, and the Faker
+    null-mask planner is handed that same set (there is no `when:` column in this config)."""
+    calls: list[str] = []
+    when_seen: list[Any] = []
+    faker_seen: list[Any] = []
+
+    def stub(_plan: Any, _registry: Any, _graph: Any, table: str) -> set[str]:
+        calls.append(table)
+        return {"f"}
+
+    real_plan_when = _chunked_entry.plan_when_masks
+    real_faker = _faker_null_mask.FakerNullMasks
+
+    def spy_when(*args: Any, **kw: Any) -> Any:
+        out = real_plan_when(*args, **kw)
+        when_seen.append(out)
+        return out
+
+    def spy_faker(columns: Any, protected: Any, *rest: Any) -> Any:
+        faker_seen.append(protected)
+        return real_faker(columns, protected, *rest)
+
+    monkeypatch.setattr(_chunked_carry, "adapter_fk_safe_columns", stub)
+    monkeypatch.setattr(_chunked_entry, "plan_when_masks", spy_when)
+    monkeypatch.setattr(_faker_null_mask, "FakerNullMasks", spy_faker)
+    table = int_table(pa.int64(), typed_array(pa.int64(), nulls=True))
+    with poisoned_chunked_oracle():
+        run_one(
+            make_config(columns(), global_settings={"unconfigured_column_policy": "warn"}),
+            split(table, 5),
+        )
+    assert [w.protected for w in when_seen] == [frozenset({"f"})]
+    assert faker_seen == [frozenset({"f"})]
+    assert len(calls) == 1
 
 
 @NEEDS_COMPANION

@@ -147,12 +147,12 @@ class TestEmptyRunDefaultStaysPerRow:
     def test_try_pool_declines_an_empty_run_default(self) -> None:
         col = with_table({"name": "v", "type": "faker", "faker_type": "first_name_female"}, "t")
         args = (col, _faker_pool.N_THRESHOLD, 7, None)
-        assert _faker_pool.try_pool(*args, "", {}) is None  # type: ignore[arg-type]
+        assert _faker_pool.try_pool(*args, "", {}, key_columns=frozenset()) is None  # type: ignore[arg-type]
 
     def test_try_pool_still_pools_an_absent_run_default(self) -> None:
         col = with_table({"name": "v", "type": "faker", "faker_type": "first_name_female"}, "t")
         args = (col, _faker_pool.N_THRESHOLD, 7, None)
-        assert _faker_pool.try_pool(*args, None, {}) is not None  # type: ignore[arg-type]
+        assert _faker_pool.try_pool(*args, None, {}, key_columns=frozenset()) is not None  # type: ignore[arg-type]
 
 
 def test_pool_eligible_locale_pairs_matches_harness_filtered_new_set() -> None:

@@ -4,7 +4,7 @@ bucket_perturb parses each value with `date_format` and writes the perturbed
 date back with the same format. A format with no date directive (`ISO8601`,
 `mixed`, `foo`) makes `strftime` return its own text, so every parsed date was
 silently replaced by that text. The rule lives in
-`transforms.bucket_perturb.bucket_perturb_date_format_problem`; the handlers and
+`transforms.dates._format_rule.date_format_problem`; the handlers and
 the native gate apply the same rule as a backstop. Same compile-plus-backstop
 shape as `_checks_truncate`.
 
@@ -20,8 +20,8 @@ from decoy_engine import reasons
 from decoy_engine._nested_json import nested_children
 from decoy_engine.contracts.column_shape import ColumnShape, ColumnShapes
 from decoy_engine.plan._errors import PlanCompileError
-from decoy_engine.transforms.bucket_perturb import bucket_perturb_date_format_problem
 from decoy_engine.transforms.date_preserve import preserve_config_problem
+from decoy_engine.transforms.dates._format_rule import date_format_problem
 
 
 def _reject_if_unwritable(
@@ -36,7 +36,7 @@ def _reject_if_unwritable(
     if not isinstance(provider_config, dict):
         return
     if "date_format" in provider_config:
-        problem = bucket_perturb_date_format_problem(provider_config["date_format"])
+        problem = date_format_problem(provider_config["date_format"])
         if problem is not None:
             raise PlanCompileError(
                 code=reasons.plan.BUCKET_PERTURB_DATE_FORMAT_UNSUPPORTED,

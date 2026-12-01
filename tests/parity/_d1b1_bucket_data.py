@@ -144,6 +144,17 @@ def boundary_column() -> pa.Array:
     )
 
 
+# Rows of `boundary_column()` that a week bucket can compute (inside the pandas range less its
+# reach of eight days) and rows it must refuse (AT-R12).
+BOUNDARY_INSIDE_REACH = (2, 5, 6)
+BOUNDARY_OUTSIDE_REACH = (0, 1, 3, 4)
+
+
+def boundary_rows(rows: tuple[int, ...]) -> pa.Array:
+    """The rows of `boundary_column()` at ``rows``."""
+    return boundary_column().take(pa.array(rows))
+
+
 class PythonReferenceIndexKernel:
     """A stand-in for the compiled index kernel, computed with the Python keyed draw.
 

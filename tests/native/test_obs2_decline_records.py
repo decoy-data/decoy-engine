@@ -445,7 +445,7 @@ def test_real_type_declines_carry_the_node_column() -> None:
         "name": "c",
         "strategy": "fpe",
         "namespace": "n",
-        "provider_config": {"charset": "digits", "checksum": "luhn"},
+        "provider_config": {"charset": "0123456789-", "checksum": "luhn"},
     }
     schema = pa.schema([("c", pa.string())])
     assert decline(make_config([fpe]), node("c", "fpe"), schema) == column_decline(
