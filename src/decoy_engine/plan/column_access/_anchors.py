@@ -32,4 +32,11 @@ def source_anchor_sibling(strategy: str, provider_config: Mapping[str, Any] | No
     return None
 
 
-__all__ = ["group_by_sibling", "source_anchor_sibling"]
+def windowed_date_anchor(provider_config: Mapping[str, Any] | None) -> str | None:
+    """The anchor column a `windowed_date` entry reads, or None when it names none. A missing,
+    empty or non-string anchor is no date read; no caller subscripts the key."""
+    anchor = (provider_config or {}).get("anchor")
+    return anchor if isinstance(anchor, str) and anchor else None
+
+
+__all__ = ["group_by_sibling", "source_anchor_sibling", "windowed_date_anchor"]
