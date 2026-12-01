@@ -325,6 +325,19 @@ def test_a_malformed_admitted_table_name_never_raises() -> None:
         assert [d.table for d in route_summary(metrics).declines] == ["big"]
 
 
+def test_unhashable_evidence_scalars_never_raise() -> None:
+    for bad in ([], {}):
+        lane = {"chunked_route": {"native_admitted": True, "columns": [{"planned_backend": bad}]}}
+        assert route_summary(lane).native_executed is False
+    assert (
+        route_summary({"auto_chunk": {"tables": 5}, "chunked_route_by_table": {"t": {}}}).declines
+        == ()
+    )
+    assert (
+        route_summary({"resources": {"out_of_core": {"applied": 5}}}).duckdb_threads_applied == ()
+    )
+
+
 def test_a_table_the_chunked_lane_declined_without_records_keeps_the_slice_record() -> None:
     block = {
         "code": "slice_not_single_mask_table",

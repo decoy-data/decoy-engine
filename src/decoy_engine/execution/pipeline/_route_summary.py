@@ -121,7 +121,7 @@ def _units(metrics: Mapping[str, Any]) -> list[_Unit]:
     lane = _block(metrics, "auto_chunk")
     by_table = _block(metrics, "chunked_route_by_table")
     if by_table:
-        entries = [t for t in lane.get("tables", ()) if isinstance(t, Mapping)]
+        entries = _mappings(lane, "tables")
         return [
             _Unit(t, _block(by_table, str(t.get("table")))) for t in entries if t.get("dispatched")
         ]
@@ -166,7 +166,7 @@ def _native_executed(units: list[_Unit]) -> bool | None:
     return any(
         chunked.get("native_admitted") is True
         and any(
-            col.get("planned_backend") in _COMPILED_BACKENDS
+            _text_or_none(col.get("planned_backend")) in _COMPILED_BACKENDS
             and col.get("executed_backend") == col.get("planned_backend")
             for col in _mappings(chunked, "columns")
         )
@@ -292,7 +292,7 @@ def route_summary(
     )
     spec = reasons.find("route", reason_code)
 
-    applied = [p for p in ooc.get("applied", ()) if isinstance(p, Mapping)]
+    applied = _mappings(ooc, "applied")
     thread_cap = _int_or_none(ooc.get("thread_cap"))
     if thread_cap is None:
         requested = [_int_or_none(u.lane.get("native_threads")) for u in units]
