@@ -78,6 +78,8 @@ def _fake_runner(by_seed: dict[int, str], seen: list[tuple[str, int]] | None = N
                 "raw": {},
                 "argumented": {},
                 "route": {},
+                "mask_pool": {},
+                "composite": {},
             }
         }
 

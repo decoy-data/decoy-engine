@@ -92,14 +92,17 @@ reflected and `address` wrappers, `ProviderSpec.extra` into the V2 adapter, and 
 helpers. `argument_grid.py` derives the targets and their rows from the runtime callables and
 their signatures (a parameter name it cannot classify fails closed), stores the row list once as
 `argument_grid`, and the lock keeps one digest per locale and row. A sentry fails when a discovered
-parameter has no row. A `route` surface covers the `type: provider` generate column
-(`route_cells.py`): one cell per Faker-backed registry row that generation draws from Faker, and
-one cell per output of every composite row (`<composite>.<field>`), through the production
-`provider_generate` and `provider_table_values`, in the five harness locales (`harness_locales.py`,
-the one place that tuple is written). Every other locale stores `route: {}`; its adapter cells
-cover the same Faker call. A route cell must be a digest: the route sentry
-(`test_faker_output_lock_route.py`) derives the expected keys from the registry and fails on a
-missing or extra cell, so a new row or a wider locale needs no list edit. It holds digests and exception class names
+parameter has no row. Three surfaces cover the `type: provider` generate column and masking pools (`route_cells.py`).
+`route` has one cell per registry row (Faker or Mimesis backed) that generation draws from a pool
+or batch, at 1000 rows. `composite` has one cell per output of every composite row
+(`<composite>.<field>`), at 500 rows. `mask_pool` has one cell per allowlisted Faker provider that
+masks from a pool, digesting the whole default pool at the size production resolves. All three go
+through production code (`provider_generate`, `provider_table_values`, `resolve_faker_pool_identity`)
+in the five harness locales (`harness_locales.py`, the one place that tuple is written). Every other
+locale stores `{}` for each; its adapter cells cover the same Faker call. A cell must be a digest:
+the route sentry (`test_faker_output_lock_route.py`) derives the expected keys from the full
+registry and the live allowlist and fails on a missing or extra cell, so a new row or a wider
+locale needs no list edit. It holds digests and exception class names
 only, never a generated value or exception text. A cell is a 64-hex digest, `unstable` (processes
 disagree at one clock), or `raises:<Class>[/<Cause>]`. `calendar: true` marks a pair whose digest
 differs between the two frozen clocks (2026-10-16 and 2030-01-16, which crosses a month, a year and a decade): it is stable only because the

@@ -1,9 +1,12 @@
-"""`route` cells of the Faker output lock: what a `type: provider` generate column draws.
+"""The route-level cells of the Faker output lock: `route`, `mask_pool` and `composite`.
 
-Scalar cells call production `provider_generate` for every Faker-backed registry row whose draw
-path is `pool` or `batch`. Composite cells call production `provider_table_values` for every
-output of every composite row, one cell per `<composite>.<field>`. Both read the registry and the
-`COMPOSITES` descriptors, so a new row or a widened locale adds a cell with no list edit.
+`route` cells call production `provider_generate` for every registry row (Faker or Mimesis backed)
+whose draw path is `pool` or `batch`, at `ROUTE_ROWS` rows. `composite` cells call production
+`provider_table_values` for every output of every composite row, one cell per `<composite>.<field>`,
+at `COMPOSITE_ROWS` rows. `mask_pool` cells digest the default masking pool of every allowlisted
+Faker provider that masks from a pool, at the size production resolves. All three read the full
+registry, the live allowlist and the `COMPOSITES` descriptors, so a new row or a widened locale
+adds a cell with no list edit.
 
 Only digests and exception class names leave this module. It imports no engine module at the top
 (the worker starts its frozen clock first); the engine seams arrive as the `access` argument.
@@ -18,7 +21,12 @@ from typing import Any
 
 from harness_locales import DEFAULT_LOCALES as ROUTE_LOCALES
 
-ROUTE_ROWS = 8
+# The row counts the deleted hand table pinned (1000 per scalar, 500 per composite field), so a
+# value that moves after the eighth draw still moves a cell.
+ROUTE_ROWS = 1000
+COMPOSITE_ROWS = 500
+MASK_JOB_SEED = b"decoyLCK"
+MASK_POOL_BACKENDS = ("faker", "mimesis")
 # Fields drawn beside a composite's optional slots: `sex` follows the first name, `age` the dob.
 OPTIONAL_COMPANIONS = ("first_name", "dob")
 OPTIONAL_GROUP = "optional"
@@ -44,12 +52,29 @@ def _cell(draw: Callable[[], list[Any]], digest: Callable[[list[Any]], str]) -> 
 
 
 def scalar_providers(registry: Any, access: Any, locale: str) -> list[str]:
-    """Faker-backed providers the registry admits in `locale` and that generation draws from Faker."""
-    return sorted(
-        cap.provider
-        for cap in registry.faker_providers()
-        if access.draw_path(cap) in ("pool", "batch") and locale in cap.supported_locales
-    )
+    """Providers the registry admits in `locale` whose generate column draws from a pool or batch.
+
+    Read from the full registry, not `faker_providers()`: a Mimesis-backed poolable row takes the
+    same `pool` path in production and must not escape the lock. `draw_path` is the production rule.
+    """
+    out: list[str] = []
+    for name in sorted(registry.known_providers()):
+        cap = registry.get_capabilities(name)
+        if access.draw_path(cap) in ("pool", "batch") and locale in cap.supported_locales:
+            out.append(name)
+    return out
+
+
+def mask_pool_providers(registry: Any, access: Any, locale: str) -> list[str]:
+    """Allowlisted providers that are Faker or Mimesis backed and resolve to a masking `pool`."""
+    out: list[str] = []
+    for name in sorted(access.mask_allowlist()):
+        cap = registry.get_capabilities(name)
+        if cap.backend_type not in MASK_POOL_BACKENDS or locale not in cap.supported_locales:
+            continue
+        if access.resolve_faker_variant(name, None, registry).kind == "pool":
+            out.append(name)
+    return out
 
 
 def composite_fields(registry: Any, access: Any, locale: str) -> list[tuple[str, str]]:
@@ -100,9 +125,65 @@ def route_cells(
     if locale not in ROUTE_LOCALES:
         return {}
     registry = access.default_registry()
+    return {
+        provider: scalar_cell(provider, locale, access, registry, digest)
+        for provider in scalar_providers(registry, access, locale)
+    }
+
+
+def mask_pool_cell(
+    provider: str, locale: str, access: Any, registry: Any, digest: Callable[[list[Any]], str]
+) -> dict[str, str]:
+    """One `mask_pool` cell: the whole default masking pool, at the size production resolves.
+
+    The size is part of the digest input, so a changed default moves the cell and the diff names
+    the provider.
+    """
+
+    def draw() -> list[Any]:
+        builder = access.PoolBuilder(registry)
+        size, loc, config, _identity = access.resolve_faker_pool_identity(
+            builder=builder,
+            provider=provider,
+            plan_pool_size=None,
+            namespace=None,
+            job_seed=MASK_JOB_SEED,
+            cfg={"locale": locale},
+        )
+        pool = builder.build(
+            provider=provider,
+            size=size,
+            job_seed=MASK_JOB_SEED,
+            locale=loc,
+            config=config,
+            namespace=None,
+        )
+        return [size, *pool.values.tolist()]
+
+    return _cell(draw, digest)
+
+
+def mask_pool_cells(
+    locale: str, access: Any, digest: Callable[[list[Any]], str]
+) -> dict[str, dict[str, str]]:
+    """The `mask_pool` cells of one locale: `{}` outside `ROUTE_LOCALES`."""
+    if locale not in ROUTE_LOCALES:
+        return {}
+    registry = access.default_registry()
+    return {
+        provider: mask_pool_cell(provider, locale, access, registry, digest)
+        for provider in mask_pool_providers(registry, access, locale)
+    }
+
+
+def composite_cells(
+    locale: str, access: Any, digest: Callable[[list[Any]], str]
+) -> dict[str, dict[str, str]]:
+    """The `composite` cells of one locale: `{}` outside `ROUTE_LOCALES`."""
+    if locale not in ROUTE_LOCALES:
+        return {}
+    registry = access.default_registry()
     cells: dict[str, dict[str, str]] = {}
-    for provider in scalar_providers(registry, access, locale):
-        cells[provider] = scalar_cell(provider, locale, access, registry, digest)
     bundles: dict[str, dict[tuple[str, str], dict[str, list[Any]]]] = {}
     for composite, field in composite_fields(registry, access, locale):
         col = {
@@ -116,7 +197,9 @@ def route_cells(
         cache = bundles.setdefault(composite, {})
 
         def group(col: dict[str, Any] = col, cache: Any = cache) -> list[Any]:
-            return access.provider_table_values(col, ROUTE_ROWS, 0, lock_derive_key, None, cache)
+            return access.provider_table_values(
+                col, COMPOSITE_ROWS, 0, lock_derive_key, None, cache
+            )
 
         cells[f"{composite}.{field}"] = _cell(group, digest)
     for composite, fields in optional_fields(registry, access, locale):
@@ -140,7 +223,7 @@ def route_cells(
                 col: dict[str, Any] = col, cache: Any = plus_cache, cols: Any = cols
             ) -> list[Any]:
                 return access.provider_table_values(
-                    col, ROUTE_ROWS, 0, lock_derive_key, None, cache, cols
+                    col, COMPOSITE_ROWS, 0, lock_derive_key, None, cache, cols
                 )
 
             cells[f"{composite}+.{col['field']}"] = _cell(plus, digest)

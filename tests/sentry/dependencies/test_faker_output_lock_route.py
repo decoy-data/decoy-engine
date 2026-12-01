@@ -1,8 +1,9 @@
-"""Sentry: the `route` cells of the Faker output lock (FAKER-MIGRATE, AT-L22 to AT-L25, AT-L29).
+"""Sentry: the `route`, `mask_pool` and `composite` cells of the Faker output lock (FAKER-MIGRATE,
+AT-L22 to AT-L25, AT-L29 to AT-L31).
 
-The route surface is what a `type: provider` generate column draws: one cell per Faker-backed
-registry row in `pool` or `batch` mode, and one cell per output of every composite row, in the
-harness locales. Every expected set here is derived from the public registry and the composite
+The route surface is what a `type: provider` generate column draws: one cell per registry row in
+`pool` or `batch` mode (Faker or Mimesis backed). `composite` holds one cell per composite output,
+and `mask_pool` one cell per allowlisted pool provider, in the harness locales. Every expected set here is derived from the public registry and the composite
 descriptors, never from a list in this module. Digests and class names only: no value reaches a
 message. The cells that spawn workers carry `faker_output_lock` (the required CI job).
 """
@@ -54,15 +55,25 @@ _FIRST_NAME_AFTER_EIGHT = (
 
 
 def _expected_route_keys(registry: Any, locale: str) -> set[str]:
-    """The route keys the registry admits in `locale`, derived without `route_cells`."""
-    from decoy_engine.generation.composite import COMPOSITE_BACKEND, COMPOSITES
+    """The scalar route keys the registry admits in `locale`, derived without `route_cells`.
+
+    Every registered row counts, whichever backend serves it: `faker_providers()` would drop a
+    Mimesis-backed poolable row that production draws from a pool all the same.
+    """
     from decoy_engine.generation.kinds._provider import draw_path
 
-    keys = {
-        cap.provider
-        for cap in registry.faker_providers()
-        if draw_path(cap) in ("pool", "batch") and locale in cap.supported_locales
-    }
+    keys: set[str] = set()
+    for name in registry.known_providers():
+        cap = registry.get_capabilities(name)
+        if draw_path(cap) in ("pool", "batch") and locale in cap.supported_locales:
+            keys.add(name)
+    return keys
+
+
+def _expected_composite_keys(registry: Any, locale: str) -> set[str]:
+    from decoy_engine.generation.composite import COMPOSITE_BACKEND, COMPOSITES
+
+    keys: set[str] = set()
     for name in registry.known_providers():
         cap = registry.get_capabilities(name)
         if cap.backend_type == COMPOSITE_BACKEND and locale in cap.supported_locales:
@@ -75,14 +86,42 @@ def _expected_route_keys(registry: Any, locale: str) -> set[str]:
     return keys
 
 
-def _check_route(locales: dict[str, Any], registry: Any, route_locales: tuple[str, ...]) -> None:
-    """AT-L22: route keys equal the registry-derived set, and every cell is a digest."""
+def _expected_mask_pool_keys(registry: Any, allowlist: Any, locale: str) -> set[str]:
+    """Allowlisted providers that are Faker or Mimesis backed and mask from a pool in `locale`."""
+    from decoy_engine.execution.native._provider_class import resolve_faker_variant
+
+    keys: set[str] = set()
+    for name in allowlist:
+        cap = registry.get_capabilities(name)
+        if cap.backend_type in ("faker", "mimesis") and locale in cap.supported_locales:
+            if resolve_faker_variant(name, None, registry).kind == "pool":
+                keys.add(name)
+    return keys
+
+
+def _live_allowlist() -> Any:
+    from decoy_engine.execution._operator_registry import OPERATORS
+
+    return OPERATORS["faker"].provider_allowlist
+
+
+def _check_surface(
+    locales: dict[str, Any],
+    surface: str,
+    want_for: Any,
+    route_locales: tuple[str, ...],
+) -> None:
+    """Keys equal the derived set per locale, and every cell is a digest (AT-L22, AT-L30)."""
     for loc, entry in sorted(locales.items()):
-        route = entry["route"]
-        want = _expected_route_keys(registry, loc) if loc in route_locales else set()
-        assert set(route) == want, f"{loc}: route keys differ from the registry"
-        for key, cell in sorted(route.items()):
-            assert DIGEST.fullmatch(cell["draws"]), f"{loc} route {key}: not a digest"
+        cells = entry[surface]
+        want = want_for(loc) if loc in route_locales else set()
+        assert set(cells) == want, f"{loc}: {surface} keys differ from the registry"
+        for key, cell in sorted(cells.items()):
+            assert DIGEST.fullmatch(cell["draws"]), f"{loc} {surface} {key}: not a digest"
+
+
+def _check_route(locales: dict[str, Any], registry: Any, route_locales: tuple[str, ...]) -> None:
+    _check_surface(locales, "route", lambda loc: _expected_route_keys(registry, loc), route_locales)
 
 
 def test_route_cells_cover_admitted_pairs() -> None:
@@ -92,12 +131,101 @@ def test_route_cells_cover_admitted_pairs() -> None:
     assert lock["lock_version"] == 3
     registry = get_default_registry()
     _check_route(lock["locales"], registry, route_cells.ROUTE_LOCALES)
-    en_us = set(lock["locales"]["en_US"]["route"])
+    _check_surface(
+        lock["locales"],
+        "composite",
+        lambda loc: _expected_composite_keys(registry, loc),
+        route_cells.ROUTE_LOCALES,
+    )
+    en_us = set(lock["locales"]["en_US"]["composite"])
     assert {"composite_person.email", "composite_name_email.first_name"} <= en_us
     assert {f"composite_person+.{f}" for f in ("age", "dob", "first_name", "sex")} <= en_us
-    assert any("." not in key for key in en_us), "no scalar route cell"
+    assert any("." not in key for key in lock["locales"]["en_US"]["route"]), "no scalar route cell"
     for table in (EXPECTED_UNSTABLE, EXPECTED_RAISES):
-        assert not [k for k in table if k[0] == "route"], "a route cell is on a reviewed list"
+        for surface in ("route", "mask_pool", "composite"):
+            assert not [k for k in table if k[0] == surface], f"a {surface} cell is reviewed"
+
+
+def test_mask_pool_cells_cover_the_allowlist() -> None:
+    """AT-L30: per locale, the `mask_pool` keys equal the derived set, read from the live allowlist."""
+    from decoy_engine.providers_v2 import get_default_registry
+
+    lock = _load_lock()
+    registry = get_default_registry()
+    allowlist = _live_allowlist()
+    _check_surface(
+        lock["locales"],
+        "mask_pool",
+        lambda loc: _expected_mask_pool_keys(registry, allowlist, loc),
+        route_cells.ROUTE_LOCALES,
+    )
+    assert lock["locales"]["en_US"]["mask_pool"], "no mask_pool cell in en_US"
+
+
+def test_an_allowlist_provider_without_a_mask_pool_cell_is_refused() -> None:
+    """AT-L30: a provider added to the allowlist and not to the lock turns the check red, named."""
+    from decoy_engine.providers_v2 import get_default_registry
+
+    lock = _load_lock()
+    registry = get_default_registry()
+    outside = sorted(
+        name
+        for name in _expected_route_keys(registry, "en_US")
+        if name not in _live_allowlist() and registry.get_capabilities(name).backend_type == "faker"
+    )
+    assert outside, "every Faker pool provider is already allowlisted"
+    wider = frozenset({*_live_allowlist(), outside[0]})
+    assert outside[0] not in lock["locales"]["en_US"]["mask_pool"]
+    with pytest.raises(AssertionError, match="en_US: mask_pool keys differ from the registry"):
+        _check_surface(
+            lock["locales"],
+            "mask_pool",
+            lambda loc: _expected_mask_pool_keys(registry, wider, loc),
+            route_cells.ROUTE_LOCALES,
+        )
+    assert outside[0] in _expected_mask_pool_keys(registry, wider, "en_US")
+
+
+def test_computed_providers_have_no_mask_pool_cell() -> None:
+    """AT-L31: the providers that resolve to `computed` are the draw contract rows, and no cell."""
+    from decoy_engine.execution.native._provider_class import resolve_faker_variant
+    from decoy_engine.providers_v2 import get_default_registry
+    from decoy_engine.providers_v2._faker_draw_contracts import FAKER_DRAW_CONTRACTS
+
+    registry = get_default_registry()
+    computed = {
+        name
+        for name in registry.known_providers()
+        if registry.get_capabilities(name).backend_type in ("faker", "mimesis")
+        and resolve_faker_variant(name, None, registry).kind == "computed"
+    }
+    assert computed == {c.provider for c in FAKER_DRAW_CONTRACTS}
+    for loc, entry in _load_lock()["locales"].items():
+        assert not computed & set(entry["mask_pool"]), f"{loc}: a computed provider has a cell"
+
+
+def test_the_default_mask_pool_is_ten_thousand_values() -> None:
+    """The cells digest the pool at the size production resolves; this pins that size by name."""
+    import _engine_access as access
+
+    registry = access.default_registry()
+    builder = access.PoolBuilder(registry)
+    for provider in route_cells.mask_pool_providers(registry, access, "en_US"):
+        size, _loc, _cfg, _identity = access.resolve_faker_pool_identity(
+            builder=builder,
+            provider=provider,
+            plan_pool_size=None,
+            namespace=None,
+            job_seed=route_cells.MASK_JOB_SEED,
+            cfg={"locale": "en_US"},
+        )
+        assert size == 10_000, f"{provider}: default masking pool is {size}"
+
+
+def test_route_cells_use_the_deleted_tables_row_counts() -> None:
+    """1000 rows per scalar and 500 per composite field: a move after row 8 must move a cell."""
+    assert route_cells.ROUTE_ROWS == 1000
+    assert route_cells.COMPOSITE_ROWS == 500
 
 
 def test_route_cells_build_the_optional_group_cells() -> None:
@@ -105,10 +233,32 @@ def test_route_cells_build_the_optional_group_cells() -> None:
     import _engine_access as access
 
     registry = access.default_registry()
-    built = route_cells.route_cells("en_US", access, lambda draws: "digest")
-    assert set(built) == _expected_route_keys(registry, "en_US")
+    built = route_cells.composite_cells("en_US", access, lambda draws: "digest")
+    assert set(built) == _expected_composite_keys(registry, "en_US")
     plus = {key for key in built if "+." in key}
     assert plus == {f"composite_person+.{f}" for f in ("age", "dob", "first_name", "sex")}
+
+
+def _pool_provider_registry() -> Any:
+    """A registry with a Mimesis-backed poolable provider that `faker_providers()` does not list."""
+    from decoy_engine.providers_v2 import get_default_registry
+
+    registry = get_default_registry()
+    caps = registry.get_capabilities("address_state")
+    extra = caps.model_copy(update={"backend_type": "mimesis", "poolable": True})
+    return registry.override("lock_fake_pool", registry.get_adapter("address_state"), extra)
+
+
+def test_a_pool_provider_outside_the_faker_list_gets_a_route_cell() -> None:
+    import _engine_access as access
+
+    registry = _pool_provider_registry()
+    assert "lock_fake_pool" not in {c.provider for c in registry.faker_providers()}
+    assert "lock_fake_pool" in route_cells.scalar_providers(registry, access, "en_US")
+    assert "lock_fake_pool" in _expected_route_keys(registry, "en_US")
+    lock = _load_lock()["locales"]
+    with pytest.raises(AssertionError, match="en_US: route keys differ from the registry"):
+        _check_route(lock, registry, ("en_US",))
 
 
 def _patched_registry(locale: str) -> Any:
@@ -226,11 +376,37 @@ def test_composite_route_change_is_named(tmp_path: Path) -> None:
         "composite_name_email.first_name",
         "composite_name_email.email",
     ):
-        assert f"en_US route {cell} draws" in changed, cell
+        assert f"en_US composite {cell} draws" in changed, cell
     untouched = [
         n
         for n in changed
-        if " route composite_city_state_zip." in n
-        or n.endswith("route composite_provider.npi draws")
+        if " composite composite_city_state_zip." in n
+        or n.endswith("composite composite_provider.npi draws")
     ]
     assert untouched == []
+
+
+@pytest.mark.faker_output_lock
+@pytest.mark.timeout(180)
+def test_mask_pool_change_is_named(tmp_path: Path) -> None:
+    """AT-L29: a value that moves after draw 8 changes the pool cell, not the 8-draw adapter cell."""
+    baseline = {"en_US": _load_lock()["locales"]["en_US"]}
+    diff = _small_diff_en_us(baseline, _stub(tmp_path, _FIRST_NAME_AFTER_EIGHT))
+    assert "en_US mask_pool person_first_name draws" in diff["changed"]
+    assert "en_US adapter person_first_name batch" not in diff["changed"]
+
+
+# The default masking pool size drops to 5,000: the keyword default is read at call time.
+_POOL_SIZE_5000 = (
+    "import decoy_engine.generation.pool._runtime_pool_size as m\n"
+    "m.resolve_runtime_pool_size.__kwdefaults__ = {'default': 5000}\n"
+)
+
+
+@pytest.mark.faker_output_lock
+@pytest.mark.timeout(180)
+def test_a_changed_default_pool_size_is_named(tmp_path: Path) -> None:
+    baseline = {"en_US": _load_lock()["locales"]["en_US"]}
+    diff = _small_diff_en_us(baseline, _stub(tmp_path, _POOL_SIZE_5000))
+    assert "en_US mask_pool person_first_name draws" in diff["changed"]
+    assert "en_US route person_first_name draws" not in diff["changed"]

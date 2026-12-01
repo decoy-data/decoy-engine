@@ -134,6 +134,8 @@ def _minimal_lock() -> dict[str, Any]:
                     "reflected.random_int.min_max_equal": {"draws": digest, "calendar": False}
                 },
                 "route": {"person_first_name": {"draws": digest, "calendar": False}},
+                "mask_pool": {"person_first_name": {"draws": digest, "calendar": False}},
+                "composite": {"composite_person.email": {"draws": digest, "calendar": False}},
             }
         },
     }
