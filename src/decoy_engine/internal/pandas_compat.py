@@ -351,8 +351,8 @@ def _record_from_frame(
         if failure is not None and failure.fresh is not None:
             raise failure.fresh from None
         _fail(on_unrepresentable, None)
-    index = {c for c in stored.get("index_columns", []) if isinstance(c, str)}
-    index = set() if ignore_metadata else index
+    raw = stored.get("index_columns") if isinstance(stored, dict) and not ignore_metadata else None
+    index = {c for c in raw if isinstance(c, str)} if isinstance(raw, list) else set()
     fields = [n for n in source.schema.names if n not in index]
     if not probe.columns.equals(frame.columns) or len(fields) != len(frame.columns):
         _fail(on_unrepresentable, None)
