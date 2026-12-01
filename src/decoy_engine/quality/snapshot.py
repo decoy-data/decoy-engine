@@ -286,27 +286,18 @@ def _stats_for(
     if high_cardinality:
         return "categorical", _high_cardinality_categorical_stats(non_null)
     if pd.api.types.is_bool_dtype(non_null):
-        stats = _categorical_stats(non_null.astype(str), top_k=top_k)
-        return "categorical", stats
+        return "categorical", _categorical_stats(non_null.astype(str), top_k=top_k)
     if pd.api.types.is_numeric_dtype(non_null):
-        stats = numeric_stats(non_null, bins=numeric_bins)
-        return "numeric", stats
+        return "numeric", numeric_stats(non_null, bins=numeric_bins)
     if pd.api.types.is_datetime64_any_dtype(non_null):
         return "datetime", _datetime_stats(non_null)
 
     distinct = non_null.nunique()
+    # pandas formats a timedelta column as a whole, so midnight reads differently by neighbour.
+    text = non_null.map(str).astype(str) if non_null.dtype.kind == "m" else non_null.astype(str)
     if distinct <= CATEGORICAL_DISTINCT_CAP:
-        stats = _categorical_stats(_cell_text(non_null), top_k=top_k)
-        return "categorical", stats
-    return "freetext", freetext_stats(_cell_text(non_null), bins=numeric_bins)
-
-
-def _cell_text(non_null: pd.Series) -> pd.Series:
-    """Each cell's text on its own. pandas formats a timedelta column as a whole, so midnight is
-    `0 days` beside other whole days and `0 days 00:00:00` beside a fraction of a second."""
-    if getattr(non_null.dtype, "kind", None) == "m":
-        return non_null.map(str).astype(str)
-    return non_null.astype(str)
+        return "categorical", _categorical_stats(text, top_k=top_k)
+    return "freetext", freetext_stats(text, bins=numeric_bins)
 
 
 def _high_cardinality_categorical_stats(non_null: pd.Series) -> dict[str, Any]:
