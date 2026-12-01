@@ -28,7 +28,12 @@ from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
 
-from decoy_engine.config import categorical_arrow_type, is_self_reference, per_parent_bounds
+from decoy_engine.config import (
+    categorical_arrow_type,
+    is_self_reference,
+    per_parent_bounds,
+    reference_root,
+)
 from decoy_engine.generation import stream as gen_stream
 from decoy_engine.generation._numeric_typing import numeric_plan
 from decoy_engine.generation.kinds import (
@@ -200,6 +205,11 @@ def lookup_arrow_type(lookup: LookupList) -> pa.DataType | None:
     return found if scalar else None
 
 
+def _column_type(tables: Mapping[str, dict[str, Any]], key: tuple[str, str]) -> Any:
+    cols = (tables.get(key[0]) or {}).get("generate_columns", [])
+    return next((c.get("type") for c in cols if c["name"] == key[1]), None)
+
+
 def _statistical_arrow_type(spec: StatisticalSpec) -> pa.DataType | None:
     """The fixed-width type a stream can declare from the spec alone, or None."""
     from decoy_engine.generation.statistical import cell_format_arrow_type
@@ -261,22 +271,6 @@ def classify_plan(
             arrow_type,
         )
 
-    def root_is_statistical(col: dict[str, Any]) -> bool:
-        """Follow a chain of references to the column that supplies the values."""
-        for _ in range(len(tables) + 1):
-            if col.get("type") != "reference":
-                return col.get("type") == "statistical"
-            parent = tables.get(str(col.get("reference_table")))
-            col = next(
-                (
-                    c
-                    for c in (parent or {}).get("generate_columns", [])
-                    if c["name"] == col.get("reference_column")
-                ),
-                {},
-            )
-        return False
-
     def classify_reference(table: str, col: dict[str, Any]) -> ColumnAdmission:
         if any(per_parent_bounds(col)):
             return decline(table, col, "reference_cardinality_repair")
@@ -297,13 +291,14 @@ def classify_plan(
         # A tree over the table's own rows reads rows a batch has not finished, so it runs whole.
         if is_self_reference(table, col):
             return decline(table, col, "reference_to_own_table")
+        # Legacy infers an empty or fully masked reference from its values (Arrow null); the
+        # stream declares the parent's type, so no spelling of that case can be told apart here.
+        root = reference_root(tables, (table, col["name"]))
+        if _column_type(tables, root) == "statistical":
+            return decline(table, col, "reference_statistical_root")
         parent_adm = classify(parent_name, parent_col)
         if not parent_adm.eligible or parent_adm.arrow_type is None:
             return decline(table, col, "reference_parent_ineligible")
-        # Legacy types an all-null copy of a statistical parent as Arrow null, the stream as the
-        # parent's type, so the two would write different schemas.
-        if float(col.get("null_probability") or 0.0) >= 1.0 and root_is_statistical(parent_col):
-            return decline(table, col, "reference_all_null")
         return admit(table, col, parent_adm.arrow_type)
 
     def classify_windowed_date(table: str, col: dict[str, Any]) -> ColumnAdmission:

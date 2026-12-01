@@ -101,6 +101,16 @@ def output_arrow_type(col: Mapping[str, Any]) -> pa.DataType | None:
     return out.arrow_type if out is not None else None
 
 
+def declared_output_types(config: Mapping[str, Any]) -> dict[tuple[str, str], pa.DataType]:
+    """Each generate column's declared output type by `(table, column)`; undeclared ones are absent."""
+    return {
+        (t["name"], c["name"]): found
+        for t in config.get("tables") or []
+        for c in t.get("generate_columns") or []
+        if (found := output_arrow_type(c)) is not None
+    }
+
+
 def output_payload_bound(bound: int | None) -> int | None:
     """A column's value-width bound once its values are typed objects."""
     return None if bound is None else max(bound, _TYPED_PAYLOAD_BYTES)

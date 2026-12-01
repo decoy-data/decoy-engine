@@ -396,6 +396,12 @@ def _run_admitted(
             from decoy_engine.generation.statistical._stream import FidelitySample
 
             sample = FidelitySample(scored, _fidelity_gate.FIDELITY_SAMPLE_ROWS)
+            # Held until the stage closes, which is after the table-end scoring.
+            stage.callback(
+                ledger.reserve(
+                    f"fidelity_sample:{name}", _fidelity_gate.fidelity_peak_bytes([t])
+                ).release
+            )
         consume(
             name,
             schema,

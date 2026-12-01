@@ -129,37 +129,27 @@ def test_streamed_values_equal_the_whole_table_draw(tmp_path: Path, batch: int) 
     _same(got["t"], want)
 
 
-def _all_null_child(snap: str) -> tuple[dict[str, Any], dict[str, Any]]:
-    parent = fx.table("p", 1, [_stat("qty", snap)])
-    child = fx.table(
-        "c",
-        1,
-        [
-            {
-                "name": "r",
-                "type": "reference",
-                "reference_table": "p",
-                "reference_column": "qty",
-                "null_probability": 1.0,
-            }
-        ],
-    )
-    return _parts(parent, child)
-
-
-def test_an_all_null_reference_to_a_statistical_parent_keeps_the_legacy_schema(
-    tmp_path: Path,
+@pytest.mark.parametrize(
+    ("rows", "extra"),
+    [(1, {"null_probability": 1.0}), (0, {}), (1, {"null_probability": 0.5}), (5, {})],
+    ids=["all_null", "zero_rows", "masked_one_row", "plain"],
+)
+def test_a_reference_rooted_in_a_statistical_column_runs_whole_table(
+    tmp_path: Path, rows: int, extra: dict[str, Any]
 ) -> None:
-    config, kwargs = _all_null_child(_snapshot(tmp_path))
+    ref = {"name": "r", "type": "reference", "reference_table": "p", "reference_column": "qty"}
+    config, kwargs = _parts(
+        fx.table("p", 3, [_stat("qty", _snapshot(tmp_path))]),
+        fx.table("c", rows, [{**ref, **extra}]),
+    )
     want = _generate_tables_from_config(config, **kwargs)
     result = run_generation(
         config, legacy_kwargs=kwargs, sink=ParquetTransactionalSink(tmp_path / "o")
     )
     assert result.mode == "resident"
-    assert "c.r:reference_all_null" in result.declines
+    assert "c.r:reference_statistical_root" in result.declines
     assert result.tables is not None
     _same(result.tables["c"], want["c"])
-    assert want["c"].schema.field("r").type == pa.null()  # the shape legacy gives
 
 
 # T2 seed
@@ -367,10 +357,13 @@ def _t7_cases(tmp_path: Path) -> dict[str, tuple[list[dict[str, Any]], int]]:
     parquet = tmp_path / "list.parquet"
     pq.write_table(pa.table({"v": [1, 2]}), parquet)
     win = {"type": "windowed_date", "anchor": "ts", "min_days": 1, "max_days": 1}
-    ref = {"name": "r", "type": "reference", "reference_table": "a", "reference_column": "qty"}
+    decimal = {"name": "x", "type": "lookup", "file": str(parquet), "output_type": "decimal(2)"}
     return {
         "two_tables": ([_stat_table("a", 2_000, snap), _stat_table("b", 2_000, snap)], 24_000),
-        "reference": ([_stat_table("a", 2_000, snap), fx.table("b", 2_000, [ref])], 24_000),
+        "decimal_lookup": (
+            [_stat_table("a", 1, snap), fx.table("b", 100_000, [decimal])],
+            1_200_000,
+        ),
         "datetime_anchor": (
             [
                 fx.table("a", 100_000, [_stat("ts", snap), {"name": "w", **win}]),
@@ -388,7 +381,9 @@ def _t7_cases(tmp_path: Path) -> dict[str, tuple[list[dict[str, Any]], int]]:
     }
 
 
-@pytest.mark.parametrize("case", ["two_tables", "reference", "datetime_anchor", "pinned_lookup"])
+@pytest.mark.parametrize(
+    "case", ["two_tables", "decimal_lookup", "datetime_anchor", "pinned_lookup"]
+)
 def test_an_estimate_without_specs_uses_the_sum_of_the_tables(tmp_path: Path, case: str) -> None:
     tables, available = _t7_cases(tmp_path)[case]
     config, kwargs = _parts(*tables)
@@ -403,6 +398,12 @@ def test_an_estimate_without_specs_uses_the_sum_of_the_tables(tmp_path: Path, ca
     assert blind.peak_bytes - base.peak_bytes >= _fidelity_gate.fidelity_peak_bytes(
         config["tables"]
     )
+
+
+def test_the_ledger_peak_includes_the_fidelity_sample(tmp_path: Path) -> None:
+    config, kwargs = _parts(fx.table("t", ROWS, _four(_snapshot(tmp_path))))
+    result, _ = _streamed(config, kwargs, tmp_path / "o", 64)
+    assert result.peak_reserved_bytes >= _fidelity_gate.fidelity_peak_bytes(config["tables"])
 
 
 # T8 budget

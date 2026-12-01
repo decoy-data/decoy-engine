@@ -28,6 +28,7 @@ from decoy_engine.config import categorical_categories, reference_root
 from decoy_engine.generation._faker_pool import POOL_ELIGIBLE_LOCALE_PAIRS
 from decoy_engine.generation.kinds import (
     constant_payload_bound,
+    declared_output_types,
     output_payload_bound,
     output_type_of,
     parametric_payload_bound,
@@ -348,15 +349,20 @@ def _floor_by_table(
     A plan with any declined column runs every column through the legacy whole-table path, so
     each is priced as a list slot; otherwise each column is priced from its declared Arrow type
     (the buffers `pa.array` builds: fixed-width data, or the offsets of a variable-width column).
-    `unresolved` prices each column at the larger of the two, an upper bound on every route the
-    run could take once its pinned specs are known.
+    `unresolved` prices each column at the widest of those, an upper bound on every route.
     """
+
+    declared = declared_output_types(config)
+    by_name = {t["name"]: t for t in config.get("tables") or []}
 
     def floor(col: ColumnAdmission, rows: int) -> int:
         slot = _LEGACY_SLOT_BYTES * rows
         known = None if col.arrow_type is None else _arrow_column_floor(col.arrow_type, rows)
         if unresolved:
-            return max(slot, known or 0)
+            # The widest type the config can declare: its own output_type or its root's.
+            key = (col.table, col.column)
+            wide = (declared.get(key), declared.get(reference_root(by_name, key)))
+            return max(slot, known or 0, *(_arrow_column_floor(t, rows) for t in wide if t))
         return slot if not admission.eligible or known is None else known
 
     floors = _resident_by_table(config, admission, floor)
@@ -375,8 +381,7 @@ def generation_floor_bytes(
     frees each table's list slots before the next table starts, so only the largest table's slots
     count there. The sizing follows the Arrow columnar format: a fixed-width column is
     `bit_width` bits per value and a variable-width column carries one int32 offset per value.
-    With `unresolved` (a statistical column whose spec the caller cannot see) the floors add
-    whatever the admission says: the run may take either route, and the sum is the larger.
+    With `unresolved` (a statistical spec the caller cannot see) the floors add: the sum bounds both routes.
     """
     floors = _floor_by_table(config, admission, unresolved).values()
     return max(floors, default=0) if not admission.eligible and not unresolved else sum(floors)
@@ -547,11 +552,9 @@ def generated_lifecycle_terms(
             building = max(unique_of.get(name, 0), arrow_of[name])
             peak = max(peak, earlier + resident[name] + building)
             earlier += arrow_of[name]
-    if unresolved or (
-        admission.eligible and any(c.kind == "statistical" for c in admission.columns)
-    ):
-        # The table-end fidelity sample lives beside the Arrow output. `unresolved` also takes the
-        # eligible route's peak, since the specs the caller cannot see may admit it.
+    stat = admission.eligible and any(c.kind == "statistical" for c in admission.columns)
+    if unresolved or stat:
+        # The fidelity sample sits beside the Arrow output; `unresolved` also takes that peak.
         from decoy_engine.generation._fidelity_gate import fidelity_peak_bytes
 
         peak = max(peak, sum(arrow_of.values()) + unique) if unresolved else peak

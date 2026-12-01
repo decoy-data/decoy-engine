@@ -27,24 +27,19 @@ __all__ = [
 ]
 
 
-def _has_statistical(config: dict[str, Any]) -> bool:
-    """True when a column's pinned spec decides its route, which an estimate cannot see."""
-    return any(
-        c.get("type") == "statistical"
-        for t in config.get("tables") or []
-        for c in t.get("generate_columns") or []
-    )
-
-
 # Both import lazily: every generation submodule imports this package, and the floor pulls in
 # Faker and the column admission tables.
 def resident_floor_shortfall(config: dict[str, Any], available_bytes: int) -> FloorShortfall | None:
     """The resident-generation floor decision for a validated config, or `None` when it fits."""
     from decoy_engine.generation._admission import classify_plan
     from decoy_engine.generation._bounds import generation_floor_shortfall
+    from decoy_engine.generation._plan_entry import _config_declares_statistical_column
 
     return generation_floor_shortfall(
-        config, classify_plan(config), available_bytes, unresolved=_has_statistical(config)
+        config,
+        classify_plan(config),
+        available_bytes,
+        unresolved=_config_declares_statistical_column(config),
     )
 
 
@@ -55,8 +50,14 @@ def generated_lifecycle_terms(
     estimate. `spec_widths` is the declared text width by `(table, column)`."""
     from decoy_engine.generation._admission import classify_plan
     from decoy_engine.generation._bounds import generated_lifecycle_terms as _terms
+    from decoy_engine.generation._plan_entry import _config_declares_statistical_column
 
-    return _terms(config, classify_plan(config), spec_widths, unresolved=_has_statistical(config))
+    return _terms(
+        config,
+        classify_plan(config),
+        spec_widths,
+        unresolved=_config_declares_statistical_column(config),
+    )
 
 
 def generation_order(config: dict[str, Any]) -> tuple[tuple[str, tuple[str, ...]], ...]:
