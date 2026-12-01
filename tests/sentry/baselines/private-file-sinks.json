@@ -11,15 +11,6 @@
   "entry::decoy_engine/declared_casting/_stream.py::stage_typed_sources::pyarrow.parquet.ParquetWriter::1": {
    "reason": "writes into an open_private file (O_CREAT|O_NOFOLLOW 0600 plus fchmod) under a private_dir 0700 scratch root; the create is open_private, not this call"
   },
-  "entry::decoy_engine/execution/native/_pool_quality.py::measure_pool_quality::pyarrow.parquet.write_table::0": {
-   "reason": "cleartext source/masked pairs spool written at the umask inside the temp_dir connect_duckdb restricts to 0700; unlinked in finally"
-  },
-  "entry::decoy_engine/execution/out_of_core/_external_sort.py::BoundedExternalSorter._merge_group::pyarrow.ipc.new_file::0": {
-   "reason": "writes into an open_private file (O_CREAT|O_NOFOLLOW 0600 plus fchmod) under a private_dir 0700 scratch root; the create is open_private, not this call"
-  },
-  "entry::decoy_engine/execution/out_of_core/_external_sort.py::BoundedExternalSorter._write_run::pyarrow.ipc.new_file::0": {
-   "reason": "writes into an open_private file (O_CREAT|O_NOFOLLOW 0600 plus fchmod) under a private_dir 0700 scratch root; the create is open_private, not this call"
-  },
   "entry::decoy_engine/execution/out_of_core/_multi_parent.py::merge_parent_relations::duckdb.connection.execute::0": {
    "reason": "DuckDB COPY into a precreate_private 0600 file written in place (USE_TMP_FILE false) under a private_dir 0700 scratch root"
   },

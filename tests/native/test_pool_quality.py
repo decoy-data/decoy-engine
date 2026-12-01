@@ -13,6 +13,7 @@ resolver (HIGH 4).
 from __future__ import annotations
 
 import math
+import os
 import threading
 from collections.abc import Sequence
 from dataclasses import replace
@@ -1155,13 +1156,13 @@ class TestConcurrentSpoolIsolation:
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
         captured_paths: list[Path] = []
-        real_write_table = pool_quality_module.pq.write_table
+        real_open_private = pool_quality_module.open_private
 
-        def spy_write_table(table: Any, path: Any, *args: Any, **kwargs: Any) -> None:
+        def spy_open_private(path: Path) -> Any:
             captured_paths.append(Path(path))
-            real_write_table(table, path, *args, **kwargs)
+            return real_open_private(path)
 
-        monkeypatch.setattr(pool_quality_module.pq, "write_table", spy_write_table)
+        monkeypatch.setattr(pool_quality_module, "open_private", spy_open_private)
         pool = _pool(size=10, distinct_count=10)
         _measure("FIRST", ["s0"], ["o0"], pool, tmp_path)
         _measure("FIRST", ["s1"], ["o1"], pool, tmp_path)
@@ -1232,3 +1233,44 @@ class TestConcurrentSpoolIsolation:
         assert "a" in results and "b" in results
         assert results["a"].distinct_sources == 2
         assert results["b"].distinct_sources == 1
+
+
+class _SpoolModeProbe:
+    """Wraps the DuckDB connection and records the spool file's mode at query time."""
+
+    def __init__(self, conn: Any, modes: list[int]) -> None:
+        self._conn = conn
+        self._modes = modes
+
+    def execute(self, sql: str, params: Sequence[Any] | None = None) -> Any:
+        for value in params or ():
+            self._modes.append(Path(value).stat().st_mode & 0o777)
+        return self._conn.execute(sql, params)
+
+    def close(self) -> None:
+        self._conn.close()
+
+
+def test_pairs_spool_is_created_0600_whatever_the_umask(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    modes: list[int] = []
+    real_connect = pool_quality_module.connect_duckdb
+    monkeypatch.setattr(
+        pool_quality_module,
+        "connect_duckdb",
+        lambda **kwargs: _SpoolModeProbe(real_connect(**kwargs), modes),
+    )
+    old_umask = os.umask(0o022)
+    try:
+        measure_pool_quality(
+            column="c",
+            source=pa.array(["a", "b", "a"]),
+            masked=pa.array(["x", "y", "x"]),
+            pool=_pool(4, 4),
+            temp_dir=tmp_path / "spill",
+        )
+    finally:
+        os.umask(old_umask)
+    assert modes == [0o600]
+    assert not list((tmp_path / "spill").glob("pairs_*.parquet"))

@@ -211,6 +211,7 @@ def run_shadow_batches(
                             index_kernel=index_kernel,
                             group_key_sibling=group_key_sibling,
                             column=column,
+                            table=table.table,
                             row_offset=row_offset,
                             when_mask=batch_when_mask(
                                 when_masks, node.node_id, row_offset, batch.num_rows

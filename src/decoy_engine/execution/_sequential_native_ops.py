@@ -81,6 +81,7 @@ if TYPE_CHECKING:
     from decoy_engine.generation.pool import ValuePool
     from decoy_engine.generation.pool._events import QualityWarning
     from decoy_engine.plan._types import ColumnSeed, Plan, TableSeed
+    from decoy_engine.transforms.date_preserve import DatePartition
 
 
 # The decline record and seed lookup `SeqNativeRun` writes per FK key column.
@@ -182,15 +183,13 @@ class CategoricalCall:
 
 @dataclass(frozen=True)
 class BucketCall:
-    """One bucket_perturb column's call: the handler's resolved config, the sentinel mask the
-    seam computed before anything else, and an invocation-local `derive_calls` the kernel
-    appends to so the seam reports what actually ran."""
+    """One bucket_perturb column's call: the batch its domain cleared (bucket, format, sentinel
+    rows and cells), and an invocation-local `derive_calls` the kernel appends to so the seam
+    reports what actually ran."""
 
     namespace: str
     mask_key: bytes = field(repr=False)
-    bucket: str
-    date_format: str
-    preserved: np.ndarray[Any, Any] | None
+    partition: DatePartition
     derive_calls: list[int]
 
 
@@ -374,15 +373,12 @@ def _bucket_admit(column: str, input_type: pa.DataType, seed: ColumnSeed) -> str
 
 def _bucket_apply(bound: BoundIndexKernel, values: pa.Array, call: BucketCall) -> NativeResult:
     out, positions = native_bucket_perturb(
-        values,
-        bucket=call.bucket,
-        date_format=call.date_format,
+        partition=call.partition,
         mask_key=call.mask_key,
         namespace=call.namespace,
         index_kernel=bound.kernel,
         native_threads=bound.native_threads,
         derive_calls=call.derive_calls,
-        preserved=call.preserved,
     )
     return NativeResult(out, positions)
 

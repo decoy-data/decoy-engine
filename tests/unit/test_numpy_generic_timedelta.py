@@ -9,13 +9,13 @@ from __future__ import annotations
 import warnings
 
 import pandas as pd
-import pyarrow as pa
 import pytest
 
 from decoy_engine.execution.native._bucket_perturb_ext import native_range_exceeded
 from decoy_engine.generation.pool import GenerationError
 from decoy_engine.generators.columns import ColumnGenerator
 from decoy_engine.transforms.windowed_date import WindowedDateError, _shift_and_format
+from tests._date_domain import widened_bucket_partition
 
 
 @pytest.fixture(autouse=True)
@@ -40,9 +40,10 @@ def test_windowed_date_shift_still_reports_an_out_of_range_result() -> None:
 
 @pytest.mark.parametrize("bucket", ["week", "month", "quarter"])
 def test_bucket_range_guard_uses_a_specific_timedelta_unit(bucket: str) -> None:
-    near_the_floor = pa.array(["1677-09-22"])
-    assert native_range_exceeded(near_the_floor, bucket, "%Y-%m-%d") is True
-    assert native_range_exceeded(pa.array(["2020-06-15"]), bucket, "%Y-%m-%d") is False
+    near_the_floor = widened_bucket_partition(pd.Series(["1677-09-22"], dtype=object), bucket)
+    assert native_range_exceeded(near_the_floor) is True
+    ordinary = widened_bucket_partition(pd.Series(["2020-06-15"], dtype=object), bucket)
+    assert native_range_exceeded(ordinary) is False
 
 
 def test_days_from_now_uses_a_specific_timedelta_unit() -> None:
