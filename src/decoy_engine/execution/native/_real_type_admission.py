@@ -311,9 +311,9 @@ def real_type_decline(
                     checksum_reason, RouteDeclineCode.FPE_CHECKSUM_NOT_NATIVE, table, column
                 )
         if node.strategy == "hash":
-            reason = hash_config_rejection(column, table, profile, resident_sources=resident)
-            if reason is not None:
-                return coded(reason, RouteDeclineCode.HASH_CONFIG_REJECTED, table, column)
+            rejection = hash_config_rejection(column, table, profile, resident_sources=resident)
+            if rejection is not None:
+                return coded(rejection.reason, rejection.code, table, column)
         elif node.strategy == "faker" and (
             provider_decline := faker_provider_decline(
                 column,
@@ -323,8 +323,8 @@ def real_type_decline(
                 registry=registry,
             )
         ):
-            reason, code = provider_decline
-            return coded(reason, code, table, column)
+            provider_reason, provider_code = provider_decline
+            return coded(provider_reason, provider_code, table, column)
         elif node.strategy in _STRING_SOURCE_STRATEGIES:
             reason = string_source_type_rejection(node.strategy, column, first_schema)
             if reason is not None:

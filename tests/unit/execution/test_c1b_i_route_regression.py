@@ -31,7 +31,10 @@ from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._pipeline_routing import decide_execution_route
 from decoy_engine.execution._pipeline_routing_signals import out_of_core_admission
 from decoy_engine.execution._runner import build_work_list, order_work
-from decoy_engine.execution.native._categorical_prepared import prepare_categorical
+from decoy_engine.execution.native._categorical_prepared import (
+    categorical_reason,
+    prepare_categorical,
+)
 from decoy_engine.execution.out_of_core._compat import check_out_of_core_compatibility
 from decoy_engine.execution.out_of_core._mask_group_b import categorical_array
 from decoy_engine.plan._types import ColumnSeed, SeedEnvelope, TableSeed
@@ -353,7 +356,8 @@ class TestNativeStillDeclines:
             "c", deterministic=False, namespace="ns", provider_config={"categories": ["A", "B"]}
         )
         assert prepared is None
-        assert reason == "categorical_not_deterministic:c"
+        assert reason is not None
+        assert categorical_reason(reason, "c") == "categorical_not_deterministic:c"
 
     def test_prepare_categorical_still_admits_deterministic(self) -> None:
         prepared, reason = prepare_categorical(

@@ -41,6 +41,7 @@ from decoy_engine.execution.native._bucket_perturb_ext import (
 from decoy_engine.execution.native._operator_config_rejections import (
     bucket_perturb_config_rejection,
 )
+from decoy_engine.execution.native._route_decline_codes import RouteDeclineCode
 from decoy_engine.internal.pandas_compat import arrow_to_series
 from decoy_engine.transforms.date_preserve import PreserveSet, preserve_set_from_config
 
@@ -72,10 +73,9 @@ def decline_reason(table: str, column: str, schema: pa.Schema, seed: ColumnSeed)
     )
     if rejection is None:
         return None
-    code = rejection.split(":", 1)[0]
-    if code == REASON_NOT_STRING:
-        return rejection
-    return f"{REASON_CONFIG_DECLINED}:{column}:{code}"
+    if rejection.code is RouteDeclineCode.SOURCE_TYPE_NOT_STRING:
+        return rejection.reason
+    return f"{REASON_CONFIG_DECLINED}:{column}:{rejection.code.value}"
 
 
 @dataclass

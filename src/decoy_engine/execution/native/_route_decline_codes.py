@@ -17,6 +17,7 @@ type text.
 from __future__ import annotations
 
 import enum
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from decoy_engine import reasons
@@ -60,6 +61,94 @@ class RouteDeclineCode(str, enum.Enum):
     GROUP_KEY_SIBLING_MISSING = reasons.route.GROUP_KEY_SIBLING_MISSING
     GROUP_KEY_SIBLING_TYPE_NOT_NATIVE = reasons.route.GROUP_KEY_SIBLING_TYPE_NOT_NATIVE
     FAKER_PROVIDER_OUTPUT_NOT_STRING = reasons.route.FAKER_PROVIDER_OUTPUT_NOT_STRING
+    # Kernel-less families and the no-operator fallback (`column_decline_code`).
+    KERNEL_LESS_WHOLE_COLUMN = reasons.route.KERNEL_LESS_WHOLE_COLUMN
+    KERNEL_LESS_EXPRESSION = reasons.route.KERNEL_LESS_EXPRESSION
+    KERNEL_LESS_MULTI_COLUMN = reasons.route.KERNEL_LESS_MULTI_COLUMN
+    KERNEL_LESS_VAULT = reasons.route.KERNEL_LESS_VAULT
+    KERNEL_LESS_PER_ROW_FAKER = reasons.route.KERNEL_LESS_PER_ROW_FAKER
+    NO_NATIVE_OPERATOR = reasons.route.NO_NATIVE_OPERATOR
+    # Config-rejection causes of the native operators.
+    CATEGORICAL_NOT_DETERMINISTIC = reasons.route.CATEGORICAL_NOT_DETERMINISTIC
+    CATEGORICAL_REQUIRES_NAMESPACE = reasons.route.CATEGORICAL_REQUIRES_NAMESPACE
+    CATEGORICAL_CATEGORIES_NOT_NONEMPTY_LIST = (
+        reasons.route.CATEGORICAL_CATEGORIES_NOT_NONEMPTY_LIST
+    )
+    CATEGORICAL_CATEGORIES_NOT_ALL_STRING = reasons.route.CATEGORICAL_CATEGORIES_NOT_ALL_STRING
+    CATEGORICAL_WEIGHTS_SHAPE = reasons.route.CATEGORICAL_WEIGHTS_SHAPE
+    CATEGORICAL_WEIGHTS_NOT_NUMERIC = reasons.route.CATEGORICAL_WEIGHTS_NOT_NUMERIC
+    CATEGORICAL_WEIGHTS_NEGATIVE = reasons.route.CATEGORICAL_WEIGHTS_NEGATIVE
+    CATEGORICAL_WEIGHTS_UNBUILDABLE_CDF = reasons.route.CATEGORICAL_WEIGHTS_UNBUILDABLE_CDF
+    CATEGORICAL_FROM_PROFILE_NOT_CHUNK_SAFE = reasons.route.CATEGORICAL_FROM_PROFILE_NOT_CHUNK_SAFE
+    BUCKET_PERTURB_REQUIRES_NAMESPACE = reasons.route.BUCKET_PERTURB_REQUIRES_NAMESPACE
+    BUCKET_PERTURB_UNSUPPORTED_BUCKET = reasons.route.BUCKET_PERTURB_UNSUPPORTED_BUCKET
+    BUCKET_PERTURB_REQUIRES_DATE_FORMAT = reasons.route.BUCKET_PERTURB_REQUIRES_DATE_FORMAT
+    BUCKET_PERTURB_TIMEZONE_DIRECTIVE = reasons.route.BUCKET_PERTURB_TIMEZONE_DIRECTIVE
+    BUCKET_PERTURB_SPECIAL_DATE_FORMAT = reasons.route.BUCKET_PERTURB_SPECIAL_DATE_FORMAT
+    BUCKET_PERTURB_DATE_FORMAT_UNSUPPORTED = reasons.route.BUCKET_PERTURB_DATE_FORMAT_UNSUPPORTED
+    BUCKET_PERTURB_PRESERVE_VALUES_INVALID = reasons.route.BUCKET_PERTURB_PRESERVE_VALUES_INVALID
+    DATE_SHIFT_REQUIRES_NAMESPACE = reasons.route.DATE_SHIFT_REQUIRES_NAMESPACE
+    DATE_SHIFT_GROUP_BY_NOT_NATIVE = reasons.route.DATE_SHIFT_GROUP_BY_NOT_NATIVE
+    DATE_SHIFT_REQUIRES_DATE_FORMAT = reasons.route.DATE_SHIFT_REQUIRES_DATE_FORMAT
+    DATE_SHIFT_SPECIAL_DATE_FORMAT = reasons.route.DATE_SHIFT_SPECIAL_DATE_FORMAT
+    DATE_SHIFT_TIMEZONE_DIRECTIVE = reasons.route.DATE_SHIFT_TIMEZONE_DIRECTIVE
+    DATE_SHIFT_PRESERVE_VALUES_INVALID = reasons.route.DATE_SHIFT_PRESERVE_VALUES_INVALID
+    DATE_SHIFT_MIN_DAYS_NOT_INT = reasons.route.DATE_SHIFT_MIN_DAYS_NOT_INT
+    DATE_SHIFT_MAX_DAYS_NOT_INT = reasons.route.DATE_SHIFT_MAX_DAYS_NOT_INT
+    DATE_SHIFT_JITTER_DAYS_WITH_BOUNDS = reasons.route.DATE_SHIFT_JITTER_DAYS_WITH_BOUNDS
+    DATE_SHIFT_JITTER_DAYS_INVALID = reasons.route.DATE_SHIFT_JITTER_DAYS_INVALID
+    DATE_SHIFT_JITTER_DAYS_OUT_OF_RANGE = reasons.route.DATE_SHIFT_JITTER_DAYS_OUT_OF_RANGE
+    DATE_SHIFT_MIN_DAYS_INVALID = reasons.route.DATE_SHIFT_MIN_DAYS_INVALID
+    DATE_SHIFT_MAX_DAYS_INVALID = reasons.route.DATE_SHIFT_MAX_DAYS_INVALID
+    DATE_SHIFT_MIN_DAYS_OUT_OF_RANGE = reasons.route.DATE_SHIFT_MIN_DAYS_OUT_OF_RANGE
+    DATE_SHIFT_MAX_DAYS_OUT_OF_RANGE = reasons.route.DATE_SHIFT_MAX_DAYS_OUT_OF_RANGE
+    GROUP_KEY_REQUIRES_GROUP_BY = reasons.route.GROUP_KEY_REQUIRES_GROUP_BY
+    GROUP_KEY_LENGTH_NOT_INT = reasons.route.GROUP_KEY_LENGTH_NOT_INT
+    GROUP_KEY_LENGTH_OUT_OF_RANGE = reasons.route.GROUP_KEY_LENGTH_OUT_OF_RANGE
+    TEXT_REDACT_NER_NOT_NATIVE = reasons.route.TEXT_REDACT_NER_NOT_NATIVE
+    TEXT_REDACT_TOKEN_NOT_STRING = reasons.route.TEXT_REDACT_TOKEN_NOT_STRING
+    TEXT_REDACT_DETECTORS_MALFORMED = reasons.route.TEXT_REDACT_DETECTORS_MALFORMED
+    TEXT_MASK_NER_NOT_NATIVE = reasons.route.TEXT_MASK_NER_NOT_NATIVE
+    BUCKETIZE_INTEGER_WIDTH_OUT_OF_RANGE = reasons.route.BUCKETIZE_INTEGER_WIDTH_OUT_OF_RANGE
+    BUCKETIZE_DECLARED_INTEGER_OUTPUT = reasons.route.BUCKETIZE_DECLARED_INTEGER_OUTPUT
+    TRUNCATE_LENGTH_INVALID = reasons.route.TRUNCATE_LENGTH_INVALID
+    TRUNCATE_KEEP_INVALID = reasons.route.TRUNCATE_KEEP_INVALID
+    TRUNCATE_MASK_CHAR_INVALID = reasons.route.TRUNCATE_MASK_CHAR_INVALID
+    REDACT_WITH_NOT_STRING = reasons.route.REDACT_WITH_NOT_STRING
+    SLICE_SOURCE_LOADER_PRESENT = reasons.route.SLICE_SOURCE_LOADER_PRESENT
+    SLICE_NOT_SINGLE_MASK_TABLE = reasons.route.SLICE_NOT_SINGLE_MASK_TABLE
+    SLICE_SOURCE_NOT_ADMITTED_FILE = reasons.route.SLICE_SOURCE_NOT_ADMITTED_FILE
+    SLICE_RESIDENT_SOURCES_MISMATCH = reasons.route.SLICE_RESIDENT_SOURCES_MISMATCH
+    SLICE_SOURCE_NOT_RESIDENT = reasons.route.SLICE_SOURCE_NOT_RESIDENT
+    SLICE_DUPLICATE_RESIDENT_FIELD = reasons.route.SLICE_DUPLICATE_RESIDENT_FIELD
+    SLICE_TABLE_TRANSFORMS_PRESENT = reasons.route.SLICE_TABLE_TRANSFORMS_PRESENT
+    # Unified-slice causes: cheap admission, then resident-contract admission and run time.
+    SLICE_COLUMNS_MALFORMED = reasons.route.SLICE_COLUMNS_MALFORMED
+    SLICE_CONFIG_NAMES_MISMATCH = reasons.route.SLICE_CONFIG_NAMES_MISMATCH
+    SLICE_VAULT_COLUMN_PRESENT = reasons.route.SLICE_VAULT_COLUMN_PRESENT
+    SLICE_WHEN_NAME_COLLISION = reasons.route.SLICE_WHEN_NAME_COLLISION
+    SLICE_WHEN_REFERENCE_MISSING = reasons.route.SLICE_WHEN_REFERENCE_MISSING
+    SLICE_SOURCE_MALFORMED = reasons.route.SLICE_SOURCE_MALFORMED
+    SLICE_SOURCE_STORED_INDEX = reasons.route.SLICE_SOURCE_STORED_INDEX
+    SLICE_SOURCE_NULL_TYPED_FIELD = reasons.route.SLICE_SOURCE_NULL_TYPED_FIELD
+    SLICE_FRAME_CONVERSION_FAILED = reasons.route.SLICE_FRAME_CONVERSION_FAILED
+    SLICE_FRAME_INDEX_MISMATCH = reasons.route.SLICE_FRAME_INDEX_MISMATCH
+    SLICE_FRAME_COLUMNS_MISMATCH = reasons.route.SLICE_FRAME_COLUMNS_MISMATCH
+    SLICE_FRAME_ROUND_TRIP_FAILED = reasons.route.SLICE_FRAME_ROUND_TRIP_FAILED
+    SLICE_FRAME_ROUND_TRIP_MISMATCH = reasons.route.SLICE_FRAME_ROUND_TRIP_MISMATCH
+    SLICE_TABLE_NOT_FULL_FRAME = reasons.route.SLICE_TABLE_NOT_FULL_FRAME
+    SLICE_NODE_SET_INVALID = reasons.route.SLICE_NODE_SET_INVALID
+    SLICE_NODE_NOT_SCALAR = reasons.route.SLICE_NODE_NOT_SCALAR
+    SLICE_OPERATOR_OBLIGATION_NOT_ROUTED = reasons.route.SLICE_OPERATOR_OBLIGATION_NOT_ROUTED
+    SLICE_RESIDENT_TYPE_NOT_ADMITTED = reasons.route.SLICE_RESIDENT_TYPE_NOT_ADMITTED
+    SLICE_NAMESPACE_NOT_UTF8 = reasons.route.SLICE_NAMESPACE_NOT_UTF8
+    SLICE_KEY_BINDING_MISSING = reasons.route.SLICE_KEY_BINDING_MISSING
+    SLICE_NODE_COVERAGE_MISMATCH = reasons.route.SLICE_NODE_COVERAGE_MISMATCH
+    SLICE_NULL_BEARING_INTEGER = reasons.route.SLICE_NULL_BEARING_INTEGER
+    SLICE_STRATEGY_NOT_BOUND = reasons.route.SLICE_STRATEGY_NOT_BOUND
+    SLICE_OUTPUT_TYPE_INDETERMINATE = reasons.route.SLICE_OUTPUT_TYPE_INDETERMINATE
+    SLICE_SOURCE_IDENTITY_CHANGED = reasons.route.SLICE_SOURCE_IDENTITY_CHANGED
+    SLICE_RUNTIME_REROUTE = reasons.route.SLICE_RUNTIME_REROUTE
     OTHER = reasons.route.OTHER
 
 
@@ -87,6 +176,17 @@ class RouteDeclineRecord:
 
 
 @dataclass(frozen=True)
+class ConfigRejection:
+    """A config gate's unlocated verdict: the legacy reason string (unchanged) and its code.
+
+    The record needs a table and column, which a gate that serves table-free callers does not
+    have. A caller that knows them passes `reason` and `code` to `coded()`."""
+
+    reason: str
+    code: RouteDeclineCode
+
+
+@dataclass(frozen=True)
 class CodedDecline:
     """A decision source's verdict: the legacy reason string (unchanged) plus its record."""
 
@@ -110,16 +210,104 @@ def coded(
     return CodedDecline(reason, record)
 
 
+# A strategy with no native kernel, by the family that names why. Beside the enum it uses so the
+# operator registry stays a stdlib-and-pyarrow leaf. `tests/sentry/defects/test_kernel_less_families.py`
+# checks it against the capability table, the chunk-safe vocabulary and the operator registry.
+KERNEL_LESS_FAMILY: Mapping[str, RouteDeclineCode] = {
+    "shuffle": RouteDeclineCode.KERNEL_LESS_WHOLE_COLUMN,
+    "geo_generalize": RouteDeclineCode.KERNEL_LESS_WHOLE_COLUMN,
+    "formula": RouteDeclineCode.KERNEL_LESS_EXPRESSION,
+    "derived": RouteDeclineCode.KERNEL_LESS_EXPRESSION,
+    "derived_aggregate": RouteDeclineCode.KERNEL_LESS_EXPRESSION,
+    "grouped_series": RouteDeclineCode.KERNEL_LESS_EXPRESSION,
+    "nested": RouteDeclineCode.KERNEL_LESS_MULTI_COLUMN,
+    "joint_mask": RouteDeclineCode.KERNEL_LESS_MULTI_COLUMN,
+    "tokenize": RouteDeclineCode.KERNEL_LESS_VAULT,
+}
+
+# Provider classes (`_provider_class.classify_provider`) with no bounded pool and no kernel.
+_PER_ROW_PROVIDER_CLASSES = frozenset({"python_only", "reject_large"})
+
+
+def column_decline_code(strategy: str, *, provider_class: str | None = None) -> RouteDeclineCode:
+    """The decline code for a column whose strategy has no native operator, from one place.
+
+    A Faker column reads its provider class: a provider with no pool is per-row work, and a pool
+    provider outside the allowlist keeps `faker_provider_not_native`. A composite bundle is
+    per-row work too. Any other strategy is in `KERNEL_LESS_FAMILY` or has no operator yet."""
+    if strategy == "faker":
+        if provider_class in _PER_ROW_PROVIDER_CLASSES:
+            return RouteDeclineCode.KERNEL_LESS_PER_ROW_FAKER
+        return RouteDeclineCode.FAKER_PROVIDER_NOT_NATIVE
+    if strategy == "<composite>":
+        return RouteDeclineCode.KERNEL_LESS_PER_ROW_FAKER
+    return KERNEL_LESS_FAMILY.get(strategy, RouteDeclineCode.NO_NATIVE_OPERATOR)
+
+
+def node_rejection(
+    strategy: str,
+    *,
+    native: bool,
+    kernel_refused: bool,
+    config: ConfigRejection | None,
+    provider: str | None,
+) -> RouteDeclineCode | None:
+    """Why a node is not native, from one source: the kernel or pool refusal first, then the
+    config refusal, then a refusal by capability alone. None exactly when the node is native."""
+    if native:
+        return None
+    if config is not None and not kernel_refused:
+        return config.code
+    provider_class = None
+    if strategy == "faker":
+        # Lazy: the provider registry is heavy and this module stays a leaf.
+        from decoy_engine.execution.native._provider_class import classify_provider
+
+        provider_class = classify_provider(provider or "", None)
+    return column_decline_code(strategy, provider_class=provider_class)
+
+
+# The plan error code a failed truncate config carries, to the route member that names it. A
+# code outside the table fails closed to `OTHER`; the sentry compares the keys with the codes
+# `check_truncate_config` raises.
+TRUNCATE_PLAN_CODES: Mapping[str, RouteDeclineCode] = {
+    str(reasons.plan.TRUNCATE_LENGTH_INVALID): RouteDeclineCode.TRUNCATE_LENGTH_INVALID,
+    str(reasons.plan.TRUNCATE_KEEP_INVALID): RouteDeclineCode.TRUNCATE_KEEP_INVALID,
+    str(reasons.plan.TRUNCATE_MASK_CHAR_INVALID): RouteDeclineCode.TRUNCATE_MASK_CHAR_INVALID,
+}
+
+# `transforms.date_shift.WINDOW_PROBLEMS` key to route member. Each key is its member's value
+# without the `date_shift_` prefix; the sentry compares the keys with `WINDOW_PROBLEMS`.
+DATE_SHIFT_PROBLEM_CODES: Mapping[str, RouteDeclineCode] = {
+    member.value.removeprefix("date_shift_"): member
+    for member in (
+        RouteDeclineCode.DATE_SHIFT_JITTER_DAYS_WITH_BOUNDS,
+        RouteDeclineCode.DATE_SHIFT_JITTER_DAYS_INVALID,
+        RouteDeclineCode.DATE_SHIFT_JITTER_DAYS_OUT_OF_RANGE,
+        RouteDeclineCode.DATE_SHIFT_MIN_DAYS_INVALID,
+        RouteDeclineCode.DATE_SHIFT_MAX_DAYS_INVALID,
+        RouteDeclineCode.DATE_SHIFT_MIN_DAYS_OUT_OF_RANGE,
+        RouteDeclineCode.DATE_SHIFT_MAX_DAYS_OUT_OF_RANGE,
+    )
+}
+
+
 def decline_payload(records: tuple[RouteDeclineRecord, ...]) -> list[dict[str, object]]:
     return [r.to_payload() for r in records]
 
 
 __all__ = [
+    "DATE_SHIFT_PROBLEM_CODES",
+    "KERNEL_LESS_FAMILY",
+    "TRUNCATE_PLAN_CODES",
     "CodedDecline",
+    "ConfigRejection",
     "RouteDeclineCode",
     "RouteDeclineRecord",
     "coded",
     "column_decline",
+    "column_decline_code",
     "decline_payload",
+    "node_rejection",
     "table_decline",
 ]
