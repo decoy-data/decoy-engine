@@ -52,6 +52,9 @@ def fixtures(tmp_path: Path) -> dict[str, Fixture]:
             pa.int64(),
             parent=True,
         ),
+        "provider": Fixture(
+            {"type": "provider", "provider": "person_first_name"}, pa.string(), pinned_refused=True
+        ),
         "constant": Fixture({"type": "constant", "value": 7}, pa.int64()),
         "distribution": Fixture(
             {"type": "distribution", "family": "uniform", "low": 0, "high": 1}, pa.float64()
