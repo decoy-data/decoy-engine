@@ -35,6 +35,7 @@ from decoy_engine.generation.pool._value_pool import pool_pick
 from decoy_engine.generators.derivation import TABLE_KEY, GenDeriveContext, pool_seeds
 from decoy_engine.internal.faker_locale import effective_locale
 from decoy_engine.providers_v2 import ProviderError, get_default_registry
+from decoy_engine.providers_v2._faker_adapter import custom_provider_names
 
 if TYPE_CHECKING:
     from contextlib import ExitStack
@@ -88,6 +89,10 @@ def stream_decline(col: dict[str, Any]) -> str | None:
     """The reason a provider column keeps the whole-table route, or None when it streams."""
     if col.get("field") is not None:
         return "provider_composite_group"
+    if str(col.get("provider")) in custom_provider_names():
+        # A callback can return any type. The whole-table draw converts the picks through one
+        # pandas Series, whose inference depends on the whole column, so a batch cannot match it.
+        return "provider_custom_callback"
     try:
         path = draw_path(get_default_registry().get_capabilities(str(col.get("provider"))))
     except ProviderError:

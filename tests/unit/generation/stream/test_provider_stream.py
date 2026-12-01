@@ -226,3 +226,30 @@ def test_a_provider_failure_on_the_streamed_route_has_the_fixed_text(
     assert err.code == reasons.runtime.GENERATION_PROVIDER_FAILED
     assert SENTINEL not in str(err)
     assert err.__cause__ is None and err.__context__ is None
+
+
+# A custom callback can return a datetime or None; both routes must convert the picks alike.
+
+
+def test_a_custom_callback_provider_keeps_the_resident_route_and_bytes() -> None:
+    from datetime import datetime
+
+    from decoy_engine.providers_v2 import register_faker_provider_v2
+    from decoy_engine.providers_v2._faker_adapter import _unregister_faker_provider_v2
+
+    register_faker_provider_v2(
+        "person_dob", lambda f: datetime(2000, 1, 1) if f.random.getrandbits(1) else None
+    )
+    try:
+        config, kwargs = _plan_parts([_col("person_dob")], rows=30)
+        resident = _generate_tables_from_config(config, **kwargs)["t"]
+        assert "NaT" in resident.column("x").to_pylist()
+        assert classify_plan(config).columns[0].reason == "provider_custom_callback"
+        for batch in (1, 7, 30):
+            result = _streamed(config, kwargs, batch)
+            assert result.reason == "legacy:t.x:provider_custom_callback"
+            got = result.tables
+            assert got is not None
+            assert ipc_bytes(got["t"]) == ipc_bytes(resident), batch
+    finally:
+        _unregister_faker_provider_v2("person_dob")
