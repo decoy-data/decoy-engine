@@ -379,7 +379,8 @@ def test_faker_non_poolable_provider_hand_built_node_is_unbound(tmp_path: Path) 
     binding = execution_binding_for_slice_node(
         node, table="t", inputs=inputs, requirements=requirements
     )
-    assert binding is RouteDeclineCode.SLICE_STRATEGY_NOT_BOUND
+    # The shared predicate's miss is a faker-provider decline, not a generic unbound node.
+    assert binding is RouteDeclineCode.FAKER_PROVIDER_NOT_NATIVE
 
 
 def test_faker_provider_outside_c1_allowlist_is_unbound(tmp_path: Path) -> None:
