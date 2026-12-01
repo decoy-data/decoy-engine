@@ -44,6 +44,7 @@ if TYPE_CHECKING:
     from faker import Faker
 
     from decoy_engine.generation.kinds import LookupList
+    from decoy_engine.generation.statistical import StatisticalSpec
 
 # Every generator kind `GenerateColumnConfig.type` allows, with its admission and the reason.
 # `tests/unit/generation/test_fr0_admission.py` fails if a kind is added to the config Literal
@@ -68,7 +69,11 @@ ADMISSION_MATRIX: dict[str, tuple[bool, str]] = {
         "composite group stay on the whole-table route",
     ),
     "formula": (False, "whole-column pandas coercion"),
-    "statistical": (False, "whole-column fit/condition_on, pinned-snapshot sampler"),
+    "statistical": (
+        True,
+        "fixed-width, unconditioned, unmasked column of a pinned snapshot with a cell_format; "
+        "seeded per absolute row, so a batch equals the same rows of one draw",
+    ),
     "derived": (False, "reads sibling columns row by row; no sibling-input seam yet"),
     "derived_aggregate": (False, "whole-column reduction"),
     "grouped_series": (False, "group sort then restore; needs a bounded sort or two-pass design"),
@@ -195,16 +200,29 @@ def lookup_arrow_type(lookup: LookupList) -> pa.DataType | None:
     return found if scalar else None
 
 
+def _statistical_arrow_type(spec: StatisticalSpec) -> pa.DataType | None:
+    """The fixed-width type a stream can declare from the spec alone, or None."""
+    from decoy_engine.generation.statistical import cell_format_arrow_type
+
+    found = cell_format_arrow_type(spec)
+    return found if found in _STATISTICAL_TYPES else None
+
+
+_STATISTICAL_TYPES = (pa.int64(), pa.float64(), pa.date32(), pa.timestamp("us"))
+
+
 def classify_plan(
     config: dict[str, Any],
     *,
     provider_snapshot: Mapping[str, Callable[[Faker], Any]] | None = None,
     lookup_lists: Mapping[tuple[str, str], LookupList] | None = None,
+    statistical_specs: Mapping[tuple[str, str], StatisticalSpec] | None = None,
 ) -> PlanAdmission:
     """Classify every generate column of the plan's configuration.
 
     `lookup_lists` are the pinned lists of the run. They give a `lookup` column the type of its
     values; without one, a CSV file or a code set is text and a Parquet file is declined.
+    `statistical_specs` are the compiled specs; without them a `statistical` column is declined.
     """
     from decoy_engine.generation._reproducibility import reproducibility_exclusions
 
@@ -243,6 +261,22 @@ def classify_plan(
             arrow_type,
         )
 
+    def root_is_statistical(col: dict[str, Any]) -> bool:
+        """Follow a chain of references to the column that supplies the values."""
+        for _ in range(len(tables) + 1):
+            if col.get("type") != "reference":
+                return col.get("type") == "statistical"
+            parent = tables.get(str(col.get("reference_table")))
+            col = next(
+                (
+                    c
+                    for c in (parent or {}).get("generate_columns", [])
+                    if c["name"] == col.get("reference_column")
+                ),
+                {},
+            )
+        return False
+
     def classify_reference(table: str, col: dict[str, Any]) -> ColumnAdmission:
         if any(per_parent_bounds(col)):
             return decline(table, col, "reference_cardinality_repair")
@@ -266,6 +300,10 @@ def classify_plan(
         parent_adm = classify(parent_name, parent_col)
         if not parent_adm.eligible or parent_adm.arrow_type is None:
             return decline(table, col, "reference_parent_ineligible")
+        # Legacy types an all-null copy of a statistical parent as Arrow null, the stream as the
+        # parent's type, so the two would write different schemas.
+        if float(col.get("null_probability") or 0.0) >= 1.0 and root_is_statistical(parent_col):
+            return decline(table, col, "reference_all_null")
         return admit(table, col, parent_adm.arrow_type)
 
     def classify_windowed_date(table: str, col: dict[str, Any]) -> ColumnAdmission:
@@ -308,6 +346,23 @@ def classify_plan(
             return decline(table, col, issue or "lookup_value_type")
         return admit(table, col, arrow_type)
 
+    def classify_statistical(table: str, col: dict[str, Any]) -> ColumnAdmission:
+        if statistical_specs is None:
+            return decline(table, col, "statistical_spec_unknown")
+        spec = statistical_specs.get((table, col["name"]))
+        if spec is None or not spec.snapshot_digest:
+            return decline(table, col, "statistical_spec_unpinned")
+        if spec.cell_format is None:
+            return decline(table, col, "statistical_type_inferred")
+        arrow_type = _statistical_arrow_type(spec)
+        if spec.kind not in ("numeric", "datetime") or arrow_type is None:
+            return decline(table, col, "statistical_not_fixed_width")
+        if spec.condition_on is not None:
+            return decline(table, col, "statistical_conditioned")
+        if float(col.get("null_probability") or 0.0) != 0.0:
+            return decline(table, col, "statistical_null_mask")
+        return admit(table, col, arrow_type)
+
     def classify(table: str, col: dict[str, Any]) -> ColumnAdmission:
         key = (table, col["name"])
         if key in memo:
@@ -339,6 +394,8 @@ def classify_plan(
             result = admit(table, col, parametric_arrow_type(col))
         elif kind == "windowed_date":
             result = classify_windowed_date(table, col)
+        elif kind == "statistical":
+            result = classify_statistical(table, col)
         elif kind == "lookup":
             result = classify_lookup(table, col)
         elif kind == "provider":

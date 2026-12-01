@@ -63,12 +63,14 @@ class _Plan:
     stage_peak: int
     sink_peak: int
     layouts: int = 0
+    # The table-end fidelity sample of the largest table; it lives beside the buffers in either mode.
+    fidelity: int = 0
 
     def streaming_peak(self) -> int:
-        return self.layouts + self.key_pools + self.stage_peak + self.sink_peak
+        return self.layouts + self.key_pools + self.stage_peak + self.sink_peak + self.fidelity
 
     def resident_peak(self) -> int:
-        return self.layouts + self.key_pools + self.accumulators + self.stage_peak
+        return self.layouts + self.key_pools + self.accumulators + self.stage_peak + self.fidelity
 
 
 def _preflight(
@@ -79,7 +81,7 @@ def _preflight(
     layouts: int = 0,
 ) -> _Plan:
     referenced = key_column_set(tables).reference_keys
-    key_total = accumulators = stage_peak = sink_peak = 0
+    key_total = accumulators = stage_peak = sink_peak = fidelity = 0
     for t in tables:
         rows = int(t.get("row_count") or 0)
         payloads = _payloads(t, bounds)
@@ -94,4 +96,9 @@ def _preflight(
         )
         stage_peak = max(stage_peak, batch_buffer_bytes(payloads, batch) + pools)
         sink_peak = max(sink_peak, sink_buffer_bytes(payloads, batch))
-    return _Plan(key_total, accumulators, stage_peak, sink_peak, layouts)
+    if any(c.get("type") == "statistical" for t in tables for c in t["generate_columns"]):
+        # Lazy: the gate pulls in pandas and the quality package.
+        from decoy_engine.generation._fidelity_gate import fidelity_peak_bytes
+
+        fidelity = fidelity_peak_bytes(tables)
+    return _Plan(key_total, accumulators, stage_peak, sink_peak, layouts, fidelity)

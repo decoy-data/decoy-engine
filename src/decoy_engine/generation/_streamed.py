@@ -288,7 +288,10 @@ def _run_admitted(
     resolved_batch = batch_rows or DEFAULT_BATCH_ROWS
     inputs = ColumnInputs.from_legacy_kwargs(legacy_kwargs or {})
     admission = classify_plan(
-        config, provider_snapshot=provider_snapshot, lookup_lists=inputs.lookup_lists
+        config,
+        provider_snapshot=provider_snapshot,
+        lookup_lists=inputs.lookup_lists,
+        statistical_specs=inputs.statistical_specs,
     )
     if not ledger.bounded and not (admission.eligible and is_bounded_sink(sink)):
         _refuse_if_over_memory(config, admission)
@@ -385,11 +388,32 @@ def _run_admitted(
             width = bounds.get((name, c["name"]))
             if enforce_widths and c.get("type") == "faker" and width is not None:
                 widths[c["name"]] = width
+        scored = [c["name"] for c in t["generate_columns"] if c.get("type") == "statistical"]
+        sample = None
+        if scored:
+            # Lazy: the gate pulls in pandas and the quality package, which most plans never need.
+            from decoy_engine.generation import _fidelity_gate
+            from decoy_engine.generation.statistical._stream import FidelitySample
+
+            sample = FidelitySample(scored, _fidelity_gate.FIDELITY_SAMPLE_ROWS)
         consume(
             name,
             schema,
-            table_batches(t, schema, lay.sizes(), streams, widths, collectors, generated),
+            table_batches(t, schema, lay.sizes(), streams, widths, collectors, generated, sample),
         )
+        if sample is not None:
+            from decoy_engine.generation._statistical_column import warn_on_table_fidelity
+
+            warn_on_table_fidelity(
+                config,
+                t["generate_columns"],
+                sample.data,
+                table_name=name,
+                statistical_specs=dict(inputs.statistical_specs),
+                snapshot_index_for_column=dict(inputs.snapshot_index_for_column),
+                snapshot_artifacts=list(inputs.snapshot_artifacts),
+                on_warning=on_warning,
+            )
 
     _pg = get_active_channel()
 
