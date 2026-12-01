@@ -45,6 +45,7 @@ if str(HERE) not in sys.path:  # loaded by file path in tests: the sibling modul
     sys.path.insert(0, str(HERE))
 
 from _engine_access import _faker_pool  # noqa: E402
+from harness_locales import DEFAULT_LOCALES  # noqa: E402
 from worker_env import worker_env  # noqa: E402
 
 DEFAULT_WORKER = HERE / "pool_determinism_worker.py"
@@ -99,10 +100,6 @@ TIER_2: tuple[str, ...] = (
 )
 
 DEFAULT_TYPES: tuple[str, ...] = tuple(sorted(set(POSITIVE_CONTROL) | set(TIER_1) | set(TIER_2)))
-
-# The locale set Decoy customers actually use (plan's own framing) -- a
-# real, extensible starting set, not every Faker locale.
-DEFAULT_LOCALES: tuple[str, ...] = ("en_US", "en_GB", "fr_FR", "de_DE", "es_ES")
 
 _ENGINE_COMMIT_CACHE: str | None = None
 

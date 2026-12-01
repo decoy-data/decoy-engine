@@ -2,7 +2,8 @@
 
 `output_lock.json` holds, for every Faker locale, the keyword-argument names, a per-seed digest and
 a sequential-draw digest of every reflected provider (the `faker_type` surface), and a batch digest
-of every adapter provider (the masking `faker` strategy surface). It holds digests and exception
+of every adapter provider (the masking `faker` strategy surface), and a digest of what a
+`type: provider` generate column draws (the `route` surface, see `route_cells.py`). It holds digests and exception
 class names only: never a generated value, never exception text.
 
     python scripts/faker-determinism/output_lock.py --write     # the reviewed baseline operation
@@ -57,10 +58,11 @@ from argument_grid import (  # noqa: E402,F401
 )
 from argument_rows import KINDS, argumented_cells, diff_grid  # noqa: E402
 from digest_codec import CODEC_VERSION, _pool_digest  # noqa: E402
+from route_cells import route_cells  # noqa: E402
 from worker_env import worker_env  # noqa: E402
 
 LOCK_PATH = HERE / "output_lock.json"
-LOCK_VERSION = 2
+LOCK_VERSION = 3
 SAMPLES = 8
 CLOCK_A = "2026-10-16T12:00:00Z"  # the F0 parity oracle instant (tests/parity/_f0_fixtures.py)
 CLOCK_B = "2030-01-16T12:00:00Z"  # same day and time as A, across month, year and decade
@@ -80,6 +82,7 @@ SURFACE_FIELDS = {
     "adapter": ("batch",),
     "raw": ("draws",),
     "argumented": ("draws",),
+    "route": ("draws",),
 }
 
 
@@ -220,6 +223,7 @@ def run_worker_in_process(
             "argumented": argumented_cells(
                 locale, access, faker, digest=_digest, cls=_cls, norm=_norm
             ),
+            "route": route_cells(locale, access, _digest),
         }
     return out
 
@@ -375,7 +379,7 @@ def check_lock_shape(doc: object) -> list[str]:
         return problems
     for loc, entry in locales.items():
         base = f"locales.{loc}"
-        keys = {"resolved", "reflected", "adapter", "raw", "argumented"}
+        keys = {"resolved", "reflected", "adapter", "raw", "argumented", "route"}
         if not need(isinstance(entry, dict) and set(entry) == keys, base):
             continue
         need(type(entry["resolved"]) is str, f"{base}.resolved")
@@ -384,6 +388,7 @@ def check_lock_shape(doc: object) -> list[str]:
             ("adapter", ("batch", "calendar")),
             ("raw", ("draws", "calendar")),
             ("argumented", ("draws", "calendar")),
+            ("route", ("draws", "calendar")),
         ):
             cells = entry[surface]
             if not need(isinstance(cells, dict), f"{base}.{surface}"):

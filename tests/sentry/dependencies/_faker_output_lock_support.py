@@ -108,7 +108,7 @@ def _minimal_lock() -> dict[str, Any]:
         "arguments": {"args": [], "kwargs": {"min": 7, "max": 7}},
     }
     return {
-        "lock_version": 2,
+        "lock_version": 3,
         "faker_version": "40.23.0",
         "codec_version": 1,
         "samples": 8,
@@ -133,6 +133,7 @@ def _minimal_lock() -> dict[str, Any]:
                 "argumented": {
                     "reflected.random_int.min_max_equal": {"draws": digest, "calendar": False}
                 },
+                "route": {"person_first_name": {"draws": digest, "calendar": False}},
             }
         },
     }

@@ -14,7 +14,14 @@ from types import SimpleNamespace
 
 from decoy_engine.generation import _faker_pool
 from decoy_engine.generation._dob_anchor import anchored_date_of_birth
+from decoy_engine.generation.composite import COMPOSITE_BACKEND, COMPOSITES
+from decoy_engine.generation.kinds._provider import (
+    draw_path,
+    provider_generate,
+    provider_table_values,
+)
 from decoy_engine.generators._formula import _FormulaMixin
+from decoy_engine.generators.derivation import TABLE_KEY, GenDeriveContext
 from decoy_engine.internal.faker_setup import get_faker_providers, make_faker, reflected_kwargs
 from decoy_engine.providers_v2 import _faker_adapter, get_default_registry
 from decoy_engine.transforms.text_mask import _mask_faker as mask_faker_span
@@ -35,14 +42,21 @@ def formula_scope(fake):
 
 
 __all__ = [
+    "COMPOSITES",
+    "COMPOSITE_BACKEND",
+    "TABLE_KEY",
+    "GenDeriveContext",
     "_faker_pool",
     "anchored_date_of_birth",
     "default_registry",
     "dob_method",
+    "draw_path",
     "faker_method_map",
     "formula_scope",
     "get_faker_providers",
     "make_faker",
     "mask_faker_span",
+    "provider_generate",
+    "provider_table_values",
     "reflected_kwargs",
 ]
