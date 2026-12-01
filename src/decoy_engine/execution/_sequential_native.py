@@ -97,7 +97,6 @@ from decoy_engine.execution._sequential_native_text_mask import (
 )
 from decoy_engine.execution._strategies import strategy_catalog
 from decoy_engine.execution._strategies._faker_positional import resolve_selection_namespace
-from decoy_engine.execution.native._bucket_perturb_ext import native_range_exceeded
 from decoy_engine.execution.native._chunk_masking import pool_values_are_strings
 from decoy_engine.execution.native._crypto_ext import (
     CryptoExtensionUnavailableError,
@@ -117,7 +116,7 @@ if TYPE_CHECKING:
     from decoy_engine.generation.pool._events import QualityWarning
     from decoy_engine.plan._types import ColumnSeed, Plan
     from decoy_engine.relationships._graph import RelationshipGraph
-    from decoy_engine.transforms.date_preserve import PreserveSet
+    from decoy_engine.transforms.date_preserve import DateDomain
 
 PATH_INHERITED = "fk_inherited"
 INHERITED = "inherited"
@@ -375,37 +374,30 @@ class SeqNativeRun:
         *,
         namespace: str,
         mask_key: bytes,
-        bucket: str,
-        date_format: str | None,
-        preserve: PreserveSet | None,
+        domain: DateDomain,
     ) -> list[Any] | None:
         """The perturbed dates for `df[column]`, positionally, or None when Python runs.
 
-        Order matters: the sentinel mask comes from the original column first, the range check
-        sees only the rows the kernel will see, and the preserved count is recorded once, only
-        by the native path, so a declined column's count is left to the Python handler."""
+        Order matters: the domain partitions the original column first (sentinel rows, then the
+        range check on the rest, so a date the strategy cannot compute refuses here exactly as
+        it does on the Python path), and the preserved count is recorded once, only by the
+        native path, so a declined column's count is left to the Python handler."""
         try:
             gate = self.admitted(ctx, column, BUCKET_PERTURB, len(df))
             if gate is None:
                 return None
             decision, bound = gate
-            if date_format is None:  # pragma: no cover - admission requires an explicit format
-                raise AssertionError("bucket_perturb admitted without a date_format.")
-            preserved = preserve.mask(df[column]) if preserve is not None else None
             array = self._pinned_array(df[column], decision)
-            rest = array if preserved is None else array.filter(pa.array(~preserved))
-            if native_range_exceeded(rest, bucket, date_format):
-                # Python's date arithmetic covers the whole calendar; native does not. Declining
-                # keeps this route a superset of what the Python path accepts.
-                decision.backend, decision.reason = PYTHON_SCALAR, REASON_BUCKET_OUT_OF_RANGE
-                return None
-            call = BucketCall(namespace, mask_key, bucket, date_format, preserved, [])
+            partition = domain.partition(
+                df[column], table=ctx.current_table, column=column, arrow=array
+            )
+            call = BucketCall(namespace, mask_key, partition, [])
             result = _OPS[BUCKET_PERTURB].apply(bound, array, call)
             # Unparseable cells ride the row-error channel, as the Python handler records them.
             ctx.row_errors.extend(bucket_row_errors(column, result.errors))
             decision.native_calls += sum(call.derive_calls)
-            if preserved is not None:
-                count = int(preserved.sum())
+            if domain.sentinels:
+                count = partition.sentinel_count
                 decision.counts_preserved = True
                 decision.preserved_rows += count
                 ctx.record_date_preserved(column, count)
@@ -519,10 +511,7 @@ class SeqNativeRun:
         *,
         namespace: str,
         mask_key: bytes,
-        min_days: int,
-        max_days: int,
-        date_format: str | None,
-        preserve: PreserveSet | None,
+        domain: DateDomain,
     ) -> list[Any] | None:
         """The shifted dates for `df[column]`, positionally, or None when Python runs.
 
@@ -534,27 +523,23 @@ class SeqNativeRun:
             if gate is None:
                 return None
             decision, bound = gate
-            if date_format is None:  # pragma: no cover - admission requires an explicit format
-                raise AssertionError("date_shift admitted without a date_format.")
-            preserved = preserve.mask(df[column]) if preserve is not None else None
             array = self._pinned_array(df[column], decision)
+            partition = domain.partition(
+                df[column], table=ctx.current_table, column=column, arrow=array
+            )
             derive_calls: list[int] = []
             out, positions = native_date_shift(
-                array,
-                min_days=min_days,
-                max_days=max_days,
-                date_format=date_format,
+                partition=partition,
                 mask_key=mask_key,
                 namespace=namespace,
                 index_kernel=bound.kernel,
                 native_threads=bound.native_threads,
                 derive_calls=derive_calls,
-                preserved=preserved,
             )
             decision.native_calls += sum(derive_calls)
             ctx.row_errors.extend(date_shift_row_errors(column, positions))
-            if preserved is not None:
-                count = int(preserved.sum())
+            if domain.sentinels:
+                count = partition.sentinel_count
                 decision.counts_preserved = True
                 decision.preserved_rows += count
                 if count:  # the Python handler records a count only when a sentinel matched

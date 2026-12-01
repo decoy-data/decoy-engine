@@ -126,6 +126,7 @@ class _Ctx:
         self.job_seed = _SEED
         self.mask_key = THROWAWAY_KEY_PROVIDER.mask_key()
         self.row_offset = 0
+        self.current_table = "t"
 
     def native_date_shape(self, column: str) -> None:
         return None

@@ -26,6 +26,7 @@ from decoy_engine._pandas_meta._source_meta import (
     SourceMeta,
     decode_pandas_blob,
     parse_source_meta,
+    present_fields_meta,
     source_meta_from,
 )
 
@@ -40,6 +41,7 @@ __all__ = [
     "pairs_for",
     "pandas_nullable_columns",
     "parse_source_meta",
+    "present_fields_meta",
     "source_meta_from",
     "stored_index_fields",
 ]

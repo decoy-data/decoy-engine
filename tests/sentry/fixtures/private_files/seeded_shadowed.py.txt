@@ -1,0 +1,23 @@
+# Seeded corpus for name resolution: the helper and the option constant must resolve to the
+# configured ones, with no other binding of the name in the module.
+import duckdb
+import pyarrow.parquet as pq
+
+from pf.scratch import open_private, precreate_private
+
+_PRIVATE_COPY = "FORMAT PARQUET, USE_TMP_FILE true"
+
+
+def open_private(path):
+    return open(path, "wb")
+
+
+def shadowed_helper(table, path):
+    h = open_private(path)
+    pq.write_table(table, h)
+
+
+def local_copy_options(path):
+    conn = duckdb.connect()
+    target = precreate_private(path)
+    conn.execute(f"COPY (SELECT 1) TO ? ({_PRIVATE_COPY})", [target])

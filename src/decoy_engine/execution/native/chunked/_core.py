@@ -47,7 +47,7 @@ def mask_chunked(
     sources: SourceFacts,
 ) -> Iterator[pa.Table]:
     """`run_mask_chunked` without the post-scan route guard, plus the job's `sources`: the facts of
-    the tables beside `table`, which the public entry (a single table) sets to `NO_SOURCES`."""
+    the tables beside `table`. The public entry passes the caller's `sources`, or `NO_SOURCES`."""
     # Looked up at call time, so a patched subset check holds.
     from decoy_engine.config._subset_run import refuse_unapplied_subset
 
