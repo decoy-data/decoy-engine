@@ -1664,7 +1664,7 @@ module = "decoy_engine/fileaccess/_scratch.py"
 function = "_unlink"
 sink = "os.unlink"
 ordinal = 0
-rule = "a validated component under a held arena descriptor; never the marker"
+rule = "a validated component under a held arena descriptor, or the arena's own root marker under its held root descriptor once the arena is cleared and renamed to its reclaim name"
 owner = "cam"
 reason = "`StageDir.remove`, and removal of a file the arena just made that failed its mode check"
 
@@ -1673,9 +1673,9 @@ module = "decoy_engine/fileaccess/_scratch.py"
 function = "_rmdir"
 sink = "os.rmdir"
 ordinal = 0
-rule = "a validated component under a held arena descriptor, or the arena's own root name under its held base descriptor"
+rule = "a validated component under a held arena descriptor, the arena's own root name under its held base descriptor, or an arena-named directory under the held scope descriptor that `_judge_arena` found empty while still holding its exclusive lock"
 owner = "cam"
-reason = "`StageDir.remove` of a directory, removal of a child that failed its mode check, and the root at reclaim"
+reason = "`StageDir.remove` of a directory, removal of a child that failed its mode check, the root at reclaim, and F26 E3a-2's empty-only fallback, which removes an empty arena by one plain rmdir, never a walk"
 
 [[entry]]
 module = "decoy_engine/fileaccess/_local.py"

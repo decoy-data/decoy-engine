@@ -25,6 +25,7 @@ from decoy_engine.execution._mem_estimate import K_CALIBRATION_ERROR_BAND as BAN
 from decoy_engine.execution.pipeline import _resident_fit as rf
 from decoy_engine.execution.pipeline import lower_bound_bytes, resident_spec
 from decoy_engine.profile._readers import LazySource
+from tests._routing_overrides import override_routing
 from tests.unit.execution import _auto_chunk_support as support
 from tests.unit.execution import _multi_table_support as mt
 
@@ -440,7 +441,8 @@ def test_at_c11_a_job_with_a_foreign_key_is_not_priced(
     cfg, data, _lazy = sub.job(tmp_path)
     cfg.pop("subset", None)
     _ceiling(monkeypatch, 1)
-    run_pipeline(cfg, sources=data, **support.run_kwargs(fidelity_report=True))
+    with override_routing(byte_estimate=False):
+        run_pipeline(cfg, sources=data, **support.run_kwargs(fidelity_report=True))
     assert calls == []
     assert _DECISIONS, "the FK job never reached the full-frame route"
     assert all(d.resident_fit is None for d in _DECISIONS)

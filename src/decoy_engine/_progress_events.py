@@ -66,12 +66,14 @@ def _sanitize_names(event: Any, optional: tuple[str, ...]) -> None:
 
 def _safe_error_names() -> frozenset[str]:
     from decoy_engine import errors
+    from decoy_engine._arrow_types import pyarrow_error_classes
     from decoy_engine.reason_adapter import registered_family_names
 
     names = {
         n for n, v in vars(builtins).items() if isinstance(v, type) and issubclass(v, BaseException)
     }
     names |= registered_family_names()
+    names |= {c.__name__ for c in pyarrow_error_classes()}
     names |= {
         n for n, v in vars(errors).items() if isinstance(v, type) and issubclass(v, BaseException)
     }
@@ -82,7 +84,7 @@ _SAFE_NAMES: frozenset[str] | None = None
 
 
 def safe_error_class(name: str | None) -> str | None:
-    """An exception class name safe to emit: an engine or builtin class, else ``"Exception"``.
+    """An exception class name safe to emit: an engine, builtin or pyarrow class, else ``"Exception"``.
 
     A class name is chosen by whoever defined the exception; a user callback's exception can
     carry data in its name. Only classes the engine itself defines (or Python's builtins) are

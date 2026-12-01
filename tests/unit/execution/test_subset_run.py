@@ -27,6 +27,7 @@ from decoy_engine.subset import (
     subset_inputs_from_config,
     subset_request_from_config,
 )
+from tests._routing_overrides import override_routing
 from tests.unit.execution import _subset_run_support as sup
 from tests.unit.execution._auto_chunk_support import NEEDS_COMPANION, remove_companion
 
@@ -319,13 +320,14 @@ def test_at15_typed_integer_keys_and_a_null_survive_staging(tmp_path: Path) -> N
         assert lazy_out.outputs[name].equals(resident.outputs[name]), name
 
 
+@override_routing(byte_estimate=False)
 def test_at16_a_small_subset_of_a_large_source_takes_the_in_memory_route(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     cfg, data, lazy = sup.job(tmp_path)
     # The row-count rule decides here (the byte estimate sends any lazy FK job out of core).
     # Items hold 180 rows and the subset keeps fewer: only the full count passes the threshold.
-    routing = {"out_of_core_threshold_rows": 50, "use_byte_estimate_routing": False}
+    routing = {"out_of_core_threshold_rows": 50}
     kept = sup.kept(cfg, data)
     assert len(kept["items"]) < 50 < data["items"].num_rows
     with _decisions(monkeypatch) as seen:

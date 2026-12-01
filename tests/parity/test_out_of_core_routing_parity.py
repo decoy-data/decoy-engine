@@ -12,7 +12,7 @@ TB-5: byte-estimate routing is the DEFAULT now, so these tests drive it
 directly -- a tight `out_of_core_budget_bytes` (standing in for a cgroup-limited
 container) makes the byte estimate exceed budget so a tiny fixture routes the
 same bounded path a multi-million-row job would, without materializing the data.
-`use_probe_routing=False` keeps the assertions off the probe subprocess (the
+The probe override (`probe=False`) keeps the assertions off the probe subprocess (the
 probe is covered in `test_probe.py`); the byte-estimate bounded dispatch and
 its full-frame parity are what this file pins.
 """
@@ -29,6 +29,7 @@ import pytest
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._pipeline import run_pipeline
 from tests._declared_schema import declare_rest
+from tests._routing_overrides import override_routing
 
 _N = 40
 
@@ -134,6 +135,7 @@ _TIGHT_BUDGET = 64 * 1024 * 1024  # resolve_budget's floor; below the ~200 MB in
 
 
 @pytest.mark.parametrize("orphans", [False, True])
+@override_routing(probe=False)
 def test_auto_route_out_of_core_matches_full_frame_oracle(tmp_path: Path, orphans: bool) -> None:
     config = _supported_fk_config(tmp_path, orphans=orphans)
     sources = _sources(config)
@@ -147,7 +149,6 @@ def test_auto_route_out_of_core_matches_full_frame_oracle(tmp_path: Path, orphan
         sources,
         engine_version="0.1.0",
         out_of_core_budget_bytes=_TIGHT_BUDGET,
-        use_probe_routing=False,
     )
 
     # The job was really dispatched to out-of-core (not just admitted), keyed
@@ -170,6 +171,7 @@ def test_forced_out_of_core_matches_full_frame_oracle(tmp_path: Path) -> None:
     assert _pydict(forced.outputs) == _pydict(oracle.outputs)
 
 
+@override_routing(probe=False)
 def test_ineligible_byte_over_budget_fk_job_rejected_before_read_not_executed(
     tmp_path: Path,
 ) -> None:
@@ -195,7 +197,6 @@ def test_ineligible_byte_over_budget_fk_job_rejected_before_read_not_executed(
             engine_version="0.1.0",
             fidelity_report=True,
             out_of_core_budget_bytes=_TIGHT_BUDGET,
-            use_probe_routing=False,
         )
     assert exc.value.code == "fk_full_frame_oom_risk_rejected"
 

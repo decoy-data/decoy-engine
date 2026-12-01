@@ -43,6 +43,7 @@ from decoy_engine.unmask import unmask_pipeline
 from decoy_engine.vault import VaultWriter, load_vault, vault_writer_for_config
 from tests._declared_schema import declare_rest
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
+from tests._routing_overrides import override_routing
 from tests.parity import _strict_compare as sc
 from tests.unit.vault._support import prepared, vault_writer
 
@@ -693,7 +694,8 @@ def test_a_too_big_vault_job_rejects_and_a_fitting_one_runs_out_of_core(
 
 def test_the_rollback_flag_runs_an_admitted_job_full_frame(tmp_path: Path) -> None:
     cfg, tables = standard(tmp_path)
-    result, writer = run(cfg, tables, use_byte_estimate_routing=False)
+    with override_routing(byte_estimate=False):
+        result, writer = run(cfg, tables)
     assert mode(result)[0] == "full_frame"
     ooc, ooc_writer = run(cfg, tables)
     assert_same_vault(writer, ooc_writer, tmp_path)

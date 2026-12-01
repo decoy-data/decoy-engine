@@ -192,7 +192,6 @@ def _run_admitted(
 
     publish = ctx.publish
     mode, mode_reason = _output_sink.decide_output_mode(
-        stream_chunked_output=publish.stream,
         sink=publish.sink,
         dispatcher_enabled=ctx.chunked_dispatcher_enabled,
         config=ctx.config,

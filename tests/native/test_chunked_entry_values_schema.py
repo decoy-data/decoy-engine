@@ -22,6 +22,7 @@ from decoy_engine.execution.native._chunked_schema_rule import _safe_cast
 from decoy_engine.execution.native._dispatch import NativeRouteEvidence
 from decoy_engine.plan._errors import PlanCompileError
 from tests._declared_schema import declare_rest, declared_schema
+from tests._routing_overrides import override_routing
 from tests.native._b8_support import run_mask_chunked_below_gate
 from tests.native._chunked_entry_support import (
     COMPANION_PRESENT,
@@ -95,6 +96,7 @@ def _entry(
     return out
 
 
+@override_routing(byte_estimate=False, probe=False)
 def _full_frame(config: dict[str, Any], source: pa.Table, tmp_path: Path) -> pa.Table:
     path = str(tmp_path / "source.parquet")
     pq.write_table(source, path)
@@ -109,8 +111,6 @@ def _full_frame(config: dict[str, Any], source: pa.Table, tmp_path: Path) -> pa.
         execution_mode="full_frame",
         auto_chunk=False,
         key_provider=key_provider(),
-        use_byte_estimate_routing=False,
-        use_probe_routing=False,
     )
     return result.outputs[TABLE]
 

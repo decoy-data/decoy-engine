@@ -14,7 +14,7 @@ SRC = Path(__file__).resolve().parents[3] / "src"
 PINNED = {
     ("decoy_engine/fileaccess/_output.py", "_mark_publication_stage"),
     ("decoy_engine/fileaccess/_output.py", "_discard"),
-    ("decoy_engine/fileaccess/_scratch.py", "_reclaim"),
+    ("decoy_engine/fileaccess/_scratch.py", "_apply_arena_reclaim"),
     ("decoy_engine/fileaccess/_scratch.py", "ScratchArena.fresh"),
     ("decoy_engine/fileaccess/_scratch.py", "_remove_tree_at"),
 }

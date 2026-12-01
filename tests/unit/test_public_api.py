@@ -23,323 +23,65 @@ from decoy_engine import (
 
 
 def test_all_lists_every_public_name():
-    expected = {
-        # engine-v2 S8 composite generators + S13-rebaseline additions
-        "CompositeAdapter",
-        "CompositeCustom",
-        "CompositeError",
-        "CompositeGenerator",
-        "CompositePerson",
-        "CompositeProvider",
-        "atomic_swap_db_providers",
-        # Transforms are engine-owned: callers that use the plan-level APIs (which
-        # take prepared inputs) apply a table's transforms through this helper.
-        "apply_table_transforms",
-        "arrow_to_frame",
-        "arrow_to_frame_pair",
-        "arrow_to_series",
-        "widened_columns",
-        "composite_address",
-        "composite_custom",
-        "composite_name_email",
-        "composite_person",
-        "composite_provider",
-        # CLI.1 (2026-06-01): V2 mask-job choke-point + adapter selector
-        # re-exported at top level (was submodule-only pre-CLI.1). Per
-        # Q-CLI1-1 Dennis verdict OVERSIGHT: both functions are documented
-        # in the __init__.py module docstring as part of the V2 public
-        # surface; submodule-only import was an unintentional gap.
-        "compile_plan",
-        "generate_tables",
-        "generated_table_to_pandas",
-        "run_pipeline",
-        # RUN-STREAM E1b: host CPU probe and the conservative CLI auto memory budget.
-        "detect_usable_cpus",
-        "resolve_conservative_ooc_budget_bytes",
-        # RUN-STREAM E3: the frozen route and resources view of a run's quality_metrics.
-        "route_summary",
-        # GEN-COND-CAP E1: fit-side warning for a joint whose cell cap dropped combinations.
-        "snapshot_joint_warnings",
-        # Audit H5 (2026-06-12): profile-free compile-check subset for
-        # config-only callers (decoy validate).
-        "run_config_only_checks",
-        # CLI vault-inspector seed helper (feat/cli-job-seed-export).
-        "job_seed_for_config",
-        # WS4 chunked mask execution (2026-06-12).
-        "run_mask_pipeline_chunked",
-        # Chunked dispatcher entry point (2026-10-01).
-        "run_mask_chunked",
-        # WS1 detokenization (2026-06-12): fpe inversion entry + report types.
-        "unmask_pipeline",
-        "UnmaskColumnReport",
-        "UnmaskResult",
-        # Token vault (deferred follow-up 1, 2026-06-12): reversible
-        # tokenization for one-way strategies.
-        "VaultError",
-        "VaultWriter",
-        "load_vault",
-        "vault_writer_for_config",
-        "select_execution_adapter",
-        # engine-v2 S1 (Pipeline config schema, the validation choke-point).
-        "PipelineConfig",
-        # VALUE-FREE-ERRORS A1: the value-free config parse route and its error vocabulary.
-        "parse_pipeline_config",
-        # OUTPUT-METADATA-LEAK E1: the one rule for output Parquet key/value metadata.
-        "output_schema",
-        "output_table",
-        "ConfigProblem",
-        "ConfigRuleError",
-        # S9: Masker + DataGenerator removed from the public surface. The
-        # platform mask + generate paths run through the v2 ExecutionAdapter +
-        # generation.synthesize directly; graph-mode keeps the run_graph /
-        # preview_graph / validate_graph_full / normalize_config exports.
-        "ExecutionContext",
-        "Logger",
-        "StructuredEvents",
-        "emit_step",
-        "emit_lineage",
-        "emit_fidelity",
-        "emit_quarantine",
-        "emit_throughput_sample",
-        "make_key_resolver",
-        "validate_config",
-        "CallbackSink",
-        "PhaseEvent",
-        "ProgressSink",
-        "RateSample",
-        "RouteEvent",
-        "StructuredEventsSink",
-        "TerminalEvent",
-        "WarningEvent",
-        # F29: versioned reasons and progress groups.
-        "CheckpointEvent",
-        "CheckpointInfo",
-        "PublicationInfo",
-        "ReasonContext",
-        "ReasonRecord",
-        "RetryEvent",
-        "RetryInfo",
-        "event_to_dict",
-        "reason_from_exception",
-        "reasons_from_report",
-        # S22-CL-V1GRAPHRUNNER (2026-05-30): removed validate_graph,
-        # validate_graph_full, normalize_config, run_graph, preview_graph,
-        # RunResult, PreviewResult. V1 graph public surface retired.
-        "ValidationMessage",
-        "ValidationResult",
-        "profile_columns",
-        "profile_document",
-        "distribution_snapshot_document",
-        "redact_profile_dict",
-        "is_value_sensitive",
-        "ColumnProfile",
-        "FieldStats",
-        "DetectorMatch",
-        "SentinelFlag",
-        "run_discovery_sql",
-        "DiscoveryResult",
-        "DiscoverySqlError",
-        # Reframe-C 2026-05-31: decoy_engine.forecast deleted; the 5
-        # recommend / ForecastReport / DisguiseRecommendation /
-        # FieldRecommendation / RiskFlag symbols are no longer exported.
-        "DecoyError",
-        "ConfigError",
-        "PipelineValidationError",
-        "ValidationError",
-        "ConnectorError",
-        "ConnectorAuthError",
-        "register_faker_provider",
-        "register_faker_list_provider",
-        "unregister_faker_provider",
-        "load_custom_providers",
-        # Sprint 2 honesty pack follow-up #11 (2026-07-04): public faker-
-        # provider accessor for capability introspection.
-        "list_generate_faker_providers",
-        # Connector SDK (Sprint G Week 1).
-        "SDK_VERSION",
-        "CAP_STREAMING",
-        "CAP_RESUMABLE",
-        "CAP_SIGNED_URL",
-        "CAP_MULTIPART",
-        "CAP_INTROSPECTION",
-        "CAP_DRY_RUN",
-        "ConnectorConfig",
-        "FileMeta",
-        "CheckResult",
-        "WriteResult",
-        "FileSource",
-        "FileSink",
-        "TransientError",
-        "PermanentError",
-        # engine-v2 S2 (Relationship Coordinator + Namespace).
-        "NamespaceBinding",
-        "NamespaceConfigError",
-        "NamespaceRegistry",
-        "OrphanPolicy",
-        "RelationshipEdge",
-        "RelationshipGraph",
-        "build_namespace_registry",
-        "build_relationship_graph",
-        "check_orphan_fk_policy_completeness",
-        "classify_table_kinds",
-        # engine-v2 S3 (Determinism Layer).
-        "SEED_PROTOCOL_VERSION",
-        "DeterminismError",
-        "Domain",
-        "IdentityDomain",
-        "derive",
-        "derive_index",
-        "derive_value",
-        # engine-v2 S4 (Provider Registry + Faker Adapter).
-        "AdapterError",
-        "BackendAdapter",
-        "CapabilityMatrix",
-        "ProviderError",
-        "ProviderRegistry",
-        "ProviderSpec",
-        "get_default_registry",
-        "register_faker_provider_v2",
-        # engine-v2 S5 (Pool Manager).
-        "CardinalityMode",
-        "GenerationError",
-        "PoolAdapter",
-        "PoolBuilder",
-        "PoolCapacityError",
-        "PoolSampler",
-        "QualityWarning",
-        "ValuePool",
-        "get_default_pool_cache",
-        # engine-v2 S6 (Custom Identifier Generators) were moved out of the
-        # top-level __all__ (F9); they live under decoy_engine.identifiers now
-        # while keeping their module bindings for backward compatibility.
-        # engine-v2 S9 (Execution Adapter, pandas).
-        "ExecutionAdapter",
-        "ExecutionError",
-        "ExecutionResult",
-        "PandasExecutionAdapter",
-        "StrategyError",
-        # Public strategy catalog: one row per scalar strategy handler.
-        "StrategyInfo",
-        "StrategyOption",
-        "strategy_catalog",
-        # Public read-only view of the shipped code set registry (GEN-CATALOG GC3-E).
-        "code_set_catalog",
-        # engine-v2 S10 (Validator: compile consolidator + post-validation).
-        "PlanCheckError",
-        "PlanValidationResult",
-        "validate_plan",
-        "PostValidationRunner",
-        "QualitySummary",
-        "DistinctCount",
-        "NullCount",
-        "FkValidityReport",
-        "CompositeCoherenceReport",
-        # Methodology hardening Tier 2/3 (2026-06-14): the pre-GA/GA release
-        # switch (release.py), exported so the platform reads it across the
-        # in-process boundary (ADR-0001) rather than keeping a separate copy.
-        "RELEASE_PHASE",
-        "ReleasePhase",
-        "is_pre_ga",
-        # DE-02 (2026-07-14): the KeyProvider keyed-mask secret boundary +
-        # its fail-closed error taxonomy.
-        "KeyProvider",
-        # F13 (2026-10-30): the secret-provider/v1 contract (additive).
-        "SecretCachePolicy",
-        "SecretDescriptor",
-        "SecretProvider",
-        "SecretProviderError",
-        "SecretProviderRegistry",
-        "SecretRef",
-        "register_secret_provider",
-        # Init wizard E3 (2026-11-08): keyed columns of a config, beside the secret requirement.
-        "KeyedColumn",
-        "keyed_columns_for_config",
-        "SecretKeyProvider",
-        "SeedKeyProvider",
-        "MaskSecretError",
-        "KeyedStrategyRequiresSecret",
-        "MissingMaskSecret",
-        "WeakMaskSecret",
-        # OOM capacity estimator (2026-07-24): estimate-only entrypoint for
-        # the out-of-core-FK memory gate, imported by the CLI across the
-        # in-process boundary (ADR-0001). The result types are exported too so
-        # the CLI matches on `estimate.verdict` via a PUBLIC name rather than a
-        # private engine module (Codex re-gate P3 root-cause).
-        "estimate_job_capacity",
-        "CapacityEstimate",
-        "CapacityVerdict",
-        # Optional ML detectors (model status, loading, config blocks).
-        "Dismissal",
-        "ModelHit",
-        "ModelRef",
-        "ModelStatus",
-        "ModelUnavailableError",
-        "PostScanBlockedError",
-        "PostScanRouteError",
-        "PreScanConfig",
-        "classifier_status",
-        "load_detectors",
-        "ner_status",
-        # Job-time estimator: the advisory estimate_job primitive + its result type.
-        "estimate_job",
-        "JobEstimate",
-        # Task 3.2a (2026-09-13): the public native-companion probe. Platform
-        # startup gates depend on this rather than the private crypto/index
-        # loaders, so a fail-closed check crosses the in-process boundary
-        # (ADR-0001) through a stable name.
-        "NativeCompanionStatus",
-        "native_companion_status",
-        # A5a (2026-09-30): the fixed-width source reader (plus its error
-        # type), re-exported so a `format: fixed_width` FileSource can be
-        # read without importing the private `profile._fixed_width_reader`
-        # module (the compatibility contract says non-top-level symbols
-        # may change without a version bump).
-        "read_fixed_width",
-        "FixedWidthParseError",
-        # Fixed-width OUTPUT (2026-10-22): the writer that inverts
-        # `read_fixed_width`, re-exported so a `format: fixed_width` FileTarget
-        # can be materialized without importing the private
-        # `profile._fixed_width_writer` module.
-        "write_fixed_width",
-        # decoy-run-result/v1 model and outcome (RESULT E1).
-        "RUN_RESULT_SCHEMA",
-        "RunResult",
-        "RunResultRead",
-        "derive_outcome",
-        "pipeline_config_hash",
-        # CLI-DIALECT (2026-11): the one CSV source reader, its dialect type and
-        # the descriptor-to-dialect resolver.
-        "CsvDialect",
-        "read_csv_source",
-        "resolve_csv_dialect",
-        # LIB L1a: the record envelope and its decode results (functions: decoy_engine.records).
-        "DecodedRecord",
-        "OpaqueRecord",
-        "RecordError",
-        "RecordNeedsNewer",
-        # LIB L0.1: the protected directory allocator.
-        "open_protected_dir",
-        "protected_scratch_dir",
-        # CONFIG-EXPLICIT E1: the FileSource fields that name a file.
-        "FILE_SOURCE_PATH_FIELDS",
-        # CONFIG-EXPLICIT E2a: the declared-columns boundary.
-        "DeclarationRequest",
-        "PreparedDeclaredSources",
-        "check_columns_declared",
-        "declared_columns",
-        "prepare_declared_sources",
-        "source_columns",
-        # SCAN-MULTI S1a: the multi-table scan and its scan-set/v1 document.
-        "ScanDeclaration",
-        "ScanSet",
-        "ScanSetCore",
-        "TableScan",
-        "scan_set_to_dict",
-        "scan_sources",
-        # PROJECT-LAYOUT E1: the one pipeline-name rule the CLI shares.
-        "is_valid_pipeline_name",
-    }
-    assert set(decoy_engine.__all__) == expected
+    """The expected set is the root-surface registry (tests/sentry/release/test_root_surface.py)."""
+    from tests.sentry.release import _root_surface
+
+    assert set(decoy_engine.__all__) == set(_root_surface.root_surface())
+
+
+W0A_ADDITIONS = [
+    ("PipelineConfigError", "config", "decoy_engine.config._errors"),
+    ("FixedWidthLayout", "config", "decoy_engine.config._fixed_width"),
+    ("GenerateColumnConfig", "config", "decoy_engine.config._tables"),
+    ("CustomDetectorSpec", "detection", "decoy_engine.detection.types"),
+    ("FixedWidthWriteError", "errors", "decoy_engine.errors"),
+    ("TokenVaultWriter", "execution", "decoy_engine.execution._adapter"),
+    ("FileAccess", "fileaccess", "decoy_engine.fileaccess._types"),
+    ("FileHandle", "fileaccess", "decoy_engine.fileaccess._types"),
+    ("FileRequest", "fileaccess", "decoy_engine.fileaccess._types"),
+    ("FileRole", "fileaccess", "decoy_engine.fileaccess._types"),
+    ("OutputDir", "fileaccess", "decoy_engine.fileaccess._types"),
+    ("OutputTxn", "fileaccess", "decoy_engine.fileaccess._types"),
+    ("PlanCompileError", "plan", "decoy_engine.plan._errors"),
+    ("ColumnSeed", "plan", "decoy_engine.plan._types"),
+    ("Plan", "plan", "decoy_engine.plan._types"),
+    ("PlanCompileResult", "plan", "decoy_engine.plan._types"),
+    ("SeedEnvelope", "plan", "decoy_engine.plan._types"),
+    ("DpVerification", "plan", "decoy_engine.plan._types"),
+    ("GenerationPlan", "plan", "decoy_engine.plan._types"),
+    ("PinnedSnapshot", "plan", "decoy_engine.plan._types"),
+    ("PinnedStatisticalSpec", "plan", "decoy_engine.plan._types"),
+    ("LazySource", "profile", "decoy_engine.profile._readers"),
+    ("Profile", "profile", "decoy_engine.profile._types"),
+    ("PublicationState", "reasons", "decoy_engine.reasons._record"),
+    ("ConfigRef", "run_result", "decoy_engine.run_result._model"),
+    ("Links", "run_result", "decoy_engine.run_result._model"),
+    ("NativeRoute", "run_result", "decoy_engine.run_result._model"),
+    ("TableDelivery", "run_result", "decoy_engine.run_result._model"),
+]
+
+
+@pytest.mark.parametrize(("name", "owner_name", "defining_module"), W0A_ADDITIONS)
+def test_w0_additions_are_their_owner_objects(name, owner_name, defining_module):
+    """24zj W0a: a root addition is the owning package's own object, imported from that
+    package, so `isinstance` and `except` agree on every path."""
+    import ast
+    import importlib
+    from pathlib import Path
+
+    owner = importlib.import_module(f"decoy_engine.{owner_name}")
+    assert name in decoy_engine.__all__
+    assert name in owner.__all__
+    obj = getattr(decoy_engine, name)
+    assert obj is getattr(owner, name)
+    assert obj.__module__ == defining_module
+    tree = ast.parse(Path(decoy_engine.__file__).read_text(encoding="utf-8"))
+    sources = [
+        node.module
+        for node in tree.body
+        if isinstance(node, ast.ImportFrom) and name in {a.name for a in node.names}
+    ]
+    assert sources == [f"decoy_engine.{owner_name}"]
 
 
 def test_quality_facade_exports_the_dp_request_check():
@@ -620,3 +362,15 @@ def test_removed_names_are_gone_from_the_public_surface(name):
     assert not hasattr(decoy_engine, name)
     with pytest.raises(AttributeError):
         getattr(decoy_engine, name)
+
+
+MOVED_PUBLIC_NAMES: tuple[tuple[str, str], ...] = ()  # (name, home module); W2 to W7 fill it
+
+
+def test_moved_names_import_from_home():
+    """A name that left the root still imports from its home and is listed as removed."""
+    import importlib
+
+    for name, home in MOVED_PUBLIC_NAMES:
+        assert hasattr(importlib.import_module(home), name), f"{name} is gone from {home}"
+        assert name in REMOVED_PUBLIC_NAMES, f"{name} is not in REMOVED_PUBLIC_NAMES"

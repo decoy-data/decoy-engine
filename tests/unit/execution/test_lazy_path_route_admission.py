@@ -16,7 +16,7 @@ data.
 TB-5 note: the SC7b lazy-path SIZE GATE is a property of the row-count routing
 path, which TB-5 preserved behind the rollback flag (`use_byte_estimate_routing`
 now defaults ON). The pure-mask reroute/routing tests below pin
-`use_byte_estimate_routing=False` so they keep exercising that size-gate
+the byte-estimate override off so they keep exercising that size-gate
 mechanism directly; the generate+mask reject tests are out of byte-estimate
 scope either way (byte estimation can't price generated columns), so they need
 no pin. The default byte-estimate routing is covered in
@@ -38,6 +38,7 @@ import pytest
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._pipeline import run_pipeline
 from tests._declared_schema import declare_rest, file_schemas
+from tests._routing_overrides import override_routing
 
 _N = 40
 
@@ -273,6 +274,7 @@ def test_lazy_parquet_ineligible_rejects_before_loader_is_called(tmp_path: Path)
 # ---------------------------------------------------------------------------
 
 
+@override_routing(byte_estimate=False)
 def test_lazy_parquet_ooc_eligible_reroutes_to_out_of_core(tmp_path: Path) -> None:
     config = _ooc_eligible_config(tmp_path, "parquet")
     result = run_pipeline(
@@ -283,7 +285,7 @@ def test_lazy_parquet_ooc_eligible_reroutes_to_out_of_core(tmp_path: Path) -> No
         source_loader_schemas=file_schemas(config),
         out_of_core_threshold_rows=10,  # 40-row fixture is "large"
         full_frame_reject_rows=10,  # would reject if it were full-frame-bound
-        use_byte_estimate_routing=False,  # rollback path: exercise the size gate
+        # rollback path: exercise the size gate
     )
     # AC 5: the decision + reason are stamped on the manifest.
     assert result.quality_metrics["execution"]["execution_mode"] == "out_of_core"
@@ -315,6 +317,7 @@ def test_lazy_csv_ineligible_rejects_with_estimated_code(tmp_path: Path) -> None
     loader.assert_not_called()
 
 
+@override_routing(byte_estimate=False)
 def test_lazy_csv_ooc_eligible_still_reroutes_on_estimate(tmp_path: Path) -> None:
     # An estimated count is good enough to PREFER the bounded route: an
     # OOC-eligible CSV job reroutes rather than rejecting.
@@ -327,7 +330,7 @@ def test_lazy_csv_ooc_eligible_still_reroutes_on_estimate(tmp_path: Path) -> Non
         source_loader_schemas=file_schemas(config),
         out_of_core_threshold_rows=10,
         full_frame_reject_rows=10,
-        use_byte_estimate_routing=False,  # rollback path: exercise the size gate
+        # rollback path: exercise the size gate
     )
     assert result.quality_metrics["execution"]["execution_mode"] == "out_of_core"
     assert result.quality_metrics["execution"]["route_reason"] == "out_of_core_large_fk"
@@ -340,6 +343,7 @@ def test_lazy_csv_ooc_eligible_still_reroutes_on_estimate(tmp_path: Path) -> Non
 # ---------------------------------------------------------------------------
 
 
+@override_routing(byte_estimate=False)
 def test_resident_path_agrees_with_profile_count_no_warning(tmp_path: Path) -> None:
     config = _ooc_eligible_config(tmp_path, "parquet")
     sources = {name: pq.read_table(spec["path"]) for name, spec in config["sources"].items()}
@@ -350,7 +354,7 @@ def test_resident_path_agrees_with_profile_count_no_warning(tmp_path: Path) -> N
             sources,  # resident path: exact Arrow count == exact Parquet profile count
             engine_version="0.1.0",
             out_of_core_threshold_rows=10,
-            use_byte_estimate_routing=False,  # rollback path: exercise the size gate
+            # rollback path: exercise the size gate
         )
     # No cross-check mismatch surfaced: resident 40 == profile 40 (both exact).
     assert not [w for w in caught if "row count disagrees" in str(w.message)], (
@@ -360,6 +364,7 @@ def test_resident_path_agrees_with_profile_count_no_warning(tmp_path: Path) -> N
     assert result.quality_metrics["execution"]["execution_mode"] == "out_of_core"
 
 
+@override_routing(byte_estimate=False)
 def test_resident_path_below_threshold_stays_sequential(tmp_path: Path) -> None:
     # The resident-path size gate still keys off the resident count exactly as
     # before: below the out-of-core threshold it stays sequential.
@@ -370,7 +375,7 @@ def test_resident_path_below_threshold_stays_sequential(tmp_path: Path) -> None:
         sources,
         engine_version="0.1.0",
         out_of_core_threshold_rows=1_000,
-        use_byte_estimate_routing=False,  # rollback path: exercise the size gate
+        # rollback path: exercise the size gate
     )
     assert result.quality_metrics["execution"]["execution_mode"] == "sequential"
 
@@ -420,6 +425,7 @@ def test_h1_mixed_residency_large_lazy_child_not_hidden_by_small_resident_parent
     loader.assert_not_called()
 
 
+@override_routing(byte_estimate=False)
 def test_h1_mixed_residency_large_lazy_child_reroutes_to_out_of_core(tmp_path: Path) -> None:
     # Same mixed shape but OOC-eligible: the large lazy child must divert the job
     # to out_of_core. Pre-fix the gate saw the resident parent's 40 < threshold
@@ -435,7 +441,7 @@ def test_h1_mixed_residency_large_lazy_child_reroutes_to_out_of_core(tmp_path: P
         source_loader_schemas=file_schemas(config),
         out_of_core_threshold_rows=50,  # 40 (parent) < 50 <= 100 (child)
         full_frame_reject_rows=1_000,  # well above 100: nothing rejects here
-        use_byte_estimate_routing=False,  # rollback path: exercise the size gate
+        # rollback path: exercise the size gate
     )
     assert result.quality_metrics["execution"]["execution_mode"] == "out_of_core"
     assert result.quality_metrics["execution"]["route_reason"] == "out_of_core_large_fk"
@@ -451,6 +457,7 @@ def test_h1_mixed_residency_large_lazy_child_reroutes_to_out_of_core(tmp_path: P
 # ---------------------------------------------------------------------------
 
 
+@override_routing(byte_estimate=False)
 def test_m1_resident_smaller_than_exact_profile_warns_and_routes_on_resident(
     tmp_path: Path,
 ) -> None:
@@ -467,7 +474,7 @@ def test_m1_resident_smaller_than_exact_profile_warns_and_routes_on_resident(
             sources,
             engine_version="0.1.0",
             out_of_core_threshold_rows=10,
-            use_byte_estimate_routing=False,  # rollback path: exercise the size gate
+            # rollback path: exercise the size gate
         )
     # Exactly one cross-check warning, for the parent (resident 40 != exact 60);
     # the child (resident 40 == exact 40) does not warn.

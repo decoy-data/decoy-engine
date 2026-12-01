@@ -100,9 +100,6 @@ def run_kwargs(**extra: Any) -> dict[str, Any]:
         "engine_version": ENGINE_VERSION,
         "auto_chunk_threshold_rows": THRESHOLD,
         "chunk_size_rows": CHUNK,
-        # Pre-existing defect (plan Known issues): byte-estimate routing crashes on
-        # date/time/decimal/binary columns, so cells that need those types turn it off.
-        "use_byte_estimate_routing": False,
         **extra,
     }
 
