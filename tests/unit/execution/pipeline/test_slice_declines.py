@@ -704,8 +704,40 @@ def _int_categorical() -> tuple[list[dict[str, Any]], pa.Table, C, str]:
     return [column], table, C.SOURCE_TYPE_NOT_STRING, "categorical"
 
 
-# The real-type check sees the sibling's type only; the order gate is a config decision.
-_NO_REAL_TYPE_VERDICT = (_group_key_masked_sibling, _group_key_self_anchor)
+def _int_pool_faker() -> tuple[list[dict[str, Any]], pa.Table, C, str]:
+    column = {
+        "name": "c",
+        "strategy": "faker",
+        "provider": "person_dob",
+        "deterministic": True,
+        "namespace": "ns_f",
+        "pool_size": 30,
+    }
+    table = pa.table({"c": pa.array([1, 2, 3, 4], pa.int64())})
+    return [column], table, C.FAKER_SOURCE_NOT_STRING, "faker"
+
+
+def _timestamp_positional_faker() -> tuple[list[dict[str, Any]], pa.Table, C, str]:
+    column = {
+        "name": "c",
+        "strategy": "faker",
+        "provider": "person_first_name",
+        "deterministic": False,
+        "pool_size": 30,
+    }
+    table = pa.table({"c": pa.array([1, 2, 3, 4], pa.timestamp("us"))})
+    return [column], table, C.FAKER_SOURCE_NOT_STRING, "faker"
+
+
+# The real-type check does not own these causes: the sibling-order gate and the faker source type
+# are decided elsewhere (the chunked dispatcher and the slice binding), so it must stay silent.
+_REAL_TYPE_DOES_NOT_OWN_THE_CAUSE = (
+    _float_faker,
+    _int_pool_faker,
+    _timestamp_positional_faker,
+    _group_key_masked_sibling,
+    _group_key_self_anchor,
+)
 
 
 @NEEDS_COMPANION
@@ -716,6 +748,8 @@ _NO_REAL_TYPE_VERDICT = (_group_key_masked_sibling, _group_key_self_anchor)
         _group_key_float_sibling,
         _int_date_shift,
         _float_faker,
+        _int_pool_faker,
+        _timestamp_positional_faker,
         _group_key_masked_sibling,
         _group_key_self_anchor,
         _int_categorical,
@@ -743,10 +777,11 @@ def test_same_decline_code_across_lanes(tmp_path: Path, make: Any) -> None:
     chunked_codes = {r.code for r in chunked.decline_records if r.column == target}
 
     assert chunked_codes == {expected}
-    if make in _NO_REAL_TYPE_VERDICT:
-        assert sliced.code is expected
-        return
     nodes = (NodeRouteRecord(column=target, strategy=strategy, route="native_kernel"),)
     real = real_type_decline(config, nodes, table.schema, table="t", profile=profile)
+    if make in _REAL_TYPE_DOES_NOT_OWN_THE_CAUSE:
+        assert real is None
+        assert sliced.code is expected
+        return
     assert real is not None
     assert {sliced.code, real.record.code} == {expected}

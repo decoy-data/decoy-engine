@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 import pyarrow as pa
 
 from decoy_engine.execution._operator_registry import OPERATORS
+from decoy_engine.execution.native._chunked_group_key_gate import order_dependence_code
 from decoy_engine.execution.native._route_decline_codes import RouteDeclineCode
 
 if TYPE_CHECKING:
@@ -86,7 +87,6 @@ def _group_key_sibling_decline(
     would have mutated that column in the frame before group_key reads it, so
     native declines to the oracle (v1 does not model the effective-input
     dependency)."""
-    from decoy_engine.execution.native._chunked_group_key_gate import order_dependence_code
     from decoy_engine.execution.native._operator_config_rejections import (
         group_key_sibling_type_admitted,
     )

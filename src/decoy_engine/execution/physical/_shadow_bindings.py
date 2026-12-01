@@ -20,17 +20,13 @@ Secrets never appear here: `KeyBinding` carries only the non-secret
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, Literal
 
 import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine.execution._adapter import provider_config_to_dict
-from decoy_engine.execution._operator_registry import (
-    DETERMINISTIC_FAKER_SOURCE_TYPES,
-    OPERATORS,
-    POSITIONAL_FAKER_SOURCE_TYPES,
-)
+from decoy_engine.execution._operator_registry import OPERATORS
 from decoy_engine.execution.native import fpe_checksum_config_rejection
 from decoy_engine.execution.native._capabilities import capabilities_for
 from decoy_engine.execution.native._categorical_prepared import (
@@ -38,6 +34,7 @@ from decoy_engine.execution.native._categorical_prepared import (
     prepare_positional_categorical,
 )
 from decoy_engine.execution.native._determinism_protocol import draw_site_by_id
+from decoy_engine.execution.native._faker_deterministic_admission import faker_source_decline
 from decoy_engine.execution.native._faker_positional_admission import (
     positional_faker_config_for_column,
 )
@@ -161,7 +158,7 @@ def _faker_pool_bindable(
     table: str,
     column: str,
     inputs: PhysicalPlanInputs,
-    extra_source_types: frozenset[pa.DataType] = frozenset(),
+    variant: Literal["pooled", "deterministic", "positional"] = "pooled",
 ) -> bool:
     """Boolean view of `_faker_pool_refusal` for callers that need no reason."""
     return (
@@ -170,7 +167,7 @@ def _faker_pool_bindable(
             table=table,
             column=column,
             inputs=inputs,
-            extra_source_types=extra_source_types,
+            variant=variant,
         )
         is None
     )
@@ -182,13 +179,13 @@ def _faker_pool_refusal(
     table: str,
     column: str,
     inputs: PhysicalPlanInputs,
-    extra_source_types: frozenset[pa.DataType] = frozenset(),
+    variant: Literal["pooled", "deterministic", "positional"],
 ) -> RouteDeclineCode | None:
     """The slice domain's remaining requirements beyond JC-5 (already proven
     by the caller's `requirements.fallback_policy == "native"` check): no
     `when` gate or vault persistence, a registered POOLABLE provider in the
     frozen C1 allowlist, a resident string/large_string source (or one of
-    `extra_source_types`), and no FK participation for `table`. The allowlist is the one the
+    the variant's extra source types), and no FK participation for `table`. The allowlist is the one the
     chunked route's `real_type_rejection` reads, so the two routes cannot disagree on it.
 
     A `when:` predicate no longer refuses here (C8-iii-d-2): the per-column gate
@@ -201,19 +198,20 @@ def _faker_pool_refusal(
     provider = plan_slice.provider
     if not isinstance(provider, str) or not provider:
         return RouteDeclineCode.FAKER_PROVIDER_NOT_NATIVE
-    if provider not in _FAKER_PROVIDER_ALLOWLIST:
-        return RouteDeclineCode.FAKER_PROVIDER_NOT_NATIVE
-    if classify_provider(provider, None, registry=inputs.registry) != "pool_native":
-        return RouteDeclineCode.FAKER_PROVIDER_NOT_NATIVE
+    provider_native = (
+        provider in _FAKER_PROVIDER_ALLOWLIST
+        and classify_provider(provider, None, registry=inputs.registry) == "pool_native"
+    )
     resident_type = _resident_source_type(table, column, inputs)
-    if resident_type is None or not (
-        pa.types.is_string(resident_type)
-        or pa.types.is_large_string(resident_type)
-        or resident_type in extra_source_types
-    ):
-        # The chunked lane names a source-type miss the same way (`deterministic_faker_decline`).
+    # Source type first, as the chunked lane judges it: a non-string source is named for what it is.
+    if resident_type is None:
         return RouteDeclineCode.FAKER_SOURCE_NOT_STRING
-    if _table_in_fk_relationship(table, inputs):
+    source_refusal = faker_source_decline(
+        resident_type, variant, provider_allowlisted=provider_native
+    )
+    if source_refusal is not None:
+        return source_refusal
+    if not provider_native or _table_in_fk_relationship(table, inputs):
         return RouteDeclineCode.FAKER_PROVIDER_NOT_NATIVE
     return None
 
@@ -245,24 +243,37 @@ def positional_categorical_bindable(
     )
 
 
-def positional_faker_bindable(
+def _is_positional_faker(
     plan_slice: ColumnSeed, table: str, column: str, inputs: PhysicalPlanInputs
 ) -> bool:
-    """Whether a non-deterministic REUSE faker may bind natively: the chunked route's stage A
-    (allowlisted provider) over the raw config, plus the unified
-    domain's own conditions (`_faker_pool_bindable`: no `when:` or vault, a poolable
-    provider, a resident string or numeric source, no FK relationship). The slice's own determinism and
-    cardinality mode are checked too, so a config and a compiled seed that disagree decline."""
+    """Whether the compiled seed and the raw config both describe a position-keyed faker."""
     return (
         is_positional_faker_seed(plan_slice)
         and positional_faker_config_for_column(inputs.config, table, column) is not None
-        and _faker_pool_bindable(
-            plan_slice=plan_slice,
-            table=table,
-            column=column,
-            inputs=inputs,
-            extra_source_types=POSITIONAL_FAKER_SOURCE_TYPES,
-        )
+    )
+
+
+def positional_faker_refusal(
+    plan_slice: ColumnSeed, table: str, column: str, inputs: PhysicalPlanInputs
+) -> RouteDeclineCode | None:
+    """Why a position-keyed faker may not bind natively, or None when it may (and for a column
+    that is not one). The domain is the chunked route's stage A (allowlisted provider) plus the
+    unified conditions of `_faker_pool_refusal`; the slice's own determinism and cardinality mode
+    are checked too, so a config and a compiled seed that disagree decline."""
+    if not _is_positional_faker(plan_slice, table, column, inputs):
+        return None
+    return _faker_pool_refusal(
+        plan_slice=plan_slice, table=table, column=column, inputs=inputs, variant="positional"
+    )
+
+
+def positional_faker_bindable(
+    plan_slice: ColumnSeed, table: str, column: str, inputs: PhysicalPlanInputs
+) -> bool:
+    """Whether a non-deterministic REUSE faker may bind natively."""
+    return (
+        _is_positional_faker(plan_slice, table, column, inputs)
+        and positional_faker_refusal(plan_slice, table, column, inputs) is None
     )
 
 
@@ -317,12 +328,20 @@ def execution_binding_for_slice_node(
     column = work_node.columns[0]
     # A position-keyed variant resolves a non-native policy (the full-frame operators are
     # source-keyed), so its own predicate admits it here instead.
+    faker_refusal = (
+        positional_faker_refusal(plan_slice, table, column, inputs) if strategy == "faker" else None
+    )
     positional = (
         strategy == "categorical"
         and positional_categorical_bindable(plan_slice, table, column, inputs)
-    ) or (strategy == "faker" and positional_faker_bindable(plan_slice, table, column, inputs))
+    ) or (
+        strategy == "faker"
+        and faker_refusal is None
+        and _is_positional_faker(plan_slice, table, column, inputs)
+    )
     if requirements.fallback_policy != "native" and not positional:
-        return requirements.rejection or _NOT_BOUND
+        # A position-keyed faker that fails its own domain is named by that failure.
+        return faker_refusal or requirements.rejection or _NOT_BOUND
     if requirements.output_arrow_schema is None:
         return RouteDeclineCode.SLICE_OUTPUT_TYPE_INDETERMINATE
     # No slice strategy declares a prepass (every admitted strategy is
@@ -386,7 +405,7 @@ def execution_binding_for_slice_node(
                 # bool/int/uint beside string (the round-trip gate proved the pandas conversion
                 # is value-identical). Float/temporal stay out: `_canonicalize_source` cannot
                 # key them.
-                extra_source_types=DETERMINISTIC_FAKER_SOURCE_TYPES,
+                variant="deterministic",
             )
             if pool_refusal is not None:
                 return pool_refusal
