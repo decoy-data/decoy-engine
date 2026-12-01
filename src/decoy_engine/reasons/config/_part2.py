@@ -85,7 +85,7 @@ TARGET_SHARED_DESTINATION = _d(
 TARGET_TABLE_UNKNOWN = _d(
     "target_table_unknown",
     "A target names no table in this config. Name a declared table or remove the target.",
-    since=UNRELEASED,
+    since="1.36.0",
 )
 STARTER_HEADER_SUSPECT = _d(
     "starter_header_suspect",

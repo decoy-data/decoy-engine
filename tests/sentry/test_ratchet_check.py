@@ -343,7 +343,7 @@ def test_declared_one_to_one_rehome_with_the_old_site_gone_passes(repo: Path) ->
     _census(repo, {NEW: MOVED})
     res = _run(repo)
     assert res.returncode == 0, res.stdout + res.stderr
-    assert f"re-homed {OLD} -> {NEW}" in res.stdout
+    assert f"moved {OLD} -> {NEW} (declared" in res.stdout
 
 
 def test_a_deleted_old_file_is_proof_when_it_existed_at_the_base(repo: Path) -> None:
@@ -533,7 +533,7 @@ def test_an_ordinal_key_moving_with_its_file_passes(repo: Path) -> None:
     _gcs(repo, {G_NEW: {"moved_from": G_OLD}})
     res = _run(repo)
     assert res.returncode == 0, res.stdout + res.stderr
-    assert f"re-homed {G_OLD} -> {G_NEW}" in res.stdout
+    assert f"moved {G_OLD} -> {G_NEW} (declared" in res.stdout
 
 
 def test_an_ordinal_key_without_moved_from_fails(repo: Path) -> None:
