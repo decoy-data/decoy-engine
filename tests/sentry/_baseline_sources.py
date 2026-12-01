@@ -258,6 +258,22 @@ def locator_grammar_sites() -> set[str]:
 
 
 F29 = "tests/fixtures/f29"
+
+
+def _private_unrouted_keys() -> set[str]:
+    from tests.sentry import test_private_files as private_files
+
+    routed = private_files.routed_keys(private_files._engine_sites())
+    return {
+        "entry::" + "::".join(str(e[f]) for f in ("module", "function", "sink", "ordinal"))
+        for e in tomllib.loads((SENTRY / "file_access_registry.toml").read_text(encoding="utf-8"))[
+            "entry"
+        ]
+        if e.get("disposition") == "private"
+        and (str(e["module"]), str(e["function"]), str(e["sink"]), int(e["ordinal"])) not in routed
+    }
+
+
 SOURCES: tuple[Source, ...] = (
     Source(
         "locator-grammar",
@@ -521,16 +537,10 @@ SOURCES: tuple[Source, ...] = (
         "test_handler_row_guard_call_sites.py",
         in_code("test_handler_row_guard_call_sites.py", "_ALLOWED"),
     ),
-    Source(  # live keys: the registry rows marked private that are not on write_private yet
+    Source(  # live keys: private rows neither on write_private nor routed (its P2 recognition)
         "private-file-sinks",
         "tests/sentry/baselines/private-file-sinks.json",
-        lambda: {
-            "entry::" + "::".join(str(e[f]) for f in ("module", "function", "sink", "ordinal"))
-            for e in tomllib.loads(
-                (SENTRY / "file_access_registry.toml").read_text(encoding="utf-8")
-            )["entry"]
-            if e.get("disposition") == "private"
-        },
+        lambda: _private_unrouted_keys(),
     ),
     Source(  # keys of the ratchet-schema baseline itself
         "parquet-intermediate-writers",
