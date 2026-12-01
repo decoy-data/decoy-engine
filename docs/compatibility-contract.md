@@ -374,7 +374,7 @@ pins that. `pipeline_config_hash` does not move. No schema version moves.
 column `provider: lorem_text` draws from a pool of Faker paragraphs instead of one seeded Faker call per row. Its values
 change; the type stays text. The masking side had refused `lorem_text` at compile, so no earlier masked output exists.
 The new reasons `route/faker_computed_output_type_unsupported` and
-`runtime/out_of_core_faker_computed_output_type_unsupported` are unreleased. No schema version moves.
+`runtime/out_of_core_faker_computed_output_type_unsupported` ship in 0.28.6 (registry 1.36.0). No schema version moves.
 
 **Pre-GA correction (DELIV E2f, `decoy-publication/v1` members, 2026-11-23).** Breaking for older readers, no new
 version, no kept reader. In the `decoy-publication/v1` descriptor: `rows` is nullable (an int, or null; the key

@@ -15,7 +15,7 @@ __all__ = ["OUT_OF_CORE_VALIDATORS_NOT_ADMITTED", "WHEN_PREDICATE_READS_MASKED_C
 OUT_OF_CORE_VALIDATORS_NOT_ADMITTED = _catalog.runtime("ExecutionError")(
     "out_of_core_validators_not_admitted",
     "Out of core validators not admitted.",
-    deprecated_in=UNRELEASED,
+    deprecated_in="1.36.0",
     replaced_by=("route", "validators_need_transactional_sink"),
 )
 
@@ -26,5 +26,5 @@ WHEN_PREDICATE_READS_MASKED_COLUMN = _catalog.runtime(
 )(
     "when_predicate_reads_masked_column",
     "When predicate reads masked column.",
-    deprecated_in=UNRELEASED,
+    deprecated_in="1.36.0",
 )
