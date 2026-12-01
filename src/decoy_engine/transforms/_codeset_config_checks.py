@@ -19,7 +19,7 @@ working unchanged.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, NoReturn
 
 from decoy_engine import reasons
 from decoy_engine._config_text import (
@@ -27,6 +27,7 @@ from decoy_engine._config_text import (
     Problem,
     config_position,
     config_refusal,
+    is_corpus_label,
 )
 from decoy_engine._error_base import raise_bare
 from decoy_engine.plan import refusal_error
@@ -131,14 +132,58 @@ def validate_code_set_config(cfg: dict[str, Any]) -> None:
         )
 
     if is_shipped_source and name not in _SHIPPED_CORPORA:
+        _refuse_unknown_shipped_name()
+
+
+def _refuse_unknown_shipped_name() -> NoReturn:
+    """Refuse a name the shipped registry does not hold: `code_set_corpus_not_found`."""
+    raise_bare(
+        refusal_error(
+            reasons.plan.CODE_SET_CORPUS_NOT_FOUND,
+            config_refusal(
+                config_position("provider_config", "code_set"),
+                Problem.NOT_FOUND,
+                choices=SHIPPED_CORPUS_NAMES,
+                hint="To use a custom corpus, set corpus_source: customer:<path>",
+            ),
+        )
+    )
+
+
+def check_code_set_label(name: str, corpus_source: str = "shipped") -> None:
+    """Refuse a `code_set` value that holds anything but label characters.
+
+    A `code_set` value names a corpus, so a URL mark (a token, userinfo) never belongs in it.
+    `CodeSetConfig.__post_init__` calls this, so every construction path, `from_dict` and a
+    direct one, is covered before any evidence can name the value. Value-free.
+
+    A shipped-routed name is a registry key, so a name outside the registry is refused as
+    unknown (`code_set_corpus_not_found`) before the character check, like every other
+    shipped-corpus resolver. Only a customer label reaches the character check unknown.
+    """
+    if not is_corpus_label(name):
+        if not corpus_source.startswith("customer:") and name not in _SHIPPED_CORPORA:
+            _refuse_unknown_shipped_name()
         raise_bare(
             refusal_error(
-                reasons.plan.CODE_SET_CORPUS_NOT_FOUND,
+                reasons.plan.CODE_SET_CORPUS_SOURCE_CREDENTIALS,
                 config_refusal(
-                    at_name,
-                    Problem.NOT_FOUND,
-                    choices=SHIPPED_CORPUS_NAMES,
-                    hint="To use a custom corpus, set corpus_source: customer:<path>",
+                    config_position("provider_config", "code_set"),
+                    Problem.NOT_ALLOWED,
+                    hint=(
+                        "A code_set name must hold only letters, digits and _ - . : and "
+                        "spaces. Keep a path or URL, and any secret, out of the name"
+                    ),
                 ),
             )
         )
+
+
+def check_mode(mode: object) -> None:
+    """Refuse a mode other than ``mask`` or ``gen``. Value-free: the text never repeats it.
+
+    The strategy handler calls this when it consumes the config, so a column with no
+    non-null row (or no row a gate matches) is refused as well as one that dispatches.
+    """
+    if mode not in ("mask", "gen"):
+        raise ValueError("code_set: unsupported mode. Use 'mask' or 'gen'.")

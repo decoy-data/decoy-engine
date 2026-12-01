@@ -48,5 +48,5 @@ POST_SCAN_INTEGRITY = _d(
 VALIDATORS_NEED_TRANSACTIONAL_SINK = _d(
     "validators_need_transactional_sink",
     "Validators run before a plain callable sink receives any table, so the output stays resident.",
-    since=UNRELEASED,
+    since="1.36.0",
 )

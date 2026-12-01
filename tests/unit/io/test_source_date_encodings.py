@@ -222,9 +222,10 @@ def test_the_unrepresentable_error_names_the_place_and_keeps_the_count_off_the_t
     assert "7" not in str(exc)
 
 
-def test_both_reasons_are_registered_and_unreleased() -> None:
+def test_both_reasons_are_registered() -> None:
+    # No `since` check: a release stamps every "unreleased" reason, so pinning it breaks main.
     for code in (
         reasons.runtime.SOURCE_DATE_UNREPRESENTABLE,
         reasons.runtime.SOURCE_DATE_TYPE_UNSUPPORTED,
     ):
-        assert reasons.get("runtime", code).since == "unreleased"
+        assert reasons.get("runtime", code).code == code
