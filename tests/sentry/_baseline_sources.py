@@ -257,6 +257,12 @@ def locator_grammar_sites() -> set[str]:
     return scan_tree(ROOT / "src" / "decoy_engine")
 
 
+def _root_surface_keys() -> set[str]:
+    import decoy_engine  # in the body: this module imports only the standard library at the top
+
+    return set(decoy_engine.__all__)
+
+
 F29 = "tests/fixtures/f29"
 SOURCES: tuple[Source, ...] = (
     Source(
@@ -667,6 +673,11 @@ SOURCES: tuple[Source, ...] = (
                 "entries"
             ]
         ),
+    ),
+    Source(
+        "root-surface",
+        "tests/sentry/baselines/root-surface.json",
+        _root_surface_keys,
     ),
 )
 

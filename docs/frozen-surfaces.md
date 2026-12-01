@@ -86,8 +86,8 @@ corpus cell pin it.
 
 ## Public names (contract 3.4)
 
-`tests/unit/test_public_api.py` (`test_all_lists_every_public_name`) holds `decoy_engine.__all__`
-to its expected set. Names exported again by `decoy_engine.sdk` are listed as `sdk.<name>`, and a subpackage name that 3.4 lists is listed as `<package>.<name>`; this
+`tests/sentry/release/test_root_surface.py` and its baseline `tests/sentry/baselines/root-surface.json`
+hold `decoy_engine.__all__` to one recorded reason per name. Names exported again by `decoy_engine.sdk` are listed as `sdk.<name>`, and a subpackage name that 3.4 lists is listed as `<package>.<name>`; this
 page's sentry is what holds `sdk.__all__`, because a name added to or dropped from it fails the
 row check. Both pin that a name exists, not its signature or fields; rows that cite `RGF1-KL-4`
 have nothing more. `JobEstimate` gained three defaulted fields after `notes` (`lifecycle_peak_bytes`,
