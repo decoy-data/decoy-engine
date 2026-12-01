@@ -38,6 +38,7 @@ EXEMPT = {
     ("tests/unit/test_v2_fixed_width_source.py", f"{ENGINE}.profile._fixed_width_reader.open"): (
         "raising-false"
     ),
+    # owner 2026-12-01: the release census test names a made-up engine package on purpose.
     ("tests/sentry/release/test_public_census.py", f"{ENGINE}.fx_ghost"): "fixture",
 }
 
