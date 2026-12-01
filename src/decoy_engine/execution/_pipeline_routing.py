@@ -48,7 +48,15 @@ if TYPE_CHECKING:
     from decoy_engine.providers_v2 import ProviderRegistry
     from decoy_engine.relationships import RelationshipGraph
 
+# The OOM-avoidance routing flags, both on in production. Readers take them through this module
+# at call time (never `from ... import`), so a test patches one value for every reader. Tests
+# steer them with `tests/_routing_overrides.py`.
+USE_BYTE_ESTIMATE_ROUTING = True
+USE_PROBE_ROUTING = True
+
 __all__ = [
+    "USE_BYTE_ESTIMATE_ROUTING",
+    "USE_PROBE_ROUTING",
     "BoundedAdmission",
     "auto_chunk_stamp",
     "bounded_admission",

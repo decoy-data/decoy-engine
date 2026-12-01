@@ -23,6 +23,7 @@ import pytest
 from decoy_engine.errors import RowErrorsFailedError
 from decoy_engine.execution import ExecutionError, run_pipeline
 from decoy_engine.execution._pandas_adapter import PandasExecutionAdapter
+from tests._routing_overrides import override_routing
 from tests.native._chunked_entry_support import force_oracle, forced_reason
 from tests.unit.execution import _auto_chunk_support as support
 from tests.unit.execution.test_auto_chunk_routing import (
@@ -832,7 +833,8 @@ def test_non_routed_jobs_never_enter_the_new_module(
             kwargs["auto_chunk_threshold_rows"] = 10**9
         else:
             kwargs["auto_chunk"] = False
-    result = run_pipeline(cfg, sources=sources, **kwargs)
+    with override_routing(byte_estimate=False if shape == "fk" else None):
+        result = run_pipeline(cfg, sources=sources, **kwargs)
     assert result.quality_metrics.get("auto_chunk", {}).get("mode") != "chunked"
     assert "chunked_route" not in result.quality_metrics
     assert spies["auto_chunk.run_auto_chunk"] == []

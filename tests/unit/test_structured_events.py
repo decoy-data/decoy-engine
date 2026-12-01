@@ -19,9 +19,7 @@ import pytest
 
 from decoy_engine import (
     StructuredEvents,
-    emit_fidelity,
     emit_lineage,
-    emit_quarantine,
     emit_step,
     emit_throughput_sample,
 )
@@ -33,21 +31,22 @@ class CapturingStructured:
     def __init__(self) -> None:
         self.steps: list[tuple] = []
         self.lineages: list[tuple] = []
-        self.fidelities: list[tuple] = []
-        self.quarantines: list[tuple] = []
         self.throughputs: list[float] = []
 
-    def step(self, name, *, status="running", rows_in=None, rows_out=None):
+    def step(
+        self,
+        name,
+        *,
+        status="running",
+        rows_in=None,
+        rows_out=None,
+        error_class=None,
+        error_msg=None,
+    ):
         self.steps.append((name, status, rows_in, rows_out))
 
     def lineage(self, kind, label, type_):
         self.lineages.append((kind, label, type_))
-
-    def fidelity(self, metric, value):
-        self.fidelities.append((metric, value))
-
-    def quarantine(self, step, reason, count):
-        self.quarantines.append((step, reason, count))
 
     def throughput_sample(self, rows_per_sec):
         self.throughputs.append(rows_per_sec)
@@ -79,12 +78,6 @@ class Exploder:
         raise RuntimeError("boom")
 
     def lineage(self, *a, **kw):
-        raise RuntimeError("boom")
-
-    def fidelity(self, *a, **kw):
-        raise RuntimeError("boom")
-
-    def quarantine(self, *a, **kw):
         raise RuntimeError("boom")
 
     def throughput_sample(self, *a, **kw):
@@ -138,39 +131,6 @@ class TestEmitLineage:
         emit_lineage(Exploder(), "source", "x", "csv")
 
 
-class TestEmitFidelity:
-    def test_calls_through_when_method_present(self):
-        cap = CapturingStructured()
-        emit_fidelity(cap, "ks_test", 0.91)
-        emit_fidelity(cap, "cardinality", 0.78)
-        assert cap.fidelities == [("ks_test", 0.91), ("cardinality", 0.78)]
-
-    def test_noop_when_method_missing(self):
-        emit_fidelity(NarrativeOnly(), "ks_test", 0.91)
-
-    def test_noop_when_logger_none(self):
-        emit_fidelity(None, "ks_test", 0.91)
-
-    def test_noop_when_method_raises(self):
-        emit_fidelity(Exploder(), "ks_test", 0.91)
-
-
-class TestEmitQuarantine:
-    def test_calls_through_when_method_present(self):
-        cap = CapturingStructured()
-        emit_quarantine(cap, "mask_pii", "email regex failed", 162)
-        assert cap.quarantines == [("mask_pii", "email regex failed", 162)]
-
-    def test_noop_when_method_missing(self):
-        emit_quarantine(NarrativeOnly(), "mask_pii", "reason", 1)
-
-    def test_noop_when_logger_none(self):
-        emit_quarantine(None, "mask_pii", "reason", 1)
-
-    def test_noop_when_method_raises(self):
-        emit_quarantine(Exploder(), "mask_pii", "reason", 1)
-
-
 class TestEmitThroughputSample:
     def test_calls_through_when_method_present(self):
         cap = CapturingStructured()
@@ -197,7 +157,7 @@ class TestStructuredEventsProtocol:
 
     def test_full_implementation_exposes_every_method(self):
         cap: StructuredEvents = CapturingStructured()  # noqa: F841 - type-check intent
-        for name in ("step", "lineage", "fidelity", "quarantine", "throughput_sample"):
+        for name in ("step", "lineage", "throughput_sample"):
             assert callable(getattr(CapturingStructured(), name)), name
 
     def test_not_runtime_checkable_against_stdlib(self):

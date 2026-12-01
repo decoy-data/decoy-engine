@@ -38,6 +38,7 @@ from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
 from decoy_engine.profile._readers import LazySource
 from decoy_engine.relationships._graph import OrphanPolicy
 from tests._declared_schema import chunked_entry_kwargs, declare_rest
+from tests._routing_overrides import override_routing
 from tests.native._chunked_categorical_support import cat_col, make_config, passthrough
 from tests.native._chunked_entry_support import (
     ENGINE_VERSION,
@@ -121,6 +122,7 @@ def test_o3a_run_mask_pipeline_chunked_writes_string() -> None:
     assert column_values(got, "keep") == KEEP
 
 
+@override_routing(byte_estimate=False, probe=False)
 def _pipeline(tmp_path: Path, source: pa.Table, **kwargs: Any) -> Any:
     path = str(tmp_path / "source.parquet")
     pq.write_table(source, path)
@@ -134,8 +136,6 @@ def _pipeline(tmp_path: Path, source: pa.Table, **kwargs: Any) -> Any:
         engine_version=ENGINE_VERSION,
         auto_chunk=False,
         key_provider=key_provider(),
-        use_byte_estimate_routing=False,
-        use_probe_routing=False,
         **kwargs,
     )
 
@@ -178,14 +178,14 @@ def test_o3a_unified_slice_declines_large_string_and_writes_string(tmp_path: Pat
     assert got.outputs["t"].column("p").to_pylist() == table.column("p").to_pylist()
 
 
+@r3._ROW_ROUTING
 def test_o3a_sequential_writes_string(tmp_path: Path) -> None:
     cfg, tables = r3.fk_job(tmp_path)
-    want = r3._go(cfg, tables, execution_mode="sequential", **r3._ROW_ROUTING)
+    want = r3._go(cfg, tables, execution_mode="sequential")
     got = r3._go(
         cfg,
         {n: _large_text(t) for n, t in tables.items()},
         execution_mode="sequential",
-        **r3._ROW_ROUTING,
     )
     assert got.quality_metrics["execution"]["execution_mode"] == "sequential"
     _no_large_text(got.outputs)
@@ -526,12 +526,10 @@ def test_o3e_pandas_routes_succeed_under_a_small_limit(small_limit: None, tmp_pa
     assert got.outputs[TABLE].schema.field("keep").type == pa.string()
     assert got.outputs[TABLE].column("keep").to_pylist() == values
     cfg, tables = r3.fk_job(tmp_path)
-    seq = r3._go(
-        cfg,
-        {n: _large_text(t) for n, t in tables.items()},
-        execution_mode="sequential",
-        **r3._ROW_ROUTING,
-    )
+    with override_routing(byte_estimate=False):
+        seq = r3._go(
+            cfg, {n: _large_text(t) for n, t in tables.items()}, execution_mode="sequential"
+        )
     _no_large_text(seq.outputs)
 
 

@@ -29,6 +29,7 @@ from decoy_engine.execution import ParquetTransactionalSink, run_pipeline
 from decoy_engine.keyprovider import SecretKeyProvider
 from decoy_engine.profile._readers import LazySource
 from tests._declared_schema import declare_rest
+from tests._routing_overrides import override_routing
 from tests.unit.execution._r3_project import canon, project, project_table
 
 ENGINE_VERSION = "r3-baseline"
@@ -276,7 +277,7 @@ def _sink_run(tmp: Path, cfg: dict[str, Any], sources: Any, **kw: Any) -> Run:
 
 # Routing facts shared by the bounded FK scenarios: byte-estimate routing is pinned off so
 # the 20-row fixtures route by the row-count thresholds the kwargs set.
-_ROW_ROUTING = {"use_byte_estimate_routing": False}
+_ROW_ROUTING = override_routing(byte_estimate=False)
 
 
 def ff_legacy_single(tmp: Path) -> Run:
@@ -315,6 +316,7 @@ def ff_generate_mask(tmp: Path) -> Run:
     return Run(_go(cfg, tables))
 
 
+@override_routing(byte_estimate=False)
 def ff_multi_table_split(tmp: Path) -> Run:
     cfg, tables = two_tables(tmp)
     return Run(
@@ -323,7 +325,6 @@ def ff_multi_table_split(tmp: Path) -> Run:
             tables,
             auto_chunk_threshold_rows=10,
             chunk_size_rows=8,
-            use_byte_estimate_routing=False,
         )
     )
 
@@ -350,6 +351,7 @@ def ff_explain_plan(tmp: Path) -> Run:
     return Run(_go(cfg, {"t": table}, explain_plan=True))
 
 
+@override_routing(byte_estimate=False)
 def ff_auto_chunk_oracle_lane(tmp: Path) -> Run:
     cfg, table = single_table(tmp)
     return Run(
@@ -359,12 +361,12 @@ def ff_auto_chunk_oracle_lane(tmp: Path) -> Run:
             auto_chunk_threshold_rows=10,
             chunk_size_rows=8,
             chunked_dispatcher_enabled=False,
-            use_byte_estimate_routing=False,
             explain_plan=True,
         )
     )
 
 
+@override_routing(byte_estimate=False)
 def ff_auto_chunk_dispatcher_lane(tmp: Path) -> Run:
     cfg, table = single_table(tmp, hash_column=False)
     return Run(
@@ -373,12 +375,12 @@ def ff_auto_chunk_dispatcher_lane(tmp: Path) -> Run:
             {"t": table},
             auto_chunk_threshold_rows=10,
             chunk_size_rows=8,
-            use_byte_estimate_routing=False,
             key_provider=key_provider(),
         )
     )
 
 
+@override_routing(byte_estimate=False)
 def ff_streamed_sink(tmp: Path) -> Run:
     cfg, table = single_table(tmp)
     return _sink_run(
@@ -387,10 +389,10 @@ def ff_streamed_sink(tmp: Path) -> Run:
         {"t": table},
         auto_chunk_threshold_rows=10,
         chunk_size_rows=8,
-        use_byte_estimate_routing=False,
     )
 
 
+@override_routing(byte_estimate=False)
 def ff_streamed_sink_native_lane(tmp: Path) -> Run:
     cfg, table = single_table(tmp, hash_column=False)
     return _sink_run(
@@ -399,7 +401,6 @@ def ff_streamed_sink_native_lane(tmp: Path) -> Run:
         {"t": table},
         auto_chunk_threshold_rows=10,
         chunk_size_rows=8,
-        use_byte_estimate_routing=False,
         key_provider=key_provider(),
     )
 
@@ -409,26 +410,31 @@ def ff_resident_sink_untouched(tmp: Path) -> Run:
     return _sink_run(tmp, cfg, {"t": table}, unified_slice_enabled=False)
 
 
+@_ROW_ROUTING
 def seq_fk(tmp: Path) -> Run:
     cfg, tables = fk_job(tmp)
-    return Run(_go(cfg, tables, out_of_core_threshold_rows=1_000, **_ROW_ROUTING))
+    return Run(_go(cfg, tables, out_of_core_threshold_rows=1_000))
 
 
+@_ROW_ROUTING
 def seq_fk_orphans_remap(tmp: Path) -> Run:
     cfg, tables = fk_job(tmp, orphan_policy="remap", orphans=True)
-    return Run(_go(cfg, tables, out_of_core_threshold_rows=1_000, **_ROW_ROUTING))
+    return Run(_go(cfg, tables, out_of_core_threshold_rows=1_000))
 
 
+@_ROW_ROUTING
 def seq_fk_orphans_warn(tmp: Path) -> Run:
     cfg, tables = fk_job(tmp, orphan_policy="warn", orphans=True)
-    return Run(_go(cfg, tables, out_of_core_threshold_rows=1_000, **_ROW_ROUTING))
+    return Run(_go(cfg, tables, out_of_core_threshold_rows=1_000))
 
 
+@_ROW_ROUTING
 def seq_fk_sink(tmp: Path) -> Run:
     cfg, tables = fk_job(tmp)
-    return _sink_run(tmp, cfg, tables, out_of_core_threshold_rows=1_000, **_ROW_ROUTING)
+    return _sink_run(tmp, cfg, tables, out_of_core_threshold_rows=1_000)
 
 
+@_ROW_ROUTING
 def seq_fk_loader(tmp: Path) -> Run:
     cfg, tables = fk_job(tmp)
     return Run(
@@ -438,21 +444,20 @@ def seq_fk_loader(tmp: Path) -> Run:
             source_loader=lambda name: tables[name],
             source_loader_schemas={n: t.schema for n, t in tables.items()},
             out_of_core_threshold_rows=1_000,
-            **_ROW_ROUTING,
         )
     )
 
 
+@_ROW_ROUTING
 def seq_fk_explain(tmp: Path) -> Run:
     cfg, tables = fk_job(tmp)
-    return Run(
-        _go(cfg, tables, explain_plan=True, out_of_core_threshold_rows=1_000, **_ROW_ROUTING)
-    )
+    return Run(_go(cfg, tables, explain_plan=True, out_of_core_threshold_rows=1_000))
 
 
+@_ROW_ROUTING
 def seq_fk_transforms_declined(tmp: Path) -> Run:
     cfg, tables = fk_job(tmp, parent_transforms=True)
-    return Run(_go(cfg, tables, out_of_core_threshold_rows=1, **_ROW_ROUTING))
+    return Run(_go(cfg, tables, out_of_core_threshold_rows=1))
 
 
 def seq_fk_transforms_declined_byte_routing(tmp: Path) -> Run:
@@ -489,9 +494,10 @@ def ooc_fk_forced(tmp: Path) -> Run:
     return Run(_go(cfg, tables, execution_mode="out_of_core"))
 
 
+@_ROW_ROUTING
 def ooc_fk_auto(tmp: Path) -> Run:
     cfg, tables = fk_job(tmp)
-    return Run(_go(cfg, tables, out_of_core_threshold_rows=10, explain_plan=True, **_ROW_ROUTING))
+    return Run(_go(cfg, tables, out_of_core_threshold_rows=10, explain_plan=True))
 
 
 def ooc_fk_forced_sink(tmp: Path) -> Run:
@@ -730,9 +736,7 @@ def f_knob_precedence(tmp: Path) -> dict[str, Any]:
         "post_validation_flag": {"post_validation": 1},
         "post_validation_sample": {"post_validation_sample_size": 0},
         "multi_table_flag": {"multi_table_dispatch_enabled": 1},
-        "stream_flag": {"stream_chunked_output": 1},
         "reorder_threshold": {"out_of_core_reorder_threshold_rows": -5},
-        "stream_then_chunk_count": {"stream_chunked_output": 1, "fpe_chunk_count": 0},
         "native_threads": {"native_threads": 0},
     }
     # Every knob alone, then every adjacent pair with BOTH invalid and the later knob listed
@@ -744,7 +748,6 @@ def f_knob_precedence(tmp: Path) -> dict[str, Any]:
         ("auto_chunk_threshold_rows", 0),
         ("native_threads", 0),
         ("chunked_dispatcher_enabled", 1),
-        ("stream_chunked_output", 1),
         ("multi_table_dispatch_enabled", 1),
         ("out_of_core_threshold_rows", 0),
         ("full_frame_reject_rows", 0),
@@ -765,30 +768,27 @@ def f_knob_precedence(tmp: Path) -> dict[str, Any]:
     return out
 
 
+@_ROW_ROUTING
 def f_seq_sink_success(tmp: Path) -> dict[str, Any]:
     cfg, tables = fk_job(tmp)
     with _traced(tmp) as (sink, out):
-        _, exc = _attempt(
-            lambda: _go(cfg, tables, sink=sink, out_of_core_threshold_rows=1_000, **_ROW_ROUTING)
-        )
+        _, exc = _attempt(lambda: _go(cfg, tables, sink=sink, out_of_core_threshold_rows=1_000))
         return _trace(exc, sink, out)
 
 
+@_ROW_ROUTING
 def f_seq_sink_write_failure(tmp: Path) -> dict[str, Any]:
     cfg, tables = fk_job(tmp)
     with _traced(tmp, fail_on_write=2) as (sink, out):
-        _, exc = _attempt(
-            lambda: _go(cfg, tables, sink=sink, out_of_core_threshold_rows=1_000, **_ROW_ROUTING)
-        )
+        _, exc = _attempt(lambda: _go(cfg, tables, sink=sink, out_of_core_threshold_rows=1_000))
         return _trace(exc, sink, out)
 
 
+@_ROW_ROUTING
 def f_seq_orphan_fail(tmp: Path) -> dict[str, Any]:
     cfg, tables = fk_job(tmp, orphan_policy="fail", orphans=True)
     with _traced(tmp) as (sink, out):
-        _, exc = _attempt(
-            lambda: _go(cfg, tables, sink=sink, out_of_core_threshold_rows=1_000, **_ROW_ROUTING)
-        )
+        _, exc = _attempt(lambda: _go(cfg, tables, sink=sink, out_of_core_threshold_rows=1_000))
         return _trace(exc, sink, out)
 
 
@@ -813,6 +813,7 @@ def f_ooc_orphan_fail(tmp: Path) -> dict[str, Any]:
         return _trace(exc, sink, out)
 
 
+@override_routing(byte_estimate=False)
 def f_ff_streamed_success(tmp: Path) -> dict[str, Any]:
     cfg, table = single_table(tmp)
     with _traced(tmp) as (sink, out):
@@ -823,12 +824,12 @@ def f_ff_streamed_success(tmp: Path) -> dict[str, Any]:
                 sink=sink,
                 auto_chunk_threshold_rows=10,
                 chunk_size_rows=8,
-                use_byte_estimate_routing=False,
             )
         )
         return _trace(exc, sink, out)
 
 
+@override_routing(byte_estimate=False)
 def f_ff_streamed_write_failure(tmp: Path) -> dict[str, Any]:
     cfg, table = single_table(tmp)
     with _traced(tmp, fail_on_write=1) as (sink, out):
@@ -839,12 +840,12 @@ def f_ff_streamed_write_failure(tmp: Path) -> dict[str, Any]:
                 sink=sink,
                 auto_chunk_threshold_rows=10,
                 chunk_size_rows=8,
-                use_byte_estimate_routing=False,
             )
         )
         return _trace(exc, sink, out)
 
 
+@override_routing(byte_estimate=False)
 def f_ff_streamed_post_validation_failure(tmp: Path) -> dict[str, Any]:
     """A failure at the post-validation seam, AFTER the streamed output was written."""
     cfg, table = single_table(tmp)
@@ -860,7 +861,6 @@ def f_ff_streamed_post_validation_failure(tmp: Path) -> dict[str, Any]:
                 sink=sink,
                 auto_chunk_threshold_rows=10,
                 chunk_size_rows=8,
-                use_byte_estimate_routing=False,
             )
         )
         return _trace(exc, sink, out)
@@ -951,6 +951,7 @@ def f_row_error_fails_closed(tmp: Path) -> dict[str, Any]:
         return doc
 
 
+@override_routing(byte_estimate=False)
 def f_row_error_fails_closed_streamed(tmp: Path) -> dict[str, Any]:
     cfg, table = bad_date_table(tmp, quarantine=None)
     with _traced(tmp) as (sink, out):
@@ -961,7 +962,6 @@ def f_row_error_fails_closed_streamed(tmp: Path) -> dict[str, Any]:
                 sink=sink,
                 auto_chunk_threshold_rows=10,
                 chunk_size_rows=8,
-                use_byte_estimate_routing=False,
             )
         )
         doc = _trace(exc, sink, out)

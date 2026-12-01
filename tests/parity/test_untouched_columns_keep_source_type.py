@@ -21,6 +21,7 @@ from decoy_engine.execution._unified_slice_evidence import reconstruct_source_sh
 from decoy_engine.execution.pipeline._source_types import table_from_pandas_keeping_source_types
 from decoy_engine.relationships._graph import OrphanPolicy
 from tests._declared_schema import declare_rest
+from tests._routing_overrides import override_routing
 from tests.native._chunked_entry_support import key_provider, make_config, passthrough, redact
 from tests.parity import _d2b_shapes as s
 from tests.unit.execution._auto_chunk_support import (
@@ -653,6 +654,7 @@ def test_e10_uint8_passthrough_with_nulls_keeps_type_and_values(route: str) -> N
     assert out.column("b").to_pylist() == [0, None, 255, 7]
 
 
+@override_routing(byte_estimate=False, probe=False)
 def test_e7_when_predicate_reading_a_nullable_integer_keeps_it_exact(tmp_path: Path) -> None:
     n_values = [10, None, 2**53 + 1, 30, None, 5]
     source = pa.table(
@@ -674,8 +676,6 @@ def test_e7_when_predicate_reading_a_nullable_integer_keeps_it_exact(tmp_path: P
         execution_mode="full_frame",
         auto_chunk=False,
         key_provider=key_provider(),
-        use_byte_estimate_routing=False,
-        use_probe_routing=False,
     ).outputs["t"]
     changed = [
         a != b

@@ -132,6 +132,7 @@ from decoy_engine.config._subset import (
 )
 from decoy_engine.config._tables import (
     ColumnConfig,
+    GenerateColumnConfig,
     TableConfig,
     classify_table_kinds,
     generate_columns_of,
@@ -181,6 +182,7 @@ __all__ = [
     "FixedWidthLayout",
     "GCSSource",
     "GCSTarget",
+    "GenerateColumnConfig",
     "GenerateInputRef",
     "GenerateTypeOptions",
     "GlobalSettings",

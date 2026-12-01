@@ -62,6 +62,7 @@ from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.keyprovider import SecretKeyProvider
 from decoy_engine.plan._types import Plan
 from decoy_engine.relationships import RelationshipGraph
+from tests._routing_overrides import RoutingSetter
 from tests.physical._shadow_helpers import (
     ENGINE_VERSION,
     assert_diagnostics_multisets_equal,
@@ -375,12 +376,17 @@ def _dtype_unsupported_config(tmp_path: Path, sources: dict[str, pa.Table]) -> d
     )
 
 
-# `use_byte_estimate_routing=False` + `out_of_core_threshold_rows=1` forces
+# Byte-estimate routing off (the autouse fixture below) + `out_of_core_threshold_rows=1` forces
 # OUT_OF_CORE on any nonempty, pure-mask, OOC-compatible, acyclic FK fixture
 # (Codex-confirmed; probe routing cannot override it) -- every fixture above
 # is a handful of rows, so this is what makes the corpus genuinely route
 # OOC instead of vacuously compiling FULL_FRAME/SEQUENTIAL.
-_FORCE_OOC: dict[str, Any] = {"out_of_core_threshold_rows": 1, "use_byte_estimate_routing": False}
+_FORCE_OOC: dict[str, Any] = {"out_of_core_threshold_rows": 1}
+
+
+@pytest.fixture(autouse=True)
+def _byte_estimate_off(routing_overrides: RoutingSetter) -> None:
+    routing_overrides(byte_estimate=False)
 
 
 def _assert_all_ooc(plan: PhysicalPlan) -> None:

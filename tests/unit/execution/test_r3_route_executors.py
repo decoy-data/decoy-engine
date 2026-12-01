@@ -26,6 +26,7 @@ from decoy_engine.execution import _pipeline_context as ctxmod
 from decoy_engine.execution import _pipeline_route_dispatch as dispatch
 from decoy_engine.execution import run_pipeline
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
+from tests._routing_overrides import override_routing
 from tests.unit.execution import _r3_scenarios as sc
 
 pytestmark = pytest.mark.filterwarnings("ignore")
@@ -187,6 +188,7 @@ def test_out_of_core_executor_forwards_every_context_field(
     assert set(kw["sources"]) == {"parent", "child"}
 
 
+@override_routing(byte_estimate=False)
 def test_sequential_executor_forwards_every_context_field(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -197,7 +199,6 @@ def test_sequential_executor_forwards_every_context_field(
         tables,
         engine_version=sc.ENGINE_VERSION,
         out_of_core_threshold_rows=1_000,
-        use_byte_estimate_routing=False,
         fpe_chunk_count=7,
         explain_plan=True,
     )
