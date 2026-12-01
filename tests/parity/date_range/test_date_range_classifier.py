@@ -261,10 +261,8 @@ def test_5_a_far_cell_with_an_unreadable_day_is_refused_value_free(
         assert "9999" not in text and "123456789" not in text
 
 
-# 6. Two zones in one column. date_shift shifts a batch in one offset, so a column with New York
-# and Paris cells crashes on `.dt` before any row can be reported. It is the same on main without
-# DRS, and DATE-SHIFT-FORMAT S1 owns the fix ("shift each cell in its own offset").
-@pytest.mark.xfail(strict=True, reason="DATE-SHIFT-FORMAT S1", raises=Exception)
+# 6. Two zones in one column. Each zoned cell shifts in the offset it was written with
+# (DATE-SHIFT-FORMAT S1), so the batch no longer decides the output.
 @pytest.mark.parametrize("route", ROUTES)
 def test_6_a_column_with_two_zones_masks_without_crashing(tmp_path: Path, route: str) -> None:
     table = source_table(
@@ -278,3 +276,52 @@ def test_6_a_column_with_two_zones_masks_without_crashing(tmp_path: Path, route:
         parent=route == "sequential",
     )
     assert len(column(run_route(route, cfg, table))) == 2
+
+
+TWO_ZONES = [
+    "2024-03-05 12:00 America/New_York",
+    "2024-03-25 12:00 Europe/Paris",
+    "2024-07-05 12:00 America/New_York",
+    "2024-03-05 12:00 UTC",
+]
+
+
+def _two_zone_run(tmp_path: Path, route: str, cells: list[str | None]) -> list[str | None]:
+    table = source_table(cells, pa.string())
+    cfg = config(
+        tmp_path,
+        table,
+        strategy="date_shift",
+        provider_config={"min_days": -30, "max_days": 30, "date_format": ZONED},
+        parent=route == "sequential",
+    )
+    return column(run_route(route, cfg, table, chunk=1))
+
+
+@pytest.mark.parametrize("route", ROUTES)
+def test_6_b_two_zones_match_the_oracle_on_every_route(tmp_path: Path, route: str) -> None:
+    assert _two_zone_run(tmp_path, route, TWO_ZONES) == _two_zone_run(
+        tmp_path, "full_frame", TWO_ZONES
+    )
+
+
+@pytest.mark.parametrize("route", ["full_frame", "auto", "sequential"])
+def test_6_c_a_junk_cell_is_quarantined_the_same_on_every_row_error_route(
+    tmp_path: Path, route: str
+) -> None:
+    cells = [*TWO_ZONES, "junk"]
+    counts = []
+    for name in ("full_frame", route):
+        quarantine = tmp_path / f"{name}.jsonl"
+        table = source_table(cells, pa.string())
+        cfg = config(
+            tmp_path,
+            table,
+            strategy="date_shift",
+            provider_config={"min_days": -30, "max_days": 30, "date_format": ZONED},
+            quarantine=quarantine,
+            parent=name == "sequential",
+        )
+        out = column(run_route(name, cfg, table, chunk=1))
+        counts.append((out, len(quarantine.read_text().splitlines())))
+    assert counts[0] == counts[1] and counts[0][1] == 1

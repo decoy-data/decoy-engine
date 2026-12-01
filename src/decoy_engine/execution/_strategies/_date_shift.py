@@ -402,7 +402,6 @@ def _shift_text(
     col = partition.rest_source()
     min_days, range_size = _window_of(partition)
     parsed = partition.rest_parsed()
-    zoned = isinstance(parsed.dtype, pd.DatetimeTZDtype)
     unusable = parsed.isna().to_numpy()  # null source OR unparseable date
     source_null = col.isna().to_numpy()
 
@@ -413,15 +412,23 @@ def _shift_text(
         values, np.flatnonzero(~unusable), anchor_col, ctx, namespace, min_days, range_size
     )
 
-    if zoned:
-        shifted = _shift_zoned(parsed, shifts)
-    else:
-        shifted = parsed + pd.to_timedelta(shifts, unit="D")
     fmt = domain.date_format
-    if domain.shape is ColumnShape.TIMESTAMP_TZ:
-        formatted = shifted
-    else:
-        formatted = shifted.dt.strftime(fmt) if fmt else shifted.astype(str)
+    typed = domain.shape is ColumnShape.TIMESTAMP_TZ
+    # A zoned text cell keeps the UTC offset it was written with, so each offset shifts and
+    # formats as its own group and a cell's output never depends on its batch. A typed zoned
+    # timestamp keeps its named zone: one group, written back as timestamps.
+    groups = [(np.arange(len(parsed)), parsed)] if typed else partition.rest_offset_groups()
+    out: list[Any] = [None] * len(parsed)
+    for positions, part in groups:
+        group_shifts = [shifts[i] for i in positions]
+        if isinstance(part.dtype, pd.DatetimeTZDtype):
+            shifted = _shift_zoned(part, group_shifts)
+        else:
+            shifted = part + pd.to_timedelta(group_shifts, unit="D")
+        if not typed:
+            shifted = shifted.dt.strftime(fmt) if fmt else shifted.astype(str)
+        for position, cell in zip(positions, shifted.to_numpy(dtype=object).tolist(), strict=True):
+            out[position] = cell
 
     # Sprint 2 honesty pack (D7): split `unusable` into source-null (keep
     # original, no error -- unchanged behavior) vs non-null-unparseable
@@ -433,7 +440,6 @@ def _shift_text(
     # exact scalar objects, so unusable cells must be the very objects
     # `col.iloc[i]` returns (a boxed or np.where'd source changes the
     # dtype of all-null float32/float16, None, NaT and NA-only columns).
-    out = formatted.to_numpy(dtype=object).tolist()
     for i in np.flatnonzero(unusable):
         out[i] = col.iloc[i]
     errors = np.flatnonzero(unusable & ~source_null)

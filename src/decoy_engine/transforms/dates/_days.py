@@ -86,27 +86,76 @@ _TICKS_PER_DAY = {
 }
 
 
+# The two literals pandas reads as the current clock time even under an explicit format.
+_CLOCK_TOKENS = frozenset({"now", "today"})
+
+
 def _parse_text(source: pd.Series, date_format: str | None) -> pd.Series:
     """``pd.to_datetime(errors="coerce")``, kept total at the pandas bounds.
 
     A zoned cell next to a bound can raise ``ValueError`` instead of coercing. Then each cell is
     parsed alone and a failing cell becomes NaT, so the far-date reader and the range check see
-    it exactly as they see any other cell pandas cannot hold.
+    it exactly as they see any other cell pandas cannot hold. The literals ``now`` and ``today``
+    are not dates: pandas reads them as the clock, so they are masked to missing first. A batch
+    that parses to an object column (mixed UTC offsets) is parsed again cell by cell, because
+    pandas 1.5 reparses such a batch without the declared format.
     """
+    clock = source.isin(_CLOCK_TOKENS)
+    if bool(clock.any()):
+        source = source.mask(clock)
     try:
-        return pd.to_datetime(source, format=date_format, errors="coerce")
+        parsed = pd.to_datetime(source, format=date_format, errors="coerce")
     except _MALFORMED:
-        cells = []
-        for cell in source.to_numpy(dtype=object):
-            try:
-                cells.append(
-                    pd.to_datetime(pd.Series([cell]), format=date_format, errors="coerce").iloc[0]
-                )
-            except _MALFORMED:
-                cells.append(pd.NaT)
-        # Let pandas infer the dtype: one zone with NaT stays a zoned column the strategies read,
-        # and mixed offsets still come back as an object column.
-        return pd.Series(cells, index=source.index)
+        return _parse_each(source, date_format)
+    if parsed.dtype == object:
+        return _parse_each(source, date_format)
+    return parsed
+
+
+def _parse_each(source: pd.Series, date_format: str | None) -> pd.Series:
+    cells = []
+    for cell in source.to_numpy(dtype=object):
+        try:
+            cells.append(
+                pd.to_datetime(pd.Series([cell]), format=date_format, errors="coerce").iloc[0]
+            )
+        except _MALFORMED:
+            cells.append(pd.NaT)
+    # Let pandas infer the dtype: one zone with NaT stays a zoned column the strategies read,
+    # and mixed offsets still come back as an object column.
+    return pd.Series(cells, index=source.index)
+
+
+def offset_groups(parsed: pd.Series) -> list[tuple[np.ndarray[Any, Any], pd.Series]]:
+    """Split a parsed text column by the UTC offset each cell was written with.
+
+    A naive column, or a zoned one at a fixed offset, is one group of every row (the same Series).
+    Otherwise each non-missing datetime cell is keyed by its own ``utcoffset()`` and each group
+    comes back in that fixed offset, in first-seen order, with the positions it came from.
+    """
+    dtype = parsed.dtype
+    if pd.api.types.is_datetime64_dtype(dtype) or (
+        isinstance(dtype, pd.DatetimeTZDtype) and isinstance(dtype.tz, datetime.timezone)
+    ):
+        return [(np.arange(len(parsed)), parsed)]
+    keys: dict[datetime.timedelta | None, list[int]] = {}
+    cells = parsed.to_numpy(dtype=object)
+    for i, cell in enumerate(cells):
+        if not isinstance(cell, datetime.datetime) or cell is pd.NaT:
+            continue
+        keys.setdefault(cell.utcoffset(), []).append(i)
+    groups: list[tuple[np.ndarray[Any, Any], pd.Series]] = []
+    for offset, rows in keys.items():
+        part = [cells[i] for i in rows]
+        if offset is None:
+            series = pd.Series(part, index=parsed.index[rows])
+        else:
+            zone = datetime.timezone(offset)
+            series = pd.Series(
+                [pd.Timestamp(c).tz_convert(zone) for c in part], index=parsed.index[rows]
+            )
+        groups.append((np.array(rows, dtype=np.intp), series))
+    return groups
 
 
 def _calendar_parse(text: str, date_format: str) -> datetime.date | None:
