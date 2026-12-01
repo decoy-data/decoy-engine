@@ -179,6 +179,7 @@ while IFS= read -r l; do
 done <<<"$LIB_LINES"
 # GATES_LOG_DIR puts the gate logs outside the tests' TMPDIR, so a test sweep cannot delete them.
 OUT=$(mktemp -d "${GATES_LOG_DIR:-${TMPDIR:-/tmp}}/gates.XXXXXX")
+OUT=$(cd "$OUT" && pwd -P)  # absolute, so a relative GATES_LOG_DIR still works after cd
 [ -n "$OUT" ] && [ -d "$OUT" ] || { echo "gates: FAIL: cannot create a temp dir" >&2; exit 3; }
 WT=$OUT/baseline-tree
 MBT=$OUT/merge-base-tree
