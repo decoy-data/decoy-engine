@@ -23,10 +23,12 @@ from tests.sentry.release import _census as census
 
 _ROOT = "decoy_engine"
 _PUBLIC_DUNDERS = frozenset({"__init__", "__call__"})
-_SECTION_ENTRY = re.compile(
-    r"(?P<names>[A-Za-z_][\w.]*(?:\s*(?:,|\bor\b|\|)\s*[A-Za-z_][\w.]*)*)\s*:"
-)
-_PROSE_RAISE = re.compile(r"\b(?i:raises?)\s+(?:an?\s+)?`?([A-Za-z_][\w.]*)`?")
+# One entry token: an optionally backticked dotted name with an optional call suffix, such as
+# `PlanCompileError(code='x')`. Entries chain with `,`, `or` or `|`.
+_TOKEN = re.compile(r"`{0,2}([A-Za-z_][\w.]*?)(\([^)]*\))?`{0,2}(?![\w.])")
+_JOIN = re.compile(r"\s*(?:,|\bor\b|\|)\s*")
+_ENTRY_END = re.compile(r"\s*:|\s+(?:if|when|whenever|on)\b")
+_PROSE_RAISE = re.compile(r"\b(?i:raises?)\s+(?:an?\s+)?")
 
 
 class ClosureError(Exception):
@@ -237,7 +239,7 @@ def _raises(
         return []
     doc = inspect.cleandoc(doc)
     found: list[type] = []
-    for name, strict in _section_names(doc):
+    for name, strict in raised_names(doc):
         cls = _resolve_exception(name, ns, index)
         if cls is None and strict:
             raise ClosureError(owner, "Raises:", name)
@@ -246,25 +248,55 @@ def _raises(
     return found
 
 
-def _section_names(doc: str) -> Iterator[tuple[str, bool]]:
+def _leading_names(text: str) -> tuple[list[str], str, bool]:
+    """Names at the start of `text`, the text after them, and whether a call suffix was seen."""
+    names: list[str] = []
+    called = False
+    pos = 0
+    while match := _TOKEN.match(text, pos):
+        names.append(match[1])
+        called = called or match[2] is not None
+        pos = match.end()
+        join = _JOIN.match(text, pos)
+        if not join:
+            break
+        pos = join.end()
+    return names, text[pos:], called
+
+
+def raised_names(doc: str) -> Iterator[tuple[str, bool]]:
+    """Exception names a docstring declares, each with whether the form is certain.
+
+    A `Raises:` entry is a line at the entry indent. A bullet may sit at the heading's own indent.
+    The entry text goes through one tokenizer, so backticks, a call suffix and dotted names are
+    all handled in one place. An entry counts when the names end in a colon, a call suffix or
+    "if/when/on"; any other line at that indent is a continuation. Prose "raises X" is uncertain.
+    """
     lines = doc.splitlines()
     for i, line in enumerate(lines):
-        if line.strip() == "Raises:":
-            header = len(line) - len(line.lstrip())
-            entry_indent: int | None = None
-            for follow in lines[i + 1 :]:
-                if not follow.strip():
-                    continue
-                indent = len(follow) - len(follow.lstrip())
-                if indent <= header:
-                    break
-                entry_indent = indent if entry_indent is None else entry_indent
-                match = _SECTION_ENTRY.match(follow.strip()) if indent == entry_indent else None
-                if match:
-                    for name in re.split(r"\s*(?:,|\bor\b|\|)\s*", match["names"]):
-                        yield name, True
+        if line.strip() != "Raises:":
+            continue
+        header = len(line) - len(line.lstrip())
+        entry_indent: int | None = None
+        for follow in lines[i + 1 :]:
+            if not follow.strip():
+                continue
+            indent = len(follow) - len(follow.lstrip())
+            text = follow.strip()
+            bullet = text.startswith("- ")
+            if indent <= header and not (bullet and indent == header):
+                break
+            entry_indent = indent if entry_indent is None else entry_indent
+            if indent != entry_indent:
+                continue
+            names, rest, called = _leading_names(text.removeprefix("- "))
+            if names and (called or _ENTRY_END.match(rest)):
+                for name in names:
+                    yield name, True
     for match in _PROSE_RAISE.finditer(doc):
-        yield match[1], False
+        names, _, _ = _leading_names(doc[match.end() :])
+        for name in names[:1]:
+            yield name, False
 
 
 def _resolve_exception(
