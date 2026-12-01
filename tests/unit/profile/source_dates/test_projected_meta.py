@@ -91,6 +91,8 @@ def _frames() -> dict[str, pd.DataFrame]:
         "range": base,
         "named_index": base.set_index("c"),
         "multi_index": base.set_index(["a", "c"]),
+        # A range that is not the default one is only in the blob, as a range object.
+        "custom_range": base.set_axis(pd.RangeIndex(5, 11, 2, name="r")),
     }
 
 
@@ -98,7 +100,7 @@ _PROJECTIONS = [[], ["a"], ["b"], ["a", "b"], ["b", "c"], ["a", "b", "c"]]
 
 
 @pytest.mark.parametrize("projection", _PROJECTIONS, ids=lambda p: "+".join(p) or "none")
-@pytest.mark.parametrize("kind", ["range", "named_index", "multi_index"])
+@pytest.mark.parametrize("kind", ["range", "named_index", "multi_index", "custom_range"])
 def test_the_filtered_read_equals_mains_read_where_main_reads(
     kind: str, projection: list[str]
 ) -> None:
