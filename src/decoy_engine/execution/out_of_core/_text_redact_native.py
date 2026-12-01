@@ -59,9 +59,10 @@ def decline_reason(
 ) -> tuple[TextRedactConfig | None, str | None]:
     """`(config, None)` when `column` can run on the compiled kernel, else `(None, reason)`."""
     cfg = provider_config_to_dict(seed.provider_config)
-    rejection = text_redact_config_rejection(column, cfg) or string_source_type_rejection(
-        "text_redact", column, schema
-    )
+    config_rejection = text_redact_config_rejection(column, cfg)
+    if config_rejection is not None:
+        return None, config_rejection.reason
+    rejection = string_source_type_rejection("text_redact", column, schema)
     if rejection is not None:
         return None, rejection
     ids, ok = _text_redact_detector_ids(cfg.get("detectors"))

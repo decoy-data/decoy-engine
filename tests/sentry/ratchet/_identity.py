@@ -98,4 +98,6 @@ NO_INFERENCE: dict[str, str] = {
     "sentry-limits": "guard keys (GUARD_KEYS), never a move",
     "root-surface": "a bare root name with no location part",
     "root-closure-exclusions": "a dotted class name; a move re-keys it by review",
+    "kernel-less-families": "a bare family name with no location part",
+    "config-rejection-codes": "a bare reason-code name with no location part",
 }

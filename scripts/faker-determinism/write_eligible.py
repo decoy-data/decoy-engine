@@ -36,8 +36,9 @@ _HEADER = '''\
 Written by `scripts/faker-determinism/write_eligible.py` from `certified_pairs.json`: rows with
 `kwargs == {}`, legacy-ten types dropped (they pool in every locale through
 `POOL_ELIGIBLE_FAKER_TYPES`). A pair is never added by inference: it needs a harness run and a
-gate round. `tests/unit/generation/pool/test_eligible_agreement.py` fails when this file and the
-writer disagree.
+gate round. `KEY_OPT_OUT_TYPES` lists the types whose join-key columns stay per row.
+`tests/unit/generation/pool/test_eligible_agreement.py` fails when this file and the writer
+disagree.
 """
 
 from __future__ import annotations
@@ -45,7 +46,29 @@ from __future__ import annotations
 POOL_ELIGIBLE_LOCALE_PAIRS: frozenset[tuple[str, str]] = frozenset(
     {
 '''
-_FOOTER = "    }\n)\n"
+_PAIRS_END = "    }\n)\n"
+_KEY_HEAD = "\nKEY_OPT_OUT_TYPES: frozenset[str] = frozenset(\n    {\n"
+
+# The types S1b-B adds to the pool, and the only ones the key opt-out covers: legacy-ten and
+# original certified-pair columns keep pooling as join keys (GEN-STREAM-ALL, owner question Q5).
+# `date` and `date_time` are clock dependent and never belong here.
+GROUP_A: tuple[str, ...] = ("word", "sentence", "date_of_birth")
+GROUP_B: tuple[str, ...] = (
+    "email",
+    "safe_email",
+    "free_email",
+    "company_email",
+    "user_name",
+    "phone_number",
+    "url",
+    "domain_name",
+    "ipv4",
+    "street_address",
+    "address",
+    "postcode",
+    "zipcode",
+)
+KEY_OPT_OUT_TYPES: frozenset[str] = frozenset(GROUP_A + GROUP_B)
 
 
 def eligible_pairs(
@@ -64,7 +87,8 @@ def render(pairs: frozenset[tuple[str, str]]) -> str:
     body = "".join(
         f'        ("{faker_type}", "{locale}"),\n' for faker_type, locale in sorted(pairs)
     )
-    return _HEADER + body + _FOOTER
+    keys = "".join(f'        "{faker_type}",\n' for faker_type in sorted(KEY_OPT_OUT_TYPES))
+    return _HEADER + body + _PAIRS_END + _KEY_HEAD + keys + _PAIRS_END
 
 
 def expected_text() -> str:

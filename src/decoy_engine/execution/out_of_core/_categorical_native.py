@@ -31,9 +31,11 @@ from decoy_engine.execution._operator_registry import PYTHON_SCALAR, RUST_COMPAN
 from decoy_engine.execution.native._categorical_ext import native_categorical
 from decoy_engine.execution.native._categorical_prepared import (
     PreparedCategorical,
+    categorical_reason,
     prepare_categorical,
     source_is_string,
 )
+from decoy_engine.execution.native._route_decline_codes import RouteDeclineCode as Decline
 
 if TYPE_CHECKING:
     from decoy_engine.execution.native._index_ext import IndexDerivationKernel
@@ -65,16 +67,16 @@ def decline_reason(
     declined here (as the chunked wrapper does) so it never reaches native, and the Python
     path then raises the oracle's own error where the oracle would."""
     try:
-        prepared, reason = prepare_categorical(
+        prepared, code = prepare_categorical(
             column,
             deterministic=seed.deterministic,
             namespace=seed.namespace,
             provider_config=provider_config_to_dict(seed.provider_config),
         )
     except (ValueError, OverflowError):
-        return None, f"categorical_weights_unbuildable_cdf:{column}"
-    if prepared is None:
-        return None, reason
+        return None, categorical_reason(Decline.CATEGORICAL_WEIGHTS_UNBUILDABLE_CDF, column)
+    if code is not None:
+        return None, categorical_reason(code, column)
     if not source_is_string(schema, column):
         return None, f"{REASON_NOT_STRING}:{column}:{schema.field(column).type}"
     return prepared, None

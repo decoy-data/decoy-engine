@@ -26,6 +26,7 @@ from decoy_engine.execution._strategies._categorical import (
     _build_cdf,
 )
 from decoy_engine.execution.native._categorical_prepared import (
+    categorical_reason,
     prepare_categorical,
     prepare_positional_categorical,
 )
@@ -147,7 +148,8 @@ def test_native_prepared_declines(kind: str) -> None:
             **kwargs,
         )
         assert artifact is None, prepare.__name__
-        assert reason == "categorical_weights_not_numeric:c", prepare.__name__
+        assert reason is not None, prepare.__name__
+        assert categorical_reason(reason, "c") == "categorical_weights_not_numeric:c"
 
 
 # Decimal and Fraction never reach this route: plan compilation hashes the config as
