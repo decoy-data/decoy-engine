@@ -24,6 +24,8 @@ from decoy_engine.fileaccess import _fdtree, _osflags
 from decoy_engine.fileaccess._entry import require_ambient
 from decoy_engine.fileaccess._fdtree import (
     STAGE_HEX,
+    STAGE_PENDING_PREFIX,
+    STAGE_RECLAIM_PREFIX,
     _close,
     _exact_stat,
     _is_empty,
@@ -32,11 +34,10 @@ from decoy_engine.fileaccess._fdtree import (
     _try_exclusive,
     prove_stage,
 )
-from decoy_engine.fileaccess._output import STAGE_PREFIX
 from decoy_engine.fileaccess._scratch_reports import ReclaimOutcome, ReclaimReport
 
-PENDING_PREFIX = STAGE_PREFIX["publication"]
-RECLAIM_PREFIX = PENDING_PREFIX.replace("_pending_", "_reclaim_")
+PENDING_PREFIX = STAGE_PENDING_PREFIX
+RECLAIM_PREFIX = STAGE_RECLAIM_PREFIX
 _PENDING = re.compile(re.escape(PENDING_PREFIX) + f"({STAGE_HEX})")
 _RECLAIM = re.compile(re.escape(RECLAIM_PREFIX) + STAGE_HEX)
 DEFAULT_GRACE_S = 3600
