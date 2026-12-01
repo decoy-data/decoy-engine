@@ -445,12 +445,3 @@ DATE_OUTSIDE_STRATEGY_RANGE = _d(
     retry=RetryClass.NEVER,
     since=UNRELEASED,
 )
-
-_d = _catalog.runtime("DateRangeError")
-
-DATE_OUTSIDE_STRATEGY_RANGE = _d(
-    "date_outside_strategy_range",
-    "A date is outside the range its strategy can compute, and the column does not declare it.",
-    retry=RetryClass.NEVER,
-    since=UNRELEASED,
-)
