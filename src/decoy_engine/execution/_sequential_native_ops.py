@@ -390,7 +390,7 @@ def _date_shift_admit(column: str, input_type: pa.DataType, seed: ColumnSeed) ->
     one-field empty table stands in for the resident source so the type gate resolves the
     pinned Arrow type, and a config the handler would raise on declines so the handler raises
     its own coded error on Python."""
-    return date_shift_config_rejection(
+    rejection = date_shift_config_rejection(
         column,
         column,
         None,
@@ -398,6 +398,7 @@ def _date_shift_admit(column: str, input_type: pa.DataType, seed: ColumnSeed) ->
         provider_config=provider_config_to_dict(seed.provider_config),
         resident_sources={column: pa.schema([pa.field(column, input_type)]).empty_table()},
     )
+    return None if rejection is None else rejection.reason
 
 
 def _faker_apply(bound: BoundIndexKernel, values: pa.Array, call: FakerCall) -> NativeResult:
@@ -437,9 +438,10 @@ def _load_text_redact(native_threads: int | None) -> Any:
 def _text_redact_admit(column: str, input_type: pa.DataType, seed: ColumnSeed) -> str | None:
     """Why a text_redact column stays on Python, or None: the route-neutral config predicate
     (ner, non-string token, malformed detectors), then the exact-`string` source."""
-    return text_redact_config_rejection(
-        column, provider_config_to_dict(seed.provider_config)
-    ) or string_source_type_rejection(
+    rejection = text_redact_config_rejection(column, provider_config_to_dict(seed.provider_config))
+    if rejection is not None:
+        return rejection.reason
+    return string_source_type_rejection(
         TEXT_REDACT, column, pa.schema([pa.field(column, input_type)])
     )
 
