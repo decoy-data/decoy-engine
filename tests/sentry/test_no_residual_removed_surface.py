@@ -72,6 +72,27 @@ HISTORY: tuple[Allowed, ...] = (
 )
 
 
+# A path in another repo that this repo cannot rename. Only these exact, case-sensitive prefixes are
+# removed from the text before the scan; any other spelling of the name in the same file still
+# fails. Each entry goes when the other repo renames the path.
+EXTERNAL_PATHS: tuple[Allowed, ...] = (
+    Allowed(
+        f"platform:api/{RETIRED_NAME}/",
+        "a path in the platform repo, which this repo cannot rename; goes when platform renames it",
+    ),
+    Allowed(
+        f"imported at api/{RETIRED_NAME}/",
+        "the call-site location in the same platform path, as the reason grammar writes it",
+    ),
+)
+
+
+def _without_external_paths(text: str) -> str:
+    for external in EXTERNAL_PATHS:
+        text = text.replace(external.glob, "")
+    return text
+
+
 def _history(rel: str) -> bool:
     return any(fnmatch.fnmatch(rel, h.glob) for h in HISTORY)
 
@@ -138,6 +159,7 @@ def scan(root: pathlib.Path, rel_paths: list[str]) -> list[str]:
             text = _non_history_text(text)
         if rel == "docs/compatibility-contract.md":
             text = _RENAMES_TABLE.sub("", text)
+        text = _without_external_paths(text)
         if RETIRED_PATTERN.search(text):
             hits.append(f"{rel}: content")
         if rel != SENTRY_REL and any(
@@ -296,6 +318,18 @@ def test_history_and_released_changelog_sections_pass(tmp_path: pathlib.Path) ->
         f"## [Unreleased]\n\n## [0.1.0] - 2026-01-01\n\n- dropped the {NAME} flag\n"
     )
     assert scan(tmp_path, ["CHANGELOG.md"]) == []
+
+
+def test_an_external_repo_path_is_the_only_allowed_spelling(tmp_path: pathlib.Path) -> None:
+    ok = f"platform:api/{NAME}/x.py imported at api/{NAME}/x.py:3 (home)"
+    target = tmp_path / "src" / "r.json"
+    target.parent.mkdir()
+    target.write_text(ok)
+    assert scan(tmp_path, ["src/r.json"]) == []  # (a) only match is the external path
+    target.write_text(f"{ok} and the {NAME} pass")
+    assert scan(tmp_path, ["src/r.json"]) == ["src/r.json: content"]  # (b) extra name elsewhere
+    target.write_text(f"platform:api/{NAME.upper()}/x.py imported at api/{NAME}/x.py:3")
+    assert scan(tmp_path, ["src/r.json"]) == ["src/r.json: content"]  # (c) different case
 
 
 def test_plain_words_are_not_split_literals(tmp_path: pathlib.Path) -> None:
