@@ -271,7 +271,7 @@ def _widens_by_spec(column: pa.ChunkedArray) -> bool:
 def _fails_alone(column: pa.ChunkedArray) -> bool:
     try:
         column.to_pandas()
-    except (pa.ArrowException, ValueError, OverflowError):
+    except (pa.ArrowException, ValueError, OverflowError, NotImplementedError):
         return True
     return False
 
@@ -295,7 +295,7 @@ def twin_of(table: pa.Table) -> pa.Table | None:
         twin = twin.set_column(i, table.schema.field(i), pa.array(ranked, column.type))
     try:
         twin.to_pandas()
-    except (pa.ArrowException, ValueError, OverflowError):
+    except (pa.ArrowException, ValueError, OverflowError, NotImplementedError):
         return None
     return twin
 

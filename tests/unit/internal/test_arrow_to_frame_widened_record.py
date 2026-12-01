@@ -200,10 +200,18 @@ def test_at18_ignore_metadata_keeps_the_physical_name() -> None:
 def test_at19_a_numeric_footer_label_survives_as_an_int_key() -> None:
     table = pa.Table.from_pandas(pd.DataFrame({1: [0, 1], 2: [3, 4]}), preserve_index=False)
     meta = _footer(table)
-    meta["columns"][0].update(name="01", field_name="01")
-    table = table.rename_columns(["01", table.column_names[1]]).set_column(0, "01", _date32(0, FAR))
-    frame = arrow_to_frame(_with_footer(table, meta), on_unrepresentable=_refuse, widen=True)
-    assert 1 in frame.columns
+    meta["column_indexes"] = [
+        {
+            "name": None,
+            "field_name": None,
+            "pandas_type": "int64",
+            "numpy_type": "int64",
+            "metadata": None,
+        }
+    ]
+    table = _with_footer(table.set_column(0, "1", _date32(0, FAR)), meta)
+    frame = arrow_to_frame(table, on_unrepresentable=_refuse, widen=True)
+    assert 1 in frame.columns  # the footer restores the int label; "1" would be the physical name
     assert widened_columns(frame) == {1: "date32[day]"}
 
 

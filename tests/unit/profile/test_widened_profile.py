@@ -178,7 +178,7 @@ def _pipeline(tmp_path: Path, source: str) -> tuple[str, Any]:
 @pytest.mark.parametrize("source", ["resident", "file"])
 def test_at10_no_widened_type_is_written(tmp_path: Path, source: str) -> None:
     outcome, detail = _pipeline(tmp_path, source)
-    if outcome == "success":
-        assert detail.schema.field("d").type == pa.date32()
-    else:
-        assert detail == "full_frame_value_unrepresentable"
+    # Both routes carry the date column in Arrow, so the job succeeds and `d` stays a `date32`.
+    assert outcome == "success"
+    assert detail.schema.field("d").type == pa.date32()
+    assert detail.column("d").combine_chunks().equals(_date32(FAR, 0, 1))
