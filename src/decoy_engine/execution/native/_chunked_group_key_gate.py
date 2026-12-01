@@ -87,14 +87,6 @@ def order_dependence_code(
     return None
 
 
-def order_dependence_rejection(
-    column: str, group_by: str, table_nodes: Iterable[Any]
-) -> str | None:
-    """The coded legacy reason for `order_dependence_code`, or None. The text is pinned."""
-    code = order_dependence_code(column, group_by, table_nodes)
-    return None if code is None else order_dependence_reason(code, column, group_by)
-
-
 def order_dependence_reason(code: RouteDeclineCode, column: str, group_by: str) -> str:
     """The pinned legacy text for one order-dependence code."""
     if code is RouteDeclineCode.GROUP_KEY_SELF_ANCHOR:
