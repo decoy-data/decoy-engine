@@ -61,7 +61,7 @@ from decoy_engine.execution._operator_registry import OPERATORS
 from decoy_engine.execution._runner import in_work_order
 from decoy_engine.execution._unified_slice_resident_types import (
     _ADMITTED_RESIDENT_TYPES,
-    _group_key_sibling_admitted,
+    _group_key_sibling_decline,
     designates_stored_index,
     deterministic_resident_types,
     frame_columns,
@@ -69,6 +69,7 @@ from decoy_engine.execution._unified_slice_resident_types import (
 )
 from decoy_engine.execution._unified_slice_when import when_columns_admitted
 from decoy_engine.execution.native._companion_status import native_kernel_availability
+from decoy_engine.execution.native._real_type_admission import STRING_SOURCE_STRATEGIES
 from decoy_engine.execution.native._route_decline_codes import (
     RouteDeclineCode as Decline,
 )
@@ -501,8 +502,9 @@ def resident_contract_admission(
             # below (which would otherwise validate the wrong column, or raise for
             # a binding whose input_schema is keyed by the sibling, not the
             # target). A miss declines cleanly.
-            if not _group_key_sibling_admitted(binding, physical_table, source):
-                return column_decline(Decline.SLICE_RESIDENT_TYPE_NOT_ADMITTED, table, column)
+            sibling_decline = _group_key_sibling_decline(binding, physical_table, source, column)
+            if sibling_decline is not None:
+                return column_decline(sibling_decline, table, column)
             # group_key consumes its namespace through the compiled raw-hex kernel
             # at every batch, like the other companion-dependent operators.
             key_binding = binding.key_binding
@@ -535,6 +537,9 @@ def resident_contract_admission(
         if domain is None:
             domain = _ADMITTED_RESIDENT_TYPES.get(node.strategy, frozenset())
         if resident_type not in domain and not (outside_frame and node.strategy == "passthrough"):
+            # The chunked lane's real-type check names a non-string source for these strategies.
+            if node.strategy in STRING_SOURCE_STRATEGIES and resident_type != pa.string():
+                return column_decline(Decline.SOURCE_TYPE_NOT_STRING, table, column)
             return column_decline(Decline.SLICE_RESIDENT_TYPE_NOT_ADMITTED, table, column)
         if binding.operator_id in _COMPANION_DEPENDENT_OPERATOR_IDS:
             # hash / categorical / bucket_perturb / date_shift / faker consume their namespace

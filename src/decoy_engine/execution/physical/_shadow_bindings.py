@@ -163,6 +163,27 @@ def _faker_pool_bindable(
     inputs: PhysicalPlanInputs,
     extra_source_types: frozenset[pa.DataType] = frozenset(),
 ) -> bool:
+    """Boolean view of `_faker_pool_refusal` for callers that need no reason."""
+    return (
+        _faker_pool_refusal(
+            plan_slice=plan_slice,
+            table=table,
+            column=column,
+            inputs=inputs,
+            extra_source_types=extra_source_types,
+        )
+        is None
+    )
+
+
+def _faker_pool_refusal(
+    *,
+    plan_slice: ColumnSeed,
+    table: str,
+    column: str,
+    inputs: PhysicalPlanInputs,
+    extra_source_types: frozenset[pa.DataType] = frozenset(),
+) -> RouteDeclineCode | None:
     """The slice domain's remaining requirements beyond JC-5 (already proven
     by the caller's `requirements.fallback_policy == "native"` check): no
     `when` gate or vault persistence, a registered POOLABLE provider in the
@@ -176,22 +197,25 @@ def _faker_pool_bindable(
     declines the whole table to the full-frame oracle instead of binding a node that cannot run.
     """
     if plan_slice.vault:
-        return False
+        return RouteDeclineCode.FAKER_PROVIDER_NOT_NATIVE
     provider = plan_slice.provider
     if not isinstance(provider, str) or not provider:
-        return False
+        return RouteDeclineCode.FAKER_PROVIDER_NOT_NATIVE
     if provider not in _FAKER_PROVIDER_ALLOWLIST:
-        return False
+        return RouteDeclineCode.FAKER_PROVIDER_NOT_NATIVE
     if classify_provider(provider, None, registry=inputs.registry) != "pool_native":
-        return False
+        return RouteDeclineCode.FAKER_PROVIDER_NOT_NATIVE
     resident_type = _resident_source_type(table, column, inputs)
     if resident_type is None or not (
         pa.types.is_string(resident_type)
         or pa.types.is_large_string(resident_type)
         or resident_type in extra_source_types
     ):
-        return False
-    return not _table_in_fk_relationship(table, inputs)
+        # The chunked lane names a source-type miss the same way (`deterministic_faker_decline`).
+        return RouteDeclineCode.FAKER_SOURCE_NOT_STRING
+    if _table_in_fk_relationship(table, inputs):
+        return RouteDeclineCode.FAKER_PROVIDER_NOT_NATIVE
+    return None
 
 
 def positional_categorical_bindable(
@@ -352,18 +376,20 @@ def execution_binding_for_slice_node(
             return _NOT_BOUND  # pragma: no cover - JC-5 already guarantees these
         if not isinstance(provider, str) or not provider:
             return _NOT_BOUND  # pragma: no cover - faker always compiles a provider
-        if not positional and not _faker_pool_bindable(
-            plan_slice=plan_slice,
-            table=table,
-            column=column,
-            inputs=inputs,
-            # C5c-ii: the DETERMINISTIC variant keys from the source value, so it binds over
-            # bool/int/uint beside string (the round-trip gate proved the pandas conversion is
-            # value-identical). Float/temporal stay out: `_canonicalize_source` cannot key them.
-            extra_source_types=DETERMINISTIC_FAKER_SOURCE_TYPES,
-        ):
-            # Any miss in the shared slice-domain predicate (§3.2) leaves the node unbound.
-            return RouteDeclineCode.FAKER_PROVIDER_NOT_NATIVE
+        if not positional:
+            pool_refusal = _faker_pool_refusal(
+                plan_slice=plan_slice,
+                table=table,
+                column=column,
+                inputs=inputs,
+                # C5c-ii: the DETERMINISTIC variant keys from the source value, so it binds over
+                # bool/int/uint beside string (the round-trip gate proved the pandas conversion
+                # is value-identical). Float/temporal stay out: `_canonicalize_source` cannot
+                # key them.
+                extra_source_types=DETERMINISTIC_FAKER_SOURCE_TYPES,
+            )
+            if pool_refusal is not None:
+                return pool_refusal
         pool_binding = PoolBinding(provider=provider, plan_pool_size=pool_size)
     elif strategy == "categorical":
         # Deterministic, namespaced, string categories and a buildable CDF were proved by

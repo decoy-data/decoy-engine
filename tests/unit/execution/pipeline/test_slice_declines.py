@@ -657,8 +657,70 @@ def _int_date_shift() -> tuple[list[dict[str, Any]], pa.Table, C, str]:
     return [column], table, C.SOURCE_TYPE_NOT_STRING, "date_shift"
 
 
+def _float_faker() -> tuple[list[dict[str, Any]], pa.Table, C, str]:
+    column = {
+        "name": "c",
+        "strategy": "faker",
+        "provider": "person_first_name",
+        "deterministic": True,
+        "namespace": "ns_f",
+        "pool_size": 30,
+    }
+    table = pa.table({"c": pa.array([1.5, 2.5, 3.5, 4.5], pa.float64())})
+    return [column], table, C.FAKER_SOURCE_NOT_STRING, "faker"
+
+
+def _group_key(group_by: str, sibling_strategy: str) -> list[dict[str, Any]]:
+    return [
+        {"name": "k", "strategy": sibling_strategy},
+        {
+            "name": "c",
+            "strategy": "group_key",
+            "namespace": "ns_g",
+            "provider_config": {"group_by": group_by, "length": 8},
+        },
+    ]
+
+
+def _group_key_masked_sibling() -> tuple[list[dict[str, Any]], pa.Table, C, str]:
+    table = pa.table({"k": pa.array(["a", "b", "a", "b"]), "c": pa.array(["a", "b", "c", "d"])})
+    return _group_key("k", "redact"), table, C.GROUP_KEY_MASKED_SIBLING, "group_key"
+
+
+def _group_key_self_anchor() -> tuple[list[dict[str, Any]], pa.Table, C, str]:
+    table = pa.table({"k": pa.array(["a", "b", "a", "b"]), "c": pa.array(["a", "b", "c", "d"])})
+    return _group_key("c", "passthrough"), table, C.GROUP_KEY_SELF_ANCHOR, "group_key"
+
+
+def _int_categorical() -> tuple[list[dict[str, Any]], pa.Table, C, str]:
+    column = {
+        "name": "c",
+        "strategy": "categorical",
+        "namespace": "ns_c",
+        "deterministic": True,
+        "provider_config": {"categories": ["x", "y"]},
+    }
+    table = pa.table({"c": pa.array([1, 2, 3, 4], pa.int64())})
+    return [column], table, C.SOURCE_TYPE_NOT_STRING, "categorical"
+
+
+# The real-type check sees the sibling's type only; the order gate is a config decision.
+_NO_REAL_TYPE_VERDICT = (_group_key_masked_sibling, _group_key_self_anchor)
+
+
 @NEEDS_COMPANION
-@pytest.mark.parametrize("make", [_float_hash, _group_key_float_sibling, _int_date_shift])
+@pytest.mark.parametrize(
+    "make",
+    [
+        _float_hash,
+        _group_key_float_sibling,
+        _int_date_shift,
+        _float_faker,
+        _group_key_masked_sibling,
+        _group_key_self_anchor,
+        _int_categorical,
+    ],
+)
 def test_same_decline_code_across_lanes(tmp_path: Path, make: Any) -> None:
     columns, table, expected, strategy = make()
     config, table = _build(tmp_path, columns, table)
@@ -680,8 +742,11 @@ def test_same_decline_code_across_lanes(tmp_path: Path, make: Any) -> None:
     ).evidence
     chunked_codes = {r.code for r in chunked.decline_records if r.column == target}
 
+    assert chunked_codes == {expected}
+    if make in _NO_REAL_TYPE_VERDICT:
+        assert sliced.code is expected
+        return
     nodes = (NodeRouteRecord(column=target, strategy=strategy, route="native_kernel"),)
     real = real_type_decline(config, nodes, table.schema, table="t", profile=profile)
     assert real is not None
     assert {sliced.code, real.record.code} == {expected}
-    assert chunked_codes == {expected}

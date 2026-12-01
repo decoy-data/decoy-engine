@@ -14,7 +14,8 @@ from typing import Any
 
 from decoy_engine.execution.native._chunked_group_key_gate import (
     group_by_columns,
-    order_dependence_rejection,
+    order_dependence_code,
+    order_dependence_reason,
 )
 from decoy_engine.execution.native._faker_positional_admission import chunked_positional_column
 from decoy_engine.execution.native._route_decline_codes import (
@@ -75,21 +76,10 @@ def scan_table_nodes(
             # The sibling must reach group_key unmasked, or the native leg (which masks from
             # the source chunk) would read a different value than the oracle.
             group_by = group_by_columns(config, table).get(column)
-            order_reason = (
-                order_dependence_rejection(column, group_by, table_nodes) if group_by else None
-            )
-            if order_reason is not None:
-                reasons.append(order_reason)
-                self_anchor = group_by == column
-                declines.append(
-                    column_decline(
-                        Decline.GROUP_KEY_SELF_ANCHOR
-                        if self_anchor
-                        else Decline.GROUP_KEY_MASKED_SIBLING,
-                        table,
-                        column,
-                    )
-                )
+            order_code = order_dependence_code(column, group_by, table_nodes) if group_by else None
+            if group_by and order_code is not None:
+                reasons.append(order_dependence_reason(order_code, column, group_by))
+                declines.append(column_decline(order_code, table, column))
                 continue
         no_kernel = node.strategy not in kernel_strategies
         no_pool_path = node.strategy not in pool_strategies
