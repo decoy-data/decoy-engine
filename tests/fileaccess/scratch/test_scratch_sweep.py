@@ -219,6 +219,21 @@ def test_failed_temp_discovery_is_scope_unavailable(monkeypatch: pytest.MonkeyPa
     _value_free(report, "/dev/null")
 
 
+def test_relative_temp_variable_with_no_cwd_raises_unusable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("TMPDIR", "relative-dir")
+
+    def gone() -> str:
+        raise FileNotFoundError(2, "No such file or directory", "/secret/cwd")
+
+    monkeypatch.setattr(os, "getcwd", gone)
+    with pytest.raises(ScratchRootUnusable) as seen:
+        sweep_scratch(apply=False)
+    assert "TMPDIR" in str(seen.value) and "/secret" not in str(seen.value)
+    assert seen.value.__cause__ is None and seen.value.__context__ is None
+
+
 def test_apply_is_not_built() -> None:
     with pytest.raises(NotImplementedError):
         sweep_scratch(apply=True)
