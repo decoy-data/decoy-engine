@@ -178,8 +178,8 @@ while IFS= read -r l; do
   case $l in reason:\ *) LIB_WHY=${l#reason: } ;; *=*) LIB_ENV+=("$l") ;; esac
 done <<<"$LIB_LINES"
 # GATES_LOG_DIR puts the gate logs outside the tests' TMPDIR, so a test sweep cannot delete them.
-OUT=$(mktemp -d "${GATES_LOG_DIR:-${TMPDIR:-/tmp}}/gates.XXXXXX")
-OUT=$(cd "$OUT" && pwd -P)  # absolute, so a relative GATES_LOG_DIR still works after cd
+case "${GATES_LOG_DIR:-/}" in /*) ;; *) echo "gates: GATES_LOG_DIR must be an absolute path" >&2; exit 2 ;; esac
+OUT=$(mktemp -d "${GATES_LOG_DIR:-${TMPDIR:-/tmp}}/gates.XXXXXX") || { echo "gates: cannot make the log dir" >&2; exit 2; }
 [ -n "$OUT" ] && [ -d "$OUT" ] || { echo "gates: FAIL: cannot create a temp dir" >&2; exit 3; }
 WT=$OUT/baseline-tree
 MBT=$OUT/merge-base-tree
