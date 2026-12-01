@@ -97,4 +97,6 @@ NO_INFERENCE: dict[str, str] = {
     "faker-native-allowlist-total": "a provider name with no location part",
     "sentry-limits": "guard keys (GUARD_KEYS), never a move",
     "root-surface": "a bare root name with no location part",
+    "kernel-less-families": "a bare family name with no location part",
+    "config-rejection-codes": "a bare reason-code name with no location part",
 }

@@ -470,7 +470,7 @@ def test_real_type_rejection_reasons_are_unchanged_for_every_hash_source_type(
         "c", TABLE, profile, resident_sources={TABLE: schema.empty_table()}
     )
     after = real_type_rejection(config, decision.node_routes, schema, table=TABLE, profile=profile)
-    assert after == before
+    assert after == (None if before is None else before.reason)
 
 
 # ---------------------------------------------------------------------------

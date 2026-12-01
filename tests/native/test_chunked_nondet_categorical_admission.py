@@ -26,6 +26,7 @@ from decoy_engine.execution._chunked_profile import first_chunk_profile
 from decoy_engine.execution.native import _chunked_entry, _dispatch
 from decoy_engine.execution.native._categorical_prepared import (
     PreparedCategorical,
+    categorical_reason,
     prepare_categorical,
     prepare_chunked_categoricals,
 )
@@ -386,7 +387,8 @@ def test_prepare_categorical_still_declines_non_deterministic() -> None:
     prepared, reason = prepare_categorical(
         "c", deterministic=False, namespace="ns", provider_config={"categories": ["A", "B"]}
     )
-    assert prepared is None and reason == "categorical_not_deterministic:c"
+    assert prepared is None and reason is not None
+    assert categorical_reason(reason, "c") == "categorical_not_deterministic:c"
 
 
 def test_the_config_only_native_eligibility_query_still_rejects_non_deterministic() -> None:

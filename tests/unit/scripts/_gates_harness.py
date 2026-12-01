@@ -61,6 +61,9 @@ def _clone_with_current_scripts(tmp_path: Path) -> Path:
     # Test the scripts in this working tree, not whatever the clone's HEAD carries.
     shutil.rmtree(clone / "scripts" / "dev", ignore_errors=True)
     shutil.copytree(DEV, clone / "scripts" / "dev")
+    # The gate reads the skip registry from the checkout it runs in.
+    (clone / "ci").mkdir(exist_ok=True)
+    shutil.copy(REPO / "ci" / "companion-runs.toml", clone / "ci" / "companion-runs.toml")
     return clone
 
 
@@ -192,13 +195,33 @@ def failing_case(t):
 
 
 ok = (' file="tests/a.py" time="0.25"' if xunit1 else "")
-cases = "".join(
-    f'<testcase classname="tests.a" name="n{i}"{ok}/>' for i in range(total - len(failing))
-) + "".join(failing_case(t) for t in failing)
+n_skipped = min(int(os.environ.get("FAKE_SKIPPED", "0")), total - len(failing))
+
+
+def ok_case(i):  # the first n_skipped passing cases skip, so the report's counts reconcile
+    if i >= n_skipped:
+        return f'<testcase classname="tests.a" name="n{i}"{ok}/>'
+    return (
+        f'<testcase classname="tests.a" name="n{i}"{ok}>'
+        '<skipped type="pytest.skip" message="docker unavailable"/></testcase>'
+    )
+
+
+cases = "".join(ok_case(i) for i in range(total - len(failing))) + "".join(
+    failing_case(t) for t in failing
+)
+skip_reason = os.environ.get("FAKE_SKIP_REASON")
+if skip_reason:  # one extra skipped case, with this reason, in a file outside every cover path
+    cases += (
+        '<testcase classname="tests.u.test_skip" name="t_skip" file="tests/u/test_skip.py" time="0.1">'
+        f'<skipped type="pytest.skip" message="{skip_reason}"/></testcase>'
+    )
+    total += 1
+    n_skipped += 1
 if not os.environ.get("FAKE_NOJUNIT"):
     Path(xml).write_text(
         f'<testsuites><testsuite name="pytest" tests="{total}" failures="{len(failing)}" '
-        f'errors="0" skipped="{os.environ.get("FAKE_SKIPPED", "0")}">{cases}</testsuite></testsuites>'
+        f'errors="0" skipped="{n_skipped}">{cases}</testsuite></testsuites>'
     )
 for t in failing:
     print(f"FAILED {t} - AssertionError")
