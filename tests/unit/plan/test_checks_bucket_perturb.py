@@ -167,8 +167,13 @@ def test_absent_date_format_is_refused_at_compile(profile: Profile) -> None:
 def test_a_non_bucket_perturb_column_with_a_date_format_key_is_untouched(
     profile: Profile,
 ) -> None:
+    # Flipped (DATE-RANGE-SENTINEL S1 round 2): date_shift used to accept `mixed`, which wrote the
+    # format name over every date. It now shares the rule but has its own code, so this column
+    # is refused as a date_shift column and never as bucket_perturb.
     cfg = _config({"date_format": "mixed"}, strategy="date_shift")
-    run_config_only_checks(cfg)  # must not raise bucket_perturb_date_format_unsupported
+    with pytest.raises(PlanCompileError) as exc:
+        run_config_only_checks(cfg)
+    assert exc.value.code == "date_shift_date_format_unsupported"
 
 
 def test_the_error_asks_for_a_concrete_pattern(profile: Profile) -> None:

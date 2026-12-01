@@ -1,0 +1,3 @@
+### Changed (Private spill writes in one routed form, RATCHET-BURNDOWN BD-E1b, 2026-12-01)
+
+The out-of-core spill writers in `_stream`, `_multi_parent`, `_payload_store` and `_relation` now open each private file in the one form the private-file sentry recognizes: `open_private` or `precreate_private`, then a DuckDB `COPY ... TO ?` with the target bound as a parameter and the exact `FORMAT PARQUET, USE_TMP_FILE false` options. The files stay owner-only (0600), and output is unchanged. The sentry baseline drops the 11 entries these writes held, and the sentry accepts no other spelling of the COPY options.

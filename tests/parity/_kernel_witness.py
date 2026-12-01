@@ -263,8 +263,9 @@ class KernelWitness:
         return attempted
 
     def _bucket_legacy_spy(self, real: Callable[..., Any]) -> Callable[..., Any]:
-        def spy(series: Any, *args: Any, **kwargs: Any) -> Any:
-            result = real(series, *args, **kwargs)
+        def spy(*args: Any, **kwargs: Any) -> Any:
+            series = kwargs["partition"].source
+            result = real(*args, **kwargs)
             call = self._calls.get(self._table) if self._table is not None else None
             values = pa.array(series.tolist(), pa.string())
             self.observations.append(
@@ -301,7 +302,7 @@ class KernelWitness:
             if (
                 entrypoint == BUCKET_ADAPTER
                 and backend == UNKNOWN
-                and bucket_verified_idle(values, result, kwargs.get("date_format"))
+                and bucket_verified_idle(values, result, kwargs["domain"].date_format)
             ):
                 backend = IDLE
             call = self._calls.get(self._table) if self._table is not None else None

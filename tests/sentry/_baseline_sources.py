@@ -413,6 +413,16 @@ SOURCES: tuple[Source, ...] = (
         in_code("defects/test_faker_native_allowlist_total.py", "EXCLUDED"),
     ),
     Source(
+        "kernel-less-families",
+        "defects/test_kernel_less_families.py",
+        in_code("defects/test_kernel_less_families.py", "NO_NATIVE_OPERATOR"),
+    ),
+    Source(
+        "config-rejection-codes",
+        "defects/test_config_rejection_codes.py",
+        in_code("defects/test_config_rejection_codes.py", "CHECKSUM_STRING_PRODUCERS"),
+    ),
+    Source(
         "lossless-int-columns",
         "defects/test_lossless_int_columns.py",
         in_code("defects/test_lossless_int_columns.py", "ALLOWED", nested=True),
@@ -668,6 +678,11 @@ SOURCES: tuple[Source, ...] = (
                 "entries"
             ]
         ),
+    ),
+    Source(
+        "date-arithmetic-exempt",
+        "dates/test_date_partition_choke_point.py",
+        in_code("dates/test_date_partition_choke_point.py", "ARITHMETIC_EXEMPT"),
     ),
     Source(
         "strategy-docs-agree",

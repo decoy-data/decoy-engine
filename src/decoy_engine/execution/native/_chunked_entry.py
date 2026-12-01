@@ -207,7 +207,7 @@ def _native_route(
 
     # The oracle's own predicate function decides each `when:` column's rows (see `_when_mask`).
     when = plan_when_masks(col_seed_by_name, state, table=table)
-    faker_nulls = plan_faker_null_masks(col_seed_by_name, state, table=table)
+    faker_nulls = plan_faker_null_masks(col_seed_by_name, when.protected, state.carry, table=table)
     # The native text_mask columns, so the per-chunk dtype guard below matches the oracle leg's:
     # a later null-typed or non-string chunk is rejected, not cast (C6b-i 3d).
     native_text_mask_cols = [
@@ -546,6 +546,7 @@ def run_mask_chunked(
     route_evidence_sink: list[NativeRouteEvidence] | None = None,
     pool_cache: PoolCache | None = None,
     file_access: FileAccess | None = None,
+    sources: SourceFacts | None = None,
 ) -> Iterator[pa.Table]:
     """Mask `table` chunk-by-chunk, natively when the whole table admits.
 
@@ -553,6 +554,11 @@ def run_mask_chunked(
     (an int in 1..=1024, the thread budget of the compiled kernels; output bytes do not
     depend on it), `route_evidence_sink` (receives one `NativeRouteEvidence`) and
     `pool_cache` (one `PoolCache` shared by both routes and across calls).
+
+    `sources` (`SourceFacts`, experimental) carries the caller's Arrow schemas: the other
+    tables of the config, and the masked table's own schema when `chunks` yields none.
+    `None` means no facts, as before. A first chunk's own schema always outranks the
+    caller's schema for the masked table.
 
     The whole table runs on the oracle when any masked column is not natively
     capable, a `when:` column is outside what the native route admits (hash, redact,
@@ -614,7 +620,7 @@ def run_mask_chunked(
         route_evidence_sink=route_evidence_sink,
         pool_cache=pool_cache,
         file_access=file_access,
-        sources=NO_SOURCES,
+        sources=NO_SOURCES if sources is None else sources,
     )
 
 

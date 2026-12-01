@@ -134,7 +134,7 @@ def _pool_gate(mode: str) -> bool:
     if mode == "opt_out":
         return _faker_pool.pool_eligible("city", None, n, opted_out=True)
     if mode == "uncertified":
-        return _faker_pool.pool_eligible("email", None, n, opted_out=False)
+        return _faker_pool.pool_eligible("ssn", None, n, opted_out=False)
     # Eligible ONLY through POOL_ELIGIBLE_LOCALE_PAIRS: not a legacy global type, so the locale
     # decides. de_DE is a certified pair for street_name; ja_JP is not.
     if mode == "locale_pair":

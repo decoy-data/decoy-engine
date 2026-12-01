@@ -56,13 +56,13 @@ from decoy_engine.execution.native._operator_params import (
 )
 from decoy_engine.generation.pool import GenerationError
 from decoy_engine.internal.pandas_compat import arrow_to_series
+from decoy_engine.transforms.date_preserve import DateDomain, DatePartition
 
 if TYPE_CHECKING:
     from decoy_engine.execution.native._crypto_ext import FpeRowError
     from decoy_engine.execution.native._group_key_ext import RawHexDerivationKernel
     from decoy_engine.execution.native._index_ext import IndexDerivationKernel
     from decoy_engine.generation.pool import SelectableValues, ValuePool
-    from decoy_engine.transforms.date_preserve import PreserveSet
 
 __all__ = [
     "StepResult",
@@ -276,24 +276,13 @@ class StepResult:
     preserved_rows: int = 0
 
 
-def _preserved_mask(
-    preserve: PreserveSet | None, source: pa.Array | pa.ChunkedArray
-) -> np.ndarray[Any, Any] | None:
-    """The sentinel rows of a string `source`, or None when the column has no `preserve_values`."""
-    if preserve is None:
-        return None
+def _partition_of(
+    domain: DateDomain, source: pa.Array | pa.ChunkedArray, *, table: str, column: str
+) -> DatePartition:
+    """The batch's rows split by the column's domain: sentinels, rows to compute, or a refusal."""
     array = source.combine_chunks() if isinstance(source, pa.ChunkedArray) else source
-    return preserve.mask(arrow_to_series(array, on_unrepresentable=source_column_unrepresentable()))
-
-
-def _preserved_kwargs(preserved: np.ndarray[Any, Any] | None) -> dict[str, Any]:
-    """The kernel-wrapper keyword for a sentinel mask; nothing at all for an unset column, so an
-    unconfigured call has the exact arguments it had before D1c."""
-    return {} if preserved is None else {"preserved": preserved}
-
-
-def _count(preserved: np.ndarray[Any, Any] | None) -> int:
-    return int(preserved.sum()) if preserved is not None else 0
+    series = arrow_to_series(array, on_unrepresentable=source_column_unrepresentable())
+    return domain.partition(series, table=table, column=column, arrow=array)
 
 
 def _index_kernel_for(
@@ -321,8 +310,13 @@ def run_kernel_step(
     job_seed: bytes | None = None,
     missing_mask: pa.Array | None = None,
     gate_positions: np.ndarray[Any, Any] | None = None,
+    table: str = "",
+    column: str = "",
 ) -> StepResult:
     """Run one operator's compiled kernel over `source` and say whether it ran.
+
+    `table` and `column` name the source for a date refusal (`DateRangeError`); only
+    date_shift and bucket_perturb read them.
 
     `sibling` is group_key's input (the single-column slice of its group_by column) and
     `source` is ignored for it. `row_offset` only matters to the position-keyed categorical and
@@ -463,20 +457,17 @@ def run_kernel_step(
             return StepResult(out, True)
         derive_calls: list[int] = []
         if isinstance(params, BucketPerturbParams):
-            preserved = _preserved_mask(params.preserve, source)
+            partition = _partition_of(params.domain, source, table=table, column=column)
             out, positions = native_bucket_perturb(
-                source,
-                bucket=params.bucket,
-                date_format=params.date_format,
+                partition=partition,
                 mask_key=mask_key,
                 namespace=params.namespace or "",
                 index_kernel=_index_kernel_for(params, index_kernel),
                 native_threads=native_threads,
                 derive_calls=derive_calls,
-                **_preserved_kwargs(preserved),
             )
             return StepResult(
-                out, sum(derive_calls) > 0, positions, preserved_rows=_count(preserved)
+                out, sum(derive_calls) > 0, positions, preserved_rows=partition.sentinel_count
             )
         if isinstance(params, GroupKeyParams):
             if sibling is None:  # pragma: no cover - the caller slices the sibling for group_key
@@ -495,20 +486,18 @@ def run_kernel_step(
         if not isinstance(params, DateShiftParams):
             # bucketize and top_code have scalar entries but no native route yet.
             raise AssertionError(f"no native kernel step for {type(params).__name__}")
-        preserved = _preserved_mask(params.preserve, source)
+        partition = _partition_of(params.domain, source, table=table, column=column)
         out, positions = native_date_shift(
-            source,
-            min_days=params.min_days,
-            max_days=params.max_days,
-            date_format=params.date_format,
+            partition=partition,
             mask_key=mask_key,
             namespace=params.namespace or "",
             index_kernel=_index_kernel_for(params, index_kernel),
             native_threads=native_threads,
             derive_calls=derive_calls,
-            **_preserved_kwargs(preserved),
         )
-        return StepResult(out, sum(derive_calls) > 0, positions, preserved_rows=_count(preserved))
+        return StepResult(
+            out, sum(derive_calls) > 0, positions, preserved_rows=partition.sentinel_count
+        )
     except BaseException:
         del job_seed, mask_key
         raise
@@ -526,6 +515,8 @@ def run_kernel_step_masked(
     row_offset: int = 0,
     job_seed: bytes | None = None,
     missing_mask: pa.Array | None = None,
+    table: str = "",
+    column: str = "",
 ) -> StepResult:
     """`run_kernel_step` for a `when:` column: only the rows `mask` selects take the masked value.
 
@@ -563,6 +554,8 @@ def run_kernel_step_masked(
             job_seed=job_seed,
             missing_mask=pc.filter(missing_mask, mask) if missing_mask is not None else None,  # type: ignore[attr-defined, unused-ignore]
             gate_positions=selected,
+            table=table,
+            column=column,
         )
         positions = result.format_error_positions
         if positions:
