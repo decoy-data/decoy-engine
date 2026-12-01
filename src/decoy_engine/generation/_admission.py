@@ -200,11 +200,14 @@ def classify_plan(
     *,
     provider_snapshot: Mapping[str, Callable[[Faker], Any]] | None = None,
     lookup_lists: Mapping[tuple[str, str], LookupList] | None = None,
+    numeric: Mapping[tuple[str, str], pa.DataType] | None = None,
 ) -> PlanAdmission:
     """Classify every generate column of the plan's configuration.
 
     `lookup_lists` are the pinned lists of the run. They give a `lookup` column the type of its
     values; without one, a CSV file or a code set is text and a Parquet file is declined.
+    `numeric` is a saved numeric decision (a pinned plan's); an empty mapping is authoritative,
+    and `None` computes it from the config.
     """
     from decoy_engine.generation._reproducibility import reproducibility_exclusions
 
@@ -218,7 +221,8 @@ def classify_plan(
         if has_windowed
         else {}
     )
-    numeric = numeric_plan(config, provider_snapshot=provider_snapshot)
+    if numeric is None:
+        numeric = numeric_plan(config, provider_snapshot=provider_snapshot)
     pair_members = {
         (name, member)
         for name, t in tables.items()
@@ -368,10 +372,33 @@ def classify_plan(
     return PlanAdmission(tuple(columns))
 
 
+def admitted_types(
+    config: dict[str, Any],
+    *,
+    provider_snapshot: Mapping[str, Callable[[Faker], Any]] | None = None,
+    lookup_lists: Mapping[tuple[str, str], LookupList] | None = None,
+    numeric: Mapping[tuple[str, str], pa.DataType] | None = None,
+) -> dict[str, dict[str, pa.DataType]]:
+    """Each table's admitted columns with their declared Arrow type.
+
+    The whole-table routes read this so a column has the type the stream gives it, whatever
+    values were drawn. A declined column is absent, and keeps Arrow's inference.
+    """
+    plan = classify_plan(
+        config, provider_snapshot=provider_snapshot, lookup_lists=lookup_lists, numeric=numeric
+    )
+    types: dict[str, dict[str, pa.DataType]] = {}
+    for c in plan.columns:
+        if c.eligible and c.arrow_type is not None:
+            types.setdefault(c.table, {})[c.column] = c.arrow_type
+    return types
+
+
 __all__ = [
     "ADMISSION_MATRIX",
     "ColumnAdmission",
     "PlanAdmission",
+    "admitted_types",
     "classify_plan",
     "faker_is_built_in",
 ]

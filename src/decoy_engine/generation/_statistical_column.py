@@ -104,6 +104,7 @@ def arrow_table(
     *,
     table_name: str,
     statistical_specs: Mapping[tuple[str, str], StatisticalSpec],
+    declared_types: Mapping[str, pa.DataType],
     columns: Sequence[Mapping[str, Any]] | None = None,
     parent_types: Mapping[str, pa.DataType] | None = None,
     text_columns: Collection[str] = (),
@@ -112,6 +113,8 @@ def arrow_table(
 
     A column of `columns` that declares an `output_type` is cast to it here (the one whole-table
     cast site; `_streamed._table_batches` is the batch one) and typed by its compiled Arrow type.
+    A column of `declared_types` (the admitted columns of the table, from `admitted_types`) gets
+    the type the stream gives it, so no route infers a type from the drawn values.
     A column named in `parent_types` (an `inherit` copy) is built with its parent column's type.
 
     Inference over drawn values would give `null` to a fitted column whose rows are all None
@@ -130,6 +133,8 @@ def arrow_table(
         spec = statistical_specs.get((table_name, name))
         if name in declared:
             arrays[name] = pa.array(values, type=declared[name].arrow_type)
+        elif name in declared_types:
+            arrays[name] = pa.array(values, type=declared_types[name])
         elif parent_types and name in parent_types:
             arrays[name] = pa.array(values, type=parent_types[name])
         elif name in text_columns:

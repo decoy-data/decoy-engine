@@ -38,6 +38,7 @@ from faker import Faker
 
 from decoy_engine.config import is_self_reference
 from decoy_engine.generation import _faker_pool, relational
+from decoy_engine.generation._admission import admitted_types
 from decoy_engine.generation._numeric_typing import (
     numeric_plan,
     provider_text_columns,
@@ -52,6 +53,8 @@ from decoy_engine.generation._statistical_column import (
     warn_on_unseen_parents,
 )
 from decoy_engine.generation._synthesize_derived import _derived_generate, _formula, _reference
+from decoy_engine.generation._unique import pair_hooks as _pair_hooks
+from decoy_engine.generation._unique import unique_pair
 from decoy_engine.generation.kinds import (
     BundleCache,
     LookupList,
@@ -154,6 +157,9 @@ def _generate_tables_from_config(
     # Parents-before-children, ties by declaration and first-reference order (never a `set`).
     ordered = [name for name, _parents in generation_order(config)]
     numeric = numeric_plan(config, provider_snapshot=provider_snapshot)
+    declared = admitted_types(
+        config, provider_snapshot=provider_snapshot, lookup_lists=lookup_lists, numeric=numeric
+    )
     key_columns = key_column_set(tables_list).opt_out
     policies = reference_policies(config)
     types = reader_types(config, provider_snapshot=provider_snapshot)
@@ -169,19 +175,13 @@ def _generate_tables_from_config(
         bundles: BundleCache = {}  # this table's composite groups; dropped with the table
         # GEN-UNIQUE pair hook: a `unique_together` entry is drawn at its first-declared member's
         # turn; the second member's values wait here until the loop reaches it.
-        pair_hooks: dict[str, Any] = {}
         pending: dict[str, list[Any]] = {}
-        if table.get("unique_together"):
-            from decoy_engine.generation._unique import pair_hooks as _pair_hooks
-
-            pair_hooks = _pair_hooks(table)
+        pair_hooks = _pair_hooks(table)
         for col in gcols:
             cname = col["name"]
             if cname in pending:
                 data[cname] = pending.pop(cname)
             elif cname in pair_hooks:
-                from decoy_engine.generation._unique import unique_pair
-
                 first, second = pair_hooks[cname]
                 data[cname], pending[second["name"]] = unique_pair(
                     first, second, n, seed, derive_key, pools, table_name=name
@@ -224,6 +224,7 @@ def _generate_tables_from_config(
             data,
             table_name=name,
             statistical_specs=statistical_specs,
+            declared_types=declared.get(name, {}),
             columns=gcols,
             parent_types=relational.inherit_types(name, gcols, pools),
             text_columns=provider_text_columns(config).get(name, ()),
