@@ -41,7 +41,9 @@ def run(
     # A gate that runs inside a capped parallel gate would inherit its thread caps, so strip them;
     # a case that tests the caller-wins rule passes a knob back in through `extra`.
     parent = {k: v for k, v in os.environ.items() if k not in _lib_thread_knobs()}
-    env = dict(parent, DECOY_VENV=sys.prefix, GATES_WORKERS="1") | extra
+    # A nested fake gate must not queue on the host's real serial lock: default to a private file.
+    lock = str(cwd.parent / "serial.lock")
+    env = dict(parent, DECOY_VENV=sys.prefix, GATES_WORKERS="1", GATES_SERIAL_LOCK=lock) | extra
     env.pop("VIRTUAL_ENV", None)
     return subprocess.run(  # noqa: S603 -- argv is test literals plus resolved tool paths
         argv, cwd=cwd, env=env, capture_output=True, text=True, timeout=600, check=check
@@ -121,6 +123,18 @@ if env_log:  # the thread caps this pass was started with (None when a knob is u
     with open(env_log, "a") as fh:
         fh.write(json.dumps({"serial": mark_arg.endswith(" and serial"), "env": {k: os.environ.get(k) for k in knobs}, "extra": os.environ.get("EVIL_INJECT")}) + "\\n")
 xml = next(a.split("=", 1)[1] for a in argv if a.startswith("--junitxml="))
+probe_log = os.environ.get("FAKE_LOCK_PROBE")
+if probe_log:  # is the host serial lock held by this process tree? (a second flock must fail)
+    import fcntl
+    with open(os.environ["GATES_SERIAL_LOCK"], "a+") as lf:
+        try:
+            fcntl.flock(lf, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            held = False
+        except OSError:
+            held = True
+    mk = next((argv[i + 1] for i in reversed(range(len(argv) - 1)) if argv[i] == "-m"), "")
+    with open(probe_log, "a") as fh:
+        fh.write(json.dumps({"serial": mk.endswith(" and serial"), "held": held}) + "\\n")
 order_log = os.environ.get("FAKE_ORDER_LOG")
 if order_log:  # what the suite would read as its collection order (parallel and serial pass alike)
     src = os.environ.get("DECOY_TEST_ORDER_FILE", "")
