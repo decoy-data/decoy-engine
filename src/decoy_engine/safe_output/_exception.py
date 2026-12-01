@@ -4,7 +4,7 @@ Pattern source: the OpenTelemetry ``error.type`` attribute (a low-cardinality cl
 never the message), lifted from the exact-type table that ``phase.error_result`` held.
 A class name is chosen by whoever defined the class, so a caller's exception could carry data in
 its name; the label is therefore picked by exact type from a closed set the engine trusts
-(Python's builtin exceptions, the engine families the reason adapter registers, and the classes
+(Python's builtin exceptions, pyarrow's own exceptions, the engine families the reason adapter registers, and the classes
 of ``decoy_engine.errors``), and anything else, a subclass included, is ``EXCEPTION``.
 
 The member set is exactly the names ``safe_error_class`` accepts, plus ``Exception``, so the two
@@ -21,6 +21,7 @@ from functools import lru_cache
 from typing import TYPE_CHECKING
 
 from decoy_engine import errors, reason_adapter
+from decoy_engine._progress_events import pyarrow_error_classes
 
 _EXCEPTION = "Exception"
 
@@ -33,6 +34,7 @@ def _member_names() -> frozenset[str]:
     names = {n for n, v in vars(builtins).items() if _is_exception_class(v)}
     names |= {n for n, v in vars(errors).items() if _is_exception_class(v)}
     names |= reason_adapter.registered_family_names()
+    names |= {c.__name__ for c in pyarrow_error_classes()}
     return frozenset(names | {_EXCEPTION})
 
 
@@ -73,6 +75,7 @@ def _allowed_exception_types() -> dict[type, SafeErrorType]:
     """Exact class to member over the closed trusted set; a builtin maps by its own name."""
     classes = {v for v in vars(builtins).values() if _is_exception_class(v)}
     classes |= {v for v in vars(errors).values() if _is_exception_class(v)}
+    classes |= pyarrow_error_classes()
     return {cls: SafeErrorType(cls.__name__) for cls in classes if cls.__name__ in _MEMBER_NAMES}
 
 
