@@ -53,6 +53,9 @@
 #   min(cpus, 4), at most 2 on a host under 14 GB (1 when under 4 GB is free). The workers: line
 #   of the EVIDENCE header names the choice. A stored baseline records it and refuses a run with
 #   another count (exit 2); pin GATES_WORKERS for any baseline write or compare.
+# A skipped test that no CI lane runs fails the gate (exit 1) in every mode. The reporter reads
+#   ci/companion-runs.toml: a skip is accepted under a path a companion-present job runs, or with a
+#   reason listed there. The rest print under UNRUN SKIPS. A missing or bad registry exits 3.
 #   test paths    default: tests touching files changed against origin/main, plus the always-on
 #                 output pins listed in scripts/dev/gate_pins.txt (route baselines, golden and
 #                 digest pins, the H-1 owner test). That is a SELECTION, not the full suite; the
@@ -494,9 +497,19 @@ branch_step_ok() {
   awk -F'\t' -v n="$1" '$1 == n { found = 1; if ($2 == 0 || $2 == -1) ok = 1 } END { exit !(found && ok) }' "$OUT/branch.steps"
 }
 
+# Every pytest pass this run launches lists its report path here, so the skip audit reads the
+# reports of the passes that ran and a missing one is an error, never zero cases. $1 label, rest = argv.
+expect_junit() {
+  local label=$1 arg; shift
+  for arg in "$@"; do
+    case $arg in --junitxml=*) printf '%s\n' "${arg#--junitxml=}" >>"$OUT/$label.junit-expected" ;; esac
+  done
+}
+
 run_steps() {  # $1 label, $2 tree
   local label=$1 tree=$2 name rc rc2 stop=0 p cmd cmd2 shown tests=() lic=() pyt w note tpaths=()
   : >"$OUT/$label.steps"
+  : >"$OUT/$label.junit-expected"
   for name in ${STEPS//,/ }; do
     plain=0 cmd2=() note= lock_main=0
     # tmp_path_retention_policy=failed: a passing test's tmp_path is deleted at its teardown.
@@ -556,6 +569,7 @@ run_steps() {  # $1 label, $2 tree
     elif [ "$name" = env ] && [ "$label" = baseline ]; then rc=-1; cmd=("(same venv as branch)")
     else
       echo "gates: [$label] $name ..." >&2
+      expect_junit "$label" ${cmd[@]+"${cmd[@]}"}
       if [ "$lock_main" = 1 ]; then
         (cd "$tree" && PYTHONPATH=$(pypath "$tree") "$BIN/python" "$ROOT/scripts/dev/_serial_lock.py" "${GATES_SERIAL_LOCK:-$HOME/.cache/decoy-serial.lock}" --out "$OUT/$label-$name.log" -- ${cmd[@]+"${cmd[@]}"})
       else
@@ -569,6 +583,7 @@ run_steps() {  # $1 label, $2 tree
       if [ ${#cmd2[@]} -gt 0 ]; then
         # Unconditional: the serial pass must run (and be read) even when the parallel pass failed.
         echo "gates: [$label] $name (serial pass) ..." >&2
+        expect_junit "$label" ${cmd2[@]+"${cmd2[@]}"}
         # The helper comes from $ROOT (never $tree) so a --baseline rerun of an older tree finds it.
         (cd "$tree" && PYTHONPATH=$(pypath "$tree") "$BIN/python" "$ROOT/scripts/dev/_serial_lock.py" "${GATES_SERIAL_LOCK:-$HOME/.cache/decoy-serial.lock}" --out "$OUT/$label-$name-serial.log" -- ${cmd2[@]+"${cmd2[@]}"})
         rc2=$?
@@ -639,7 +654,7 @@ elif [ $BASELINE = 1 ]; then
 fi
 echo "logs:       $OUT" >>"$OUT/meta"
 
-REPORT_ARGS=(--workers "$WORKERS")
+REPORT_ARGS=(--workers "$WORKERS" --skip-audit "$ROOT/ci/companion-runs.toml")
 [ -n "$ORDERFROM" ] && REPORT_ARGS+=(--order-file "$ORDER_MAP")
 [ $WHOLE_SUITE = 1 ] && REPORT_ARGS+=(--whole-suite)
 # A whole-suite result is only trustworthy if the tests step ran the whole suite,
@@ -687,6 +702,10 @@ if [ "$report_rc" != 0 ] || ! grep -qx '=* EVIDENCE =*' "$OUT/evidence" || ! tai
   echo "gates: FAIL: no complete EVIDENCE block (reporter exit $report_rc; logs in $OUT)" >&2; exit 3
 fi
 [ "${WRITE_REFUSED:-0}" = 1 ] && exit 1
+# A skipped test that no CI lane runs fails every mode (see ci/companion-runs.toml).
+if [ -s "$OUT/unrun-skips" ]; then
+  echo "gates: FAIL: $(wc -l < "$OUT/unrun-skips" | tr -d ' ') skipped tests have no runner; see UNRUN SKIPS" >&2; exit 1
+fi
 if [ -n "$BASEFILE" ]; then
   [ $SUITE_OK = 1 ] || { echo "gates: FAIL: baseline comparison needs a completed whole-suite tests step with a JUnit file and collected > 0 (tests rc ${tests_rc:-none})" >&2; exit 1; }
   # A smaller suite is green only when the branch itself deleted those tests; a collection error

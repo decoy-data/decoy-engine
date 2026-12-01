@@ -71,15 +71,8 @@ class FakerNullMasks:
 
 
 def plan_faker_null_masks(
-    col_seed_by_name: Mapping[str, Any], state: Any, *, table: str
+    col_seed_by_name: Mapping[str, Any], protected: frozenset[str], carry: Any, *, table: str
 ) -> FakerNullMasks:
-    """The run's positional Faker columns and the protected set the adapter converts with."""
-    from decoy_engine.execution._chunked_carry import adapter_fk_safe_columns
-
+    """The run's positional Faker columns, with the protected set `plan_when_masks` computed."""
     columns = tuple(n for n, s in col_seed_by_name.items() if is_positional_faker_seed(s))
-    protected = (
-        frozenset(adapter_fk_safe_columns(state.plan, state.registry, state.graph, table))
-        if columns
-        else frozenset()
-    )
-    return FakerNullMasks(columns, protected, state.carry, table)
+    return FakerNullMasks(columns, protected if columns else frozenset(), carry, table)
