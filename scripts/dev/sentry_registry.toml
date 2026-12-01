@@ -344,6 +344,10 @@ approved_growth = [
 [[sentry]]
 id = "root-surface"
 baseline = "tests/sentry/baselines/root-surface.json"
+approved_growth = [
+  { key = "FileAccessDenied", decision = "owner 2026-12-01 24zj W0e export FileAccessDenied from the engine root; platform catches it in 28 files" },
+  { key = "FileAccessUnavailable", decision = "owner 2026-12-01 24zj W0e export FileAccessUnavailable from the engine root; platform catches it in 28 files" },
+]
 
 [[sentry]]
 id = "root-closure-exclusions"
