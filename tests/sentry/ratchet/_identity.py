@@ -72,6 +72,7 @@ IDENTITY: dict[str, Identity] = {
     "cell-text-names": Identity("FQB", _E),
     "source-read-boundary": Identity("FQB", _E),
     "swallowed-broad-except": Identity("F", ""),
+    "date-arithmetic-exempt": Identity("FQ", _E),
 }
 
 NO_INFERENCE: dict[str, str] = {

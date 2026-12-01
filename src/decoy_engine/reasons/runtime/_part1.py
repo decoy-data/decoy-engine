@@ -27,6 +27,7 @@ __all__ = [
     "CSV_MALFORMED",
     "CSV_RECORD_EXCEEDS_MAX_ROW_BYTES",
     "CYCLIC_WORK_ORDERING",
+    "DATE_OUTSIDE_STRATEGY_RANGE",
     "DERIVED_EVALUATION_FAILED",
     "DERIVED_REF_MISSING",
     "FK_FULL_FRAME_OOM_RISK_REJECTED",
@@ -262,6 +263,8 @@ OUT_OF_CORE_BUCKET_PERTURB_COLUMN_MISSING = _d(
 OUT_OF_CORE_BUCKET_PERTURB_DATE_OUT_OF_NATIVE_RANGE = _d(
     "out_of_core_bucket_perturb_date_out_of_native_range",
     "Out of core bucket perturb date out of native range.",
+    deprecated_in=UNRELEASED,
+    replaced_by=("runtime", "date_outside_strategy_range"),
 )
 OUT_OF_CORE_BUCKET_PERTURB_SOURCE_TYPE_DRIFT = _d(
     "out_of_core_bucket_perturb_source_type_drift", "Out of core bucket perturb source type drift."
@@ -432,4 +435,13 @@ SOURCE_COLUMN_UNREPRESENTABLE = _d(
     "source_column_unrepresentable",
     "A source column holds a value pandas cannot represent.",
     since="1.36.0",
+)
+
+_d = _catalog.runtime("DateRangeError")
+
+DATE_OUTSIDE_STRATEGY_RANGE = _d(
+    "date_outside_strategy_range",
+    "A date is outside the range its strategy can compute, and the column does not declare it.",
+    retry=RetryClass.NEVER,
+    since=UNRELEASED,
 )
