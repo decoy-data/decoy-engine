@@ -11,18 +11,39 @@ Python-round-trip drift, not a second copy of the masking formula.
 
 from __future__ import annotations
 
+import math
+from types import SimpleNamespace
+from typing import Any
+
 import pandas as pd
 import pyarrow as pa
 import pytest
 
+from decoy_engine.contracts.bucketize_width import BUCKETIZE_PRESETS, EXACT_INT_BOUND
+from decoy_engine.contracts.column_shape import ColumnShape
+from decoy_engine.execution._adapter import StrategyContext
 from decoy_engine.execution._errors import StrategyError
+from decoy_engine.execution._strategies import (
+    resolve_bucketize_settings,
+    resolve_top_code_settings,
+)
+from decoy_engine.execution._strategies._bucketize import BucketizeStrategyHandler
 from decoy_engine.execution._strategies._passthrough import PassthroughHandler
 from decoy_engine.execution._strategies._redact import RedactHandler
+from decoy_engine.execution._strategies._top_code import TopCodeStrategyHandler
 from decoy_engine.execution._strategies._truncate import TruncateHandler
 from decoy_engine.execution.native._kernels_scalar import (
+    native_bucketize,
     native_passthrough,
     native_redact,
+    native_top_code,
     native_truncate,
+)
+from decoy_engine.execution.native._operator_config_rejections import bucketize_config_rejection
+from decoy_engine.execution.native._operator_params import (
+    BucketizeParams,
+    TopCodeParams,
+    resolve_operator_params,
 )
 from decoy_engine.plan._types import ColumnSeed
 
@@ -444,3 +465,217 @@ def test_native_truncate_empty_column_type_diverges_from_pandas_oracle() -> None
     assert native_arr.to_pylist() == []
     assert native_arr.type == pa.string()
     assert _oracle_arrow_type(out_df) == pa.float64()
+
+
+# ---------------------------------------------------------------------------
+# bucketize and top_code (BUCKET-TOPCODE-NATIVE A2): params, declines, scalar entries
+# ---------------------------------------------------------------------------
+
+
+def _numeric_seed(strategy: str, **pc: Any) -> ColumnSeed:
+    return _seed(strategy, pc)
+
+
+def _numeric_ctx() -> StrategyContext:
+    stub: Any = SimpleNamespace()
+    return StrategyContext(
+        registry=stub,
+        pool_cache=stub,
+        relationship_graph=stub,
+        namespace_registry=stub,
+        job_seed=b"\x00" * 8,
+        current_table="t",
+        column_shapes={("t", "n"): ColumnShape.INTEGER},
+    )
+
+
+def _bucketize_oracle(column: pd.Series, **pc: Any) -> list[Any]:
+    out, _ = BucketizeStrategyHandler().run(
+        pd.DataFrame({"n": column.copy()}), "n", _numeric_seed("bucketize", **pc), _numeric_ctx()
+    )
+    return [None if pd.isna(v) else v for v in out["n"].tolist()]
+
+
+def _top_code_oracle(column: pd.Series, **pc: Any) -> tuple[list[Any], dict[str, Any] | None]:
+    out, warnings = TopCodeStrategyHandler().run(
+        pd.DataFrame({"n": column.copy()}), "n", _numeric_seed("top_code", **pc), _numeric_ctx()
+    )
+    detail = dict(warnings[0].detail) if warnings else None
+    return [None if pd.isna(v) else v for v in out["n"].tolist()], detail
+
+
+def _resolve(strategy: str, cfg: dict[str, Any]) -> Any:
+    return resolve_operator_params(strategy, target="n", provider_config=cfg, namespace=None)
+
+
+_BUCKETIZE_CONFIGS: list[dict[str, Any]] = [
+    {"preset": name, "format": fmt}
+    for name in BUCKETIZE_PRESETS
+    for fmt in ("lower", "range", "midpoint")
+] + [
+    {"width": 7},
+    {"width": 2.5, "format": "range"},
+    {"width": 4, "format": "bogus"},
+    {"width": 10, "format": "RANGE"},
+    {"width": 10, "preset": "by_decade", "format": "midpoint"},
+]
+_TOP_CODE_CONFIGS: list[dict[str, Any]] = [
+    {"preset": "hipaa_age"},
+    {"cap": 89, "over_label": "90+"},
+    {"cap": 89.5, "over_label": "high", "floor": 18, "under_label": "minor"},
+    {"cap": 5, "over_label": "5+", "floor": 1, "under_label": "<1"},
+]
+
+
+@pytest.mark.parametrize("cfg", _BUCKETIZE_CONFIGS)
+def test_bucketize_params_equal_the_handler_settings(cfg: dict[str, Any]) -> None:
+    """AT-A2-1: the resolver copies the settings the handler reads, so no default moves."""
+    settings = resolve_bucketize_settings(cfg, "n")
+    params = _resolve("bucketize", cfg)
+    assert params == BucketizeParams(settings.width, settings.fmt, settings.declared_integer_output)
+    assert type(params.width) is type(settings.width)
+
+
+@pytest.mark.parametrize("cfg", _TOP_CODE_CONFIGS)
+def test_top_code_params_equal_the_handler_settings(cfg: dict[str, Any]) -> None:
+    """AT-A2-1: the same for top_code, including the hipaa_age preset and an absent floor."""
+    settings = resolve_top_code_settings(cfg, "n")
+    params = _resolve("top_code", cfg)
+    assert params == TopCodeParams(
+        settings.cap, settings.over_label, settings.floor, settings.under_label
+    )
+
+
+def test_bucketize_params_carry_the_declared_integer_output_flag() -> None:
+    params = _resolve("bucketize", {"width": 10, "declared_integer_output": True})
+    assert params.declared_integer_output is True
+
+
+@pytest.mark.parametrize(
+    ("cfg", "expected"),
+    [
+        ({"width": EXACT_INT_BOUND}, "bucketize_integer_width_out_of_range:n"),
+        (
+            {"width": EXACT_INT_BOUND + 5, "format": "range"},
+            "bucketize_integer_width_out_of_range:n",
+        ),
+        ({"width": 10, "declared_integer_output": True}, "bucketize_declared_integer_output:n"),
+        ({"width": 2.5, "declared_integer_output": True}, "bucketize_declared_integer_output:n"),
+        # Both at once: the width is reported first.
+        (
+            {"width": EXACT_INT_BOUND, "declared_integer_output": True},
+            "bucketize_integer_width_out_of_range:n",
+        ),
+        ({"width": EXACT_INT_BOUND - 1}, None),
+        ({"width": float(EXACT_INT_BOUND)}, None),
+        ({"preset": "by_decade", "width": EXACT_INT_BOUND}, None),
+        ({"width": 10, "declared_integer_output": False}, None),
+        ({"width": 10}, None),
+    ],
+)
+def test_bucketize_config_rejection(cfg: dict[str, Any], expected: str | None) -> None:
+    """AT-A2-2: an oversized integer width and a declared integer output decline, by code."""
+    assert bucketize_config_rejection("n", cfg) == expected
+
+
+_INT_EDGES = [-(2**53) + 1, -101, -100, -99, -1, 0, 1, 9, 10, 11, 99, 100, 2**53 - 1]
+_FLOAT_EDGES = [-100.0, -10.5, -0.5, -0.0, 0.0, 0.5, 9.99, 10.0, 99.5, 100.0, 1e15, math.nan]
+_UINT_EDGES = [0, 1, 9, 10, 11, 99, 100, 4294967295]
+_NATIVE_COLUMNS = [
+    ("int64", pd.Series(_INT_EDGES, dtype="int64"), pa.array(_INT_EDGES, pa.int64())),
+    ("uint32", pd.Series(_UINT_EDGES, dtype="uint32"), pa.array(_UINT_EDGES, pa.uint32())),
+    ("float64", pd.Series(_FLOAT_EDGES), pa.array(_FLOAT_EDGES, pa.float64())),
+]
+
+
+@pytest.mark.parametrize("fmt", ["lower", "range", "midpoint"])
+@pytest.mark.parametrize("width", [10, 7, 2.5])
+@pytest.mark.parametrize(
+    ("name", "column", "array"), _NATIVE_COLUMNS, ids=[c[0] for c in _NATIVE_COLUMNS]
+)
+def test_native_bucketize_equals_the_handler(
+    name: str, column: pd.Series, array: pa.Array, width: int | float, fmt: str
+) -> None:
+    """AT-A2-3: 24 cells or more per case, cell by cell, string type out."""
+    cfg = {"width": width, "format": fmt}
+    result = native_bucketize(array, _resolve("bucketize", cfg))
+    assert result.labels.type == pa.string()
+    assert result.labels.to_pylist() == _bucketize_oracle(column, **cfg), name
+    assert result.exit_positions.to_pylist() == []
+
+
+def test_native_bucketize_floors_negative_values() -> None:
+    """The floor, not truncation toward zero: -1 with width 10 is the bucket starting at -10."""
+    out = native_bucketize(
+        pa.array([-1, -10, -11], pa.int64()), _resolve("bucketize", {"width": 10})
+    )
+    assert out.labels.to_pylist() == ["-10", "-10", "-20"]
+
+
+def test_native_bucketize_reports_exits_without_labels() -> None:
+    array = pa.array([5, 2**53, 7, math.inf], pa.float64())
+    out = native_bucketize(array, _resolve("bucketize", {"width": 10}))
+    assert out.labels.to_pylist() == ["0", None, "0", None]
+    assert out.exit_positions.to_pylist() == [1, 3]
+
+
+_TOP_CODE_CASES = [
+    ("int64", pd.Series(_INT_EDGES, dtype="int64"), pa.array(_INT_EDGES, pa.int64())),
+    ("uint32", pd.Series(_UINT_EDGES, dtype="uint32"), pa.array(_UINT_EDGES, pa.uint32())),
+    ("float64", pd.Series(_FLOAT_EDGES), pa.array(_FLOAT_EDGES, pa.float64())),
+]
+
+
+@pytest.mark.parametrize(
+    "cfg",
+    [
+        {"cap": 10, "over_label": "10+"},
+        {"cap": 10, "over_label": "10+", "floor": 0, "under_label": "neg"},
+        {"cap": 9.5, "over_label": "high", "floor": 0.5, "under_label": "low"},
+    ],
+)
+@pytest.mark.parametrize(
+    ("name", "column", "array"), _TOP_CODE_CASES, ids=[c[0] for c in _TOP_CODE_CASES]
+)
+def test_native_top_code_equals_the_handler(
+    name: str, column: pd.Series, array: pa.Array, cfg: dict[str, Any]
+) -> None:
+    """AT-A2-3: labels and the over and under counts equal the handler's cells and warning."""
+    cells, detail = _top_code_oracle(column, **cfg)
+    result = native_top_code(array, _resolve("top_code", cfg))
+    assert result.labels.type == pa.string()
+    assert result.labels.to_pylist() == cells, name
+    got = {"over_count": result.over_count, "under_count": result.under_count}
+    assert got == (detail or {"over_count": 0, "under_count": 0})
+
+
+def _exact_int_oracle(values: list[int | None], **cfg: Any) -> list[Any]:
+    """The handler on the nullable-integer column the oracle adapter builds for top_code."""
+    cells, _ = _top_code_oracle(pd.Series(values, dtype="Int64"), **cfg)
+    return cells
+
+
+def test_native_top_code_keeps_a_wide_integer_exact_beside_a_null() -> None:
+    """AT-A2-4: the middle cell prints exactly with the null in the same chunk or the one before."""
+    values: list[int | None] = [None, -9007199254740993, 5]
+    cfg = {"cap": 89, "over_label": "90+"}
+    expected = _exact_int_oracle(values, **cfg)
+    assert expected == [None, "-9007199254740993", "5"]
+    params = _resolve("top_code", cfg)
+
+    one_chunk = native_top_code(pa.array(values, pa.int64()), params)
+    assert one_chunk.labels.to_pylist() == expected
+
+    first = native_top_code(pa.array(values[:1], pa.int64()), params)
+    rest = native_top_code(pa.array(values[1:], pa.int64()), params)
+    assert first.labels.to_pylist() + rest.labels.to_pylist() == expected
+
+
+def test_native_top_code_labels_a_value_just_past_the_exact_bound() -> None:
+    values: list[int | None] = [None, 2**53 + 1, 5]
+    cfg = {"cap": 2**53 - 1, "over_label": "OVER"}
+    expected = _exact_int_oracle(values, **cfg)
+    assert expected == [None, "OVER", "5"]
+    out = native_top_code(pa.array(values, pa.int64()), _resolve("top_code", cfg))
+    assert out.labels.to_pylist() == expected
+    assert out.over_count == 1
