@@ -64,8 +64,13 @@ SEEDED_NAMES = RoutedNames(
 
 
 @cache
+def _parse(text: str) -> ast.Module:
+    return ast.parse(text)
+
+
 def _module_tree(path: Path) -> ast.Module:
-    return ast.parse(path.read_text(encoding="utf-8"))
+    # Keyed by the source text: a path key goes stale when a test reuses a deleted temp dir.
+    return _parse(path.read_text(encoding="utf-8"))
 
 
 def _occurrences(tree: ast.Module, name: str) -> int:

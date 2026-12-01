@@ -513,9 +513,7 @@ def _build_relation(
         # measured A/B shows no gap today); the split is kept as a by-construction
         # bound that holds the same envelope regardless of planner version.
         conn.register("parent_keys", reader)
-        # The COPY fully consumes the single-pass reader; the dedup below reads
-        # the STAGED parquet, never `parent_keys` again, so the exhausted
-        # registration just rides along until conn.close() in the finally.
+        # The COPY consumes the single-pass reader; the dedup below reads only the STAGED parquet.
         # Each COPY target is created 0600 first and written in place (`_PRIVATE_COPY`).
         staged = precreate_private(staged_path)
         conn.execute(f"COPY parent_keys TO ? ({_PRIVATE_COPY})", [staged])
