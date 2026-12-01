@@ -79,7 +79,7 @@ C1_PROVIDER_ALLOWLIST: Final[frozenset[str]] = OPERATORS["faker"].provider_allow
 # or registered extension type) declines instead of being listed on a deny list.
 _NUMERIC_COMPANION_TYPES: Final[frozenset[pa.DataType]] = frozenset(PLAIN_PAIRS)
 
-_STRING_SOURCE_STRATEGIES: Final = frozenset(
+STRING_SOURCE_STRATEGIES: Final = frozenset(
     {"categorical", "bucket_perturb", "date_shift", "text_redact", "fpe", "text_mask"}
 )
 
@@ -325,7 +325,7 @@ def real_type_decline(
         ):
             provider_reason, provider_code = provider_decline
             return coded(provider_reason, provider_code, table, column)
-        elif node.strategy in _STRING_SOURCE_STRATEGIES:
+        elif node.strategy in STRING_SOURCE_STRATEGIES:
             reason = string_source_type_rejection(node.strategy, column, first_schema)
             if reason is not None:
                 return coded(reason, RouteDeclineCode.SOURCE_TYPE_NOT_STRING, table, column)

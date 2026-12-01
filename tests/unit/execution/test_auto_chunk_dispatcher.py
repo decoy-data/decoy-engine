@@ -160,7 +160,8 @@ def test_the_all_default_small_run_stamps_nothing_chunk_specific(
     cfg, sources = _single_column_job(tmp_path, "hash")
     for extra in ({}, {"native_threads": 1, "chunked_dispatcher_enabled": True}):
         result = run_pipeline(cfg, sources=sources, engine_version=ROUTING_VERSION, **extra)
-        assert set(result.quality_metrics) - {"unified_slice_activation"} == {"execution"}
+        unified_keys = {"unified_slice_activation", "unified_slice_decline"}
+        assert set(result.quality_metrics) - unified_keys == {"execution"}
 
 
 # ---------------------------------------------------------------------------
