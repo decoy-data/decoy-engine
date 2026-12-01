@@ -296,9 +296,17 @@ def _stats_for(
 
     distinct = non_null.nunique()
     if distinct <= CATEGORICAL_DISTINCT_CAP:
-        stats = _categorical_stats(non_null.astype(str), top_k=top_k)
+        stats = _categorical_stats(_cell_text(non_null), top_k=top_k)
         return "categorical", stats
-    return "freetext", freetext_stats(non_null.astype(str), bins=numeric_bins)
+    return "freetext", freetext_stats(_cell_text(non_null), bins=numeric_bins)
+
+
+def _cell_text(non_null: pd.Series) -> pd.Series:
+    """Each cell's text on its own. pandas formats a timedelta column as a whole, so midnight is
+    `0 days` beside other whole days and `0 days 00:00:00` beside a fraction of a second."""
+    if getattr(non_null.dtype, "kind", None) == "m":
+        return non_null.map(str).astype(str)
+    return non_null.astype(str)
 
 
 def _high_cardinality_categorical_stats(non_null: pd.Series) -> dict[str, Any]:

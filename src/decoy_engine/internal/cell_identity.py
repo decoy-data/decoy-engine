@@ -53,6 +53,7 @@ from decoy_engine.internal.cell_text import (
     temporal_spellings,
 )
 from decoy_engine.internal.cell_typed import common_pair, typed_array, valid_mask
+from decoy_engine.internal.pandas_compat import unwidened
 from decoy_engine.internal.pandas_missing import is_null_cell
 
 __all__ = [
@@ -403,8 +404,28 @@ def _cells(column: Column) -> list[object]:
     return list(column.array)
 
 
+_TICKS_PER_DAY = {"s": 86_400, "ms": 86_400 * 10**3, "us": 86_400 * 10**6, "ns": 86_400 * 10**9}
+
+
+def _time_cells(array: pa.Array | pa.ChunkedArray) -> list[Any]:
+    """Each time of day as a `datetime.time`. Python holds microseconds, so a nanosecond part, or
+    a tick outside one day, is refused rather than truncated into a different value."""
+    if isinstance(array, pa.ChunkedArray):
+        array = array.combine_chunks()
+    width = pa.int32() if array.type.bit_width == 32 else pa.int64()
+    ticks = pc.cast(array, width).drop_null().to_numpy(zero_copy_only=False).astype(np.int64)
+    unit = array.type.unit
+    if ticks.size and (
+        ticks.min() < 0
+        or ticks.max() >= _TICKS_PER_DAY[unit]
+        or (unit == "ns" and (ticks % 1000).any())
+    ):
+        raise UnreadableCellError
+    return array.to_pylist()
+
+
 def _arrow_cells(array: pa.Array | pa.ChunkedArray) -> list[object]:
-    values = array.to_pylist()
+    values: list[Any] = _time_cells(array) if pa.types.is_time(array.type) else array.to_pylist()
     if pa.types.is_float32(array.type):
         # Python floats are 64-bit, so "0.1" would never match a float32's own text.
         return [None if v is None else np.float32(v) for v in values]
@@ -443,11 +464,13 @@ def identity_facts(src: Column, out: Column) -> IdentityFacts:
     """The identity facts of two equal-length columns compared by position.
 
     Raises `CellNotComparableError` for a record, cycle or unhashable cell, and `UnreadableCellError`
-    for a cell it cannot read (non-UTF-8 text, a `date32` past year 9999)."""
+    for a cell it cannot read (non-UTF-8 text, a `date32` past year 9999, a nanosecond time of
+    day). A widened column is read as the Arrow array it came from (`unwidened`)."""
     if len(src) != len(out):
         raise ValueError("identity_facts: the columns differ in length")
     unreadable = False
     try:  # the one read boundary: no cast or overflow failure leaves the authority uncoded
+        src, out = unwidened(src), unwidened(out)
         typed_a, typed_b = typed_array(src), typed_array(out)
         common = None if typed_a is None or typed_b is None else common_pair(typed_a, typed_b)
         if common is not None:
@@ -484,6 +507,7 @@ def _typed_distinct(array: pa.Array) -> int:
 
 def distinct_values(column: Column) -> int:
     """The non-null distinct count of `column` on the value forms. Raises as `identity_facts`."""
+    column = unwidened(column)
     typed = typed_array(column)
     if typed is not None:
         return _typed_distinct(typed)
@@ -518,8 +542,8 @@ class DistinctCounter:
         if isinstance(column, (pa.Array, pa.ChunkedArray)) and _ticks(column.type):
             # Ticks in the declared unit: one schema, so one unit for the whole column.
             ticks = column.drop_null()
-            # date32 holds day counts as int32; Arrow refuses to cast it straight to int64.
-            if pa.types.is_date32(ticks.type):
+            # 32-bit day counts and times are int32; Arrow refuses to cast them straight to int64.
+            if ticks.type.bit_width == 32:
                 ticks = ticks.cast(pa.int32())
             self._seen |= set(pc.cast(ticks, pa.int64()).to_pylist())
         else:
@@ -533,6 +557,10 @@ class DistinctCounter:
 
 
 def _ticks(kind: pa.DataType) -> bool:
+    # Dates and times too: their Python forms overflow past year 9999 or drop nanoseconds.
     return bool(
-        pa.types.is_timestamp(kind) or pa.types.is_duration(kind) or pa.types.is_date32(kind)
+        pa.types.is_timestamp(kind)
+        or pa.types.is_duration(kind)
+        or pa.types.is_date(kind)
+        or pa.types.is_time(kind)
     )

@@ -8,6 +8,8 @@ date. The profile readers and execution routes keep `widen=False` and fail coded
 
 from __future__ import annotations
 
+import json
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -22,14 +24,16 @@ from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._fk_keys import to_pandas_fk_safe
 from decoy_engine.execution._pipeline_finalize import compute_fidelity_reports
 from decoy_engine.execution.pipeline.post_scan._gate import PostScanGate
-from decoy_engine.internal.pandas_compat import arrow_to_frame
+from decoy_engine.fileaccess.adapters.arrow import parquet_table_to_pandas
+from decoy_engine.internal.pandas_compat import arrow_to_frame, widened_columns
 from decoy_engine.profile._readers import ParquetFileSource
 from decoy_engine.profile._readers_resident import ResidentTableSource
 from decoy_engine.profiling import profile_columns, sentinels
 from decoy_engine.profiling._profile_document import profile_document
 from decoy_engine.quality._freetext_advisory import is_string_dtype_label
+from decoy_engine.quality.fidelity import _year_histogram
 from decoy_engine.verification.postmask import run_post_mask_tables
-from decoy_engine.verification.postmask._blocked import PostScanBlockedError
+from decoy_engine.verification.postmask._blocked import PostScanBlockedError, post_scan_verdict
 from decoy_engine.verification.postmask._column_facts import column_facts
 from decoy_engine.verification.postmask._stream_input import from_table
 
@@ -211,3 +215,106 @@ def test_a_source_only_failure_still_runs_the_output_detectors(tmp_path: Path) -
     fact = column_facts(src, out, ["e"], scratch=tmp_path, memory_limit="512MB")["e"]
     assert fact.identity_error == reasons.runtime.POSTMASK_COLUMN_NOT_INSPECTABLE
     assert fact.detectors  # the output column was still read and checked
+
+
+# Codex R1 regressions (S1b-2a). Each reproduces one finding through its real caller.
+
+_DAY_MS = 86_400_000
+
+
+def _date64(days: list[int | None]) -> pa.Array:
+    return pa.array([None if d is None else d * _DAY_MS for d in days], pa.int64()).cast(
+        pa.date64()
+    )
+
+
+def test_resident_post_scan_blocks_far_dates_copied_out_as_iso_text() -> None:
+    """R1-1: the widened source is compared as the date it was, not as a midnight timestamp, so
+    unchanged dates written out as ISO text never pass the gate."""
+    source = pa.table({"d": pa.array([2932897, 0, 1], pa.int32()).cast(pa.date32())})
+    output = pa.table({"d": pa.array(["10000-01-01", "1970-01-01", "1970-01-02"])})
+    gate = PostScanGate(_CONFIG, sources={"t": source})
+    with pytest.raises(PostScanBlockedError) as caught:
+        gate.run_resident({"t": output}, {"t": source}, {"t": "mask"})
+    assert "10000" not in str(caught.value)
+
+
+def test_batch_post_mask_reads_nanosecond_times_and_far_date64_exactly(tmp_path: Path) -> None:
+    """R1-2: unchanged nanosecond times count three distinct values and block; three far dates
+    changed to three other dates compare and count without an error."""
+    times = from_table("t", pa.table({"d": pa.array([1, 2, 3], pa.time64("ns"))}))
+    facts = column_facts(times, times, ["d"], scratch=tmp_path, memory_limit="512MB")["d"]
+    assert (facts.source_distinct, facts.identical_rows, facts.error) == (3, 3, None)
+    report = run_post_mask_tables(
+        {"t": times}, {"t": times}, config=_CONFIG, keys=(), scratch=tmp_path, memory_limit="512MB"
+    )
+    assert post_scan_verdict(report).blocking
+
+    src = from_table("t", pa.table({"d": _date64([2932897, 19000, 19001])}))
+    out = from_table("t", pa.table({"d": _date64([100, 200, 300])}))
+    facts = column_facts(src, out, ["d"], scratch=tmp_path, memory_limit="512MB")["d"]
+    assert (facts.identity_error, facts.distinct_error) == (None, None)
+    assert (facts.source_distinct, facts.identical_rows) == (3, 0)
+    report = run_post_mask_tables(
+        {"t": src}, {"t": out}, config=_CONFIG, keys=(), scratch=tmp_path, memory_limit="512MB"
+    )
+    assert report["error_count"] == 0 and not post_scan_verdict(report).blocking
+
+
+def test_a_widened_record_stored_in_a_file_never_reaches_the_profile() -> None:
+    """R1-3: only the conversion writes the widened record; one in `PANDAS_ATTRS` is dropped."""
+    stored = {"decoy_engine.widened_columns": {"email": "secret@example.com"}, "kept": 1}
+    table = pa.table(
+        {"email": ["a@example.com"], "d": pa.array([2932897], pa.int32()).cast(pa.date32())}
+    ).replace_schema_metadata({b"PANDAS_ATTRS": json.dumps(stored).encode()})
+    for widen in (False, True):
+        convert = partial(
+            arrow_to_frame, on_unrepresentable=source_column_unrepresentable(), widen=widen
+        )
+        if not widen:
+            table = table.drop_columns(["d"])
+        frame = parquet_table_to_pandas(table, convert)
+        assert frame.attrs["kept"] == 1
+        assert dict(widened_columns(frame)) == ({"d": "date32[day]"} if widen else {})
+        shown = profile_document(profile_columns(frame, "t"), include_values=False)
+        assert "secret" not in str(shown)
+
+
+def test_fidelity_refuses_a_time_outside_one_day() -> None:
+    """R1-4: a tick pandas would read as NaT is refused, never turned into a null."""
+    src = pa.table({"d": pa.array([-(2**63), 0, 1], pa.time64("ns"))})
+    out = pa.table({"d": pa.array([None, 0, 1], pa.time64("ns"))})
+    err = _coded(
+        lambda: compute_fidelity_reports(
+            {"t": out}, {"t": src}, table_kinds={"t": "mask"}, now_iso=None
+        ),
+        reasons.runtime.SOURCE_COLUMN_UNREPRESENTABLE,
+    )
+    assert "9223372036854775808" not in f"{err!s}{err!r}"
+
+
+def _value_similarity(report: dict[str, Any]) -> float:
+    (column,) = [c for c in report["marginal"]["columns"] if c["column"] == "d"]
+    return float(column["value_similarity"])
+
+
+def test_fidelity_reads_midnight_as_one_category_on_both_sides() -> None:
+    """R1-5: a widened time's category text does not depend on the other times in its column."""
+    src = pa.table({"d": pa.array([0, 0, 1], pa.time64("ns"))})
+    out = pa.table({"d": pa.array([0, 0, 0], pa.time64("ns"))})
+    reports = compute_fidelity_reports(
+        {"t": out}, {"t": src}, table_kinds={"t": "mask"}, now_iso=None
+    )
+    assert _value_similarity(reports["t"]) == pytest.approx(0.666667, abs=1e-6)
+
+
+def test_fidelity_on_dates_millions_of_years_apart_stays_small() -> None:
+    """R1-6: the yearly histogram grows with the years observed, not with the span between."""
+    table = pa.table({"d": _date64([0, 365 * 40_000_000])})
+    reports = compute_fidelity_reports(
+        {"t": table}, {"t": table}, table_kinds={"t": "mask"}, now_iso=None
+    )
+    assert _value_similarity(reports["t"]) == pytest.approx(1.0)
+    histogram = _year_histogram({"year_weights": {1970: 1.0, 40_001_970: 1.0}})
+    assert histogram["bin_edges"] == [1970, 1971, 40_001_970, 40_001_971]
+    assert histogram["bin_counts"] == [1.0, 0, 1.0]

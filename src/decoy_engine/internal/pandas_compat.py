@@ -190,15 +190,39 @@ def _is_widenable(arrow_type: pa.DataType) -> bool:
     return pa.types.is_time64(arrow_type) and arrow_type.unit == "ns"
 
 
+# A time of day widens to the duration since midnight, so a tick outside one day has no meaning.
+_DAY_NS: Final = 86_400 * 10**9
+
+
+def _int64_view(array: pa.Array | pa.ChunkedArray) -> pa.Array | pa.ChunkedArray:
+    if isinstance(array, pa.ChunkedArray):
+        return pa.chunked_array([c.view(pa.int64()) for c in array.chunks], type=pa.int64())
+    return array.view(pa.int64())
+
+
+def _widens_exactly(array: pa.Array | pa.ChunkedArray) -> bool:
+    """True when every value widens to itself.
+
+    A `date32` always does. A `date64` or time at the int64 minimum would read as NaT, and a time
+    of day outside one day has no duration, so those are refused rather than widened."""
+    if pa.types.is_date32(array.type):
+        return True
+    bounds = pc.min_max(_int64_view(array))
+    low, high = bounds["min"].as_py(), bounds["max"].as_py()
+    if low is None:
+        return True  # all null
+    if pa.types.is_date64(array.type):
+        return bool(low != _ARROW_INT64_MIN)
+    return bool(low >= 0 and high < _DAY_NS)
+
+
 def _widen_array(array: pa.Array | pa.ChunkedArray) -> pa.Array | pa.ChunkedArray:
     """`date32` and `date64` as `timestamp[ms]`, `time64[ns]` as `duration[ns]` (time since midnight).
 
     Both are exact, and pandas holds them as `datetime64[ms]` and `timedelta64[ns]`."""
     if pa.types.is_date(array.type):
         return array.cast(pa.timestamp("ms"))
-    if isinstance(array, pa.ChunkedArray):
-        return pa.chunked_array([_widen_array(c) for c in array.chunks], type=pa.duration("ns"))
-    return array.view(pa.int64()).cast(pa.duration("ns"))
+    return _int64_view(array).cast(pa.duration("ns"))
 
 
 def _widened(table: pa.Table, names: Iterable[str]) -> tuple[pa.Table, dict[str, str]]:
@@ -208,6 +232,8 @@ def _widened(table: pa.Table, names: Iterable[str]) -> tuple[pa.Table, dict[str,
         position = table.schema.get_field_index(name)
         if position < 0 or not _is_widenable(table.schema.field(position).type):
             continue
+        if not _widens_exactly(table.column(position)):
+            continue
         field = table.schema.field(position)
         record[name] = str(field.type)
         wide = _widen_array(table.column(position))
@@ -216,14 +242,45 @@ def _widened(table: pa.Table, names: Iterable[str]) -> tuple[pa.Table, dict[str,
 
 
 def _stamped(frame: pd.DataFrame, record: Mapping[str, str]) -> pd.DataFrame:
+    """`frame` whose widened record is this conversion's own: one restored from stored pandas
+    metadata names no real widening and could carry any text, so it is dropped."""
+    frame.attrs.pop(_WIDENED_ATTR, None)
     if record:
         frame.attrs[_WIDENED_ATTR] = dict(record)
     return frame
 
 
+def stored_attrs(stored: Mapping[str, Any]) -> dict[str, Any]:
+    """`attrs` read from a file, without a widened record: only a conversion may set one."""
+    return {k: v for k, v in stored.items() if k != _WIDENED_ATTR}
+
+
+# The widenable types by name; a record naming anything else is not one a conversion wrote.
+_UNWIDENED: Final = {str(t): t for t in (pa.date32(), pa.date64(), pa.time64("ns"))}
+
+
 def widened_columns(frame: pd.DataFrame | pd.Series) -> Mapping[str, str]:
     """Experimental: column name to the Arrow type it had before widening; empty when none was."""
-    return dict(frame.attrs.get(_WIDENED_ATTR, {}))
+    record = frame.attrs.get(_WIDENED_ATTR)
+    if not isinstance(record, Mapping):
+        return {}
+    return {k: v for k, v in record.items() if isinstance(k, str) and v in _UNWIDENED}
+
+
+def unwidened(column: Any) -> Any:
+    """A widened series as the Arrow array it was read from; any other column unchanged.
+
+    Identity and distinct counts read this, so widening never changes what counts as the same
+    value: a widened date compares as a date, not as the midnight that starts it."""
+    if not isinstance(column, pd.Series):
+        return column
+    original = _UNWIDENED.get(widened_columns(column).get(str(column.name), ""))
+    if original is None or column.dtype.kind not in "mM":
+        return column
+    wide = pa.array(column, from_pandas=True)
+    if pa.types.is_time64(original):
+        return wide.view(original)
+    return wide.cast(original)
 
 
 def _projected_meta(table: pa.Table) -> pa.Table:
@@ -313,6 +370,8 @@ def arrow_to_series(
             original = exc
         _raise_resource(failure, original)
         if attempt or not widen or not _is_widenable(array.type):
+            break
+        if not _widens_exactly(array):
             break
         current = _widen_array(array)
     twin = failure.fresh if failure is not None else None
