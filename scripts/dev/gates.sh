@@ -468,6 +468,7 @@ split_pytest_cmds() {
   local name=$1 w=$WORKERS
   note=''
   cmd2=()
+  lock_main=0
   # A tree without the xdist report scrubber (origin/main before it lands) would abort a
   # parallel run on the first lone surrogate in a captured log, so that tree runs serial.
   if [ "$w" -gt 1 ] && [ ! -f "$tree/tests/_xdist_safe_reports.py" ]; then
@@ -477,6 +478,7 @@ split_pytest_cmds() {
     cmd=(env ${LIB_ENV[@]+"${LIB_ENV[@]}"} ${PRE_PAR[@]+"${PRE_PAR[@]}"} ${jbase[@]+"${jbase[@]}"} -m "($PYTEST_MARK) and not serial" -n "$w" --dist loadfile ${LAYER_IGNORE[@]+"${LAYER_IGNORE[@]}"} ${SPLIT_PATHS[@]+"${SPLIT_PATHS[@]}"})
     cmd2=(${PRE_SER[@]+"${PRE_SER[@]}"} -p no:cacheprovider -q -rfE -o junit_family=xunit1 "--junitxml=$OUT/$label-$name-serial.xml" "--basetemp=$TMP_ROOT/$label-$name-serial" ${tmpargs[@]+"${tmpargs[@]}"} -m "($PYTEST_MARK) and serial" ${LAYER_IGNORE[@]+"${LAYER_IGNORE[@]}"} ${SPLIT_PATHS[@]+"${SPLIT_PATHS[@]}"})
   else
+    lock_main=1  # one pass runs the serial tests too, so that pass takes the host lock
     cmd=(${PRE_PAR[@]+"${PRE_PAR[@]}"} ${junit[@]+"${junit[@]}"} ${LAYER_IGNORE[@]+"${LAYER_IGNORE[@]}"} ${SPLIT_PATHS[@]+"${SPLIT_PATHS[@]}"})
   fi
 }
@@ -496,7 +498,7 @@ run_steps() {  # $1 label, $2 tree
   local label=$1 tree=$2 name rc rc2 stop=0 p cmd cmd2 shown tests=() lic=() pyt w note tpaths=()
   : >"$OUT/$label.steps"
   for name in ${STEPS//,/ }; do
-    plain=0 cmd2=() note=
+    plain=0 cmd2=() note= lock_main=0
     # tmp_path_retention_policy=failed: a passing test's tmp_path is deleted at its teardown.
     local tmpargs=(-o tmp_path_retention_policy=failed)
     local jbase=(-p no:cacheprovider -q -rfE -o junit_family=xunit1 "--junitxml=$OUT/$label-$name.xml" "--basetemp=$TMP_ROOT/$label-$name" ${tmpargs[@]+"${tmpargs[@]}"})
@@ -554,7 +556,11 @@ run_steps() {  # $1 label, $2 tree
     elif [ "$name" = env ] && [ "$label" = baseline ]; then rc=-1; cmd=("(same venv as branch)")
     else
       echo "gates: [$label] $name ..." >&2
-      (cd "$tree" && PYTHONPATH=$(pypath "$tree") ${cmd[@]+"${cmd[@]}"}) >"$OUT/$label-$name.log" 2>&1
+      if [ "$lock_main" = 1 ]; then
+        (cd "$tree" && PYTHONPATH=$(pypath "$tree") "$BIN/python" "$ROOT/scripts/dev/_serial_lock.py" "${GATES_SERIAL_LOCK:-$HOME/.cache/decoy-serial.lock}" --out "$OUT/$label-$name.log" -- ${cmd[@]+"${cmd[@]}"})
+      else
+        (cd "$tree" && PYTHONPATH=$(pypath "$tree") ${cmd[@]+"${cmd[@]}"}) >"$OUT/$label-$name.log" 2>&1
+      fi
       rc=$?
       if [ "$name" = sentry ]; then
         # Decision, waiver and moved-key lines go to the gate's stderr even when the step passes.
@@ -563,7 +569,8 @@ run_steps() {  # $1 label, $2 tree
       if [ ${#cmd2[@]} -gt 0 ]; then
         # Unconditional: the serial pass must run (and be read) even when the parallel pass failed.
         echo "gates: [$label] $name (serial pass) ..." >&2
-        (cd "$tree" && PYTHONPATH=$(pypath "$tree") ${cmd2[@]+"${cmd2[@]}"}) >"$OUT/$label-$name-serial.log" 2>&1
+        # The helper comes from $ROOT (never $tree) so a --baseline rerun of an older tree finds it.
+        (cd "$tree" && PYTHONPATH=$(pypath "$tree") "$BIN/python" "$ROOT/scripts/dev/_serial_lock.py" "${GATES_SERIAL_LOCK:-$HOME/.cache/decoy-serial.lock}" --out "$OUT/$label-$name-serial.log" -- ${cmd2[@]+"${cmd2[@]}"})
         rc2=$?
         if [ $rc2 != 0 ] && [ $rc2 != 5 ]; then tail -n 15 "$OUT/$label-$name-serial.log" | sed "s/^/  $label $name serial| /" >&2; fi
         rc=$(combine_rc "$rc" "$rc2")
