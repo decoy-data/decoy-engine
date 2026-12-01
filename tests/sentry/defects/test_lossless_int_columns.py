@@ -14,7 +14,6 @@ ingestion is a documented limit that this sentry does not claim.
 from __future__ import annotations
 
 import ast
-import json
 from pathlib import Path
 
 import pytest
@@ -287,7 +286,6 @@ LEDGER = (
     / "records"
     / "2026-11-28-ratchet-burndown-ledger.md"
 )
-BASELINE = Path(__file__).resolve().parents[1] / "baselines" / "lossless-int-columns.json"
 
 
 def _cells(line: str) -> list[str]:
@@ -317,12 +315,8 @@ def _ledger_target() -> int:
 
 def test_allowlist_is_within_the_signed_ceiling() -> None:
     rows = {f"{h}::{p}::{c}" for h, sites in ALLOWED.items() for (p, c) in sites}
+    # The baseline file is matched to ALLOWED by test_baseline_registry (lossless-int-columns).
     assert len(rows) <= _ledger_target(), (len(rows), _ledger_target())
-    baseline = set(json.loads(BASELINE.read_text(encoding="utf-8"))["entries"])
-    assert baseline == rows, {
-        "only_baseline": sorted(baseline - rows),
-        "only_allowed": sorted(rows - baseline),
-    }
 
 
 def test_a_seeded_unlisted_caller_fails_the_real_check(tmp_path: Path) -> None:
