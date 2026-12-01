@@ -46,6 +46,7 @@ from decoy_engine.generation.pool import (
     int_from_index,
 )
 from decoy_engine.generation.relational import check_reference_pool
+from decoy_engine.generation.stream._provider import open_provider_stream
 from decoy_engine.generators.derivation import (
     TABLE_KEY,
     GenDeriveContext,
@@ -404,6 +405,15 @@ def make_column_stream(
     elif kind == "lookup":
         found = _lookup_list(col, table, inputs)
         inner = ChoiceStream(found.values, found.weights, ctx)
+    elif kind == "provider":
+        inner = open_provider_stream(
+            col,
+            ctx,
+            instance_default_locale,
+            label=f"{table}.{col['name']}",
+            ledger=ledger,
+            stage=stage,
+        )
     elif kind == "faker":
         inner = _faker_stream(
             f"{table}.{col['name']}",
