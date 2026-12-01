@@ -19,6 +19,9 @@ from typing import Any
 from harness_locales import DEFAULT_LOCALES as ROUTE_LOCALES
 
 ROUTE_ROWS = 8
+# Fields drawn beside a composite's optional slots: `sex` follows the first name, `age` the dob.
+OPTIONAL_COMPANIONS = ("first_name", "dob")
+OPTIONAL_GROUP = "optional"
 _KEY_PREFIX = b"decoy-faker-output-lock:v1:"
 _LOCK_TABLE = "lock"
 
@@ -57,6 +60,21 @@ def composite_fields(registry: Any, access: Any, locale: str) -> list[tuple[str,
         if cap.backend_type != access.COMPOSITE_BACKEND or locale not in cap.supported_locales:
             continue
         out.extend((name, f) for f in sorted(access.COMPOSITES[name].output_columns))
+    return out
+
+
+def optional_fields(registry: Any, access: Any, locale: str) -> list[tuple[str, list[str]]]:
+    """`(composite, fields)` for each composite row with optional slots, admitted in `locale`.
+
+    `fields` is the slots plus the companion outputs, which together make the `<composite>+` group.
+    """
+    out: list[tuple[str, list[str]]] = []
+    for composite, _ in composite_fields(registry, access, locale):
+        desc = access.COMPOSITES[composite]
+        if not desc.optional_columns or any(composite == c for c, _f in out):
+            continue
+        companions = [f for f in OPTIONAL_COMPANIONS if f in desc.output_columns]
+        out.append((composite, sorted({*desc.optional_columns, *companions})))
     return out
 
 
@@ -101,4 +119,29 @@ def route_cells(
             return access.provider_table_values(col, ROUTE_ROWS, 0, lock_derive_key, None, cache)
 
         cells[f"{composite}.{field}"] = _cell(group, digest)
+    for composite, fields in optional_fields(registry, access, locale):
+        cols = [
+            {
+                "name": f"c_{f}",
+                "type": "provider",
+                "provider": composite,
+                "field": f,
+                "group": OPTIONAL_GROUP,
+                "locale": locale,
+                access.TABLE_KEY: _LOCK_TABLE,
+            }
+            for f in fields
+        ]
+        plus_cache: dict[tuple[str, str], dict[str, list[Any]]] = {}
+
+        for col in cols:
+
+            def plus(
+                col: dict[str, Any] = col, cache: Any = plus_cache, cols: Any = cols
+            ) -> list[Any]:
+                return access.provider_table_values(
+                    col, ROUTE_ROWS, 0, lock_derive_key, None, cache, cols
+                )
+
+            cells[f"{composite}+.{col['field']}"] = _cell(plus, digest)
     return cells

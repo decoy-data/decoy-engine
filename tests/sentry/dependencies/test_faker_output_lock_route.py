@@ -67,6 +67,11 @@ def _expected_route_keys(registry: Any, locale: str) -> set[str]:
         cap = registry.get_capabilities(name)
         if cap.backend_type == COMPOSITE_BACKEND and locale in cap.supported_locales:
             keys |= {f"{name}.{f}" for f in COMPOSITES[name].output_columns}
+            # A composite with optional slots also gets the `<name>+` group: the slots and the
+            # fields they follow (sex follows first_name, age follows dob).
+            optional = COMPOSITES[name].optional_columns
+            if optional:
+                keys |= {f"{name}+.{f}" for f in (*optional, "first_name", "dob")}
     return keys
 
 
@@ -89,9 +94,21 @@ def test_route_cells_cover_admitted_pairs() -> None:
     _check_route(lock["locales"], registry, route_cells.ROUTE_LOCALES)
     en_us = set(lock["locales"]["en_US"]["route"])
     assert {"composite_person.email", "composite_name_email.first_name"} <= en_us
+    assert {f"composite_person+.{f}" for f in ("age", "dob", "first_name", "sex")} <= en_us
     assert any("." not in key for key in en_us), "no scalar route cell"
     for table in (EXPECTED_UNSTABLE, EXPECTED_RAISES):
         assert not [k for k in table if k[0] == "route"], "a route cell is on a reviewed list"
+
+
+def test_route_cells_build_the_optional_group_cells() -> None:
+    """The builder emits the `<composite>+` cells, so dropping that variant fails here (AT-L29)."""
+    import _engine_access as access
+
+    registry = access.default_registry()
+    built = route_cells.route_cells("en_US", access, lambda draws: "digest")
+    assert set(built) == _expected_route_keys(registry, "en_US")
+    plus = {key for key in built if "+." in key}
+    assert plus == {f"composite_person+.{f}" for f in ("age", "dob", "first_name", "sex")}
 
 
 def _patched_registry(locale: str) -> Any:
