@@ -198,6 +198,7 @@ def _engine(module: str, name: str) -> object:
         ("colon", "Raises:\n    ValueError: bad.\n    KeyError: gone.", ["ValueError", "KeyError"]),
         ("list", "Raises:\n    OSError, ValueError: bad.", ["OSError", "ValueError"]),
         ("or", "Raises:\n    OSError or ValueError: bad.", ["OSError", "ValueError"]),
+        ("pipe", "Raises:\n    OSError | ValueError: bad.", ["OSError", "ValueError"]),
         ("dotted", "Raises:\n    pa.lib.ArrowInvalid: bad.", ["pa.lib.ArrowInvalid"]),
         ("single backtick", "Raises:\n    `ValueError`: bad.", ["ValueError"]),
         ("double backtick", "Raises:\n    ``ValueError``: bad.", ["ValueError"]),
@@ -227,6 +228,16 @@ def _engine(module: str, name: str) -> object:
         ("prose single backtick", "It raises `DiscoverySqlError` now.", ["DiscoverySqlError"]),
         ("prose article", "It raises an `OSError` now.", ["OSError"]),
         (
+            "prose two names",
+            "Raises `BaselineBindingError` or `PipelineConfigError`.",
+            ["BaselineBindingError", "PipelineConfigError"],
+        ),
+        (
+            "section ends at the next heading",
+            "    Raises:\n        KeyError: y.\n    Returns:\n        ValueError: not raised.",
+            ["KeyError"],
+        ),
+        (
             "continuation is not an entry",
             "Raises:\n    ValueError: bad\n    alone is large.",
             ["ValueError"],
@@ -253,3 +264,5 @@ def test_real_raises_layouts_become_edges() -> None:
     assert "PlanCompileError" in _raised(check)
     assert "PoolCapacityError" in _raised(_engine("generation.pool._cache", "PoolCache"))
     assert "DiscoverySqlError" in _raised(_engine("data_discovery", "run_discovery_sql"))
+    bind = _engine("profiling.bound_baseline", "bind_baseline")
+    assert {"BaselineBindingError", "PipelineConfigError"} <= _raised(bind)

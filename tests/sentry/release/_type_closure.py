@@ -295,7 +295,7 @@ def raised_names(doc: str) -> Iterator[tuple[str, bool]]:
                     yield name, True
     for match in _PROSE_RAISE.finditer(doc):
         names, _, _ = _leading_names(doc[match.end() :])
-        for name in names[:1]:
+        for name in names:
             yield name, False
 
 
