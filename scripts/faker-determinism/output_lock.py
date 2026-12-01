@@ -1,22 +1,17 @@
 """Faker output lock: a committed, reviewed record of what Faker gives the engine.
 
-`output_lock.json` holds, for every Faker locale, the keyword-argument names, a per-seed digest and
-a sequential-draw digest of every reflected provider (the `faker_type` surface), and a batch digest
-of every adapter provider (the masking `faker` strategy surface), and a digest of what a
-`type: provider` generate column draws (the `route` surface), the default masking pools (`mask_pool`)
-and the composite outputs (`composite`), all in `route_cells.py`. It holds digests and exception
-class names only: never a generated value, never exception text.
+`output_lock.json` holds, per Faker locale, digests of every reflected provider (`faker_type`), every
+adapter provider (`faker` strategy), and the `route`, `mask_pool` and `composite` cells in
+`route_cells.py`. It holds digests and exception class names only: never a value or exception text.
 
     python scripts/faker-determinism/output_lock.py --write     # the reviewed baseline operation
     python scripts/faker-determinism/output_lock.py --worker --clock ISO [--locales L ...]
 
-The worker is one process with a frozen process-wide clock (`time_machine`, started before `faker`
-imports, so default arguments that read the date at import are frozen too). The writer runs
-workers at two clocks and eight hash seeds, then classifies each cell as a digest, `unstable`
-(clock-A processes disagree), or `raises:<class>`; a digest that differs between the two clocks
-keeps its clock-A value with `calendar: true`. The sentry
-(`tests/sentry/dependencies/test_faker_output_lock.py`) re-runs the workers and diffs the result
-against the file in seven kinds. Plan: docs/plans/2026-11-18-faker-migrate.md.
+The worker is one process with a frozen clock (`time_machine`, started before `faker` imports). The
+writer runs workers at two clocks and eight hash seeds and records each cell as a digest, `unstable`,
+or `raises:<class>`; a digest that differs only between clocks keeps clock A with `calendar: true`.
+The sentry (`tests/sentry/dependencies/test_faker_output_lock.py`) re-runs the workers and diffs.
+Plan: docs/plans/2026-11-18-faker-migrate.md.
 """
 
 from __future__ import annotations
