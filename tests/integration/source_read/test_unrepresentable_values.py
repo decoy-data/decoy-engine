@@ -271,9 +271,9 @@ def test_a_widened_record_stored_in_a_file_never_reaches_the_profile() -> None:
         convert = partial(
             arrow_to_frame, on_unrepresentable=source_column_unrepresentable(), widen=widen
         )
-        if not widen:
-            table = table.drop_columns(["d"])
-        frame = parquet_table_to_pandas(table, convert)
+        # Unwidened, the far date would fail the read, so that pass reads the text column only.
+        read = table if widen else table.drop_columns(["d"])
+        frame = parquet_table_to_pandas(read, convert)
         assert frame.attrs["kept"] == 1
         assert dict(widened_columns(frame)) == ({"d": "date32[day]"} if widen else {})
         shown = profile_document(profile_columns(frame, "t"), include_values=False)
