@@ -740,6 +740,7 @@ def test_11_rebound_non_string_provider_reroutes_with_one_build(
     assert any(m.startswith("unified_slice_faker_non_string_pool_reroute") for m in messages)
     assert not any(m.startswith("unified_slice_unexpected_exception_reroute") for m in messages)
     assert QUALITY_METRICS_KEY not in on.quality_metrics
+    assert on.quality_metrics["unified_slice_decline"]["code"] == "faker_provider_output_not_string"
     assert on.outputs["t"].equals(off.outputs["t"], check_metadata=True)
 
 

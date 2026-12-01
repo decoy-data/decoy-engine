@@ -22,7 +22,7 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
-from decoy_engine import kernel
+from decoy_engine import kernel, reasons
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.determinism import derive_index
 from decoy_engine.execution import PandasExecutionAdapter
@@ -702,7 +702,9 @@ class TestRoutingConstant:
         block = res.quality_metrics["auto_chunk"]
         assert block["mode"] == "full_frame"
         assert block["reason"].startswith("chunked_strategy_conditions_unmet")
-        assert set(res.quality_metrics) == {"auto_chunk", "execution"}
+        # The slice lane reports its own decline next to the chunked one.
+        assert set(res.quality_metrics) == {"auto_chunk", "execution", "unified_slice_decline"}
+        assert reasons.find("route", res.quality_metrics["unified_slice_decline"]["code"])
 
     @pytest.mark.parametrize("mode", ["unique", "match_source_cardinality"])
     def test_chunked_check_still_raises_the_same_code(self, mode: str) -> None:

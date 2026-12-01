@@ -192,6 +192,9 @@ class PhysicalNode:
     # and only when the node's resolved config was admitted to the matching
     # native kernel. `None` for every other node (out of scope for 4.4).
     execution: ExecutionBinding | None = None
+    # Why `execution` is None, as the value of a registered `RouteDeclineCode`. Decided where the
+    # node is compiled; admission reads it and never recomputes it. None when a binding exists.
+    decline_code: str | None = None
 
 
 @dataclass(frozen=True)
