@@ -14,7 +14,8 @@ from typing import Any
 
 from decoy_engine.execution.native._chunked_group_key_gate import (
     group_by_columns,
-    order_dependence_rejection,
+    order_dependence_code,
+    order_dependence_reason,
 )
 from decoy_engine.execution.native._faker_positional_admission import chunked_positional_column
 from decoy_engine.execution.native._route_decline_codes import (
@@ -23,6 +24,7 @@ from decoy_engine.execution.native._route_decline_codes import (
 from decoy_engine.execution.native._route_decline_codes import (
     RouteDeclineRecord,
     column_decline,
+    column_decline_code,
     table_decline,
 )
 
@@ -34,6 +36,12 @@ class NodeScan:
     reasons: list[str] = field(default_factory=list)
     declines: list[RouteDeclineRecord] = field(default_factory=list)
     scalar_columns: list[tuple[str, str]] = field(default_factory=list)
+
+
+def _why_not_native(node: Any) -> Decline:
+    """The code a node's compile recorded for not being native; a node built without one (a
+    hand-made plan) names the code its strategy's family carries."""
+    return node.rejection or column_decline_code(node.strategy)
 
 
 def scan_table_nodes(
@@ -68,21 +76,10 @@ def scan_table_nodes(
             # The sibling must reach group_key unmasked, or the native leg (which masks from
             # the source chunk) would read a different value than the oracle.
             group_by = group_by_columns(config, table).get(column)
-            order_reason = (
-                order_dependence_rejection(column, group_by, table_nodes) if group_by else None
-            )
-            if order_reason is not None:
-                reasons.append(order_reason)
-                self_anchor = group_by == column
-                declines.append(
-                    column_decline(
-                        Decline.GROUP_KEY_SELF_ANCHOR
-                        if self_anchor
-                        else Decline.GROUP_KEY_MASKED_SIBLING,
-                        table,
-                        column,
-                    )
-                )
+            order_code = order_dependence_code(column, group_by, table_nodes) if group_by else None
+            if group_by and order_code is not None:
+                reasons.append(order_dependence_reason(order_code, column, group_by))
+                declines.append(column_decline(order_code, table, column))
                 continue
         no_kernel = node.strategy not in kernel_strategies
         no_pool_path = node.strategy not in pool_strategies
@@ -92,7 +89,7 @@ def scan_table_nodes(
         positional = chunked_positional_column(config, table, node.strategy, column)
         if node.fallback_policy != "native" and not positional:
             reasons.append(f"fallback_policy_not_native:{column}:{node.fallback_policy}")
-            declines.append(column_decline(Decline.FALLBACK_POLICY_NOT_NATIVE, table, column))
+            declines.append(column_decline(_why_not_native(node), table, column))
         elif no_kernel and no_pool_path:
             # Defense in depth (see module docstring): `fallback_policy` already
             # encodes this via `_requirements.py`'s combined kernel-or-pool
@@ -102,5 +99,7 @@ def scan_table_nodes(
             # pool_strategies, so it passes here alongside the
             # compiled-kernel strategies.
             reasons.append(f"no_native_kernel_or_pool:{column}:{node.strategy}")
-            declines.append(column_decline(Decline.NO_NATIVE_KERNEL_OR_POOL, table, column))
+            declines.append(
+                column_decline(node.rejection or Decline.NO_NATIVE_KERNEL_OR_POOL, table, column)
+            )
     return NodeScan(reasons, declines, scalar_columns)

@@ -136,7 +136,7 @@ def test_refusal_precedes_any_data_row_and_names_no_value(
 
 @pytest.mark.parametrize(
     "case",
-    ["no-sink", "resident-source", "auto-chunk-off", "stream-output-off", "legacy-lane"],
+    ["no-sink", "resident-source", "auto-chunk-off", "legacy-lane"],
 )
 def test_streaming_requirements_are_refused_not_degraded(tmp_path: Path, case: str) -> None:
     table = rs.two_column_table(10)
@@ -148,8 +148,6 @@ def test_streaming_requirements_are_refused_not_degraded(tmp_path: Path, case: s
         sources = {support.TABLE: table}
     elif case == "auto-chunk-off":
         extra = {"auto_chunk": False}
-    elif case == "stream-output-off":
-        extra = {"stream_chunked_output": False}
     elif case == "legacy-lane":
         extra = {"chunked_dispatcher_enabled": False}
     with pytest.raises(ExecutionError) as caught:

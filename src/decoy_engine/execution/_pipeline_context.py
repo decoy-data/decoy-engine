@@ -65,11 +65,7 @@ if TYPE_CHECKING:
     from decoy_engine.profile._types import Profile
     from decoy_engine.providers_v2 import ProviderRegistry
     from decoy_engine.relationships import RelationshipGraph
-    from decoy_engine.secret_providers import (
-        AdmissionScope,
-        SecretCachePolicy,
-        SecretProviderRegistry,
-    )
+    from decoy_engine.secret_providers import AdmissionScope
 
 __all__ = [
     "PipelineRunContext",
@@ -202,7 +198,6 @@ def build_run_context(
     auto_chunk_threshold_rows: int,
     native_threads: int | None,
     chunked_dispatcher_enabled: bool,
-    stream_chunked_output: bool,
     multi_table_dispatch_enabled: bool,
     out_of_core_threshold_rows: int,
     full_frame_reject_rows: int,
@@ -215,8 +210,6 @@ def build_run_context(
     provider_snapshot: Mapping[str, Callable[[Faker], Any]] | None,
     prepare_sources: Callable[..., PreparedSources],
     secret_scope: AdmissionScope,
-    secret_registry: SecretProviderRegistry | None = None,
-    secret_cache_policy: SecretCachePolicy | None = None,
     quarantine_runtime: Any = None,
     out_of_core_threads: int | None = None,
     base_dir: str | Path | None = None,
@@ -265,7 +258,7 @@ def build_run_context(
     lane_threads = 1 if native_threads is None else native_threads
     _pipeline_auto_chunk.require_lane_knobs(lane_threads, chunked_dispatcher_enabled)
     threads = native_threads_for_run(native_threads)
-    publish = OutputPublish(sink, stream_chunked_output, post_validation)  # B6a; validates the knob
+    publish = OutputPublish(sink, post_validation)  # B6a
     require_bool("multi_table_dispatch_enabled", multi_table_dispatch_enabled)
     # SC2 out-of-core routing thresholds share the same fail-early contract.
     require_positive_int("out_of_core_threshold_rows", out_of_core_threshold_rows)
@@ -276,6 +269,11 @@ def build_run_context(
         require_positive_int("out_of_core_threads", out_of_core_threads)
     require_bool("use_byte_estimate_routing", use_byte_estimate_routing)
     require_bool("use_probe_routing", use_probe_routing)
+    # A caller's `False` and a test override each turn a flag off; both default on.
+    use_byte_estimate_routing = (
+        use_byte_estimate_routing and _pipeline_routing.USE_BYTE_ESTIMATE_ROUTING
+    )
+    use_probe_routing = use_probe_routing and _pipeline_routing.USE_PROBE_ROUTING
     require_bool("unified_slice_enabled", unified_slice_enabled)
     # A1 post-validation knobs share the substrate knobs' fail-early contract.
     require_bool("post_validation", post_validation)
@@ -324,14 +322,7 @@ def build_run_context(
     # `job_seed` fallback for keyed work. `run_pipeline` closes `secret_scope` on every exit.
     from decoy_engine.keyprovider import mask_key_from_provider
 
-    admitted = secret_scope.adopt(
-        admit_mask_key(
-            config,
-            key_provider=key_provider,
-            registry=secret_registry,
-            cache_policy=secret_cache_policy,
-        )
-    )
+    admitted = secret_scope.adopt(admit_mask_key(config, key_provider=key_provider))
 
     if (source_loader is None) != (source_loader_schemas is None):
         raise ValueError("run_pipeline: source_loader and source_loader_schemas go together.")

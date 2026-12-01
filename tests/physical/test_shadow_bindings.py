@@ -12,6 +12,7 @@ import pytest
 
 from decoy_engine.config import PipelineConfig
 from decoy_engine.errors import PipelineValidationError
+from decoy_engine.execution.native._route_decline_codes import RouteDeclineCode
 from decoy_engine.execution.physical._compiler import compile_physical_plan
 from decoy_engine.execution.physical._plan import KeyBinding
 from decoy_engine.execution.physical._snapshot import capture_physical_plan_inputs
@@ -207,7 +208,7 @@ def test_hash_without_namespace_is_not_bound(tmp_path: Path) -> None:
     binding = execution_binding_for_slice_node(
         node, table="t", inputs=inputs, requirements=requirements
     )
-    assert binding is None
+    assert binding is RouteDeclineCode.SLICE_STRATEGY_NOT_BOUND
 
 
 # ---------------------------------------------------------------------------
@@ -301,10 +302,10 @@ def test_deterministic_faker_when_binds_but_the_table_still_declines(tmp_path: P
     assert node.execution is not None
     assert node.execution.when_expression == "c == 'a'"
     # The controlling gate still declines the table, so the deterministic faker runs on the oracle.
-    assert (
-        when_columns_admitted(config["tables"][0]["columns"], source, inputs.registry, table="t")
-        is False
+    declined = when_columns_admitted(
+        config["tables"][0]["columns"], source, inputs.registry, table="t"
     )
+    assert declined is not None
 
 
 def test_faker_vault_column_is_unbound(tmp_path: Path) -> None:
@@ -378,7 +379,8 @@ def test_faker_non_poolable_provider_hand_built_node_is_unbound(tmp_path: Path) 
     binding = execution_binding_for_slice_node(
         node, table="t", inputs=inputs, requirements=requirements
     )
-    assert binding is None
+    # The shared predicate's miss is a faker-provider decline, not a generic unbound node.
+    assert binding is RouteDeclineCode.FAKER_PROVIDER_NOT_NATIVE
 
 
 def test_faker_provider_outside_c1_allowlist_is_unbound(tmp_path: Path) -> None:

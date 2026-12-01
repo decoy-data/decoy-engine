@@ -530,3 +530,61 @@ def test_the_pass_through_rule_is_one_public_predicate() -> None:
     assert passes_through(ScanSourceError("t", "TypeError"))
     assert not passes_through(TypeError("x"))
     assert not passes_through(_LocalError("x"))
+
+
+def test_safe_error_class_echoes_a_pyarrow_class_and_hides_a_user_class() -> None:
+    from decoy_engine._progress_events import safe_error_class
+
+    assert safe_error_class("ArrowCapacityError") == "ArrowCapacityError"
+    assert safe_error_class("ArrowMemoryError") == "ArrowMemoryError"
+    assert safe_error_class("SSN_123_45_6789Error") == "Exception"
+
+
+def test_scan_source_error_carries_a_pyarrow_capacity_class(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sources = {"t": _csv(tmp_path, "t", "a\n1\n")}
+
+    def overflow(*args: Any) -> Any:
+        raise pa.lib.ArrowCapacityError(CANARY)
+
+    monkeypatch.setattr(scan_module, "_read_and_profile", overflow)
+    with pytest.raises(ScanSourceError) as wrapped:
+        scan_sources(sources)
+    assert wrapped.value.cause_class == "ArrowCapacityError"
+    assert CANARY not in str(wrapped.value)
+
+
+class ArrowCapacityError(pa.lib.ArrowCapacityError):  # same name as the library class on purpose
+    pass
+
+
+@pytest.mark.parametrize(
+    ("raised", "expected"),
+    [
+        (pa.lib.ArrowCapacityError, "ArrowCapacityError"),
+        (ArrowCapacityError, "Exception"),
+    ],
+    ids=["library-class", "same-name-user-subclass"],
+)
+def test_both_scan_paths_label_by_exact_type(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, raised: type[Exception], expected: str
+) -> None:
+    sources = {"p": _csv(tmp_path, "p", "id\n1\n"), "c": _csv(tmp_path, "c", "pid\n1\n")}
+
+    def table_fail(*args: Any) -> Any:
+        raise raised(CANARY)
+
+    def relationship_fail(*args: Any, **kwargs: Any) -> Any:
+        raise raised(CANARY)
+
+    monkeypatch.setattr(scan_module, "_read_and_profile", table_fail)
+    with pytest.raises(ScanSourceError) as table:
+        scan_sources(sources)
+    assert table.value.cause_class == expected
+    monkeypatch.undo()
+
+    monkeypatch.setattr(scan_module._scan_integrity, "relationship_facts", relationship_fail)
+    with pytest.raises(ScanSourceError) as rel:
+        scan_sources(sources, relationships=_declared())
+    assert (rel.value.table, rel.value.cause_class) == ("relationships", expected)

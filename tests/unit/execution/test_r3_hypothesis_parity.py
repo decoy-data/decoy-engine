@@ -43,6 +43,7 @@ from decoy_engine.execution import (
     run_pipeline,
 )
 from decoy_engine.execution import _pipeline_generate_mask as gen_mask
+from tests._routing_overrides import override_routing
 
 pytestmark = pytest.mark.filterwarnings("ignore")
 
@@ -312,6 +313,7 @@ class LaneSpy:
         gen_mask.run_generate_and_mask_steps = self._real  # type: ignore[assignment]
 
 
+@override_routing(byte_estimate=False, probe=False)
 def check_case(case: Case) -> None:
     want = expected_outcome(case)
     with tempfile.TemporaryDirectory() as d:
@@ -320,8 +322,6 @@ def check_case(case: Case) -> None:
         sink_dir = tmp / "sink_out"
         run_kwargs: dict[str, Any] = {
             "engine_version": "r3-hypothesis",
-            "use_byte_estimate_routing": False,
-            "use_probe_routing": False,
             "auto_chunk": case.auto_chunk,
             "unified_slice_enabled": case.unified,
             **route_kwargs,
@@ -464,7 +464,7 @@ def _default_fk(tmp: Path) -> Any:
 @pytest.mark.parametrize(
     ("job", "route", "own_evidence"),
     [
-        (_default_single, "full_frame", {"unified_slice_activation"}),
+        (_default_single, "full_frame", {"unified_slice_activation", "unified_slice_decline"}),
         # A fitting bounded-eligible FK job takes its bounded route, which stamps its own evidence.
         (
             _default_fk,

@@ -31,6 +31,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._pipeline import run_pipeline
 from decoy_engine.execution._pipeline_routing import decide_execution_route
 from decoy_engine.execution._pipeline_routing_signals import resolve_probe_recovery
@@ -46,6 +47,7 @@ from decoy_engine.profile._types import ColumnProfile, TableProfile
 from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge, RelationshipGraph
 from tests._column_shapes import INT_DECL
 from tests._declared_schema import declare_rest
+from tests._routing_overrides import override_routing
 
 _MB = 1024 * 1024
 _GB = 1024 * _MB
@@ -539,7 +541,6 @@ class TestEndToEndWiring:
             config,
             sources,
             engine_version="0.1.0",
-            use_byte_estimate_routing=True,
             out_of_core_budget_bytes=self._TIGHT_BUDGET,
         )
         assert result.quality_metrics["execution"]["execution_mode"] == "sequential"
@@ -567,8 +568,6 @@ class TestEndToEndWiring:
             config,
             sources,
             engine_version="0.1.0",
-            use_byte_estimate_routing=True,
-            use_probe_routing=True,
             out_of_core_budget_bytes=self._TIGHT_BUDGET,
             fidelity_report=True,
         )
@@ -596,8 +595,6 @@ class TestEndToEndWiring:
             config,
             sources,
             engine_version="0.1.0",
-            use_byte_estimate_routing=True,
-            use_probe_routing=True,
             out_of_core_budget_bytes=self._TIGHT_BUDGET,
         )
         assert result.quality_metrics["execution"]["execution_mode"] == "sequential"
@@ -616,16 +613,15 @@ class TestEndToEndWiring:
             config,
             sources,
             engine_version="0.1.0",
-            use_byte_estimate_routing=True,
-            use_probe_routing=True,
             out_of_core_budget_bytes=self._TIGHT_BUDGET,
         )
         assert result.quality_metrics["execution"]["execution_mode"] != "full_frame"
 
+    @override_routing(byte_estimate=False)
     def test_probe_flag_without_byte_estimate_flag_has_no_effect(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """`use_probe_routing=True` with byte-estimate routing forced OFF must
+        """The probe flag on with byte-estimate routing forced OFF must
         never even call the probe -- and must match the plain legacy
         row-count route exactly. (TB-5 made byte-estimate routing default-ON, so
         this must force it OFF to exercise the probe-composes-with-byte-estimate
@@ -637,8 +633,6 @@ class TestEndToEndWiring:
             config,
             sources,
             engine_version="0.1.0",
-            use_probe_routing=True,
-            use_byte_estimate_routing=False,
         )
         assert result.quality_metrics["execution"]["execution_mode"] == "sequential"
         assert result.quality_metrics["execution"]["route_reason"] == "pure_mask_fk"
@@ -666,7 +660,6 @@ class TestEndToEndWiring:
             config,
             sources,
             engine_version="0.1.0",
-            use_byte_estimate_routing=True,
             out_of_core_budget_bytes=self._TIGHT_BUDGET,
         )
         monkeypatch.setattr("decoy_engine.execution._probe.probe_peak_bytes", _fake_probe)
@@ -674,8 +667,6 @@ class TestEndToEndWiring:
             config,
             sources,
             engine_version="0.1.0",
-            use_byte_estimate_routing=True,
-            use_probe_routing=True,
             out_of_core_budget_bytes=self._TIGHT_BUDGET,
             fidelity_report=True,
         )
@@ -693,3 +684,42 @@ def test_fixed_list_probe_inconclusive(tmp_path):
         cfg, sources, reference_table="t", target_rows=3, floor_rows=3, engine_version="fixed-list"
     )
     assert not result.conclusive and "outcome='crashed'" in result.reason
+
+
+def test_routing_overrides_turn_the_probe_off(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, routing_overrides: Any
+) -> None:
+    """AT-3: the override reaches the route. A fidelity report leaves no bounded route, so the
+    probe's recovered fit admits full-frame by default; with the probe off the same job is
+    rejected before the read."""
+
+    def _fake_probe(*args: Any, **kwargs: Any) -> ProbeResult:
+        return ProbeResult(
+            conclusive=True,
+            reason="measured",
+            estimated_peak_bytes=1 * _MB,
+            slope_bytes_per_row=1.0,
+            intercept_bytes=0.0,
+            low_point=ProbePoint(rows=1, peak_bytes=1),
+            high_point=ProbePoint(rows=2, peak_bytes=2),
+        )
+
+    monkeypatch.setattr("decoy_engine.execution._probe.probe_peak_bytes", _fake_probe)
+    config = _fk_pure_mask_config(tmp_path)
+    sources = _fk_sources(config)
+    kwargs: dict[str, Any] = {
+        "out_of_core_budget_bytes": TestEndToEndWiring._TIGHT_BUDGET,
+        "fidelity_report": True,
+    }
+
+    default = run_pipeline(config, sources, engine_version="0.1.0", **kwargs)
+    execution = default.quality_metrics["execution"]
+    assert (execution["execution_mode"], execution["route_reason"]) == (
+        "full_frame",
+        "probe_recovered_full_frame",
+    )
+
+    routing_overrides(probe=False)
+    with pytest.raises(ExecutionError) as raised:
+        run_pipeline(config, sources, engine_version="0.1.0", **kwargs)
+    assert raised.value.code == "fk_full_frame_oom_risk_rejected"

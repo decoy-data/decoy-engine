@@ -28,6 +28,7 @@ from decoy_engine.execution.native._dispatch import (
     run_native_or_oracle_chunked,
 )
 from decoy_engine.keyprovider import SecretKeyProvider
+from tests._routing_overrides import override_routing
 from tests.parity.native._fixtures import LogicalResult as _LogicalResult
 from tests.parity.native._fixtures import assert_logical_parity
 
@@ -145,6 +146,7 @@ def _run_native(
     return pa.concat_tables(chunks).combine_chunks(), sink[0]
 
 
+@override_routing(byte_estimate=False, probe=False)
 def _run_oracle(config: dict, source: pa.Table) -> _LogicalResult:
     # Must use the SAME key_provider as `_run_native` below: the shared
     # `tests.parity.native._fixtures.run_oracle` helper does not accept one,
@@ -157,8 +159,6 @@ def _run_oracle(config: dict, source: pa.Table) -> _LogicalResult:
         execution_mode="full_frame",
         auto_chunk=False,
         key_provider=_key_provider(),
-        use_byte_estimate_routing=False,
-        use_probe_routing=False,
     )
     return _LogicalResult.from_execution_result(result)
 

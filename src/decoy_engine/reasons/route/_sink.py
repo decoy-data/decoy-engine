@@ -15,13 +15,11 @@ __all__ = [
     "SINK_NOT_STREAMING",
     "SPLIT_EXTRA_SOURCES_PRESENT",
     "SPLIT_FULL_FRAME_PRESENT",
-    "STREAMING_DISABLED",
     "VALIDATORS_NEED_TRANSACTIONAL_SINK",
 ]
 
 _d = _catalog.route("decoy_engine.execution._chunked_output_sink")
 
-STREAMING_DISABLED = _d("streaming_disabled", "Streamed chunked output is disabled for this run.")
 NO_SINK = _d("no_sink", "No output sink was supplied, so the output stays resident.")
 SINK_NOT_STREAMING = _d("sink_not_streaming", "The output sink cannot accept streamed batches.")
 LEGACY_LANE = _d("legacy_lane", "The legacy chunked lane keeps its output resident.")

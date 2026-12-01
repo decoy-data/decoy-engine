@@ -46,9 +46,13 @@ from decoy_engine.plan._seed import job_seed_for_config
 from decoy_engine.plan._serialize import plan_from_yaml, plan_to_yaml
 from decoy_engine.plan._types import (
     ColumnSeed,
+    DpVerification,
+    GenerationPlan,
     GroupSeed,
     NamespaceBinding,
     OrderingNode,
+    PinnedSnapshot,
+    PinnedStatisticalSpec,
     Plan,
     PlanCompileResult,
     PlanRelationship,
@@ -61,9 +65,13 @@ from decoy_engine.plan.checks._ner_models import run_ner_models
 __all__ = [
     "NO_SOURCES",
     "ColumnSeed",
+    "DpVerification",
+    "GenerationPlan",
     "GroupSeed",
     "NamespaceBinding",
     "OrderingNode",
+    "PinnedSnapshot",
+    "PinnedStatisticalSpec",
     "Plan",
     "PlanCompileError",
     "PlanCompileResult",

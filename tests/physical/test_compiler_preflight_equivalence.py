@@ -49,6 +49,7 @@ from decoy_engine.execution.physical._plan import PhysicalTable, RejectedAlterna
 from decoy_engine.execution.physical._reasons import FORCED_MODE_BRANCH_IDENTITIES
 from decoy_engine.profile._readers import LazySource
 from tests._declared_schema import declare_rest
+from tests._routing_overrides import override_routing
 
 
 class _DriverMarkerError(Exception):
@@ -388,6 +389,7 @@ def test_full_frame_no_relationships(tmp_path: Path, monkeypatch: pytest.MonkeyP
     _assert_equivalent(monkeypatch, config, {"t": source})
 
 
+@override_routing(byte_estimate=False)
 def test_sequential_small_fk_byte_estimate_off(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -398,12 +400,11 @@ def test_sequential_small_fk_byte_estimate_off(
         monkeypatch,
         config,
         {"parent": parent, "child": child},
-        use_byte_estimate_routing=False,
     )
 
 
 def test_full_frame_fk_byte_estimate_fits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Default `use_byte_estimate_routing=True`: a tiny FK job confirms a
+    """Default byte-estimate routing: a tiny FK job confirms a
     full_frame fit and is routed there instead of sequential (§13)."""
     parent = pa.table({"id": pa.array(["p1", "p2"], type=pa.string())})
     child = pa.table({"pid": pa.array(["p1", "p2"], type=pa.string())})
@@ -411,6 +412,7 @@ def test_full_frame_fk_byte_estimate_fits(tmp_path: Path, monkeypatch: pytest.Mo
     _assert_equivalent(monkeypatch, config, {"parent": parent, "child": child})
 
 
+@override_routing(byte_estimate=False)
 def test_validators_do_not_disqualify_bounded_routes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -427,7 +429,6 @@ def test_validators_do_not_disqualify_bounded_routes(
         monkeypatch,
         config,
         {"parent": parent, "child": child},
-        use_byte_estimate_routing=False,
     )
 
 
@@ -542,6 +543,7 @@ def test_generate_and_mask_full_frame(tmp_path: Path, monkeypatch: pytest.Monkey
 # ---------------------------------------------------------------------------
 
 
+@override_routing(byte_estimate=False)
 def test_reject_before_read_large_fk_no_bounded_route(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -611,9 +613,7 @@ def test_reject_before_read_large_fk_no_bounded_route(
         )
     ).model_dump()
     sources = {"a": a, "b": b}
-    kwargs: dict[str, Any] = dict(
-        use_byte_estimate_routing=False, full_frame_reject_rows=5, out_of_core_threshold_rows=5
-    )
+    kwargs: dict[str, Any] = dict(full_frame_reject_rows=5, out_of_core_threshold_rows=5)
 
     inputs = capture_physical_plan_inputs(config, sources, engine_version="d4-corpus", **kwargs)
     with pytest.raises(ExecutionError) as compiler_exc:

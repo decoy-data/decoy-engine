@@ -58,9 +58,10 @@ from decoy_engine.execution._guards import (
     reject_null_bearing_int,
 )
 from decoy_engine.execution._operator_registry import OPERATORS
+from decoy_engine.execution._runner import in_work_order
 from decoy_engine.execution._unified_slice_resident_types import (
     _ADMITTED_RESIDENT_TYPES,
-    _group_key_sibling_admitted,
+    _group_key_sibling_decline,
     designates_stored_index,
     deterministic_resident_types,
     frame_columns,
@@ -68,6 +69,15 @@ from decoy_engine.execution._unified_slice_resident_types import (
 )
 from decoy_engine.execution._unified_slice_when import when_columns_admitted
 from decoy_engine.execution.native._companion_status import native_kernel_availability
+from decoy_engine.execution.native._real_type_admission import STRING_SOURCE_STRATEGIES
+from decoy_engine.execution.native._route_decline_codes import (
+    RouteDeclineCode as Decline,
+)
+from decoy_engine.execution.native._route_decline_codes import (
+    RouteDeclineRecord,
+    column_decline,
+    table_decline,
+)
 from decoy_engine.profile._readers import LazySource
 
 if TYPE_CHECKING:
@@ -160,6 +170,16 @@ _ROUTED_DIAGNOSTIC_OBLIGATIONS: dict[str, frozenset[str]] = {
 # check below); a non-file source (s3/gcs) stays out of scope.
 _ADMITTED_SOURCE_FORMATS = frozenset({"parquet", "csv", "fixed_width"})
 
+# The decline for a compiled kernel the host lacks, by the kernel the operator names.
+_KERNEL_UNAVAILABLE: Final[Mapping[str, Decline]] = MappingProxyType(
+    {
+        "crypto": Decline.CRYPTO_EXT_UNAVAILABLE,
+        "index": Decline.INDEX_EXT_UNAVAILABLE,
+        "raw_hex": Decline.RAW_HEX_EXT_UNAVAILABLE,
+        "fpe": Decline.FPE_EXT_UNAVAILABLE,
+    }
+)
+
 
 def _find_table(config: Mapping[str, Any], table: str) -> dict[str, Any] | None:
     for tbl in config.get("tables") or ():
@@ -216,55 +236,47 @@ def cheap_admission(
     table_kinds: Mapping[str, str],
     caller_sources: Mapping[str, pa.Table | LazySource],
     registry: ProviderRegistry | None = None,
-) -> CheapCandidate | None:
-    """D3's no-I/O admission half. Returns `None` on ANY doubt -- the caller
-    falls through to the unchanged old route without a reason code, matching
-    the native lane's own `(None, None)` contract at this same call tier
-    (the coded reason is a nice-to-have for a future telemetry pass, not a
-    D9 requirement, so it is not threaded through here)."""
+) -> CheapCandidate | RouteDeclineRecord | None:
+    """D3's no-I/O admission half. On ANY doubt it returns the first failing check's
+    `RouteDeclineRecord` and the caller falls through to the unchanged old route. `None` means
+    the lane was not on offer: the routed lane is not full-frame, so that lane records its own
+    evidence."""
     if route != "full_frame" or route_chunked:
         return None
+    first_mask = next((name for name, kind in table_kinds.items() if kind == "mask"), "")
     if resolved_substrate != "pandas":
-        # D3: this lane returns a result identical to the PANDAS full-frame
-        # route only. Any future non-pandas substrate would run a different
-        # adapter and stamp its own provenance telemetry (executed_substrate,
-        # boundary conversion timings), so admitting it would diverge on the
-        # caller-consumed quality_metrics. Decline to the unchanged old route.
-        # `resolved_substrate` is the one adapter label `run_pipeline` sets;
-        # anything else can only come from a hand-built plan, so this stays a
-        # defence-in-depth guard.
-        return None
+        # D3: this lane matches the PANDAS full-frame route only; another substrate would stamp
+        # its own provenance telemetry. `run_pipeline` sets the one label, so this is a guard.
+        return table_decline(Decline.NON_PANDAS_SUBSTRATE_REQUESTED, first_mask)
     if source_loader is not None:
         # A source_loader signals lazy/relationship loading (a different output
         # contract, `_isolated_worker._load_sources(lazy=True)`), outside this
         # slice's single-resident-table scope. Still a hard decline.
-        return None
-    # `sink` is intentionally NOT a decline (route activation, 2026-09-20). The
-    # first check above already established route == "full_frame" (not chunked,
-    # not native). The full-frame route never consumes it (auto-chunk is B6a's exception): the legacy
-    # full-frame route ignores it (`_isolated_worker.py`'s own comment;
-    # `_finalize_outputs` reads `result.outputs`), and the admitted path returns
-    # outputs in-memory identically (execution goes through `_execute_admitted`,
-    # which is never passed `sink`). The sink's fate is decided by ROUTE, not by
-    # which full-frame implementation runs, so admitting a full-frame job that
-    # carries an inert sink is behavior-preserving. The streaming/OOC route -- the
-    # only one that writes a sink -- is already declined above by the route check.
-    # This is what lets the platform worker (which always attaches a
-    # ParquetTransactionalSink) reach the certified lane.
-    if fidelity_report or post_validation or vault_writer is not None:
-        # A1: post_validation forces the full pandas full-frame path (same as
-        # fidelity_report) so the finalize seam runs the scan suite; the unified
-        # slice returns early without it, so admitting an opted-in job would
-        # silently skip post-validation while reporting success.
-        return None
-    if config.get("quarantine") or post_scan_model_setting(config) is not None:
-        return None
+        return table_decline(Decline.SLICE_SOURCE_LOADER_PRESENT, first_mask)
+    # `sink` is intentionally NOT a decline (route activation, 2026-09-20): the full-frame route
+    # never consumes it, so an inert sink is behavior-preserving, and the only routes that write
+    # one were declined by the route check above. This lets the platform worker, which always
+    # attaches a ParquetTransactionalSink, reach the lane.
+    # A1: post_validation forces the full pandas full-frame path (same as
+    # fidelity_report) so the finalize seam runs the scan suite; the unified
+    # slice returns early without it, so admitting an opted-in job would
+    # silently skip post-validation while reporting success.
+    if fidelity_report:
+        return table_decline(Decline.FIDELITY_REPORT_REQUESTED, first_mask)
+    if post_validation:
+        return table_decline(Decline.POST_VALIDATION_REQUESTED, first_mask)
+    if vault_writer is not None:
+        return table_decline(Decline.VAULT_WRITER_REQUESTED, first_mask)
+    if config.get("quarantine"):
+        return table_decline(Decline.SLICE_QUARANTINE_PRESENT, first_mask)
+    if post_scan_model_setting(config) is not None:
+        return table_decline(Decline.POST_SCAN_MODELS_RESIDENT, first_mask)
     if profile.relationships:
-        return None
+        return table_decline(Decline.FK_RELATIONSHIP, first_mask)
 
     mask_tables = [name for name, kind in table_kinds.items() if kind == "mask"]
     if len(table_kinds) != 1 or len(mask_tables) != 1:
-        return None
+        return table_decline(Decline.SLICE_NOT_SINGLE_MASK_TABLE, first_mask)
     table = mask_tables[0]
 
     source_descriptor = (config.get("sources") or {}).get(table)
@@ -281,7 +293,7 @@ def cheap_admission(
         # (`resolve_input_arrow_type`'s `resident_sources` argument, threaded
         # through `_shadow_bindings`/`native/_requirements`), not by excluding
         # the format. A non-file source (s3/gcs) is still out of scope.
-        return None
+        return table_decline(Decline.SLICE_SOURCE_NOT_ADMITTED_FILE, table)
 
     if set(caller_sources) != {table}:
         # D3: the legacy adapter echoes every resident source frame in
@@ -289,14 +301,14 @@ def cheap_admission(
         # an EXTRA table alongside the configured mask table would keep that
         # extra table (and a projection warning) in the old route's outputs
         # and lose it here, since this lane returns only the admitted table.
-        return None
+        return table_decline(Decline.SLICE_RESIDENT_SOURCES_MISMATCH, table)
 
     source = caller_sources.get(table)
     if not isinstance(source, pa.Table):
         # Excludes both "absent" and a `LazySource` kept lazy for the auto-chunk lane
         # (B6b): the unified slice's D5 single-open seam holds only for an already-
         # resident table. Any other lazy source was resolved to a table before this.
-        return None
+        return table_decline(Decline.SLICE_SOURCE_NOT_RESIDENT, table)
     if repeated_names(source.column_names):
         # Root-cause fix: the coordinator dispatches by NAME-keyed lookup
         # (`_shadow_coordinator.py:133-160`), so a duplicate resident field
@@ -304,28 +316,32 @@ def cheap_admission(
         # what makes every `set(...)`-based comparison below (config names
         # vs. resident names) a trustworthy 1:1 check rather than a set that
         # silently collapses a real cardinality mismatch.
-        return None
+        return table_decline(Decline.SLICE_DUPLICATE_RESIDENT_FIELD, table)
 
     table_cfg = _find_table(config, table)
-    if table_cfg is None or table_cfg.get("transforms"):
-        return None
+    if table_cfg is None:
+        return table_decline(Decline.SLICE_COLUMNS_MALFORMED, table)
+    if table_cfg.get("transforms"):
+        return table_decline(Decline.SLICE_TABLE_TRANSFORMS_PRESENT, table)
 
     columns_cfg = table_cfg.get("columns") or ()
     if not columns_cfg or not all(isinstance(col, dict) for col in columns_cfg):
-        return None
+        return table_decline(Decline.SLICE_COLUMNS_MALFORMED, table)
     names = [col.get("name") for col in columns_cfg]
     if any(name is None for name in names) or len(set(names)) != len(names):
-        return None
+        return table_decline(Decline.SLICE_COLUMNS_MALFORMED, table)
     if set(names) != set(source.column_names):
         # No duplicates/omissions/undeclared-passthrough columns (D3): the
         # configured surface must equal the source schema exactly.
-        return None
-    if any(bool(col.get("vault", False)) for col in columns_cfg):
-        return None
-    if not when_columns_admitted(columns_cfg, source, registry, table=table):
-        # A `when:` column runs on this route only when the chunked route's per-column
-        # verdict admits it (see `_unified_slice_when`); one miss sends the table to the oracle.
-        return None
+        return table_decline(Decline.SLICE_CONFIG_NAMES_MISMATCH, table)
+    vault_column = next((col["name"] for col in columns_cfg if col.get("vault", False)), None)
+    if vault_column is not None:
+        return column_decline(Decline.SLICE_VAULT_COLUMN_PRESENT, table, str(vault_column))
+    # A `when:` column runs on this route only when the chunked route's per-column
+    # verdict admits it (see `_unified_slice_when`); one miss sends the table to the oracle.
+    when_decline = when_columns_admitted(columns_cfg, source, registry, table=table)
+    if when_decline is not None:
+        return when_decline
 
     try:
         source.validate(full=True)
@@ -334,27 +350,19 @@ def cheap_admission(
         # before anything downstream trusts its buffers, rather than
         # inheriting whatever `pa.Table.validate()`'s cheap default (schema-
         # only) would have missed.
-        return None
+        return table_decline(Decline.SLICE_SOURCE_MALFORMED, table)
 
-    # Root-cause fix: this is the SAME Arrow->pandas conversion the legacy route
-    # performs on this table (`_pandas_adapter.py`'s `to_pandas_fk_safe`), doing
-    # it once here and carrying the frame forward on `CheapCandidate` so
-    # `_unified_slice._execute_admitted`'s source-shaped output assembly never
-    # re-converts. `fk_columns` is empty (relationships were declined above), but
-    # a group_key `group_by` SIBLING is in the oracle's fk-safe set too
-    # (`_pandas_adapter.py`'s `group_key_group_by_columns`): an integer sibling
-    # must be read through the lossless nullable dtype (`int64`->`Int64`) the
-    # oracle uses, or a passthrough sibling's output pandas metadata (numpy_type)
-    # diverges from the oracle's and the flag-off/flag-on parity gate fails on
-    # `schema.equals(check_metadata=True)`. Mirroring the oracle's per-column
-    # routing keeps every non-group_key table on the plain path unchanged (the
-    # sibling set is empty then).
-    if designates_stored_index(source.schema, source.num_rows) or any(
-        pa.types.is_null(field.type) for field in source.schema
-    ):
+    # This is the SAME Arrow->pandas conversion the legacy route performs on this table
+    # (`_pandas_adapter.py`'s `to_pandas_fk_safe`), done once here and carried on
+    # `CheapCandidate` so output assembly never re-converts. A group_key `group_by` SIBLING is in
+    # the oracle's fk-safe set too: an integer sibling must be read through the lossless nullable
+    # dtype (`int64`->`Int64`), or its output pandas metadata diverges from the oracle's.
+    if designates_stored_index(source.schema, source.num_rows):
+        return table_decline(Decline.SLICE_SOURCE_STORED_INDEX, table)
+    if any(pa.types.is_null(field.type) for field in source.schema):
         # An untyped column (`null`, a wholly-empty CSV column) has no reviewed behavior on this
         # lane, whether a rule touches it or not, so it keeps the oracle.
-        return None
+        return table_decline(Decline.SLICE_SOURCE_NULL_TYPED_FIELD, table)
     # A declared lossless integer stays a frame column even if no rule reads it: the output's
     # pandas hint comes from the nullable-dtype read, which a carried column would not give.
     exact = lossless_int_columns_from_config(config, table, source)
@@ -381,36 +389,31 @@ def cheap_admission(
         # `to_pandas()` raise a JSONDecodeError here, where the legacy route
         # would instead reach its own reject-before-read guard (e.g.
         # `null_bearing_int_unsupported`). Declining preserves failure parity.
-        return None
+        return table_decline(Decline.SLICE_FRAME_CONVERSION_FAILED, table)
     boundary_conversion_ms = (time.perf_counter() - conversion_t0) * 1000.0
     if frame.index.name is not None or not frame.index.equals(pd.RangeIndex(len(frame))):
         # A named index (possibly reconstructed purely from the resident
         # table's own `b"pandas"` schema metadata, with no physical index
         # column at all) or a non-default range would become an extra
         # output column -- or shift row identity -- on the legacy route.
-        return None
+        return table_decline(Decline.SLICE_FRAME_INDEX_MISMATCH, table)
     if list(frame.columns) != list(in_frame):
         # A PHYSICAL named index: pyarrow's `to_pandas()` pulls a real index
         # column out of `frame.columns` and into `frame.index`, so the
         # column set no longer matches the resident schema.
-        return None
+        return table_decline(Decline.SLICE_FRAME_COLUMNS_MISMATCH, table)
 
-    # The resident `b"pandas"` metadata can LIE about a column's logical type:
-    # e.g. an int64 array carrying transplanted StringDtype metadata reconstructs
-    # to strings under `to_pandas()`. The legacy route masks THAT reconstructed
-    # frame (hashing the strings), while the native coordinator masks the resident
-    # physical array (hashing the integers), so identical schemas produce
-    # different tokens. Require every frame column's pandas-to-Arrow round trip to be
-    # type- AND value-identical to the resident input, so both routes operate on
-    # the same values; decline any column where the metadata disagrees with the
-    # physical buffer. (Ignore schema metadata here -- this is a physical-
-    # consistency gate, distinct from the D9 output-metadata parity assertion.) A column
-    # outside the frame is written from the source, so no pandas view of it exists to check.
+    # The resident `b"pandas"` metadata can LIE about a column's logical type: an int64 array
+    # carrying StringDtype metadata reconstructs to strings under `to_pandas()`, so the legacy
+    # route would hash strings where the coordinator hashes integers. Require every frame
+    # column's round trip to be type- AND value-identical to the resident input. (Schema
+    # metadata is ignored: this is a physical-consistency gate.) A column outside the frame is
+    # written from the source, so it has no pandas view to check.
     round_trip_t0 = time.perf_counter()
     try:
         round_trip = pa.Table.from_pandas(frame, preserve_index=False)
     except Exception:
-        return None
+        return table_decline(Decline.SLICE_FRAME_ROUND_TRIP_FAILED, table)
     boundary_conversion_ms += (time.perf_counter() - round_trip_t0) * 1000.0
     for name in in_frame:
         resident_col = source.column(name).combine_chunks()
@@ -422,7 +425,7 @@ def cheap_admission(
             continue
         rt_col = round_trip.column(name).combine_chunks()
         if rt_col.type != resident_col.type or not rt_col.equals(resident_col):
-            return None
+            return table_decline(Decline.SLICE_FRAME_ROUND_TRIP_MISMATCH, table)
 
     return CheapCandidate(
         table=table,
@@ -442,42 +445,23 @@ def resident_contract_admission(
     registry: ProviderRegistry,
     graph: RelationshipGraph,
     frame_names: Collection[str] | None = None,
-) -> PhysicalTable | None:
-    """The dominating, ALL-NODE resident-contract gate (root-cause fix,
-    replacing the prior hash-only resident guard): proves the compiled plan
-    is shaped correctly (an admitted native binding on every node, an
-    operator from the allowlist, no prepass, no diagnostic obligation beyond
-    the routed set, complete 1:1 coverage of the source's columns) AND that the
-    ACTUAL resident Arrow table -- not the profile's coarse approximation of
-    it -- belongs to the one finite, reviewed equivalence domain this
-    slice's 4.4 corpus characterizes, for every node regardless of strategy.
+) -> PhysicalTable | RouteDeclineRecord:
+    """The dominating, ALL-NODE resident-contract gate: proves the compiled plan is shaped
+    correctly (an admitted native binding on every node, an operator from the allowlist, no
+    prepass, no diagnostic obligation beyond the routed set, complete 1:1 coverage of the
+    source's columns) AND that the ACTUAL resident Arrow table, not the profile's coarse
+    approximation of it, is inside the reviewed equivalence domain of every node's strategy.
 
-    Track A Option 2 guard reconciliation: this used to run two independent
-    per-node type checks -- the resident type against the compiled binding's
-    OWN `input_schema` type, and the resident type against `_ADMITTED_
-    RESIDENT_TYPES[node.strategy]`. The first is now tautological: `input_
-    schema` is built from this SAME resident type (`resolve_input_arrow_type`'s
-    `resident_sources` argument, threaded from `execution_binding_for_slice_
-    node` through the compiler), not a separate profile re-read, so it can
-    never disagree with `source.schema.field(column).type` for a well-formed
-    binding. Only the structural shape (exactly one field, correctly named)
-    is still checked; the type comparison is dropped. The domain check stays,
-    and stays load-bearing: the compiler gates redact/truncate on CONFIG only,
-    never on input type (`native/_requirements.py`'s own `redact_config_
-    rejection` / `truncate_config_rejection`), so a genuinely non-string
-    column bound to either would still compile a "matching" binding.
+    Each binding's `input_schema` is built from the same resident type, so only its shape
+    (one field, correctly named) is checked; the per-strategy domain check stays load-bearing
+    because the compiler gates redact/truncate on CONFIG only, never on input type.
 
-    Also runs the checks that need real data or a real host probe: a hash
-    node's compiled native companion must actually be loadable
-    (`native_kernel_rejection` is a strategy-name-only static check -- it
-    says nothing about whether the compiled companion is present at THIS
-    host); a hash node's namespace must encode as strict UTF-8 (the compiled
-    kernel consumes it at every batch invocation, even an empty/all-null
-    column, unlike the legacy per-value `derive()` call); and no hash/
-    truncate column may carry a null-bearing integer (`_pandas_adapter.
-    py:186-191`'s own reject, re-run here on the admitted source so the
-    unified slice declines to the identical old-route failure rather than
-    diverging). Any miss declines to the unchanged old route.
+    It also runs the checks that need real data or a host probe: the compiled companion kernel
+    each operator names must be loadable here, a namespace must encode as strict UTF-8, and
+    no hash/truncate column may carry a null-bearing integer (the oracle rejects it, so the
+    slice must not hide that failure). A miss returns the `RouteDeclineRecord` of the first
+    failing check, in the order below. Nodes are visited in work order, so the column a
+    decline names is the same on every run.
 
     `frame_names` names the columns the lane converts to pandas (`CheapCandidate.frame_columns`).
     A passthrough node outside it is written from the source and nothing reads it, so its type
@@ -487,47 +471,49 @@ def resident_contract_admission(
 
     physical_table = next((t for t in physical_plan.tables if t.table == table), None)
     if physical_table is None or physical_table.driver != DriverId.FULL_FRAME:
-        return None
+        return table_decline(Decline.SLICE_TABLE_NOT_FULL_FRAME, table)
     nodes = physical_table.nodes
     if not nodes:
-        return None
+        return table_decline(Decline.SLICE_NODE_SET_INVALID, table)
     node_ids = [node.node_id for node in nodes]
     if len(set(node_ids)) != len(node_ids):
-        return None
+        return table_decline(Decline.SLICE_NODE_SET_INVALID, table)
 
     covered: list[str] = []
     required_kernels: set[str] = set()
-    for node in nodes:
+    for node in in_work_order(table, nodes):
         binding = node.execution
         if binding is None:
-            return None
+            # The reason was decided where the node was compiled; admission only reads it.
+            return _node_decline(node, table)
         if node.kind != "scalar" or len(node.columns) != 1:
-            return None
+            return _node_decline(node, table, Decline.SLICE_NODE_NOT_SCALAR)
+        column = node.columns[0]
         if binding.operator_id not in ALLOWED_OPERATOR_IDS:
-            return None
+            return column_decline(Decline.SLICE_STRATEGY_NOT_BOUND, table, column)
         if binding.required_prepasses:
-            return None
+            return column_decline(Decline.SLICE_OPERATOR_OBLIGATION_NOT_ROUTED, table, column)
         routed = _ROUTED_DIAGNOSTIC_OBLIGATIONS.get(binding.operator_id, frozenset())
         if not set(binding.diagnostic_obligations) <= routed:
-            return None
-        column = node.columns[0]
+            return column_decline(Decline.SLICE_OPERATOR_OBLIGATION_NOT_ROUTED, table, column)
         if binding.operator_id == GROUP_KEY_OPERATOR_ID:
             # group_key keys on a SIBLING column, so its resident-type + residency
             # checks must run on that sibling BEFORE the target-name schema lookup
             # below (which would otherwise validate the wrong column, or raise for
             # a binding whose input_schema is keyed by the sibling, not the
             # target). A miss declines cleanly.
-            if not _group_key_sibling_admitted(binding, physical_table, source):
-                return None
+            sibling_decline = _group_key_sibling_decline(binding, physical_table, source, column)
+            if sibling_decline is not None:
+                return column_decline(sibling_decline, table, column)
             # group_key consumes its namespace through the compiled raw-hex kernel
             # at every batch, like the other companion-dependent operators.
             key_binding = binding.key_binding
             if key_binding is None:
-                return None
+                return column_decline(Decline.SLICE_KEY_BINDING_MISSING, table, column)
             try:
                 key_binding.namespace.encode("utf-8")
             except UnicodeEncodeError:
-                return None
+                return column_decline(Decline.SLICE_NAMESPACE_NOT_UTF8, table, column)
             required_kernels.add(_OPERATOR_REQUIRED_KERNEL[GROUP_KEY_OPERATOR_ID])
             covered.append(column)
             continue
@@ -537,7 +523,7 @@ def resident_contract_admission(
         # this check is dropped as tautological now that `input_schema` is
         # itself built from `resident_type`.
         if len(binding.input_schema) != 1 or binding.input_schema.names != [column]:
-            return None
+            return column_decline(Decline.SLICE_NODE_COVERAGE_MISMATCH, table, column)
         # An untyped/all-null-inferred resident column (`pa.null()`, the type
         # pandas/Arrow give a wholly-null CSV column with no declared dtype)
         # is not in any strategy's admitted domain, so it declines here rather
@@ -551,7 +537,10 @@ def resident_contract_admission(
         if domain is None:
             domain = _ADMITTED_RESIDENT_TYPES.get(node.strategy, frozenset())
         if resident_type not in domain and not (outside_frame and node.strategy == "passthrough"):
-            return None
+            # The chunked lane's real-type check names a non-string source for these strategies.
+            if node.strategy in STRING_SOURCE_STRATEGIES and resident_type != pa.string():
+                return column_decline(Decline.SOURCE_TYPE_NOT_STRING, table, column)
+            return column_decline(Decline.SLICE_RESIDENT_TYPE_NOT_ADMITTED, table, column)
         if binding.operator_id in _COMPANION_DEPENDENT_OPERATOR_IDS:
             # hash / categorical / bucket_perturb / date_shift / faker consume their namespace
             # through the compiled companion at every batch; a missing KeyBinding
@@ -559,11 +548,11 @@ def resident_contract_admission(
             # kernel requires an encodable namespace).
             key_binding = binding.key_binding
             if key_binding is None:
-                return None
+                return column_decline(Decline.SLICE_KEY_BINDING_MISSING, table, column)
             try:
                 key_binding.namespace.encode("utf-8")
             except UnicodeEncodeError:
-                return None
+                return column_decline(Decline.SLICE_NAMESPACE_NOT_UTF8, table, column)
             required_kernels.add(_OPERATOR_REQUIRED_KERNEL[binding.operator_id])
         covered.append(column)
 
@@ -574,21 +563,35 @@ def resident_contract_admission(
     # three sets (not merely a set-equality that would hide a duplicate
     # column claimed by two nodes).
     if len(covered) != len(set(covered)) or set(covered) != set(source.column_names):
-        return None
+        return table_decline(Decline.SLICE_NODE_COVERAGE_MISMATCH, table)
 
     # PER-OPERATOR companion gate: require only the kernel(s) this table's
     # operators use, so a companion missing an ADDITIVE symbol (e.g. raw-hex)
     # declines just the operators that need it, not every native operator.
     if required_kernels:
         availability = native_kernel_availability()
-        if not all(getattr(availability, kernel) for kernel in required_kernels):
-            return None
+        for kernel in sorted(required_kernels):
+            if not getattr(availability, kernel):
+                return table_decline(_KERNEL_UNAVAILABLE[kernel], table)
     try:
         reject_null_bearing_int(plan, {table: source}, registry, graph)
         reject_gated_hash_on_integer(plan, {table: source.schema}, registry, graph)
     except ExecutionError:
-        return None
+        return table_decline(Decline.SLICE_NULL_BEARING_INTEGER, table)
     return physical_table
+
+
+def _node_decline(node: Any, table: str, default: Decline | None = None) -> RouteDeclineRecord:
+    """The record for a node with no binding: the code `_build_nodes` stored, else `default`
+    (a hand-built node carries none). A node that names one column names it."""
+    code = (
+        Decline(node.decline_code)
+        if node.decline_code
+        else default or Decline.SLICE_STRATEGY_NOT_BOUND
+    )
+    if len(node.columns) == 1:
+        return column_decline(code, table, node.columns[0])
+    return table_decline(code, table)
 
 
 def _default_registry() -> ProviderRegistry:

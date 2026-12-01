@@ -37,7 +37,6 @@ from decoy_engine._lexeme import lexeme_columns_by_table
 from decoy_engine.execution._adapter import ExecutionResult
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._publication_observer import observed_abort, observed_commit
-from decoy_engine.execution._substrate import require_bool
 from decoy_engine.execution._transactional_sink import TransactionalSink
 from decoy_engine.execution._transforms_gate import post_scan_resident_for
 from decoy_engine.execution.native._chunked_evidence import (
@@ -79,7 +78,6 @@ def resident_block(reason: str) -> dict[str, Any]:
 
 def decide_output_mode(
     *,
-    stream_chunked_output: bool,
     sink: Any,
     dispatcher_enabled: bool,
     config: dict[str, Any],
@@ -94,8 +92,6 @@ def decide_output_mode(
     consumers declined last (quarantine, fidelity, post-validation,
     post_scan_integrity) read the whole output after the mask step, so a run that has one cannot
     stream."""
-    if not stream_chunked_output:
-        return "resident", reasons.route.STREAMING_DISABLED
     if sink is None:
         return "resident", reasons.route.NO_SINK
     if not isinstance(sink, TransactionalSink):
@@ -133,10 +129,8 @@ class OutputPublish:
     the run's last action and returns the sink's receipt (F22); its failure leaves the session
     uncommitted, so the same exit aborts it. Leaving normally uncommitted is a wiring bug."""
 
-    def __init__(self, sink: Any, stream: bool, post_validation: bool) -> None:
-        require_bool("stream_chunked_output", stream)
+    def __init__(self, sink: Any, post_validation: bool) -> None:
         self.sink = sink
-        self.stream = stream
         self.post_validation = post_validation
         self.is_open = False
         self._finished = False

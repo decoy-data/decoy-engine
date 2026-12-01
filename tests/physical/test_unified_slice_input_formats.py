@@ -168,10 +168,7 @@ def _write_fixed_width(
 
 
 def _run_both(
-    config: dict[str, Any],
-    sources: dict[str, pa.Table],
-    *,
-    use_byte_estimate_routing: bool = True,
+    config: dict[str, Any], sources: dict[str, pa.Table]
 ) -> tuple[ExecutionResult, ExecutionResult]:
     off = run_pipeline(
         config,
@@ -179,7 +176,6 @@ def _run_both(
         engine_version=ENGINE_VERSION,
         key_provider=_key_provider(),
         unified_slice_enabled=False,
-        use_byte_estimate_routing=use_byte_estimate_routing,
     )
     on = run_pipeline(
         config,
@@ -187,7 +183,6 @@ def _run_both(
         engine_version=ENGINE_VERSION,
         key_provider=_key_provider(),
         unified_slice_enabled=True,
-        use_byte_estimate_routing=use_byte_estimate_routing,
     )
     return off, on
 
@@ -207,6 +202,8 @@ def _assert_full_parity(off: ExecutionResult, on: ExecutionResult) -> dict[str, 
     assert tuple(off.row_errors) == tuple(on.row_errors)
     assert QUALITY_METRICS_KEY not in off.quality_metrics
     assert QUALITY_METRICS_KEY in on.quality_metrics, "the unified slice did not admit this job"
+    assert "unified_slice_decline" not in on.quality_metrics
+    assert "unified_slice_decline" not in off.quality_metrics
     leaf = on.quality_metrics[QUALITY_METRICS_KEY]
     on_without_leaf = {k: v for k, v in on.quality_metrics.items() if k != QUALITY_METRICS_KEY}
     assert on_without_leaf == off.quality_metrics

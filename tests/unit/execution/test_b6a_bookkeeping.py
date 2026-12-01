@@ -8,7 +8,6 @@ compatibility-contract signature, and the CHANGELOG and CODEMAP entries.
 
 from __future__ import annotations
 
-import inspect
 from pathlib import Path
 
 from tests.sentry import test_module_size as size_sentry
@@ -45,33 +44,22 @@ def test_b6a_adds_no_public_name() -> None:
         assert name not in execution.__all__
 
 
-def test_the_run_pipeline_signature_has_the_new_knob_next_to_the_lane_knobs() -> None:
-    from decoy_engine.execution import run_pipeline
-
-    params = inspect.signature(run_pipeline).parameters
-    assert params["stream_chunked_output"].default is True
-    assert params["stream_chunked_output"].kind is inspect.Parameter.KEYWORD_ONLY
-    names = list(params)
-    assert names.index("stream_chunked_output") == names.index("chunked_dispatcher_enabled") + 1
-
-
 def _section(text: str, start: str, end: str) -> str:
     a = text.index(start)
     return text[a : text.index(end, a + len(start))]
 
 
-def test_compatibility_contract_records_the_knob_and_the_sink_meaning() -> None:
+def test_compatibility_contract_records_the_sink_meaning() -> None:
     contract = (REPO / "docs" / "compatibility-contract.md").read_text(encoding="utf-8")
     api = _section(contract, "### 3.4", "### 3.5")
-    for needle in ("stream_chunked_output", "outputs_streamed"):
-        assert needle in api, needle
+    assert "outputs_streamed" in api
 
 
-def test_changelog_unreleased_names_the_knob_and_the_streamed_result_shape() -> None:
+def test_changelog_names_the_sink_and_the_streamed_result_shape() -> None:
     changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
     # These entries were unreleased when written; the 0.9.0 changelog cut moved them.
     unreleased = _section(changelog, "## [0.9.0]", "\n## [0.")
-    for needle in ("stream_chunked_output", "TransactionalSink", "outputs"):
+    for needle in ("TransactionalSink", "outputs"):
         assert needle in unreleased, needle
 
 
@@ -79,8 +67,6 @@ def test_codemap_has_the_ownership_row_for_the_new_module() -> None:
     assert NEW in (REPO / "CODEMAP.md").read_text(encoding="utf-8")
 
 
-def test_the_unified_slice_comment_and_run_pipeline_docstring_name_the_new_consumer() -> None:
+def test_the_unified_slice_comment_names_the_new_consumer() -> None:
     admission = (EXEC / "_unified_slice_admission.py").read_text(encoding="utf-8")
     assert "never consumed" not in admission or "auto-chunk" in admission
-    pipeline = (EXEC / "_pipeline.py").read_text(encoding="utf-8")
-    assert "stream_chunked_output" in pipeline

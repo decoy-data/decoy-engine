@@ -6,12 +6,14 @@ With default knobs, `run_pipeline` computes a full-frame byte estimate for every
 job that has a mask table. Before the fix that estimate raised for any column
 whose pandas label was not a numpy fixed-width type (dates, times, tz timestamps,
 non-ns durations, decimals, binary, categories, ...), although the same job runs
-with `use_byte_estimate_routing=False`.
+with byte-estimate routing off.
 """
 
 from __future__ import annotations
 
 import datetime as dt
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +23,8 @@ import pytest
 
 from decoy_engine.config import PipelineConfig
 from decoy_engine.execution import ExecutionError, run_pipeline
+from decoy_engine.execution import _pipeline_routing_signals as _signals
+from decoy_engine.execution import _transforms_admission as _admission
 from decoy_engine.execution._adapter import ExecutionResult
 from decoy_engine.execution._mem_estimate import (
     ColumnSizeSpec,
@@ -33,6 +37,7 @@ from decoy_engine.profile import profile_source
 from decoy_engine.profile._readers import LazySource
 from tests._column_shapes import INT_DECL
 from tests._declared_schema import declare_rest
+from tests._routing_overrides import override_routing
 from tests.native._rev9_type_catalogue import CATALOGUE
 from tests.unit.execution._transform_testkit import fk_config, fk_tables
 
@@ -53,6 +58,39 @@ def _run(config: dict[str, Any], sources: dict[str, Any], **kwargs: Any) -> Exec
     return run_pipeline(
         config, dict(sources), engine_version=ENGINE_VERSION, key_provider=_kp(), **kwargs
     )
+
+
+@contextmanager
+def _estimator_calls(owner: Any, name: str) -> Iterator[list[int]]:
+    """Count the calls the block makes to `owner.name`, the byte estimator behind the gate."""
+    calls: list[int] = []
+    real = getattr(owner, name)
+
+    def spy(*args: Any, **kwargs: Any) -> Any:
+        calls.append(1)
+        return real(*args, **kwargs)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(owner, name, spy)
+        yield calls
+
+
+def _on_off(
+    config: dict[str, Any],
+    sources: dict[str, Any],
+    *,
+    estimator: tuple[Any, str] = (_signals, "byte_estimate_full_frame_fits"),
+    **kwargs: Any,
+) -> tuple[ExecutionResult, ExecutionResult]:
+    """Run with the default knobs, then with byte-estimate routing off. The on call must reach
+    the estimator and the off call must not, so the pair compares two real routes."""
+    with _estimator_calls(*estimator) as on_calls:
+        on = _run(config, sources, **kwargs)
+    assert on_calls, "the default-knobs call never reached the estimator"
+    with _estimator_calls(*estimator) as off_calls, override_routing(byte_estimate=False):
+        off = _run(config, sources, **kwargs)
+    assert not off_calls, "the estimate-off call reached the estimator"
+    return on, off
 
 
 def _assert_same_outputs(on: ExecutionResult, off: ExecutionResult) -> None:
@@ -126,8 +164,7 @@ def test_temporal_column_default_knobs_matches_estimate_off(tmp_path: Path, name
     config = _single_table_config(
         tmp_path, _write(tmp_path, table), [_hash("s"), _passthrough("c")]
     )
-    off = _run(config, {"t": table}, use_byte_estimate_routing=False)
-    on = _run(config, {"t": table})
+    on, off = _on_off(config, {"t": table})
     _assert_same_outputs(on, off)
 
 
@@ -136,8 +173,7 @@ def test_date32_at_100k_rows_the_original_report_shape(tmp_path: Path) -> None:
     config = _single_table_config(
         tmp_path, _write(tmp_path, table), [_hash("s"), _passthrough("c")]
     )
-    off = _run(config, {"t": table}, use_byte_estimate_routing=False)
-    on = _run(config, {"t": table})
+    on, off = _on_off(config, {"t": table})
     _assert_same_outputs(on, off)
 
 
@@ -153,10 +189,8 @@ def _date_table() -> pa.Table:
 def test_trigger_date_column_absent_from_the_config(tmp_path: Path) -> None:
     table = _date_table()
     config = _single_table_config(tmp_path, _write(tmp_path, table), [_hash("s")])
-    _assert_same_outputs(
-        _run(config, {"t": table}),
-        _run(config, {"t": table}, use_byte_estimate_routing=False),
-    )
+    on, off = _on_off(config, {"t": table})
+    _assert_same_outputs(on, off)
 
 
 def test_trigger_execution_mode_full_frame(tmp_path: Path) -> None:
@@ -164,10 +198,8 @@ def test_trigger_execution_mode_full_frame(tmp_path: Path) -> None:
     config = _single_table_config(
         tmp_path, _write(tmp_path, table), [_hash("s"), _passthrough("c")]
     )
-    _assert_same_outputs(
-        _run(config, {"t": table}, execution_mode="full_frame"),
-        _run(config, {"t": table}, execution_mode="full_frame", use_byte_estimate_routing=False),
-    )
+    on, off = _on_off(config, {"t": table}, execution_mode="full_frame")
+    _assert_same_outputs(on, off)
 
 
 def test_trigger_generate_plus_mask_job(tmp_path: Path) -> None:
@@ -180,8 +212,7 @@ def test_trigger_generate_plus_mask_job(tmp_path: Path) -> None:
     config = _single_table_config(
         tmp_path, _write(tmp_path, table), [_hash("s"), _passthrough("c")], [gen]
     )
-    on = _run(config, {"t": table})
-    off = _run(config, {"t": table}, use_byte_estimate_routing=False)
+    on, off = _on_off(config, {"t": table})
     _assert_same_outputs(on, off)
 
 
@@ -192,10 +223,8 @@ def test_trigger_fk_job_with_a_limit_transform_and_an_untransformed_date_child(
     child = child.append_column("d", pa.array([dt.date(2021, 1, 1)] * child.num_rows, pa.date32()))
     config = fk_config(tmp_path, parent, child, parent_transforms=[{"op": "limit", "n": 4}])
     sources = {"parent": parent, "child": child}
-    _assert_same_outputs(
-        _run(config, sources),
-        _run(config, sources, use_byte_estimate_routing=False),
-    )
+    on, off = _on_off(config, sources, estimator=(_admission, "_prepared_estimate"))
+    _assert_same_outputs(on, off)
 
 
 # ---------------------------------------------------------------------------
@@ -344,12 +373,16 @@ def test_catalogue_type_default_knobs_matches_estimate_off(
     )
     knobs = {"auto_chunk_threshold_rows": 10}
     try:
-        off = _run(config, {"t": table}, use_byte_estimate_routing=False, **knobs)
+        with _estimator_calls(_signals, "byte_estimate_full_frame_fits") as off_calls:
+            with override_routing(byte_estimate=False):
+                off = _run(config, {"t": table}, **knobs)
     except Exception:
         if name in _REFUSED_WITH_ESTIMATE_OFF:
             pytest.skip(f"{name}: refused by the engine with estimate routing off (known issue)")
         raise
-    on = _run(config, {"t": table}, **knobs)
+    with _estimator_calls(_signals, "byte_estimate_full_frame_fits") as on_calls:
+        on = _run(config, {"t": table}, **knobs)
+    assert on_calls and not off_calls, "only the default-knobs call reaches the estimator"
     _assert_same_outputs(on, off)
 
 
@@ -399,8 +432,7 @@ def test_dictionary_of_string_view_is_unpriceable_and_never_sampled(
     )
     assert not any(pa.types.is_dictionary(t) for t in sampled_types), sampled_types
 
-    off = _run(config, {"t": table}, use_byte_estimate_routing=False)
-    on = _run(config, {"t": table})
+    on, off = _on_off(config, {"t": table})
     _assert_same_outputs(on, off)
 
 
@@ -498,6 +530,7 @@ def _late_null_budget() -> int:
 
 
 @pytest.mark.parametrize("source_kind", ["lazy", "resident"])
+@override_routing(probe=False)
 def test_late_null_columns_are_not_admitted_to_full_frame_by_a_one_byte_price(
     tmp_path: Path, source_kind: str
 ) -> None:
@@ -515,13 +548,13 @@ def test_late_null_columns_are_not_admitted_to_full_frame_by_a_one_byte_price(
             config,
             sources,
             out_of_core_budget_bytes=budget,
-            use_probe_routing=False,
             fidelity_report=True,
         )
     assert exc.value.code == "fk_full_frame_oom_risk_rejected"
 
 
 @pytest.mark.parametrize("source_kind", ["lazy", "resident"])
+@override_routing(probe=False)
 def test_the_same_job_without_nulls_still_fits_full_frame(tmp_path: Path, source_kind: str) -> None:
     """Widening is conditional: with no nulls anywhere (statistics count zero on the
     lazy table, null_count is zero on the resident one) the narrow price stands."""
@@ -537,7 +570,6 @@ def test_the_same_job_without_nulls_still_fits_full_frame(tmp_path: Path, source
         config,
         sources,
         out_of_core_budget_bytes=budget,
-        use_probe_routing=False,
         fidelity_report=True,
     )
     execution = result.quality_metrics["execution"]
@@ -568,6 +600,5 @@ def test_mem_est_dtypes_category_and_tz_together_do_not_crash(tmp_path: Path) ->
     config = _single_table_config(
         tmp_path, _write(tmp_path, table), [_hash("s"), _passthrough("cat"), _passthrough("ts")]
     )
-    off = _run(config, {"t": table}, use_byte_estimate_routing=False)
-    on = _run(config, {"t": table})
+    on, off = _on_off(config, {"t": table})
     _assert_same_outputs(on, off)

@@ -53,6 +53,7 @@ import sys
 import time
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 import numpy as np
 import pyarrow as pa
@@ -462,23 +463,22 @@ def run_stage(stage: str, data_dir: Path) -> dict[str, Any]:
             "n_rows": sources["patients"].num_rows,
         }
 
-    # stage == "publication": the real oracle, end to end. This both re-does
-    # (redundantly, in the SAME process) the work of every earlier stage AND
-    # is the number the baseline reports as wall/throughput/pool_quality
-    # source data, mirroring bench_worker.py's convention exactly.
+    # stage == "publication": the real oracle end to end, the figure the baseline reports.
+    from decoy_engine.execution import _pipeline_routing
     from decoy_engine.execution._pipeline import run_pipeline
 
     t_pipeline0 = time.perf_counter()
-    result = run_pipeline(
-        config,
-        sources,
-        engine_version="phase3-c1-baseline",
-        execution_mode="full_frame",
-        auto_chunk=False,
-        key_provider=key_provider,
-        use_byte_estimate_routing=False,
-        use_probe_routing=False,
-    )
+    with mock.patch.multiple(
+        _pipeline_routing, USE_BYTE_ESTIMATE_ROUTING=False, USE_PROBE_ROUTING=False
+    ):
+        result = run_pipeline(
+            config,
+            sources,
+            engine_version="phase3-c1-baseline",
+            execution_mode="full_frame",
+            auto_chunk=False,
+            key_provider=key_provider,
+        )
     wall_s = time.perf_counter() - t_pipeline0
 
     hash_ms = 0.0

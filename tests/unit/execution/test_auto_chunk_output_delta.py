@@ -28,7 +28,7 @@ things against the live code:
 
 The dispatcher lane here is B1's `run_mask_chunked` called as plan Design 4
 calls it (`_auto_chunk_support.b1_as_the_lane`), so this module passes before
-and after the B2 implementation. Cells run with `use_byte_estimate_routing=False`
+and after the B2 implementation. Cells run with byte-estimate routing overridden off
 because default byte-estimate routing crashes on date/time columns on main (plan
 Known issues); re-record them by review when that defect is fixed.
 

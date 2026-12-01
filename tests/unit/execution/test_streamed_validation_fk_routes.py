@@ -21,6 +21,7 @@ import pytest
 
 from decoy_engine.errors import ValidatorFailedError
 from decoy_engine.reasons import Operation, PublicationState
+from tests._routing_overrides import override_routing
 from tests.parity import test_phase_d_d3a_validators_ooc as ooc
 
 pytestmark = pytest.mark.filterwarnings("ignore")
@@ -207,21 +208,22 @@ def _delivering(calls: list[str]) -> Any:
     return deliver
 
 
+@override_routing(byte_estimate=False)
 def test_validators_with_a_plain_callable_sink_take_a_resident_route(tmp_path: Path) -> None:
     bare_cfg, tables = _small_fk(_dir(tmp_path, "bare"), [])
     with_cfg, _ = _small_fk(_dir(tmp_path, "with"), _PASSING)
-    knobs = {"use_byte_estimate_routing": False}
-    bare = ooc.run(bare_cfg, tables, sink=_delivering([]), **knobs)
+    bare = ooc.run(bare_cfg, tables, sink=_delivering([]))
     assert ooc.mode(bare)[0] == "sequential", "the control job must take a bounded route"
     calls: list[str] = []
-    result = ooc.run(with_cfg, tables, sink=_delivering(calls), **knobs)
+    result = ooc.run(with_cfg, tables, sink=_delivering(calls))
     assert ooc.mode(result) == ("full_frame", "validators_need_transactional_sink")
     assert sorted(calls) == ["child", "parent"], "each table reaches the callable exactly once"
 
 
+@override_routing(byte_estimate=False)
 def test_a_failing_check_hands_a_plain_callable_nothing(tmp_path: Path) -> None:
     cfg, tables = _small_fk(tmp_path, _FAILING)
     calls: list[str] = []
     with pytest.raises(ValidatorFailedError):
-        ooc.run(cfg, tables, sink=_delivering(calls), use_byte_estimate_routing=False)
+        ooc.run(cfg, tables, sink=_delivering(calls))
     assert calls == []
