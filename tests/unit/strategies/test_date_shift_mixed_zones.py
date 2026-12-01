@@ -99,9 +99,11 @@ def test_a_time_only_cell_in_a_mixed_iso_batch_is_a_format_error(tmp_path: Path)
     full = _run(tmp_path, cells, ISO_OFFSET, quarantine=quarantine)
     assert full == ["2024-03-15T12:00:00+0100", "2024-03-15T12:00:00-0500"]
     assert len(quarantine.read_text().splitlines()) == 1
-    # One row per chunk gives the same two valid rows, and the bad cell still fails the job.
-    cfg_cells = cells[:2]
-    assert _run(tmp_path, cfg_cells, ISO_OFFSET, route="chunked", chunk=1) == full
+    # The chunked route fails closed on a row error: the whole input, one row per chunk, ends in
+    # one format_error for the time-only cell, as the full-frame route reports it.
+    with pytest.raises(RowErrorsFailedError) as caught:
+        _run(tmp_path, cells, ISO_OFFSET, route="chunked", chunk=1)
+    assert [r.trigger for r in caught.value.records] == ["format_error"]
 
 
 def test_parse_text_reparses_an_object_batch_cell_by_cell(monkeypatch: pytest.MonkeyPatch) -> None:
