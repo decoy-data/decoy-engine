@@ -55,7 +55,7 @@ from decoy_engine.execution.native._index_ext import load_compiled_index_kernel
 from decoy_engine.execution.native._operator_params import BucketPerturbParams
 from decoy_engine.execution.native._plan import native_route_eligibility
 from decoy_engine.execution.physical._compiler import compile_physical_plan
-from decoy_engine.execution.physical._plan import ExecutionBinding, KeyBinding
+from decoy_engine.execution.physical._plan import ExecutionBinding, KeyBinding, PhysicalTable
 from decoy_engine.execution.physical._shadow_context import ShadowContext
 from decoy_engine.execution.physical._shadow_coordinator import ShadowCoordinator
 from decoy_engine.execution.physical._shadow_operators import OperatorCallEvidence, run_operator
@@ -65,6 +65,7 @@ from decoy_engine.generation.pool._canonicalize import _canonicalize_source
 from decoy_engine.keyprovider import SecretKeyProvider
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.transforms.bucket_perturb import apply_bucket_perturb
+from tests._date_domain import domain_for
 from tests.physical._shadow_helpers import (
     ENGINE_VERSION,
     assert_every_node_bound,
@@ -494,7 +495,12 @@ def test_no_date_format_is_refused_at_compile(tmp_path: Path) -> None:
 # ── Runtime fail-closed guards at dispatch ───────────────────────────
 
 
-_FULL_PARAMS = BucketPerturbParams("month", "%Y-%m-%d", "ns")
+_FULL_PARAMS = BucketPerturbParams(
+    "month",
+    "%Y-%m-%d",
+    "ns",
+    domain_for("bucket_perturb", {"bucket": "month", "date_format": "%Y-%m-%d"}),
+)
 
 
 def _binding(**overrides: Any) -> ExecutionBinding:
@@ -689,7 +695,7 @@ def test_unified_admission_takes_a_bucket_perturb_node_and_its_row_errors_match(
         registry=inputs.registry,
         graph=inputs.graph,
     )
-    assert admitted is not None
+    assert isinstance(admitted, PhysicalTable)
 
     ctx = ShadowContext.from_key_provider(plan=inputs.plan, key_provider=_kp(), batch_size_rows=2)
     shadow = ShadowCoordinator(ctx=ctx, registry=inputs.registry).run(

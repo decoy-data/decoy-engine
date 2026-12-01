@@ -150,19 +150,22 @@ def merge_parent_relations(
     )
     conn = connect_duckdb(temp_dir=duckdb_dir, memory_limit=memory_limit)
     try:
-        staged = _sql_string(precreate_private(staged_path))
-        conn.execute(f"COPY ({members_sql}) TO {staged} ({_PRIVATE_COPY})")
+        staged = precreate_private(staged_path)
+        conn.execute(f"COPY ({members_sql}) TO ? ({_PRIVATE_COPY})", [staged])
         staged_sql = f"read_parquet({_sql_string(str(staged_path))})"
+        winners = precreate_private(winners_path)
         conn.execute(
             f"""
             COPY (
                 SELECT {first.join_key_column}, min({_RANK}) AS __decoy_win_rank
                 FROM {staged_sql}
                 GROUP BY {first.join_key_column}
-            ) TO {_sql_string(precreate_private(winners_path))} ({_PRIVATE_COPY})
-            """
+            ) TO ? ({_PRIVATE_COPY})
+            """,
+            [winners],
         )
         masked_select = ", ".join(f"s.{col} AS {col}" for col in masked_columns)
+        out = precreate_private(out_path)
         conn.execute(
             f"""
             COPY (
@@ -173,7 +176,7 @@ def merge_parent_relations(
                  AND s.{_RANK} = w.__decoy_win_rank
             ) TO ? ({_PRIVATE_COPY})
             """,
-            [precreate_private(out_path)],
+            [out],
         )
     except BaseException:
         # COPY is not atomic; never leave a partial relation behind.

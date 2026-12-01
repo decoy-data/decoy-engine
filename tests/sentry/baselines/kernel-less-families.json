@@ -1,0 +1,18 @@
+{
+ "sentry_id": "kernel-less-families",
+ "created_in": "ROUTE-LABEL-TRUTH 1b-i",
+ "entries": {
+  "bucketize": {
+   "reason": "initial inventory of NO_NATIVE_OPERATOR in test_kernel_less_families.py; may only shrink"
+  },
+  "top_code": {
+   "reason": "initial inventory of NO_NATIVE_OPERATOR in test_kernel_less_families.py; may only shrink"
+  },
+  "code_set": {
+   "reason": "initial inventory of NO_NATIVE_OPERATOR in test_kernel_less_families.py; may only shrink"
+  },
+  "windowed_date": {
+   "reason": "initial inventory of NO_NATIVE_OPERATOR in test_kernel_less_families.py; may only shrink"
+  }
+ }
+}

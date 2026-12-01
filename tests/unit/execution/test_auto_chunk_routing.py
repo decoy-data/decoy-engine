@@ -620,8 +620,9 @@ class TestFailClosed:
         cfg, sources = _single_column_job(tmp_path, "hash")
         result = run_pipeline(cfg, sources=sources, engine_version=_ENGINE_VERSION)
         # Route-agnostic: the job may take the unified (Rust) lane, which adds its
-        # own activation block, but never auto-chunk or adapter-selection metrics.
-        assert set(result.quality_metrics) - {"unified_slice_activation"} == {"execution"}
+        # own activation or decline block, but never auto-chunk or adapter-selection metrics.
+        unified_keys = {"unified_slice_activation", "unified_slice_decline"}
+        assert set(result.quality_metrics) - unified_keys == {"execution"}
         assert result.quality_metrics["execution"]["execution_mode"] == "full_frame"
         forced = run_pipeline(
             cfg, sources=sources, engine_version=_ENGINE_VERSION, auto_chunk=False

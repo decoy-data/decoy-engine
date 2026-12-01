@@ -343,7 +343,8 @@ def _run_admitted(
     out: dict[str, pa.Table] = {}
     counts: dict[str, int] = {}
     key_pools: dict[tuple[str, str], list[Any]] = {}
-    referenced = key_column_set(tables).reference_keys
+    keys = key_column_set(tables)
+    referenced = keys.reference_keys
     policies = reference_policies(config)
 
     def _consume_table(
@@ -373,6 +374,7 @@ def _run_admitted(
                 instance_default_locale=instance_default_locale,
                 provider_snapshot=provider_snapshot,
                 key_pools=key_pools,
+                key_columns=keys.opt_out,
                 ledger=ledger,
                 stage=stage,
                 faker_payload=bounds.get((name, c["name"])),

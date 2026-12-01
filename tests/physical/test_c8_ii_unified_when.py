@@ -25,8 +25,17 @@ import pytest
 from decoy_engine.execution import _unified_slice_admission as admission
 from decoy_engine.execution._adapter import ExecutionResult
 from decoy_engine.execution._errors import StrategyError
-from decoy_engine.execution._unified_slice import QUALITY_METRICS_KEY, UnifiedSliceInvariantError
+from decoy_engine.execution._unified_slice import (
+    DECLINE_KEY,
+    QUALITY_METRICS_KEY,
+    UnifiedSliceInvariantError,
+)
+from decoy_engine.execution._unified_slice_admission import CheapCandidate
 from decoy_engine.execution.native._companion_status import native_companion_status
+from decoy_engine.execution.native._route_decline_codes import (
+    RouteDeclineCode,
+    RouteDeclineRecord,
+)
 from decoy_engine.execution.physical._compiler import compile_physical_plan
 from decoy_engine.execution.physical._shadow_context import ShadowContext
 from decoy_engine.execution.physical._shadow_coordinator import ShadowCoordinator
@@ -113,7 +122,10 @@ def declined(case: Case, **kwargs: Any) -> ExecutionResult:
     off = case.run(lane=False, **kwargs)
     on = case.run(lane=True, **kwargs)
     assert QUALITY_METRICS_KEY not in on.quality_metrics
-    assert on.quality_metrics == off.quality_metrics
+    # Only the decline leaf may differ: lane-on carries a registered code, lane-off never does.
+    assert DECLINE_KEY not in off.quality_metrics
+    assert on.quality_metrics[DECLINE_KEY]["code"] in {c.value for c in RouteDeclineCode}
+    assert {k: v for k, v in on.quality_metrics.items() if k != DECLINE_KEY} == off.quality_metrics
     assert on.outputs["t"].equals(off.outputs["t"], check_metadata=True)
     assert tuple(on.warnings) == tuple(off.warnings)
     assert tuple(on.row_errors) == tuple(off.row_errors)
@@ -743,18 +755,25 @@ def _cheap(tmp_path: Path, src: pa.Table, columns: list[dict[str, Any]], when: d
 
 
 def test_admission_admits_an_eligible_when_column(tmp_path: Path) -> None:
-    assert _cheap(tmp_path, source(), [target("redact"), PASS_S], {"c": "s == 'x'"}) is not None
+    assert isinstance(
+        _cheap(tmp_path, source(), [target("redact"), PASS_S], {"c": "s == 'x'"}), CheapCandidate
+    )
 
 
 def test_admission_declines_a_non_string_target(tmp_path: Path) -> None:
     src = pa.table(
         {"c": pa.array(list(range(6)), pa.int64()), "s": pa.array(list("xyxyxy"), pa.string())}
     )
-    assert _cheap(tmp_path, src, [target("redact"), PASS_S], {"c": "s == 'x'"}) is None
+    assert isinstance(
+        _cheap(tmp_path, src, [target("redact"), PASS_S], {"c": "s == 'x'"}), RouteDeclineRecord
+    )
 
 
 def test_admission_declines_a_reference_outside_the_source(tmp_path: Path) -> None:
-    assert _cheap(tmp_path, source(), [target("redact"), PASS_S], {"c": "q == 'x'"}) is None
+    assert isinstance(
+        _cheap(tmp_path, source(), [target("redact"), PASS_S], {"c": "q == 'x'"}),
+        RouteDeclineRecord,
+    )
 
 
 def test_a_declined_predicate_failure_logs_no_predicate_text(

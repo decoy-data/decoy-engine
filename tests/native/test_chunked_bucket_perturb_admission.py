@@ -512,8 +512,9 @@ def test_the_branch_passes_exact_config_and_reuses_the_preflight_index_kernel(
     run_one(config, chunks, native_threads=threads)
     assert len(seen) == len(chunks)
     for kwargs in seen:
-        assert kwargs["bucket"] == "quarter"
-        assert kwargs["date_format"] == "%Y-%m-%d"
+        partition = kwargs["partition"]
+        assert partition.domain.bucket == "quarter"
+        assert partition.domain.date_format == "%Y-%m-%d"
         assert kwargs["namespace"] == "ns_d"
         assert kwargs["native_threads"] == threads
         assert kwargs["index_kernel"] is kernel

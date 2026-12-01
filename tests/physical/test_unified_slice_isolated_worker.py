@@ -153,6 +153,8 @@ def test_isolated_worker_parquet_activates_and_matches_legacy(tmp_path) -> None:
     # False arm does not. Every other quality_metrics key matches.
     assert "unified_slice_activation" in on.quality_metrics
     assert "unified_slice_activation" not in off.quality_metrics
+    assert "unified_slice_decline" not in on.quality_metrics
+    assert "unified_slice_decline" not in off.quality_metrics
     leaf = on.quality_metrics["unified_slice_activation"]
     assert leaf["activated"] is True
     # The activation leaf covers the admitted node(s), each executed.

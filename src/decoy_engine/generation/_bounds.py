@@ -68,6 +68,8 @@ FAKER_VALUE_CAPS: dict[str, int] = {
     "email": 320,
     "safe_email": 320,
     "company_email": 320,
+    "free_email": 320,
+    "domain_name": 256,
     "user_name": _NAME_LIKE,
     "phone_number": 64,
     "address": 1024,

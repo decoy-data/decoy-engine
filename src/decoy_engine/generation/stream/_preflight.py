@@ -15,7 +15,11 @@ from decoy_engine.generation._bounds import (
     key_pool_bytes,
     sink_buffer_bytes,
 )
-from decoy_engine.generation._faker_pool import pool_eligible, pool_opted_out
+from decoy_engine.generation._faker_pool import (
+    DEFAULT_FAKER_TYPE,
+    pool_eligible,
+    pool_opted_out,
+)
 from decoy_engine.generation.pool import (
     DEFAULT_POOL_SIZE,
     faker_pool_resident_bytes,
@@ -38,7 +42,9 @@ def _bound_payload(
 
 
 def _pooled_columns(
-    table: dict[str, Any], instance_default_locale: str | None
+    table: dict[str, Any],
+    instance_default_locale: str | None,
+    key_columns: frozenset[tuple[str, str]],
 ) -> list[dict[str, Any]]:
     rows = int(table.get("row_count") or 0)
     return [
@@ -46,10 +52,10 @@ def _pooled_columns(
         for c in table["generate_columns"]
         if c.get("type") == "faker"
         and pool_eligible(
-            c.get("faker_type", "word"),
+            c.get("faker_type", DEFAULT_FAKER_TYPE),
             requested_locale(c.get("locale"), instance_default_locale),
             rows,
-            opted_out=pool_opted_out(c),
+            opted_out=pool_opted_out(c, table=table["name"], key_columns=key_columns),
         )
     ]
 
@@ -80,7 +86,8 @@ def _preflight(
     instance_default_locale: str | None,
     layouts: int = 0,
 ) -> _Plan:
-    referenced = key_column_set(tables).reference_keys
+    keys = key_column_set(tables)
+    referenced = keys.reference_keys
     key_total = accumulators = stage_peak = sink_peak = fidelity = 0
     for t in tables:
         rows = int(t.get("row_count") or 0)
@@ -92,7 +99,7 @@ def _preflight(
         accumulators += accumulator_bytes(rows, payloads)
         pools = sum(
             faker_pool_resident_bytes(DEFAULT_POOL_SIZE, bounds.get((t["name"], c["name"])) or 0)
-            for c in _pooled_columns(t, instance_default_locale)
+            for c in _pooled_columns(t, instance_default_locale, keys.opt_out)
         )
         stage_peak = max(stage_peak, batch_buffer_bytes(payloads, batch) + pools)
         sink_peak = max(sink_peak, sink_buffer_bytes(payloads, batch))

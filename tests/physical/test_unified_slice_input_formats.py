@@ -207,6 +207,8 @@ def _assert_full_parity(off: ExecutionResult, on: ExecutionResult) -> dict[str, 
     assert tuple(off.row_errors) == tuple(on.row_errors)
     assert QUALITY_METRICS_KEY not in off.quality_metrics
     assert QUALITY_METRICS_KEY in on.quality_metrics, "the unified slice did not admit this job"
+    assert "unified_slice_decline" not in on.quality_metrics
+    assert "unified_slice_decline" not in off.quality_metrics
     leaf = on.quality_metrics[QUALITY_METRICS_KEY]
     on_without_leaf = {k: v for k, v in on.quality_metrics.items() if k != QUALITY_METRICS_KEY}
     assert on_without_leaf == off.quality_metrics
@@ -282,7 +284,8 @@ def test_hash_config_rejection_admits_via_resident_type_ignoring_stale_profile()
     # string, which resident-authoritative resolution now sees instead.
     profile = _fake_profile("t", "c", "timedelta64[ns]")
     resident = {"t": pa.table({"c": pa.array(["a", "b"], type=pa.string())})}
-    assert hash_config_rejection("c", "t", profile) == "mixed_object_not_native:c"
+    rejection = hash_config_rejection("c", "t", profile)
+    assert rejection is not None and rejection.reason == "mixed_object_not_native:c"
     assert hash_config_rejection("c", "t", profile, resident_sources=resident) is None
 
 

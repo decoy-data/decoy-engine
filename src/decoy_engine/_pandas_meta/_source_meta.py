@@ -154,3 +154,37 @@ def source_meta_from(value: Any, schema: pa.Schema) -> SourceMeta | MalformedMet
             return MalformedMeta(field.name)
         owners.append(field.name)
     return SourceMeta(tuple(columns), tuple(schema.names), frozenset(index_names), tuple(owners))
+
+
+def present_fields_meta(schema: pa.Schema) -> pa.Schema:
+    """`schema` carrying only the pandas descriptors of the fields it holds (rule 3c).
+
+    A projection keeps the whole `b"pandas"` blob, and pyarrow reads every entry of it, so a
+    malformed or mismatched descriptor of a field the schema no longer has breaks or changes the
+    read. The reduced blob keeps present entries verbatim. The same object comes back when
+    nothing is dropped, when an entry has no non-empty string `field_name` (pyarrow then resolves
+    by position), or when the reduced blob would not validate."""
+    blob = decode_pandas_blob(schema)
+    if not isinstance(blob, dict):
+        return schema
+    columns, index = blob.get("columns"), blob.get("index_columns")
+    if not isinstance(columns, list) or not isinstance(index, list):
+        return schema
+    if len(schema) == 0:  # rebuilding a zero-column table would drop its row count
+        return schema
+    named = (c.get("field_name") for c in columns if isinstance(c, dict))
+    if not all(isinstance(c, dict) for c in columns) or not all(
+        isinstance(n, str) and n for n in named
+    ):
+        return schema
+    names = set(schema.names)
+    kept_columns = [c for c in columns if c["field_name"] in names]
+    kept_index = [i for i in index if not isinstance(i, str) or i in names]
+    if len(kept_columns) == len(columns) and len(kept_index) == len(index):
+        return schema
+    reduced = {**blob, "columns": kept_columns, "index_columns": kept_index}
+    if isinstance(source_meta_from(reduced, schema), MalformedMeta):
+        return schema
+    return schema.with_metadata(
+        {**(schema.metadata or {}), b"pandas": json.dumps(reduced).encode()}
+    )

@@ -716,7 +716,7 @@ def _cells(unmarked_windowed: Callable[..., list[Any]]) -> tuple[Cell, ...]:
         faker_cell("faker-pooled", "city", threshold=POOL_THRESHOLD),
         faker_cell("faker-below-threshold", "city"),
         faker_cell("faker-opt-out", "city", threshold=POOL_THRESHOLD, cfg={"pooled": False}),
-        faker_cell("faker-uncertified", "email", threshold=POOL_THRESHOLD),
+        faker_cell("faker-uncertified", "ssn", threshold=POOL_THRESHOLD),
         faker_cell(
             "faker-certified-locale-pair",
             mx.LOCALE_PAIR[0],

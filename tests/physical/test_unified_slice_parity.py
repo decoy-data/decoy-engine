@@ -104,6 +104,9 @@ def _assert_outputs_cell_identical(off: ExecutionResult, on: ExecutionResult) ->
 def _assert_quality_metrics_parity(off: ExecutionResult, on: ExecutionResult) -> dict[str, Any]:
     assert QUALITY_METRICS_KEY not in off.quality_metrics
     assert QUALITY_METRICS_KEY in on.quality_metrics
+    # An admitted run records no decline, so the equality below still holds without it.
+    assert "unified_slice_decline" not in on.quality_metrics
+    assert "unified_slice_decline" not in off.quality_metrics
     on_leaf = on.quality_metrics[QUALITY_METRICS_KEY]
     on_without_leaf = {k: v for k, v in on.quality_metrics.items() if k != QUALITY_METRICS_KEY}
     assert on_without_leaf == off.quality_metrics

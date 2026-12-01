@@ -17,11 +17,48 @@ from __future__ import annotations
 from typing import Any
 
 from decoy_engine import reasons
+from decoy_engine._config_text import Name, Problem, config_refusal, config_root_position
 from decoy_engine._nested_json import nested_children
 from decoy_engine.contracts.column_shape import ColumnShapes
-from decoy_engine.plan._errors import PlanCompileError
+from decoy_engine.contracts.strategy_requirements import requirement_missing
+from decoy_engine.plan._errors import PlanCompileError, refusal_error
 from decoy_engine.transforms.date_preserve import has_preserve_values, preserve_config_problem
 from decoy_engine.transforms.date_shift import WINDOW_PROBLEMS, shift_window_problem
+from decoy_engine.transforms.dates._format_rule import date_format_problem
+
+_FORMAT_HINT = "date_format must be an explicit pattern with a date directive, such as %Y-%m-%d."
+
+
+def _format_refusal(table_name: Any, col_name: Any, *, nested: bool) -> PlanCompileError:
+    """The refusal for a date_shift `date_format` that cannot write a date back. Value-free."""
+    if nested:
+        refusal = config_refusal(
+            config_root_position(
+                "tables",
+                Name(table_name),
+                "columns",
+                Name(col_name),
+                "provider_config",
+                "strategy_config",
+                "date_format",
+            ),
+            Problem.NOT_ALLOWED,
+            hint=_FORMAT_HINT,
+        )
+    else:
+        refusal = config_refusal(
+            config_root_position(
+                "tables",
+                Name(table_name),
+                "columns",
+                Name(col_name),
+                "provider_config",
+                "date_format",
+            ),
+            Problem.NOT_ALLOWED,
+            hint=_FORMAT_HINT,
+        )
+    return refusal_error(reasons.plan.DATE_SHIFT_DATE_FORMAT_UNSUPPORTED, refusal)
 
 
 def check_date_shift_group_by_refs(config: dict[str, Any]) -> None:
@@ -248,16 +285,22 @@ def check_date_shift_window(config: dict[str, Any]) -> None:
             if not isinstance(pc, dict):
                 continue
             base = f"tables.{table_name}.columns.{col_name}"
-            targets: list[tuple[dict[str, Any], str]] = []
+            targets: list[tuple[dict[str, Any], tuple[str, ...]]] = []
             if col_entry.get("strategy") == "date_shift":
-                targets.append((pc, f"{base}.provider_config"))
+                targets.append((pc, ("provider_config",)))
             elif col_entry.get("strategy") == "nested":
                 targets.extend(
-                    (c.strategy_config or {}, f"{base}.{c.config_path}.strategy_config")
+                    (c.strategy_config or {}, (*c.config_path.split("."), "strategy_config"))
                     for c in nested_children(pc)
                     if c.strategy == "date_shift" and isinstance(c.strategy_config or {}, dict)
                 )
-            for cfg, prefix in targets:
+            for cfg, segments in targets:
+                prefix = ".".join((base, *segments))
+                # A missing format (absent, blank, not text) is `date_shift_requires_date_format`,
+                # raised by the required-settings check; this rule judges a format that is there.
+                fmt = cfg.get("date_format")
+                if not requirement_missing(fmt) and date_format_problem(fmt) is not None:
+                    raise _format_refusal(table_name, col_name, nested=len(segments) > 1)
                 problem = shift_window_problem(cfg)
                 if problem is not None:
                     key, message = WINDOW_PROBLEMS[problem]

@@ -37,13 +37,14 @@ _REJECTED_BY_COMPILE = [
 
 
 def _native(fmt: Any) -> str | None:
-    return bucket_perturb_config_rejection(
+    rejection = bucket_perturb_config_rejection(
         "c",
         "t",
         None,
         namespace="ns",
         provider_config={"bucket": "month", "date_format": fmt},
     )
+    return None if rejection is None else rejection.reason
 
 
 def _compile_rejects(fmt: Any) -> bool:

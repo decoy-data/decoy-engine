@@ -53,9 +53,10 @@ from decoy_engine.execution.native._dispatch import plan_native_route
 from decoy_engine.execution.native._index_ext import load_compiled_index_kernel
 from decoy_engine.execution.native._operator_params import DateShiftParams
 from decoy_engine.execution.native._plan import native_route_eligibility
+from decoy_engine.execution.native._route_decline_codes import RouteDeclineRecord
 from decoy_engine.execution.physical import _shadow_batch_runner
 from decoy_engine.execution.physical._compiler import compile_physical_plan
-from decoy_engine.execution.physical._plan import ExecutionBinding, KeyBinding
+from decoy_engine.execution.physical._plan import ExecutionBinding, KeyBinding, PhysicalTable
 from decoy_engine.execution.physical._shadow_context import ShadowContext
 from decoy_engine.execution.physical._shadow_coordinator import ShadowCoordinator
 from decoy_engine.execution.physical._shadow_diff_codes import (
@@ -77,6 +78,7 @@ from decoy_engine.keyprovider import SecretKeyProvider
 from decoy_engine.plan import PlanCompileError
 from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.providers_v2 import get_default_registry
+from tests._date_domain import domain_for
 from tests.physical import _shadow_helpers
 from tests.physical._shadow_helpers import (
     ENGINE_VERSION,
@@ -774,16 +776,16 @@ def test_diagnostic_gate_admits_only_date_shift_format_error(tmp_path: Path) -> 
     inputs, plan = _compiled(build_config(tmp_path, "t", path, [_ds_column()]), source)
     (node,) = plan.tables[0].nodes
     assert node.execution.diagnostic_obligations == ("reduce_row_error:format_error",)
-    assert _admit(inputs, plan, source) is not None
+    assert isinstance(_admit(inputs, plan, source), PhysicalTable)
     extra = _with_binding(
         plan,
         diagnostic_obligations=("reduce_row_error:format_error", "reduce_warning:x"),
     )
-    assert _admit(inputs, extra, source) is None
+    assert isinstance(_admit(inputs, extra, source), RouteDeclineRecord)
     other_trigger = _with_binding(plan, diagnostic_obligations=("reduce_row_error:mask_error",))
-    assert _admit(inputs, other_trigger, source) is None
+    assert isinstance(_admit(inputs, other_trigger, source), RouteDeclineRecord)
     prepass = _with_binding(plan, required_prepasses=("format_detect",))
-    assert _admit(inputs, prepass, source) is None
+    assert isinstance(_admit(inputs, prepass, source), RouteDeclineRecord)
 
 
 @_NEEDS_COMPANION
@@ -794,9 +796,9 @@ def test_diagnostic_gate_still_declines_other_operators(tmp_path: Path) -> None:
         tmp_path, "t", path, [{"name": "h", "strategy": "hash", "namespace": "hns"}]
     )
     inputs, plan = _compiled(config, source)
-    assert _admit(inputs, plan, source) is not None
+    assert isinstance(_admit(inputs, plan, source), PhysicalTable)
     carrying = _with_binding(plan, diagnostic_obligations=("reduce_row_error:format_error",))
-    assert _admit(inputs, carrying, source) is None
+    assert isinstance(_admit(inputs, carrying, source), RouteDeclineRecord)
 
 
 # ── Route / admission declines ───────────────────────────────────────
@@ -969,7 +971,13 @@ def test_quarantine_configured_job_takes_oracle(tmp_path: Path) -> None:
 # ── Runtime fail-closed guards at dispatch ───────────────────────────
 
 
-_FULL_PARAMS = DateShiftParams(_FMT, -365, 365, "ns")
+_FULL_PARAMS = DateShiftParams(
+    _FMT,
+    -365,
+    365,
+    "ns",
+    domain_for("date_shift", {"min_days": -365, "max_days": 365, "date_format": _FMT}),
+)
 
 
 def _binding(**overrides: Any) -> ExecutionBinding:

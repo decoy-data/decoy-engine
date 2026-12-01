@@ -33,6 +33,7 @@ from decoy_engine.execution._sequential_native_ops import (
     date_shift_op,
 )
 from decoy_engine.relationships._graph import OrphanPolicy
+from tests._date_domain import domain_for
 from tests.parity._d1a_hash_data import JOB_SEED, column_seed
 from tests.parity._d1c_data import operator_config, run_oracle
 from tests.parity._d2a_seq_data import RecordingSink
@@ -465,10 +466,7 @@ def test_a_date_shift_call_inside_a_remap_scope_returns_to_python_untouched() ->
     kwargs: dict[str, Any] = {
         "namespace": "n",
         "mask_key": b"k",
-        "min_days": -1,
-        "max_days": 1,
-        "date_format": ISO,
-        "preserve": None,
+        "domain": domain_for("date_shift", {"min_days": -1, "max_days": 1, "date_format": ISO}),
     }
     with run.remap_scope():
         assert run.date_shift_column(ctx, df, "x", **kwargs) is None
@@ -732,10 +730,7 @@ def test_the_thread_budget_reaches_the_index_kernel_through_a_date_shift_column(
         "x",
         namespace="n",
         mask_key=JOB_SEED,
-        min_days=-30,
-        max_days=30,
-        date_format=ISO,
-        preserve=None,
+        domain=domain_for("date_shift", {"min_days": -30, "max_days": 30, "date_format": ISO}),
     )
     assert out is not None
     assert kernel.threads and set(kernel.threads) == {3}
