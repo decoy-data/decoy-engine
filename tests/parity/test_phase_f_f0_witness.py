@@ -86,7 +86,7 @@ def _witness_config() -> dict[str, Any]:
             "faker_type": "last_name",
             "null_probability": 0.2,
         },
-        {"name": "live", "type": "faker", "faker_type": "email"},
+        {"name": "live", "type": "faker", "faker_type": "ssn"},
         {"name": "live_optout", "type": "faker", "faker_type": "city", "pooled": False},
         {"name": "fm", "type": "formula", "formula": "randint(1, 1000)"},
         {"name": "der", "type": "derived", "expression": "fm + 1"},

@@ -320,8 +320,13 @@ def classify_window_table(
     provider_snapshot: Mapping[str, Callable[[Faker], Any]] | None = None,
 ) -> WindowAdmission:
     """Classify one generate table for a windowed read. Raises on any refusal, else A or B."""
-    from decoy_engine.generation._faker_pool import pool_eligible, pool_opted_out
+    from decoy_engine.generation._faker_pool import (
+        DEFAULT_FAKER_TYPE,
+        pool_eligible,
+        pool_opted_out,
+    )
     from decoy_engine.generation._reproducibility import reproducibility_exclusions
+    from decoy_engine.generation.pool import key_column_set
     from decoy_engine.plan.checks import check_faker_default_locale
 
     spec_table = next(
@@ -340,6 +345,7 @@ def classify_window_table(
         config, instance_default_locale, provider_snapshot=provider_snapshot, table=table
     )
     cols: list[dict[str, Any]] = spec_table["generate_columns"]
+    key_columns = key_column_set(config.get("tables") or []).opt_out
     rows = int(spec_table.get("row_count") or 0)
     exclusions = reproducibility_exclusions(config, provider_snapshot=provider_snapshot)
     names = [c["name"] for c in cols]
@@ -368,8 +374,9 @@ def classify_window_table(
                 _check_statistical(table, col, spec, max_cell_chars)
         elif kind == "faker":
             locale = requested_locale(col.get("locale"), instance_default_locale)
+            opted_out = pool_opted_out(col, table=table, key_columns=key_columns)
             pooled = pool_eligible(
-                col.get("faker_type", "word"), locale, rows, opted_out=pool_opted_out(col)
+                col.get("faker_type", DEFAULT_FAKER_TYPE), locale, rows, opted_out=opted_out
             )
             if not pooled:
                 _check_faker(table, col, max_cell_chars, provider_snapshot)
@@ -391,6 +398,7 @@ def classify_window_table(
             instance_default_locale,
             pool_eligible,
             pair_members,
+            key_columns,
         )
     reasons = tuple((n, r) for n, r in verdicts.items() if r is not None)
     return WindowAdmission(table, "B" if reasons else "A", reasons)
@@ -406,8 +414,9 @@ def _class_b_reason(
     instance_default_locale: str | None,
     pool_eligible: Callable[..., bool],
     pair_members: frozenset[str] = frozenset(),
+    key_columns: frozenset[tuple[str, str]] = frozenset(),
 ) -> str | None:
-    from decoy_engine.generation._faker_pool import pool_opted_out
+    from decoy_engine.generation._faker_pool import DEFAULT_FAKER_TYPE, pool_opted_out
 
     kind = col.get("type")
     # Unique draws read the whole column's history, so they cannot be seeked to a window. Checked
@@ -422,8 +431,9 @@ def _class_b_reason(
         return None
     if kind == "faker":
         locale = requested_locale(col.get("locale"), instance_default_locale)
+        opted_out = pool_opted_out(col, table=table, key_columns=key_columns)
         if pool_eligible(
-            col.get("faker_type", "word"), locale, rows, opted_out=pool_opted_out(col)
+            col.get("faker_type", DEFAULT_FAKER_TYPE), locale, rows, opted_out=opted_out
         ):
             return "pooled_faker"
         return None
