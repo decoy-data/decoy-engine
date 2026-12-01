@@ -18,7 +18,14 @@ import decoy_engine
 from decoy_engine.contracts import stability as st
 from tests.sentry.release import _closure_fixture as fx
 from tests.sentry.release import _root_surface as rs
-from tests.sentry.release._type_closure import Closure, ClosureError, closure, exception_index
+from tests.sentry.release._type_closure import (
+    Closure,
+    ClosureError,
+    closure,
+    direct_edges,
+    exception_index,
+    raised_names,
+)
 
 PREFIX = "tests.sentry.release._closure_fixture"
 
@@ -66,6 +73,7 @@ def test_inherited_fields_resolve_in_their_own_module() -> None:
     result = _walk(Child=fx.Child)
     assert "Base" in _names(result)
     assert _has(result, "Child", "Base", "base")
+    assert _has(result, "Child", "Stamp", "field")
 
 
 def test_a_type_checking_name_resolves() -> None:
@@ -167,3 +175,81 @@ def test_exception_index_tolerates_a_missing_extra(
         exception_index("fx_unregistered", ["fx_unregistered"])
     # The engine index builds in this install and holds the engine's own exceptions.
     assert "SecretClosedError" in exception_index()
+
+
+def _raised(obj: object) -> set[str]:
+    return {
+        qn.rsplit(".", 1)[-1]
+        for qn in (
+            f"{t.__module__}.{t.__qualname__}"
+            for t, label in direct_edges(obj)
+            if label == "raises"
+        )
+    }
+
+
+def _engine(module: str, name: str) -> object:
+    return getattr(importlib.import_module(f"decoy_engine.{module}"), name)
+
+
+@pytest.mark.parametrize(
+    ("layout", "doc", "expected"),
+    [
+        ("colon", "Raises:\n    ValueError: bad.\n    KeyError: gone.", ["ValueError", "KeyError"]),
+        ("list", "Raises:\n    OSError, ValueError: bad.", ["OSError", "ValueError"]),
+        ("or", "Raises:\n    OSError or ValueError: bad.", ["OSError", "ValueError"]),
+        ("dotted", "Raises:\n    pa.lib.ArrowInvalid: bad.", ["pa.lib.ArrowInvalid"]),
+        ("single backtick", "Raises:\n    `ValueError`: bad.", ["ValueError"]),
+        ("double backtick", "Raises:\n    ``ValueError``: bad.", ["ValueError"]),
+        ("call", "Raises:\n    PlanCompileError(code='x') when bad.", ["PlanCompileError"]),
+        (
+            "call wrapped",
+            "Raises:\n    PoolCapacityError(code='x') if a\n    b is large.",
+            ["PoolCapacityError"],
+        ),
+        (
+            "call bare",
+            "Raises:\n    PlanCompileError(code='x')\n    KeyError",
+            ["PlanCompileError"],
+        ),
+        ("keyword", "Raises:\n    DeterminismError on bad input.", ["DeterminismError"]),
+        (
+            "bullet",
+            "Raises:\n\n- `PlanCompileError(code='x')`: bad.\n  more.\n- `KeyError`: y.",
+            ["PlanCompileError", "KeyError"],
+        ),
+        ("indented bullet", "Raises:\n    - ``KeyError``: y.", ["KeyError"]),
+        (
+            "prose double backtick",
+            "Raises ``DiscoverySqlError`` on failure.",
+            ["DiscoverySqlError"],
+        ),
+        ("prose single backtick", "It raises `DiscoverySqlError` now.", ["DiscoverySqlError"]),
+        ("prose article", "It raises an `OSError` now.", ["OSError"]),
+        (
+            "continuation is not an entry",
+            "Raises:\n    ValueError: bad\n    alone is large.",
+            ["ValueError"],
+        ),
+        (
+            "prose after the section",
+            "Raises:\n\n- `KeyError`: y.\n\nPure function: same.",
+            ["KeyError"],
+        ),
+    ],
+)
+def test_every_raises_layout_the_engine_uses_is_read(
+    layout: str, doc: str, expected: list[str]
+) -> None:
+    """A `Raises:` entry is read in every spelling the engine docstrings use."""
+    assert [name for name, _ in raised_names(doc)] == expected, layout
+
+
+def test_real_raises_layouts_become_edges() -> None:
+    """Direct edges for the engine functions where each layout was once missed."""
+    graph = _engine("relationships._graph", "build_relationship_graph")
+    assert {"NamespaceConfigError", "PlanCompileError"} <= _raised(graph)
+    check = _engine("relationships._graph", "check_orphan_fk_policy_completeness")
+    assert "PlanCompileError" in _raised(check)
+    assert "PoolCapacityError" in _raised(_engine("generation.pool._cache", "PoolCache"))
+    assert "DiscoverySqlError" in _raised(_engine("data_discovery", "run_discovery_sql"))

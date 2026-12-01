@@ -13,10 +13,15 @@ import numpy as np
 import pyarrow as pa
 
 
+class Stamp:
+    """Typed only on `Base`, so `Child` reaches it through an inherited field."""
+
+
 @dataclass
 class Base:
     values: np.ndarray[Any, Any]
     arrow: pa.Array[Any] | None = None
+    stamp: Stamp | None = None
 
 
 class FixtureError(Exception):
