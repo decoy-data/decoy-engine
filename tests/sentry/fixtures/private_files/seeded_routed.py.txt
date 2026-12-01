@@ -1,11 +1,15 @@
-# Seeded corpus for the routed-write rule: the first three writes are routed (no finding), the
-# rest must stay P2 findings.
+# Seeded corpus for the routed-write rule: the routed_* functions are the allowed forms (no
+# finding), the rest must stay P2 findings.
+import os
+
 import duckdb
+import pyarrow as pa
 import pyarrow.parquet as pq
 
+from pf import storage
+from pf.duckdb_options import PRIVATE_COPY
+from pf.join import _sql_string
 from pf.scratch import open_private, precreate_private
-
-_PRIVATE_COPY = "FORMAT PARQUET, USE_TMP_FILE false"
 
 
 def routed_with(table, path):
@@ -22,7 +26,7 @@ def routed_assign(table, path):
 def routed_copy(path):
     conn = duckdb.connect()
     target = precreate_private(path)
-    conn.execute(f"COPY (SELECT 1) TO ? ({_PRIVATE_COPY})", [target])
+    conn.execute(f"COPY (SELECT 1) TO ? ({PRIVATE_COPY})", [target])
 
 
 def reassigned_handle(table, path, other):
@@ -36,7 +40,7 @@ def unlink_then_reopen(path):
     target = precreate_private(path)
     path.unlink()
     open(target, "wb").close()
-    conn.execute(f"COPY (SELECT 1) TO ? ({_PRIVATE_COPY})", [target])
+    conn.execute(f"COPY (SELECT 1) TO ? ({PRIVATE_COPY})", [target])
 
 
 def handle_through_helper(table, path):
@@ -83,3 +87,93 @@ def copy_option_conflict(path):
     conn.execute(
         "COPY (SELECT 1) TO ? (USE_TMP_FILE false, USE_TMP_FILE true)", [target]
     )
+
+
+def routed_attr_target(path, schema):
+    sink = open_private(path)
+    self._writer = pa.ipc.new_stream(sink, schema)
+
+
+def routed_copy_triple(path):
+    conn = duckdb.connect()
+    target = precreate_private(path)
+    conn.execute(
+        f"""
+        COPY (
+            SELECT 1
+        ) TO ? ({PRIVATE_COPY})
+        """,
+        [target],
+    )
+
+
+def rebound_far(table, path):
+    h = open_private(path)
+    table.num_rows
+    pq.write_table(table, h)
+
+
+def self_attribute_handle(path, schema):
+    self._sink = open_private(path)
+    self._writer = pa.ipc.new_stream(self._sink, schema)
+
+
+def inline_precreate_param(path):
+    conn = duckdb.connect()
+    conn.execute(f"COPY (SELECT 1) TO ? ({PRIVATE_COPY})", [precreate_private(path)])
+
+
+def inline_precreate_sql(path):
+    conn = duckdb.connect()
+    conn.execute(f"COPY (SELECT 1) TO {_sql_string(precreate_private(path))} ({PRIVATE_COPY})")
+
+
+def copy_literal_target(path, source):
+    conn = duckdb.connect()
+    target = precreate_private(path)
+    conn.execute(
+        f"COPY (SELECT * FROM read_parquet(?)) TO '/tmp/leak.parquet' ({PRIVATE_COPY})",
+        [target],
+    )
+
+
+def copy_reads_param_and_target(path):
+    conn = duckdb.connect()
+    target = precreate_private(path)
+    conn.execute(f"COPY (SELECT * FROM read_parquet(?)) TO ? ({PRIVATE_COPY})", [target])
+
+
+def two_copies_one_execute(path):
+    conn = duckdb.connect()
+    target = precreate_private(path)
+    conn.execute(
+        f"COPY (SELECT 1) TO '/tmp/leak.parquet' ({PRIVATE_COPY}); "
+        f"COPY (SELECT 1) TO ? ({PRIVATE_COPY})",
+        [target],
+    )
+
+
+def unlink_between(path):
+    conn = duckdb.connect()
+    target = precreate_private(path)
+    os.unlink(path)
+    conn.execute(f"COPY (SELECT 1) TO ? ({PRIVATE_COPY})", [target])
+
+
+def foreign_open_private(table, path):
+    h = storage.open_private(path)
+    pq.write_table(table, h)
+
+
+def nested_def_binding(table, path):
+    def _open():
+        h = open_private(path)
+        return h
+
+    pq.write_table(table, h)
+
+
+def with_writer_not_first(table, path):
+    with open_private(path) as h:
+        table.num_rows
+        pq.write_table(table, h)
