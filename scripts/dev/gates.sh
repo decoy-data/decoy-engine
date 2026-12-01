@@ -583,7 +583,7 @@ run_steps() {  # $1 label, $2 tree
       if [ ${#cmd2[@]} -gt 0 ]; then
         # Unconditional: the serial pass must run (and be read) even when the parallel pass failed.
         echo "gates: [$label] $name (serial pass) ..." >&2
-        expect_junit "$label" "${cmd2[@]}"
+        expect_junit "$label" ${cmd2[@]+"${cmd2[@]}"}
         # The helper comes from $ROOT (never $tree) so a --baseline rerun of an older tree finds it.
         (cd "$tree" && PYTHONPATH=$(pypath "$tree") "$BIN/python" "$ROOT/scripts/dev/_serial_lock.py" "${GATES_SERIAL_LOCK:-$HOME/.cache/decoy-serial.lock}" --out "$OUT/$label-$name-serial.log" -- ${cmd2[@]+"${cmd2[@]}"})
         rc2=$?
