@@ -72,10 +72,13 @@ SCHEME_READS: dict[Edge, tuple[int, str]] = {
     ("execution/native/_operator_params.py", "resolve_operator_params"): (1, "params carrier"),
     ("execution/native/_fpe_route.py", "fpe_config_from_params"): (1, "params to config"),
     (REJ, ADAPTER): (2, "adapter reads the scheme once and forwards the bound name"),
-    ("execution/native/_fpe_ext.py", "_CompiledFpeKernel.run"): (1, "wrapper backstop"),
-    ("execution/native/_fpe_ext.py", "load_compiled_fpe_kernel"): (
-        1,
-        "ordinary-FF1 load probe asserts no scheme (replaced by the shared probe in S2b)",
+    ("execution/native/_fpe_ext.py", "_CompiledFpeKernel.run"): (
+        2,
+        "wrapper backstop: one read feeds the decision, one forwards the FFI keyword",
+    ),
+    ("execution/native/_fpe_ext.py", "_probe_one"): (
+        2,
+        "shared load probe: one read names the vector in a failure, one forwards the FFI keyword",
     ),
 }
 
@@ -126,6 +129,13 @@ DELIVERIES: dict[Edge, tuple[str, frozenset[str]]] = {
     ("execution/native/_operator_params.py", "resolve_operator_params"): ("kw", frozenset()),
     (REJ, ADAPTER): ("ctx", frozenset({DECISION})),
     ("execution/native/_fpe_ext.py", "_CompiledFpeKernel.run"): ("arg1", frozenset({DECISION})),
+}
+
+# The FFI keyword: every call that carries `checksum=` hands over the configured scheme itself,
+# never None, a constant or another expression. Both carriers call `fpe_transform_batch`.
+FFI_KEYWORD: dict[Edge, tuple[str, frozenset[str]]] = {
+    ("execution/native/_fpe_ext.py", "_CompiledFpeKernel.run"): ("kw", frozenset()),
+    ("execution/native/_fpe_ext.py", "_probe_one"): ("kw", frozenset()),
 }
 
 # The two sequential admission callers pin the context the shared helper receives.
@@ -194,6 +204,10 @@ def test_every_decision_result_governs_its_route_or_refusal(index: ModuleIndex) 
 
 def test_the_scheme_and_context_reach_each_destination(index: ModuleIndex) -> None:
     assert delivery_violations(index, DELIVERIES) == []
+
+
+def test_the_scheme_reaches_the_ffi_keyword(index: ModuleIndex) -> None:
+    assert delivery_violations(index, FFI_KEYWORD) == []
 
 
 def test_text_mask_detector_restriction_is_pinned_until_s3() -> None:
@@ -315,6 +329,21 @@ def test_delivery_rejects_a_scheme_that_misses_the_checksum_parameter(
     tmp_path: Path, call: str, pre: str
 ) -> None:
     assert delivery_violations(_oracle(tmp_path, call, pre), _ORACLE_EDGE)
+
+
+def test_ffi_keyword_delivery_sees_a_dropped_or_replaced_scheme(tmp_path: Path) -> None:
+    table = {("execution/w.py", "run"): ("kw", frozenset())}
+    ok = (
+        "def run(cfg, fn):\n    checksum = cfg.get('checksum') or None\n    fn(checksum=checksum)\n"
+    )
+    assert delivery_violations(_seeded(tmp_path, {"execution/w.py": ok}), table) == []
+    bad_cases = (
+        ok.replace("fn(checksum=checksum)", "fn(checksum=None)"),
+        ok.replace("fn(checksum=checksum)", "fn(checksum='luhn')"),
+        ok.replace("fn(checksum=checksum)", "fn()"),
+    )
+    for n, bad in enumerate(bad_cases):
+        assert delivery_violations(_seeded(tmp_path / str(n), {"execution/w.py": bad}), table), bad
 
 
 def test_delivery_rejects_a_dropped_context_and_a_missing_destination(tmp_path: Path) -> None:

@@ -36,6 +36,7 @@ from tests.sentry.test_ratchet_check import (
 CHECKER = "scripts/dev/ratchet_check.py"
 RATCHET = "tests/sentry/_ratchet.py"
 HELPER_DIR = "tests/sentry/ratchet"
+MOVES = "tests/sentry/layout/_moves.py"
 SKIP_LINE = "ratchet: base has no checker, base run skipped"
 WAIVED = "a: registry key bypass waived by checker_change"
 ROW_KEYS_OLD = 'frozenset({"id", "baseline", "approved_growth"})'
@@ -44,7 +45,7 @@ ROW_KEYS_NEW = 'frozenset({"id", "baseline", "approved_growth", "bypass"})'
 
 def _checker_files() -> list[str]:
     helpers = sorted(f"{HELPER_DIR}/{p.name}" for p in (ROOT / HELPER_DIR).glob("_*.py"))
-    return [CHECKER, RATCHET, *helpers]
+    return [CHECKER, RATCHET, *helpers, MOVES]
 
 
 def _install_checker(repo: Path) -> None:
