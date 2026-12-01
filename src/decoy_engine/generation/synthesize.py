@@ -494,7 +494,7 @@ def _faker(
     harness) passes one captured state, so a concurrent register or unregister cannot straddle
     them. ``key_columns`` is the plan's join keys (`key_column_set`), read by the pool opt-out.
     """
-    faker_type = col.get("faker_type", "word")
+    faker_type = col.get("faker_type", _faker_pool.DEFAULT_FAKER_TYPE)
     locale = col.get("locale")
     raw_kwargs = col.get("faker_kwargs") or {}
     faker_kwargs = raw_kwargs if isinstance(raw_kwargs, dict) else {}

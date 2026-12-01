@@ -33,19 +33,25 @@ OLD_GOLDEN_COUNT = 183
 OLD_GOLDEN_DIGEST = "3e9ad1cb9ecc55f9b930db05f4810513b43e7f8d54bcf17cddd6abf32c03570f"
 GOLDEN_PATH = ENGINE_ROOT / "scripts" / "faker-determinism" / "golden_digests.json"
 
+LOCALES = ("de_DE", "en_GB", "en_US", "es_ES", "fr_FR")
+
 # Section 2 item 4: identifier types never pool.
 IDENTIFIER_TYPES = frozenset(
     {"uuid4", "ssn", "credit_card_number", "iban", "ean", "isbn10", "isbn13", "license_plate"}
 )
 
 
-def _load_writer() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("write_eligible", WRITER_PATH)
+def _load_script(name: str, path: Path) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(name, path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
-    sys.modules["write_eligible"] = module
+    sys.modules[name] = module
     spec.loader.exec_module(module)
     return module
+
+
+def _load_writer() -> ModuleType:
+    return _load_script("write_eligible", WRITER_PATH)
 
 
 writer = _load_writer()
@@ -79,10 +85,10 @@ def test_the_old_135_pairs_are_a_subset_and_the_difference_is_group_a_and_b() ->
     old = frozenset(p for p in pairs if p[0] not in new_types)
     assert len(old) == OLD_LITERAL_PAIR_COUNT
     assert _pair_digest(old) == OLD_LITERAL_PAIR_DIGEST
-    added = pairs - old
-    assert added
-    assert {t for t, _ in added} <= new_types
-    assert {loc for _, loc in added} <= {"de_DE", "en_GB", "en_US", "es_ES", "fr_FR"}
+    expected = {(t, loc) for t in new_types if t != "zipcode" for loc in LOCALES}
+    expected.add(("zipcode", "en_US"))  # the only locale zipcode certified in
+    assert pairs - old == expected
+    assert len(expected) == 76
 
 
 def test_the_key_opt_out_types_are_the_writers_group_a_and_b() -> None:
@@ -131,3 +137,14 @@ def test_the_legacy_ten_pool_in_a_locale_the_json_never_names(faker_type: str) -
     named = {locale for _, locale in _eligible.POOL_ELIGIBLE_LOCALE_PAIRS}
     assert "pt_BR" not in named
     assert _faker_pool.pool_eligible(faker_type, "pt_BR", _faker_pool.N_THRESHOLD, opted_out=False)
+
+
+def test_the_default_matrix_covers_every_committed_golden_key_and_certified_pair() -> None:
+    """A run of the default matrix must reproduce both files, or it silently drops rows."""
+    driver = _load_script("check_determinism", WRITER_PATH.with_name("check_determinism.py"))
+    matrix = {(t, loc) for t in driver.DEFAULT_TYPES for loc in driver.DEFAULT_LOCALES}
+    golden = json.loads(GOLDEN_PATH.read_text(encoding="utf-8"))
+    assert {tuple(k.split("|")[:2]) for k in golden} <= matrix
+    rows = json.loads(writer.CERTIFIED_PAIRS_PATH.read_text(encoding="utf-8"))
+    assert {(r["faker_type"], r["locale"]) for r in rows} <= matrix
+    assert set(writer.GROUP_A + writer.GROUP_B) <= set(driver.DEFAULT_TYPES)

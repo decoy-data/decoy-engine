@@ -320,7 +320,11 @@ def classify_window_table(
     provider_snapshot: Mapping[str, Callable[[Faker], Any]] | None = None,
 ) -> WindowAdmission:
     """Classify one generate table for a windowed read. Raises on any refusal, else A or B."""
-    from decoy_engine.generation._faker_pool import pool_eligible, pool_opted_out
+    from decoy_engine.generation._faker_pool import (
+        DEFAULT_FAKER_TYPE,
+        pool_eligible,
+        pool_opted_out,
+    )
     from decoy_engine.generation._reproducibility import reproducibility_exclusions
     from decoy_engine.generation.pool import key_column_set
     from decoy_engine.plan.checks import check_faker_default_locale
@@ -371,7 +375,9 @@ def classify_window_table(
         elif kind == "faker":
             locale = requested_locale(col.get("locale"), instance_default_locale)
             opted_out = pool_opted_out(col, table=table, key_columns=key_columns)
-            pooled = pool_eligible(col.get("faker_type", "word"), locale, rows, opted_out=opted_out)
+            pooled = pool_eligible(
+                col.get("faker_type", DEFAULT_FAKER_TYPE), locale, rows, opted_out=opted_out
+            )
             if not pooled:
                 _check_faker(table, col, max_cell_chars, provider_snapshot)
         elif kind == "sequence":
@@ -410,7 +416,7 @@ def _class_b_reason(
     pair_members: frozenset[str] = frozenset(),
     key_columns: frozenset[tuple[str, str]] = frozenset(),
 ) -> str | None:
-    from decoy_engine.generation._faker_pool import pool_opted_out
+    from decoy_engine.generation._faker_pool import DEFAULT_FAKER_TYPE, pool_opted_out
 
     kind = col.get("type")
     # Unique draws read the whole column's history, so they cannot be seeked to a window. Checked
@@ -426,7 +432,9 @@ def _class_b_reason(
     if kind == "faker":
         locale = requested_locale(col.get("locale"), instance_default_locale)
         opted_out = pool_opted_out(col, table=table, key_columns=key_columns)
-        if pool_eligible(col.get("faker_type", "word"), locale, rows, opted_out=opted_out):
+        if pool_eligible(
+            col.get("faker_type", DEFAULT_FAKER_TYPE), locale, rows, opted_out=opted_out
+        ):
             return "pooled_faker"
         return None
     if kind == "statistical":

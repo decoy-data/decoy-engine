@@ -121,15 +121,31 @@ def _run(route: str, cfg: dict[str, Any]) -> None:
 # ---- A12: key opt-out --------------------------------------------------------------------------
 
 
-def test_the_predicate_opts_out_a_new_type_key_only() -> None:
+@pytest.mark.parametrize("spelling", [{"faker_type": "email"}, {"faker_type": "word"}, {}])
+def test_the_predicate_opts_out_a_new_type_key_only(spelling: dict[str, str]) -> None:
+    """An omitted `faker_type` is `word` in generation, so it is a key opt-out type too."""
     key = frozenset({("t", "v")})
-    col = {"name": "v", "type": "faker", "faker_type": "email"}
+    col = {"name": "v", "type": "faker", **spelling}
     assert _faker_pool.pool_opted_out(col, table="t", key_columns=key) is True
     assert _faker_pool.pool_opted_out(col, table="t", key_columns=frozenset()) is False
     assert _faker_pool.pool_opted_out(col, table="u", key_columns=key) is False
     for legacy_or_pair in ("company", "bs"):
         other = {"name": "v", "type": "faker", "faker_type": legacy_or_pair}
         assert _faker_pool.pool_opted_out(other, table="t", key_columns=key) is False
+
+
+@pytest.mark.parametrize("route", ["pandas", "streamed"])
+def test_a_reference_target_without_faker_type_draws_per_row(
+    route: str, low_threshold: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    built = _spy_pool_builds(monkeypatch)
+    cfg = _keyed_cfg("word", 300)
+    for t in cfg["tables"]:
+        for c in t["generate_columns"]:
+            if c.get("type") == "faker":
+                del c["faker_type"]
+    _run(route, cfg)
+    assert built == [f"{route}:word"]  # the ordinary column only
 
 
 def test_unique_opts_out_in_the_shared_predicate() -> None:

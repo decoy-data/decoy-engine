@@ -67,6 +67,9 @@ from decoy_engine.internal.faker_setup import make_faker, resolve_pool_provider
 # url/domain_name/hostname, street_address/postcode, ean/isbn/upc, ...) --
 # stays on the per-row path in `_faker`. A new type is NEVER added here by
 # inference; it needs its own gate round.
+# The type a faker column takes when it names none; every generation route reads this one value.
+DEFAULT_FAKER_TYPE = "word"
+
 POOL_ELIGIBLE_FAKER_TYPES: frozenset[str] = frozenset(
     {
         "first_name",
@@ -117,7 +120,8 @@ def pool_opted_out(
     """
     if col.get("pooled") is False or col.get("unique") is True:
         return True
-    return (table, col.get("name")) in key_columns and col.get("faker_type") in KEY_OPT_OUT_TYPES
+    faker_type = col.get("faker_type", DEFAULT_FAKER_TYPE)
+    return (table, col.get("name")) in key_columns and faker_type in KEY_OPT_OUT_TYPES
 
 
 def pool_eligible(faker_type: str, requested_locale: Any, n: int, *, opted_out: bool) -> bool:
@@ -182,7 +186,7 @@ def try_pool(
     `build_and_sample`'s own resolver call; `None` (the default) resolves
     against the live custom-provider registry exactly as before.
     """
-    faker_type = col.get("faker_type", "word")
+    faker_type = col.get("faker_type", DEFAULT_FAKER_TYPE)
     requested = requested_locale(col.get("locale"), instance_default_locale)
     opted_out = pool_opted_out(col, table=col.get(TABLE_KEY, ""), key_columns=key_columns)
     if not pool_eligible(faker_type, requested, n, opted_out=opted_out):
