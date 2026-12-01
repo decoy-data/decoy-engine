@@ -553,3 +553,38 @@ def test_scan_source_error_carries_a_pyarrow_capacity_class(
         scan_sources(sources)
     assert wrapped.value.cause_class == "ArrowCapacityError"
     assert CANARY not in str(wrapped.value)
+
+
+class ArrowCapacityError(pa.lib.ArrowCapacityError):  # same name as the library class on purpose
+    pass
+
+
+@pytest.mark.parametrize(
+    ("raised", "expected"),
+    [
+        (pa.lib.ArrowCapacityError, "ArrowCapacityError"),
+        (ArrowCapacityError, "Exception"),
+    ],
+    ids=["library-class", "same-name-user-subclass"],
+)
+def test_both_scan_paths_label_by_exact_type(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, raised: type[Exception], expected: str
+) -> None:
+    sources = {"p": _csv(tmp_path, "p", "id\n1\n"), "c": _csv(tmp_path, "c", "pid\n1\n")}
+
+    def table_fail(*args: Any) -> Any:
+        raise raised(CANARY)
+
+    def relationship_fail(*args: Any, **kwargs: Any) -> Any:
+        raise raised(CANARY)
+
+    monkeypatch.setattr(scan_module, "_read_and_profile", table_fail)
+    with pytest.raises(ScanSourceError) as table:
+        scan_sources(sources)
+    assert table.value.cause_class == expected
+    monkeypatch.undo()
+
+    monkeypatch.setattr(scan_module._scan_integrity, "relationship_facts", relationship_fail)
+    with pytest.raises(ScanSourceError) as rel:
+        scan_sources(sources, relationships=_declared())
+    assert (rel.value.table, rel.value.cause_class) == ("relationships", expected)
