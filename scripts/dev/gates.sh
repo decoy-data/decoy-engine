@@ -53,6 +53,9 @@
 #   min(cpus, 4), at most 2 on a host under 14 GB (1 when under 4 GB is free). The workers: line
 #   of the EVIDENCE header names the choice. A stored baseline records it and refuses a run with
 #   another count (exit 2); pin GATES_WORKERS for any baseline write or compare.
+# A skipped test that no CI lane runs fails the gate (exit 1) in every mode. The reporter reads
+#   ci/companion-runs.toml: a skip is accepted under a path a companion-present job runs, or with a
+#   reason listed there. The rest print under UNRUN SKIPS. A missing or bad registry exits 3.
 #   test paths    default: tests touching files changed against origin/main, plus the always-on
 #                 output pins listed in scripts/dev/gate_pins.txt (route baselines, golden and
 #                 digest pins, the H-1 owner test). That is a SELECTION, not the full suite; the
@@ -639,7 +642,7 @@ elif [ $BASELINE = 1 ]; then
 fi
 echo "logs:       $OUT" >>"$OUT/meta"
 
-REPORT_ARGS=(--workers "$WORKERS")
+REPORT_ARGS=(--workers "$WORKERS" --skip-audit "$ROOT/ci/companion-runs.toml")
 [ -n "$ORDERFROM" ] && REPORT_ARGS+=(--order-file "$ORDER_MAP")
 [ $WHOLE_SUITE = 1 ] && REPORT_ARGS+=(--whole-suite)
 # A whole-suite result is only trustworthy if the tests step ran the whole suite,
@@ -687,6 +690,10 @@ if [ "$report_rc" != 0 ] || ! grep -qx '=* EVIDENCE =*' "$OUT/evidence" || ! tai
   echo "gates: FAIL: no complete EVIDENCE block (reporter exit $report_rc; logs in $OUT)" >&2; exit 3
 fi
 [ "${WRITE_REFUSED:-0}" = 1 ] && exit 1
+# A skipped test that no CI lane runs fails every mode (see ci/companion-runs.toml).
+if [ -s "$OUT/unrun-skips" ]; then
+  echo "gates: FAIL: $(wc -l < "$OUT/unrun-skips" | tr -d ' ') skipped tests have no runner; see UNRUN SKIPS" >&2; exit 1
+fi
 if [ -n "$BASEFILE" ]; then
   [ $SUITE_OK = 1 ] || { echo "gates: FAIL: baseline comparison needs a completed whole-suite tests step with a JUnit file and collected > 0 (tests rc ${tests_rc:-none})" >&2; exit 1; }
   # A smaller suite is green only when the branch itself deleted those tests; a collection error

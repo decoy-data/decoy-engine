@@ -894,3 +894,56 @@ def test_lib_threads_line_does_not_change_run_mode(tmp_path: Path) -> None:
         assert rc == 0, out
         assert "run mode differs" not in out, out
         assert re.search(r"^lib-threads: ", out, re.MULTILINE), out
+
+
+# --- G1-rule: a skipped test that no CI lane runs fails the gate in every mode ----------------
+
+LISTED = "listed reason for this test"
+UNLISTED = "some reason nobody listed"
+
+
+def _registry(clone: Path, text: str) -> None:
+    (clone / "ci" / "companion-runs.toml").write_text(text)
+
+
+def _own_registry(clone: Path) -> None:
+    _registry(clone, f'schema = 1\n\n[[skip]]\nreason = "{LISTED}"\nrunner = "never: test"\n')
+
+
+def _mode_args(mode: str, tmp_path: Path, clone: Path) -> list[str]:
+    if mode == "selection":
+        return ["--steps", "tests"]
+    if mode == "full":
+        return [*WHOLE]
+    if mode == "baseline":
+        return ["--steps", "tests", "--baseline"]
+    return [*WHOLE, "--baseline-file", str(_stored(tmp_path, _origin_main(clone), skipped=1))]
+
+
+@pytest.mark.parametrize("mode", ["selection", "full", "baseline", "baseline-file"])
+def test_unrun_skip_fails_every_mode(tmp_path: Path, mode: str) -> None:
+    clone = seeded_clone(tmp_path)
+    _own_registry(clone)
+    venv, _log = recording_venv(tmp_path)
+    args = _mode_args(mode, tmp_path, clone)
+    rc, out = run_gates(clone, venv, *args, FAKE_SKIP_REASON=UNLISTED)
+    assert rc == 1, out
+    assert f"UNRUN-SKIP tests/u/test_skip.py::t_skip ({UNLISTED})" in out, out
+    assert "gates: FAIL: 1 skipped tests have no runner; see UNRUN SKIPS" in out, out
+    rc, out = run_gates(clone, venv, *args, FAKE_SKIP_REASON=LISTED)
+    assert rc == 0, out
+    assert "UNRUN-SKIP" not in out and "-- UNRUN SKIPS --" in out, out
+
+
+@pytest.mark.parametrize("registry", [None, "this is = not toml [", "schema = 2\n"])
+def test_missing_registry_exits_3(tmp_path: Path, registry: str | None) -> None:
+    clone = seeded_clone(tmp_path)
+    if registry is None:
+        (clone / "ci" / "companion-runs.toml").unlink()
+    else:
+        _registry(clone, registry)
+    venv, _log = recording_venv(tmp_path)
+    rc, out = run_gates(clone, venv, "--steps", "tests", "--full", FAKE_SKIP_REASON=LISTED)
+    assert rc == 3, out
+    assert "no complete EVIDENCE block" in out, out
+    assert "-- UNRUN SKIPS --" not in out, out

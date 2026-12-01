@@ -61,6 +61,9 @@ def _clone_with_current_scripts(tmp_path: Path) -> Path:
     # Test the scripts in this working tree, not whatever the clone's HEAD carries.
     shutil.rmtree(clone / "scripts" / "dev", ignore_errors=True)
     shutil.copytree(DEV, clone / "scripts" / "dev")
+    # The gate reads the skip registry from the checkout it runs in.
+    (clone / "ci").mkdir(exist_ok=True)
+    shutil.copy(REPO / "ci" / "companion-runs.toml", clone / "ci" / "companion-runs.toml")
     return clone
 
 
@@ -195,10 +198,19 @@ ok = (' file="tests/a.py" time="0.25"' if xunit1 else "")
 cases = "".join(
     f'<testcase classname="tests.a" name="n{i}"{ok}/>' for i in range(total - len(failing))
 ) + "".join(failing_case(t) for t in failing)
+n_skipped = int(os.environ.get("FAKE_SKIPPED", "0"))
+skip_reason = os.environ.get("FAKE_SKIP_REASON")
+if skip_reason:  # one extra skipped case, with this reason, in a file outside every cover path
+    cases += (
+        '<testcase classname="tests.u.test_skip" name="t_skip" file="tests/u/test_skip.py" time="0.1">'
+        f'<skipped type="pytest.skip" message="{skip_reason}"/></testcase>'
+    )
+    total += 1
+    n_skipped += 1
 if not os.environ.get("FAKE_NOJUNIT"):
     Path(xml).write_text(
         f'<testsuites><testsuite name="pytest" tests="{total}" failures="{len(failing)}" '
-        f'errors="0" skipped="{os.environ.get("FAKE_SKIPPED", "0")}">{cases}</testsuite></testsuites>'
+        f'errors="0" skipped="{n_skipped}">{cases}</testsuite></testsuites>'
     )
 for t in failing:
     print(f"FAILED {t} - AssertionError")

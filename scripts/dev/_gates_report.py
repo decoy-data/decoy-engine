@@ -398,7 +398,22 @@ def write_baseline(
     )
 
 
-def main(out: Path, whole: bool = False) -> int:
+def _skip_audit(out: Path, registry: Path) -> None:
+    """Print UNRUN SKIPS for every branch pytest step; findings also go to `unrun-skips`.
+
+    A bad registry raises, so the reporter exits non-zero and the gate has no EVIDENCE (exit 3)."""
+    from _gates_skips import load_registry, unrun_skips
+
+    roots = [r for name, _rc, _cmd in _steps(out, "branch") for r in _roots(out, "branch", name)]
+    audit = unrun_skips(roots, load_registry(registry))
+    print("-- UNRUN SKIPS --")
+    for line in audit.findings:
+        print(f"  {line}")
+    print(f"  pending: {audit.pending_cases} cases in {len(audit.pending_files)} files")
+    (out / "unrun-skips").write_text("".join(f"{line}\n" for line in audit.findings))
+
+
+def main(out: Path, whole: bool = False, skip_audit: Path | None = None) -> int:
     meta = (out / "meta").read_text()
     labels = ["branch"] + (["baseline"] if (out / "baseline.steps").exists() else [])
     stored = (out / "stored-baseline.json").exists()
@@ -428,6 +443,8 @@ def main(out: Path, whole: bool = False) -> int:
         print(f"  {', '.join(steps) if steps else '(none)'}")
     if stored:
         _stored_diff(out, whole)
+    if skip_audit is not None:
+        _skip_audit(out, skip_audit)
     print("=" * 70)
     return 0
 
@@ -506,9 +523,10 @@ if __name__ == "__main__":
     ap.add_argument("--main-sha", default="")
     ap.add_argument("--head-sha", default="")
     ap.add_argument("--workers", type=int, default=1)
+    ap.add_argument("--skip-audit", type=Path)
     ap.add_argument("--order-file", type=Path, default=Path("/nonexistent-order-map"))
     args = ap.parse_args()
-    rc = main(args.out, args.whole_suite)
+    rc = main(args.out, args.whole_suite, args.skip_audit)
     ran_tests = (args.out / "branch-tests.xml").exists()
     if ran_tests and (args.write_baseline or (args.out / "stored-baseline.json").exists()):
         action = "store" if args.write_baseline else "compare against"
