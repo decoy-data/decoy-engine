@@ -48,6 +48,7 @@ from __future__ import annotations
 import ast
 import json
 import shutil
+from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -183,6 +184,168 @@ def _read_is_false(site: Site | None, sink: str) -> bool:
     if sink in READABLE_SINKS:
         return _writes(site)
     return not _in_memory(site)
+
+
+# -- routed writes: the recognition rule (plan 6.6) --------------------------------------------
+
+HANDLE_WRITERS = {
+    "pyarrow.parquet.write_table": (1, "where"),
+    "pyarrow.parquet.ParquetWriter": (0, "where"),
+    "pyarrow.ipc.new_file": (0, "sink"),
+    "pyarrow.ipc.new_stream": (0, "sink"),
+}
+PATH_WRITERS = frozenset({"pyarrow.ipc.new_file", "pyarrow.ipc.new_stream"})
+COPY_SINK = "duckdb.connection.execute"
+COPY_OPTIONS = frozenset({"FORMAT", "USE_TMP_FILE"})
+DYNAMIC_PART = "\0"
+
+
+def _call_name(node: ast.AST) -> str | None:
+    if not isinstance(node, ast.Call):
+        return None
+    func = node.func
+    return func.id if isinstance(func, ast.Name) else getattr(func, "attr", None)
+
+
+def _bindings(scope: ast.AST, name: str) -> list[ast.AST | None]:
+    """Every binding of `name` in the function: its value node, or None for a non-assignment."""
+    found: list[ast.AST | None] = []
+    for node in ast.walk(scope):
+        if (isinstance(node, ast.arg) and node.arg == name) or (
+            isinstance(node, (ast.Global, ast.Nonlocal)) and name in node.names
+        ):
+            found.append(None)
+        elif isinstance(node, ast.Assign) and any(
+            isinstance(n, ast.Name) and n.id == name for t in node.targets for n in ast.walk(t)
+        ):
+            found.append(node.value)
+        elif isinstance(node, (ast.AnnAssign, ast.AugAssign)) and (
+            isinstance(node.target, ast.Name) and node.target.id == name
+        ):
+            found.append(getattr(node, "value", None))
+        elif isinstance(node, ast.withitem) and node.optional_vars is not None:
+            if any(isinstance(n, ast.Name) and n.id == name for n in ast.walk(node.optional_vars)):
+                found.append(node.context_expr)
+        elif isinstance(node, (ast.For, ast.AsyncFor, ast.comprehension)) and any(
+            isinstance(n, ast.Name) and n.id == name for n in ast.walk(node.target)
+        ):
+            found.append(None)
+        elif isinstance(node, ast.NamedExpr) and node.target.id == name:
+            found.append(node.value)
+    return found
+
+
+def _bound_once_by(scope: ast.AST, name: str, helper: str) -> bool:
+    bound = _bindings(scope, name)
+    return len(bound) == 1 and bound[0] is not None and _call_name(bound[0]) == helper
+
+
+def _name_arg(node: ast.Call, index: int, keyword: str) -> str | None:
+    arg = next((k.value for k in node.keywords if k.arg == keyword), None)
+    if arg is None and len(node.args) > index:
+        arg = node.args[index]
+    return arg.id if isinstance(arg, ast.Name) else None
+
+
+def _touches_path(scope: ast.AST, name: str) -> bool:
+    """`unlink`, `os.remove` or `open` is called on, or with, the name anywhere in the function."""
+    for node in ast.walk(scope):
+        if not isinstance(node, ast.Call):
+            continue
+        if _call_name(node) not in {"unlink", "remove", "open"}:
+            continue
+        parts = [node.func, *node.args, *(k.value for k in node.keywords)]
+        if any(isinstance(n, ast.Name) and n.id == name for p in parts for n in ast.walk(p)):
+            return True
+    return False
+
+
+def _sql_text(node: ast.AST, path_name: str) -> str | None:
+    """The statement text: the PRIVATE_COPY constant resolved, the path name marked, every
+    other interpolation marked dynamic."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if not isinstance(node, ast.JoinedStr):
+        return None
+    out: list[str] = []
+    for part in node.values:
+        if isinstance(part, ast.Constant):
+            out.append(str(part.value))
+            continue
+        inner = part.value if isinstance(part, ast.FormattedValue) else None
+        if isinstance(inner, ast.Name) and inner.id in {"PRIVATE_COPY", "_PRIVATE_COPY"}:
+            out.append(PRIVATE_COPY)
+        elif isinstance(inner, ast.Name) and inner.id == path_name:
+            out.append("'<path>'")
+        else:
+            out.append(DYNAMIC_PART)
+    return "".join(out)
+
+
+def _copy_options_ok(sql: str) -> bool:
+    """The COPY ends in an option list that names `USE_TMP_FILE false` and nothing unknown."""
+    if "COPY" not in sql.upper() or DYNAMIC_PART in sql[sql.rfind("(") :]:
+        return False
+    tail = sql[sql.rfind("(") + 1 :].rstrip().rstrip(")")
+    options: dict[str, str] = {}
+    for item in tail.split(","):
+        words = item.split()
+        if len(words) != 2 or words[0].upper() in options:
+            return False
+        options[words[0].upper()] = words[1].lower()
+    return set(options) <= COPY_OPTIONS and options.get("USE_TMP_FILE") == "false"
+
+
+def _copy_path_name(node: ast.Call) -> str | None:
+    """The one `Name` handed to the COPY as its target: a `?` parameter or an interpolation."""
+    params = node.args[1] if len(node.args) > 1 else None
+    if isinstance(params, (ast.List, ast.Tuple)) and len(params.elts) == 1:
+        only = params.elts[0]
+        return only.id if isinstance(only, ast.Name) else None
+    if params is None and node.args and isinstance(node.args[0], ast.JoinedStr):
+        names = [
+            p.value.id
+            for p in node.args[0].values
+            if isinstance(p, ast.FormattedValue)
+            and isinstance(p.value, ast.Name)
+            and p.value.id not in {"PRIVATE_COPY", "_PRIVATE_COPY"}
+        ]
+        return names[0] if len(names) == 1 else None
+    return None
+
+
+def is_routed(site: Site) -> bool:
+    """A write onto a private file the rule can see, in one function body (plan 6.6)."""
+    scope = site.scope_info.node if site.scope_info is not None else None
+    if scope is None:
+        return False
+    if site.sink == COPY_SINK:
+        name = _copy_path_name(site.node)
+        sql = _sql_text(site.node.args[0], name or "") if site.node.args else None
+        return (
+            name is not None
+            and sql is not None
+            and _bound_once_by(scope, name, "precreate_private")
+            and not _touches_path(scope, name)
+            and _copy_options_ok(sql)
+        )
+    if site.sink not in HANDLE_WRITERS:
+        return False
+    index, keyword = HANDLE_WRITERS[site.sink]
+    name = _name_arg(site.node, index, keyword)
+    if name is None:
+        return False
+    if _bound_once_by(scope, name, "open_private"):
+        return True
+    return (
+        site.sink in PATH_WRITERS
+        and _bound_once_by(scope, name, "precreate_private")
+        and not _touches_path(scope, name)
+    )
+
+
+def routed_keys(sites: Iterable[Site]) -> frozenset[Key]:
+    return frozenset(s.key for s in sites if is_routed(s))
 
 
 def disposition_findings(

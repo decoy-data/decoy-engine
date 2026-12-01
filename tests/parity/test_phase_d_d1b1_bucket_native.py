@@ -33,6 +33,8 @@ from decoy_engine.execution.out_of_core._categorical_native import BoundIndexKer
 from decoy_engine.execution.out_of_core._hash_run import OocHashRun
 from decoy_engine.execution.out_of_core._mask import mask_batch
 from decoy_engine.transforms.bucket_perturb import apply_bucket_perturb
+from decoy_engine.transforms.date_preserve import DateRangeError
+from tests._date_domain import bucket_partition, domain_for, widened_bucket_partition
 from tests.parity import _strict_compare as sc
 from tests.parity._d1a_hash_data import (
     MASK_KEY,
@@ -42,12 +44,14 @@ from tests.parity._d1a_hash_data import (
     run_chain,
 )
 from tests.parity._d1b1_bucket_data import (
+    BOUNDARY_INSIDE_REACH,
     ISO,
     MAIN_SEEDS,
     SHAPE_SEEDS,
     STAMP,
     TZ_COLUMNS,
     boundary_column,
+    boundary_rows,
     bucket_seed,
     declined_sources,
     main_payload,
@@ -80,7 +84,6 @@ pytestmark = pytest.mark.skipif(
 
 _MODES = ["resident", "sink-batch", "sink-reorder"]
 KEY = "out_of_core_bucket_perturb"
-RANGE_CODE = "out_of_core_bucket_perturb_date_out_of_native_range"
 _NS = "ns_b"
 # `a` + U+0897 + U+0316: the combining marks reorder under Unicode >= 16, not under 14.
 _SENSITIVE = "a̖ࢗ"
@@ -90,7 +93,7 @@ _SENSITIVE_FORMAT = f"{ISO} {_SENSITIVE}"
 def test_the_loaded_companion_is_abi_3() -> None:
     from decoy_engine_native import _kernel
 
-    assert _kernel.abi_version() == "decoy-native-abi-3"
+    assert _kernel.abi_version() == "decoy-native-abi-4"
 
 
 @pytest.mark.parametrize("mode", _MODES)
@@ -133,10 +136,17 @@ def test_per_batch_shape_matches_the_pinned_output(
         assert entries[name]["executed_backend"] == RUST_COMPANION, name
 
 
-def _reference(values: pa.Array, bucket: str, fmt: str, namespace: str = _NS) -> list[Any]:
-    out = apply_bucket_perturb(
-        values.to_pandas(), bucket=bucket, job_seed=MASK_KEY, namespace=namespace, date_format=fmt
+def _reference(
+    values: pa.Array, bucket: str, fmt: str, namespace: str = _NS, *, wide: bool = False
+) -> list[Any]:
+    """The Python answer. ``wide`` skips the range refusal, for a date near a pandas bound."""
+    series = values.to_pandas()
+    partition = (
+        widened_bucket_partition(series, bucket, date_format=fmt)
+        if wide
+        else bucket_partition(series, bucket, fmt)
     )
+    out = apply_bucket_perturb(partition=partition, job_seed=MASK_KEY, namespace=namespace)
     return pa.array(out, from_pandas=True).to_pylist()
 
 
@@ -251,11 +261,9 @@ def _one(value: str, bucket: str, fmt: str = STAMP) -> tuple[str, Any]:
             native=_native_handle(),
             mask_key=MASK_KEY,
             namespace=_NS,
-            bucket=bucket,
-            date_format=fmt,
+            domain=domain_for("bucket_perturb", bucket=bucket, date_format=fmt),
         )
-    except ExecutionError as exc:
-        assert exc.code == RANGE_CODE
+    except DateRangeError:
         return "guarded", None
     return "ok", (got.to_pylist(), _reference(arr, bucket, fmt))
 
@@ -265,16 +273,16 @@ def test_the_raw_operator_wraps_or_fails_at_the_lower_bound_which_is_why_the_gua
     kernel = load_compiled_index_kernel()
     try:
         raw = native_bucket_perturb(
-            arr,
-            bucket="week",
-            date_format=STAMP,
+            partition=widened_bucket_partition(
+                arr.to_pandas(), "week", arrow=arr, date_format=STAMP
+            ),
             mask_key=MASK_KEY,
             namespace=_NS,
             index_kernel=kernel,
         )[0].to_pylist()
     except Exception:  # either failure shape shows the operator cannot be trusted at the bound
         return
-    assert raw != _reference(arr, "week", STAMP)
+    assert raw != _reference(arr, "week", STAMP, wide=True)
 
 
 @pytest.mark.parametrize("bucket", ["week", "month", "quarter"])
@@ -316,36 +324,39 @@ def test_the_known_wrap_case_fails_closed_with_no_commit(mode: str, tmp_path: Pa
     if mode != "resident":
         sink = RecordingSink(out_dir)
         kwargs = {"sink": sink, "out_dir": out_dir, "reorder": mode.endswith("reorder")}
-    with pytest.raises(ExecutionError) as caught:
+    with pytest.raises(DateRangeError) as caught:
         run_chain(pa.table({"b_boundary": boundary_column()}), seeds, batch_rows=3, **kwargs)
-    assert caught.value.code == RANGE_CODE
+    assert caught.value.code == reasons.runtime.DATE_OUTSIDE_STRATEGY_RANGE
     if sink is not None:
         assert (sink.commits, sink.aborts) == (0, 1)
         assert not out_dir.exists()
 
 
-def test_the_same_boundary_column_masks_on_the_python_path(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_boundary_rows_inside_the_reach_mask_on_the_python_path(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     force_companion_unavailable(monkeypatch)
     seeds = (("b_boundary", bucket_seed("week", STAMP)),)
-    run = run_chain(pa.table({"b_boundary": boundary_column()}), seeds)
-    assert run.tables["t"].column("b_boundary").to_pylist() == EXPECTED["b_boundary"]
+    run = run_chain(pa.table({"b_boundary": boundary_rows(BOUNDARY_INSIDE_REACH)}), seeds)
+    got = run.tables["t"].column("b_boundary").to_pylist()
+    assert got == [EXPECTED["b_boundary"][i] for i in BOUNDARY_INSIDE_REACH]
 
 
 def test_out_of_range_values_refuse_identically_on_both_paths(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """These dates do not parse under pandas, so they are unparseable cells. Neither path
-    writes them out as if masked: both stop with the same coded error."""
+    """These dates are outside the range the strategy can compute. Neither path writes them
+    out as if masked: both stop with the same coded error."""
     values = ["9999-12-31", "2299-01-01", "0001-01-01", "2024-03-05"]
     table = pa.table({"d": pa.array(values, pa.string())})
     seeds = (("d", bucket_seed("quarter")),)
-    with pytest.raises(ExecutionError) as native:
+    with pytest.raises(DateRangeError) as native:
         run_chain(table, seeds)
     force_companion_unavailable(monkeypatch)
-    with pytest.raises(ExecutionError) as python:
+    with pytest.raises(DateRangeError) as python:
         run_chain(table, seeds)
     assert native.value.code == python.value.code
-    assert native.value.code == reasons.runtime.BUCKET_PERTURB_UNPARSEABLE_NO_ROW_CHANNEL
+    assert native.value.code == reasons.runtime.DATE_OUTSIDE_STRATEGY_RANGE
 
 
 # --- The accepted Unicode-version divergence, and the guard that keeps it reviewed ---------

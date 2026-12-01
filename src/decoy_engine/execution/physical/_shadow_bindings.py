@@ -42,6 +42,7 @@ from decoy_engine.execution.native._faker_positional_admission import (
     positional_faker_config_for_column,
 )
 from decoy_engine.execution.native._operator_params import (
+    BucketizeParams,
     DateShiftParams,
     FakerParams,
     GroupKeyParams,
@@ -50,6 +51,7 @@ from decoy_engine.execution.native._operator_params import (
     RedactParams,
     TextMaskParams,
     TextRedactParams,
+    TopCodeParams,
     TruncateParams,
     is_positional_faker_seed,
     positional_faker_params,
@@ -243,7 +245,16 @@ def _key_binding(key_source: str | None, params: OperatorParams) -> KeyBinding |
     """The non-secret key reference of a keyed operator. Its namespace is read from the
     resolved parameters, so the binding and the operator cannot disagree on it."""
     if isinstance(
-        params, (PassthroughParams, RedactParams, TruncateParams, TextRedactParams, TextMaskParams)
+        params,
+        (
+            PassthroughParams,
+            RedactParams,
+            TruncateParams,
+            TextRedactParams,
+            TextMaskParams,
+            BucketizeParams,
+            TopCodeParams,
+        ),
     ):
         # text_mask is keyed on the mask key, but like text_redact its binding carries no
         # namespace-scoped KeyBinding (the mask key flows from the runtime context, and text_mask
