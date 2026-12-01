@@ -172,26 +172,36 @@ def small_baseline_routes() -> dict[str, Any]:
 
 
 # The full capture is nine workers (eight clock-A hash seeds, one clock B). One test cell carries
-# the setup of the fixture it first asks for, and a cell has 180 s, so the nine run as two batches,
-# each built by its own early test below; `full_capture` then only classifies their documents.
+# the setup of the fixture it first asks for, and a cell has 180 s, so the nine run as three
+# batches of three, each built by its own early test below; `full_capture` then only classifies
+# their documents. Three workers fit one wave on a 4-CPU runner, so a batch costs one worker's
+# time (about 35 s on the Mac, about 90 s on a CI runner) instead of two waves. A batch of four
+# or five took two waves on CI and passed 180 s on CPython 3.10 and 3.11.
 
 
 @pytest.fixture(scope="module")
-def docs_low_seeds() -> list[dict[str, Any]]:
-    return output_lock.gather([(output_lock.CLOCK_A, s) for s in output_lock.A_SEEDS[:4]])
+def docs_seeds_0_to_2() -> list[dict[str, Any]]:
+    return output_lock.gather([(output_lock.CLOCK_A, s) for s in output_lock.A_SEEDS[:3]])
 
 
 @pytest.fixture(scope="module")
-def docs_high_seeds_and_clock_b() -> list[dict[str, Any]]:
-    jobs = [(output_lock.CLOCK_A, s) for s in output_lock.A_SEEDS[4:]]
+def docs_seeds_3_to_5() -> list[dict[str, Any]]:
+    return output_lock.gather([(output_lock.CLOCK_A, s) for s in output_lock.A_SEEDS[3:6]])
+
+
+@pytest.fixture(scope="module")
+def docs_seeds_6_up_and_clock_b() -> list[dict[str, Any]]:
+    jobs = [(output_lock.CLOCK_A, s) for s in output_lock.A_SEEDS[6:]]
     return output_lock.gather([*jobs, (output_lock.CLOCK_B, 0)])
 
 
 @pytest.fixture(scope="module")
 def full_capture(
-    docs_low_seeds: list[dict[str, Any]], docs_high_seeds_and_clock_b: list[dict[str, Any]]
+    docs_seeds_0_to_2: list[dict[str, Any]],
+    docs_seeds_3_to_5: list[dict[str, Any]],
+    docs_seeds_6_up_and_clock_b: list[dict[str, Any]],
 ) -> dict[str, Any]:
-    docs = [*docs_low_seeds, *docs_high_seeds_and_clock_b]
+    docs = [*docs_seeds_0_to_2, *docs_seeds_3_to_5, *docs_seeds_6_up_and_clock_b]
     return output_lock.classify(docs[:-1], docs[-1])
 
 

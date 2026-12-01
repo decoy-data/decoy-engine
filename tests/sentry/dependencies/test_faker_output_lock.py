@@ -34,8 +34,9 @@ from tests.sentry.dependencies._faker_output_lock_support import (  # noqa: F401
     _small_diff,
     _stub,
     derived_surface,
-    docs_high_seeds_and_clock_b,
-    docs_low_seeds,
+    docs_seeds_0_to_2,
+    docs_seeds_3_to_5,
+    docs_seeds_6_up_and_clock_b,
     full_capture,
     output_lock,
     small_baseline,
@@ -45,16 +46,22 @@ from tests.sentry.dependencies._faker_output_lock_support import (  # noqa: F401
 
 @pytest.mark.faker_output_lock
 @pytest.mark.timeout(180)
-def test_workers_for_the_low_hash_seeds_ran(docs_low_seeds: list[dict[str, Any]]) -> None:
-    assert len(docs_low_seeds) == 4
+def test_workers_for_seeds_0_to_2_ran(docs_seeds_0_to_2: list[dict[str, Any]]) -> None:
+    assert len(docs_seeds_0_to_2) == 3
 
 
 @pytest.mark.faker_output_lock
 @pytest.mark.timeout(180)
-def test_workers_for_the_high_hash_seeds_and_clock_b_ran(
-    docs_high_seeds_and_clock_b: list[dict[str, Any]],
+def test_workers_for_seeds_3_to_5_ran(docs_seeds_3_to_5: list[dict[str, Any]]) -> None:
+    assert len(docs_seeds_3_to_5) == 3
+
+
+@pytest.mark.faker_output_lock
+@pytest.mark.timeout(180)
+def test_workers_for_seeds_6_up_and_clock_b_ran(
+    docs_seeds_6_up_and_clock_b: list[dict[str, Any]],
 ) -> None:
-    assert len(docs_high_seeds_and_clock_b) == 5
+    assert len(docs_seeds_6_up_and_clock_b) == 3
 
 
 @pytest.mark.faker_output_lock
