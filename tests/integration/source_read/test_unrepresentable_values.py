@@ -1,14 +1,13 @@
 """R2 (SOURCE-READ-BOUNDARY S1b-1 and S1b-2): each routed read ends right, never uncoded.
 
-The source holds a `date32` in year 10000, which pandas cannot hold. A read-only consumer widens a
-scalar date to `datetime64[ms]` and reads the real value (S1b-2). A date inside a nested type is
-not widened, so every read of it ends in a coded error that names the column and carries no date.
-Execution routes keep `widen=False` and fail coded.
+The source holds a `date32` in year 10000, which pandas cannot hold. The fidelity, post-scan and
+post-mask checks widen a scalar date and read the real value (S1b-2a). A date inside a nested type
+is not widened, so every read of it ends in a coded error that names the column and carries no
+date. The profile readers and execution routes keep `widen=False` and fail coded.
 """
 
 from __future__ import annotations
 
-import importlib
 from pathlib import Path
 from typing import Any
 
@@ -18,11 +17,12 @@ import pyarrow.parquet as pq
 import pytest
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import source_column_unrepresentable
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._fk_keys import to_pandas_fk_safe
 from decoy_engine.execution._pipeline_finalize import compute_fidelity_reports
 from decoy_engine.execution.pipeline.post_scan._gate import PostScanGate
-from decoy_engine.internal.pandas_compat import widened_columns
+from decoy_engine.internal.pandas_compat import arrow_to_frame
 from decoy_engine.profile._readers import ParquetFileSource
 from decoy_engine.profile._readers_resident import ResidentTableSource
 from decoy_engine.profiling import profile_columns, sentinels
@@ -58,17 +58,20 @@ def _coded(call: Any, code: str) -> ExecutionError:
     return caught.value
 
 
-def test_profile_readers_widen_a_scalar_date(tmp_path: Path) -> None:
+def _wide(table: pa.Table) -> pd.DataFrame:
+    """The frame a read-only consumer gets with widening on (the profile readers keep it off)."""
+    return arrow_to_frame(table, on_unrepresentable=source_column_unrepresentable(), widen=True)
+
+
+def test_profile_readers_still_reach_the_profile_callback(tmp_path: Path) -> None:
+    """S1b-2a leaves the profile reads as they were: a scalar far date fails coded."""
     path = tmp_path / "t.parquet"
     pq.write_table(_TABLE, path)
-    for frame in (
-        ResidentTableSource(_TABLE).to_frame(),
-        ResidentTableSource(_TABLE).sample_frame(2),
-        ParquetFileSource(path).to_frame(),
-        ParquetFileSource(path).sample_frame(2),
-    ):
-        assert str(frame["d"].dtype) == "datetime64[ms]"
-        assert widened_columns(frame) == {"d": "date32[day]"}
+    code = reasons.runtime.SOURCE_COLUMN_UNREPRESENTABLE
+    _coded(lambda: ResidentTableSource(_TABLE).to_frame(), code)
+    _coded(lambda: ResidentTableSource(_TABLE).sample_frame(2), code)
+    _coded(lambda: ParquetFileSource(path).to_frame(), code)
+    _coded(lambda: ParquetFileSource(path).sample_frame(2), code)
 
 
 _NESTED = pa.table(
@@ -92,7 +95,7 @@ def test_a_nested_date_still_reaches_the_profile_callback(tmp_path: Path) -> Non
 def test_the_profile_of_a_widened_date_completes() -> None:
     """R2-H4: the sentinel and distribution consumers read a date past year 9999."""
     table = pa.table({"d": pa.array([2932897, 0, 0, 19000, None], pa.int32()).cast(pa.date32())})
-    frame = ResidentTableSource(table).to_frame()
+    frame = _wide(table)
     fs = profile_columns(frame, "t").fields[0]
     assert fs.source_arrow_type == "date32[day]" and fs.inferred_type == "date"
     assert [(f.kind, f.value) for f in fs.sentinels] == [("date_sentinel", "1970-01-01")]
@@ -119,32 +122,15 @@ def test_a_parsed_timestamp_past_year_9999_is_never_converted(
     assert _Far.converted == 0
 
 
-def test_a_widened_date_is_not_free_text_and_reaches_the_scan_models(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The advisory reads a non-string dtype label; the scan's model pass gets `datetime64[ms]`."""
-    scan_module = importlib.import_module("decoy_engine.profiling.scan_set")
-    seen: list[str] = []
-
-    class _Models:
-        def run(self, frame: pd.DataFrame, name: str, position: int) -> dict[str, Any]:
-            seen.append(str(frame["d"].dtype))
-            return {}
-
-    monkeypatch.setattr(scan_module, "load_pre_scan", lambda *a, **k: (_Models(), []))
-    monkeypatch.setattr(scan_module, "log_pre_scan", lambda *a, **k: None)
-    path = tmp_path / "t.parquet"
-    pq.write_table(_TABLE, path)
-    source = {"t": {"type": "file", "format": "parquet", "path": str(path)}}
-    result = scan_module.scan_sources(source, strategy="full", pre_scan=object())
-    assert seen == ["datetime64[ms]"]
-    column = next(c for c in result.tables[0].profile.fields if c.name == "d")
+def test_a_widened_date_is_not_free_text() -> None:
+    """The advisory reads the dtype label: a widened date is not string-shaped."""
+    column = profile_columns(_wide(_TABLE), "t").fields[1]
     assert not is_string_dtype_label(column.dtype_raw) and column.avg_length is None
 
 
 def test_a_widened_time_infers_mixed() -> None:
     table = pa.table({"t": pa.array([1, 2, None], pa.time64("ns"))})
-    fs = profile_columns(ResidentTableSource(table).to_frame(), "t").fields[0]
+    fs = profile_columns(_wide(table), "t").fields[0]
     assert fs.inferred_type == "mixed" and fs.source_arrow_type == "time64[ns]"
 
 

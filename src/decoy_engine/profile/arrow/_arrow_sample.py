@@ -43,7 +43,7 @@ def head_table_from_batches(
 def sample_table_frame(table: pa.Table) -> pd.DataFrame:
     """A bounded sample as a DataFrame through the one source-read conversion; a column pandas
     cannot hold is a coded error naming it."""
-    return arrow_to_frame(table, on_unrepresentable=source_column_unrepresentable(), widen=True)
+    return arrow_to_frame(table, on_unrepresentable=source_column_unrepresentable())
 
 
 @runtime_checkable

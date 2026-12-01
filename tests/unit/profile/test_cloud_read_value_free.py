@@ -16,10 +16,11 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import reasons
+from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._isolated_common import is_memory_failure
 from decoy_engine.fileaccess import FileAccessReadError
 from decoy_engine.fileaccess._errors import resurface_scrubbed
-from decoy_engine.internal.pandas_compat import widened_columns
 from decoy_engine.profile import _cloud_readers as cr
 from decoy_engine.profile._readers import has_row_beyond
 from tests.unit.profile.test_cloud_to_frame_bounded import MARKER, _run, _serve, _source
@@ -81,15 +82,19 @@ def _far_date_parquet() -> bytes:
 
 @pytest.mark.parametrize("provider", ["s3", "gcs"])
 @pytest.mark.parametrize("read", ["sample", "to_frame"])
-def test_parquet_unrepresentable_date_is_widened(
+def test_parquet_unrepresentable_column_is_coded(
     monkeypatch: pytest.MonkeyPatch, provider: str, read: str
 ) -> None:
-    """The profile reads convert through the one source-read conversion with widening on: the
-    date pandas cannot hold comes back as `datetime64[ms]`, and the frame names it."""
+    """The bounded reads convert through the one source-read conversion, as `main`'s local
+    readers do: the column pandas cannot hold leaves as the coded error that names it, with no
+    date, through the strict read guard unchanged."""
     _serve(monkeypatch, provider, _far_date_parquet())
-    frame = _run(_source(provider, "parquet"), read)
-    assert str(frame["d"].dtype) == "datetime64[ms]"
-    assert widened_columns(frame) == {"d": "date32[day]"}
+    with pytest.raises(ExecutionError) as info:
+        _run(_source(provider, "parquet"), read)
+    assert info.value.code == reasons.runtime.SOURCE_COLUMN_UNREPRESENTABLE
+    assert "'d'" in str(info.value)
+    assert "10000" not in _everything(info.value) and "2932897" not in _everything(info.value)
+    assert info.value.__cause__ is None and info.value.__context__ is None
 
 
 @pytest.mark.parametrize("provider", ["s3", "gcs"])

@@ -227,7 +227,7 @@ def test_restoring_to_pandas_in_walk_one_table_is_red(tree: dict[str, str]) -> N
     seeded = regress(
         tree,
         "execution/_chunked_profile.py",
-        "arrow_to_frame(\n            table, on_unrepresentable=source_column_unrepresentable(table_name), widen=True\n        ),\n        table_name=table_name,",
+        "arrow_to_frame(table, on_unrepresentable=source_column_unrepresentable(table_name)),\n        table_name=table_name,",
         "table.to_pandas(),\n        table_name=table_name,",
     )
     assert problems(seeded) == [

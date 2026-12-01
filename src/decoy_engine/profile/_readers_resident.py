@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 
 def _frame_of(table: pa.Table) -> pd.DataFrame:
     """`table` as a DataFrame; a column pandas cannot hold is a coded error naming the column."""
-    return arrow_to_frame(table, on_unrepresentable=source_column_unrepresentable(), widen=True)
+    return arrow_to_frame(table, on_unrepresentable=source_column_unrepresentable())
 
 
 @dataclass(frozen=True)
