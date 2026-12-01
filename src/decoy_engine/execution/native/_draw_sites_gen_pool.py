@@ -80,9 +80,17 @@ GEN_POOL_DRAW_SITES: tuple[DrawSite, ...] = (
             "Mechanically identical to gen.pool_nondeterministic (same PoolSampler "
             "REUSE branch) but keyed from THIS column's own family_bytes label, never "
             "job_seed directly, so two pooled columns with different config never "
-            "collapse onto one selection stream."
+            "collapse onto one selection stream. The streamed `provider` column on the pool "
+            "draw path (GEN-STREAM-ALL S2b) draws the same selection: one persistent "
+            "default_rng seeded from the `faker_pool_selection` label (via pool_seeds), "
+            "`size` indices per batch, so its batches concatenate to the whole-table draw. "
+            "Its pool is built by PoolBuilder.build (gen.pool_build_faker) from the "
+            "`faker_pool_build` label."
         ),
-        mirror_call_sites=("generation/pool/_sampler.py::derive_pool_indices#2",),
+        mirror_call_sites=(
+            "generation/pool/_sampler.py::derive_pool_indices#2",
+            "generation/stream/_provider.py::_open_pool",
+        ),
     ),
     # -- Masking: non-deterministic reuse Faker selection (position-keyed) ----
     # Not a generation site; it sits beside the pool sites because it is the same pool-backed

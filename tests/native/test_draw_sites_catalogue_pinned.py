@@ -57,6 +57,7 @@ def test_lookup_by_id_returns_the_catalogued_entry() -> None:
 # Re-pinned for GEN-TYPES E1: gen.distribution appended at the end of the catalogue.
 # Re-pinned for GEN-TYPES E3: gen.lookup appended after gen.distribution.
 # Re-pinned for COLUMN-SHAPE E1b: mask.date_shift call site moved to _date_shift.py::_offsets.
+# Re-pinned for GEN-STREAM-ALL S2b: gen.faker_pool_selection mirrors the streamed provider pool draw.
 # Re-pinned for B-6: mask.tokenize derives under the vault-scoped subkey (call site moved).
 # Re-pinned for DUP-FREEZE E2: two joint_mask stream sites after mask.joint_mask_keyed_row, and the
 # gen.composite_build_pool seed text names resolve_seed. MASK_STRATEGY_TO_SITE maps each strategy to
@@ -78,7 +79,7 @@ def test_lookup_by_id_returns_the_catalogued_entry() -> None:
 # Re-pinned for GEN-NONFAKER-DRAWS S1: mask.faker_computed_value, mask.faker_computed_position,
 # mask.faker_computed_uuid_value and mask.faker_computed_uuid_position appended at the end of the catalogue; gen.pool_nondeterministic and gen.faker_pool_selection carry
 # the promoted `derive_pool_indices` name in their call sites (metadata only).
-_CATALOGUE_DIGEST = "87208827e73f32b80701e8c0d2caf06d023cdf320a7af0a30322f548c423008a"
+_CATALOGUE_DIGEST = "1f8ebd50563a8ceed6e6c200fd62a85703bedcbab3e0a430209a231018dc50cd"
 
 _ORDERED_IDS = [
     "mask.shuffle",
@@ -168,7 +169,7 @@ _ENTRY_DIGESTS = [
     "5e6fa8311c566b1ffeb9e2d8496d76ee0bb91b37827e074b587384b90b9c3328",  # gen.derive_context
     "7f1198095c8c582ff3d9e340712005d1afa7d6d6198887418f8e33b93bfffa03",  # mask.formula
     "ab83162c11f2c4dbe9ca55d9c2e90f288f472fb41eb843b9284c4fa4ad71d609",  # gen.faker_pool_build
-    "4736a911a58cc800aa1f8a80414addd6958d5df3d7635d436a0a44a448327703",  # gen.faker_pool_selection
+    "ef6491df7db835d9ffa0f91b537ee0a60ed8c322ae9596ee88368668990a5e33",  # gen.faker_pool_selection
     "e49b4f3e3eeb2f621368bb10b751a73087ba63f4d4b4794f0ed49418af92858f",  # mask.faker_nondeterministic
     "abea5ec5c7f29142ce8bf7c344245c68fa73d17eed4cc3633a9129b6a4a74c2c",  # mask.tokenize
     "448b2f19f340635c8e5ae9505271bcf521b1f1a1e08dd48c2392847d20b88cb5",  # gen.distribution
