@@ -39,6 +39,7 @@ import pyarrow.parquet as pq
 from decoy_engine import reasons
 from decoy_engine.errors import DecoyError
 from decoy_engine.execution.out_of_core._duckdb import connect_duckdb
+from decoy_engine.execution.out_of_core._scratch import open_private
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.generation.pool._value_pool import ValuePool
 
@@ -245,7 +246,9 @@ def measure_pool_quality(
     pairs_path = temp_dir / f"pairs_{uuid.uuid4().hex}.parquet"
     conn = connect_duckdb(temp_dir=temp_dir, memory_limit=memory_limit)
     try:
-        pq.write_table(pa.table({"source": source, "masked": masked}), pairs_path)
+        # 0600 from creation, whatever the umask: the spool holds cleartext source values.
+        with open_private(pairs_path) as spool:
+            pq.write_table(pa.table({"source": source, "masked": masked}), spool)
         row = conn.execute(_COLLISION_SQL, [str(pairs_path)]).fetchone()
     finally:
         try:

@@ -107,7 +107,8 @@ def test_surface_counts_match_capability_matrix(manifest):
     # GEN-PROVIDERS E1 (2026-11-17): provider -> 14 + 1 = 15.
     # GEN-INHERIT E1 (2026-11-14): inherit -> 15 + 1 = 16 once both are on main.
     assert surface["generate"] == 16
-    assert surface["providers"] == 34
+    # GEN-PROVIDERS E3 (2026-11-23): person_first_name_female and _male -> 34 + 2 = 36.
+    assert surface["providers"] == 36
 
 
 def test_hero_has_input_output_and_audit_log(manifest):
