@@ -213,3 +213,11 @@ def test_the_native_kernels_refuse_a_partition_that_reaches_a_pandas_bound() -> 
 
 def test_partition_is_the_only_sentinel_matcher() -> None:
     assert not hasattr(DateDomain, "mask")
+
+
+@pytest.mark.parametrize("fmt", ["%Y-%m-%d", "%Y-%m-%d %H:%M %z"])
+def test_parse_text_clock_tokens_are_missing(fmt: str) -> None:
+    from decoy_engine.transforms.dates._days import _parse_text
+
+    parsed = _parse_text(pd.Series(["now", "today", "NOW", "2024-03-05 12:00 +0100"]), fmt)
+    assert parsed.isna().tolist()[:3] == [True, True, True]
