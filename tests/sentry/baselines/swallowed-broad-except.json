@@ -112,7 +112,7 @@
   },
   "src/decoy_engine/execution/native/_companion_status.py": {
    "reason": "reports a broken install; this command's job is to describe the failure",
-   "max": 12
+   "max": 10
   },
   "src/decoy_engine/execution/native/_text_mask_native_fpe.py": {
    "reason": "unclassified catch-all with no named failure; open 24zi follow-up",
