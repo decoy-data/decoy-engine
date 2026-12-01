@@ -364,6 +364,12 @@ skips_on = ["any"]
 kind = "extra"
 
 [[skip]]
+reason = "needs root to own a directory as another uid"
+runner = "never: needs a root user; no CI lane runs as root; the non-root variant covers a foreign arena"
+skips_on = ["any"]
+kind = "extra"
+
+[[skip]]
 reason = "Windows values"
 runner = "never: a Windows-only fact; the engine has no Windows test lane"
 skips_on = ["linux", "darwin"]
