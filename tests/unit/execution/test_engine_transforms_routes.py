@@ -23,6 +23,7 @@ from decoy_engine.execution._transforms import TransformError
 from decoy_engine.plan._errors import PlanCompileError
 from tests._declared_schema import declared_schema
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER, THROWAWAY_SECRET
+from tests._routing_overrides import override_routing
 from tests.unit.execution._transform_testkit import (
     ENGINE_VERSION,
     base_table,
@@ -241,25 +242,22 @@ class TestOutOfCore:
         )
         return cfg, {"parent": parent, "child": child}
 
+    @override_routing(byte_estimate=False)
     def test_auto_declines_with_telemetry_field(self, tmp_path):
         cfg, sources = self._job(tmp_path)
-        baseline = _run(
-            cleared(cfg),
-            sources,
-            out_of_core_threshold_rows=1,
-            use_byte_estimate_routing=False,
-        )
+        baseline = _run(cleared(cfg), sources, out_of_core_threshold_rows=1)
         assert baseline.quality_metrics["execution"]["execution_mode"] == "out_of_core"
-        res = _run(cfg, sources, out_of_core_threshold_rows=1, use_byte_estimate_routing=False)
+        res = _run(cfg, sources, out_of_core_threshold_rows=1)
         execution = res.quality_metrics["execution"]
         assert execution["execution_mode"] != "out_of_core"
         assert execution["route_reason"] == "pure_mask_fk"
         assert execution["out_of_core_declined"] == _NEEDS_TRANSFORMS
         assert res.outputs["parent"].num_rows == 10
 
+    @override_routing(probe=False)
     def test_byte_estimate_bounded_route_also_declines(self, tmp_path):
         cfg, sources = self._job(tmp_path)
-        kw = {"out_of_core_budget_bytes": 64 * 1024 * 1024, "use_probe_routing": False}
+        kw = {"out_of_core_budget_bytes": 64 * 1024 * 1024}
         baseline = _run(cleared(cfg), sources, **kw)
         assert baseline.quality_metrics["execution"]["route_reason"] == (
             "byte_estimate_bounded_out_of_core"
@@ -548,14 +546,13 @@ class TestAdmission:
             # constant is raised so a small fixture reaches that branch.
             monkeypatch.setattr(_probe, "MIN_PLAUSIBLE_K_FULL_FRAME", 1e9)
         cfg, sources = self._job(tmp_path)
-        if skip == "flag_off":
-            kw["use_probe_routing"] = False
         if skip == "lazy":
             full = dict(sources)
             sources = {}
             kw["source_loader"] = lambda name: full[name]
             kw["source_loader_schemas"] = {n: t.schema for n, t in full.items()}
-        res = _run(cfg, sources, **kw)
+        with override_routing(probe=False if skip == "flag_off" else None):
+            res = _run(cfg, sources, **kw)
         execution = res.quality_metrics["execution"]
         assert execution["execution_mode"] in ("sequential", "out_of_core")
         assert execution["route_reason"] != "byte_estimate_full_frame_fits"

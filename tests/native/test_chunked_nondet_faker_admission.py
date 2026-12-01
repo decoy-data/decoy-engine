@@ -32,6 +32,7 @@ from decoy_engine.plan import compile_plan
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.providers_v2 import get_default_registry
 from tests._declared_schema import chunked_entry_kwargs
+from tests._routing_overrides import override_routing
 from tests.native._b8_support import (
     run_one,
     with_force,
@@ -684,6 +685,7 @@ def test_a_parent_only_chunked_run_equals_the_whole_frame_run_on_the_oracle_leg(
     assert column_values(run.out, "f") == full.column("f").to_pylist()
 
 
+@override_routing(byte_estimate=False, probe=False)
 def _full_frame_of_parent(config: dict[str, Any], table: pa.Table, tmp_path: Path) -> pa.Table:
     import copy
 
@@ -704,8 +706,6 @@ def _full_frame_of_parent(config: dict[str, Any], table: pa.Table, tmp_path: Pat
         engine_version=ENGINE_VERSION,
         auto_chunk=False,
         key_provider=key_provider(),
-        use_byte_estimate_routing=False,
-        use_probe_routing=False,
     )
     return result.outputs[TABLE]
 

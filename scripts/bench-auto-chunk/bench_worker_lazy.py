@@ -29,6 +29,7 @@ import sys
 import time
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 SEED = 20261001
 TABLE = "t"
@@ -140,7 +141,7 @@ def run(args: argparse.Namespace) -> int:
     import pyarrow as pa
     import pyarrow.parquet as pq
 
-    from decoy_engine.execution import _isolated_worker, _probe, run_pipeline
+    from decoy_engine.execution import _isolated_worker, _pipeline_routing, _probe, run_pipeline
     from decoy_engine.execution._transactional_sink import ParquetTransactionalSink
     from decoy_engine.profile._readers import LazySource
 
@@ -157,19 +158,18 @@ def run(args: argparse.Namespace) -> int:
     source: Any = (
         pq.read_table(args.source) if args.config == "a" else LazySource(Path(args.source))
     )
-    result = run_pipeline(
-        config,
-        sources={TABLE: source},
-        sink=ParquetTransactionalSink(staging),
-        engine_version=ENGINE_VERSION,
-        native_threads=1,
-        # Plan section 10: no trial in either configuration may run the routing
-        # probe, so the wall comparison isolates the input-streaming change from
-        # the resident path's probe cost (the candidate already never probes,
-        # because footer_facts supplies the routing facts). probe_ran is still
-        # recorded and the driver halts the cell if it ever fires.
-        use_probe_routing=False,
-    )
+    # Plan section 10: no trial in either configuration may run the routing probe, so the wall
+    # comparison isolates the input-streaming change from the resident path's probe cost (the
+    # candidate already never probes, because footer_facts supplies the routing facts).
+    # probe_ran is still recorded and the driver halts the cell if it ever fires.
+    with mock.patch.object(_pipeline_routing, "USE_PROBE_ROUTING", False):
+        result = run_pipeline(
+            config,
+            sources={TABLE: source},
+            sink=ParquetTransactionalSink(staging),
+            engine_version=ENGINE_VERSION,
+            native_threads=1,
+        )
     staged = _isolated_worker._finalize_outputs(result, str(staging))
     wall_s = time.perf_counter() - started
     hwm = _status("VmHWM")

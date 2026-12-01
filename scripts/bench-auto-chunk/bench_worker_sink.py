@@ -116,20 +116,26 @@ def run(args: argparse.Namespace) -> int:
     workdir.mkdir(parents=True, exist_ok=True)
     staging = workdir / "out"
     extra: dict[str, Any] = {"native_threads": 1}
-    if args.mode == "resident":
-        extra["stream_chunked_output"] = False
+    resident = args.mode == "resident"
+    if not resident:
+        extra["sink"] = ParquetTransactionalSink(staging)
     Path("/proc/self/clear_refs").write_text("5")
     floor = _status("VmRSS")
     started = time.perf_counter()
     result = run_pipeline(
         config,
         sources={TABLE: source},
-        sink=ParquetTransactionalSink(staging),
         engine_version=ENGINE_VERSION,
         **extra,
     )
     output_nbytes = result.outputs[TABLE].nbytes if TABLE in result.outputs else None
-    staged = _isolated_worker._finalize_outputs(result, str(staging))
+    if resident:
+        # No sink: the outputs stay resident and are written the way a library caller would.
+        staging.mkdir(parents=True, exist_ok=True)
+        pq.write_table(result.outputs[TABLE], staging / f"{TABLE}.parquet")
+        staged = [TABLE]
+    else:
+        staged = _isolated_worker._finalize_outputs(result, str(staging))
     wall_s = time.perf_counter() - started
     hwm = _status("VmHWM")
     metrics = result.quality_metrics

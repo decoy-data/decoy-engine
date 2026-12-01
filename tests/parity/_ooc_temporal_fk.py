@@ -27,6 +27,7 @@ from decoy_engine.execution.out_of_core._source import LazySource
 from decoy_engine.execution.out_of_core._stream_join import StreamFkJoiner
 from decoy_engine.relationships._graph import OrphanPolicy
 from tests._declared_schema import declare_rest
+from tests._routing_overrides import override_routing
 from tests.parity import _d2b_shapes as s
 
 VERSION = "0.1.0"
@@ -124,7 +125,7 @@ def _gate_kwargs(gate: str) -> dict[str, Any]:
     if gate == "forced":
         return {"execution_mode": "out_of_core"}
     if gate == "large_fk":
-        return {"use_byte_estimate_routing": False, "out_of_core_threshold_rows": 1}
+        return {"out_of_core_threshold_rows": 1}
     if gate == "byte_estimate":
         return {"out_of_core_budget_bytes": GB}
     if gate == "full_frame":
@@ -166,7 +167,9 @@ def run(
     ChildFkBatchJoiner.__init__ = spy_batch  # type: ignore[method-assign]
     StreamFkJoiner.__init__ = spy_reorder  # type: ignore[method-assign]
     try:
-        result = run_pipeline(config, srcs, engine_version=VERSION, **kwargs)
+        # The large-FK gate is the byte-estimate-off row-count route.
+        with override_routing(byte_estimate=False if gate == "large_fk" else None):
+            result = run_pipeline(config, srcs, engine_version=VERSION, **kwargs)
     finally:
         ChildFkBatchJoiner.__init__ = batch_init  # type: ignore[method-assign]
         StreamFkJoiner.__init__ = reorder_init  # type: ignore[method-assign]

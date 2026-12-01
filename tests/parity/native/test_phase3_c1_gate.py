@@ -77,6 +77,7 @@ from decoy_engine.execution.native._pool_quality import enforce_pool_quality, me
 from decoy_engine.execution.native._route_diagnostics import RouteDiagnostics
 from decoy_engine.generation.pool import PoolCache
 from decoy_engine.keyprovider import SecretKeyProvider
+from tests._routing_overrides import override_routing
 from tests.parity.native._fixtures import LogicalResult, assert_logical_parity
 
 _COMPANION_PRESENT = importlib.util.find_spec("decoy_engine_native") is not None
@@ -201,6 +202,7 @@ def _run_native_both(
     }
 
 
+@override_routing(byte_estimate=False, probe=False)
 def _run_oracle_both(
     config: dict[str, Any], patients: pa.Table, observations: pa.Table
 ) -> LogicalResult:
@@ -211,8 +213,6 @@ def _run_oracle_both(
         execution_mode="full_frame",
         auto_chunk=False,
         key_provider=_key_provider(),
-        use_byte_estimate_routing=False,
-        use_probe_routing=False,
     )
     return LogicalResult.from_execution_result(result)
 
