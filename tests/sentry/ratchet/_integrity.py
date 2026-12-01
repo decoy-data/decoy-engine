@@ -483,7 +483,7 @@ def sentry_file_findings(root: Path, tree: BaseTree, retired_files: set[str]) ->
     gone = sorted(base_set - head_set)
     if not gone:
         return findings
-    renamed = _renames(root, tree.sha)
+    renamed = _renames(root, tree.sha, "HEAD")
     return findings + [
         f"{path}: sentry test file was removed without a rename inside the sentry set "
         "or a fresh [retired_files] decision"
@@ -492,10 +492,12 @@ def sentry_file_findings(root: Path, tree: BaseTree, retired_files: set[str]) ->
     ]
 
 
-def _renames(root: Path, sha: str) -> dict[str, str]:
-    raw = _git(root, "the rename list", "diff", "-M", "--name-status", "-z", sha, "HEAD").split(
-        b"\0"
-    )
+def _renames(root: Path, sha: str, *against: str, side: str = "base") -> dict[str, str]:
+    """``{old: new}`` of the R records of ``git diff -M`` from ``sha`` to ``against`` (the
+    checkout when empty). A copy or an inexact rename git skipped gives no record."""
+    raw = _git(
+        root, "the rename list", "diff", "-M", "--name-status", "-z", sha, *against, side=side
+    ).split(b"\0")
     out: dict[str, str] = {}
     i = 0
     while i < len(raw) and raw[i]:
@@ -508,3 +510,8 @@ def _renames(root: Path, sha: str) -> dict[str, str]:
         else:
             i += 2
     return out
+
+
+def checkout_renames(root: Path, sha: str) -> dict[str, str]:
+    """Renames from the base commit to the checkout, staged or not; a failed diff raises."""
+    return _renames(root, sha, side="head")

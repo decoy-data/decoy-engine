@@ -557,8 +557,8 @@ run_steps() {  # $1 label, $2 tree
       (cd "$tree" && PYTHONPATH=$(pypath "$tree") ${cmd[@]+"${cmd[@]}"}) >"$OUT/$label-$name.log" 2>&1
       rc=$?
       if [ "$name" = sentry ]; then
-        # Decision and waiver lines go to the gate's stderr even when the step passes.
-        grep -E '^ratchet: (decision |.*waived by checker_change)' "$OUT/$label-$name.log" | sed "s/^/  $label sentry| /" >&2 || true
+        # Decision, waiver and moved-key lines go to the gate's stderr even when the step passes.
+        grep -E '^ratchet: (decision |.*waived by checker_change|[a-z0-9-]+: moved [^ ]+ -> [^ ]+ \()' "$OUT/$label-$name.log" | sed "s/^/  $label sentry| /" >&2 || true
       fi
       if [ ${#cmd2[@]} -gt 0 ]; then
         # Unconditional: the serial pass must run (and be read) even when the parallel pass failed.

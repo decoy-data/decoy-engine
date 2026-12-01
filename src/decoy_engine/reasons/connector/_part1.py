@@ -84,7 +84,7 @@ SAMPLE_WINDOW_EXCEEDED = _d(
     "The sample rows were not found within the sample read limit.",
     outcome=_USAGE,
     retry=_FIX,
-    since=UNRELEASED,
+    since="1.36.0",
 )
 
 _d = _catalog.connector("StoredContentEncoding")
@@ -95,5 +95,5 @@ STORED_CONTENT_ENCODING = _d(
     "The object is stored with a content encoding and cannot be read in checked ranges.",
     outcome=_USAGE,
     retry=_FIX,
-    since=UNRELEASED,
+    since="1.36.0",
 )

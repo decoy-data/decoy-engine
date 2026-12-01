@@ -28,7 +28,7 @@ POST_SCAN_INTEGRITY_REQUESTED = _catalog.route("decoy_engine.execution._pipeline
 VALIDATORS_PRESENT = _catalog.route("decoy_engine.execution.physical._reasons")(
     "validators_present",
     "Validators present.",
-    deprecated_in=UNRELEASED,
+    deprecated_in="1.36.0",
     replaced_by=("route", "validators_need_transactional_sink"),
 )
 
@@ -37,7 +37,7 @@ VALIDATORS_PRESENT = _catalog.route("decoy_engine.execution.physical._reasons")(
 WHEN_READS_MASKED_COLUMN = _catalog.route("RouteDeclineCode")(
     "when_reads_masked_column",
     "When reads masked column.",
-    deprecated_in=UNRELEASED,
+    deprecated_in="1.36.0",
 )
 
 # `run_pipeline` lost its stream switch, so no run is resident for that reason.
