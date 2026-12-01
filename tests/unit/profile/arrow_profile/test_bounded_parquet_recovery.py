@@ -239,9 +239,26 @@ def _catalogue() -> dict[str, pa.Array]:
 PARITY = _catalogue()
 
 
-@pytest.mark.parametrize("kind", ["local", "resident"])
-@pytest.mark.parametrize("ratio", ["whole", "capped"])
-@pytest.mark.parametrize("case", sorted(PARITY))
+def _parquet_stores(arr: pa.Array) -> bool:
+    try:
+        parquet_bytes(pa.table({"x": arr}))
+    except (pa.ArrowNotImplementedError, pa.ArrowInvalid, pa.ArrowTypeError):
+        return False
+    return True
+
+
+# A type Parquet cannot store has no file to profile, so the file-backed kind never gets that
+# case. The resident kind needs no file and keeps every case.
+_PARITY_PARAMS = [
+    pytest.param(case, ratio, kind, id=f"{case}-{ratio}-{kind}")
+    for kind in ("local", "resident")
+    for ratio in ("whole", "capped")
+    for case in sorted(PARITY)
+    if kind == "resident" or _parquet_stores(PARITY[case])
+]
+
+
+@pytest.mark.parametrize(("case", "ratio", "kind"), _PARITY_PARAMS)
 def test_at3_every_type_profiles_as_base_does(
     case: str, ratio: str, kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
