@@ -69,6 +69,7 @@ from decoy_engine.transforms.dates._days import (
     _local_days,
     _parse_text,
     _typed_days,
+    offset_groups,
 )
 from decoy_engine.transforms.dates._format_rule import PANDAS_ONLY_FORMATS
 
@@ -437,6 +438,10 @@ class DatePartition:
         # Parse the remainder alone: a batch with several UTC offsets parses to an object
         # series, while the rows left after the sentinels may share one offset.
         return _parse_text(self.rest_source(), self.domain.date_format)
+
+    def rest_offset_groups(self) -> list[tuple[np.ndarray[Any, Any], pd.Series]]:
+        """The parsed cells to compute, split by the UTC offset each was written with."""
+        return offset_groups(self.rest_parsed())
 
     def render_sentinels(self) -> list[Any]:
         """The output of each sentinel row, in order."""
