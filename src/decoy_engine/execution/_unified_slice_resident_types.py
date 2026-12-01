@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 import pyarrow as pa
 
 from decoy_engine.execution._operator_registry import OPERATORS
+from decoy_engine.execution.native._route_decline_codes import RouteDeclineCode
 
 if TYPE_CHECKING:
     from decoy_engine.execution.physical._plan import PhysicalTable
@@ -68,9 +69,9 @@ def deterministic_resident_types(strategy: str, params: Any) -> frozenset[pa.Dat
     return _DETERMINISTIC_RESIDENT_TYPES.get(strategy)
 
 
-def _group_key_sibling_admitted(
-    binding: Any, physical_table: PhysicalTable, source: pa.Table
-) -> bool:
+def _group_key_sibling_decline(
+    binding: Any, physical_table: PhysicalTable, source: pa.Table, column: str
+) -> RouteDeclineCode | None:
     """Whether a bound group_key node's `group_by` SIBLING column is admissible:
     resident, an admitted type (v1: `{string, int64, bool}` via
     `group_key_sibling_type_admitted`), matching the binding's input_schema, and
@@ -85,20 +86,22 @@ def _group_key_sibling_admitted(
     would have mutated that column in the frame before group_key reads it, so
     native declines to the oracle (v1 does not model the effective-input
     dependency)."""
+    from decoy_engine.execution.native._chunked_group_key_gate import order_dependence_code
     from decoy_engine.execution.native._operator_config_rejections import (
         group_key_sibling_type_admitted,
     )
 
     group_by = binding.group_key_sibling
+    not_admitted = RouteDeclineCode.SLICE_RESIDENT_TYPE_NOT_ADMITTED
     if not isinstance(group_by, str) or not group_by:
-        return False
+        return not_admitted
     if group_by not in source.schema.names:
         # A non-resident sibling declines cleanly (never a raising KeyError).
-        return False
+        return not_admitted
     sibling_type = source.schema.field(group_by).type
     if not group_key_sibling_type_admitted(sibling_type):
         # float / decimal / dictionary (and any unlisted type) decline.
-        return False
+        return not_admitted
     # Track A Option 2 guard reconciliation: `execution_binding_for_slice_node`
     # now builds `input_schema` from this SAME resident sibling type (not a
     # profile re-read), so comparing the two types here would always be true --
@@ -107,13 +110,11 @@ def _group_key_sibling_admitted(
     # would be a compiler bug, not a resident-type question.
     input_schema = binding.input_schema
     if len(input_schema) != 1 or input_schema.names != [group_by]:
-        return False
+        return not_admitted
     # Order-dependence: the sibling must be an UNMASKED (passthrough) node. Any
     # other node masking it means the oracle would key on the mutated value.
-    for other in physical_table.nodes:
-        if group_by in other.columns and other.strategy != "passthrough":
-            return False
-    return True
+    # The chunked lane reads the same decision, so both name the cause alike.
+    return order_dependence_code(column, group_by, physical_table.nodes)
 
 
 def frame_columns(
