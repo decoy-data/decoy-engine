@@ -95,4 +95,5 @@ NO_INFERENCE: dict[str, str] = {
     "faker-pool-size-one-resolver": "empty baseline",
     "faker-native-allowlist-total": "a provider name with no location part",
     "sentry-limits": "guard keys (GUARD_KEYS), never a move",
+    "root-surface": "a bare root name with no location part",
 }
