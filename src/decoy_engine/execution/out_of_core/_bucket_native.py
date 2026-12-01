@@ -36,13 +36,12 @@ from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._operator_registry import PYTHON_PANDAS, RUST_COMPANION
 from decoy_engine.execution.native._bucket_perturb_ext import (
     native_bucket_perturb,
-    native_range_exceeded,
 )
 from decoy_engine.execution.native._operator_config_rejections import (
     bucket_perturb_config_rejection,
 )
 from decoy_engine.internal.pandas_compat import arrow_to_series
-from decoy_engine.transforms.date_preserve import PreserveSet, preserve_set_from_config
+from decoy_engine.transforms.date_preserve import DateDomain, date_domain_from_config
 
 if TYPE_CHECKING:
     from decoy_engine.execution.out_of_core._categorical_native import BoundIndexKernel
@@ -51,7 +50,6 @@ if TYPE_CHECKING:
 REASON_UNAVAILABLE = reasons.route.INDEX_EXTENSION_UNAVAILABLE
 REASON_NOT_STRING = reasons.route.BUCKET_PERTURB_SOURCE_NOT_STRING
 REASON_CONFIG_DECLINED = reasons.route.BUCKET_PERTURB_CONFIG_DECLINED
-REASON_OUT_OF_NATIVE_RANGE = reasons.runtime.OUT_OF_CORE_BUCKET_PERTURB_DATE_OUT_OF_NATIVE_RANGE
 _NO_BACKEND_RAN = "none"
 _REASON_NO_NATIVE_CALLS = reasons.route.NO_NATIVE_KERNEL_CALLS
 
@@ -184,7 +182,11 @@ def _has_preserve_values(seed: ColumnSeed) -> bool:
 
     An invalid one does not count: it raises at the masking seam, so the column never runs."""
     try:
-        return preserve_set_from_config(provider_config_to_dict(seed.provider_config)) is not None
+        return bool(
+            date_domain_from_config(
+                provider_config_to_dict(seed.provider_config), strategy="bucket_perturb"
+            ).sentinels
+        )
     except ValueError:
         return False
 
@@ -214,43 +216,24 @@ def decide_table(
     return TableBucketPlan(decisions, bound)
 
 
-def _guard_native_range(values: pa.Array, bucket: str, date_format: str, column: str) -> None:
-    """Fail closed when a parseable date lies within one bucket of the native operator's range.
-
-    The out-of-core route streams and cannot re-buffer a column for Python, so it aborts where
-    the sequential route declines; the predicate itself is shared (`native_range_exceeded`)."""
-    if native_range_exceeded(values, bucket, date_format):
-        raise ExecutionError(
-            code=REASON_OUT_OF_NATIVE_RANGE,
-            message=(
-                f"bucket_perturb column {column!r} holds a date within one {bucket} of the range "
-                "the native operator can compute (1677-09-21 to 2262-04-11); the run is aborted "
-                "rather than consuming a possibly wrapped result. Run without the compiled "
-                "companion to mask the full calendar range."
-            ),
-        )
-
-
 def native_bucket_perturb_array(
     values: pa.Array | pa.ChunkedArray,
     *,
     native: NativeBucket,
     mask_key: bytes,
     namespace: str,
-    bucket: str,
-    date_format: str,
-    preserve: PreserveSet | None = None,
+    domain: DateDomain,
 ) -> pa.Array:
     """Perturb one column slice with the compiled operator.
 
-    There is no fallback: a kernel fault or an out-of-range date propagates and aborts the run,
-    so a column never ends up half native and half Python. An empty or entirely null slice is
-    answered here without a kernel call, as the null-typed array the pandas path yields for it;
-    an all-unparseable slice refuses (there is no row-error channel on this route).
+    There is no fallback: a kernel fault propagates and aborts the run, so a column never ends
+    up half native and half Python. An empty or entirely null slice is answered here without a
+    kernel call, as the null-typed array the pandas path yields for it; an all-unparseable slice
+    refuses (there is no row-error channel on this route).
 
-    With `preserve`, the sentinel rows are found first and the range guard sees only the rest, so
-    a sentinel next to the pandas bounds does not abort the run; those rows then bypass the
-    kernel entirely."""
+    The column's `domain` splits the slice first: sentinel rows bypass the kernel entirely, and a
+    date the strategy cannot compute (far, or within a bucket of a pandas bound) refuses the
+    batch with `DateRangeError`, the same refusal the Python path gives."""
     try:
         bound = native.bound
         if bound is None:  # pragma: no cover - the seam routes a Python column elsewhere
@@ -262,30 +245,21 @@ def native_bucket_perturb_array(
         if n == 0 or values.null_count == n:
             return pa.nulls(n)
         array = values.combine_chunks() if isinstance(values, pa.ChunkedArray) else values
-        preserved = (
-            preserve.mask(
-                arrow_to_series(array, on_unrepresentable=source_column_unrepresentable())
-            )
-            if preserve is not None
-            else None
+        partition = domain.partition(
+            arrow_to_series(array, on_unrepresentable=source_column_unrepresentable()),
+            table=native.decision.table,
+            column=column,
+            arrow=array,
         )
-        if preserved is not None and preserved.any():
-            native.decision.preserved_rows += int(preserved.sum())
-            guarded = array.filter(pa.array(~preserved))
-        else:
-            guarded = array
-        _guard_native_range(guarded, bucket, date_format, column)
+        native.decision.preserved_rows += partition.sentinel_count
         derive_calls: list[int] = []
         out, unparseable = native_bucket_perturb(
-            array,
-            bucket=bucket,
-            date_format=date_format,
+            partition=partition,
             mask_key=mask_key,
             namespace=namespace,
             index_kernel=bound.kernel,
             native_threads=bound.native_threads,
             derive_calls=derive_calls,
-            preserved=preserved,
         )
         native.decision.native_calls += sum(derive_calls)
         if unparseable:
@@ -307,7 +281,6 @@ def native_bucket_perturb_array(
 __all__ = [
     "REASON_CONFIG_DECLINED",
     "REASON_NOT_STRING",
-    "REASON_OUT_OF_NATIVE_RANGE",
     "REASON_UNAVAILABLE",
     "BucketColumnDecision",
     "NativeBucket",

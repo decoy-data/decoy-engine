@@ -21,6 +21,7 @@ import pyarrow as pa
 
 from decoy_engine.execution._fk_keys import to_pandas_fk_safe
 from decoy_engine.execution._when_gate import _eval_predicate
+from decoy_engine.execution.native._operator_params import is_positional_faker_seed
 from decoy_engine.expressions._when_parser import WhenRead, parse_when, when_column_refs
 
 
@@ -93,13 +94,17 @@ class WhenMasks:
 
 
 def plan_when_masks(col_seed_by_name: Mapping[str, Any], state: Any, *, table: str) -> WhenMasks:
-    """The run's `when:` columns and the protected-column set the adapter converts with."""
+    """The run's `when:` columns and the protected-column set the adapter converts with.
+
+    The set is also the Faker null-mask planner's, so it is computed when either kind of column
+    is present."""
     from decoy_engine.execution._chunked_carry import adapter_fk_safe_columns
 
     specs = when_specs(col_seed_by_name)
+    needs_set = bool(specs) or any(is_positional_faker_seed(s) for s in col_seed_by_name.values())
     protected = (
         frozenset(adapter_fk_safe_columns(state.plan, state.registry, state.graph, table))
-        if specs
+        if needs_set
         else frozenset()
     )
     return WhenMasks(specs, protected, state.carry, table)

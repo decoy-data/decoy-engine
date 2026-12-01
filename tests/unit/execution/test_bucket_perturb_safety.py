@@ -32,6 +32,7 @@ from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships._graph import RelationshipGraph
 from decoy_engine.relationships._namespace import NamespaceRegistry
 from decoy_engine.transforms.bucket_perturb import FORMAT_ERROR_REASON, apply_bucket_perturb
+from tests._date_domain import bucket_partition
 
 _SEED = b"\xb0\x0c\xfe\x00\x12\x34\x56\x78"
 _MARKER = "SECRETMARKER-4471"
@@ -53,7 +54,9 @@ def _no_marker(text: str) -> None:
 def test_transform_refuses_when_format_resolves_to_none() -> None:
     series = pd.Series(_NEVER_A_DATE)
     with pytest.raises(ExecutionError) as caught:
-        apply_bucket_perturb(series, "month", _SEED, "dates", None)
+        apply_bucket_perturb(
+            partition=bucket_partition(series, date_format=None), job_seed=_SEED, namespace="dates"
+        )
     assert caught.value.code == reasons.runtime.BUCKET_PERTURB_REQUIRES_DATE_FORMAT
     _no_marker(str(caught.value))
     assert "date_format" in caught.value.message
@@ -62,7 +65,10 @@ def test_transform_refuses_when_format_resolves_to_none() -> None:
 def test_null_stays_null() -> None:
     errors: list[int] = []
     out = apply_bucket_perturb(
-        pd.Series(["2024-06-15", None, "2024-08-20"]), "month", _SEED, "d", _FMT, errors
+        partition=bucket_partition(pd.Series(["2024-06-15", None, "2024-08-20"]), date_format=_FMT),
+        job_seed=_SEED,
+        namespace="d",
+        format_errors=errors,
     )
     assert out.iloc[1] is None
     assert errors == []
@@ -70,7 +76,12 @@ def test_null_stays_null() -> None:
 
 def test_unparseable_cell_is_reported_by_the_transform() -> None:
     errors: list[int] = []
-    out = apply_bucket_perturb(pd.Series(_MIXED), "month", _SEED, "d", _FMT, errors)
+    out = apply_bucket_perturb(
+        partition=bucket_partition(pd.Series(_MIXED), date_format=_FMT),
+        job_seed=_SEED,
+        namespace="d",
+        format_errors=errors,
+    )
     assert errors == [2, 4]
     assert out.iloc[1] is None
     assert FORMAT_ERROR_REASON == "value is not a parseable date under bucket_perturb"
@@ -79,7 +90,11 @@ def test_unparseable_cell_is_reported_by_the_transform() -> None:
 
 def test_transform_without_a_row_channel_refuses_instead_of_passing_through() -> None:
     with pytest.raises(ExecutionError) as caught:
-        apply_bucket_perturb(pd.Series(_MIXED), "month", _SEED, "d", _FMT)
+        apply_bucket_perturb(
+            partition=bucket_partition(pd.Series(_MIXED), date_format=_FMT),
+            job_seed=_SEED,
+            namespace="d",
+        )
     assert caught.value.code == reasons.runtime.BUCKET_PERTURB_UNPARSEABLE_NO_ROW_CHANNEL
     _no_marker(str(caught.value))
     assert "2 non-null" in caught.value.message
@@ -160,7 +175,9 @@ _GOLDEN = {
 
 @pytest.mark.parametrize("bucket", ["month", "quarter"])
 def test_explicit_format_output_unchanged(bucket: str) -> None:
-    out = apply_bucket_perturb(pd.Series(_CLEAN), bucket, _SEED, "bp", _FMT)
+    out = apply_bucket_perturb(
+        partition=bucket_partition(pd.Series(_CLEAN), bucket, _FMT), job_seed=_SEED, namespace="bp"
+    )
     assert list(out) == _GOLDEN[bucket]
 
 
@@ -242,33 +259,36 @@ def test_native_unparseable_cell_is_reported_like_the_oracle() -> None:
     kernel = load_compiled_index_kernel()
     array = pa.array(_MIXED, type=pa.string())
     out, positions = native_bucket_perturb(
-        array,
-        bucket="month",
-        date_format=_FMT,
+        partition=bucket_partition(pd.Series(_MIXED), date_format=_FMT, arrow=array),
         mask_key=_SEED,
         namespace="bp",
         index_kernel=kernel,
     )
     oracle_errors: list[int] = []
-    oracle = apply_bucket_perturb(pd.Series(_MIXED), "month", _SEED, "bp", _FMT, oracle_errors)
+    oracle = apply_bucket_perturb(
+        partition=bucket_partition(pd.Series(_MIXED), date_format=_FMT),
+        job_seed=_SEED,
+        namespace="bp",
+        format_errors=oracle_errors,
+    )
     assert list(positions) == oracle_errors == [2, 4]
     assert out.to_pylist() == list(oracle)
 
 
 @_NEEDS_COMPANION
 def test_native_positions_rebase_past_preserved_rows() -> None:
-    import numpy as np
-
     kernel = load_compiled_index_kernel()
-    values = ["2024-06-15", "KEEP", _MARKER, "2024-08-20"]
+    values = ["2024-06-15", "2099-01-01", _MARKER, "2024-08-20"]
     _, positions = native_bucket_perturb(
-        pa.array(values, type=pa.string()),
-        bucket="month",
-        date_format=_FMT,
+        partition=bucket_partition(
+            pd.Series(values),
+            date_format=_FMT,
+            preserve_values=["2099-01-01"],
+            arrow=pa.array(values, type=pa.string()),
+        ),
         mask_key=_SEED,
         namespace="bp",
         index_kernel=kernel,
-        preserved=np.array([False, True, False, False]),
     )
     assert positions == (2,)
 
@@ -277,9 +297,9 @@ def test_native_positions_rebase_past_preserved_rows() -> None:
 def test_native_explicit_format_output_unchanged() -> None:
     kernel = load_compiled_index_kernel()
     out, positions = native_bucket_perturb(
-        pa.array(_CLEAN, type=pa.string()),
-        bucket="quarter",
-        date_format=_FMT,
+        partition=bucket_partition(
+            pd.Series(_CLEAN), "quarter", _FMT, arrow=pa.array(_CLEAN, type=pa.string())
+        ),
         mask_key=_SEED,
         namespace="bp",
         index_kernel=kernel,
