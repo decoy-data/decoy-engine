@@ -70,3 +70,99 @@ sink = "os.open"
 ordinal = 0
 reason = "seeded control: read row whose os.open passes read-only flags spelled through _osflags"
 disposition = "read"
+
+[[entry]]
+module = "pf/seeded_routed.py"
+function = "routed_with"
+sink = "pyarrow.parquet.write_table"
+ordinal = 0
+reason = "seeded routed-write case"
+disposition = "private"
+
+[[entry]]
+module = "pf/seeded_routed.py"
+function = "routed_assign"
+sink = "pyarrow.parquet.write_table"
+ordinal = 0
+reason = "seeded routed-write case"
+disposition = "private"
+
+[[entry]]
+module = "pf/seeded_routed.py"
+function = "routed_copy"
+sink = "duckdb.connection.execute"
+ordinal = 0
+reason = "seeded routed-write case"
+disposition = "private"
+
+[[entry]]
+module = "pf/seeded_routed.py"
+function = "reassigned_handle"
+sink = "pyarrow.parquet.write_table"
+ordinal = 0
+reason = "seeded routed-write case"
+disposition = "private"
+
+[[entry]]
+module = "pf/seeded_routed.py"
+function = "unlink_then_reopen"
+sink = "duckdb.connection.execute"
+ordinal = 0
+reason = "seeded routed-write case"
+disposition = "private"
+
+[[entry]]
+module = "pf/seeded_routed.py"
+function = "aliased_handle"
+sink = "pyarrow.parquet.write_table"
+ordinal = 0
+reason = "seeded routed-write case"
+disposition = "private"
+
+[[entry]]
+module = "pf/seeded_routed.py"
+function = "plain_open_handle"
+sink = "pyarrow.parquet.write_table"
+ordinal = 0
+reason = "seeded routed-write case"
+disposition = "private"
+
+[[entry]]
+module = "pf/seeded_routed.py"
+function = "copy_option_omitted"
+sink = "duckdb.connection.execute"
+ordinal = 0
+reason = "seeded routed-write case"
+disposition = "private"
+
+[[entry]]
+module = "pf/seeded_routed.py"
+function = "copy_option_true"
+sink = "duckdb.connection.execute"
+ordinal = 0
+reason = "seeded routed-write case"
+disposition = "private"
+
+[[entry]]
+module = "pf/seeded_routed.py"
+function = "copy_option_dynamic"
+sink = "duckdb.connection.execute"
+ordinal = 0
+reason = "seeded routed-write case"
+disposition = "private"
+
+[[entry]]
+module = "pf/seeded_routed.py"
+function = "copy_option_conflict"
+sink = "duckdb.connection.execute"
+ordinal = 0
+reason = "seeded routed-write case"
+disposition = "private"
+
+[[entry]]
+module = "pf/seeded_routed.py"
+function = "_write"
+sink = "pyarrow.parquet.write_table"
+ordinal = 0
+reason = "seeded routed-write case: the helper the handle is passed to"
+disposition = "private"

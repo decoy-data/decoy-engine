@@ -253,7 +253,7 @@ WHEN_OUTSIDE_CLOSED_GRAMMAR = _d("when_outside_closed_grammar", "When outside cl
 WHEN_SOURCE_SNAPSHOT_MISSING = _d(
     "when_source_snapshot_missing",
     "A when: read needs a pre-mask snapshot that the route did not build.",
-    since=UNRELEASED,
+    since="1.36.0",
 )
 
 _d = _catalog.runtime("SubsetInternalError")
@@ -456,7 +456,7 @@ SCAN_SOURCE_FAILED = _d("scan_source_failed", "A table could not be scanned.", s
 # A detector or post-scan check met bytes that are not UTF-8; the summary names no cell.
 _d = _catalog.runtime("UnreadableCellError")
 
-CELL_UNREADABLE = _d("cell_unreadable", "A cell could not be read as text.", since=UNRELEASED)
+CELL_UNREADABLE = _d("cell_unreadable", "A cell could not be read as text.", since="1.36.0")
 
 # An explicit `post_scan.integrity: true` is never run unchecked: these refuse what it cannot judge.
 _d = _catalog.runtime("ExecutionError")
@@ -557,7 +557,7 @@ VALIDATOR_SOURCE_PAIRING_MISMATCH = _d(
 VALIDATOR_TABLE_NOT_OBSERVED = _d(
     "validator_table_not_observed",
     "A table was marked complete or left to an owner, but no validator ever saw its rows.",
-    since=UNRELEASED,
+    since="1.36.0",
 )
 VALIDATOR_COLUMN_MISSING = _d(
     "validator_column_missing",
@@ -567,12 +567,12 @@ VALIDATOR_COLUMN_MISSING = _d(
 VALIDATOR_CONFIG_NOT_OWNED = _d(
     "validator_config_not_owned",
     "The validation session bound to a run does not hold the validators the run is configured with.",
-    since=UNRELEASED,
+    since="1.36.0",
 )
 VALIDATOR_SESSION_UNAVAILABLE = _d(
     "validator_session_unavailable",
     "A table was left to an owner, but no open validation session exists to judge it.",
-    since=UNRELEASED,
+    since="1.36.0",
 )
 VALIDATOR_SPAN_REPEATED = _d(
     "validator_span_repeated",
@@ -588,7 +588,7 @@ SOURCE_DATE_UNREPRESENTABLE = _d(
     "nanosecond range, or in an unknown time zone.",
     phases=_SOURCE_READ,
     retry=RetryClass.NEVER,
-    since=UNRELEASED,
+    since="1.36.0",
 )
 _d = _catalog.runtime("SourceDateTypeUnsupportedError")
 SOURCE_DATE_TYPE_UNSUPPORTED = _d(
@@ -596,5 +596,5 @@ SOURCE_DATE_TYPE_UNSUPPORTED = _d(
     "The source column holds dates in a type, encoding or pandas metadata the engine does not read.",
     phases=_SOURCE_READ,
     retry=RetryClass.NEVER,
-    since=UNRELEASED,
+    since="1.36.0",
 )

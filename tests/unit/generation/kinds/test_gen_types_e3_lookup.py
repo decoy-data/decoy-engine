@@ -191,12 +191,10 @@ def test_more_entries_than_the_cap_are_refused(
     assert _code(one(_col(file=path))) == str(reasons.plan.LOOKUP_TOO_MANY_ENTRIES)
 
 
-def test_a_lookup_column_is_not_streamed(tmp_path: Path) -> None:
+def test_a_lookup_column_is_streamed(tmp_path: Path) -> None:
     path = _csv(tmp_path, "v\na\n")
     config = one(_col(file=path))
-    declines = classify_plan(config).declines
-    assert [(d.column, d.kind) for d in declines] == [("x", "lookup")]
-    assert declines[0].reason == "family_declined:lookup"
+    assert classify_plan(config).declines == ()
 
 
 def test_two_tables_may_share_one_file(tmp_path: Path) -> None:

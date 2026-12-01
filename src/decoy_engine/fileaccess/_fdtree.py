@@ -37,6 +37,41 @@ DESCRIPTOR_NAME = "_decoy_publication.json"  # the publication descriptor, a mem
 RESERVED_MEMBER_NAMES = frozenset({DESCRIPTOR_NAME, STAGE_MARKER})
 STAGE_MAGIC = b"decoy-publication-stage-v1:"
 STAGE_HEX = "[0-9a-f]{12}"  # the token_hex(6) a stage name carries
+STAGE_PENDING_PREFIX = "._decoy_publication_pending_"
+STAGE_RECLAIM_PREFIX = "._decoy_publication_reclaim_"
+# The one registry of output stage prefixes: a closed label picks a prefix. `_output` re-exports it.
+STAGE_PREFIX: dict[str, str] = {
+    "table_sink": "_decoy_stage_",
+    "quarantine": "_decoy_quarantine_stage_",
+    "quarantine_direct": "_decoy_quarantine_stage_",
+    "isolated": "_decoy_isolated_stage_",
+    "hold": "_decoy_hold_",
+    "subset": "_decoy_subset_stage_",
+    "vault": "_decoy_vault_stage_",
+    "pack": "_decoy_pack_stage_",
+    "publication": STAGE_PENDING_PREFIX,
+    "delivery_slots": "._decoy_delivery_slots_",
+    "pointer": "._decoy_pointer_stage_",
+}
+# Scratch arena names and proof. The one place that spells them; `_scratch.py` imports them.
+ARENA_PREFIX = "decoy-arena-v1-"
+ARENA_RECLAIM_PREFIX = "._decoy_arena_reclaim_"
+ARENA_PENDING_PREFIX = "decoy-arena-pending-"
+ARENA_MARKER = ".decoy-arena"
+ARENA_MAGIC = b"decoy-arena-v1:"
+ARENA_HEX = "[0-9a-f]{16}"  # the token_hex(8) an arena name carries
+# A directory with one of these names is an engine directory the walker may not empty on its own.
+# Every stage prefix the engine creates is reserved, so a new label is retained by default.
+_RESERVED_PREFIXES = (
+    ARENA_PREFIX,
+    ARENA_RECLAIM_PREFIX,
+    ARENA_PENDING_PREFIX,
+    STAGE_RECLAIM_PREFIX,
+    *sorted(set(STAGE_PREFIX.values())),
+)
+_ARENA_NAME = re.compile(
+    f"(?:{re.escape(ARENA_PREFIX)}|{re.escape(ARENA_RECLAIM_PREFIX)})({ARENA_HEX})"
+)
 # Longer than any magic plus token plus newline: a read of this size that fills it is not a marker.
 _MARKER_MAX = 128
 
@@ -340,43 +375,95 @@ def _listing(fd: int, proof: str | None) -> list[tuple[str, bool]]:
     return found
 
 
-def _rmtree_fd(dir_fd: int, parent_fd: int, proof: str | None) -> None:
+def _stored_name(parent_fd: int, fd: int) -> str:
+    """The name under `parent_fd` that is stored for the directory held as `fd`.
+
+    A caller's spelling does not count: a case-insensitive or normalizing volume opens the same
+    directory under many spellings, and only the stored one is tested against the reserved names.
+    The entry is found by `(st_dev, st_ino)`, not followed. No entry, or more than one, is `EBUSY`."""
+    held = os.fstat(fd)
+    with os.scandir(parent_fd) as listing:
+        found = [
+            e.name
+            for e in listing
+            if (st := e.stat(follow_symlinks=False)).st_ino == held.st_ino
+            and st.st_dev == held.st_dev
+        ]
+    if len(found) != 1:
+        raise OSError(errno.EBUSY, os.strerror(errno.EBUSY))
+    return found[0]
+
+
+def _admit(parent_fd: int, name: str, fd: int, entries: list[tuple[str, bool]]) -> None:
+    """Let the walk empty directory `name` only when it is plain or a dead arena; else `EBUSY`.
+
+    Plain means no reserved prefix and no arena marker in its listing. A reserved directory is
+    admitted only when `_judge_arena` finds it `dead` or `empty`; that judge's lock stays held
+    until `fd` closes. A free lock alone never admits a directory: only an arena has the
+    property that a free lock means its owner is gone."""
+    # Casefolded too: belt and braces next to the stored-name rule, and a case-folded directory
+    # that really is another directory (a case-sensitive volume) stays reserved.
+    reserved = name.casefold().startswith(_RESERVED_PREFIXES) or any(
+        n == ARENA_MARKER for n, _ in entries
+    )
+    if reserved and _judge_arena(parent_fd, name, fd) not in ("dead", "empty"):
+        raise OSError(errno.EBUSY, os.strerror(errno.EBUSY))
+
+
+def _rmtree_fd(dir_fd: int, parent_fd: int, proof: str | None, *, name: str | None = None) -> None:
     """Remove everything beneath `dir_fd` without following any link or crossing a mount.
 
     One iterative walk holds an explicit stack of descriptors, at most `_MAX_TREE_DEPTH`, so no
     tree depth reaches the interpreter's recursion limit. Every directory, `dir_fd` itself
     included, is tested by `_mount_guard` after it is opened and before anything under it is
     listed, so no entry beneath a mount is removed. `parent_fd` is the held parent of `dir_fd`,
-    whose device the root is compared with. `proof` names the marker at the root that proves who
-    made the tree (a stage or an arena marker; None for a plain subtree); it goes last, so a removal stopped part way
-    leaves the proof a later reclaim needs. A limit, a mount or mounts that cannot be
-    discovered raise `OSError` (`EMFILE`, `EBUSY`) for the caller to report as retained. A
-    no-op on win32."""
+    whose device the root is compared with.
+
+    Exactly one of `proof` and `name` is given (`EINVAL` otherwise). `proof` names the marker at
+    the root of the caller's own tree (a stage or an arena marker): the caller made it or proved it
+    dead, so the root is not judged, and the marker goes last, so a removal stopped part way leaves
+    the proof a later reclaim needs. `name` is the root's name under `parent_fd`, for a caller
+    with no proof: the root is judged like any directory below it. Every directory but an own
+    root is admitted by `_admit` before one entry of it is removed, and is listed with the arena
+    marker last. A limit, a mount, mounts that cannot be discovered or a directory that is not
+    admitted raise `OSError` (`EMFILE`, `EBUSY`) for the caller to report as retained. A no-op on
+    win32."""
+    if (proof is None) == (name is None):
+        raise OSError(errno.EINVAL, os.strerror(errno.EINVAL))
     if not _osflags.WINDOWS:
         mounts = _mount_roots(dir_fd)
         root_dev = _mount_guard(dir_fd, os.fstat(parent_fd).st_dev, mounts).st_dev
         # One frame per held directory: its descriptor, the name to remove from the parent, its
         # device and its still-unremoved entries (None until listed).
-        frames: list[list[Any]] = [[dir_fd, "", root_dev, None]]
+        frames: list[list[Any]] = [
+            [dir_fd, "" if name is None else _stored_name(parent_fd, dir_fd), root_dev, None]
+        ]
         try:
             while frames:
                 top = frames[-1]
                 if top[3] is None:
-                    top[3] = _listing(top[0], proof if len(frames) == 1 else None)
+                    own = len(frames) == 1 and proof is not None
+                    listed = _listing(top[0], proof if own else ARENA_MARKER)
+                    top[3] = listed
+                    if not own:
+                        above = frames[-2][0] if len(frames) > 1 else parent_fd
+                        _admit(above, top[1], top[0], listed)
                 if not top[3]:
                     frames.pop()
                     if frames:  # a descended directory: its contents are gone, so remove it
-                        _close(top[0])
-                        os.rmdir(top[1], dir_fd=frames[-1][0])
+                        try:
+                            os.rmdir(top[1], dir_fd=frames[-1][0])
+                        finally:
+                            _close(top[0])  # after the rmdir: a judged arena's lock outlives it
                     continue
-                name, is_dir = top[3].pop()
+                entry, is_dir = top[3].pop()
                 if not is_dir:
-                    os.unlink(name, dir_fd=top[0])
+                    os.unlink(entry, dir_fd=top[0])
                     continue
                 if len(frames) >= _MAX_TREE_DEPTH:
                     raise OSError(errno.EMFILE, os.strerror(errno.EMFILE))
                 child = os.open(
-                    name,
+                    entry,
                     _osflags.RDONLY | _osflags.DIRECTORY | _osflags.NOFOLLOW | _osflags.CLOEXEC,
                     dir_fd=top[0],
                 )
@@ -385,7 +472,7 @@ def _rmtree_fd(dir_fd: int, parent_fd: int, proof: str | None) -> None:
                 except BaseException:
                     _close(child)
                     raise
-                frames.append([child, name, child_dev, None])
+                frames.append([child, entry, child_dev, None])
         finally:
             for held in frames[1:]:  # the root descriptor is the caller's
                 _close(held[0])
@@ -426,3 +513,32 @@ def _is_empty(fd: int) -> bool:
     """Whether the directory `fd` has no entry; the empty-only fallback's read-only test."""
     with os.scandir(fd) as entries:
         return next(entries, None) is None
+
+
+def _judge_arena(parent_fd: int, name: str, fd: int) -> str:
+    """The one verdict on whether the arena `name` under `parent_fd`, held as `fd`, is dead.
+
+    `dead` (a valid marker for the name's token and a free lock, both checked again after the
+    lock), `empty` (no valid marker, nothing inside, lock free), `live`, `lock_unavailable`,
+    `unproven` (not an exact arena name, or the name stopped pointing at `fd`) or `kept` (no valid
+    marker and something inside). On `dead` and `empty` the exclusive lock stays on `fd`. Raises
+    nothing. A free lock is proof for an arena only: it takes its shared lock before its final name
+    exists, so a final-named arena with a free lock has no owner."""
+    found = _ARENA_NAME.fullmatch(name)
+    if found is None or not _same_entry(parent_fd, name, fd):
+        return "unproven"
+    token = found.group(1)
+    proved = _prove_marker(fd, ARENA_MARKER, ARENA_MAGIC, ARENA_HEX) == token
+    if fcntl is None:
+        return "lock_unavailable"
+    if (refused := _try_exclusive(fd)) is not None:
+        return refused
+    again = _prove_marker(fd, ARENA_MARKER, ARENA_MAGIC, ARENA_HEX) == token
+    if not _same_entry(parent_fd, name, fd) or again != proved:
+        return "unproven"
+    if proved:
+        return "dead"
+    try:
+        return "empty" if _is_empty(fd) else "kept"
+    except OSError:
+        return "unproven"
