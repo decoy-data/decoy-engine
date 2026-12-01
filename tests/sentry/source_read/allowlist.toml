@@ -4,7 +4,7 @@
 
 [[allow]]
 file = "internal/pandas_compat.py"
-scope = "_try_to_pandas"
+scope = "arrow_to_frame"
 kind = "to_pandas"
 count = 1
 reason = "the choke point: the one table conversion, with the coded callback"
@@ -13,12 +13,12 @@ reason = "the choke point: the one table conversion, with the coded callback"
 file = "internal/pandas_compat.py"
 scope = "arrow_to_series"
 kind = "to_pandas"
-count = 3
-reason = "the choke point: the one column conversion, its widened retry, and the retry that tells a memory failure apart"
+count = 2
+reason = "the choke point: the one column conversion and its retry that tells a memory failure apart"
 
 [[allow]]
 file = "internal/pandas_compat.py"
-scope = "_failing_columns"
+scope = "_first_failing_column"
 kind = "to_pandas"
 count = 1
 reason = "the choke point: finds the failing column, and drops the library text it raised"

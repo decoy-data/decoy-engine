@@ -8,6 +8,7 @@ Execution routes keep `widen=False` and fail coded.
 
 from __future__ import annotations
 
+import importlib
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +27,7 @@ from decoy_engine.profile._readers import ParquetFileSource
 from decoy_engine.profile._readers_resident import ResidentTableSource
 from decoy_engine.profiling import profile_columns, sentinels
 from decoy_engine.profiling._profile_document import profile_document
+from decoy_engine.quality._freetext_advisory import is_string_dtype_label
 from decoy_engine.verification.postmask import run_post_mask_tables
 from decoy_engine.verification.postmask._blocked import PostScanBlockedError
 from decoy_engine.verification.postmask._column_facts import column_facts
@@ -115,6 +117,29 @@ def test_a_parsed_timestamp_past_year_9999_is_never_converted(
     monkeypatch.setattr(pd, "to_datetime", lambda *a, **k: _Far())
     assert sentinels._to_date("no iso date here") is None
     assert _Far.converted == 0
+
+
+def test_a_widened_date_is_not_free_text_and_reaches_the_scan_models(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The advisory reads a non-string dtype label; the scan's model pass gets `datetime64[ms]`."""
+    scan_module = importlib.import_module("decoy_engine.profiling.scan_set")
+    seen: list[str] = []
+
+    class _Models:
+        def run(self, frame: pd.DataFrame, name: str, position: int) -> dict[str, Any]:
+            seen.append(str(frame["d"].dtype))
+            return {}
+
+    monkeypatch.setattr(scan_module, "load_pre_scan", lambda *a, **k: (_Models(), []))
+    monkeypatch.setattr(scan_module, "log_pre_scan", lambda *a, **k: None)
+    path = tmp_path / "t.parquet"
+    pq.write_table(_TABLE, path)
+    source = {"t": {"type": "file", "format": "parquet", "path": str(path)}}
+    result = scan_module.scan_sources(source, strategy="full", pre_scan=object())
+    assert seen == ["datetime64[ms]"]
+    column = next(c for c in result.tables[0].profile.fields if c.name == "d")
+    assert not is_string_dtype_label(column.dtype_raw) and column.avg_length is None
 
 
 def test_a_widened_time_infers_mixed() -> None:

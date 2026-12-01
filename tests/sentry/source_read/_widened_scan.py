@@ -27,11 +27,9 @@ SCOPE = (
 )
 CHOKE_FUNCTIONS = frozenset(
     {
-        "_frame",
         "_widened",
         "_widen_array",
-        "_try_to_pandas",
-        "_failing_columns",
+        "_first_failing_column",
         "_projected_meta",
         "arrow_to_frame",
         "arrow_to_series",

@@ -78,9 +78,6 @@ class FieldStats:
     distinct_count: int
     unique_rate: float
     is_likely_unique: bool
-    # The Arrow type the source column had before it was widened to read (`date32[day]` for a date
-    # past year 9999), else None. Value-free: a type name.
-    source_arrow_type: str | None = None
 
     # Numeric
     min_value: str | None = None
@@ -171,6 +168,10 @@ class FieldStats:
     # An input to the starter in this process: `ColumnProfile.to_dict` drops it, so no stored
     # document carries it and a rebuilt field reads `unknown`.
     shape: ColumnShape = ColumnShape.UNKNOWN
+
+    # The Arrow type the source column had before it was widened to read (`date32[day]` for a date
+    # past year 9999), else None. Value-free: a type name. `to_dict` omits it when None.
+    source_arrow_type: str | None = None
 
 
 @dataclass
