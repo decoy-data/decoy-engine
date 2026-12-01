@@ -225,8 +225,13 @@ def _chunked_decline(chunked: Mapping[str, Any]) -> RouteDecline | None:
 
 
 def _declines(metrics: Mapping[str, Any], units: list[_Unit]) -> tuple[RouteDecline, ...]:
-    found = [_slice_decline(metrics), *(_chunked_decline(u.chunked) for u in units)]
-    return tuple(d for d in found if d is not None)
+    chunked = [d for d in (_chunked_decline(u.chunked) for u in units) if d is not None]
+    # A table the chunked lane routed reports its own record, so the slice's table-wide
+    # "not a single mask table" on a split job does not shadow it or double count it.
+    sliced = _slice_decline(metrics)
+    if sliced is not None and sliced.table not in {d.table for d in chunked}:
+        return (sliced, *chunked)
+    return tuple(chunked)
 
 
 def _split_ran_pandas(metrics: Mapping[str, Any]) -> bool:
