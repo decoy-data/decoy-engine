@@ -156,7 +156,7 @@ ISOLATED_READBACK_CAPACITY_EXCEEDED = _d(
     "isolated_readback_capacity_exceeded",
     "The finished output tables would hold more memory than this machine can give the caller.",
     retry=RetryClass.ENVIRONMENT_REPAIR,
-    since=UNRELEASED,
+    since="1.36.0",
 )
 # A bare MemoryError: the exception text can carry sizes and names, so the message is fixed.
 PROCESS_OUT_OF_MEMORY = _d(

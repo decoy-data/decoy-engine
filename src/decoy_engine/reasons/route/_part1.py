@@ -117,7 +117,7 @@ EMPTY_INPUT = _d("empty_input", "Empty input.")
 FAKER_COMPUTED_OUTPUT_TYPE_UNSUPPORTED = _d(
     "faker_computed_output_type_unsupported",
     "Faker computed output type unsupported.",
-    since=UNRELEASED,
+    since="1.36.0",
 )
 FAKER_METADATA_NOT_ALLOWLISTED = _d(
     "faker_metadata_not_allowlisted", "Faker metadata not allowlisted."
@@ -145,9 +145,7 @@ NO_NATIVE_KERNEL_OR_POOL = _d("no_native_kernel_or_pool", "No native kernel or p
 NON_SCALAR_NODE = _d("non_scalar_node", "Non scalar node.")
 OTHER = _d("other", "Other.")
 RAW_HEX_EXT_UNAVAILABLE = _d("raw_hex_ext_unavailable", "Raw hex extension unavailable.")
-SOURCE_TYPE_NOT_NUMERIC = _d(
-    "source_type_not_numeric", "Source type not numeric.", since=UNRELEASED
-)
+SOURCE_TYPE_NOT_NUMERIC = _d("source_type_not_numeric", "Source type not numeric.", since="1.36.0")
 SOURCE_TYPE_NOT_STRING = _d("source_type_not_string", "Source type not string.")
 STRATEGY_VETOED_CHUNKED = _d("strategy_vetoed_chunked", "Strategy vetoed chunked.")
 UNCONFIGURED_SET_MISMATCH = _d("unconfigured_set_mismatch", "Unconfigured set mismatch.")

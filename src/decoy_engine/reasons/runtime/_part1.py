@@ -316,7 +316,7 @@ OUT_OF_CORE_FAKER_POOL_SIZE_INVALID = _d(
 OUT_OF_CORE_FAKER_COMPUTED_OUTPUT_TYPE_UNSUPPORTED = _d(
     "out_of_core_faker_computed_output_type_unsupported",
     "Out of core Faker computed output type unsupported.",
-    since=UNRELEASED,
+    since="1.36.0",
 )
 OUT_OF_CORE_FAKER_POOL_UNSUPPORTED = _d(
     "out_of_core_faker_pool_unsupported", "Out of core Faker pool unsupported."
@@ -418,23 +418,23 @@ OUT_OF_CORE_REORDER_HEAD_FIT_INVALID = _d(
 POSTMASK_COLUMN_NOT_INSPECTABLE = _d(
     "postmask_column_not_inspectable",
     "A column holds a value pandas cannot represent, so the post-mask check could not inspect it.",
-    since=UNRELEASED,
+    since="1.36.0",
 )
 POSTMASK_SOURCE_LENGTH_MISMATCH = _d(
     "postmask_source_length_mismatch",
     "The source and output row streams differ in length, so the post-mask check could not "
     "compare them row by row.",
-    since=UNRELEASED,
+    since="1.36.0",
 )
 POST_SCAN_COLUMN_NOT_INSPECTABLE = _d(
     "post_scan_column_not_inspectable",
     "A column holds a value pandas cannot represent, so the post-scan check could not inspect it.",
-    since=UNRELEASED,
+    since="1.36.0",
 )
 SOURCE_COLUMN_UNREPRESENTABLE = _d(
     "source_column_unrepresentable",
     "A source column holds a value pandas cannot represent.",
-    since=UNRELEASED,
+    since="1.36.0",
 )
 
 _d = _catalog.runtime("DateRangeError")
