@@ -543,3 +543,9 @@ runner = "never: no CI lane provides a live Vault server; a dev node with one ru
 skips_on = ["any"]
 kind = "extra"
 tests = ["tests/secret_providers/test_vault_live.py"]
+
+[[skip]]
+reason = "a case-sensitive volume: the upper-case name is another directory"
+runner = "never: needs a case-insensitive volume; no CI lane has one, the macOS node's local full suite runs it"
+skips_on = ["linux"]
+kind = "host"
