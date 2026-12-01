@@ -39,8 +39,10 @@ from decoy_engine.fileaccess._fdtree import (
     ARENA_RECLAIM_PREFIX,
     _close,
     _exact_stat,
+    _judge_arena,
     _prove_marker,
     _rmtree_fd,
+    _same_entry,
     _write_marker,
     path_key,
 )
@@ -101,6 +103,25 @@ def _rmdir(name: str, dir_fd: int) -> None:
     _call(os.rmdir, name, dir_fd=dir_fd)
 
 
+def _rmdir_empty_held(scope_fd: int, name: str, fd: int) -> str:
+    """The empty-only fallback: judge the arena `name` under `scope_fd`, held as `fd`, and `rmdir`
+    it when `_judge_arena` finds it `empty`.
+
+    Returns `removed` after the `rmdir`, `failed` when the `rmdir` raises, or the judge's verdict
+    when it keeps the directory (`dead` is for the caller's apply arm, never removed here). Nothing
+    inside is opened or listed beyond the judge's own emptiness test, so a directory with contents
+    is never traversed. The judge's exclusive lock stays on `fd` until the caller closes it."""
+    verdict = _judge_arena(scope_fd, name, fd)
+    if verdict != "empty":
+        return verdict
+    # No win32 guard: without `fcntl` the judge returns `lock_unavailable`, never `empty`.
+    try:
+        _rmdir(name, scope_fd)
+    except OSError:
+        return "failed"
+    return "removed"
+
+
 def _remove_tree_at(name: str, dir_fd: int) -> None:
     """Clear a real directory by descriptor and `rmdir` it; unlink a link or file as a leaf.
 
@@ -156,12 +177,7 @@ class _Root(
 
 def _require_same_dir(fd: int, base_fd: int, name: str) -> None:
     """`EBUSY` unless `name` under `base_fd`, not followed, is the directory held as `fd`."""
-    held = os.fstat(fd)
-    try:
-        now = os.stat(name, dir_fd=base_fd, follow_symlinks=False)
-    except OSError:
-        now = None
-    if now is None or (now.st_dev, now.st_ino) != (held.st_dev, held.st_ino):
+    if not _same_entry(base_fd, name, fd, exact=False):
         raise OSError(errno.EBUSY, os.strerror(errno.EBUSY))
 
 

@@ -86,10 +86,10 @@ arena.reclaim()
 """
 _PROBE = """
 import os, sys
-from decoy_engine.fileaccess import _fdtree
+from decoy_engine.fileaccess import _scratch
 base = os.open(sys.argv[1], os.O_RDONLY | os.O_DIRECTORY)
 fd = os.open(sys.argv[2], os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=base)
-print(_fdtree._rmdir_empty_held(base, sys.argv[2], fd))
+print(_scratch._rmdir_empty_held(base, sys.argv[2], fd))
 """
 
 
@@ -114,7 +114,7 @@ def _held(root: Path, name: str) -> tuple[int, int]:
 def _fallback(root: Path, name: str) -> str:
     scope, fd = _held(root, name)
     try:
-        return _fdtree._rmdir_empty_held(scope, name, fd)
+        return _scratch._rmdir_empty_held(scope, name, fd)
     finally:
         os.close(fd)
         os.close(scope)

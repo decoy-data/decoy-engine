@@ -365,27 +365,32 @@ def _mount_guard(fd: int, parent_dev: int, mounts: frozenset[tuple[int, int]]) -
     return found
 
 
-def _listing(fd: int, proof: str | None) -> list[tuple[str, bool]]:
+def _marker_inode(fd: int, proof: str) -> int:
+    """The inode of the marker `proof` under `fd`, not followed."""
+    leaf = _open_leaf(proof, fd)
+    try:
+        return os.fstat(leaf).st_ino
+    finally:
+        os.close(leaf)
+
+
+def _listing(fd: int, proof: str | None, skip_inode: int | None = None) -> list[tuple[str, bool]]:
     """`(name, is a real directory)` of each entry, in the order the walk pops them (from the
-    end). The entry named `proof` is put first, so it is removed after everything else."""
+    end). The entry named `proof` is put first, so it is removed after everything else.
+
+    A non-directory entry whose inode is `skip_inode` is left out: it is the marker the caller
+    keeps, matched by identity, not spelling. A case-insensitive volume lists the marker as
+    `.DECOY-ARENA` while the proof looked up the lowercase name; a name compare would then
+    unlink the marker mid-walk."""
     with os.scandir(fd) as listing:
-        found = [(e.name, e.is_dir(follow_symlinks=False)) for e in listing]
+        found = [
+            (e.name, e.is_dir(follow_symlinks=False))
+            for e in listing
+            if skip_inode is None or e.is_dir(follow_symlinks=False) or e.inode() != skip_inode
+        ]
     if proof is not None:
         found.sort(key=lambda entry: entry[0] != proof)
     return found
-
-
-def _without_marker(fd: int, proof: str, listed: list[tuple[str, bool]]) -> list[tuple[str, bool]]:
-    """`listed` minus the entry that is the marker `proof` opened, matched by inode, not spelling.
-
-    A case-insensitive volume lists the marker as `.DECOY-ARENA` while the proof looked up the
-    lowercase name; a name compare would then unlink the marker mid-walk."""
-    marker = os.stat(proof, dir_fd=fd, follow_symlinks=False).st_ino
-    with os.scandir(fd) as scan:
-        spelled = {
-            e.name for e in scan if not e.is_dir(follow_symlinks=False) and e.inode() == marker
-        }
-    return [entry for entry in listed if entry[0] not in spelled]
 
 
 def _stored_name(parent_fd: int, fd: int) -> str:
@@ -465,9 +470,8 @@ def _rmtree_fd(
                 top = frames[-1]
                 if top[3] is None:
                     own = len(frames) == 1 and proof is not None
-                    listed = _listing(top[0], proof if own else ARENA_MARKER)
-                    if own and keep_proof:
-                        listed = _without_marker(top[0], proof, listed)
+                    skip = _marker_inode(top[0], proof) if own and keep_proof and proof else None
+                    listed = _listing(top[0], proof if own else ARENA_MARKER, skip)
                     top[3] = listed
                     if not own:
                         above = frames[-2][0] if len(frames) > 1 else parent_fd
@@ -514,10 +518,11 @@ def _try_exclusive(fd: int) -> str | None:
     return None
 
 
-def _same_entry(dir_fd: int, name: str, fd: int) -> bool:
+def _same_entry(dir_fd: int, name: str, fd: int, *, exact: bool = True) -> bool:
     """`name` under `dir_fd`, not followed, is still the held directory `fd`: same inode, and an
     owned directory with mode exactly 0700 (the post-lock recheck of a name, systemd's
-    `xopenat_lock_full_label` pattern)."""
+    `xopenat_lock_full_label` pattern). With `exact=False` only the identity is compared, for a
+    caller that holds the directory and asks no more than "is this name still that directory"."""
     if not _osflags.WINDOWS:
         try:
             found = os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
@@ -525,10 +530,9 @@ def _same_entry(dir_fd: int, name: str, fd: int) -> bool:
         except OSError:
             return False
         same = (found.st_dev, found.st_ino) == (held.st_dev, held.st_ino)
-        return (
-            same
-            and _exact_stat(found, stat.S_IFDIR, 0o700)
-            and _exact_stat(held, stat.S_IFDIR, 0o700)
+        return same and (
+            not exact
+            or (_exact_stat(found, stat.S_IFDIR, 0o700) and _exact_stat(held, stat.S_IFDIR, 0o700))
         )
     return False
 
@@ -566,22 +570,3 @@ def _judge_arena(parent_fd: int, name: str, fd: int) -> str:
         return "empty" if _is_empty(fd) else "kept"
     except OSError:
         return "unproven"
-
-
-def _rmdir_empty_held(scope_fd: int, name: str, fd: int) -> str:
-    """The empty-only fallback: judge the arena `name` under `scope_fd`, held as `fd`, and `rmdir`
-    it when `_judge_arena` finds it `empty`.
-
-    Returns `removed` after the `rmdir`, `failed` when the `rmdir` raises, or the judge's verdict
-    when it keeps the directory (`dead` is for the caller's apply arm, never removed here). Nothing
-    inside is opened or listed beyond the judge's own emptiness test, so a directory with contents
-    is never traversed. The judge's exclusive lock stays on `fd` until the caller closes it."""
-    verdict = _judge_arena(scope_fd, name, fd)
-    if verdict != "empty":
-        return verdict
-    # No win32 guard: without `fcntl` the judge returns `lock_unavailable`, never `empty`.
-    try:
-        os.rmdir(name, dir_fd=scope_fd)
-    except OSError:
-        return "failed"
-    return "removed"
