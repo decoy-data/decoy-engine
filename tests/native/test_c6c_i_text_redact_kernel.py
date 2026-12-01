@@ -283,7 +283,10 @@ def test_a_falsy_ner_value_is_not_an_ner_config(cfg: dict[str, Any]) -> None:
 @pytest.mark.parametrize("name", sorted(EXCLUDED_CONFIGS))
 def test_the_predicate_names_each_excluded_config(name: str) -> None:
     cfg, code = EXCLUDED_CONFIGS[name]
-    assert text_redact_config_rejection("col", cfg) == f"{code}:col"
+    rejection = text_redact_config_rejection("col", cfg)
+    assert rejection is not None
+    assert rejection.reason == f"{code}:col"
+    assert rejection.code.value == code
 
 
 @pytest.mark.parametrize("name", sorted(ADMITTED_CONFIGS))

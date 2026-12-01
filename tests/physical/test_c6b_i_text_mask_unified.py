@@ -381,7 +381,10 @@ def test_a_non_string_source_declines_the_lane(tmp_path: Path, typ: pa.DataType)
 @pytest.mark.parametrize("name", sorted(EXCLUDED_CONFIGS))
 def test_ner_config_declines_native(name: str) -> None:
     cfg, code = EXCLUDED_CONFIGS[name]
-    assert text_mask_config_rejection("s", cfg) == f"{code}:s"
+    rejection = text_mask_config_rejection("s", cfg)
+    assert rejection is not None
+    assert rejection.reason == f"{code}:s"
+    assert rejection.code.value == code
 
 
 def test_date_shift_bounds_mirror_the_handlers_present_keys() -> None:
