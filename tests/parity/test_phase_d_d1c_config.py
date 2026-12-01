@@ -21,33 +21,39 @@ from decoy_engine.plan._checks_date_shift import check_date_preserve_values
 from decoy_engine.plan._compile import run_config_only_checks
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.transforms.date_preserve import (
-    PreserveSet,
+    DateDomain,
+    date_domain_from_config,
     preserve_config_problem,
-    preserve_set_from_config,
 )
 
 _FK = "date_preserve_values_unsupported_fk_shape"
 
 
-def _pset(dates: list[str], fmt: str = "%Y-%m-%d") -> PreserveSet:
-    got = preserve_set_from_config({"preserve_values": dates, "date_format": fmt})
-    assert got is not None
-    return got
+def _pset(dates: list[str], fmt: str = "%Y-%m-%d") -> DateDomain:
+    return date_domain_from_config(
+        {"preserve_values": dates, "date_format": fmt}, strategy="bucket_perturb"
+    )
+
+
+def _mask(domain: DateDomain, series: pd.Series) -> Any:
+    """Which rows are declared sentinels. `DateDomain.mask` was removed; the partition owns this."""
+    return domain.partition(series).sentinels
 
 
 # ---- matching -------------------------------------------------------------------------------
 
 
 def test_text_match_is_pandas_authoritative_in_range_and_strptime_out_of_range() -> None:
-    mask = _pset(["2099-01-01", "9999-12-31"]).mask(
-        pd.Series(["2099-01-01", "2099-01-02", "9999-12-31", "junk", None, ""], dtype=object)
+    mask = _mask(
+        _pset(["2099-01-01", "9999-12-31"]),
+        pd.Series(["2099-01-01", "2099-01-02", "9999-12-31", "junk", None, ""], dtype=object),
     )
     assert mask.tolist() == [True, False, True, False, False, False]
 
 
 def test_time_of_day_is_dropped_and_other_formats_match_by_date() -> None:
     p = _pset(["2099-01-01"], "%d/%m/%Y %H:%M")
-    assert p.mask(pd.Series(["01/01/2099 23:59", "02/01/2099 00:00"], dtype=object)).tolist() == [
+    assert _mask(p, pd.Series(["01/01/2099 23:59", "02/01/2099 00:00"], dtype=object)).tolist() == [
         True,
         False,
     ]
@@ -60,27 +66,27 @@ def test_week_based_format_counterexample_follows_pandas_where_it_parses() -> No
     p = _pset(["2020-01-01"], "%Y-%W-%w")
     text = pd.Series(["2020-00-1"], dtype=object)
     expected = pd.to_datetime(text, format="%Y-%W-%w", errors="coerce").iloc[0].date()
-    assert p.mask(text).tolist() == [expected == dt.date(2020, 1, 1)]
+    assert _mask(p, text).tolist() == [expected == dt.date(2020, 1, 1)]
 
 
 def test_typed_sources_match_by_calendar_date() -> None:
     p = _pset(["2099-01-01", "9999-12-31"])
     objs = pd.Series([dt.date(2099, 1, 1), dt.date(9999, 12, 31), dt.date(2020, 1, 1), None])
-    assert p.mask(objs).tolist() == [True, True, False, False]
+    assert _mask(p, objs).tolist() == [True, True, False, False]
     stamps = pd.Series([pd.Timestamp("2099-01-01 13:00"), pd.Timestamp("2020-01-01"), pd.NaT])
-    assert p.mask(stamps).tolist() == [True, False, False]
+    assert _mask(p, stamps).tolist() == [True, False, False]
     aware = pd.Series([pd.Timestamp("2099-01-01 23:30", tz="America/New_York")])
-    assert p.mask(aware).tolist() == [True]  # local wall-clock date
+    assert _mask(p, aware).tolist() == [True]  # local wall-clock date
 
 
 def test_empty_series() -> None:
-    assert _pset(["2099-01-01"]).mask(pd.Series([], dtype=object)).tolist() == []
+    assert _mask(_pset(["2099-01-01"]), pd.Series([], dtype=object)).tolist() == []
 
 
 def test_render_keeps_source_text_and_formats_typed_dates() -> None:
     p = _pset(["9999-12-31", "2099-01-01"], "%d/%m/%Y")
     series = pd.Series(["31/12/9999", dt.date(2099, 1, 1)], dtype=object)
-    assert p.render(series, p.mask(series)) == ["31/12/9999", "01/01/2099"]
+    assert p.render(series, _mask(p, series)) == ["31/12/9999", "01/01/2099"]
 
 
 # ---- literal and format grammar -------------------------------------------------------------
@@ -126,11 +132,11 @@ def test_an_escaped_percent_is_not_a_directive() -> None:
 def test_unset_and_empty_need_no_format_and_return_no_set() -> None:
     for cfg in ({}, {"preserve_values": []}, {"preserve_values": None}):
         assert preserve_config_problem(cfg) is None
-        assert preserve_set_from_config(cfg) is None
+        assert date_domain_from_config(cfg, strategy="bucket_perturb").sentinels == frozenset()
 
 
 def test_duplicates_collapse() -> None:
-    assert len(_pset(["2099-01-01", "2099-01-01"]).dates) == 1
+    assert len(_pset(["2099-01-01", "2099-01-01"]).sentinels) == 1
 
 
 # ---- plan-compile checks --------------------------------------------------------------------

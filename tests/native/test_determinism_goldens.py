@@ -97,6 +97,7 @@ from decoy_engine.transforms.windowed_date import (
     WindowedDateConfig,
     apply_windowed_date,
 )
+from tests._date_domain import bucket_partition
 
 _MASK_KEY = (0x77).to_bytes(8, "big")
 _SEED_INT = 42
@@ -479,7 +480,9 @@ class TestBucketPerturbGolden:
         ns = "bucket/dob"
         dates = ["2020-03-15", "2019-07-01", "2021-11-30", "2018-01-05"]
         series = pd.Series(dates)
-        shipped = apply_bucket_perturb(series, "month", _MASK_KEY, ns, "%Y-%m-%d").tolist()
+        shipped = apply_bucket_perturb(
+            partition=bucket_partition(series), job_seed=_MASK_KEY, namespace=ns
+        ).tolist()
 
         p = provider_for("mask.bucket_perturb")
         reproduced = []
