@@ -265,4 +265,4 @@ def test_real_raises_layouts_become_edges() -> None:
     assert "PoolCapacityError" in _raised(_engine("generation.pool._cache", "PoolCache"))
     assert "DiscoverySqlError" in _raised(_engine("data_discovery", "run_discovery_sql"))
     bind = _engine("profiling.bound_baseline", "bind_baseline")
-    assert {"BaselineBindingError", "PipelineConfigError"} <= _raised(bind)
+    assert {"BaselineBindingError", "PipelineConfigError"}.issubset(_raised(bind))
