@@ -105,9 +105,9 @@ CHUNKED_CALLERS: dict[Edge, str] = {(ADM, "real_type_decline"): "chunked decisio
 # of the returned tuple. `transform` is the oracle's local `encrypt if forward else decrypt`.
 
 # Where a refusal must lead, by `(path, function)`; the default is a returned non-None reason.
-# `none` is the unified binding, where declining means "unbound" (`return None`).
+# The unified binding needs no entry: it declines with a typed `RouteDeclineCode`, a returned
+# reason like any other. `none` stays for a binding where declining means "unbound" (`return None`).
 GOVERN_OUTCOME: dict[Edge, str] = {
-    ("execution/physical/_shadow_bindings.py", "execution_binding_for_slice_node"): "none",
     ("execution/native/_fpe_ext.py", "_CompiledFpeKernel.run"): "raise",
 }
 DELIVERIES: dict[Edge, tuple[str, frozenset[str]]] = {
