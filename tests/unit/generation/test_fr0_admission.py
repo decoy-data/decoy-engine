@@ -52,6 +52,7 @@ def test_only_the_prefix_stable_families_are_admitted() -> None:
         "windowed_date",
         "constant",
         "distribution",
+        "lookup",
     }
     assert "CHANGED" in ADMISSION_MATRIX["windowed_date"][1]
 
@@ -229,7 +230,7 @@ def test_one_ineligible_column_makes_the_whole_plan_ineligible() -> None:
 
 def test_eligibility_has_no_access_to_budget_sink_or_host() -> None:
     params = inspect.signature(classify_plan).parameters
-    assert set(params) == {"config", "provider_snapshot"}
+    assert set(params) == {"config", "provider_snapshot", "lookup_lists"}
     tree = ast.parse(inspect.getsource(_admission))
     imported = {
         (node.module or "") if isinstance(node, ast.ImportFrom) else alias.name
@@ -240,3 +241,24 @@ def test_eligibility_has_no_access_to_budget_sink_or_host() -> None:
     for module in imported:
         for forbidden in ("execution", "_budget", "_streamed", "_bounds", "psutil", "os"):
             assert forbidden not in module.split("."), f"{module} reaches the environment"
+
+
+def test_a_lookup_column_declares_its_value_type() -> None:
+    from decoy_engine.generation.kinds import LookupList
+
+    text = {"type": "lookup", "file": "list.csv"}
+    assert classify_plan(_one(text)).columns[0].arrow_type == pa.string()
+    assert classify_plan(_one({"type": "lookup", "codeset": "hcpcs"})).columns[0].arrow_type == (
+        pa.string()
+    )
+    parquet = _one({"type": "lookup", "file": "list.parquet"})
+    assert _reason_of(classify_plan(parquet)) == "lookup_value_type_unknown"
+    pinned = {("t", "c"): LookupList((1, 2), None, "sha256:x")}
+    typed = classify_plan(parquet, lookup_lists=pinned).columns[0]
+    assert typed.eligible and typed.arrow_type == pa.int64()
+    mixed = {("t", "c"): LookupList((1, "a"), None, "sha256:x")}
+    assert _reason_of(classify_plan(parquet, lookup_lists=mixed)) == "lookup_value_type"
+
+
+def _reason_of(admission: _admission.PlanAdmission) -> str:
+    return admission.columns[0].reason
