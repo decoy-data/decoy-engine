@@ -190,13 +190,14 @@ def test_valid_windows_compile(provider_config: dict[str, Any], shape: Any) -> N
 
 @pytest.mark.parametrize(("provider_config", "key"), _REFUSED)
 def test_native_admission_agrees_with_compile(provider_config: dict[str, Any], key: str) -> None:
-    reason = date_shift_config_rejection(
+    rejection = date_shift_config_rejection(
         "dob",
         "t",
         None,
         namespace="ds_ns",
         provider_config={"date_format": "%Y-%m-%d", **provider_config},
     )
+    reason = None if rejection is None else rejection.reason
     assert reason is not None and reason.startswith("date_shift_"), reason
     assert reason.endswith(":dob")
 

@@ -20,6 +20,7 @@ import pyarrow as pa
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._strategies._categorical import _admit_weights, _build_cdf
+from decoy_engine.execution.native._route_decline_codes import RouteDeclineCode as Decline
 
 
 @dataclass(frozen=True)
@@ -37,9 +38,9 @@ def prepare_categorical(
     deterministic: bool,
     namespace: str | None,
     provider_config: Mapping[str, Any],
-) -> tuple[PreparedCategorical | None, str | None]:
+) -> tuple[PreparedCategorical | None, Decline | None]:
     """`(artifact, None)` when the column can run on the native operator, else
-    `(None, coded_reason)`.
+    `(None, decline_code)`. The legacy reason string is `categorical_reason(code, name)`.
 
     The native operator admits ONLY the deterministic, namespaced, STRING-category
     variant. A non-deterministic categorical is position-keyed, which this
@@ -52,35 +53,40 @@ def prepare_categorical(
     oracle would not produce.
     """
     if not deterministic:
-        return None, f"categorical_not_deterministic:{name}"
+        return None, Decline.CATEGORICAL_NOT_DETERMINISTIC
     if not namespace:
-        return None, f"categorical_requires_namespace:{name}"
+        return None, Decline.CATEGORICAL_REQUIRES_NAMESPACE
     categories = provider_config.get("categories")
     if not isinstance(categories, (list, tuple)) or not categories:
-        return None, f"categorical_categories_not_nonempty_list:{name}"
+        return None, Decline.CATEGORICAL_CATEGORIES_NOT_NONEMPTY_LIST
     if not all(isinstance(c, str) for c in categories):
-        return None, f"categorical_categories_not_all_string:{name}"
+        return None, Decline.CATEGORICAL_CATEGORIES_NOT_ALL_STRING
     weights = provider_config.get("weights")
     cdf: tuple[int, ...] | None = None
     if weights is not None:
         if not isinstance(weights, (list, tuple)) or len(weights) != len(categories):
-            return None, f"categorical_weights_shape:{name}"
+            return None, Decline.CATEGORICAL_WEIGHTS_SHAPE
         try:
             admitted = _admit_weights(weights)
         except StrategyError:
-            return None, f"categorical_weights_not_numeric:{name}"
+            return None, Decline.CATEGORICAL_WEIGHTS_NOT_NUMERIC
         if any(w < 0 for w in admitted):
-            return None, f"categorical_weights_negative:{name}"
+            return None, Decline.CATEGORICAL_WEIGHTS_NEGATIVE
         try:
             cdf = tuple(_build_cdf(admitted))
         except StrategyError:
-            return None, f"categorical_weights_unbuildable_cdf:{name}"
+            return None, Decline.CATEGORICAL_WEIGHTS_UNBUILDABLE_CDF
     return PreparedCategorical(tuple(categories), cdf), None
+
+
+def categorical_reason(code: Decline, name: str) -> str:
+    """The legacy reason string for a categorical decline: the code, a colon and the column."""
+    return f"{code.value}:{name}"
 
 
 def prepare_positional_categorical(
     name: str, *, namespace: str | None, provider_config: Mapping[str, Any]
-) -> tuple[PreparedCategorical | None, str | None]:
+) -> tuple[PreparedCategorical | None, Decline | None]:
     """Stage A of chunked admission for the SEEDED non-deterministic variant, from config
     alone: namespace, explicit all-string categories (no `from_profile`) and a CDF the
     oracle's `_build_cdf` can build. The compat veto, the static route decision, the
@@ -93,15 +99,15 @@ def prepare_positional_categorical(
     NaN, an infinity or an overflowing sum escapes `_build_cdf` as a bare ValueError (or
     OverflowError), which is caught here and declined like any other unbuildable CDF."""
     if provider_config.get("from_profile"):
-        return None, f"categorical_from_profile_not_chunk_safe:{name}"
+        return None, Decline.CATEGORICAL_FROM_PROFILE_NOT_CHUNK_SAFE
     try:
-        artifact, reason = prepare_categorical(
+        artifact, code = prepare_categorical(
             name, deterministic=True, namespace=namespace, provider_config=provider_config
         )
     except (ValueError, OverflowError):
-        return None, f"categorical_weights_unbuildable_cdf:{name}"
+        return None, Decline.CATEGORICAL_WEIGHTS_UNBUILDABLE_CDF
     if artifact is None:
-        return None, reason
+        return None, code
     return PreparedCategorical(artifact.categories, artifact.cdf, positional=True), None
 
 

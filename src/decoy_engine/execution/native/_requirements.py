@@ -28,6 +28,12 @@ from decoy_engine.execution.native._capabilities import (
     StrategyCapabilities,
     capabilities_for,
 )
+from decoy_engine.execution.native._route_decline_codes import (
+    TRUNCATE_PLAN_CODES,
+    ConfigRejection,
+    RouteDeclineCode,
+    node_rejection,
+)
 from decoy_engine.plan._checks_truncate import check_truncate_config
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.plan._types import ColumnSeed
@@ -260,6 +266,7 @@ class NodeRequirements:
     required_state_tables: tuple[str, ...]
     diagnostic_reducers: tuple[str, ...]
     fallback_policy: FallbackPolicy
+    rejection: RouteDeclineCode | None = None
 
 
 def _resolve_strategy_name(node: Any) -> str:
@@ -415,8 +422,8 @@ def hash_config_rejection(
     profile: Any | None,
     *,
     resident_sources: Mapping[str, Any] | None = None,
-) -> str | None:
-    """The coded reason a `hash` column's resolved input type cannot run on the
+) -> ConfigRejection | None:
+    """The rejection of a `hash` column whose resolved input type cannot run on the
     compiled hash kernel, or None when it can.
 
     `resident_sources`, when given, makes the resolved type authoritative from
@@ -445,14 +452,18 @@ def hash_config_rejection(
         return None
     resolved = resolve_input_arrow_type(table, name, profile, resident_sources=resident_sources)
     if resolved is None:
-        return f"mixed_object_not_native:{name}"
+        return ConfigRejection(
+            f"mixed_object_not_native:{name}", RouteDeclineCode.HASH_CONFIG_REJECTED
+        )
     if not is_admitted_native_hash_type(resolved):
-        return f"hash_input_type_not_native:{name}:{resolved!s}"
+        return ConfigRejection(
+            f"hash_input_type_not_native:{name}:{resolved!s}", RouteDeclineCode.HASH_CONFIG_REJECTED
+        )
     return None
 
 
-def truncate_config_rejection(name: str, provider_config: dict[str, Any]) -> str | None:
-    """The coded reason a `truncate` config would fail `TruncateHandler`'s
+def truncate_config_rejection(name: str, provider_config: dict[str, Any]) -> ConfigRejection | None:
+    """The rejection of a `truncate` config that would fail `TruncateHandler`'s
     fail-closed checks, or None when it would not.
 
     Runs the actual plan-compile check (`check_truncate_config`) over a
@@ -474,12 +485,13 @@ def truncate_config_rejection(name: str, provider_config: dict[str, Any]) -> str
     try:
         check_truncate_config(synthetic_config)
     except PlanCompileError as exc:
-        return f"{exc.code}:{name}"
+        code = TRUNCATE_PLAN_CODES.get(str(exc.code), RouteDeclineCode.OTHER)
+        return ConfigRejection(f"{exc.code}:{name}", code)
     return None
 
 
-def redact_config_rejection(name: str, provider_config: dict[str, Any]) -> str | None:
-    """The coded reason a `redact` config cannot run on the native kernel, or
+def redact_config_rejection(name: str, provider_config: dict[str, Any]) -> ConfigRejection | None:
+    """The rejection of a `redact` config that cannot run on the native kernel, or
     None when it can.
 
     The native contract is string-only (`native_redact` pins its output to
@@ -489,7 +501,9 @@ def redact_config_rejection(name: str, provider_config: dict[str, Any]) -> str |
     reach the native route.
     """
     if not redact_with_is_string(provider_config):
-        return f"redact_with_not_string:{name}"
+        return ConfigRejection(
+            f"redact_with_not_string:{name}", RouteDeclineCode.REDACT_WITH_NOT_STRING
+        )
     return None
 
 
@@ -500,11 +514,11 @@ def _config_gate_rejection(
     profile: Any,
     *,
     resident_sources: Mapping[str, Any] | None = None,
-) -> str | None:
+) -> ConfigRejection | None:
     """Dispatch to the config/type gate for `strategy_name`, or None for a
     strategy that has none. Shared with `native_route_eligibility` via the
-    same three functions above, so the compiler and the eligibility query
-    can never reach a different verdict for the same column."""
+    same gate functions, so the compiler and the eligibility query can never
+    reach a different verdict for the same column."""
     if not node.columns:
         return None
     name = node.columns[0]
@@ -623,6 +637,7 @@ def requirements_for(
         node, strategy_name, cfg, profile, resident_sources=resident_sources
     )
     state_tables = tuple(t for t in (_STATE_TABLE_BY_STRATEGY.get(strategy_name),) if t is not None)
+    policy = _fallback_policy(caps, config_reason.reason if config_reason else None, kernel_reason)
     return NodeRequirements(
         required_input_columns=_required_input_columns(node, cfg),
         output_arrow_schema=_output_arrow_schema(
@@ -632,7 +647,14 @@ def requirements_for(
         required_prepasses=_required_prepasses(node, caps, cfg),
         required_state_tables=state_tables,
         diagnostic_reducers=_diagnostic_reducers(caps),
-        fallback_policy=_fallback_policy(caps, config_reason, kernel_reason),
+        fallback_policy=policy,
+        rejection=node_rejection(
+            strategy_name,
+            native=policy == "native",
+            kernel_refused=kernel_reason is not None,
+            config=config_reason,
+            provider=getattr(node, "provider", None),
+        ),
     )
 
 
