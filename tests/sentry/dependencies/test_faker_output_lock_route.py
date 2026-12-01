@@ -87,13 +87,14 @@ def _expected_composite_keys(registry: Any, locale: str) -> set[str]:
 
 
 def _expected_mask_pool_keys(registry: Any, allowlist: Any, locale: str) -> set[str]:
-    """Allowlisted providers that are Faker or Mimesis backed and mask from a pool in `locale`."""
+    """Allowlisted providers that are Faker or Mimesis backed and mask from a pool."""
     from decoy_engine.execution.native._provider_class import resolve_faker_variant
 
     keys: set[str] = set()
     for name in allowlist:
         cap = registry.get_capabilities(name)
-        if cap.backend_type in ("faker", "mimesis") and locale in cap.supported_locales:
+        # No `supported_locales` test: masking never reads it, so every harness locale has the pool.
+        if cap.backend_type in ("faker", "mimesis"):
             if resolve_faker_variant(name, None, registry).kind == "pool":
                 keys.add(name)
     return keys
@@ -117,7 +118,11 @@ def _check_surface(
         want = want_for(loc) if loc in route_locales else set()
         assert set(cells) == want, f"{loc}: {surface} keys differ from the registry"
         for key, cell in sorted(cells.items()):
-            assert DIGEST.fullmatch(cell["draws"]), f"{loc} {surface} {key}: not a digest"
+            # A masking pool that production refuses to build is a locked outcome, not a digest.
+            locked_refusal = surface == "mask_pool" and cell["draws"].startswith("raises:")
+            assert locked_refusal or DIGEST.fullmatch(cell["draws"]), (
+                f"{loc} {surface} {key}: not a digest"
+            )
 
 
 def _check_route(locales: dict[str, Any], registry: Any, route_locales: tuple[str, ...]) -> None:
@@ -143,7 +148,12 @@ def test_route_cells_cover_admitted_pairs() -> None:
     assert any("." not in key for key in lock["locales"]["en_US"]["route"]), "no scalar route cell"
     for table in (EXPECTED_UNSTABLE, EXPECTED_RAISES):
         for surface in ("route", "mask_pool", "composite"):
-            assert not [k for k in table if k[0] == surface], f"a {surface} cell is reviewed"
+            reviewed = [k for k in table if k[0] == surface]
+            if table is EXPECTED_RAISES and surface == "mask_pool":
+                # Masking refuses to build address_state in two locales: the only reviewed pool cell.
+                assert reviewed == [("mask_pool", "address_state")]
+                continue
+            assert not reviewed, f"a {surface} cell is reviewed"
 
 
 def test_mask_pool_cells_cover_the_allowlist() -> None:
@@ -176,7 +186,7 @@ def test_an_allowlist_provider_without_a_mask_pool_cell_is_refused() -> None:
     assert outside, "every Faker pool provider is already allowlisted"
     wider = frozenset({*_live_allowlist(), outside[0]})
     assert outside[0] not in lock["locales"]["en_US"]["mask_pool"]
-    with pytest.raises(AssertionError, match="en_US: mask_pool keys differ from the registry"):
+    with pytest.raises(AssertionError, match="mask_pool keys differ from the registry"):
         _check_surface(
             lock["locales"],
             "mask_pool",
@@ -394,6 +404,33 @@ def test_mask_pool_change_is_named(tmp_path: Path) -> None:
     diff = _small_diff_en_us(baseline, _stub(tmp_path, _FIRST_NAME_AFTER_EIGHT))
     assert "en_US mask_pool person_first_name draws" in diff["changed"]
     assert "en_US adapter person_first_name batch" not in diff["changed"]
+
+
+_FR_PHONE_AFTER_EIGHT = (
+    "import faker.generator as g\n"
+    "from faker.providers.phone_number.fr_FR import Provider as P\n"
+    "_seed, _phone, _n = g.Generator.seed_instance, P.phone_number, {}\n"
+    "def seed_instance(self, seed=None):\n"
+    "    _n[id(self)] = 0\n"
+    "    return _seed(self, seed)\n"
+    "def phone_number(self):\n"
+    "    k = id(self.generator)\n"
+    "    c = _n.get(k, 0)\n"
+    "    _n[k] = c + 1\n"
+    "    return _phone(self) + ('x' if c >= 8 else '')\n"
+    "g.Generator.seed_instance = seed_instance\n"
+    "P.phone_number = phone_number\n"
+)
+
+
+@pytest.mark.faker_output_lock
+@pytest.mark.timeout(180)
+def test_mask_pool_change_is_named_in_a_non_en_us_locale(tmp_path: Path) -> None:
+    """`supported_locales` gates generation only, so fr_FR default masking pools are locked too."""
+    baseline = {"fr_FR": _load_lock()["locales"]["fr_FR"]}
+    observed = output_lock.capture(locales=["fr_FR"], stub=_stub(tmp_path, _FR_PHONE_AFTER_EIGHT))
+    diff = output_lock.diff_locales(baseline, observed)
+    assert "fr_FR mask_pool person_phone draws" in diff["changed"]
 
 
 # The default masking pool size drops to 5,000: the keyword default is read at call time.

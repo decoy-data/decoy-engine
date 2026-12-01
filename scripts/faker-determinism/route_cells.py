@@ -66,11 +66,15 @@ def scalar_providers(registry: Any, access: Any, locale: str) -> list[str]:
 
 
 def mask_pool_providers(registry: Any, access: Any, locale: str) -> list[str]:
-    """Allowlisted providers that are Faker or Mimesis backed and resolve to a masking `pool`."""
+    """Allowlisted providers that are Faker or Mimesis backed and resolve to a masking `pool`.
+
+    `supported_locales` is not a filter: it gates generation only. The masking path never reads it,
+    so a default masking pool exists, and must be locked, in every harness locale.
+    """
     out: list[str] = []
     for name in sorted(access.mask_allowlist()):
         cap = registry.get_capabilities(name)
-        if cap.backend_type not in MASK_POOL_BACKENDS or locale not in cap.supported_locales:
+        if cap.backend_type not in MASK_POOL_BACKENDS:
             continue
         if access.resolve_faker_variant(name, None, registry).kind == "pool":
             out.append(name)
