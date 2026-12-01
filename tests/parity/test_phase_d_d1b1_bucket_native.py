@@ -93,7 +93,7 @@ _SENSITIVE_FORMAT = f"{ISO} {_SENSITIVE}"
 def test_the_loaded_companion_is_abi_3() -> None:
     from decoy_engine_native import _kernel
 
-    assert _kernel.abi_version() == "decoy-native-abi-3"
+    assert _kernel.abi_version() == "decoy-native-abi-4"
 
 
 @pytest.mark.parametrize("mode", _MODES)

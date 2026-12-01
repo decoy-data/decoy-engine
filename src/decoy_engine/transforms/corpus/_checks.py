@@ -9,6 +9,7 @@ or a value from the corpus.
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 import pyarrow as pa
 
@@ -21,7 +22,9 @@ from decoy_engine._config_text import (
     config_refusal,
 )
 from decoy_engine._error_base import raise_bare
+from decoy_engine._safe_text._locator import scan_locator
 from decoy_engine.plan import refusal_error
+from decoy_engine.reasons import approve_name
 from decoy_engine.transforms._codeset_provenance import CodeSetProvenance
 
 _LOG = logging.getLogger(__name__)
@@ -167,7 +170,7 @@ def _validate_provenance(
             "customer code_set corpus %r at %s has no provenance metadata "
             "(source, source_version, effective_date, license). Provenance is "
             "optional for customer corpora but recommended for audit evidence.",
-            name,
+            _label(name),
             "code_set.corpus_source",
         )
         return
@@ -260,3 +263,31 @@ def _validate_provenance(
             ),
         )
     )
+
+
+def _label(name: str) -> str:
+    """A corpus name for a log line: the name only when it passes `approve_name` (as a `Name`
+    segment does), else the config position."""
+    return approve_name(name) or config_position("provider_config", "code_set").key
+
+
+def _publishable(text: str) -> str:
+    """A provenance text field is published unless the one locator recognizer finds a credential
+    in it or cannot read its authority; the stamp is file-supplied, so such a field is withheld
+    whole."""
+    scan = scan_locator(text)
+    return "<redacted>" if scan.carries_credentials or scan.published is None else text
+
+
+def provenance_summary(prov: CodeSetProvenance | None) -> dict[str, Any] | None:
+    """Identifiers of a provenance stamp for evidence and the verify report. Each text field
+    passes `_publishable`."""
+    if prov is None:
+        return None
+    return {
+        "source": _publishable(prov.source),
+        "source_version": _publishable(prov.source_version),
+        "effective_date": _publishable(prov.effective_date),
+        "license": _publishable(prov.license),
+        "is_seed": prov.is_seed,
+    }

@@ -42,6 +42,7 @@ from decoy_engine.execution.native._kernels_scalar import (
 from decoy_engine.execution.native._operator_params import (
     BucketPerturbParams,
     CategoricalParams,
+    DateShiftParams,
     FakerParams,
     FpeParams,
     GroupKeyParams,
@@ -482,6 +483,9 @@ def run_kernel_step(
                 derive_calls=derive_calls,
             )
             return StepResult(out, sum(derive_calls) > 0)
+        if not isinstance(params, DateShiftParams):
+            # bucketize and top_code have scalar entries but no native route yet.
+            raise AssertionError(f"no native kernel step for {type(params).__name__}")
         partition = _partition_of(params.domain, source, table=table, column=column)
         out, positions = native_date_shift(
             partition=partition,

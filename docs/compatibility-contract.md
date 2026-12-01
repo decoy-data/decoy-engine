@@ -374,7 +374,7 @@ pins that. `pipeline_config_hash` does not move. No schema version moves.
 column `provider: lorem_text` draws from a pool of Faker paragraphs instead of one seeded Faker call per row. Its values
 change; the type stays text. The masking side had refused `lorem_text` at compile, so no earlier masked output exists.
 The new reasons `route/faker_computed_output_type_unsupported` and
-`runtime/out_of_core_faker_computed_output_type_unsupported` are unreleased. No schema version moves.
+`runtime/out_of_core_faker_computed_output_type_unsupported` ship in 0.28.6 (registry 1.36.0). No schema version moves.
 
 **Pre-GA correction (DELIV E2f, `decoy-publication/v1` members, 2026-11-23).** Breaking for older readers, no new
 version, no kept reader. In the `decoy-publication/v1` descriptor: `rows` is nullable (an int, or null; the key
@@ -792,13 +792,19 @@ member, which the planner does not compile today.
 
 `fpe` payload columns also mask on the companion on the sequential route (slice D2c-i),
 through the same compiled kernel the chunked route uses. Unlike hash, FPE does NOT NFC-normalize,
-so its native output is byte-identical to the Python handler with NO Unicode-version nuance. Only
-a NON-KEY `fpe` column runs native: an `fpe` column used as an FK key stays on Python (the native
-REMAP minting path is hash-only). Admission is configuration-aware: a column with any checksum
-scheme, a non-`string` Arrow type, no namespace, or an invalid charset declines to the Python
-handler (which raises its usual coded error). A per-cell encryption error (out-of-charset,
-sub-minimum domain, over-length) fails the run closed before any value is written, so the table
-publishes nothing. The handler's residual-risk warnings (`fpe_partial_plaintext_disclosure`,
+so its native output is byte-identical to the Python handler with NO Unicode-version nuance. A
+string or fixed-width integer `fpe` FK key also runs on the companion: the parent derives once,
+matched children inherit its tokens, and REMAP orphans are minted by the parent's kernel call.
+Admission is configuration-aware: a column with a non-`string` Arrow type (an integer key
+excepted), no namespace or an invalid charset declines to the Python handler (which raises its
+usual coded error). A `checksum` scheme (luhn, npi, ean13, gtin, isbn13, vin) runs native on a
+payload column whose charset is inside the scheme's ASCII alphabet (digits, and for vin ASCII
+letters and digits); a wider charset, `iban` or an unknown scheme declines. A checksum FK key
+declines too, and its REMAP orphans stay on Python
+(`fpe_remap_parent_stays_python:<parent column>`). A per-cell encryption error (out-of-charset,
+sub-minimum domain, over-length, a bad check digit) fails the run closed before any value is
+written, so the table publishes nothing. The handler's residual-risk warnings
+(`fpe_partial_plaintext_disclosure`,
 `fpe_join_group_active`) still emit on the native path. `quality_metrics["sequential_fpe"]`
 records the backend per column.
 

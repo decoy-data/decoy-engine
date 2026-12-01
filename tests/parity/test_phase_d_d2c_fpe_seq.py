@@ -138,11 +138,11 @@ def test_a_checksum_column_declines_before_the_type_check(
 ) -> None:
     kernel = install_fpe(monkeypatch, FpeMarkingKernel())
     cols = {
-        "chk": (strs(["4539578763621486"] * 7), fpe_seed(checksum="luhn")),
+        "chk": (strs(["4539578763621486"] * 7), fpe_seed(checksum="luhn", charset="0123456789-")),
         # A checksum column over a non-string source reports the checksum reason, not the type.
         "chk_large": (
             pa.array(["4539578763621486"] * 7, pa.large_string()),
-            fpe_seed(checksum="luhn"),
+            fpe_seed(checksum="luhn", charset="0123456789-"),
         ),
     }
     result = run_seq(payload_shape(cols))
@@ -156,14 +156,38 @@ def test_a_checksum_column_declines_before_the_type_check(
     )
 
 
-@pytest.mark.parametrize("scheme", ["luhn", "npi", "iban", "vin", "isbn13", "ean13", "gtin"])
-def test_every_truthy_checksum_scheme_declines_at_admission(scheme: str) -> None:
+_NATIVE_SCHEMES = ["luhn", "npi", "ean13", "gtin", "isbn13", "vin"]
+
+
+@pytest.mark.parametrize("scheme", [*_NATIVE_SCHEMES, "iban"])
+def test_a_checksum_charset_outside_the_native_alphabet_declines_at_admission(
+    scheme: str,
+) -> None:
     from decoy_engine.execution._sequential_native_ops import fpe_op
 
     admit = fpe_op(lambda _threads: None).admit
-    assert admit("c", pa.string(), fpe_seed(checksum=scheme)) == "fpe_checksum_not_native:c"
-    assert admit("c", pa.large_string(), fpe_seed(checksum=scheme)) == "fpe_checksum_not_native:c"
+    wide = fpe_seed(checksum=scheme, charset="0123456789-")
+    assert admit("c", pa.string(), wide) == "fpe_checksum_not_native:c"
+    assert admit("c", pa.large_string(), wide) == "fpe_checksum_not_native:c"
     assert admit("c", pa.string(), fpe_seed()) is None
+
+
+def test_iban_declines_even_with_a_digit_charset() -> None:
+    from decoy_engine.execution._sequential_native_ops import fpe_op
+
+    admit = fpe_op(lambda _threads: None).admit
+    assert admit("c", pa.string(), fpe_seed(checksum="iban")) == "fpe_checksum_not_native:c"
+
+
+@pytest.mark.parametrize("scheme", _NATIVE_SCHEMES)
+def test_a_native_checksum_scheme_on_digits_admits_and_type_declines_follow(scheme: str) -> None:
+    from decoy_engine.execution._sequential_native_ops import fpe_op
+
+    admit = fpe_op(lambda _threads: None).admit
+    seed = fpe_seed(checksum=scheme)
+    assert admit("c", pa.string(), seed) is None
+    # Past the checksum decision the ordinary source-type decline still applies.
+    assert admit("c", pa.large_string(), seed) == "fpe_source_type_not_string:c:large_string"
 
 
 def test_a_large_string_column_declines_with_a_value_free_reason(
@@ -542,7 +566,7 @@ def test_reason_codes_carry_no_cell_or_key_value(monkeypatch: pytest.MonkeyPatch
     install_fpe(monkeypatch, FpeMarkingKernel())
     cols = {
         "big": (pa.array(DIGITS, pa.large_string()), fpe_seed()),
-        "chk": (strs(["4539578763621486"] * 7), fpe_seed(checksum="luhn")),
+        "chk": (strs(["4539578763621486"] * 7), fpe_seed(checksum="luhn", charset="0123456789-")),
     }
     text = repr(run_seq(payload_shape(cols)).quality_metrics)
     for needle in ("4539578763621486", "1234567890", "0000000001"):

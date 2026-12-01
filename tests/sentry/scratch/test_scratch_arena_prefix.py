@@ -25,6 +25,7 @@ from tests.sentry.fa.scan import scan_tree
 ROOT = Path(__file__).resolve().parents[3]
 SRC = ROOT / "src"
 ARENA = "decoy_engine/fileaccess/_scratch.py"
+LEAF = "decoy_engine/fileaccess/_fdtree.py"  # F26 E3a-1: the arena name facts moved here
 ARENA_MODULES = frozenset({ARENA, "decoy_engine/fileaccess/_scratch_sweep.py"})
 OUTPUT = "decoy_engine/fileaccess/_output.py"
 # Split from `_output.py`: it opens and begins stages through the creators and creates nothing.
@@ -63,7 +64,7 @@ def prefix_findings(src: Path) -> list[str]:
     from the arena module (`_MARKER` and `_MAGIC` are common private names elsewhere)."""
     out: list[str] = []
     for rel in source_modules(src, "decoy_engine").values():
-        if rel == ARENA:
+        if rel in (ARENA, LEAF):
             continue
         for node in ast.walk(ast.parse((src / rel).read_text(encoding="utf-8"))):
             text = node.value if isinstance(node, ast.Constant) else None
