@@ -1,0 +1,545 @@
+# Where each skipped test runs. scripts/dev/gates.sh fails when a test skips in the gate and is
+# not listed here. tests/sentry/tooling/test_companion_runs.py keeps this file equal to the
+# workflows, so it cannot drift. Plan: docs/plans/test-speed-g1-baseline-ids.md.
+#
+# [[cover]]   a path a companion-present CI job runs (file, directory, node id, or the shell glob
+#             the workflow uses). A test under it skips only where the companion is absent.
+# [[skip]]    a skip reason that is not a companion skip, and the CI job that runs the test, or
+#             `never: <why>` for a static skip. The reason must match exactly. `skips_on` lists
+#             the hosts (linux, darwin, win32, any) where this skip is correct: the audit
+#             accepts it only there. `kind` is required. `host`: a probe of the machine (OS,
+#             CPU, library build) that fails on the hosts in `skips_on`; its runner job must run
+#             on another OS. `extra`: a missing extra, service or precondition; `skips_on` is
+#             ["any"] because the named CI job installs it and runs the test. An extra row
+#             may add `tests` (paths): any skip under them is accepted, whatever its reason text.
+# [[pending]] a companion-gated file with no companion lane yet. It can only shrink. Remove the
+#             row when a lane covers it.
+schema = 1
+
+[[cover]]
+path = "tests/native"
+job = "native-companion.yml:core-companion-present"
+
+[[cover]]
+path = "tests/native/test_c6a_fpe_chunked.py"
+job = "native-companion.yml:core-companion-present"
+
+[[cover]]
+path = "tests/native/test_c6c_ii_text_redact_rust.py"
+job = "native-companion.yml:core-companion-present"
+
+[[cover]]
+path = "tests/native/test_chunked_date_shift_admission.py"
+job = "native-companion.yml:core-companion-present"
+
+[[cover]]
+path = "tests/native/test_chunked_date_shift_parity.py"
+job = "native-companion.yml:core-companion-present"
+
+[[cover]]
+path = "tests/native/test_chunked_date_shift_types_errors.py"
+job = "native-companion.yml:core-companion-present"
+
+[[cover]]
+path = "tests/native/test_chunked_profile_label_characterization.py"
+job = "native-companion.yml:core-companion-present"
+
+[[cover]]
+path = "tests/native/test_crypto_ext_loader.py"
+job = "native-companion.yml:core-companion-present"
+
+[[cover]]
+path = "tests/native/test_date_shift_jitter_chunked.py"
+job = "native-companion.yml:core-companion-present"
+
+[[cover]]
+path = "tests/native/test_derive_index_kat.py"
+job = "native-companion.yml:core-companion-present"
+
+[[cover]]
+path = "tests/native/test_dispatch_faker.py"
+job = "native-companion.yml:core-companion-present"
+
+[[cover]]
+path = "tests/native/test_fpe_ext_loader.py"
+job = "native-companion.yml:core-companion-present"
+
+[[cover]]
+path = "tests/native/test_gil_release.py"
+job = "native-companion.yml:core-companion-present"
+
+[[cover]]
+path = "tests/native/test_index_ext.py"
+job = "native-companion.yml:core-companion-present"
+
+[[cover]]
+path = "tests/native/test_keyed_derivation_kernel_parity.py"
+job = "native-companion.yml:core-companion-present"
+
+[[cover]]
+path = "tests/native/test_native_ext_abi.py"
+job = "native-companion.yml:core-companion-present"
+
+[[cover]]
+path = "tests/native/test_native_version.py"
+job = "native-companion.yml:core-companion-present"
+
+[[cover]]
+path = "tests/parity"
+job = "native-companion.yml:core-companion-wide"
+
+[[cover]]
+path = "tests/parity/*native*.py"
+job = "native-companion.yml:core-companion-present"
+
+[[cover]]
+path = "tests/parity/native"
+job = "native-companion.yml:core-companion-present"
+
+[[cover]]
+path = "tests/parity/native/test_c1_faker_parity.py"
+job = "native-companion.yml:core-companion-present"
+
+[[cover]]
+path = "tests/parity/native/test_phase2_gate.py"
+job = "native-companion.yml:core-companion-present"
+
+[[cover]]
+path = "tests/parity/test_faker_native_widen.py::test_p5b_mimesis_real_runs_native_and_equals_full_frame"
+job = "native-companion.yml:core-companion-present"
+
+[[cover]]
+path = "tests/parity/test_gap9_native_thread_grant.py"
+job = "native-companion.yml:core-companion-present"
+
+[[cover]]
+path = "tests/parity/test_nonfk_dtype_matrix.py"
+job = "native-companion.yml:core-companion-present"
+
+[[cover]]
+path = "tests/physical/test_bench_compare_harness.py"
+job = "native-companion.yml:core-companion-present"
+
+[[cover]]
+path = "tests/physical/test_bench_unified_slice_harness_smoke.py"
+job = "native-companion.yml:core-companion-present"
+
+[[cover]]
+path = "tests/physical/test_shadow_chunked.py"
+job = "native-companion.yml:core-companion-present"
+
+[[cover]]
+path = "tests/physical/test_shadow_coordinator.py"
+job = "native-companion.yml:core-companion-present"
+
+[[cover]]
+path = "tests/physical/test_shadow_corpus.py"
+job = "native-companion.yml:core-companion-present"
+
+[[cover]]
+path = "tests/physical/test_shadow_fpe.py"
+job = "native-companion.yml:core-companion-present"
+
+[[cover]]
+path = "tests/physical/test_unified_slice_admission.py"
+job = "native-companion.yml:core-companion-present"
+
+[[cover]]
+path = "tests/physical/test_unified_slice_input_formats.py"
+job = "native-companion.yml:core-companion-present"
+
+[[cover]]
+path = "tests/physical/test_unified_slice_parity.py"
+job = "native-companion.yml:core-companion-present"
+
+[[cover]]
+path = "tests/security/test_f31_translator_canary.py"
+job = "native-companion.yml:core-companion-present"
+
+[[cover]]
+path = "tests/security/test_output_metadata_canary.py::test_route_is_clean[auto_chunk_native]"
+job = "native-companion.yml:core-companion-present"
+
+[[cover]]
+path = "tests/unit/execution"
+job = "native-companion.yml:core-companion-wide"
+
+[[cover]]
+path = "tests/unit/execution/native_threads"
+job = "native-companion.yml:core-companion-present"
+
+[[cover]]
+path = "tests/unit/execution/pipeline/test_native_fallback_notice.py"
+job = "native-companion.yml:core-companion-present"
+
+[[cover]]
+path = "tests/unit/execution/test_o1_when_routes.py"
+job = "native-companion.yml:core-companion-present"
+
+[[cover]]
+path = "tests/unit/generation/pool/test_sampler_native_index_parity.py"
+job = "native-companion.yml:core-companion-present"
+
+[[cover]]
+path = "tests/unit/generation/test_windowed_date_offsets.py"
+job = "native-companion.yml:core-companion-present"
+
+[[cover]]
+path = "tests/unit/strategies/test_bucket_perturb_shape.py"
+job = "native-companion.yml:core-companion-present"
+
+[[pending]]
+path = "tests/physical/test_c5c_i_unified_positional.py"
+question = "TEST-SPEED OQ1: no companion lane for tests/physical yet (slice G1-cover)"
+
+[[pending]]
+path = "tests/physical/test_c6b_i_text_mask_unified.py"
+question = "TEST-SPEED OQ1: no companion lane for tests/physical yet (slice G1-cover)"
+
+[[pending]]
+path = "tests/physical/test_c6c_i_text_redact_unified.py"
+question = "TEST-SPEED OQ1: no companion lane for tests/physical yet (slice G1-cover)"
+
+[[pending]]
+path = "tests/physical/test_c8_ii_unified_when.py"
+question = "TEST-SPEED OQ1: no companion lane for tests/physical yet (slice G1-cover)"
+
+[[pending]]
+path = "tests/physical/test_c8_iii_a_when_unified.py"
+question = "TEST-SPEED OQ1: no companion lane for tests/physical yet (slice G1-cover)"
+
+[[pending]]
+path = "tests/physical/test_c8_iii_d2_unified_positional_when.py"
+question = "TEST-SPEED OQ1: no companion lane for tests/physical yet (slice G1-cover)"
+
+[[pending]]
+path = "tests/physical/test_int_null_hash_unified_slice.py"
+question = "TEST-SPEED OQ1: no companion lane for tests/physical yet (slice G1-cover)"
+
+[[pending]]
+path = "tests/physical/test_r1b_unified_group_key.py"
+question = "TEST-SPEED OQ1: no companion lane for tests/physical yet (slice G1-cover)"
+
+[[pending]]
+path = "tests/physical/test_shadow_bucket_perturb.py"
+question = "TEST-SPEED OQ1: no companion lane for tests/physical yet (slice G1-cover)"
+
+[[pending]]
+path = "tests/physical/test_shadow_categorical.py"
+question = "TEST-SPEED OQ1: no companion lane for tests/physical yet (slice G1-cover)"
+
+[[pending]]
+path = "tests/physical/test_shadow_date_shift.py"
+question = "TEST-SPEED OQ1: no companion lane for tests/physical yet (slice G1-cover)"
+
+[[pending]]
+path = "tests/physical/test_shadow_group_key.py"
+question = "TEST-SPEED OQ1: no companion lane for tests/physical yet (slice G1-cover)"
+
+[[pending]]
+path = "tests/physical/test_shadow_mixed.py"
+question = "TEST-SPEED OQ1: no companion lane for tests/physical yet (slice G1-cover)"
+
+[[pending]]
+path = "tests/physical/test_unified_route_evidence.py"
+question = "TEST-SPEED OQ1: no companion lane for tests/physical yet (slice G1-cover)"
+
+[[pending]]
+path = "tests/physical/test_unified_slice_faker.py"
+question = "TEST-SPEED OQ1: no companion lane for tests/physical yet (slice G1-cover)"
+
+[[pending]]
+path = "tests/physical/test_unified_slice_positional.py"
+question = "TEST-SPEED OQ1: no companion lane for tests/physical yet (slice G1-cover)"
+
+[[pending]]
+path = "tests/physical/test_unified_slice_timings.py"
+question = "TEST-SPEED OQ1: no companion lane for tests/physical yet (slice G1-cover)"
+
+[[pending]]
+path = "tests/perf/test_f4_mixed_capacity_smoke.py"
+question = "TEST-SPEED OQ1: tests/perf file with no companion lane; found by the G1-rule audit, not in the plan's 17"
+
+[[pending]]
+path = "tests/perf/test_gap9_native_thread_grant_perf.py"
+question = "TEST-SPEED OQ1: tests/perf file with no companion lane; found by the G1-rule audit, not in the plan's 17"
+
+[[skip]]
+reason = "docker unavailable"
+runner = "ci.yml:pg-gate"
+skips_on = ["any"]
+kind = "extra"
+tests = ["tests/connectors/test_postgres_snapshot.py"]
+
+[[skip]]
+reason = "spacy or en_core_web_sm not installed (ner extra)"
+runner = "ci.yml:ner-gate"
+skips_on = ["any"]
+kind = "extra"
+
+[[skip]]
+reason = "spacy or en_core_web_md not installed (ner extra)"
+runner = "ci.yml:ner-gate"
+skips_on = ["any"]
+kind = "extra"
+
+[[skip]]
+reason = "de_core_news_sm not installed (locale model)"
+runner = "ci.yml:ner-gate"
+skips_on = ["any"]
+kind = "extra"
+
+[[skip]]
+reason = "could not import 'h3': No module named 'h3'"
+runner = "never: the geo extra is in no lane that runs tests/unit/transforms; dev nodes with the extra run it"
+skips_on = ["any"]
+kind = "extra"
+
+[[skip]]
+reason = "could not import 'hvac': No module named 'hvac'"
+runner = "never: the vault extra is in no lane that runs tests/secret_providers; dev nodes with the extra run it"
+skips_on = ["any"]
+kind = "extra"
+
+[[skip]]
+reason = "could not import 'mimesis': No module named 'mimesis'"
+runner = "never: the mimesis extra is in no lane that runs these tests; dev nodes with the extra run it"
+skips_on = ["any"]
+kind = "extra"
+
+[[skip]]
+reason = "could not import 'paramiko': No module named 'paramiko'"
+runner = "never: the sftp extra is in no lane that runs tests/connectors/test_sftp.py; dev nodes with the extra run it"
+skips_on = ["any"]
+kind = "extra"
+
+[[skip]]
+reason = "needs the optional mimesis extra"
+runner = "never: the mimesis extra is in no lane that runs these tests; dev nodes with the extra run it"
+skips_on = ["any"]
+kind = "extra"
+
+[[skip]]
+reason = "decoy_engine.providers_v2.mimesis requires the optional 'mimesis' dependency. Install it with `pip install decoy-engine[mimesis]`."
+runner = "never: the mimesis extra is in no lane that runs this test; dev nodes with the extra run it"
+skips_on = ["any"]
+kind = "extra"
+
+[[skip]]
+reason = "mutmut extra not installed (local/TQ runs only)"
+runner = "never: mutation runs are local and TQ only by design"
+skips_on = ["any"]
+kind = "extra"
+
+[[skip]]
+reason = "wheel-build frontend not installed (packaging-gate only)"
+runner = "ci.yml:packaging-gate"
+skips_on = ["any"]
+kind = "extra"
+tests = ["tests/packaging"]
+
+[[skip]]
+reason = "semgrep not installed"
+runner = "security.yml:secret-provider-semgrep"
+skips_on = ["any"]
+kind = "extra"
+tests = ["tests/sentry/test_secret_provider_semgrep.py"]
+
+[[skip]]
+reason = "platform api.jobs.v2_runner not importable from engine tests"
+runner = "never: the platform package is not part of the engine repository"
+skips_on = ["any"]
+kind = "extra"
+
+[[skip]]
+reason = "drops privileges from root"
+runner = "never: needs a root user; no CI lane runs as root"
+skips_on = ["any"]
+kind = "extra"
+
+[[skip]]
+reason = "drops privileges from root; the non-root variant above covers other users"
+runner = "never: needs a root user; no CI lane runs as root"
+skips_on = ["any"]
+kind = "extra"
+
+[[skip]]
+reason = "Windows values"
+runner = "never: a Windows-only fact; the engine has no Windows test lane"
+skips_on = ["linux", "darwin"]
+kind = "host"
+
+[[skip]]
+reason = "the unpatched refusal is the Windows fact"
+runner = "never: a Windows-only fact; the engine has no Windows test lane"
+skips_on = ["linux", "darwin"]
+kind = "host"
+
+[[skip]]
+reason = "multi-GB forced-overflow reproducer; set DECOY_RUN_HEAVY=1 to run"
+runner = "never: opt-in by DECOY_RUN_HEAVY=1; a multi-GB run is not a CI job"
+skips_on = ["any"]
+kind = "extra"
+
+[[skip]]
+reason = "large tier not on disk (regenerate to enable this check)"
+runner = "never: the large perf fixture tier is generated on the bench nodes, never in CI"
+skips_on = ["any"]
+kind = "extra"
+
+[[skip]]
+reason = "the stream core declines this type"
+runner = "never: a static case that does not apply to this type"
+skips_on = ["any"]
+kind = "extra"
+
+[[skip]]
+reason = "pinned mode does not admit this type"
+runner = "never: a static case that does not apply to this type"
+skips_on = ["any"]
+kind = "extra"
+
+[[skip]]
+reason = "date64 is stored as date32 in Parquet, so the lazy leg is the date32 case"
+runner = "never: a static case that does not apply to this type"
+skips_on = ["any"]
+kind = "extra"
+
+[[skip]]
+reason = "dense_union: refused by the engine with estimate routing off (known issue)"
+runner = "never: known issue, a static skip until estimate routing admits the type"
+skips_on = ["any"]
+kind = "extra"
+
+[[skip]]
+reason = "dictionary_float16: refused by the engine with estimate routing off (known issue)"
+runner = "never: known issue, a static skip until estimate routing admits the type"
+skips_on = ["any"]
+kind = "extra"
+
+[[skip]]
+reason = "fixed_shape_tensor: refused by the engine with estimate routing off (known issue)"
+runner = "never: known issue, a static skip until estimate routing admits the type"
+skips_on = ["any"]
+kind = "extra"
+
+[[skip]]
+reason = "ree_string_view: refused by the engine with estimate routing off (known issue)"
+runner = "never: known issue, a static skip until estimate routing admits the type"
+skips_on = ["any"]
+kind = "extra"
+
+[[skip]]
+reason = "sparse_union: refused by the engine with estimate routing off (known issue)"
+runner = "never: known issue, a static skip until estimate routing admits the type"
+skips_on = ["any"]
+kind = "extra"
+
+[[skip]]
+reason = "time64_ns: refused by the engine with estimate routing off (known issue)"
+runner = "never: known issue, a static skip until estimate routing admits the type"
+skips_on = ["any"]
+kind = "extra"
+
+[[skip]]
+reason = "a blank predicate is normalized to None, not refused"
+runner = "never: a static case that does not apply"
+skips_on = ["any"]
+kind = "extra"
+
+[[skip]]
+reason = "audited safe path"
+runner = "never: a static case: the audited safe path has nothing to scan"
+skips_on = ["any"]
+kind = "extra"
+
+[[skip]]
+reason = "baseline writer"
+runner = "never: a writer run by hand to refresh a baseline, never a check"
+skips_on = ["any"]
+kind = "extra"
+
+[[skip]]
+reason = "golden writer"
+runner = "never: a writer run by hand to refresh a golden file, never a check"
+skips_on = ["any"]
+kind = "extra"
+
+[[skip]]
+reason = "only a child stages for the parent"
+runner = "never: a static case that applies to the child process only"
+skips_on = ["any"]
+kind = "extra"
+
+[[skip]]
+reason = "pre-GA: synthetic baseline is sufficient; capture real artifacts at GA"
+runner = "never: static until GA, when real artifacts replace the synthetic baseline"
+skips_on = ["any"]
+kind = "extra"
+
+[[skip]]
+reason = "Sink does not advertise supports_multipart"
+runner = "never: a static case for sinks without multipart support"
+skips_on = ["any"]
+kind = "extra"
+
+[[skip]]
+reason = "reroute ladder exhausted on this host: inconclusive, not a proof failure"
+runner = "never: host-dependent memory measure; inconclusive on a host under memory pressure"
+skips_on = ["any"]
+kind = "extra"
+
+[[skip]]
+reason = "full_frame never tripped in this run: inconclusive on this host, not a proof failure"
+runner = "never: host-dependent memory measure; inconclusive on a host with a loose calibration window"
+skips_on = ["any"]
+kind = "extra"
+
+[[skip]]
+reason = "rerouted past out_of_core on this host: inconclusive, not a proof failure"
+runner = "never: host-dependent memory measure; inconclusive on a host with a thin margin"
+skips_on = ["any"]
+kind = "extra"
+
+[[skip]]
+reason = "out_of_core finished too close to the kill line: inconclusive, not a proof failure"
+runner = "never: host-dependent memory measure; inconclusive on a host with a thin margin"
+skips_on = ["any"]
+kind = "extra"
+
+[[skip]]
+reason = "out_of_core completed but reported no peak_rss_mb -- cannot verify the margin to the kill line, so this run is not a usable calibration read"
+runner = "never: host-dependent memory measure; no peak was reported"
+skips_on = ["any"]
+kind = "extra"
+
+[[skip]]
+reason = "openat2 is not available here"
+runner = "never: openat2 is a Linux syscall; no CI lane runs this file off Linux"
+skips_on = ["darwin", "win32"]
+kind = "host"
+
+[[skip]]
+reason = "longdouble is no wider than a double here"
+runner = "never: arm64 macOS and Windows long double is a binary64; Linux x86-64 runs the cases"
+skips_on = ["darwin", "win32"]
+kind = "host"
+
+[[skip]]
+reason = "the policy tests are Linux file-access tests"
+runner = "never: Linux file-access policy; the Linux lanes that run tests/unit/scripts run it"
+skips_on = ["darwin", "win32"]
+kind = "host"
+
+[[skip]]
+reason = "requires the certified DP proof-stack; this env is not it"
+runner = "ci.yml:dp-certified-gate"
+skips_on = ["darwin", "win32"]
+kind = "host"
+
+[[skip]]
+reason = "live Vault not provided (DECOY_TEST_VAULT_ADDR/TOKEN)"
+runner = "never: no CI lane provides a live Vault server; a dev node with one runs it"
+skips_on = ["any"]
+kind = "extra"
+tests = ["tests/secret_providers/test_vault_live.py"]

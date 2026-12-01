@@ -390,7 +390,7 @@ jobs:
       # scripts/ci/pytest_must_not_skip.py fails the step on any skip, an empty selection, or a
       # companion that did not load.
       - name: Output metadata canary, auto-chunk route (companion-present case, must not skip)
-        run: python scripts/ci/pytest_must_not_skip.py --require-companion -- tests/security/test_output_metadata_canary.py -k auto_chunk_native -v --tb=short
+        run: python scripts/ci/pytest_must_not_skip.py --require-companion -- 'tests/security/test_output_metadata_canary.py::test_route_is_clean[auto_chunk_native]' -v --tb=short
 
       # Native-vs-oracle parity: these files compare the native lane with the Python reference
       # and skip without the companion, so nothing ran them in CI before and they went stale.
@@ -402,6 +402,18 @@ jobs:
           -- tests/parity/native tests/parity/*native*.py
           --deselect=tests/parity/test_faker_native_widen.py::test_p5b_mimesis_real_runs_native_and_equals_full_frame
           tests/unit/execution/test_o1_when_routes.py
+          -v --tb=short
+
+      # Four companion-gated files outside every other step here (20 tests: the compiled-index
+      # sampler parity, the F31 translator canary, windowed date offsets, bucket perturb shape).
+      # Without this step they skip in every lane. ci/companion-runs.toml lists them as cover.
+      - name: Companion-gated generation, security and strategy files (companion-present case)
+        run: >
+          python scripts/ci/pytest_must_not_skip.py --require-companion
+          -- tests/unit/generation/pool/test_sampler_native_index_parity.py
+          tests/security/test_f31_translator_canary.py
+          tests/unit/generation/test_windowed_date_offsets.py
+          tests/unit/strategies/test_bucket_perturb_shape.py
           -v --tb=short
 
       # Every tests/native file, so a companion-gated test that no step above names cannot rot
