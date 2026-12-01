@@ -32,6 +32,162 @@ _KEY_CHARS = 60
 
 # (release, the entry's first 60 normalized characters) -> why it is not a separate break.
 TRIAGED: dict[tuple[str, str], str] = {
+    ("0.28.6", "An untouched column that `pandas` cannot hold, such as a `ti"): (
+        "a relaxation: the unified slice now writes a column it refused before; the full-frame refusal is unchanged"
+    ),
+    ("0.28.6", "Two reason codes for the checked source read: `runtime/sourc"): (
+        "an addition: the reason codes and `check_source_dates` are new, and no run route raises either yet"
+    ),
+    ("0.28.6", "`ScratchArena.remove_tree(component)` removes a child direct"): (
+        "an addition: `remove_tree` is new and the existing `remove` is unchanged"
+    ),
+    ("0.28.6", "A default library export (`records.export_lines` without `ke"): (
+        "a security redaction of the default export; `keep_paths` output is unchanged, and the refusal named is `approve_name` judging a name"
+    ),
+    ("0.28.6", "A generate column can now use a composite provider: `composi"): (
+        "an addition: composite providers are new; `composite_custom` stays refused as before"
+    ),
+    ("0.28.6", "`decoy validate` refuses a composite column with no `field`,"): (
+        "the Breaking bullet on the three refusals on a `provider` column covers it; the other refusals apply to composites, which were refused before"
+    ),
+    ("0.28.6", "A `validators:` block no longer keeps a job resident or off "): (
+        "the Breaking bullet on a job with a `validators:` block on the auto-chunk streamed and out-of-core routes covers it; `validator_table_not_observed` fires only on a sink wired around the proxy, an engine invariant"
+    ),
+    ("0.28.6", "- The resident-frame residual-PII check now reports an error"): (
+        "the Breaking bullet on the post-scan residual-PII checks giving an error finding for a column whose source comparison raised covers it"
+    ),
+    ("0.28.6", "- The detectors and the post-scan runner read every cell as "): (
+        "the Breaking bullet on the post-scan residual-PII checks giving an error finding for cells they cannot read covers it"
+    ),
+    ("0.28.6", "- A relationship that cannot be read now raises from the gat"): (
+        "a guard: an unreadable relationship already failed the check; it now raises earlier, from the gate hooks"
+    ),
+    ("0.28.6", "- One comparison authority (`decoy_engine.internal.cell_iden"): (
+        "the Breaking bullet on the post-scan residual-PII checks giving an error finding for cells they cannot read covers the `CellNotComparableError` case"
+    ),
+    ("0.28.6", "The chunked native route and the unified slice already read "): (
+        "the Breaking bullet on a `when:` reading the original value covers it; out-of-core refused `when:` before and still does"
+    ),
+    ("0.28.6", "On the pandas routes, a `when:` on a masked column must name"): (
+        "the new Breaking bullet on a `when:` that names a column only a masking column creates covers it"
+    ),
+    ("0.28.6", "Work order is unchanged: the order of masking nodes is the o"): (
+        "unchanged behavior: the sentence says `cyclic_work_ordering` is raised exactly when it was"
+    ),
+    ("0.28.6", "Changed: a gated joint mask feeding deterministic Faker on a"): (
+        "the new Breaking bullet on a gated `joint_mask` feeding deterministic `faker` on a rewritten nullable-int column covers it"
+    ),
+    ("0.28.6", "`run_pipeline_isolated` refuses to read a child's staged out"): (
+        "a guard: a strict lower bound above the memory ceiling could not read back; the run now ends `crashed` with a code instead of running out of memory"
+    ),
+    ("0.28.6", "On the isolated route, a memory error once publication may h"): (
+        "out of memory only: the run failed before and fails now; only the form of the failure changes"
+    ),
+    ("0.28.6", "An `ArrowMemoryError` during publication measurement or vaul"): (
+        "out of memory only: the call already failed and now raises as a bare `MemoryError` did; `fileaccess.reraise_memory` had no stability tier"
+    ),
+    ("0.28.6", "`run_pipeline_isolated(staging_dir=...)` now works in its ow"): (
+        "a relaxation: a file already in `staging_dir` is kept instead of refused; the run's own files were never a public layout and `fileaccess.remove_tree` had no stability tier"
+    ),
+    ("0.28.6", "A8a: a `targets:` key that names no configured table is now "): (
+        "a `targets:` key that names no table never wrote anything; the config was always invalid and the loader only starts checking it"
+    ),
+    ("0.28.6", "A2: `geo_generalize` with `state` in its cascade raises `Exe"): (
+        "a guard: the reference table ships with the engine, so it fails to load only on a broken install, which blanked every state before"
+    ),
+    ("0.28.6", "`scripts/dev/impact_map.py build` now records, for every def"): (
+        "test tooling only: the impact map is a repo build artifact, not a consumer input"
+    ),
+    ("0.28.6", "The fitted datetime sampler refuses a snapshot it cannot hol"): (
+        "a snapshot the sampler cannot hold already failed with an uncoded error; it now fails earlier with a code"
+    ),
+    ("0.28.6", "- A fitted bound outside the pandas nanosecond limits (1677-"): (
+        "the same bound already failed with an uncoded error; only the error type and its text change"
+    ),
+    ("0.28.6", "- Behavior change on `ColumnGenerator.generate_column` (QA F"): (
+        "a guard: profiling never writes a year bin outside the snapshot's own min and max, so only a hand-built inconsistent snapshot meets it"
+    ),
+    ("0.28.6", "- The statistical generator now refuses a live year bin outs"): (
+        "the same bin already failed at draw time with an uncoded `ValueError`; it now fails at compile with a code"
+    ),
+    ("0.28.6", "`execute_route` opens one validation session beside the post"): (
+        "the Breaking bullet on a job with a `validators:` block on the unified slice, mixed route and physical drivers covers it"
+    ),
+    ("0.28.6", "A validator parameter error or finding never carries the par"): (
+        "error text only: the parameter text leaves the message; the session refusals fire only on an engine-internal mismatch no job input can cause"
+    ),
+    ("0.28.6", "Every table a run delivers is judged exactly once. Marking a"): (
+        "the Breaking bullet on a job with a `validators:` block on the unified slice, mixed route and physical drivers covers it; a table no caller judged was a missed check"
+    ),
+    ("0.28.6", "When the recovery does not apply, a column pandas cannot hol"): (
+        "error text only: these conversions already failed; the message drops the value and the column names"
+    ),
+    ("0.28.6", "Bucketize and top_code now have shared array kernels that gi"): (
+        "an addition: the kernels are unused by any route yet; a width of 2**53 or more could not give exact labels, and no real config uses one"
+    ),
+    ("0.28.6", "Plan checks and kernels refuse a label or truncate mask char"): (
+        "a label or mask character with no UTF-8 form could never be written; the rest is error text only"
+    ),
+    ("0.28.6", "`to_frame` on the S3 and GCS profile readers no longer downl"): (
+        "the new Breaking bullet on a CSV sample through the S3 or GCS profile readers covers the 64 MiB window; the other refusals replace a generic error the same object already raised"
+    ),
+    ("0.28.6", "The starter config writes `date_format` for a date column th"): (
+        "a fix to a scaffold: the starter config no longer writes a `date_shift` the compiler would refuse"
+    ),
+    ("0.28.6", "`decoy-run-result/v1` gains the optional `route.sink`, and `"): (
+        "an addition: `route.sink` is a new optional field, and the refusal covers only its own value"
+    ),
+    ("0.28.6", "Every route that admits an fpe column now asks one function "): (
+        "unchanged output: no checksum config runs natively yet; the refusal is on a direct kernel call no job makes"
+    ),
+    ("0.28.6", "An fpe charset or checksum scheme string no longer appears i"): (
+        "error text only, plus a relaxation: a non-string scheme now declines instead of raising `TypeError`"
+    ),
+    ("0.28.6", "Unmask refuses an unrecognized checksum scheme before any ro"): (
+        "unmask already refused an unrecognized scheme; it now refuses before row work and without copying the text"
+    ),
+    ("0.28.6", 'An over-length NPI or other fixed-width value now reports "m'): (
+        "unmask already refused an `iban` column; an all-null one slipped through and now gets the same refusal"
+    ),
+    ("0.28.6", "A `pre_scan` or `post_scan` detector list without `regex` is"): (
+        "a relaxation: a detector list without `regex` was refused and is now completed"
+    ),
+    ("0.28.6", "A source column that pandas cannot hold, such as a `date32` "): (
+        "the new Breaking bullet on a resident table with a source column pandas cannot hold covers it"
+    ),
+    ("0.28.6", "The public chunked oracles `run_mask_chunked` and `run_mask_"): (
+        "the new Breaking bullet on `run_mask_chunked` and `run_mask_pipeline_chunked` raising `ExecutionError` covers it"
+    ),
+    ("0.28.6", "Experimental: `arrow_to_frame`, `arrow_to_series` and `arrow"): (
+        "an addition: the conversions are new experimental names"
+    ),
+    ("0.28.6", "- A Faker column with no `locale` now fails validation when "): (
+        "the new Breaking bullet on a `faker` column with no `locale` and an unknown platform default locale covers it"
+    ),
+    ("0.28.6", 'Fixed: a validated locale list such as `["de_AT", "it_IT"]` '): (
+        "a fix: the call raised before and now runs"
+    ),
+    ("0.28.6", "Test tooling only; no engine behavior changes. `scripts/dev/"): (
+        "test tooling only: the ratchet reads repo baselines, not a consumer input"
+    ),
+    ("0.28.6", "The compatibility contract for `run_mask_chunked` now states"): (
+        "docs only: the contract states a narrower exception for an existing entry"
+    ),
+    ("0.28.6", "The core now reads one compatibility result per companion fo"): (
+        "unchanged output: no job calls the new entry yet, and the compatibility check runs on the engine's own companion"
+    ),
+    ("0.28.6", "- A computed draw whose output is not `string` is declined b"): (
+        "an addition: computed draws had no chunked, sequential or out-of-core route before; the refusals cover only a config that could not run there"
+    ),
+    ("0.28.6", "- `lorem_text` is a pool provider. It joins the native faker"): (
+        "the Breaking bullet on `provider: lorem_text` drawing from a Faker paragraph pool covers it; `address_full` stays refused as before"
+    ),
+    ("0.28.6", "- `verify_corpus` returns `ok=False` for a corpus whose cell"): (
+        "a corpus whose cells cannot be converted already failed; it now fails with a code"
+    ),
+    ("0.28.6", "- A statistical column's `source_column` defaults to the col"): (
+        "an explicit empty or false `source_column` was always invalid; the loader stopped treating it as absent"
+    ),
     ("0.28.5", "- B4: with a float width, an integer source of any pandas dt"): (
         "the Breaking bullet on bucketize with a float width on an int64[pyarrow] column covers it; the call raised before and now labels"
     ),
