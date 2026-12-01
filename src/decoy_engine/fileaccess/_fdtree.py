@@ -410,7 +410,14 @@ def _admit(parent_fd: int, name: str, fd: int, entries: list[tuple[str, bool]]) 
         raise OSError(errno.EBUSY, os.strerror(errno.EBUSY))
 
 
-def _rmtree_fd(dir_fd: int, parent_fd: int, proof: str | None, *, name: str | None = None) -> None:
+def _rmtree_fd(
+    dir_fd: int,
+    parent_fd: int,
+    proof: str | None,
+    *,
+    name: str | None = None,
+    keep_proof: bool = False,
+) -> None:
     """Remove everything beneath `dir_fd` without following any link or crossing a mount.
 
     One iterative walk holds an explicit stack of descriptors, at most `_MAX_TREE_DEPTH`, so no
@@ -422,13 +429,15 @@ def _rmtree_fd(dir_fd: int, parent_fd: int, proof: str | None, *, name: str | No
     Exactly one of `proof` and `name` is given (`EINVAL` otherwise). `proof` names the marker at
     the root of the caller's own tree (a stage or an arena marker): the caller made it or proved it
     dead, so the root is not judged, and the marker goes last, so a removal stopped part way leaves
-    the proof a later reclaim needs. `name` is the root's name under `parent_fd`, for a caller
+    the proof a later reclaim needs. `keep_proof` leaves that root marker in place, for a caller
+    that renames the root and unlinks the marker itself (`_scratch._apply_arena_reclaim`); it needs
+    a `proof`. `name` is the root's name under `parent_fd`, for a caller
     with no proof: the root is judged like any directory below it. Every directory but an own
     root is admitted by `_admit` before one entry of it is removed, and is listed with the arena
     marker last. A limit, a mount, mounts that cannot be discovered or a directory that is not
     admitted raise `OSError` (`EMFILE`, `EBUSY`) for the caller to report as retained. A no-op on
     win32."""
-    if (proof is None) == (name is None):
+    if (proof is None) == (name is None) or (keep_proof and proof is None):
         raise OSError(errno.EINVAL, os.strerror(errno.EINVAL))
     if not _osflags.WINDOWS:
         mounts = _mount_roots(dir_fd)
@@ -444,6 +453,8 @@ def _rmtree_fd(dir_fd: int, parent_fd: int, proof: str | None, *, name: str | No
                 if top[3] is None:
                     own = len(frames) == 1 and proof is not None
                     listed = _listing(top[0], proof if own else ARENA_MARKER)
+                    if own and keep_proof:
+                        listed = [entry for entry in listed if entry[0] != proof]
                     top[3] = listed
                     if not own:
                         above = frames[-2][0] if len(frames) > 1 else parent_fd
@@ -542,3 +553,23 @@ def _judge_arena(parent_fd: int, name: str, fd: int) -> str:
         return "empty" if _is_empty(fd) else "kept"
     except OSError:
         return "unproven"
+
+
+def _rmdir_empty_held(scope_fd: int, name: str, fd: int) -> str:
+    """The empty-only fallback: judge the arena `name` under `scope_fd`, held as `fd`, and `rmdir`
+    it when `_judge_arena` finds it `empty`.
+
+    Returns `removed` after the `rmdir`, `failed` when the `rmdir` raises, or the judge's verdict
+    when it keeps the directory (`dead` is for the caller's apply arm, never removed here). Nothing
+    inside is opened or listed beyond the judge's own emptiness test, so a directory with contents
+    is never traversed. The judge's exclusive lock stays on `fd` until the caller closes it."""
+    verdict = _judge_arena(scope_fd, name, fd)
+    if verdict != "empty":
+        return verdict
+    if not _osflags.WINDOWS:
+        try:
+            os.rmdir(name, dir_fd=scope_fd)
+        except OSError:
+            return "failed"
+        return "removed"
+    return verdict

@@ -30,12 +30,16 @@ from decoy_engine.fileaccess._component import validate_component
 from decoy_engine.fileaccess._entry import is_ambient, require_ambient
 from decoy_engine.fileaccess._errors import deny, guarded, guarded_iter
 from decoy_engine.fileaccess._fdtree import (
+    _ARENA_NAME,
+    ARENA_HEX,
     ARENA_MAGIC,
     ARENA_MARKER,
     ARENA_PENDING_PREFIX,
     ARENA_PREFIX,
+    ARENA_RECLAIM_PREFIX,
     _close,
     _exact_stat,
+    _prove_marker,
     _rmtree_fd,
     _write_marker,
     path_key,
@@ -150,15 +154,34 @@ class _Root(
         self.children: list[_Fd] = []
 
 
+def _apply_arena_reclaim(fd: int, base_fd: int, name: str) -> None:
+    """The one arm that removes an arena the caller holds as `fd`, named `name` under `base_fd`.
+
+    The caller holds the arena's lock (the owner its shared lock, a sweep the judge's exclusive
+    one) and keeps it until this returns and it has closed `fd`. Order: prove the marker against
+    the token in `name` (`EBUSY` when it does not); clear the tree except the root marker; rename
+    to the reclaim name, unless it already has it; unlink the marker; `rmdir` the reclaim name.
+    The rename waits for the walk, so a walk that stops never moves a path another process may use,
+    and a stop at any point leaves the final name with its marker, or the reclaim name with nothing
+    else, or an empty reclaim-named directory: each of which the next sweep finishes."""
+    found = _ARENA_NAME.fullmatch(name)
+    if found is None or _prove_marker(fd, _MARKER, _MAGIC, ARENA_HEX) != found.group(1):
+        raise OSError(errno.EBUSY, os.strerror(errno.EBUSY))
+    _rmtree_fd(fd, base_fd, _MARKER, keep_proof=True)
+    if name.startswith(ARENA_PREFIX):
+        _rename(name, (name := ARENA_RECLAIM_PREFIX + found.group(1)), base_fd)
+    _unlink(_MARKER, fd)
+    _rmdir(name, base_fd)
+
+
 def _reclaim(root: _Root) -> CleanupReport:
     """Remove the arena by descriptor, then its name; any failure is RETAINED, never success."""
     if root.report is None:
         _unregister(root.path)
         failed = False
         try:
-            _rmtree_fd(root.fd.fd, root.base_fd.fd, _MARKER)
-            _release(root, keep_base=True)  # closing the root fd releases the shared lock
-            _rmdir(root.name, root.base_fd.fd)
+            # The shared lock is held through the final rmdir, so a sweeper's fallback sees `live`.
+            _apply_arena_reclaim(root.fd.fd, root.base_fd.fd, root.name)
         except OSError:
             failed = True
         _release(root)
@@ -169,10 +192,10 @@ def _reclaim(root: _Root) -> CleanupReport:
     return root.report
 
 
-def _release(root: _Root, *, keep_base: bool = False) -> None:
+def _release(root: _Root) -> None:
     """Close every descriptor of the tree; an arena that owns nothing leaves the disk as is."""
     root.end()
-    for held in (*root.children, root.fd, *(() if keep_base else (root.base_fd,))):
+    for held in (*root.children, root.fd, root.base_fd):
         held.close()
 
 

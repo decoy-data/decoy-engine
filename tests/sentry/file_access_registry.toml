@@ -5,7 +5,7 @@
 # `dir_category` (protected_root, protected_child, output_parent, published_output, non_row) and
 # `dir_test` (an existing pytest node id; every category but protected_root) mark directory
 # creators for tests/sentry/protected_dir (G-ONE-PROTECTED-DIR).
-# Count: 198 (asserted by the sentry).
+# Count: 199 (asserted by the sentry).
 
 [[entry]]
 module = "decoy_engine/connectors/sftp.py"
@@ -1664,7 +1664,7 @@ module = "decoy_engine/fileaccess/_scratch.py"
 function = "_unlink"
 sink = "os.unlink"
 ordinal = 0
-rule = "a validated component under a held arena descriptor; never the marker"
+rule = "a validated component under a held arena descriptor, or the arena's own root marker under its held root descriptor once the arena is cleared and renamed to its reclaim name"
 owner = "cam"
 reason = "`StageDir.remove`, and removal of a file the arena just made that failed its mode check"
 
@@ -1746,6 +1746,15 @@ ordinal = 0
 rule = "a name just listed under the held descriptor being removed, after its own contents"
 owner = "cam"
 reason = "A-4's descriptor tree removal, moved from `_output.py` to the F26 leaf"
+
+[[entry]]
+module = "decoy_engine/fileaccess/_fdtree.py"
+function = "_rmdir_empty_held"
+sink = "os.rmdir"
+ordinal = 0
+rule = "an arena-named directory under the held scope descriptor, judged `empty` by `_judge_arena` (no marker, no entry, lock free) and still holding that judge's exclusive lock"
+owner = "cam"
+reason = "F26 E3a-2: the empty-only fallback removes an arena-named directory with nothing in it by one plain rmdir, never a walk"
 
 [[entry]]
 module = "decoy_engine/fileaccess/_fdtree.py"
