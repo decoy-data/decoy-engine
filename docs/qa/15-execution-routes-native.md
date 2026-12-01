@@ -19,7 +19,7 @@ large FK jobs, the unified native slice, and the optional Rust companion
 - The Rust companion changes speed, not values. Without it, affected tables reroute to
   the Python path before any output is written, with a coded reason. It is never a
   silent mid-run switch.
-- The companion must report ABI tag `decoy-native-abi-3` exactly and pass its
+- The companion must report ABI tag `decoy-native-abi-4` exactly and pass its
   known-answer tests, or it is treated as absent.
 - Forcing a route the job cannot use raises an error. It does not quietly run another
   route.

@@ -28,6 +28,13 @@ conditional) is not read, so that open is skipped; and on Windows `_osflags.NOFO
 the rule proves the flag is spelled, not that it protects there (the Windows arm of a private
 create is `create_owner_only_file`, EW4).
 
+P2 also skips a private row whose write is routed (`routed_keys`): the sink argument is a
+`Name` bound once, in one function, by `open_private` (a `with ... as` or an assignment) and
+handed straight to a Parquet or Arrow writer, or the COPY target is a `Name` bound once by
+`precreate_private` whose COPY spells the literal option `USE_TMP_FILE false` and which is never
+unlinked, removed or reopened in that function. A rebound or aliased name, a handle passed to
+another function and a dynamic option are not routed, so they stay P2 findings.
+
 Named limits: `duckdb.connection.execute` SQL is not read, so those dispositions are the hand
 review's; P3 and P4 see what the file-access scan (`tests/sentry/fa/`, reused here) records
 (`os.chmod`, `os.fchmod`, `.chmod()` on a known `Path`); `os.lchmod` is not in its sink set.
@@ -38,12 +45,14 @@ from __future__ import annotations
 import ast
 import json
 import shutil
+from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
 import pytest
 
+from decoy_engine.execution.out_of_core._duckdb import PRIVATE_COPY
 from decoy_engine.fileaccess._osflags import POSIX_NAME
 from tests.sentry.fa.rules import load_registry
 from tests.sentry.fa.scan import Site, scan_tree
@@ -173,8 +182,173 @@ def _read_is_false(site: Site | None, sink: str) -> bool:
     return not _in_memory(site)
 
 
+# -- routed writes: the recognition rule (plan 6.6) --------------------------------------------
+
+HANDLE_WRITERS = {
+    "pyarrow.parquet.write_table": (1, "where"),
+    "pyarrow.parquet.ParquetWriter": (0, "where"),
+    "pyarrow.ipc.new_file": (0, "sink"),
+    "pyarrow.ipc.new_stream": (0, "sink"),
+}
+PATH_WRITERS = frozenset({"pyarrow.ipc.new_file", "pyarrow.ipc.new_stream"})
+COPY_SINK = "duckdb.connection.execute"
+COPY_OPTIONS = frozenset({"FORMAT", "USE_TMP_FILE"})
+DYNAMIC_PART = "\0"
+
+
+def _call_name(node: ast.AST) -> str | None:
+    if not isinstance(node, ast.Call):
+        return None
+    func = node.func
+    return func.id if isinstance(func, ast.Name) else getattr(func, "attr", None)
+
+
+def _bindings(scope: ast.AST, name: str) -> list[ast.AST | None]:
+    """Every binding of `name` in the function: its value node, or None for a non-assignment."""
+    found: list[ast.AST | None] = []
+    for node in ast.walk(scope):
+        if (isinstance(node, ast.arg) and node.arg == name) or (
+            isinstance(node, (ast.Global, ast.Nonlocal)) and name in node.names
+        ):
+            found.append(None)
+        elif isinstance(node, ast.Assign) and any(
+            isinstance(n, ast.Name) and n.id == name for t in node.targets for n in ast.walk(t)
+        ):
+            found.append(node.value)
+        elif isinstance(node, (ast.AnnAssign, ast.AugAssign)) and (
+            isinstance(node.target, ast.Name) and node.target.id == name
+        ):
+            found.append(getattr(node, "value", None))
+        elif isinstance(node, ast.withitem) and node.optional_vars is not None:
+            if any(isinstance(n, ast.Name) and n.id == name for n in ast.walk(node.optional_vars)):
+                found.append(node.context_expr)
+        elif isinstance(node, (ast.For, ast.AsyncFor, ast.comprehension)) and any(
+            isinstance(n, ast.Name) and n.id == name for n in ast.walk(node.target)
+        ):
+            found.append(None)
+        elif isinstance(node, ast.NamedExpr) and node.target.id == name:
+            found.append(node.value)
+    return found
+
+
+def _bound_once_by(scope: ast.AST, name: str, helper: str) -> bool:
+    bound = _bindings(scope, name)
+    return len(bound) == 1 and bound[0] is not None and _call_name(bound[0]) == helper
+
+
+def _name_arg(node: ast.Call, index: int, keyword: str) -> str | None:
+    arg = next((k.value for k in node.keywords if k.arg == keyword), None)
+    if arg is None and len(node.args) > index:
+        arg = node.args[index]
+    return arg.id if isinstance(arg, ast.Name) else None
+
+
+def _touches_path(scope: ast.AST, name: str) -> bool:
+    """`unlink`, `os.remove` or `open` is called on, or with, the name anywhere in the function."""
+    for node in ast.walk(scope):
+        if not isinstance(node, ast.Call):
+            continue
+        if _call_name(node) not in {"unlink", "remove", "open"}:
+            continue
+        parts = [node.func, *node.args, *(k.value for k in node.keywords)]
+        if any(isinstance(n, ast.Name) and n.id == name for p in parts for n in ast.walk(p)):
+            return True
+    return False
+
+
+def _sql_text(node: ast.AST, path_name: str) -> str | None:
+    """The statement text: the PRIVATE_COPY constant resolved, the path name marked, every
+    other interpolation marked dynamic."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if not isinstance(node, ast.JoinedStr):
+        return None
+    out: list[str] = []
+    for part in node.values:
+        if isinstance(part, ast.Constant):
+            out.append(str(part.value))
+            continue
+        inner = part.value if isinstance(part, ast.FormattedValue) else None
+        if isinstance(inner, ast.Name) and inner.id in {"PRIVATE_COPY", "_PRIVATE_COPY"}:
+            out.append(PRIVATE_COPY)
+        elif isinstance(inner, ast.Name) and inner.id == path_name:
+            out.append("'<path>'")
+        else:
+            out.append(DYNAMIC_PART)
+    return "".join(out)
+
+
+def _copy_options_ok(sql: str) -> bool:
+    """The COPY ends in an option list that names `USE_TMP_FILE false` and nothing unknown."""
+    if "COPY" not in sql.upper() or DYNAMIC_PART in sql[sql.rfind("(") :]:
+        return False
+    tail = sql[sql.rfind("(") + 1 :].rstrip().rstrip(")")
+    options: dict[str, str] = {}
+    for item in tail.split(","):
+        words = item.split()
+        if len(words) != 2 or words[0].upper() in options:
+            return False
+        options[words[0].upper()] = words[1].lower()
+    return set(options) <= COPY_OPTIONS and options.get("USE_TMP_FILE") == "false"
+
+
+def _copy_path_name(node: ast.Call) -> str | None:
+    """The one `Name` handed to the COPY as its target: a `?` parameter or an interpolation."""
+    params = node.args[1] if len(node.args) > 1 else None
+    if isinstance(params, (ast.List, ast.Tuple)) and len(params.elts) == 1:
+        only = params.elts[0]
+        return only.id if isinstance(only, ast.Name) else None
+    if params is None and node.args and isinstance(node.args[0], ast.JoinedStr):
+        names = [
+            p.value.id
+            for p in node.args[0].values
+            if isinstance(p, ast.FormattedValue)
+            and isinstance(p.value, ast.Name)
+            and p.value.id not in {"PRIVATE_COPY", "_PRIVATE_COPY"}
+        ]
+        return names[0] if len(names) == 1 else None
+    return None
+
+
+def is_routed(site: Site) -> bool:
+    """A write onto a private file the rule can see, in one function body (plan 6.6)."""
+    scope = site.scope_info.node if site.scope_info is not None else None
+    if scope is None:
+        return False
+    if site.sink == COPY_SINK:
+        name = _copy_path_name(site.node)
+        sql = _sql_text(site.node.args[0], name or "") if site.node.args else None
+        return (
+            name is not None
+            and sql is not None
+            and _bound_once_by(scope, name, "precreate_private")
+            and not _touches_path(scope, name)
+            and _copy_options_ok(sql)
+        )
+    if site.sink not in HANDLE_WRITERS:
+        return False
+    index, keyword = HANDLE_WRITERS[site.sink]
+    name = _name_arg(site.node, index, keyword)
+    if name is None:
+        return False
+    if _bound_once_by(scope, name, "open_private"):
+        return True
+    return (
+        site.sink in PATH_WRITERS
+        and _bound_once_by(scope, name, "precreate_private")
+        and not _touches_path(scope, name)
+    )
+
+
+def routed_keys(sites: Iterable[Site]) -> frozenset[Key]:
+    return frozenset(s.key for s in sites if is_routed(s))
+
+
 def disposition_findings(
-    entries: list[dict[str, object]], sites: dict[Key, Site], kept: frozenset[str]
+    entries: list[dict[str, object]],
+    sites: dict[Key, Site],
+    kept: frozenset[str],
+    routed: frozenset[Key] = frozenset(),
 ) -> list[Finding]:
     out: list[Finding] = []
     for entry in entries:
@@ -189,7 +363,7 @@ def disposition_findings(
             disposition == "read" and _read_is_false(site, sink)
         ):
             out.append(Finding(key[0], line, key[1], "P1"))
-        elif disposition == "private" and registry_key(key) not in kept:
+        elif disposition == "private" and registry_key(key) not in kept and key not in routed:
             out.append(Finding(key[0], line, key[1], "P2"))
     return out
 
@@ -305,6 +479,11 @@ def _engine_sites() -> tuple[Site, ...]:
     return tuple(scan_tree(SRC)[0])
 
 
+EXPECTED_POOL = ("measure_pool_quality", "pyarrow.parquet.write_table", 0)
+EXPECTED_RUN = ("BoundedExternalSorter._write_run", "pyarrow.ipc.new_file", 0)
+EXPECTED_MERGE = ("BoundedExternalSorter._merge_group", "pyarrow.ipc.new_file", 0)
+
+
 def _kept() -> frozenset[str]:
     if not SINKS_JSON.is_file():
         return frozenset()  # test_private_baseline_has_no_stale_keys fails on the absence
@@ -315,7 +494,9 @@ def _kept() -> frozenset[str]:
 
 def _engine_dispositions() -> list[Finding]:
     sites = {s.key: s for s in _engine_sites()}
-    return disposition_findings(load_registry(REGISTRY), sites, _kept())
+    return disposition_findings(
+        load_registry(REGISTRY), sites, _kept(), routed_keys(sites.values())
+    )
 
 
 def test_creating_rows_have_an_honest_disposition() -> None:
@@ -326,6 +507,17 @@ def test_creating_rows_have_an_honest_disposition() -> None:
 def test_private_rows_go_through_write_private() -> None:
     found = [str(f) for f in _engine_dispositions() if f.rule == "P2"]
     assert not found, "write private files with fileaccess.write_private:\n" + "\n".join(found)
+
+
+def test_routed_rows_are_not_baselined() -> None:
+    routed = routed_keys(_engine_sites())
+    assert {registry_key(k) for k in routed} == {
+        registry_key(("decoy_engine/execution/native/_pool_quality.py", *EXPECTED_POOL)),
+        registry_key(("decoy_engine/execution/out_of_core/_external_sort.py", *EXPECTED_RUN)),
+        registry_key(("decoy_engine/execution/out_of_core/_external_sort.py", *EXPECTED_MERGE)),
+    }
+    held = sorted(_kept() & {registry_key(k) for k in routed})
+    assert not held, "routed rows need no baseline entry (remove them):\n" + "\n".join(held)
 
 
 def test_private_baseline_has_no_stale_keys() -> None:
@@ -383,7 +575,9 @@ def seeded(tmp_path_factory: pytest.TempPathFactory) -> dict[str, set[str]]:
         shutil.copyfile(module, package / module.name.removesuffix(".txt"))
     sites = scan_tree(root, package="pf")[0]
     entries = load_registry(SEEDED / "seeded_registry.toml.txt")
-    findings = disposition_findings(entries, {s.key: s for s in sites}, frozenset())
+    findings = disposition_findings(
+        entries, {s.key: s for s in sites}, frozenset(), routed_keys(sites)
+    )
     findings += mode_findings(sites, "pf/fileaccess/")
     findings += private_open_findings(sites, root)
     out: dict[str, set[str]] = {}
@@ -409,6 +603,15 @@ def seeded(tmp_path_factory: pytest.TempPathFactory) -> dict[str, set[str]]:
         ("pf/seeded_modes.py::swallowed_fchmod", {"P3"}),
         ("pf/seeded_modes.py::from_import_alias", {"P4"}),
         ("pf/seeded_modes.py::module_alias_variable_mode", {"P4"}),
+        ("pf/seeded_routed.py::reassigned_handle", {"P2"}),
+        ("pf/seeded_routed.py::unlink_then_reopen", {"P2"}),
+        ("pf/seeded_routed.py::_write", {"P2"}),
+        ("pf/seeded_routed.py::aliased_handle", {"P2"}),
+        ("pf/seeded_routed.py::plain_open_handle", {"P2"}),
+        ("pf/seeded_routed.py::copy_option_omitted", {"P2"}),
+        ("pf/seeded_routed.py::copy_option_true", {"P2"}),
+        ("pf/seeded_routed.py::copy_option_dynamic", {"P2"}),
+        ("pf/seeded_routed.py::copy_option_conflict", {"P2"}),
     ],
 )
 def test_seeded_case_is_caught_by_its_rule(
@@ -424,3 +627,6 @@ def test_seeded_controls_pass(seeded: dict[str, set[str]]) -> None:
     assert "pf/seeded_read_row.py::osflags_read" not in seeded
     assert "pf/seeded_osflags.py::private_with_nofollow" not in seeded
     assert "pf/seeded_osflags.py::public_create" not in seeded
+    assert "pf/seeded_routed.py::routed_with" not in seeded
+    assert "pf/seeded_routed.py::routed_assign" not in seeded
+    assert "pf/seeded_routed.py::routed_copy" not in seeded

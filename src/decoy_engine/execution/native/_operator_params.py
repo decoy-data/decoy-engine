@@ -157,8 +157,8 @@ class FpeParams:
     namespace: str | None
     # The deployable-profile config, resolved exactly as `FpeConfig.from_mapping` / the handler:
     # a named preset or a literal charset, the separator / luhn flags, and the checksum / join
-    # group. A column with `checksum` set never reaches here (it declines to the oracle at
-    # admission, C6a plan §3g), but the field is carried so the resolver stays a pure copy.
+    # group. `checksum` is forwarded to the kernel unchanged; the one checksum decision
+    # (`fpe_checksum_rejection`) already decided at admission whether the column runs native.
     charset: str
     preserve_separators: bool
     validate_luhn: bool
