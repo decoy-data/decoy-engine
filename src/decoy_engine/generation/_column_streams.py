@@ -8,7 +8,8 @@ the ones the whole-table generators in `synthesize.py` make (same `GenDeriveCont
 RNG families), consumed incrementally:
 
 - sequence: no RNG, `start + step * global_i`;
-- categorical: one `random.Random(base_int("py"))`, `choices(k=batch)` per call;
+- categorical and lookup: one `random.Random(base_int("py"))`, `choices(k=batch)` per call
+  (`ChoiceStream`);
 - per-row faker: `seed_instance(row_int("faker", global_i))` then the provider;
 - pooled faker: pool built once, then one persistent `default_rng(selection_seed)`; its picks can
   also leave as an Arrow array (`next_array`), which `stream/_batches.py` uses when no consumer
@@ -38,7 +39,7 @@ import pyarrow.compute as pc
 from decoy_engine.generation import _faker_pool
 from decoy_engine.generation import stream as gen_stream
 from decoy_engine.generation._numeric_typing import _fits, sequence_affixes
-from decoy_engine.generation.kinds import ConstantStream, ParametricStream
+from decoy_engine.generation.kinds import ConstantStream, ParametricStream, lookup_digests
 from decoy_engine.generation.pool import (
     DEFAULT_POOL_SIZE,
     faker_pool_resident_bytes,
@@ -55,12 +56,14 @@ from decoy_engine.internal.faker_locale import open_column_faker, requested_loca
 from decoy_engine.internal.faker_setup import get_faker_providers
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Mapping, Sequence
 
     from faker import Faker
 
     from decoy_engine.generation._budget_ledger import GenerationBudgetLedger
+    from decoy_engine.generation.kinds import LookupList
     from decoy_engine.generation.pool import QualityWarning
+    from decoy_engine.generation.stream._inputs import ColumnInputs
 
 
 class ColumnStream(Protocol):
@@ -197,15 +200,31 @@ def _zfill(text: pa.Array, width: int) -> pa.Array:
     return pc.if_else(negative, signed, padded)  # type: ignore[no-any-return, attr-defined, unused-ignore]
 
 
-class CategoricalStream:
-    def __init__(self, col: dict[str, Any], ctx: GenDeriveContext) -> None:
-        self._cats = col.get("categories", ["Category A", "Category B"])
-        self._weights = col.get("weights")
+class ChoiceStream:
+    """Weighted or uniform picks from a fixed list, one persistent `random.Random`.
+
+    `choices` draws one `random()` per pick, so two calls of sizes b and c equal one call of
+    size b + c. `categorical` and `lookup` both build one; they still seed differently because
+    the seed fingerprint holds the column type.
+    """
+
+    def __init__(
+        self, values: Sequence[Any], weights: Sequence[float] | None, ctx: GenDeriveContext
+    ) -> None:
+        self._values = values
+        self._weights = weights
         # Instance-local Random: same Mersenne Twister state init as random.seed, thread-safe.
         self._rng = random.Random(ctx.base_int("py"))
 
     def next_batch(self, offset: int, size: int) -> list[Any]:
-        return self._rng.choices(self._cats, weights=self._weights, k=size)
+        return self._rng.choices(self._values, weights=self._weights, k=size)
+
+
+class CategoricalStream(ChoiceStream):
+    def __init__(self, col: dict[str, Any], ctx: GenDeriveContext) -> None:
+        super().__init__(
+            col.get("categories", ["Category A", "Category B"]), col.get("weights"), ctx
+        )
 
 
 class PerRowFakerStream:
@@ -365,16 +384,26 @@ def make_column_stream(
     numeric: bool = False,
     reference_policy: str | None = None,
     on_warning: Callable[[QualityWarning], None] | None = None,
+    inputs: ColumnInputs | None = None,
 ) -> ColumnStream:
     """Build one column's stream. Reservations taken here live until `stage` closes."""
     col = with_table(col, table)
-    ctx = GenDeriveContext.for_column(derive_key=derive_key, column_config=col, fallback_seed=seed)
     kind = col.get("type")
+    lookup = _lookup_list(col, table, inputs) if kind == "lookup" else None
+    ctx = GenDeriveContext.for_column(
+        derive_key=derive_key,
+        column_config=col,
+        fallback_seed=seed,
+        content_digests=lookup_digests(col, lookup),
+    )
     inner: ColumnStream
     if kind == "sequence":
         inner = SequenceStream(col, numeric=numeric, rows=rows)
     elif kind == "categorical":
         inner = CategoricalStream(col, ctx)
+    elif kind == "lookup":
+        found = _lookup_list(col, table, inputs)
+        inner = ChoiceStream(found.values, found.weights, ctx)
     elif kind == "faker":
         inner = _faker_stream(
             f"{table}.{col['name']}",
@@ -408,6 +437,14 @@ def make_column_stream(
         raise ValueError(f"column {col.get('name')!r}: type {kind!r} has no streamed generator")
     null_prob = float(col.get("null_probability") or 0.0)
     return NullMaskedStream(inner, ctx, null_prob) if null_prob > 0 else inner
+
+
+def _lookup_list(col: dict[str, Any], table: str, inputs: ColumnInputs | None) -> LookupList:
+    """The list the plan pinned for a `lookup` column; a missing entry raises as the resident draw."""
+    found = inputs.lookup_lists.get((table, str(col.get("name")))) if inputs else None
+    if found is None:
+        raise ValueError(f"lookup column {col.get('name')!r} has no pinned lookup list")
+    return found
 
 
 def _faker_stream(
@@ -452,6 +489,7 @@ def _faker_stream(
 
 __all__ = [
     "CategoricalStream",
+    "ChoiceStream",
     "ColumnStream",
     "KeyPool",
     "NullMaskedStream",

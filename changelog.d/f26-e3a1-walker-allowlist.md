@@ -1,3 +1,0 @@
-### Fixed (Scratch cleanup keeps engine directories it cannot prove dead, F26 E3a-1, 2026-11-30)
-
-Removing a scratch arena or a subtree of one no longer deletes the files of a live nested arena, of a publication stage (live or dead), of a pending arena, or of a directory that carries an arena name or arena marker without proving it. Those directories are kept and the call reports `RETAINED`. Before, they were deleted and the call reported `REMOVED`. A nested arena whose owner is gone is still removed with the arena that holds it. `ScratchArena.remove_tree` applies the same check to the directory it is asked to remove. The owner of an arena also keeps its lock until the arena name is gone.

@@ -264,8 +264,16 @@ def cfg_derived_aggregate() -> dict[str, Any]:
 
 
 def cfg_lookup() -> dict[str, Any]:
-    """A shipped code set: the column needs no file, so the cell stays self-contained."""
-    return fx.config([_t("t", 30, [{"name": "x", "type": "lookup", "codeset": "hcpcs"}])])
+    """A shipped code set, with and without a null mask: no file, so the cell is self-contained."""
+    plain = {"name": "x", "type": "lookup", "codeset": "hcpcs"}
+    masked = {"name": "x_m", "type": "lookup", "codeset": "hcpcs", "null_probability": 0.3}
+    return fx.config([_t("t", 40, [plain, masked])])
+
+
+def cfg_lookup_all_null() -> dict[str, Any]:
+    """The declined shape: every row nulled, so the resident type comes from the emitted rows."""
+    col = {"name": "x", "type": "lookup", "codeset": "hcpcs", "null_probability": 1.0}
+    return fx.config([_t("t", 30, [col])])
 
 
 def cfg_inherit() -> dict[str, Any]:
@@ -382,7 +390,7 @@ def _sub_reference_draw(inner: Any) -> Any:
 def _sub_categorical(inner: Any) -> Any:
     def next_batch(self: Any, offset: int, size: int) -> list[Any]:
         inner(self, offset, size)
-        return [self._cats[(i * 5 + 1) % len(self._cats)] for i in range(offset, offset + size)]
+        return [self._values[(i * 5 + 1) % len(self._values)] for i in range(offset, offset + size)]
 
     return next_batch
 
@@ -507,6 +515,13 @@ def mutants_for(row_id: str, unmarked_windowed: Callable[..., list[Any]]) -> tup
             Mutant(
                 "recomputed-categorical",
                 _outer(cs.CategoricalStream, "next_batch", _sub_categorical),
+                "python RNG selections",
+            ),
+        ),
+        "lookup": (
+            Mutant(
+                "recomputed-lookup",
+                _outer(cs.ChoiceStream, "next_batch", _sub_categorical),
                 "python RNG selections",
             ),
         ),
@@ -647,6 +662,12 @@ def _cells(unmarked_windowed: Callable[..., list[Any]]) -> tuple[Cell, ...]:
             {("t", "cat"): "categorical", ("t", "cat_m"): "categorical"},
             mutants=m("categorical"),
         ),
+        Cell(
+            "lookup",
+            cfg_lookup,
+            {("t", "x"): "lookup", ("t", "x_m"): "lookup"},
+            mutants=m("lookup"),
+        ),
         Cell("constant", cfg_constant, {("t", "k"): "constant", ("t", "k_m"): "constant"}),
         Cell(
             "distribution",
@@ -744,7 +765,7 @@ def legacy_cells(unmarked_windowed: Callable[..., list[Any]]) -> tuple[Cell, ...
         Cell("statistical", fx.cfg_statistical, {}, admission_key=("stat", "amount")),
         Cell("grouped-series", fx.cfg_grouped_windowed, {}, admission_key=("gw", "cum")),
         Cell("group-key", fx.cfg_grouped_windowed, {}, admission_key=("gw", "gkey")),
-        Cell("lookup", cfg_lookup, {}, admission_key=("t", "x")),
+        Cell("lookup-all-null", cfg_lookup_all_null, {}, admission_key=("t", "x")),
         Cell("inherit", cfg_inherit, {}, admission_key=("kids", "copied")),
         Cell("provider", cfg_provider, {}, admission_key=("t", "x")),
         Cell(
