@@ -23,6 +23,7 @@ from decoy_engine.execution.native._route_decline_codes import (
 from decoy_engine.execution.native._route_decline_codes import (
     RouteDeclineRecord,
     column_decline,
+    column_decline_code,
     table_decline,
 )
 
@@ -34,6 +35,12 @@ class NodeScan:
     reasons: list[str] = field(default_factory=list)
     declines: list[RouteDeclineRecord] = field(default_factory=list)
     scalar_columns: list[tuple[str, str]] = field(default_factory=list)
+
+
+def _why_not_native(node: Any) -> Decline:
+    """The code a node's compile recorded for not being native; a node built without one (a
+    hand-made plan) names the code its strategy's family carries."""
+    return node.rejection or column_decline_code(node.strategy)
 
 
 def scan_table_nodes(
@@ -92,7 +99,7 @@ def scan_table_nodes(
         positional = chunked_positional_column(config, table, node.strategy, column)
         if node.fallback_policy != "native" and not positional:
             reasons.append(f"fallback_policy_not_native:{column}:{node.fallback_policy}")
-            declines.append(column_decline(Decline.FALLBACK_POLICY_NOT_NATIVE, table, column))
+            declines.append(column_decline(_why_not_native(node), table, column))
         elif no_kernel and no_pool_path:
             # Defense in depth (see module docstring): `fallback_policy` already
             # encodes this via `_requirements.py`'s combined kernel-or-pool
@@ -102,5 +109,7 @@ def scan_table_nodes(
             # pool_strategies, so it passes here alongside the
             # compiled-kernel strategies.
             reasons.append(f"no_native_kernel_or_pool:{column}:{node.strategy}")
-            declines.append(column_decline(Decline.NO_NATIVE_KERNEL_OR_POOL, table, column))
+            declines.append(
+                column_decline(node.rejection or Decline.NO_NATIVE_KERNEL_OR_POOL, table, column)
+            )
     return NodeScan(reasons, declines, scalar_columns)

@@ -59,6 +59,7 @@ from decoy_engine.execution.native._operator_params import (
 )
 from decoy_engine.execution.native._provider_class import classify_provider
 from decoy_engine.execution.native._requirements import resolve_input_arrow_type
+from decoy_engine.execution.native._route_decline_codes import RouteDeclineCode
 from decoy_engine.execution.physical._plan import ExecutionBinding, KeyBinding, PoolBinding
 from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.plan.column_access import group_by_sibling
@@ -265,23 +266,28 @@ def _key_binding(key_source: str | None, params: OperatorParams) -> KeyBinding |
     return KeyBinding(key_source=key_source, namespace=params.namespace)
 
 
+# A node the slice has no binding for and no more specific reason: a composite or group kind, a
+# strategy outside the slice, or a binding input the config gate should have guaranteed.
+_NOT_BOUND: Final = RouteDeclineCode.SLICE_STRATEGY_NOT_BOUND
+
+
 def execution_binding_for_slice_node(
     work_node: WorkNode,
     *,
     table: str,
     inputs: PhysicalPlanInputs,
     requirements: NodeRequirements,
-) -> ExecutionBinding | None:
-    """The Task 4.4 C0 binding for one compiled `WorkNode`, or `None` when it
-    falls outside the shadowed slice: a different strategy, a composite/
-    group node kind, or a strategy the native kernel did not admit at this
-    node's resolved config (`requirements.fallback_policy != "native"`).
+) -> ExecutionBinding | RouteDeclineCode:
+    """The Task 4.4 C0 binding for one compiled `WorkNode`, or the `RouteDeclineCode` that
+    names why it falls outside the shadowed slice: a different strategy, a composite/group
+    node kind, or a strategy the native kernel did not admit at this node's resolved config
+    (`requirements.fallback_policy != "native"`, whose reason `requirements.rejection` holds).
     """
     if work_node.kind != "scalar" or work_node.strategy not in SLICE_STRATEGIES:
-        return None
+        return requirements.rejection or _NOT_BOUND
     plan_slice = work_node.plan_slice
     if not isinstance(plan_slice, ColumnSeed):  # pragma: no cover - scalar nodes always carry one
-        return None
+        return _NOT_BOUND
 
     strategy = work_node.strategy
     column = work_node.columns[0]
@@ -291,10 +297,10 @@ def execution_binding_for_slice_node(
         strategy == "categorical"
         and positional_categorical_bindable(plan_slice, table, column, inputs)
     ) or (strategy == "faker" and positional_faker_bindable(plan_slice, table, column, inputs))
-    if (
-        requirements.fallback_policy != "native" and not positional
-    ) or requirements.output_arrow_schema is None:
-        return None
+    if requirements.fallback_policy != "native" and not positional:
+        return requirements.rejection or _NOT_BOUND
+    if requirements.output_arrow_schema is None:
+        return RouteDeclineCode.SLICE_OUTPUT_TYPE_INDETERMINATE
     # No slice strategy declares a prepass (every admitted strategy is
     # row-local, non-global); a future strategy added to SLICE_STRATEGIES
     # without updating the shadow coordinator's "no prepasses" contract
@@ -325,17 +331,15 @@ def execution_binding_for_slice_node(
             # hash_requires_namespace is enforced upstream of the native
             # route too (native_keyed_hash's own guard); a namespace-less
             # hash column never reaches here as a "native"-admitted node.
-            return None
+            return _NOT_BOUND
     elif strategy == "fpe":
         # fpe is mask-keyed and namespaced; a checksum the one decision declines leaves the node
         # unbound here, which sends that column (and a namespace-less one, which the oracle
         # raises `fpe_requires_namespace` for) to the full-frame oracle.
-        if (
-            caps.key_source is None
-            or namespace is None
-            or fpe_checksum_config_rejection(column, cfg, context="payload") is not None
-        ):
-            return None
+        if fpe_checksum_config_rejection(column, cfg, context="payload") is not None:
+            return RouteDeclineCode.FPE_CHECKSUM_NOT_NATIVE
+        if caps.key_source is None or namespace is None:
+            return _NOT_BOUND
     elif strategy == "faker":
         # JC-5 already guarantees deterministic + reuse + a namespace; the pool size may be None
         # and then resolves to the default inside `resolve_faker_pool_identity`;
@@ -345,9 +349,9 @@ def execution_binding_for_slice_node(
         pool_size = plan_slice.pool_size
         provider = plan_slice.provider
         if caps.key_source is None or (namespace is None and not positional):
-            return None  # pragma: no cover - JC-5 already guarantees these
+            return _NOT_BOUND  # pragma: no cover - JC-5 already guarantees these
         if not isinstance(provider, str) or not provider:
-            return None  # pragma: no cover - faker always compiles a provider
+            return _NOT_BOUND  # pragma: no cover - faker always compiles a provider
         if not positional and not _faker_pool_bindable(
             plan_slice=plan_slice,
             table=table,
@@ -359,13 +363,13 @@ def execution_binding_for_slice_node(
             extra_source_types=DETERMINISTIC_FAKER_SOURCE_TYPES,
         ):
             # Any miss in the shared slice-domain predicate (§3.2) leaves the node unbound.
-            return None
+            return RouteDeclineCode.FAKER_PROVIDER_NOT_NATIVE
         pool_binding = PoolBinding(provider=provider, plan_pool_size=pool_size)
     elif strategy == "categorical":
         # Deterministic, namespaced, string categories and a buildable CDF were proved by
         # `categorical_config_rejection`, which calls this same `prepare_categorical`.
         if caps.key_source is None or namespace is None:
-            return None  # pragma: no cover - config gate guarantees both
+            return _NOT_BOUND  # pragma: no cover - config gate guarantees both
         if positional:
             prepared, _reason = prepare_positional_categorical(
                 column, namespace=namespace, provider_config=cfg
@@ -375,20 +379,20 @@ def execution_binding_for_slice_node(
                 column, deterministic=True, namespace=namespace, provider_config=cfg
             )
         if prepared is None:
-            return None  # pragma: no cover - config gate already proved it admissible
+            return _NOT_BOUND  # pragma: no cover - config gate already proved it admissible
     elif strategy in ("bucket_perturb", "date_shift"):
         if caps.key_source is None or namespace is None:
-            return None  # pragma: no cover - config gate guarantees both
+            return _NOT_BOUND  # pragma: no cover - config gate guarantees both
         date_format = cfg.get("date_format")
         if not isinstance(date_format, str) or not date_format:
-            return None  # pragma: no cover - config gate guarantees an explicit format
+            return _NOT_BOUND  # pragma: no cover - config gate guarantees an explicit format
     elif strategy == "group_key":
         # group_key keys on a SIBLING column, not the target; `group_key_config_rejection`
         # already proved group_by is present and `length` is a valid even int in range.
         if group_by_sibling(cfg) is None:
-            return None  # pragma: no cover - config gate guarantees a group_by
+            return _NOT_BOUND  # pragma: no cover - config gate guarantees a group_by
         if caps.key_source is None:
-            return None  # pragma: no cover - group_key is mask-keyed
+            return _NOT_BOUND  # pragma: no cover - group_key is mask-keyed
 
     params: OperatorParams
     if positional and strategy == "faker":
@@ -407,17 +411,17 @@ def execution_binding_for_slice_node(
         resolved_config["keep"] = params.keep
     elif isinstance(params, GroupKeyParams):
         if not isinstance(params.length, int) or isinstance(params.length, bool):
-            return None  # pragma: no cover - config gate guarantees an int length
+            return _NOT_BOUND  # pragma: no cover - config gate guarantees an int length
         input_schema_column = params.group_by
     elif isinstance(params, DateShiftParams):
         # An explicit null bound is rejected at admission (`date_shift_<key>_not_int`).
         if not isinstance(params.min_days, int) or not isinstance(params.max_days, int):
-            return None  # pragma: no cover - config gate guarantees int bounds
+            return _NOT_BOUND  # pragma: no cover - config gate guarantees int bounds
     key_binding = _key_binding(caps.key_source, params)
     if isinstance(params, FakerParams) and params.positional:
         # The draw keys on the job seed, from the selection namespace: the binding names that.
         if params.selection_namespace is None:
-            return None  # pragma: no cover - positional_faker_params always sets it
+            return _NOT_BOUND  # pragma: no cover - positional_faker_params always sets it
         key_binding = KeyBinding(key_source="job_seed", namespace=params.selection_namespace)
 
     # Track A Option 2: resident-Arrow-authoritative typing. `inputs.caller_sources` is the

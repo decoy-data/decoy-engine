@@ -128,7 +128,7 @@ def _run_full_frame(
     unified_slice_result = _unified_slice.maybe_run_unified_slice(  # Task 4.5
         ctx=ctx, decision=decision, caller_sources=caller_sources, pool_cache=pool_cache
     )
-    if unified_slice_result is not None:
+    if isinstance(unified_slice_result, ExecutionResult):
         return _render_and_seal(
             cast_run,
             unified_slice_result,
@@ -136,6 +136,8 @@ def _run_full_frame(
             table_kinds=ctx.table_kinds,
             config=ctx.config,
         )
+    # A record means the lane was on offer and the table runs below instead; None means no offer.
+    declined = unified_slice_result
 
     publish = ctx.publish
     with publish:
@@ -246,6 +248,10 @@ def _run_full_frame(
             inputs_streamed=step.inputs_streamed,
         )
         stamp_out_of_core_declined(quality_metrics, decision.ooc_declined)
+        if declined is not None:
+            quality_metrics[_unified_slice.DECLINE_KEY] = (
+                _unified_slice.unified_slice_decline_block(declined, ctx.config)
+            )
 
         result = ExecutionResult(
             outputs=outputs,

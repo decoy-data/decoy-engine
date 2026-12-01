@@ -39,6 +39,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
 from decoy_engine.execution._transforms_gate import post_scan_resident_for
+from decoy_engine.execution.native._route_decline_codes import RouteDeclineCode
 from decoy_engine.execution.physical import _reasons
 from decoy_engine.execution.physical._plan import (
     PhysicalNode,
@@ -345,9 +346,10 @@ def _build_nodes(table: str, inputs: PhysicalPlanInputs) -> tuple[PhysicalNode, 
             else None
         )
         node_id = f"{table}:{'+'.join(work_node.columns)}:{work_node.kind}:{work_node.strategy}"
-        execution = execution_binding_for_slice_node(
+        bound = execution_binding_for_slice_node(
             work_node, table=table, inputs=inputs, requirements=requirements
         )
+        execution = None if isinstance(bound, RouteDeclineCode) else bound
         nodes.append(
             PhysicalNode(
                 node_id=node_id,
@@ -358,6 +360,7 @@ def _build_nodes(table: str, inputs: PhysicalPlanInputs) -> tuple[PhysicalNode, 
                 fallback_policy=policy,
                 provider_class=provider_class,
                 execution=execution,
+                decline_code=bound.value if isinstance(bound, RouteDeclineCode) else None,
             )
         )
     return tuple(nodes)
