@@ -145,11 +145,17 @@ def check_pr_body(body: str) -> list[str]:
     if _OPEN not in lines or _CLOSE not in lines:
         return [f"the PR body has no {_OPEN} ... {_CLOSE} section"]
     inside = lines[lines.index(_OPEN) + 1 : lines.index(_CLOSE)]
-    listed = sorted(ln.strip().removeprefix("- ").strip("`") for ln in inside if ln.strip())
+    listed = [ln.strip().removeprefix("- ").strip("`") for ln in inside if ln.strip()]
     want = owner_review_rows()
-    return [f"missing from the PR body: {n}" for n in sorted(set(want) - set(listed))] + [
-        f"not an owner-review row: {n}" for n in sorted(set(listed) - set(want))
+    if listed == want:
+        return []
+    problems = [f"missing from the PR body: {n}" for n in want if n not in listed]
+    problems += [f"not an owner-review row: {n}" for n in listed if n not in want]
+    # A duplicate or a reorder leaves the sets equal, so each gets its own message.
+    problems += [
+        f"listed more than once: {n}" for n in sorted({n for n in listed if listed.count(n) > 1})
     ]
+    return problems or ["the PR body rows are not in the order of the owner-review list"]
 
 
 def main(argv: list[str]) -> int:

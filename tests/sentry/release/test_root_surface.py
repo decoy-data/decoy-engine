@@ -175,9 +175,20 @@ def _chain(target: str) -> str:
 
 def _edge_source(via: str) -> str:
     """The qualified name an edge source names, for a root name or a qualified name."""
-    if "." in via or via not in decoy_engine.__all__:
-        return via
-    return tc.qualified(getattr(decoy_engine, via))
+    module, _, attr = via.rpartition(".")
+    try:
+        obj = getattr(importlib.import_module(module), attr) if module else None
+    except (ImportError, AttributeError):
+        obj = None
+    if obj is None and via in decoy_engine.__all__:
+        obj = getattr(decoy_engine, via)
+    return tc.qualified(obj) if obj is not None and hasattr(obj, "__qualname__") else via
+
+
+def test_edge_source_resolves_both_type_of_spellings() -> None:
+    """A dotted `type-of:` target names the same edge source as the bare root name."""
+    assert _edge_source("decoy_engine.ProgressSink") == _edge_source("ProgressSink")
+    assert _edge_source("decoy_engine.ProgressSink").endswith(".progress.ProgressSink")
 
 
 def test_type_closure_is_complete() -> None:
@@ -215,15 +226,33 @@ def test_type_of_reasons_hold() -> None:
     assert not problems, "\n".join(problems)
 
 
+def _pending_reached() -> list[str]:
+    """Pending root names whose object the kept closure reaches, checked per registry name."""
+    reached = set(_closure().reached)
+    return sorted(
+        name
+        for name, basis in rs.root_surface().items()
+        if basis.kind == "pending"
+        and hasattr(obj := getattr(decoy_engine, name), "__qualname__")
+        and tc.qualified(obj) in reached
+    )
+
+
 def test_pending_names_are_not_reached() -> None:
     """AT-c2d: a name the stack will remove must not be one the kept closure still needs."""
-    objects = _root_objects()
-    needed = sorted(
-        objects[q]
-        for q in _closure().reached
-        if q in objects and rs.root_surface()[objects[q]].kind == "pending"
-    )
+    needed = _pending_reached()
     assert not needed, f"pending names the closure reaches (owner decision): {needed}"
+
+
+def test_pending_alias_of_a_reached_object_is_caught(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An alias listed before the kept name must still count as a reached pending name."""
+    roots = _root_objects()
+    kept = roots[next(q for q in _closure().reached if q in roots)]
+    monkeypatch.setattr(decoy_engine, "LegacyAlias", getattr(decoy_engine, kept), raising=False)
+    monkeypatch.setattr(decoy_engine, "__all__", ["LegacyAlias", *decoy_engine.__all__])
+    surface = {**rs.root_surface(), "LegacyAlias": rs.Basis("pending", "W7")}
+    monkeypatch.setattr(rs, "root_surface", lambda: surface)
+    assert _pending_reached() == ["LegacyAlias"]
 
 
 def test_exclusion_rows_are_well_formed() -> None:
@@ -261,6 +290,9 @@ def test_pr_body_check_compares_the_marked_section() -> None:
     short = body.rsplit("\n", 1)[0] + "\n<!-- /owner-review-rows -->\n"
     assert rs.check_pr_body(short) == [f"missing from the PR body: {rows[-1]}"]
     assert rs.check_pr_body("no markers here")
+    wrap = "<!-- owner-review-rows -->\n{}\n<!-- /owner-review-rows -->\n"
+    assert rs.check_pr_body(wrap.format("\n".join([*rows, rows[0]])))
+    assert rs.check_pr_body(wrap.format("\n".join([rows[1], rows[0], *rows[2:]])))
 
 
 def test_pr_body_gate_exits_nonzero_on_a_dropped_row(tmp_path: Path) -> None:
@@ -270,6 +302,10 @@ def test_pr_body_gate_exits_nonzero_on_a_dropped_row(tmp_path: Path) -> None:
     section = "<!-- owner-review-rows -->\n{}\n<!-- /owner-review-rows -->\n"
     good.write_text(section.format("\n".join(rows)), encoding="utf-8")
     bad.write_text(section.format("\n".join(rows[1:])), encoding="utf-8")
+    dup = tmp_path / "dup.md"
+    dup.write_text(section.format("\n".join([*rows, rows[0]])), encoding="utf-8")
+    swapped = tmp_path / "swapped.md"
+    swapped.write_text(section.format("\n".join([rows[1], rows[0], *rows[2:]])), encoding="utf-8")
     root = Path(__file__).resolve().parents[3]
 
     def run(path: Path) -> int:
@@ -280,3 +316,5 @@ def test_pr_body_gate_exits_nonzero_on_a_dropped_row(tmp_path: Path) -> None:
 
     assert run(good) == 0
     assert run(bad) == 1
+    assert run(dup) == 1
+    assert run(swapped) == 1
