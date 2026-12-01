@@ -38,6 +38,7 @@ EXEMPT = {
     ("tests/unit/test_v2_fixed_width_source.py", f"{ENGINE}.profile._fixed_width_reader.open"): (
         "raising-false"
     ),
+    ("tests/sentry/release/test_public_census.py", f"{ENGINE}.fx_ghost"): "fixture",
 }
 
 _module_cache: dict[str, str | None] = {}
