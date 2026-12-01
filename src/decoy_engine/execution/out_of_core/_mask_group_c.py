@@ -75,6 +75,7 @@ handle them), never a wrong output:
 
 from __future__ import annotations
 
+import datetime
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
@@ -82,6 +83,7 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine._execution_error import source_column_unrepresentable
+from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.detection.detectors import Span
 from decoy_engine.errors import FpeUnencryptableError, PipelineValidationError
 from decoy_engine.execution._adapter import provider_config_to_dict
@@ -105,13 +107,11 @@ from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.transforms.bucket_perturb import (
     BUCKET_PERTURB_INVALID_CONFIG_TEXT,
     apply_bucket_perturb,
+    apply_bucket_perturb_dates,
     validate_bucket_perturb_config,
 )
 from decoy_engine.transforms.code_set import CodeSetConfig, apply_code_set
-from decoy_engine.transforms.date_preserve import (
-    apply_excluding_preserved,
-    preserve_set_from_config,
-)
+from decoy_engine.transforms.date_preserve import date_domain_from_config
 from decoy_engine.transforms.text_mask import mask_cell
 
 if TYPE_CHECKING:
@@ -139,6 +139,7 @@ def group_c_array(
     sub_floor_notices: dict[str, int] | None = None,
     bucket_native: NativeBucket | None = None,
     text_mask_native: NativeTextMask | None = None,
+    table: str = "",
 ) -> pa.Array:
     """Dispatch one admitted Group (c) strategy to its per-value kernel.
 
@@ -171,7 +172,13 @@ def group_c_array(
             )
         if seed.strategy == "bucket_perturb":
             return _bucket_perturb_array(
-                values, job_seed=job_seed, namespace=seed.namespace, cfg=cfg, native=bucket_native
+                values,
+                job_seed=job_seed,
+                namespace=seed.namespace,
+                cfg=cfg,
+                native=bucket_native,
+                table=table,
+                column=column,
             )
         raise ExecutionError(
             code=reasons.runtime.OUT_OF_CORE_STRATEGY_UNSUPPORTED,
@@ -404,16 +411,20 @@ def _bucket_perturb_array(
     namespace: str | None,
     cfg: dict[str, Any],
     native: NativeBucket | None = None,
+    table: str = "",
+    column: str | None = None,
 ) -> pa.Array:
     """Snap each date to a deterministic in-bucket position, oracle-identical.
 
     Mirrors `_strategies/_bucket_perturb.BucketPerturbStrategyHandler.run`:
-    namespace-required, validate the bucket fail-closed, then reuse
-    `apply_bucket_perturb` on the batch's values as a pandas Series. The compat
-    gate requires an explicit `date_format`, so `apply_bucket_perturb` never runs
-    whole-column format detection and the per-batch result equals the whole-column
-    result for the same rows. Null / unparseable values pass through unchanged (no
-    quarantine channel needed).
+    namespace-required, validate the bucket fail-closed, split the batch by the column's
+    `DateDomain` (a date the strategy cannot compute refuses the batch), then reuse
+    `apply_bucket_perturb` on the batch's values as a pandas Series. A date32 or date64 source
+    takes the typed path, `apply_bucket_perturb_dates`, as the handler does for a native date,
+    and is written back as text with the format. The compat gate requires an explicit
+    `date_format`, so `apply_bucket_perturb` never runs whole-column format detection and the
+    per-batch result equals the whole-column result for the same rows. Null / unparseable values
+    pass through unchanged (no quarantine channel needed).
 
     `native`, when the table plan admitted the column, computes through the compiled index kernel
     instead. The namespace, bucket and format checks above run first either way, so a config that
@@ -443,34 +454,31 @@ def _bucket_perturb_array(
                 "(gate should reject); whole-column format detection does not chunk.",
             )
 
-        preserve = preserve_set_from_config(cfg)
+        typed = pa.types.is_date(values.type)
+        domain = date_domain_from_config(
+            cfg,
+            strategy="bucket_perturb",
+            shape=ColumnShape.DATE if typed else None,
+            text_output=True,
+        )
         if native is not None and native.bound is not None:
             return native_bucket_perturb_array(
-                values,
-                native=native,
-                mask_key=job_seed,
-                namespace=namespace,
-                bucket=bucket,
-                date_format=date_format,
-                preserve=preserve,
+                values, native=native, mask_key=job_seed, namespace=namespace, domain=domain
             )
-        series = _to_series(values)
-
-        def perturb(batch: pd.Series) -> pd.Series:
-            return apply_bucket_perturb(
-                batch,
-                bucket=bucket,
-                job_seed=job_seed,
-                namespace=namespace,
-                date_format=date_format,
+        partition = domain.partition(_to_series(values), table=table, column=column or "")
+        if typed:
+            dated = apply_bucket_perturb_dates(
+                partition=partition, job_seed=job_seed, namespace=namespace
             )
-
-        if preserve is None:
-            perturbed = perturb(series)
+            perturbed = dated.map(
+                lambda cell: cell.strftime(date_format) if isinstance(cell, datetime.date) else cell
+            )
         else:
-            perturbed, preserved = apply_excluding_preserved(series, preserve, perturb)
-            if native is not None:
-                native.decision.preserved_rows += preserved
+            perturbed = apply_bucket_perturb(
+                partition=partition, job_seed=job_seed, namespace=namespace
+            )
+        if native is not None:
+            native.decision.preserved_rows += partition.sentinel_count
         return pa.array(perturbed, from_pandas=True)
     except BaseException:
         del job_seed
