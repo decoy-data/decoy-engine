@@ -11,7 +11,7 @@
 //! This module ports the deployable-profile WRAPPER from `decoy_engine.transforms.fpe`
 //! (`_fpe_value` / `_fpe_pure_value` / `_permute` / `_luhn_check_digit`) and the per-row
 //! orchestration from `decoy_engine.execution.native._crypto_reference._ReferenceFpe._run`
-//! (the non-checksum path only: checksum modes decline to the Python oracle, C6a plan §3g).
+//! (both paths: plain FF1, and the six checksum schemes through `fpe_checksum.rs`).
 //! Config-level fail-closed cases (duplicate / degenerate charset, missing namespace, tweak
 //! construction) are raised in Python against the shipped handler before this kernel runs; this
 //! kernel reproduces only the three per-row UNENCRYPTABLE status codes, in the handler's pinned
@@ -30,7 +30,9 @@ use fpe::ff1::{FlexibleNumeralString, FF1};
 
 use crate::checksum::{luhn_check_digit, Scheme};
 use crate::derive::{derive, DeriveError};
-use crate::fpe_checksum::{checksum_value, permutation_alphabet, ChecksumMode};
+use crate::fpe_checksum::{
+    checksum_value, length_ceiling, overlength_code, permutation_alphabet, ChecksumMode,
+};
 use crate::threads::shared_native_pool;
 
 /// The FF1 key-derivation label, pinned to `transforms.fpe.FF1_KEY_LABEL` (`b"ff1-key/v1"`).
@@ -83,6 +85,9 @@ pub enum FpeKernelError {
     KeyNotAes256,
     /// A thread-pool construction failure surfaced from the shared native pool.
     Pool(DeriveError),
+    /// The checksum scheme name is not one of the six native schemes. The plan check rejects an
+    /// unknown scheme at compile; this is the backstop for a raw call.
+    UnknownChecksumScheme,
 }
 
 impl From<DeriveError> for FpeKernelError {
@@ -99,6 +104,7 @@ impl FpeKernelError {
             FpeKernelError::InputNotString => "fpe_input_not_string",
             FpeKernelError::KeyNotAes256 => "fpe_key_not_aes256",
             FpeKernelError::Pool(e) => e.code,
+            FpeKernelError::UnknownChecksumScheme => "fpe_checksum_unknown_scheme",
         }
     }
 
@@ -117,6 +123,10 @@ impl FpeKernelError {
                 "derived FF1 key was not 32 bytes (AES-256)".to_string()
             }
             FpeKernelError::Pool(e) => e.detail.clone(),
+            FpeKernelError::UnknownChecksumScheme => {
+                "the fpe checksum scheme is not one of luhn, npi, ean13, gtin, isbn13, vin"
+                    .to_string()
+            }
         }
     }
 }
@@ -301,6 +311,15 @@ fn fpe_pure_value(ctx: &RowCtx<'_>, s: &[char], forward: bool) -> Result<String,
 /// the non-preserve branch fails closed on any out-of-charset character.
 fn fpe_one(ctx: &RowCtx<'_>, value: &str, forward: bool) -> Result<String, &'static str> {
     let cfg = ctx.cfg;
+    // A fixed-width scheme refuses an overlength cell without the row buffers below.
+    if let Some(limit) = ctx.checksum.and_then(|m| length_ceiling(m.scheme)) {
+        let in_charset = |ch: char| cfg.char_to_idx.contains_key(&ch);
+        if let Some(code) =
+            overlength_code(value.chars(), in_charset, cfg.preserve_separators, limit)
+        {
+            return Err(code);
+        }
+    }
     let chars: Vec<char> = value.chars().collect();
     if cfg.preserve_separators {
         let positions: Vec<usize> = chars
