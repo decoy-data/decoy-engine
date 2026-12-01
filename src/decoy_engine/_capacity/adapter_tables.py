@@ -44,6 +44,7 @@ _CODED: tuple[tuple[str, str, str], ...] = (
     ("decoy_engine.execution._transforms", "TransformError", "runtime"),
     ("decoy_engine.determinism._derive", "DeterminismError", "runtime"),
     ("decoy_engine.transforms.windowed_date", "WindowedDateError", "runtime"),
+    ("decoy_engine.transforms.date_preserve", "DateRangeError", "runtime"),
     ("decoy_engine.errors", "FpeUnencryptableError", "runtime"),
     ("decoy_engine.errors", "ValidatorStateError", "runtime"),
     ("decoy_engine.errors", "FpeChecksumError", "runtime"),

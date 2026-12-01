@@ -334,8 +334,13 @@ SNAPSHOT: list[tuple[str, dict[str, Any], str, dict[str, Any]]] = [
         "native_bucket_perturb",
         {
             **_KEYED,
-            "bucket": "month",
-            "date_format": _FMT,
+            "partition": {
+                "date_format": _FMT,
+                "window": None,
+                "bucket": "month",
+                "sentinels": [],
+                "source": ["x", None, "y"],
+            },
             "namespace": "ns_b",
             "index_kernel": "<index_kernel>",
             "derive_calls": "<derive_calls>",
@@ -347,8 +352,13 @@ SNAPSHOT: list[tuple[str, dict[str, Any], str, dict[str, Any]]] = [
         "native_bucket_perturb",
         {
             **_KEYED,
-            "bucket": "week",
-            "date_format": _FMT,
+            "partition": {
+                "date_format": _FMT,
+                "window": None,
+                "bucket": "week",
+                "sentinels": [],
+                "source": ["x", None, "y"],
+            },
             "namespace": "ns_b",
             "index_kernel": "<index_kernel>",
             "derive_calls": "<derive_calls>",
@@ -364,8 +374,13 @@ SNAPSHOT: list[tuple[str, dict[str, Any], str, dict[str, Any]]] = [
         "native_bucket_perturb",
         {
             **_KEYED,
-            "bucket": "quarter",
-            "date_format": _ALT_FMT,
+            "partition": {
+                "date_format": _ALT_FMT,
+                "window": None,
+                "bucket": "quarter",
+                "sentinels": [],
+                "source": ["x", None, "y"],
+            },
             "namespace": "a/b",
             "index_kernel": "<index_kernel>",
             "derive_calls": "<derive_calls>",
@@ -413,9 +428,13 @@ SNAPSHOT: list[tuple[str, dict[str, Any], str, dict[str, Any]]] = [
         "native_date_shift",
         {
             **_KEYED,
-            "min_days": -365,
-            "max_days": 365,
-            "date_format": _FMT,
+            "partition": {
+                "date_format": _FMT,
+                "window": (-365, 365),
+                "bucket": None,
+                "sentinels": [],
+                "source": ["x", None, "y"],
+            },
             "namespace": "ns_d",
             "index_kernel": "<index_kernel>",
             "derive_calls": "<derive_calls>",
@@ -431,9 +450,13 @@ SNAPSHOT: list[tuple[str, dict[str, Any], str, dict[str, Any]]] = [
         "native_date_shift",
         {
             **_KEYED,
-            "min_days": 2,
-            "max_days": 9,
-            "date_format": _FMT,
+            "partition": {
+                "date_format": _FMT,
+                "window": (2, 9),
+                "bucket": None,
+                "sentinels": [],
+                "source": ["x", None, "y"],
+            },
             "namespace": "ns_d",
             "index_kernel": "<index_kernel>",
             "derive_calls": "<derive_calls>",
@@ -450,9 +473,13 @@ SNAPSHOT: list[tuple[str, dict[str, Any], str, dict[str, Any]]] = [
         {
             **_KEYED,
             # The window resolver orders the bounds before any route calls the kernel.
-            "min_days": -30,
-            "max_days": 30,
-            "date_format": _ALT_FMT,
+            "partition": {
+                "date_format": _ALT_FMT,
+                "window": (-30, 30),
+                "bucket": None,
+                "sentinels": [],
+                "source": ["x", None, "y"],
+            },
             "namespace": "a/b",
             "index_kernel": "<index_kernel>",
             "derive_calls": "<derive_calls>",

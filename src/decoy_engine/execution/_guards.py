@@ -31,7 +31,7 @@ from decoy_engine.execution._errors import (
 from decoy_engine.execution._runner import build_work_list
 from decoy_engine.execution._transforms import TransformError
 from decoy_engine.plan._checks import _INT_NULL_REJECTED_STRATEGIES
-from decoy_engine.plan.column_access import created_columns
+from decoy_engine.plan.column_access import config_date_reads, created_columns
 from decoy_engine.profile import (
     DeclarationRequest,
     PreparedDeclaredSources,
@@ -238,7 +238,9 @@ def prepare_declared_execution_sources(
     """The one pre-read boundary every execution route calls instead of `prepare_declared_sources`.
 
     It adds the execution layer's rule for columns the config creates itself (from
-    `SURFACE_DECLARATIONS`), which `profile` cannot import. Execution routes build the
+    `SURFACE_DECLARATIONS`) and for the columns a date strategy reads, which `profile` cannot
+    import; the second makes every schema the capability names pass the source date schema
+    rules (Door 1). Execution routes build the
     capability here and nowhere else. `registry` is the one the run resolves, so a created
     column is classified as the runtime classifies it; the default registry applies when a
     route has no caller registry.
@@ -250,6 +252,7 @@ def prepare_declared_execution_sources(
         request,
         file_access=file_access,
         created_targets=lambda entry, columns: created_columns(entry, columns, registry),
+        date_reads=lambda entry: config_date_reads(entry, registry),
     )
 
 

@@ -20,15 +20,19 @@ from decoy_engine.generation._faker_pool import pool_eligible, pool_opted_out
     ],
 )
 def test_only_an_explicit_false_opts_out(col, expected):
-    assert pool_opted_out(col) is expected
+    assert pool_opted_out(col, table="t", key_columns=frozenset()) is expected
 
 
 def test_admission_follows_the_predicate():
     n = _faker_pool.N_THRESHOLD
-    assert pool_eligible("first_name", None, n, opted_out=pool_opted_out({})) is True
     assert (
-        pool_eligible("first_name", None, n, opted_out=pool_opted_out({"pooled": False})) is False
+        pool_eligible(
+            "first_name", None, n, opted_out=pool_opted_out({}, table="t", key_columns=frozenset())
+        )
+        is True
     )
+    opted = pool_opted_out({"pooled": False}, table="t", key_columns=frozenset())
+    assert pool_eligible("first_name", None, n, opted_out=opted) is False
 
 
 def test_try_pool_honours_the_opt_out(monkeypatch):
@@ -36,7 +40,7 @@ def test_try_pool_honours_the_opt_out(monkeypatch):
     monkeypatch.setattr(_faker_pool, "build_and_sample", lambda **k: calls.append(k) or ["x"])
     col = {"name": "c", "type": "faker", "faker_type": "first_name", "pooled": False}
     n = _faker_pool.N_THRESHOLD
-    assert _faker_pool.try_pool(col, n, 1, None, None, {}) is None
+    assert _faker_pool.try_pool(col, n, 1, None, None, {}, key_columns=frozenset()) is None
     assert calls == []
 
 
@@ -45,5 +49,5 @@ def test_try_pool_pools_when_not_opted_out(monkeypatch):
     monkeypatch.setattr(_faker_pool, "build_and_sample", lambda **k: calls.append(k) or ["x"])
     col = {"name": "c", "type": "faker", "faker_type": "first_name", "_table": "t"}
     n = _faker_pool.N_THRESHOLD
-    assert _faker_pool.try_pool(col, n, 1, None, None, {}) == ["x"]
+    assert _faker_pool.try_pool(col, n, 1, None, None, {}, key_columns=frozenset()) == ["x"]
     assert len(calls) == 1

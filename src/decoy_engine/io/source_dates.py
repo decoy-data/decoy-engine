@@ -26,7 +26,7 @@ from decoy_engine._arrow_types import (
     type_kind,
     type_nodes,
 )
-from decoy_engine._pandas_meta import MalformedMeta, parse_source_meta
+from decoy_engine._pandas_meta import MalformedMeta, parse_source_meta, present_fields_meta
 from decoy_engine.io._descriptor_channels import descriptor_verdict
 from decoy_engine.io.bounded_reader import SourceDateTypeUnsupportedError
 
@@ -52,7 +52,9 @@ def check_source_schema(schema: pa.Schema, *, table: str, date_read: Collection[
     """Refuse a schema by rules 1 to 3, reading no row.
 
     Rule 1 covers every field. A malformed pandas blob then refuses before any field rule, and
-    rules 2 and 3 run over the fields in `date_read`, in schema order."""
+    rules 2 and 3 run over the fields in `date_read`, in schema order. The blob is first reduced
+    to the fields the schema holds, so the verdict judges what a route converts for it."""
+    schema = present_fields_meta(schema)
     for name, arrow_type in zip(schema.names, schema.types, strict=True):
         if _holds_dates(arrow_type) and not is_admitted_date_shape(arrow_type):
             _refuse(table, name, type_kind(arrow_type), container=True)
@@ -67,6 +69,19 @@ def check_source_schema(schema: pa.Schema, *, table: str, date_read: Collection[
             _refuse(table, field.name, "dictionary")
         if descriptor_verdict(field, meta) != "identity":
             _refuse(table, field.name, "pandas_metadata")
+
+
+def bind_date_read(schema: pa.Schema, candidates: Collection[str]) -> frozenset[str]:
+    """The candidate names that are physical fields of `schema`, less its stored index fields.
+
+    Both doors bind through here. Candidates are matched to field names by exact equality, so a
+    table with none never parses the blob. A malformed blob keeps the candidates, so
+    `check_source_schema` reaches its typed refusal before anything reads the index."""
+    present = frozenset(candidates) & frozenset(schema.names)
+    if not present:
+        return present
+    meta = parse_source_meta(present_fields_meta(schema))
+    return present if isinstance(meta, MalformedMeta) else present - meta.stored_index
 
 
 def _has_time_of_day(column: pa.Array | pa.ChunkedArray) -> bool:
@@ -93,4 +108,4 @@ def check_source_dates(data: _Batch, *, table: str, date_read: Collection[str]) 
     return data
 
 
-__all__ = ["check_source_dates", "check_source_schema"]
+__all__ = ["bind_date_read", "check_source_dates", "check_source_schema"]

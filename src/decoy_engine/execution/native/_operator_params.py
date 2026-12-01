@@ -30,7 +30,7 @@ from decoy_engine.execution._strategies import (
 from decoy_engine.execution._strategies._faker_positional import faker_selection_namespace
 from decoy_engine.execution._strategies._text_redact import _DEFAULT_TOKEN
 from decoy_engine.execution.native._categorical_prepared import PreparedCategorical
-from decoy_engine.transforms.date_preserve import PreserveSet, preserve_set_from_config
+from decoy_engine.transforms.date_preserve import DateDomain, date_domain_from_config
 from decoy_engine.transforms.date_shift import shift_window
 
 __all__ = [
@@ -128,8 +128,13 @@ class BucketPerturbParams:
     bucket: str
     date_format: str
     namespace: str | None
-    # D1c sentinel dates emitted unchanged; None when the column does not opt in.
-    preserve: PreserveSet | None = None
+    # The column's range and its D1c sentinel dates (emitted unchanged), resolved once.
+    domain: DateDomain
+
+    @property
+    def preserve(self) -> DateDomain | None:
+        """The domain when the column declares sentinels, else None."""
+        return self.domain if self.domain.sentinels else None
 
 
 @dataclass(frozen=True)
@@ -147,7 +152,12 @@ class DateShiftParams:
     min_days: int
     max_days: int
     namespace: str | None
-    preserve: PreserveSet | None = None
+    domain: DateDomain
+
+    @property
+    def preserve(self) -> DateDomain | None:
+        """The domain when the column declares sentinels, else None."""
+        return self.domain if self.domain.sentinels else None
 
 
 @dataclass(frozen=True)
@@ -304,7 +314,7 @@ def resolve_operator_params(
             str(cfg.get("bucket", "month")),
             cfg["date_format"],
             namespace,
-            preserve_set_from_config(cfg),
+            date_domain_from_config(cfg, strategy="bucket_perturb"),
         )
     if strategy == "group_key":
         return GroupKeyParams(
@@ -321,7 +331,7 @@ def resolve_operator_params(
             min_days,
             max_days,
             namespace,
-            preserve_set_from_config(cfg),
+            date_domain_from_config(cfg, strategy="date_shift"),
         )
     if strategy == "bucketize":
         # Admission declined an oversized width and a declared integer output, so the settings

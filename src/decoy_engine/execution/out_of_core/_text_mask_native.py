@@ -89,9 +89,10 @@ def decline_reason(
 ) -> tuple[TextMaskConfig | None, str | None]:
     """`(config, None)` when `column` can run on the compiled span kernel, else `(None, reason)`."""
     cfg = provider_config_to_dict(seed.provider_config)
-    rejection = text_mask_config_rejection(column, cfg) or string_source_type_rejection(
-        "text_mask", column, schema
-    )
+    config_rejection = text_mask_config_rejection(column, cfg)
+    if config_rejection is not None:
+        return None, config_rejection.reason
+    rejection = string_source_type_rejection("text_mask", column, schema)
     if rejection is not None:
         return None, rejection
     return _resolve_config(cfg), None
