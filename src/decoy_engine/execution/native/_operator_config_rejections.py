@@ -2,8 +2,8 @@
 
 The categorical / bucket_perturb / group_key / date_shift
 ``*_config_rejection`` resolvers plus the small constants and helpers they own.
-Each returns the coded reason a column cannot run on its native operator, or
-None when it can. Both native admission boundaries (the compiler's
+Each returns the typed rejection (`ConfigRejection`: the coded reason string plus
+its route decline code) a column cannot run on its native operator, or None when it can. Both native admission boundaries (the compiler's
 ``_config_gate_rejection`` and the config-only ``native_route_eligibility``
 query) call these SAME functions so they can never reach a different verdict for
 the same column.
@@ -20,6 +20,11 @@ from decoy_engine.contracts.bucketize_width import is_oversized_integer_width
 from decoy_engine.execution._operator_registry import OPERATORS
 from decoy_engine.execution.native._categorical_prepared import prepare_categorical
 from decoy_engine.execution.native._requirements import resolve_input_arrow_type
+from decoy_engine.execution.native._route_decline_codes import (
+    DATE_SHIFT_PROBLEM_CODES,
+    ConfigRejection,
+)
+from decoy_engine.execution.native._route_decline_codes import RouteDeclineCode as Decline
 from decoy_engine.transforms.fpe import resolve_fpe_charset
 
 # Mirrors the oracle's `transforms.bucket_perturb._VALID_BUCKETS`; kept local to
@@ -31,6 +36,11 @@ _VALID_BUCKET_PERTURB_BUCKETS = frozenset({"week", "month", "quarter"})
 # format per element and "ISO8601" accepts any ISO shape. Neither is an explicit
 # format in the v1 sense, so both decline.
 _PANDAS_SPECIAL_DATE_FORMATS = frozenset({"mixed", "ISO8601"})
+
+
+def _reject(code: Decline, name: str) -> ConfigRejection:
+    """The rejection whose legacy reason is the code's wire value, a colon and the column."""
+    return ConfigRejection(f"{code.value}:{name}", code)
 
 
 def is_deterministic_categorical(resolved_config: Any) -> bool:
@@ -55,17 +65,19 @@ def categorical_config_rejection(
     deterministic: bool,
     namespace: str | None,
     provider_config: dict[str, Any],
-) -> str | None:
-    """The coded reason a `categorical` column cannot run on the native
-    operator, or None when it can (Phase 5 Track B). Delegates to
-    `prepare_categorical`, the one validation both admission and execution use."""
-    _artifact, reason = prepare_categorical(
+) -> ConfigRejection | None:
+    """The rejection of a `categorical` column the native operator cannot run, or None when
+    it can (Phase 5 Track B). Delegates to `prepare_categorical`, the one validation both
+    admission and execution use."""
+    _artifact, code = prepare_categorical(
         name,
         deterministic=deterministic,
         namespace=namespace,
         provider_config=provider_config,
     )
-    return reason
+    if code is None:
+        return None
+    return _reject(code, name)
 
 
 def bucket_perturb_config_rejection(
@@ -76,8 +88,8 @@ def bucket_perturb_config_rejection(
     namespace: str | None,
     provider_config: dict[str, Any],
     resident_sources: Mapping[str, Any] | None = None,
-) -> str | None:
-    """The coded reason a `bucket_perturb` column cannot run natively, or None.
+) -> ConfigRejection | None:
+    """The rejection of a `bucket_perturb` column that cannot run natively, or None.
 
     v1 admits ONLY the string-source, explicit-`date_format`, tz-free,
     valid-bucket, namespaced variant; everything else declines to the oracle. The
@@ -88,13 +100,13 @@ def bucket_perturb_config_rejection(
     safe). Both native boundaries call this ONE resolver so they never diverge.
     """
     if not namespace:
-        return f"bucket_perturb_requires_namespace:{name}"
+        return _reject(Decline.BUCKET_PERTURB_REQUIRES_NAMESPACE, name)
     bucket = str(provider_config.get("bucket", "month"))
     if bucket not in _VALID_BUCKET_PERTURB_BUCKETS:
-        return f"bucket_perturb_unsupported_bucket:{name}"
+        return _reject(Decline.BUCKET_PERTURB_UNSUPPORTED_BUCKET, name)
     date_format = provider_config.get("date_format")
     if not isinstance(date_format, str) or not date_format:
-        return f"bucket_perturb_requires_date_format:{name}"
+        return _reject(Decline.BUCKET_PERTURB_REQUIRES_DATE_FORMAT, name)
     # A tz directive (%z/%Z) declines: the oracle reduces each value to a naive
     # `datetime.date` before strftime (dropping time AND tz) while the native
     # kernel keeps tz-aware Timestamps. Imported lazily so the pandas-bearing
@@ -104,19 +116,19 @@ def bucket_perturb_config_rejection(
     from decoy_engine.transforms.dates._format_rule import date_format_problem
 
     if has_timezone_directive(date_format):
-        return f"bucket_perturb_timezone_directive:{name}"
+        return _reject(Decline.BUCKET_PERTURB_TIMEZONE_DIRECTIVE, name)
     # Pandas parses these per element and accepts mixed UTC offsets that the native
     # DatetimeIndex build rejects, so the oracle must run them.
     if date_format in _PANDAS_SPECIAL_DATE_FORMATS:
-        return f"bucket_perturb_special_date_format:{name}"
+        return _reject(Decline.BUCKET_PERTURB_SPECIAL_DATE_FORMAT, name)
     # The shared rule compile and the handlers apply, so compile rejection
     # implies native rejection; the declines above stay native-only.
     if date_format_problem(date_format) is not None:
-        return f"bucket_perturb_date_format_unsupported:{name}"
+        return _reject(Decline.BUCKET_PERTURB_DATE_FORMAT_UNSUPPORTED, name)
     # An invalid `preserve_values` declines so the oracle raises its coded config error; a valid
     # one is admitted (the wrapper carves the sentinel rows out around the kernel).
     if preserve_config_problem(provider_config) is not None:
-        return f"bucket_perturb_preserve_values_invalid:{name}"
+        return _reject(Decline.BUCKET_PERTURB_PRESERVE_VALUES_INVALID, name)
     # With neither a profile nor a resident source, the input type is
     # unknowable; defer to the unified-slice resident-type gate (matches
     # hash). A RESOLVED non-string type is rejected here, early.
@@ -126,7 +138,10 @@ def bucket_perturb_config_rejection(
     if profile is not None or resident_sources is not None:
         resolved = resolve_input_arrow_type(table, name, profile, resident_sources=resident_sources)
         if resolved is not None and resolved != pa.string():
-            return f"bucket_perturb_source_not_string:{name}:{resolved!s}"
+            return ConfigRejection(
+                f"bucket_perturb_source_not_string:{name}:{resolved!s}",
+                Decline.SOURCE_TYPE_NOT_STRING,
+            )
     return None
 
 
@@ -135,13 +150,15 @@ def bucket_perturb_config_rejection(
 _ABSENT = object()
 
 
-def _date_shift_bound_rejection(name: str, key: str, value: Any) -> str | None:
+def _date_shift_bound_rejection(
+    name: str, key: str, code: Decline, value: Any
+) -> ConfigRejection | None:
     # The native lane takes plain integer bounds. A float or numeric string keeps its window on
     # the oracle, which coerces it the way `shift_window` does.
     if value is _ABSENT:
         return None
     if isinstance(value, bool) or not isinstance(value, int):
-        return f"date_shift_{key}_not_int:{name}"
+        return ConfigRejection(f"date_shift_{key}_not_int:{name}", code)
     return None
 
 
@@ -153,8 +170,8 @@ def date_shift_config_rejection(
     namespace: str | None,
     provider_config: dict[str, Any],
     resident_sources: Mapping[str, Any] | None = None,
-) -> str | None:
-    """The coded reason a `date_shift` column cannot run natively, or None.
+) -> ConfigRejection | None:
+    """The rejection of a `date_shift` column that cannot run natively, or None.
 
     v1 admits ONLY the namespaced, string-source, explicit-`date_format`,
     tz-free, no-`group_by` variant with integer day bounds. A missing format only
@@ -165,33 +182,39 @@ def date_shift_config_rejection(
     to real ints so the native bound resolution cannot diverge from it.
     """
     if not namespace:
-        return f"date_shift_requires_namespace:{name}"
+        return _reject(Decline.DATE_SHIFT_REQUIRES_NAMESPACE, name)
     if provider_config.get("group_by"):
-        return f"date_shift_group_by_not_native:{name}"
+        return _reject(Decline.DATE_SHIFT_GROUP_BY_NOT_NATIVE, name)
     date_format = provider_config.get("date_format")
     if not isinstance(date_format, str) or not date_format:
-        return f"date_shift_requires_date_format:{name}"
+        return _reject(Decline.DATE_SHIFT_REQUIRES_DATE_FORMAT, name)
     if date_format in _PANDAS_SPECIAL_DATE_FORMATS:
-        return f"date_shift_special_date_format:{name}"
+        return _reject(Decline.DATE_SHIFT_SPECIAL_DATE_FORMAT, name)
     from decoy_engine.execution.native._bucket_perturb_ext import has_timezone_directive
 
     if has_timezone_directive(date_format):
-        return f"date_shift_timezone_directive:{name}"
+        return _reject(Decline.DATE_SHIFT_TIMEZONE_DIRECTIVE, name)
     from decoy_engine.transforms.date_preserve import preserve_config_problem
 
     if preserve_config_problem(provider_config) is not None:
-        return f"date_shift_preserve_values_invalid:{name}"
+        return _reject(Decline.DATE_SHIFT_PRESERVE_VALUES_INVALID, name)
     # Imported lazily: the transform module pulls in pandas, which the planning boundary keeps
     # off its module-load path.
     from decoy_engine.transforms.date_shift import WINDOW_BOUND_KEYS, shift_window_problem
 
-    for key in WINDOW_BOUND_KEYS:
-        reason = _date_shift_bound_rejection(name, key, provider_config.get(key, _ABSENT))
-        if reason is not None:
-            return reason
+    # One member per bound key, in key order (lower then upper), so no key is spelled here.
+    bound_codes = (Decline.DATE_SHIFT_MIN_DAYS_NOT_INT, Decline.DATE_SHIFT_MAX_DAYS_NOT_INT)
+    for key, bound_code in zip(WINDOW_BOUND_KEYS, bound_codes, strict=True):
+        rejection = _date_shift_bound_rejection(
+            name, key, bound_code, provider_config.get(key, _ABSENT)
+        )
+        if rejection is not None:
+            return rejection
     problem = shift_window_problem(provider_config)
     if problem is not None:
-        return f"date_shift_{problem}:{name}"
+        # An unknown problem word fails closed to OTHER; the sentry keeps the table complete.
+        code = DATE_SHIFT_PROBLEM_CODES.get(problem, Decline.OTHER)
+        return ConfigRejection(f"date_shift_{problem}:{name}", code)
     # With neither a profile nor a resident source, the input type is
     # unknowable and this defers to the unified-slice resident-type gate
     # (matches hash/bucket_perturb); a RESOLVED non-string type rejects here.
@@ -201,7 +224,10 @@ def date_shift_config_rejection(
     if profile is not None or resident_sources is not None:
         resolved = resolve_input_arrow_type(table, name, profile, resident_sources=resident_sources)
         if resolved is not None and resolved != pa.string():
-            return f"date_shift_source_not_string:{name}:{resolved!s}"
+            return ConfigRejection(
+                f"date_shift_source_not_string:{name}:{resolved!s}",
+                Decline.SOURCE_TYPE_NOT_STRING,
+            )
     return None
 
 
@@ -248,8 +274,8 @@ def group_key_config_rejection(
     *,
     provider_config: dict[str, Any],
     resident_sources: Mapping[str, Any] | None = None,
-) -> str | None:
-    """The coded reason a `group_key` column cannot run natively, or None.
+) -> ConfigRejection | None:
+    """The rejection of a `group_key` column that cannot run natively, or None.
 
     v1 admits ONLY a column whose `group_by` sibling is present and resolves to
     a safe Arrow type (integer/bool/string/large_string/date/timestamp;
@@ -266,23 +292,28 @@ def group_key_config_rejection(
     full-visibility shadow-vs-oracle arbiter."""
     group_by = provider_config.get("group_by")
     if not isinstance(group_by, str) or not group_by:
-        return f"group_key_requires_group_by:{name}"
+        return _reject(Decline.GROUP_KEY_REQUIRES_GROUP_BY, name)
     length = provider_config.get("length", 16)
     if isinstance(length, bool) or not isinstance(length, int):
-        return f"group_key_length_not_int:{name}"
+        return _reject(Decline.GROUP_KEY_LENGTH_NOT_INT, name)
     if length % 2 != 0 or length < 8 or length > 64:
-        return f"group_key_length_out_of_range:{name}"
+        return _reject(Decline.GROUP_KEY_LENGTH_OUT_OF_RANGE, name)
     if profile is not None or resident_sources is not None:
         resolved = resolve_input_arrow_type(
             table, group_by, profile, resident_sources=resident_sources
         )
         if resolved is not None and not group_key_sibling_type_admitted(resolved):
-            return f"group_key_group_by_type_not_native:{name}:{group_by}:{resolved!s}"
+            return ConfigRejection(
+                f"group_key_group_by_type_not_native:{name}:{group_by}:{resolved!s}",
+                Decline.GROUP_KEY_SIBLING_TYPE_NOT_NATIVE,
+            )
     return None
 
 
-def text_redact_config_rejection(name: str, provider_config: Mapping[str, Any]) -> str | None:
-    """The coded reason a `text_redact` column cannot run natively, or None.
+def text_redact_config_rejection(
+    name: str, provider_config: Mapping[str, Any]
+) -> ConfigRejection | None:
+    """The rejection of a `text_redact` column that cannot run natively, or None.
 
     The native operator is the plain configuration: no `ner` (a model load per run), a string
     `token`, and `detectors` absent, null, a list or a tuple. The oracle leaves the source
@@ -290,12 +321,12 @@ def text_redact_config_rejection(name: str, provider_config: Mapping[str, Any]) 
     would stringify cells it never touches. Both config dispatchers call this ONE predicate.
     """
     if provider_config.get("ner"):
-        return f"text_redact_ner_not_native:{name}"
+        return _reject(Decline.TEXT_REDACT_NER_NOT_NATIVE, name)
     if "token" in provider_config and not isinstance(provider_config["token"], str):
-        return f"text_redact_token_not_string:{name}"
+        return _reject(Decline.TEXT_REDACT_TOKEN_NOT_STRING, name)
     detectors = provider_config.get("detectors")
     if detectors is not None and not isinstance(detectors, (list, tuple)):
-        return f"text_redact_detectors_malformed:{name}"
+        return _reject(Decline.TEXT_REDACT_DETECTORS_MALFORMED, name)
     return None
 
 
@@ -349,8 +380,10 @@ def fpe_checksum_config_rejection(
     return fpe_checksum_rejection(column, scheme, charset, context=context)
 
 
-def text_mask_config_rejection(name: str, provider_config: Mapping[str, Any]) -> str | None:
-    """The coded reason a `text_mask` column cannot run natively, or None.
+def text_mask_config_rejection(
+    name: str, provider_config: Mapping[str, Any]
+) -> ConfigRejection | None:
+    """The rejection of a `text_mask` column that cannot run natively, or None.
 
     The native ARROW_PYTHON wrapper runs the FULL shipped handler per cell, including the faker,
     date_shift, fpe and sub-floor span branches, so the only config that declines is a TRUTHY
@@ -360,12 +393,14 @@ def text_mask_config_rejection(name: str, provider_config: Mapping[str, Any]) ->
     "all detectors" and `str()`-coerces the token, the same as the oracle, so admitting them keeps
     byte parity. Both config dispatchers call this ONE predicate."""
     if provider_config.get("ner"):
-        return f"text_mask_ner_not_native:{name}"
+        return _reject(Decline.TEXT_MASK_NER_NOT_NATIVE, name)
     return None
 
 
-def bucketize_config_rejection(name: str, provider_config: Mapping[str, Any]) -> str | None:
-    """The coded reason a `bucketize` column cannot run natively, or None.
+def bucketize_config_rejection(
+    name: str, provider_config: Mapping[str, Any]
+) -> ConfigRejection | None:
+    """The rejection of a `bucketize` column that cannot run natively, or None.
 
     An integer width at or above 2**53 has no exact bucket bounds, and the oracle refuses it too.
     A declared integer output keeps the lower bound an integer for the later formatter, which the
@@ -373,9 +408,9 @@ def bucketize_config_rejection(name: str, provider_config: Mapping[str, Any]) ->
     predicate.
     """
     if is_oversized_integer_width(provider_config):
-        return f"bucketize_integer_width_out_of_range:{name}"
+        return _reject(Decline.BUCKETIZE_INTEGER_WIDTH_OUT_OF_RANGE, name)
     if provider_config.get("declared_integer_output"):
-        return f"bucketize_declared_integer_output:{name}"
+        return _reject(Decline.BUCKETIZE_DECLARED_INTEGER_OUTPUT, name)
     return None
 
 

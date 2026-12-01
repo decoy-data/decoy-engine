@@ -315,7 +315,8 @@ def _admit(strategy: str, **pc: Any) -> str | None:
         if strategy == "bucket_perturb"
         else date_shift_config_rejection
     )
-    return fn("d", "t", None, namespace="ns", provider_config=cfg)
+    rejection = fn("d", "t", None, namespace="ns", provider_config=cfg)
+    return None if rejection is None else rejection.reason
 
 
 @pytest.mark.parametrize("strategy", ["bucket_perturb", "date_shift"])
