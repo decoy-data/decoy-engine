@@ -231,7 +231,7 @@ def test_one_ineligible_column_makes_the_whole_plan_ineligible() -> None:
 
 def test_eligibility_has_no_access_to_budget_sink_or_host() -> None:
     params = inspect.signature(classify_plan).parameters
-    assert set(params) == {"config", "provider_snapshot", "lookup_lists"}
+    assert set(params) == {"config", "provider_snapshot", "lookup_lists", "numeric"}
     tree = ast.parse(inspect.getsource(_admission))
     imported = {
         (node.module or "") if isinstance(node, ast.ImportFrom) else alias.name
