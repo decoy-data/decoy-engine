@@ -18,8 +18,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from decoy_engine import reasons
-from decoy_engine.execution._operator_registry import OPERATORS
-from decoy_engine.execution.native._chunked_evidence import PANDAS_ORACLE
+from decoy_engine.execution._operator_registry import OPERATORS, PANDAS_ORACLE
 
 ROUTE_UNKNOWN = "unknown"
 ROUTE_AUTO_CHUNK = "auto_chunk"
@@ -75,10 +74,10 @@ class RouteSummary:
     native_executed: bool | None
     # Per routed table, its first decline: the unified-slice block, else the first usable
     # chunked `decline_records` entry. Empty when nothing declined.
-    declines: tuple[RouteDecline, ...]
+    declines: tuple[RouteDecline, ...] = ()
     # Sorted distinct `executed_backend` over every lane column (unified-slice nodes and chunked
     # columns). Empty when no lane evidence exists.
-    executed_backends: tuple[str, ...]
+    executed_backends: tuple[str, ...] = ()
 
 
 def _block(metrics: Mapping[str, Any], key: str) -> Mapping[str, Any]:
@@ -169,8 +168,7 @@ def _native_executed(units: list[_Unit]) -> bool | None:
         and any(
             col.get("planned_backend") in _COMPILED_BACKENDS
             and col.get("executed_backend") == col.get("planned_backend")
-            for col in chunked.get("columns", ())
-            if isinstance(col, Mapping)
+            for col in _mappings(chunked, "columns")
         )
         for chunked in evidence
     )
@@ -209,16 +207,25 @@ def _decline(entry: Mapping[str, Any], strategy: str | None) -> RouteDecline | N
     return RouteDecline(table, column, strategy if column is not None else None, code, spec.summary)
 
 
+def _mappings(container: Mapping[str, Any], key: str) -> tuple[Mapping[str, Any], ...]:
+    """The mapping items of a list-valued evidence key; anything else reads as empty."""
+    value = container.get(key)
+    if not isinstance(value, (list, tuple)):
+        return ()
+    return tuple(v for v in value if isinstance(v, Mapping))
+
+
 def _chunked_decline(chunked: Mapping[str, Any]) -> RouteDecline | None:
     strategies = {
-        c.get("column"): _text_or_none(c.get("strategy"))
-        for c in chunked.get("columns", ())
-        if isinstance(c, Mapping)
+        c["column"]: _text_or_none(c.get("strategy"))
+        for c in _mappings(chunked, "columns")
+        if isinstance(c.get("column"), str)
     }
-    for entry in chunked.get("decline_records", ()):
-        if not isinstance(entry, Mapping):
+    for entry in _mappings(chunked, "decline_records"):
+        column = entry.get("column")
+        if column is not None and not isinstance(column, str):
             continue
-        found = _decline(entry, strategies.get(entry.get("column")))
+        found = _decline(entry, strategies.get(column) if column is not None else None)
         if found is not None:
             return found
     return None
@@ -226,10 +233,12 @@ def _chunked_decline(chunked: Mapping[str, Any]) -> RouteDecline | None:
 
 def _declines(metrics: Mapping[str, Any], units: list[_Unit]) -> tuple[RouteDecline, ...]:
     chunked = [d for d in (_chunked_decline(u.chunked) for u in units) if d is not None]
-    # A table the chunked lane routed reports its own record, so the slice's table-wide
-    # "not a single mask table" on a split job does not shadow it or double count it.
+    # A table-wide slice block (for example "not a single mask table" on a split job) must not
+    # shadow a table's own chunked record, nor blame a table the chunked lane ran natively.
+    own = {d.table for d in chunked}
+    native = {u.chunked.get("table") for u in units if u.chunked.get("native_admitted") is True}
     sliced = _slice_decline(metrics)
-    if sliced is not None and sliced.table not in {d.table for d in chunked}:
+    if sliced is not None and sliced.table not in own | native:
         return (sliced, *chunked)
     return tuple(chunked)
 
@@ -239,14 +248,14 @@ def _split_ran_pandas(metrics: Mapping[str, Any]) -> bool:
 
     `source_rows` of 0 means nothing ran; `None` (unknown) counts as not empty."""
     return any(
-        isinstance(t, Mapping) and t.get("dispatched") is False and t.get("source_rows") != 0
-        for t in _block(metrics, "auto_chunk").get("tables", ())
+        t.get("dispatched") is False and t.get("source_rows") != 0
+        for t in _mappings(_block(metrics, "auto_chunk"), "tables")
     )
 
 
 def _executed_backends(metrics: Mapping[str, Any], units: list[_Unit]) -> tuple[str, ...]:
     nodes = _block(_block(metrics, "unified_slice_activation"), "nodes").values()
-    chunked = (c for u in units for c in u.chunked.get("columns", ()))
+    chunked = (c for u in units for c in _mappings(u.chunked, "columns"))
     found = {
         b
         for c in (*nodes, *chunked)

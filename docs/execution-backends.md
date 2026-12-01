@@ -216,7 +216,7 @@ and `strategy` are `None` for a table-wide cause. `code` is a registered `route`
 `summary` is its fixed text. Nothing in a record carries a data value, an expression or an
 exception message. A unified-slice decline also lands under `quality_metrics["unified_slice_decline"]`
 and a chunked-lane decline under `chunked_route.decline_records`. `route_summary(...).executed_backends`
-lists the backends that actually ran (`arrow_python`, `rust_companion`, `pandas_oracle`); it is
+lists the backends that actually ran (`arrow_python`, `rust_companion`, `rust_pool_select`, `pandas_oracle`); it is
 empty when no lane evidence exists. A split table that ran full frame on the pandas adapter adds
 `pandas_oracle` unless it had no rows.
 
