@@ -27,7 +27,7 @@ Rules for every slice that uses this ledger:
 |---|---|---|---|---|---|
 | private-file-sinks | 17 | `open_private`, `precreate_private` (`execution/out_of_core/_scratch.py`), `write_private` (`fileaccess/_private.py`) | 14 | BD-E1 | RATCHET-BURNDOWN |
 | table-kind-truth-tests | 26 modules (41 inline tests) | `generate_columns_of` (`config/_tables.py:485`) | 1 module: `config/_tables.py` | BD-E3 | RATCHET-BURNDOWN |
-| lossless-int-columns | 17 | `lossless_int_columns`, `to_pandas_fk_safe` | 5 | BD-E2 | RATCHET-BURNDOWN |
+| lossless-int-columns | 17 | `lossless_int_columns`, `to_pandas_fk_safe` | 16 | BD-E2 | RATCHET-BURNDOWN |
 
 Reasons:
 
@@ -55,24 +55,28 @@ Reasons:
 - table-kind-truth-tests. The owner already moved to `config/_tables.py`. Every other module can
   call `generate_columns_of`. The one remaining module is the owner itself, which keeps its own
   inline test.
-- lossless-int-columns. Keys are `helper::path::caller`, so a site leaves the baseline only when it
-  stops naming the helper. Five entries stay:
-  1. `fk_columns_for_table::execution/_fk_keys.py::lossless_int_columns`, the owner.
-  2. `lossless_int_columns::execution/_chunked_carry.py::adapter_fk_safe_columns`, the single
-     carry adapter.
-  3. `lossless_int_columns_from_config::execution/_unified_slice_admission.py::cheap_admission`.
-     Admission runs on the config before a compiled plan exists, so it cannot take the adapter's
-     set.
-  4. `to_pandas_fk_safe::execution/_unified_slice_admission.py::cheap_admission`. The same
-     function converts the frame it admits.
-  5. One existing `to_pandas_fk_safe` caller that BD-E2 designates as the ingestion helper the
-     other sites call. BD-E2 must pick a function already in the baseline, because no baseline
-     gains a key. The candidate is `to_transform_frame` in `execution/_transforms_table.py`.
-  The other 12 entries are the `PandasExecutionAdapter.run` and `run_sequential` pairs, the three
-  `adapter_fk_safe_columns` callers, and the remaining `to_pandas_fk_safe` callers. They route to
-  entries 2 and 5. Slice BD-E2 must keep FK output bytes equal (plan test D1). If D1 shows a site
-  cannot route, or no existing function can act as the helper, BD-E2 amends this row with the
-  reason and the new count.
+- lossless-int-columns. Amended by BD-E2 on 2026-11-30: the target is 16, not 5. Keys are
+  `helper::path::caller`, so a site leaves the baseline only when its function stops naming the
+  scanned helper. Checked against engine main `08db08e88`:
+  1. Of the five entries the first plan kept, only `to_transform_frame` and `cheap_admission` are
+     not helper names. `adapter_fk_safe_columns` and `lossless_int_columns` are scanned helpers,
+     so routing a site to them adds a key (`adapter_fk_safe_columns::<path>::<caller>`) and no
+     baseline may gain a key.
+  2. `PandasExecutionAdapter.run` (`_pandas_adapter.py:203,205`) and `run_sequential`
+     (`_sequential.py:304,395`) use `lossless.for_table(t, tbl)`, which narrows the `when:`-read
+     columns by the data (`_fk_keys.py:333-347`). `adapter_fk_safe_columns` returns the
+     unnarrowed set (`_chunked_carry.py:275-282`), so it is not the same set.
+  3. `to_transform_frame` (`_transforms_table.py:70-75`) converts every null-bearing integer
+     column, passes no `table_name` (the coded error text changes), and replaces the index with
+     a `RangeIndex`. The adapter and sequential routes need the stored index. A null-bearing
+     integer outside the set would ingest as `Int64` instead of `float64`, which changes FK
+     lane bytes (guard D1, `tests/integration/golden/test_fk_lane_bytes.py`).
+  4. A new shared wrapper is either scanned (its callers come back as new keys) or not scanned
+     (the scan loses sight of the callers, which loosens it).
+  One entry burns with no new key and no output change: the native Faker null-mask planner takes
+  the protected set from the `when:` planner (`plan_faker_null_masks` no longer names
+  `adapter_fk_safe_columns`). 17 minus 1 is 16. A later amendment may carry the set once in the
+  oracle preflight state, which needs the owner to allow one new key (17 to 14).
 
 ## Engine guards left for later amendments
 
@@ -169,3 +173,7 @@ the target is the plan's 7.
 Plan section 13 gave a target of 6 or fewer, expected 3, for private-file-sinks, and 3 for
 lossless-int-columns. This ledger sets 14 and 5, from the call-site check above. Neither is
 above its current count of 17.
+
+2026-11-30, BD-E2: lossless-int-columns target 5 -> 16. No existing caller can act as the
+ingestion helper without a new key or a change in FK lane bytes; one Faker planner entry burns by
+taking the `when:` planner's set.

@@ -6,6 +6,7 @@ the table no longer carries must not break or change the read of the fields it d
 
 from __future__ import annotations
 
+import datetime
 import json
 from typing import Any
 
@@ -90,6 +91,8 @@ def _frames() -> dict[str, pd.DataFrame]:
         "range": base,
         "named_index": base.set_index("c"),
         "multi_index": base.set_index(["a", "c"]),
+        # A range that is not the default one is only in the blob, as a range object.
+        "custom_range": base.set_axis(pd.RangeIndex(5, 11, 2, name="r")),
     }
 
 
@@ -97,7 +100,7 @@ _PROJECTIONS = [[], ["a"], ["b"], ["a", "b"], ["b", "c"], ["a", "b", "c"]]
 
 
 @pytest.mark.parametrize("projection", _PROJECTIONS, ids=lambda p: "+".join(p) or "none")
-@pytest.mark.parametrize("kind", ["range", "named_index", "multi_index"])
+@pytest.mark.parametrize("kind", ["range", "named_index", "multi_index", "custom_range"])
 def test_the_filtered_read_equals_mains_read_where_main_reads(
     kind: str, projection: list[str]
 ) -> None:
@@ -150,3 +153,110 @@ def test_an_empty_field_name_keeps_the_name_fallback_zone_restore(field_name: st
     assert str(expected["c"].dt.tz) == "America/New_York"
     pd.testing.assert_frame_equal(_convert(table), expected)
     assert _projected_meta(table) is table
+
+
+# ---- present_fields_meta, the schema-level reduction behind the admission verdict -----------
+
+
+def _three_column(break_x: str) -> pa.Table:
+    """`id`, a `date32` column `c` and a UTC timestamp `x` whose descriptor is broken."""
+    frame = pd.DataFrame(
+        {
+            "id": [1, 2],
+            "c": [datetime.date(2020, 1, 1), datetime.date(2020, 1, 2)],
+            "x": pd.to_datetime(["2021-01-01", "2021-01-02"], utc=True),
+        }
+    )
+    table = pa.Table.from_pandas(frame, preserve_index=False)
+    blob = _blob(table)
+    x = next(e for e in blob["columns"] if e["field_name"] == "x")
+    if break_x == "missing_numpy_type":
+        del x["numpy_type"]
+    else:
+        x["metadata"] = {"timezone": "America/New_York"}
+    return _with_blob(table, blob)
+
+
+def test_present_fields_meta_returns_the_same_schema_when_nothing_is_dropped() -> None:
+    from decoy_engine._pandas_meta import present_fields_meta
+
+    schema = _two_column("zone_mismatch").schema
+    assert present_fields_meta(schema) is schema
+    plain = pa.schema([("a", pa.int64())])
+    assert present_fields_meta(plain) is plain
+
+
+def test_present_fields_meta_replaces_only_the_pandas_blob() -> None:
+    from decoy_engine._pandas_meta import present_fields_meta
+
+    table = _two_column("missing_numpy_type")
+    schema = table.schema.with_metadata({**table.schema.metadata, b"keep": b"1"}).remove(1)
+    reduced = present_fields_meta(schema)
+    assert reduced is not schema
+    assert reduced.names == ["c"] and reduced.types == schema.types
+    assert reduced.metadata[b"keep"] == b"1"
+    assert [e["field_name"] for e in json.loads(reduced.metadata[b"pandas"])["columns"]] == ["c"]
+
+
+def test_a_projected_schema_admits_and_the_full_schema_refuses() -> None:
+    for break_x in ("missing_numpy_type", "zone_mismatch"):
+        table = _three_column(break_x)
+        check_source_schema(table.select(["id", "c"]).schema, table="t", date_read={"c"})
+        with pytest.raises(SourceDateTypeUnsupportedError) as caught:
+            check_source_schema(table.schema, table="t", date_read={"c"} | {"x"})
+        assert caught.value.kind == "pandas_metadata"
+
+
+def test_a_malformed_dropped_sibling_does_not_refuse_a_read_of_a_kept_field() -> None:
+    table = _three_column("missing_numpy_type")
+    check_source_schema(table.select(["id", "c"]).schema, table="t", date_read={"c"})
+    with pytest.raises(SourceDateTypeUnsupportedError) as caught:
+        check_source_schema(table.schema, table="t", date_read={"c"})
+    assert (caught.value.column, caught.value.kind) == (None, "pandas_metadata")
+
+
+def _run_config(*date_columns: str) -> dict[str, Any]:
+    from tests.native._chunked_entry_support import make_config
+
+    columns: list[dict[str, Any]] = [{"name": "id", "strategy": "passthrough"}]
+    columns += [
+        {
+            "name": n,
+            "strategy": "date_shift",
+            "namespace": "ns",
+            "provider_config": {"min_days": -3, "max_days": 3},
+        }
+        for n in date_columns
+    ]
+    config = make_config(columns)
+    del config["sources"]  # the table is resident
+    return config
+
+
+def _run(config: dict[str, Any], table: pa.Table) -> Any:
+    from decoy_engine.execution import run_pipeline
+    from tests.native._chunked_entry_support import ENGINE_VERSION, key_provider
+
+    return run_pipeline(
+        config,
+        {"t": table},
+        engine_version=ENGINE_VERSION,
+        execution_mode="full_frame",
+        auto_chunk=False,
+        key_provider=key_provider(),
+        use_byte_estimate_routing=False,
+        use_probe_routing=False,
+    )
+
+
+def test_a_projected_resident_source_passes_the_gate_and_runs() -> None:
+    table = _three_column("zone_mismatch").select(["id", "c"])
+    assert _run(_run_config("c"), table).outputs["t"].num_rows == 2
+
+
+def test_the_same_job_over_the_full_table_refuses_a_date_read_of_the_broken_field() -> None:
+    table = _three_column("zone_mismatch")
+    config = _run_config("c", "x")
+    with pytest.raises(SourceDateTypeUnsupportedError) as caught:
+        _run(config, table)
+    assert (caught.value.column, caught.value.kind) == ("x", "pandas_metadata")

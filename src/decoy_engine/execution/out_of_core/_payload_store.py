@@ -96,8 +96,9 @@ class SpillPayloadStore:
             # (possibly wrong) type inference.
             private_dir(self._path.parent)
             self._schema = batch.schema
-            self._sink = open_private(self._path)
-            self._writer = pa.ipc.new_stream(self._sink, self._schema)
+            sink = open_private(self._path)
+            self._writer = pa.ipc.new_stream(sink, self._schema)
+            self._sink = sink
         self._writer.write_batch(batch)
 
     def iter_batches(self) -> Iterator[tuple[int, pa.RecordBatch]]:
@@ -145,11 +146,12 @@ class RawParentKeySpill:
     def __init__(self, path: Path, schema: pa.Schema) -> None:
         self._path = path
         private_dir(self._path.parent)
-        self._sink: BinaryIO | None = open_private(path)
+        sink = open_private(path)
         # Schema is known up front (the raw source key columns' fixed types),
         # so the writer opens eagerly; a zero-row table yields a valid empty
         # stream that reads back as no batches.
-        self._writer: pa.ipc.RecordBatchStreamWriter | None = pa.ipc.new_stream(self._sink, schema)
+        self._writer: pa.ipc.RecordBatchStreamWriter | None = pa.ipc.new_stream(sink, schema)
+        self._sink: BinaryIO | None = sink
 
     def append(self, batch: pa.RecordBatch) -> None:
         if self._writer is None:
@@ -205,12 +207,13 @@ class SpillChildKeys:
     def __init__(self, path: Path, schema: pa.Schema) -> None:
         self._path = path
         private_dir(self._path.parent)
-        self._sink: BinaryIO | None = open_private(path)
+        sink = open_private(path)
         # Schema is known up front (`StreamFkJoiner._key_schema`, fixed before
         # any batch is staged), so the writer opens eagerly, mirroring
         # `RawParentKeySpill`; a zero-row table yields a valid empty stream
         # that reads back as no batches.
-        self._writer: pa.ipc.RecordBatchStreamWriter | None = pa.ipc.new_stream(self._sink, schema)
+        self._writer: pa.ipc.RecordBatchStreamWriter | None = pa.ipc.new_stream(sink, schema)
+        self._sink: BinaryIO | None = sink
 
     def append(self, batch: pa.RecordBatch) -> None:
         if self._writer is None:

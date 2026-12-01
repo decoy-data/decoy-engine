@@ -7,8 +7,9 @@ splice consume the results; every other span still runs `_mask_span` exactly as 
 
 Which spans are native (per SPAN, so one cell can mix native and Python spans):
 - detector in `NATIVE_FPE_DETECTORS` (digits charset, no checksum scheme) with strategy `fpe`.
-  Checksum detectors (pan, npi) never reach the kernel: `fpe_transform_batch` has no checksum
-  contract, so the exclusion is enforced here by deriving eligibility from `_FPE_CONFIG`.
+  Checksum detectors (pan, npi) stay on Python for now: `fpe_transform_batch` takes a checksum
+  scheme, but span masking does not forward it yet, so the exclusion is enforced here by
+  deriving eligibility from `_FPE_CONFIG`.
 - the kernel accepted the value. A span it rejects (sub-floor domain such as a 5-digit ZIP, or
   any other per-row status) is DECLINED to `_mask_span`, which then raises or applies the
   `sub_floor_span` policy and counts the notice exactly once, in the oracle's order. The kernel

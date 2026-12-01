@@ -84,6 +84,7 @@ def mask_column(
     text_mask_native: NativeTextMask | None = None,
     faker_native: NativeFaker | None = None,
     text_width: TextWidthState | None = None,
+    table: str = "",
 ) -> pa.Array:
     """Apply one admitted strategy to one column (or column slice).
 
@@ -155,6 +156,7 @@ def mask_column(
                 sub_floor_notices=sub_floor_notices,
                 bucket_native=bucket_native,
                 text_mask_native=text_mask_native,
+                table=table,
             )
         if seed.strategy == "faker":
             # faker has no in-route Python reference (a pool must be built from the
@@ -324,6 +326,7 @@ def mask_table(
                 column=column,
                 corpus_record=records.get(column),
                 sub_floor_notices=notices,
+                table=table_name,
             )
             out = out.set_column(out.schema.get_field_index(column), column, masked)
         return out
@@ -480,6 +483,7 @@ def mask_batch(
                     if column_seed.strategy == "passthrough"
                     else None
                 ),
+                table=table_name,
             )
             arrays[idx] = masked
             # Same field semantics as Table.set_column with a bare name: the field

@@ -575,7 +575,10 @@ def test_bucketize_params_carry_the_declared_integer_output_flag() -> None:
 )
 def test_bucketize_config_rejection(cfg: dict[str, Any], expected: str | None) -> None:
     """AT-A2-2: an oversized integer width and a declared integer output decline, by code."""
-    assert bucketize_config_rejection("n", cfg) == expected
+    rejection = bucketize_config_rejection("n", cfg)
+    assert (None if rejection is None else rejection.reason) == expected
+    if expected is not None:
+        assert rejection is not None and rejection.code.value == expected.split(":")[0]
 
 
 _INT_EDGES = [-(2**53) + 1, -101, -100, -99, -1, 0, 1, 9, 10, 11, 99, 100, 2**53 - 1]

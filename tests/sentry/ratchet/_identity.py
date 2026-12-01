@@ -72,6 +72,7 @@ IDENTITY: dict[str, Identity] = {
     "cell-text-names": Identity("FQB", _E),
     "source-read-boundary": Identity("FQB", _E),
     "swallowed-broad-except": Identity("F", ""),
+    "date-arithmetic-exempt": Identity("FQ", _E),
 }
 
 NO_INFERENCE: dict[str, str] = {
@@ -95,4 +96,6 @@ NO_INFERENCE: dict[str, str] = {
     "faker-pool-size-one-resolver": "empty baseline",
     "faker-native-allowlist-total": "a provider name with no location part",
     "sentry-limits": "guard keys (GUARD_KEYS), never a move",
+    "kernel-less-families": "a bare family name with no location part",
+    "config-rejection-codes": "a bare reason-code name with no location part",
 }
