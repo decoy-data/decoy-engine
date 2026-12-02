@@ -33,9 +33,8 @@ def _profile_dict(profile: Any) -> dict[str, Any]:
 
 def _base_sample(req: dict[str, Any]) -> tuple[Any, Any, int]:
     """(frame, shape schema, total rows) as the merge base's own readers gave them."""
-    import io
-
-    import pyarrow.parquet as pq
+    import tempfile
+    from pathlib import Path
 
     rows = req["sample_rows"]
     table = req["table"]
@@ -43,11 +42,14 @@ def _base_sample(req: dict[str, Any]) -> tuple[Any, Any, int]:
         from decoy_engine.profile._readers_resident import _frame_of
 
         return _frame_of(table.slice(0, rows)), table.schema, table.num_rows
-    from decoy_engine.profile._readers import head_frame_from_batches
+    from decoy_engine.profile._readers import build_profile_source
 
-    parquet = pq.ParquetFile(io.BytesIO(req["data"]))
-    frame = head_frame_from_batches(parquet.iter_batches(rows), rows, parquet.schema_arrow)
-    return frame, parquet.schema_arrow, parquet.metadata.num_rows
+    # The base's real bounded reader, so a reader that fails is pinned as the base's own failure.
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "t.parquet"
+        path.write_bytes(req["data"])
+        reader = build_profile_source({"type": "file", "format": "parquet", "path": str(path)})
+        return reader.sample_frame(rows), reader.schema(), reader.row_count().value
 
 
 def main() -> None:

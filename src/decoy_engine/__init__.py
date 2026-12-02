@@ -34,15 +34,11 @@ Public API (the contract CLI and platform code depend on):
 Consumed types (24zj W0a): the config, plan, profile, file-access, reason and run-result types
     that callers receive or catch are also exported here, each the same object as in its
     owning package (decoy_engine.plan.Plan is decoy_engine.Plan).
-
 Public exceptions (also in decoy_engine.errors):
     DecoyError, ConfigError, PipelineValidationError,
     ConnectorError, ConnectorAuthError, FixedWidthParseError
 Anything not in __all__, and anything under decoy_engine.internal, is private.
-
-V2 NOTE: the V1 surface (``Masker``, ``DataGenerator``, ``run_graph``) was removed in S22; the
-engine is plan-first (``PipelineConfig``, profile, ``compile_plan``, then an ``ExecutionAdapter``
-or ``generate_tables``). ``tests/integration/golden/test_execution_e2e.py`` shows the call shape.
+S22 removed the V1 surface; tests/integration/golden/test_execution_e2e.py shows the call shape.
 """
 
 import logging
@@ -51,7 +47,12 @@ import logging
 # The one NullHandler attach site; `_configure_logger` preserves it and never creates one.
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
-from decoy_engine.arrow_frames import arrow_to_frame, arrow_to_frame_pair, arrow_to_series
+from decoy_engine.arrow_frames import (
+    arrow_to_frame,
+    arrow_to_frame_pair,
+    arrow_to_series,
+    widened_columns,
+)
 from decoy_engine.config import (
     FILE_SOURCE_PATH_FIELDS,
     Dismissal,
@@ -594,5 +595,6 @@ __all__ = [
     "validate_config",
     "validate_plan",
     "vault_writer_for_config",
+    "widened_columns",
     "write_fixed_width",
 ]

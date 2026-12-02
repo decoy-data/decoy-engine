@@ -2,7 +2,7 @@
 
 Arrow's value-conversion failure under a cap quotes a cell in its text. The bounded profile must
 classify it (fixed text, same type, no chain) whichever policy is active and whichever call
-raised it, including the pandas conversion that the temporal recovery otherwise swallows as a
+raised it, including the pandas conversion that the widening retry otherwise swallows as a
 `ValueError`.
 """
 

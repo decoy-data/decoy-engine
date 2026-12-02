@@ -1,0 +1,1 @@
+{"columns":{"tier":{"cell_format":{},"distinct_count":3,"dtype":"object","kind":"categorical","non_null_count":400,"null_count":0,"stats":{"other_count":0,"top_values":[{"count":170,"value":"silver"},{"count":140,"value":"gold"},{"count":90,"value":"bronze"}]}}},"joints":[],"row_count":400,"schema_version":"distribution-snapshot/v1"}

@@ -50,7 +50,7 @@ import pandas as pd
 
 from decoy_engine import reasons
 from decoy_engine.generation.pool import QualityWarning, emit_generation_warning
-from decoy_engine.generation.statistical import StatisticalSpec
+from decoy_engine.generation.statistical import StatisticalSpec, drawn_text_bytes
 from decoy_engine.generation.statistical._spec import StatisticalSpecError
 from decoy_engine.quality.fidelity import compute_fidelity
 from decoy_engine.quality.snapshot import compute_distribution_snapshot
@@ -65,13 +65,30 @@ FIDELITY_SAMPLE_ROWS = 100_000
 FIDELITY_CELL_BYTES = 128
 
 
-def fidelity_peak_bytes(tables: Iterable[Mapping[str, Any]]) -> int:
-    """The bytes the largest table's fidelity sample holds: its statistical columns, capped rows."""
+def fidelity_cell_bytes(spec: StatisticalSpec) -> int:
+    """One retained cell of a scored column: the fixed cost plus the widest text it can hold."""
+    return FIDELITY_CELL_BYTES + drawn_text_bytes(spec)
+
+
+def fidelity_peak_bytes(
+    tables: Iterable[Mapping[str, Any]],
+    cell_bytes: Mapping[tuple[str, str], int] | None = None,
+) -> int:
+    """The bytes the largest table's fidelity sample holds: its statistical columns, capped rows.
+
+    `cell_bytes` gives a column's price by `(table, column)`; a column without one costs
+    `FIDELITY_CELL_BYTES`, the price of a fixed-width cell.
+    """
+    priced = cell_bytes or {}
     return max(
         (
-            min(int(t.get("row_count") or 0), FIDELITY_SAMPLE_ROWS) * scored * FIDELITY_CELL_BYTES
+            min(int(t.get("row_count") or 0), FIDELITY_SAMPLE_ROWS)
+            * sum(
+                priced.get((t["name"], c["name"]), FIDELITY_CELL_BYTES)
+                for c in t["generate_columns"]
+                if c.get("type") == "statistical"
+            )
             for t in tables
-            if (scored := sum(c.get("type") == "statistical" for c in t["generate_columns"]))
         ),
         default=0,
     )

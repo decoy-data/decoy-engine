@@ -2,8 +2,13 @@
  "sentry_id": "source-read-boundary",
  "created_in": "S1b-1b",
  "entries": {
-  "internal/pandas_compat.py::arrow_to_frame::to_pandas": {
+  "internal/pandas_compat.py::_convert::to_pandas": {
+   "moved_from": "internal/pandas_compat.py::arrow_to_frame::to_pandas",
    "reason": "the choke point: the one table conversion, with the coded callback",
+   "max": 1
+  },
+  "internal/pandas_compat.py::_record_from_frame::to_pandas": {
+   "reason": "zero-row probe of the same table: it holds no cell, so it cannot quote a value",
    "max": 1
   },
   "internal/pandas_compat.py::arrow_to_series::to_pandas": {
@@ -32,10 +37,6 @@
   },
   "profile/_fixed_width_reader.py::_empty_frame::to_pandas": {
    "reason": "converts an empty table typed by the layout; it holds no value to fail on",
-   "max": 1
-  },
-  "profile/arrow/_recovery.py::recover_temporal_profile::to_pandas": {
-   "reason": "one-column probe after the bounded profile failed; the error text is dropped and only a memory failure is re-raised",
    "max": 1
   },
   "profile/_cloud_readers.py::_read_csv_frame::adapter_read:read_csv": {
