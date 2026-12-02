@@ -351,24 +351,60 @@ def conditional_fallback_counts(
     return fallback_counts(_conditional_lookup(spec), parent_values, n)
 
 
+class FallbackTally:
+    """`fallback_counts` for a column that arrives in batches.
+
+    The distinct-key set persists across `add` calls, so batches fed in row order give the counts
+    of one whole-column call, including the cap.
+    """
+
+    def __init__(self) -> None:
+        self._rows = 0
+        self._rows_null = 0
+        self._capped = False
+        self._keys: set[str] = set()
+
+    def add(self, conditional: Mapping[str, Any], parent_values: Sequence[Any], n: int) -> None:
+        for i in range(n):
+            if select_table(conditional, ([], []), parent_values, i)[2]:
+                parent = parent_values[i] if i < len(parent_values) else None
+                self._rows += 1
+                self._rows_null += parent is None
+                if len(self._keys) < DISTINCT_PARENT_CAP:
+                    self._keys.add(str(parent))
+                else:
+                    self._capped = self._capped or str(parent) not in self._keys
+
+    def counts(self) -> FallbackCounts:
+        return FallbackCounts(self._rows, self._rows_null, len(self._keys), self._capped)
+
+
 def fallback_counts(
     conditional: Mapping[str, Any], parent_values: Sequence[Any], n: int
 ) -> FallbackCounts:
     """Count the rows of `n` whose parent key has no table in `conditional`. Selects through
     `select_table` and never draws."""
-    rows = rows_null = 0
-    capped = False
-    keys: set[str] = set()
-    for i in range(n):
-        if select_table(conditional, ([], []), parent_values, i)[2]:
-            parent = parent_values[i] if i < len(parent_values) else None
-            rows += 1
-            rows_null += parent is None
-            if len(keys) < DISTINCT_PARENT_CAP:
-                keys.add(str(parent))
-            else:
-                capped = capped or str(parent) not in keys
-    return FallbackCounts(rows, rows_null, len(keys), capped)
+    tally = FallbackTally()
+    tally.add(conditional, parent_values, n)
+    return tally.counts()
+
+
+def drawn_text_bytes(spec: StatisticalSpec) -> int:
+    """Bytes a Python `str` can hold for the longest text a draw of `spec` returns; 0 for no text.
+
+    A categorical label counts 4 bytes a character (a non-ASCII `str` stores up to 4), over the
+    marginal table and every child label of the joint table. A freetext draw is ASCII, so its
+    longest length in characters is its bytes.
+    """
+    if spec.kind == "freetext":
+        edges = spec.stats.get("length_bin_edges") or []
+        return int(edges[-1]) if edges else 0
+    if spec.kind != "categorical":
+        return 0
+    labels = [v for v in _categorical_tables(spec)[0] if isinstance(v, str)]
+    for kids, _weights in _conditional_tables(spec).values():
+        labels.extend(kids)
+    return 4 * max(map(len, labels), default=0)
 
 
 def _sample_shape(
