@@ -1,6 +1,6 @@
 Rules consulted: dev-rules `README.md`, `00-universal.md`, `development-loop.md` (PLAN, Proportion), `risk-and-exceptions.md`, `feature-dev.md`, `refactoring.md`, `api-and-compatibility.md`, `reuse-first.md`, `scope-discipline.md`, `proportionality.md`, `testing.md` (Test depth), `catalogs/recurring-defects.md`, `architecture.md`, `cross-cutting-concerns.md`, `profiles/local-operations.md` (extract refresh, 2026-11-25), `security.md` (value-free evidence), `observability-and-resilience.md`, `documentation.md`, `workspace-and-vcs.md`; round 2 reread `cross-cutting-concerns.md` (choke point, ratchet allowlist, seeded-bypass proof) and `catalogs/recurring-defects.md` (section 8 mapping); engine `CLAUDE.md` and `CODEMAP.md` ("Where Things Go"); CLI `CODEMAP.md`.
 
-Status: plan (revision 4, 2026-12-02: slice 2 (CLI) refreshed and split into 2-cli-a and 2-cli-b, see "Revision 4" at the end; revision 3.4, 2026-11-25: Senior round 2 repairs; revision 3.3, 2026-11-25: senior review round 1 fixes, see "Changes in round 2"; revision 3.2, 2026-11-23: amendment A1 closes compiler route and mixed-driver coverage; revision 3.1, 2026-11-23: compiler route inputs; revision 3, 2026-11-22: Codex R1 items closed)
+Status: plan (revision 5, 2026-12-02: Dennis round 1 fixes on revision 4, see "Revision 5" at the end, which wins over revision 4 and earlier text; revision 4, 2026-12-02: slice 2 (CLI) refreshed and split into 2-cli-a and 2-cli-b, see "Revision 4" at the end; revision 3.4, 2026-11-25: Senior round 2 repairs; revision 3.3, 2026-11-25: senior review round 1 fixes, see "Changes in round 2"; revision 3.2, 2026-11-23: amendment A1 closes compiler route and mixed-driver coverage; revision 3.1, 2026-11-23: compiler route inputs; revision 3, 2026-11-22: Codex R1 items closed)
 
 # ROUTE-LABEL-TRUTH: the run card names the route that ran and the first column that declined (with a slim SEAM-REASONS)
 
@@ -524,7 +524,7 @@ This revision changes slice 2 only. Slices 1a, 1b and 1c, the guarantees in sect
 Engine:
 
 - Merged: 1b-i (engine #884, `12bd7dde8`, 2026-12-01), 1b-ii-a (#895, `2704644ba`, 2026-12-01), 1b-ii-b (#897, `2e6318379`, 2026-12-02). Together they give `quality_metrics["unified_slice_decline"]`, the typed codes in both lanes, and `RouteSummary.declines` and `RouteSummary.executed_backends`.
-- Not built and no open PR: slice 1a (A1 and A6: `layer1_route` still passes no `mixed_admitted`, `vault_ooc_safe` or `validators_ooc_safe`, `execution/physical/_compiler.py:81-112`); slice 1c (A5: `_REROUTE_LOG` is still at `execution/_unified_slice.py:85`); and the 1b-ii parts that neither #895 nor #897 carried: `execution/pipeline/_native_outlook.py` (`config_decline`, `NativeConfigOutlook`, `native_config_outlook`), `SliceOracleReroute` and `DESIGNED_SLICE_REROUTES` (E9, E12, E13). This revision calls the missing outlook work **slice 1b-ii-c**.
+- Not built and no open PR: slice 1a (A1 only: `layer1_route` passes no `mixed_admitted`, `vault_ooc_safe` or `post_validation`, `execution/physical/_compiler.py:81-112`; A6 is already done, see Revision 5); slice 1c (A5: `_REROUTE_LOG` at `execution/_unified_slice.py:85`, catch-all at `:408-410`); and the 1b-ii parts that neither #895 nor #897 carried: `execution/pipeline/_native_outlook.py` (`config_decline`, `NativeConfigOutlook`, `native_config_outlook`, E9), and `SliceOracleReroute` with `DESIGNED_SLICE_REROUTES` (E12, E13). Revision 5 calls the outlook work **slice 1b-ii-c** (1.x if the owner agrees) and the reroute work **slice 1b-ii-d** (V1, 1c waits on it).
 - Tags: the newest is `v0.28.6` (`a17827133`, 2026-11-30). It holds none of #884, #895 or #897. **No engine release carries the 1b slices yet.**
 - `RouteDecline` is exported from `decoy_engine.execution.pipeline`, not from the root package. `route_summary` is a root name. The CLI needs only `route_summary`.
 - WHEN-READS-SOURCE S2 is merged (engine #783, `a380fecfb`, 2026-11-29). The row's dependency note is satisfied.
@@ -664,3 +664,78 @@ Stays 1.x: the R4.3 non-goals; ROUTE-RULES; per-column declines (SEAM-EXPLAIN).
 One product call for the owner: **2-cli-b (and engine 1b-ii-c) under the V1 bar.** The CLI copy of the admission rules is stale (`faker`, `date_shift` and `fpe` are missing from `_NATIVE_STRATEGIES`). The effect: with a present but broken companion, a job made only of those columns is not refused before the run. It runs on pandas and gives correct output. That is not a function break, data loss or a leak. Recommendation: move 1b-ii-c and 2-cli-b to 1.x and close the row after 1a, 1c and 2-cli-a. If the owner keeps them in V1, they run as written in revision 3 after 1b-ii-c is released and CLI PR 412 merges.
 
 Row closure under that recommendation: 1a, 1c, R-rel, R-pin, 2-cli-a. 1a and 1c are not needed by 2-cli-a and can run in parallel with it.
+
+## Revision 5 (2026-12-02): Dennis round 1 fixes on revision 4
+
+Senior review round 1 on revision 4 (`a0bd5cd8b`): GO-WITH-FIXES on 2-cli-a; revision 4 as a whole was not build-ready. Anchors: engine `origin/main` `8db3ab01e`, CLI `origin/main` `7b56e5f7`. This section wins over revision 4 and all earlier text where they differ. The guarantee of 2-cli-a (R4.3) is unchanged.
+
+The devloop state file `~/.local/state/devloop/decoy/plans/ROUTE-LABEL-TRUTH--2-cli.md` holds a longer 2-cli plan (two commits, section 5a, repin file list). The repin file list in R5.3 follows its section 5.
+
+| # | Finding | Fix | Where |
+|---|---|---|---|
+| H1 | Slice 1a stale: A6 done, `validators_ooc_safe` gone | A6 and E7's fail-before dropped; A1 re-anchored to `mixed_admitted`, `vault_ooc_safe`, `post_validation` | R5.1, R4.1 bullet |
+| H2 | 1c needs the designed-reroute work that revision 4 sent toward 1.x | New V1 slice 1b-ii-d; 1c waits on it; only `_native_outlook.py`, E9 and 2-cli-b may go to 1.x | R5.2 |
+| H3 | ABI-4 companion step missing | Owner step R-abi before R-pin; `release_inputs.toml` in R-pin; pairing proved by release smoke | R5.3 |
+| M4 | CLI hard-codes the compiled backend set | Engine slice E-CB exports it; R-rel carries it; C9 iterates the engine set | R5.4 |
+| M5 | R-pin changes the lock | T3 at R-pin's merge head | R5.3 |
+| L6 | `explain.py` 790 of 800 | Cap stated as 800; lines to cut named | R5.5 |
+| L7 | Companion-gated tests skip in CI | Local companion-present run recorded in the PR body | R5.5 |
+
+### R5.1 Slice 1a re-anchored (A1 only)
+
+- **A6 is done.** Engine #825 removed the broad catch. `_post_scan_resident` (`execution/physical/_compiler.py:445-450`) holds no `try`. Slice 1a drops A6. E7 stays only as a sentry: the AST check that `_post_scan_resident` holds no `ast.Try` node, plus the two controls (no model gives `None`, a model gives `post_scan_models_resident`). It has no fail-before. Its mutation: add a `try` around the body (red).
+- **A1 inputs.** `validators_ooc_safe` no longer exists (engine #855). `decide_execution_route` (`execution/_pipeline_routing.py:281-302`) takes `post_validation` (`:286`), `vault_ooc_safe` (`:301`) and `mixed_admitted` (`:302`). Production passes all three (`execution/_pipeline_routing_signals.py:579`, `:598`, `:599`). `layer1_route` (`execution/physical/_compiler.py:81-112`) passes none of them. The special-route-flags producer of amendment A1 carries `mixed_admitted`, `vault_ooc_safe` and `post_validation`. `PhysicalPlanInputs` freezes those three.
+- **AT-A1 jobs.** (1) Generate plus mask, admitted by the mixed lane: production gives `mixed`. (2) An FK mask job with a vault writer whose vault is out-of-core-safe and fits: production gives `out_of_core`. (3) An FK mask job with `post_validation` on: production declines sequential with `post_validation_requested` (`_pipeline_routing.py:152-153`) and gives `full_frame`; the compiler without the flag gives `sequential`. AT-A1.1 to A1.3 and the mutations A1-M1 and A1-M2 apply to these three jobs. For job 3, AT-A1.2 and A1.3 assert `FULL_FRAME` with its reason. The validator job of the earlier text is replaced by job 3.
+
+### R5.2 Slice 1b-ii-d: designed reroutes (V1, before 1c)
+
+Today the catch-all at `execution/_unified_slice.py:408-410` (file is 527 lines; `_REROUTE_LOG` at `:85`) logs and returns `table_decline(SLICE_RUNTIME_REROUTE)`. R1 to R6 depend on it. If 1c removed it alone, R1 to R6 would fail with `unified_slice_unexpected_error`. R6 (a non-string Faker pool) succeeds today, so that would be a function break.
+
+Slice 1b-ii-d builds, as written in guarantee 8 and the slice 1b-ii table: `SliceOracleReroute` in `execution/native/_route_decline_codes.py`; `DESIGNED_SLICE_REROUTES` and the `except SliceOracleReroute` handler in `execution/_unified_slice.py`; the R1 source in `execution/physical/_shadow_operators.py` and `_shadow_batch_runner.py`; the R5 handler in `execution/_unified_slice_when.py`; E12 (`tests/physical/test_designed_reroute_parity.py`) and the allowlist half of E13 (`tests/sentry/defects/test_slice_reroute_boundary.py`, registered in `scripts/dev/sentry_registry.toml`). The catch-all stays in 1b-ii-d.
+
+The zero-count gate of guarantee 8 runs on the 1b-ii-d merge head (not the 1b-ii head). Slice 1c waits on 1b-ii-d and keeps its revision 3 scope: A5, the handler half of E13, E6, and the E12 rerun.
+
+Only `execution/pipeline/_native_outlook.py` with E9 (slice 1b-ii-c) and 2-cli-b may move to 1.x. The owner question on the board (ROUTE-LABEL-TRUTH--2-cli-b) covers exactly those two. 1b-ii-d and 1c stay V1 either way.
+
+### R5.3 Release, companion and repin
+
+Order: E-CB (R5.4), then R-rel, then R-abi, then R-pin, then 2-cli-a.
+
+- **R-rel.** Every engine tag cut from main now expects `decoy-native-abi-4` (`execution/native/_crypto_ext.py:387`, engine #867).
+- **R-abi (owner step).** Push the companion release tag `native-v0.2.0` (ABI 4), built from the same engine revision as the R-rel tag. The owner agreed on 2026-12-01 (devloop plan section 5a). Nothing in the CLI pins until this tag exists.
+- **R-pin files.** Revision 4's list plus `packaging_tools/release_inputs.toml:11-12` (`native_tag = "native-v0.2.0"`, `native_version = "0.2.0"`). Every other location follows section 5 of the devloop plan file named above. That includes the regenerated `requirements-dev.lock` and `requirements-certified.txt`, and `src/decoy/ci/rule_codes.py:211-214`.
+- **R-pin pairing proof.** CLI CI installs no companion (`.github/workflows/ci.yml:327` installs the engine with `--no-deps`). So CI cannot show that the pair loads. Proof is the release smoke: `packaging_tools/smoke_install.py` step `smoke_native_route` (`:479-481`) passes on the bundle built with the new engine tag and `native-v0.2.0`. The R-pin PR body records that run (head, companion ABI string, result).
+- **R-pin behavior change.** An install that keeps an ABI-3 companion now gets `abi-mismatch`. A hash job fails closed (`native_companion_abi_mismatch`, or `native_require_abi_mismatch` with `--native`). CLI changelog line in the repin commit.
+- **R-pin tests.** It changes a dependency lock and a version pin, so it escalates: T3 at its exact merge head, failing ids diffed against the saved main baseline (`decoy-vm-t3` default mode). 2-cli-a keeps its own T3 (frozen `--json` surface).
+
+### R5.4 Slice E-CB: engine exports the compiled backend set
+
+The CLI must not copy `_COMPILED_BACKENDS` (`execution/pipeline/_route_summary.py:34`). `native_executed` reads only chunked units, so it cannot replace the set for slice nodes.
+
+- Engine change (one small PR, merged before R-rel): rename the private set to `COMPILED_BACKENDS: frozenset[str]` in `_route_summary.py`, derived from `OPERATORS` as today. Export it from `decoy_engine.execution.pipeline` and the root `decoy_engine`. Add it to the root census and signature snapshots and to `docs/compatibility-contract.md` beside the `route_summary` entry. About +8 source lines.
+- Engine test: `COMPILED_BACKENDS == {spec.planned_backend for spec in OPERATORS.values() if spec.required_kernel is not None}`, and it contains `rust_companion` and `rust_pool_select`.
+- CLI 2-cli-a: `classify_route` reads `decoy_engine.COMPILED_BACKENDS`. In R4.4, `C = B & COMPILED_BACKENDS`. The CLI holds only `{"arrow_python"}` as its own fact (the Arrow row). Any other name is Python.
+- **C9 (replaces R4.7 C9).** Iterate `sorted(COMPILED_BACKENDS | {"arrow_python", "pandas_oracle", "python_pandas", "python_scalar", "inherited", "made_up_backend"})`. For each name, build one admitted chunked unit with `planned_backend == executed_backend == name`. Assert that `route_summary(qm).native_executed is True` exactly when `classify_route` gives state `native` for the same fixture. Mutations: replace the engine import with a literal set that omits `rust_pool_select` (red); count `arrow_python` as compiled (red).
+- F2 and F3 in R4.5 now read: an unknown or renamed backend is outside `COMPILED_BACKENDS`, so it counts as Python and `--native` fails closed. C9 runs on every repin.
+
+### R5.5 Low items
+
+- **`explain.py`.** Cap is 800 (file is 790). The rewrite may grow it to 800, no further. The builder cuts first, in this order: the "No install path exists yet" paragraph (`explain.py:365-371`, 7 lines) becomes two lines that point at `decoy info`; then the three-line `--chunked` broken-companion sentence (`:362-364`) becomes two. The PR body states the final count.
+- **Companion-gated cases.** C5 (second half: `--native` passes on a `hash in ns` table) and C8(c) (split with one native table) skip in CI with no companion. The 2-cli-a PR body records one local run with an ABI-4 companion present (`decoy info` output line for the companion, the two test ids, pass). The Mac node is the default host for it. A gate without that record is not GO.
+
+### R5.6 Slices after revision 5
+
+| Slice | Repo | V1 | Waits on |
+|---|---|---|---|
+| 1a (A1 only, E7 as sentry) | engine | yes | nothing |
+| 1b-ii-d (designed reroutes, E12, E13 allowlist, zero-count gate) | engine | yes | nothing |
+| 1c (A5) | engine | yes | 1b-ii-d |
+| E-CB (`COMPILED_BACKENDS` export) | engine | yes | nothing |
+| R-rel (engine release) | engine | yes | E-CB (1a, 1b-ii-d, 1c may ride a later release) |
+| R-abi (`native-v0.2.0`, ABI 4) | engine, owner | yes | R-rel revision |
+| R-pin (CLI repin, T3) | CLI | yes | R-rel, R-abi |
+| 2-cli-a (label and decline) | CLI | yes | R-pin |
+| 1b-ii-c (`_native_outlook.py`, E9) | engine | owner call, recommended 1.x | 1b-ii-b |
+| 2-cli-b (J3 removal) | CLI | owner call, recommended 1.x | 1b-ii-c release, CLI PR 412 |
+
+Row closes after 1a, 1c and 2-cli-a are merged and released, if the owner moves 1b-ii-c and 2-cli-b to 1.x.
