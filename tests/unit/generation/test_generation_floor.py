@@ -74,9 +74,9 @@ class FloorSpy:
         self.calls = 0
         real = generation_floor_bytes
 
-        def spy(config: dict[str, Any], admission: Any) -> int:
+        def spy(config: dict[str, Any], admission: Any, **kw: Any) -> int:
             self.calls += 1
-            return real(config, admission)
+            return real(config, admission, **kw)
 
         for module in modules:
             mp.setattr(module, "generation_floor_bytes", spy)
