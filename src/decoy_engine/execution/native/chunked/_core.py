@@ -40,7 +40,7 @@ def mask_chunked(
     chunk_result_sink: list[Any] | None = None,
     key_provider: Any = None,
     base_row_offset: int = 0,
-    native_threads: int = 1,
+    native_threads: int | None = None,
     route_evidence_sink: list[NativeRouteEvidence] | None = None,
     pool_cache: PoolCache | None = None,
     file_access: FileAccess | None = None,
@@ -52,6 +52,11 @@ def mask_chunked(
     from decoy_engine.config._subset_run import refuse_unapplied_subset
 
     refuse_unapplied_subset(config)
+    if native_threads is None:
+        # The one place `None` becomes a count: the resolver `run_pipeline` uses.
+        from decoy_engine.execution.pipeline import native_threads_for_run
+
+        native_threads = native_threads_for_run(None).count
     _chunked_entry._validate_native_threads(native_threads)
     # Config-level check before `chunks` is touched; the first chunk is checked in preflight.
     declared = _chunked_entry.prepare_declared_execution_sources(

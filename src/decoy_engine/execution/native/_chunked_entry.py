@@ -605,11 +605,6 @@ def run_mask_chunked(
     from decoy_engine.verification.postmask._route_guard import refuse_unchecked_route
 
     refuse_unchecked_route(config, "native_chunked")
-    if native_threads is None:
-        # The one resolver `run_pipeline` uses; an explicit value goes on to `_core` to be checked.
-        from decoy_engine.execution.pipeline import native_threads_for_run
-
-        native_threads = native_threads_for_run(None).count
     return _core.mask_chunked(
         config,
         chunks,
