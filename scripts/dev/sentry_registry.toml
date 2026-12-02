@@ -343,6 +343,10 @@ approved_growth = [
 [[sentry]]
 id = "source-read-boundary"
 baseline = "tests/sentry/baselines/source-read-boundary.json"
+approved_growth = [
+  { key = "internal/pandas_compat.py::_convert::to_pandas", decision = "owner 2026-12-02 DATE-SHIFT-TYPED S1b-2b moves the arrow_to_frame read into _convert (moved_from recorded)" },
+  { key = "internal/pandas_compat.py::_record_from_frame::to_pandas", decision = "owner 2026-12-02 DATE-SHIFT-TYPED S1b-2b zero-row probe; it holds no cell, and _recovery.py::recover_temporal_profile is retired in the same slice" },
+]
 
 [[sentry]]
 id = "sentry-limits"
@@ -358,6 +362,9 @@ baseline = "tests/sentry/baselines/date-arithmetic-exempt.json"
 [[sentry]]
 id = "root-surface"
 baseline = "tests/sentry/baselines/root-surface.json"
+approved_growth = [
+  { key = "widened_columns", decision = "owner 2026-12-02 DATE-SHIFT-TYPED S1b-2b exports widened_columns, named in compatibility contract section 3.4" },
+]
 
 [[sentry]]
 id = "root-closure-exclusions"
