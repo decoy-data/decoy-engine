@@ -68,6 +68,7 @@ __all__ = [
     "OUT_OF_CORE_CHILD_KEY_TYPES_MISMATCH",
     "OUT_OF_CORE_CODE_SET_ROW_ERROR_UNREACHABLE",
     "OUT_OF_CORE_CODE_SET_SHAPE_UNSUPPORTED",
+    "OUT_OF_CORE_CODE_SET_SOURCE_NOT_TEXT",
     "OUT_OF_CORE_CONCURRENCY_INVALID",
     "OUT_OF_CORE_FAKER_COLUMN_MISSING",
     "OUT_OF_CORE_FAKER_COMPUTED_OUTPUT_TYPE_UNSUPPORTED",
@@ -294,6 +295,12 @@ OUT_OF_CORE_CODE_SET_ROW_ERROR_UNREACHABLE = _d(
 )
 OUT_OF_CORE_CODE_SET_SHAPE_UNSUPPORTED = _d(
     "out_of_core_code_set_shape_unsupported", "Out of core code set shape unsupported."
+)
+OUT_OF_CORE_CODE_SET_SOURCE_NOT_TEXT = _d(
+    "out_of_core_code_set_source_not_text",
+    "A code_set column is not text or a null-free integer, so out-of-core cannot key it as the "
+    "full-frame route does.",
+    since=UNRELEASED,
 )
 OUT_OF_CORE_CONCURRENCY_INVALID = _d(
     "out_of_core_concurrency_invalid", "Out of core concurrency invalid."
