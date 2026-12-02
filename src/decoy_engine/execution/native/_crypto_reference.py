@@ -19,6 +19,7 @@ from decoy_engine.determinism import derive
 from decoy_engine.errors import FpeChecksumError, FpeUnencryptableError
 from decoy_engine.execution._strategies._fpe import (
     FF1_KEY_LABEL,
+    FPE_ROW_ERROR_MESSAGES,
     FpeStrategyHandler,
     strategy_code_for_checksum,
     strategy_code_for_unencryptable,
@@ -237,32 +238,13 @@ class _ReferenceFpe:
         return warnings
 
 
-_ROW_ERROR_MESSAGES = {
-    "fpe_unencryptable_value": (
-        "value cannot be format-preserving-encrypted without leaking cleartext or "
-        "producing non-invertible output; the engine fails closed."
-    ),
-    "fpe_unencryptable_domain": (
-        "value's in-charset domain is below the FF1 minimum admissible domain; "
-        "the engine fails closed rather than mask under an undefined-security domain."
-    ),
-    "fpe_unencryptable_length": (
-        "value or configuration violates the deployed FF1 profile's length/radix/"
-        "key bounds; the engine fails closed."
-    ),
-    "fpe_checksum_unsupported": (
-        "value has an invalid length for the configured checksum scheme; the engine fails closed."
-    ),
-    "fpe_checksum_invalid_source": (
-        "source value fails checksum validation for the configured scheme; the "
-        "engine fails closed rather than permute an already-invalid identifier."
-    ),
-}
+# Kept under the old name for the tests that import it; the definition is in `_strategies/_fpe`.
+_ROW_ERROR_MESSAGES = FPE_ROW_ERROR_MESSAGES
 
 
 def _row_error(row_index: int, code: str) -> FpeRowError:
     """Build a redacted per-row error (never carries the cell value)."""
-    return FpeRowError(row_index=row_index, code=code, message=_ROW_ERROR_MESSAGES[code])
+    return FpeRowError(row_index=row_index, code=code, message=FPE_ROW_ERROR_MESSAGES[code])
 
 
 def reference_keyed_derivation() -> KeyedDerivationKernel:
