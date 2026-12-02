@@ -1,4 +1,4 @@
-Status: plan (revision 7, 2026-11-24; S1 build-ready, S2 to re-plan)
+Status: plan (revision 8, 2026-12-02; S1 merged as engine #808, S2 planned in section 14)
 
 # CODE-SET-NATIVE: code_set masks once per distinct value on the handler routes, with a bounded memo
 
@@ -8,7 +8,19 @@ Source anchor: engine main `9f7bb1f4a`. Every file this plan touches is unchange
 
 Rules consulted: dev-rules `README.md`, `00-universal.md`, `risk-and-exceptions.md`, `development-loop.md` (PLAN), `feature-dev.md`, `reuse-first.md`, `scope-discipline.md`, `proportionality.md`, `testing.md` (test depth), `architecture.md`, `cross-cutting-concerns.md`, `performance.md`, `security.md`, `workspace-and-vcs.md`, `catalogs/recurring-defects.md`; engine `CLAUDE.md` and `CODEMAP.md`.
 
-Risk: R2 (masking output on every handler route). Plan review history: Dennis r1 GO-WITH-FIXES, Codex r1 NO-GO, codex-fix to rev 4, Codex r2 NO-GO, Opus rework to rev 5, Codex r3 NO-GO, owner split to rev 6 (S1 goes ahead, S2 re-plans), Codex S1 review NO-GO (one V1, three test findings), rev 7 applies all four. No further plan round; S1 is build-ready. Code gate: Codex and Dennis.
+Risk: R2 (masking output on every handler route). Plan review history: Dennis r1 GO-WITH-FIXES, Codex r1 NO-GO, codex-fix to rev 4, Codex r2 NO-GO, Opus rework to rev 5, Codex r3 NO-GO, owner split to rev 6 (S1 goes ahead, S2 re-plans), Codex S1 review NO-GO (one V1, three test findings), rev 7 applies all four. No further plan round; S1 is build-ready. S1 merged as engine #808 (`eda2cf3d2`, 2026-12-01). Rev 8 plans S2 (section 14); it goes to plan review (Dennis, then Codex). Code gate: Codex and Dennis.
+
+## Changes in revision 8
+
+S1 merged as engine #808 at `eda2cf3d2`: the handler masks once per distinct value, 31.7x on the Dell. Rev 8 writes the S2 plan in section 14 and leaves sections 1 to 11 as the S1 record.
+
+| Item | Rev 8 |
+|---|---|
+| Does S1 meet the row? | For speed, yes. The row's V1 fast-path aim was code_set speed. The handler routes now run once per distinct value (#808), and out-of-core already did (B6, `kernel/_code_set.py`). The native operator is 1.x (CS-Q5 default (a)). |
+| Is S2 still needed for V1? | Yes, as a small correctness fix. Measured on main `2a3515db3`: an integer code column with a null masks to different codes on out-of-core than on full frame (section 14.1). Same input, same key, different output by route. S2 removes that by sending non-text code columns off out-of-core. |
+| Codex r3 findings 1 to 3 | Each has a resolution in 14.14 |
+| Design | One proof function for every consumer, an admit-list of one shape (text), a runtime backstop in the out-of-core kernel. No plan field, no `Plan.column_shapes` change, no new route |
+| Close the row | After S2 merges. Section 14.13 says what stays 1.x |
 
 ## Changes in revision 7
 
@@ -49,7 +61,7 @@ Revisions 1 to 4 tried to build a new native operator, an Arrow front for the ha
 
 Today the handler (`execution/_strategies/_code_set.py`, loop at about `:202-239`) calls `apply_code_set(str(value), ...)` once for every non-missing row. Each call re-runs `derive` (HKDF plus HMAC) and the selection. Dell estimate from the earlier microbenchmark: 21 to 23 us per row on the shipped `icd10` corpus. Code columns repeat heavily (a few thousand distinct codes over millions of rows), so most of that work is repeated. The handler serves four routes: pandas full frame, the chunked oracle leg, nested `_nested_leaves` and sequential non-key columns.
 
-Separate problem, not fixed here: out-of-core reads the physical Arrow value and can mask the same input to a different code than the full frame (int64 `[1, null, 2]` gives `[R10.9, None, M17.11]` out-of-core and `[L89.90, None, I10]` full frame, with shipped ICD-10, namespace `cs` and key `bytes([17]) * 8`). That is S2, which goes to re-plan (section 12).
+Separate problem, not fixed here: out-of-core reads the physical Arrow value and can mask the same input to a different code than the full frame (int64 `[1, null, 2]` gives `[R10.9, None, M17.11]` out-of-core and `[L89.90, None, I10]` full frame, with shipped ICD-10, namespace `cs` and key `bytes([17]) * 8`). That is S2 (section 14).
 
 ## 2. Established solutions
 
@@ -73,7 +85,7 @@ After this row:
 1. In mask mode, on every handler route, `apply_code_set` is never called for a missing cell, and is called in row order. For a `str(value)` that was stored in the memo, it is called once per handler call. A value whose first occurrence came after the memo reached a cap is called once per occurrence, as today. Output values, row errors (index, column, trigger, reason, order), failed original objects, the raised exception for fatal cases, evidence and the pandas dtype equal the base handler's, under and over the caps.
 2. The memo's retained key bytes never pass `_MEMO_MAX_KEY_BYTES` and its entries never pass `_MEMO_MAX_ENTRIES`. Extra memory over the base loop is bounded by those caps, whatever the column holds.
 
-Non-goals (V2-LOG or re-plan, sections 12 and 13): out-of-core admission (S2, re-plan); a native `code_set` operator on the unified slice or chunked step; a hoisted or boxed key; an Arrow front in the handler; a Rust kernel; gen mode (keeps its per-row loop, since `row_index` matters); memo eviction; any change to loader, provenance or error text (candidate row CODE-SET-CORPUS-TEXT-HYGIENE).
+Non-goals (V2-LOG or later slices, sections 12 to 14): out-of-core admission (S2, section 14); a native `code_set` operator on the unified slice or chunked step; a hoisted or boxed key; an Arrow front in the handler; a Rust kernel; gen mode (keeps its per-row loop, since `row_index` matters); memo eviction; any change to loader, provenance or error text (candidate row CODE-SET-CORPUS-TEXT-HYGIENE).
 
 ## 4. Enumerations
 
@@ -98,7 +110,7 @@ Non-goals (V2-LOG or re-plan, sections 12 and 13): out-of-core admission (S2, re
 | chunked oracle leg | memoized handler per chunk; memo and caps reset per call |
 | nested `_nested_leaves` | memoized handler |
 | sequential non-key column | memoized handler |
-| out-of-core | unchanged in this revision (S2 re-plan) |
+| out-of-core | S2 (section 14): text code columns only; others reroute |
 | unified slice, chunked native | not admitted today; unchanged (V2-LOG) |
 
 ### Codes
@@ -238,14 +250,14 @@ M4 and M5 belonged to S2 and go to its re-plan.
 
 | Slice | Content | Size | Risk | Gate |
 |---|---|---|---|---|
-| S1 (build-ready) | Bounded handler memo (5.1), AT-1, AT-2, AT-4, AT-5, AT-6, M1 to M3, M6 to M11. Docs and CHANGELOG line | half a builder-day plus gate | R2 | Codex and Dennis; T1 code_set tests plus F29 and census sentries (expected zero delta) |
-| S2 | re-plan | - | - | - |
+| S1 (merged, engine #808) | Bounded handler memo (5.1), AT-1, AT-2, AT-4, AT-5, AT-6, M1 to M3, M6 to M11. Docs and CHANGELOG line | half a builder-day plus gate | R2 | Codex and Dennis; T1 code_set tests plus F29 and census sentries (expected zero delta) |
+| S2 | Out-of-core admits code_set on a text source only (section 14) | half a builder-day plus gate | R2 | Codex and Dennis; T1 per 14.12; T3 full suite at merge (reason registry is a frozen surface) |
 
 S1 build evidence: the S1 build PR must show each acceptance test red, then green (AT-1 by its mutations, since its parity passes on base), and must show M8 and M9 red. Codex reviews the code against those gates.
 
-### S2: re-plan
+### S2 inputs (kept as the record; the plan is section 14)
 
-S2 (out-of-core admits a code_set column only when the full-frame converter proves it is text) is out of this revision. It needs a fresh plan. The re-plan must start from these Codex r3 findings, verified at plan head `8873326ee`:
+Rev 6 left S2 for a fresh plan. The re-plan must start from these Codex r3 findings, verified at plan head `8873326ee`:
 
 1. Loader-backed sources. Route selection sees `ctx.caller_sources` only (`_pipeline_context.py:519`), so a job with `source_loader` and `source_loader_schemas` gets an empty proof, and a forced run (loader path at `_pipeline_route_exec.py:294`) refuses a supported text job. The schemas exist in `SourceFacts.schemas` (`pipeline/_routing_facts.py:104`).
 2. One proof for every consumer. Capacity (`capacity.py:362`, `:430`), the job estimate (`_job_estimate.py:164`) and transform admission (`_transforms_admission.py:382`) call `out_of_core_admission` without the proof, so capacity and estimates can disagree with execution.
@@ -253,7 +265,7 @@ S2 (out-of-core admits a code_set column only when the full-frame converter prov
 
 Also carried to the re-plan from rev 5: the section 1 int64 witness and the Codex r2 `double[pyarrow]` reproduction as acceptance cases; AT-3 placement in `tests/parity/test_ooc_code_set_arrow.py` (238 lines) rather than `test_out_of_core_group_c_parity.py` (825 lines); the `_compat.py` size limit (585 of 600).
 
-Until S2 lands, the route-dependent out-of-core output in section 1 stays as it is on main.
+Until S2 lands, the route-dependent out-of-core output in section 1 stays as it is on main. Section 14 is the S2 plan.
 
 ## 13. Owner questions and deferred items
 
@@ -278,3 +290,202 @@ V2-LOG:
 - Chunked oracle leg: per-chunk pandas metadata is not checked against the first chunk (existing).
 - A native code_set tenant on the sequential FK route.
 - Merge the two `code_set_corpora` aggregators (`execution/_chunked_code_set.py`, `execution/_chunked_output_sink.py`).
+
+## 14. S2: out-of-core admits code_set on a text source only (rev 8)
+
+Source anchor for this section: engine main `2a3515db3` (2026-12-02). Line counts and paths below are from that commit. Paths without a prefix start at `src/decoy_engine/`.
+
+### 14.1 Frame and evidence
+
+Out-of-core masks code_set in `execution/out_of_core/_mask_group_c._code_set_array` through `kernel/_code_set.code_set_map`. It builds the key from the physical Arrow value: `str(value)` of `_array_to_pylist`. The full-frame oracle builds the key from the value pandas reconstructs. The two keys differ when pandas changes the value on conversion.
+
+Probe, engine main `2a3515db3`, Mac node, default pandas options, shipped `icd10`, namespace `cs`, an FK job (hash key, code_set payload on parent and child), `PandasExecutionAdapter.run` against `run_fk_out_of_core`. The gate admitted every case.
+
+| Payload Arrow type | Full frame | Out-of-core | Same |
+|---|---|---|---|
+| int64 `[1, null, 2, 1]` | `B34.9, None, P07.30, B34.9` | `N39.0, None, E11.65, N39.0` | no |
+| int64 `[1, 3, 2, 1]` | `N39.0, R51.9, E11.65, N39.0` | same | yes |
+| float64, bool with null, string, large_string, dictionary of string, date32, timestamp(us), decimal128(5,2) | | | yes |
+
+The cause is the pandas conversion: an Arrow integer column with a null becomes float64, so the oracle key is `"1.0"` and the out-of-core key is `"1"`. pyarrow documents this in its pandas integration guide: `to_pandas` turns an integer column that holds a null into float64, unless a types mapper asks for a nullable dtype. The engine already treats the same ambiguity as a defect class: `execution/_guards.reject_null_bearing_int` refuses integer-with-null under `truncate` and `categorical` on every route.
+
+### 14.2 Is S2 needed for V1
+
+The row asks for speed. S1 gives it on the handler routes, and out-of-core was already once per distinct value (B6). On speed alone the row is met.
+
+S2 is still a V1 fix under the "function break" bar. The out-of-core gate says code_set is admitted only for shapes it "reproduces byte-for-byte" (`out_of_core/_compat.py:47`). For an integer code column with a null, it does not. A large FK job auto-routes to out-of-core; the same job on a smaller extract runs full frame. The same source code, under the same key, then masks to two different codes. Extracts masked on different days stop joining on that column. Nothing leaks: both outputs are corpus codes. The fix is small. If the owner rules this is not V1, close the row now and move S2 to 1.x as written (open question S2-Q1).
+
+### 14.3 Established solutions
+
+- Admit by proven type before execution. Query engines resolve and check types in the analyzer or binder, before a physical plan is chosen (Spark Catalyst analyzer, DuckDB binder). The engine already does this for out-of-core `faker`: an exact-`string` source gate at routing and preflight (`_compat._faker_conditional_rejection`), with a fail-closed backstop in the kernel (`out_of_core/_faker_native.decide_table`). S2 copies that pattern.
+- One shape vocabulary. `contracts/column_shape.py` is the one place that maps an Arrow type or an F06 declaration to a shape. `plan/checks/_column_shapes.build_column_shapes` is the one precedence (declaration, text source format, schema, profile). S2 reuses both and adds no classifier.
+- No second interpretation. Rev 5 showed that teaching out-of-core to reproduce pandas key text fails in many small ways. S2 does not change the key. It sends any column whose key could differ to a route that runs the oracle.
+
+### 14.4 Guarantee and non-goals
+
+After S2:
+
+1. Out-of-core masks a code_set column only when its resolved shape is `text` (Arrow `string`, `large_string`, or dictionary of either, or an F06 `logical_type: string` declaration). For such a column the out-of-core output values equal the full-frame output values.
+2. A code_set column of any other known shape is declined from out-of-core with `out_of_core_code_set_source_not_text`. An `auto` job reroutes to sequential or full frame, which run the oracle handler. A forced out-of-core job is refused with that code.
+3. Every consumer of out-of-core admission (routing, the physical plan shadow, the stream route, capacity, the job estimate, the transforms decline note, the runner preflight) gets its code_set shapes from one function, so they cannot disagree on a job they can all see.
+4. If a batch reaching the out-of-core kernel is not text, the run aborts with the same code. Out-of-core publish is all-or-nothing today, so no partial output is written.
+
+Non-goals: admitting proven non-text shapes (float64, date32, decimal, bool, null-free integer all matched in 14.1, but each needs its own proof under every pandas option set); out-of-core output type differences (V2-LOG, section 13); refusing before declared-casting staging (14.13); loader schemas at routing (14.13); any change to full-frame, sequential or handler output; any change to `Plan` or its serialization.
+
+### 14.5 Behaviour
+
+Shape resolution, per top-level code_set column in the config (mask or gen mode, any `chapter_preserve`), by `build_column_shapes` precedence:
+
+1. `logical_type` declared: `declared_shape` (the post-cast shape).
+2. Table read from a text format (`csv`, `fixed_width` descriptor): `text`.
+3. Table in the caller's sources: classified from its schema.
+4. Else the profile's observed shape.
+5. Else `unknown`.
+
+Gate, in `_group_c_conditional_rejection`, after the existing mode and `chapter_preserve` check:
+
+| Resolved shape | Gate result |
+|---|---|
+| `text` | admit |
+| `unknown`, or no shapes passed | admit; the preflight and the kernel backstop decide with the real schema |
+| any other | reject `out_of_core_code_set_source_not_text` |
+
+Runtime backstop, first line of the `_code_set_array` try block: if `classify_column(source_format=None, arrow_type=values.type)` is not `text`, raise `ExecutionError(out_of_core_code_set_source_not_text)`. An Arrow `null`-typed batch is not text and raises; the gate already declines a `null`-typed column (shape `other`), so only an unproven path can reach this.
+
+Who passes what:
+
+| Consumer | Shapes from |
+|---|---|
+| `out_of_core_routing_signals` (all five callers: routing, `_pipeline_routing_signals` admission, physical `_live_inputs` and `_snapshot`, `pipeline/_stream`) | `config`, `profile`, `source_facts_of(caller_sources)`; no shapes when `config` is None |
+| `capacity.py` and `_job_estimate.py` | `config`, `profile`, `NO_SOURCES` |
+| `_transforms_admission.out_of_core_declined` | `config`, `profile`, `NO_SOURCES` |
+| `out_of_core/_preflight.run_preflight` | `config`, no profile, `source_facts_of(sources)` (the staged sources when declared casting ran); no shapes when `config` is None |
+| existing direct test callers of `check_out_of_core_compatibility` | none (admit, as today); the backstop still holds |
+
+### 14.6 Decline and error codes
+
+| Code | Where | Status |
+|---|---|---|
+| `out_of_core_code_set_shape_unsupported` | gate and kernel, gen mode or `chapter_preserve` | unchanged |
+| `out_of_core_code_set_source_not_text` | gate (routing, capacity, estimate, transforms note, preflight) and kernel backstop | new, `reasons.runtime.OUT_OF_CORE_CODE_SET_SOURCE_NOT_TEXT` |
+| `out_of_core_code_set_row_error_unreachable` | kernel | unchanged |
+
+Message text, fixed: `"{table}.{column}: out-of-core code_set reads text columns only; this column is {shape}, so the job runs on the sequential or full-frame route. Declare logical_type string to stream it."` The kernel message names the Arrow type instead of the shape. Table and column are config identifiers, as in every existing out-of-core rejection. No cell value, corpus value or key appears.
+
+### 14.7 Failure modes
+
+| # | Case | Result |
+|---|---|---|
+| F1 | integer column with a null (the 14.1 witness) | declined; output is the oracle's |
+| F2 | other typed shapes (float, bool, date, timestamp, decimal, `null`, nested) | declined; slower route, oracle output. Widening is V2 |
+| F3 | shape unknown at routing (a `source_loader` table, whose schema routing does not see) | admitted at routing; the preflight classifies the loaded schema. Text runs. Non-text is refused at preflight with the code, before any sink write. An `auto` job only reaches out-of-core by size, and a loader-only job has no size signal, so this needs a mixed job with a large resident table (narrow; 14.13) |
+| F4 | F06 declaration changes the type | the declaration wins at every consumer; the staged sources the preflight sees agree with it |
+| F5 | capacity or estimate disagree with execution | closed: one function, same inputs it can see (AT-9) |
+| F6 | a batch type differs from the proven shape (file schema drift, a transform that changed type) | kernel backstop aborts the run with the code; no partial output. `auto` jobs with per-table transforms already skip out-of-core (`_transforms_admission`) |
+| F7 | text from a CSV source | CSV is read resident, never by `LazySource` (Parquet only), so it is shaped by its resident schema, which the CSV reader builds as text |
+| F8 | a large FK job that only out-of-core could hold, with a non-text code column | declined; the existing size gates then pick sequential or reject before read, naming the decline. Remedy in the message: declare `logical_type: string`. Open question S2-Q2 |
+| F9 | message carries a value | fixed text only (AT-12) |
+| F10 | `build_column_shapes` change leaks code_set into `Plan.column_shapes` | forbidden: that view feeds `native_date_columns`, which keeps date output types on full frame; a code_set column on a date source would then change output. The new keyword defaults to today's column set (AT-13, M15) |
+| F11 | `_compat.py` passes its 600-line limit (595 now) | the gate change is at most 5 lines there; the logic lives in the new module. If it does not fit, the builder stops and reports. No census entry |
+
+### 14.8 Design and placement
+
+New module `execution/out_of_core/_code_set_source.py`, about 80 lines, at most 150:
+
+- `TEXT_ONLY = frozenset({ColumnShape.TEXT})`, the admit-list, with a one-line comment on why (14.1).
+- `code_set_columns(config)`: each `(table, column entry)` with `strategy == "code_set"`, same table walk as `shape_reading_columns`.
+- `code_set_source_shapes(config, *, profile, sources) -> ColumnShapes`: `build_column_shapes(config, profile=profile, sources=sources, columns=code_set_columns)`.
+- `code_set_source_rejection(node, shapes)`: `None`, or the `OutOfCoreRejection` from 14.6. It imports `OutOfCoreRejection` from `_compat`; `_compat` calls it through a function-local import, so there is no import cycle.
+- `require_text_batch(values, *, table, column)`: the kernel backstop.
+
+Docstring cites 14.3 (analyzer-time type admission; the faker B4 gate) as the engine CLAUDE.md rule asks.
+
+| File | Lines now | Ceiling | Change |
+|---|---|---|---|
+| `execution/out_of_core/_code_set_source.py` | new | 600 | about +80 |
+| `plan/checks/_column_shapes.py` | 112 | 600 | `columns` keyword on `build_column_shapes`, default `shape_reading_columns`; about +4 |
+| `execution/out_of_core/_compat.py` | 595 | 600 | `code_set_shapes` keyword, passed to `_group_c_conditional_rejection`; at most +5 |
+| `execution/out_of_core/_mask_group_c.py` | 546 | 600 | backstop call; `_code_set_array` gains `table`, `column` keywords for the message; about +6 |
+| `execution/out_of_core/_preflight.py` | 94 | 600 | build shapes, pass them; about +6 |
+| `execution/_pipeline_routing_signals.py` | 613 | 633 (census) | `code_set_shapes` keyword on `out_of_core_admission`; shapes built in `out_of_core_routing_signals`; about +7 |
+| `execution/capacity.py` | 553 | 600 | about +3 |
+| `execution/_job_estimate.py` | 320 | 600 | about +3 |
+| `execution/_transforms_admission.py` | 389 | 600 | about +3 |
+| `reasons/runtime/_part1.py` | 447 | 600 | one reason, about +4 |
+| F29 registry, manifest and producer baselines | - | - | the one new code and its two producer sites only |
+| `docs/execution-backends.md`, `CHANGELOG` | - | - | code_set out-of-core row: text only; Changed line |
+
+Tests:
+
+- `tests/parity/test_ooc_code_set_source.py` (new): AT-7, AT-8, AT-9, AT-11.
+- `tests/parity/test_ooc_code_set_arrow.py` (238 lines): AT-10, AT-12.
+- `tests/unit/plan/test_code_set_source_shapes.py` (new): AT-13.
+
+Pinned surfaces: secret census, draw-site catalogue, operator snapshot, package fan-out and `Plan` serialization have zero planned delta. F29 changes by exactly one runtime reason. Any other delta: stop and report.
+
+### 14.9 Byte-identity rule against the oracle
+
+For every job the gate admits, each code_set column's out-of-core output values equal `PandasExecutionAdapter.run` output values for the same plan, sources and key. Compare with the existing `_assert_value_equal` fold (NaN to None), at `batch_rows` None, 2 and 1, under default pandas options, `mode.string_storage="pyarrow"` and `future.infer_string=True`. Output Arrow types are compared only where they match on base today; the known type differences stay in V2-LOG.
+
+For every job the gate declines, the route that runs is sequential or full frame, which call the oracle handler. AT-7 checks the output equals forced full frame.
+
+### 14.10 Acceptance tests
+
+| ID | Test | Proves | How it can fail |
+|---|---|---|---|
+| AT-7 | The 14.1 witness through `run_pipeline`, `auto`, with `out_of_core_threshold_rows` low enough to want out-of-core. Two sources: resident `pa.Table`, and Parquet through a config descriptor (lazy). Assert the route is not out-of-core, the out-of-core reject code recorded for the run is `out_of_core_code_set_source_not_text`, and the code_set output equals the forced `full_frame` run | the defect is gone end to end, on resident and lazy sources | red on base: routes out-of-core and gives `N39.0` where full frame gives `B34.9`. M12 |
+| AT-8 | Text payloads (`string`, `large_string`, dictionary of `string`), resident and lazy Parquet, under the 14.9 grid: gate admits, out-of-core runs, values equal the oracle | no regression for the normal case | passes on base by design; M13 turns it red |
+| AT-9 | One proof. For an int64-with-null job and a string job: `out_of_core_routing_signals`, `capacity` report, `_job_estimate`, `out_of_core_declined`, `compile_physical_plan` (forced out-of-core, `_assert_ooc_rejected`) and `run_preflight` agree: int declines with the code, string admits. Loader case: `source_loader` plus `source_loader_schemas`, forced `out_of_core`. A string code column runs and matches full frame (Codex r3 #1). An int64-with-null column is refused at preflight with the code, and the sink has no committed output | consumers cannot disagree; a loader text job is not refused | M16 (capacity or estimate pass no shapes: they admit the int job); M17 (unknown declines: the loader text job is refused) |
+| AT-10 | `_code_set_array` on int64, float64 and `null` arrays raises `ExecutionError` with the code; on `string`, `large_string` and dictionary of `string` it returns the B6 output | the backstop holds when the gate is skipped | M14 |
+| AT-11 | Declarations. A resident `string` column of digit codes with `logical_type: integer` is declined, and output equals full frame. An int64 column with `logical_type: string` is admitted (shape text), runs out-of-core over the staged cast, and equals full frame. If F06 refuses either declaration at compile, the test asserts that refusal instead and the PR says so | the proof reads the shape pandas sees after casting (Codex r3 #3) | M18 (classify the raw source type) |
+| AT-12 | Value-free text. An int64 payload holding `94310417` and a null: the gate message, the preflight error and the kernel backstop error do not contain `94310417`; each contains the table, the column and the shape or Arrow type | no value reaches a message | a builder adds the value or `repr(values)` |
+| AT-13 | `code_set_source_shapes` for: a resident schema, a profile with `NO_SOURCES`, a declaration, a CSV descriptor, a table nobody describes (`unknown`). And `compile_plan` for a code_set config gives the same `Plan.column_shapes` as base (no code_set rows) | the precedence is the shared one; the plan is untouched | M15 |
+
+Existing code_set out-of-core tests (`test_ooc_code_set_arrow.py`, `test_out_of_core_group_c_parity.py`, `tests/physical/test_shadow_ooc_groupbc.py`) stay green unchanged. They pass no shapes and use string payloads, so the gate admits and the backstop passes.
+
+### 14.11 Named mutations
+
+| ID | Mutation | Must turn red |
+|---|---|---|
+| M12 | admit every shape (drop the shape check) | AT-7, AT-9 |
+| M13 | decline every code_set column | AT-8 |
+| M14 | remove the kernel backstop | AT-10 |
+| M15 | add code_set to `shape_reading_columns` (or record its shape in `Plan.column_shapes`) | AT-13 |
+| M16 | capacity and the job estimate pass no shapes | AT-9 |
+| M17 | treat `unknown` as a decline | AT-9 loader text case |
+| M18 | classify from the raw Arrow type, ignoring `logical_type` | AT-11 |
+
+Mutations run on the final head of the slice, head recorded.
+
+### 14.12 Slice
+
+| Slice | Content | Allowed files | Size | Risk | Gate |
+|---|---|---|---|---|---|
+| S2 | 14.5 to 14.8 | the table in 14.8, plus the three test files | about +125 source lines, +350 test lines; half a builder-day | R2 | Dennis, then Codex. T1: the three test files, the existing code_set out-of-core tests, `tests/unit/execution/test_pipeline_routing.py`, `tests/physical/`, the F29 and module-size sentries. T3 full suite before merge: the reason registry is a frozen surface (testing.md escalation) |
+
+Build evidence in the PR: AT-7, AT-9 (int and loader cases), AT-10 and AT-11 red on base, then green; AT-8 and AT-13 green on base and red under M13 and M15; every M12 to M18 red; the probe table of 14.1 re-run at the head.
+
+### 14.13 What stays V2 (1.x)
+
+- Admitting proven non-text shapes. 14.1 shows float64, bool, date32, timestamp(us), decimal and null-free int64 match under default options; each needs the 14.9 grid and its own AT.
+- Loader schemas at routing. Routing sees `caller_sources` only, so a loader table's shape is `unknown` there and the preflight decides (F3). Threading `source_loader_schemas` into `PipelineRunContext` and all five routing callers is bigger than the case it fixes.
+- Refusal before declared-casting staging. `run_fk_out_of_core` stages declared sources before `run_preflight` (`_runner.py:194` to `:202`). This holds for every preflight refusal (faker too), not only code_set. The staged copy lives in a `ScratchArena` that `run_staged` removes on every exit (`declared_casting/_stream.py:285`), so a refusal leaves no copy behind. The cost is wasted work.
+- The native code_set operator and the rest of section 13's V2-LOG.
+
+### 14.14 Codex r3 findings, resolved
+
+| Codex r3 | Resolution |
+|---|---|
+| 1 loader-backed sources get an empty proof; a forced text loader job is refused | `unknown` admits at routing; the preflight proves with the loaded schema (AT-9). The routing gap for non-text loader columns is F3 and 14.13 |
+| 2 capacity, estimate and transforms admission call the gate without the proof | all of them pass `code_set_source_shapes` from what they hold (config and profile); AT-9 checks they agree |
+| 3a prove on the schema pandas sees, after declared casting | shapes take the F06 declaration first (`declared_shape`), and the preflight reads the staged sources; AT-11 |
+| 3b staging starts before a refusal | not code_set specific; the arena is removed on every exit; 14.13 |
+| rev 5 carry-overs: int64 witness, `double[pyarrow]` reproduction | the int64 witness is AT-7. The `double[pyarrow]` case is a float column: shape `float`, declined, so it runs on the oracle route |
+| AT placement in `test_ooc_code_set_arrow.py`; `_compat.py` size | 14.8 |
+
+### 14.15 Owner questions
+
+- S2-Q1. Is a route-dependent code for an integer code column with nulls a V1 defect? Recommended yes, and build S2 (half a builder-day). If no: close CODE-SET-NATIVE now on S1, and move section 14 to 1.x unchanged.
+- S2-Q2. A very large FK job with a non-text code column can no longer stream; it runs sequential or is refused before read with a message that says to declare `logical_type: string`. Recommended: accept for V1. Widening to proven types is 1.x.
+
+After S2 merges, close the CODE-SET-NATIVE row.
