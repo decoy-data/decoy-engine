@@ -204,7 +204,11 @@ def _with_column(
             table.schema.get_field_index(column), field, pa.array(values, dtype)
         )
     typed = arrow_table(
-        {column: values}, table_name=name, statistical_specs={}, columns=[dict(col)]
+        {column: values},
+        table_name=name,
+        statistical_specs={},
+        declared_types={},  # derived_aggregate is declined, so it has no admitted type
+        columns=[dict(col)],
     )
     index = table.schema.get_field_index(column)
     return table.set_column(index, typed.schema.field(0), typed.column(0))

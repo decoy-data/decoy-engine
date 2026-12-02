@@ -256,12 +256,19 @@ def _spy_mappings() -> dict[str, object]:
     }
 
 
+# A named field needs a mapping argument, so it has no positional case.
+_SHAPE_FORMATS = [
+    ("positional", "%s"),
+    ("positional", "%r"),
+    ("lone", "%s"),
+    ("lone", "%r"),
+    ("lone", "%(a)s"),
+]
+
+
 @pytest.mark.parametrize("name", ["dict_sub", "defaultdict", "userdict", "abc_mapping"])
-@pytest.mark.parametrize("fmt", ["%s", "%r", "%(a)s"])
-@pytest.mark.parametrize("shape", ["positional", "lone"])
+@pytest.mark.parametrize(("shape", "fmt"), _SHAPE_FORMATS)
 def test_no_caller_code_runs(name: str, fmt: str, shape: str) -> None:
-    if shape == "positional" and fmt == "%(a)s":
-        pytest.skip("a named field needs a mapping argument")
     mapping = _spy_mappings()[name]
     if shape == "positional":
         record = _record(fmt, (mapping, 1), exc=False)

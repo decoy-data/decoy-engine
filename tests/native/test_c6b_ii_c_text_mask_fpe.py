@@ -80,7 +80,9 @@ def _oracle(values: Sequence[str | None], **over: Any) -> tuple[list[Any], dict[
 class _Paths:
     def __init__(self) -> None:
         self.kernel_rows = 0
+        self.accepted_rows = 0  # kernel rows that came back without a per-row error
         self.python_fpe_spans = 0
+        self.checksums: list[Any] = []  # the `checksum` keyword of each kernel call
 
 
 @pytest.fixture
@@ -92,8 +94,12 @@ def paths(monkeypatch: pytest.MonkeyPatch) -> _Paths:
     assert real is not None, "the companion's fpe_transform_batch must load for these tests"
 
     def spy_kernel(values: Any, **kw: Any) -> Any:
-        seen.kernel_rows += len(values) if _COUNTING[0] else 0
-        return real(values, **kw)
+        enc, errors = real(values, **kw)
+        if _COUNTING[0]:
+            seen.kernel_rows += len(values)
+            seen.accepted_rows += len(values) - len(errors)
+            seen.checksums.append(kw.get("checksum"))
+        return enc, errors
 
     real_span = nfpe._mask_span
 
@@ -190,28 +196,85 @@ def test_zip5_declines_to_python_inside_the_same_cell(sub_floor: str, paths: _Pa
     assert paths.kernel_rows > 0  # the ZIP+4 and phone spans still ran natively
 
 
+_VALID_PAN = "card 4111 1111 1111 1111 x"
+_VALID_NPI = "npi 1234567893 x"
+_PHONE = "415-555-0132"
+
+
 @pytest.mark.parametrize(
-    "det,cell", [("pan", "card 4111 1111 1111 1111 x"), ("npi", "npi 1234567893 x")]
+    "det,cell,scheme", [("pan", _VALID_PAN, "luhn"), ("npi", _VALID_NPI, "npi")]
 )
-def test_checksum_detectors_never_reach_the_kernel(det: str, cell: str, paths: _Paths) -> None:
+def test_valid_checksum_spans_run_in_the_kernel(
+    det: str, cell: str, scheme: str, paths: _Paths
+) -> None:
     got, got_notices = _native([cell], sub_floor_span_policy="redact", detectors=[det])
     want, want_notices = _oracle([cell], sub_floor_span_policy="redact", detectors=[det])
     assert got == want
-    assert got_notices == want_notices
-    assert paths.kernel_rows == 0
-    assert paths.python_fpe_spans == 1
-    assert det not in nfpe.NATIVE_FPE_DETECTORS
+    assert got != [cell]  # the span really was encrypted, not passed through
+    assert got_notices == want_notices == {}
+    assert (paths.kernel_rows, paths.accepted_rows) == (1, 1)
+    assert paths.python_fpe_spans == 0
+    assert paths.checksums == [scheme]  # the scheme reaches the kernel call
+    assert det in nfpe.NATIVE_FPE_DETECTORS
 
 
-def test_checksum_decline_is_enforced_even_when_requested_by_strategy(paths: _Paths) -> None:
-    # pan/npi forced to fpe explicitly: still the Python checksum path.
-    cell = "card 4111 1111 1111 1111 and npi 1234567893 and 415-555-0132"
+def test_pan_npi_and_phone_spans_all_run_natively(paths: _Paths) -> None:
+    cell = f"card 4111 1111 1111 1111 and npi 1234567893 and {_PHONE}"
     over = {"per_detector_strategy": {"pan": "fpe", "npi": "fpe", "us_phone": "fpe"}}
     got, n1 = _native([cell], sub_floor_span_policy="redact", **over)
     want, n2 = _oracle([cell], sub_floor_span_policy="redact", **over)
     assert (got, n1) == (want, n2)
-    assert paths.python_fpe_spans == 2  # pan and npi
-    assert paths.kernel_rows == 1  # only the phone
+    assert (paths.kernel_rows, paths.accepted_rows) == (3, 3)
+    assert paths.python_fpe_spans == 0
+    assert sorted(paths.checksums, key=str) == [None, "luhn", "npi"]
+
+
+def test_detector_eligibility_is_the_shared_checksum_decision(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert {"ssn", "us_phone", "us_zip", "pan", "npi"} == nfpe.NATIVE_FPE_DETECTORS
+    asked: list[tuple[Any, ...]] = []
+
+    def refuse(*args: Any, **kw: Any) -> str:
+        asked.append((*args, kw["context"]))
+        return "fpe_checksum_not_native:pan"
+
+    monkeypatch.setattr(nfpe, "fpe_checksum_rejection", refuse)
+    assert nfpe._kernel_eligible("pan") is False
+    assert asked == [("pan", "luhn", "0123456789", "payload")]
+    monkeypatch.setattr(nfpe, "fpe_checksum_rejection", lambda *a, **k: None)
+    assert nfpe._kernel_eligible("pan") is True
+    assert nfpe._kernel_eligible("fax_number") is False  # no built-in span detector emits it
+
+
+def test_an_npi_the_detector_accepts_but_fpe_refuses_falls_back_once(paths: _Paths) -> None:
+    # 3234567899 passes the NPI detector (Luhn over the 80840 prefix) but starts with 3, so the
+    # FPE scheme refuses it as an invalid source. The kernel is offered the row, rejects it, and
+    # the oracle path applies the sub-floor policy exactly once.
+    cell = "id 3234567899 end"
+    kw: dict[str, Any] = {"detectors": ["npi"], "unmatched_span_policy": "passthrough"}
+    got, got_notices = _native([cell], sub_floor_span_policy="redact", **kw)
+    want, want_notices = _oracle([cell], sub_floor_span_policy="redact", **kw)
+    assert got == want == ["id [REDACTED] end"]
+    assert got_notices == want_notices
+    assert sum(got_notices.values()) == 1
+    assert (paths.kernel_rows, paths.accepted_rows) == (1, 0)
+    assert paths.python_fpe_spans == 1
+
+
+def test_a_refused_checksum_span_leaves_the_native_spans_in_its_cell_native(
+    paths: _Paths,
+) -> None:
+    cell = "id 3234567899 end and 415-555-0132"
+    over = {
+        "per_detector_strategy": {"npi": "fpe", "us_phone": "fpe"},
+        "detectors": ["npi", "us_phone"],
+    }
+    got, n1 = _native([cell], sub_floor_span_policy="synthetic", **over)
+    want, n2 = _oracle([cell], sub_floor_span_policy="synthetic", **over)
+    assert (got, n1) == (want, n2)
+    assert paths.python_fpe_spans == 1  # the refused NPI
+    assert paths.accepted_rows == 1  # the phone
 
 
 def test_mixed_cell_one_native_span_one_declined_span(paths: _Paths) -> None:
@@ -220,8 +283,9 @@ def test_mixed_cell_one_native_span_one_declined_span(paths: _Paths) -> None:
     got, n1 = _native([cell], sub_floor_span_policy="synthetic", **over)
     want, n2 = _oracle([cell], sub_floor_span_policy="synthetic", **over)
     assert (got, n1) == (want, n2)
-    assert paths.kernel_rows == 2  # the phone (accepted) and the ZIP5 (offered, rejected)
-    assert paths.python_fpe_spans == 2  # pan (checksum) and the rejected ZIP5
+    assert paths.kernel_rows == 3  # phone and PAN accepted, the ZIP5 offered and rejected
+    assert paths.accepted_rows == 2
+    assert paths.python_fpe_spans == 1  # only the rejected ZIP5
 
 
 def test_preserve_separators_exact() -> None:

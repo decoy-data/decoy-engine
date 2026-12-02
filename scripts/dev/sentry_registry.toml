@@ -265,6 +265,10 @@ id = "metadata-carrier-allow"
 baseline = "tests/sentry/baselines/metadata-carrier-allow.json"
 
 [[sentry]]
+id = "declared-type-empty-mapping"
+baseline = "tests/sentry/baselines/declared-type-empty-mapping.json"
+
+[[sentry]]
 id = "date-shift-window-reader"
 baseline = "tests/sentry/baselines/date-shift-window-reader.json"
 

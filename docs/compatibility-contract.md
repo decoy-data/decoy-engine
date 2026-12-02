@@ -1022,7 +1022,7 @@ only this site moves.
   dispatcher as a public entry point. Its signature is
   `run_mask_chunked(config, chunks, *, table, engine_version, registry=None,
   adapter=None, vault_writer=None, chunk_result_sink=None, key_provider=None,
-  base_row_offset=0, native_threads=1, route_evidence_sink=None,
+  base_row_offset=0, native_threads=None, route_evidence_sink=None,
   pool_cache=None, file_access=None, sources=None)`: `config` and `chunks` are positional-or-keyword, everything
   after the `*` is keyword-only, and new parameters are additive. `sources` (COLUMN-SHAPE-RULE E6,
   2026-11-30) is an additive keyword: a `SourceFacts` with the caller's schemas for the config's
@@ -1439,6 +1439,14 @@ only this site moves.
   Both runs record source `explicit`. The thread count now
   differs by host for library callers, as it already does for the CLI. Re-pin checklist: the
   platform passes its own thread grant; check any platform call that omits `native_threads`.
+
+  Pre-GA default change (NATIVE-THREADS-DEFAULT S1, 2026-12-02).
+  `run_mask_chunked(..., native_threads: int | None = None)`: the default moves from `1` to
+  `None`, which uses the usable cores the same way `run_pipeline` does (`native_threads_for_run`:
+  `detect_usable_cpus`, capped at 1024; 1 if detection fails). An explicit value is kept and
+  validated as before (`invalid_native_threads`). Output bytes do not depend on the thread
+  count; a caller that needs one thread passes `native_threads=1`. The internal chunked
+  helpers keep their own `native_threads` defaults and take the value the public entry resolved.
 
 `run_pipeline` gained `token_vault_writer` on 2026-10-26 (B-6 tokenization
 write-seam). It is keyword-only, defaults to `None`, and is additive under §4.1:
