@@ -36,6 +36,12 @@ from decoy_engine.generators.derivation import GenDeriveContext
 _log = logging.getLogger(__name__)
 
 
+def statistical_content_digests(spec: StatisticalSpec) -> dict[tuple[str, str], str] | None:
+    """The pinned snapshot digest a column seed takes instead of reopening `snapshot_file`."""
+    digest = f"sha256:{spec.snapshot_digest}" if spec.snapshot_digest else None
+    return {("statistical", "snapshot_file"): digest} if digest else None
+
+
 def statistical_generate(
     col: dict[str, Any],
     n: int,
@@ -89,12 +95,11 @@ def statistical_generate(
             )
     # Reuse the Plan's already-pinned digest (guide section 4.7/4.8, defect
     # F4) instead of letting the fingerprint step reopen snapshot_file.
-    digest = f"sha256:{spec.snapshot_digest}" if spec.snapshot_digest else None
     col_seed = GenDeriveContext.for_column(
         derive_key=derive_key,
         column_config=col,
         fallback_seed=seed,
-        content_digests={("statistical", "snapshot_file"): digest} if digest else None,
+        content_digests=statistical_content_digests(spec),
     ).base_int("np")
     return sample_column(spec, n, col_seed=col_seed, parent_values=parent_values)
 

@@ -33,14 +33,19 @@ import pytest
 from decoy_engine.generation import _column_streams, _plan_entry, _streamed, synthesize
 from decoy_engine.generation.pool import _sampler
 from decoy_engine.generation.pool._sampler import PoolSampler
+from decoy_engine.generation.statistical._stream import StatisticalStream
 from tests.parity import _f0_witness as w
 
 BOUNDARY_MARK = "⟦F⟧"
 WINDOW_MARK_DAYS = 3
 INT_MARK = 1_000_003
 
-CORE_BOUNDARY_KINDS = frozenset({"sequence", "windowed_date"})
+CORE_BOUNDARY_KINDS = frozenset({"sequence", "windowed_date", "statistical"})
 LEGACY_BOUNDARY_KINDS = frozenset({"derived", "derived_aggregate"})
+_BOUNDARY_LABELS = {
+    "windowed_date": w.WINDOWED_DATE_SHIFT,
+    "statistical": w.STATISTICAL_SAMPLE,
+}
 
 
 def mark_str(v: Any) -> Any:
@@ -49,6 +54,11 @@ def mark_str(v: Any) -> Any:
     if isinstance(v, int) and not isinstance(v, bool):
         return v + INT_MARK  # a numeric column keeps its type, so the mark is an offset
     return f"{BOUNDARY_MARK}{v}"
+
+
+def mark_number(v: Any) -> Any:
+    """A numeric statistical cell keeps its type, so the mark is an offset."""
+    return None if v is None else v + INT_MARK
 
 
 def mark_date(v: Any) -> Any:
@@ -144,6 +154,16 @@ class AuditWitness(w.EndToEndWitness):
 
         mp.setattr(_column_streams.WindowedDateStream, "next_batch_from", win)
 
+        number_marker = mark_number if self.boundary_marking else (lambda v: v)
+        real_stat = StatisticalStream.next_batch
+
+        def stat(self: Any, offset: int, size: int) -> list[Any]:
+            produced = [number_marker(v) for v in real_stat(self, offset, size)]
+            outer._emit("statistical", produced)
+            return produced
+
+        mp.setattr(StatisticalStream, "next_batch", stat)
+
         real_derived = synthesize._derived_generate
 
         def derived(col: dict[str, Any], n: int, generated: Any) -> list[Any]:
@@ -196,7 +216,7 @@ class AuditWitness(w.EndToEndWitness):
         if not all(w._same(final[i], produced[i]) for i in live):
             raise w.WitnessError(f"{key}: {boundary} output is not what the column holds")
         self._require_nonvacuous(key, final, live)
-        label = w.WINDOWED_DATE_SHIFT if boundary == "windowed_date" else w.NO_SELECTION
+        label = _BOUNDARY_LABELS.get(boundary, w.NO_SELECTION)
         return w.ColumnReport(
             key, self.kinds[key], frozenset({label}), frozenset(labels & w.SUBPATH_LABELS)
         )

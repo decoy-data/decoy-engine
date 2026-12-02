@@ -240,7 +240,7 @@ def _run(
     text_columns = provider_text_columns(config)
     # The saved numeric decision, not a second run: this config has no relationships, so a
     # recomputed plan could call a sequence numeric that compile kept as text. Empty is final.
-    declared = admitted_types(config, numeric=numeric)
+    declared = admitted_types(config, numeric=numeric, statistical_specs=specs)
     pools: dict[str, pa.Table] = {}
     for name in _order_tables(plan):
         table = by_name[name]

@@ -46,6 +46,7 @@ from decoy_engine.generation.pool import (
     int_from_index,
 )
 from decoy_engine.generation.relational import check_reference_pool
+from decoy_engine.generation.statistical._stream import open_statistical_stream
 from decoy_engine.generation.stream._provider import open_provider_stream
 from decoy_engine.generators.derivation import (
     TABLE_KEY,
@@ -390,6 +391,12 @@ def make_column_stream(
     """Build one column's stream. Reservations taken here live until `stage` closes."""
     col = with_table(col, table)
     kind = col.get("type")
+    if kind == "statistical":
+        # Before the generic ctx: with no digests it would hash `snapshot_file` off disk.
+        spec = inputs.statistical_specs.get((table, str(col["name"]))) if inputs else None
+        if spec is None:
+            raise ValueError(f"statistical column {col.get('name')!r} has no pinned spec")
+        return open_statistical_stream(col, spec, derive_key, seed)
     lookup = _lookup_list(col, table, inputs) if kind == "lookup" else None
     ctx = GenDeriveContext.for_column(
         derive_key=derive_key,

@@ -41,7 +41,7 @@ from decoy_engine.generation._numeric_typing import (
     provider_text_columns,
     restore_declared,
 )
-from decoy_engine.generation._statistical_column import arrow_table
+from decoy_engine.generation._statistical_column import arrow_table, statistical_content_digests
 from decoy_engine.generation._window_admission import (
     CODE_NOT_CLASS_A,
     CODE_TIMEOUT,
@@ -203,12 +203,11 @@ def _build_streams(
             )
         elif kind == "statistical":
             spec = specs[(table, name)]
-            digest = f"sha256:{spec.snapshot_digest}" if spec.snapshot_digest else None
             col_seed = GenDeriveContext.for_column(
                 derive_key=derive_key,
                 column_config=col,
                 fallback_seed=seed,
-                content_digests={("statistical", "snapshot_file"): digest} if digest else None,
+                content_digests=statistical_content_digests(spec),
             ).base_int("np")
 
             def draw_stat(
@@ -336,6 +335,7 @@ def generate_rows(
         provider_snapshot=provider_snapshot,
         lookup_lists=prepared.legacy_kwargs.get("lookup_lists"),
         numeric=numeric,
+        statistical_specs=specs,
     )
     for c in cols:
         dtype = numeric.get((table, c["name"]))

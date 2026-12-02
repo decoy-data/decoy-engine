@@ -20,6 +20,7 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine.generation import _column_streams, _faker_pool, synthesize
+from decoy_engine.generation.statistical._stream import StatisticalStream
 from decoy_engine.generators.columns import ColumnGenerator
 from tests.parity import _f0_fixtures as fx
 from tests.parity import _f_audit_matrix as mx
@@ -221,6 +222,16 @@ def cfg_windowed() -> dict[str, Any]:
         {"name": "d_m", "null_probability": 0.3, **win},
     ]
     return fx.config([_t("t", 60, cols)])
+
+
+NUMERIC_SNAPSHOT = (
+    Path(__file__).parent.parent / "fixtures" / "phase_f_f0" / "stat_numeric_snapshot.json"
+)
+
+
+def cfg_statistical_core() -> dict[str, Any]:
+    col = {"name": "amount", "type": "statistical", "snapshot_file": str(NUMERIC_SNAPSHOT)}
+    return fx.config([_t("stat", 60, [col])])
 
 
 def cfg_windowed_declined() -> dict[str, Any]:
@@ -460,6 +471,14 @@ def _sub_windowed(unmarked: Callable[..., list[Any]]) -> Callable[[Any], Any]:
     return replace
 
 
+def _sub_statistical(inner: Any) -> Any:
+    def next_batch(self: Any, offset: int, size: int) -> list[Any]:
+        inner(self, offset, size)
+        return [1.5] * size
+
+    return next_batch
+
+
 def _sub_formula(inner: Any) -> Any:
     def formula(col: dict[str, Any], n: int, *a: Any, **k: Any) -> list[Any]:
         inner(col, n, *a, **k)
@@ -595,6 +614,13 @@ def mutants_for(row_id: str, unmarked_windowed: Callable[..., list[Any]]) -> tup
                 "windowed_date output is not what the column holds",
             ),
         ),
+        "statistical": (
+            Mutant(
+                "recomputed-sample",
+                _outer(StatisticalStream, "next_batch", _sub_statistical),
+                "statistical output is not what the column holds",
+            ),
+        ),
         "formula-inline": (
             Mutant("zeros", _outer(syn, "_formula", _sub_formula), "formula results"),
         ),
@@ -707,6 +733,12 @@ def _cells(unmarked_windowed: Callable[..., list[Any]]) -> tuple[Cell, ...]:
             "faker-build-refused", "city", threshold=POOL_THRESHOLD, inject=refuse_pool_build
         ),
         Cell(
+            "statistical",
+            cfg_statistical_core,
+            {("stat", "amount"): "statistical"},
+            mutants=m("statistical"),
+        ),
+        Cell(
             "windowed-date",
             cfg_windowed,
             {
@@ -772,7 +804,6 @@ def legacy_cells(unmarked_windowed: Callable[..., list[Any]]) -> tuple[Cell, ...
             {("t", "agg"): "derived-aggregate"},
             mutants=m("derived-aggregate"),
         ),
-        Cell("statistical", fx.cfg_statistical, {}, admission_key=("stat", "amount")),
         Cell("grouped-series", fx.cfg_grouped_windowed, {}, admission_key=("gw", "cum")),
         Cell("group-key", fx.cfg_grouped_windowed, {}, admission_key=("gw", "gkey")),
         Cell("lookup-all-null", cfg_lookup_all_null, {}, admission_key=("t", "x")),

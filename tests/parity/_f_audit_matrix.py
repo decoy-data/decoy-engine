@@ -36,8 +36,18 @@ LIVE_PROVIDER: Final = "live_provider_generation"
 FORMULA: Final = "formula_expression"
 WINDOWED_SHIFT: Final = "windowed_date_shift"
 LEGACY_SYNTHESIZE: Final = "legacy_synthesize"
+STATISTICAL_SAMPLE: Final = "statistical_sample"
 COMPUTES: Final = frozenset(
-    {NO_SELECTION, PYTHON_RNG, NUMPY, LIVE_PROVIDER, FORMULA, WINDOWED_SHIFT, LEGACY_SYNTHESIZE}
+    {
+        NO_SELECTION,
+        PYTHON_RNG,
+        NUMPY,
+        LIVE_PROVIDER,
+        FORMULA,
+        WINDOWED_SHIFT,
+        STATISTICAL_SAMPLE,
+        LEGACY_SYNTHESIZE,
+    }
 )
 
 CORE: Final = "core"
@@ -163,6 +173,8 @@ def compute_of(p: Probe) -> str:
         return NUMPY if pooled else LIVE_PROVIDER
     if p.kind == "windowed_date":
         return WINDOWED_SHIFT
+    if p.kind == "statistical":
+        return STATISTICAL_SAMPLE
     if p.kind == "formula":
         return FORMULA
     if p.kind in {"derived", "derived_aggregate", "inherit"}:
@@ -175,7 +187,7 @@ def compute_of(p: Probe) -> str:
 
 def witness_of(p: Probe) -> tuple[str, str]:
     """(status, why). A positive value witness is granted only where one can be compared."""
-    if p.kind in {"statistical", "grouped_series", "group_key"}:
+    if p.kind in {"grouped_series", "group_key"}:
         return EXCLUDED, "unobserved kind on the legacy path; proven by route and reason"
     if p.kind in {"constant", "distribution"}:
         return EXCLUDED, "no selection event to mark; value equality is the GEN-TYPES route tests"
@@ -405,8 +417,8 @@ ROWS: Final[tuple[AuditRow, ...]] = (
     _row(
         "statistical",
         Probe("statistical"),
-        lambda p: _legacy_kind(p, "statistical"),
-        "pinned-snapshot sampler inside synthesize",
+        lambda p: p.kind == "statistical" and _clean(p),
+        "fixed-width pinned-snapshot sampler, seeded per absolute row",
     ),
     _row(
         "grouped-series",

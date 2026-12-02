@@ -142,11 +142,7 @@ def _generate_tables_from_config(
     statistical_specs = statistical_specs or {}
     snapshot_index_for_column = snapshot_index_for_column or {}
     snapshot_artifacts = snapshot_artifacts or []
-    # F5 (2026-06-26): use the single shared seed validator so a bool/float
-    # seed is rejected identically to the plan compiler + profile path
-    # (QA-7 F8 / QA-3 F1 lineage), instead of int(True) silently coercing
-    # `seed: true` to 1 on a direct generate call. Defaults absent seed to
-    # 0 (== _DEFAULT_SEED, pinned by test_v2_generation.py).
+    # F5: the shared validator rejects a bool/float seed; an absent seed is 0 (_DEFAULT_SEED).
     from decoy_engine.plan._seed import _normalize_job_seed_int
 
     seed = _normalize_job_seed_int(config)
@@ -158,7 +154,11 @@ def _generate_tables_from_config(
     ordered = [name for name, _parents in generation_order(config)]
     numeric = numeric_plan(config, provider_snapshot=provider_snapshot)
     declared = admitted_types(
-        config, provider_snapshot=provider_snapshot, lookup_lists=lookup_lists, numeric=numeric
+        config,
+        provider_snapshot=provider_snapshot,
+        lookup_lists=lookup_lists,
+        numeric=numeric,
+        statistical_specs=statistical_specs,
     )
     key_columns = key_column_set(tables_list).opt_out
     policies = reference_policies(config)
