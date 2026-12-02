@@ -13,7 +13,7 @@ from __future__ import annotations
 import importlib
 import re
 from collections.abc import Callable, Iterable, Mapping
-from typing import TYPE_CHECKING, Any, Final, Literal, NoReturn, get_args
+from typing import TYPE_CHECKING, Any, Final, Literal, NoReturn, cast, get_args
 
 import numpy as np
 import pandas as pd
@@ -260,7 +260,9 @@ def widened_columns(frame: pd.DataFrame | pd.Series) -> Mapping[Any, WidenedType
     record = frame.attrs.get(WIDENED_ATTR)
     if not isinstance(record, Mapping):
         return {}
-    return {k: v for k, v in record.items() if type(v) is str and v in _WIDENABLE}
+    return {
+        k: cast(WidenedTypeName, v) for k, v in record.items() if type(v) is str and v in _WIDENABLE
+    }
 
 
 def widened_type(column: Any) -> pa.DataType | None:
