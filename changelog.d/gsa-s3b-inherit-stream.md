@@ -1,0 +1,3 @@
+### Changed (Cross-table inherit columns stream, GSA-S3B, 2026-12-02)
+
+A plan with an `inherit` column whose `via` and `column` name a parent table in the plan now runs on the streamed lane, with a sink or in memory. Output bytes, schema, null positions and refusals are the same as the whole-table route. The parent's key and inherited cells are kept for the run as the parent streams, and are priced in the preflight, in the public lifecycle estimate and as one `inherit_index:<table>.<key>` ledger reservation per parent key. An inherit from its own table, or from a parent that cannot stream, still runs whole.
