@@ -35,6 +35,15 @@ from decoy_engine.execution.pipeline._mixed_columns import assemble_mixed, merge
 from decoy_engine.relationships import RelationshipGraph
 
 
+def _avoiding(columns: set[str]) -> Callable[[Any], bool]:
+    """A node check that accepts the nodes touching none of `columns`."""
+    return lambda node: not set(node.columns) & columns
+
+
+def _without(names: set[str]) -> Callable[[str], bool]:
+    return lambda name: name not in names
+
+
 def _config_with_columns(
     config: dict[str, Any], table: str, keep: Callable[[str], bool]
 ) -> dict[str, Any]:
@@ -95,10 +104,15 @@ class MixedRoute:
     preflight: NativePreflight
     half: MixedHalf
     python_routes: tuple[NodeRouteRecord, ...]
+    declines: tuple[Any, ...] = ()
 
     def with_python_routes(self, decision: NativeRouteEvidence) -> NativeRouteEvidence:
+        """The mixed decision: Python nodes join the routes and the whole-table decline causes
+        stay on the record, so a column that moved to Python still says why."""
         return dataclasses.replace(
-            decision, node_routes=(*decision.node_routes, *self.python_routes)
+            decision,
+            node_routes=(*decision.node_routes, *self.python_routes),
+            decline_records=(*decision.decline_records, *self.declines),
         )
 
 
@@ -131,7 +145,7 @@ def plan_mixed_route(
         part = partition_columns(
             state.plan,
             table,
-            lambda n, d=declined: not set(n.columns) & d,
+            _avoiding(declined),
             registry=state.registry,
             graph=state.graph,
         )
@@ -139,7 +153,7 @@ def plan_mixed_route(
             return None
         python_names = {c for n in part.python for c in n.columns}
         pre = plan_native_route(
-            _config_with_columns(config, table, lambda n, p=python_names: n not in p),
+            _config_with_columns(config, table, _without(python_names)),
             state.profile,
             table=table,
             engine_version=engine_version,
@@ -168,6 +182,7 @@ def plan_mixed_route(
             NodeRouteRecord(column=n.columns[0], strategy=n.strategy, route="oracle")
             for n in part.python
         ),
+        declines=tuple(whole.decline_records),
     )
 
 

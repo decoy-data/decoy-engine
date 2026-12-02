@@ -16,6 +16,7 @@ from decoy_engine.execution.native._dispatch import (
     run_native_or_oracle_chunked,
 )
 from decoy_engine.execution.pipeline import _column_partition
+from decoy_engine.plan._errors import PlanCompileError
 from tests._declared_schema import chunked_entry_kwargs
 from tests.native._chunked_entry_support import (
     ENGINE_VERSION,
@@ -151,7 +152,7 @@ def _bucket(name: str) -> dict[str, Any]:
     return {
         "name": name,
         "strategy": "bucketize",
-        "provider_config": {"width": 10},
+        "provider_config": {"width": 10, "format": "range"},
         **INT_DECL,
     }
 
@@ -190,32 +191,31 @@ def test_guard_column_in_native_half_still_checked_on_the_full_chunk() -> None:
 
 
 def test_foreign_key_table_is_not_mixed() -> None:
-    """P8: a table in a relationship keeps today's whole-table decision."""
+    """P8: a table in a relationship never reaches the partition on the chunked lane; the FK
+    gate refuses it first, as it does today."""
     parent = {"name": "parent", "columns": [passthrough("id")]}
     config = make_config(
         [passthrough("id"), truncate("b", 3), force_oracle("f")],
         extra_tables=[parent],
         relationships=[
             {
-                "parent_table": "parent",
-                "parent_column": "id",
-                "child_table": TABLE,
-                "child_column": "id",
+                "parent": {"table": "parent", "columns": ["id"]},
+                "children": [{"table": TABLE, "columns": ["id"]}],
+                "orphan_policy": "remap",
             }
         ],
     )
-    sink: list[NativeRouteEvidence] = []
-    list(
-        run_mask_chunked(
-            config,
-            split(_source().rename_columns(["id", "b", "f", "p"]), 7),
-            table=TABLE,
-            engine_version=ENGINE_VERSION,
-            key_provider=key_provider(),
-            route_evidence_sink=sink,
+    with pytest.raises(PlanCompileError) as err:
+        list(
+            run_mask_chunked(
+                config,
+                split(_source().rename_columns(["id", "b", "f", "p"]), 7),
+                table=TABLE,
+                engine_version=ENGINE_VERSION,
+                key_provider=key_provider(),
+            )
         )
-    )
-    assert not sink[0].native_admitted
+    assert err.value.code == "chunked_fk_parent_strategy_not_self_mask_safe"
 
 
 def _run_outcome(entry: Any, config: dict[str, Any], source: pa.Table, size: int = 7) -> Any:

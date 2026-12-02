@@ -119,7 +119,11 @@ _PINNED_CALLERS: dict[str, set[tuple[str, str]]] = {
         ("_transforms.py", "reject_config_references_stored_index"),
     },
     # One ordering decision: nothing else sorts the work list.
-    "order_work": {("work_order/compile.py", "compile_work_order")},
+    "order_work": {
+        ("work_order/compile.py", "compile_work_order"),
+        # Reads the oracle's order only to rank warnings of a mixed chunked table; it sorts nothing.
+        ("native/chunked/_mixed_route.py", "_half"),
+    },
 }
 
 

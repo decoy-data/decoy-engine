@@ -1,8 +1,4 @@
-Breaking: a chunked table with native and Python columns runs each column on its own backend. Values are unchanged, but a native column keeps its native Arrow type where the all-pandas run widened it, such as `large_string` against `string`.
-
-Breaking: warnings of a mixed chunked table are ordered by column work order, with projection warnings last.
-
-Breaking: `chunked_route` evidence reports `executed_backend` per column for a mixed table, so `pandas_oracle` can appear inside an admitted table, and it carries a new `mixed` key.
+Breaking: a mixed chunked table reports `executed_backend` per column, so `pandas_oracle` can appear inside an admitted table and `chunked_route` carries a new `mixed` key; native columns keep their Arrow type (`large_string` against `string`) and warnings follow column work order with projection warnings last
 
 ### Changed (Mixed native and Python columns on the chunked lane, PER-COLUMN-ROUTING S1, 2026-12-02)
 
