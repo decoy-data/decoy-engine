@@ -31,6 +31,7 @@ from decoy_engine.execution._pipeline_routing_signals import _source_arrow_types
 from decoy_engine.execution.out_of_core import (
     CodeSetSourceFacts,
     _mask_group_c,
+    _null_int_guard,
     run_fk_out_of_core,
 )
 from decoy_engine.execution.out_of_core import _preflight as ooc_preflight
@@ -468,8 +469,10 @@ def test_forced_run_scans_the_footer_and_runs_a_null_free_column(tmp_path: Path)
 
 
 def test_forced_run_scans_to_the_last_row_group_and_refuses_before_any_write(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # Two-row scan batches, so a scan that stops after its first batch would miss the late null.
+    monkeypatch.setattr(_null_int_guard, "_SCAN_BATCH_ROWS", 2)
     cfg, _tables = _no_stats_job(tmp_path, _NULL_LAST_GROUP)
     sink = ParquetTransactionalSink(tmp_path / "out")
     with pytest.raises(ConfigError) as caught:
