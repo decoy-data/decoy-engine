@@ -175,7 +175,9 @@ _SHARED_DIGESTS = {
     "zero_bounds": "86951a60b699c7dcec996f48b6c375433fc0e9984e1f575c1c6093a867b3344c",
 }
 _EMPTY_RESIDENT = "29cdb3b43cf3472793abc4b520b94a6ca547c2183292ad70308cf3d8b1e4039f"
-_EMPTY_PINNED = "b6245c130dedb96c741a505e093e13e490517f01e24998230e5c6cbb119eb5d9"
+# GSA-TYPE-FIX: the all-null column of an empty parent was `null` here and has its declared type
+# now (section 1A case 2), so the pinned digest equals the resident one.
+_EMPTY_PINNED = _EMPTY_RESIDENT
 _EMPTY = ("empty_parent_no_relationship", "empty_parent_preserve", "empty_parent_remap")
 EXPECTED_DIGESTS: dict[str, dict[str, str]] = {
     "resident": {**_SHARED_DIGESTS, **dict.fromkeys(_EMPTY, _EMPTY_RESIDENT)},
