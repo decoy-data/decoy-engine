@@ -283,7 +283,9 @@ def test_plain_builtin_errors_propagate(
 
 
 @pytest.mark.parametrize(
-    "exc_cls", [pa.ArrowInvalid, pa.ArrowTypeError, MemoryError], ids=lambda c: c.__name__
+    "exc_cls",
+    [pa.ArrowInvalid, pa.ArrowTypeError, pa.ArrowCapacityError, MemoryError],
+    ids=lambda c: c.__name__,
 )
 @pytest.mark.parametrize("stage_id,setup", _STAGES, ids=[s[0] for s in _STAGES])
 def test_reroutable_exception_reroutes_to_legacy(

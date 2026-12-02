@@ -87,10 +87,11 @@ _REROUTE_LOG = "unified_slice_unexpected_exception_reroute exc_type=%s table=%s"
 # The only exceptions that send an admitted slice back to the pandas oracle (PROP-FALLBACK A5).
 # Arrow refuses data the oracle accepts (a mixed-type object column), and the lane holds the
 # shadow snapshot and the reconstructed output together, so its peak memory is above the
-# oracle's: the oracle completes both runs. The Arrow classes are named exactly because they
+# oracle's: the oracle completes both runs. `ArrowCapacityError` (a column past 2 GiB) is
+# its own class, not an `ArrowInvalid`. The Arrow classes are named exactly because they
 # subclass ValueError and TypeError, which must propagate. Everything else is a lane bug or a
 # user error the oracle raises too; it reaches the caller unchanged.
-_REROUTABLE = (pa.ArrowInvalid, pa.ArrowTypeError, MemoryError)
+_REROUTABLE = (pa.ArrowInvalid, pa.ArrowTypeError, pa.ArrowCapacityError, MemoryError)
 
 
 class UnifiedSliceInvariantError(DecoyError):
