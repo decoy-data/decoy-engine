@@ -144,7 +144,7 @@ def group_c_array(
     bucket_native: NativeBucket | None = None,
     text_mask_native: NativeTextMask | None = None,
     table: str = "",
-) -> pa.Array:
+) -> pa.Array | pa.ChunkedArray:
     """Dispatch one admitted Group (c) strategy to its per-value kernel.
 
     `corpus_record` (Codex round-6 P2 MASKING/EVIDENCE VERSION DIVERGENCE
@@ -209,7 +209,7 @@ def _text_mask_array(
     column: str | None = None,
     sub_floor_notices: dict[str, int] | None = None,
     text_mask_native: NativeTextMask | None = None,
-) -> pa.Array:
+) -> pa.Array | pa.ChunkedArray:
     """Span-level PII mask each non-null cell, byte-identical to the oracle.
 
     Mirrors `_strategies/_text_mask.TextMaskHandler.run` exactly: same config

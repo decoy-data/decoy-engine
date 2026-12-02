@@ -208,7 +208,7 @@ def decide_table(
 
 def native_text_redact_array(
     values: pa.Array | pa.ChunkedArray, *, native: NativeTextRedact
-) -> pa.Array:
+) -> pa.Array | pa.ChunkedArray:
     """Redact one column slice with the compiled kernel.
 
     There is no fallback and no catch: a kernel fault propagates and aborts the run, because
@@ -228,7 +228,11 @@ def native_text_redact_array(
         token=config.token,
         label_token=config.label_token,
     )
-    if not isinstance(out, pa.Array) or out.type != pa.string() or len(out) != len(values):
+    if (
+        not isinstance(out, (pa.Array, pa.ChunkedArray))
+        or out.type != pa.string()
+        or len(out) != len(values)
+    ):
         raise ExecutionError(
             code=reasons.runtime.OUT_OF_CORE_TEXT_REDACT_NATIVE_RESULT_INVALID,
             message=(
