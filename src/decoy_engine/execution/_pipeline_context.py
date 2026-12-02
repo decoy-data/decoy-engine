@@ -386,11 +386,12 @@ def build_run_context(
 
     graph = facts.graph
 
-    # Resident transform-bearing tables are transformed once, here, so routing prices
-    # the data that will run; the raw tables are no longer referenced from `caller_sources`.
+    # Resident transform-bearing tables are transformed once, here (after their raw dates are
+    # judged), so routing prices the data that will run; `caller_sources` no longer holds the raw ones.
     prepared = prepare_sources(
         config,
         caller_sources,
+        declared=declared,
         profile=profile,
         graph=graph,
         execution_mode=execution_mode,

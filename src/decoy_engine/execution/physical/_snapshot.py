@@ -192,6 +192,7 @@ def capture_physical_plan_inputs(
     prepared = prepare_transform_sources(
         config,
         caller_sources,
+        declared=declared,
         profile=profile,
         graph=graph,
         execution_mode=execution_mode,
