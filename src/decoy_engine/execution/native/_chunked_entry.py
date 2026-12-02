@@ -83,6 +83,7 @@ from decoy_engine.execution.native._route_decline_codes import (
     table_decline,
 )
 from decoy_engine.execution.native._when_mask import plan_when_masks
+from decoy_engine.execution.native.chunked._mixed_route import MixedHalf, try_mixed
 from decoy_engine.execution.native.chunked._oracle_route import _oracle_route
 from decoy_engine.fileaccess import FileAccess, entry_point
 from decoy_engine.generation.pool import PoolCache, ValuePool
@@ -149,6 +150,7 @@ def _native_chunk_result(
                 pandas_read_passthrough=read_passthrough,
                 kernel_idle_columns=kernel_idle,
                 preserved_rows=preserved_rows,
+                oracle_columns=[r.column for r in decision.node_routes if r.route == "oracle"],
             )
         },
         row_errors=row_errors,
@@ -174,6 +176,7 @@ def _native_route(
     unconfigured: tuple[str, ...] = (),
     stored_index: frozenset[str] = frozenset(),
     raw_hex_kernel: Any = None,
+    mixed: MixedHalf | None = None,
 ) -> Iterator[pa.Table]:
     """The one native chunk loop. Per chunk: row-offset domain check, mask, schema rule
     (when `rule` is given), the unconfigured-column warning, result for the sink (when
@@ -196,7 +199,8 @@ def _native_route(
         raise AssertionError(
             f"native route admitted {table!r} but the compiled plan has no seed envelope for it."
         )
-    col_seed_by_name = dict(table_seed.per_column)
+    python_columns = {r.column for r in decision.node_routes if r.route == "oracle"}
+    col_seed_by_name = {c: s for c, s in table_seed.per_column if c not in python_columns}
     unconfigured_set = frozenset(unconfigured)
     params_by_column = resolve_params_by_column(
         col_seed_by_name,
@@ -312,6 +316,10 @@ def _native_route(
                         chunk_index=i,
                         chunk_row_offset=row_offset,
                     ),
+                )
+            if mixed is not None:
+                masked, warnings = mixed.assemble(
+                    raw_chunk, masked, warnings, chunk_index=i, row_offset=row_offset
                 )
             out = (
                 masked
@@ -448,8 +456,13 @@ def _route_chunked(
         c5c_ii_admission=c5c_ii_admission,
         siblings=siblings,
     )
+    mixed = None
+    if enforce_schema_rule:  # the legacy entry never mixes
+        preflight, mixed = try_mixed(
+            preflight, state, config, table, engine_version, siblings, c5c_ii_admission
+        )
     decision = preflight.evidence
-    if decision.native_admitted and enforce_schema_rule:
+    if decision.native_admitted and enforce_schema_rule and mixed is None:
         # The native masker passes through columns with no plan node, but the warning (and
         # the `error` refusal) comes from `known_output_columns`: if they disagree, a column
         # could pass through unmasked with no warning.
@@ -467,6 +480,8 @@ def _route_chunked(
     pools: dict[str, ValuePool] = {}
     if decision.native_admitted and any(n.strategy == "faker" for n in decision.node_routes):
         decision, pools = resolve_admitted_pools(state, table=table, decision=decision)
+    if mixed is not None:
+        decision = mixed.with_python_routes(decision)
     if route_evidence_sink is not None:
         route_evidence_sink.append(decision)
     columns = (
@@ -526,6 +541,7 @@ def _route_chunked(
         unconfigured=preflight.unconfigured_passthrough,
         stored_index=frozenset(stored_index_fields(state.first.schema)),
         raw_hex_kernel=preflight.raw_hex_kernel,
+        mixed=mixed.half if mixed is not None else None,
     )
 
 

@@ -1,0 +1,218 @@
+"""PER-COLUMN-ROUTING S1: native and Python columns of one table on the chunked lane."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pyarrow as pa
+import pytest
+
+from decoy_engine import run_mask_chunked, run_mask_pipeline_chunked
+from decoy_engine.errors import RowErrorsFailedError
+from decoy_engine.execution._operator_registry import PANDAS_ORACLE
+from decoy_engine.execution.native._chunked_entry import aggregate_chunked_route_evidence
+from decoy_engine.execution.native._dispatch import (
+    NativeRouteEvidence,
+    run_native_or_oracle_chunked,
+)
+from decoy_engine.execution.pipeline import _column_partition
+from tests._declared_schema import chunked_entry_kwargs
+from tests.native._chunked_entry_support import (
+    ENGINE_VERSION,
+    NEEDS_COMPANION,
+    TABLE,
+    force_oracle,
+    key_provider,
+    make_config,
+    passthrough,
+    split,
+    truncate,
+)
+
+pytestmark = NEEDS_COMPANION
+
+_ROWS = 30
+
+
+def _source() -> pa.Table:
+    return pa.table(
+        {
+            "a": pa.array([f"user{i % 7}@x.com" for i in range(_ROWS)], pa.string()),
+            "b": pa.array(
+                [None if i % 5 == 3 else f"abcdef{i}" for i in range(_ROWS)], pa.string()
+            ),
+            "f": pa.array(["2020-03-15"] * _ROWS, pa.string()),
+            "p": pa.array(range(_ROWS), pa.int64()),
+        }
+    )
+
+
+def _columns(*extra: dict[str, Any]) -> list[dict[str, Any]]:
+    return [truncate("a", 5), truncate("b", 3), force_oracle("f"), passthrough("p"), *extra]
+
+
+def _mixed(
+    config: dict[str, Any], size: int = 7, entry: Any = run_mask_chunked
+) -> tuple[pa.Table, list[Any], NativeRouteEvidence]:
+    sink: list[Any] = []
+    evidence: list[NativeRouteEvidence] = []
+    out = list(
+        entry(
+            config,
+            split(_source(), size),
+            table=TABLE,
+            engine_version=ENGINE_VERSION,
+            key_provider=key_provider(),
+            chunk_result_sink=sink,
+            route_evidence_sink=evidence,
+        )
+    )
+    return pa.concat_tables(out), sink, evidence[0]
+
+
+def _oracle(config: dict[str, Any]) -> pa.Table:
+    out = run_mask_pipeline_chunked(
+        config,
+        split(_source(), 7),
+        table=TABLE,
+        engine_version=ENGINE_VERSION,
+        key_provider=key_provider(),
+        **chunked_entry_kwargs(run_mask_pipeline_chunked, config, TABLE),
+    )
+    return pa.concat_tables(list(out))
+
+
+def _with_f_passthrough(columns: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [passthrough("f") if c["name"] == "f" else c for c in columns]
+
+
+def test_mixed_table_values_equal_each_columns_reference() -> None:
+    config = make_config(_columns())
+    mixed, sink, decision = _mixed(config)
+    assert decision.native_admitted
+    assert {n.column: n.route for n in decision.node_routes}["f"] == "oracle"
+    agg = aggregate_chunked_route_evidence(sink)
+    assert agg["mixed"] is True
+    backends = {c["column"]: c["executed_backend"] for c in agg["columns"]}
+    assert backends["f"] == PANDAS_ORACLE
+    assert backends["a"] != PANDAS_ORACLE and backends["b"] != PANDAS_ORACLE
+    assert mixed.column_names == _source().column_names
+    native_ref = _mixed(make_config(_with_f_passthrough(_columns())))[0]
+    for name in ("a", "b", "p"):
+        assert (
+            mixed.column(name)
+            .cast(native_ref.schema.field(name).type)
+            .equals(native_ref.column(name))
+        ), name
+    oracle = _oracle(config)
+    assert mixed.column("f").cast(oracle.schema.field("f").type).equals(oracle.column("f"))
+
+
+def test_same_values_for_any_chunk_size() -> None:
+    config = make_config(_columns())
+    small = _mixed(config, size=7)[0]
+    large = _mixed(config, size=11)[0]
+    for name in small.column_names:
+        assert small.column(name).equals(large.column(name)), name
+
+
+def test_legacy_entry_keeps_the_whole_table_on_the_oracle() -> None:
+    config = make_config(_columns())
+    sink: list[NativeRouteEvidence] = []
+    list(
+        run_native_or_oracle_chunked(
+            config,
+            split(_source(), 7),
+            table=TABLE,
+            engine_version=ENGINE_VERSION,
+            key_provider=key_provider(),
+            route_evidence_sink=sink,
+        )
+    )
+    assert not sink[0].native_admitted
+
+
+def test_both_lanes_move_drivers_through_the_one_function(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[int] = []
+    real = _column_partition.group_drivers_into_python
+
+    def spy(*args: Any, **kwargs: Any) -> Any:
+        calls.append(1)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(_column_partition, "group_drivers_into_python", spy)
+    _mixed(make_config(_columns()))
+    assert calls
+
+
+def _bucket(name: str) -> dict[str, Any]:
+    from tests._column_shapes import INT_DECL
+
+    return {
+        "name": name,
+        "strategy": "bucketize",
+        "provider_config": {"width": 10},
+        **INT_DECL,
+    }
+
+
+def test_row_error_in_a_python_column_raises_before_the_chunk_is_yielded() -> None:
+    """P14: the Python half keeps the fail-closed row-error contract; nothing is yielded for
+    the failing chunk and the error names the column, never the value."""
+    src = pa.table(
+        {
+            "a": pa.array([f"user{i}" for i in range(_ROWS)], pa.string()),
+            "n": pa.array([str(i) if i != 15 else "oops-sentinel" for i in range(_ROWS)]),
+        }
+    )
+    config = make_config([truncate("a", 3), _bucket("n")])
+    yielded: list[pa.Table] = []
+    with pytest.raises(RowErrorsFailedError) as err:
+        for out in run_mask_chunked(
+            config,
+            split(src, 7),
+            table=TABLE,
+            engine_version=ENGINE_VERSION,
+            key_provider=key_provider(),
+        ):
+            yielded.append(out)
+    assert len(yielded) == 2  # chunks 0 and 1 are clean; chunk 2 holds row 15
+    assert "oops-sentinel" not in str(err.value)
+    assert {r.column for r in err.value.records} == {"n"}
+
+
+def test_guard_column_in_native_half_still_checked_on_the_full_chunk() -> None:
+    """P9 control: a native column absent from the Python sub-chunk does not trip a guard."""
+    config = make_config(_columns())
+    mixed, _, decision = _mixed(config, size=5)
+    assert decision.native_admitted
+    assert mixed.num_rows == _ROWS
+
+
+def test_foreign_key_table_is_not_mixed() -> None:
+    """P8: a table in a relationship keeps today's whole-table decision."""
+    parent = {"name": "parent", "columns": [passthrough("id")]}
+    config = make_config(
+        [passthrough("id"), truncate("b", 3), force_oracle("f")],
+        extra_tables=[parent],
+        relationships=[
+            {
+                "parent_table": "parent",
+                "parent_column": "id",
+                "child_table": TABLE,
+                "child_column": "id",
+            }
+        ],
+    )
+    sink: list[NativeRouteEvidence] = []
+    list(
+        run_mask_chunked(
+            config,
+            split(_source().rename_columns(["id", "b", "f", "p"]), 7),
+            table=TABLE,
+            engine_version=ENGINE_VERSION,
+            key_provider=key_provider(),
+            route_evidence_sink=sink,
+        )
+    )
+    assert not sink[0].native_admitted

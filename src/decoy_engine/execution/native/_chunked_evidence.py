@@ -150,6 +150,7 @@ def chunk_route_evidence(
     pandas_read_passthrough: Iterable[str] = (),
     kernel_idle_columns: Iterable[str] = (),
     preserved_rows: Mapping[str, int] | None = None,
+    oracle_columns: Iterable[str] = (),
 ) -> dict[str, Any]:
     """One chunk's evidence: every column called once, with its own elapsed time.
 
@@ -179,8 +180,10 @@ def chunk_route_evidence(
     mask left it idle do not. A strategy that never activated is absent, never zero. The
     per-column `calls` field is a different, per-column chunk count and is unchanged."""
     idle = frozenset(kernel_idle_columns)
+    on_oracle = frozenset(oracle_columns)
     kept = preserved_rows or {}
     return {
+        **({"mixed": True} if on_oracle else {}),
         "table": table,
         "native_admitted": native_admitted,
         "reroute_reason": reroute_reason,
@@ -193,7 +196,9 @@ def chunk_route_evidence(
                 "strategy": c.strategy,
                 "planned_backend": c.planned_backend,
                 "executed_backend": executed_backend(
-                    c.planned_backend, native_admitted=native_admitted, kernel_idle=c.column in idle
+                    c.planned_backend,
+                    native_admitted=native_admitted and c.column not in on_oracle,
+                    kernel_idle=c.column in idle,
                 ),
                 "calls": 1,
                 "elapsed_ms": float(elapsed_ms.get(c.column, 0.0)),
@@ -282,6 +287,7 @@ def aggregate_chunked_route_evidence(results: Iterable[Any]) -> dict[str, Any]:
             "columns": [],
         }
     return {
+        **({"mixed": True} if head.get("mixed") else {}),
         "table": head["table"],
         "native_admitted": head["native_admitted"],
         "reroute_reason": head["reroute_reason"],

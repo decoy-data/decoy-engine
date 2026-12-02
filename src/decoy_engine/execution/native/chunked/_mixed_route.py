@@ -1,0 +1,216 @@
+"""The mixed chunked route: native kernels for the columns that admit, the pandas oracle for the rest.
+
+`plan_mixed_route` turns a whole-table decline into a split when every decline is about one column.
+The native half sees the table with the Python columns taken out of the config, so they ride along
+as unconfigured passthrough columns. `MixedHalf` runs the Python half of each chunk through the one
+per-chunk oracle step and assembles both halves.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+import pyarrow as pa
+
+from decoy_engine._pandas_meta import stored_index_fields
+from decoy_engine.execution._output_projection import known_output_columns
+from decoy_engine.execution._runner import build_work_list, order_work
+from decoy_engine.execution._unified_slice_resident_types import frame_columns
+from decoy_engine.execution.chunked import OracleChunkStep, oracle_chunk_step
+from decoy_engine.execution.native._dispatch import (
+    NativePreflight,
+    NativeRouteEvidence,
+    NodeRouteRecord,
+    plan_native_route,
+)
+from decoy_engine.execution.pipeline._column_partition import (
+    ColumnPartition,
+    partition_columns,
+    plan_for_nodes,
+)
+from decoy_engine.execution.pipeline._mixed_columns import assemble_mixed, merge_half_warnings
+from decoy_engine.relationships import RelationshipGraph
+
+
+def _config_with_columns(
+    config: dict[str, Any], table: str, keep: Callable[[str], bool]
+) -> dict[str, Any]:
+    """`config` with the table's column entries cut to the names `keep` accepts."""
+    tables = [
+        {**t, "columns": [c for c in t.get("columns") or [] if keep(c.get("name"))]}
+        if isinstance(t, dict) and t.get("name") == table
+        else t
+        for t in config.get("tables") or []
+    ]
+    return {**config, "tables": tables}
+
+
+@dataclass
+class MixedHalf:
+    """Runs the Python half of one table, chunk after chunk."""
+
+    partition: ColumnPartition
+    state: Any
+    step: OracleChunkStep
+    frame_names: tuple[str, ...]
+    rank: dict[str, int]
+    registry: Any
+    last: list[Any]
+
+    def _keep(self, result: Any, _chunk: pa.Table) -> pa.Table:
+        self.last.append(result)
+        return result.outputs[self.partition.table]
+
+    def assemble(
+        self,
+        raw_chunk: pa.Table,
+        native_out: pa.Table,
+        native_warnings: tuple[Any, ...],
+        *,
+        chunk_index: int,
+        row_offset: int,
+    ) -> tuple[pa.Table, tuple[Any, ...]]:
+        """The assembled chunk and the merged warnings. The guards see the full chunk and the
+        adapter only the columns the Python nodes read or write."""
+        python_out = oracle_chunk_step(
+            self.state,
+            self.step,
+            source_chunk=raw_chunk,
+            adapter_chunk=raw_chunk.select(list(self.frame_names)),
+            chunk_index=chunk_index,
+            row_offset=row_offset,
+        )
+        result = self.last.pop()
+        out = assemble_mixed(
+            raw_chunk, self.partition, native_out, python_out, registry=self.registry
+        )
+        return out, merge_half_warnings(native_warnings, result.warnings, self.rank)
+
+
+@dataclass(frozen=True)
+class MixedRoute:
+    preflight: NativePreflight
+    half: MixedHalf
+    python_routes: tuple[NodeRouteRecord, ...]
+
+    def with_python_routes(self, decision: NativeRouteEvidence) -> NativeRouteEvidence:
+        return dataclasses.replace(
+            decision, node_routes=(*decision.node_routes, *self.python_routes)
+        )
+
+
+def plan_mixed_route(
+    state: Any,
+    *,
+    config: dict[str, Any],
+    table: str,
+    engine_version: str,
+    siblings: Any,
+    c5c_ii_admission: Any,
+    whole: NativeRouteEvidence,
+) -> MixedRoute | None:
+    """The split of a table the whole-table decision declined, or None to keep today's route.
+
+    Every decline must name a column: a table-wide cause keeps the table whole. Each pass takes
+    the declined columns as Python, moves their drivers with them, and asks the native route
+    about the rest; a new column-level decline from that pass joins Python and the loop runs again."""
+    first_schema = state.first.schema
+    if stored_index_fields(first_schema) or state.carry is None:
+        return None
+    declared = known_output_columns(state.plan, table)
+    if state.projection_policy == "error" and set(first_schema.names) - declared:
+        return None
+    declined = {r.column for r in whole.decline_records if not r.table_wide}
+    if not declined or any(r.table_wide for r in whole.decline_records):
+        return None
+    work = [n for n in build_work_list(state.plan, state.registry) if n.table == table]
+    for _ in range(len(work) + 1):
+        part = partition_columns(
+            state.plan,
+            table,
+            lambda n, d=declined: not set(n.columns) & d,
+            registry=state.registry,
+            graph=state.graph,
+        )
+        if not isinstance(part, ColumnPartition) or not part.is_mixed:
+            return None
+        python_names = {c for n in part.python for c in n.columns}
+        pre = plan_native_route(
+            _config_with_columns(config, table, lambda n, p=python_names: n not in p),
+            state.profile,
+            table=table,
+            engine_version=engine_version,
+            first_schema=first_schema,
+            adapter=state.adapter,
+            unconfigured_policy="warn",
+            registry=state.registry,
+            c5c_ii_admission=c5c_ii_admission,
+            siblings=siblings,
+        )
+        if pre.evidence.native_admitted:
+            break
+        more = {r.column for r in pre.evidence.decline_records if not r.table_wide}
+        if not more - declined or any(r.table_wide for r in pre.evidence.decline_records):
+            return None
+        declined |= more
+    else:
+        return None
+    wanted = set(first_schema.names) - declared | (python_names & set(first_schema.names))
+    if set(pre.unconfigured_passthrough) != wanted:
+        return None
+    return MixedRoute(
+        preflight=pre,
+        half=_half(state, config, table, part, work),
+        python_routes=tuple(
+            NodeRouteRecord(column=n.columns[0], strategy=n.strategy, route="oracle")
+            for n in part.python
+        ),
+    )
+
+
+def try_mixed(
+    preflight: NativePreflight,
+    state: Any,
+    config: dict[str, Any],
+    table: str,
+    engine_version: str,
+    siblings: Any,
+    c5c_ii_admission: Any,
+) -> tuple[NativePreflight, MixedRoute | None]:
+    """`preflight` itself when the table admits whole or cannot split; else the split's."""
+    if preflight.evidence.native_admitted:
+        return preflight, None
+    mixed = plan_mixed_route(
+        state,
+        config=config,
+        table=table,
+        engine_version=engine_version,
+        siblings=siblings,
+        c5c_ii_admission=c5c_ii_admission,
+        whole=preflight.evidence,
+    )
+    return (preflight, None) if mixed is None else (mixed.preflight, mixed)
+
+
+def _half(
+    state: Any, config: dict[str, Any], table: str, part: ColumnPartition, work: list[Any]
+) -> MixedHalf:
+    python_names = {c for n in part.python for c in n.columns}
+    frame = frame_columns(
+        _config_with_columns(config, table, lambda n: n in python_names),
+        table,
+        state.first.schema.names,
+        state.registry,
+    )
+    ordered = order_work(work, state.graph or RelationshipGraph(edges=(), ordering=()))
+    rank = {c: i for i, n in enumerate(ordered) for c in n.columns}
+    half_state = dataclasses.replace(state, projection_policy="warn")
+    step = OracleChunkStep(plan=plan_for_nodes(state.plan, table, part.python), table=table)
+    mixed = MixedHalf(part, half_state, step, tuple(frame), rank, state.registry, [])
+    return dataclasses.replace(mixed, step=dataclasses.replace(step, on_chunk=mixed._keep))
+
+
+__all__ = ["MixedHalf", "MixedRoute", "plan_mixed_route", "try_mixed"]
