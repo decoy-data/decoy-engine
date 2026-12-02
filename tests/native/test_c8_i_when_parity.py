@@ -19,6 +19,7 @@ import pytest
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution.native import _operator_step
 from tests._declared_schema import declare_rest
+from tests._routing_overrides import override_routing
 from tests.native._c8_i_support import (
     CHUNKINGS,
     PREDICATES,
@@ -46,6 +47,7 @@ def _kind_param(kind: str) -> Any:
 KINDS = [_kind_param(k) for k in ("redact", "truncate", "hash", "categorical")]
 
 
+@override_routing(byte_estimate=False, probe=False)
 def _whole_frame(config: dict[str, Any], source: pa.Table, tmp_path: Path) -> pa.Table:
     path = str(tmp_path / "source.parquet")
     pq.write_table(source, path)
@@ -60,8 +62,6 @@ def _whole_frame(config: dict[str, Any], source: pa.Table, tmp_path: Path) -> pa
         execution_mode="full_frame",
         auto_chunk=False,
         key_provider=key_provider(),
-        use_byte_estimate_routing=False,
-        use_probe_routing=False,
     )
     return result.outputs[TABLE]
 

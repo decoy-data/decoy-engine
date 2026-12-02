@@ -285,7 +285,7 @@ def test_an_unrelated_column_changes_nothing() -> None:
 
 # These outputs read the locality table or a keyed identifier, never Faker, so the default loop
 # pins them. The rest draw names and dates from Faker and are pinned with the Faker output lock
-# (`tests/sentry/dependencies/test_faker_output_lock_providers.py`).
+# (the `route` cells of `scripts/faker-determinism/output_lock.json`).
 FAKER_FREE = {
     f"composite_city_state_zip.{f}" for f in COMPOSITES["composite_city_state_zip"].output_columns
 } | {

@@ -314,6 +314,12 @@ skips_on = ["any"]
 kind = "extra"
 
 [[skip]]
+reason = "could not import 'zstandard': No module named 'zstandard'"
+runner = "never: zstandard is an optional pandas backend in no lane that runs tests/unit/profile; dev nodes with it run it"
+skips_on = ["any"]
+kind = "extra"
+
+[[skip]]
 reason = "needs the optional mimesis extra"
 runner = "never: the mimesis extra is in no lane that runs these tests; dev nodes with the extra run it"
 skips_on = ["any"]
