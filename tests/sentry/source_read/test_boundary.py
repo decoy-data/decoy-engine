@@ -214,8 +214,8 @@ def test_a_removed_allowlisted_site_is_stale(tree: dict[str, str]) -> None:
 
 
 def test_an_entry_for_a_file_that_is_gone_is_stale(tree: dict[str, str]) -> None:
-    rest = {k: v for k, v in tree.items() if k != "profile/arrow/_recovery.py"}
-    assert any(p.startswith("stale profile/arrow/_recovery.py") for p in problems(rest))
+    rest = {k: v for k, v in tree.items() if k != "profile/_fixed_width_reader.py"}
+    assert any(p.startswith("stale profile/_fixed_width_reader.py") for p in problems(rest))
 
 
 def regress(tree: dict[str, str], path: str, old: str, new: str) -> dict[str, str]:

@@ -256,5 +256,6 @@
  "validate_config": {"reason": "pending:W6 root re-export goes; home decoy_engine.validation; platform tests/test_health.py:40 imports from the root; repin note"},
  "validate_plan": {"reason": "pending:W6 root re-export goes; home decoy_engine.plan.validate"},
  "vault_writer_for_config": {"reason": "cli:src/decoy/cli/run/_prepare.py imported at src/decoy/cli/run/_prepare.py:590"},
+ "widened_columns": {"reason": "contract:§3.4 named in contract 3.4, public since 2026-12-01"},
  "write_fixed_width": {"reason": "cli:src/decoy/cli/io/_targets.py imported at src/decoy/cli/io/_targets.py:537"}
 }}

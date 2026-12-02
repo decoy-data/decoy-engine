@@ -87,6 +87,13 @@ def _text(values: pd.Series) -> pd.Series:
         taken = categories.to_numpy(dtype=object)[values.cat.codes.to_numpy()]
         return pd.Series(taken, index=values.index, dtype=object)
     if values.dtype == object:
+        if all(type(c) is str for c in values.array):
+            # `cell_text` returns a plain `str` unchanged, so the C builtin `str` gives the same
+            # cells at a fraction of the cost (the per-cell Python call was a third of the
+            # full-frame profile time). It goes through the same `map`, so the result dtype,
+            # which `factorize` depends on, is inferred the same way on every pandas version.
+            # A `str` subclass may override `__str__`, so it keeps `cell_text`.
+            return values.map(str)
         return values.map(cell_text)
     # A bytes dtype arrives as objects (`_bytes_as_objects`), so this one holds no bytes: numbers,
     # dates and strings keep the vectorised text pandas gives them.

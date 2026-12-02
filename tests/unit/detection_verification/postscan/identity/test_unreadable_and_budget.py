@@ -35,6 +35,8 @@ DISTINCT_LIMIT = reasons.quality.HIGH_CARDINALITY_DISTINCT_LIMIT_EXCEEDED
 LIMIT = "512MB"
 # Day 2932897 is 10000-01-01, one day past Python's last date.
 FAR = pa.array([2932897, 19000, 19001], pa.int32()).cast(pa.date32())
+# A date inside a list is never widened, so a read of it still fails closed.
+FAR_NESTED = pa.ListArray.from_arrays([0, 1, 2, 3], FAR)
 EMAILS = pa.array(["a@example.com", "b@example.com", "c@example.com"])
 
 
@@ -92,7 +94,7 @@ def test_staged_route_gives_one_coded_error_row(tmp_path: Path) -> None:
 
 
 def test_frame_route_stops_on_the_coded_conversion_error() -> None:
-    source, output = pa.table({"e": FAR}), pa.table({"e": EMAILS})
+    source, output = pa.table({"e": FAR_NESTED}), pa.table({"e": EMAILS})
     config = {**_cfg("faker"), "post_scan": {"integrity": True}}
     gate = PostScanGate(config, sources={"t": source})
     with pytest.raises(ExecutionError) as caught:

@@ -42,7 +42,7 @@ def _column(profile: Any, name: str) -> Any:
 
 
 @pytest.mark.parametrize("kind", ["local", "s3", "gcs"])
-def test_recovery_runs_where_pyarrow_has_no_view_types(
+def test_widening_runs_where_pyarrow_has_no_view_types(
     kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """`pa.types.is_string_view` and `is_binary_view` arrive in PyArrow 16; the declared floor

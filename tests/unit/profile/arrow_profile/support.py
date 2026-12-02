@@ -212,6 +212,7 @@ def base_profile(
     sample_rows: int = 10_000,
     declared_pk: frozenset[str] = frozenset(),
     fk_specs: dict[str, tuple[str, str]] | None = None,
+    twin: bool = False,
 ) -> TableProfile:
     """What the bounded profile gave at the merge base, from a pinned file; raises `BaseRaisedError`
     where base raised.
@@ -231,7 +232,10 @@ def base_profile(
     pins = _load_pins()
     base_src = os.environ.get(_RECORD_ENV)
     if base_src and key not in pins:
-        pins[key] = _record_case(kind, table, data, meta, base_src)
+        recorded = _record_case(kind, table, data, meta, base_src)
+        if twin and "raises" in recorded:  # a twin pin is a profile, never a stored failure
+            pytest.fail(f"base raised {recorded['raises']} on twin case {key[:12]}")
+        pins[key] = recorded
     if key not in pins:
         pytest.fail(f"no pinned base profile for case {key[:12]}; re-record with {_RECORD_ENV}")
     pinned = pins[key]
@@ -240,17 +244,60 @@ def base_profile(
     return _profile_from_json(pinned["profile"])
 
 
-def _flat_temporal_schema(schema: pa.Schema) -> bool:
-    """The spec of the one place a base failure may become a success: unique names, no pandas
-    footer, only dates, nanosecond times, text and integers, and at least one date or time."""
-    if b"pandas" in (schema.metadata or {}) or len(set(schema.names)) != len(schema.names):
+_DAY_NS = 86_400 * 10**9
+_INT64_MIN = -(2**63)
+_STEP = {"date32": 1, "date64": 86_400_000, "time64[ns]": 1_000}
+
+
+def _view(column: pa.ChunkedArray) -> list[int | None]:
+    """The stored integers of a date or time column, readable past year 9999."""
+    width = pa.int32() if pa.types.is_date32(column.type) else pa.int64()
+    return [v for chunk in column.chunks for v in chunk.view(width).to_pylist()]
+
+
+def _widens_by_spec(column: pa.ChunkedArray) -> bool:
+    """The spec of a column widening is allowed to profile: a date, or a time inside one day."""
+    kind = str(column.type)
+    if kind not in _STEP:
         return False
-    types = [f.type for f in schema]
-    temporal = [pa.types.is_date32(t) or (pa.types.is_time64(t) and t.unit == "ns") for t in types]
-    return any(temporal) and all(
-        is_t or pa.types.is_string(t) or pa.types.is_integer(t)
-        for t, is_t in zip(types, temporal, strict=True)
-    )
+    stored = [v for v in _view(column) if v is not None]
+    if kind == "date64":
+        return _INT64_MIN not in stored
+    if kind == "time64[ns]":
+        return all(0 <= v < _DAY_NS for v in stored)
+    return True
+
+
+def _fails_alone(column: pa.ChunkedArray) -> bool:
+    try:
+        column.to_pandas()
+    except (pa.ArrowException, ValueError, OverflowError, NotImplementedError):
+        return True
+    return False
+
+
+def twin_of(table: pa.Table) -> pa.Table | None:
+    """The in-range twin of a table pandas cannot convert whole, or None when no twin applies.
+
+    Applies only when every failing column is a date or nanosecond time that widens by the spec.
+    Each such column becomes its dense rank in place (nulls kept, footer kept), so the twin has
+    the same nulls, equality pattern and order, and every profile field must match."""
+    failing = [i for i in range(table.num_columns) if _fails_alone(table.column(i))]
+    if not failing or not all(_widens_by_spec(table.column(i)) for i in failing):
+        return None
+    twin = table
+    for i in failing:
+        column = table.column(i)
+        stored = _view(column)
+        order = {v: n for n, v in enumerate(sorted({v for v in stored if v is not None}))}
+        step = _STEP[str(column.type)]
+        ranked = [None if v is None else order[v] * step for v in stored]
+        twin = twin.set_column(i, table.schema.field(i), pa.array(ranked, column.type))
+    try:
+        twin.to_pandas()
+    except (pa.ArrowException, ValueError, OverflowError, NotImplementedError):
+        return None
+    return twin
 
 
 def assert_same_profile(ours: TableProfile, oracle: TableProfile, label: str) -> None:
@@ -282,10 +329,13 @@ def assert_matches_base(
     try:
         oracle = base_profile(kind, table, data, **kw)
     except BaseRaisedError as raised:
-        read_back = pq.ParquetFile(io.BytesIO(data)).schema_arrow if data else table.schema
-        if data and _flat_temporal_schema(read_back):
-            # The one place a base failure may become a success: a flat date/time schema.
-            assert any(c.dtype == "object" for c in bounded_profile(reader, kind, **kw).columns)
+        read_back = pq.read_table(io.BytesIO(data)) if data else table
+        twin = twin_of(read_back)
+        if twin is not None:
+            # A base failure becomes a success only here: the profile equals its in-range twin's.
+            twin_data = parquet_bytes(twin) if data else b""
+            expected = base_profile(kind, twin, twin_data, twin=True, **kw)
+            assert_same_profile(bounded_profile(reader, kind, **kw), expected, kind)
         elif raised.code is not None:
             # A coded base failure (#799's one source read) is the same code on the branch.
             with pytest.raises(ExecutionError) as caught:

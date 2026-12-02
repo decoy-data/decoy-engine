@@ -57,8 +57,11 @@ def mark_str(v: Any) -> Any:
 
 
 def mark_number(v: Any) -> Any:
-    """A numeric statistical cell keeps its type, so the mark is an offset."""
-    return None if v is None else v + INT_MARK
+    """A numeric statistical cell keeps its type, so the mark is an offset; a text cell gets the
+    text mark."""
+    if v is None:
+        return None
+    return f"{BOUNDARY_MARK}{v}" if isinstance(v, str) else v + INT_MARK
 
 
 def mark_date(v: Any) -> Any:

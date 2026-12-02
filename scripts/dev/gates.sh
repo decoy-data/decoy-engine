@@ -45,6 +45,7 @@
 #                 --write-baseline (a stored baseline is a whole-suite result). --baseline
 #                 still works: main reruns the same shard.
 #   --full        run the whole `tests` directory (same as passing `tests`)
+# GATES_LOG_DIR=DIR (default $TMPDIR, else /tmp) is where the gates.XXXXXX log dir is made.
 # GATES_WORKERS=N|auto (default auto) sets the pytest-xdist worker count of the tests step.
 #   N > 1 runs two passes that partition the selection: a parallel pass (-n N --dist loadfile,
 #   tests marked `serial` deselected), then a plain serial pass of the `serial` tests, which
@@ -179,7 +180,9 @@ LIB_ENV=(); LIB_WHY=
 while IFS= read -r l; do
   case $l in reason:\ *) LIB_WHY=${l#reason: } ;; *=*) LIB_ENV+=("$l") ;; esac
 done <<<"$LIB_LINES"
-OUT=$(mktemp -d "${TMPDIR:-/tmp}/gates.XXXXXX")
+# GATES_LOG_DIR puts the gate logs outside the tests' TMPDIR, so a test sweep cannot delete them.
+case "${GATES_LOG_DIR-/}" in /*) ;; *) echo "gates: GATES_LOG_DIR must be an absolute path" >&2; exit 2 ;; esac
+OUT=$(mktemp -d "${GATES_LOG_DIR:-${TMPDIR:-/tmp}}/gates.XXXXXX") || { echo "gates: cannot make the log dir" >&2; exit 2; }
 [ -n "$OUT" ] && [ -d "$OUT" ] || { echo "gates: FAIL: cannot create a temp dir" >&2; exit 3; }
 WT=$OUT/baseline-tree
 MBT=$OUT/merge-base-tree

@@ -58,7 +58,8 @@ dependencies = [
     # under pandas 2.3.3 / Python 3.10), a determinism hazard caught by a
     # cross-process gold-suite re-run. Re-widen only alongside a golden
     # re-capture + a reviewed pandas-3 compatibility pass.
-    "pandas>=1.5.0,<3",
+    # Floor 2.0: widening a far date needs datetime64[ms], first held by pandas 2.0.
+    "pandas>=2.0,<3",
     "pyyaml>=6.0",
     # Pinned exactly: Faker's name/data pools are not semver-stable, so the
     # version is part of the determinism guarantee (compatibility-contract
