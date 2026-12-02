@@ -232,6 +232,11 @@ class TextWidthState:
         return pa.chunked_array(parts, type=self.arrow_type)
 
 
+def columns_equal(left: pa.Array | pa.ChunkedArray, right: pa.Array | pa.ChunkedArray) -> bool:
+    """Same type and same logical values; chunk boundaries do not matter."""
+    return bool(left.type == right.type and left.equals(right))
+
+
 def narrow_passthrough(values: pa.Array, width: TextWidthState) -> pa.Array:
     """Narrow one batch-sized text array under `width`, as exactly one array.
 

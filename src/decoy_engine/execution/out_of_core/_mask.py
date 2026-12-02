@@ -358,6 +358,13 @@ def _narrow_unmasked(
     )
 
 
+def aligned_pieces(
+    raw: pa.RecordBatch, masked: pa.RecordBatch | pa.Table
+) -> list[tuple[pa.RecordBatch, pa.RecordBatch]]:
+    """Stub: one pair."""
+    return [(raw, masked)]  # type: ignore[list-item]
+
+
 def mask_batch(
     plan: Plan,
     table_name: str,

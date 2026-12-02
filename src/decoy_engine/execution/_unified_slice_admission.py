@@ -49,6 +49,7 @@ from typing import TYPE_CHECKING, Any, Final
 import pandas as pd
 import pyarrow as pa
 
+from decoy_engine._arrow_types import columns_equal
 from decoy_engine._field_names import repeated_names
 from decoy_engine.config import post_scan_model_setting
 from decoy_engine.execution._errors import ExecutionError
@@ -424,7 +425,7 @@ def cheap_admission(
             # would otherwise trip the type check below with no real divergence.
             continue
         rt_col = round_trip.column(name).combine_chunks()
-        if rt_col.type != resident_col.type or not rt_col.equals(resident_col):
+        if not columns_equal(rt_col, resident_col):
             return table_decline(Decline.SLICE_FRAME_ROUND_TRIP_MISMATCH, table)
 
     return CheapCandidate(
