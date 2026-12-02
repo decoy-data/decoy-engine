@@ -1,4 +1,4 @@
-Status: plan (revision 10, 2026-12-02; S1 merged as engine #808, S2 planned in section 14)
+Status: plan (revision 11, 2026-12-02; S1 merged as engine #808, S2 planned in section 14)
 
 # CODE-SET-NATIVE: code_set masks once per distinct value on the handler routes, with a bounded memo
 
@@ -9,6 +9,15 @@ Source anchor: engine main `9f7bb1f4a`. Every file this plan touches is unchange
 Rules consulted: dev-rules `README.md`, `00-universal.md`, `risk-and-exceptions.md`, `development-loop.md` (PLAN), `feature-dev.md`, `reuse-first.md`, `scope-discipline.md`, `proportionality.md`, `testing.md` (test depth), `architecture.md`, `cross-cutting-concerns.md`, `performance.md`, `security.md`, `workspace-and-vcs.md`, `catalogs/recurring-defects.md`; engine `CLAUDE.md` and `CODEMAP.md`.
 
 Risk: R2 (masking output on every handler route). Plan review history: Dennis r1 GO-WITH-FIXES, Codex r1 NO-GO, codex-fix to rev 4, Codex r2 NO-GO, Opus rework to rev 5, Codex r3 NO-GO, owner split to rev 6 (S1 goes ahead, S2 re-plans), Codex S1 review NO-GO (one V1, three test findings), rev 7 applies all four. No further plan round; S1 is build-ready. S1 merged as engine #808 (`eda2cf3d2`, 2026-12-01). Rev 8 planned S2 (section 14); Dennis r1 GO-WITH-FIXES, applied in rev 9; Codex GO-WITH-FIXES, applied in rev 10; build next. Code gate: Codex and Dennis.
+
+## Changes in revision 11
+
+Codex delta on rev 10 (`e38eaf826`): GO-WITH-FIXES. Two fixes, nothing else.
+
+| Codex | Resolution in rev 11 |
+|---|---|
+| 1 the live `run_pipeline` caller is `_pipeline_routing_signals.py:552`; `_pipeline_routing.py:219` has no `execution_mode` | 14.5 and the 14.8 file table name `:552` as the forced caller; `_pipeline_routing.py` is no longer an allowed file. AT-9b (a) runs through `run_pipeline` forced |
+| 2 `stream` becomes `auto` before the `pipeline/_stream.py:215` precheck | that precheck passes `forced=True`. AT-9b adds a stream job on the no-stats null-free file. AT-9c (b) reads its descriptor table through a loader (`_pipeline_sources.py:164`) |
 
 ## Changes in revision 10
 
@@ -320,7 +329,7 @@ V2-LOG:
 - A native code_set tenant on the sequential FK route.
 - Merge the two `code_set_corpora` aggregators (`execution/_chunked_code_set.py`, `execution/_chunked_output_sink.py`).
 
-## 14. S2: out-of-core admits code_set only where its key matches the oracle's (rev 10)
+## 14. S2: out-of-core admits code_set only where its key matches the oracle's (rev 11)
 
 Source anchor for this section: engine main `2a3515db3` (2026-12-02). Line counts and paths below are from that commit. Paths without a prefix start at `src/decoy_engine/`.
 
@@ -396,7 +405,7 @@ Where the facts come from. S2 adds no second channel. `null_free_columns` is bui
 | routing, `_pipeline_routing_signals.out_of_core_routing_signals` (`:271`), used by all five routing callers | `_source_arrow_types(caller_sources)` | `null_free_int_columns(work, caller_sources, scan=forced)`: resident `pa.Table` null count, or `LazySource.column_null_counts()` from the footer; with `scan=True` also the one-column stream `_lazy_has_null` uses when a footer has no count |
 | runner preflight, `_preflight.run_preflight` (`:71`) | schema read | `null_free_int_columns(work, sources, scan=True)` |
 
-`out_of_core_routing_signals` and `out_of_core_admission` gain a keyword `forced: bool = False`. A caller that knows the requested mode passes `forced=(execution_mode == "out_of_core")`: `_pipeline_routing.py:219`, `pipeline/_stream.py:215`, and the physical callers when they compile for a forced request. `forced=True` sets `scan=True` and `unknown="defer"`. Every other call keeps the default: no scan, decline on unknown. So an `auto` job is admitted only on proven facts, and a forced job is not refused at routing (`_pipeline_routing.py:375`) over a fact the scan could prove. The scan costs one column read, only for a forced run, only for an integer code_set column whose footer has no null count.
+`out_of_core_routing_signals` and `out_of_core_admission` gain a keyword `forced: bool = False`. Callers that pass it: `_pipeline_routing_signals.resolve_execution_route` (the live `run_pipeline` caller at `:552`) passes `forced=(execution_mode == "out_of_core")`. The stream precheck at `pipeline/_stream.py:215` passes `forced=True`: `_pipeline.py:285` to `:286` turns `stream` into `auto`, and the forced override at `:235` comes after the precheck, so the precheck itself must scan. The physical callers pass it when they compile for a forced request. `_pipeline_routing.py:219` has no `execution_mode` and keeps the default. `forced=True` sets `scan=True` and `unknown="defer"`. Every other call keeps the default: no scan, decline on unknown. So an `auto` job is admitted only on proven facts, and a forced job is not refused at routing (`_pipeline_routing.py:375`) over a fact the scan could prove. The scan costs one column read, only for a forced run, only for an integer code_set column whose footer has no null count.
 
 `null_free_int_columns` lives in `out_of_core/_null_int_guard.py` and reuses `_lazy_has_null` and its per-table footer cache. It looks only at masked code_set columns (same parent filter) whose source type is an integer.
 
@@ -475,7 +484,7 @@ Why `null_free_columns` is a second argument and not part of `source_types`: `so
 | `execution/out_of_core/_mask_group_c.py` | 546 | 600 | backstop; `_code_set_array` gains `table` and `column` keywords for the text; about +8 |
 | `execution/out_of_core/_preflight.py` | 94 | 600 | build `null_free_columns`, code_set check before the generic raise; about +10 |
 | `execution/_pipeline_routing_signals.py` | 613 | 633 (census) | `null_free_columns` and `forced` keywords, facts built next to `_source_arrow_types`; about +10 |
-| `execution/_pipeline_routing.py`, `execution/pipeline/_stream.py`, `execution/physical/_live_inputs.py`, `execution/physical/_snapshot.py` | - | - | pass `forced` where the caller knows the mode; one argument each |
+| `execution/pipeline/_stream.py`, `execution/physical/_live_inputs.py`, `execution/physical/_snapshot.py` | - | - | pass `forced` (14.5); one argument each. `_pipeline_routing_signals.py:552` is in the row above |
 | `reasons/runtime/_part1.py` | 447 | 600 | one reason, about +4 |
 | F29 | - | - | no fixture edits (see below) |
 | `docs/execution-backends.md`, `CHANGELOG` | - | - | code_set out-of-core row: text and null-free integer; Changed line |
@@ -504,8 +513,8 @@ For every job the gate declines, the route that runs is sequential or full frame
 | AT-7 | The 14.1 witness (int64 with a null) through `run_pipeline`, `auto`, with `out_of_core_threshold_rows` low enough to want out-of-core and byte-estimate routing off. Two sources: resident `pa.Table`, and Parquet through a config descriptor (lazy, footer stats on). Assert the route is not out-of-core, `out_of_core_admission` returns `(False, "out_of_core_code_set_source_not_text")`, and the code_set output equals the forced `full_frame` run | the defect is gone end to end, on resident and lazy sources | red on base (routes out-of-core, `N39.0` where full frame gives `B34.9`). M12 |
 | AT-8 | Admitted sources: `string`, `large_string`, and null-free int64 (resident, and lazy Parquet with footer stats), under the 14.9 grid: gate admits, out-of-core runs, values equal the oracle | no regression; null-free integer jobs keep out-of-core | passes on base by design; M13 and M19 turn it red |
 | AT-9 | Consumers agree. For int64-with-null, null-free int64 and string jobs: `out_of_core_admission`, `compile_physical_plan` in `auto`, the `pipeline/_stream` force check and `run_preflight` agree (decline, admit, admit), read through the 14.6 observables. Forced loader case: `source_loader` plus `source_loader_schemas`, forced `out_of_core`: a string code column runs and matches full frame (Codex r3 #1); an int64-with-null column is refused at preflight with the code and the refuse text, and the sink has no committed output | routing, shadow and preflight cannot disagree on a job they all see; a forced loader text job is not refused | M17 (the forced loader text job is refused) |
-| AT-9b | Forced, no footer stats. Two Parquet files written without statistics, several row groups each: (a) null-free int64 code column; (b) the only null in the last row group. `auto`: both declined at routing. Forced `run_pipeline`: (a) runs out-of-core and equals full frame; (b) is refused with the code before any sink write | a forced run can prove an unknown null count, and the scan reads to the end | M20 (no scan when forced: (a) is refused at routing); a scan that stops early: (b) runs |
-| AT-9c | `auto` with unknown facts completes. A large resident FK parent table that wants out-of-core by rows, plus (a) a `source_loader` child with an int64-with-null code column, and (b) a descriptor table given profile rows but absent from `caller_sources`, with an int64-with-null code column. Assert `out_of_core_admission` declines with the code, the job completes on the fallback route, and output equals full frame | `auto` admission is conservative; no `auto` job fails at preflight over code_set | M17' (unknown admits in `auto`: the job fails at preflight) |
+| AT-9b | Forced, no footer stats. Two Parquet files written without statistics, several row groups each: (a) null-free int64 code column; (b) the only null in the last row group. `auto`: both declined at routing. Forced `run_pipeline` (through `resolve_execution_route`): (a) runs out-of-core and equals full frame; (b) is refused with the code before any sink write. Stream: a valid FK `stream` job on file (a) passes the `pipeline/_stream.py:215` precheck, runs out-of-core and equals full frame | a forced run can prove an unknown null count, and the scan reads to the end | M20 (no scan when forced: (a) is refused at routing, and the stream job is refused at the precheck); a scan that stops early: (b) runs |
+| AT-9c | `auto` with unknown facts completes. A large resident FK parent table that wants out-of-core by rows, plus (a) a `source_loader` child with an int64-with-null code column, and (b) a descriptor table given profile rows but absent from `caller_sources`, read through a `source_loader` (needed when the table is not in `caller_sources`, `_pipeline_sources.py:164`), with an int64-with-null code column. Assert `out_of_core_admission` declines with the code, the job completes on the fallback route, and output equals full frame | `auto` admission is conservative; no `auto` job fails at preflight over code_set | M17' (unknown admits in `auto`: the job fails at preflight) |
 | AT-10 | `_code_set_array` on int64 with a null, float64, `null` and dictionary-of-string arrays raises `ExecutionError` with the code and refuse text; on `string`, `large_string` and null-free int64 it returns the B6 output | the backstop holds when the gate is skipped | M14 |
 | AT-11 | Declarations. A text code column with `logical_type: string` is admitted and equals full frame. A code_set column with `logical_type: integer` fails compile with `declared_type_strategy_incompatible`, as on base. If a binary-input string contract compiles for code_set: a binary source with that declaration is admitted and equals full frame | the proof uses the type pandas sees after casting (Codex r3 #3) | M18, only when the binary case exists (14.5) |
 | AT-12 | Value-free texts. An int64 payload holding `94310417` and a null. The `OutOfCoreRejection.message` from `check_out_of_core_compatibility` is the decline text; the preflight and kernel `ExecutionError` messages are the refuse text. Each contains no `94310417` and names the column as a bare string (no `(` `'` tuple repr). The forced routing `ConfigError` contains no `94310417` | no value in a message; each text is true where it is shown | a builder adds the value, a tuple repr, or one text for both |
