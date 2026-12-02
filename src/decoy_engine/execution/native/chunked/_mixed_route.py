@@ -16,9 +16,9 @@ from typing import Any
 import pyarrow as pa
 
 from decoy_engine._pandas_meta import stored_index_fields
+from decoy_engine.execution._chunked_carry import frame_columns
 from decoy_engine.execution._output_projection import known_output_columns
 from decoy_engine.execution._runner import build_work_list, order_work
-from decoy_engine.execution._unified_slice_resident_types import frame_columns
 from decoy_engine.execution.chunked import OracleChunkStep, oracle_chunk_step
 from decoy_engine.execution.native._dispatch import (
     NativePreflight,

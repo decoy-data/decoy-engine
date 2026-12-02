@@ -216,3 +216,67 @@ def test_foreign_key_table_is_not_mixed() -> None:
         )
     )
     assert not sink[0].native_admitted
+
+
+def _run_outcome(entry: Any, config: dict[str, Any], source: pa.Table, size: int = 7) -> Any:
+    """The output table, or the refusal's code when the run raises."""
+    try:
+        kwargs = (
+            chunked_entry_kwargs(entry, config, TABLE) if entry is run_mask_pipeline_chunked else {}
+        )
+        return pa.concat_tables(
+            list(
+                entry(
+                    config,
+                    split(source, size),
+                    table=TABLE,
+                    engine_version=ENGINE_VERSION,
+                    key_provider=key_provider(),
+                    **kwargs,
+                )
+            )
+        )
+    except Exception as exc:
+        return getattr(exc, "code", type(exc).__name__)
+
+
+def test_error_policy_gives_the_projection_outcome_of_the_oracle_route() -> None:
+    """P15: the Python half never raises `undeclared_output_columns` for its own sub-table, and
+    a source column no rule names is handled as the all-oracle route handles it."""
+    gs = {"unconfigured_column_policy": "error"}
+    config = make_config(_columns(), global_settings=gs)
+    declared = _run_outcome(run_mask_chunked, config, _source())
+    assert isinstance(declared, pa.Table)
+    assert declared.column_names == _source().column_names
+    extra = _source().append_column("u", pa.array(range(_ROWS), pa.int64()))
+    assert _run_outcome(run_mask_chunked, config, extra) == _run_outcome(
+        run_mask_pipeline_chunked, config, extra
+    )
+
+
+def _dgrn(name: str, anchor: str) -> dict[str, Any]:
+    return {
+        "name": name,
+        "strategy": "windowed_date",
+        "provider_config": {"anchor": anchor, "max_days": 10},
+    }
+
+
+def test_position_keyed_python_column_is_chunk_size_invariant_and_equals_the_oracle() -> None:
+    """P13: the Python half gets the global row offset, so chunk size does not change values."""
+    rows = 40
+    source = pa.table(
+        {
+            "a": pa.array([f"user{i}" for i in range(rows)], pa.string()),
+            "k": pa.array(["2020-03-15"] * rows, pa.string()),
+            "v": pa.array(["2020-03-15"] * rows, pa.string()),
+        }
+    )
+    config = make_config([truncate("a", 3), passthrough("k"), _dgrn("v", "k")])
+    small = _run_outcome(run_mask_chunked, config, source, size=7)
+    large = _run_outcome(run_mask_chunked, config, source, size=13)
+    oracle = _run_outcome(run_mask_pipeline_chunked, config, source, size=7)
+    assert isinstance(small, pa.Table), small
+    assert small.column("v").equals(large.column("v"))
+    assert isinstance(oracle, pa.Table), oracle
+    assert small.column("v").cast(oracle.schema.field("v").type).equals(oracle.column("v"))
