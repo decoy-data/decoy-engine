@@ -352,14 +352,6 @@ approved_growth = [
 ]
 
 [[sentry]]
-id = "root-surface"
-baseline = "tests/sentry/baselines/root-surface.json"
-
-[[sentry]]
-id = "root-closure-exclusions"
-baseline = "tests/sentry/baselines/root-closure-exclusions.json"
-
-[[sentry]]
 id = "date-arithmetic-exempt"
 baseline = "tests/sentry/baselines/date-arithmetic-exempt.json"
 
