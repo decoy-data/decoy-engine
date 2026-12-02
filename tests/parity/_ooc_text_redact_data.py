@@ -19,7 +19,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
-from decoy_engine.execution.native import _text_redact_kernel
+from decoy_engine.execution.native import _kernels_scalar, _text_redact_kernel
 from decoy_engine.execution.out_of_core import (
     _hash_run,
     _mask,
@@ -68,9 +68,25 @@ def kernel_loads() -> bool:
     return _text_redact_kernel.load_text_redact_kernel() is not None
 
 
+class _DecliningSpanKernel:
+    """Stands in for the span kernel on a box without the companion: declines every cell, so the
+    Python path makes the bytes, but each batch is a real kernel call for the evidence."""
+
+    def text_redact_candidates(self, values: Any, ids: Any, version: int) -> list[None]:
+        return [None] * len(values)
+
+
 def install_text_redact_gate(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Make the route's one-time companion-presence load answer 'present' on any box."""
+    """Make the route's one-time companion-presence load answer 'present' on any box.
+
+    The call-time loader gets the same answer, so the evidence the route books (a batch the
+    kernel saw) matches what the gate promised."""
     monkeypatch.setattr(_hash_run, "load_text_redact_kernel", lambda: object())
+    if not kernel_loads():
+        monkeypatch.setattr(
+            _kernels_scalar, "load_text_redact_kernel", lambda: _DecliningSpanKernel()
+        )
+        monkeypatch.setattr(_kernels_scalar, "load_splice_kernel", lambda: None)
 
 
 def hide_text_redact_companion(monkeypatch: pytest.MonkeyPatch) -> None:
