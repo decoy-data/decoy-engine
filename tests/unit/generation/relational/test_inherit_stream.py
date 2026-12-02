@@ -411,16 +411,21 @@ def _expected_index_bytes(bounds: dict[tuple[str, str], int | None]) -> dict[str
     A text cell of `p` UTF-8 bytes is the 57-byte str header, the 48-byte wide extra, and 5 bytes
     per payload byte (4 storage plus 1 cached UTF-8). An int is 36 bytes, a date 32.
     """
-    from decoy_engine.generation.relational._inherit_stream import _ROW_OF_ENTRY_BYTES
+    from decoy_engine.generation.relational._inherit_stream import (
+        _LIST_FIXED_BYTES,
+        _ROW_OF_ENTRY_BYTES,
+    )
 
-    slot = 8
+    slot = 9
 
     def text(column: str) -> int:
         return slot + 57 + 48 + 5 * (bounds[("members", column)] or 0)
 
     int_cell, date_cell = slot + 36, slot + 32
     by_id = I4_PARENT * (int_cell + text("state") + date_cell + _ROW_OF_ENTRY_BYTES)
+    by_id += 3 * _LIST_FIXED_BYTES  # the key list and two value lists
     by_code = I4_PARENT * (text("code") + text("state") + _ROW_OF_ENTRY_BYTES)
+    by_code += 2 * _LIST_FIXED_BYTES
     return {"members.id": by_id, "members.code": by_code}
 
 
@@ -478,6 +483,7 @@ class _Recording(GenerationBudgetLedger):
         return super().reserve(stage, upper_bound_bytes)
 
 
+@pytest.mark.serial
 def test_i4_a_and_c_the_run_reserves_each_index_once_before_the_parents_first_batch(
     tmp_path: Path,
 ) -> None:
@@ -501,6 +507,7 @@ def test_i4_a_and_c_the_run_reserves_each_index_once_before_the_parents_first_ba
     assert ledger.charged_bytes == 0
 
 
+@pytest.mark.serial
 def test_i4_b_an_index_over_the_budget_refuses_before_any_row_is_written(
     tmp_path: Path,
 ) -> None:
@@ -571,6 +578,7 @@ def _bound_for(tables: Any, cells: dict[str, tuple[pa.DataType, int]], rows: int
     return inherit_index_bytes(rows, cells["id"], [cells["a"], cells["b"]])
 
 
+@pytest.mark.serial
 def test_i5_the_model_holds_for_scalar_cells_and_is_not_loose() -> None:
     n = 200_000
     keys = pa.array(range(1, n + 1), type=pa.int64())
@@ -585,6 +593,7 @@ def test_i5_the_model_holds_for_scalar_cells_and_is_not_loose() -> None:
     assert measured <= bound <= 2 * measured, (measured, bound)
 
 
+@pytest.mark.serial
 @pytest.mark.parametrize(
     ("label", "value", "payload"),
     [
@@ -660,3 +669,27 @@ def test_i6_a_declined_parent_runs_whole_and_equals_the_oracle() -> None:
     want = oracle(prepared, kwargs)
     for name in want:
         same(result.tables[name], want[name])
+
+
+@pytest.mark.serial
+def test_i5_a_wide_parent_pays_for_every_value_list() -> None:
+    """One parent row and 256 inherited columns: list headers and spare slots dominate."""
+    from decoy_engine.generation.relational._inherit_stream import (
+        ParentRows,
+        inherit_index_bytes,
+    )
+
+    width = 256
+    names = [f"v{i}" for i in range(width)]
+    gc.collect()
+    tracemalloc.start()
+    base = tracemalloc.get_traced_memory()[0]
+    rows = ParentRows("p", "id", names)
+    rows.key_cells.extend([1])
+    for cells in rows.value_cells.values():
+        cells.extend([True])
+    rows.index(where="")
+    retained = tracemalloc.get_traced_memory()[0] - base
+    tracemalloc.stop()
+    bound = inherit_index_bytes(1, (pa.int64(), 0), [(pa.bool_(), 0)] * width)
+    assert bound >= retained, (retained, bound)

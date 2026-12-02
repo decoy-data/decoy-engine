@@ -60,10 +60,10 @@ from decoy_engine.generation.pool import (
     provider_init_bytes,
     run_faker_footprint,
 )
-from decoy_engine.generation.relational import reference_policies
-from decoy_engine.generation.relational._inherit_stream import (
+from decoy_engine.generation.relational import (
     ParentRowsRegistry,
     inherit_index_pairs,
+    reference_policies,
 )
 from decoy_engine.generation.stream import check_width, table_batches
 from decoy_engine.generation.stream._inputs import ColumnInputs

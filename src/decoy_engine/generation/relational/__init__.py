@@ -15,12 +15,20 @@ from decoy_engine.generation.relational._cardinality import (
     reference_policies,
 )
 from decoy_engine.generation.relational._inherit import inherit_edges, inherit_types, inherit_values
+from decoy_engine.generation.relational._inherit_stream import (
+    ParentRowsRegistry,
+    inherit_index_pairs,
+    inherit_index_total,
+)
 
 __all__ = [
+    "ParentRowsRegistry",
     "apply_cardinality_bounds",
     "check_fitted_bounds",
     "check_reference_pool",
     "inherit_edges",
+    "inherit_index_pairs",
+    "inherit_index_total",
     "inherit_types",
     "inherit_values",
     "reference_draw_extras",

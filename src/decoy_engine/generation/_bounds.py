@@ -34,7 +34,7 @@ from decoy_engine.generation.kinds import (
     parametric_payload_bound,
 )
 from decoy_engine.generation.pool import STR_OBJECT_OVERHEAD_BYTES
-from decoy_engine.generation.relational._inherit_stream import inherit_index_total
+from decoy_engine.generation.relational import inherit_index_total
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping

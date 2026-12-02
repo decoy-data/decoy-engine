@@ -66,7 +66,7 @@ if TYPE_CHECKING:
     from decoy_engine.generation._budget_ledger import GenerationBudgetLedger
     from decoy_engine.generation.kinds import LookupList
     from decoy_engine.generation.pool import QualityWarning
-    from decoy_engine.generation.relational._inherit_stream import ParentRowsRegistry
+    from decoy_engine.generation.relational import ParentRowsRegistry
     from decoy_engine.generation.stream._inputs import ColumnInputs
 
 

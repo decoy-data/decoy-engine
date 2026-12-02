@@ -25,7 +25,7 @@ from decoy_engine.generation.pool import (
     faker_pool_resident_bytes,
     key_column_set,
 )
-from decoy_engine.generation.relational._inherit_stream import inherit_index_total
+from decoy_engine.generation.relational import inherit_index_total
 from decoy_engine.internal.faker_locale import requested_locale
 
 if TYPE_CHECKING:

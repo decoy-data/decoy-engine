@@ -46,8 +46,11 @@ __all__ = [
     "inherit_index_total",
 ]
 
-# A list slot. Each retained cell is a slot plus its Python object.
-_SLOT_BYTES = 8
+# A list slot. A list over-allocates by about an eighth as it grows, so a retained cell is 9
+# bytes of slot plus its Python object. Each column's list adds its header, the spare slots of
+# its first growth and its entry in the pair's name-to-list dict.
+_SLOT_BYTES = 9
+_LIST_FIXED_BYTES = 256
 # One `row_of` entry: the dict's index and entry arrays at their worst fill (just after a grow),
 # plus the int that names the row. `test_inherit_stream` measures it (I5).
 _ROW_OF_ENTRY_BYTES = 112
@@ -84,7 +87,7 @@ def inherit_index_bytes(parent_rows: int, key: Cell, values: Sequence[Cell]) -> 
     per_row = (
         inherit_cell_bytes(*key) + sum(inherit_cell_bytes(*v) for v in values) + _ROW_OF_ENTRY_BYTES
     )
-    return parent_rows * per_row
+    return parent_rows * per_row + (1 + len(values)) * _LIST_FIXED_BYTES
 
 
 def inherit_index_pairs(
