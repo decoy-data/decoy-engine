@@ -46,6 +46,7 @@ from tests.native._c6b_i_support import (
     SUB_FLOOR_TEXTS,
     tm_col,
 )
+from tests.native._span_evidence import span_backend, span_compiled
 from tests.physical import _shadow_helpers
 from tests.physical._shadow_helpers import (
     ENGINE_VERSION,
@@ -99,13 +100,15 @@ def _one(values: list[str | None]) -> pa.Table:
     return pa.table({"s": pa.array(values, pa.string())})
 
 
-def _assert_text_mask_evidence(nodes: dict[str, dict[str, Any]], *, calls: int = 1) -> None:
+def _assert_text_mask_evidence(
+    nodes: dict[str, dict[str, Any]], *, rows: int, calls: int = 1
+) -> None:
     assert_exact_evidence(
         _evidence_for(nodes, OPERATOR),
         operator=OPERATOR,
-        compiled=False,
+        compiled=span_compiled(rows),
         planned=ARROW_PYTHON,
-        executed=ARROW_PYTHON,
+        executed=span_backend(rows),
         calls=calls,
         table="t",
         columns=["s"],
@@ -148,7 +151,7 @@ def test_native_route_taken(tmp_path: Path) -> None:
     assert node.execution.pool_binding is None
     (evidence,) = (e for nid, e in run.shadow.route_evidence.items())
     assert evidence.actual_operator == OPERATOR
-    assert evidence.compiled_kernel_executed is False
+    assert evidence.compiled_kernel_executed is span_compiled(len(CORPUS))
     assert_shadow_matches_oracle(run)
 
 
@@ -172,7 +175,7 @@ def test_a_text_mask_only_table_runs_with_the_compiled_companion_absent(
         tmp_path, pa.table({"s": pa.array(CORPUS, pa.string())}), [tm_col("s")], monkeypatch
     )
     assert len(nodes) == 1
-    _assert_text_mask_evidence(nodes)
+    _assert_text_mask_evidence(nodes, rows=len(CORPUS))
 
 
 @NEEDS_COMPANION
@@ -188,7 +191,7 @@ def test_text_mask_beside_hash_and_faker_keeps_each_on_its_own_backend(
         }
     )
     nodes = lane_nodes(tmp_path, table, [_HASH, _FAKER, tm_col("s")], monkeypatch)
-    _assert_text_mask_evidence(nodes)
+    _assert_text_mask_evidence(nodes, rows=table.num_rows)
     backends = {ev["operator"]: ev["executed_backend"] for ev in nodes.values()}
     assert backends == {
         "native_keyed_hash": RUST_COMPANION,
@@ -211,7 +214,7 @@ def test_text_mask_beside_redact_keeps_the_table_native(
         tmp_path, table, [{"name": "r", "strategy": "redact"}, tm_col("s")], monkeypatch
     )
     assert {ev["operator"] for ev in nodes.values()} == {"native_redact", OPERATOR}
-    _assert_text_mask_evidence(nodes)
+    _assert_text_mask_evidence(nodes, rows=table.num_rows)
 
 
 # ---------------------------------------------------------------------------
