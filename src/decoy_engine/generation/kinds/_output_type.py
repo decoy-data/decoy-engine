@@ -29,7 +29,7 @@ import numpy as np
 import pyarrow as pa
 
 from decoy_engine import declared_casting, reasons
-from decoy_engine.config import parse_output_type
+from decoy_engine.config import generate_columns_of, parse_output_type
 from decoy_engine.declared_casting import CastOutcome
 from decoy_engine.reasons import ReasonCode
 
@@ -106,7 +106,7 @@ def declared_output_types(config: Mapping[str, Any]) -> dict[tuple[str, str], pa
     return {
         (t["name"], c["name"]): found
         for t in config.get("tables") or []
-        for c in t.get("generate_columns") or []
+        for c in generate_columns_of(t)
         if (found := output_arrow_type(c)) is not None
     }
 
