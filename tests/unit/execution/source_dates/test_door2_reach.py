@@ -8,7 +8,7 @@ is refused before any pandas conversion; the clean table is the control that pro
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +20,7 @@ import decoy_engine.execution._pandas_adapter as pandas_adapter
 import decoy_engine.execution._sequential as sequential
 from decoy_engine import reasons
 from decoy_engine.execution import PandasExecutionAdapter
+from decoy_engine.execution._chunked_input import INPUT_BUFFER_BYTES
 from decoy_engine.execution._guards import check_ingest_dates
 from decoy_engine.execution.out_of_core import run_fk_out_of_core
 from decoy_engine.execution.pipeline._routing_facts import build_routing_facts
@@ -231,7 +232,7 @@ def test_a_lazy_source_is_refused_from_its_footer_with_no_batch_read(
 ) -> None:
     path = tmp_path / "z.parquet"
     pq.write_table(fixture("Z"), str(path))
-    batches = Spy(monkeypatch, LazySource, "iter_batches")
+    batches = Spy(monkeypatch, LazySource, "open_batches")
     with pytest.raises(SourceDateTypeUnsupportedError) as caught:
         check_ingest_dates(facts.facts.plan, {TABLE: LazySource(str(path))}, REGISTRY)
     _assert_refused(caught.value, expected_text("Z"), "pandas_metadata")
@@ -244,17 +245,34 @@ def test_the_lazy_scan_reads_every_plain_date_field_and_judges_each_batch(
     table = clean().append_column("p", clean().column("c"))
     path = tmp_path / "t.parquet"
     pq.write_table(table, str(path))
-    asked: list[list[str]] = []
+    asked: list[dict[str, Any]] = []
+    closed: list[bool] = []
 
-    def bad_batches(self: Any, rows: int, columns: list[str] | None = None) -> Iterator[Any]:
-        asked.append(list(columns or []))
-        yield f12().to_batches()[0]
+    class _Opened:
+        batches = iter(f12().to_batches()[:1])
 
-    monkeypatch.setattr(LazySource, "iter_batches", bad_batches)
+        def close(self) -> None:
+            closed.append(True)
+
+    def bad_open(self: Any, rows: int, **options: Any) -> _Opened:
+        asked.append(options)
+        return _Opened()
+
+    monkeypatch.setattr(LazySource, "open_batches", bad_open)
     with pytest.raises(SourceDateTypeUnsupportedError) as caught:
         check_ingest_dates(facts.facts.plan, {TABLE: LazySource(str(path))}, REGISTRY)
     _assert_refused(caught.value, TIME_OF_DAY, "date64_time_of_day")
-    assert asked == [["c", "p"]]
+    # The scan reads only the date fields, with the chunked route's bounded Parquet settings,
+    # and closes the file even when a batch is refused.
+    assert asked == [
+        {
+            "pre_buffer": False,
+            "buffer_size": INPUT_BUFFER_BYTES,
+            "use_threads": False,
+            "columns": ["c", "p"],
+        }
+    ]
+    assert closed == [True]
 
 
 def test_date_scan_fields_puts_the_read_fields_first_in_schema_order() -> None:

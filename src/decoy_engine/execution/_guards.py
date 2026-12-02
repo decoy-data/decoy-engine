@@ -23,6 +23,7 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine._field_names import duplicate_names_message
+from decoy_engine.execution._chunked_input import INPUT_BUFFER_BYTES
 from decoy_engine.execution._errors import (
     ExecutionError,
     declared_table_dropped,
@@ -283,8 +284,20 @@ def check_ingest_dates(
         check_source_schema(source.schema, table=table, date_read=read)
         scan = date_scan_fields(source.schema, read)
         if scan:
-            for batch in source.iter_batches(_DATE_SCAN_ROWS, columns=scan):
-                check_source_dates(batch, table=table, date_read=read)
+            # The chunked route's bounded read settings: PyArrow 25 pre-buffers by default and
+            # can then hold a whole file's compressed column data during this scan.
+            opened = source.open_batches(
+                _DATE_SCAN_ROWS,
+                pre_buffer=False,
+                buffer_size=INPUT_BUFFER_BYTES,
+                use_threads=False,
+                columns=scan,
+            )
+            try:
+                for batch in opened.batches:
+                    check_source_dates(batch, table=table, date_read=read)
+            finally:
+                opened.close()
 
 
 def resident_ingest_admits(
