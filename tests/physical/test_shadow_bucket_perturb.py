@@ -47,12 +47,14 @@ from decoy_engine.errors import RowErrorsFailedError
 from decoy_engine.execution import _unified_slice_admission as admission
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution._chunked_profile import first_chunk_profile
+from decoy_engine.execution._strategies._bucket_perturb import BucketPerturbStrategyHandler
 from decoy_engine.execution._unified_slice import QUALITY_METRICS_KEY
 from decoy_engine.execution.native._bucket_perturb_ext import native_bucket_perturb
 from decoy_engine.execution.native._companion_status import native_companion_status
 from decoy_engine.execution.native._dispatch import plan_native_route
 from decoy_engine.execution.native._index_ext import load_compiled_index_kernel
 from decoy_engine.execution.native._operator_params import BucketPerturbParams
+from decoy_engine.execution.native._operator_step import _partition_of
 from decoy_engine.execution.native._plan import native_route_eligibility
 from decoy_engine.execution.physical._compiler import compile_physical_plan
 from decoy_engine.execution.physical._plan import ExecutionBinding, KeyBinding, PhysicalTable
@@ -63,8 +65,10 @@ from decoy_engine.execution.physical._shadow_snapshot import capture_shadow_snap
 from decoy_engine.execution.physical._snapshot import capture_physical_plan_inputs
 from decoy_engine.generation.pool._canonicalize import _canonicalize_source
 from decoy_engine.keyprovider import SecretKeyProvider
+from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.transforms.bucket_perturb import apply_bucket_perturb
+from decoy_engine.transforms.date_preserve import DateRangeError
 from tests._date_domain import domain_for
 from tests.physical._shadow_helpers import (
     ENGINE_VERSION,
@@ -164,6 +168,12 @@ def test_coordinator_matches_oracle_byte_identical(
     assert_route_evidence_matches_plan(run)
 
 
+def _partition(array: pa.Array, bucket: str, fmt: str) -> Any:
+    """The batch partition the way production builds it: the column's domain over the cells."""
+    domain = domain_for("bucket_perturb", {"bucket": bucket, "date_format": fmt})
+    return _partition_of(domain, array, table="t", column="c")
+
+
 # ── Direct kernel differential vs the pandas oracle transform ────────
 # Covers group-by-size scatter correctness (a month column spanning 28/29/30/31,
 # a quarter spanning 90/91/92), parse strictness, and strftime across formats.
@@ -194,16 +204,17 @@ def test_native_kernel_matches_oracle_transform(bucket: str, fmt: str) -> None:
     values = [*base, base[0], None, "not-a-date", "", "café"]
     array = pa.array(values, type=pa.string())
     native, native_errors = native_bucket_perturb(
-        array,
-        bucket=bucket,
-        date_format=fmt,
+        partition=_partition(array, bucket, fmt),
         mask_key=_MASK_KEY,
         namespace="diff_ns",
         index_kernel=kernel,
     )
     oracle_errors: list[int] = []
     oracle = apply_bucket_perturb(
-        pd.Series(values, dtype=object), bucket, _MASK_KEY, "diff_ns", fmt, oracle_errors
+        partition=_partition(array, bucket, fmt),
+        job_seed=_MASK_KEY,
+        namespace="diff_ns",
+        format_errors=oracle_errors,
     )
     assert native.to_pylist() == list(oracle)
     assert list(native_errors) == oracle_errors  # the same cells are reported on both backends
@@ -224,8 +235,6 @@ def test_native_kernel_parse_strictness_matches_oracle() -> None:
         "2024-00-10",
         "2024-01-00",
         "2024-02-30",
-        "0001-01-01",
-        "9999-12-31",
         "2024-01-01x",
         "not",
         "",
@@ -235,24 +244,56 @@ def test_native_kernel_parse_strictness_matches_oracle() -> None:
     ]
     for bucket in _BUCKETS:
         native, native_errors = native_bucket_perturb(
-            pa.array(corpus, type=pa.string()),
-            bucket=bucket,
-            date_format="%Y-%m-%d",
+            partition=_partition(pa.array(corpus, type=pa.string()), bucket, "%Y-%m-%d"),
             mask_key=_MASK_KEY,
             namespace="strict_ns",
             index_kernel=kernel,
         )
         oracle_errors: list[int] = []
         oracle = apply_bucket_perturb(
-            pd.Series(corpus, dtype=object),
-            bucket,
-            _MASK_KEY,
-            "strict_ns",
-            "%Y-%m-%d",
-            oracle_errors,
+            partition=_partition(pa.array(corpus, type=pa.string()), bucket, "%Y-%m-%d"),
+            job_seed=_MASK_KEY,
+            namespace="strict_ns",
+            format_errors=oracle_errors,
         )
         assert native.to_pylist() == list(oracle), bucket
         assert list(native_errors) == oracle_errors, bucket
+
+
+@_NEEDS_COMPANION
+@pytest.mark.parametrize("bucket", _BUCKETS)
+def test_far_dates_are_refused_like_the_oracle(bucket: str) -> None:
+    """The far dates that used to sit in the strictness corpus: since #882 the domain refuses
+    the whole batch, and the native route and the oracle refuse it the same way."""
+    kernel = load_compiled_index_kernel()
+    corpus = ["2024-01-01", "0001-01-01", "9999-12-31", None]
+    with pytest.raises(DateRangeError, match=r"2 date\(s\)"):
+        native_bucket_perturb(
+            partition=_partition(pa.array(corpus, type=pa.string()), bucket, "%Y-%m-%d"),
+            mask_key=_MASK_KEY,
+            namespace="strict_ns",
+            index_kernel=kernel,
+        )
+    # The oracle handler gets the raw cells and builds its own partition.
+    seed = ColumnSeed(
+        namespace="strict_ns",
+        strategy="bucket_perturb",
+        provider=None,
+        backend_type="faker",
+        backend_version="v",
+        cardinality_mode="reuse",
+        provider_config=tuple(sorted({"bucket": bucket, "date_format": "%Y-%m-%d"}.items())),
+    )
+    ctx = SimpleNamespace(
+        mask_key=_MASK_KEY,
+        row_errors=[],
+        current_table="t",
+        native_date_shape=lambda column: None,
+    )
+    with pytest.raises(DateRangeError, match=r"2 date\(s\)"):
+        BucketPerturbStrategyHandler().run(
+            pd.DataFrame({"c": pd.Series(corpus, dtype=object)}), "c", seed, ctx
+        )
 
 
 # ── derive_index_batch(pool_size=size) == oracle offset differential ──
@@ -324,9 +365,7 @@ _KAT_EXPECTED = {
 def test_kat_vector(bucket: str) -> None:
     kernel = load_compiled_index_kernel()
     native, _ = native_bucket_perturb(
-        pa.array(_KAT_CORPUS, type=pa.string()),
-        bucket=bucket,
-        date_format="%Y-%m-%d",
+        partition=_partition(pa.array(_KAT_CORPUS, type=pa.string()), bucket, "%Y-%m-%d"),
         mask_key=_MASK_KEY,
         namespace="kat_ns",
         index_kernel=kernel,

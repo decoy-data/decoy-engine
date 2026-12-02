@@ -312,7 +312,7 @@ def run_operator(
     when_mask: pa.Array | None = None,
     source_slice: pa.Table | None = None,
     table: str = "",
-) -> tuple[pa.Array, tuple[RowError, ...]]:
+) -> tuple[pa.Array | pa.ChunkedArray, tuple[RowError, ...]]:
     """Dispatch one batch to `binding`'s bound operator, directly. Raises a
     coded `ShadowDifference(native_companion_unavailable)` -- never falls
     back to the oracle -- when the compiled hash companion is missing or
