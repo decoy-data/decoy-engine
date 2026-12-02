@@ -56,7 +56,7 @@ def test_fields_are_separate_and_the_compute_enum_is_closed() -> None:
         # compute names a backend only: it never repeats a route or a witness status
         assert r.compute not in {mx.CORE, mx.LEGACY, mx.VALUE_EQUALITY, mx.EXCLUDED}
         assert (r.witness == mx.EXCLUDED) == bool(r.witness_why)
-    assert len(mx.COMPUTES) == 7
+    assert len(mx.COMPUTES) == 8
 
 
 @pytest.mark.parametrize(
@@ -81,7 +81,7 @@ def test_fields_are_separate_and_the_compute_enum_is_closed() -> None:
         ("formula-referenced", mx.LEGACY, mx.FORMULA),
         ("derived", mx.LEGACY, mx.NO_SELECTION),
         ("derived-aggregate", mx.LEGACY, mx.NO_SELECTION),
-        ("statistical", mx.LEGACY, mx.LEGACY_SYNTHESIZE),
+        ("statistical", mx.CORE, mx.STATISTICAL_SAMPLE),
         ("grouped-series", mx.LEGACY, mx.LEGACY_SYNTHESIZE),
         ("group-key", mx.LEGACY, mx.LEGACY_SYNTHESIZE),
         ("mixed-plan-forced-legacy", mx.LEGACY, mx.PYTHON_RNG),

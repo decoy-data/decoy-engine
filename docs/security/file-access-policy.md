@@ -251,6 +251,18 @@ nothing, and the lock is released before the next entry.
 the directory cannot be opened (its last component a link included) or listed. It holds no path,
 name, token, errno or message, and no exception escapes the scope open.
 
+### Sweeping scratch arenas (F26)
+
+`sweep_scratch(*, apply) -> ReclaimReport` judges the scratch arenas directly in `scratch_root()`,
+under the ambient policy only; on win32 the report is empty. The root is opened the way an arena's
+base is opened, so a linked temp directory is followed. A root that cannot be opened or listed is
+`scope_unavailable`; `ScratchRootUnusable` is not caught. Only an exact arena name (final or
+reclaim) is judged, by the same steps as a stage: `fstatat` without following, open `O_NOFOLLOW`,
+then `_judge_arena`. A valid marker and a free lock is `eligible`. A name with no valid marker is
+`eligible` only when empty and `kept` otherwise. `young` is never reported: arenas have no grace.
+`apply=False` changes nothing; `apply=True` raises `NotImplementedError` until the removal arm is
+wired in.
+
 ## Operator requirements
 
 `RootedFileAccess` needs `openat2` and a mounted `/proc` (a handle's library path is

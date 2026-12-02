@@ -19,21 +19,27 @@ import re
 import stat
 import time
 from collections import Counter
+from collections.abc import Callable
+from functools import partial
 
 from decoy_engine.fileaccess import _fdtree, _osflags
 from decoy_engine.fileaccess._entry import require_ambient
 from decoy_engine.fileaccess._fdtree import (
+    _ARENA_NAME,
     STAGE_HEX,
     STAGE_PENDING_PREFIX,
     STAGE_RECLAIM_PREFIX,
     _close,
     _exact_stat,
     _is_empty,
+    _judge_arena,
     _owned,
     _same_entry,
     _try_exclusive,
     prove_stage,
 )
+from decoy_engine.fileaccess._protected_dir import scratch_root
+from decoy_engine.fileaccess._scratch import _open_base
 from decoy_engine.fileaccess._scratch_reports import ReclaimOutcome, ReclaimReport
 
 PENDING_PREFIX = STAGE_PENDING_PREFIX
@@ -43,6 +49,16 @@ _RECLAIM = re.compile(re.escape(RECLAIM_PREFIX) + STAGE_HEX)
 DEFAULT_GRACE_S = 3600
 
 _PROVED, _FALLBACK = "proved", "fallback"
+# `_judge_arena` verdict to outcome. `dead` and `empty` are both removable, so both preview as
+# eligible; the apply arm (E3b-2) tells them apart.
+_ARENA_OUTCOME = {
+    "dead": ReclaimOutcome.ELIGIBLE,
+    "empty": ReclaimOutcome.ELIGIBLE,
+    "live": ReclaimOutcome.LIVE,
+    "lock_unavailable": ReclaimOutcome.LOCK_UNAVAILABLE,
+    "unproven": ReclaimOutcome.UNPROVEN,
+    "kept": ReclaimOutcome.KEPT,
+}
 
 
 def reclaim_stages(
@@ -69,13 +85,69 @@ def reclaim_stages(
         if names is None:
             return ReclaimReport(scope_unavailable=1)
         counts = Counter(
-            _judge(scope, name, min_age_s)
+            _judge_stage(scope, name, min_age_s)
             for name in names
             if _PENDING.fullmatch(name) or _RECLAIM.fullmatch(name)
         )
     finally:
         _close(scope)
     return ReclaimReport(**{outcome.value: n for outcome, n in counts.items()})
+
+
+def sweep_scratch(*, apply: bool) -> ReclaimReport:
+    """Judge every dead scratch arena directly in `scratch_root()`; with `apply=False` change
+    nothing and count what `apply=True` would remove now as `eligible`.
+
+    The root is opened the way an arena's base is (a linked temp directory is followed). If it
+    cannot be opened or listed the report is `scope_unavailable=1`; `ScratchRootUnusable` from
+    `scratch_root()` propagates. Only exact arena names (final or reclaim) are judged. Ambient
+    policy only. On win32 the report is empty."""
+    if apply:
+        raise NotImplementedError("sweep_scratch(apply=True) is not built yet")
+    if _fdtree.fcntl is None:  # no flock here (win32): nothing can be proved dead
+        return ReclaimReport()
+    require_ambient("sweeping scratch arenas")
+    root = _resolve_root()
+    scope = -1 if root is None else _open_arena_scope(root)
+    if scope < 0:
+        return ReclaimReport(scope_unavailable=1)
+    try:
+        names = _list(scope)
+        if names is None:
+            return ReclaimReport(scope_unavailable=1)
+        counts = Counter(
+            _judge(scope, name, partial(_arena_outcome, scope, name))
+            for name in names
+            if _ARENA_NAME.fullmatch(name)
+        )
+    finally:
+        _close(scope)
+    return ReclaimReport(**{outcome.value: n for outcome, n in counts.items()})
+
+
+def _resolve_root() -> str | None:
+    """`scratch_root()` as a path. With no temp variable set, the stdlib's discovery can raise an
+    `OSError` whose text names candidate paths and the cwd: that is `None`, never raised. An
+    explicit variable that cannot hold scratch still raises `ScratchRootUnusable`."""
+    failed = False
+    try:
+        path = os.fspath(scratch_root())
+    except OSError:
+        failed = True
+    return None if failed else path
+
+
+def _open_arena_scope(path: str) -> int:
+    failed = False
+    try:
+        fd = _open_base(path)
+    except OSError:  # errno only; no path survives the call
+        failed = True
+    return -1 if failed else fd
+
+
+def _arena_outcome(scope: int, name: str, fd: int) -> ReclaimOutcome:
+    return _ARENA_OUTCOME[_judge_arena(scope, name, fd)]
 
 
 def _open_scope(path: str) -> int:
@@ -99,8 +171,13 @@ def _list(scope: int) -> list[str] | None:
     return names
 
 
-def _judge(scope: int, name: str, min_age_s: float) -> ReclaimOutcome:
-    """G1 (a) to (g) for one exact-named entry, read-only: the lock is released on return."""
+def _judge_stage(scope: int, name: str, min_age_s: float) -> ReclaimOutcome:
+    return _judge(scope, name, partial(_judge_held, scope, name, min_age_s))
+
+
+def _judge(scope: int, name: str, held: Callable[[int], ReclaimOutcome]) -> ReclaimOutcome:
+    """G1 (a) to (c) for one exact-named entry, then `held(fd)`; read-only: the lock is released
+    on return."""
     if not _osflags.WINDOWS:
         try:
             found = os.stat(name, dir_fd=scope, follow_symlinks=False)
@@ -119,7 +196,7 @@ def _judge(scope: int, name: str, min_age_s: float) -> ReclaimOutcome:
         except OSError:
             return ReclaimOutcome.UNPROVEN
         try:
-            return _judge_held(scope, name, fd, min_age_s)
+            return held(fd)
         except OSError:
             return ReclaimOutcome.UNPROVEN
         finally:
@@ -127,7 +204,7 @@ def _judge(scope: int, name: str, min_age_s: float) -> ReclaimOutcome:
     return ReclaimOutcome.UNPROVEN
 
 
-def _judge_held(scope: int, name: str, fd: int, min_age_s: float) -> ReclaimOutcome:
+def _judge_held(scope: int, name: str, min_age_s: float, fd: int) -> ReclaimOutcome:
     if not _same_entry(scope, name, fd):
         return ReclaimOutcome.UNPROVEN
     first = _proof(fd, name, min_age_s)

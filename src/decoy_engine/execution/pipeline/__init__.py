@@ -29,13 +29,18 @@ from decoy_engine.execution.pipeline._resident_fit import (
     require_resident_fit,
     store_resident_fit,
 )
-from decoy_engine.execution.pipeline._route_summary import RouteSummary, route_summary
+from decoy_engine.execution.pipeline._route_summary import (
+    RouteDecline,
+    RouteSummary,
+    route_summary,
+)
 
 __all__ = [
     "INSUFFICIENT",
     "CgroupMappingError",
     "Mount",
     "ResidentFit",
+    "RouteDecline",
     "RouteSummary",
     "TableBytesSpec",
     "check_pre_read",

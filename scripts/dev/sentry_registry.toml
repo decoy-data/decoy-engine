@@ -362,6 +362,9 @@ baseline = "tests/sentry/baselines/root-surface.json"
 [[sentry]]
 id = "root-closure-exclusions"
 baseline = "tests/sentry/baselines/root-closure-exclusions.json"
+approved_growth = [
+  { key = "decoy_engine.execution.pipeline._route_summary.RouteDecline", decision = "owner 2026-12-01 ROUTE-LABEL-TRUTH 1b-ii-b adds RouteDecline, reachable from route_summary through RouteSummary.declines" },
+]
 
 # Owner decisions, each `"<id or path>" = "owner YYYY-MM-DD <reason of 15+ chars>"`. Printed by
 # `ratchet_check.py` as `decision` lines. A name already on the merge base does not count again.
