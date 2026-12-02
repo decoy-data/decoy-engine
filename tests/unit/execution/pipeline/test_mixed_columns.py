@@ -10,7 +10,9 @@ import pytest
 
 from decoy_engine import reasons
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.execution.pipeline._mixed_columns import merge_half_warnings
+from decoy_engine.execution.pipeline import _mixed_columns
+from decoy_engine.execution.pipeline._column_partition import ColumnPartition
+from decoy_engine.execution.pipeline._mixed_columns import assemble_mixed, merge_half_warnings
 from decoy_engine.execution.pipeline._source_types import (
     empty_frame_for,
     table_from_pandas_keeping_source_types,
@@ -90,3 +92,60 @@ def test_empty_frame_has_the_source_rows_and_no_columns() -> None:
     frame = empty_frame_for(SOURCE)
     assert frame.shape == (3, 0)
     assert frame.index.equals(pd.RangeIndex(3))
+
+
+def _fake_untouched(nodes: list[SimpleNamespace], names: list[str], *_a: object) -> set[str]:
+    """Every source column no node in `nodes` writes, as the real function answers for scalars."""
+    written = {c for n in nodes for c in n.columns}
+    return {c for c in names if c not in written}
+
+
+def _partition() -> ColumnPartition:
+    native = SimpleNamespace(key="n", columns=("a",))
+    python = SimpleNamespace(key="p", columns=("b",))
+    return ColumnPartition("t", (native,), (python,), frozenset({"a"}), frozenset({"b"}))
+
+
+def test_assembler_asks_for_untouched_columns_over_both_halves(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(_mixed_columns, "untouched_columns", _fake_untouched)
+    out = assemble_mixed(
+        SOURCE,
+        _partition(),
+        pa.table({"a": ["A", "B", "C"]}),
+        pa.table({"b": [10, 20, 30]}),
+        registry=None,
+    )
+    # A Python target must never be read back from the source as an untouched column.
+    assert out.column("b").to_pylist() == [10, 20, 30]
+    assert out.column("a").to_pylist() == ["A", "B", "C"]
+    assert out.column("c").to_pylist() == ["p", "q", "r"]
+
+
+def test_assembler_ignores_columns_the_python_half_returns_for_native_targets(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(_mixed_columns, "untouched_columns", _fake_untouched)
+    out = assemble_mixed(
+        SOURCE,
+        _partition(),
+        pa.table({"a": ["A", "B", "C"]}),
+        # The oracle half still carries `a` and `c` as the source held them.
+        pa.table({"a": ["x", "y", "z"], "b": [10, 20, 30], "c": ["p", "q", "r"]}),
+        registry=None,
+    )
+    assert out.column("a").to_pylist() == ["A", "B", "C"]
+    assert out.column("b").to_pylist() == [10, 20, 30]
+
+
+def test_created_columns_follow_the_frame_columns_when_a_frame_is_given() -> None:
+    frame = pd.DataFrame({"b": [10, 20, 30]})
+    out = table_from_pandas_keeping_source_types(
+        frame,
+        SOURCE,
+        {"c"},
+        arrow_columns={"a": pa.array(["A", "B", "C"])},
+        python_half=pa.table({"new": ["n", "n", "n"]}),
+    )
+    assert out.column_names == ["a", "b", "c", "new"]
