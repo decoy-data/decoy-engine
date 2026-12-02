@@ -51,7 +51,12 @@ import logging
 # The one NullHandler attach site; `_configure_logger` preserves it and never creates one.
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
-from decoy_engine.arrow_frames import arrow_to_frame, arrow_to_frame_pair, arrow_to_series
+from decoy_engine.arrow_frames import (
+    arrow_to_frame,
+    arrow_to_frame_pair,
+    arrow_to_series,
+    widened_columns,
+)
 from decoy_engine.config import (
     FILE_SOURCE_PATH_FIELDS,
     Dismissal,
@@ -594,5 +599,6 @@ __all__ = [
     "validate_config",
     "validate_plan",
     "vault_writer_for_config",
+    "widened_columns",
     "write_fixed_width",
 ]

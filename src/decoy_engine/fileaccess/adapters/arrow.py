@@ -13,6 +13,7 @@ import pyarrow as pa
 import pyarrow.ipc
 import pyarrow.parquet as pq
 
+from decoy_engine._pandas_meta import stored_attrs
 from decoy_engine.errors import ParquetFixedListNullError
 from decoy_engine.fileaccess._errors import guarded, guarded_iter
 from decoy_engine.fileaccess._types import FileHandle, StageDir
@@ -132,7 +133,9 @@ def parquet_table_to_pandas(
     frame = convert(table)
     metadata = table.schema.metadata
     if metadata and b"PANDAS_ATTRS" in metadata:
-        frame.attrs = json.loads(metadata[b"PANDAS_ATTRS"])
+        # A widened record in the file is not a widening this read did; the conversion's own wins.
+        stored = stored_attrs(json.loads(metadata[b"PANDAS_ATTRS"]))
+        frame.attrs = {**frame.attrs, **stored}
     return frame
 
 
