@@ -56,6 +56,31 @@ def _lazy_has_null(source: LazySource, column: str, footer: dict[str, int | None
     return False
 
 
+def _integer_has_null(
+    source: pa.Table | LazySource,
+    table: str,
+    column: str,
+    footers: dict[str, dict[str, int | None]],
+    *,
+    scan: bool,
+) -> bool | None:
+    """Whether an integer column holds a null: None when `column` is not an integer column of
+    `source`, or when its footer has no count and `scan` is off (the answer is unknown).
+
+    The one place that reads resident counts and footers; both guards below call it.
+    """
+    schema = source.schema
+    if column not in schema.names or not pa.types.is_integer(schema.field(column).type):
+        return None
+    if not isinstance(source, LazySource):
+        return source.column(column).null_count > 0
+    if table not in footers:  # read each table's footer once, not per candidate
+        footers[table] = source.column_null_counts()
+    if footers[table].get(column) is None and not scan:
+        return None
+    return _lazy_has_null(source, column, footers[table])
+
+
 def reject_null_bearing_int_ooc(
     work: Iterable[WorkNode],
     sources: Mapping[str, pa.Table | LazySource],
@@ -67,17 +92,7 @@ def reject_null_bearing_int_ooc(
         source = sources.get(node.table)
         if source is None:
             continue
-        column = node.columns[0]
-        schema = source.schema
-        if column not in schema.names or not pa.types.is_integer(schema.field(column).type):
-            continue
-        if isinstance(source, LazySource):
-            if node.table not in footers:  # read each table's footer once, not per candidate
-                footers[node.table] = source.column_null_counts()
-            has_null = _lazy_has_null(source, column, footers[node.table])
-        else:
-            has_null = source.column(column).null_count > 0
-        if has_null:
+        if _integer_has_null(source, node.table, node.columns[0], footers, scan=True):
             raise null_bearing_int_error(node)
 
 
@@ -102,20 +117,10 @@ def null_free_int_columns(
         if relationship_graph.parents_of(node.table, node.columns):
             continue  # FK child: resolved by the join, never read by the code_set kernel
         source = sources.get(node.table)
+        if source is None:
+            continue
         column = node.columns[0]
-        if source is None or column not in source.schema.names:
-            continue
-        if not pa.types.is_integer(source.schema.field(column).type):
-            continue
-        if isinstance(source, LazySource):
-            if node.table not in footers:
-                footers[node.table] = source.column_null_counts()
-            if footers[node.table].get(column) is None and not scan:
-                continue
-            has_null = _lazy_has_null(source, column, footers[node.table])
-        else:
-            has_null = source.column(column).null_count > 0
-        if not has_null:
+        if _integer_has_null(source, node.table, column, footers, scan=scan) is False:
             proven.add((node.table, column))
     return frozenset(proven)
 
@@ -189,10 +194,14 @@ def _unadmitted_kind(
     facts: CodeSetSourceFacts,
 ) -> str | None:
     """The `{kind}` of a code_set node the route must not read by Arrow value; None admits."""
+    from decoy_engine.execution.out_of_core._compat import _group_c_conditional_rejection
+
     if node.strategy != "code_set" or source_types is None:
         return None  # not code_set, or a report that carries no source facts (plan 14.5)
     if relationship_graph.parents_of(node.table, node.columns):
         return None  # an FK child is resolved by the join; the code_set kernel never reads it
+    if _group_c_conditional_rejection(node) is not None:
+        return None  # a shape decline names the cause first (plan 14.6)
     column = node.columns[0]
     source_type = source_types.get((node.table, column))
     if source_type is None:

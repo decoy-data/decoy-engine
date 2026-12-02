@@ -82,9 +82,8 @@ def out_of_core_admission(
     with no count and admits a column missing from `source_types` (the preflight judges it).
     """
     from decoy_engine.execution._runner import build_work_list
-    from decoy_engine.execution.out_of_core import CodeSetSourceFacts
+    from decoy_engine.execution.out_of_core import CodeSetSourceFacts, null_free_int_columns
     from decoy_engine.execution.out_of_core._compat import check_out_of_core_compatibility
-    from decoy_engine.execution.out_of_core._null_int_guard import null_free_int_columns
     from decoy_engine.execution.work_order import compile_work_order
 
     work = list(compile_work_order(build_work_list(plan, registry), graph).ordered)

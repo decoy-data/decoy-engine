@@ -302,3 +302,15 @@ def test_the_gate_decline_text_is_value_free_and_names_the_column_bare() -> None
         assert "code_set column pay in table parent is " in message or "cpay" in message
         assert "('" not in message and '("' not in message
         assert "An auto run masks it on the sequential or full-frame route." in message
+
+
+@pytest.mark.parametrize("overrides", [{"mode": "gen"}, {"chapter_preserve": True}])
+def test_the_kernel_names_the_shape_before_the_source(overrides: dict[str, Any]) -> None:
+    with pytest.raises(ExecutionError) as caught:
+        _mask_group_c._code_set_array(
+            pa.array([1.5], pa.float64()),
+            job_seed=_JOB_SEED,
+            namespace=_NS,
+            cfg={"code_set": "mcc", **overrides},
+        )
+    assert caught.value.code == "out_of_core_code_set_shape_unsupported"

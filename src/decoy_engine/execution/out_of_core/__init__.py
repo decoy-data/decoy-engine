@@ -22,6 +22,7 @@ from decoy_engine.execution.out_of_core._mask import mask_batch, mask_column
 from decoy_engine.execution.out_of_core._null_int_guard import (
     CodeSetSourceFacts,
     code_set_source_admitted,
+    null_free_int_columns,
 )
 from decoy_engine.execution.out_of_core._relation import (
     ParentKeyRelation,
@@ -63,6 +64,7 @@ __all__ = [
     "mask_child_fk",
     "mask_child_fk_fail",
     "mask_column",
+    "null_free_int_columns",
     "predict_ooc_disk_bytes",
     "resolve_budget",
     "resolve_conservative_ooc_budget_bytes",

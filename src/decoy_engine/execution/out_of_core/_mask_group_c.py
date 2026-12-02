@@ -371,8 +371,6 @@ def _code_set_array(
     every existing (non-runner) caller.
     """
     try:
-        if not code_set_source_admitted(values.type, null_free=values.null_count == 0):
-            raise code_set_source_error(table, column, values.type, has_nulls=values.null_count > 0)
         mode = str(cfg.get("mode", "mask"))
         if mode != "mask" or cfg.get("chapter_preserve"):
             raise ExecutionError(
@@ -380,6 +378,8 @@ def _code_set_array(
                 message="out-of-core code_set requires mask mode without chapter_preserve "
                 "(gate should reject).",
             )
+        if not code_set_source_admitted(values.type, null_free=values.null_count == 0):
+            raise code_set_source_error(table, column, values.type, has_nulls=values.null_count > 0)
         code_cfg = CodeSetConfig.from_dict(cfg)
 
         def _select(code: str) -> str:

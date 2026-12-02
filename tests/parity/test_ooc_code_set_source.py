@@ -409,7 +409,7 @@ def test_forced_loader_text_job_runs_and_matches_full_frame(tmp_path: Path) -> N
 def test_forced_loader_int_with_null_is_refused_at_preflight_before_any_write(
     tmp_path: Path,
 ) -> None:
-    tables = _job_tables(INT_WITH_NULL)
+    tables = _job_tables([94310417, None, 2, 94310417])
     cfg = _job_config(tmp_path, tables)
     sink = ParquetTransactionalSink(tmp_path / "out")
     with pytest.raises(ExecutionError) as caught:
@@ -424,6 +424,7 @@ def test_forced_loader_int_with_null_is_refused_at_preflight_before_any_write(
         )
     assert caught.value.code == CODE
     assert "refused before any output is written" in caught.value.message
+    assert "94310417" not in caught.value.message
     assert not (tmp_path / "out").exists() or not list((tmp_path / "out").glob("*.parquet"))
 
 
@@ -434,6 +435,10 @@ def test_forced_loader_int_with_null_is_refused_at_preflight_before_any_write(
 
 def _no_stats_job(tmp_path: Path, values: list[Any]) -> tuple[dict[str, Any], dict[str, pa.Table]]:
     tables = _job_tables(values)
+    # The child keeps the parent's order, so each file holds its only null in its last row group.
+    tables["child"] = pa.table(
+        {"parent_id": tables["child"].column("parent_id"), "cpay": pa.array(values, pa.int64())}
+    )
     return _job_config(tmp_path, tables, stats=False, row_group_size=2), tables
 
 
@@ -695,3 +700,40 @@ def test_fk_child_code_column_with_a_null_keeps_running_forced() -> None:
     ooc = run_fk_out_of_core(plan, sources, config={}, registry=_REG, relationship_graph=graph)
     for name in oracle.outputs:
         _assert_value_equal(oracle.outputs[name], ooc.outputs[name], f"fk-child:{name}")
+
+
+# ---------------------------------------------------------------------------
+# A shape decline names the cause before a source decline, at every entry point
+# ---------------------------------------------------------------------------
+
+_SHAPE = "out_of_core_code_set_shape_unsupported"
+
+
+@pytest.mark.parametrize("override", [("chapter_preserve", True), ("mode", "gen")])
+def test_a_shape_decline_wins_over_the_source_decline(override: tuple[str, Any]) -> None:
+    seed = _seed(
+        "code_set",
+        namespace="cs",
+        provider_config=(("code_set", "icd10"), override),
+    )
+    plan, tables, graph = _typed_job(pa.array([1.5, 2.5], pa.float64()))
+    plan = _plan(
+        tuple(
+            (
+                name,
+                TableSeed(
+                    per_column=tuple(
+                        (c, seed if c in {"pay", "cpay"} else s_) for c, s_ in ts.per_column
+                    ),
+                    per_group=(),
+                ),
+            )
+            for name, ts in plan.seed_envelope.per_table
+        )
+    )
+    types = _source_arrow_types(tables)
+    gate = check_out_of_core_compatibility(plan, _work(plan, graph), graph, source_types=types)
+    assert {r.code for r in gate.rejections} == {_SHAPE}
+    with pytest.raises(ExecutionError) as caught:
+        run_fk_out_of_core(plan, tables, config={}, registry=_REG, relationship_graph=graph)
+    assert caught.value.code == _SHAPE
