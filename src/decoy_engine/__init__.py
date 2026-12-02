@@ -133,6 +133,8 @@ from decoy_engine.execution.out_of_core import resolve_conservative_ooc_budget_b
 from decoy_engine.execution.pipeline import detect_usable_cpus, route_summary
 from decoy_engine.fileaccess import (
     FileAccess,
+    FileAccessDenied,
+    FileAccessUnavailable,
     FileHandle,
     FileRequest,
     FileRole,
@@ -391,6 +393,8 @@ __all__ = [
     "ExecutionResult",
     "FieldStats",
     "FileAccess",
+    "FileAccessDenied",
+    "FileAccessUnavailable",
     "FileHandle",
     "FileMeta",
     "FileRequest",

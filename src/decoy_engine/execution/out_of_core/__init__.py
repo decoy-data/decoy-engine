@@ -19,6 +19,11 @@ from decoy_engine.execution.out_of_core._compat import (
 )
 from decoy_engine.execution.out_of_core._join import mask_child_fk, mask_child_fk_fail
 from decoy_engine.execution.out_of_core._mask import mask_batch, mask_column
+from decoy_engine.execution.out_of_core._null_int_guard import (
+    CodeSetSourceFacts,
+    code_set_source_admitted,
+    null_free_int_columns,
+)
 from decoy_engine.execution.out_of_core._relation import (
     ParentKeyRelation,
     build_parent_key_relation,
@@ -41,6 +46,7 @@ __all__ = [
     "SUPPORTED_STRATEGIES",
     "UNKNOWN_WIDTH_CEILING_BYTES",
     "ChildFkBatchJoiner",
+    "CodeSetSourceFacts",
     "LazySource",
     "MaskedKeyStager",
     "OocDiskPrediction",
@@ -52,11 +58,13 @@ __all__ = [
     "build_parent_key_relation_from_tables",
     "check_out_of_core_compatibility",
     "check_temp_disk_budget",
+    "code_set_source_admitted",
     "detect_effective_memory_bytes",
     "mask_batch",
     "mask_child_fk",
     "mask_child_fk_fail",
     "mask_column",
+    "null_free_int_columns",
     "predict_ooc_disk_bytes",
     "resolve_budget",
     "resolve_conservative_ooc_budget_bytes",
