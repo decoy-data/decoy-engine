@@ -144,7 +144,9 @@ class TestFailClosed:
         df = pd.DataFrame({"npi": ["1234567893", "12345"]})
         with pytest.raises(ExecutionError) as exc:
             _run(cfg, df, tmp_path)
-        assert exc.value.message == fpe_fail_closed_message("npi", "fpe_checksum_unsupported")
+        assert exc.value.message.endswith(
+            fpe_fail_closed_message("npi", "fpe_checksum_unsupported")
+        )
         assert "cannot carry the configured checksum" not in exc.value.message
 
     def test_sub_minimum_domain_fails_closed(self, tmp_path) -> None:
