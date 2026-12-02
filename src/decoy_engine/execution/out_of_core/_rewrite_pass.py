@@ -38,7 +38,7 @@ from decoy_engine.execution.out_of_core._emit import (
     empty_output_table,
 )
 from decoy_engine.execution.out_of_core._hash_run import OocHashRun, fk_child_skip_columns
-from decoy_engine.execution.out_of_core._mask import masked_output_type, table_seed
+from decoy_engine.execution.out_of_core._mask import aligned_pieces, masked_output_type, table_seed
 from decoy_engine.execution.out_of_core._memory_estimate import resolve_phase_memory_limits
 from decoy_engine.execution.out_of_core._relation import build_parent_key_relation_aligned
 from decoy_engine.execution.out_of_core._source import LazySource
@@ -218,7 +218,7 @@ def _stream_table(
                             n_missing += pc.sum(pc.is_nan(col)).as_py() or 0  # type: ignore[attr-defined, unused-ignore]
                         if n_missing < raw_batch.num_rows:
                             code_set_null_seen[column] = True
-                    out = _runner.mask_batch(
+                    masked = _runner.mask_batch(
                         plan,
                         table_name,
                         raw_batch,
@@ -230,17 +230,18 @@ def _stream_table(
                         text_widths=text_widths,
                         fixed_schema=sink is not None,
                     )
-                    # Before the join: FK child keys are not yet remapped here (they decline admission).
-                    collect_batch_vault(vault_config, table_name, raw_batch, out, vault_writer)
-                    for join_idx, joiner in enumerate(joiners):
-                        # key_source pins every join to the immutable raw batch:
-                        # edges overlapping on a child column must each key off
-                        # the source values, not an earlier edge's rewrite.
-                        out, orphans = joiner.join_batch(out, key_source=raw_batch)
-                        orphan_totals[join_idx] += orphans
-                    if paired is not None:
-                        paired.add(raw_batch, out)
-                    yield out
+                    for raw_piece, out in aligned_pieces(raw_batch, masked):
+                        # Before the join: FK child keys are not yet remapped here (they decline admission).
+                        collect_batch_vault(vault_config, table_name, raw_piece, out, vault_writer)
+                        for join_idx, joiner in enumerate(joiners):
+                            # key_source pins every join to the immutable raw rows:
+                            # edges overlapping on a child column must each key off
+                            # the source values, not an earlier edge's rewrite.
+                            out, orphans = joiner.join_batch(out, key_source=raw_piece)
+                            orphan_totals[join_idx] += orphans
+                        if paired is not None:
+                            paired.add(raw_piece, out)
+                        yield out
 
             def _release_joiners() -> None:
                 # Free joiner DuckDB instances before the relation build (emit_to_sink).

@@ -58,6 +58,8 @@ W0A_ADDITIONS = [
     ("Links", "run_result", "decoy_engine.run_result._model"),
     ("NativeRoute", "run_result", "decoy_engine.run_result._model"),
     ("TableDelivery", "run_result", "decoy_engine.run_result._model"),
+    ("FileAccessDenied", "fileaccess", "decoy_engine.fileaccess._types"),
+    ("FileAccessUnavailable", "fileaccess", "decoy_engine.fileaccess._types"),
 ]
 
 
