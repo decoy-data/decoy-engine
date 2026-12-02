@@ -47,6 +47,7 @@ from decoy_engine.errors import RowErrorsFailedError
 from decoy_engine.execution import _unified_slice_admission as admission
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution._chunked_profile import first_chunk_profile
+from decoy_engine.execution._strategies._bucket_perturb import BucketPerturbStrategyHandler
 from decoy_engine.execution._unified_slice import QUALITY_METRICS_KEY
 from decoy_engine.execution.native._bucket_perturb_ext import native_bucket_perturb
 from decoy_engine.execution.native._companion_status import native_companion_status
@@ -64,6 +65,7 @@ from decoy_engine.execution.physical._shadow_snapshot import capture_shadow_snap
 from decoy_engine.execution.physical._snapshot import capture_physical_plan_inputs
 from decoy_engine.generation.pool._canonicalize import _canonicalize_source
 from decoy_engine.keyprovider import SecretKeyProvider
+from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.transforms.bucket_perturb import apply_bucket_perturb
 from decoy_engine.transforms.date_preserve import DateRangeError
@@ -272,11 +274,25 @@ def test_far_dates_are_refused_like_the_oracle(bucket: str) -> None:
             namespace="strict_ns",
             index_kernel=kernel,
         )
+    # The oracle handler gets the raw cells and builds its own partition.
+    seed = ColumnSeed(
+        namespace="strict_ns",
+        strategy="bucket_perturb",
+        provider=None,
+        backend_type="faker",
+        backend_version="v",
+        cardinality_mode="reuse",
+        provider_config=tuple(sorted({"bucket": bucket, "date_format": "%Y-%m-%d"}.items())),
+    )
+    ctx = SimpleNamespace(
+        mask_key=_MASK_KEY,
+        row_errors=[],
+        current_table="t",
+        native_date_shape=lambda column: None,
+    )
     with pytest.raises(DateRangeError, match=r"2 date\(s\)"):
-        apply_bucket_perturb(
-            partition=_partition(pa.array(corpus, type=pa.string()), bucket, "%Y-%m-%d"),
-            job_seed=_MASK_KEY,
-            namespace="strict_ns",
+        BucketPerturbStrategyHandler().run(
+            pd.DataFrame({"c": pd.Series(corpus, dtype=object)}), "c", seed, ctx
         )
 
 

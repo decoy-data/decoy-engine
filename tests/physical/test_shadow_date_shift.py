@@ -360,7 +360,14 @@ def test_kat_native_output() -> None:
                     case["source"],
                     {"date_format": case["date_format"], "min_days": lo, "max_days": hi},
                 )
-            continue
+            # The row that is valid for this window keeps its pinned vector, run alone.
+            valid = [i for i, v in enumerate(case["source"]) if v != "2262-04-11"]
+            assert valid == [1]
+            case = {
+                **case,
+                "source": [case["source"][i] for i in valid],
+                "expected_output": [case["expected_output"][i] for i in valid],
+            }
         out, errors = native_date_shift(
             partition=_partition(
                 pa.array(case["source"], type=pa.string()), lo, hi, case["date_format"]
