@@ -50,6 +50,13 @@ MIXED_DISPOSITION = "mixed"
 # Entries that say no backend ran: a column no kernel call touched, or a key copied from its
 # parent (`none`, `inherited`). They are neither compiled nor Python evidence.
 _NO_BACKEND_EVIDENCE = frozenset({"none", "inherited"})
+# Two writers record a `python_scalar` entry at table preparation from the schema alone: the
+# sequential route's declined FK key column and the out-of-core route's deferred REMAP. Neither
+# says a row ran, so neither is execution evidence. A sequential REMAP record (same path word)
+# counts rows and stays evidence.
+DECLARED_KEY_PATH = "fk_key_declined"
+DECLARED_REMAP_PATH = "fk_remap"
+DECLARED_REMAP_REASON = "fk_key_hash_remap_native_deferred"
 
 
 @dataclass(frozen=True)
@@ -294,6 +301,18 @@ def _executed_backends(metrics: Mapping[str, Any], units: list[_Unit]) -> tuple[
     return tuple(sorted(found))
 
 
+def _is_declaration(entry: Mapping[str, Any]) -> bool:
+    """Whether a disposition entry is a preparation-time declaration, not a record of rows run."""
+    path, reason = entry.get("path"), entry.get("reason")
+    if path == DECLARED_KEY_PATH:
+        return True
+    return (
+        path == DECLARED_REMAP_PATH
+        and isinstance(reason, str)
+        and reason.startswith(DECLARED_REMAP_REASON)
+    )
+
+
 def _disposition_backends(metrics: Mapping[str, Any]) -> set[str]:
     """Every `executed_backend` the out-of-core and sequential disposition entries name."""
     found: set[str] = set()
@@ -302,7 +321,7 @@ def _disposition_backends(metrics: Mapping[str, Any]) -> set[str]:
             found.update(
                 b
                 for e in _mappings(metrics, key)
-                if isinstance(b := e.get("executed_backend"), str)
+                if not _is_declaration(e) and isinstance(b := e.get("executed_backend"), str)
             )
     return found
 
