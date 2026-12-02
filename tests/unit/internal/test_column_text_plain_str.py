@@ -3,10 +3,20 @@ per-cell path."""
 
 from __future__ import annotations
 
+from contextlib import nullcontext
+
 import pandas as pd
 import pytest
 
 from decoy_engine.internal.cell_text import UnreadableCellError, column_text
+
+
+def _has_infer_string() -> bool:
+    try:
+        pd.get_option("future.infer_string")
+    except pd.errors.OptionError:
+        return False
+    return True
 
 
 class _Loud(str):
@@ -52,10 +62,18 @@ def test_the_result_dtype_matches_the_per_cell_path(infer_string: bool) -> None:
     # inferred string dtype keeps them apart. Losing that dtype would merge these distinct
     # cells and hide two SSNs from the detector.
     cells = ["123-45-6789\x00suffix", "123-45-6789", "123-45-6789"]
-    with pd.option_context("future.infer_string", infer_string):
+    if infer_string and not _has_infer_string():
+        pytest.skip("this pandas has no string inference option")
+    context = pd.option_context("future.infer_string", True) if infer_string else nullcontext()
+    with context:
         series = pd.Series(cells, dtype=object)
         out = column_text(series)
-        expected = series.map(str)
+        expected = series.map(lambda c: c)
         assert out.dtype == expected.dtype
         if infer_string:
             assert pd.factorize(out)[0].tolist() == [0, 1, 1]
+
+
+def test_an_empty_column_matches_the_per_cell_path() -> None:
+    series = pd.Series([None], dtype=object)
+    assert column_text(series).dtype == series.iloc[:0].map(lambda c: c).dtype
