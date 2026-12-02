@@ -13,13 +13,22 @@ from __future__ import annotations
 import importlib
 import re
 from collections.abc import Callable, Iterable, Mapping
-from typing import TYPE_CHECKING, Any, Final, Literal, NoReturn, cast, get_args
+from typing import TYPE_CHECKING, Any, Final, NoReturn, cast
 
 import numpy as np
 import pandas as pd
 import pyarrow as pa
 
 from decoy_engine._pandas_meta import WIDENED_ATTR, present_fields_meta
+from decoy_engine.internal.arrow_widening import (
+    ARROW_INT64_MIN,
+    WIDENABLE,
+    WidenedTypeName,
+    is_widenable,
+    widen_array,
+    widen_columns,
+    widens_exactly,
+)
 
 if TYPE_CHECKING:
     from decoy_engine.fileaccess import ClassifiedFailure
@@ -53,17 +62,13 @@ def canonical_dtype_label(dtype: Any) -> str:
     return label
 
 
-# Arrow integer value pandas reads as NaT in a timestamp or duration column.
-_ARROW_INT64_MIN = -(2**63)
-
-
 def arrow_missing_mask(arr: pa.Array) -> pa.Array:
     """Rows pandas reads as missing: Arrow nulls, NaN, and the int64 minimum in a timestamp."""
     mask = pc.is_null(arr)
     if pa.types.is_floating(arr.type):
         mask = pc.or_(mask, pc.is_nan(arr))
     if pa.types.is_timestamp(arr.type) or pa.types.is_duration(arr.type):
-        mask = pc.or_kleene(mask, pc.equal(arr.cast(pa.int64()), _ARROW_INT64_MIN))
+        mask = pc.or_kleene(mask, pc.equal(arr.cast(pa.int64()), ARROW_INT64_MIN))
     return pc.fill_null(mask, True)
 
 
@@ -180,72 +185,6 @@ def _first_failing_column(
     return failing
 
 
-# The one registry of widenable Arrow types, by name. Eligibility, the stored record, the profile
-# field and its redaction all ask this and nothing else.
-WidenedTypeName = Literal["date32[day]", "date64[ms]", "time64[ns]"]
-_WIDENABLE: Final[Mapping[str, pa.DataType]] = {
-    str(t): t for t in (pa.date32(), pa.date64(), pa.time64("ns"))
-}
-if set(_WIDENABLE) != set(get_args(WidenedTypeName)):
-    raise AssertionError("_WIDENABLE and WidenedTypeName name different types")
-
-
-def _is_widenable(arrow_type: pa.DataType) -> bool:
-    """The types a read-only consumer can hold losslessly: dates, and nanosecond times of day."""
-    return str(arrow_type) in _WIDENABLE
-
-
-# A time of day widens to the duration since midnight, so a tick outside one day has no meaning.
-_DAY_NS: Final = 86_400 * 10**9
-
-
-def _int64_view(array: pa.Array | pa.ChunkedArray) -> pa.Array | pa.ChunkedArray:
-    if isinstance(array, pa.ChunkedArray):
-        return pa.chunked_array([c.view(pa.int64()) for c in array.chunks], type=pa.int64())
-    return array.view(pa.int64())
-
-
-def _widens_exactly(array: pa.Array | pa.ChunkedArray) -> bool:
-    """True when every value widens to itself.
-
-    A `date32` always does. A `date64` or time at the int64 minimum would read as NaT, and a time
-    of day outside one day has no duration, so those are refused rather than widened."""
-    if pa.types.is_date32(array.type):
-        return True
-    bounds = pc.min_max(_int64_view(array))
-    low, high = bounds["min"].as_py(), bounds["max"].as_py()
-    if low is None:
-        return True  # all null
-    if pa.types.is_date64(array.type):
-        return bool(low != _ARROW_INT64_MIN)
-    return bool(low >= 0 and high < _DAY_NS)
-
-
-def _widen_array(array: pa.Array | pa.ChunkedArray) -> pa.Array | pa.ChunkedArray:
-    """`date32` and `date64` as `timestamp[ms]`, `time64[ns]` as `duration[ns]` (time since midnight).
-
-    Both are exact, and pandas holds them as `datetime64[ms]` and `timedelta64[ns]`."""
-    if pa.types.is_date(array.type):
-        return array.cast(pa.timestamp("ms"))
-    return _int64_view(array).cast(pa.duration("ns"))
-
-
-def _widened(table: pa.Table, names: Iterable[str]) -> tuple[pa.Table, dict[str, str]]:
-    """`table` with each widenable named column replaced in place, and `{column: original type}`."""
-    record: dict[str, str] = {}
-    for name in names:
-        position = table.schema.get_field_index(name)
-        if position < 0 or not _is_widenable(table.schema.field(position).type):
-            continue
-        if not _widens_exactly(table.column(position)):
-            continue
-        field = table.schema.field(position)
-        record[name] = str(field.type)
-        wide = _widen_array(table.column(position))
-        table = table.set_column(position, field.with_type(wide.type), wide)
-    return table, record
-
-
 def _stamped(frame: pd.DataFrame, record: Mapping[str, str]) -> pd.DataFrame:
     """`frame` whose widened record is this conversion's own: one restored from stored pandas
     metadata names no real widening and could carry any text, so it is dropped."""
@@ -261,7 +200,7 @@ def widened_columns(frame: pd.DataFrame | pd.Series) -> Mapping[Any, WidenedType
     if not isinstance(record, Mapping):
         return {}
     return {
-        k: cast(WidenedTypeName, v) for k, v in record.items() if type(v) is str and v in _WIDENABLE
+        k: cast(WidenedTypeName, v) for k, v in record.items() if type(v) is str and v in WIDENABLE
     }
 
 
@@ -270,7 +209,15 @@ def widened_type(column: Any) -> pa.DataType | None:
     if not isinstance(column, pd.Series) or column.dtype.kind not in "mM":
         return None
     name = widened_columns(column).get(column.name)
-    return None if name is None else _WIDENABLE[name]
+    return None if name is None else WIDENABLE[name]
+
+
+def text_form(column: pd.Series) -> pd.Series:
+    """Each value of `column` as text. A widened time of day is formatted per value: pandas formats
+    a timedelta column as a whole, so midnight would read differently by neighbour."""
+    if widened_type(column) == pa.time64("ns"):
+        return column.map(str).astype(str)
+    return column.astype(str)
 
 
 def unwidened(column: Any) -> Any:
@@ -412,12 +359,12 @@ def _convert(
             if (
                 own is None
                 or position < 0
-                or not _is_widenable(current.schema.field(position).type)
+                or not is_widenable(current.schema.field(position).type)
             ):
                 continue
             if own.fresh is not None:
                 raise own.fresh from None
-        wide, added = _widened(current, [n for n, own in failing if own is None])
+        wide, added = widen_columns(current, [n for n, own in failing if own is None])
         failing = [(n, own) for n, own in failing if n not in added]
         if failing:
             break
@@ -452,13 +399,13 @@ def arrow_to_series(
             failure = _classify(exc)
             original = exc
         _raise_resource(failure, original)
-        if attempt or not widen or not _is_widenable(array.type):
+        if attempt or not widen or not is_widenable(array.type):
             break
         if failure is not None and failure.fresh is not None:
             raise failure.fresh from None  # a memory failure is never widened away
-        if not _widens_exactly(array):
+        if not widens_exactly(array):
             break
-        current = _widen_array(array)
+        current = widen_array(array)
     twin = failure.fresh if failure is not None else None
     if twin is not None:
         try:
@@ -498,7 +445,7 @@ def arrow_to_frame_pair(
     union = set(converted[0][1]) | set(converted[1][1])
     for table, (frame, physical) in zip((source, output), converted, strict=True):
         if union - set(physical):
-            wide, physical = _widened(table, union)
+            wide, physical = widen_columns(table, union)
             frame, _ = _convert(wide, **{**kwargs, "widen": False})
         record = _record_from_frame(
             frame, table, physical, kwargs["ignore_metadata"], on_unrepresentable

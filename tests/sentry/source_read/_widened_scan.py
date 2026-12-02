@@ -2,7 +2,8 @@
 
 A widened date past year 9999 breaks anything that goes back to Python dates, formats, or casts to
 nanoseconds. The scope is the consumers of a read-only frame (`SCOPE`); the conversion functions
-in `internal/pandas_compat.py` are exempt. Hits are keyed (file, function, operation). Pure AST.
+in `internal/pandas_compat.py` and `internal/arrow_widening.py` are exempt. Hits are keyed
+(file, function, operation). Pure AST.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from functools import cache
 
 from tests.sentry.source_read import _scan as scan
 
+WIDENING_MODULE = "internal/arrow_widening.py"
 SCOPE = (
     "profile/",
     "profiling/",
@@ -24,11 +26,12 @@ SCOPE = (
     "walks/",
     "generation/_fidelity_gate.py",
     scan.CHOKE_POINT,
+    WIDENING_MODULE,
 )
 CHOKE_FUNCTIONS = frozenset(
     {
-        "_widened",
-        "_widen_array",
+        "widen_columns",
+        "widen_array",
         "_first_failing_column",
         "_projected_meta",
         "arrow_to_frame",
@@ -100,7 +103,7 @@ def _file_hits(rel: str, text: str) -> tuple[scan.Key, ...]:
     tree = ast.parse(text, filename=rel)
     walker = _Walker(rel)
     walker.visit(tree)
-    exempt = rel == scan.CHOKE_POINT
+    exempt = rel in (scan.CHOKE_POINT, WIDENING_MODULE)
     return tuple(k for k in walker.out if not (exempt and k[1] in CHOKE_FUNCTIONS))
 
 

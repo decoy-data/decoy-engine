@@ -16,8 +16,8 @@ import pytest
 
 from decoy_engine._pandas_meta import WIDENED_ATTR
 from decoy_engine.fileaccess import is_memory_failure
+from decoy_engine.internal.arrow_widening import WIDENABLE
 from decoy_engine.internal.pandas_compat import (
-    _WIDENABLE,
     WidenedTypeName,
     arrow_to_frame,
     arrow_to_frame_pair,
@@ -348,7 +348,7 @@ def _widenable_sample(name: str) -> pa.Table:
 def test_registry_every_name_is_eligible_and_survives_the_record_filter(name: str) -> None:
     frame = arrow_to_frame(_widenable_sample(name), on_unrepresentable=_refuse, widen=True)
     assert widened_columns(frame) == {"c": name}
-    assert widened_type(frame["c"]) == _WIDENABLE[name]
+    assert widened_type(frame["c"]) == WIDENABLE[name]
     assert str(widened_type(frame["c"])) == name
 
 
