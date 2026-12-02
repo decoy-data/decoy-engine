@@ -379,11 +379,11 @@ def test_static_all_matches_with_an_optional_dependency_absent(tmp_path, monkeyp
 def test_compare_static_reports_a_package_swap() -> None:
     """AT-d2: same count, one package replaced; both identities are named."""
     static = set(census.static_packages())
-    observed = (static - {"decoy_engine.fileaccess"}) | {"decoy_engine.fx_ghost"}
+    observed = (static - {"decoy_engine.fileaccess"}) | {"fx_ghost"}
     assert len(observed) == len(static)
     findings = compare_static(static, observed)
     assert any("decoy_engine.fileaccess" in f and f.startswith("missing") for f in findings)
-    assert any("decoy_engine.fx_ghost" in f and f.startswith("unexpected") for f in findings)
+    assert any("fx_ghost" in f and f.startswith("unexpected") for f in findings)
 
 
 def test_compare_static_reports_a_name_swap() -> None:
