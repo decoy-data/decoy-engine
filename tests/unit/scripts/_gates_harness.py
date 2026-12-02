@@ -40,7 +40,10 @@ def run(
     # One worker unless a test asks for more: `auto` would depend on the host running the tests.
     # A gate that runs inside a capped parallel gate would inherit its thread caps, so strip them;
     # a case that tests the caller-wins rule passes a knob back in through `extra`.
-    parent = {k: v for k, v in os.environ.items() if k not in _lib_thread_knobs()}
+    # The outer gate's GATES_LOG_DIR would send the inner gate's logs out of the test's TMPDIR.
+    parent = {
+        k: v for k, v in os.environ.items() if k not in _lib_thread_knobs() and k != "GATES_LOG_DIR"
+    }
     # A nested fake gate must not queue on the host's real serial lock: default to a private file.
     lock = str(cwd.parent / "serial.lock")
     env = dict(parent, DECOY_VENV=sys.prefix, GATES_WORKERS="1", GATES_SERIAL_LOCK=lock) | extra
