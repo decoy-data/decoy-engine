@@ -35,8 +35,7 @@ def _slice(*backends: str) -> dict[str, Any]:
 def _entries(key: str, *backends: str) -> dict[str, Any]:
     return {
         key: [
-            {"table": "t", "column": f"c{i}", "executed_backend": b}
-            for i, b in enumerate(backends)
+            {"table": "t", "column": f"c{i}", "executed_backend": b} for i, b in enumerate(backends)
         ]
     }
 
@@ -87,9 +86,7 @@ DISPOSITION_CASES = [
         True,
         id="sequential-group-key-only",
     ),
-    pytest.param(
-        _entries("sequential_hash", "mixed"), "mixed", True, id="sequential-remap-mixed"
-    ),
+    pytest.param(_entries("sequential_hash", "mixed"), "mixed", True, id="sequential-remap-mixed"),
     pytest.param(
         _entries("sequential_hash", "inherited", "none"), None, False, id="sequential-neutral"
     ),

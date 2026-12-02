@@ -37,10 +37,10 @@ from decoy_engine.execution.native._route_decline_codes import RouteDeclineRecor
 
 __all__ = [
     "ARROW_PYTHON",
+    "COMPILED_BACKENDS",
     "PANDAS_ORACLE",
     "RUST_COMPANION",
     "RUST_POOL_SELECT",
-    "COMPILED_BACKENDS",
     "ColumnPlan",
     "aggregate_chunked_route_evidence",
     "check_decline_records_consistent",

@@ -34,9 +34,9 @@ from decoy_engine.execution.native._fpe_route import fpe_config_from_params
 from decoy_engine.execution.native._group_key_kernel import native_group_key
 from decoy_engine.execution.native._kernels_keyed import native_keyed_hash
 from decoy_engine.execution.native._kernels_scalar import (
+    count_compiled_span_calls,
     native_passthrough,
     native_redact,
-    count_compiled_span_calls,
     native_text_mask,
     native_text_redact,
     native_truncate,
