@@ -9,12 +9,15 @@ The tests skip without the native companion, and the companion CI leg runs them.
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 
+import pyarrow.parquet as pq
 import pytest
 
 import decoy_engine.execution._unified_slice_admission as admission
 import decoy_engine.execution.native._operator_step as operator_step
 import decoy_engine.execution.physical._live_inputs as live_inputs
+from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution.native.chunked._core import mask_chunked
 from decoy_engine.io import SourceDateTypeUnsupportedError
@@ -30,9 +33,9 @@ from tests.unit.execution.source_dates.test_door2_reach import TIME_OF_DAY, Spy,
 pytestmark = NEEDS_COMPANION
 
 
-def _pipeline(table):  # type: ignore[no-untyped-def]
+def _pipeline(table, *, path: str | None = None):  # type: ignore[no-untyped-def]
     return run_pipeline(
-        config(),
+        config(path=path),
         {TABLE: table},
         engine_version=ENGINE_VERSION,
         execution_mode="full_frame",
@@ -54,7 +57,7 @@ def test_the_native_chunked_route_refuses_before_the_date_kernel(
                 table=TABLE,
                 engine_version=ENGINE_VERSION,
                 key_provider=key_provider(),
-                sources={},
+                sources=NO_SOURCES,
             )
         )
     assert str(caught.value) == TIME_OF_DAY
@@ -74,11 +77,15 @@ def test_the_unified_slice_raises_before_admission_and_does_not_reroute(
 
 
 def test_a_date_error_raised_inside_the_lane_passes_the_outer_handler(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    # A file source descriptor is what lets the cheap admission admit the table, so the lane runs.
+    path = str(tmp_path / "t.parquet")
+    pq.write_table(clean(), path)
+
     def boom(**_kwargs: object) -> object:
         raise SourceDateUnrepresentableError(table=TABLE, column="c", count=1)
 
     monkeypatch.setattr(live_inputs, "build_live_physical_plan_inputs", boom)
     with pytest.raises(SourceDateUnrepresentableError):
-        _pipeline(clean())
+        _pipeline(clean(), path=path)
