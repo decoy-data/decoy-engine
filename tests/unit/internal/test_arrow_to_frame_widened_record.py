@@ -8,18 +8,22 @@ from __future__ import annotations
 
 import json
 import traceback
-from typing import Any, NoReturn
+from typing import Any, NoReturn, get_args
 
 import pandas as pd
 import pyarrow as pa
 import pytest
 
+from decoy_engine._pandas_meta import WIDENED_ATTR
 from decoy_engine.fileaccess import is_memory_failure
 from decoy_engine.internal.pandas_compat import (
+    _WIDENABLE,
+    WidenedTypeName,
     arrow_to_frame,
     arrow_to_frame_pair,
     arrow_to_series,
     widened_columns,
+    widened_type,
 )
 
 FAR = 2_932_897  # 10000-01-01
@@ -327,3 +331,39 @@ def test_r2_a_null_index_columns_footer_fails_as_pyarrow_does_when_it_is_read() 
         _null_index_footer().to_pandas()
     with pytest.raises(type(native.value)):
         arrow_to_frame(_null_index_footer(), on_unrepresentable=_refuse, widen=True)
+
+
+# ------------------------------------------------- one registry of widenable types
+
+
+def _widenable_sample(name: str) -> pa.Table:
+    if name == "date32[day]":
+        return pa.table({"c": _date32(0, FAR)})
+    if name == "date64[ms]":
+        return pa.table({"c": pa.array([0, FAR * 86_400_000], pa.date64())})
+    return pa.table({"c": pa.array([0, 1], pa.time64("ns"))})
+
+
+@pytest.mark.parametrize("name", get_args(WidenedTypeName))
+def test_registry_every_name_is_eligible_and_survives_the_record_filter(name: str) -> None:
+    frame = arrow_to_frame(_widenable_sample(name), on_unrepresentable=_refuse, widen=True)
+    assert widened_columns(frame) == {"c": name}
+    assert widened_type(frame["c"]) == _WIDENABLE[name]
+    assert str(widened_type(frame["c"])) == name
+
+
+def test_registry_a_non_member_is_not_eligible_and_not_in_a_record() -> None:
+    table = pa.table({"c": pa.array([0, 1], pa.time64("us"))})
+    frame = arrow_to_frame(table, on_unrepresentable=_refuse, widen=True)
+    assert widened_columns(frame) == {}
+    forged = pd.DataFrame({"c": pd.to_timedelta([0, 1], unit="ns")})
+    forged.attrs[WIDENED_ATTR] = {"c": "time64[us]"}
+    assert widened_columns(forged) == {}
+    assert widened_type(forged["c"]) is None
+
+
+@pytest.mark.parametrize("bad", [[], {}, 1, None, ("date32[day]",)])
+def test_a_record_value_that_is_not_text_gives_an_empty_record(bad: Any) -> None:
+    frame = pd.DataFrame({"d": [1, 2]})
+    frame.attrs[WIDENED_ATTR] = {"d": bad}
+    assert widened_columns(frame) == {}

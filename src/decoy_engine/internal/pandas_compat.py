@@ -13,7 +13,7 @@ from __future__ import annotations
 import importlib
 import re
 from collections.abc import Callable, Iterable, Mapping
-from typing import TYPE_CHECKING, Any, Final, NoReturn
+from typing import TYPE_CHECKING, Any, Final, Literal, NoReturn, get_args
 
 import numpy as np
 import pandas as pd
@@ -180,11 +180,19 @@ def _first_failing_column(
     return failing
 
 
+# The one registry of widenable Arrow types, by name. Eligibility, the stored record, the profile
+# field and its redaction all ask this and nothing else.
+WidenedTypeName = Literal["date32[day]", "date64[ms]", "time64[ns]"]
+_WIDENABLE: Final[Mapping[str, pa.DataType]] = {
+    str(t): t for t in (pa.date32(), pa.date64(), pa.time64("ns"))
+}
+if set(_WIDENABLE) != set(get_args(WidenedTypeName)):
+    raise AssertionError("_WIDENABLE and WidenedTypeName name different types")
+
+
 def _is_widenable(arrow_type: pa.DataType) -> bool:
     """The types a read-only consumer can hold losslessly: dates, and nanosecond times of day."""
-    if pa.types.is_date(arrow_type):
-        return True
-    return pa.types.is_time64(arrow_type) and arrow_type.unit == "ns"
+    return str(arrow_type) in _WIDENABLE
 
 
 # A time of day widens to the duration since midnight, so a tick outside one day has no meaning.
@@ -247,16 +255,20 @@ def _stamped(frame: pd.DataFrame, record: Mapping[str, str]) -> pd.DataFrame:
     return frame
 
 
-# The widenable types by name; a record naming anything else is not one a conversion wrote.
-_UNWIDENED: Final = {str(t): t for t in (pa.date32(), pa.date64(), pa.time64("ns"))}
-
-
-def widened_columns(frame: pd.DataFrame | pd.Series) -> Mapping[str, str]:
+def widened_columns(frame: pd.DataFrame | pd.Series) -> Mapping[Any, WidenedTypeName]:
     """Experimental: column name to the Arrow type it had before widening; empty when none was."""
     record = frame.attrs.get(WIDENED_ATTR)
     if not isinstance(record, Mapping):
         return {}
-    return {k: v for k, v in record.items() if v in _UNWIDENED}
+    return {k: v for k, v in record.items() if type(v) is str and v in _WIDENABLE}
+
+
+def widened_type(column: Any) -> pa.DataType | None:
+    """The Arrow type a widened series was read as, else None: the single lookup."""
+    if not isinstance(column, pd.Series) or column.dtype.kind not in "mM":
+        return None
+    name = widened_columns(column).get(column.name)
+    return None if name is None else _WIDENABLE[name]
 
 
 def unwidened(column: Any) -> Any:
@@ -264,10 +276,8 @@ def unwidened(column: Any) -> Any:
 
     Identity and distinct counts read this, so widening never changes what counts as the same
     value: a widened date compares as a date, not as the midnight that starts it."""
-    if not isinstance(column, pd.Series):
-        return column
-    original = _UNWIDENED.get(widened_columns(column).get(column.name, ""))
-    if original is None or column.dtype.kind not in "mM":
+    original = widened_type(column)
+    if original is None:
         return column
     wide = pa.array(column, from_pandas=True)
     if pa.types.is_time64(original):

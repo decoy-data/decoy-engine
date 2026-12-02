@@ -19,6 +19,7 @@ from typing import Any, Final
 
 from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.detection.types import DetectionSignal, DetectorMatch
+from decoy_engine.internal.pandas_compat import WidenedTypeName
 from decoy_engine.profiling._basis import Basis
 
 # What a null cell reads as in `TopValue.value`, so a literal cell can read the same.
@@ -171,7 +172,7 @@ class FieldStats:
 
     # The Arrow type the source column had before it was widened to read (`date32[day]` for a date
     # past year 9999), else None. Value-free: a type name. `to_dict` omits it when None.
-    source_arrow_type: str | None = None
+    source_arrow_type: WidenedTypeName | None = None
 
 
 @dataclass

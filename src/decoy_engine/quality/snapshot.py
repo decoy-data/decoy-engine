@@ -39,6 +39,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine.errors import DecoyError
@@ -48,6 +49,7 @@ from decoy_engine.internal.pandas_compat import (
     histogram_for_range,
     numeric_cells,
     utc_naive_datetimes,
+    widened_type,
 )
 
 # Single source of truth for the DP schema version is the pandas-free
@@ -293,8 +295,10 @@ def _stats_for(
         return "datetime", _datetime_stats(non_null)
 
     distinct = non_null.nunique()
-    # pandas formats a timedelta column as a whole, so midnight reads differently by neighbour.
-    text = non_null.map(str).astype(str) if non_null.dtype.kind == "m" else non_null.astype(str)
+    # A widened time of day is text per value: pandas formats a timedelta column as a whole, so
+    # midnight would read differently by neighbour. Any other column formats as on main.
+    widened_time = widened_type(non_null) == pa.time64("ns")
+    text = non_null.map(str).astype(str) if widened_time else non_null.astype(str)
     if distinct <= CATEGORICAL_DISTINCT_CAP:
         return "categorical", _categorical_stats(text, top_k=top_k)
     return "freetext", freetext_stats(text, bins=numeric_bins)

@@ -10,7 +10,7 @@ import json
 import random
 import traceback
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import pandas as pd
 import pyarrow as pa
@@ -18,14 +18,16 @@ import pyarrow.parquet as pq
 import pytest
 
 from decoy_engine._execution_error import source_column_unrepresentable
+from decoy_engine._pandas_meta import WIDENED_ATTR
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._pipeline import run_pipeline
 from decoy_engine.execution.capacity import estimate_job_capacity
-from decoy_engine.internal.pandas_compat import arrow_to_frame
+from decoy_engine.internal.pandas_compat import WidenedTypeName, arrow_to_frame, widened_columns
 from decoy_engine.profile._readers import build_profile_source
 from decoy_engine.profile._readers_resident import ResidentTableSource
 from decoy_engine.profile._source import _profile_one_source
 from decoy_engine.profile._walk import walk_dataframe
+from decoy_engine.profiling import profile_columns, redact_profile_dict
 
 FAR = 2_932_897  # 10000-01-01
 
@@ -182,3 +184,28 @@ def test_at10_no_widened_type_is_written(tmp_path: Path, source: str) -> None:
     assert outcome == "success"
     assert detail.schema.field("d").type == pa.date32()
     assert detail.column("d").combine_chunks().equals(_date32(FAR, 0, 1))
+
+
+# ------------------------------------------------- fix round: redaction, forged record, registry
+
+
+@pytest.mark.parametrize("name", get_args(WidenedTypeName))
+def test_redaction_keeps_each_registry_name(name: str) -> None:
+    doc = {"fields": [{"name": "d", "source_arrow_type": name}]}
+    assert redact_profile_dict(doc)["fields"][0]["source_arrow_type"] == name
+
+
+@pytest.mark.parametrize("cell", ["CANARY", "time64[us]", "date32", 7, ["date32[day]"]])
+def test_redaction_drops_a_source_arrow_type_that_is_not_a_registry_name(cell: Any) -> None:
+    out = redact_profile_dict({"fields": [{"name": "d", "source_arrow_type": cell}]})
+    assert "CANARY" not in json.dumps(out)
+    assert out["fields"][0].get("source_arrow_type") != cell
+
+
+@pytest.mark.parametrize("bad", [[], {}, "CANARY", "time64[us]"])
+def test_a_forged_widened_record_does_not_reach_the_profile(bad: Any) -> None:
+    frame = pd.DataFrame({"d": [1, 2]})
+    frame.attrs[WIDENED_ATTR] = {"d": bad}
+    assert widened_columns(frame) == {}
+    profile = profile_columns(frame, "t")
+    assert all(f.source_arrow_type is None for f in profile.fields)
