@@ -174,10 +174,10 @@ def test_a_null_windowed_anchor_is_an_intrinsic_null_not_a_witnessed_date(
         _classify(witness, tables, "t", "d")
 
 
-def test_legacy_plans_keep_their_legacy_schema_for_all_null_and_zero_row_columns(
+def test_legacy_plans_declare_the_type_of_all_null_and_zero_row_columns(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The legacy generator still infers Arrow null from values; only the core declares types."""
+    """The whole-table route declares the type of an admitted all-null or zero-row column."""
     from decoy_engine.generation import _plan_entry
     from tests.parity._fr0_support import plan_of
 
@@ -191,7 +191,7 @@ def test_legacy_plans_keep_their_legacy_schema_for_all_null_and_zero_row_columns
     result = _plan_entry.generate_tables_streamed(plan_of(config), sink=BoundedSink())
     assert result.reason.startswith("legacy:")
     assert result.tables is not None
-    assert pa.types.is_null(result.tables["t"].schema.field("allnull").type)
-    assert pa.types.is_null(result.tables["empty"].schema.field("s").type)
+    assert result.tables["t"].schema.field("allnull").type == pa.string()
+    assert result.tables["empty"].schema.field("s").type == pa.int64()
     core = classify_plan(prepared_config(_config("categorical", 20, null_probability=1.0)))
     assert core.schema("t").field("c").type == pa.string()

@@ -37,6 +37,7 @@ IDENTITY: dict[str, Identity] = {
     "locator-waivers": Identity("FQB", _E),
     "log-interpolation": Identity("FQB", _E),
     "eval-sites": Identity("F", _E),
+    "declared-type-empty-mapping": Identity("F", _E),
     "physical-seam-connected": Identity("F", _E),
     "wave-b-e0-test-files": Identity("F", ""),
     "handler-row-guard-exempt": Identity("F", _E + "execution/"),
