@@ -157,13 +157,16 @@ def _admits(value: ast.AST | None) -> bool:
 
 
 def _branch_outcome_ok(branch: ast.If, outcome: str) -> bool:
-    """What the refusal branch does: `raise`, return a reason (`value`), or return `None`."""
+    """What the refusal branch does: `raise`, return a reason (`value`), return `None`, or
+    return `False` (an eligibility predicate)."""
     exits = [n for b in branch.body for n in ast.walk(b) if isinstance(n, (ast.Return, ast.Raise))]
     returns = [n for n in exits if isinstance(n, ast.Return)]
     if outcome == "raise":
         return any(isinstance(n, ast.Raise) for n in exits)
     if not returns:
         return False
+    if outcome == "false":
+        return all(isinstance(r.value, ast.Constant) and r.value.value is False for r in returns)
     if outcome == "none":
         return all(_admits(r.value) for r in returns)
     return all(not _admits(r.value) for r in returns)
@@ -430,20 +433,58 @@ def _compares(c: ast.AST, name: str, op: type, value: object) -> bool:
     )
 
 
-def text_mask_restriction_pinned(source: str) -> bool:
-    """`NATIVE_FPE_DETECTORS` keeps a detector only when BOTH hold, as separate AND conditions:
-    its scheme is `None` and its charset is `digits` (until S3). An `or`, a `not`, or either
-    test missing admits PAN or NPI to the plain kernel."""
-    for node in ast.parse(source).body:
-        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
-            if node.target.id != "NATIVE_FPE_DETECTORS" or node.value is None:
-                continue
-            for gen in ast.walk(node.value):
-                if isinstance(gen, ast.GeneratorExp):
-                    conds = [c for g in gen.generators for i in g.ifs for c in _conjuncts(i)]
-                    return any(_compares(c, "checksum", ast.Is, None) for c in conds) and any(
-                        _compares(c, "charset", ast.Eq, "digits") for c in conds
-                    )
+def _guard_returns_false(fn: ast.FunctionDef, test: str) -> bool:
+    """A top-level `if <test>: return False` in `fn`, where `test` is one of its `or` parts."""
+    for stmt in fn.body:
+        if not isinstance(stmt, ast.If) or not stmt.body:
+            continue
+        if not all(
+            isinstance(r, ast.Return)
+            and isinstance(r.value, ast.Constant)
+            and r.value.value is False
+            for r in stmt.body
+        ):
+            continue
+        parts = stmt.test.values if isinstance(stmt.test, ast.BoolOp) else [stmt.test]
+        if isinstance(stmt.test, ast.BoolOp) and not isinstance(stmt.test.op, ast.Or):
+            continue
+        if any(ast.unparse(p) == test for p in parts):
+            return True
+    return False
+
+
+def text_mask_eligibility_pinned(source: str) -> bool:
+    """`NATIVE_FPE_DETECTORS` keeps a detector only when `_kernel_eligible` says so, and that
+    function refuses a charset that is not the `digits` preset and the `fax_number` detector
+    (its checksum test is the shared decision, pinned by the caller and governance tables)."""
+    tree = ast.parse(source)
+    fn = next(
+        (n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_kernel_eligible"),
+        None,
+    )
+    if fn is None:
+        return False
+    for node in tree.body:
+        if (
+            isinstance(node, ast.AnnAssign)
+            and isinstance(node.target, ast.Name)
+            and node.target.id == "NATIVE_FPE_DETECTORS"
+            and node.value is not None
+        ):
+            gens = [g for g in ast.walk(node.value) if isinstance(g, ast.GeneratorExp)]
+            filtered = any(
+                isinstance(i, ast.Call)
+                and isinstance(i.func, ast.Name)
+                and i.func.id == "_kernel_eligible"
+                for g in gens
+                for gen in g.generators
+                for i in gen.ifs
+            )
+            return (
+                filtered
+                and _guard_returns_false(fn, "charset_name != 'digits'")
+                and _guard_returns_false(fn, "detector_id == 'fax_number'")
+            )
     return False
 
 
