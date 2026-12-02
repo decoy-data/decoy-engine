@@ -52,6 +52,7 @@ from decoy_engine.execution.native._date_shift_ext import FORMAT_ERROR_REASON, n
 from decoy_engine.execution.native._dispatch import plan_native_route
 from decoy_engine.execution.native._index_ext import load_compiled_index_kernel
 from decoy_engine.execution.native._operator_params import DateShiftParams
+from decoy_engine.execution.native._operator_step import _partition_of
 from decoy_engine.execution.native._plan import native_route_eligibility
 from decoy_engine.execution.native._route_decline_codes import RouteDeclineRecord
 from decoy_engine.execution.physical import _shadow_batch_runner
@@ -150,12 +151,24 @@ def _oracle_handler(
         provider_config=tuple(sorted(cfg.items())),
     )
     ctx = SimpleNamespace(
-        mask_key=_MASK_KEY, row_errors=[], group_anchor_snapshots={}, current_table="t"
+        mask_key=_MASK_KEY,
+        row_errors=[],
+        group_anchor_snapshots={},
+        current_table="t",
+        native_date_shape=lambda column: None,
     )
     df, _ = DateShiftStrategyHandler().run(
         pd.DataFrame({"c": pd.Series(values, dtype=object)}), "c", seed, ctx
     )
     return list(df["c"]), [(e.row_index, e.trigger, e.reason) for e in ctx.row_errors]
+
+
+def _partition(array: pa.Array | pa.ChunkedArray, min_days: int, max_days: int, fmt: str) -> Any:
+    """The batch partition the way production builds it: the column's domain over the cells."""
+    domain = domain_for(
+        "date_shift", {"min_days": min_days, "max_days": max_days, "date_format": fmt}
+    )
+    return _partition_of(domain, array, table="t", column="c")
 
 
 def _native(
@@ -168,10 +181,7 @@ def _native(
     native_threads: int | None = None,
 ) -> tuple[list[Any], tuple[int, ...]]:
     out, errors = native_date_shift(
-        pa.array(values, type=pa.string()),
-        min_days=min_days,
-        max_days=max_days,
-        date_format=fmt,
+        partition=_partition(pa.array(values, type=pa.string()), min_days, max_days, fmt),
         mask_key=_MASK_KEY,
         namespace=namespace,
         index_kernel=load_compiled_index_kernel(),
@@ -266,10 +276,7 @@ def test_operator_accepts_chunked_array() -> None:
     kernel = load_compiled_index_kernel()
     chunked = pa.chunked_array([["2024-01-01", None], ["bad", "2023-06-30"]], type=pa.string())
     out, errors = native_date_shift(
-        chunked,
-        min_days=-365,
-        max_days=365,
-        date_format=_FMT,
+        partition=_partition(chunked, -365, 365, _FMT),
         mask_key=_MASK_KEY,
         namespace="ns",
         index_kernel=kernel,
@@ -331,10 +338,12 @@ def test_kat_native_output() -> None:
     kernel = load_compiled_index_kernel()
     for case in kat["cases"]:
         out, errors = native_date_shift(
-            pa.array(case["source"], type=pa.string()),
-            min_days=-365 if case["min_days"] is None else case["min_days"],
-            max_days=365 if case["max_days"] is None else case["max_days"],
-            date_format=case["date_format"],
+            partition=_partition(
+                pa.array(case["source"], type=pa.string()),
+                -365 if case["min_days"] is None else case["min_days"],
+                365 if case["max_days"] is None else case["max_days"],
+                case["date_format"],
+            ),
             mask_key=bytes.fromhex(kat["mask_key_hex"]),
             namespace=kat["namespace"],
             index_kernel=kernel,
