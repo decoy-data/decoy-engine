@@ -131,8 +131,22 @@ FPE_ROW_ERROR_MESSAGES = {
 }
 
 
+_UNENCRYPTABLE_CODES = frozenset(
+    {"fpe_unencryptable_value", "fpe_unencryptable_domain", "fpe_unencryptable_length"}
+)
+
+
 def fpe_fail_closed_message(column: str | None, code: str) -> str:
-    """The user-facing text of an fpe fail-closed `StrategyError` for `code` on `column`."""
+    """The user-facing text of an fpe fail-closed `StrategyError` for `code` on `column`.
+
+    The oracle raises one text for every `FpeUnencryptableError` code, so the lane does too.
+    The text never carries the value or its length.
+    """
+    if code in _UNENCRYPTABLE_CODES:
+        return (
+            f"column {column!r}: a value is outside the FPE domain of its charset. "
+            "The engine fails closed rather than emit unmaskable or non-round-trip output."
+        )
     return (
         f"column {column!r}: {FPE_ROW_ERROR_MESSAGES[code]} "
         "The engine fails closed rather than emit unmaskable or non-round-trip output."
@@ -277,10 +291,7 @@ class FpeStrategyHandler:
             raise StrategyError(
                 code=strategy_code_for_unencryptable(exc),
                 strategy="fpe",
-                message=(
-                    f"column {column!r}: a value is outside the FPE domain of its charset. "
-                    "The engine fails closed rather than emit unmaskable or non-round-trip output."
-                ),
+                message=fpe_fail_closed_message(column, strategy_code_for_unencryptable(exc)),
             ) from exc
         except FpeChecksumError as exc:
             raise StrategyError(
