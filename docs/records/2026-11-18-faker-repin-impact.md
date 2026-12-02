@@ -100,9 +100,10 @@ Plan: `docs/plans/2026-11-18-faker-migrate.md` (revision 3.12), slice S0b. Date:
 ### 9.1 How it was measured
 
 - Node: the Dell (`dell-5820-dev`, WSL2, CPython 3.10.20), through `VMRUN_LINUX=1 ~/bin/vm-run engine <worktree> '<command>'` on a snapshot of a clean worktree at `79b8c9b17`.
-- Venv: a copy of the lock-synced vm-run venv, with `uv pip install faker==40.54.0` over 40.23.0. `uv pip freeze` of the two venvs differs only in the `faker` line (and the editable-install path). `pyproject.toml`, `uv.lock` and the lock file kept the 40.23.0 pin and content.
+- Venv: a copy of the lock-synced vm-run venv, with `uv pip install faker==40.54.0` over 40.23.0. `uv pip freeze` of the two venvs differs only in the `faker` line (and the editable-install path). `uv.lock` and the committed lock file kept their 40.23.0 content. The `pyproject.toml` pin stayed at 40.23.0 in the lane and unit runs. For the one `--write` attempt of section 9.3, the node checkout (not the worktree) had the pin edited to 40.54.0 with `sed`; the writer exited 1 and wrote no file.
+- Commands: the wheel and sdist hashes come from `urllib` downloads and the PyPI JSON on the node (`node2.sh` step 0). The lock diff counts come from the driver run `time $P2 /tmp/s0b-driver.py` and a per-surface comparison of the old and new lock JSON (`node2.sh` steps 1 and 2).
 - Files: the wheel `faker-40.54.0-py3-none-any.whl` has sha256 `2dd88ee8cb63a9149e19ef48bdd73879bc3854d8ba2d6c1535e902a762e603f7` and the sdist `38fba73e32699a9f1071724d67e5a66a84bf057987cffb27c9d0c979fda3f135`. Both match the PyPI values and the plan. Upload time 2026-11-10T22:05Z.
-- Times: the node ran at load 22 on 26 threads, so durations are upper bounds.
+- Times: the Dell showed load 22 on 26 threads (`ssh dell-wsl uptime`, 22:24 CST) while the runs started. Durations are what was observed under that load.
 
 ### 9.2 Result by golden
 
@@ -112,12 +113,12 @@ Plan: `docs/plans/2026-11-18-faker-migrate.md` (revision 3.12), slice S0b. Date:
 | `composite` cells (21 `<composite>.<field>` cells, `en_US`) | same | 21 of 21 equal | unchanged |
 | `mask_pool` cells (80 cells, 5 harness locales) | same | 79 equal. `es_ES synthetic_account_number` differs | moved (1 cell) |
 | `adapter` cells | same | 17 cells differ, all outside `en_US`: `synthetic_account_number` in `da_DK`, `en_IE`, `es`, `es_CO`, `es_ES`, `fa_IR`, `nl_BE`, `no_NO`, `pt_BR`, `ru_RU`, `uk_UA`; `pt_BR person_phone`; the five `vi_VN` address providers (`address_city`, `address_full`, `address_state`, `address_street`, `address_zip`). 63 cells are added, for the 3 new locales | moved |
-| `tests/fixtures/gen_providers/composite-digests.json` | `$PY -m pytest tests/unit/generation/kinds/test_provider_group.py tests/unit/generation/kinds/test_provider.py -q -p no:cacheprovider` | 117 passed in 271.39s, exit 0 | unchanged |
+| `tests/fixtures/gen_providers/composite-digests.json` | `$PY -m pytest tests/unit/generation/kinds/test_provider.py tests/unit/generation/kinds/test_provider_group.py -q -p no:cacheprovider` | 117 passed in 271.39s, exit 0 | unchanged |
 | `tests/fixtures/gen_providers/scalar-digests.json` | same run | same run | unchanged |
 | `docs/proof-manifest.json` | `$PY -m pytest tests/sentry/test_proof_manifest.py tests/sentry/test_capability_matrix.py -q -p no:cacheprovider` (12 passed in 84.93s, exit 0), then `scripts/gen_proof_manifest.py` and `git diff --stat` | no diff | unchanged |
 | `docs/capability-matrix.md` | same sentry run, then `scripts/gen_capability_matrix.py` and `git diff --stat` | no diff | unchanged |
 | `testflight/golden_fingerprints.json` | `$PY scripts/test_flight.py` | 61 invariant checks passed, 0 failed, `FINGERPRINTS: 6/6 match golden`, exit 0, `git diff --stat -- testflight` empty | unchanged |
-| `test_faker_output_lock_providers.py` (`COMMITTED`, `COMPOSITE_COMMITTED`) | `git ls-tree origin/main` | absent, retired by S1b | n/a |
+| `test_faker_output_lock_providers.py` (`COMMITTED`, `COMPOSITE_COMMITTED`) | `git ls-tree -r origin/main -- tests/sentry/dependencies/test_faker_output_lock_providers.py` | no entry, retired by S1b | n/a |
 
 All commands ran on the Dell on the snapshot of `79b8c9b17`. The `$PY` of the unit and sentry runs was the 40.54.0 venv.
 
@@ -127,7 +128,7 @@ The writer `python scripts/faker-determinism/output_lock.py --write` cannot prod
 
 - `output_lock.py --worker --clock 2026-10-16T12:00:00Z --locales en_US` exits 1 under 40.54.0 and exits 0 under 40.23.0 (107451 bytes of JSON) in the same environment. The 40.54.0 traceback ends in `argument_grid.py:250`: `OutputLockError: parameter 'allowed_path_traversal_elements' has no entry in PARAMETER_KIND_BY_NAME`. 40.54.0 adds this keyword argument to `file_path` (`allowed_path_traversal_elements: Optional[Sequence[str]] = None`), and its default is `None`, so the grid classifier fails closed by design (plan 4.1).
 - The S2 build sheet (plan 12.1) lists no edit to `scripts/faker-determinism/argument_grid.py`. S2 needs one reviewed `PARAMETER_KIND_BY_NAME` entry before step 4 can run.
-- The lock lane `$PY -m pytest tests/sentry/dependencies -m faker_output_lock --tb=line -q -p no:cacheprovider` under 40.54.0, with the 40.23.0 pin in `pyproject.toml`, gave `4 failed, 136 deselected, 28 errors in 50.53s`, exit 1. Every one of the 13 failure traces in the captured output is `OutputLockError: an output-lock worker failed or timed out`, raised at `output_lock.py:452`. No test failed on a digest comparison, because no worker could start. That is the same cause as the first bullet.
+- The lock lane `$PY -m pytest tests/sentry/dependencies -m faker_output_lock --tb=line -q -p no:cacheprovider` under 40.54.0, with the 40.23.0 pin in `pyproject.toml`, gave `4 failed, 136 deselected, 28 errors in 50.53s`, exit 1. The captured output kept the last 60 lines: 13 failure traces, every one `OutputLockError: an output-lock worker failed or timed out`, raised at `output_lock.py:452`. Those 13 show no digest comparison failure. The other failures were not captured in full. The failing worker of the first bullet is the one known cause. In plan 5.6 terms these tests belong to the output-lock row, which S2 regenerates.
 
 To measure the rest, a scratch driver (not committed) imported `output_lock`, set `PARAMETER_KIND_BY_NAME["allowed_path_traversal_elements"] = "seq"` in the writer process and in the nine workers (through the worker `--stub` hook), and ran the tool's own `derive_grid`, `capture`, `diff_locales`, `diff_grid` and `render_diff` with the lock file untouched. Run time: `capture` 128s, whole driver 2m18s, exit 0. The kind `seq` is a stand-in chosen for the measurement, so the `argumented` rows for `file_path` are provisional. The route, composite, mask_pool and adapter results do not depend on it.
 
@@ -137,7 +138,7 @@ Counts from that diff, against the committed lock (107 locales, `faker_version` 
 |---|---|---|
 | changed | 2054, of which 411 are argument-grid rows | `uuid1`, `uuid7` (all 107 locales); `currency_code`, `currency_name`, `currency_symbol`; `bank`, `bban`, `iban`, `swift`, `swift8`, `swift11`, `vat_id`, `cnpj`, `cpf`, `company_id`, `ssn`; `file_path`; `date_time_between` with equal bounds (107 locales); the adapter and `mask_pool` cells listed in section 9.2 |
 | removed | 0 | |
-| added | 256, of which 6 are grid rows | locales `mk_MK`, `si_LK`, `sr_BA` (110 locales in all); `file_path` and its new keyword in all 107 locales; `use_alphanumeric` on `cnpj` and `company_id`; `license_plate_by_state` `state_abbr`; new `vi_VN`, `es_MX` and `pt_BR` provider names |
+| added | 256, of which 6 are grid rows | locales `mk_MK`, `si_LK`, `sr_BA` (110 locales in all); the `allowed_path_traversal_elements` keyword of `file_path` (a keyword entry and an argument case for each of the 107 existing locales; 108 added `file_path` lines in all); `use_alphanumeric` on `cnpj` and `company_id`; `license_plate_by_state` `state_abbr`; new `vi_VN`, `es_MX` and `pt_BR` provider names |
 | newly reproducible, newly unstable, newly calendar-dependent | 0 | |
 | no longer calendar-dependent | 428 | `uuid1` and `uuid7`, reflected and argumented, in all 107 locales |
 
