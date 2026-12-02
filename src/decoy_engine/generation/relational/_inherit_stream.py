@@ -51,6 +51,8 @@ __all__ = [
 # its first growth and its entry in the pair's name-to-list dict.
 _SLOT_BYTES = 9
 _LIST_FIXED_BYTES = 256
+# The `ParentRows` object, its dicts and the `row_of` dict before its first entry.
+_PAIR_FIXED_BYTES = 1024
 # One `row_of` entry: the dict's index and entry arrays at their worst fill (just after a grow),
 # plus the int that names the row. `test_inherit_stream` measures it (I5).
 _ROW_OF_ENTRY_BYTES = 112
@@ -87,7 +89,7 @@ def inherit_index_bytes(parent_rows: int, key: Cell, values: Sequence[Cell]) -> 
     per_row = (
         inherit_cell_bytes(*key) + sum(inherit_cell_bytes(*v) for v in values) + _ROW_OF_ENTRY_BYTES
     )
-    return parent_rows * per_row + (1 + len(values)) * _LIST_FIXED_BYTES
+    return parent_rows * per_row + (1 + len(values)) * _LIST_FIXED_BYTES + _PAIR_FIXED_BYTES
 
 
 def inherit_index_pairs(

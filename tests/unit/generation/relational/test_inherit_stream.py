@@ -413,6 +413,7 @@ def _expected_index_bytes(bounds: dict[tuple[str, str], int | None]) -> dict[str
     """
     from decoy_engine.generation.relational._inherit_stream import (
         _LIST_FIXED_BYTES,
+        _PAIR_FIXED_BYTES,
         _ROW_OF_ENTRY_BYTES,
     )
 
@@ -423,9 +424,9 @@ def _expected_index_bytes(bounds: dict[tuple[str, str], int | None]) -> dict[str
 
     int_cell, date_cell = slot + 36, slot + 32
     by_id = I4_PARENT * (int_cell + text("state") + date_cell + _ROW_OF_ENTRY_BYTES)
-    by_id += 3 * _LIST_FIXED_BYTES  # the key list and two value lists
+    by_id += 3 * _LIST_FIXED_BYTES + _PAIR_FIXED_BYTES  # the key list and two value lists
     by_code = I4_PARENT * (text("code") + text("state") + _ROW_OF_ENTRY_BYTES)
-    by_code += 2 * _LIST_FIXED_BYTES
+    by_code += 2 * _LIST_FIXED_BYTES + _PAIR_FIXED_BYTES
     return {"members.id": by_id, "members.code": by_code}
 
 
@@ -672,14 +673,14 @@ def test_i6_a_declined_parent_runs_whole_and_equals_the_oracle() -> None:
 
 
 @pytest.mark.serial
-def test_i5_a_wide_parent_pays_for_every_value_list() -> None:
-    """One parent row and 256 inherited columns: list headers and spare slots dominate."""
+@pytest.mark.parametrize("width", [1, 256])
+def test_i5_a_narrow_or_wide_parent_pays_for_its_lists(width: int) -> None:
+    """One parent row: the object, its dicts and one list per column dominate, at either width."""
     from decoy_engine.generation.relational._inherit_stream import (
         ParentRows,
         inherit_index_bytes,
     )
 
-    width = 256
     names = [f"v{i}" for i in range(width)]
     gc.collect()
     tracemalloc.start()
