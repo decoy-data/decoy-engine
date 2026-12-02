@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "decoy-engine-native"
-version = "0.1.0"
+version = "0.2.0"
 description = "Compiled Rust companion for decoy-engine's native masking hot path (optional accelerator; the core engine installs and runs without it)."
 readme = "README.md"
 requires-python = ">=3.10,<3.13"
