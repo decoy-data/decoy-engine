@@ -87,6 +87,11 @@ def _text(values: pd.Series) -> pd.Series:
         taken = categories.to_numpy(dtype=object)[values.cat.codes.to_numpy()]
         return pd.Series(taken, index=values.index, dtype=object)
     if values.dtype == object:
+        if all(type(c) is str for c in values.array):
+            # `cell_text` returns a plain `str` unchanged, so a text column skips one Python
+            # call per cell (a third of the full-frame profile time). A `str` subclass may
+            # override `__str__`, so it keeps the per-cell path.
+            return values.copy()
         return values.map(cell_text)
     # A bytes dtype arrives as objects (`_bytes_as_objects`), so this one holds no bytes: numbers,
     # dates and strings keep the vectorised text pandas gives them.
