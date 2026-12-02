@@ -480,10 +480,27 @@ def _cell_when_expression_error(tmp_path: Path) -> tuple[dict[str, Any], Path]:
     return build_config(tmp_path, "t", path, columns), path
 
 
+def _cell_earlier_node_fails_before_a_bad_predicate(tmp_path: Path) -> tuple[dict[str, Any], Path]:
+    """Every `when:` mask is computed before the first node runs. The oracle raises the first
+    failing column in config order (the FPE sub-floor one), so a later bad predicate must not
+    win in the lane. Fail-before: without the decline around `compute_when_masks` the lane
+    raises `when_expression_error`."""
+    source = pa.table(
+        {
+            "s": pa.array(["home zip 12345 today", "123-45-6789"], pa.string()),
+            "c": pa.array(["a", "b"], pa.string()),
+        }
+    )
+    path = write_read_only_fixture(tmp_path, source, "cell")
+    columns = [tm_col("s"), {"name": "c", "strategy": "redact", "when": "s < 1"}]
+    return build_config(tmp_path, "t", path, columns), path
+
+
 _PARITY_CELLS = [
     pytest.param(_cell_fpe_sub_floor, id="fpe_sub_floor_no_policy"),
     pytest.param(_cell_fpe_checksum_failure, id="fpe_checksum_failure", marks=_NEEDS_COMPANION),
     pytest.param(_cell_when_expression_error, id="when_expression_error"),
+    pytest.param(_cell_earlier_node_fails_before_a_bad_predicate, id="earlier_node_wins"),
 ]
 
 

@@ -42,6 +42,7 @@ import pyarrow as pa
 from decoy_engine import reasons
 from decoy_engine.errors import DecoyError
 from decoy_engine.execution import _unified_slice_admission as _admission
+from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._row_errors import RowErrorRecord
 from decoy_engine.execution._unified_slice_when import compute_when_masks
 from decoy_engine.execution.native._route_decline_codes import (
@@ -287,7 +288,16 @@ def _execute_admitted(
         )
         snapshot = capture_shadow_snapshot({candidate.table: candidate.source})
 
-        when = compute_when_masks(candidate.source_frame, physical_table.nodes)
+        try:
+            when = compute_when_masks(candidate.source_frame, physical_table.nodes)
+        except StrategyError:
+            # The masks are all computed before the first node runs, so a failing predicate
+            # can pre-empt an earlier node's failure. Decline so the oracle raises its own
+            # first error, in its own order. The decline is returned after the handler
+            # closes, so no cause or context carries the predicate.
+            when = None
+        if when is None:
+            return table_decline(RouteDeclineCode.SLICE_RUNTIME_REROUTE, candidate.table)
         collector = TimingCollector()
         try:
             with use_collector(collector):
