@@ -201,7 +201,8 @@ def witness_of(p: Probe) -> tuple[str, str]:
     if p.kind == "inherit":
         return (
             EXCLUDED,
-            "legacy-only copy of a parent row; value equality is the GEN-INHERIT E1 tests",
+            "no selection event to mark; value equality is the GEN-INHERIT E1 and GEN-STREAM-ALL "
+            "S3b tests",
         )
     if p.kind == "windowed_date" and not p.anchor_ok:
         return EXCLUDED, "legacy windowed_date is unobserved; proven by route and reason"
@@ -447,8 +448,8 @@ ROWS: Final[tuple[AuditRow, ...]] = (
     _row(
         "inherit",
         Probe("inherit"),
-        lambda p: _legacy_kind(p, "inherit"),
-        "family declined (reads a parent row by foreign key); no draw",
+        lambda p: p.kind == "inherit" and _clean(p),
+        "copies a parent row's value from the index the parent's batches left; no draw",
     ),
     _row(
         "provider",

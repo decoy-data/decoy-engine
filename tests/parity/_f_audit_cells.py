@@ -234,6 +234,22 @@ def cfg_statistical_core() -> dict[str, Any]:
     return fx.config([_t("stat", 60, [col])])
 
 
+CATEGORICAL_SNAPSHOT = (
+    Path(__file__).parent.parent / "fixtures" / "phase_f_f0" / "stat_categorical_snapshot.json"
+)
+
+
+def cfg_statistical_categorical() -> dict[str, Any]:
+    col = {
+        "name": "tier",
+        "type": "statistical",
+        "snapshot_file": str(CATEGORICAL_SNAPSHOT),
+        "source_column": "tier",
+        "allow_real_categories": True,
+    }
+    return fx.config([_t("stat", 60, [col, {**col, "name": "tier_m", "null_probability": 0.3}])])
+
+
 def cfg_windowed_declined() -> dict[str, Any]:
     cols: list[dict[str, Any]] = [
         {"name": "anchor", "type": "formula", "formula": "'2024-01-01'"},
@@ -473,8 +489,9 @@ def _sub_windowed(unmarked: Callable[..., list[Any]]) -> Callable[[Any], Any]:
 
 def _sub_statistical(inner: Any) -> Any:
     def next_batch(self: Any, offset: int, size: int) -> list[Any]:
-        inner(self, offset, size)
-        return [1.5] * size
+        real = inner(self, offset, size)
+        # A constant of the cell's own type, so the column still builds and only the witness sees it.
+        return [None if v is None else ("zz" if isinstance(v, str) else 1.5) for v in real]
 
     return next_batch
 
@@ -704,6 +721,7 @@ def _cells(unmarked_windowed: Callable[..., list[Any]]) -> tuple[Cell, ...]:
             mutants=m("lookup"),
         ),
         Cell("provider", cfg_provider, {("t", "x"): "provider", ("t", "x_m"): "provider"}),
+        Cell("inherit", cfg_inherit, {("kids", "copied"): "inherit"}),
         Cell("constant", cfg_constant, {("t", "k"): "constant", ("t", "k_m"): "constant"}),
         Cell(
             "distribution",
@@ -736,6 +754,12 @@ def _cells(unmarked_windowed: Callable[..., list[Any]]) -> tuple[Cell, ...]:
             "statistical",
             cfg_statistical_core,
             {("stat", "amount"): "statistical"},
+            mutants=m("statistical"),
+        ),
+        Cell(
+            "statistical",
+            cfg_statistical_categorical,
+            {("stat", "tier"): "statistical", ("stat", "tier_m"): "statistical"},
             mutants=m("statistical"),
         ),
         Cell(
@@ -807,7 +831,6 @@ def legacy_cells(unmarked_windowed: Callable[..., list[Any]]) -> tuple[Cell, ...
         Cell("grouped-series", fx.cfg_grouped_windowed, {}, admission_key=("gw", "cum")),
         Cell("group-key", fx.cfg_grouped_windowed, {}, admission_key=("gw", "gkey")),
         Cell("lookup-all-null", cfg_lookup_all_null, {}, admission_key=("t", "x")),
-        Cell("inherit", cfg_inherit, {}, admission_key=("kids", "copied")),
         Cell("provider-batch", cfg_provider_batch, {}, admission_key=("t", "x")),
         Cell(
             "determinism-fresh",

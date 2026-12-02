@@ -220,6 +220,7 @@ def capture_physical_plan_inputs(
         table_kinds=table_kinds,
         has_mask_table=has_mask_table,
         config=config,
+        forced=execution_mode == "out_of_core",
     )
     full_frame_fits_estimate, probe_recovers_full_frame, lazy_transform_bearing = admission_signals(
         config,

@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any
 import pyarrow as pa
 
 from decoy_engine import reasons
-from decoy_engine._arrow_types import arrow_column_bytes
+from decoy_engine._arrow_types import arrow_column_bytes, is_variable_width
 from decoy_engine.config import categorical_categories, reference_root
 from decoy_engine.generation._faker_pool import POOL_ELIGIBLE_LOCALE_PAIRS
 from decoy_engine.generation.kinds import (
@@ -34,6 +34,7 @@ from decoy_engine.generation.kinds import (
     parametric_payload_bound,
 )
 from decoy_engine.generation.pool import STR_OBJECT_OVERHEAD_BYTES
+from decoy_engine.generation.relational import inherit_index_total
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -452,14 +453,6 @@ class GeneratedTerms:
     unpriced: tuple[str, ...]
 
 
-def _is_variable_width(arrow_type: pa.DataType) -> bool:
-    try:
-        arrow_type.bit_width  # noqa: B018 (variable-width types raise)
-    except ValueError:
-        return True
-    return False
-
-
 def _generated_form(col: ColumnAdmission, width: float | None) -> tuple[pa.DataType, float] | None:
     """The Arrow type and value width a column is priced with, or `None` for no width source.
 
@@ -469,13 +462,13 @@ def _generated_form(col: ColumnAdmission, width: float | None) -> tuple[pa.DataT
         if col.kind in ("sequence", "group_key"):
             return pa.int64(), 0.0
         return None if width is None else (pa.string(), width)
-    if _is_variable_width(col.arrow_type):
+    if is_variable_width(col.arrow_type):
         return None if width is None else (col.arrow_type, width)
     return col.arrow_type, 0.0
 
 
 def _legacy_cell_bytes(arrow_type: pa.DataType, width: float) -> float:
-    if _is_variable_width(arrow_type):
+    if is_variable_width(arrow_type):
         return STR_OBJECT_OVERHEAD_BYTES + width
     return _LEGACY_FLOAT_CELL if pa.types.is_floating(arrow_type) else _LEGACY_INT_CELL
 
@@ -558,7 +551,9 @@ def generated_lifecycle_terms(
         from decoy_engine.generation._fidelity_gate import fidelity_peak_bytes
 
         peak = max(peak, sum(arrow_of.values()) + unique) if unresolved else peak
-        peak += fidelity_peak_bytes(tables)
+        peak += fidelity_peak_bytes(tables, admission.scored_cell_bytes())
+    if admission.eligible:
+        peak += inherit_index_total(tables, forms)
     columns = tuple(GeneratedColumn(t, c, *f) for (t, c), f in forms.items())
     return GeneratedTerms(resident, unique, peak, legacy, columns, tuple(unpriced))
 

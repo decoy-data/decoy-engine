@@ -250,17 +250,25 @@ def _datetime_gof_inputs(
 
 
 def _year_histogram(stats: dict[str, Any]) -> dict[str, Any]:
-    """The decoded per-year weights -> a contiguous unit-width
-    histogram, one bin per calendar year across the observed span, with
-    zero-count bins for years with no mass. Each bin `[y, y + 1)` is a
-    normal (non-degenerate) interval, so the ECDF ramps continuously within
-    a year and jumps only across years."""
+    """The decoded per-year weights -> a contiguous histogram: one unit-width
+    bin `[y, y + 1)` per observed year, and one zero-count bin over each run
+    of years with no mass. Each year bin is a normal (non-degenerate)
+    interval, so the ECDF ramps continuously within a year and jumps only
+    across years. A zero bin adds nothing to the ECDF however wide it is, so
+    the result equals one bin per calendar year while its size follows the
+    observed years, not the span (two dates millions of years apart)."""
     counts_by_year: dict[int, float] = stats.get("year_weights") or {}
     if not counts_by_year:
         return {}
-    y_min, y_max = min(counts_by_year), max(counts_by_year)
-    bin_edges = list(range(y_min, y_max + 2))
-    bin_counts = [counts_by_year.get(y, 0) for y in range(y_min, y_max + 1)]
+    years = sorted(counts_by_year)
+    bin_edges: list[int] = [years[0]]
+    bin_counts: list[float] = []
+    for year in years:
+        if year > bin_edges[-1]:
+            bin_edges.append(year)
+            bin_counts.append(0)
+        bin_edges.append(year + 1)
+        bin_counts.append(counts_by_year[year])
     return {"bin_edges": bin_edges, "bin_counts": bin_counts}
 
 

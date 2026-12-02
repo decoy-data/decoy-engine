@@ -77,6 +77,7 @@ def test_fields_are_separate_and_the_compute_enum_is_closed() -> None:
         ("faker-build-refused", mx.CORE, mx.LIVE_PROVIDER),
         ("faker-custom-provider", mx.LEGACY, mx.LIVE_PROVIDER),
         ("windowed-date", mx.CORE, mx.WINDOWED_SHIFT),
+        ("inherit", mx.CORE, mx.NO_SELECTION),
         ("formula-inline", mx.LEGACY, mx.FORMULA),
         ("formula-referenced", mx.LEGACY, mx.FORMULA),
         ("derived", mx.LEGACY, mx.NO_SELECTION),

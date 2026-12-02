@@ -33,7 +33,7 @@ import pyarrow as pa
 
 from decoy_engine._field_names import DuplicateFieldNamesError, duplicate_names_message
 from decoy_engine.contracts.column_shape import ColumnShape, classify_column, is_nested_type
-from decoy_engine.internal.pandas_compat import canonical_dtype_label
+from decoy_engine.internal.pandas_compat import canonical_dtype_label, widened_columns
 from decoy_engine.profile._pii import detect_pii_classes
 from decoy_engine.profile._types import (
     ColumnProfile,
@@ -136,6 +136,7 @@ def walk_dataframe(
         sample_df = df
 
     arrow_types = {f.name: f.type for f in arrow_schema} if arrow_schema is not None else {}
+    widened = widened_columns(df)
     columns: list[ColumnProfile] = []
     for col_name in df.columns:
         col_name_str = str(col_name)
@@ -149,6 +150,7 @@ def walk_dataframe(
             fk_specs=fk_specs,
             pii_class=pii_tags.get(col_name_str),
             arrow_type=arrow_types.get(col_name_str),
+            widened=col_name in widened,
             source_format=source_format,
         )
         columns.append(column)
@@ -168,6 +170,7 @@ def _walk_column(
     pii_class: PIIClass | None,
     arrow_type: pa.DataType | None = None,
     source_format: str | None = None,
+    widened: bool = False,
 ) -> ColumnProfile:
     """Build a ColumnProfile for one column.
 
@@ -217,9 +220,12 @@ def _walk_column(
 
     return ColumnProfile(
         name=name,
+        # A widened date or time labels like its in-range twin, which converts to objects.
         # Audit M5: stable label across pandas majors (pandas-3 'str'
         # normalizes to the historical 'object'); see internal.pandas_compat.
-        dtype=canonical_dtype_label(series.dtype),
+        dtype="object"
+        if widened and series.dtype.kind in "mM"
+        else canonical_dtype_label(series.dtype),
         row_count=row_count,
         null_count=null_count,
         distinct_count=distinct_count,

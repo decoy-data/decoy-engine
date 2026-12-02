@@ -39,7 +39,7 @@ from decoy_engine.fileaccess._fdtree import (
     prove_stage,
 )
 from decoy_engine.fileaccess._protected_dir import scratch_root
-from decoy_engine.fileaccess._scratch import _open_base
+from decoy_engine.fileaccess._scratch import _apply_arena_reclaim, _open_base, _rmdir_empty_held
 from decoy_engine.fileaccess._scratch_reports import ReclaimOutcome, ReclaimReport
 
 PENDING_PREFIX = STAGE_PENDING_PREFIX
@@ -50,10 +50,19 @@ DEFAULT_GRACE_S = 3600
 
 _PROVED, _FALLBACK = "proved", "fallback"
 # `_judge_arena` verdict to outcome. `dead` and `empty` are both removable, so both preview as
-# eligible; the apply arm (E3b-2) tells them apart.
+# eligible; the apply arm tells them apart.
 _ARENA_OUTCOME = {
     "dead": ReclaimOutcome.ELIGIBLE,
     "empty": ReclaimOutcome.ELIGIBLE,
+    "live": ReclaimOutcome.LIVE,
+    "lock_unavailable": ReclaimOutcome.LOCK_UNAVAILABLE,
+    "unproven": ReclaimOutcome.UNPROVEN,
+    "kept": ReclaimOutcome.KEPT,
+}
+# `_rmdir_empty_held` verdict to outcome. `dead` is not here: the sweep hands it to the arm.
+_APPLIED_OUTCOME = {
+    "removed": ReclaimOutcome.REMOVED,
+    "failed": ReclaimOutcome.FAILED,
     "live": ReclaimOutcome.LIVE,
     "lock_unavailable": ReclaimOutcome.LOCK_UNAVAILABLE,
     "unproven": ReclaimOutcome.UNPROVEN,
@@ -96,14 +105,14 @@ def reclaim_stages(
 
 def sweep_scratch(*, apply: bool) -> ReclaimReport:
     """Judge every dead scratch arena directly in `scratch_root()`; with `apply=False` change
-    nothing and count what `apply=True` would remove now as `eligible`.
+    nothing and count what `apply=True` would remove now as `eligible`. With `apply=True` each
+    one proved dead goes through the one apply arm of `_scratch` (`removed`, or `failed` when it
+    stops), and an empty arena-named directory is removed by plain `rmdir`.
 
     The root is opened the way an arena's base is (a linked temp directory is followed). If it
     cannot be opened or listed the report is `scope_unavailable=1`; `ScratchRootUnusable` from
     `scratch_root()` propagates. Only exact arena names (final or reclaim) are judged. Ambient
     policy only. On win32 the report is empty."""
-    if apply:
-        raise NotImplementedError("sweep_scratch(apply=True) is not built yet")
     if _fdtree.fcntl is None:  # no flock here (win32): nothing can be proved dead
         return ReclaimReport()
     require_ambient("sweeping scratch arenas")
@@ -116,7 +125,7 @@ def sweep_scratch(*, apply: bool) -> ReclaimReport:
         if names is None:
             return ReclaimReport(scope_unavailable=1)
         counts = Counter(
-            _judge(scope, name, partial(_arena_outcome, scope, name))
+            _judge(scope, name, partial(_arena_outcome, scope, name, apply))
             for name in names
             if _ARENA_NAME.fullmatch(name)
         )
@@ -146,8 +155,19 @@ def _open_arena_scope(path: str) -> int:
     return -1 if failed else fd
 
 
-def _arena_outcome(scope: int, name: str, fd: int) -> ReclaimOutcome:
-    return _ARENA_OUTCOME[_judge_arena(scope, name, fd)]
+def _arena_outcome(scope: int, name: str, apply: bool, fd: int) -> ReclaimOutcome:
+    if not apply:
+        return _ARENA_OUTCOME[_judge_arena(scope, name, fd)]
+    verdict = _rmdir_empty_held(scope, name, fd)
+    if verdict != "dead":
+        return _APPLIED_OUTCOME[verdict]
+    # The judge's exclusive lock is still held on `fd`; `_judge` closes it after this returns.
+    failed = False
+    try:
+        _apply_arena_reclaim(fd, scope, name)
+    except OSError:
+        failed = True
+    return ReclaimOutcome.FAILED if failed else ReclaimOutcome.REMOVED
 
 
 def _open_scope(path: str) -> int:

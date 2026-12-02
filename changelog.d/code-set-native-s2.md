@@ -1,0 +1,3 @@
+### Changed (out-of-core code_set source gate, CODE-SET-NATIVE S2, 2026-12-02)
+
+The out-of-core route masks a `code_set` column only when it is text (`string` or `large_string`) or an integer column proven to hold no null. Before, an integer column with a null was masked out-of-core to a different code than full frame gave for the same value, because pandas reads that column as float64. An `auto` job with such a column now runs on the sequential or full-frame route. A forced out-of-core job is refused with `runtime/out_of_core_code_set_source_not_text` before any output is written. A forced run also scans a Parquet column whose footer has no null count. Other column types are declined the same way.

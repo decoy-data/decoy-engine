@@ -150,9 +150,13 @@ def refusing_source_loader(
 
 
 def null_bearing_int_candidates(
-    work: Iterable[WorkNode], relationship_graph: RelationshipGraph
+    work: Iterable[WorkNode],
+    relationship_graph: RelationshipGraph,
+    strategies: frozenset[str] = _INT_NULL_REJECTED_STRATEGIES,
 ) -> Iterator[WorkNode]:
-    """Scalar nodes whose strategy is in the int+null reject set and that are masked.
+    """Scalar nodes whose strategy is in `strategies` (default: the int+null reject set) and
+    that are masked. The out-of-core code_set source guard passes `{"code_set"}` so the FK
+    exemption stays in this one place.
 
     FK-child columns are EXEMPT: they are resolved through the relationship edge
     (not masked by the strategy), and an FK job runs via the pandas oracle on both
@@ -160,7 +164,7 @@ def null_bearing_int_candidates(
     route's guard so the predicate cannot drift between resident and lazy sources.
     """
     for node in work:
-        if node.kind != "scalar" or node.strategy not in _INT_NULL_REJECTED_STRATEGIES:
+        if node.kind != "scalar" or node.strategy not in strategies:
             continue
         if relationship_graph.parents_of(node.table, node.columns):
             continue  # FK child: resolved via the edge, not masked; no divergence

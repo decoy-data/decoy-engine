@@ -25,6 +25,10 @@ _FAST = (
     pa.types.is_timestamp,
     pa.types.is_duration,
     pa.types.is_date32,
+    # Python scalars of these overflow past year 9999 or drop nanoseconds; the kernels do neither.
+    pa.types.is_date64,
+    pa.types.is_time32,
+    pa.types.is_time64,
 )
 
 

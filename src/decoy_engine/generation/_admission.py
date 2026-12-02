@@ -40,6 +40,7 @@ from decoy_engine.generation.kinds import (
     output_arrow_type,
     parametric_arrow_type,
 )
+from decoy_engine.generation.relational import inherit_edges
 from decoy_engine.generation.stream._provider import stream_decline
 
 if TYPE_CHECKING:
@@ -75,8 +76,8 @@ ADMISSION_MATRIX: dict[str, tuple[bool, str]] = {
     "formula": (False, "whole-column pandas coercion"),
     "statistical": (
         True,
-        "fixed-width, unconditioned, unmasked column of a pinned snapshot with a cell_format; "
-        "seeded per absolute row, so a batch equals the same rows of one draw",
+        "column of a pinned snapshot with a cell_format, masked or conditioned on an earlier "
+        "admitted column; seeded per absolute row, so a batch equals the same rows of one draw",
     ),
     "derived": (False, "reads sibling columns row by row; no sibling-input seam yet"),
     "derived_aggregate": (False, "whole-column reduction"),
@@ -87,7 +88,11 @@ ADMISSION_MATRIX: dict[str, tuple[bool, str]] = {
         "naive timestamp); null anchor -> null, invalid anchor -> WindowedDateError",
     ),
     "group_key": (False, "group-scoped keys; needs a bounded two-pass design"),
-    "inherit": (False, "reads a parent row by FK; no cross-table row seam"),
+    "inherit": (
+        True,
+        "copies a column of the parent row its via reference names; the parent rows are kept "
+        "as the parent streams, so a batch probes one index",
+    ),
 }
 
 
@@ -102,6 +107,8 @@ class ColumnAdmission:
     # The type of the values the generator draws, before any `output_type` cast. `arrow_type` is
     # what is emitted. They differ only for a column with an `output_type`.
     generated_type: pa.DataType | None = None
+    # What one retained cell of a scored (`statistical`) column costs the fidelity sample.
+    scored_cell_bytes: int | None = None
 
 
 @dataclass(frozen=True)
@@ -125,6 +132,14 @@ class PlanAdmission:
         return pa.schema(
             [pa.field(c.column, c.arrow_type) for c in self.columns if c.table == table]
         )
+
+    def scored_cell_bytes(self) -> dict[tuple[str, str], int]:
+        """The fidelity sample price of each scored column that carries one, by (table, column)."""
+        return {
+            (c.table, c.column): c.scored_cell_bytes
+            for c in self.columns
+            if c.scored_cell_bytes is not None
+        }
 
     def generated_types(self, table: str) -> list[pa.DataType | None]:
         """Per column of `table`, the type the generator draws (before any `output_type` cast)."""
@@ -235,14 +250,21 @@ def _reads_statistical(
 
 
 def _statistical_arrow_type(spec: StatisticalSpec) -> pa.DataType | None:
-    """The fixed-width type a stream can declare from the spec alone, or None."""
+    """The type a stream can declare from the spec alone, or None (an empty value table is null)."""
     from decoy_engine.generation.statistical import cell_format_arrow_type
 
     found = cell_format_arrow_type(spec)
     return found if found in _STATISTICAL_TYPES else None
 
 
-_STATISTICAL_TYPES = (pa.int64(), pa.float64(), pa.date32(), pa.timestamp("us"))
+_STATISTICAL_TYPES = (
+    pa.int64(),
+    pa.float64(),
+    pa.date32(),
+    pa.timestamp("us"),
+    pa.string(),
+    pa.bool_(),
+)
 
 
 def classify_plan(
@@ -287,7 +309,12 @@ def classify_plan(
     def decline(table: str, col: dict[str, Any], reason: str) -> ColumnAdmission:
         return ColumnAdmission(table, col["name"], str(col.get("type")), False, reason)
 
-    def admit(table: str, col: dict[str, Any], arrow_type: pa.DataType) -> ColumnAdmission:
+    def admit(
+        table: str,
+        col: dict[str, Any],
+        arrow_type: pa.DataType,
+        scored_cell_bytes: int | None = None,
+    ) -> ColumnAdmission:
         # A declared `output_type` is the emitted type; the cast itself runs at the batch boundary.
         return ColumnAdmission(
             table,
@@ -297,6 +324,7 @@ def classify_plan(
             "eligible",
             output_arrow_type(col) or arrow_type,
             arrow_type,
+            scored_cell_bytes,
         )
 
     def classify_reference(table: str, col: dict[str, Any]) -> ColumnAdmission:
@@ -368,6 +396,32 @@ def classify_plan(
             return decline(table, col, issue or "lookup_value_type")
         return admit(table, col, arrow_type)
 
+    def classify_inherit(table: str, col: dict[str, Any]) -> ColumnAdmission:
+        cols = tables[table]["generate_columns"]
+        via, source = inherit_edges(table, cols, col)
+        parent = tables.get(source.source_table) if source is not None else None
+        parent_cols = {c["name"]: c for c in (parent or {}).get("generate_columns", [])}
+        if (
+            via is None
+            or source is None
+            or parent is None
+            or source.source_column not in parent_cols
+            or source.source_key not in parent_cols
+        ):
+            return decline(table, col, "inherit_parent_unresolved")
+        if source.source_table == table:
+            return decline(table, col, "inherit_from_own_table")
+        names = [c["name"] for c in cols]
+        if via.source_column not in names or names.index(via.source_column) >= names.index(
+            col["name"]
+        ):
+            return decline(table, col, "inherit_via_not_earlier")
+        value = classify(source.source_table, parent_cols[source.source_column])
+        key = classify(source.source_table, parent_cols[source.source_key])
+        if not (value.eligible and key.eligible) or value.arrow_type is None:
+            return decline(table, col, "inherit_parent_ineligible")
+        return admit(table, col, value.arrow_type)
+
     def classify_statistical(table: str, col: dict[str, Any]) -> ColumnAdmission:
         if statistical_specs is None:
             return decline(table, col, "statistical_spec_unknown")
@@ -377,13 +431,25 @@ def classify_plan(
         if spec.cell_format is None:
             return decline(table, col, "statistical_type_inferred")
         arrow_type = _statistical_arrow_type(spec)
-        if spec.kind not in ("numeric", "datetime") or arrow_type is None:
-            return decline(table, col, "statistical_not_fixed_width")
+        if arrow_type is None:
+            return decline(table, col, "statistical_untyped")
         if spec.condition_on is not None:
-            return decline(table, col, "statistical_conditioned")
-        if float(col.get("null_probability") or 0.0) != 0.0:
-            return decline(table, col, "statistical_null_mask")
-        return admit(table, col, arrow_type)
+            # The parent is read from the batch's earlier columns, so it must be one of them.
+            names = [c["name"] for c in tables[table]["generate_columns"]]
+            parent = spec.condition_on
+            if (
+                gen_stream.sibling_input(col) != parent
+                or parent not in names
+                or names.index(parent) >= names.index(col["name"])
+            ):
+                return decline(table, col, "statistical_condition_not_earlier")
+            parent_col = tables[table]["generate_columns"][names.index(parent)]
+            if not classify(table, parent_col).eligible:
+                return decline(table, col, "statistical_condition_ineligible")
+        # Lazy: the gate pulls in pandas and the quality package.
+        from decoy_engine.generation._fidelity_gate import fidelity_cell_bytes
+
+        return admit(table, col, arrow_type, fidelity_cell_bytes(spec))
 
     def classify(table: str, col: dict[str, Any]) -> ColumnAdmission:
         key = (table, col["name"])
@@ -420,6 +486,8 @@ def classify_plan(
             result = classify_statistical(table, col)
         elif kind == "lookup":
             result = classify_lookup(table, col)
+        elif kind == "inherit":
+            result = classify_inherit(table, col)
         elif kind == "provider":
             why = stream_decline(col)
             result = decline(table, col, why) if why else admit(table, col, pa.string())

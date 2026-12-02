@@ -135,6 +135,7 @@ def build_live_physical_plan_inputs(
         table_kinds=dict(table_kinds),
         has_mask_table=has_mask_table,
         config=dict(config),
+        forced=execution_mode == "out_of_core",
     )
     resolved_budget = resolve_budget(out_of_core_budget_bytes)
     out_of_core_facts = OutOfCoreRoutingFacts(

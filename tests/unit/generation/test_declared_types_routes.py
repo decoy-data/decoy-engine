@@ -39,6 +39,7 @@ class Fixture:
     before: tuple[dict[str, Any], ...] = ()
     parent: bool = False
     pinned_refused: bool = False
+    parent_columns: tuple[dict[str, Any], ...] = ()
 
     @property
     def name(self) -> str:
@@ -49,7 +50,6 @@ class Fixture:
 DECLINES = {
     ("lookup", "zero_rows"): "lookup_empty_table",
     ("lookup", "all_null"): "lookup_all_null_output",
-    ("statistical", "all_null"): "statistical_null_mask",
 }
 
 
@@ -74,6 +74,14 @@ def fixtures(tmp_path: Path) -> dict[str, Fixture]:
         ),
         "lookup": Fixture({"type": "lookup", "file": str(csv)}, pa.string(), pinned_refused=True),
         "statistical": Fixture(stat(fitted(tmp_path), "price"), pa.float64()),
+        "inherit": Fixture(
+            {"type": "inherit", "via": "fk", "column": "v"},
+            pa.string(),
+            before=(ref("fk", "p", "id"),),
+            parent=True,
+            pinned_refused=True,
+            parent_columns=(DATES | {"name": "v"},),
+        ),
         "windowed_date": Fixture(
             {"type": "windowed_date", "anchor": "a", "min_days": 1, "max_days": 30},
             pa.string(),
@@ -90,7 +98,8 @@ def build(
         col["null_probability"] = null_p
     tables = [table("t", rows, [*fx.before, col])]
     if fx.parent:
-        tables.insert(0, table("p", rows if parent_rows is None else parent_rows, [ID]))
+        parent_cols = [ID, *fx.parent_columns]
+        tables.insert(0, table("p", rows if parent_rows is None else parent_rows, parent_cols))
     return cfg(tables)
 
 
@@ -164,6 +173,17 @@ def test_t1_one_type_on_every_route(tmp_path: Path, kind: str, cell: str) -> Non
         assert result.tables["t"].to_pylist() == oracle.to_pylist()
         return
     assert_agree(routes(config, tmp_path, pinned_refused=fx.pinned_refused), fx.name, fx.literal)
+
+
+@pytest.mark.parametrize("cell", sorted(CELLS))
+@pytest.mark.parametrize("name", ["tier", "note"])
+def test_t1_a_text_statistical_column_is_a_string_on_every_route(
+    tmp_path: Path, name: str, cell: str
+) -> None:
+    rows, null_p = CELLS[cell]
+    fx = Fixture(stat(fitted(tmp_path), name), pa.string())
+    config = build(fx, rows, null_p)
+    assert_agree(routes(config, tmp_path, pinned_refused=False), name, pa.string())
 
 
 def test_t1_windowed_date_with_an_anchor_masked_at_one(tmp_path: Path) -> None:
