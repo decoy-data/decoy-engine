@@ -119,7 +119,7 @@ VALUE_FREE_FIELDS: Final[frozenset[tuple[str, str]]] = frozenset(
         "max_length", "avg_length", "date_format", "invalid_count", "casing_pattern",
         "format_pattern", "format_pattern_complete", "alphabet", "value_set_size_class", "numeric_range_class",
         "mode_freq", "top_values", "detector_matches", "sentinels", "pii_score",
-        "distribution", "detection_trail", "domain", "shape",
+        "distribution", "detection_trail", "domain", "shape", "source_arrow_type",
     )
     | _free("TopValue", "count", "pct")
     | _free(

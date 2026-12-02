@@ -51,6 +51,8 @@
  "FILE_SOURCE_PATH_FIELDS": {"reason": "cli:src/decoy/cli/_sources.py imported at src/decoy/cli/_sources.py:52"},
  "FieldStats": {"reason": "platform:api/storm/helpers.py imported at api/storm/helpers.py:748 (home)"},
  "FileAccess": {"reason": "platform:api/data_tables/storage.py imported at api/data_tables/storage.py:39"},
+ "FileAccessDenied": {"reason": "platform:api/file_access/broker.py imported at api/file_access/broker.py:27"},
+ "FileAccessUnavailable": {"reason": "platform:api/evidence/_fileio.py imported at api/evidence/_fileio.py:18"},
  "FileHandle": {"reason": "platform:api/analytics/router.py imported at api/analytics/router.py:5"},
  "FileMeta": {"reason": "pending:W2 root re-export goes; home decoy_engine.sdk; experimental; stays in decoy_engine.sdk; only the root re-export goes"},
  "FileRequest": {"reason": "platform:api/analytics/router.py imported at api/analytics/router.py:5"},
@@ -254,5 +256,6 @@
  "validate_config": {"reason": "pending:W6 root re-export goes; home decoy_engine.validation; platform tests/test_health.py:40 imports from the root; repin note"},
  "validate_plan": {"reason": "pending:W6 root re-export goes; home decoy_engine.plan.validate"},
  "vault_writer_for_config": {"reason": "cli:src/decoy/cli/run/_prepare.py imported at src/decoy/cli/run/_prepare.py:590"},
+ "widened_columns": {"reason": "contract:§3.4 named in contract 3.4, public since 2026-12-01"},
  "write_fixed_width": {"reason": "cli:src/decoy/cli/io/_targets.py imported at src/decoy/cli/io/_targets.py:537"}
 }}

@@ -27,6 +27,7 @@ from decoy_engine.generation.kinds import (
 )
 from decoy_engine.generation.pool import DetailValue, QualityWarning, emit_generation_warning
 from decoy_engine.generation.statistical import (
+    FallbackCounts,
     StatisticalSpec,
     conditional_fallback_counts,
     fallback_counts,
@@ -244,6 +245,21 @@ def warn_on_unseen_parents(
         counts = conditional_fallback_counts(spec, data.get(spec.condition_on) or [], n)
     else:
         return
+    emit_unseen_parents(provider, table_name, column, condition_on, counts, n, on_warning)
+
+
+def emit_unseen_parents(
+    provider: str,
+    table_name: str,
+    column: str,
+    condition_on: str,
+    counts: FallbackCounts,
+    n: int,
+    on_warning: Callable[[QualityWarning], None] | None,
+) -> None:
+    """The unseen-parent record and log line of one column; nothing when no row fell back.
+
+    The one owner of the record's text and detail, for the whole-table draw and the stream."""
     if counts.rows == 0:
         return
     detail: dict[str, DetailValue] = {

@@ -48,6 +48,7 @@ def suite_frames(
             materialize_source(sources[name]),
             outputs[name],
             on_unrepresentable=post_scan_not_inspectable(name),
+            widen=True,
             ignore_metadata=True,
             types_mapper=exact_int_types_mapper,
         )

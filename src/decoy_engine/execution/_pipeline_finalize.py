@@ -187,7 +187,10 @@ def compute_fidelity_reports(
         if src_table is None:
             continue
         src_frame, out_frame = arrow_to_frame_pair(
-            src_table, out_table, on_unrepresentable=source_column_unrepresentable(table_name)
+            src_table,
+            out_table,
+            on_unrepresentable=source_column_unrepresentable(table_name),
+            widen=True,
         )
         fidelity_reports[table_name] = compute_quality_report(
             src_frame,
