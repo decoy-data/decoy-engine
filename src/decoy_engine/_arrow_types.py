@@ -255,7 +255,7 @@ def _span_bytes(chunk: pa.Array) -> int:
     A null row can sit over a nonempty span, and a concatenation copies the span."""
     if len(chunk) == 0:
         return 0
-    offsets = np.frombuffer(chunk.buffers()[1], dtype=np.int32)
+    offsets = np.frombuffer(chunk.buffers()[1], dtype=np.int32, count=chunk.offset + len(chunk) + 1)
     return int(offsets[chunk.offset + len(chunk)] - offsets[chunk.offset])
 
 

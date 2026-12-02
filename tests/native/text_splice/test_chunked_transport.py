@@ -256,3 +256,14 @@ def test_the_capacity_check_counts_the_bytes_behind_null_rows(
     out, error = attempt(_arrow_types.join_text_parts, [values, values])
     assert error is None
     assert isinstance(out, pa.ChunkedArray)
+
+
+def test_the_capacity_check_reads_only_the_offsets_when_the_buffer_has_extra_bytes() -> None:
+    import struct
+
+    offsets = pa.py_buffer(struct.pack("=ii", 0, 1) + b"!")
+    one = pa.Array.from_buffers(pa.string(), 1, [None, offsets, pa.py_buffer(b"x")])
+    one.validate(full=True)
+    out, error = attempt(_arrow_types.join_text_parts, [one])
+    assert error is None
+    assert out.to_pylist() == ["x"]
