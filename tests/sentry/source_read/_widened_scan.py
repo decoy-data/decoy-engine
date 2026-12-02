@@ -28,15 +28,16 @@ SCOPE = (
     scan.CHOKE_POINT,
     WIDENING_MODULE,
 )
+# Exempt by exact (file, function): a same-named function in the other module is not exempt.
 CHOKE_FUNCTIONS = frozenset(
     {
-        "widen_columns",
-        "widen_array",
-        "_first_failing_column",
-        "_projected_meta",
-        "arrow_to_frame",
-        "arrow_to_series",
-        "arrow_to_frame_pair",
+        (WIDENING_MODULE, "widen_columns"),
+        (WIDENING_MODULE, "widen_array"),
+        (scan.CHOKE_POINT, "_first_failing_column"),
+        (scan.CHOKE_POINT, "_projected_meta"),
+        (scan.CHOKE_POINT, "arrow_to_frame"),
+        (scan.CHOKE_POINT, "arrow_to_series"),
+        (scan.CHOKE_POINT, "arrow_to_frame_pair"),
     }
 )
 METHODS = frozenset({"date", "to_pydatetime", "strftime", "tz_localize", "tz_convert"})
@@ -103,8 +104,7 @@ def _file_hits(rel: str, text: str) -> tuple[scan.Key, ...]:
     tree = ast.parse(text, filename=rel)
     walker = _Walker(rel)
     walker.visit(tree)
-    exempt = rel in (scan.CHOKE_POINT, WIDENING_MODULE)
-    return tuple(k for k in walker.out if not (exempt and k[1] in CHOKE_FUNCTIONS))
+    return tuple(k for k in walker.out if (rel, k[1]) not in CHOKE_FUNCTIONS)
 
 
 def counts(sources: Mapping[str, str]) -> Counter[scan.Key]:

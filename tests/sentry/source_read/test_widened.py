@@ -97,6 +97,13 @@ def test_a_new_function_in_the_choke_point_module_is_red(tree: dict[str, str]) -
     ]
 
 
+def test_a_conversion_name_in_the_other_choke_module_is_not_exempt(tree: dict[str, str]) -> None:
+    seed = "\n\ndef arrow_to_series(s):\n    return s.dt.strftime('%Y')\n"
+    module = w1.WIDENING_MODULE
+    found = problems({**tree, module: tree[module] + seed})
+    assert found == [f"unlisted {module}::arrow_to_series::dt.strftime x1"]
+
+
 def test_a_second_hit_at_an_allowed_site_is_red(tree: dict[str, str]) -> None:
     path = "profiling/_distributions.py"
     text = tree[path].replace("binned = pd.cut(", "binned = pd.cut(series, 2) or pd.cut(", 1)
