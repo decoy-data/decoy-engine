@@ -208,6 +208,41 @@ Each cell is further qualified by the guards below.
 Masked nullable integer columns under `truncate` or `categorical` can fail with
 `null_bearing_int_unsupported`. FK children resolved through relationships are exempt.
 
+### Why a table did not take the native lane
+
+When a table runs on the pandas oracle, `route_summary(quality_metrics).declines` names the first
+cause for each routed table as a `RouteDecline(table, column, strategy, code, summary)`. `column`
+and `strategy` are `None` for a table-wide cause. `code` is a registered `route` reason and
+`summary` is its fixed text. Nothing in a record carries a data value, an expression or an
+exception message. A unified-slice decline also lands under `quality_metrics["unified_slice_decline"]`
+and a chunked-lane decline under `chunked_route.decline_records`. `route_summary(...).executed_backends`
+lists the backends that actually ran (`arrow_python`, `rust_companion`, `rust_pool_select`, `pandas_oracle`); it is
+empty when no lane evidence exists. A split table that ran full frame on the pandas adapter adds
+`pandas_oracle` unless it had no rows.
+
+The codes fall in three families.
+
+- **Family codes** say the strategy has no native kernel: `kernel_less_whole_column` (`shuffle`,
+  `geo_generalize`), `kernel_less_expression` (`formula`, `derived`, `derived_aggregate`,
+  `grouped_series`), `kernel_less_multi_column` (`nested`, `joint_mask`), `kernel_less_vault`
+  (`tokenize`), `kernel_less_per_row_faker` (a Faker provider with no bounded pool, and composite
+  bundles) and `no_native_operator` (any other strategy without an operator). A Faker provider
+  outside the native allowlist keeps `faker_provider_not_native`, and `fpe` with a checksum keeps
+  `fpe_checksum_not_native`.
+- **Config codes** say which config rule kept a column off its native operator. They exist for
+  `categorical_*`, `bucket_perturb_*`, `date_shift_*`, `group_key_*`, `text_redact_*`,
+  `text_mask_*`, `bucketize_*`, `truncate_*` and `redact_with_not_string`, plus
+  `hash_config_rejected` and the type codes `source_type_not_string`, `source_type_not_numeric`,
+  `group_key_sibling_missing` and `group_key_sibling_type_not_native`. The legacy `reroute_reason`
+  text is unchanged.
+- **Runtime and admission codes** belong to the unified slice. `slice_*` codes name the cheap
+  checks, the resident checks and the node bindings that refused the table (for example
+  `slice_resident_type_not_admitted`, `slice_namespace_not_utf8` and `slice_strategy_not_bound`).
+  `slice_runtime_reroute` and `slice_source_identity_changed` mean the slice stopped after
+  admission and the table reran on the oracle. The run-level requests that keep a table off the
+  slice reuse `fidelity_report_requested`, `post_validation_requested`, `vault_writer_requested`,
+  `post_scan_models_resident`, `fk_relationship` and the declared-casting refusals.
+
 ### Dedicated-Python exceptions (the documented set)
 
 These run their own Python handler by design, not the generic fallback:
