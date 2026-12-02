@@ -542,7 +542,7 @@ def run_mask_chunked(
     chunk_result_sink: list[Any] | None = None,
     key_provider: Any = None,
     base_row_offset: int = 0,
-    native_threads: int = 1,
+    native_threads: int | None = None,
     route_evidence_sink: list[NativeRouteEvidence] | None = None,
     pool_cache: PoolCache | None = None,
     file_access: FileAccess | None = None,
@@ -551,8 +551,8 @@ def run_mask_chunked(
     """Mask `table` chunk-by-chunk, natively when the whole table admits.
 
     Accepts everything `run_mask_pipeline_chunked` accepts, plus `native_threads`
-    (an int in 1..=1024, the thread budget of the compiled kernels; output bytes do not
-    depend on it), `route_evidence_sink` (receives one `NativeRouteEvidence`) and
+    (an int in 1..=1024, the thread budget of the compiled kernels; `None` uses the usable
+    cores as `run_pipeline` does; output bytes do not depend on it), `route_evidence_sink` (receives one `NativeRouteEvidence`) and
     `pool_cache` (one `PoolCache` shared by both routes and across calls).
 
     `sources` (`SourceFacts`, experimental) carries the caller's Arrow schemas: the other
@@ -605,6 +605,11 @@ def run_mask_chunked(
     from decoy_engine.verification.postmask._route_guard import refuse_unchecked_route
 
     refuse_unchecked_route(config, "native_chunked")
+    if native_threads is None:
+        # The one resolver `run_pipeline` uses; an explicit value goes on to `_core` to be checked.
+        from decoy_engine.execution.pipeline import native_threads_for_run
+
+        native_threads = native_threads_for_run(None).count
     return _core.mask_chunked(
         config,
         chunks,
