@@ -1,0 +1,9 @@
+{
+ "sentry_id": "declared-type-empty-mapping",
+ "created_in": "GSA-TYPE-FIX",
+ "entries": {
+  "generation/relational/_aggregate.py": {
+   "reason": "rebuilds one declined derived_aggregate column; it has no admitted type and applies only its declared output_type cast"
+  }
+ }
+}

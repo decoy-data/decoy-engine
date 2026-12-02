@@ -35,6 +35,7 @@ import pyarrow.compute as pc
 
 from decoy_engine import fileaccess, reasons
 from decoy_engine.fileaccess import FileAccess
+from decoy_engine.generation._admission import admitted_types
 from decoy_engine.generation._numeric_typing import (
     numeric_plan,
     provider_text_columns,
@@ -329,6 +330,13 @@ def generate_rows(
     )
     numeric = numeric_plan(prepared.config, provider_snapshot=provider_snapshot)
     text_columns = provider_text_columns(prepared.config).get(table, ())
+    declared = admitted_types(
+        prepared.config,
+        provider_snapshot=provider_snapshot,
+        lookup_lists=prepared.legacy_kwargs.get("lookup_lists"),
+        numeric=numeric,
+        statistical_specs=specs,
+    )
     for c in cols:
         dtype = numeric.get((table, c["name"]))
         if dtype is not None:
@@ -340,6 +348,7 @@ def generate_rows(
             data,
             table_name=table,
             statistical_specs=specs,
+            declared_types=declared.get(table, {}),
             columns=cols,
             text_columns=text_columns,
         )

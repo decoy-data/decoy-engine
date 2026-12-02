@@ -38,11 +38,13 @@ from tests.sentry.defects.routing._fpe_checksum_scan import (
     field_readers,
     scheme_reads,
     sources,
-    text_mask_restriction_pinned,
+    text_mask_eligibility_pinned,
     trees,
     under_execution,
     ungoverned_calls,
 )
+
+TM = "execution/native/_text_mask_native_fpe.py"
 
 FIELD_READERS: dict[Edge, str] = {
     (REJ, DECISION): "the one decision",
@@ -80,11 +82,14 @@ SCHEME_READS: dict[Edge, tuple[int, str]] = {
         2,
         "shared load probe: one read names the vector in a failure, one forwards the FFI keyword",
     ),
+    (TM, "_kernel_eligible"): (1, "detector eligibility: the scheme feeds the shared decision"),
+    (TM, "encrypt_spans"): (1, "span carrier: one read, forwarded to the FFI keyword"),
 }
 
 DECISION_CALLERS: dict[Edge, str] = {
     (REJ, ADAPTER): "adapter forwards scheme and charset",
     ("execution/native/_fpe_ext.py", "_CompiledFpeKernel.run"): "wrapper backstop, payload",
+    (TM, "_kernel_eligible"): "text_mask detector eligibility, payload",
 }
 
 # (path, function) -> route context literal passed to the adapter.
@@ -109,6 +114,7 @@ CHUNKED_CALLERS: dict[Edge, str] = {(ADM, "real_type_decline"): "chunked decisio
 # reason like any other. `none` stays for a binding where declining means "unbound" (`return None`).
 GOVERN_OUTCOME: dict[Edge, str] = {
     ("execution/native/_fpe_ext.py", "_CompiledFpeKernel.run"): "raise",
+    (TM, "_kernel_eligible"): "false",
 }
 DELIVERIES: dict[Edge, tuple[str, frozenset[str]]] = {
     ("execution/_strategies/_fpe.py", "FpeStrategyHandler.run.encrypt_one"): (
@@ -129,6 +135,7 @@ DELIVERIES: dict[Edge, tuple[str, frozenset[str]]] = {
     ("execution/native/_operator_params.py", "resolve_operator_params"): ("kw", frozenset()),
     (REJ, ADAPTER): ("ctx", frozenset({DECISION})),
     ("execution/native/_fpe_ext.py", "_CompiledFpeKernel.run"): ("arg1", frozenset({DECISION})),
+    (TM, "_kernel_eligible"): ("arg1", frozenset({DECISION})),
 }
 
 # The FFI keyword: every call that carries `checksum=` hands over the configured scheme itself,
@@ -136,6 +143,7 @@ DELIVERIES: dict[Edge, tuple[str, frozenset[str]]] = {
 FFI_KEYWORD: dict[Edge, tuple[str, frozenset[str]]] = {
     ("execution/native/_fpe_ext.py", "_CompiledFpeKernel.run"): ("kw", frozenset()),
     ("execution/native/_fpe_ext.py", "_probe_one"): ("kw", frozenset()),
+    (TM, "encrypt_spans"): ("kw", frozenset()),
 }
 
 # The two sequential admission callers pin the context the shared helper receives.
@@ -210,9 +218,14 @@ def test_the_scheme_reaches_the_ffi_keyword(index: ModuleIndex) -> None:
     assert delivery_violations(index, FFI_KEYWORD) == []
 
 
-def test_text_mask_detector_restriction_is_pinned_until_s3() -> None:
+def test_text_mask_detector_eligibility_is_pinned() -> None:
     rel = "execution/native/_text_mask_native_fpe.py"
-    assert text_mask_restriction_pinned((ROOT / rel).read_text(encoding="utf-8"))
+    assert text_mask_eligibility_pinned((ROOT / rel).read_text(encoding="utf-8"))
+
+
+def test_text_mask_eligibility_asks_the_decision_with_payload_context(index: ModuleIndex) -> None:
+    contexts = dict(_call_sites(index, DECISION))
+    assert contexts[(TM, "_kernel_eligible")] == "payload"
 
 
 def test_sequential_admission_callers_pin_payload_and_key_context(index: ModuleIndex) -> None:
@@ -407,6 +420,16 @@ def test_a_result_that_governs_the_outcome_is_accepted(
     assert _governed_case(tmp_path, body, outcome) == []
 
 
+_PRED = "    if ask(c, p, context='payload') is not None:\n        return {r}\n    return True\n"
+
+
+def test_a_predicate_must_refuse_with_false(tmp_path: Path) -> None:
+    assert _governed_case(tmp_path, _PRED.format(r="False"), "false") == []
+    for bad in ("True", "None", "'x'"):
+        got = _governed_case(tmp_path / bad.strip("'"), _PRED.format(r=bad), "false")
+        assert got == [("execution/route.py", "route")], bad
+
+
 @pytest.mark.parametrize(
     "body, outcome",
     [
@@ -472,30 +495,73 @@ def test_a_private_copy_of_a_decision_function_is_seen(tmp_path: Path) -> None:
     ]
 
 
-_MASK = (
-    "NATIVE_FPE_DETECTORS: frozenset[str] = frozenset(\n"
-    "    d for d, (charset, checksum) in _FPE_CONFIG.items()\n"
-    "    if {cond}\n)\n"
+_ELIGIBLE = (
+    "{decl}\n"
+    "def _kernel_eligible(detector_id):\n"
+    "    charset_name, scheme = _FPE_CONFIG[detector_id]\n"
+    "{guards}"
+    "    return True\n"
+)
+_DECL = "NATIVE_FPE_DETECTORS: frozenset[str] = frozenset(d for d in _FPE_CONFIG if {flt})"
+_GOOD_GUARDS = (
+    "    if charset_name != 'digits' or detector_id == 'fax_number':\n        return False\n"
 )
 
 
 @pytest.mark.parametrize(
-    "cond, pinned",
+    "flt, guards, pinned",
     [
-        ("checksum is None and charset == 'digits'", True),
-        ("checksum is None and charset == 'digits' and d != 'fax_number'", True),
-        ("checksum is None or charset == 'digits'", False),
-        ("not (checksum is None and charset == 'digits')", False),
-        ("(checksum is None or d == 'x') and charset == 'digits'", False),
-        ("charset == 'digits'", False),
-        ("checksum is None", False),
-        ("checksum is not None and charset == 'digits'", False),
+        ("_kernel_eligible(d)", _GOOD_GUARDS, True),
+        (
+            "_kernel_eligible(d)",
+            "    if detector_id == 'fax_number' or charset_name != 'digits':\n"
+            "        return False\n",
+            True,
+        ),
+        ("True", _GOOD_GUARDS, False),
+        ("_kernel_eligible(d) or True", _GOOD_GUARDS, False),
+        (
+            "_kernel_eligible(d)",
+            "    if detector_id == 'fax_number':\n        return False\n",
+            False,
+        ),
+        ("_kernel_eligible(d)", "    if charset_name != 'digits':\n        return False\n", False),
+        (
+            "_kernel_eligible(d)",
+            "    if charset_name == 'digits' or detector_id == 'fax_number':\n"
+            "        return False\n",
+            False,
+        ),
+        (
+            "_kernel_eligible(d)",
+            "    if charset_name != 'digits' and detector_id == 'fax_number':\n"
+            "        return False\n",
+            False,
+        ),
+        (
+            "_kernel_eligible(d)",
+            "    if charset_name != 'digits' or detector_id == 'fax_number':\n"
+            "        return True\n",
+            False,
+        ),
+    ],
+    ids=[
+        "pinned",
+        "reordered",
+        "no-filter",
+        "or-true",
+        "no-digits-guard",
+        "no-fax-guard",
+        "flipped-digits",
+        "and-not-or",
+        "guard-admits",
     ],
 )
-def test_the_text_mask_restriction_check_reads_the_boolean_relation(
-    cond: str, pinned: bool
+def test_the_text_mask_eligibility_check_reads_the_guards(
+    flt: str, guards: str, pinned: bool
 ) -> None:
-    assert text_mask_restriction_pinned(_MASK.format(cond=cond)) is pinned
+    src = _ELIGIBLE.format(decl=_DECL.format(flt=flt), guards=guards)
+    assert text_mask_eligibility_pinned(src) is pinned
 
 
 def test_a_second_read_inside_a_listed_function_changes_the_count() -> None:

@@ -333,6 +333,11 @@ SOURCES: tuple[Source, ...] = (
         maxes=in_code("test_module_size.py", "ALLOWLIST").maxes,
     ),
     Source(
+        "declared-type-empty-mapping",
+        "tests/sentry/baselines/declared-type-empty-mapping.json",
+        in_code("generation/test_declared_type_choke_point.py", "ALLOWED_EMPTY_MAPPING"),
+    ),
+    Source(
         "date-shift-window-reader",
         "test_date_shift_window_reader.py",
         in_code("test_date_shift_window_reader.py", "CENSUS"),
