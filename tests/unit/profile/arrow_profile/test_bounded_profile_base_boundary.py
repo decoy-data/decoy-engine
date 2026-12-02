@@ -127,7 +127,7 @@ def _reader_raising(exc: BaseException, tmp_path: Path, mp: pytest.MonkeyPatch) 
         (KeyError(MARKER), "KeyError"),
         (TypeError(MARKER), "TypeError"),
         (OverflowError(MARKER), "OverflowError"),
-        (pa.ArrowInvalid(MARKER), "Exception"),
+        (pa.ArrowInvalid(MARKER), "ArrowInvalid"),
         (ValueError(f"table 't' has 1 duplicated field name(s) {MARKER}"), "ValueError"),
     ],
 )

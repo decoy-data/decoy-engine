@@ -91,6 +91,7 @@ def test_each_generate_entry_hands_the_warning_to_the_sink_and_keeps_the_bytes(
     assert set(detail) == {
         "table",
         "snapshot_index",
+        "rows_scored",
         "overall_score",
         "threshold",
         "trigger",

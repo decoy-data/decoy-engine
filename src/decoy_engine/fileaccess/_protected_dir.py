@@ -333,11 +333,20 @@ def scratch_root() -> Path:
     )
     for name, value in chosen:
         if value:
-            path = os.path.abspath(value)
-            if _takes_a_directory(path):
+            path = _absolute(value)  # a removed cwd must not leak its text or look like discovery
+            if path is not None and _takes_a_directory(path):
                 return Path(path)
             raise ScratchRootUnusable(f"the directory named by {name} cannot hold scratch files.")
     return Path(tempfile.gettempdir())
+
+
+def _absolute(value: str) -> str | None:
+    failed = False
+    try:
+        path = os.path.abspath(value)
+    except OSError:  # the exception names the cwd: keep nothing of it
+        failed = True
+    return None if failed else path
 
 
 def _takes_a_directory(base: str) -> bool:

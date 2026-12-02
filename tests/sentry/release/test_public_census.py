@@ -348,3 +348,50 @@ def test_the_second_rule_guard_sees_each_seeded_spelling(line: str) -> None:
     assert second_rule_problems(f"\n{line}\n", "seed.py") == [
         "second engine tier rule in seed.py:2"
     ]
+
+
+def compare_static(static: set, observed: set) -> list[str]:
+    """Name every item one side has and the other lacks; equal counts do not hide a swap."""
+    return [f"missing from the census walk: {x}" for x in sorted(static - observed, key=str)] + [
+        f"unexpected in the census walk: {x}" for x in sorted(observed - static, key=str)
+    ]
+
+
+def test_static_all_matches_census_walk(walk) -> None:
+    """AT-d1: the walk sees every package and every `__all__` name that the source declares."""
+    exports, declared = walk[0], walk[2]
+    observed = census.observed_packages(exports, declared)
+    assert compare_static(set(census.static_packages()), observed) == []
+    assert compare_static(census.static_exports(), {(e.module, e.name) for e in exports}) == []
+
+
+def test_static_all_matches_with_an_optional_dependency_absent(tmp_path, monkeypatch) -> None:
+    """AT-d1b: a package handled statically (dependency absent) still counts as observed."""
+    _fixture_package(tmp_path, monkeypatch, "fx_missing_dependency")
+    monkeypatch.setitem(st.OPTIONAL_EXTRAS, "fx_optional", "fx_missing_dependency")
+    exports, declared = census.load(["fx_optional"], extra=())
+    assert declared == []
+    observed = census.observed_packages(exports, declared)
+    assert "fx_optional" in observed
+    assert compare_static({"fx_optional"}, observed) == []
+
+
+def test_compare_static_reports_a_package_swap() -> None:
+    """AT-d2: same count, one package replaced; both identities are named."""
+    static = set(census.static_packages())
+    observed = (static - {"decoy_engine.fileaccess"}) | {"fx_ghost"}
+    assert len(observed) == len(static)
+    findings = compare_static(static, observed)
+    assert any("decoy_engine.fileaccess" in f and f.startswith("missing") for f in findings)
+    assert any("fx_ghost" in f and f.startswith("unexpected") for f in findings)
+
+
+def test_compare_static_reports_a_name_swap() -> None:
+    """AT-d3: same count, one export pair replaced; both pairs are named."""
+    static = census.static_exports()
+    gone = sorted(static)[0]
+    observed = (static - {gone}) | {(gone[0], "FxGhost")}
+    assert len(observed) == len(static)
+    findings = compare_static(static, observed)
+    assert any(gone[1] in f and f.startswith("missing") for f in findings)
+    assert any("FxGhost" in f and f.startswith("unexpected") for f in findings)

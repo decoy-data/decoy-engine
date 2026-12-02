@@ -49,6 +49,7 @@
  "decoy_engine.execution.native._dispatch.NodeRouteRecord": {"reason": "via:decoy_engine.execution.native._dispatch.NativeRouteEvidence NativeRouteEvidence.node_routes has NodeRouteRecord in its field type.", "category": "native-route"},
  "decoy_engine.execution.native._route_decline_codes.RouteDeclineCode": {"reason": "via:decoy_engine.execution.native._route_decline_codes.RouteDeclineRecord RouteDeclineRecord.code has RouteDeclineCode in its field type.", "category": "native-route"},
  "decoy_engine.execution.native._route_decline_codes.RouteDeclineRecord": {"reason": "via:decoy_engine.execution.native._dispatch.NativeRouteEvidence NativeRouteEvidence.decline_records has RouteDeclineRecord in its field type.", "category": "native-route"},
+ "decoy_engine.execution.pipeline._route_summary.RouteDecline": {"reason": "via:decoy_engine.execution.pipeline._route_summary.RouteSummary RouteSummary.declines has RouteDecline in its field type.", "category": "route-summary"},
  "decoy_engine.execution.pipeline._route_summary.RouteSummary": {"reason": "via:route_summary route_summary returns RouteSummary or a result containing it.", "category": "route-summary"},
  "decoy_engine.fileaccess._types.DirHandle": {"reason": "via:decoy_engine.fileaccess._types.FileAccess FileAccess.open_dir returns DirHandle or a result containing it.", "category": "access-capability"},
  "decoy_engine.fileaccess._types.EntryView": {"reason": "via:decoy_engine.fileaccess._types.DirHandle DirHandle.entries returns EntryView or a result containing it.", "category": "access-capability"},
