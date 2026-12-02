@@ -17,7 +17,7 @@ import pytest
 from decoy_engine.execution.native import _kernels_scalar
 from decoy_engine.execution.native._crypto_ext import CryptoExtensionUnavailableError
 from decoy_engine.execution.native._group_key_ext import load_compiled_raw_hex_kernel
-from decoy_engine.execution.out_of_core import _hash_run
+from decoy_engine.execution.out_of_core import _hash_run, _text_mask_native, _text_redact_native
 from decoy_engine.execution.pipeline import route_summary
 from tests.parity import _ooc_text_mask_data as tm
 from tests.parity import _ooc_text_redact_data as tr
@@ -46,7 +46,7 @@ def _open_gate(monkeypatch: pytest.MonkeyPatch) -> SpanKernel:
 
 STRATEGIES = {
     "text_redact": (tr.KEY, tr.tr_seed(), tr.SOURCE),
-    "text_mask": (tm.KEY, tm.tm_seed(), tm.SOURCE),
+    "text_mask": (tm.KEY, tm.tm_seed(sub_floor_span="redact"), tm.SOURCE),
 }
 
 
@@ -62,9 +62,8 @@ def test_an_empty_ooc_table_books_no_kernel_call(
     (entry,) = run.result.quality_metrics[key]
     assert kernel.batches == []
     assert entry["executed_backend"] == "none"
-    summary = route_summary(run.result.quality_metrics)
-    assert summary.compiled_kernel_ran is False
-    assert summary.backend_mix != "compiled"
+    summary = route_summary({key: run.result.quality_metrics[key]})
+    assert (summary.compiled_kernel_ran, summary.backend_mix) == (False, None)
 
 
 @pytest.mark.parametrize("strategy", sorted(STRATEGIES))
@@ -78,7 +77,8 @@ def test_a_non_empty_ooc_table_books_the_calls_it_made(
     (entry,) = run.result.quality_metrics[key]
     assert kernel.batches, "the stand-in kernel was never called"
     assert entry["executed_backend"] == "rust_companion"
-    summary = route_summary(run.result.quality_metrics)
+    # The chain also carries FK key columns; read the strategy's own entries.
+    summary = route_summary({key: run.result.quality_metrics[key]})
     assert (summary.compiled_kernel_ran, summary.backend_mix) == (True, "compiled")
 
 
@@ -94,7 +94,59 @@ def test_a_native_decision_whose_kernel_vanished_books_nothing(
     run = run_chain(payload, (("a", seed),), batch_rows=5)
     (entry,) = run.result.quality_metrics[key]
     assert entry["executed_backend"] == "none"
-    assert route_summary(run.result.quality_metrics).compiled_kernel_ran is False
+    assert route_summary({key: run.result.quality_metrics[key]}).compiled_kernel_ran is False
+
+
+def _redact_handle() -> tuple[Any, Any]:
+    decision = _text_redact_native.TextRedactColumnDecision(
+        "t",
+        "a",
+        "rust_companion",
+        None,
+        pa.string(),
+        _text_redact_native.TextRedactConfig(None, "[R]", False),
+    )
+    bound = _text_redact_native.BoundTextRedactKernel(object())
+    return decision, _text_redact_native.NativeTextRedact(bound, decision)
+
+
+def _mask_handle() -> tuple[Any, Any]:
+    config = _text_mask_native.TextMaskConfig(None, None, "redact", "[R]", (), None)
+    decision = _text_mask_native.TextMaskColumnDecision(
+        "t", "a", "rust_companion", None, pa.string(), config
+    )
+    bound = _text_mask_native.BoundTextMaskKernel(object())
+    return decision, _text_mask_native.NativeTextMask(bound, decision)
+
+
+def _run_redact(native: Any, array: pa.Array) -> None:
+    _text_redact_native.native_text_redact_array(array, native=native)
+
+
+def _run_mask(native: Any, array: pa.Array) -> None:
+    _text_mask_native.native_text_mask_array(
+        array, native=native, mask_key=bytes(32), sub_floor_notices=None
+    )
+
+
+HANDLES = {"text_redact": (_redact_handle, _run_redact), "text_mask": (_mask_handle, _run_mask)}
+
+
+@pytest.mark.parametrize("strategy", sorted(HANDLES))
+def test_an_empty_batch_through_the_wrapper_books_no_call(
+    strategy: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    make, run = HANDLES[strategy]
+    kernel = _open_gate(monkeypatch)
+    decision, native = make()
+    run(native, pa.array([], pa.string()))
+    assert decision.native_calls == 0
+    assert decision.entry()["executed_backend"] == "none"
+    assert kernel.batches == []
+    # One real batch after the empty one books exactly that batch.
+    run(native, pa.array(["a@b.com", None], pa.string()))
+    assert decision.native_calls == len(kernel.batches) == 1
+    assert decision.entry()["executed_backend"] == "rust_companion"
 
 
 def _raw_hex_loads() -> bool:
