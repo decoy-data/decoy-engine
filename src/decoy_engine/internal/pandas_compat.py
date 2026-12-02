@@ -356,11 +356,7 @@ def _convert(
         # A memory failure of a widenable column is the caller's to classify, never widened away.
         for name, own in failing:
             position = current.schema.get_field_index(name)
-            if (
-                own is None
-                or position < 0
-                or not is_widenable(current.schema.field(position).type)
-            ):
+            if own is None or position < 0 or not is_widenable(current.schema.field(position).type):
                 continue
             if own.fresh is not None:
                 raise own.fresh from None
