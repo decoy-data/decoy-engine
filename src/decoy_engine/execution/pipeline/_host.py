@@ -196,7 +196,13 @@ def native_threads_for_run(requested: int | None) -> RunThreads:
 def _affinity_cpus() -> int:
     getaffinity = getattr(os, "sched_getaffinity", None)
     if getaffinity is not None:
-        return len(getaffinity(0))
+        try:
+            return len(getaffinity(0))
+        except OSError:
+            denied = True
+        # Raised after the `except` closes so the OS message and path stay out of the context.
+        if denied:
+            raise _unreadable("affinity")
     # Python 3.13 on macOS and Windows: the process count honours `-X cpu_count` and
     # PYTHON_CPU_COUNT, which the machine-wide `os.cpu_count()` ignores.
     process_cpu_count = getattr(os, "process_cpu_count", None)

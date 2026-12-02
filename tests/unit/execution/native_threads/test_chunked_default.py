@@ -143,3 +143,31 @@ def test_output_bytes_do_not_depend_on_the_default_count(
 
 def test_output_bytes_match_with_the_real_host_default() -> None:
     assert _ipc_bytes(_mask(native_threads=1)) == _ipc_bytes(_mask())
+
+
+def test_denied_affinity_probe_falls_back_to_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A real probe failure (not an injected coded error) must not abort a default run."""
+
+    def denied(_pid: int) -> set[int]:
+        raise PermissionError(1, "Operation not permitted")
+
+    monkeypatch.setattr("os.sched_getaffinity", denied, raising=False)
+    monkeypatch.setattr(_host, "_cached_usable_cpus", _host._cached_usable_cpus.__wrapped__)
+    seen = _spy_threads(monkeypatch)
+    assert _ipc_bytes(_mask()) == _ipc_bytes(_mask(native_threads=1))
+    assert seen[0] == 1
+
+
+def test_affinity_probe_failure_is_a_value_free_coded_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def denied(_pid: int) -> set[int]:
+        raise PermissionError(1, "/secret/path")
+
+    monkeypatch.setattr("os.sched_getaffinity", denied, raising=False)
+    with pytest.raises(ExecutionError) as caught:
+        _host.detect_usable_cpus(fs_root=_host.Path("/nonexistent-root"))
+    assert caught.value.code == reasons.runtime.CPU_DETECTION_FAILED
+    assert "/secret/path" not in str(caught.value)
+    assert caught.value.__cause__ is None
+    assert caught.value.__context__ is None
