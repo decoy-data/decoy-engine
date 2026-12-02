@@ -4,8 +4,10 @@
 detection. Before the unique-value detectors and the head-first date probe this
 took minutes (it was 1.1 s on a head sample). The bound is generous (about 7 s
 measured on an 8 vCPU VM, 298 s before) so only a return to per-cell regex or
-full-series date coercion trips it. Linux only: macOS timings and allocator
-behavior differ and the CI perf lane is Linux.
+full-series date coercion trips it. The clock is this process's CPU time, not
+wall time: the self-hosted runners share cores with other jobs, and wall time
+grew past the bound under that load with no code change. Linux only: macOS
+timings and allocator behavior differ and the CI perf lane is Linux.
 """
 
 from __future__ import annotations
@@ -48,10 +50,12 @@ def _frame() -> pd.DataFrame:
 
 def test_one_million_rows_eight_columns_profiles_in_seconds() -> None:
     df = _frame()
-    start = time.perf_counter()
+    start = time.process_time()
     profile = profile_columns(df, "perf")
-    elapsed = time.perf_counter() - start
+    elapsed = time.process_time() - start
     assert profile.row_count == ROWS
     fired = {f.name: [m.detector_id for m in f.detector_matches] for f in profile.fields}
     assert "email" in fired["email"] and "ssn" in fired["ssn"]
-    assert elapsed < BOUND_SECONDS, f"profiled 1M x 8 in {elapsed:.1f}s (bound {BOUND_SECONDS}s)"
+    assert elapsed < BOUND_SECONDS, (
+        f"profiled 1M x 8 in {elapsed:.1f}s CPU (bound {BOUND_SECONDS}s)"
+    )
