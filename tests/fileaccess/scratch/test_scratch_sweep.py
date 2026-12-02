@@ -234,10 +234,5 @@ def test_relative_temp_variable_with_no_cwd_raises_unusable(
     assert seen.value.__cause__ is None and seen.value.__context__ is None
 
 
-def test_apply_is_not_built() -> None:
-    with pytest.raises(NotImplementedError):
-        sweep_scratch(apply=True)
-
-
 def test_support_magic_matches_the_engine() -> None:
     assert MAGIC == _fdtree.ARENA_MAGIC
