@@ -34,15 +34,11 @@ Public API (the contract CLI and platform code depend on):
 Consumed types (24zj W0a): the config, plan, profile, file-access, reason and run-result types
     that callers receive or catch are also exported here, each the same object as in its
     owning package (decoy_engine.plan.Plan is decoy_engine.Plan).
-
 Public exceptions (also in decoy_engine.errors):
     DecoyError, ConfigError, PipelineValidationError,
     ConnectorError, ConnectorAuthError, FixedWidthParseError
 Anything not in __all__, and anything under decoy_engine.internal, is private.
-
-V2 NOTE: the V1 surface (``Masker``, ``DataGenerator``, ``run_graph``) was removed in S22; the
-engine is plan-first (``PipelineConfig``, profile, ``compile_plan``, then an ``ExecutionAdapter``
-or ``generate_tables``). ``tests/integration/golden/test_execution_e2e.py`` shows the call shape.
+S22 removed the V1 surface; tests/integration/golden/test_execution_e2e.py shows the call shape.
 """
 
 import logging
