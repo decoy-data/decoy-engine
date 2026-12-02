@@ -37,6 +37,8 @@ import logging
 import time
 from typing import TYPE_CHECKING, Any, cast
 
+import pyarrow as pa
+
 from decoy_engine import reasons
 from decoy_engine.errors import DecoyError
 from decoy_engine.execution import _guards
@@ -57,8 +59,6 @@ from decoy_engine.io.bounded_reader import (
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
-
-    import pyarrow as pa
 
     from decoy_engine.execution._adapter import ExecutionAdapter, ExecutionResult
     from decoy_engine.execution._pipeline_context import PipelineRunContext, RouteDecision

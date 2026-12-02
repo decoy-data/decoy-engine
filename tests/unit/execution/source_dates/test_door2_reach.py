@@ -28,7 +28,7 @@ from decoy_engine.io.source_dates import date_scan_fields
 from decoy_engine.profile._readers import LazySource
 from decoy_engine.providers_v2 import get_default_registry
 from tests._declared_schema import declare_rest
-from tests.native._chunked_entry_support import ENGINE_VERSION, key_provider
+from tests.native._chunked_entry_support import ENGINE_VERSION, hash_col, key_provider, make_config
 from tests.unit.execution.source_dates._support import TABLE, clean, config, expected_text, fixture
 
 REGISTRY = get_default_registry()
@@ -119,21 +119,10 @@ def _run_sequential(f: Facts, table: pa.Table) -> Any:
     )
 
 
-def _run_ooc_resident(f: Facts, table: pa.Table) -> Any:
-    return run_fk_out_of_core(
-        f.facts.plan,
-        {TABLE: table},
-        config=f.config,
-        key_provider=key_provider(),
-        **{k: v for k, v in f.kwargs.items() if k != "namespace_registry"},
-    )
-
-
 ENTRIES: dict[str, Callable[[Facts, pa.Table], Any]] = {
     "run": _run,
     "run_single": _run_single,
     "run_sequential": _run_sequential,
-    "run_fk_out_of_core": _run_ooc_resident,
 }
 
 
@@ -165,21 +154,72 @@ def test_the_conversion_spy_is_live_on_the_clean_control(
     assert sum(s.calls for s in spies) >= 1
 
 
-def test_out_of_core_refuses_before_the_scratch_directory_exists(
-    facts: Facts, tmp_path: Path
-) -> None:
-    scratch = tmp_path / "scratch"
-    with pytest.raises(SourceDateTypeUnsupportedError) as caught:
-        run_fk_out_of_core(
-            facts.facts.plan,
-            {TABLE: f12()},
-            config=facts.config,
-            key_provider=key_provider(),
-            temp_dir=scratch,
-            registry=REGISTRY,
-            relationship_graph=facts.facts.graph,
+class FkFacts:
+    """A parent and a child under an FK edge, as the out-of-core runner needs. `bucket_perturb`
+    is the date strategy that runner supports."""
+
+    def __init__(self) -> None:
+        parent = {"name": "parent", "columns": [{**hash_col("id", "ns_k"), "dtype": "string"}]}
+        cfg = make_config(
+            [
+                {**hash_col("k", "ns_k"), "dtype": "string"},
+                {
+                    "name": "c",
+                    "strategy": "bucket_perturb",
+                    "namespace": "ns",
+                    "provider_config": {"bucket": "month", "date_format": "%Y-%m-%d"},
+                },
+            ],
+            extra_tables=[parent],
+            relationships=[
+                {
+                    "parent": {"table": "parent", "columns": ["id"]},
+                    "children": [{"table": TABLE, "columns": ["k"]}],
+                    "namespace": "ns_k",
+                    "orphan_policy": "remap",
+                }
+            ],
         )
-    _assert_refused(caught.value, TIME_OF_DAY, "date64_time_of_day")
+        del cfg["sources"]
+        self.parent = pa.table({"id": ["a", "b"]})
+        self.child = self.child_table(clean().column("c"))
+        declare_rest(cfg, {"parent": self.parent, TABLE: self.child})
+        self.config = cfg
+        self.facts = build_routing_facts(
+            cfg,
+            {"parent": self.parent, TABLE: self.child},
+            registry=REGISTRY,
+            source_loader_schemas=None,
+            engine_version=ENGINE_VERSION,
+            base_dir=None,
+            instance_default_locale=None,
+        )
+
+    @staticmethod
+    def child_table(c: Any) -> pa.Table:
+        return pa.table({"k": pa.array(["a", "b"], pa.string()), "c": c})
+
+    def run(self, child: Any, **kwargs: Any) -> Any:
+        return run_fk_out_of_core(
+            self.facts.plan,
+            {"parent": self.parent, TABLE: child},
+            config=self.config,
+            key_provider=key_provider(),
+            registry=REGISTRY,
+            relationship_graph=self.facts.graph,
+            **kwargs,
+        )
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_out_of_core_refuses_before_the_scratch_directory_exists(case: str, tmp_path: Path) -> None:
+    build, text, kind = CASES[case]
+    fk = FkFacts()
+    scratch = tmp_path / "scratch"
+    child = build().drop_columns(["id"]).append_column("k", fk.child.column("k"))
+    with pytest.raises(SourceDateTypeUnsupportedError) as caught:
+        fk.run(child, temp_dir=scratch)
+    _assert_refused(caught.value, text, kind)
     assert not scratch.exists()
 
 
