@@ -229,3 +229,30 @@ def test_the_sequential_result_carries_the_helper_pieces(monkeypatch: pytest.Mon
     result = seq_ops._text_redact_apply(None, values, seq_ops.TextRedactCall(None, TOKEN, False))
     assert isinstance(result.values, pa.ChunkedArray)
     assert result.values.to_pylist() == _expected(SOURCE_VALUES, [True] * len(SOURCE_VALUES))
+
+
+def test_a_zero_chunk_column_keeps_its_type_through_assembly_and_an_idle_gate() -> None:
+    empty = pa.chunked_array([], type=pa.string())
+    out, error = attempt(assemble_column, "text_redact", [empty])
+    assert error is None
+    assert out.type == pa.null()
+    result, error = _masked(empty, [])
+    assert error is None
+    assert result.ran is False
+    assert result.out.type == pa.string()
+    assert len(result.out) == 0
+
+
+def test_the_capacity_check_counts_the_bytes_behind_null_rows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A null row can sit over a nonempty span; concatenation copies it, so it counts.
+    struct = pa.StructArray.from_arrays(
+        [pa.array(["abc", "def"], pa.string())], names=["s"], mask=pa.array([False, True])
+    )
+    values = struct.flatten()[0]
+    assert values.to_pylist() == ["abc", None]
+    ceiling(monkeypatch, 8)  # 6 logical bytes in two parts, 12 in their spans
+    out, error = attempt(_arrow_types.join_text_parts, [values, values])
+    assert error is None
+    assert isinstance(out, pa.ChunkedArray)

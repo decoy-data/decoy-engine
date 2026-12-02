@@ -249,13 +249,26 @@ def _byte_lengths(column: pa.Array | pa.ChunkedArray) -> np.ndarray[Any, Any]:
     return np.asarray(lengths.to_numpy(zero_copy_only=False), dtype=np.int64)
 
 
+def _span_bytes(chunk: pa.Array) -> int:
+    """Bytes a 32-bit text array holds between its first and last offset.
+
+    A null row can sit over a nonempty span, and a concatenation copies the span."""
+    if len(chunk) == 0:
+        return 0
+    offsets = np.frombuffer(chunk.buffers()[1], dtype=np.int32)
+    return int(offsets[chunk.offset + len(chunk)] - offsets[chunk.offset])
+
+
 def join_text_parts(parts: Iterable[pa.Array | pa.ChunkedArray]) -> pa.Array | pa.ChunkedArray:
     """`parts` as one column: one array when its text fits 32-bit offsets, else the chunks.
 
     Never concatenates 32-bit text past `_OFFSET_LIMIT`, which Arrow would refuse."""
+    parts = list(parts)
     chunks = [chunk for part in parts for chunk in array_chunks(part)]
-    if chunks and pa.types.is_string(chunks[0].type):
-        if sum(int(_byte_lengths(chunk).sum()) for chunk in chunks) > _OFFSET_LIMIT:
+    if not chunks:  # zero-chunk columns still have a type
+        return pa.array([], parts[0].type)
+    if pa.types.is_string(chunks[0].type):
+        if sum(_span_bytes(chunk) for chunk in chunks) > _OFFSET_LIMIT:
             return pa.chunked_array(chunks, type=chunks[0].type)
     return pa.concat_arrays(chunks)
 
