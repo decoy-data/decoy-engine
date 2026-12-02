@@ -25,10 +25,13 @@ from decoy_engine.generation.pool import (
     faker_pool_resident_bytes,
     key_column_set,
 )
+from decoy_engine.generation.relational._inherit_stream import inherit_index_total
 from decoy_engine.internal.faker_locale import requested_locale
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
+
+    import pyarrow as pa
 
 
 def _payloads(table: dict[str, Any], bounds: Mapping[tuple[str, str], int | None]) -> list[int]:
@@ -71,12 +74,16 @@ class _Plan:
     layouts: int = 0
     # The table-end fidelity sample of the largest table; it lives beside the buffers in either mode.
     fidelity: int = 0
+    # The parent rows and hash index every `inherit` column reads through; held to the end of the run.
+    inherit_indexes: int = 0
 
     def streaming_peak(self) -> int:
-        return self.layouts + self.key_pools + self.stage_peak + self.sink_peak + self.fidelity
+        held = self.layouts + self.key_pools + self.inherit_indexes + self.fidelity
+        return held + self.stage_peak + self.sink_peak
 
     def resident_peak(self) -> int:
-        return self.layouts + self.key_pools + self.accumulators + self.stage_peak + self.fidelity
+        held = self.layouts + self.key_pools + self.inherit_indexes + self.fidelity
+        return held + self.accumulators + self.stage_peak
 
 
 def _preflight(
@@ -85,6 +92,7 @@ def _preflight(
     batch_rows_of: Callable[[dict[str, Any]], int],
     instance_default_locale: str | None,
     layouts: int = 0,
+    cells: Mapping[tuple[str, str], tuple[pa.DataType, float]] | None = None,
 ) -> _Plan:
     keys = key_column_set(tables)
     referenced = keys.reference_keys
@@ -108,4 +116,5 @@ def _preflight(
         from decoy_engine.generation._fidelity_gate import fidelity_peak_bytes
 
         fidelity = fidelity_peak_bytes(tables)
-    return _Plan(key_total, accumulators, stage_peak, sink_peak, layouts, fidelity)
+    indexes = inherit_index_total(tables, cells or {}) if keys.inherit_values else 0
+    return _Plan(key_total, accumulators, stage_peak, sink_peak, layouts, fidelity, indexes)

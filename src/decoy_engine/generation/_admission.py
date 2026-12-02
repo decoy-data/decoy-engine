@@ -40,6 +40,7 @@ from decoy_engine.generation.kinds import (
     output_arrow_type,
     parametric_arrow_type,
 )
+from decoy_engine.generation.relational import inherit_edges
 from decoy_engine.generation.stream._provider import stream_decline
 
 if TYPE_CHECKING:
@@ -87,7 +88,11 @@ ADMISSION_MATRIX: dict[str, tuple[bool, str]] = {
         "naive timestamp); null anchor -> null, invalid anchor -> WindowedDateError",
     ),
     "group_key": (False, "group-scoped keys; needs a bounded two-pass design"),
-    "inherit": (False, "reads a parent row by FK; no cross-table row seam"),
+    "inherit": (
+        True,
+        "copies a column of the parent row its via reference names; the parent rows are kept "
+        "as the parent streams, so a batch probes one index",
+    ),
 }
 
 
@@ -368,6 +373,32 @@ def classify_plan(
             return decline(table, col, issue or "lookup_value_type")
         return admit(table, col, arrow_type)
 
+    def classify_inherit(table: str, col: dict[str, Any]) -> ColumnAdmission:
+        cols = tables[table]["generate_columns"]
+        via, source = inherit_edges(table, cols, col)
+        parent = tables.get(source.source_table) if source is not None else None
+        parent_cols = {c["name"]: c for c in (parent or {}).get("generate_columns", [])}
+        if (
+            via is None
+            or source is None
+            or parent is None
+            or source.source_column not in parent_cols
+            or source.source_key not in parent_cols
+        ):
+            return decline(table, col, "inherit_parent_unresolved")
+        if source.source_table == table:
+            return decline(table, col, "inherit_from_own_table")
+        names = [c["name"] for c in cols]
+        if via.source_column not in names or names.index(via.source_column) >= names.index(
+            col["name"]
+        ):
+            return decline(table, col, "inherit_via_not_earlier")
+        value = classify(source.source_table, parent_cols[source.source_column])
+        key = classify(source.source_table, parent_cols[source.source_key])
+        if not (value.eligible and key.eligible) or value.arrow_type is None:
+            return decline(table, col, "inherit_parent_ineligible")
+        return admit(table, col, value.arrow_type)
+
     def classify_statistical(table: str, col: dict[str, Any]) -> ColumnAdmission:
         if statistical_specs is None:
             return decline(table, col, "statistical_spec_unknown")
@@ -420,6 +451,8 @@ def classify_plan(
             result = classify_statistical(table, col)
         elif kind == "lookup":
             result = classify_lookup(table, col)
+        elif kind == "inherit":
+            result = classify_inherit(table, col)
         elif kind == "provider":
             why = stream_decline(col)
             result = decline(table, col, why) if why else admit(table, col, pa.string())

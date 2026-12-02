@@ -96,7 +96,7 @@ RESOLVER_CALLERS = frozenset(
         ("generation/_grouped_windowed_generators.py", "_parent_anchor_cells"),
         ("config/_generate_relational/__init__.py", "_reads_aggregate"),
         ("generation/relational/_aggregate.py", "_per_parent_values"),
-        ("generation/relational/_inherit.py", "_edges"),
+        ("generation/relational/_inherit.py", "inherit_edges"),
         ("generation/pool/_key_columns.py", "key_column_set"),
         (RESOLVER_FILE, "reference_root"),
     }

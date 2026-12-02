@@ -14,12 +14,13 @@ from decoy_engine.generation.relational._cardinality import (
     reference_draw_extras,
     reference_policies,
 )
-from decoy_engine.generation.relational._inherit import inherit_types, inherit_values
+from decoy_engine.generation.relational._inherit import inherit_edges, inherit_types, inherit_values
 
 __all__ = [
     "apply_cardinality_bounds",
     "check_fitted_bounds",
     "check_reference_pool",
+    "inherit_edges",
     "inherit_types",
     "inherit_values",
     "reference_draw_extras",

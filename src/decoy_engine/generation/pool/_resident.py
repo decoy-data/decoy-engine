@@ -70,11 +70,15 @@ class PoolResidentParts:
     fixed: int
 
 
+def text_cell_bytes(payload: int) -> int:
+    """Worst-case bytes of one text cell of at most `payload` UTF-8 bytes: the str object, its
+    widest storage and its cached UTF-8 copy. The one rule every retained text cell is priced by."""
+    return STR_OBJECT_OVERHEAD_BYTES + _STR_WIDE_EXTRA_BYTES + _STR_STORAGE_PER_UTF8_BYTE * payload
+
+
 def faker_pool_resident_parts(pool_size: int, payload: int) -> PoolResidentParts:
     """Each part of `faker_pool_resident_bytes`, so a test can hold each one against a measure."""
-    per_str = (
-        STR_OBJECT_OVERHEAD_BYTES + _STR_WIDE_EXTRA_BYTES + _STR_STORAGE_PER_UTF8_BYTE * payload
-    )
+    per_str = text_cell_bytes(payload)
     arrow_form = pool_size * (payload + _ARROW_OFFSET_BYTES) + pool_size // 8 + 1
     return PoolResidentParts(
         object_form=pool_size * per_str,

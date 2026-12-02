@@ -80,6 +80,7 @@ def table_batches(
     collectors: Mapping[str, KeyPool],
     generated: Sequence[pa.DataType | None],
     sample: FidelitySample | None = None,
+    taps: Mapping[str, Sequence[list[Any]]] | None = None,
 ) -> Iterator[pa.RecordBatch]:
     offset = 0
     cols = table["generate_columns"]
@@ -116,6 +117,11 @@ def table_batches(
                         values, declared[name], table=str(table["name"]), column=name
                     )
                 arr = pa.array(values, type=field_.type)
+            if taps and name in taps:
+                # The emitted cells, as legacy's finished parent table gives them to a child.
+                cells = arr.to_pylist()
+                for target in taps[name]:
+                    target.extend(cells)
             if name in widths:
                 check_width(arr, widths[name], name)
             if values is not None and name in collectors:
