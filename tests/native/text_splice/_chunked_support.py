@@ -75,5 +75,5 @@ def attempt(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> tuple[Any, str
     """The call's result, or the type name of what it raised, so a refusal fails an assertion."""
     try:
         return fn(*args, **kwargs), None
-    except Exception as exc:  # noqa: BLE001 - the refusal is the observation
+    except Exception as exc:
         return None, type(exc).__name__

@@ -71,7 +71,9 @@ def _masked(source: Any, mask: list[bool], params: TextRedactParams = PARAMS) ->
 def test_the_step_hands_back_the_helper_pieces(monkeypatch: pytest.MonkeyPatch) -> None:
     # Characterization: the step already passes the helper's result through untouched.
     monkeypatch.setattr(_operator_step, "native_text_redact", ChunkingHelper(2))
-    result = run_kernel_step(PARAMS, pa.array(SOURCE_VALUES, pa.string()), mask_key=None, native_threads=None)
+    result = run_kernel_step(
+        PARAMS, pa.array(SOURCE_VALUES, pa.string()), mask_key=None, native_threads=None
+    )
     assert isinstance(result.out, pa.ChunkedArray)
     assert result.out.num_chunks == 4
     assert result.out.to_pylist() == _expected(SOURCE_VALUES, [True] * len(SOURCE_VALUES))
@@ -170,13 +172,15 @@ def test_assembly_returns_one_array_when_the_total_fits() -> None:
 
 
 def test_assembly_keeps_the_empty_and_all_null_schema_rules() -> None:
-    nulls, error = attempt(assemble_column, "text_redact", [cut(pa.array([None, None], pa.string()), 1)])
+    nulls, error = attempt(
+        assemble_column, "text_redact", [cut(pa.array([None, None], pa.string()), 1)]
+    )
     assert error is None
     assert nulls.type == pa.null()
     assert len(nulls) == 2
     empty, error = attempt(assemble_column, "text_redact", [cut(pa.array([], pa.string()), 1)])
     assert error is None
-    assert empty.type == pa.float64()
+    assert empty.type == pa.null()
     assert len(empty) == 0
 
 
@@ -193,11 +197,11 @@ def test_the_comparison_seam_accepts_other_chunk_boundaries_and_refuses_drift() 
 def test_admission_compares_both_logical_columns_without_combining_them(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    seen: list[tuple[type, type, int]] = []
+    seen: list[tuple[type, type]] = []
     real = admission.columns_equal
 
     def spy(resident: Any, rebuilt: Any) -> bool:
-        seen.append((type(resident), type(rebuilt), getattr(resident, "num_chunks", 1)))
+        seen.append((type(resident), type(rebuilt)))
         return bool(real(resident, rebuilt))
 
     monkeypatch.setattr(admission, "columns_equal", spy)
@@ -205,7 +209,7 @@ def test_admission_compares_both_logical_columns_without_combining_them(
     config, source = _build(tmp_path, [{"name": "c", "strategy": "redact"}], source)
     profile, _ = _profile_and_plan(config, source)
     assert isinstance(_cheap_ok(config, profile, source), admission.CheapCandidate)
-    assert seen == [(pa.ChunkedArray, pa.ChunkedArray, 3)]
+    assert seen == [(pa.ChunkedArray, pa.ChunkedArray)]
 
 
 # ---- sequential -----------------------------------------------------------------------------

@@ -154,7 +154,7 @@ def native_text_redact(
     detectors: tuple[str, ...] | None,
     token: str,
     label_token: bool,
-) -> pa.Array:
+) -> pa.Array | pa.ChunkedArray:
     """Replace PII spans in every non-null cell; nulls stay null.
 
     C6c-ii (plus the lookaround port) routes all eleven built-in detectors into the compiled
@@ -220,7 +220,7 @@ def native_text_mask(
     token: str,
     date_shift_bounds: tuple[tuple[str, int | None], ...],
     sub_floor_span_policy: str | None,
-) -> tuple[pa.Array, dict[str, int]]:
+) -> tuple[pa.Array | pa.ChunkedArray, dict[str, int]]:
     """Mask PII spans in every non-null cell, reproducing `TextMaskHandler.run` per cell.
 
     Detection comes from the compiled span kernel (`merge_text_redact_spans`, the same seam

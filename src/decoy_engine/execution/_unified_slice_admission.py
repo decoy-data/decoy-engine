@@ -417,14 +417,12 @@ def cheap_admission(
         return table_decline(Decline.SLICE_FRAME_ROUND_TRIP_FAILED, table)
     boundary_conversion_ms += (time.perf_counter() - round_trip_t0) * 1000.0
     for name in in_frame:
-        resident_col = source.column(name).combine_chunks()
+        resident_col = source.column(name)
         if resident_col.null_count == len(resident_col):
-            # An all-null column masks to all-null on either route regardless of
-            # how pandas reconstructs its (value-free) type, so it cannot diverge.
-            # pandas collapses an all-null column to the object/null dtype, which
-            # would otherwise trip the type check below with no real divergence.
+            # An all-null column masks to all-null on either route. pandas collapses it to the
+            # object/null dtype, which would trip the type check below with no real divergence.
             continue
-        rt_col = round_trip.column(name).combine_chunks()
+        rt_col = round_trip.column(name)
         if not columns_equal(rt_col, resident_col):
             return table_decline(Decline.SLICE_FRAME_ROUND_TRIP_MISMATCH, table)
 

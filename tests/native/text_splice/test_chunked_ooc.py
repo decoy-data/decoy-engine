@@ -27,6 +27,7 @@ from decoy_engine.kernel import hash_array
 from decoy_engine.plan._types import SeedEnvelope, TableSeed
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge, RelationshipGraph
+from tests.native._c6b_i_support import CORPUS
 from tests.native.text_splice._chunked_support import (
     ChunkingHelper,
     ChunkingMaskHelper,
@@ -78,23 +79,18 @@ def test_text_redact_pieces_give_the_unsplit_tables(
         assert _tables(split)[name].equals(table, check_metadata=True), name
 
 
-def _text_mask_gate(monkeypatch: pytest.MonkeyPatch) -> None:
-    from tests.parity._ooc_text_mask_data import install_marking
-
-    install_marking(monkeypatch)  # opens the companion gate and wraps the real helper
-
-
 @pytest.mark.parametrize("mode", MODES)
 def test_text_mask_pieces_give_the_unsplit_tables_ooc(
     mode: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     seeds = (("a", tm_seed(unmatched_span_policy="passthrough")),)
-    _text_mask_gate(monkeypatch)
-    plain = run_chain(_payload(), seeds, batch_rows=5, **mode_kwargs(mode, tmp_path / "p"))
+    payload = pa.table({"a": pa.array(list(CORPUS), pa.string())})
+    install_text_redact_gate(monkeypatch)  # the text_mask plan reads the same companion gate
+    plain = run_chain(payload, seeds, batch_rows=5, **mode_kwargs(mode, tmp_path / "p"))
     helper = ChunkingMaskHelper(2)
     monkeypatch.setattr(_text_mask_native, "native_text_mask", helper)
     split, error = attempt(
-        run_chain, _payload(), seeds, batch_rows=5, **mode_kwargs(mode, tmp_path / "s")
+        run_chain, payload, seeds, batch_rows=5, **mode_kwargs(mode, tmp_path / "s")
     )
     assert error is None
     assert helper.calls
@@ -127,7 +123,15 @@ def test_mask_batch_returns_one_batch_when_the_masked_text_is_one_piece() -> Non
     plan = SimpleNamespace(
         seed_envelope=SeedEnvelope(
             job_seed=JOB_SEED,
-            per_table=(("t", TableSeed(per_column=(("a", column_seed("passthrough", namespace=None)),), per_group=())),),
+            per_table=(
+                (
+                    "t",
+                    TableSeed(
+                        per_column=(("a", column_seed("passthrough", namespace=None)),),
+                        per_group=(),
+                    ),
+                ),
+            ),
         )
     )
     out = _mask.mask_batch(plan, "t", raw)
@@ -200,7 +204,8 @@ def _reorder_run(tmp_path: Path) -> tuple[pa.Table, Any, list[int], list[list[An
     real_append, real_resolve = SpillPayloadStore.append, StreamFkJoiner.resolve_batch
 
     def append(self: Any, batch: pa.RecordBatch) -> None:
-        stored.append(batch.num_rows)
+        if "a" in batch.schema.names:  # the child table's payload, not the parent's
+            stored.append(batch.num_rows)
         real_append(self, batch)
 
     def resolve(self: Any, *args: Any, **kwargs: Any) -> Any:
