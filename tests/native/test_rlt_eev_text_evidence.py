@@ -23,12 +23,16 @@ from decoy_engine.execution.native._chunked_evidence import merge_executed_backe
 from decoy_engine.execution.native._text_redact_kernel import load_text_redact_kernel
 from decoy_engine.execution.pipeline import route_summary
 from tests.native._b8_support import Run, run_one
+from tests.native._c6b_i_support import CORPUS as MASK_CORPUS
 from tests.native._c6b_i_support import tm_col
-from tests.native._c6c_i_support import CORPUS, tr_col
+from tests.native._c6c_i_support import CORPUS as REDACT_CORPUS
+from tests.native._c6c_i_support import tr_col
 from tests.native._chunked_entry_support import NEEDS_COMPANION, make_config, passthrough, split
 from tests.physical.test_unified_route_evidence import lane_nodes
 
 STRATEGIES = {"text_redact": tr_col, "text_mask": tm_col}
+# text_mask fails closed on a sub-floor span, so each strategy gets its own safe corpus.
+CORPORA = {"text_redact": REDACT_CORPUS, "text_mask": MASK_CORPUS}
 REAL_KERNEL = load_text_redact_kernel() is not None
 
 
@@ -85,7 +89,7 @@ def test_chunked_lane_reports_the_call_it_made(
     strategy: str, mode: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     kernel = install(monkeypatch, mode)
-    chunks = split(_source(CORPUS), 9)
+    chunks = split(_source(CORPORA[strategy]), 9)
     run = _chunked(strategy, chunks)
     backend, compiled, mix = _expected(mode)
     col = _col(run)
@@ -107,7 +111,7 @@ def test_an_idle_chunk_never_hides_a_compiled_one(
 ) -> None:
     kernel = install(monkeypatch, "active")
     assert kernel is not None
-    rows, empty = _source(CORPUS[:6]), _source([])
+    rows, empty = _source(CORPORA[strategy][:6]), _source([])
     chunks = {
         "active-first": [rows, empty],
         "idle-first": [empty, rows],
@@ -161,7 +165,7 @@ def test_slice_reports_the_call_it_made(
 ) -> None:
     kernel = install(monkeypatch, mode)
     column = {"name": "s", "strategy": strategy}
-    nodes = lane_nodes(tmp_path, _source(CORPUS).select(["s"]), [column], monkeypatch)
+    nodes = lane_nodes(tmp_path, _source(CORPORA[strategy]).select(["s"]), [column], monkeypatch)
     (node,) = nodes.values()
     backend, compiled, mix = _expected(mode)
     assert node["planned_backend"] == "arrow_python"

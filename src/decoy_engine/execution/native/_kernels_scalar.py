@@ -43,7 +43,10 @@ pinned divergences and the batch-schema-stability test.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
 from typing import Any
 
 import pyarrow as pa
@@ -148,6 +151,36 @@ def native_top_code(array: pa.Array | pa.ChunkedArray, params: TopCodeParams) ->
 _TEXT_REDACT_KERNEL_BATCH = 65_536
 
 
+@dataclass
+class SpanCallTally:
+    """Compiled span-kernel batches one `count_compiled_span_calls` scope observed."""
+
+    batches: int = 0
+
+
+_ACTIVE_TALLY: ContextVar[SpanCallTally | None] = ContextVar("span_call_tally", default=None)
+
+
+@contextmanager
+def count_compiled_span_calls() -> Iterator[SpanCallTally]:
+    """Count the batches `native_text_redact` and `native_text_mask` hand to the compiled kernel.
+
+    A route that reports evidence reads the count after the call, so a zero-row array, a missing
+    companion and a catalog skew (no kernel batch) never read as a compiled run."""
+    tally = SpanCallTally()
+    token = _ACTIVE_TALLY.set(tally)
+    try:
+        yield tally
+    finally:
+        _ACTIVE_TALLY.reset(token)
+
+
+def _note_span_batch() -> None:
+    tally = _ACTIVE_TALLY.get()
+    if tally is not None:
+        tally.batches += 1
+
+
 def native_text_redact(
     array: pa.Array | pa.ChunkedArray,
     *,
@@ -196,6 +229,7 @@ def native_text_redact(
     for base in range(0, len(texts), _TEXT_REDACT_KERNEL_BATCH):
         batch = texts[base : base + _TEXT_REDACT_KERNEL_BATCH]
         per_cell = kernel.text_redact_candidates(batch, rust_ids, CATALOG_VERSION)
+        _note_span_batch()
         for text, cands in zip(batch, per_cell, strict=True):
             if text is None:
                 routed.append(None)
@@ -306,6 +340,8 @@ def native_text_mask(
                 # Fixed sub-batches bound the resident candidate lists, as in `native_text_redact`.
                 for base in range(0, len(texts), _TEXT_REDACT_KERNEL_BATCH):
                     batch = texts[base : base + _TEXT_REDACT_KERNEL_BATCH]
+                    # Both branches below hand the batch to the compiled span kernel.
+                    _note_span_batch()
                     if plan is not None and splice is not None:
                         # Slice b: redact/passthrough configs splice in Rust; a declined cell runs
                         # the same Python splice as below.
@@ -378,6 +414,8 @@ def native_text_mask(
 
 
 __all__ = [
+    "SpanCallTally",
+    "count_compiled_span_calls",
     "native_passthrough",
     "native_redact",
     "native_text_mask",

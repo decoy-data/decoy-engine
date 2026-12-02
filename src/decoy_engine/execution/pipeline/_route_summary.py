@@ -18,7 +18,11 @@ from dataclasses import dataclass
 from typing import Any
 
 from decoy_engine import reasons
-from decoy_engine.execution._operator_registry import OPERATORS, PANDAS_ORACLE
+from decoy_engine.execution._operator_registry import (
+    ARROW_PYTHON,
+    OPERATORS,
+    PANDAS_ORACLE,
+)
 
 ROUTE_UNKNOWN = "unknown"
 ROUTE_AUTO_CHUNK = "auto_chunk"
@@ -35,6 +39,17 @@ _NOT_INSTALLED_SUFFIXES = ("_extension_unavailable", "_ext_unavailable")
 _COMPILED_BACKENDS = frozenset(
     spec.planned_backend for spec in OPERATORS.values() if spec.required_kernel is not None
 )
+# The out-of-core and sequential routes publish one list of per-column disposition entries per
+# strategy, at the top level of `quality_metrics`, under a key each writer registers
+# (`out_of_core_<strategy>`, `sequential_<strategy>`). The prefix is the writers' shared naming
+# rule, so a strategy added to either route is read without an edit here; a guard test checks
+# every registered key against it.
+_DISPOSITION_PREFIXES = ("out_of_core_", "sequential_")
+# A REMAP entry that ran native and Python rows both (`_sequential_native_decisions.MIXED`).
+MIXED_DISPOSITION = "mixed"
+# Entries that say no backend ran: a column no kernel call touched, or a key copied from its
+# parent (`none`, `inherited`). They are neither compiled nor Python evidence.
+_NO_BACKEND_EVIDENCE = frozenset({"none", "inherited"})
 
 
 @dataclass(frozen=True)
@@ -78,7 +93,12 @@ class RouteSummary:
     # Sorted distinct `executed_backend` over every lane column (unified-slice nodes and chunked
     # columns). Empty when no lane evidence exists.
     executed_backends: tuple[str, ...] = ()
+    # True when any writer (slice node, chunked column, out-of-core or sequential disposition
+    # entry) recorded a compiled call. Read this, not `native_executed`, to say a kernel ran.
     compiled_kernel_ran: bool = False
+    # What the run's columns ran on: "compiled" (compiled, perhaps beside Arrow), "arrow" (Arrow
+    # in Python only), "mixed" (compiled or Arrow beside Python columns), "python", or None when
+    # no writer recorded a backend.
     backend_mix: str | None = None
 
 
@@ -274,6 +294,35 @@ def _executed_backends(metrics: Mapping[str, Any], units: list[_Unit]) -> tuple[
     return tuple(sorted(found))
 
 
+def _disposition_backends(metrics: Mapping[str, Any]) -> set[str]:
+    """Every `executed_backend` the out-of-core and sequential disposition entries name."""
+    found: set[str] = set()
+    for key in metrics:
+        if isinstance(key, str) and key.startswith(_DISPOSITION_PREFIXES):
+            found.update(
+                b
+                for e in _mappings(metrics, key)
+                if isinstance(b := e.get("executed_backend"), str)
+            )
+    return found
+
+
+def _backend_mix(backends: set[str]) -> tuple[bool, str | None]:
+    """`(compiled_kernel_ran, backend_mix)` over every executed backend any writer named."""
+    compiled = bool(backends & _COMPILED_BACKENDS) or MIXED_DISPOSITION in backends
+    arrow = ARROW_PYTHON in backends
+    python = MIXED_DISPOSITION in backends or bool(
+        backends - _COMPILED_BACKENDS - _NO_BACKEND_EVIDENCE - {ARROW_PYTHON, MIXED_DISPOSITION}
+    )
+    if (compiled or arrow) and python:
+        return compiled, "mixed"
+    if compiled:
+        return True, "compiled"
+    if arrow:
+        return False, "arrow"
+    return False, "python" if python else None
+
+
 def route_summary(
     quality_metrics: Mapping[str, Any] | None,
     *,
@@ -303,6 +352,9 @@ def route_summary(
         thread_cap = next((v for v in requested if v is not None), None)
     memory_cap = _int_or_none(ooc.get("memory_cap_bytes"))
     mixed_output = _mode(_block(_block(metrics, "mixed_route"), "output"))
+    kernel_ran, mix = _backend_mix(
+        {*_executed_backends(metrics, units), *_disposition_backends(metrics)}
+    )
 
     return RouteSummary(
         route=route,
@@ -323,4 +375,6 @@ def route_summary(
         native_executed=_native_executed(units),
         declines=_declines(metrics, units),
         executed_backends=_executed_backends(metrics, units),
+        compiled_kernel_ran=kernel_ran,
+        backend_mix=mix,
     )

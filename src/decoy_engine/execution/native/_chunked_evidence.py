@@ -40,6 +40,7 @@ __all__ = [
     "PANDAS_ORACLE",
     "RUST_COMPANION",
     "RUST_POOL_SELECT",
+    "COMPILED_BACKENDS",
     "ColumnPlan",
     "aggregate_chunked_route_evidence",
     "check_decline_records_consistent",
@@ -59,6 +60,18 @@ __all__ = [
 _COMPANION_STRATEGIES = frozenset(
     s.strategy for s in OPERATORS.values() if s.planned_backend == RUST_COMPANION
 )
+
+
+# The backends a compiled kernel runs under. `_route_summary` derives the same set; a guard test
+# keeps the two equal.
+COMPILED_BACKENDS = frozenset(
+    spec.planned_backend for spec in OPERATORS.values() if spec.required_kernel is not None
+)
+
+# text_redact and text_mask plan `arrow_python` (the registry names no required kernel: they run
+# without the companion) yet call the compiled span kernel when it loads. Their executed backend
+# is therefore decided by whether a call was made, never by the plan.
+_SPAN_KERNEL_STRATEGIES = frozenset({"text_redact", "text_mask"})
 
 
 @dataclass(frozen=True)
@@ -117,24 +130,34 @@ def plan_column_backends(
     return tuple(out)
 
 
-def executed_backend(planned_backend: str, *, native_admitted: bool, kernel_idle: bool) -> str:
+def executed_backend(
+    planned_backend: str,
+    *,
+    native_admitted: bool,
+    kernel_idle: bool,
+    compiled_call: bool = False,
+) -> str:
     """The one executed-backend rule, shared by the chunked route and the unified slice.
 
-    A column the native route did not take ran on pandas. An admitted column that made no
-    compiled call ran Arrow work in Python. Anything else ran its planned backend."""
+    A column the native route did not take ran on pandas. An admitted column that made a
+    compiled call ran its planned backend, or the companion when it planned `arrow_python`
+    (the span-kernel strategies). An admitted column that made no compiled call ran Arrow work
+    in Python."""
     if not native_admitted:
         return PANDAS_ORACLE
+    if compiled_call and planned_backend not in COMPILED_BACKENDS:
+        return RUST_COMPANION
     return ARROW_PYTHON if kernel_idle else planned_backend
 
 
 def merge_executed_backend(acc: dict[str, Any], col: dict[str, Any]) -> None:
     """Fold one chunk's column evidence into the running per-column total.
 
-    A column reports its planned backend if any chunk really ran it there, so a degenerate
-    first or last chunk (which reports `arrow_python`) never hides a later or earlier
-    compiled run. A column whose every chunk was idle keeps `arrow_python`. Both the resident
-    and the streamed aggregation call this one rule so they cannot disagree on chunk order."""
-    if col["executed_backend"] == col["planned_backend"]:
+    A column reports a compiled backend if any chunk really ran one, so a degenerate first or
+    last chunk (which reports `arrow_python`) never hides a later or earlier compiled run. A
+    column whose every chunk was idle keeps `arrow_python`. Both the resident and the streamed
+    aggregation call this one rule so they cannot disagree on chunk order."""
+    if col["executed_backend"] in COMPILED_BACKENDS:
         acc["executed_backend"] = col["executed_backend"]
 
 
@@ -159,8 +182,9 @@ def chunk_route_evidence(
     and never converted.
 
     `kernel_idle_columns` lists the admitted columns that ran no compiled kernel on this chunk
-    (a bucket_perturb or date_shift chunk with no parseable row, an empty group_key chunk). They ran Arrow passthrough work in Python,
-    so they report `arrow_python` rather than the planned companion backend.
+    (a bucket_perturb or date_shift chunk with no parseable row, an empty group_key chunk, a
+    text_redact or text_mask chunk the span kernel saw no batch of). They ran Arrow work in
+    Python, so they report `arrow_python` rather than a compiled backend.
 
     `preserved_rows` maps each column that opted into D1c `preserve_values` to the rows it passed
     through this chunk. Only those columns carry the key, so an unset config adds nothing.
@@ -174,8 +198,7 @@ def chunk_route_evidence(
     snapshot is a superset of the previous one and the folders keep the last, never the sum.
     A branch activation is one (column, chunk) run of that strategy's branch. It is NOT a
     compiled-kernel invocation count: a successful faker pool selection counts, as do idle
-    bucket_perturb, date_shift and group_key chunks and the Python-only text_redact and
-    text_mask branches, while an idle categorical or faker branch and a branch whose `when:`
+    bucket_perturb, date_shift and group_key chunks and every text_redact and text_mask branch, while an idle categorical or faker branch and a branch whose `when:`
     mask left it idle do not. A strategy that never activated is absent, never zero. The
     per-column `calls` field is a different, per-column chunk count and is unchanged."""
     idle = frozenset(kernel_idle_columns)
@@ -193,7 +216,10 @@ def chunk_route_evidence(
                 "strategy": c.strategy,
                 "planned_backend": c.planned_backend,
                 "executed_backend": executed_backend(
-                    c.planned_backend, native_admitted=native_admitted, kernel_idle=c.column in idle
+                    c.planned_backend,
+                    native_admitted=native_admitted,
+                    kernel_idle=c.column in idle,
+                    compiled_call=c.strategy in _SPAN_KERNEL_STRATEGIES and c.column not in idle,
                 ),
                 "calls": 1,
                 "elapsed_ms": float(elapsed_ms.get(c.column, 0.0)),

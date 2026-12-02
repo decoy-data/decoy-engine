@@ -45,8 +45,8 @@ def _open_gate(monkeypatch: pytest.MonkeyPatch) -> SpanKernel:
 
 
 STRATEGIES = {
-    "text_redact": (tr.KEY, tr.tr_seed()),
-    "text_mask": (tm.KEY, tm.tm_seed()),
+    "text_redact": (tr.KEY, tr.tr_seed(), tr.SOURCE),
+    "text_mask": (tm.KEY, tm.tm_seed(), tm.SOURCE),
 }
 
 
@@ -55,7 +55,7 @@ STRATEGIES = {
 def test_an_empty_ooc_table_books_no_kernel_call(
     strategy: str, mode: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    key, seed = STRATEGIES[strategy]
+    key, seed, source = STRATEGIES[strategy]
     kernel = _open_gate(monkeypatch)
     payload = pa.table({"a": pa.array([], pa.string())})
     run = run_chain(payload, (("a", seed),), **mode_kwargs(mode, tmp_path))
@@ -71,9 +71,9 @@ def test_an_empty_ooc_table_books_no_kernel_call(
 def test_a_non_empty_ooc_table_books_the_calls_it_made(
     strategy: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    key, seed = STRATEGIES[strategy]
+    key, seed, source = STRATEGIES[strategy]
     kernel = _open_gate(monkeypatch)
-    payload = pa.table({"a": pa.array(tr.SOURCE, pa.string())})
+    payload = pa.table({"a": pa.array(source, pa.string())})
     run = run_chain(payload, (("a", seed),), batch_rows=5)
     (entry,) = run.result.quality_metrics[key]
     assert kernel.batches, "the stand-in kernel was never called"
@@ -87,10 +87,10 @@ def test_a_native_decision_whose_kernel_vanished_books_nothing(
     strategy: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # The gate said "present" but the call-time load finds no kernel: Python ran the cells.
-    key, seed = STRATEGIES[strategy]
+    key, seed, source = STRATEGIES[strategy]
     monkeypatch.setattr(_hash_run, "load_text_redact_kernel", lambda: object())
     monkeypatch.setattr(_kernels_scalar, "load_text_redact_kernel", lambda: None)
-    payload = pa.table({"a": pa.array(tr.SOURCE, pa.string())})
+    payload = pa.table({"a": pa.array(source, pa.string())})
     run = run_chain(payload, (("a", seed),), batch_rows=5)
     (entry,) = run.result.quality_metrics[key]
     assert entry["executed_backend"] == "none"

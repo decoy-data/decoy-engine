@@ -168,7 +168,9 @@ def test_the_compiled_set_is_one_set() -> None:
     assert "arrow_python" not in derived
 
 
-def test_the_mixed_remap_word_is_the_writers_word() -> None:
+def test_the_disposition_words_are_the_writers_words() -> None:
+    from decoy_engine.execution._sequential_native import INHERITED
     from decoy_engine.execution._sequential_native_decisions import MIXED
 
     assert _route_summary.MIXED_DISPOSITION == MIXED
+    assert INHERITED in _route_summary._NO_BACKEND_EVIDENCE
