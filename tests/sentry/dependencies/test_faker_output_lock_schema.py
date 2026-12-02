@@ -41,6 +41,10 @@ def test_lock_is_closed_and_strict() -> None:
     raw = LOCK_FILE.read_text(encoding="utf-8")
     doc = json.loads(raw)
     assert output_lock.check_lock_shape(doc) == []
+    assert doc["lock_version"] == 3
+    assert all(
+        {"route", "mask_pool", "composite"} <= set(entry) for entry in doc["locales"].values()
+    )
     assert raw == output_lock.canonical_text(doc), "output_lock.json is not canonical JSON"
     assert output_lock.check_lock_shape(_minimal_lock()) == []
 
@@ -75,6 +79,15 @@ def test_every_stored_field_refuses_wrong_types(path: tuple[Any, ...]) -> None:
         lambda d: d["locales"]["en_US"]["reflected"]["first_name"].update(calendar=1),
         lambda d: d["locales"]["en_US"]["adapter"]["person_email"].update(calendar="yes"),
         lambda d: d.update(lock_version=True),
+        lambda d: d.update(lock_version=2),
+        lambda d: d["locales"]["en_US"].pop("route"),
+        lambda d: d["locales"]["en_US"].pop("mask_pool"),
+        lambda d: d["locales"]["en_US"].pop("composite"),
+        lambda d: d["locales"]["en_US"].update(extra_surface={}),
+        lambda d: d["locales"]["en_US"]["mask_pool"]["person_first_name"].update(batch="a" * 64),
+        lambda d: d["locales"]["en_US"]["composite"]["composite_person.email"].update(calendar=0),
+        lambda d: d["locales"]["en_US"]["route"]["person_first_name"].update(batch="a" * 64),
+        lambda d: d["locales"]["en_US"]["route"]["person_first_name"].update(calendar=0),
         lambda d: d.update(samples=8.0),
         lambda d: d.update(samples="8"),
         lambda d: d.update(clocks=["a", 1]),

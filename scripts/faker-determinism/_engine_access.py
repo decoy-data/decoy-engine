@@ -12,15 +12,31 @@ import functools
 import random
 from types import SimpleNamespace
 
+from decoy_engine.execution._operator_registry import OPERATORS
+from decoy_engine.execution.native._provider_class import resolve_faker_variant
 from decoy_engine.generation import _faker_pool
 from decoy_engine.generation._dob_anchor import anchored_date_of_birth
+from decoy_engine.generation.composite import COMPOSITE_BACKEND, COMPOSITES
+from decoy_engine.generation.kinds._provider import (
+    draw_path,
+    provider_generate,
+    provider_table_values,
+)
+from decoy_engine.generation.pool import PoolBuilder
+from decoy_engine.generation.pool._identity import resolve_faker_pool_identity
 from decoy_engine.generators._formula import _FormulaMixin
+from decoy_engine.generators.derivation import TABLE_KEY, GenDeriveContext
 from decoy_engine.internal.faker_setup import get_faker_providers, make_faker, reflected_kwargs
 from decoy_engine.providers_v2 import _faker_adapter, get_default_registry
 from decoy_engine.transforms.text_mask import _mask_faker as mask_faker_span
 
 faker_method_map = _faker_adapter._FAKER_METHOD_MAP
 default_registry = get_default_registry
+
+
+def mask_allowlist():
+    """The live masking `faker` operator's provider allowlist (read, never copied)."""
+    return OPERATORS["faker"].provider_allowlist or frozenset()
 
 
 def dob_method(fake):
@@ -35,14 +51,25 @@ def formula_scope(fake):
 
 
 __all__ = [
+    "COMPOSITES",
+    "COMPOSITE_BACKEND",
+    "TABLE_KEY",
+    "GenDeriveContext",
+    "PoolBuilder",
     "_faker_pool",
     "anchored_date_of_birth",
     "default_registry",
     "dob_method",
+    "draw_path",
     "faker_method_map",
     "formula_scope",
     "get_faker_providers",
     "make_faker",
+    "mask_allowlist",
     "mask_faker_span",
+    "provider_generate",
+    "provider_table_values",
     "reflected_kwargs",
+    "resolve_faker_pool_identity",
+    "resolve_faker_variant",
 ]
