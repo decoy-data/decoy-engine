@@ -39,6 +39,36 @@ def public_packages() -> list[str]:
     return sorted(found)
 
 
+def observed_packages(exports: list[Export], declared: list[str]) -> set[str]:
+    """Packages the walk saw: `declared`, plus optional packages it could only read statically.
+
+    `load()` continues before it appends a package whose dependency is absent, so those packages
+    are in `exports` (static) but not in `declared`. `EXTRA_MODULES` are compared as pairs only.
+    """
+    return set(declared) | {e.module for e in exports if e.static and e.module not in EXTRA_MODULES}
+
+
+def static_packages() -> list[str]:
+    """Descendant public packages found on the file system, with no import.
+
+    Same rule as `public_packages()` (no `_` component); minus packages that declare no
+    `__all__`, and minus `EXTRA_MODULES`. The root is not a descendant.
+    """
+    src = Path(decoy_engine.__path__[0])
+    skip = {f"decoy_engine.{p}" for p in st.NO_ALL_PACKAGES} | set(EXTRA_MODULES)
+    found = []
+    for init in src.rglob("__init__.py"):
+        parts = init.parent.relative_to(src).parts
+        if parts and not any(p.startswith("_") for p in parts):
+            found.append("decoy_engine." + ".".join(parts))
+    return sorted(set(found) - skip)
+
+
+def static_exports() -> set[tuple[str, str]]:
+    """Every `(module, name)` pair declared in source `__all__`, from the source files alone."""
+    return {(m, n) for m in [*static_packages(), *EXTRA_MODULES] for n in static_all(m)}
+
+
 def module_source(module: str) -> str:
     """The source text of `module`; the census reads it so `contracts` does not have to."""
     spec = importlib.util.find_spec(module)
