@@ -308,7 +308,8 @@ jobs:
   # already covers.
   core-companion-present:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Passing runs take about 45 minutes (#904: 44m38s), so 45 left no room.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/companion-env
