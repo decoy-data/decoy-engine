@@ -1,6 +1,6 @@
 """Pipeline-spine route clusters. RUN-STREAM's strict `stream` requirement lives in `_stream`.
 
-The host CPU probe, the route summary, the resident lower bound and verdict, and the shared cgroup mapping are exported here so other packages do not import
+The host CPU probe, the run's thread-count resolver, the route summary, the resident lower bound and verdict, and the shared cgroup mapping are exported here so other packages do not import
 the private modules.
 """
 
@@ -12,7 +12,11 @@ from decoy_engine.execution.pipeline._cgroup import (
     relative_to_root,
     select_mount,
 )
-from decoy_engine.execution.pipeline._host import detect_usable_cpus, native_thread_clamp
+from decoy_engine.execution.pipeline._host import (
+    detect_usable_cpus,
+    native_thread_clamp,
+    native_threads_for_run,
+)
 from decoy_engine.execution.pipeline._resident_bytes import (
     TableBytesSpec,
     lazy_spec,
@@ -51,6 +55,7 @@ __all__ = [
     "lazy_spec",
     "lower_bound_bytes",
     "native_thread_clamp",
+    "native_threads_for_run",
     "parse_membership",
     "parse_mountinfo",
     "relative_to_root",
