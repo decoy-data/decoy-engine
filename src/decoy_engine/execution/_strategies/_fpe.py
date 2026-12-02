@@ -131,7 +131,7 @@ FPE_ROW_ERROR_MESSAGES = {
 }
 
 
-def fpe_fail_closed_message(column: str, code: str) -> str:
+def fpe_fail_closed_message(column: str | None, code: str) -> str:
     """The user-facing text of an fpe fail-closed `StrategyError` for `code` on `column`."""
     return (
         f"column {column!r}: {FPE_ROW_ERROR_MESSAGES[code]} "
