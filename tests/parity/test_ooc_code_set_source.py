@@ -500,6 +500,11 @@ def test_auto_with_unknown_source_facts_declines_and_the_job_completes(
     tmp_path: Path, child_via: str
 ) -> None:
     tables = _job_tables([1, None, 2, 1, 3, 2])
+    # The resident parent holds text, so only the child, which the routing facts never see,
+    # can make the gate decline.
+    tables["parent"] = pa.table(
+        {"id": tables["parent"].column("id"), "pay": pa.array(list("abcdef"), pa.string())}
+    )
     cfg = _job_config(tmp_path, tables)
     loader = (
         (lambda name: pq.read_table(cfg["sources"][name]["path"]))
