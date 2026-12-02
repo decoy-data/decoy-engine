@@ -37,6 +37,8 @@ import logging
 import time
 from typing import TYPE_CHECKING, Any, cast
 
+import pyarrow as pa
+
 from decoy_engine import reasons
 from decoy_engine.errors import DecoyError
 from decoy_engine.execution import _unified_slice_admission as _admission
@@ -52,8 +54,6 @@ from decoy_engine.generation.pool._events import QualityWarning
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
-
-    import pyarrow as pa
 
     from decoy_engine.execution._adapter import ExecutionAdapter, ExecutionResult
     from decoy_engine.execution._pipeline_context import PipelineRunContext, RouteDecision
@@ -83,6 +83,13 @@ DECLINE_KEY = "unified_slice_decline"
 
 _logger = logging.getLogger(__name__)
 _REROUTE_LOG = "unified_slice_unexpected_exception_reroute exc_type=%s table=%s"
+# The only exceptions that send an admitted slice back to the pandas oracle (PROP-FALLBACK A5).
+# Arrow refuses data the oracle accepts (a mixed-type object column), and the lane holds the
+# shadow snapshot and the reconstructed output together, so its peak memory is above the
+# oracle's: the oracle completes both runs. The Arrow classes are named exactly because they
+# subclass ValueError and TypeError, which must propagate. Everything else is a lane bug or a
+# user error the oracle raises too; it reaches the caller unchanged.
+_REROUTABLE = (pa.ArrowInvalid, pa.ArrowTypeError, MemoryError)
 
 
 class UnifiedSliceInvariantError(DecoyError):
@@ -405,7 +412,7 @@ def _execute_admitted(
         # Captured here and raised after the handler: re-raising inside it would
         # make `PoolBuildFailed` the `__context__` of an exception that had none.
         pool_failure = failed.original
-    except Exception as exc:
+    except _REROUTABLE as exc:
         _logger.warning(_REROUTE_LOG, type(exc).__name__, candidate.table)
         return table_decline(RouteDeclineCode.SLICE_RUNTIME_REROUTE, candidate.table)
     # Only the PoolBuildFailed handler falls through to here. A bare `raise` (no

@@ -488,6 +488,7 @@ def check_derived_column_refs(config: dict[str, Any]) -> None:
     Raises:
         PlanCompileError: A missing column ref or cyclic dependency is found.
     """
+    from decoy_engine.errors import ValidationError
     from decoy_engine.expressions import column_refs, compile_expr
 
     tables = config.get("tables", []) if isinstance(config.get("tables"), list) else []
@@ -531,8 +532,10 @@ def check_derived_column_refs(config: dict[str, Any]) -> None:
                 continue  # missing expression: DerivedConfig.from_dict catches at execution time
             try:
                 compiled = compile_expr(str(expr))
-            except Exception:
-                continue  # invalid syntax: ValidationError at execution time; skip double-report
+            except ValidationError:
+                # `compile_expr` raises only this class for a malformed expression; execution
+                # raises it again, so skip the double report. Anything else is a bug and propagates.
+                continue
             refs = column_refs(compiled)
             missing = refs - all_col_names
             if missing:
