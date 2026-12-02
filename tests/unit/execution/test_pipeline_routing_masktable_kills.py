@@ -436,7 +436,7 @@ def _patch_admission(monkeypatch, verdict=(True, "CODE")):
     monkeypatch.setattr(
         prs,
         "out_of_core_admission",
-        lambda plan, *, registry, graph, source_types=None: verdict,
+        lambda plan, *, registry, graph, source_types=None, sources=None, forced=False: verdict,
     )
 
 
