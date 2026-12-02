@@ -221,6 +221,7 @@ def _out_of_core_decision(
         table_kinds=ctx.table_kinds,
         has_mask_table=ctx.has_mask_table,
         config=ctx.config,
+        forced=True,  # the forced override below runs after this check, so it must scan too
     )
     if not ok:
         raise _refusal(f"{chunk_fact}; out-of-core is also unavailable ({code or 'unsupported'})")

@@ -60,6 +60,8 @@ def out_of_core_admission(
     registry: ProviderRegistry,
     graph: RelationshipGraph,
     source_types: Mapping[tuple[str, str], Any] | None = None,
+    sources: Mapping[str, Any] | None = None,
+    forced: bool = False,
 ) -> tuple[bool, str | None]:
     """Static out-of-core compatibility check: `(compatible, primary_code)`.
 
@@ -75,14 +77,25 @@ def out_of_core_admission(
     schema, lets the gate decline a faker column with a non-string source so the
     job reroutes instead of being admitted and aborting mid-run (B4). It is a
     cheap schema read, so it stays off the per-row path.
+
+    `sources` lets the code_set gate prove an integer column null-free; `forced` scans a footer
+    with no count and admits a column missing from `source_types` (the preflight judges it).
     """
     from decoy_engine.execution._runner import build_work_list
+    from decoy_engine.execution.out_of_core import CodeSetSourceFacts
     from decoy_engine.execution.out_of_core._compat import check_out_of_core_compatibility
+    from decoy_engine.execution.out_of_core._null_int_guard import null_free_int_columns
     from decoy_engine.execution.work_order import compile_work_order
 
     work = list(compile_work_order(build_work_list(plan, registry), graph).ordered)
+    null_free = null_free_int_columns(work, sources or {}, graph, scan=forced)
     compat = check_out_of_core_compatibility(
-        plan, work, graph, source_types=source_types, registry=registry
+        plan,
+        work,
+        graph,
+        source_types=source_types,
+        registry=registry,
+        code_set_facts=CodeSetSourceFacts(null_free, defer_unknown=forced),
     )
     return compat.accepted, compat.primary_code
 
@@ -249,6 +262,7 @@ def out_of_core_routing_signals(
     table_kinds: dict[str, str],
     has_mask_table: bool,
     config: dict[str, Any] | None = None,
+    forced: bool = False,
 ) -> tuple[bool, str | None, int | None, bool]:
     """The `(out_of_core_compatible, reject_code, largest_table_rows,
     largest_table_rows_exact)` tuple `decide_execution_route`'s SC2 gates
@@ -268,7 +282,12 @@ def out_of_core_routing_signals(
     if not (getattr(profile, "relationships", None) and has_mask_table):
         return False, None, None, True
     compatible, reject_code = out_of_core_admission(
-        plan, registry=registry, graph=graph, source_types=_source_arrow_types(caller_sources)
+        plan,
+        registry=registry,
+        graph=graph,
+        source_types=_source_arrow_types(caller_sources),
+        sources=caller_sources,
+        forced=forced,
     )
     if config is not None:
         compatible, reject_code = decline_out_of_core(config, compatible, reject_code)
@@ -558,6 +577,7 @@ def resolve_execution_route(
         table_kinds=table_kinds,
         has_mask_table=has_mask_table,
         config=config,
+        forced=execution_mode == "out_of_core",
     )
     fits, probe, lazy = admission_signals(
         config,
