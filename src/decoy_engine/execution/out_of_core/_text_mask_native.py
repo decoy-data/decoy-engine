@@ -232,7 +232,7 @@ def native_text_mask_array(
     native: NativeTextMask,
     mask_key: bytes,
     sub_floor_notices: dict[str, int] | None,
-) -> pa.Array:
+) -> pa.Array | pa.ChunkedArray:
     """Span-mask one column slice with the compiled span kernel.
 
     `native_text_mask` reproduces `TextMaskHandler.run` per cell (compiled detection spliced with
@@ -262,7 +262,11 @@ def native_text_mask_array(
         if sub_floor_notices is not None:
             for detector_id, count in notices.items():
                 sub_floor_notices[detector_id] = sub_floor_notices.get(detector_id, 0) + count
-        if not isinstance(out, pa.Array) or out.type != pa.string() or len(out) != len(values):
+        if (
+            not isinstance(out, (pa.Array, pa.ChunkedArray))
+            or out.type != pa.string()
+            or len(out) != len(values)
+        ):
             raise ExecutionError(
                 code=reasons.runtime.OUT_OF_CORE_TEXT_MASK_NATIVE_RESULT_INVALID,
                 message=(
