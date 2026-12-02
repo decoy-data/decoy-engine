@@ -16,6 +16,7 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
+from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.execution import _unified_slice_admission as admission
 from decoy_engine.execution._unified_slice import DECLINE_KEY, unified_slice_decline_block
 from decoy_engine.execution.native._companion_status import native_companion_status
@@ -646,17 +647,6 @@ def _group_key_float_sibling() -> tuple[list[dict[str, Any]], pa.Table, C, str]:
     return columns, table, C.GROUP_KEY_SIBLING_TYPE_NOT_NATIVE, "group_key"
 
 
-def _int_date_shift() -> tuple[list[dict[str, Any]], pa.Table, C, str]:
-    column = {
-        "name": "c",
-        "strategy": "date_shift",
-        "namespace": "ns_d",
-        "provider_config": {"date_format": "%Y-%m-%d"},
-    }
-    table = pa.table({"c": pa.array([1, 2, 3, 4], pa.int64())})
-    return [column], table, C.SOURCE_TYPE_NOT_STRING, "date_shift"
-
-
 def _float_faker() -> tuple[list[dict[str, Any]], pa.Table, C, str]:
     column = {
         "name": "c",
@@ -743,13 +733,14 @@ _REAL_TYPE_DOES_NOT_OWN_THE_CAUSE = (
 _REAL_TYPE_REPORTS_ITS_OWN_CAUSE = {_int_pool_faker: C.FAKER_PROVIDER_NOT_NATIVE}
 
 
+# No int-source date_shift case: compile_plan refuses it first (column_shape_mismatch, the
+# numeric column-shape rule), so neither lane ever decides it.
 @NEEDS_COMPANION
 @pytest.mark.parametrize(
     "make",
     [
         _float_hash,
         _group_key_float_sibling,
-        _int_date_shift,
         _float_faker,
         _int_pool_faker,
         _timestamp_positional_faker,
@@ -775,7 +766,7 @@ def test_same_decline_code_across_lanes(tmp_path: Path, make: Any) -> None:
         engine_version="e14",
         first_schema=table.schema,
         registry=get_default_registry(),
-        siblings={},
+        siblings=NO_SOURCES,
     ).evidence
     chunked_codes = {r.code for r in chunked.decline_records if r.column == target}
 
