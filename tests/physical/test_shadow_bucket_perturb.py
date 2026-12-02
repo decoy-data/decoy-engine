@@ -66,6 +66,7 @@ from decoy_engine.generation.pool._canonicalize import _canonicalize_source
 from decoy_engine.keyprovider import SecretKeyProvider
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.transforms.bucket_perturb import apply_bucket_perturb
+from decoy_engine.transforms.date_preserve import DateRangeError
 from tests._date_domain import domain_for
 from tests.physical._shadow_helpers import (
     ENGINE_VERSION,
@@ -232,8 +233,6 @@ def test_native_kernel_parse_strictness_matches_oracle() -> None:
         "2024-00-10",
         "2024-01-00",
         "2024-02-30",
-        "0001-01-01",
-        "9999-12-31",
         "2024-01-01x",
         "not",
         "",
@@ -257,6 +256,28 @@ def test_native_kernel_parse_strictness_matches_oracle() -> None:
         )
         assert native.to_pylist() == list(oracle), bucket
         assert list(native_errors) == oracle_errors, bucket
+
+
+@_NEEDS_COMPANION
+@pytest.mark.parametrize("bucket", _BUCKETS)
+def test_far_dates_are_refused_like_the_oracle(bucket: str) -> None:
+    """The far dates that used to sit in the strictness corpus: since #882 the domain refuses
+    the whole batch, and the native route and the oracle refuse it the same way."""
+    kernel = load_compiled_index_kernel()
+    corpus = ["2024-01-01", "0001-01-01", "9999-12-31", None]
+    with pytest.raises(DateRangeError, match=r"2 date\(s\)"):
+        native_bucket_perturb(
+            partition=_partition(pa.array(corpus, type=pa.string()), bucket, "%Y-%m-%d"),
+            mask_key=_MASK_KEY,
+            namespace="strict_ns",
+            index_kernel=kernel,
+        )
+    with pytest.raises(DateRangeError, match=r"2 date\(s\)"):
+        apply_bucket_perturb(
+            partition=_partition(pa.array(corpus, type=pa.string()), bucket, "%Y-%m-%d"),
+            job_seed=_MASK_KEY,
+            namespace="strict_ns",
+        )
 
 
 # ── derive_index_batch(pool_size=size) == oracle offset differential ──

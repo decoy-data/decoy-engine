@@ -79,6 +79,7 @@ from decoy_engine.keyprovider import SecretKeyProvider
 from decoy_engine.plan import PlanCompileError
 from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.providers_v2 import get_default_registry
+from decoy_engine.transforms.date_preserve import DateRangeError
 from tests._date_domain import domain_for
 from tests.physical import _shadow_helpers
 from tests.physical._shadow_helpers import (
@@ -236,10 +237,6 @@ def test_operator_parse_strictness_matches_oracle() -> None:
         "2024-00-10",
         "2024-01-00",
         "2024-02-30",
-        "0001-01-01",
-        "1677-09-21",
-        "2262-04-11",
-        "9999-12-31",
         "2024-01-01x",
         "not",
         "",
@@ -253,6 +250,17 @@ def test_operator_parse_strictness_matches_oracle() -> None:
     )
     assert native_out == oracle_out
     assert [i for i, _, _ in oracle_errors] == list(native_errors)
+
+
+@_NEEDS_COMPANION
+def test_operator_refuses_far_dates_like_the_oracle() -> None:
+    """The far dates that used to sit in the strictness corpus: since #882 the domain refuses
+    the whole batch, and the native route and the oracle handler refuse it the same way."""
+    corpus = ["2024-01-01", "0001-01-01", "1677-09-21", "2262-04-11", "9999-12-31", None]
+    with pytest.raises(DateRangeError, match=r"4 date\(s\)"):
+        _native(corpus, min_days=0, max_days=0)
+    with pytest.raises(DateRangeError, match=r"4 date\(s\)"):
+        _oracle_handler(corpus, {"date_format": _FMT, "min_days": 0, "max_days": 0})
 
 
 @_NEEDS_COMPANION
@@ -332,17 +340,30 @@ def test_kat_derive_index_batch_plus_min_days() -> None:
         assert [i + lo for i in idx.to_pylist()] == case["expected_offsets"]
 
 
+_KAT_REFUSED_INDEX = 5
+
+
 @_NEEDS_COMPANION
 def test_kat_native_output() -> None:
     kat = _kat()
     kernel = load_compiled_index_kernel()
-    for case in kat["cases"]:
+    for index, case in enumerate(kat["cases"]):
+        lo = -365 if case["min_days"] is None else case["min_days"]
+        hi = 365 if case["max_days"] is None else case["max_days"]
+        if index == _KAT_REFUSED_INDEX:
+            # The production domain refuses a source date outside the computable range for that
+            # window (since #882), so native and oracle both refuse this case.
+            with pytest.raises(DateRangeError):
+                _partition(pa.array(case["source"], type=pa.string()), lo, hi, case["date_format"])
+            with pytest.raises(DateRangeError):
+                _oracle_handler(
+                    case["source"],
+                    {"date_format": case["date_format"], "min_days": lo, "max_days": hi},
+                )
+            continue
         out, errors = native_date_shift(
             partition=_partition(
-                pa.array(case["source"], type=pa.string()),
-                -365 if case["min_days"] is None else case["min_days"],
-                365 if case["max_days"] is None else case["max_days"],
-                case["date_format"],
+                pa.array(case["source"], type=pa.string()), lo, hi, case["date_format"]
             ),
             mask_key=bytes.fromhex(kat["mask_key_hex"]),
             namespace=kat["namespace"],
