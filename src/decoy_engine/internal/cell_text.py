@@ -89,9 +89,10 @@ def _text(values: pd.Series) -> pd.Series:
     if values.dtype == object:
         if all(type(c) is str for c in values.array):
             # `cell_text` returns a plain `str` unchanged, so a text column skips one Python
-            # call per cell (a third of the full-frame profile time). A `str` subclass may
+            # call per cell (a third of the full-frame profile time). `astype(str)` infers the
+            # same result dtype `map` does, which `factorize` depends on. A `str` subclass may
             # override `__str__`, so it keeps the per-cell path.
-            return values.copy()
+            return values.astype(str)
         return values.map(cell_text)
     # A bytes dtype arrives as objects (`_bytes_as_objects`), so this one holds no bytes: numbers,
     # dates and strings keep the vectorised text pandas gives them.

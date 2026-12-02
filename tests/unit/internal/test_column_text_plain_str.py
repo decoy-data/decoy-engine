@@ -44,3 +44,18 @@ def test_a_str_subclass_keeps_its_own_str() -> None:
 
 def test_numbers_among_strings_read_as_str() -> None:
     assert column_text(pd.Series(["a", 7], dtype=object)).tolist() == ["a", "7"]
+
+
+@pytest.mark.parametrize("infer_string", [False, True])
+def test_the_result_dtype_matches_the_per_cell_path(infer_string: bool) -> None:
+    # `factorize` on an object column compares strings only up to an embedded NUL, while the
+    # inferred string dtype keeps them apart. Losing that dtype would merge these distinct
+    # cells and hide two SSNs from the detector.
+    cells = ["123-45-6789\x00suffix", "123-45-6789", "123-45-6789"]
+    with pd.option_context("future.infer_string", infer_string):
+        series = pd.Series(cells, dtype=object)
+        out = column_text(series)
+        expected = series.map(str)
+        assert out.dtype == expected.dtype
+        if infer_string:
+            assert pd.factorize(out)[0].tolist() == [0, 1, 1]
