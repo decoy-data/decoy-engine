@@ -443,7 +443,9 @@ def _peaks(prepared: dict[str, Any], bounds: Any, with_cells: bool) -> tuple[int
     }
     order = {t["name"]: t for t in prepared["tables"]}
     tables = [order["members"], order["claims"]]
-    plan = _preflight(tables, bounds, lambda t: I4_BATCH, None, 0, cells=cells if with_cells else None)
+    plan = _preflight(
+        tables, bounds, lambda t: I4_BATCH, None, 0, cells=cells if with_cells else None
+    )
     return plan.streaming_peak(), plan.resident_peak()
 
 
