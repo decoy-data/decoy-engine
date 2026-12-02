@@ -18,7 +18,7 @@ up-front type resolution).
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable, Mapping
 from typing import TYPE_CHECKING
 
 import pyarrow as pa
@@ -345,13 +345,27 @@ def _single(column: pa.Array | pa.ChunkedArray) -> pa.Array | None:
 
 
 def _assemble(
-    arrays: list[pa.Array | pa.ChunkedArray], schema: pa.Schema
+    arrays: list[pa.Array | pa.ChunkedArray],
+    fields: list[pa.Field],
+    source_meta: Mapping[bytes, bytes] | None,
+    carried: Collection[str],
 ) -> pa.RecordBatch | pa.Table:
-    """One batch when every column is one array, else a table whose chunks are the pieces."""
+    """One batch when every column is one array, else a table whose chunks are the pieces.
+
+    The output schema is built here, through the one metadata choke point."""
+    schema = attach_output_metadata(pa.schema(fields), source_meta, carried=carried)
     singles = [_single(column) for column in arrays]
     if all(single is not None for single in singles):
         return pa.record_batch(singles, schema=schema)
     return pa.Table.from_arrays(arrays, schema=schema)
+
+
+def _empty_piece(schema: pa.Schema) -> pa.RecordBatch:
+    """One zero-row batch on `schema`, an already-built output schema (all its fields carried)."""
+    out = attach_output_metadata(
+        pa.schema(list(schema)), schema.metadata, carried=[f.name for f in schema]
+    )
+    return pa.record_batch([pa.array([], f.type) for f in out], schema=out)
 
 
 def aligned_pieces(
@@ -363,9 +377,7 @@ def aligned_pieces(
     so they take the pieces as separate batches. An empty input keeps one empty batch."""
     if isinstance(masked, pa.RecordBatch):
         return [(raw, masked)]
-    pieces = masked.to_batches() or [
-        pa.record_batch([pa.array([], f.type) for f in masked.schema], schema=masked.schema)
-    ]
+    pieces = masked.to_batches() or [_empty_piece(masked.schema)]
     pairs: list[tuple[pa.RecordBatch, pa.RecordBatch]] = []
     start = 0
     for piece in pieces:
@@ -393,10 +405,7 @@ def _narrow_unmasked(
         arrays[idx] = narrowed
         fields[idx] = field.with_type(narrowed.type)
     carried = [f.name for f in batch.schema if f.name not in skip]
-    return _assemble(
-        arrays,
-        attach_output_metadata(pa.schema(fields), batch.schema.metadata, carried=carried),
-    )
+    return _assemble(arrays, fields, batch.schema.metadata, carried)
 
 
 def mask_batch(
