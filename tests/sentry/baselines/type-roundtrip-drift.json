@@ -321,7 +321,7 @@
    "reason": "observed string; expected float; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "bucketize|c_f32|null|chunked": {
-   "reason": "observed chunks:string|null; expected float; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed string; expected float; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "bucketize|c_f32|null|full": {
    "reason": "observed string; expected float; V2 item TYPE-ROUNDTRIP-DRIFT"
@@ -333,7 +333,7 @@
    "reason": "observed string; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "bucketize|c_f64|null|chunked": {
-   "reason": "observed chunks:string|null; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed string; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "bucketize|c_f64|null|full": {
    "reason": "observed string; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
@@ -1899,109 +1899,82 @@
    "reason": "observed string; expected uint64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "formula|c_binary|nonull|chunked": {
-   "reason": "observed refused:strategy_not_chunk_safe; expected binary; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "formula|c_binary|null|chunked": {
-   "reason": "observed refused:strategy_not_chunk_safe; expected binary; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "formula|c_bool|nonull|chunked": {
-   "reason": "observed refused:strategy_not_chunk_safe; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "formula|c_bool|null|chunked": {
-   "reason": "observed refused:strategy_not_chunk_safe; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "formula|c_date32|nonull|chunked": {
-   "reason": "observed refused:strategy_not_chunk_safe; expected date32[day]; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "formula|c_date32|null|chunked": {
-   "reason": "observed refused:strategy_not_chunk_safe; expected date32[day]; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "formula|c_date64|nonull|chunked": {
-   "reason": "observed refused:strategy_not_chunk_safe; expected date64[ms]; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "formula|c_date64|nonull|full": {
-   "reason": "observed date32[day]; expected date64[ms]; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "formula|c_date64|null|chunked": {
-   "reason": "observed refused:strategy_not_chunk_safe; expected date64[ms]; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "formula|c_date64|null|full": {
-   "reason": "observed date32[day]; expected date64[ms]; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "formula|c_dec12|nonull|chunked": {
-   "reason": "observed refused:strategy_not_chunk_safe; expected decimal128(12, 2); V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "formula|c_dec12|nonull|full": {
-   "reason": "observed decimal128(3, 2); expected decimal128(12, 2); V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "formula|c_dec12|null|chunked": {
-   "reason": "observed refused:strategy_not_chunk_safe; expected decimal128(12, 2); V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "formula|c_dec12|null|full": {
-   "reason": "observed decimal128(3, 2); expected decimal128(12, 2); V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "formula|c_dec256|nonull|chunked": {
-   "reason": "observed refused:strategy_not_chunk_safe; expected decimal256(40, 4); V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "formula|c_dec256|nonull|full": {
-   "reason": "observed decimal128(5, 4); expected decimal256(40, 4); V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "formula|c_dec256|null|chunked": {
-   "reason": "observed refused:strategy_not_chunk_safe; expected decimal256(40, 4); V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "formula|c_dec256|null|full": {
-   "reason": "observed decimal128(5, 4); expected decimal256(40, 4); V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "formula|c_dict|nonull|chunked": {
-   "reason": "observed refused:strategy_not_chunk_safe; expected dictionary<values=string, indices=int32, ordered=0>; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "formula|c_dict|nonull|full": {
-   "reason": "observed dictionary<values=string, indices=int8, ordered=0>; expected dictionary<values=string, indices=int32, ordered=0>; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed dictionary<values=string, indices=int8, ordered=0>; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "formula|c_dict|null|chunked": {
-   "reason": "observed refused:strategy_not_chunk_safe; expected dictionary<values=string, indices=int32, ordered=0>; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "formula|c_dict|null|full": {
-   "reason": "observed dictionary<values=string, indices=int8, ordered=0>; expected dictionary<values=string, indices=int32, ordered=0>; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed dictionary<values=string, indices=int8, ordered=0>; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "formula|c_f32|nonull|chunked": {
-   "reason": "observed refused:strategy_not_chunk_safe; expected float; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "formula|c_f32|null|chunked": {
-   "reason": "observed refused:strategy_not_chunk_safe; expected float; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "formula|c_f64|nonull|chunked": {
-   "reason": "observed refused:strategy_not_chunk_safe; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "formula|c_f64|null|chunked": {
-   "reason": "observed refused:strategy_not_chunk_safe; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "formula|c_i32|nonull|chunked": {
-   "reason": "observed refused:strategy_not_chunk_safe; expected int32; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "formula|c_i32|null|chunked": {
-   "reason": "observed refused:strategy_not_chunk_safe; expected int32; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "formula|c_i32|null|full": {
-   "reason": "observed double; expected int32; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "formula|c_i64_null|nonull|chunked": {
-   "reason": "observed refused:strategy_not_chunk_safe; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "formula|c_i64_null|null|chunked": {
-   "reason": "observed refused:strategy_not_chunk_safe; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "formula|c_i64_null|null|full": {
-   "reason": "observed double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "formula|c_i8|nonull|chunked": {
-   "reason": "observed refused:strategy_not_chunk_safe; expected int8; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "formula|c_i8|null|chunked": {
-   "reason": "observed refused:strategy_not_chunk_safe; expected int8; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "formula|c_i8|null|full": {
-   "reason": "observed double; expected int8; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "formula|c_large_string|nonull|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
@@ -2010,34 +1983,34 @@
    "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "formula|c_list_null|nonull|chunked": {
-   "reason": "observed refused:strategy_not_chunk_safe; expected list<item: int64>; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "formula|c_list_null|nonull|full": {
-   "reason": "observed list<item: double>; expected list<item: int64>; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed error:ValueError; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "formula|c_list_null|null|chunked": {
-   "reason": "observed refused:strategy_not_chunk_safe; expected list<item: int64>; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "formula|c_list_null|null|full": {
-   "reason": "observed list<item: double>; expected list<item: int64>; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed error:ValueError; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "formula|c_list|nonull|chunked": {
-   "reason": "observed refused:strategy_not_chunk_safe; expected list<item: int32>; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "formula|c_list|nonull|full": {
+   "reason": "observed error:ValueError; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "formula|c_list|null|chunked": {
-   "reason": "observed refused:strategy_not_chunk_safe; expected list<item: int32>; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "formula|c_list|null|full": {
+   "reason": "observed error:ValueError; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "formula|c_struct|nonull|chunked": {
-   "reason": "observed refused:strategy_not_chunk_safe; expected struct<a: int16>; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "formula|c_struct|nonull|full": {
-   "reason": "observed struct<a: double>; expected struct<a: int16>; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "formula|c_struct|null|chunked": {
-   "reason": "observed refused:strategy_not_chunk_safe; expected struct<a: int16>; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "formula|c_struct|null|full": {
-   "reason": "observed struct<a: double>; expected struct<a: int16>; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "formula|c_str|nonull|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
@@ -2046,286 +2019,280 @@
    "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "formula|c_ts_ms_utc|nonull|chunked": {
-   "reason": "observed refused:strategy_not_chunk_safe; expected timestamp[ms, tz=UTC]; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "formula|c_ts_ms_utc|null|chunked": {
-   "reason": "observed refused:strategy_not_chunk_safe; expected timestamp[ms, tz=UTC]; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "formula|c_ts_ns|nonull|chunked": {
-   "reason": "observed refused:strategy_not_chunk_safe; expected timestamp[ns]; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "formula|c_ts_ns|null|chunked": {
-   "reason": "observed refused:strategy_not_chunk_safe; expected timestamp[ns]; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "formula|c_u64_big|nonull|chunked": {
-   "reason": "observed refused:strategy_not_chunk_safe; expected uint64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "formula|c_u64_big|null|chunked": {
-   "reason": "observed refused:strategy_not_chunk_safe; expected uint64; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "formula|c_u64_big|null|full": {
-   "reason": "observed double; expected uint64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "formula|c_u64|nonull|chunked": {
-   "reason": "observed refused:strategy_not_chunk_safe; expected uint64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "formula|c_u64|null|chunked": {
-   "reason": "observed refused:strategy_not_chunk_safe; expected uint64; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "formula|c_u64|null|full": {
-   "reason": "observed double; expected uint64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_binary|nonull|chunked": {
-   "reason": "observed refused:column_shape_mismatch; expected binary; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected binary; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_binary|nonull|full": {
-   "reason": "observed refused:column_shape_mismatch; expected binary; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected binary; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_binary|null|chunked": {
-   "reason": "observed refused:column_shape_mismatch; expected binary; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected binary; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_binary|null|full": {
-   "reason": "observed refused:column_shape_mismatch; expected binary; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected binary; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_bool|nonull|chunked": {
-   "reason": "observed refused:column_shape_mismatch; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected bool; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_bool|nonull|full": {
-   "reason": "observed refused:column_shape_mismatch; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected bool; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_bool|null|chunked": {
-   "reason": "observed refused:column_shape_mismatch; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected bool; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_bool|null|full": {
-   "reason": "observed refused:column_shape_mismatch; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected bool; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_date32|nonull|chunked": {
-   "reason": "observed refused:column_shape_mismatch; expected date32[day]; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected date32[day]; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_date32|nonull|full": {
-   "reason": "observed refused:column_shape_mismatch; expected date32[day]; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected date32[day]; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_date32|null|chunked": {
-   "reason": "observed refused:column_shape_mismatch; expected date32[day]; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected date32[day]; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_date32|null|full": {
-   "reason": "observed refused:column_shape_mismatch; expected date32[day]; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected date32[day]; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_date64|nonull|chunked": {
-   "reason": "observed refused:column_shape_mismatch; expected date64[ms]; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected date64[ms]; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_date64|nonull|full": {
-   "reason": "observed refused:column_shape_mismatch; expected date64[ms]; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected date64[ms]; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_date64|null|chunked": {
-   "reason": "observed refused:column_shape_mismatch; expected date64[ms]; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected date64[ms]; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_date64|null|full": {
-   "reason": "observed refused:column_shape_mismatch; expected date64[ms]; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected date64[ms]; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_dec12|nonull|chunked": {
-   "reason": "observed refused:column_shape_mismatch; expected decimal128(12, 2); V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected decimal128(12, 2); refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_dec12|nonull|full": {
-   "reason": "observed refused:column_shape_mismatch; expected decimal128(12, 2); V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected decimal128(12, 2); refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_dec12|null|chunked": {
-   "reason": "observed refused:column_shape_mismatch; expected decimal128(12, 2); V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected decimal128(12, 2); refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_dec12|null|full": {
-   "reason": "observed refused:column_shape_mismatch; expected decimal128(12, 2); V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected decimal128(12, 2); refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_dec256|nonull|chunked": {
-   "reason": "observed refused:column_shape_mismatch; expected decimal256(40, 4); V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected decimal256(40, 4); refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_dec256|nonull|full": {
-   "reason": "observed refused:column_shape_mismatch; expected decimal256(40, 4); V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected decimal256(40, 4); refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_dec256|null|chunked": {
-   "reason": "observed refused:column_shape_mismatch; expected decimal256(40, 4); V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected decimal256(40, 4); refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_dec256|null|full": {
-   "reason": "observed refused:column_shape_mismatch; expected decimal256(40, 4); V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected decimal256(40, 4); refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_dict|nonull|chunked": {
-   "reason": "observed refused:fpe_unencryptable_value; expected dictionary<values=string, indices=int32, ordered=0>; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:fpe_unencryptable_value; expected dictionary<values=string, indices=int32, ordered=0>; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_dict|nonull|full": {
-   "reason": "observed refused:fpe_unencryptable_value; expected dictionary<values=string, indices=int32, ordered=0>; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:fpe_unencryptable_value; expected dictionary<values=string, indices=int32, ordered=0>; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_dict|null|chunked": {
-   "reason": "observed refused:fpe_unencryptable_value; expected dictionary<values=string, indices=int32, ordered=0>; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:fpe_unencryptable_value; expected dictionary<values=string, indices=int32, ordered=0>; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_dict|null|full": {
-   "reason": "observed refused:fpe_unencryptable_value; expected dictionary<values=string, indices=int32, ordered=0>; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:fpe_unencryptable_value; expected dictionary<values=string, indices=int32, ordered=0>; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_f32|nonull|chunked": {
-   "reason": "observed refused:column_shape_mismatch; expected float; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected float; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_f32|nonull|full": {
-   "reason": "observed refused:column_shape_mismatch; expected float; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected float; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_f32|null|chunked": {
-   "reason": "observed refused:column_shape_mismatch; expected float; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected float; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_f32|null|full": {
-   "reason": "observed refused:column_shape_mismatch; expected float; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected float; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_f64|nonull|chunked": {
-   "reason": "observed refused:column_shape_mismatch; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected double; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_f64|nonull|full": {
-   "reason": "observed refused:column_shape_mismatch; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected double; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_f64|null|chunked": {
-   "reason": "observed refused:column_shape_mismatch; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected double; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_f64|null|full": {
-   "reason": "observed refused:column_shape_mismatch; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected double; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_i32|nonull|chunked": {
-   "reason": "observed refused:fpe_unencryptable_domain; expected int32; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed string; expected int32; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_i32|nonull|full": {
-   "reason": "observed refused:fpe_unencryptable_domain; expected int32; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed string; expected int32; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_i32|null|chunked": {
-   "reason": "observed refused:fpe_unencryptable_domain; expected int32; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:fpe_unencryptable_value; expected int32; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_i32|null|full": {
-   "reason": "observed refused:fpe_unencryptable_value; expected int32; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:fpe_unencryptable_value; expected int32; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_i64_null|nonull|chunked": {
-   "reason": "observed refused:fpe_unencryptable_domain; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed string; expected int64; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_i64_null|nonull|full": {
-   "reason": "observed refused:fpe_unencryptable_domain; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed string; expected int64; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_i64_null|null|chunked": {
-   "reason": "observed refused:fpe_unencryptable_domain; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:fpe_unencryptable_value; expected int64; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_i64_null|null|full": {
-   "reason": "observed refused:fpe_unencryptable_value; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:fpe_unencryptable_value; expected int64; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_i8|nonull|chunked": {
-   "reason": "observed refused:fpe_unencryptable_domain; expected int8; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:fpe_unencryptable_value; expected int8; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_i8|nonull|full": {
-   "reason": "observed refused:fpe_unencryptable_domain; expected int8; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:fpe_unencryptable_value; expected int8; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_i8|null|chunked": {
-   "reason": "observed refused:fpe_unencryptable_domain; expected int8; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:fpe_unencryptable_value; expected int8; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_i8|null|full": {
-   "reason": "observed refused:fpe_unencryptable_value; expected int8; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:fpe_unencryptable_value; expected int8; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_large_string|nonull|chunked": {
-   "reason": "observed refused:fpe_unencryptable_value; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:fpe_unencryptable_value; expected string; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_large_string|nonull|full": {
-   "reason": "observed refused:fpe_unencryptable_value; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:fpe_unencryptable_value; expected string; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_large_string|null|chunked": {
-   "reason": "observed refused:fpe_unencryptable_value; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:fpe_unencryptable_value; expected string; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_large_string|null|full": {
-   "reason": "observed refused:fpe_unencryptable_value; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:fpe_unencryptable_value; expected string; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_list_null|nonull|chunked": {
-   "reason": "observed refused:column_shape_mismatch; expected list<item: int64>; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected list<item: int64>; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_list_null|nonull|full": {
-   "reason": "observed refused:column_shape_mismatch; expected list<item: int64>; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected list<item: int64>; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_list_null|null|chunked": {
-   "reason": "observed refused:column_shape_mismatch; expected list<item: int64>; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected list<item: int64>; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_list_null|null|full": {
-   "reason": "observed refused:column_shape_mismatch; expected list<item: int64>; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected list<item: int64>; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_list|nonull|chunked": {
-   "reason": "observed refused:column_shape_mismatch; expected list<item: int32>; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected list<item: int32>; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_list|nonull|full": {
-   "reason": "observed refused:column_shape_mismatch; expected list<item: int32>; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected list<item: int32>; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_list|null|chunked": {
-   "reason": "observed refused:column_shape_mismatch; expected list<item: int32>; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected list<item: int32>; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_list|null|full": {
-   "reason": "observed refused:column_shape_mismatch; expected list<item: int32>; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected list<item: int32>; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_struct|nonull|chunked": {
-   "reason": "observed refused:column_shape_mismatch; expected struct<a: int16>; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected struct<a: int16>; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_struct|nonull|full": {
-   "reason": "observed refused:column_shape_mismatch; expected struct<a: int16>; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected struct<a: int16>; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_struct|null|chunked": {
-   "reason": "observed refused:column_shape_mismatch; expected struct<a: int16>; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected struct<a: int16>; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_struct|null|full": {
-   "reason": "observed refused:column_shape_mismatch; expected struct<a: int16>; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected struct<a: int16>; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_str|nonull|chunked": {
-   "reason": "observed refused:fpe_unencryptable_value; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:fpe_unencryptable_value; expected string; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_str|nonull|full": {
-   "reason": "observed refused:fpe_unencryptable_value; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:fpe_unencryptable_value; expected string; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_str|null|chunked": {
-   "reason": "observed refused:fpe_unencryptable_value; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:fpe_unencryptable_value; expected string; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_str|null|full": {
-   "reason": "observed refused:fpe_unencryptable_value; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:fpe_unencryptable_value; expected string; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_ts_ms_utc|nonull|chunked": {
-   "reason": "observed refused:column_shape_mismatch; expected timestamp[ms, tz=UTC]; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected timestamp[ms, tz=UTC]; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_ts_ms_utc|nonull|full": {
-   "reason": "observed refused:column_shape_mismatch; expected timestamp[ms, tz=UTC]; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected timestamp[ms, tz=UTC]; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_ts_ms_utc|null|chunked": {
-   "reason": "observed refused:column_shape_mismatch; expected timestamp[ms, tz=UTC]; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected timestamp[ms, tz=UTC]; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_ts_ms_utc|null|full": {
-   "reason": "observed refused:column_shape_mismatch; expected timestamp[ms, tz=UTC]; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected timestamp[ms, tz=UTC]; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_ts_ns|nonull|chunked": {
-   "reason": "observed refused:column_shape_mismatch; expected timestamp[ns]; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected timestamp[ns]; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_ts_ns|nonull|full": {
-   "reason": "observed refused:column_shape_mismatch; expected timestamp[ns]; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected timestamp[ns]; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_ts_ns|null|chunked": {
-   "reason": "observed refused:column_shape_mismatch; expected timestamp[ns]; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected timestamp[ns]; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_ts_ns|null|full": {
-   "reason": "observed refused:column_shape_mismatch; expected timestamp[ns]; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:column_shape_mismatch; expected timestamp[ns]; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_u64_big|nonull|chunked": {
-   "reason": "observed refused:fpe_unencryptable_domain; expected uint64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed string; expected uint64; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_u64_big|nonull|full": {
-   "reason": "observed refused:fpe_unencryptable_domain; expected uint64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed string; expected uint64; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_u64_big|null|chunked": {
-   "reason": "observed refused:fpe_unencryptable_domain; expected uint64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:fpe_unencryptable_value; expected uint64; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_u64_big|null|full": {
-   "reason": "observed refused:fpe_unencryptable_value; expected uint64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:fpe_unencryptable_value; expected uint64; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_u64|nonull|chunked": {
-   "reason": "observed refused:fpe_unencryptable_domain; expected uint64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed string; expected uint64; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_u64|nonull|full": {
-   "reason": "observed refused:fpe_unencryptable_domain; expected uint64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed string; expected uint64; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_u64|null|chunked": {
-   "reason": "observed refused:fpe_unencryptable_domain; expected uint64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:fpe_unencryptable_value; expected uint64; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_u64|null|full": {
-   "reason": "observed refused:fpe_unencryptable_value; expected uint64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed refused:fpe_unencryptable_value; expected uint64; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "geo_generalize|c_binary|nonull|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected binary; V2 item TYPE-ROUNDTRIP-DRIFT"
@@ -3624,25 +3591,25 @@
    "reason": "observed double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_f32|nonull|chunked": {
-   "reason": "observed double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed chunks:double|int64; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_f32|nonull|full": {
    "reason": "observed double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_f32|null|chunked": {
-   "reason": "observed chunks:double|null; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_f32|null|full": {
    "reason": "observed double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_f64|nonull|chunked": {
-   "reason": "observed double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed chunks:double|int64; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_f64|nonull|full": {
    "reason": "observed double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_f64|null|chunked": {
-   "reason": "observed chunks:double|null; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_f64|null|full": {
    "reason": "observed double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
@@ -3719,18 +3686,6 @@
   "redact[0]|c_u64|null|full": {
    "reason": "observed double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
-  "redact[1.5]|c_f32|null|chunked": {
-   "reason": "observed chunks:double|null; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[1.5]|c_f64|null|chunked": {
-   "reason": "observed chunks:double|null; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[True]|c_f32|null|chunked": {
-   "reason": "observed chunks:bool|null; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[True]|c_f64|null|chunked": {
-   "reason": "observed chunks:bool|null; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
   "shuffle|c_binary|nonull|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected binary; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
@@ -3765,25 +3720,25 @@
    "reason": "observed refused:strategy_not_chunk_safe; expected decimal128(12, 2); V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_dec12|nonull|full": {
-   "reason": "observed decimal128(3, 2); expected decimal128(12, 2); V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed decimal128(8, 2); expected decimal128(12, 2); V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_dec12|null|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected decimal128(12, 2); V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_dec12|null|full": {
-   "reason": "observed decimal128(3, 2); expected decimal128(12, 2); V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed decimal128(8, 2); expected decimal128(12, 2); V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_dec256|nonull|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected decimal256(40, 4); V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_dec256|nonull|full": {
-   "reason": "observed decimal128(5, 4); expected decimal256(40, 4); V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed decimal128(10, 4); expected decimal256(40, 4); V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_dec256|null|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected decimal256(40, 4); V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_dec256|null|full": {
-   "reason": "observed decimal128(5, 4); expected decimal256(40, 4); V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed decimal128(10, 4); expected decimal256(40, 4); V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_dict|nonull|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
@@ -3876,7 +3831,7 @@
    "reason": "observed refused:strategy_not_chunk_safe; expected struct<a: int16>; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_struct|nonull|full": {
-   "reason": "observed struct<a: double>!values; expected struct<a: int16>; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed struct<a: int64>; expected struct<a: int16>; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_struct|null|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected struct<a: int16>; V2 item TYPE-ROUNDTRIP-DRIFT"
@@ -4024,6 +3979,9 @@
   },
   "text_mask|c_struct|nonull|chunked": {
    "reason": "observed refused:chunked_text_mask_source_dtype_unsupported; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "text_mask|c_struct|nonull|full": {
+   "reason": "observed refused:fpe_unencryptable_domain; expected string; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "text_mask|c_struct|null|chunked": {
    "reason": "observed refused:chunked_text_mask_source_dtype_unsupported; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
@@ -4395,7 +4353,7 @@
    "reason": "observed string; expected float; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "top_code|c_f32|null|chunked": {
-   "reason": "observed chunks:string|null; expected float; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed string; expected float; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "top_code|c_f32|null|full": {
    "reason": "observed string; expected float; V2 item TYPE-ROUNDTRIP-DRIFT"
@@ -4407,7 +4365,7 @@
    "reason": "observed string; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "top_code|c_f64|null|chunked": {
-   "reason": "observed chunks:string|null; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed string; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "top_code|c_f64|null|full": {
    "reason": "observed string; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
