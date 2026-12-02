@@ -597,7 +597,8 @@ def pool_key_maps(source: str) -> list[int]:
             if isinstance(node, ast.DictComp):
                 if any(_mentions_pool(g.iter, tainted) for g in node.generators):
                     lines.add(node.lineno)
-            elif isinstance(node, ast.Call) and _callee(node) == "dict":
+            elif isinstance(node, ast.Call) and _callee(node) in ("dict", "build_parent_index"):
+                # `build_parent_index` is the lookup's own build side (the stream shares it).
                 if any(_mentions_pool(a, tainted) for a in node.args):
                     lines.add(node.lineno)
             elif isinstance(node, ast.For):
@@ -673,6 +674,11 @@ def test_meta_reading_a_pool_column_without_a_map_is_not_flagged() -> None:
         "    return out\n"
     )
     assert pool_key_maps(clean) == []
+
+
+def test_meta_the_shared_build_over_a_pool_column_is_seen() -> None:
+    src = "def f(pools):\n    return build_parent_index(pools['p'].column('id').to_pylist(), where='')\n"
+    assert pool_key_maps(src)
 
 
 def test_meta_the_scan_sees_the_real_lookup() -> None:
