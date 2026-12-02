@@ -25,6 +25,15 @@ CALENDAR_FIRST_DAY_NUMBER = -719_162
 CALENDAR_LAST_DAY_NUMBER = 2_932_896
 
 
+def is_variable_width(arrow_type: pa.DataType) -> bool:
+    """True for a type whose cells have no fixed bit width (text, binary, lists)."""
+    try:
+        arrow_type.bit_width  # noqa: B018 (variable-width types raise)
+    except ValueError:
+        return True
+    return False
+
+
 def is_date_leaf(t: pa.DataType) -> bool:
     """True for `date32`, `date64` and `timestamp`: the types whose cells are calendar dates.
 

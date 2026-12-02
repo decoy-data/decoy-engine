@@ -84,6 +84,7 @@ from decoy_engine.generation.pool._resident import (
     provider_init_bound,
     provider_init_bytes,
     run_faker_footprint,
+    text_cell_bytes,
 )
 from decoy_engine.generation.pool._runtime_pool_size import DEFAULT_POOL_SIZE
 from decoy_engine.generation.pool._sampler import (
@@ -143,6 +144,7 @@ __all__ = [
     "provider_init_bytes",
     "raise_uniqueness_impossible",
     "run_faker_footprint",
+    "text_cell_bytes",
     "unique_capacity_ok",
     "uuid_from_bits",
     "uuid_from_hex",

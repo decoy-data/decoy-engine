@@ -181,8 +181,9 @@ MATRIX: tuple[MatrixRow, ...] = (
         (),
         ("inherit",),
         "GEN-INHERIT E1: copies the parent row's value through the child's foreign key; no draw. "
-        "Resident only (the streamed route declines it and pinned refuses it), so no F0 fixture "
-        "pins it. Value equality is covered by tests/unit/generation/relational/test_inherit.py.",
+        "Streams since GEN-STREAM-ALL S3b; pinned refuses it, so no F0 fixture pins it. Value "
+        "equality is covered by tests/unit/generation/relational/test_inherit.py and "
+        "test_inherit_stream.py.",
     ),
     MatrixRow(
         "provider",

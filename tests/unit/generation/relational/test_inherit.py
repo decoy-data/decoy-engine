@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 from pydantic import ValidationError
 
@@ -126,10 +127,7 @@ def test_at1_every_registry_names_inherit() -> None:
     assert "inherit" in GENERATE_TYPES
     assert "inherit" in opts.GENERATE_OPTIONS
     assert "inherit" in catalog.generate_option_catalog()
-    assert ADMISSION_MATRIX["inherit"] == (
-        False,
-        "reads a parent row by FK; no cross-table row seam",
-    )
+    assert ADMISSION_MATRIX["inherit"][0] is True
     assert "inherit" in REJECTED_TYPES and "inherit" not in PINNABLE_TYPES
     assert REJECTED_TYPES["inherit"][0] == str(reasons.plan.PINNED_RELATIONAL_OPTION_UNSUPPORTED)
     assert READERS["inherit.via"].safe is True
@@ -415,22 +413,23 @@ def test_at6_the_edges_are_the_registry_descriptors() -> None:
 # ---- AT-7: routes ------------------------------------------------------------------------------
 
 
-def test_at7_streaming_declines_the_column_and_the_values_stay_the_same(tmp_path: Path) -> None:
+def test_at7_streaming_takes_the_column_and_the_values_stay_the_same(tmp_path: Path) -> None:
     from decoy_engine.execution import ParquetTransactionalSink
+    from decoy_engine.generation._plan_entry import _prepare
+    from decoy_engine.generation.synthesize import _generate_tables_from_config
 
     config = claims_config()
     plan = plan_of(config)
     verdict = classify_plan(json.loads(plan.generation.config_json))
-    declined = {(c.table, c.column): c.reason for c in verdict.declines}
-    assert declined == {("claims", "member_state"): "family_declined:inherit"}
+    assert verdict.eligible and verdict.declines == ()
     result = generate_tables_streamed(
         plan, sink=ParquetTransactionalSink(tmp_path / "out"), budget_bytes=256 * 1024 * 1024
     )
-    assert result.mode == "resident"
-    want = generate_tables(plan_of(config))
-    assert {n: t.to_pylist() for n, t in result.tables.items()} == {
-        n: t.to_pylist() for n, t in want.items()
-    }
+    assert (result.mode, result.reason, result.declines) == ("streamed", "eligible", ())
+    prepared = _prepare(plan, "test")
+    want = _generate_tables_from_config(prepared.config, **prepared.run_kwargs())
+    got = {p.stem: pq.read_table(p) for p in sorted((tmp_path / "out").glob("*.parquet"))}
+    assert {n: t.to_pylist() for n, t in got.items()} == {n: t.to_pylist() for n, t in want.items()}
 
 
 PINNED_UNSUPPORTED = "pinned_relational_option_unsupported"

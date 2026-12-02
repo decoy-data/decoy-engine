@@ -386,7 +386,7 @@ _BASE_OPTIONS: Mapping[str, TypeOptions] = {
     # table, points at (`generation/relational/_inherit.py`).
     "inherit": TypeOptions(
         {
-            "via": OptionSpec(_str, ref_kind="column"),
+            "via": OptionSpec(_str, ref_kind="column", same_batch=True),
             "column": OptionSpec(_str, ref_kind="column_via_reference", ref_context_key="via"),
         },
         required=("via", "column"),
