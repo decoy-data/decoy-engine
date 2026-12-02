@@ -558,7 +558,7 @@ def generated_lifecycle_terms(
         from decoy_engine.generation._fidelity_gate import fidelity_peak_bytes
 
         peak = max(peak, sum(arrow_of.values()) + unique) if unresolved else peak
-        peak += fidelity_peak_bytes(tables)
+        peak += fidelity_peak_bytes(tables, admission.scored_cell_bytes())
     columns = tuple(GeneratedColumn(t, c, *f) for (t, c), f in forms.items())
     return GeneratedTerms(resident, unique, peak, legacy, columns, tuple(unpriced))
 
