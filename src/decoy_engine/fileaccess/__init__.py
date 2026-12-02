@@ -72,7 +72,7 @@ from decoy_engine.fileaccess._protected_dir import (
     scratch_root,
 )
 from decoy_engine.fileaccess._read import keeps_class, read_all, read_checked, read_text, shown
-from decoy_engine.fileaccess._reclaim import reclaim_stages
+from decoy_engine.fileaccess._reclaim import reclaim_stages, sweep_scratch
 from decoy_engine.fileaccess._rooted import Root, RootedFileAccess
 from decoy_engine.fileaccess._scratch import ScratchArena, scratch_native, scratch_native_iter
 from decoy_engine.fileaccess._scratch_reports import (
@@ -261,6 +261,7 @@ __all__ = [
     "scrub",
     "shown",
     "stage_entries",
+    "sweep_scratch",
     "typed_memory_member",
     "write_private",
 ]

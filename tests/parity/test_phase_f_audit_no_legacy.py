@@ -44,7 +44,7 @@ from tests.parity import _f_audit_cells as cells
 from tests.parity import _f_audit_matrix as mx
 from tests.parity._f_audit_support import BoundedSink, forbid_legacy, prepare, run_cell
 from tests.parity._f_audit_witness import audit
-from tests.parity._fr0_support import fingerprints, plan_of, prepared_config
+from tests.parity._fr0_support import fingerprints, plan_of
 
 UNMARKED_WINDOWED = _column_streams.WindowedDateStream.next_batch_from
 CORE_CELLS = cells.core_cells(UNMARKED_WINDOWED)
@@ -85,7 +85,12 @@ def _cell_id(cell: cells.Cell) -> str:
 
 
 def _admission(cell: cells.Cell) -> PlanAdmission:
-    return classify_plan(prepared_config(cell.build()), provider_snapshot=cell.provider_snapshot)
+    prepared = _plan_entry._prepare(plan_of(cell.build()), "audit")
+    return classify_plan(
+        prepared.config,
+        provider_snapshot=cell.provider_snapshot,
+        statistical_specs=prepared.run_kwargs()["statistical_specs"],
+    )
 
 
 def _column(adm: PlanAdmission, key: tuple[str, str]) -> Any:
@@ -194,7 +199,7 @@ def test_public_entries_take_the_core_and_keep_the_declared_schema(
     prepare(cell, monkeypatch)
     forbid_legacy(monkeypatch)
     plan = plan_of(cell.build())
-    declared = classify_plan(prepared_config(cell.build()))
+    declared = _admission(cell)
     resident = _plan_entry.generate_tables(plan)
     target = tmp_path / "out"
     streamed = _plan_entry.generate_tables_streamed(

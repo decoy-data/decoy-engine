@@ -28,6 +28,7 @@ from decoy_engine.config import categorical_categories, reference_root
 from decoy_engine.generation._faker_pool import POOL_ELIGIBLE_LOCALE_PAIRS
 from decoy_engine.generation.kinds import (
     constant_payload_bound,
+    declared_output_types,
     output_payload_bound,
     output_type_of,
     parametric_payload_bound,
@@ -342,18 +343,28 @@ def _resident_by_table(
     return totals
 
 
-def _floor_by_table(config: dict[str, Any], admission: PlanAdmission) -> dict[str, int]:
+def _floor_by_table(
+    config: dict[str, Any], admission: PlanAdmission, unresolved: bool = False
+) -> dict[str, int]:
     """Per generate table, the bytes its columns must hold, from the routing the run uses.
 
     A plan with any declined column runs every column through the legacy whole-table path, so
     each is priced as a list slot; otherwise each column is priced from its declared Arrow type
     (the buffers `pa.array` builds: fixed-width data, or the offsets of a variable-width column).
+    `unresolved` prices each column at the widest of those, an upper bound on every route.
     """
 
+    declared = declared_output_types(config)
+    by_name = {t["name"]: t for t in config.get("tables") or []}
+
     def floor(col: ColumnAdmission, rows: int) -> int:
-        if not admission.eligible or col.arrow_type is None:
-            return _LEGACY_SLOT_BYTES * rows
-        return _arrow_column_floor(col.arrow_type, rows)
+        slot = _LEGACY_SLOT_BYTES * rows
+        known = None if col.arrow_type is None else _arrow_column_floor(col.arrow_type, rows)
+        if unresolved:
+            key = (col.table, col.column)
+            wide = (declared.get(key), declared.get(reference_root(by_name, key)))
+            return max(slot, known or 0, *(_arrow_column_floor(t, rows) for t in wide if t))
+        return slot if not admission.eligible or known is None else known
 
     floors = _resident_by_table(config, admission, floor)
     for t in config.get("tables") or []:
@@ -362,16 +373,19 @@ def _floor_by_table(config: dict[str, Any], admission: PlanAdmission) -> dict[st
     return floors
 
 
-def generation_floor_bytes(config: dict[str, Any], admission: PlanAdmission) -> int:
+def generation_floor_bytes(
+    config: dict[str, Any], admission: PlanAdmission, *, unresolved: bool = False
+) -> int:
     """A lower bound on the bytes a resident generate run must allocate; never an estimate.
 
     Resident runs hold every table's Arrow output together, so the floors add. The legacy path
     frees each table's list slots before the next table starts, so only the largest table's slots
     count there. The sizing follows the Arrow columnar format: a fixed-width column is
     `bit_width` bits per value and a variable-width column carries one int32 offset per value.
+    `unresolved` (a statistical spec the caller cannot see) sums, which bounds both routes.
     """
-    floors = _floor_by_table(config, admission).values()
-    return max(floors, default=0) if not admission.eligible else sum(floors)
+    floors = _floor_by_table(config, admission, unresolved).values()
+    return max(floors, default=0) if not admission.eligible and not unresolved else sum(floors)
 
 
 @dataclass(frozen=True)
@@ -384,13 +398,17 @@ class FloorShortfall:
 
 
 def generation_floor_shortfall(
-    config: dict[str, Any], admission: PlanAdmission, available_bytes: int
+    config: dict[str, Any],
+    admission: PlanAdmission,
+    available_bytes: int,
+    *,
+    unresolved: bool = False,
 ) -> FloorShortfall | None:
     """The one floor decision `run_generation` and `estimate_job_capacity` both adapt."""
-    floor = generation_floor_bytes(config, admission)
+    floor = generation_floor_bytes(config, admission, unresolved=unresolved)
     if floor <= available_bytes:
         return None
-    by_table = _floor_by_table(config, admission)
+    by_table = _floor_by_table(config, admission, unresolved)
     largest = max(by_table, key=lambda name: by_table[name])
     return FloorShortfall(
         needed_bytes=floor,
@@ -466,6 +484,8 @@ def generated_lifecycle_terms(
     config: dict[str, Any],
     admission: PlanAdmission,
     spec_widths: Mapping[tuple[str, str], float],
+    *,
+    unresolved: bool = False,
 ) -> GeneratedTerms:
     """The bytes a resident generate run holds, with string columns priced by their payload.
 
@@ -533,6 +553,12 @@ def generated_lifecycle_terms(
             building = max(unique_of.get(name, 0), arrow_of[name])
             peak = max(peak, earlier + resident[name] + building)
             earlier += arrow_of[name]
+    stat = admission.eligible and any(c.kind == "statistical" for c in admission.columns)
+    if unresolved or stat:
+        from decoy_engine.generation._fidelity_gate import fidelity_peak_bytes
+
+        peak = max(peak, sum(arrow_of.values()) + unique) if unresolved else peak
+        peak += fidelity_peak_bytes(tables)
     columns = tuple(GeneratedColumn(t, c, *f) for (t, c), f in forms.items())
     return GeneratedTerms(resident, unique, peak, legacy, columns, tuple(unpriced))
 
