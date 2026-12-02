@@ -19,9 +19,10 @@ from decoy_engine.execution.native._crypto_ext import CryptoExtensionUnavailable
 from decoy_engine.execution.native._group_key_ext import load_compiled_raw_hex_kernel
 from decoy_engine.execution.out_of_core import _hash_run, _text_mask_native, _text_redact_native
 from decoy_engine.execution.pipeline import route_summary
+from decoy_engine.relationships._graph import OrphanPolicy
 from tests.parity import _ooc_text_mask_data as tm
 from tests.parity import _ooc_text_redact_data as tr
-from tests.parity._d1a_hash_data import run_chain
+from tests.parity._d1a_hash_data import hash_seeds, run_chain
 from tests.parity._d2b_shapes import Shape, graph, make_plan, passthrough, run_seq, strs, table_seed
 from tests.parity.test_phase_d_d1a_hash_baseline import mode_kwargs
 from tests.parity.test_phase_d_group_key_seq import _gk_seed
@@ -168,3 +169,12 @@ def test_a_sequential_job_with_only_group_key_reports_a_compiled_run() -> None:
     assert not {k for k in metrics if k.startswith("sequential_")} - {"sequential_group_key"}
     summary = route_summary(metrics)
     assert (summary.compiled_kernel_ran, summary.backend_mix) == (True, "compiled")
+
+
+def test_an_all_empty_remap_chain_reports_no_python_execution() -> None:
+    # The REMAP entry is written at table preparation; the empty child never mints a key.
+    payload = pa.table({"a": pa.array([], pa.string())})
+    run = run_chain(payload, hash_seeds(["a"]), hk_policy=OrphanPolicy.REMAP)
+    remap = [e for e in run.result.quality_metrics["out_of_core_hash"] if e["path"] == "fk_remap"]
+    assert remap, "the chain no longer writes a REMAP declaration; the test is vacuous"
+    assert route_summary(run.result.quality_metrics).backend_mix is None

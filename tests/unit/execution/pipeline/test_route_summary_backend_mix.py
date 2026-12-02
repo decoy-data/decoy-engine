@@ -108,6 +108,40 @@ def test_disposition_entries_are_evidence(
     assert summary.compiled_kernel_ran is ran
 
 
+def _declared(path: str, reason: str) -> dict[str, Any]:
+    entry = {"table": "t", "column": "c", "path": path, "executed_backend": "python_scalar"}
+    return {"sequential_text_mask": [{**entry, "reason": reason}]}
+
+
+def test_a_preparation_declaration_is_not_execution_evidence() -> None:
+    from decoy_engine.execution._sequential_native_ops import PATH_KEY_DECLINED
+    from decoy_engine.execution.out_of_core._hash_run import REMAP_DEFERRED
+
+    for metrics in (
+        _declared(PATH_KEY_DECLINED, "any_reason"),
+        {
+            "out_of_core_hash": _declared("fk_remap", f"{REMAP_DEFERRED}:site")[
+                "sequential_text_mask"
+            ]
+        },
+    ):
+        summary = route_summary(metrics)
+        assert (summary.backend_mix, summary.compiled_kernel_ran) == (None, False)
+    # A sequential REMAP record that ran Python rows is evidence.
+    ran = route_summary(_declared("fk_remap", "remap_input_not_arrow"))
+    assert ran.backend_mix == "python"
+
+
+def test_the_declaration_words_are_the_writers_words() -> None:
+    from decoy_engine.execution._sequential_native_decisions import PATH_REMAP
+    from decoy_engine.execution._sequential_native_ops import PATH_KEY_DECLINED
+    from decoy_engine.execution.out_of_core._hash_run import REMAP_DEFERRED
+
+    assert _route_summary.DECLARED_KEY_PATH == PATH_KEY_DECLINED
+    assert _route_summary.DECLARED_REMAP_PATH == PATH_REMAP
+    assert _route_summary.DECLARED_REMAP_REASON == REMAP_DEFERRED
+
+
 def _registered_disposition_keys() -> list[str]:
     ooc = [
         value
