@@ -208,3 +208,18 @@ def test_a_remap_join_that_hashes_child_keys_in_python_is_not_all_compiled(
         assert (summary.compiled_kernel_ran, summary.backend_mix) == (True, "mixed")
     else:
         assert (summary.compiled_kernel_ran, summary.backend_mix) == (False, "python")
+
+
+def test_a_non_hash_parent_remap_reports_its_python_mint() -> None:
+    # The route admits redact, truncate and passthrough parent keys; their joins mint in Python.
+    key = ooc_shapes.scalar_control_shape(
+        OrphanPolicy.REMAP, pa.int64(), parent_n=[1], child_n=[1, 2]
+    )
+    metrics = ooc_shapes.run_ooc(key).quality_metrics
+    assert route_summary(metrics).backend_mix == "python"
+
+
+def test_each_remap_entry_counts_only_its_own_column_rows() -> None:
+    entries = ooc_shapes.run_ooc(shapes.chain_shape()).quality_metrics["out_of_core_hash"]
+    minted = sorted((e["table"], e["python_rows"]) for e in entries if e["path"] == "fk_remap")
+    assert minted == [("B", 2), ("C", 3)]
