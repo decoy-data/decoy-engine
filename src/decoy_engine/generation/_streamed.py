@@ -60,7 +60,11 @@ from decoy_engine.generation.pool import (
     provider_init_bytes,
     run_faker_footprint,
 )
-from decoy_engine.generation.relational import reference_policies
+from decoy_engine.generation.relational import (
+    ParentRowsRegistry,
+    inherit_index_pairs,
+    reference_policies,
+)
 from decoy_engine.generation.stream import check_width, table_batches
 from decoy_engine.generation.stream._inputs import ColumnInputs
 from decoy_engine.generation.stream._preflight import _bound_payload, _payloads, _preflight
@@ -320,6 +324,11 @@ def _run_admitted(
     }
     batch_of = {name: lay.max_batch for name, lay in layout.items()}
     layout_bytes = sum(lay.bookkeeping_bytes for lay in layout.values())
+    cells = {
+        (c.table, c.column): (c.arrow_type, bounds.get((c.table, c.column)) or 0)
+        for c in admission.columns
+        if c.arrow_type is not None
+    }
     scored_bytes = admission.scored_cell_bytes()
     plan = _preflight(
         tables,
@@ -327,7 +336,8 @@ def _run_admitted(
         lambda t: batch_of[t["name"]],
         instance_default_locale,
         layout_bytes,
-        scored_bytes,
+        scored_cell_bytes=scored_bytes,
+        cells=cells,
     )
     stream_it = is_bounded_sink(sink) and _fits(ledger, plan.streaming_peak())
     if not stream_it and not _fits(ledger, plan.resident_peak()):
@@ -352,6 +362,8 @@ def _run_admitted(
     keys = key_column_set(tables)
     referenced = keys.reference_keys
     policies = reference_policies(config)
+    parent_rows = ParentRowsRegistry(tables)
+    index_bytes = inherit_index_pairs(tables, cells)
 
     def _consume_table(
         t: dict[str, Any],
@@ -404,6 +416,7 @@ def _run_admitted(
                 on_warning=on_warning,
                 inputs=inputs,
                 table_end=table_end,
+                parent_rows=parent_rows,
             )
             for c, g in zip(t["generate_columns"], generated, strict=True)
         ]
@@ -423,7 +436,8 @@ def _run_admitted(
                 widths,
                 collectors,
                 generated,
-                table_end.sample if table_end else None,
+                sample=table_end.sample if table_end else None,
+                taps=parent_rows.taps(name),
             ),
         )
         if table_end is not None:
@@ -440,6 +454,12 @@ def _run_admitted(
                 payloads = _payloads(t, bounds)
                 schema = admission.schema(name)
                 collectors: dict[str, KeyPool] = {}
+                for (parent, key), size in index_bytes.items():
+                    if parent == name:
+                        # Held to the end of the run: every child table probes it.
+                        run_stack.callback(
+                            ledger.reserve(f"inherit_index:{parent}.{key}", size).release
+                        )
                 for c in t["generate_columns"]:
                     if (name, c["name"]) in referenced:
                         run_stack.callback(

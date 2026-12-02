@@ -624,14 +624,21 @@ def test_output_rows_past_a_short_source_are_still_inspected(tmp_path: Path):
     assert any(f["column"] == "d" and f["severity"] == "error" for f in report["residual_pii"])
 
 
+def _days_list(days: list[int]) -> pa.Array:
+    return pa.ListArray.from_arrays(
+        list(range(len(days) + 1)), pa.array(days, pa.int32()).cast(pa.date32())
+    )
+
+
 def test_an_unreadable_output_date_before_the_source_ends_stays_reported(tmp_path: Path):
     # The unreadable value comes first, then the source stream ends early. The length mismatch
     # must not erase the inspection failure: both stay on the column's facts and the gate still
     # raises its unconditional error.
     from decoy_engine import reasons
 
-    src = pa.table({"d": pa.array([19000, 19001, 19002], pa.date32())})
-    out = pa.table({"d": pa.array([2_932_897, 19001, 19002], pa.date32())})
+    # A date inside a list is never widened, so the output still cannot be read.
+    src = pa.table({"d": _days_list([19000, 19001, 19002])})
+    out = pa.table({"d": _days_list([2_932_897, 19001, 19002])})
     facts = column_facts(
         _short_source(src),
         from_table("t", out),
@@ -667,8 +674,9 @@ def test_a_failed_distinct_count_does_not_hide_the_inspection_failure(
     from decoy_engine.verification.postmask import _column_facts
 
     monkeypatch.setattr(_column_facts, "_distinct_or_error", lambda *a, **k: (0, "RuntimeError"))
-    src = pa.table({"d": pa.array([19000, 19001, 19002], pa.date32())})
-    out = pa.table({"d": pa.array([2_932_897, 19001, 19002], pa.date32())})
+    # A date inside a list is never widened, so the output still cannot be read.
+    src = pa.table({"d": _days_list([19000, 19001, 19002])})
+    out = pa.table({"d": _days_list([2_932_897, 19001, 19002])})
     facts = column_facts(
         _short_source(src),
         from_table("t", out),

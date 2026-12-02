@@ -39,6 +39,7 @@ class Fixture:
     before: tuple[dict[str, Any], ...] = ()
     parent: bool = False
     pinned_refused: bool = False
+    parent_columns: tuple[dict[str, Any], ...] = ()
 
     @property
     def name(self) -> str:
@@ -73,6 +74,14 @@ def fixtures(tmp_path: Path) -> dict[str, Fixture]:
         ),
         "lookup": Fixture({"type": "lookup", "file": str(csv)}, pa.string(), pinned_refused=True),
         "statistical": Fixture(stat(fitted(tmp_path), "price"), pa.float64()),
+        "inherit": Fixture(
+            {"type": "inherit", "via": "fk", "column": "v"},
+            pa.string(),
+            before=(ref("fk", "p", "id"),),
+            parent=True,
+            pinned_refused=True,
+            parent_columns=(DATES | {"name": "v"},),
+        ),
         "windowed_date": Fixture(
             {"type": "windowed_date", "anchor": "a", "min_days": 1, "max_days": 30},
             pa.string(),
@@ -89,7 +98,8 @@ def build(
         col["null_probability"] = null_p
     tables = [table("t", rows, [*fx.before, col])]
     if fx.parent:
-        tables.insert(0, table("p", rows if parent_rows is None else parent_rows, [ID]))
+        parent_cols = [ID, *fx.parent_columns]
+        tables.insert(0, table("p", rows if parent_rows is None else parent_rows, parent_cols))
     return cfg(tables)
 
 

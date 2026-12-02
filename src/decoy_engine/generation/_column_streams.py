@@ -17,6 +17,7 @@ RNG families), consumed incrementally:
 - reference (no repair): parent key set materialized once, one persistent `random.Random`;
 - constant: no draw, the one configured value;
 - distribution: one persistent `default_rng(base_int("dist"))`, `size` draws per call;
+- inherit: no RNG; probes the parent rows the parent's batches left in the run's registry;
 - windowed_date: no RNG state; each row derives its own offset from the global row index and
   its own same-batch anchor value (`transforms/windowed_date.py`), so it needs the sibling batch;
 - null mask: one `default_rng(base_int("np")).random(size)` per call.
@@ -68,6 +69,7 @@ if TYPE_CHECKING:
     from decoy_engine.generation._budget_ledger import GenerationBudgetLedger
     from decoy_engine.generation.kinds import LookupList
     from decoy_engine.generation.pool import QualityWarning
+    from decoy_engine.generation.relational import ParentRowsRegistry
     from decoy_engine.generation.statistical._stream import StatisticalTableEnd
     from decoy_engine.generation.stream._inputs import ColumnInputs
 
@@ -392,6 +394,7 @@ def make_column_stream(
     on_warning: Callable[[QualityWarning], None] | None = None,
     inputs: ColumnInputs | None = None,
     table_end: StatisticalTableEnd | None = None,
+    parent_rows: ParentRowsRegistry | None = None,
 ) -> ColumnStream:
     """Build one column's stream. Reservations taken here live until `stage` closes."""
     col = with_table(col, table)
@@ -462,6 +465,10 @@ def make_column_stream(
         )
     elif kind == "windowed_date":
         inner = WindowedDateStream(col, seed)
+    elif kind == "inherit":
+        if parent_rows is None:
+            raise ValueError(f"inherit column {col.get('name')!r} has no parent rows")
+        inner = parent_rows.open_stream(table, str(col["name"]))
     elif kind == "constant":
         inner = ConstantStream(col)
     elif kind == "distribution":

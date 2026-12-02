@@ -948,11 +948,14 @@ only this site moves.
   (A5a): a `format: fixed_width` `FileSource` can now be read through these
   names instead of importing the private `decoy_engine.profile._fixed_width_reader`
   module, which the additive-only rule in §4.1 does not cover.
-  It also includes the experimental source-read conversions `arrow_to_frame`, `arrow_to_series`
-  and `arrow_to_frame_pair` (SOURCE-READ-BOUNDARY S1b-1, pre-release, not frozen): one Arrow-to-pandas
+  It also includes the experimental source-read conversions `arrow_to_frame`, `arrow_to_series`,
+  `arrow_to_frame_pair` and `widened_columns` (SOURCE-READ-BOUNDARY S1b-1 and S1b-2, pre-release, not frozen): one Arrow-to-pandas
   conversion that calls a required `on_unrepresentable(column)` callback, which must raise, for a
-  column pandas cannot hold, instead of leaking pandas' value-quoting error. `widen=True` is not
-  available yet.
+  column pandas cannot hold, instead of leaking pandas' value-quoting error. With `widen=True`
+  (read-only callers) a failing `date32`, `date64` or nanosecond `time64` column converts to
+  `datetime64[ms]` or `timedelta64[ns]`, and `widened_columns(frame)` names its Arrow type.
+  A widenable column whose own conversion fails with a memory error raises that value-free memory
+  error and is not widened.
   The public chunked oracles `run_mask_chunked` and `run_mask_pipeline_chunked` raise the same
   coded `ExecutionError` for such a column (`runtime/source_column_unrepresentable` from the
   first-chunk profile read, `full_frame_value_unrepresentable` from a later chunk) where a raw
@@ -1696,6 +1699,7 @@ load_custom_providers
 register_faker_list_provider
 register_faker_provider
 register_faker_provider_v2
+widened_columns
 unregister_faker_provider
 ```
 

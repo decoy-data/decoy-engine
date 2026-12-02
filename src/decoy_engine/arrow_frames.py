@@ -12,6 +12,7 @@ from decoy_engine.internal.pandas_compat import (
     arrow_to_frame,
     arrow_to_frame_pair,
     arrow_to_series,
+    widened_columns,
 )
 
-__all__ = ["arrow_to_frame", "arrow_to_frame_pair", "arrow_to_series"]
+__all__ = ["arrow_to_frame", "arrow_to_frame_pair", "arrow_to_series", "widened_columns"]
