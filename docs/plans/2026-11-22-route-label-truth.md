@@ -1,6 +1,6 @@
 Rules consulted: dev-rules `README.md`, `00-universal.md`, `development-loop.md` (PLAN, Proportion), `risk-and-exceptions.md`, `feature-dev.md`, `refactoring.md`, `api-and-compatibility.md`, `reuse-first.md`, `scope-discipline.md`, `proportionality.md`, `testing.md` (Test depth), `catalogs/recurring-defects.md`, `architecture.md`, `cross-cutting-concerns.md`, `profiles/local-operations.md` (extract refresh, 2026-11-25), `security.md` (value-free evidence), `observability-and-resilience.md`, `documentation.md`, `workspace-and-vcs.md`; round 2 reread `cross-cutting-concerns.md` (choke point, ratchet allowlist, seeded-bypass proof) and `catalogs/recurring-defects.md` (section 8 mapping); engine `CLAUDE.md` and `CODEMAP.md` ("Where Things Go"); CLI `CODEMAP.md`.
 
-Status: plan (revision 3.4, 2026-11-25: Senior round 2 repairs; revision 3.3, 2026-11-25: senior review round 1 fixes, see "Changes in round 2"; revision 3.2, 2026-11-23: amendment A1 closes compiler route and mixed-driver coverage; revision 3.1, 2026-11-23: compiler route inputs; revision 3, 2026-11-22: Codex R1 items closed)
+Status: plan (revision 4, 2026-12-02: slice 2 (CLI) refreshed and split into 2-cli-a and 2-cli-b, see "Revision 4" at the end; revision 3.4, 2026-11-25: Senior round 2 repairs; revision 3.3, 2026-11-25: senior review round 1 fixes, see "Changes in round 2"; revision 3.2, 2026-11-23: amendment A1 closes compiler route and mixed-driver coverage; revision 3.1, 2026-11-23: compiler route inputs; revision 3, 2026-11-22: Codex R1 items closed)
 
 # ROUTE-LABEL-TRUTH: the run card names the route that ran and the first column that declined (with a slim SEAM-REASONS)
 
@@ -322,6 +322,8 @@ Totals over 1a to 1c: about 795 source lines, about 1,040 test lines.
 
 ### Slice 2: CLI (one PR, pins the first engine tag after 1c, after CLI PR 412 merges)
 
+**Superseded by Revision 4 (2026-12-02) at the end of this plan.** Read that section first. It splits this slice into 2-cli-a (label and decline, buildable after the next engine release) and 2-cli-b (the outlook and the J3 removal, waits on an engine slice that is not built). Where this section and Revision 4 differ, Revision 4 wins.
+
 Pin the first engine tag after 1c that contains its merge head. Record the exact tag in the CLI PR and lock. The CLI pins 0.28.3 today; CLI PR 408 moves it to 0.28.4, and slice 2 moves it from whichever of the two is on main.
 
 | File | Lines now | Change |
@@ -510,3 +512,155 @@ Mutation A1-M1: drop each frozen flag from the `decide_execution_route` call one
 **Also folded in (doc truth, no behavior change).** Correct the `_pipeline_routing.py` comment that says `use_byte_estimate_routing` defaults to `False`; its signature defaults to `True` (`execution/_pipeline_routing.py:291-301`, `execution/_pipeline_routing.py:419-426`). Correct `docs/execution-backends.md` to say that, after the stream-mode early return, `decide_route` computes layer 2 for every normally returned non-stream layer-1 route, including sequential. Layer-1 exceptions return no route and never reach that classifier (`execution/_pipeline_context.py:509-553`). A1 adds about 70 source lines and about 60 test lines across the existing slice-1 files, all in slice 1a; it adds no file, public name or Placement row.
 
 Nothing else from ROUTE-RULES enters this row.
+
+## Revision 4 (2026-12-02): slice 2 (CLI) build-ready refresh
+
+Rules consulted for this revision: dev-rules `00-universal.md`, `development-loop.md` (PLAN, Proportion), `testing.md` (Test depth), `api-and-compatibility.md`, `scope-discipline.md`, `proportionality.md`; CLI `CLAUDE.md`, `.importlinter`, `tests/e2e/release_freeze/write_shapes.py`. Read at engine `origin/main` `8db3ab01e` (version 0.28.6) and CLI `origin/main` `7b56e5f7` (pins `decoy-engine==0.28.6`).
+
+This revision changes slice 2 only. Slices 1a, 1b and 1c, the guarantees in section 3 for the engine, and amendment A1 are unchanged. V1 bar applies: only a function break, data loss or a non-admin leak blocks.
+
+### R4.1 State check (2026-12-02)
+
+Engine:
+
+- Merged: 1b-i (engine #884, `12bd7dde8`, 2026-12-01), 1b-ii-a (#895, `2704644ba`, 2026-12-01), 1b-ii-b (#897, `2e6318379`, 2026-12-02). Together they give `quality_metrics["unified_slice_decline"]`, the typed codes in both lanes, and `RouteSummary.declines` and `RouteSummary.executed_backends`.
+- Not built and no open PR: slice 1a (A1 and A6: `layer1_route` still passes no `mixed_admitted`, `vault_ooc_safe` or `validators_ooc_safe`, `execution/physical/_compiler.py:81-112`); slice 1c (A5: `_REROUTE_LOG` is still at `execution/_unified_slice.py:85`); and the 1b-ii parts that neither #895 nor #897 carried: `execution/pipeline/_native_outlook.py` (`config_decline`, `NativeConfigOutlook`, `native_config_outlook`), `SliceOracleReroute` and `DESIGNED_SLICE_REROUTES` (E9, E12, E13). This revision calls the missing outlook work **slice 1b-ii-c**.
+- Tags: the newest is `v0.28.6` (`a17827133`, 2026-11-30). It holds none of #884, #895 or #897. **No engine release carries the 1b slices yet.**
+- `RouteDecline` is exported from `decoy_engine.execution.pipeline`, not from the root package. `route_summary` is a root name. The CLI needs only `route_summary`.
+- WHEN-READS-SOURCE S2 is merged (engine #783, `a380fecfb`, 2026-11-29). The row's dependency note is satisfied.
+- EXPECT-OFF-ROUTE S2 is merged (engine #812). Per the overlap note, `test_validators_not_eligible` leaves the C4 rewrite set (slice 2-cli-b).
+- Engine #776 made `faker` `person_email` (and name, phone, address providers) native. The engine tests now use a deterministic `person_dob` pool for `faker_provider_not_native` (`tests/unit/execution/pipeline/test_route_summary_declines.py:31`).
+
+CLI:
+
+- Pins `decoy-engine==0.28.6` (CLI #462). CLI PR 408 closed unmerged. CLI-SPLIT PR 412 is still open.
+- Sizes: `src/decoy/_native_gate.py` 551; `src/decoy/cli/run/_render.py` 250 (run package cap 600, `tests/sentry/layout/test_run_package_shape.py:32`); `src/decoy/cli/explain.py` 790 (cap 800; revision 3 called it over the cap, it is not); `src/decoy/cli/preflight.py` 839 (allowlisted at 839, may only shrink).
+- `classify_route` label branches: `_native_gate.py:482-506`. `--json` `native_route` is built in `run/_render.py:139-144`; the card `Route` fact at `:184-185`. The SDK (`src/decoy/api.py:655-663`) calls `classify_route` only for `post_run_verify`.
+- `run` lists `/native_route` as OPTIONAL in `tests/e2e/release_freeze/write_shapes.py:73`, so the shape snapshot never records its members.
+- Card facts go through `ui.theme.code()` (a Rich `Text`), so brackets in a fact are not parsed as markup.
+
+### R4.2 Gaps a builder would hit in revision 3 slice 2
+
+1. Slice 2 deletes `static_native_eligibility` and calls `native_config_outlook`. That engine API does not exist. Fix: split slice 2 (R4.6).
+2. Pin rule "first engine tag after 1c" ties the label fix to an exit-path change it does not need. The run card reads `quality_metrics` only. 1a fixes the compiler view, 1c the A5 exit path. Fix: 2-cli-a pins the first tag that contains `2e6318379`.
+3. C2 uses `faker(person_email)`, which is native since engine #776. It would show no decline. Fix: deterministic `person_dob` pool, as the engine tests do.
+4. C2 pairs the faker column with `hash in ns`. Without the companion the hash column declines too, and the first decline in work order may be the hash's not-installed code. Fix: pair with `redact`.
+5. C6 cannot fail: `native_route` is OPTIONAL in the shape snapshot. Fix: C6 asserts the exact `native_route` key set in an e2e test.
+6. JSON `native_route.decline` (one entry) does not match the row text "the first decline reason shows per table". Fix: `native_route.declines`, a list with one entry per routed table. The card still prints the first one and a count.
+7. The label table does not say what an auto-chunk run with no lane evidence prints. Today it prints `pandas (streamed lane)`. Fix: row L4 keeps that.
+8. The CLI hard-codes the compiled backend names `rust_companion` and `rust_pool_select` with no guard. Fix: C9 checks them against the engine's public `route_summary` behavior; an unknown backend reads as Python, so `--native` fails closed.
+9. Engine repin sequencing: an engine repin touches many unrelated CLI tests (CLI #462 changed 45 files). Fix: a separate repin PR goes first (R4.6).
+10. `tests/unit/test_native_gate.py:481-533` build `unified_slice_activation` fixtures without `executed_backend`. Under the new rule they read as "no lane evidence". These three tests are listed for rewrite.
+11. Revision 3 did not say whether `--chunked` runs, the `run_result/v1` document or the SDK get a decline. They do not in V1 (R4.3 non-goals).
+
+### R4.3 Guarantee and non-goals (2-cli-a)
+
+Guarantee:
+
+1. For a non-chunked, mask-only run whose route is `full_frame` or `auto_chunk`, the `Route` label and `native_route.state` come only from `route_summary(quality_metrics).executed_backends`, by the table in R4.4. No other field decides them (not `compiled_kernel_executed`, not `native_executed`).
+2. When `route_summary(quality_metrics).declines` is not empty for such a run, the card shows the first decline and a count of the rest, and `--json` carries every decline, one per routed table, in the engine's order.
+3. A decline shows only the table name, the column name, the strategy name, the registered code and the registry summary. No cell value, expression, provider argument or exception text.
+4. `native_route.state` keeps its three values. `post_run_verify` is unchanged: `--native` passes only when `state == "native"`.
+5. Precedence rows 1 to 3 (chunked, generate table, non-full-frame mode) are unchanged and show no `Declined` fact.
+
+Non-goals (1.x unless named): slice 2-cli-b items (R4.6); a decline for `--chunked` runs (their label is already truthful since CLI #399; the per-table `reroute_reason` has no column); a decline in the `run_result/v1` document (`decoy_engine.run_result.NativeRoute` has no member for it); a decline returned by `decoy.mask()`; naming the decline in the `--native` refusal message; more than one decline per table (SEAM-EXPLAIN); the preflight `native.eligibility` text; companion install messages (NATIVE-MISSING-WARN).
+
+### R4.4 Behavior
+
+Label rule. `classify_route` keeps precedence rows 1 to 3 of revision 3 as they are. Row 4 replaces `_native_gate.py:482-506` (the `auto_chunk` branch and the `unified_slice_activation` branch). It reads `summary = route_summary(qm)` once. Let `B = set(summary.executed_backends)`, `C = B & {"rust_companion", "rust_pool_select"}`, `A = B & {"arrow_python"}`, and `P = B - C - A` (every other name, known or unknown, is Python).
+
+| Row | Condition | Label | `state` |
+|---|---|---|---|
+| L1 | `C` not empty and `P` empty | `native (compiled kernel)` | `native` |
+| L2 | `C` empty, `A` not empty, `P` empty | `native lane (Arrow, no compiled kernel)` | `unified_slice` |
+| L3 | `C` or `A` not empty, and `P` not empty | `mixed (native and Python columns)` | `native` if `C` is not empty, else `unified_slice` |
+| L4 | `C` and `A` empty, and `summary.route == "auto_chunk"` | `pandas (streamed lane)` | `pandas` |
+| L5 | `C` and `A` empty, any other route | `pandas (legacy adapter)` | `pandas` |
+
+`applicable` stays `True` for rows L1 to L5, as today. What changes for users: an Arrow-only auto-chunk run moves from `pandas (streamed lane)` / `pandas` to L2 / `unified_slice`; a unified-slice run with no compiled call moves from `unified slice (no compiled kernel)` to the L2 words (same state); a multi-table split with one native and one pandas table moves from `native (compiled kernel)` to L3 (same state).
+
+`RouteClassification` gains `declines: tuple[Any, ...] = ()`, set only for rows L1 to L5. It holds the engine's `RouteDecline` objects as returned, read by attribute. The CLI does not import `RouteDecline` (it is not a root name).
+
+Card. After the `Route` fact, when `declines` is not empty, one fact `Declined`:
+
+- column decline: `<table>.<column> (<strategy>): <summary> [<code>]`; without a strategy: `<table>.<column>: <summary> [<code>]`
+- table-wide decline: `<table>: <summary> [<code>]`
+- more than one: the first, then ` (+N more tables)`
+
+`--json`. `native_route` gains `declines`, always present when `native_route` is present: a list of `{"table", "column", "strategy", "code", "summary"}` objects (`column` and `strategy` may be `null`), empty when nothing declined or the run is not on rows L1 to L5.
+
+`decoy explain native` (`explain.py:322-370`): the route list shows the five labels of the table and one line on `Declined:`. The topic drops `unified slice (no compiled kernel)`. The file stays at or under 790 lines.
+
+Flags: `--no-native` turns the slice off, so the engine records no slice decline; an auto-chunk decline still shows. `--native` behavior is unchanged.
+
+### R4.5 Failure modes
+
+| # | Failure | Handling | Test |
+|---|---|---|---|
+| F1 | Engine evidence has no `executed_backend` (malformed or older block) | `route_summary` skips it; `B` empty gives L4 or L5; never a crash | C8 row L4, L5 |
+| F2 | A backend name the CLI does not know (added later) | Counted as Python: L3 or L4/L5. `--native` then refuses (fail closed) | C9 |
+| F3 | Engine renames a compiled backend | The compiled run reads as Python and `--native` refuses; C9 turns red on the repin | C9 |
+| F4 | A decline code not in the registry | `route_summary` drops it; no `Declined` fact | engine E4(d); C2 asserts the summary equals `reasons.find("route", code).summary` |
+| F5 | Column or table name with `[`, `]` or Rich markup | Printed as plain `Text`; no markup parsed | C10 |
+| F6 | Many declining tables | One fact line and `(+N more tables)`; JSON holds all | C8(e) |
+| F7 | A table-wide slice decline on a split job | Engine `_declines` already drops it when the table has its own record or ran native | engine #897 tests |
+| F8 | Label changes `state` from `pandas` to `unified_slice` for a JSON consumer | Documented as Breaking in the CLI changelog | C1 |
+| F9 | A value leaks through a decline | Only names, code and registry summary are read; a seeded sentinel cell never appears in stdout or JSON | C11 |
+| F10 | `--native` passes where it refused before, or the reverse | State mapping keeps "a compiled backend ran" as the only way to `native` | C5, C9 |
+
+### R4.6 Slices
+
+| Slice | Repo | What | Waits on | Size |
+|---|---|---|---|---|
+| R-rel | engine | Cut the engine release that contains `2e6318379` (#897). Version per the engine release rules (the 1b changelog fragments carry two `Breaking:` lines) | nothing | release PR only |
+| R-pin | CLI | `chore(deps): pin decoy-engine <tag>`: every pin location that CLI #462 moved (`pyproject.toml`, `requirements-certified.txt`, `requirements-dev.lock`, `.github/workflows/ci.yml`, `.github/workflows/release-smoke.yml`, `packaging_tools/candidate.py`, `scripts/cert_smoke.py`, `scripts/dev/bootstrap.sh`, `scripts/dev/lock_version.sh`, `src/decoy/ci/rule_codes.py`, `README.md`, `LICENSING.md`, release docs) plus the test fallout of the new engine. May be shared with other rows waiting on the same tag | R-rel | as the release needs |
+| 2-cli-a | CLI | Label and decline (R4.3 to R4.5) | R-pin | below |
+| 1b-ii-c | engine | `execution/pipeline/_native_outlook.py` and E9, as written in the slice 1b-ii table, then a release | 1b-ii-b (merged) | as revision 3 |
+| 2-cli-b | CLI | The rest of revision 3 slice 2: delete `static_native_eligibility`, `_NATIVE_STRATEGIES`, `_COMPANION_DEPENDENT_STRATEGIES`, `_NATIVE_SOURCE_FORMATS`, `_has_when_gate`; `pre_execution_gate` on `native_config_outlook`; preflight `native.eligibility`; smoke fixture; C4 | 1b-ii-c release, CLI PR 412 | as revision 3, minus the 2-cli-a files |
+
+2-cli-a files:
+
+| File | Now | Change | After |
+|---|---|---|---|
+| `src/decoy/_native_gate.py` | 551 | `RouteClassification.declines`; row 4 rewritten as one helper (`_label_from_summary`) holding the R4.4 table; the activation branch and the `native_executed` branch go | about 565 |
+| `src/decoy/cli/run/_render.py` | 250 | `Declined` fact; `native_route.declines` in JSON; one formatter for the card line | about 270 |
+| `src/decoy/cli/explain.py` | 790 | `explain native` route list (R4.4) | at most 790 |
+| `tests/unit/test_route_label_truth.py` (new) | 0 | C8, C9, C10, C2/C3 formatter cases | about 220 |
+| `tests/unit/test_native_gate.py` | n/a | `:481-533`: the three label tests are rewritten to real `route_summary`-shaped fixtures (with `executed_backend`), with new words; other tests unchanged | about the same |
+| `tests/e2e/test_run_native.py` | n/a | C1, C2, C3, C5, C6, C11 | about +120 |
+| `CHANGELOG.md` | n/a | two Breaking lines (R4.8) | +4 |
+
+No new public CLI name. No engine private import. No preflight edit, so CLI-SPLIT PR 412 does not block 2-cli-a. `_native_gate.py` lint-debt entries (`C901`, `PLR0912`) may not grow: the helper keeps `classify_route` smaller than today.
+
+### R4.7 Acceptance tests (2-cli-a)
+
+Each fails before the change unless marked control. Fixture strings: `FAKER_DOB = faker, provider person_dob, deterministic: true, namespace ns_f, pool_size 30`, the shape the engine tests use.
+
+- **C1 Arrow-only label.** `decoy run` on a 120,000-row CSV with `id: passthrough`, `name: redact`, `note: truncate (length 3, keep head)`: the card says `Route: native lane (Arrow, no compiled kernel)`; `--json` `native_route.state == "unified_slice"` and `native_route.declines == []`. Fail-before: `pandas (streamed lane)`, state `pandas`.
+- **C2 decline shown.** 2,000 rows, `email: FAKER_DOB` and `c: redact`: the card has `Declined: people.email (faker): <summary> [faker_provider_not_native]`, where `<summary>` equals `decoy_engine.reasons.find("route", "faker_provider_not_native").summary`; `--json` `native_route.declines` is one object with exactly the five keys and those values. Fail-before: no `Declined` fact, no `declines` key.
+- **C3 kernel-less family.** As C2 with `email: shuffle`: code `kernel_less_whole_column`, its summary, strategy `shuffle`.
+- **C5 control: `--native`.** `--native` on the C1 table refuses with `native_require_no_evidence`; on a `hash in ns` table with a healthy companion it passes (companion-gated, existing marker in `test_run_native.py`). Passes before and after.
+- **C6 JSON key set.** On C1 and C2, `set(payload["native_route"]) == {"applicable", "state", "label", "declines"}`. Replaces revision 3 C6, which could not fail. Fail-before: `declines` missing.
+- **C7 explain.** `decoy explain native` prints the five R4.4 labels and not `unified slice (no compiled kernel)`. Fail-before: old words.
+- **C8 label table (unit, `tests/unit/test_route_label_truth.py`).** Fixtures are real `quality_metrics` shapes (copied from engine `test_route_summary_declines.py` runs, or produced in-test by `run_pipeline` where cheap). (a) One parametrized case per row L1 to L5, plus L3 with and without a compiled backend (the two states). One mutation per row (swap its label, or drop the row) turns exactly that case red. (b) An `out_of_core` run with native evidence keeps the label `out_of_core` and has no declines. (c) A multi-table split with one `hash in ns` table and one `FAKER_DOB` table gives L3 and `state == "native"` (companion-gated; the engine has the same fixture). Fail-before: `native (compiled kernel)`. (d) A generate-plus-mask run keeps its `execution_mode` label and no declines. (e) Two declining tables give `Declined: ... (+1 more tables)` and two JSON entries in engine order.
+- **C9 compiled set guard.** For each name in `{"rust_companion", "rust_pool_select", "arrow_python", "pandas_oracle", "python_pandas", "python_scalar", "inherited", "made_up_backend"}`, build one admitted chunked unit whose column has `planned_backend == executed_backend == name`. Assert `route_summary(qm).native_executed is True` exactly when the CLI counts the name as compiled. Uses only the public `route_summary`. Mutation: drop `rust_pool_select` from the CLI set (red).
+- **C10 plain text.** A table named `t[bold]` and a column named `[x]` print literally in the `Declined` fact.
+- **C11 value-free.** C2 with a sentinel cell value: the sentinel appears in neither stdout nor `--json` except inside the written output file.
+- **Rewritten (listed, not loosened):** `tests/unit/test_native_gate.py` `test_classify_route_full_frame_without_activation_is_pandas_legacy` (unchanged outcome, L5), `test_classify_route_activation_with_no_compiled_kernel_is_unified_slice_state` (L2 words, fixture gains `executed_backend`), `test_classify_route_activation_with_compiled_kernel_is_native` (L1, fixture gains `executed_backend`).
+
+Test scope for 2-cli-a: T0 per edit; T1 impact selection plus the named tests, `tests/sentry/` and `tests/e2e/release_freeze/`; T3 at the merge head because the slice changes a frozen `--json` surface (`native_route`), failing ids diffed against the saved main baseline. Mutations: C8 per row, C9, rerun on the final head and recorded in the PR body.
+
+### R4.8 Compatibility (2-cli-a)
+
+- CLI changelog: `Breaking: the run card route label reads the backend each column ran on. An Arrow-only run now says "native lane (Arrow, no compiled kernel)" with state unified_slice, and a run that mixed native and pandas tables says "mixed (native and Python columns)".`
+- CLI changelog: `Added: decoy run shows the first reason each table did not take the native lane (Declined on the card, native_route.declines in --json).`
+- `native_route` is not in the frozen shape snapshot (OPTIONAL). C6 pins its keys.
+- Output data bytes: unchanged.
+
+### R4.9 What stays 1.x, and the open product call
+
+Stays 1.x: the R4.3 non-goals; ROUTE-RULES; per-column declines (SEAM-EXPLAIN).
+
+One product call for the owner: **2-cli-b (and engine 1b-ii-c) under the V1 bar.** The CLI copy of the admission rules is stale (`faker`, `date_shift` and `fpe` are missing from `_NATIVE_STRATEGIES`). The effect: with a present but broken companion, a job made only of those columns is not refused before the run. It runs on pandas and gives correct output. That is not a function break, data loss or a leak. Recommendation: move 1b-ii-c and 2-cli-b to 1.x and close the row after 1a, 1c and 2-cli-a. If the owner keeps them in V1, they run as written in revision 3 after 1b-ii-c is released and CLI PR 412 merges.
+
+Row closure under that recommendation: 1a, 1c, R-rel, R-pin, 2-cli-a. 1a and 1c are not needed by 2-cli-a and can run in parallel with it.
