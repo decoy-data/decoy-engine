@@ -251,6 +251,7 @@ def _series(batch: pa.RecordBatch, column: str) -> pd.Series:
     return arrow_to_series(
         _column(batch, column),
         on_unrepresentable=postmask_not_inspectable,
+        widen=True,
         types_mapper=exact_int_types_mapper,
         name=column,
     )

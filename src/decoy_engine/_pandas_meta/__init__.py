@@ -10,6 +10,7 @@ its own policy; this package holds only the facts. Imports only `pyarrow`.
 
 from __future__ import annotations
 
+from decoy_engine._pandas_meta._attrs import WIDENED_ATTR, stored_attrs
 from decoy_engine._pandas_meta._columns import (
     arrow_columns,
     pandas_nullable_columns,
@@ -33,6 +34,7 @@ from decoy_engine._pandas_meta._source_meta import (
 __all__ = [
     "COLUMN_INDEX_ENTRY",
     "PLAIN_PAIRS",
+    "WIDENED_ATTR",
     "MalformedMeta",
     "SourceMeta",
     "arrow_columns",
@@ -43,5 +45,6 @@ __all__ = [
     "parse_source_meta",
     "present_fields_meta",
     "source_meta_from",
+    "stored_attrs",
     "stored_index_fields",
 ]

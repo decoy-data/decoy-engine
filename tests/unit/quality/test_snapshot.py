@@ -477,3 +477,22 @@ def test_high_cardinality_all_null_column_returns_empty_without_raising() -> Non
     col = snap["columns"]["code"]
     assert col["kind"] == "empty"
     assert "high_cardinality" not in col["stats"]
+
+
+# ── widened time of day vs a plain duration ──────────────────────────────────
+
+
+def test_a_plain_whole_day_timedelta_column_snapshots_as_on_main() -> None:
+    df = pd.DataFrame({"d": pd.to_timedelta([1, 1, 2], unit="D")})
+    cats = compute_distribution_snapshot(df)["columns"]["d"]["stats"]
+    assert "1 days" in json.dumps(cats)
+    assert "1 days 00:00:00" not in json.dumps(cats)
+
+
+def test_a_widened_time_column_keeps_per_value_text() -> None:
+    from decoy_engine._pandas_meta import WIDENED_ATTR
+
+    df = pd.DataFrame({"t": pd.to_timedelta([0, 3_600 * 10**9, 3_600 * 10**9], unit="ns")})
+    df.attrs[WIDENED_ATTR] = {"t": "time64[ns]"}
+    cats = json.dumps(compute_distribution_snapshot(df)["columns"]["t"]["stats"])
+    assert "0 days 00:00:00" in cats and "0 days 01:00:00" in cats
