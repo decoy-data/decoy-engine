@@ -2,1823 +2,263 @@
  "sentry_id": "type-roundtrip-drift",
  "created_in": "TYPE-ROUNDTRIP-S0",
  "entries": {
-  "bucket_perturb|c_date32|nonull|chunked": {
-   "reason": "observed date32[day]; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "bucket_perturb|c_date32|null|chunked": {
-   "reason": "observed date32[day]; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "bucket_perturb|c_date64|nonull|chunked": {
-   "reason": "observed date64[ms]; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "bucket_perturb|c_date64|null|chunked": {
-   "reason": "observed date64[ms]; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "bucket_perturb|c_large_string|nonull|chunked": {
-   "reason": "observed error:RowErrorsFailedError; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "bucket_perturb|c_large_string|null|chunked": {
-   "reason": "observed error:RowErrorsFailedError; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "bucket_perturb|c_str|nonull|chunked": {
-   "reason": "observed error:RowErrorsFailedError; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "bucket_perturb|c_str|null|chunked": {
-   "reason": "observed error:RowErrorsFailedError; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "bucketize|c_dec12|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "bucketize|c_dec12|null|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "bucketize|c_f32|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
   "bucketize|c_f32|null|chunked": {
-   "reason": "observed chunks:string|null; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "bucketize|c_f64|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed chunks:string|null; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "bucketize|c_f64|null|chunked": {
-   "reason": "observed chunks:string|null; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed chunks:string|null; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
-  "bucketize|c_i32|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
+  "formula|c_i32|null|full": {
+   "reason": "observed double; expected int32; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
-  "bucketize|c_i32|null|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
+  "formula|c_i64_null|null|full": {
+   "reason": "observed double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
-  "bucketize|c_i64_null|nonull|chunked": {
-   "reason": "observed error:RowErrorsFailedError; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
+  "formula|c_i8|null|full": {
+   "reason": "observed double; expected int8; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
-  "bucketize|c_i64_null|null|chunked": {
-   "reason": "observed error:RowErrorsFailedError; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
+  "formula|c_u64_big|null|full": {
+   "reason": "observed double; expected uint64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
-  "bucketize|c_i8|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "bucketize|c_i8|null|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "bucketize|c_u64_big|nonull|chunked": {
-   "reason": "observed error:RowErrorsFailedError; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "bucketize|c_u64_big|null|chunked": {
-   "reason": "observed error:RowErrorsFailedError; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "bucketize|c_u64|nonull|chunked": {
-   "reason": "observed error:RowErrorsFailedError; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "bucketize|c_u64|null|chunked": {
-   "reason": "observed error:RowErrorsFailedError; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "categorical|c_binary|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "categorical|c_binary|null|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "categorical|c_bool|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "categorical|c_bool|null|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "categorical|c_date32|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "categorical|c_date32|null|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "categorical|c_date64|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "categorical|c_date64|null|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "categorical|c_dec12|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "categorical|c_dec12|null|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "categorical|c_dec256|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "categorical|c_dec256|null|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "categorical|c_dict|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "categorical|c_dict|null|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "categorical|c_i32|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "categorical|c_i64_null|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "categorical|c_i8|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "categorical|c_large_string|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "categorical|c_large_string|null|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "categorical|c_list_null|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "categorical|c_list_null|null|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "categorical|c_list|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "categorical|c_list|null|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "categorical|c_struct|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "categorical|c_struct|null|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "categorical|c_str|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "categorical|c_str|null|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "categorical|c_ts_ms_utc|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "categorical|c_ts_ms_utc|null|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "categorical|c_u64_big|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "categorical|c_u64|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "date_shift|c_date32|nonull|chunked": {
-   "reason": "observed date32[day]; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "date_shift|c_date32|null|chunked": {
-   "reason": "observed date32[day]; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "date_shift|c_date64|nonull|chunked": {
-   "reason": "observed date64[ms]; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "date_shift|c_date64|null|chunked": {
-   "reason": "observed date64[ms]; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "date_shift|c_dict|nonull|chunked": {
-   "reason": "observed error:RowErrorsFailedError; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "date_shift|c_dict|null|chunked": {
-   "reason": "observed error:RowErrorsFailedError; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "date_shift|c_large_string|nonull|chunked": {
-   "reason": "observed error:RowErrorsFailedError; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "date_shift|c_large_string|null|chunked": {
-   "reason": "observed error:RowErrorsFailedError; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "date_shift|c_str|nonull|chunked": {
-   "reason": "observed error:RowErrorsFailedError; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "date_shift|c_str|null|chunked": {
-   "reason": "observed error:RowErrorsFailedError; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "date_shift|c_ts_ms_utc|nonull|chunked": {
-   "reason": "observed timestamp[ms, tz=UTC]; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "date_shift|c_ts_ms_utc|null|chunked": {
-   "reason": "observed timestamp[ms, tz=UTC]; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "faker|c_binary|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "faker|c_binary|null|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "faker|c_bool|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "faker|c_bool|null|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "faker|c_date32|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "faker|c_date32|null|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "faker|c_date64|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "faker|c_date64|null|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "faker|c_dec12|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "faker|c_dec12|null|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "faker|c_dec256|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "faker|c_dec256|null|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "faker|c_dict|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "faker|c_dict|null|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "faker|c_i32|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "faker|c_i32|null|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "faker|c_i64_null|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "faker|c_i64_null|null|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "faker|c_i8|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "faker|c_i8|null|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "faker|c_large_string|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "faker|c_large_string|null|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "faker|c_list_null|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "faker|c_list_null|null|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "faker|c_list|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "faker|c_list|null|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "faker|c_struct|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "faker|c_struct|null|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "faker|c_str|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "faker|c_str|null|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "faker|c_ts_ms_utc|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "faker|c_ts_ms_utc|null|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "faker|c_u64_big|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "faker|c_u64_big|null|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "faker|c_u64|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "faker|c_u64|null|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "hash|c_binary|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "hash|c_binary|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "hash|c_bool|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "hash|c_bool|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "hash|c_date32|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "hash|c_date32|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "hash|c_date64|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "hash|c_date64|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "hash|c_dec12|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "hash|c_dec12|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "hash|c_dec256|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "hash|c_dec256|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "hash|c_dict|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "hash|c_dict|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "hash|c_f32|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "hash|c_f32|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "hash|c_f64|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "hash|c_f64|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "hash|c_i32|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "hash|c_i32|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "hash|c_i64_null|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "hash|c_i64_null|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "hash|c_i8|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "hash|c_i8|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "hash|c_large_string|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "hash|c_large_string|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "hash|c_list_null|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "hash|c_list_null|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "hash|c_list|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "hash|c_list|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "hash|c_struct|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "hash|c_struct|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "hash|c_str|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "hash|c_str|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "hash|c_ts_ms_utc|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "hash|c_ts_ms_utc|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "hash|c_ts_ns|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "hash|c_ts_ns|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "hash|c_u64_big|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "hash|c_u64_big|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "hash|c_u64|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "hash|c_u64|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "passthrough|c_binary|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected binary; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "passthrough|c_binary|null|full": {
-   "reason": "observed error:ArrowInvalid; expected binary; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "passthrough|c_bool|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "passthrough|c_bool|null|full": {
-   "reason": "observed error:ArrowInvalid; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "passthrough|c_date32|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected date32[day]; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "passthrough|c_date32|null|full": {
-   "reason": "observed error:ArrowInvalid; expected date32[day]; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "passthrough|c_date64|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected date64[ms]; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "passthrough|c_date64|null|full": {
-   "reason": "observed error:ArrowInvalid; expected date64[ms]; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "passthrough|c_dec12|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected decimal128(12, 2); V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "passthrough|c_dec12|null|full": {
-   "reason": "observed error:ArrowInvalid; expected decimal128(12, 2); V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "passthrough|c_dec256|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected decimal256(40, 4); V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "passthrough|c_dec256|null|full": {
-   "reason": "observed error:ArrowInvalid; expected decimal256(40, 4); V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "passthrough|c_dict|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected dictionary<values=string, indices=int32, ordered=0>; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "passthrough|c_dict|null|full": {
-   "reason": "observed error:ArrowInvalid; expected dictionary<values=string, indices=int32, ordered=0>; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "passthrough|c_f32|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected float; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "passthrough|c_f32|null|full": {
-   "reason": "observed error:ArrowInvalid; expected float; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "passthrough|c_f64|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "passthrough|c_f64|null|full": {
-   "reason": "observed error:ArrowInvalid; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "passthrough|c_i32|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected int32; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "passthrough|c_i32|null|full": {
-   "reason": "observed error:ArrowInvalid; expected int32; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "passthrough|c_i64_null|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "passthrough|c_i64_null|null|full": {
-   "reason": "observed error:ArrowInvalid; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "passthrough|c_i8|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected int8; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "passthrough|c_i8|null|full": {
-   "reason": "observed error:ArrowInvalid; expected int8; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "passthrough|c_large_string|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "passthrough|c_large_string|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "passthrough|c_list_null|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected list<item: int64>; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "passthrough|c_list_null|null|full": {
-   "reason": "observed error:ArrowInvalid; expected list<item: int64>; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "passthrough|c_list|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected list<item: int32>; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "passthrough|c_list|null|full": {
-   "reason": "observed error:ArrowInvalid; expected list<item: int32>; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "passthrough|c_struct|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected struct<a: int16>; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "passthrough|c_struct|null|full": {
-   "reason": "observed error:ArrowInvalid; expected struct<a: int16>; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "passthrough|c_str|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "passthrough|c_str|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "passthrough|c_ts_ms_utc|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected timestamp[ms, tz=UTC]; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "passthrough|c_ts_ms_utc|null|full": {
-   "reason": "observed error:ArrowInvalid; expected timestamp[ms, tz=UTC]; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "passthrough|c_ts_ns|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected timestamp[ns]; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "passthrough|c_ts_ns|null|full": {
-   "reason": "observed error:ArrowInvalid; expected timestamp[ns]; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "passthrough|c_u64_big|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected uint64; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "passthrough|c_u64_big|null|full": {
-   "reason": "observed error:ArrowInvalid; expected uint64; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "passthrough|c_u64|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected uint64; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "passthrough|c_u64|null|full": {
-   "reason": "observed error:ArrowInvalid; expected uint64; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact['X']|c_binary|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact['X']|c_binary|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact['X']|c_bool|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact['X']|c_bool|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact['X']|c_date32|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact['X']|c_date32|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact['X']|c_date64|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact['X']|c_date64|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact['X']|c_dec12|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact['X']|c_dec12|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact['X']|c_dec256|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact['X']|c_dec256|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact['X']|c_dict|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact['X']|c_dict|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact['X']|c_f32|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact['X']|c_f32|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact['X']|c_f64|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact['X']|c_f64|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact['X']|c_i32|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact['X']|c_i32|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact['X']|c_i64_null|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact['X']|c_i64_null|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact['X']|c_i8|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact['X']|c_i8|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact['X']|c_large_string|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact['X']|c_large_string|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact['X']|c_list_null|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact['X']|c_list_null|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact['X']|c_list|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact['X']|c_list|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact['X']|c_struct|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact['X']|c_struct|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact['X']|c_str|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact['X']|c_str|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact['X']|c_ts_ms_utc|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact['X']|c_ts_ms_utc|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact['X']|c_ts_ns|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact['X']|c_ts_ns|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact['X']|c_u64_big|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact['X']|c_u64_big|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact['X']|c_u64|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact['X']|c_u64|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[0]|c_binary|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
+  "formula|c_u64|null|full": {
+   "reason": "observed double; expected uint64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_binary|null|chunked": {
    "reason": "observed chunks:int64|double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_binary|null|full": {
-   "reason": "observed error:ArrowInvalid; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[0]|c_bool|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_bool|null|chunked": {
    "reason": "observed chunks:int64|double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_bool|null|full": {
-   "reason": "observed error:ArrowInvalid; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[0]|c_date32|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_date32|null|chunked": {
    "reason": "observed chunks:int64|double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_date32|null|full": {
-   "reason": "observed error:ArrowInvalid; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[0]|c_date64|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_date64|null|chunked": {
    "reason": "observed chunks:int64|double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_date64|null|full": {
-   "reason": "observed error:ArrowInvalid; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[0]|c_dec12|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_dec12|null|chunked": {
    "reason": "observed chunks:int64|double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_dec12|null|full": {
-   "reason": "observed error:ArrowInvalid; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[0]|c_dec256|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_dec256|null|chunked": {
    "reason": "observed chunks:int64|double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_dec256|null|full": {
-   "reason": "observed error:ArrowInvalid; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[0]|c_dict|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_dict|null|chunked": {
    "reason": "observed chunks:int64|double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_dict|null|full": {
-   "reason": "observed error:ArrowInvalid; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_f32|nonull|chunked": {
    "reason": "observed double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_f32|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_f32|null|chunked": {
    "reason": "observed chunks:double|null; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_f32|null|full": {
-   "reason": "observed error:ArrowInvalid; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_f64|nonull|chunked": {
    "reason": "observed double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_f64|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_f64|null|chunked": {
    "reason": "observed chunks:double|null; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_f64|null|full": {
-   "reason": "observed error:ArrowInvalid; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[0]|c_i32|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_i32|null|chunked": {
    "reason": "observed chunks:int64|double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_i32|null|full": {
-   "reason": "observed error:ArrowInvalid; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[0]|c_i64_null|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_i64_null|null|chunked": {
    "reason": "observed chunks:int64|double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_i64_null|null|full": {
-   "reason": "observed error:ArrowInvalid; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[0]|c_i8|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_i8|null|chunked": {
    "reason": "observed chunks:int64|double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_i8|null|full": {
-   "reason": "observed error:ArrowInvalid; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[0]|c_large_string|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_large_string|null|chunked": {
    "reason": "observed chunks:int64|double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_large_string|null|full": {
-   "reason": "observed error:ArrowInvalid; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[0]|c_list_null|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_list_null|null|chunked": {
    "reason": "observed chunks:int64|double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_list_null|null|full": {
-   "reason": "observed error:ArrowInvalid; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[0]|c_list|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_list|null|chunked": {
    "reason": "observed chunks:int64|double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_list|null|full": {
-   "reason": "observed error:ArrowInvalid; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[0]|c_struct|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_struct|null|chunked": {
    "reason": "observed chunks:int64|double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_struct|null|full": {
-   "reason": "observed error:ArrowInvalid; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[0]|c_str|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_str|null|chunked": {
    "reason": "observed chunks:int64|double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_str|null|full": {
-   "reason": "observed error:ArrowInvalid; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[0]|c_ts_ms_utc|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_ts_ms_utc|null|chunked": {
    "reason": "observed chunks:int64|double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_ts_ms_utc|null|full": {
-   "reason": "observed error:ArrowInvalid; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[0]|c_ts_ns|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_ts_ns|null|chunked": {
    "reason": "observed chunks:int64|double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_ts_ns|null|full": {
-   "reason": "observed error:ArrowInvalid; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[0]|c_u64_big|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_u64_big|null|chunked": {
    "reason": "observed chunks:int64|double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_u64_big|null|full": {
-   "reason": "observed error:ArrowInvalid; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[0]|c_u64|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_u64|null|chunked": {
    "reason": "observed chunks:int64|double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[0]|c_u64|null|full": {
-   "reason": "observed error:ArrowInvalid; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[1.5]|c_binary|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[1.5]|c_binary|null|full": {
-   "reason": "observed error:ArrowInvalid; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[1.5]|c_bool|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[1.5]|c_bool|null|full": {
-   "reason": "observed error:ArrowInvalid; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[1.5]|c_date32|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[1.5]|c_date32|null|full": {
-   "reason": "observed error:ArrowInvalid; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[1.5]|c_date64|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[1.5]|c_date64|null|full": {
-   "reason": "observed error:ArrowInvalid; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[1.5]|c_dec12|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[1.5]|c_dec12|null|full": {
-   "reason": "observed error:ArrowInvalid; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[1.5]|c_dec256|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[1.5]|c_dec256|null|full": {
-   "reason": "observed error:ArrowInvalid; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[1.5]|c_dict|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[1.5]|c_dict|null|full": {
-   "reason": "observed error:ArrowInvalid; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[1.5]|c_f32|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed double; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[1.5]|c_f32|null|chunked": {
    "reason": "observed chunks:double|null; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
-  "redact[1.5]|c_f32|null|full": {
-   "reason": "observed error:ArrowInvalid; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[1.5]|c_f64|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
   "redact[1.5]|c_f64|null|chunked": {
    "reason": "observed chunks:double|null; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[1.5]|c_f64|null|full": {
-   "reason": "observed error:ArrowInvalid; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[1.5]|c_i32|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[1.5]|c_i32|null|full": {
-   "reason": "observed error:ArrowInvalid; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[1.5]|c_i64_null|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[1.5]|c_i64_null|null|full": {
-   "reason": "observed error:ArrowInvalid; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[1.5]|c_i8|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[1.5]|c_i8|null|full": {
-   "reason": "observed error:ArrowInvalid; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[1.5]|c_large_string|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[1.5]|c_large_string|null|full": {
-   "reason": "observed error:ArrowInvalid; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[1.5]|c_list_null|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[1.5]|c_list_null|null|full": {
-   "reason": "observed error:ArrowInvalid; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[1.5]|c_list|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[1.5]|c_list|null|full": {
-   "reason": "observed error:ArrowInvalid; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[1.5]|c_struct|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[1.5]|c_struct|null|full": {
-   "reason": "observed error:ArrowInvalid; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[1.5]|c_str|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[1.5]|c_str|null|full": {
-   "reason": "observed error:ArrowInvalid; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[1.5]|c_ts_ms_utc|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[1.5]|c_ts_ms_utc|null|full": {
-   "reason": "observed error:ArrowInvalid; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[1.5]|c_ts_ns|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[1.5]|c_ts_ns|null|full": {
-   "reason": "observed error:ArrowInvalid; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[1.5]|c_u64_big|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[1.5]|c_u64_big|null|full": {
-   "reason": "observed error:ArrowInvalid; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[1.5]|c_u64|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[1.5]|c_u64|null|full": {
-   "reason": "observed error:ArrowInvalid; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[True]|c_binary|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[True]|c_binary|null|full": {
-   "reason": "observed error:ArrowInvalid; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[True]|c_bool|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[True]|c_bool|null|full": {
-   "reason": "observed error:ArrowInvalid; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[True]|c_date32|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[True]|c_date32|null|full": {
-   "reason": "observed error:ArrowInvalid; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[True]|c_date64|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[True]|c_date64|null|full": {
-   "reason": "observed error:ArrowInvalid; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[True]|c_dec12|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[True]|c_dec12|null|full": {
-   "reason": "observed error:ArrowInvalid; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[True]|c_dec256|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[True]|c_dec256|null|full": {
-   "reason": "observed error:ArrowInvalid; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[True]|c_dict|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[True]|c_dict|null|full": {
-   "reason": "observed error:ArrowInvalid; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[True]|c_f32|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "redact[True]|c_f32|null|chunked": {
    "reason": "observed chunks:bool|null; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
-  "redact[True]|c_f32|null|full": {
-   "reason": "observed error:ArrowInvalid; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[True]|c_f64|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
   "redact[True]|c_f64|null|chunked": {
    "reason": "observed chunks:bool|null; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
-  "redact[True]|c_f64|null|full": {
-   "reason": "observed error:ArrowInvalid; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[True]|c_i32|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[True]|c_i32|null|full": {
-   "reason": "observed error:ArrowInvalid; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[True]|c_i64_null|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[True]|c_i64_null|null|full": {
-   "reason": "observed error:ArrowInvalid; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[True]|c_i8|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[True]|c_i8|null|full": {
-   "reason": "observed error:ArrowInvalid; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[True]|c_large_string|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[True]|c_large_string|null|full": {
-   "reason": "observed error:ArrowInvalid; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[True]|c_list_null|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[True]|c_list_null|null|full": {
-   "reason": "observed error:ArrowInvalid; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[True]|c_list|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[True]|c_list|null|full": {
-   "reason": "observed error:ArrowInvalid; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[True]|c_struct|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[True]|c_struct|null|full": {
-   "reason": "observed error:ArrowInvalid; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[True]|c_str|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[True]|c_str|null|full": {
-   "reason": "observed error:ArrowInvalid; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[True]|c_ts_ms_utc|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[True]|c_ts_ms_utc|null|full": {
-   "reason": "observed error:ArrowInvalid; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[True]|c_ts_ns|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[True]|c_ts_ns|null|full": {
-   "reason": "observed error:ArrowInvalid; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[True]|c_u64_big|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[True]|c_u64_big|null|full": {
-   "reason": "observed error:ArrowInvalid; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[True]|c_u64|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact[True]|c_u64|null|full": {
-   "reason": "observed error:ArrowInvalid; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact|c_binary|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact|c_binary|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact|c_bool|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact|c_bool|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact|c_date32|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact|c_date32|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact|c_date64|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact|c_date64|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact|c_dec12|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact|c_dec12|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact|c_dec256|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact|c_dec256|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact|c_dict|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact|c_dict|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact|c_f32|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact|c_f32|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact|c_f64|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact|c_f64|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact|c_i32|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact|c_i32|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact|c_i64_null|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact|c_i64_null|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact|c_i8|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact|c_i8|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact|c_large_string|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact|c_large_string|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact|c_list_null|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact|c_list_null|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact|c_list|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact|c_list|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact|c_struct|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact|c_struct|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact|c_str|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact|c_str|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact|c_ts_ms_utc|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact|c_ts_ms_utc|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact|c_ts_ns|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact|c_ts_ns|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact|c_u64_big|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact|c_u64_big|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact|c_u64|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "redact|c_u64|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "shuffle|c_binary|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected binary; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "shuffle|c_binary|null|full": {
-   "reason": "observed error:ArrowInvalid; expected binary; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "shuffle|c_bool|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "shuffle|c_bool|null|full": {
-   "reason": "observed error:ArrowInvalid; expected bool; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "shuffle|c_date32|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected date32[day]; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "shuffle|c_date32|null|full": {
-   "reason": "observed error:ArrowInvalid; expected date32[day]; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
   "shuffle|c_date64|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected date64[ms]; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed date32[day]; expected date64[ms]; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_date64|null|full": {
-   "reason": "observed error:ArrowInvalid; expected date64[ms]; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed date32[day]; expected date64[ms]; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_dec12|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected decimal128(12, 2); V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed decimal128(3, 2); expected decimal128(12, 2); V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_dec12|null|full": {
-   "reason": "observed error:ArrowInvalid; expected decimal128(12, 2); V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed decimal128(3, 2); expected decimal128(12, 2); V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_dec256|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected decimal256(40, 4); V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed decimal128(5, 4); expected decimal256(40, 4); V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_dec256|null|full": {
-   "reason": "observed error:ArrowInvalid; expected decimal256(40, 4); V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "shuffle|c_dict|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "shuffle|c_dict|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed decimal128(5, 4); expected decimal256(40, 4); V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_f32|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected float; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed double!values; expected float; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_f32|null|full": {
-   "reason": "observed error:ArrowInvalid; expected float; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed double!values; expected float; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_f64|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed double!values; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_f64|null|full": {
-   "reason": "observed error:ArrowInvalid; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed double!values; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_i32|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected int32; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed int64; expected int32; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_i32|null|full": {
-   "reason": "observed error:ArrowInvalid; expected int32; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "shuffle|c_i64_null|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed double!values; expected int32; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_i64_null|null|full": {
-   "reason": "observed error:ArrowInvalid; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed double!values; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_i8|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected int8; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed int64; expected int8; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_i8|null|full": {
-   "reason": "observed error:ArrowInvalid; expected int8; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "shuffle|c_large_string|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "shuffle|c_large_string|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed double!values; expected int8; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_list_null|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected list<item: int64>; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed list<item: double>!values; expected list<item: int64>; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_list_null|null|full": {
-   "reason": "observed error:ArrowInvalid; expected list<item: int64>; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "shuffle|c_list|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected list<item: int32>; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "shuffle|c_list|null|full": {
-   "reason": "observed error:ArrowInvalid; expected list<item: int32>; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed list<item: double>!values; expected list<item: int64>; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_struct|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected struct<a: int16>; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed struct<a: double>!values; expected struct<a: int16>; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_struct|null|full": {
-   "reason": "observed error:ArrowInvalid; expected struct<a: int16>; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "shuffle|c_str|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "shuffle|c_str|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed struct<a: double>!values; expected struct<a: int16>; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_ts_ms_utc|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected timestamp[ms, tz=UTC]; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed timestamp[us, tz=UTC]; expected timestamp[ms, tz=UTC]; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_ts_ms_utc|null|full": {
-   "reason": "observed error:ArrowInvalid; expected timestamp[ms, tz=UTC]; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed timestamp[us, tz=UTC]; expected timestamp[ms, tz=UTC]; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_ts_ns|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected timestamp[ns]; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed timestamp[us]!values; expected timestamp[ns]; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_ts_ns|null|full": {
-   "reason": "observed error:ArrowInvalid; expected timestamp[ns]; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed timestamp[us]!values; expected timestamp[ns]; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_u64_big|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected uint64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed error:OverflowError; expected uint64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_u64_big|null|full": {
-   "reason": "observed error:ArrowInvalid; expected uint64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed double!values; expected uint64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_u64|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected uint64; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed error:OverflowError; expected uint64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_u64|null|full": {
-   "reason": "observed error:ArrowInvalid; expected uint64; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_mask|c_binary|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_mask|c_binary|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_mask|c_bool|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_mask|c_bool|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_mask|c_date32|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_mask|c_date32|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_mask|c_date64|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_mask|c_date64|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_mask|c_dec12|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_mask|c_dec12|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_mask|c_dec256|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_mask|c_dec256|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_mask|c_dict|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_mask|c_dict|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_mask|c_f32|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_mask|c_f32|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_mask|c_f64|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_mask|c_f64|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_mask|c_i32|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_mask|c_i32|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_mask|c_i64_null|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_mask|c_i64_null|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_mask|c_i8|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_mask|c_i8|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_mask|c_large_string|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_mask|c_large_string|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_mask|c_list_null|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_mask|c_list_null|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_mask|c_list|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_mask|c_list|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_mask|c_struct|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_mask|c_struct|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_mask|c_str|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_mask|c_str|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_mask|c_ts_ms_utc|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_mask|c_ts_ms_utc|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_mask|c_ts_ns|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_mask|c_ts_ns|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_mask|c_u64_big|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_mask|c_u64_big|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_mask|c_u64|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_mask|c_u64|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_redact|c_binary|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_redact|c_binary|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_redact|c_bool|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_redact|c_bool|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_redact|c_date32|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_redact|c_date32|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_redact|c_date64|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_redact|c_date64|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_redact|c_dec12|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_redact|c_dec12|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_redact|c_dec256|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_redact|c_dec256|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_redact|c_dict|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_redact|c_dict|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_redact|c_f32|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_redact|c_f32|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_redact|c_f64|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_redact|c_f64|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_redact|c_i32|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_redact|c_i32|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_redact|c_i64_null|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_redact|c_i64_null|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_redact|c_i8|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_redact|c_i8|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_redact|c_large_string|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_redact|c_large_string|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_redact|c_list_null|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_redact|c_list_null|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_redact|c_list|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_redact|c_list|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_redact|c_struct|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_redact|c_struct|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_redact|c_str|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_redact|c_str|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_redact|c_ts_ms_utc|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_redact|c_ts_ms_utc|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_redact|c_ts_ns|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_redact|c_ts_ns|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_redact|c_u64_big|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_redact|c_u64_big|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_redact|c_u64|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "text_redact|c_u64|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "top_code|c_f32|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed double!values; expected uint64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "top_code|c_f32|null|chunked": {
-   "reason": "observed chunks:string|null; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "top_code|c_f64|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed chunks:string|null; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "top_code|c_f64|null|chunked": {
-   "reason": "observed chunks:string|null; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "top_code|c_i32|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "top_code|c_i32|null|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "top_code|c_i64_null|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "top_code|c_i64_null|null|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "top_code|c_i8|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "top_code|c_i8|null|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "top_code|c_u64_big|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "top_code|c_u64_big|null|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "top_code|c_u64|nonull|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "top_code|c_u64|null|chunked": {
-   "reason": "observed string; expected error:ArrowInvalid; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_binary|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_binary|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_bool|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_bool|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_date32|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_date32|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_date64|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_date64|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_dec12|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_dec12|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_dec256|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_dec256|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_dict|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_dict|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_f32|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_f32|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_f64|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_f64|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_i32|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_i32|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_i64_null|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_i64_null|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_i8|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_i8|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_large_string|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_large_string|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_list_null|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_list_null|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_list|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_list|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_struct|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_struct|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_str|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_str|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_ts_ms_utc|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_ts_ms_utc|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_ts_ns|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_ts_ns|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_u64_big|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_u64_big|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_u64|nonull|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_u64|null|full": {
-   "reason": "observed error:ArrowInvalid; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed chunks:string|null; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   }
  }
 }

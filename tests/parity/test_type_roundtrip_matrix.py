@@ -23,6 +23,7 @@ import pytest
 
 from decoy_engine.execution._strategies import SCALAR_HANDLERS, strategy_catalog
 from decoy_engine.execution.native._chunked_entry import run_mask_chunked
+from decoy_engine.execution.pipeline import _resident_fit
 from tests.native._chunked_entry_support import key_provider
 from tests.parity._typed_columns import typed_columns
 from tests.unit.execution import _auto_chunk_support as support
@@ -218,7 +219,11 @@ def observe_all() -> Matrix:
 
 @pytest.fixture(scope="module")
 def matrix() -> Matrix:
-    return observe_all()
+    # No kill ceiling means no resident-fit probe, which would spawn a child process per cell
+    # (`use_probe_routing=False` does not reach it). The job then runs the plain full-frame path.
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(_resident_fit, "kill_ceiling", lambda: None)
+        return observe_all()
 
 
 def test_every_drift_is_listed_with_its_exact_observed_output(matrix: Matrix) -> None:
