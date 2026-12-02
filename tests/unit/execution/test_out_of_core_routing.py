@@ -33,6 +33,7 @@ from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._pipeline import run_pipeline
 from decoy_engine.execution._pipeline_routing import decide_execution_route
 from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge, RelationshipGraph
+from tests._routing_overrides import override_routing
 
 _N = 20
 
@@ -344,6 +345,7 @@ def _values(result_outputs: dict[str, pa.Table]) -> dict[str, dict[str, list[Any
 
 
 class TestRunPipelineOutOfCoreDispatch:
+    @override_routing(byte_estimate=False)
     def test_auto_large_fk_job_routes_out_of_core_with_parity(self, tmp_path: Path) -> None:
         config = _fk_ooc_config(tmp_path)
         sources = _sources(config)
@@ -360,7 +362,6 @@ class TestRunPipelineOutOfCoreDispatch:
             sources,
             engine_version="0.1.0",
             out_of_core_threshold_rows=10,
-            use_byte_estimate_routing=False,
         )
 
         assert auto.quality_metrics["execution"]["execution_mode"] == "out_of_core"
@@ -369,6 +370,7 @@ class TestRunPipelineOutOfCoreDispatch:
         assert set(auto.outputs) == set(full.outputs) == {"parent", "child"}
         assert _values(auto.outputs) == _values(full.outputs)
 
+    @override_routing(byte_estimate=False)
     def test_below_threshold_stays_sequential(self, tmp_path: Path) -> None:
         # Rollback row-count path: below the out-of-core threshold, an
         # OOC-compatible job stays sequential (the byte-estimate default routes
@@ -380,7 +382,6 @@ class TestRunPipelineOutOfCoreDispatch:
             sources,
             engine_version="0.1.0",
             out_of_core_threshold_rows=1_000,
-            use_byte_estimate_routing=False,
         )
         assert result.quality_metrics["execution"]["execution_mode"] == "sequential"
 

@@ -42,6 +42,12 @@ from decoy_engine.errors import DecoyError
 from decoy_engine.execution import _unified_slice_admission as _admission
 from decoy_engine.execution._row_errors import RowErrorRecord
 from decoy_engine.execution._unified_slice_when import compute_when_masks
+from decoy_engine.execution.native._route_decline_codes import (
+    RouteDeclineCode,
+    RouteDeclineRecord,
+    table_decline,
+)
+from decoy_engine.execution.native._when_admission import table_column_entries
 from decoy_engine.generation.pool._events import QualityWarning
 
 if TYPE_CHECKING:
@@ -62,14 +68,18 @@ if TYPE_CHECKING:
     from decoy_engine.relationships import RelationshipGraph
 
 __all__ = [
+    "DECLINE_KEY",
     "UnifiedSliceInvariantError",
     "maybe_run_unified_slice",
+    "unified_slice_decline_block",
 ]
 
 # The one quality_metrics leaf D7's completed-execution evidence lands
 # under; the differential parity harness (D9) asserts it present flag-on,
 # absent flag-off, and compares every OTHER quality_metrics leaf exactly.
 QUALITY_METRICS_KEY = "unified_slice_activation"
+# The leaf a declined or rerouted run carries instead: the first cause, never a value.
+DECLINE_KEY = "unified_slice_decline"
 
 _logger = logging.getLogger(__name__)
 _REROUTE_LOG = "unified_slice_unexpected_exception_reroute exc_type=%s table=%s"
@@ -93,6 +103,24 @@ class UnifiedSliceInvariantError(DecoyError):
     """
 
     code: str = reasons.runtime.UNIFIED_SLICE_INVARIANT_VIOLATION
+
+
+def unified_slice_decline_block(record: RouteDeclineRecord, config: Any) -> dict[str, Any]:
+    """`quality_metrics[DECLINE_KEY]`: the record plus the configured strategy name of its
+    column (None for a table-wide cause). Schema identifiers and a registered code only."""
+    strategy = None
+    if record.column is not None:
+        entry = next(
+            (
+                e
+                for e in table_column_entries(config, record.table)
+                if e.get("name") == record.column
+            ),
+            None,
+        )
+        found = entry.get("strategy") if entry is not None else None
+        strategy = found if isinstance(found, str) else None
+    return {**record.to_payload(), "strategy": strategy}
 
 
 def _typed_warnings(items: tuple[object, ...]) -> tuple[QualityWarning, ...]:
@@ -155,7 +183,7 @@ def _execute_admitted(
     native_threads: int,
     chunked_dispatcher_enabled: bool,
     resident_fit: ResidentFit | None = None,
-) -> ExecutionResult | None:
+) -> ExecutionResult | RouteDeclineRecord:
     """Everything past the cheap admission gate: build the LIVE (D4)
     `PhysicalPlanInputs`, compile the real physical plan, run the remaining
     admission checks against it, and -- only if every one holds -- execute
@@ -222,7 +250,7 @@ def _execute_admitted(
         # Binding types are read from the table the plan compiled against; the
         # resident gate only proves parity if that is the exact table we mask.
         if inputs.caller_sources.get(candidate.table) is not candidate.source:
-            return None
+            return table_decline(RouteDeclineCode.SLICE_SOURCE_IDENTITY_CHANGED, candidate.table)
 
         physical_table = _admission.resident_contract_admission(
             physical_plan,
@@ -233,8 +261,8 @@ def _execute_admitted(
             graph=graph,
             frame_names=candidate.frame_columns,
         )
-        if physical_table is None:
-            return None
+        if isinstance(physical_table, RouteDeclineRecord):
+            return physical_table
 
         activation = build_unified_slice_activation(
             physical_plan,
@@ -267,7 +295,9 @@ def _execute_admitted(
                 _logger.info(
                     "unified_slice_faker_non_string_pool_reroute table=%s", candidate.table
                 )
-                return None
+                return table_decline(
+                    RouteDeclineCode.FAKER_PROVIDER_OUTPUT_NOT_STRING, candidate.table
+                )
             # D8: an admitted job's execution boundary. Admission already
             # preflighted companion availability, node binding, coverage, and
             # invariants, so reaching a coded `ShadowDifference` here means the
@@ -377,12 +407,25 @@ def _execute_admitted(
         pool_failure = failed.original
     except Exception as exc:
         _logger.warning(_REROUTE_LOG, type(exc).__name__, candidate.table)
-        return None
+        return table_decline(RouteDeclineCode.SLICE_RUNTIME_REROUTE, candidate.table)
     # Only the PoolBuildFailed handler falls through to here. A bare `raise` (no
     # `from`) keeps the original's __cause__, __context__ and __suppress_context__.
     if pool_failure is None:  # pragma: no cover - the other handler returns
         raise UnifiedSliceInvariantError("unified slice: fell through without a pool failure")
     raise pool_failure
+
+
+def _first_mask_table(table_kinds: Mapping[str, str]) -> str:
+    return next((name for name, kind in table_kinds.items() if kind == "mask"), "")
+
+
+def _declared_code(rejection: object) -> RouteDeclineCode:
+    """The member for the registered code `declared_route_guard` refused with; `OTHER` for a
+    code this lane has no member for."""
+    try:
+        return RouteDeclineCode(str(rejection))
+    except ValueError:
+        return RouteDeclineCode.OTHER
 
 
 def maybe_run_unified_slice(
@@ -391,7 +434,7 @@ def maybe_run_unified_slice(
     decision: RouteDecision,
     caller_sources: Mapping[str, pa.Table | LazySource],
     pool_cache: PoolCache,
-) -> ExecutionResult | None:
+) -> ExecutionResult | RouteDeclineRecord | None:
     """The full_frame executor's single call site for the Task 4.5 unified-slice lane.
 
     Sits after both routing layers (Layer 1 relationship routing, Layer 2
@@ -400,13 +443,13 @@ def maybe_run_unified_slice(
     mapping) and `pool_cache` (the job's one Faker-pool cache) are route-local to the full_frame
     executor, so they are passed beside the context rather than carried on it.
 
-    Returns `None` on absolutely any doubt: the flag is off, the job has no
-    mask table, or either admission stage declines. It returns a single
-    `ExecutionResult | None` -- the unified slice does not
-    add a new field to `ExecutionResult` for route evidence (D7's proof
-    lives under `quality_metrics[QUALITY_METRICS_KEY]` instead, which is
-    populated only on the admitted-and-executed path), so there is no
-    second value for a report object to carry.
+    Returns `None` when the lane was not on offer: the flag is off or the job has no mask
+    table. When it was on offer and the table did not run on it, it returns the
+    `RouteDeclineRecord` of the first cause (either admission stage, a refused declared
+    contract, or a run-time reroute); the caller runs the oracle and stamps the record under
+    `quality_metrics[DECLINE_KEY]`. The slice adds no field to `ExecutionResult` (D7's proof
+    lives under `quality_metrics[QUALITY_METRICS_KEY]`, populated only on the
+    admitted-and-executed path).
     """
     from decoy_engine.declared_casting._eligibility import declared_route_guard
     from decoy_engine.declared_casting._refusals import note_declined
@@ -417,6 +460,9 @@ def maybe_run_unified_slice(
     if not declared.admitted:
         if ctx.has_mask_table and ctx.unified_slice_enabled:
             note_declined("unified_slice", declared)
+            return table_decline(
+                _declared_code(declared.rejection), _first_mask_table(ctx.table_kinds)
+            )
         return None
     # D1: checked before this module reaches for anything under
     # `decoy_engine.execution.physical` -- that package's `__init__.py`
@@ -442,8 +488,8 @@ def maybe_run_unified_slice(
         caller_sources=caller_sources,
         registry=ctx.registry,
     )
-    if candidate is None:
-        return None
+    if candidate is None or isinstance(candidate, RouteDeclineRecord):
+        return candidate
 
     return _execute_admitted(
         candidate=candidate,

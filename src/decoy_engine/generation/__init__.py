@@ -33,8 +33,14 @@ def resident_floor_shortfall(config: dict[str, Any], available_bytes: int) -> Fl
     """The resident-generation floor decision for a validated config, or `None` when it fits."""
     from decoy_engine.generation._admission import classify_plan
     from decoy_engine.generation._bounds import generation_floor_shortfall
+    from decoy_engine.generation._plan_entry import _config_declares_statistical_column
 
-    return generation_floor_shortfall(config, classify_plan(config), available_bytes)
+    return generation_floor_shortfall(
+        config,
+        classify_plan(config),
+        available_bytes,
+        unresolved=_config_declares_statistical_column(config),
+    )
 
 
 def generated_lifecycle_terms(
@@ -44,8 +50,14 @@ def generated_lifecycle_terms(
     estimate. `spec_widths` is the declared text width by `(table, column)`."""
     from decoy_engine.generation._admission import classify_plan
     from decoy_engine.generation._bounds import generated_lifecycle_terms as _terms
+    from decoy_engine.generation._plan_entry import _config_declares_statistical_column
 
-    return _terms(config, classify_plan(config), spec_widths)
+    return _terms(
+        config,
+        classify_plan(config),
+        spec_widths,
+        unresolved=_config_declares_statistical_column(config),
+    )
 
 
 def generation_order(config: dict[str, Any]) -> tuple[tuple[str, tuple[str, ...]], ...]:

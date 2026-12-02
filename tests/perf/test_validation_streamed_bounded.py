@@ -26,6 +26,7 @@ pytestmark = pytest.mark.benchmark
 ROWS = 2_000_000
 BATCH = 250_000
 RSS_SLACK_MB = 64  # growth allowed when the table doubles; batch-sized working memory is constant
+BASE_ROUTE = ("full_frame", "no_relationships")  # recorded on the a1 ledger commit, all three runs
 STATE_BOUND = 2 * 10_000 * 8 + 64 * 1024  # two findings at the index cap, plus 64 KiB
 
 
@@ -41,10 +42,12 @@ def _write_source(path: Path, rows: int = ROWS) -> None:
 
 
 def _worker(path: str, out: str, validators: bool, queue: Any) -> None:
-    from decoy_engine.execution import run_pipeline
+    from decoy_engine.execution import _pipeline_routing, run_pipeline
+    from decoy_engine.execution._errors import ExecutionError
     from decoy_engine.execution._transactional_sink import ParquetTransactionalSink
     from decoy_engine.profile._readers import LazySource
     from decoy_engine.validators import ValidationSession, ValidatorFailedError
+    from tests._routing_overrides import override_routing
 
     held: list[int] = []
     real = ValidationSession.finish
@@ -54,6 +57,21 @@ def _worker(path: str, out: str, validators: bool, queue: Any) -> None:
         return real(self)
 
     ValidationSession.finish = finish  # type: ignore[method-assign]
+
+    # The validator run raises before an ExecutionResult exists, so read the route at decision time.
+    decided: list[tuple[str, str]] = []
+    real_resolve = _pipeline_routing.resolve_execution_route
+
+    def resolve(*args: Any, **kwargs: Any) -> Any:
+        try:
+            route, reason = real_resolve(*args, **kwargs)
+        except ExecutionError as exc:
+            decided.append(("raised", exc.code))
+            raise
+        decided.append((route, reason))
+        return route, reason
+
+    _pipeline_routing.resolve_execution_route = resolve  # type: ignore[assignment]
     cfg: dict[str, Any] = {
         "version": 2,
         "global_settings": {"seed": 1},
@@ -81,15 +99,16 @@ def _worker(path: str, out: str, validators: bool, queue: Any) -> None:
     started = time.perf_counter()
     failed = False
     try:
-        run_pipeline(
-            cfg,
-            sources={"t": LazySource(Path(path))},
-            sink=ParquetTransactionalSink(Path(out)),
-            engine_version="v6",
-            chunk_size_rows=BATCH,
-            auto_chunk_threshold_rows=1,
-            use_byte_estimate_routing=False,
-        )
+        # A spawned child imports a fresh module, so it applies its own override.
+        with override_routing(byte_estimate=False):
+            run_pipeline(
+                cfg,
+                sources={"t": LazySource(Path(path))},
+                sink=ParquetTransactionalSink(Path(out)),
+                engine_version="v6",
+                chunk_size_rows=BATCH,
+                auto_chunk_threshold_rows=1,
+            )
     except ValidatorFailedError:
         failed = True
     queue.put(
@@ -98,6 +117,7 @@ def _worker(path: str, out: str, validators: bool, queue: Any) -> None:
             "rss_mb": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024,
             "failed": failed,
             "retained": max(held) if held else 0,
+            "route": decided,
         }
     )
 
@@ -123,6 +143,8 @@ def test_validator_state_and_memory_stay_bounded_on_a_streamed_run(tmp_path: Pat
     print(f"V6 bare_s={bare['seconds']:.1f} checked_s={big['seconds']:.1f}")
     print(f"V6 bare_rss_mb={bare['rss_mb']:.0f} half_rss_mb={small['rss_mb']:.0f}")
     print(f"V6 full_rss_mb={big['rss_mb']:.0f} retained_bytes={big['retained']}")
+    for record in (bare, small, big):
+        assert record["route"] == [BASE_ROUTE], "the override must keep the pre-migration route"
     assert big["failed"] is True, "every row fails both checks"
     assert big["retained"] <= STATE_BOUND
     assert big["retained"] <= small["retained"] + 1024, "state must not grow with the table"

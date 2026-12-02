@@ -37,6 +37,7 @@ IDENTITY: dict[str, Identity] = {
     "locator-waivers": Identity("FQB", _E),
     "log-interpolation": Identity("FQB", _E),
     "eval-sites": Identity("F", _E),
+    "declared-type-empty-mapping": Identity("F", _E),
     "physical-seam-connected": Identity("F", _E),
     "wave-b-e0-test-files": Identity("F", ""),
     "handler-row-guard-exempt": Identity("F", _E + "execution/"),
@@ -96,6 +97,8 @@ NO_INFERENCE: dict[str, str] = {
     "faker-pool-size-one-resolver": "empty baseline",
     "faker-native-allowlist-total": "a provider name with no location part",
     "sentry-limits": "guard keys (GUARD_KEYS), never a move",
+    "root-surface": "a bare root name with no location part",
+    "root-closure-exclusions": "a dotted class name; a move re-keys it by review",
     "kernel-less-families": "a bare family name with no location part",
     "config-rejection-codes": "a bare reason-code name with no location part",
 }

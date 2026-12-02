@@ -20,6 +20,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 from decoy_engine import reasons
+from decoy_engine._arrow_types import combine_text, scatter_text
 from decoy_engine._execution_error import source_column_unrepresentable
 from decoy_engine.execution._positional_keys import positional_key_array
 from decoy_engine.execution.native._bucket_perturb_ext import native_bucket_perturb
@@ -258,7 +259,9 @@ def _gather_pool_values(pool: SelectableValues, idx: pa.Array, valid: Any) -> pa
 
 @dataclass(frozen=True)
 class StepResult:
-    out: pa.Array
+    # A text strategy may hand back several pieces (a ChunkedArray) when its output would not fit
+    # one 32-bit-offset array; every consumer takes either.
+    out: pa.Array | pa.ChunkedArray
     # None: an unkeyed transform, which makes no compiled-kernel claim.
     ran: bool | None
     # Batch-local positions of non-null date_shift or bucket_perturb values that did not parse.
@@ -503,6 +506,10 @@ def run_kernel_step(
         raise
 
 
+def _single_array(source: pa.Array | pa.ChunkedArray) -> pa.Array:
+    return source.combine_chunks() if isinstance(source, pa.ChunkedArray) else source
+
+
 def run_kernel_step_masked(
     params: OperatorParams,
     source: pa.Array | pa.ChunkedArray,
@@ -539,9 +546,13 @@ def run_kernel_step_masked(
     kernel sees the selected rows' missingness.
     """
     try:
-        plain = source.combine_chunks() if isinstance(source, pa.ChunkedArray) else source
+        # text_redact keeps the source chunks: combining them could pass the 32-bit offset limit
+        # that the scatter below respects.
+        text = isinstance(params, TextRedactParams)
+        plain = source if text else _single_array(source)
         if not (pc.sum(mask).as_py() or 0):  # type: ignore[attr-defined, unused-ignore]
-            return StepResult(plain, False)
+            # One array when the text fits, so the output layout is what it was.
+            return StepResult(combine_text(plain) if text else plain, False)
         selected = np.flatnonzero(mask.to_numpy(zero_copy_only=False))
         result = run_kernel_step(
             params,
@@ -561,8 +572,13 @@ def run_kernel_step_masked(
         if positions:
             # The kernel numbered its errors within the selected subset; callers need chunk positions.
             positions = tuple(int(selected[p]) for p in positions)
+        merged = (
+            scatter_text(plain, mask, result.out)
+            if text
+            else pc.replace_with_mask(plain, mask, result.out)  # type: ignore[attr-defined, unused-ignore]
+        )
         return StepResult(
-            pc.replace_with_mask(plain, mask, result.out),  # type: ignore[attr-defined, unused-ignore]
+            merged,
             result.ran,
             positions,
             preserved_rows=result.preserved_rows,

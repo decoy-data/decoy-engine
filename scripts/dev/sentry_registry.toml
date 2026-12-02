@@ -45,6 +45,8 @@ approved_growth = [
   { key = "decoy_engine/transforms/windowed_date.py::_draw_offsets::seed", decision = "owner 2026-11-21 GEN-WINDOWED-BATCH S2 batched offset draw split from apply_windowed_date" },
   { key = "decoy_engine/transforms/bucket_perturb.py::apply_bucket_perturb_dates::job_seed", decision = "owner 2026-11-22 standing go-with-recommended authority (orchestrator applied, pending owner confirmation): COLUMN-SHAPE-RULE E2 typed date path (plan 2026-11-21-column-shape-rule section 3.3); the seed is wiped on every exit" },
   { key = "decoy_engine/execution/_strategies/_faker_positional.py::computed_mask_draw::seed", decision = "owner 2026-11-23 go-with-recommended (plan 2026-11-22-gen-nonfaker-draws section 5.2): the computed uuid, integer and choice draw takes the mask key or job seed and wipes it on every exit; owner confirmed 2026-11-23" },
+  { key = "decoy_engine/generation/stream/_provider.py::_open_pool::build_seed", decision = "owner 2026-12-01 GEN-STREAM-ALL S2b stream pool opener seeds, classed not-secret" },
+  { key = "decoy_engine/generation/stream/_provider.py::_open_pool::selection_seed", decision = "owner 2026-12-01 GEN-STREAM-ALL S2b stream pool opener seeds, classed not-secret" },
 ]
 
 [[sentry]]
@@ -263,6 +265,10 @@ id = "metadata-carrier-allow"
 baseline = "tests/sentry/baselines/metadata-carrier-allow.json"
 
 [[sentry]]
+id = "declared-type-empty-mapping"
+baseline = "tests/sentry/baselines/declared-type-empty-mapping.json"
+
+[[sentry]]
 id = "date-shift-window-reader"
 baseline = "tests/sentry/baselines/date-shift-window-reader.json"
 
@@ -353,10 +359,22 @@ approved_growth = [
 id = "date-arithmetic-exempt"
 baseline = "tests/sentry/baselines/date-arithmetic-exempt.json"
 
+[[sentry]]
+id = "root-surface"
+baseline = "tests/sentry/baselines/root-surface.json"
+
+[[sentry]]
+id = "root-closure-exclusions"
+baseline = "tests/sentry/baselines/root-closure-exclusions.json"
+approved_growth = [
+  { key = "decoy_engine.execution.pipeline._route_summary.RouteDecline", decision = "owner 2026-12-01 ROUTE-LABEL-TRUTH 1b-ii-b adds RouteDecline, reachable from route_summary through RouteSummary.declines" },
+]
+
 # Owner decisions, each `"<id or path>" = "owner YYYY-MM-DD <reason of 15+ chars>"`. Printed by
 # `ratchet_check.py` as `decision` lines. A name already on the merge base does not count again.
 [retired]
 
 [retired_files]
+"tests/sentry/dependencies/test_faker_output_lock_providers.py" = "owner 2026-12-01 per-provider digest tables replaced by the route cells in test_faker_output_lock_route.py (FAKER-MIGRATE S1b plan)"
 
 [checker_change]

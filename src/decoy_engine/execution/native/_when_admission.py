@@ -152,12 +152,28 @@ def first_when_decline(
     entries = table_column_entries(config, table)
     for entry in entries:
         if has_when(entry):
-            column = str(entry.get("name", "?"))
-            reason = when_native_rejection(column, entries, registry, table=table, schema=schema)
-            if reason is not None:
-                code = _WHEN_DECLINE_CODES.get(reason.split(":", 1)[0], RouteDeclineCode.OTHER)
-                return coded(reason, code, table, column)
+            decline = when_column_decline(
+                str(entry.get("name", "?")), entries, registry, table=table, schema=schema
+            )
+            if decline is not None:
+                return decline
     return None
+
+
+def when_column_decline(
+    column: str,
+    entries: Sequence[Mapping[str, Any]],
+    registry: Any,
+    *,
+    table: str,
+    schema: pa.Schema | None,
+) -> CodedDecline | None:
+    """`when_native_rejection` for one column, with its structured record."""
+    reason = when_native_rejection(column, entries, registry, table=table, schema=schema)
+    if reason is None:
+        return None
+    code = _WHEN_DECLINE_CODES.get(reason.split(":", 1)[0], RouteDeclineCode.OTHER)
+    return coded(reason, code, table, column)
 
 
 def admitted_when_columns(

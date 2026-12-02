@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 
 import pyarrow as pa
 
-from decoy_engine._arrow_types import TextWidthState, is_text
+from decoy_engine._arrow_types import TextWidthState, array_chunks, is_text, join_text_parts
 from decoy_engine.execution._operator_registry import OPERATORS
 from decoy_engine.execution._row_errors import RowError, RowErrorRecord
 from decoy_engine.execution.native._fpe_route import fpe_config_from_params, fpe_residual_warnings
@@ -51,7 +51,9 @@ _NULL_ON_EMPTY_STRATEGIES = frozenset(
 )
 
 
-def assemble_column(strategy: str, parts: list[pa.Array]) -> pa.Array | pa.ChunkedArray:
+def assemble_column(
+    strategy: str, parts: list[pa.Array | pa.ChunkedArray]
+) -> pa.Array | pa.ChunkedArray:
     """Reconcile the concatenated native output onto the oracle's own
     pandas-round-trip schema for this slice's two degenerate shapes (C3): a
     zero-row column and an all-null (non-empty) column. `_batches` always
@@ -73,9 +75,11 @@ def assemble_column(strategy: str, parts: list[pa.Array]) -> pa.Array | pa.Chunk
         # is the native column, with text narrowed by the O3 rule as the assembler does. Text
         # keeps the chunks the narrowing made: one array over 2 GiB cannot hold 32-bit offsets.
         if parts and is_text(parts[0].type):
-            return TextWidthState().observe_column(pa.chunked_array(parts))
-        return pa.concat_arrays(parts)
-    combined = pa.concat_arrays(parts)
+            chunks = [chunk for part in parts for chunk in array_chunks(part)]
+            return TextWidthState().observe_column(pa.chunked_array(chunks))
+        return join_text_parts(parts)
+    # A part can carry several text pieces; the total stays chunked when it would not fit 32-bit offsets.
+    combined = join_text_parts(parts)
     n = len(combined)
     if strategy in _TOKENIZING_STRATEGIES:
         # redact / truncate / hash emit strings the native kernel produced: an

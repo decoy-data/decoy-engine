@@ -67,7 +67,8 @@ permissions:
 jobs:
   fast:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # The sentry step alone takes about 14 minutes on a hosted runner.
+    timeout-minutes: 25
     # Owner-only, same as the gate. Pushes only: a dispatch wants the full gate.
     if: github.event_name == 'push' && github.repository_owner == 'decoy-data' && github.actor == 'louiskeep' && !github.event.repository.fork
     steps:

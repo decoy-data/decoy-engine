@@ -48,7 +48,7 @@ from decoy_engine._pandas_meta import stored_index_fields
 from decoy_engine.config._subset_run import refuse_unapplied_subset
 from decoy_engine.contracts.column_shape import NO_SOURCES, SourceFacts, table_source_facts
 from decoy_engine.execution._guards import prepare_declared_execution_sources
-from decoy_engine.execution._operator_registry import OPERATORS, POSITIONAL_FAKER_SOURCE_TYPES
+from decoy_engine.execution._operator_registry import OPERATORS
 from decoy_engine.execution._transforms_gate import reject_per_table_transforms
 from decoy_engine.execution.native._chunk_masking import (  # noqa: F401 -- re-exported for tests
     _mask_chunk_native,
@@ -66,6 +66,7 @@ from decoy_engine.execution.native._faker_deterministic_admission import (
     C5cIiAdmissionContext,
     deterministic_faker_decline,
     faker_provider_allowlisted,
+    faker_source_decline,
     is_effective_deterministic_faker_column,
 )
 from decoy_engine.execution.native._faker_positional_admission import chunked_positional_column
@@ -453,14 +454,11 @@ def plan_native_route(
                 if node.strategy != "faker":
                     continue
                 ftype = first_schema.field(node.column).type
-                admitted = pa.types.is_string(ftype) or pa.types.is_large_string(ftype)
-                if not admitted and chunked_positional_column(
-                    config, table, node.strategy, node.column
-                ):
-                    admitted = ftype in POSITIONAL_FAKER_SOURCE_TYPES
-                if not admitted and is_effective_deterministic_faker_column(
-                    config, table, node.column
-                ):
+                if pa.types.is_string(ftype) or pa.types.is_large_string(ftype):
+                    continue
+                if chunked_positional_column(config, table, node.strategy, node.column):
+                    source_refusal = faker_source_decline(ftype, "positional")
+                elif is_effective_deterministic_faker_column(config, table, node.column):
                     # C5c-ii: deterministic Faker over bool/int/uint keys from the source value,
                     # so it admits only when the chunked stream guarantees the schema AND the
                     # schema's metadata is in the closed allowlist (so the oracle's pandas
@@ -472,18 +470,19 @@ def plan_native_route(
                         admission=c5c_ii_admission,
                         provider_allowlisted=faker_provider_allowlisted(config, table, node.column),
                     )
-                    if faker_decline is None:
-                        admitted = True
-                    else:
+                    if faker_decline is not None:
                         decision = _downgrade_to_oracle(
                             decision, faker_decline.reason, faker_decline.record
                         )
                         break
-                elif not admitted:
+                    continue
+                else:
+                    source_refusal = Decline.FAKER_SOURCE_NOT_STRING
+                if source_refusal is not None:
                     decision = _downgrade_to_oracle(
                         decision,
                         f"faker_source_type_not_string:{node.column}:{ftype}",
-                        column_decline(Decline.FAKER_SOURCE_NOT_STRING, table, node.column),
+                        column_decline(source_refusal, table, node.column),
                     )
                     break
 

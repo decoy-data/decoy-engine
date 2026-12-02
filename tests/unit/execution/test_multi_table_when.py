@@ -330,7 +330,7 @@ def test_the_pandas_metadata_and_date_cases_dispatch_without_the_byte_estimate_w
     tmp_path: Path,
 ) -> None:
     """The byte-estimate defect B2 recorded is fixed on main; `date64` and `time64[ns]` run
-    with the default `use_byte_estimate_routing=True` and dispatch on the dispatcher lane."""
+    with the default byte-estimate routing and dispatch on the dispatcher lane."""
     for builder in (_date64_case, _time64_case, _pandas_metadata_case):
         case = builder()
         workdir = tmp_path / builder.__name__

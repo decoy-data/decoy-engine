@@ -35,6 +35,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Mapping, Sequence
 
     from decoy_engine.generation._column_streams import ColumnStream, KeyPool
+    from decoy_engine.generation.statistical._stream import FidelitySample
 
 
 def check_width(arr: pa.Array, bound: int, column: str) -> None:
@@ -78,6 +79,7 @@ def table_batches(
     widths: Mapping[str, int],
     collectors: Mapping[str, KeyPool],
     generated: Sequence[pa.DataType | None],
+    sample: FidelitySample | None = None,
 ) -> Iterator[pa.RecordBatch]:
     offset = 0
     cols = table["generate_columns"]
@@ -107,6 +109,8 @@ def table_batches(
                 # as int.
                 values = restore_declared(col, values, gen_type)
                 emitted[name] = values  # siblings read the generator's values, not the typed ones
+                if sample is not None:
+                    sample.add(name, values)  # pre-cast, as legacy scores
                 if name in declared:
                     values = cast_output_values(
                         values, declared[name], table=str(table["name"]), column=name

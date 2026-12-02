@@ -23,6 +23,7 @@ from decoy_engine.profile import _lazy_csv
 from decoy_engine.profile._csv_reader import read_csv_source
 from decoy_engine.profile._lazy_csv import CsvLazySource
 from decoy_engine.profile._readers import LazySource
+from tests._routing_overrides import override_routing
 from tests.unit.execution import _auto_chunk_support as support
 from tests.unit.execution import _b6a_support as b6a
 
@@ -275,12 +276,13 @@ def test_a_run_reads_the_file_twice_only(
     path = tmp_path / "f.csv"
     path.write_text("\n".join(["id,name"] + [f"{i},p{i}" for i in range(40)]) + "\n")
     calls = _count_chunked(monkeypatch)
-    run_pipeline(
-        _csv_cfg(path),
-        sources={"t": source(path)},
-        sink=b6a.RecordingSink(),
-        **support.run_kwargs(use_byte_estimate_routing=byte_estimate),
-    )
+    with override_routing(byte_estimate=byte_estimate):
+        run_pipeline(
+            _csv_cfg(path),
+            sources={"t": source(path)},
+            sink=b6a.RecordingSink(),
+            **support.run_kwargs(),
+        )
     assert len(calls) == 2
 
 

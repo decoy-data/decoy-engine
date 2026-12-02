@@ -30,6 +30,7 @@ from decoy_engine.execution.out_of_core import _runner
 from decoy_engine.execution.out_of_core._stream_join import StreamFkJoiner
 from decoy_engine.validators import ValidationSession
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
+from tests._routing_overrides import override_routing
 from tests.parity import _strict_compare as sc
 
 pytestmark = pytest.mark.filterwarnings("ignore")
@@ -347,7 +348,8 @@ def test_the_rollback_flag_runs_an_admitted_job_full_frame(tmp_path: Path) -> No
     cfg, tables = standard(tmp_path)
     ooc = outcome(cfg, tables)
     assert _WITNESS.calls == 1
-    rolled_back = outcome(cfg, tables, use_byte_estimate_routing=False)
+    with override_routing(byte_estimate=False):
+        rolled_back = outcome(cfg, tables)
     assert _WITNESS.calls == 1  # full-frame: the out-of-core runner was not entered
     assert rolled_back == ooc
 

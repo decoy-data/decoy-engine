@@ -257,6 +257,12 @@ def locator_grammar_sites() -> set[str]:
     return scan_tree(ROOT / "src" / "decoy_engine")
 
 
+def _root_surface_keys() -> set[str]:
+    import decoy_engine  # in the body: this module imports only the standard library at the top
+
+    return set(decoy_engine.__all__)
+
+
 F29 = "tests/fixtures/f29"
 
 
@@ -325,6 +331,11 @@ SOURCES: tuple[Source, ...] = (
         "test_module_size.py",
         in_code("test_module_size.py", "ALLOWLIST"),
         maxes=in_code("test_module_size.py", "ALLOWLIST").maxes,
+    ),
+    Source(
+        "declared-type-empty-mapping",
+        "tests/sentry/baselines/declared-type-empty-mapping.json",
+        in_code("generation/test_declared_type_choke_point.py", "ALLOWED_EMPTY_MAPPING"),
     ),
     Source(
         "date-shift-window-reader",
@@ -689,6 +700,20 @@ SOURCES: tuple[Source, ...] = (
         "tests/sentry/baselines/strategy-docs-agree.json",
         lambda: set(
             json.loads((BASELINES / "strategy-docs-agree.json").read_text(encoding="utf-8"))[
+                "entries"
+            ]
+        ),
+    ),
+    Source(
+        "root-surface",
+        "tests/sentry/baselines/root-surface.json",
+        _root_surface_keys,
+    ),
+    Source(  # keys of the ratchet-schema baseline itself
+        "root-closure-exclusions",
+        "tests/sentry/baselines/root-closure-exclusions.json",
+        lambda: set(
+            json.loads((BASELINES / "root-closure-exclusions.json").read_text(encoding="utf-8"))[
                 "entries"
             ]
         ),

@@ -1,25 +1,23 @@
 """Faker output lock: a committed, reviewed record of what Faker gives the engine.
 
-`output_lock.json` holds, for every Faker locale, the keyword-argument names, a per-seed digest and
-a sequential-draw digest of every reflected provider (the `faker_type` surface), and a batch digest
-of every adapter provider (the masking `faker` strategy surface). It holds digests and exception
-class names only: never a generated value, never exception text.
+`output_lock.json` holds, per Faker locale, digests of every reflected provider (`faker_type`), every
+adapter provider (`faker` strategy), and the `route`, `mask_pool` and `composite` cells in
+`route_cells.py`. It holds digests and exception class names only: never a value or exception text.
 
     python scripts/faker-determinism/output_lock.py --write     # the reviewed baseline operation
     python scripts/faker-determinism/output_lock.py --worker --clock ISO [--locales L ...]
 
-The worker is one process with a frozen process-wide clock (`time_machine`, started before `faker`
-imports, so default arguments that read the date at import are frozen too). The writer runs
-workers at two clocks and eight hash seeds, then classifies each cell as a digest, `unstable`
-(clock-A processes disagree), or `raises:<class>`; a digest that differs between the two clocks
-keeps its clock-A value with `calendar: true`. The sentry
-(`tests/sentry/dependencies/test_faker_output_lock.py`) re-runs the workers and diffs the result
-against the file in seven kinds. Plan: docs/plans/2026-11-18-faker-migrate.md.
+The worker is one process with a frozen clock (`time_machine`, started before `faker` imports). The
+writer runs workers at two clocks and eight hash seeds and records each cell as a digest, `unstable`,
+or `raises:<class>`; a digest that differs only between clocks keeps clock A with `calendar: true`.
+The sentry (`tests/sentry/dependencies/test_faker_output_lock.py`) re-runs the workers and diffs.
+Plan: docs/plans/2026-11-18-faker-migrate.md.
 """
 
 from __future__ import annotations
 
 import argparse
+import functools
 import hashlib
 import json
 import os
@@ -57,10 +55,11 @@ from argument_grid import (  # noqa: E402,F401
 )
 from argument_rows import KINDS, argumented_cells, diff_grid  # noqa: E402
 from digest_codec import CODEC_VERSION, _pool_digest  # noqa: E402
+from route_cells import composite_cells, mask_pool_cells, route_cells  # noqa: E402
 from worker_env import worker_env  # noqa: E402
 
 LOCK_PATH = HERE / "output_lock.json"
-LOCK_VERSION = 2
+LOCK_VERSION = 3
 SAMPLES = 8
 CLOCK_A = "2026-10-16T12:00:00Z"  # the F0 parity oracle instant (tests/parity/_f0_fixtures.py)
 CLOCK_B = "2030-01-16T12:00:00Z"  # same day and time as A, across month, year and decade
@@ -80,6 +79,9 @@ SURFACE_FIELDS = {
     "adapter": ("batch",),
     "raw": ("draws",),
     "argumented": ("draws",),
+    "route": ("draws",),
+    "mask_pool": ("draws",),
+    "composite": ("draws",),
 }
 
 
@@ -190,7 +192,7 @@ def _norm(value: Any) -> Any:
 
 
 def run_worker_in_process(
-    clock: str, locales: list[str] | None, stub: str | None
+    clock: str, locales: list[str] | None, stub: str | None, routes: bool = True
 ) -> dict[str, Any]:
     import time_machine  # before faker and decoy_engine: freezes default arguments read at import
 
@@ -220,6 +222,11 @@ def run_worker_in_process(
             "argumented": argumented_cells(
                 locale, access, faker, digest=_digest, cls=_cls, norm=_norm
             ),
+            # The three route surfaces build 10,000-value pools and cost about 25 CPU-seconds per
+            # locale; a caller that does not read them (`routes=False`) gets empty surfaces.
+            "route": route_cells(locale, access, _digest) if routes else {},
+            "mask_pool": mask_pool_cells(locale, access, _digest) if routes else {},
+            "composite": composite_cells(locale, access, _digest) if routes else {},
         }
     return out
 
@@ -375,7 +382,7 @@ def check_lock_shape(doc: object) -> list[str]:
         return problems
     for loc, entry in locales.items():
         base = f"locales.{loc}"
-        keys = {"resolved", "reflected", "adapter", "raw", "argumented"}
+        keys = {"resolved", *SURFACE_FIELDS}
         if not need(isinstance(entry, dict) and set(entry) == keys, base):
             continue
         need(type(entry["resolved"]) is str, f"{base}.resolved")
@@ -384,6 +391,9 @@ def check_lock_shape(doc: object) -> list[str]:
             ("adapter", ("batch", "calendar")),
             ("raw", ("draws", "calendar")),
             ("argumented", ("draws", "calendar")),
+            ("route", ("draws", "calendar")),
+            ("mask_pool", ("draws", "calendar")),
+            ("composite", ("draws", "calendar")),
         ):
             cells = entry[surface]
             if not need(isinstance(cells, dict), f"{base}.{surface}"):
@@ -417,10 +427,13 @@ def run_worker(
     locales: list[str] | None = None,
     stub: str | None = None,
     python_exe: str | None = None,
+    routes: bool = True,
 ) -> dict[str, Any]:
     cmd = [python_exe or sys.executable, str(HERE / "output_lock.py"), "--worker", "--clock", clock]
     if locales:
         cmd += ["--locales", *locales]
+    if not routes:
+        cmd += ["--no-routes"]
     if stub:
         cmd += ["--stub", stub]
     try:
@@ -460,11 +473,12 @@ def gather(
     stub: str | None = None,
     python_exe: str | None = None,
     runner: Any = None,
+    routes: bool = True,
 ) -> list[dict[str, Any]]:
     """Run one worker per `(clock, hash seed)` job, at most one per usable CPU at a time.
 
     More at once would only slow each worker toward its timeout. Results keep the job order."""
-    run = runner or run_worker
+    run = runner or (run_worker if routes else functools.partial(run_worker, routes=False))
     with ThreadPoolExecutor(max_workers=max(1, min(len(jobs), _usable_cpus()))) as pool:
         futs = [pool.submit(run, clock, s, locales, stub, python_exe) for clock, s in jobs]
         return [f.result() for f in futs]
@@ -475,6 +489,7 @@ def capture(
     stub: str | None = None,
     python_exe: str | None = None,
     runner: Any = None,
+    routes: bool = True,
 ) -> dict[str, Any]:
     """Run clock A at hash seeds `A_SEEDS` and clock B at seed 0, and classify.
 
@@ -485,9 +500,12 @@ def capture(
     and the chance differs between CPython minors (3.11 changed the str hash). Every locale runs at
     every seed, so a provider that turns seed-dependent after a Faker change shows as a digest that
     differs at one seed, whatever the baseline held. The hash seed is fixed when the interpreter
-    starts, so each seed is its own process."""
+    starts, so each seed is its own process.
+
+    `routes=False` leaves the `route`, `mask_pool` and `composite` surfaces empty. Tests that never
+    read those surfaces pass it: they would otherwise pay for 9 workers of 10,000-value pools."""
     docs = gather(
-        [(CLOCK_A, s) for s in A_SEEDS] + [(CLOCK_B, 0)], locales, stub, python_exe, runner
+        [(CLOCK_A, s) for s in A_SEEDS] + [(CLOCK_B, 0)], locales, stub, python_exe, runner, routes
     )
     return classify(docs[:-1], docs[-1])
 
@@ -561,11 +579,16 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--clock", help="ISO 8601 instant for --worker")
     ap.add_argument("--locales", nargs="*", help="narrow --worker to these locales (tests only)")
     ap.add_argument("--stub", help="python file the worker runs before capture (tests only)")
+    ap.add_argument("--no-routes", action="store_true", help="skip the route surfaces (tests only)")
     args = ap.parse_args(argv)
     if args.worker:
         if not args.clock:
             ap.error("--worker needs --clock")
-        print(json.dumps(run_worker_in_process(args.clock, args.locales, args.stub)))
+        print(
+            json.dumps(
+                run_worker_in_process(args.clock, args.locales, args.stub, not args.no_routes)
+            )
+        )
         return 0
     if args.write:
         return write_lock()

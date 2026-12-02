@@ -29,7 +29,7 @@ import numpy as np
 import pyarrow as pa
 
 from decoy_engine import declared_casting, reasons
-from decoy_engine.config import parse_output_type
+from decoy_engine.config import generate_columns_of, parse_output_type
 from decoy_engine.declared_casting import CastOutcome
 from decoy_engine.reasons import ReasonCode
 
@@ -99,6 +99,16 @@ def output_arrow_type(col: Mapping[str, Any]) -> pa.DataType | None:
     """The Arrow type the column is emitted as, or None when it declares no `output_type`."""
     out = output_type_of(col)
     return out.arrow_type if out is not None else None
+
+
+def declared_output_types(config: Mapping[str, Any]) -> dict[tuple[str, str], pa.DataType]:
+    """Each generate column's declared output type by `(table, column)`; undeclared ones are absent."""
+    return {
+        (t["name"], c["name"]): found
+        for t in config.get("tables") or []
+        for c in generate_columns_of(t)
+        if (found := output_arrow_type(c)) is not None
+    }
 
 
 def output_payload_bound(bound: int | None) -> int | None:

@@ -122,6 +122,10 @@ EXPECTED_UNSTABLE: dict[tuple[str, str], Entry] = {
 }
 
 EXPECTED_RAISES: dict[tuple[str, str], Entry] = {
+    ("mask_pool", "address_state"): (
+        ("en_GB", "fr_FR"),
+        "masking refuses to build this pool: the locale's address provider has no state",
+    ),
     **_arg_everywhere(1, ARG_PARSE_REASON, "reflected.ssn.birthdate_absolute "),
     **_arg_everywhere(
         1,

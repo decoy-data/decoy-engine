@@ -314,6 +314,12 @@ skips_on = ["any"]
 kind = "extra"
 
 [[skip]]
+reason = "could not import 'zstandard': No module named 'zstandard'"
+runner = "never: zstandard is an optional pandas backend in no lane that runs tests/unit/profile; dev nodes with it run it"
+skips_on = ["any"]
+kind = "extra"
+
+[[skip]]
 reason = "needs the optional mimesis extra"
 runner = "never: the mimesis extra is in no lane that runs these tests; dev nodes with the extra run it"
 skips_on = ["any"]
@@ -360,6 +366,12 @@ kind = "extra"
 [[skip]]
 reason = "drops privileges from root; the non-root variant above covers other users"
 runner = "never: needs a root user; no CI lane runs as root"
+skips_on = ["any"]
+kind = "extra"
+
+[[skip]]
+reason = "needs root to own a directory as another uid"
+runner = "never: needs a root user; no CI lane runs as root; the non-root variant covers a foreign arena"
 skips_on = ["any"]
 kind = "extra"
 
@@ -543,3 +555,9 @@ runner = "never: no CI lane provides a live Vault server; a dev node with one ru
 skips_on = ["any"]
 kind = "extra"
 tests = ["tests/secret_providers/test_vault_live.py"]
+
+[[skip]]
+reason = "a case-sensitive volume: the upper-case name is another directory"
+runner = "never: needs a case-insensitive volume; no CI lane has one, the macOS node's local full suite runs it"
+skips_on = ["linux"]
+kind = "host"

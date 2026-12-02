@@ -90,6 +90,7 @@ LIVE_PROVIDER = "live_provider_generation"
 NO_SELECTION = "no_selection"
 FORMULA_EXPRESSION = "formula_expression"
 WINDOWED_DATE_SHIFT = "windowed_date_shift"
+STATISTICAL_SAMPLE = "statistical_sample"
 POOL_CONSTRUCTION = "pool_construction"
 NULL_MASK = "null_mask"
 
@@ -104,17 +105,19 @@ SELECTION_LABELS = frozenset(
         NO_SELECTION,
         FORMULA_EXPRESSION,
         WINDOWED_DATE_SHIFT,
+        STATISTICAL_SAMPLE,
     }
 )
 SUBPATH_LABELS = frozenset({POOL_CONSTRUCTION, NULL_MASK})
 REAL = "real"
 STAND_IN = "stand_in"
 
-_UNOBSERVED_KINDS = frozenset({"statistical", "grouped_series", "windowed_date", "group_key"})
+_UNOBSERVED_KINDS = frozenset({"grouped_series", "windowed_date", "group_key"})
 # constant draws nothing; distribution draws from its own numpy Generator, which is a parametric
-# draw and not a selection, so the witness has no event to hook for either (GEN-TYPES E1).
+# draw and not a selection, so the witness has no event to hook for either (GEN-TYPES E1). A keyed
+# `provider` column draws each row from its own row number (GEN-STREAM-ALL S2b).
 _NO_EVENT_KINDS = frozenset(
-    {"sequence", "derived", "derived_aggregate", "constant", "distribution"}
+    {"sequence", "derived", "derived_aggregate", "constant", "distribution", "provider"}
 )
 
 

@@ -94,7 +94,7 @@ def test_the_type_is_present_in_every_registry_that_lists_generate_types() -> No
     opts = GENERATE_OPTIONS["provider"]
     assert set(opts.keys) == {"provider", "locale", "field", "group"}
     assert tuple(opts.required) == ("provider",)
-    assert ADMISSION_MATRIX["provider"][0] is False
+    assert ADMISSION_MATRIX["provider"][0] is True
     assert "provider" in REJECTED_TYPES
     # A provider reads no sibling column, so the one input resolver yields no edge for it.
     assert iter_generate_input_refs({"name": "t"}, {"name": "c", "type": "provider"}) == ()
@@ -199,7 +199,7 @@ def test_an_unrelated_column_changes_nothing() -> None:
 
 
 # The Faker and Mimesis backed providers pin Faker output, so their digests live with the Faker
-# output lock (`tests/sentry/dependencies/test_faker_output_lock_providers.py`). Only the keyed
+# output lock (the `route` cells of `scripts/faker-determinism/output_lock.json`). Only the keyed
 # identifiers, which draw no Faker output, are pinned in the default loop.
 NATIVE_SCALARS = sorted(
     p for p in SCALARS if REGISTRY.get_capabilities(p).backend_type == "decoy_native"
@@ -211,6 +211,66 @@ def test_every_native_provider_matches_its_committed_digest(big: pa.Table) -> No
     assert sorted(committed) == NATIVE_SCALARS
     got = _digests(big)
     assert {p: got[p] for p in NATIVE_SCALARS} == committed
+
+
+# ---- the route reaches Faker through one method --------------------------------------------
+
+
+def test_route_reaches_faker_only_through_generate_batch(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The Faker output lock's `route` cells call the production route, so the route may reach
+    Faker only through `FakerAdapter.generate_batch` with no caller argument (empty `extra`)."""
+    import ast
+    from collections import Counter
+
+    from decoy_engine.providers_v2 import FakerAdapter
+
+    calls: list[tuple[str, Any]] = []
+    public: list[str] = []
+    original = FakerAdapter.generate_batch
+
+    def record(self: Any, provider: str, *, spec: Any, count: int) -> Any:
+        calls.append((provider, spec))
+        return original(self, provider, spec=spec, count=count)
+
+    def watch(name: str, fn: Any) -> Any:
+        def inner(*args: Any, **kwargs: Any) -> Any:
+            public.append(name)
+            return fn(*args, **kwargs)
+
+        return inner
+
+    for name, fn in vars(FakerAdapter).items():
+        if callable(fn) and not name.startswith("_") and name != "generate_batch":
+            monkeypatch.setattr(FakerAdapter, name, watch(name, fn))
+    monkeypatch.setattr(FakerAdapter, "generate_batch", record)
+    group = [
+        {"name": "e", "type": "provider", "provider": "composite_person", "field": "email"},
+        {"name": "f", "type": "provider", "provider": "composite_person", "field": "first_name"},
+    ]
+    cols = [prov("lorem_text"), prov("uuid"), *group]
+    generate(cfg([table("t", 20, cols)]))
+
+    assert Counter(p for p, _ in calls) == Counter(
+        {
+            "lorem_text": 1,
+            "uuid": 1,
+            "person_first_name": 1,
+            "person_last_name": 1,
+            "person_dob": 1,
+        }
+    )
+    assert all(spec.extra == {} and spec.locale == "en_US" for _, spec in calls)
+    assert all(spec.seed is not None for _, spec in calls)
+    assert public == [], "the route called another public FakerAdapter method"
+    assert set(GENERATE_OPTIONS["provider"].keys) == {"provider", "locale", "field", "group"}
+    src = Path(__file__).resolve().parents[4] / "src" / "decoy_engine" / "generation"
+    files = [src / "kinds" / "_provider.py", src / "kinds" / "_provider_group.py"]
+    for path in [*files, *sorted((src / "composite").glob("*.py"))]:
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            names = [a.name for a in node.names] if isinstance(node, ast.Import) else []
+            if isinstance(node, ast.ImportFrom):
+                names = [node.module or ""]
+            assert not [n for n in names if n.split(".")[0] == "faker"], path.name
 
 
 # ---- null mask -------------------------------------------------------------------------------
@@ -248,8 +308,8 @@ def test_the_null_digest_is_committed() -> None:
 # ---- routes ----------------------------------------------------------------------------------
 
 
-def test_streamed_admission_declines_and_the_fallback_equals_the_resident_output() -> None:
-    config = one(prov("synthetic_npi", "x"), rows=300)
+def test_the_seeded_batch_path_declines_and_the_fallback_equals_the_resident_output() -> None:
+    config = one(prov("address_full", "x"), rows=300)
     adm = classify_plan(json.loads(plan_of(config).generation.config_json))
     assert not adm.eligible
     direct = generate(config)["t"].column("x").to_pylist()

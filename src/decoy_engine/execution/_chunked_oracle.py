@@ -101,8 +101,6 @@ def _oracle_preflight(
     pool_cache: Any = None,
     warm_pools: bool = True,
     carry_passthrough: bool = False,
-    secret_registry: Any = None,
-    secret_cache_policy: Any = None,
     source_schema: pa.Schema | None = None,
     sources: SourceFacts,
 ) -> OraclePreflightState:
@@ -120,12 +118,7 @@ def _oracle_preflight(
     _chunked_mod.check_chunked_compatibility(
         config, table=table, registry=registry if registry is not None else _default_registry()
     )
-    admitted = admit_mask_key(
-        config,
-        key_provider=key_provider,
-        registry=secret_registry,
-        cache_policy=secret_cache_policy,
-    )
+    admitted = admit_mask_key(config, key_provider=key_provider)
     try:
         state = _oracle_preflight_admitted(
             config,

@@ -176,7 +176,6 @@ def _lane_decision(ctx: PipelineRunContext, mask_tables: list[str], fk: bool) ->
             first = split.full_frame[0]
             raise _refusal(f"table {first!r} cannot stream: {split.reasons[first]}")
     mode, why = decide_output_mode(
-        stream_chunked_output=ctx.publish.stream,
         sink=ctx.sink,
         dispatcher_enabled=ctx.chunked_dispatcher_enabled,
         config=ctx.config,
