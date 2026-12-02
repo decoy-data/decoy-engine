@@ -20,7 +20,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 from decoy_engine import reasons
-from decoy_engine._arrow_types import scatter_text
+from decoy_engine._arrow_types import join_text_parts, scatter_text
 from decoy_engine._execution_error import source_column_unrepresentable
 from decoy_engine.execution._positional_keys import positional_key_array
 from decoy_engine.execution.native._bucket_perturb_ext import native_bucket_perturb
@@ -551,7 +551,8 @@ def run_kernel_step_masked(
         text = isinstance(params, TextRedactParams)
         plain = source if text else _single_array(source)
         if not (pc.sum(mask).as_py() or 0):  # type: ignore[attr-defined, unused-ignore]
-            return StepResult(plain, False)
+            # One array when the text fits, so the output layout is what it was.
+            return StepResult(join_text_parts([plain]) if text else plain, False)
         selected = np.flatnonzero(mask.to_numpy(zero_copy_only=False))
         result = run_kernel_step(
             params,

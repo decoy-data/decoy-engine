@@ -121,14 +121,21 @@ def test_a_row_larger_than_the_ceiling_takes_its_own_piece(monkeypatch: pytest.M
     assert [len(c) for c in chunks_of(result.out)] == [1, 1]
 
 
-def test_a_when_gate_with_no_selected_row_returns_the_source_chunks() -> None:
+def test_a_when_gate_with_no_selected_row_returns_the_source_unchanged(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     source = _chunked(CHUNKS)
     result, error = _masked(source, [False] * len(SOURCE_VALUES))
     assert error is None
     assert result.ran is False
+    assert result.out.equals(source)
+    assert isinstance(result.out, pa.Array)  # the text fits, so it is one array as before
+    # Over the ceiling the source chunks stay separate: nothing combines them.
+    ceiling(monkeypatch, LIMIT)
+    result, error = _masked(source, [False] * len(SOURCE_VALUES))
+    assert error is None
     assert isinstance(result.out, pa.ChunkedArray)
     assert result.out.num_chunks == source.num_chunks
-    assert result.out.equals(source)
 
 
 def test_a_when_gate_over_one_array_keeps_unselected_nulls_and_order() -> None:
