@@ -189,7 +189,7 @@ def test_text_redact_beside_hash_and_faker_keeps_each_on_its_own_backend(
     assert backends == {
         "native_keyed_hash": RUST_COMPANION,
         "native_faker_select": RUST_POOL_SELECT,
-        OPERATOR: ARROW_PYTHON,
+        OPERATOR: span_backend(table.num_rows),
     }
 
 
