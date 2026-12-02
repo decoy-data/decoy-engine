@@ -100,12 +100,6 @@ ALLOWED: dict[Site, str] = {
         "independent guard: builds its own candidate list"
     ),
     ("_guards.py", "null_bearing_int_candidates", "parents_of"): "independent guard: FK exemption",
-    ("out_of_core/_null_int_guard.py", "null_free_int_columns", "parents_of"): (
-        "independent guard: FK child columns are resolved by the join, so the proof skips them"
-    ),
-    ("out_of_core/_null_int_guard.py", "_unadmitted_kind", "parents_of"): (
-        "independent guard: FK child columns are resolved by the join, so the gate skips them"
-    ),
     ("_guards.py", "reject_gated_hash_on_integer", "build_work_list"): (
         "independent guard: builds its own candidate list"
     ),
