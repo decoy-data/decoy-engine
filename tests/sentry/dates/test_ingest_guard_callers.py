@@ -25,6 +25,8 @@ EXPECTED: dict[str, set[tuple[str, str]]] = {
     },
     "check_ingest_dates": {
         ("execution/_guards.py", "run_chunk_ingest_guards"),
+        ("execution/_guards.py", "load"),
+        ("execution/_pipeline_context.py", "build_run_context"),
         ("execution/out_of_core/_preflight.py", "run_preflight"),
         ("execution/_unified_slice.py", "maybe_run_unified_slice"),
         ("execution/chunked/_oracle_step.py", "oracle_chunk_step"),

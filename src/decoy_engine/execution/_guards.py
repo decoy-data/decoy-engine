@@ -133,7 +133,7 @@ def refuse_dropped_declared_tables(
 
 
 def refusing_source_loader(
-    loader: Callable[[str], pa.Table] | None,
+    loader: Callable[[str], pa.Table] | None, plan: Plan, registry: ProviderRegistry
 ) -> Callable[[str], pa.Table] | None:
     """A loader table is known only when it is loaded, so that call is its earliest point."""
     if loader is None:
@@ -142,6 +142,7 @@ def refusing_source_loader(
     def load(name: str) -> pa.Table:
         table = loader(name)
         refuse_duplicate_field_names(name, table.schema.names)
+        check_ingest_dates(plan, {name: table}, registry)
         return table
 
     return load

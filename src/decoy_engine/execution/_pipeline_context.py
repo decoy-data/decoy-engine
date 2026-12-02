@@ -363,7 +363,16 @@ def build_run_context(
     caller_sources = facts.caller_sources
     if source_loader is not None and source_loader_schemas is not None:
         source_loader = declared.checked_loader(source_loader, source_loader_schemas)
-    source_loader = _guards.refusing_source_loader(source_loader)
+    source_loader = _guards.refusing_source_loader(source_loader, plan, resolved_registry)
+    if declared_plan is not None and declared_plan.quarantine is not None:
+        # A sibling parse failure can remove the row containing an invalid source date.
+        # Check those tables before a route casts or stages them.
+        cast_tables = {column.table for column in declared_plan.columns}
+        _guards.check_ingest_dates(
+            plan,
+            {name: src for name, src in caller_sources.items() if name in cast_tables},
+            resolved_registry,
+        )
 
     _guards.refuse_dropped_declared_tables(
         table_kinds,
