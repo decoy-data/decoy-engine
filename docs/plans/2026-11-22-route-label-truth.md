@@ -746,7 +746,7 @@ Codex reviewed revision 5 (`f7b874cbb`) and gave NO-GO. The 2-round cap was reac
 
 ### R6.1 Design
 
-1. **One truth: the per-column `executed_backend`.** `route_summary` reads all four writers: unified-slice nodes, chunked columns, and the out-of-core and sequential disposition entries (`execution/out_of_core/_hash_run.py:93-99`, `:501-540`; `execution/_sequential_native_ops.py:116-123`). Today it reads only the first two (`execution/pipeline/_route_summary.py:262-272`).
+1. **One truth: the per-column `executed_backend`.** `route_summary` reads all four writers: unified-slice nodes, chunked columns, and the out-of-core and sequential disposition entries (out-of-core: `execution/out_of_core/_hash_run.py:93-99`, `:501-540`, metric map through `:545`; sequential: keys declared at `execution/_sequential_native_ops.py:116-123`, written at `execution/_sequential_native.py:654-670`). Today it reads only the first two (`execution/pipeline/_route_summary.py:262-272`).
 2. **Fix the false writer.** On the slice and the chunked lane, `text_redact` and `text_mask` report `arrow_python` after they call the Rust detector. Use the out-of-core `text_redact` rule (`execution/out_of_core/_text_redact_native.py:112-120`): an admitted column that made a compiled call reports `rust_companion`.
 3. **The engine classifies; the CLI prints.** `RouteSummary` gains two defaulted primitive fields:
    - `compiled_kernel_ran: bool`
@@ -755,7 +755,7 @@ Codex reviewed revision 5 (`f7b874cbb`) and gave NO-GO. The 2-round cap was reac
    The CLI maps `backend_mix` to the R4.4 label words. `state` is `native` only when `compiled_kernel_ran` is true. `post_run_verify` reads `compiled_kernel_ran`, not the label. The CLI holds no backend names.
 4. **Delete the CLI eligibility copy, with no replacement.** Delete:
    - `static_native_eligibility`, `_NATIVE_STRATEGIES`, `_COMPANION_DEPENDENT_STRATEGIES`, `_NATIVE_SOURCE_FORMATS` and `_has_when_gate`
-   - the default-intent pre-run refusal (`src/decoy/_native_gate.py:356-374`)
+   - the default-intent pre-run refusal (`src/decoy/_native_gate.py:379-402`)
    - the preflight `native.eligibility` line (`src/decoy/cli/preflight.py:561-581`)
 
    The `--native` pre-gate keeps only the companion probe. There is no `_native_outlook.py`.
@@ -816,3 +816,32 @@ Codex reviewed revision 5 (`f7b874cbb`) and gave NO-GO. The 2-round cap was reac
   - Recommended: run on Python with the fallback warning and the `Declined` fact. `--native` still refuses.
   - Alternative: one engine field (the first decline is a not-installed code), and refuse after the run, before the write. About 20 lines.
 - **B. Move 1a to 1.x.** The owner put A1 in this row on 2026-11-23 (amendment A1). Recommended: 1.x, for the reason in R6.3.
+
+### R6.6 Build requirements (Codex post-cap)
+
+Codex checked revision 6 (`a7f6cfd5d`) after the review cap: findings 1 to 4 addressed, three new V1 items. The plan takes no more review rounds. The items below are binding on the named slices, and the gate checks each one. Anchor corrections from the same check are fixed in R6.1 above: the default refusal is at `_native_gate.py:379-402`, the out-of-core metric map runs through `_hash_run.py:545`, and the sequential keys are declared at `_sequential_native_ops.py:116-123` and written at `_sequential_native.py:654-670`.
+
+**B1 (2-cli). `--chunked --native` must not publish without a compiled call.** R6 removes the chunked refusal (`_native_gate.py:334-337`). After that, an Arrow-only run reaches `cli/run/_execute.py:436-458` and delivery, and the verifier at `:515` runs only on the plain branch.
+- Requirement: on the chunked branch, verify `compiled_kernel_ran` from the exhausted stream evidence before publication. A run with no compiled call is refused, as `--native` refuses on the plain branch.
+- Test: with a healthy probe, an Arrow-only `--chunked --native` job is refused, and no output file exists afterwards.
+
+**B2 (E-EV). An empty out-of-core batch must not create evidence.** `out_of_core/_text_redact_native.py:224` and `out_of_core/_text_mask_native.py:250` increment `native_calls` before the Python wrapper runs. A zero-row batch makes no Rust call.
+- Requirement: count only actual calls. Feed the real call result back to both writers.
+- Test: an empty out-of-core batch gives no positive evidence.
+
+**B3 (E-EV). Sequential evidence reads the writer's registered keys.**
+- Requirement: read the disposition keys that `_sequential_native.py:654-670` registers, not a hand list. That set includes `sequential_group_key` (`_sequential_native_group_key.py:57`). Treat the `mixed` REMAP disposition (`_sequential_native_decisions.py:97-108`) as positive evidence.
+- Test: a sequential job with only `group_key` columns reports `compiled_kernel_ran`.
+
+**E-EV acceptance (added to R6.2).**
+- In the same run, assert the observed call counts, the per-column backends, `compiled_kernel_ran` and `backend_mix`.
+- Cover:
+  - `text_redact` and `text_mask`, each with the kernel active and bypassed, on both the slice and the chunked lane;
+  - active and idle chunks in both orders;
+  - an empty out-of-core batch;
+  - a sequential `group_key`-only positive.
+- Mutations, run on the final head. Each must turn a test red:
+  - suppress a real call's evidence;
+  - count an empty wrapper call;
+  - let the last idle chunk win the merge;
+  - omit the group-key disposition.
