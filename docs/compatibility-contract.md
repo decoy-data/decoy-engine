@@ -406,6 +406,13 @@ pool in the certified locales instead of one seeded Faker call per row. A column
 or `inherit` column joins on keeps the per-row draw. No schema version, seed protocol or older pooled column
 moves. `generate_rows` refuses a table with such a pooled column with `CODE_NOT_CLASS_A`.
 
+**Pre-GA correction (FAKER-MIGRATE S2, 2026-12-02).** The pinned Faker moves from 40.23.0 to 40.54.0, and the
+deterministic output of the affected `faker` provider and locale pairs changes once. In `en_US` only the currency
+providers and `uuid1` and `uuid7` move; the name, address, email and phone providers and every harness-locale route and
+composite cell are unchanged. In other locales, `synthetic_account_number` (11 locales), the `vi_VN` address providers and
+`pt_BR` `person_phone` move. `uuid1` and `uuid7` no longer read the calendar. No schema version, seed protocol or
+derivation label moves. The parked platform stays on Faker 40.23.0 until it repins.
+
 **Pre-GA correction (DELIV E2f, `decoy-publication/v1` members, 2026-11-23).** Breaking for older readers, no new
 version, no kept reader. In the `decoy-publication/v1` descriptor: `rows` is nullable (an int, or null; the key
 stays required, and a `tables=` name that does not end in `.parquet` records null); `role` widens from `table` to
@@ -926,6 +933,17 @@ The draw-site entry `mask.windowed_date` moves to family `source_keyed_hmac` and
 pin, provider golden and `TestWindowedDateGolden` are re-baselined with it.
 `SEED_PROTOCOL_VERSION` stays 7: a bump would rekey every keyed column and vault before GA, and
 only this site moves.
+
+**Faker pin and output lock (FAKER-MIGRATE, owner decisions of 2026-11-18).** The Faker version is exact-pinned and
+is part of the determinism guarantee. `scripts/faker-determinism/output_lock.json` records the provider output of the
+pinned version for every locale. The rules for a Faker bump in a 1.x release:
+
+- The freeze covers the default install. The `mimesis` extra rebinds five providers and is outside the freeze.
+- A lock diff may carry added providers, added locales, newly reproducible pairs and pairs that are no longer
+  calendar-dependent. A changed digest, a removed provider, locale or keyword argument, or a pair that becomes
+  unstable or calendar-dependent is a major change.
+- Linux is blocking now. A Windows-only difference is fixed in the engine, not excluded from the lock.
+- After 1.0, the pin moves only with a rewritten lock, the DP certified rows and a changelog fragment that names the diff.
 
 ### 3.4 The public API + CLI contract
 
@@ -1755,6 +1773,7 @@ Before you change something, find it in this table.
 | Add an optional field to an existing artifact | No (additive) | Add it; ensure old readers ignore it; no version bump. |
 | Change the **shape** of an existing `name/vN` artifact | **Yes** | Mint `name/v(N+1)`, keep the `vN` reader. PO review. |
 | Change hashing / FPE / Faker seeding / `derive` | **Yes** | Major-version project + migration story. Not a feature PR. |
+| Move the pinned Faker version | **Yes** | Rewrite `output_lock.json` and the DP rows with their tools (section 3.3). Added or newly reproducible pairs and no-longer-calendar-dependent pairs ship in 1.x; a changed digest is major. |
 | Change/remove a public Python symbol or default that affects output | **Yes** | Deprecation path §4.4, or major bump. |
 | Rename/remove a CLI verb or flag | **Yes** | Deprecation shim §4.4 (one-minor window). |
 | Edit a released disguise version | **Yes** | Forbidden. Add a new dated version. |

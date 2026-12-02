@@ -110,3 +110,12 @@ def test_a_seeded_disagreement_names_the_file(name: str) -> None:
 def test_a_partial_version_is_not_a_copy() -> None:
     assert disagreeing({"NOTICE": "40.23"}, "40.23") == ["NOTICE"]
     assert disagreeing({"NOTICE": "40.23.0\n"}, "40.23.0\n") == ["NOTICE"]
+
+
+def test_dependabot_excludes_faker() -> None:
+    """AT-P3: Faker moves only with the output lock and the DP rows, never in a grouped bump."""
+    import yaml
+
+    config = yaml.safe_load((ROOT / ".github" / "dependabot.yml").read_text(encoding="utf-8"))
+    [pip] = [u for u in config["updates"] if u["package-ecosystem"] == "pip"]
+    assert "faker" in pip["groups"]["python-minor-patch"]["exclude-patterns"]
