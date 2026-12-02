@@ -254,12 +254,17 @@ def join_text_parts(parts: Iterable[pa.Array | pa.ChunkedArray]) -> pa.Array | p
 
     Never concatenates 32-bit text past `_OFFSET_LIMIT`, which Arrow would refuse."""
     chunks = [chunk for part in parts for chunk in array_chunks(part)]
-    if len(chunks) == 1:
-        return chunks[0]
     if chunks and pa.types.is_string(chunks[0].type):
         if sum(int(_byte_lengths(chunk).sum()) for chunk in chunks) > _OFFSET_LIMIT:
             return pa.chunked_array(chunks, type=chunks[0].type)
     return pa.concat_arrays(chunks)
+
+
+def combine_text(column: pa.Array | pa.ChunkedArray) -> pa.Array | pa.ChunkedArray:
+    """`column` as one array when its text fits 32-bit offsets (as `combine_chunks` gives), else as is."""
+    if isinstance(column, pa.Array):
+        return column
+    return join_text_parts([column])
 
 
 def scatter_text(

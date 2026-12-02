@@ -574,8 +574,9 @@ _BAD_SHAPES = {
     "short": lambda arr: pa.array(["x"] * (len(arr) - 1), pa.string()),
     "long": lambda arr: pa.array(["x"] * (len(arr) + 1), pa.string()),
     "wrong_type": lambda arr: pa.array(["x"] * len(arr), pa.large_string()),
-    "chunked": lambda arr: pa.chunked_array([pa.array(["x"] * len(arr), pa.string())]),
 }
+# A ChunkedArray of the right type and length is a valid result since TRS S1t: the route stores
+# each piece (tests/native/text_splice/test_chunked_ooc.py).
 
 
 @pytest.mark.parametrize("shape", list(_BAD_SHAPES))

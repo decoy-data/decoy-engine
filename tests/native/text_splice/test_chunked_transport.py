@@ -128,7 +128,7 @@ def test_a_when_gate_with_no_selected_row_returns_the_source_unchanged(
     result, error = _masked(source, [False] * len(SOURCE_VALUES))
     assert error is None
     assert result.ran is False
-    assert result.out.equals(source)
+    assert result.out.to_pylist() == SOURCE_VALUES
     assert isinstance(result.out, pa.Array)  # the text fits, so it is one array as before
     # Over the ceiling the source chunks stay separate: nothing combines them.
     ceiling(monkeypatch, LIMIT)
