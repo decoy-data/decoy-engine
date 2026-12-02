@@ -2,9 +2,9 @@
 
 `decoy fit` profiles the whole frame so a sensitive column cannot slip past
 detection. Before the unique-value detectors and the head-first date probe this
-took minutes (it was 1.1 s on a head sample). The bound is generous (about 7 s
-measured on an 8 vCPU VM, 298 s before) so only a return to per-cell regex or
-full-series date coercion trips it. The clock is this process's CPU time, not
+took minutes (it was 1.1 s on a head sample). The bound is generous (about 20 s
+of CPU on the Dell WSL2 runner, 298 s before) so only a return to per-cell regex
+or full-series date coercion trips it. The clock is this process's CPU time, not
 wall time: the self-hosted runners share cores with other jobs, and wall time
 grew past the bound under that load with no code change. Linux only: macOS
 timings and allocator behavior differ and the CI perf lane is Linux.
@@ -28,7 +28,7 @@ pytestmark = [
 ]
 
 ROWS = 1_000_000
-BOUND_SECONDS = 20.0
+BOUND_SECONDS = 50.0
 
 
 def _frame() -> pd.DataFrame:
