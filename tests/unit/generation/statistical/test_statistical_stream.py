@@ -329,6 +329,7 @@ def test_a_sample_cap_scores_the_first_rows_only(
 # T6 pricing
 
 
+@pytest.mark.serial
 def test_both_peaks_and_the_lifecycle_terms_carry_the_sample(tmp_path: Path) -> None:
     config, kwargs = _parts(fx.table("t", ROWS, _four(_snapshot(tmp_path))))
     tables = list(config["tables"])
@@ -401,6 +402,7 @@ def _t7_cases(tmp_path: Path) -> dict[str, tuple[list[dict[str, Any]], int]]:
     }
 
 
+@pytest.mark.serial
 @pytest.mark.parametrize(
     "case", ["two_tables", "decimal_lookup", "datetime_anchor", "pinned_lookup"]
 )
@@ -423,6 +425,7 @@ def test_an_estimate_without_specs_uses_the_sum_of_the_tables(tmp_path: Path, ca
     )
 
 
+@pytest.mark.serial
 def test_the_ledger_peak_includes_the_fidelity_sample(tmp_path: Path) -> None:
     config, kwargs = _parts(fx.table("t", ROWS, _four(_snapshot(tmp_path))))
     result, _ = _streamed(config, kwargs, tmp_path / "o", 64)
