@@ -196,7 +196,10 @@ def _unadmitted_kind(
 
     if node.strategy != "code_set" or source_types is None:
         return None  # not code_set, or a report that carries no source facts (plan 14.5)
-    if next(null_bearing_int_candidates([node], relationship_graph, _KEYED_ON_SOURCE), None) is None:
+    if (
+        next(null_bearing_int_candidates([node], relationship_graph, _KEYED_ON_SOURCE), None)
+        is None
+    ):
         return None  # an FK child is resolved by the join; the code_set kernel never reads it
     if _group_c_conditional_rejection(node) is not None:
         return None  # a shape decline names the cause first (plan 14.6)
