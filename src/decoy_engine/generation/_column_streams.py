@@ -46,7 +46,10 @@ from decoy_engine.generation.pool import (
     int_from_index,
 )
 from decoy_engine.generation.relational import check_reference_pool
-from decoy_engine.generation.statistical._stream import open_statistical_stream
+from decoy_engine.generation.statistical._stream import (
+    open_statistical_stream,
+    statistical_mask_context,
+)
 from decoy_engine.generation.stream._provider import open_provider_stream
 from decoy_engine.generators.derivation import (
     TABLE_KEY,
@@ -65,6 +68,7 @@ if TYPE_CHECKING:
     from decoy_engine.generation._budget_ledger import GenerationBudgetLedger
     from decoy_engine.generation.kinds import LookupList
     from decoy_engine.generation.pool import QualityWarning
+    from decoy_engine.generation.statistical._stream import StatisticalTableEnd
     from decoy_engine.generation.stream._inputs import ColumnInputs
 
 
@@ -387,6 +391,7 @@ def make_column_stream(
     reference_policy: str | None = None,
     on_warning: Callable[[QualityWarning], None] | None = None,
     inputs: ColumnInputs | None = None,
+    table_end: StatisticalTableEnd | None = None,
 ) -> ColumnStream:
     """Build one column's stream. Reservations taken here live until `stage` closes."""
     col = with_table(col, table)
@@ -396,7 +401,18 @@ def make_column_stream(
         spec = inputs.statistical_specs.get((table, str(col["name"]))) if inputs else None
         if spec is None:
             raise ValueError(f"statistical column {col.get('name')!r} has no pinned spec")
-        return open_statistical_stream(col, spec, derive_key, seed)
+        stream = open_statistical_stream(col, spec, derive_key, seed)
+        if table_end is not None:
+            table_end.register(str(col["name"]), stream)
+        p = float(col.get("null_probability") or 0.0)
+        # The mask seed follows legacy, not the pinned digest (`statistical_mask_context`).
+        return (
+            NullMaskedStream(
+                stream, statistical_mask_context(col, table, derive_key, seed, inputs), p
+            )
+            if p > 0 and inputs is not None
+            else stream
+        )
     lookup = _lookup_list(col, table, inputs) if kind == "lookup" else None
     ctx = GenDeriveContext.for_column(
         derive_key=derive_key,

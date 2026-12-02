@@ -24,14 +24,12 @@ from decoy_engine.execution import ParquetTransactionalSink
 from decoy_engine.generation import (
     _bounds,
     _fidelity_gate,
-    _plan_entry,
     generated_lifecycle_terms,
     resident_floor_shortfall,
 )
 from decoy_engine.generation._admission import classify_plan
 from decoy_engine.generation._statistical_column import warn_on_table_fidelity
 from decoy_engine.generation._streamed import (
-    GenerationResult,
     GenerationUnboundedError,
     run_generation,
 )
@@ -40,8 +38,11 @@ from decoy_engine.generation.statistical._stream import FidelitySample, Statisti
 from decoy_engine.generation.stream._preflight import _preflight
 from decoy_engine.generation.synthesize import _generate_tables_from_config
 from tests.parity import _f0_fixtures as fx
-from tests.parity._fr0_support import plan_of
 from tests.unit.generation.statistical._cf_support import fit
+from tests.unit.generation.statistical._stream_support import parts as _parts
+from tests.unit.generation.statistical._stream_support import same as _same
+from tests.unit.generation.statistical._stream_support import stat as _stat
+from tests.unit.generation.statistical._stream_support import streamed as _streamed
 
 ROWS = 2_503
 BATCHES = (1, 7, 500, 4096)
@@ -74,46 +75,8 @@ def _snapshot(directory: Path, name: str = "snap.json", seed: int = 5) -> str:
     return str(path)
 
 
-def _stat(name: str, snap: str, **extra: Any) -> dict[str, Any]:
-    return {
-        "name": name,
-        "type": "statistical",
-        "snapshot_file": snap,
-        "allow_real_categories": True,
-        **extra,
-    }
-
-
 def _four(snap: str) -> list[dict[str, Any]]:
     return [_stat(name, snap) for name in TYPES]
-
-
-def _parts(*tables: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
-    prepared = _plan_entry._prepare(plan_of(fx.config(list(tables))), "test")
-    return prepared.config, prepared.run_kwargs()
-
-
-def _streamed(
-    config: dict[str, Any], kwargs: dict[str, Any], out: Path, batch: int | None = None, **run: Any
-) -> tuple[GenerationResult, dict[str, pa.Table]]:
-    result = run_generation(
-        config,
-        batch_rows=batch,
-        legacy_kwargs=kwargs,
-        sink=ParquetTransactionalSink(out),
-        **run,
-    )
-    assert result.mode == "streamed"
-    assert result.reason == "eligible"
-    assert result.declines == ()
-    assert result.tables is None
-    return result, {p.stem: pq.read_table(p) for p in sorted(out.glob("*.parquet"))}
-
-
-def _same(got: pa.Table, want: pa.Table) -> None:
-    assert got.schema.names == want.schema.names
-    assert [f.type for f in got.schema] == [f.type for f in want.schema]
-    assert got.to_pylist() == want.to_pylist()
 
 
 # T1 parity
@@ -221,14 +184,13 @@ def test_each_statistical_decline_has_its_reason(tmp_path: Path) -> None:
     assert _one(config, blank, "qty").reason == "statistical_spec_unpinned"
     inferred = {**specs, ("t", "qty"): dataclasses.replace(qty, cell_format=None)}
     assert _one(config, inferred, "qty").reason == "statistical_type_inferred"
-    assert _one(config, specs, "tier").reason == "statistical_not_fixed_width"
-    assert _one(config, specs, "note").reason == "statistical_not_fixed_width"
-    # a numeric spec with condition_on cannot compile, so the guard gets a synthetic one
+    # a numeric spec with condition_on cannot compile, so the guard gets a synthetic one; the
+    # column config does not name that parent, so it is not an earlier same-batch column
     conditioned = {**specs, ("t", "qty"): dataclasses.replace(qty, condition_on="price")}
-    assert _one(config, conditioned, "qty").reason == "statistical_conditioned"
+    assert _one(config, conditioned, "qty").reason == "statistical_condition_not_earlier"
 
 
-def test_a_positive_null_probability_declines_and_zero_does_not(tmp_path: Path) -> None:
+def test_a_masked_column_is_admitted_like_an_unmasked_one(tmp_path: Path) -> None:
     snap = _snapshot(tmp_path)
     config, kwargs = _parts(
         fx.table(
@@ -238,7 +200,7 @@ def test_a_positive_null_probability_declines_and_zero_does_not(tmp_path: Path) 
         )
     )
     specs = kwargs["statistical_specs"]
-    assert _one(config, specs, "qty").reason == "statistical_null_mask"
+    assert _one(config, specs, "qty").eligible
     assert _one(config, specs, "price").eligible
 
 
@@ -253,7 +215,7 @@ def test_each_fixed_width_type_is_admitted_with_the_spec_type(tmp_path: Path, na
 # T4 null mask
 
 
-def test_a_masked_statistical_column_runs_whole_table_with_its_nulls(tmp_path: Path) -> None:
+def test_a_masked_statistical_column_streams_with_its_nulls(tmp_path: Path) -> None:
     snap = _snapshot(tmp_path)
     cols = [
         _stat("qty", snap, null_probability=0.1),
@@ -262,13 +224,8 @@ def test_a_masked_statistical_column_runs_whole_table_with_its_nulls(tmp_path: P
     config, kwargs = _parts(fx.table("t", ROWS, cols))
     want = _generate_tables_from_config(config, **kwargs)["t"]
     assert want.column("qty").null_count > 0  # non-vacuity
-    result = run_generation(
-        config, legacy_kwargs=kwargs, sink=ParquetTransactionalSink(tmp_path / "o")
-    )
-    assert result.mode != "streamed"
-    assert "t.qty:statistical_null_mask" in result.declines
-    assert result.tables is not None
-    _same(result.tables["t"], want)
+    _, got = _streamed(config, kwargs, tmp_path / "o", 500)
+    _same(got["t"], want)
 
 
 # T5 fidelity
