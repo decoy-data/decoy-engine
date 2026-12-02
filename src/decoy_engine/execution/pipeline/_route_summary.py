@@ -78,6 +78,8 @@ class RouteSummary:
     # Sorted distinct `executed_backend` over every lane column (unified-slice nodes and chunked
     # columns). Empty when no lane evidence exists.
     executed_backends: tuple[str, ...] = ()
+    compiled_kernel_ran: bool = False
+    backend_mix: str | None = None
 
 
 def _block(metrics: Mapping[str, Any], key: str) -> Mapping[str, Any]:
