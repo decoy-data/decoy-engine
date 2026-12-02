@@ -18,7 +18,7 @@ up-front type resolution).
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable, Mapping
 from typing import TYPE_CHECKING
 
 import pyarrow as pa
@@ -85,7 +85,7 @@ def mask_column(
     faker_native: NativeFaker | None = None,
     text_width: TextWidthState | None = None,
     table: str = "",
-) -> pa.Array:
+) -> pa.Array | pa.ChunkedArray:
     """Apply one admitted strategy to one column (or column slice).
 
     `mask_key` is the DE-02 keyed-mask IKM fed at the one substituted slot: the
@@ -335,27 +335,77 @@ def mask_table(
         raise
 
 
+def _single(column: pa.Array | pa.ChunkedArray) -> pa.Array | None:
+    """The one array behind `column`, or None when it holds several pieces."""
+    if isinstance(column, pa.Array):
+        return column
+    if column.num_chunks == 1:
+        return column.chunk(0)
+    return pa.array([], column.type) if column.num_chunks == 0 else None
+
+
+def _assemble(
+    arrays: list[pa.Array | pa.ChunkedArray],
+    fields: list[pa.Field],
+    source_meta: Mapping[bytes, bytes] | None,
+    carried: Collection[str],
+) -> pa.RecordBatch | pa.Table:
+    """One batch when every column is one array, else a table whose chunks are the pieces.
+
+    The output schema is built here, through the one metadata choke point."""
+    schema = attach_output_metadata(pa.schema(fields), source_meta, carried=carried)
+    singles = [_single(column) for column in arrays]
+    if all(single is not None for single in singles):
+        return pa.record_batch(singles, schema=schema)
+    return pa.Table.from_arrays(arrays, schema=schema)
+
+
+def _empty_piece(schema: pa.Schema) -> pa.RecordBatch:
+    """One zero-row batch on `schema`, an already-built output schema (all its fields carried)."""
+    out = attach_output_metadata(
+        pa.schema(list(schema)), schema.metadata, carried=[f.name for f in schema]
+    )
+    return pa.record_batch([pa.array([], f.type) for f in out], schema=out)
+
+
+def aligned_pieces(
+    raw: pa.RecordBatch, masked: pa.RecordBatch | pa.Table
+) -> list[tuple[pa.RecordBatch, pa.RecordBatch]]:
+    """Pair each masked piece with the raw rows at the same offset and length.
+
+    The FK staging, vault pairing and key joins read the raw child rows next to the masked ones,
+    so they take the pieces as separate batches. An empty input keeps one empty batch."""
+    if isinstance(masked, pa.RecordBatch):
+        return [(raw, masked)]
+    pieces = masked.to_batches() or [_empty_piece(masked.schema)]
+    pairs: list[tuple[pa.RecordBatch, pa.RecordBatch]] = []
+    start = 0
+    for piece in pieces:
+        pairs.append((raw.slice(start, piece.num_rows), piece))
+        start += piece.num_rows
+    return pairs
+
+
 def _narrow_unmasked(
     batch: pa.RecordBatch,
-    arrays: list[pa.Array],
+    arrays: list[pa.Array | pa.ChunkedArray],
     fields: list[pa.Field],
     touched: Iterable[str],
     widths: dict[str, TextWidthState],
     fixed_schema: bool = False,
-) -> pa.RecordBatch:
+) -> pa.RecordBatch | pa.Table:
     """Narrow the `large_string` columns the plan does not mask, then rebuild the batch."""
     skip = set(touched)
     for idx, field in enumerate(batch.schema):
         if field.name in skip or not pa.types.is_large_string(field.type):
             continue
         state = widths.setdefault(field.name, TextWidthState(fixed=fixed_schema))
-        arrays[idx] = narrow_passthrough(arrays[idx], state)
-        fields[idx] = field.with_type(arrays[idx].type)
+        # An untouched column is still the batch's own array.
+        narrowed = narrow_passthrough(batch.column(idx), state)
+        arrays[idx] = narrowed
+        fields[idx] = field.with_type(narrowed.type)
     carried = [f.name for f in batch.schema if f.name not in skip]
-    return pa.record_batch(
-        arrays,
-        schema=attach_output_metadata(pa.schema(fields), batch.schema.metadata, carried=carried),
-    )
+    return _assemble(arrays, fields, batch.schema.metadata, carried)
 
 
 def mask_batch(
@@ -370,8 +420,12 @@ def mask_batch(
     hash_plan: TableHashPlan | None = None,
     text_widths: dict[str, TextWidthState] | None = None,
     fixed_schema: bool = False,
-) -> pa.RecordBatch:
+) -> pa.RecordBatch | pa.Table:
     """Mask one RecordBatch's non-FK columns per the plan.
+
+    The result is a RecordBatch while every masked column is one array. A text column that came
+    back in several pieces gives a Table of the same rows, whose batches (`aligned_pieces`) are
+    the aligned pieces; no piece is combined into one 32-bit-offset array.
 
     Byte-identical to the corresponding row-slice of the whole-table mask (the
     kernels are per-value deterministic), with one exception: an all-null
@@ -417,7 +471,7 @@ def mask_batch(
         mask_key = mask_key if mask_key is not None else plan.seed_envelope.job_seed
         records = code_set_corpus_records or {}
         fields = list(batch.schema)
-        arrays = list(batch.columns)
+        arrays: list[pa.Array | pa.ChunkedArray] = list(batch.columns)
         for column, column_seed in seed.per_column:
             if column in skip_columns:
                 continue
@@ -497,6 +551,7 @@ def mask_batch(
 
 
 __all__ = [
+    "aligned_pieces",
     "mask_batch",
     "mask_column",
     "mask_table",

@@ -201,7 +201,7 @@ Each cell is further qualified by the guards below.
 | `date_shift` | Native SEQ/chunked requires exact string, namespace, explicit non-special timezone-free format (plan compile requires one, except for a top-level declared-casting column), no group_by, integer day bounds within the accepted range, and valid preserve_values. Main OOC rejects the entire strategy. |
 | `faker` | Providers are the native faker allowlist (`provider_allowlist` in `execution/_operator_registry.py`) on these native paths. SEQ admits exact string with deterministic REUSE or positional REUSE. Chunked additionally admits bool/integer deterministic REUSE with its fixed-schema producer guarantee and accepted conversion metadata. Positional bool/integer/float REUSE requires explicit pool_size. Other modes and providers use their existing Python path. Computed draws with exact-string output (`uuid`, string `random_choice`) run natively on SEQ and OOC, as described in `docs/strategies.md`. Numeric computed draws (`random_int_range`, numeric or boolean `random_choice`) and all computed draws on chunked and unified stay on the Python path. OOC admits deterministic REUSE with an exact-string source through the compiled index selection (run-scoped pool); other faker shapes, and a non-string source, decline. |
 | `text_redact` / `text_mask` | Native paths have source/configuration guards. NER remains Python. OOC text_mask runs the compiled span kernel for an admitted non-NER config on an exact-string source (`out_of_core/_mask_group_c.py:224-227`); NER configs keep the dedicated loop, including batched NER inference. |
-| `code_set` | OOC admits mask mode without chapter_preserve. Gen mode and chapter_preserve remain route declines. There is no named Arrow code-set kernel on main. |
+| `code_set` | OOC admits mask mode without chapter_preserve, and only a text (`string`, `large_string`) or null-free integer source. Gen mode, chapter_preserve and every other source type decline (`out_of_core_code_set_source_not_text`). There is no named Arrow code-set kernel on main. |
 | `group_key` | SEQ runs the raw-hex kernel when `decide_group_key` admits the column: the `group_by` sibling is present, is not the column itself, is unmasked and not an FK key or FK child, and has Arrow type string, int64 or bool (`_sequential_native_group_key.py:106-130`); anything else keeps the shared Python handler. Native chunked requires an exact string/int64/bool sibling, an unmasked non-self sibling, and valid even length in [8,64]. Unified full-frame also has a native implementation. |
 | `redact` / `truncate` / `passthrough` | Keep the named-Arrow/no-op classifications, but do not promise arbitrary dtype/schema identity beyond each route's existing contract. |
 
@@ -253,7 +253,10 @@ These run their own Python handler by design, not the generic fallback:
   threads the corpus. Its chunked and out-of-core support is this same mask-mode handler, admitted
   for mask mode without `chapter_preserve`; `gen` mode and `chapter_preserve` decline
   (`out_of_core_code_set_shape_unsupported`, pinned by
-  `tests/parity/test_out_of_core_group_c_parity.py`).
+  `tests/parity/test_out_of_core_group_c_parity.py`). Out-of-core also declines a source whose key
+  text could differ from full frame (an integer column with a null, float, date, decimal, bool,
+  dictionary): `out_of_core_code_set_source_not_text`, pinned by
+  `tests/parity/test_ooc_code_set_source.py`.
 - NER (the `ner` config of `text_redact` / `text_mask`): Python by design (spaCy inference).
 - `faker` masking runs as compiled index selection only on its native legs. Providers are
   providers on the native faker allowlist on these native paths. SEQ admits an exact-`string`

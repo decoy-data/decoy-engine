@@ -17,6 +17,7 @@ from typing import Any
 
 import numpy as np
 import pyarrow as pa
+import pyarrow.compute as pc
 
 # Calendar years 1 to 9999 as day counts since 1970-01-01 (the date32 value). The one definition:
 # the date contracts and the canary derive their ranges from these.
@@ -232,13 +233,95 @@ class TextWidthState:
         A promotion partway through leaves the earlier `string` parts behind, so they are
         cast to `large_string` once the state is wide. A non-text column passes through.
         """
-        chunks = column.chunks if isinstance(column, pa.ChunkedArray) else [column]
+        chunks = array_chunks(column)
         if not is_text(column.type):
             return pa.chunked_array(chunks, type=column.type)
         parts = [part for chunk in chunks for part in self.observe(chunk)]
         if self.wide:
             parts = [p.cast(pa.large_string()) if pa.types.is_string(p.type) else p for p in parts]
         return pa.chunked_array(parts, type=self.arrow_type)
+
+
+def array_chunks(column: pa.Array | pa.ChunkedArray) -> list[pa.Array]:
+    """The arrays that hold `column`'s rows, in order (an array is its own one chunk)."""
+    return list(column.chunks) if isinstance(column, pa.ChunkedArray) else [column]
+
+
+def columns_equal(left: pa.Array | pa.ChunkedArray, right: pa.Array | pa.ChunkedArray) -> bool:
+    """Same type and same logical values. Chunk boundaries do not matter and nothing is combined."""
+    return bool(left.type == right.type and left.equals(right))
+
+
+def _byte_lengths(column: pa.Array | pa.ChunkedArray) -> np.ndarray[Any, Any]:
+    """UTF-8 bytes of each row of a text column, null rows as zero."""
+    lengths = pc.fill_null(pc.binary_length(column), 0)  # type: ignore[attr-defined, unused-ignore]
+    return np.asarray(lengths.to_numpy(zero_copy_only=False), dtype=np.int64)
+
+
+def _span_bytes(chunk: pa.Array) -> int:
+    """Bytes a 32-bit text array holds between its first and last offset.
+
+    A null row can sit over a nonempty span, and a concatenation copies the span."""
+    if len(chunk) == 0:
+        return 0
+    offsets = np.frombuffer(chunk.buffers()[1], dtype=np.int32, count=chunk.offset + len(chunk) + 1)
+    return int(offsets[chunk.offset + len(chunk)] - offsets[chunk.offset])
+
+
+def join_text_parts(parts: Iterable[pa.Array | pa.ChunkedArray]) -> pa.Array | pa.ChunkedArray:
+    """`parts` as one column: one array when its text fits 32-bit offsets, else the chunks.
+
+    Never concatenates 32-bit text past `_OFFSET_LIMIT`, which Arrow would refuse."""
+    parts = list(parts)
+    chunks = [chunk for part in parts for chunk in array_chunks(part)]
+    if not chunks:  # zero-chunk columns still have a type
+        return pa.array([], parts[0].type)
+    if pa.types.is_string(chunks[0].type):
+        if sum(_span_bytes(chunk) for chunk in chunks) > _OFFSET_LIMIT:
+            return pa.chunked_array(chunks, type=chunks[0].type)
+    return pa.concat_arrays(chunks)
+
+
+def combine_text(column: pa.Array | pa.ChunkedArray) -> pa.Array | pa.ChunkedArray:
+    """`column` as one array when its text fits 32-bit offsets (as `combine_chunks` gives), else as is."""
+    if isinstance(column, pa.Array):
+        return column
+    return join_text_parts([column])
+
+
+def scatter_text(
+    source: pa.Array | pa.ChunkedArray,
+    mask: pa.Array,
+    replacement: pa.Array | pa.ChunkedArray,
+) -> pa.Array | pa.ChunkedArray:
+    """`source` with the rows `mask` selects replaced, in order, by the rows of `replacement`.
+
+    The result is cut where a source chunk ends and wherever its bytes (replacements plus the
+    retained rows) would pass `_OFFSET_LIMIT`, so no step combines the source or the replacement
+    past what fits. A row that is larger than the limit by itself takes its own piece."""
+    chosen = np.asarray(mask.to_numpy(zero_copy_only=False), dtype=bool)
+    row_bytes = _byte_lengths(source)
+    row_bytes[chosen] = _byte_lengths(replacement)
+    before = np.concatenate(([0], np.cumsum(row_bytes)))
+    selected_before = np.concatenate(([0], np.cumsum(chosen)))
+    pieces: list[pa.Array] = []
+    first = 0
+    for chunk in array_chunks(source):
+        end = first + len(chunk)
+        start = first
+        while start < end:
+            reach = int(np.searchsorted(before, before[start] + _OFFSET_LIMIT, side="right")) - 1
+            stop = min(max(reach, start + 1), end)
+            rows = chunk.slice(start - first, stop - start)
+            count = int(selected_before[stop] - selected_before[start])
+            if count:
+                new = replacement.slice(int(selected_before[start]), count)
+                new = pa.concat_arrays(array_chunks(new))
+                rows = pc.replace_with_mask(rows, mask.slice(start, stop - start), new)  # type: ignore[attr-defined, unused-ignore]
+            pieces.append(rows)
+            start = stop
+        first = end
+    return join_text_parts(pieces) if pieces else source
 
 
 def narrow_passthrough(values: pa.Array, width: TextWidthState) -> pa.Array:

@@ -329,8 +329,15 @@ def _run_admitted(
         for c in admission.columns
         if c.arrow_type is not None
     }
+    scored_bytes = admission.scored_cell_bytes()
     plan = _preflight(
-        tables, bounds, lambda t: batch_of[t["name"]], instance_default_locale, layout_bytes, cells
+        tables,
+        bounds,
+        lambda t: batch_of[t["name"]],
+        instance_default_locale,
+        layout_bytes,
+        scored_cell_bytes=scored_bytes,
+        cells=cells,
     )
     stream_it = is_bounded_sink(sink) and _fits(ledger, plan.streaming_peak())
     if not stream_it and not _fits(ledger, plan.resident_peak()):
@@ -375,6 +382,21 @@ def _run_admitted(
         """
         name = t["name"]
         generated = admission.generated_types(name)
+        scored = [c["name"] for c in t["generate_columns"] if c.get("type") == "statistical"]
+        table_end = None
+        if scored:
+            # Lazy: the gate pulls in pandas and the quality package, which most plans never need.
+            from decoy_engine.generation import _fidelity_gate
+            from decoy_engine.generation.statistical._stream import StatisticalTableEnd
+
+            table_end = StatisticalTableEnd(scored, _fidelity_gate.FIDELITY_SAMPLE_ROWS)
+            # Held until the stage closes, which is after the table-end scoring.
+            stage.callback(
+                ledger.reserve(
+                    f"fidelity_sample:{name}",
+                    _fidelity_gate.fidelity_peak_bytes([t], scored_bytes),
+                ).release
+            )
         streams = [
             make_column_stream(
                 c,
@@ -393,6 +415,7 @@ def _run_admitted(
                 reference_policy=policies.get((name, c["name"])),
                 on_warning=on_warning,
                 inputs=inputs,
+                table_end=table_end,
                 parent_rows=parent_rows,
             )
             for c, g in zip(t["generate_columns"], generated, strict=True)
@@ -402,20 +425,6 @@ def _run_admitted(
             width = bounds.get((name, c["name"]))
             if enforce_widths and c.get("type") == "faker" and width is not None:
                 widths[c["name"]] = width
-        scored = [c["name"] for c in t["generate_columns"] if c.get("type") == "statistical"]
-        sample = None
-        if scored:
-            # Lazy: the gate pulls in pandas and the quality package, which most plans never need.
-            from decoy_engine.generation import _fidelity_gate
-            from decoy_engine.generation.statistical._stream import FidelitySample
-
-            sample = FidelitySample(scored, _fidelity_gate.FIDELITY_SAMPLE_ROWS)
-            # Held until the stage closes, which is after the table-end scoring.
-            stage.callback(
-                ledger.reserve(
-                    f"fidelity_sample:{name}", _fidelity_gate.fidelity_peak_bytes([t])
-                ).release
-            )
         consume(
             name,
             schema,
@@ -427,23 +436,12 @@ def _run_admitted(
                 widths,
                 collectors,
                 generated,
-                sample,
-                parent_rows.taps(name),
+                sample=table_end.sample if table_end else None,
+                taps=parent_rows.taps(name),
             ),
         )
-        if sample is not None:
-            from decoy_engine.generation._statistical_column import warn_on_table_fidelity
-
-            warn_on_table_fidelity(
-                config,
-                t["generate_columns"],
-                sample.data,
-                table_name=name,
-                statistical_specs=dict(inputs.statistical_specs),
-                snapshot_index_for_column=dict(inputs.snapshot_index_for_column),
-                snapshot_artifacts=list(inputs.snapshot_artifacts),
-                on_warning=on_warning,
-            )
+        if table_end is not None:
+            table_end.finish(config, t, inputs, int(t.get("row_count") or 0), on_warning)
 
     _pg = get_active_channel()
 

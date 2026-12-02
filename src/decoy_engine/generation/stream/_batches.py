@@ -79,6 +79,7 @@ def table_batches(
     widths: Mapping[str, int],
     collectors: Mapping[str, KeyPool],
     generated: Sequence[pa.DataType | None],
+    *,
     sample: FidelitySample | None = None,
     taps: Mapping[str, Sequence[list[Any]]] | None = None,
 ) -> Iterator[pa.RecordBatch]:

@@ -129,7 +129,7 @@ FAKER_POSITIONAL = "positional"
 class NativeResult:
     """A kernel call's output and its per-row errors (empty for a kernel with no error channel)."""
 
-    values: pa.Array
+    values: pa.Array | pa.ChunkedArray
     errors: tuple[Any, ...] = ()
     # Per-detector counts a kernel tallies while masking (text_mask sub-floor spans), so the seam
     # can build the handler's aggregate warning without masking the column again.

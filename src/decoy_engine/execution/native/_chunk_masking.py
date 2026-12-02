@@ -153,7 +153,7 @@ def _mask_chunk_native(
     `string`); an all-null non-empty one does run it.
     """
     try:
-        arrays: dict[str, pa.Array] = {}
+        arrays: dict[str, pa.Array | pa.ChunkedArray] = {}
         # Columns with no plan node carry unchanged (unconfigured) or drop (stored_index); neither
         # raises nor warns, so their visit order is immaterial and they stay out of the work loop.
         for name in chunk.schema.names:

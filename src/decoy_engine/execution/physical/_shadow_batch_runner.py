@@ -179,7 +179,7 @@ def run_shadow_batches(
                 # proved the sibling unmasked, so it equals what the oracle reads)
                 # and writes to `column`; every other operator reads `column`.
                 input_column = binding.group_key_sibling or column
-                parts: list[pa.Array] = []
+                parts: list[pa.Array | pa.ChunkedArray] = []
                 # `_batches` slices in order from 0, so the running row count is
                 # each batch's table-global start offset.
                 row_offset = 0

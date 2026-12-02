@@ -23,6 +23,7 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine.execution import PandasExecutionAdapter
+from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._runner import build_work_list, order_work
 from decoy_engine.execution.out_of_core import run_fk_out_of_core
 from decoy_engine.execution.out_of_core._compat import check_out_of_core_compatibility
@@ -666,13 +667,12 @@ class TestOutOfCoreCodeSetCorporaAllNullEvidenceParity:
             assert "codes" not in entry and "rows" not in entry
 
     def test_ooc_withholds_stamp_for_all_nan_float_column_matching_oracle(self) -> None:
-        """A float code_set column of all-NaN masks ZERO values: the OOC mask
-        kernel's `_is_missing` folds NaN to null exactly as the oracle's
-        `pa.array(from_pandas=True)` conversion does, so both routes must
-        withhold the corpus stamp. A plain Arrow `null_count` (which does not
-        count NaN) would read the NaNs as "non-null seen" and stamp evidence the
-        kernel never emits -- the divergence this predicate closes. Run at
-        batch_rows=1 so the fold is exercised per batch."""
+        """A float code_set column of all-NaN masks ZERO values on the oracle: its
+        `pa.array(from_pandas=True)` conversion folds NaN to null, so it withholds the
+        corpus stamp. The out-of-core route no longer takes a float code_set column (S2,
+        CODE-SET-NATIVE 14.8): a forced run is refused with the source code before any
+        output, and an `auto` job is declined at the gate so it runs the oracle route,
+        whose evidence is the assertion kept here (no stamp, all-null output)."""
         key = _seed("hash", namespace="kns")
         code_seed = _seed("code_set", namespace="cs", provider_config=(("code_set", "mcc"),))
         nan = float("nan")
@@ -708,19 +708,20 @@ class TestOutOfCoreCodeSetCorporaAllNullEvidenceParity:
             ordering=(),
         )
         sources = {"parent": parent, "child": child}
-        assert _gate_admits(plan, graph), "expected the gate to admit a float code_set column"
+        assert _gate_admits(plan, graph), "the gate admits on plan shape when no source facts exist"
+        source_types = {(t, f.name): f.type for t, tbl in sources.items() for f in tbl.schema}
+        work = order_work(build_work_list(plan, _REG), graph)
+        declined = check_out_of_core_compatibility(plan, work, graph, source_types=source_types)
+        assert declined.primary_code == "out_of_core_code_set_source_not_text"
+        with pytest.raises(ExecutionError) as refused:
+            run_fk_out_of_core(
+                plan, sources, config={}, registry=_REG, relationship_graph=graph, batch_rows=1
+            )
+        assert refused.value.code == "out_of_core_code_set_source_not_text"
         oracle = PandasExecutionAdapter().run(
             plan, sources, registry=_REG, relationship_graph=graph, namespace_registry=_NS
         )
-        ooc = run_fk_out_of_core(
-            plan, sources, config={}, registry=_REG, relationship_graph=graph, batch_rows=1
-        )
-        # Neither route may claim the corpus is "used" -- the kernel masks nothing.
         assert "code_set_corpora" not in oracle.quality_metrics
-        assert "code_set_corpora" not in ooc.quality_metrics
-        # The masked column comes out entirely null (NaN -> null), confirming zero
-        # values dispatched -- the reason the stamp is withheld, on both routes.
-        assert _comparable(ooc.outputs["parent"])["pay"] == [None, None]
         assert _comparable(oracle.outputs["parent"])["pay"] == [None, None]
 
     def test_ooc_sink_path_also_withholds_stamp_for_all_null_column(self, tmp_path: Any) -> None:

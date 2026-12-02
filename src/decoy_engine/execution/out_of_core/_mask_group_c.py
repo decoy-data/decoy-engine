@@ -99,6 +99,10 @@ from decoy_engine.execution._strategies._ner_config import (
     resolve_ner_config,
 )
 from decoy_engine.execution.out_of_core._bucket_native import native_bucket_perturb_array
+from decoy_engine.execution.out_of_core._null_int_guard import (
+    code_set_source_admitted,
+    code_set_source_error,
+)
 from decoy_engine.execution.out_of_core._text_mask_native import native_text_mask_array
 from decoy_engine.internal.pandas_compat import arrow_to_series
 from decoy_engine.kernel._code_set import code_set_map
@@ -140,7 +144,7 @@ def group_c_array(
     bucket_native: NativeBucket | None = None,
     text_mask_native: NativeTextMask | None = None,
     table: str = "",
-) -> pa.Array:
+) -> pa.Array | pa.ChunkedArray:
     """Dispatch one admitted Group (c) strategy to its per-value kernel.
 
     `corpus_record` (Codex round-6 P2 MASKING/EVIDENCE VERSION DIVERGENCE
@@ -169,6 +173,8 @@ def group_c_array(
                 namespace=seed.namespace,
                 cfg=cfg,
                 corpus_record=corpus_record,
+                table=table,
+                column=column,
             )
         if seed.strategy == "bucket_perturb":
             return _bucket_perturb_array(
@@ -203,7 +209,7 @@ def _text_mask_array(
     column: str | None = None,
     sub_floor_notices: dict[str, int] | None = None,
     text_mask_native: NativeTextMask | None = None,
-) -> pa.Array:
+) -> pa.Array | pa.ChunkedArray:
     """Span-level PII mask each non-null cell, byte-identical to the oracle.
 
     Mirrors `_strategies/_text_mask.TextMaskHandler.run` exactly: same config
@@ -334,8 +340,13 @@ def _code_set_array(
     namespace: str | None,
     cfg: dict[str, Any],
     corpus_record: _CorpusRecord | None = None,
+    table: str = "",
+    column: str | None = None,
 ) -> pa.Array:
     """Corpus-remap each non-null value, byte-identical to the oracle handler.
+
+    Backstop: a batch the source gate would not admit (see `_null_int_guard`) aborts the run
+    with `out_of_core_null_int_guard_not_text`, so a gate gap or a stale footer publishes nothing.
 
     Only mask mode without chapter_preserve is reachable out-of-core (the compat
     gate rejects gen mode and chapter_preserve). Under that shape `apply_code_set`
@@ -367,6 +378,8 @@ def _code_set_array(
                 message="out-of-core code_set requires mask mode without chapter_preserve "
                 "(gate should reject).",
             )
+        if not code_set_source_admitted(values.type, null_free=values.null_count == 0):
+            raise code_set_source_error(table, column, values.type, has_nulls=values.null_count > 0)
         code_cfg = CodeSetConfig.from_dict(cfg)
 
         def _select(code: str) -> str:

@@ -92,8 +92,15 @@ def _preflight(
     batch_rows_of: Callable[[dict[str, Any]], int],
     instance_default_locale: str | None,
     layouts: int = 0,
+    *,
+    scored_cell_bytes: Mapping[tuple[str, str], int] | None = None,
     cells: Mapping[tuple[str, str], tuple[pa.DataType, float]] | None = None,
 ) -> _Plan:
+    """Price a streamed run.
+
+    `scored_cell_bytes`: bytes per retained fidelity-sample cell, by (table, column).
+    `cells`: (Arrow type, payload bound) per admitted column, to price inherit parent indexes.
+    """
     keys = key_column_set(tables)
     referenced = keys.reference_keys
     key_total = accumulators = stage_peak = sink_peak = fidelity = 0
@@ -115,6 +122,6 @@ def _preflight(
         # Lazy: the gate pulls in pandas and the quality package.
         from decoy_engine.generation._fidelity_gate import fidelity_peak_bytes
 
-        fidelity = fidelity_peak_bytes(tables)
+        fidelity = fidelity_peak_bytes(tables, scored_cell_bytes)
     indexes = inherit_index_total(tables, cells or {}) if keys.inherit_values else 0
     return _Plan(key_total, accumulators, stage_peak, sink_peak, layouts, fidelity, indexes)

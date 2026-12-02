@@ -53,8 +53,6 @@
  "decoy_engine.execution.pipeline._route_summary.RouteSummary": {"reason": "via:route_summary route_summary returns RouteSummary or a result containing it.", "category": "route-summary"},
  "decoy_engine.fileaccess._types.DirHandle": {"reason": "via:decoy_engine.fileaccess._types.FileAccess FileAccess.open_dir returns DirHandle or a result containing it.", "category": "access-capability"},
  "decoy_engine.fileaccess._types.EntryView": {"reason": "via:decoy_engine.fileaccess._types.DirHandle DirHandle.entries returns EntryView or a result containing it.", "category": "access-capability"},
- "decoy_engine.fileaccess._types.FileAccessDenied": {"reason": "via:read_fixed_width raised when the file-access policy refuses the path", "category": "access-capability"},
- "decoy_engine.fileaccess._types.FileAccessUnavailable": {"reason": "via:load_vault load_vault raises it when file access is unavailable for the vault path", "category": "access-capability"},
  "decoy_engine.fileaccess._types.FileSeal": {"reason": "via:decoy_engine.fileaccess._types.StageDir StageDir.claim_from returns FileSeal or a result containing it.", "category": "access-capability"},
  "decoy_engine.fileaccess._types.StageDir": {"reason": "via:decoy_engine.fileaccess._types.OutputTxn OutputTxn inherits StageDir.", "category": "access-capability"},
  "decoy_engine.fileaccess._types.StageEntry": {"reason": "via:decoy_engine.fileaccess._types.StageDir StageDir.entries returns StageEntry or a result containing it.", "category": "access-capability"},
