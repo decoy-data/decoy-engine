@@ -303,7 +303,10 @@ def test_o14_hash_evidence_names_the_native_parent_keys_and_the_python_remap_min
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     install_companion(monkeypatch)
-    assert o.hash_evidence(o.run_ooc(s.composite_shape(R))) == _PARENT_NATIVE + _REMAP_PYTHON
+    evidence = o.hash_evidence(o.run_ooc(s.composite_shape(R)))
+    # The join hashed the child keys in Python, so each REMAP entry carries how many rows.
+    assert all(e.pop("python_rows") > 0 for e in evidence if e["path"] == "fk_remap")
+    assert evidence == _PARENT_NATIVE + _REMAP_PYTHON
     assert o.hash_evidence(o.run_ooc(s.composite_shape(P))) == _PARENT_NATIVE
     # The oracle carries no out-of-core disposition: evidence is route evidence, not data.
     assert "out_of_core_hash" not in s.run_full(s.composite_shape(R)).quality_metrics

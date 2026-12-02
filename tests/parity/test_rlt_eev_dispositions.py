@@ -20,6 +20,8 @@ from decoy_engine.execution.native._group_key_ext import load_compiled_raw_hex_k
 from decoy_engine.execution.out_of_core import _hash_run, _text_mask_native, _text_redact_native
 from decoy_engine.execution.pipeline import route_summary
 from decoy_engine.relationships._graph import OrphanPolicy
+from tests.parity import _d2b_shapes as shapes
+from tests.parity import _dcomp_ooc_shapes as ooc_shapes
 from tests.parity import _ooc_text_mask_data as tm
 from tests.parity import _ooc_text_redact_data as tr
 from tests.parity._d1a_hash_data import hash_seeds, run_chain
@@ -178,3 +180,31 @@ def test_an_all_empty_remap_chain_reports_no_python_execution() -> None:
     remap = [e for e in run.result.quality_metrics["out_of_core_hash"] if e["path"] == "fk_remap"]
     assert remap, "the chain no longer writes a REMAP declaration; the test is vacuous"
     assert route_summary(run.result.quality_metrics).backend_mix is None
+
+
+def _crypto_loads() -> bool:
+    from decoy_engine.execution.native._crypto_ext import load_compiled_crypto_kernel
+
+    try:
+        load_compiled_crypto_kernel()
+        return True
+    except CryptoExtensionUnavailableError:
+        return False
+
+
+@pytest.mark.parametrize("mode", ooc_shapes.MODES)
+def test_a_remap_join_that_hashes_child_keys_in_python_is_not_all_compiled(
+    mode: str, tmp_path: Path
+) -> None:
+    # The composite parent keys hash in `mask_batch` (compiled with the companion); the join
+    # then hashes every child key batch through `mint_remap_values` in Python.
+    run = ooc_shapes.run_ooc(shapes.composite_shape(), mode, tmp_path=tmp_path, batch_rows=2)
+    metrics = run.quality_metrics
+    remap = [e for e in metrics["out_of_core_hash"] if e["path"] == "fk_remap"]
+    assert remap
+    assert all(e["python_rows"] > 0 for e in remap)
+    summary = route_summary(metrics)
+    if _crypto_loads():
+        assert (summary.compiled_kernel_ran, summary.backend_mix) == (True, "mixed")
+    else:
+        assert (summary.compiled_kernel_ran, summary.backend_mix) == (False, "python")

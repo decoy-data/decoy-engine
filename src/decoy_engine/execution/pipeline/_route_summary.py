@@ -20,7 +20,7 @@ from typing import Any
 from decoy_engine import reasons
 from decoy_engine.execution._operator_registry import (
     ARROW_PYTHON,
-    OPERATORS,
+    COMPILED_BACKENDS,
     PANDAS_ORACLE,
 )
 
@@ -33,12 +33,6 @@ NATIVE_DECLINED_PREFIX = "declined: "
 # `<kernel>_extension_unavailable` / `<kernel>_ext_unavailable` (route namespace) and the
 # physical companion's own code. One rule, so a new kernel needs no second list.
 _NOT_INSTALLED_SUFFIXES = ("_extension_unavailable", "_ext_unavailable")
-# The backends a compiled kernel runs under, read from the operator registry: an operator that
-# names a required kernel plans one of these. Equality of planned and executed backend proves a
-# kernel ran only for a backend in this set; `arrow_python` equals itself without one.
-_COMPILED_BACKENDS = frozenset(
-    spec.planned_backend for spec in OPERATORS.values() if spec.required_kernel is not None
-)
 # The out-of-core and sequential routes publish one list of per-column disposition entries per
 # strategy, at the top level of `quality_metrics`, under a key each writer registers
 # (`out_of_core_<strategy>`, `sequential_<strategy>`). The prefix is the writers' shared naming
@@ -52,11 +46,12 @@ MIXED_DISPOSITION = "mixed"
 _NO_BACKEND_EVIDENCE = frozenset({"none", "inherited"})
 # Two writers record a `python_scalar` entry at table preparation from the schema alone: the
 # sequential route's declined FK key column and the out-of-core route's deferred REMAP. Neither
-# says a row ran, so neither is execution evidence. A sequential REMAP record (same path word)
-# counts rows and stays evidence.
+# says a row ran, so neither is execution evidence. The out-of-core join adds `python_rows` to
+# its REMAP entries once it hashed child keys, which makes them evidence. A sequential REMAP
+# record (same path word) counts rows and is always evidence.
 DECLARED_KEY_PATH = "fk_key_declined"
 DECLARED_REMAP_PATH = "fk_remap"
-DECLARED_REMAP_REASON = "fk_key_hash_remap_native_deferred"
+_OUT_OF_CORE_PREFIX = "out_of_core_"
 
 
 @dataclass(frozen=True)
@@ -197,7 +192,7 @@ def _native_executed(units: list[_Unit]) -> bool | None:
     return any(
         chunked.get("native_admitted") is True
         and any(
-            _text_or_none(col.get("planned_backend")) in _COMPILED_BACKENDS
+            _text_or_none(col.get("planned_backend")) in COMPILED_BACKENDS
             and col.get("executed_backend") == col.get("planned_backend")
             for col in _mappings(chunked, "columns")
         )
@@ -301,37 +296,33 @@ def _executed_backends(metrics: Mapping[str, Any], units: list[_Unit]) -> tuple[
     return tuple(sorted(found))
 
 
-def _is_declaration(entry: Mapping[str, Any]) -> bool:
+def _is_declaration(key: str, entry: Mapping[str, Any]) -> bool:
     """Whether a disposition entry is a preparation-time declaration, not a record of rows run."""
-    path, reason = entry.get("path"), entry.get("reason")
+    path = entry.get("path")
     if path == DECLARED_KEY_PATH:
         return True
-    return (
-        path == DECLARED_REMAP_PATH
-        and isinstance(reason, str)
-        and reason.startswith(DECLARED_REMAP_REASON)
-    )
+    minted = entry.get("python_rows")
+    ran = isinstance(minted, int) and not isinstance(minted, bool) and minted > 0
+    return path == DECLARED_REMAP_PATH and key.startswith(_OUT_OF_CORE_PREFIX) and not ran
 
 
 def _disposition_backends(metrics: Mapping[str, Any]) -> set[str]:
     """Every `executed_backend` the out-of-core and sequential disposition entries name."""
-    found: set[str] = set()
-    for key in metrics:
-        if isinstance(key, str) and key.startswith(_DISPOSITION_PREFIXES):
-            found.update(
-                b
-                for e in _mappings(metrics, key)
-                if not _is_declaration(e) and isinstance(b := e.get("executed_backend"), str)
-            )
-    return found
+    keys = [k for k in metrics if isinstance(k, str) and k.startswith(_DISPOSITION_PREFIXES)]
+    return {
+        b
+        for key in keys
+        for e in _mappings(metrics, key)
+        if not _is_declaration(key, e) and isinstance(b := e.get("executed_backend"), str)
+    }
 
 
 def _backend_mix(backends: set[str]) -> tuple[bool, str | None]:
     """`(compiled_kernel_ran, backend_mix)` over every executed backend any writer named."""
-    compiled = bool(backends & _COMPILED_BACKENDS) or MIXED_DISPOSITION in backends
+    compiled = bool(backends & COMPILED_BACKENDS) or MIXED_DISPOSITION in backends
     arrow = ARROW_PYTHON in backends
     python = MIXED_DISPOSITION in backends or bool(
-        backends - _COMPILED_BACKENDS - _NO_BACKEND_EVIDENCE - {ARROW_PYTHON, MIXED_DISPOSITION}
+        backends - COMPILED_BACKENDS - _NO_BACKEND_EVIDENCE - {ARROW_PYTHON, MIXED_DISPOSITION}
     )
     if (compiled or arrow) and python:
         return compiled, "mixed"

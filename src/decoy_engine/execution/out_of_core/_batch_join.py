@@ -56,6 +56,8 @@ Known divergences (documented; the first two are pinned in tests):
 
 from __future__ import annotations
 
+from contextvars import ContextVar, Token
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import pyarrow as pa
@@ -421,6 +423,25 @@ def _resolve_output_types(
     return tuple(resolved)
 
 
+@dataclass
+class RemapMintTally:
+    """Rows `mint_remap_values` hashed in Python during one run."""
+
+    rows: int = 0
+
+
+_ACTIVE_MINTS: ContextVar[RemapMintTally | None] = ContextVar("remap_mint_tally", default=None)
+
+
+def bind_remap_mint_tally(tally: RemapMintTally) -> Token[RemapMintTally | None]:
+    """Make `tally` the run's mint counter; hand the token back to `unbind_remap_mint_tally`."""
+    return _ACTIVE_MINTS.set(tally)
+
+
+def unbind_remap_mint_tally(token: Token[RemapMintTally | None]) -> None:
+    _ACTIVE_MINTS.reset(token)
+
+
 def mint_remap_values(
     keys: Sequence[pa.Array], seeds: Sequence[ColumnSeed], job_seed: bytes
 ) -> tuple[pa.Array, ...]:
@@ -442,6 +463,10 @@ def mint_remap_values(
             temporal = pa.types.is_timestamp(dtype) and dtype.tz is None
             strategy_input = fk_output_array(normalized, dtype if temporal else None)
             remapped.append(mask_column(strategy_input, seed, job_seed))
+        # The one place every joiner hashes child keys in Python; the run's disposition reads it.
+        tally = _ACTIVE_MINTS.get()
+        if tally is not None and keys:
+            tally.rows += len(keys[0])
         return tuple(remapped)
     except BaseException:
         del job_seed

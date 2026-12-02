@@ -259,6 +259,7 @@ class OocHashRun:
         # again with a different schema or skip set is decided afresh, never served a stale plan.
         self._faker_plans: dict[str, tuple[pa.Schema, frozenset[str], TableFakerPlan | None]] = {}
         self._remap: list[dict[str, Any]] = []
+        self._remap_python_rows = 0
 
     def _kernel(self) -> BoundHashKernel | None:
         if not self._loaded:
@@ -498,10 +499,17 @@ class OocHashRun:
         self._remap.extend(_remap_entries(plan, table_name, incoming_edges, site))
         return table_plan
 
+    def note_remap_python_rows(self, rows: int) -> None:
+        """Rows the join hashed in Python to mint REMAP keys (`mint_remap_values`), whole run."""
+        self._remap_python_rows = rows
+
     def metrics(self) -> dict[str, Any]:
         """The `quality_metrics` fragment: empty when the run hashed and categorized nothing."""
         entries = [d.entry() for p in self._plans for d in p.decisions.values()]
-        entries.extend(self._remap)
+        # A REMAP entry is written at table preparation. Once the join minted keys, it also says
+        # how many rows ran in Python, so the declaration reads as execution evidence.
+        minted = {"python_rows": self._remap_python_rows} if self._remap_python_rows else {}
+        entries.extend({**remap, **minted} for remap in self._remap)
         categorical = [
             d.entry()
             for p in self._plans

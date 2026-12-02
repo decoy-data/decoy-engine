@@ -24,6 +24,7 @@ from decoy_engine.contracts.column_shape import SourceFacts, table_source_facts
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._operator_registry import (
     ARROW_PYTHON,
+    COMPILED_BACKENDS,
     OPERATORS,
     PANDAS_ORACLE,
     RUST_COMPANION,
@@ -61,12 +62,6 @@ _COMPANION_STRATEGIES = frozenset(
     s.strategy for s in OPERATORS.values() if s.planned_backend == RUST_COMPANION
 )
 
-
-# The backends a compiled kernel runs under. `_route_summary` derives the same set; a guard test
-# keeps the two equal.
-COMPILED_BACKENDS = frozenset(
-    spec.planned_backend for spec in OPERATORS.values() if spec.required_kernel is not None
-)
 
 # text_redact and text_mask plan `arrow_python` (the registry names no required kernel: they run
 # without the companion) yet call the compiled span kernel when it loads. Their executed backend

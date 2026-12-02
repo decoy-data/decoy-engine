@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from decoy_engine.execution import _operator_registry as registry
 from decoy_engine.execution._operator_registry import OPERATORS
 from decoy_engine.execution._sequential_native import _OPS
 from decoy_engine.execution.native import _chunked_evidence
@@ -127,6 +128,10 @@ def test_a_preparation_declaration_is_not_execution_evidence() -> None:
     ):
         summary = route_summary(metrics)
         assert (summary.backend_mix, summary.compiled_kernel_ran) == (None, False)
+    # A deferred out-of-core entry that the join later minted rows for is evidence.
+    minted = _declared("fk_remap", f"{REMAP_DEFERRED}:site")["sequential_text_mask"]
+    summary = route_summary({"out_of_core_hash": [{**minted[0], "python_rows": 4}]})
+    assert (summary.backend_mix, summary.compiled_kernel_ran) == ("python", False)
     # A sequential REMAP record that ran Python rows is evidence.
     ran = route_summary(_declared("fk_remap", "remap_input_not_arrow"))
     assert ran.backend_mix == "python"
@@ -135,11 +140,9 @@ def test_a_preparation_declaration_is_not_execution_evidence() -> None:
 def test_the_declaration_words_are_the_writers_words() -> None:
     from decoy_engine.execution._sequential_native_decisions import PATH_REMAP
     from decoy_engine.execution._sequential_native_ops import PATH_KEY_DECLINED
-    from decoy_engine.execution.out_of_core._hash_run import REMAP_DEFERRED
 
     assert _route_summary.DECLARED_KEY_PATH == PATH_KEY_DECLINED
     assert _route_summary.DECLARED_REMAP_PATH == PATH_REMAP
-    assert _route_summary.DECLARED_REMAP_REASON == REMAP_DEFERRED
 
 
 def _registered_disposition_keys() -> list[str]:
@@ -194,7 +197,9 @@ def test_the_compiled_set_is_one_set() -> None:
     derived = frozenset(
         spec.planned_backend for spec in OPERATORS.values() if spec.required_kernel is not None
     )
-    assert derived == _route_summary._COMPILED_BACKENDS == _chunked_evidence.COMPILED_BACKENDS
+    assert derived == registry.COMPILED_BACKENDS
+    assert _route_summary.COMPILED_BACKENDS is registry.COMPILED_BACKENDS
+    assert _chunked_evidence.COMPILED_BACKENDS is registry.COMPILED_BACKENDS
     assert {"rust_companion", "rust_pool_select"} <= derived
     assert "arrow_python" not in derived
 
