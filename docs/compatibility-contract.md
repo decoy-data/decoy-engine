@@ -106,6 +106,21 @@ root. `RouteSummary` gains `native_executed: bool | None`, true only when an exe
 backend from the operator registry. The no-sink lazy auto-chunk lane returns one resident output with either
 keyword value.
 
+**Pre-GA removals with PROP-SURFACE E-S1b (2026-11-30).** Breaking, no shim (section 1, pre-GA hard delete; no caller of any of these exists):
+`run_pipeline` loses the keywords `progress_interval_s`, `secret_registry` and `secret_cache_policy`, so it has 44 frozen
+parameters. The progress interval is the module default of 1.0 second; the keyed-mask secret is admitted through the
+process registry with the cache disabled, and `SecretCachePolicy` has no per-run setter (`admit_mask_key` still takes both).
+`ExecutionContext` loses `resolve_connector`, `captured_outputs`, `pool_resolver`, `column_relationships` and `export()`; it keeps
+`logger`, `derive_key`, `pipeline_derive_key` and `instance_default_locale`. `emit_fidelity`, `emit_quarantine`, the
+`StructuredEvents.fidelity` and `quarantine` methods and the `node_id` keyword of `emit_step` and `StructuredEvents.step` are removed.
+The earlier additive paragraphs above (F13, the 42, 46 and 47 counts) record their own dates and are not rewritten.
+
+**Pre-GA removal with PROP-SURFACE E-S1c (2026-11-30).** Breaking, no shim (section 1, pre-GA hard delete; only tests passed it):
+`run_pipeline` loses the keyword `stream_chunked_output`, so it has 43 frozen parameters. This replaces the 2026-10-02 paragraph
+on that keyword. A caller with a sink that needs resident outputs passes no sink and writes `result.outputs`; the streamed file is
+still byte-identical to `pq.write_table` of the resident table. The reason `route.streaming_disabled` is retired as a tombstone
+with no successor, because no run takes that decision any more. Its code stays resolvable.
+
 **Pre-GA additive type with ROUTE-LABEL-TRUTH 1b-ii-b (2026-12-01).** `decoy_engine.execution.pipeline.RouteDecline`
 is a new frozen dataclass: `table`, `column`, `strategy`, `code` and `summary`, with `column` and `strategy` `None` for a
 table-wide cause. `RouteSummary` gains `declines: tuple[RouteDecline, ...]` and `executed_backends: tuple[str, ...]`,
@@ -507,6 +522,8 @@ that looks like data, the core writes positional names (`c0..cn`) instead. A mis
 the guard cannot recognise (a person name, an address) is the stated limit. The core holds no
 cell value. The optional per-table `detail` member of `scan_set_to_dict(detail=True)` is
 the nested `ColumnProfile` dict; it is additive-only within `/v1` and is not part of the core.
+
+The root exports `RunResult`, `RunResultRead`, `RUN_RESULT_SCHEMA` and `ScanSetCore` as part of this artifact contract, so they stay at `decoy_engine` while the formats are frozen; `ScanSetCoreRead` stays at `decoy_engine.profiling`.
 
 Each table also holds `basis` (`whole` or `sample`) and `scanned_rows`, the rows the field counts were taken over
 (PROFILE-SAMPLE-LABELS). `whole` is written only when the read reached the end of the source, with an exact
@@ -948,6 +965,13 @@ only this site moves.
   -> tuple[Relationship, ...]` (CLI-QA1 E-b): the config's `relationships:` block as one
   `Relationship` per child, skipping malformed entries; an unequal composite column count, or an
   empty column list, raises `ValueError`. It replaces the private `_build_relationships`.
+  It also includes 28 names the root now exports (24zj W0a, 2026-11-30; additive, §4.1): `PipelineConfigError`,
+  `FixedWidthLayout`, `GenerateColumnConfig`, `CustomDetectorSpec`, `FixedWidthWriteError`, `TokenVaultWriter`,
+  `FileAccess`, `FileHandle`, `FileRequest`, `FileRole`, `OutputDir`, `OutputTxn`, `PlanCompileError`, `ColumnSeed`,
+  `Plan`, `PlanCompileResult`, `SeedEnvelope`, `DpVerification`, `GenerationPlan`, `PinnedSnapshot`,
+  `PinnedStatisticalSpec`, `LazySource`, `Profile`, `PublicationState`, `ConfigRef`, `Links`, `NativeRoute` and
+  `TableDelivery`. Each is the object its owning package already exports, so `isinstance` and `except` give the same
+  answer on either path.
   It also includes `decoy_engine.plan.NO_SOURCES` (SIGNATURE-SENTRY, 2026-11): the value a caller passes
   as the required `sources` argument of `compile_plan` when it holds no tables. `decoy_engine.plan.SourceFacts`,
   the type of that argument, is experimental (3.6) while COLUMN-SHAPE still moves its fields.

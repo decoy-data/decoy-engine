@@ -183,7 +183,6 @@ def run_generate_and_mask_steps(
         out_mode, out_reason = ("resident", "")
         if split is not None or route_chunked:
             out_mode, out_reason = _output_sink.decide_output_mode(
-                stream_chunked_output=publish.stream,
                 sink=publish.sink,
                 dispatcher_enabled=chunked_dispatcher_enabled,
                 config=config,
@@ -400,7 +399,6 @@ def _reason_with_sink(
     from decoy_engine.execution._transactional_sink import _CallableSinkAdapter
 
     _mode, reason = _output_sink.decide_output_mode(
-        stream_chunked_output=True,
         sink=_CallableSinkAdapter(_never_written),
         dispatcher_enabled=True,
         config=config,

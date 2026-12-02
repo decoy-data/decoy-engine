@@ -21,7 +21,7 @@ import pyarrow as pa
 
 from decoy_engine.config import post_scan_sink_kind
 from decoy_engine.contracts.column_shape import build_source_facts
-from decoy_engine.execution import _pipeline_finalize
+from decoy_engine.execution import _pipeline_finalize, _pipeline_routing
 from decoy_engine.execution._planner import (
     AUTO_CHUNK_THRESHOLD_ROWS_DEFAULT,
     FULL_FRAME_REJECT_ROWS_DEFAULT,
@@ -131,6 +131,11 @@ def capture_physical_plan_inputs(
         require_positive_int("out_of_core_budget_bytes", out_of_core_budget_bytes)
     require_bool("use_byte_estimate_routing", use_byte_estimate_routing)
     require_bool("use_probe_routing", use_probe_routing)
+    # The same two constants `build_run_context` reads, so both sides see one value.
+    use_byte_estimate_routing = (
+        use_byte_estimate_routing and _pipeline_routing.USE_BYTE_ESTIMATE_ROUTING
+    )
+    use_probe_routing = use_probe_routing and _pipeline_routing.USE_PROBE_ROUTING
     resolved_reorder_threshold = resolve_reorder_threshold_rows(out_of_core_reorder_threshold_rows)
     if execution_mode == "out_of_core":
         # The same config-only refusal `run_pipeline` makes, before anything is profiled.

@@ -68,6 +68,7 @@ from decoy_engine.execution._adapter import (
     ExecutionResult,
     StrategyContext,
     StrategyHandler,
+    TokenVaultWriter,
 )
 from decoy_engine.execution._chunked import (
     CHUNK_CONDITIONAL_STRATEGIES,
@@ -155,6 +156,7 @@ __all__ = [
     "StrategyHandler",
     "StrategyInfo",
     "StrategyOption",
+    "TokenVaultWriter",
     "TransactionalSink",
     "WorkNode",
     "build_work_list",

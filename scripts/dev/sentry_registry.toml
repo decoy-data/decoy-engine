@@ -355,10 +355,19 @@ approved_growth = [
 id = "date-arithmetic-exempt"
 baseline = "tests/sentry/baselines/date-arithmetic-exempt.json"
 
+[[sentry]]
+id = "root-surface"
+baseline = "tests/sentry/baselines/root-surface.json"
+
+[[sentry]]
+id = "root-closure-exclusions"
+baseline = "tests/sentry/baselines/root-closure-exclusions.json"
+
 # Owner decisions, each `"<id or path>" = "owner YYYY-MM-DD <reason of 15+ chars>"`. Printed by
 # `ratchet_check.py` as `decision` lines. A name already on the merge base does not count again.
 [retired]
 
 [retired_files]
+"tests/sentry/dependencies/test_faker_output_lock_providers.py" = "owner 2026-12-01 per-provider digest tables replaced by the route cells in test_faker_output_lock_route.py (FAKER-MIGRATE S1b plan)"
 
 [checker_change]

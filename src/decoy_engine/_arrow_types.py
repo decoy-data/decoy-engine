@@ -346,3 +346,16 @@ def arrow_column_bytes(arrow_type: pa.DataType, rows: int, width: float) -> int:
     except ValueError:  # variable-width types have no bit width
         return int(rows * (_OFFSET_BYTES + width))
     return (rows * bit_width + 7) // 8
+
+
+def pyarrow_error_classes() -> frozenset[type[BaseException]]:
+    """The exception classes ``pyarrow.lib`` defines: fixed library names, never user data."""
+    import pyarrow.lib as arrow_lib
+
+    return frozenset(
+        v
+        for v in vars(arrow_lib).values()
+        if isinstance(v, type)
+        and issubclass(v, BaseException)
+        and v.__module__ == arrow_lib.__name__
+    )

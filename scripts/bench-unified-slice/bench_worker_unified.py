@@ -70,10 +70,12 @@ import tempfile
 import time
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from decoy_engine.execution import _pipeline_routing
 from decoy_engine.execution._pipeline import run_pipeline
 from decoy_engine.keyprovider import SecretKeyProvider
 
@@ -84,6 +86,14 @@ from decoy_engine.keyprovider import SecretKeyProvider
 # block above.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "native-baseline"))
 from bench_worker import FIXED_MASK_KEY, build_config, build_sources
+
+
+def _routing_off() -> Any:
+    """Turn both routing signals off for one `run_pipeline` call in this worker process."""
+    return mock.patch.multiple(
+        _pipeline_routing, USE_BYTE_ESTIMATE_ROUTING=False, USE_PROBE_ROUTING=False
+    )
+
 
 # Strategy -> its column subset in the frozen W2 schema (`bench_worker.
 # build_config`); restated here (not derived from the config) so a schema
@@ -147,17 +157,16 @@ def _time_strategy(
         ]
         sub_source = src.select(list(columns))
         t0 = time.perf_counter()
-        result = run_pipeline(
-            cfg,
-            {"w2": sub_source},
-            engine_version="unified-slice-4.5-bench",
-            execution_mode="full_frame",
-            auto_chunk=False,
-            key_provider=key_provider,
-            use_byte_estimate_routing=False,
-            use_probe_routing=False,
-            unified_slice_enabled=flag_on,
-        )
+        with _routing_off():
+            result = run_pipeline(
+                cfg,
+                {"w2": sub_source},
+                engine_version="unified-slice-4.5-bench",
+                execution_mode="full_frame",
+                auto_chunk=False,
+                key_provider=key_provider,
+                unified_slice_enabled=flag_on,
+            )
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
     finally:
         try:
@@ -192,17 +201,16 @@ def main() -> None:
     ]
 
     t0 = time.perf_counter()
-    result = run_pipeline(
-        cfg,
-        sources,
-        engine_version="unified-slice-4.5-bench",
-        execution_mode="full_frame",
-        auto_chunk=False,
-        key_provider=key_provider,
-        use_byte_estimate_routing=False,
-        use_probe_routing=False,
-        unified_slice_enabled=_FLAG_ON,
-    )
+    with _routing_off():
+        result = run_pipeline(
+            cfg,
+            sources,
+            engine_version="unified-slice-4.5-bench",
+            execution_mode="full_frame",
+            auto_chunk=False,
+            key_provider=key_provider,
+            unified_slice_enabled=_FLAG_ON,
+        )
     t1 = time.perf_counter()
 
     activation = result.quality_metrics.get("unified_slice_activation")
