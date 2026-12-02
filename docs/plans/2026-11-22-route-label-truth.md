@@ -1,6 +1,6 @@
 Rules consulted: dev-rules `README.md`, `00-universal.md`, `development-loop.md` (PLAN, Proportion), `risk-and-exceptions.md`, `feature-dev.md`, `refactoring.md`, `api-and-compatibility.md`, `reuse-first.md`, `scope-discipline.md`, `proportionality.md`, `testing.md` (Test depth), `catalogs/recurring-defects.md`, `architecture.md`, `cross-cutting-concerns.md`, `profiles/local-operations.md` (extract refresh, 2026-11-25), `security.md` (value-free evidence), `observability-and-resilience.md`, `documentation.md`, `workspace-and-vcs.md`; round 2 reread `cross-cutting-concerns.md` (choke point, ratchet allowlist, seeded-bypass proof) and `catalogs/recurring-defects.md` (section 8 mapping); engine `CLAUDE.md` and `CODEMAP.md` ("Where Things Go"); CLI `CODEMAP.md`.
 
-Status: plan (revision 5, 2026-12-02: Dennis round 1 fixes on revision 4, see "Revision 5" at the end, which wins over revision 4 and earlier text; revision 4, 2026-12-02: slice 2 (CLI) refreshed and split into 2-cli-a and 2-cli-b, see "Revision 4" at the end; revision 3.4, 2026-11-25: Senior round 2 repairs; revision 3.3, 2026-11-25: senior review round 1 fixes, see "Changes in round 2"; revision 3.2, 2026-11-23: amendment A1 closes compiler route and mixed-driver coverage; revision 3.1, 2026-11-23: compiler route inputs; revision 3, 2026-11-22: Codex R1 items closed)
+Status: plan (revision 6, 2026-12-02: Fable redesign after Codex NO-GO on revision 5, see "Revision 6" at the end, which wins over all earlier text; revision 5, 2026-12-02: Dennis round 1 fixes on revision 4, see "Revision 5" at the end, which wins over revision 4 and earlier text; revision 4, 2026-12-02: slice 2 (CLI) refreshed and split into 2-cli-a and 2-cli-b, see "Revision 4" at the end; revision 3.4, 2026-11-25: Senior round 2 repairs; revision 3.3, 2026-11-25: senior review round 1 fixes, see "Changes in round 2"; revision 3.2, 2026-11-23: amendment A1 closes compiler route and mixed-driver coverage; revision 3.1, 2026-11-23: compiler route inputs; revision 3, 2026-11-22: Codex R1 items closed)
 
 # ROUTE-LABEL-TRUTH: the run card names the route that ran and the first column that declined (with a slim SEAM-REASONS)
 
@@ -739,3 +739,80 @@ The CLI must not copy `_COMPILED_BACKENDS` (`execution/pipeline/_route_summary.p
 | 2-cli-b (J3 removal) | CLI | owner call, recommended 1.x | 1b-ii-c release, CLI PR 412 |
 
 Row closes after 1a, 1c and 2-cli-a are merged and released, if the owner moves 1b-ii-c and 2-cli-b to 1.x.
+
+## Revision 6 (2026-12-02): redesign after Codex NO-GO on revision 5
+
+Codex reviewed revision 5 (`f7b874cbb`) and gave NO-GO. The 2-round cap was reached, so a Fable advisor gave this redesign. **This section wins over all earlier text, including Revisions 4 and 5.** Anchors: engine `origin/main` `8db3ab01e`, CLI `origin/main` `7b56e5f7`.
+
+### R6.1 Design
+
+1. **One truth: the per-column `executed_backend`.** `route_summary` reads all four writers: unified-slice nodes, chunked columns, and the out-of-core and sequential disposition entries (`execution/out_of_core/_hash_run.py:93-99`, `:501-540`; `execution/_sequential_native_ops.py:116-123`). Today it reads only the first two (`execution/pipeline/_route_summary.py:262-272`).
+2. **Fix the false writer.** On the slice and the chunked lane, `text_redact` and `text_mask` report `arrow_python` after they call the Rust detector. Use the out-of-core `text_redact` rule (`execution/out_of_core/_text_redact_native.py:112-120`): an admitted column that made a compiled call reports `rust_companion`.
+3. **The engine classifies; the CLI prints.** `RouteSummary` gains two defaulted primitive fields:
+   - `compiled_kernel_ran: bool`
+   - `backend_mix: "compiled" | "arrow" | "mixed" | "python" | None`
+
+   The CLI maps `backend_mix` to the R4.4 label words. `state` is `native` only when `compiled_kernel_ran` is true. `post_run_verify` reads `compiled_kernel_ran`, not the label. The CLI holds no backend names.
+4. **Delete the CLI eligibility copy, with no replacement.** Delete:
+   - `static_native_eligibility`, `_NATIVE_STRATEGIES`, `_COMPANION_DEPENDENT_STRATEGIES`, `_NATIVE_SOURCE_FORMATS` and `_has_when_gate`
+   - the default-intent pre-run refusal (`src/decoy/_native_gate.py:356-374`)
+   - the preflight `native.eligibility` line (`src/decoy/cli/preflight.py:561-581`)
+
+   The `--native` pre-gate keeps only the companion probe. There is no `_native_outlook.py`.
+
+### R6.2 Slices in build order
+
+| Slice | Repo | Files | Size | Gate or proof |
+|---|---|---|---|---|
+| E-EV | engine | `execution/native/_kernels_scalar.py`; `execution/native/_operator_step.py:343-372`; `execution/native/_chunked_evidence.py:120-138` (a compiled call wins in the merge); `execution/native/_chunk_masking.py:268-273`; `execution/_unified_slice_evidence.py:138-155`; `execution/pipeline/_route_summary.py`; `docs/compatibility-contract.md`; changelog fragment | about 90 source, 220 test | Tests below |
+| N-ver | engine | `decoy-engine-native/pyproject.toml:7` and `Cargo.toml:3` to 0.2.0, plus `Cargo.lock` | tiny | `bash scripts/release/native_release_checks.sh check-version --expected 0.2.0 --native-dir decoy-engine-native` exits 0 |
+| R-rel + R-abi | engine, owner | Engine tag, and the owner's `native-v0.2.0`, on the same commit | release only | After E-EV and N-ver; wait for the signed wheels |
+| R-pin | CLI | As R5.3 | as R5.3 | T3 at its merge head; bundle `smoke_native_route` run recorded in the PR body |
+| 2-cli | CLI | See below. One PR, net negative | net negative | R4.7 tests listed below |
+
+**E-EV tests.**
+- A `text_redact`-only job, once with the kernel active and once with it bypassed.
+- A mask-only FK `fpe` job on the out-of-core route.
+- One case per `backend_mix` value. This replaces CLI C9.
+
+**E-EV builder checks before coding.** Record the results in the PR body:
+- the `quality_metrics` key path of the out-of-core and sequential disposition entries;
+- whether `native_text_mask` makes a compiled call on main;
+- which existing tests or signed-evidence baselines pin `arrow_python` for `text_redact` (list each rewrite).
+
+**2-cli files.**
+- `src/decoy/_native_gate.py`: R6.1 points 3 and 4. In `_chunked_route_label`, an admitted table with no compiled call is not labeled "pandas".
+- `src/decoy/cli/run/_render.py`: the `Declined` fact and `native_route.declines`.
+- `src/decoy/cli/run/_execute.py:507-515` and `src/decoy/api.py:655-663`: verify on `compiled_kernel_ran`.
+- `src/decoy/cli/explain.py`.
+- `src/decoy/cli/preflight.py`: rebase against open CLI PR 412.
+- Tests: `tests/unit/test_native_gate.py:78-261`, `tests/e2e/test_source_format_dispatch.py:423-438`, `tests/e2e/test_preflight_native.py`, `tests/unit/test_chunked_route_labels.py:58-62`.
+
+**2-cli tests.** R4.7 C1 to C3, C5 to C8, C10 and C11 stay. C9 moves to the engine (E-EV). R5 items 6 and 7 stay: the `explain.py` cap of 800, and the local companion-present run recorded in the PR body.
+
+### R6.3 Dropped and moved
+
+- **Dropped:** E-CB (no root export), 1b-ii-c, 2-cli-b. The R6.1 deletion replaces them.
+- **Moved to 1.x, pending the owner:**
+  - 1b-ii-d and 1c. The catch-all already records `slice_runtime_reroute`, so the card stays true.
+  - 1a. The only production caller of `compile_physical_plan` runs after the route is chosen, and the card reads `execution_mode`.
+  - Codex findings 5 and 6 move with 1a and 1c.
+
+### R6.4 Codex findings on revision 5
+
+| Finding | Disposition |
+|---|---|
+| 1 | Closed by E-EV |
+| 2 | Closed by N-ver |
+| 3 | Closed by the R6.1 deletion |
+| 4 | Closed by `compiled_kernel_ran` plus the 2-cli label fix |
+| 5, 6 | Move to 1.x with 1a and 1c |
+| 7 | Gone with E-CB |
+| 8 | V2-LOG |
+
+### R6.5 Open owner calls (the builder follows the recommendation until answered)
+
+- **A. A present but broken companion on a default run.**
+  - Recommended: run on Python with the fallback warning and the `Declined` fact. `--native` still refuses.
+  - Alternative: one engine field (the first decline is a not-installed code), and refuse after the run, before the write. About 20 lines.
+- **B. Move 1a to 1.x.** The owner put A1 in this row on 2026-11-23 (amendment A1). Recommended: 1.x, for the reason in R6.3.
