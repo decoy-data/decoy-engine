@@ -22,6 +22,7 @@ from decoy_engine.generation._streamed import run_generation
 from decoy_engine.generation.pinned import PinnedModeError, compile_pinned_plan, execute_pinned
 from decoy_engine.generation.synthesize import _generate_tables_from_config
 from decoy_engine.generation.window import classify_window, generate_rows
+from tests.unit.generation._cf_routes_support import fitted, stat
 from tests.unit.generation.relational._support import REF, SEED, plan_of
 from tests.unit.generation.unique._gu_e2_support import cfg, ref, table
 
@@ -38,6 +39,18 @@ class Fixture:
     before: tuple[dict[str, Any], ...] = ()
     parent: bool = False
     pinned_refused: bool = False
+
+    @property
+    def name(self) -> str:
+        return str(self.column.get("name", "x"))
+
+
+# Cells where the column declines, so the plan runs whole and the oracle is the answer.
+DECLINES = {
+    ("lookup", "zero_rows"): "lookup_empty_table",
+    ("lookup", "all_null"): "lookup_all_null_output",
+    ("statistical", "all_null"): "statistical_null_mask",
+}
 
 
 def fixtures(tmp_path: Path) -> dict[str, Fixture]:
@@ -60,6 +73,7 @@ def fixtures(tmp_path: Path) -> dict[str, Fixture]:
             {"type": "distribution", "family": "uniform", "low": 0, "high": 1}, pa.float64()
         ),
         "lookup": Fixture({"type": "lookup", "file": str(csv)}, pa.string(), pinned_refused=True),
+        "statistical": Fixture(stat(fitted(tmp_path), "price"), pa.float64()),
         "windowed_date": Fixture(
             {"type": "windowed_date", "anchor": "a", "min_days": 1, "max_days": 30},
             pa.string(),
@@ -71,7 +85,7 @@ def fixtures(tmp_path: Path) -> dict[str, Fixture]:
 def build(
     fx: Fixture, rows: int, null_p: float | None, parent_rows: int | None = None
 ) -> dict[str, Any]:
-    col = {"name": "x", **fx.column}
+    col = {"name": fx.name, **fx.column}
     if null_p is not None:
         col["null_probability"] = null_p
     tables = [table("t", rows, [*fx.before, col])]
@@ -136,17 +150,20 @@ def test_t1_one_type_on_every_route(tmp_path: Path, kind: str, cell: str) -> Non
     fx = fixtures(tmp_path)[kind]
     rows, null_p = CELLS[cell]
     config = build(fx, rows, null_p)
-    if kind == "lookup" and cell != "plain":
-        # The column declines these two cells, so the plan runs whole and the oracle is the answer.
-        reason = "lookup_empty_table" if cell == "zero_rows" else "lookup_all_null_output"
+    if (kind, cell) in DECLINES:
         prepared, kwargs = parts(config)
-        assert [d.reason for d in classify_plan(prepared).declines] == [reason]
+        admission = classify_plan(
+            prepared,
+            lookup_lists=kwargs.get("lookup_lists"),
+            statistical_specs=kwargs.get("statistical_specs"),
+        )
+        assert [d.reason for d in admission.declines] == [DECLINES[kind, cell]]
         result = run_generation(prepared, batch_rows=7, legacy_kwargs=kwargs)
         assert result.mode != "streamed" and result.tables is not None
         oracle = _generate_tables_from_config(prepared, **kwargs)["t"]
         assert result.tables["t"].to_pylist() == oracle.to_pylist()
         return
-    assert_agree(routes(config, tmp_path, pinned_refused=fx.pinned_refused), "x", fx.literal)
+    assert_agree(routes(config, tmp_path, pinned_refused=fx.pinned_refused), fx.name, fx.literal)
 
 
 def test_t1_windowed_date_with_an_anchor_masked_at_one(tmp_path: Path) -> None:
