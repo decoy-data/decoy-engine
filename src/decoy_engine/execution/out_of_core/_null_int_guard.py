@@ -44,7 +44,7 @@ if TYPE_CHECKING:
 
 # Matches the runner's pinned streaming batch size; only bounds the scan's peak memory.
 _SCAN_BATCH_ROWS = 65_536
-_CODE_SET = frozenset({"code_set"})
+_KEYED_ON_SOURCE = frozenset({"code_set"})
 
 
 def _lazy_has_null(source: LazySource, column: str, footer: dict[str, int | None]) -> bool:
@@ -113,7 +113,7 @@ def null_free_int_columns(
     footers: dict[str, dict[str, int | None]] = {}
     proven: set[tuple[str, str]] = set()
     # FK children are exempt: resolved by the join, never read by the code_set kernel
-    for node in null_bearing_int_candidates(work, relationship_graph, _CODE_SET):
+    for node in null_bearing_int_candidates(work, relationship_graph, _KEYED_ON_SOURCE):
         source = sources.get(node.table)
         if source is None:
             continue
@@ -196,7 +196,7 @@ def _unadmitted_kind(
 
     if node.strategy != "code_set" or source_types is None:
         return None  # not code_set, or a report that carries no source facts (plan 14.5)
-    if next(null_bearing_int_candidates([node], relationship_graph, _CODE_SET), None) is None:
+    if next(null_bearing_int_candidates([node], relationship_graph, _KEYED_ON_SOURCE), None) is None:
         return None  # an FK child is resolved by the join; the code_set kernel never reads it
     if _group_c_conditional_rejection(node) is not None:
         return None  # a shape decline names the cause first (plan 14.6)
