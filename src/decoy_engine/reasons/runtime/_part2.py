@@ -19,6 +19,7 @@ __all__ = [
     "CATEGORICAL_CATEGORIES_NOT_LIST",
     "CATEGORICAL_CONDITION_COLUMN_UNAVAILABLE",
     "CPU_DETECTION_FAILED",
+    "DATE_PRESERVE_VALUES_WITH_GROUP_BY_UNSUPPORTED",
     "DETERMINISTIC_MODE_UNSUPPORTED_CARDINALITY",
     "DETERMINISTIC_REQUIRES_SOURCE_AND_NAMESPACE",
     "EXACT_INT_NULL_MASK_MISMATCH",
@@ -575,4 +576,9 @@ BUCKET_PERTURB_REQUIRES_NAMESPACE = _d(
 BUCKETIZE_WIDTH_UNRESOLVABLE = _d("bucketize_width_unresolvable", "Bucketize width unresolvable.")
 CATEGORICAL_CATEGORIES_NOT_LIST = _d(
     "categorical_categories_not_list", "Categorical categories not list."
+)
+DATE_PRESERVE_VALUES_WITH_GROUP_BY_UNSUPPORTED = _d(
+    "date_preserve_values_with_group_by_unsupported",
+    "Date preserve values with group by unsupported.",
+    deprecated_in=UNRELEASED,
 )

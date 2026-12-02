@@ -207,11 +207,9 @@ def test_bucket_bad_config_is_a_compile_error_including_nested_children() -> Non
         check_bucket_perturb_config(nested)
 
 
-def test_group_by_with_preserve_values_is_rejected() -> None:
+def test_group_by_with_preserve_values_is_accepted() -> None:
     config = _cfg([_col(group_by="g"), {"name": "g", "strategy": "hash"}])
-    with pytest.raises(PlanCompileError) as caught:
-        check_date_preserve_values(config)
-    assert caught.value.code == "date_preserve_values_with_group_by_unsupported"
+    check_date_preserve_values(config)
 
 
 def test_group_by_without_preserve_values_is_untouched() -> None:
