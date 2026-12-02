@@ -85,7 +85,7 @@ def _preflight(
     batch_rows_of: Callable[[dict[str, Any]], int],
     instance_default_locale: str | None,
     layouts: int = 0,
-    statistical_specs: Mapping[tuple[str, str], Any] | None = None,
+    scored_cell_bytes: Mapping[tuple[str, str], int] | None = None,
 ) -> _Plan:
     keys = key_column_set(tables)
     referenced = keys.reference_keys
@@ -106,7 +106,7 @@ def _preflight(
         sink_peak = max(sink_peak, sink_buffer_bytes(payloads, batch))
     if any(c.get("type") == "statistical" for t in tables for c in t["generate_columns"]):
         # Lazy: the gate pulls in pandas and the quality package.
-        from decoy_engine.generation._fidelity_gate import fidelity_peak_bytes, spec_cell_bytes
+        from decoy_engine.generation._fidelity_gate import fidelity_peak_bytes
 
-        fidelity = fidelity_peak_bytes(tables, spec_cell_bytes(statistical_specs or {}))
+        fidelity = fidelity_peak_bytes(tables, scored_cell_bytes)
     return _Plan(key_total, accumulators, stage_peak, sink_peak, layouts, fidelity)

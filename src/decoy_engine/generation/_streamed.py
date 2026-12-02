@@ -320,13 +320,14 @@ def _run_admitted(
     }
     batch_of = {name: lay.max_batch for name, lay in layout.items()}
     layout_bytes = sum(lay.bookkeeping_bytes for lay in layout.values())
+    scored_bytes = admission.scored_cell_bytes()
     plan = _preflight(
         tables,
         bounds,
         lambda t: batch_of[t["name"]],
         instance_default_locale,
         layout_bytes,
-        inputs.statistical_specs,
+        scored_bytes,
     )
     stream_it = is_bounded_sink(sink) and _fits(ledger, plan.streaming_peak())
     if not stream_it and not _fits(ledger, plan.resident_peak()):
@@ -381,9 +382,7 @@ def _run_admitted(
             stage.callback(
                 ledger.reserve(
                     f"fidelity_sample:{name}",
-                    _fidelity_gate.fidelity_peak_bytes(
-                        [t], _fidelity_gate.spec_cell_bytes(inputs.statistical_specs)
-                    ),
+                    _fidelity_gate.fidelity_peak_bytes([t], scored_bytes),
                 ).release
             )
         streams = [

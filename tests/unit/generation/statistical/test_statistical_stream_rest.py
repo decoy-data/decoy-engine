@@ -414,6 +414,8 @@ def test_u6_a_cell_costs_its_widest_draw(tmp_path: Path) -> None:
         stats={**note.stats, "length_bin_edges": [3.0, 100.0, 200.0], "length_bin_counts": [5, 5]},
     )
     assert _fidelity_gate.fidelity_cell_bytes(long) == base + 200
+    text_edge = dataclasses.replace(note, stats={**note.stats, "length_bin_edges": [1, "20.0"]})
+    assert _fidelity_gate.fidelity_cell_bytes(text_edge) == base + 20
     # the longest label exists only in the joint table
     state = _width_spec(tmp_path, "state")
     wide = "L" * 30
@@ -429,7 +431,13 @@ def test_u6_both_peaks_and_the_lifecycle_terms_carry_the_text_width(tmp_path: Pa
     cells = [_fidelity_gate.fidelity_cell_bytes(s) for s in specs.values()]
     assert max(cells) > _fidelity_gate.FIDELITY_CELL_BYTES  # non-vacuity: text widens it
     term = min(ROWS, 100_000) * sum(cells)
-    plan = _preflight(list(config["tables"]), {}, lambda t: ROWS, None, statistical_specs=specs)
+    plan = _preflight(
+        list(config["tables"]),
+        {},
+        lambda t: ROWS,
+        None,
+        scored_cell_bytes=classify_plan(config, statistical_specs=specs).scored_cell_bytes(),
+    )
     assert plan.fidelity == term
     bare = dataclasses.replace(plan, fidelity=0)
     assert plan.streaming_peak() - bare.streaming_peak() == term

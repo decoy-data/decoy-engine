@@ -398,7 +398,7 @@ def drawn_text_bytes(spec: StatisticalSpec) -> int:
     """
     if spec.kind == "freetext":
         edges = spec.stats.get("length_bin_edges") or []
-        return int(edges[-1]) if edges else 0
+        return int(float(edges[-1])) if edges else 0
     if spec.kind != "categorical":
         return 0
     labels = [v for v in _categorical_tables(spec)[0] if isinstance(v, str)]

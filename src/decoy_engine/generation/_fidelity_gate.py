@@ -94,13 +94,6 @@ def fidelity_peak_bytes(
     )
 
 
-def spec_cell_bytes(
-    specs: Mapping[tuple[str, str], StatisticalSpec],
-) -> dict[tuple[str, str], int]:
-    """The sample price of each compiled spec, for `fidelity_peak_bytes`."""
-    return {key: fidelity_cell_bytes(spec) for key, spec in specs.items()}
-
-
 def fidelity_warn_threshold(config: dict[str, Any]) -> float:
     """Read `global_settings.fidelity_warn_threshold` with the model default.
 
