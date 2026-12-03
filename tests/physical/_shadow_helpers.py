@@ -113,6 +113,7 @@ def run_shadow_and_oracle(
     auto_chunk_threshold_rows: int | None = None,
     chunk_size_rows: int | None = None,
     out_of_core_threshold_rows: int | None = None,
+    execution_mode: str | None = None,
     derive_key: Any = None,
     instance_default_locale: str | None = None,
     sink: TransactionalSink | None = None,
@@ -218,6 +219,8 @@ def run_shadow_and_oracle(
     )
     if out_of_core_threshold_rows is not None:
         capture_kwargs["out_of_core_threshold_rows"] = out_of_core_threshold_rows
+    if execution_mode is not None:
+        capture_kwargs["execution_mode"] = execution_mode
 
     inputs = capture_physical_plan_inputs(config, resolved_sources, **capture_kwargs)
     plan = compile_physical_plan(inputs)
