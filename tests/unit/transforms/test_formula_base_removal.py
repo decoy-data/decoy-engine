@@ -78,8 +78,8 @@ def test_secret_census_rows_resolve_to_live_apply() -> None:
         (sentry / "baselines" / "secret-material-census.json").read_text(encoding="utf-8")
     )
     keys = [k for k in json.dumps(baseline).split('"') if "FormulaStrategy.apply" in k]
-    # The old `seed_material` debt row is gone: the key is now a wiped parameter in the census.
-    assert keys == []
+    # The old `seed_material` row is gone: the key is now a wiped parameter in the census.
+    assert keys == ["decoy_engine/transforms/formula.py::FormulaStrategy.apply::draw_key"]
     assert {r["name"] for r in census} == {"draw_key"}
 
 
