@@ -502,6 +502,23 @@ timestamp fields.
 Known limit: a table that a caller builds from a folder of Parquet files carries the pandas metadata
 of one file. The engine judges that metadata, not the metadata of the other files.
 
+#### Dates outside the calendar
+
+A plain `date32`, `date64` or `timestamp` column holds cells that Arrow stores as integers, and some
+of those integers name a day pandas and Python cannot hold. The engine refuses such a source with
+`runtime/source_date_unrepresentable`. It names the table and the column, and the count stays on the
+error object. No date value appears in the message.
+
+- A cell is refused when its day is outside years 1 to 9999, when a `ns` cell is the int64 minimum
+  (pandas reads it as `NaT`), or when a zoned timestamp has an unknown zone or a local time outside
+  years 1 to 9999.
+- This applies to every date column of every source, on every route, not only to columns a strategy
+  reads. A passthrough column with year 10000 is refused as a read column is. Earlier, a passthrough
+  column carried such a value through unchanged. Values inside the calendar, such as `9999-12-31`,
+  still pass through exactly.
+- A dictionary-encoded date column is judged by its own rule: a column a date strategy reads is
+  refused by kind, and an unread one is left to the conversion as before.
+
 ### bucketize
 
 Rounds numeric values into fixed-width bins. Deterministic by construction
@@ -1214,7 +1231,12 @@ Use it for ZIP-to-3-digits generalization or "keep last 4" identifier masking.
 Applies a user-defined expression to each value through a safe-eval boundary.
 Deterministic by its expression; nulls pass through.
 
-- `formula`: the expression string.
+- `formula`: the expression string (required).
+
+A missing, empty or blank formula is refused at plan compile (`mask.formula_missing`), and so is
+one that does not parse or uses syntax the evaluator cannot run (`mask.formula_invalid`). The
+column is never written unchanged. A row that fails stops the job with
+`mask_formula_evaluation_failed`, which names the table, column and row number but never the value.
 
 Use it for derived transforms that none of the other strategies cover. Prefer a
 purpose-built strategy where one exists.
@@ -1406,8 +1428,8 @@ when the run has no mask secret.
 - `prefix`: constant text put before the key. Default none.
 
 Rows with the same `group_by` value get the same key on every run that uses the
-same mask secret. A null group value is not kept null: it is keyed from its text
-form, so all null rows share one key.
+same mask secret. A row whose group value is null gets a null key. No placeholder
+text is used, so a null never shares a key with a real "None", "<NA>" or "nan" value.
 
 Refusals at compile time: `group_key_group_by_missing`, `group_key_length_odd`,
 `group_key_length_out_of_range` and `group_key_missing_group_by_ref` (the
@@ -1450,6 +1472,18 @@ same row, for example a discharge date a few days after an admission date.
   not exceed `max_days`.
 - `distribution`: `uniform` (default), `early` (offsets near `min_days` are more
   likely) or `late` (offsets near `max_days` are more likely).
+- `preserve_values`: a list of ISO dates (`YYYY-MM-DD`) that are sentinels when they
+  appear in the anchor column, such as `9999-12-31` for "unknown admission". A row
+  whose anchor is a declared date gets that same date as its derived cell, so "unknown
+  admission" gives "unknown discharge". The derived column's own source value is never
+  used. The row is kept and draws no offset, and every other row keeps its position, so
+  it draws what it would without the sentinel rows. A declared date is not range-checked.
+  Matching is by calendar day, so a datetime anchor on a declared day also matches. No
+  `date_format` is needed. A declared day with a malformed clock (`9999-12-31T99:99`)
+  is not a sentinel and is refused as an invalid anchor. The kept rows are counted in
+  `quality_metrics["date_preserve"]`, as for `date_shift`.
+- `preserve_values` is for masked `windowed_date` columns only. A generated
+  `windowed_date` column does not accept it.
 
 The output is text in `YYYY-MM-DD` form, from anchor plus `min_days` to anchor
 plus `max_days`, inclusive. The offset is drawn from a stream derived from the
@@ -1458,8 +1492,10 @@ table, so it depends on the position and not on the anchor value. A `when:` gate
 keeps each row's position in the whole table. A null anchor gives a null output.
 
 A non-null anchor must be an ISO date or datetime with no timezone, from
-1700-01-01 to 2200-12-31. Any other anchor, or a result outside that range,
-stops the run. The error names the row position and never the value. No row is
+1700-01-01 to 2200-12-31, unless it is a declared `preserve_values` date. Any other
+anchor, or a result outside that range, stops the run: a far anchor with
+`runtime.date_outside_strategy_range` (declare the date to keep it), a far result with
+`runtime.windowed_date_offset_out_of_range`. The error names the row position and never the value. No row is
 clamped. The column is refused when the run has no mask secret.
 
 Refusals at compile time: `windowed_date_anchor_missing`,
@@ -2001,7 +2037,7 @@ cell value, type name or row position.
 | Failure | Code |
 | --- | --- |
 | The anchor is not an ISO date or datetime without a timezone, is not a date type, or is not a real calendar date | `runtime.windowed_date_anchor_invalid` |
-| The anchor is outside 1700-01-01 to 2200-12-31 | `runtime.windowed_date_anchor_out_of_range` |
+| The anchor is outside 1700-01-01 to 2200-12-31 and not declared in `preserve_values` | `runtime.date_outside_strategy_range` (replaces `windowed_date_anchor_out_of_range`, deprecated) |
 | The anchor plus its offset is outside that range | `runtime.windowed_date_offset_out_of_range` |
 
 A column with `anchor_via` runs on the whole-table route: streaming admission declines it with

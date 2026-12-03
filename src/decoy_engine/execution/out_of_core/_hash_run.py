@@ -259,6 +259,7 @@ class OocHashRun:
         # again with a different schema or skip set is decided afresh, never served a stale plan.
         self._faker_plans: dict[str, tuple[pa.Schema, frozenset[str], TableFakerPlan | None]] = {}
         self._remap: list[dict[str, Any]] = []
+        self._remap_python_rows: dict[tuple[str, str], int] = {}
 
     def _kernel(self) -> BoundHashKernel | None:
         if not self._loaded:
@@ -498,10 +499,20 @@ class OocHashRun:
         self._remap.extend(_remap_entries(plan, table_name, incoming_edges, site))
         return table_plan
 
+    def note_remap_python_rows(self, rows: Mapping[tuple[str, str], int]) -> None:
+        """Rows the join hashed in Python to mint REMAP keys, per `(child table, column)`."""
+        self._remap_python_rows = dict(rows)
+
     def metrics(self) -> dict[str, Any]:
         """The `quality_metrics` fragment: empty when the run hashed and categorized nothing."""
         entries = [d.entry() for p in self._plans for d in p.decisions.values()]
-        entries.extend(self._remap)
+        # Each REMAP entry carries its column's Python mint count; no Python mint goes unreported.
+        minted, declared = self._remap_python_rows, {(r["table"], r["column"]) for r in self._remap}
+        for r in self._remap:
+            rows = minted.get((r["table"], r["column"]))
+            entries.append({**r, "python_rows": rows} if rows else r)
+        undeclared = sorted(k for k in minted if k not in declared)
+        entries.extend(_remap_entry(*k, "undeclared", minted[k]) for k in undeclared)
         categorical = [
             d.entry()
             for p in self._plans
@@ -557,19 +568,22 @@ def _remap_entries(
         parent_seed = table_seed(plan, edge.parent_table)
         parent_columns = dict(parent_seed.per_column if parent_seed is not None else ())
         for parent_col, child_col in zip(edge.parent_columns, edge.child_columns, strict=True):
-            seed = parent_columns.get(parent_col)
-            if seed is None or seed.strategy != "hash":
+            # Every parent strategy the route admits mints in Python, not just `hash`.
+            if parent_columns.get(parent_col) is None:
                 continue
-            entries.append(
-                {
-                    "table": table_name,
-                    "column": child_col,
-                    "path": "fk_remap",
-                    "executed_backend": PYTHON_SCALAR,
-                    "reason": f"{REMAP_DEFERRED}:{site}",
-                }
-            )
+            entries.append(_remap_entry(table_name, child_col, site))
     return entries
+
+
+def _remap_entry(table: str, column: str, site: str, rows: int | None = None) -> dict[str, Any]:
+    entry = {
+        "table": table,
+        "column": column,
+        "path": "fk_remap",
+        "executed_backend": PYTHON_SCALAR,
+    }
+    minted = {"python_rows": rows} if rows else {}
+    return {**entry, "reason": f"{REMAP_DEFERRED}:{site}", **minted}
 
 
 __all__ = [

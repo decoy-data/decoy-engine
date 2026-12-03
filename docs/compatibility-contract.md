@@ -83,6 +83,11 @@ declared integers, `date_shift` anchors, `top_code` columns and `group_key` sibl
 `NA` rule before, so they now mask more rows. A null-bearing integer column that a `when:` reads and
 that passes through is written as `int64` instead of `double`.
 
+**Pre-GA correction (`group_key` null group value, 2026-12-02).** Breaking, no shim: a row whose
+`group_by` value is null gets a null key on every route. It was keyed from the text "None", "<NA>"
+or "nan", so it shared a key with a real string of that spelling. Rows with a real "None", "<NA>" or
+"nan" string keep a key derived from that string.
+
 **Pre-GA additive name with VALIDATE-SUBSET-EDGES E1 (2026-11-24).** `decoy_engine.subset.drop_subset_block(config) -> dict` returns the run config with its `subset` block set to `None`, or the input dict itself when it has no block. `split_subset_config` now also refuses a bad `subset.edge_directions` entry (`subset_unknown_edge`, `subset_dangling_not_acknowledged`) before any read; no reason code, schema or config key changes, and a config that passed before passes now.
 
 **Pre-GA additive name with GEN-CATALOG GC3-E (2026-11-17).** `decoy_engine.code_set_catalog() -> dict[str, str]` returns each shipped code set name with its one-line description, in name order, read from the engine registry. It returns a new dict per call and reads no corpus file. No reason code, schema, config key or exit code changes.
@@ -126,6 +131,15 @@ is a new frozen dataclass: `table`, `column`, `strategy`, `code` and `summary`, 
 table-wide cause. `RouteSummary` gains `declines: tuple[RouteDecline, ...]` and `executed_backends: tuple[str, ...]`,
 read from `quality_metrics` only. Both default to `()`, so an existing `RouteSummary(...)` call keeps working. Both are empty when the run recorded no decline or no lane evidence. The engine root
 is unchanged; `route_summary` stays the root name. Output data is unchanged.
+
+**Pre-GA additive fields with ROUTE-LABEL-TRUTH E-EV (2026-12-02).** `RouteSummary` gains `compiled_kernel_ran: bool`
+(default `False`) and `backend_mix: str | None` (default `None`; `"compiled"`, `"arrow"`, `"mixed"`, `"python"`). Both read
+the per-column `executed_backend` of the unified-slice nodes, the chunked columns and the out-of-core and sequential
+disposition entries (top-level `quality_metrics` keys `out_of_core_<strategy>` and `sequential_<strategy>`). A
+`mixed` sequential REMAP entry counts as a compiled run. `text_redact` and `text_mask` columns now report
+`executed_backend` `rust_companion` (and the slice node's `compiled_kernel_executed` and the chunked
+`compiled_kernel_executed` become true) only when the compiled span kernel saw a batch; the out-of-core text
+dispositions count those batches and no longer book a call for an empty array. Output data is unchanged.
 
 **Pre-GA additive function with F24 84-E2 (2026-11-18).** `decoy_engine.generation.generated_lifecycle_terms(config, spec_widths)`
 is a new name; it returns the resident bytes and the largest unique working set of a config's generate tables for
@@ -1157,15 +1171,18 @@ pinned version for every locale. The rules for a Faker bump in a 1.x release:
   key) is keyed by the compiled raw-hex kernel. Its chunked output type is pinned to `string`
   on both chunked legs, with or without the companion. Under ROUTE-OUTPUT-CONTRACT the
   whole-frame route still resolves an empty column to `double` at assembly while the chunked
-  route yields `string`; keys are unchanged on every route and are never null. A wider
-  sibling type, a masked sibling and a self-anchor keep running on the oracle chunked leg with
-  their oracle output types.
+  route yields `string`; keys are unchanged on every route. A row whose `group_by` value is null has a null key, so a
+  nonempty all-null key column is `string` on the chunked route and `null` on the whole-frame
+  route; the values agree. The chunked output type is `string` for every `group_key` column
+  without `when:`, including a wider sibling type, a masked sibling and a self-anchor, which
+  keep running on the oracle chunked leg.
   `text_redact` joined both native routes on 2026-10-06 (slice C6c-i) as an `arrow_python`
   operator. A native-admissible column (no `ner`, a string `token`, `detectors` absent, null, a
   list or a tuple, no `when:`, a `string` source) runs the oracle's own span detection and splice
   over Arrow values, so values equal the oracle byte for byte. The column's own speed is
   unchanged; what changes is that it no longer sends the rest of its table to pandas. Evidence
-  reports `arrow_python`, never a compiled kernel. Its chunked output type is pinned to `string`
+  reports `rust_companion` for a column whose span kernel saw at least one batch, and `arrow_python`
+  when it saw none (no companion, or zero rows). Its chunked output type is pinned to `string`
   on both chunked legs, with or without the companion. Under ROUTE-OUTPUT-CONTRACT the unified
   full-frame route still resolves an empty or all-null column to `null`, while the chunked route
   yields `string`; values are unchanged. `ner`, a non-string `token` and a `detectors` value that

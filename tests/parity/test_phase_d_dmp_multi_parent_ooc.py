@@ -362,7 +362,10 @@ def test_m14_evidence_names_both_native_parents_and_the_first_parents_remap(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     install_companion(monkeypatch)
-    assert m.hash_evidence(m.run_ooc(s.multi_parent_shape(R))) == _EVIDENCE_REMAP
+    evidence = m.hash_evidence(m.run_ooc(s.multi_parent_shape(R)))
+    # The join hashed the child keys in Python, so the REMAP entry carries how many rows.
+    assert all(e.pop("python_rows") > 0 for e in evidence if e["path"] == "fk_remap")
+    assert evidence == _EVIDENCE_REMAP
 
 
 def test_m14_without_the_companion_both_parents_run_python(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -56,6 +56,8 @@ Known divergences (documented; the first two are pinned in tests):
 
 from __future__ import annotations
 
+from contextvars import ContextVar, Token
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 import pyarrow as pa
@@ -348,7 +350,13 @@ class ChildFkBatchJoiner:
         # number unchanged (rows are batch-local here, the staging table is
         # numbered from zero). Bounded by batch size, never child cardinality.
         keys = [batch.column(col) for col in self._edge.child_columns]
-        return mint_remap_values(keys, self._remap_seeds, self._job_seed)
+        return mint_remap_values(
+            keys,
+            self._remap_seeds,
+            self._job_seed,
+            child_table=self._edge.child_table,
+            child_columns=self._edge.child_columns,
+        )
 
     def _replace_fk_columns(
         self, batch: pa.RecordBatch, fk_arrays: list[pa.Array]
@@ -421,8 +429,32 @@ def _resolve_output_types(
     return tuple(resolved)
 
 
+@dataclass
+class RemapMintTally:
+    """Rows `mint_remap_values` hashed in Python during one run, per `(child table, column)`."""
+
+    rows: dict[tuple[str, str], int] = field(default_factory=dict)
+
+
+_ACTIVE_MINTS: ContextVar[RemapMintTally | None] = ContextVar("remap_mint_tally", default=None)
+
+
+def bind_remap_mint_tally(tally: RemapMintTally) -> Token[RemapMintTally | None]:
+    """Make `tally` the run's mint counter; hand the token back to `unbind_remap_mint_tally`."""
+    return _ACTIVE_MINTS.set(tally)
+
+
+def unbind_remap_mint_tally(token: Token[RemapMintTally | None]) -> None:
+    _ACTIVE_MINTS.reset(token)
+
+
 def mint_remap_values(
-    keys: Sequence[pa.Array], seeds: Sequence[ColumnSeed], job_seed: bytes
+    keys: Sequence[pa.Array],
+    seeds: Sequence[ColumnSeed],
+    job_seed: bytes,
+    *,
+    child_table: str,
+    child_columns: Sequence[str],
 ) -> tuple[pa.Array, ...]:
     """REMAP values for one batch of raw child keys, shared by every joiner.
 
@@ -442,6 +474,13 @@ def mint_remap_values(
             temporal = pa.types.is_timestamp(dtype) and dtype.tz is None
             strategy_input = fk_output_array(normalized, dtype if temporal else None)
             remapped.append(mask_column(strategy_input, seed, job_seed))
+        # The one place every joiner hashes child keys in Python; the run's disposition reads it.
+        # Counted per child column, so each REMAP entry carries its own rows.
+        tally = _ACTIVE_MINTS.get()
+        if tally is not None:
+            for name, column in zip(child_columns, keys, strict=True):
+                target = (child_table, name)
+                tally.rows[target] = tally.rows.get(target, 0) + len(column)
         return tuple(remapped)
     except BaseException:
         del job_seed
@@ -533,7 +572,13 @@ def _remap_values(
                     message=f"parent key {edge.parent_table}.{parent_column} is not in the plan.",
                 )
             column = source_child.column(child_column).combine_chunks()
-            remapped += mint_remap_values([column], [parent_seed], mask_key)
+            remapped += mint_remap_values(
+                [column],
+                [parent_seed],
+                mask_key,
+                child_table=edge.child_table,
+                child_columns=[child_column],
+            )
         return tuple(remapped)
     except BaseException:
         del mask_key

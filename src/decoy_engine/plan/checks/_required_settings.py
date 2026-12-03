@@ -40,6 +40,7 @@ from decoy_engine.contracts.strategy_requirements import (
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.plan.checks._code_set_locator import check_code_set_corpus_locators
 from decoy_engine.plan.checks._column_shapes import build_column_shapes, shape_reading_columns
+from decoy_engine.plan.checks._formula_types import check_mask_formulas
 from decoy_engine.relationships import composite_bindings
 
 __all__ = [
@@ -265,3 +266,5 @@ def check_required_strategy_settings(
                         f"{table.get('name', '?')!r}: {req.message}"
                     ),
                 )
+    # EXPR-ENGINE P2: a formula that is present still has to parse and be evaluable.
+    check_mask_formulas(config)

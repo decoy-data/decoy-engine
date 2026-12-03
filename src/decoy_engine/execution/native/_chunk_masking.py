@@ -40,6 +40,7 @@ from decoy_engine.execution.native._operator_params import (
     GroupKeyParams,
     OperatorParams,
     TextMaskParams,
+    TextRedactParams,
     TopCodeParams,
     is_positional_faker_seed,
 )
@@ -293,6 +294,9 @@ def _mask_chunk_native(
                 )
                 if kernel_idle is not None:
                     kernel_idle.add(name)
+            elif isinstance(params, (TextRedactParams, TextMaskParams)) and kernel_idle is not None:
+                # The span kernel saw no batch (no companion, or a zero-row chunk): Python ran it.
+                kernel_idle.add(name)
             if result.format_error_positions:
                 if format_errors is None:
                     raise AssertionError(

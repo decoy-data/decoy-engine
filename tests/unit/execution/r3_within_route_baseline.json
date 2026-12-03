@@ -6017,6 +6017,7 @@
      "column": "parent_id",
      "executed_backend": "python_scalar",
      "path": "fk_remap",
+     "python_rows": 20,
      "reason": "fk_key_hash_remap_native_deferred:batch_join",
      "table": "child"
     }
