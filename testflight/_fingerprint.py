@@ -34,7 +34,11 @@ from typing import Any
 
 import pyarrow as pa
 
+# Tests redirect this module attribute; no environment variable can move it.
 GOLDEN_PATH = Path(__file__).parent / "golden_fingerprints.json"
+
+# Data-only digests live in the same file under "<job>.data" keys, beside the combined digest.
+DATA_SUFFIX = ".data"
 
 
 def fingerprint_outputs(outputs: dict[str, pa.Table]) -> str:
@@ -57,28 +61,88 @@ def fingerprint_outputs(outputs: dict[str, pa.Table]) -> str:
     for name in sorted(outputs):
         tbl = outputs[name]
         parts[name] = {"schema": str(tbl.schema), "data": tbl.to_pydict()}
-    canonical = json.dumps(parts, sort_keys=True, default=str)
+    return _canonical_digest(parts)
+
+
+def _canonical_digest(payload: Any) -> str:
+    """SHA-256 hex of the sorted-key JSON encoding (default=str) of `payload`."""
+    canonical = json.dumps(payload, sort_keys=True, default=str)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-def load_golden() -> dict[str, str]:
-    """Load the committed golden fingerprint map (job_name -> sha256 hex).
+def _normalize_numbers(value: Any) -> Any:
+    """Make equal numbers encode alike: an integral float becomes the int.
 
-    Returns an empty dict (not an error) when the file does not exist yet --
-    callers report that as a bootstrap NOTE, not a suite failure.
+    Lossless: a non-integral float, NaN or infinity is left as it is, so
+    only values that are numerically equal share an encoding. Without this a
+    double-to-int64 cast (7.0 -> 7) would read as a value change.
     """
+    if isinstance(value, float):
+        return int(value) if value.is_integer() else value
+    if isinstance(value, list):
+        return [_normalize_numbers(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _normalize_numbers(v) for k, v in value.items()}
+    return value
+
+
+def data_only_digest(outputs: dict[str, pa.Table]) -> str:
+    """Return a SHA-256 hex digest of a job's output VALUES only (no schema).
+
+    Hashes `to_pydict()` per table, so a type-only change (for example an
+    all-null column cast from null to string) leaves it fixed while any cell
+    change moves it. It lets a re-record of the combined digest prove that
+    no value changed.
+    """
+    parts = {name: _normalize_numbers(outputs[name].to_pydict()) for name in sorted(outputs)}
+    return _canonical_digest(parts)
+
+
+def _load_raw() -> dict[str, str]:
     if not GOLDEN_PATH.exists():
         return {}
     loaded: dict[str, str] = json.loads(GOLDEN_PATH.read_text(encoding="utf-8"))
     return loaded
 
 
-def write_golden(fingerprints: dict[str, str]) -> None:
-    """Write the golden fingerprint map, sorted for a stable, reviewable diff."""
+def load_golden() -> dict[str, str]:
+    """Load the committed golden fingerprint map (job_name -> sha256 hex).
+
+    Returns an empty dict (not an error) when the file does not exist yet --
+    callers report that as a bootstrap NOTE, not a suite failure. Data-only
+    entries are excluded; see `load_golden_data`.
+    """
+    return {k: v for k, v in _load_raw().items() if not k.endswith(DATA_SUFFIX)}
+
+
+def load_golden_data() -> dict[str, str]:
+    """Load the recorded data-only digests (job_name -> sha256 hex)."""
+    return {k[: -len(DATA_SUFFIX)]: v for k, v in _load_raw().items() if k.endswith(DATA_SUFFIX)}
+
+
+def write_golden(fingerprints: dict[str, str], data_digests: dict[str, str] | None = None) -> None:
+    """Write the golden map (combined plus data-only digests), sorted for a stable diff."""
+    merged = dict(fingerprints)
+    for job, digest in (data_digests or {}).items():
+        merged[job + DATA_SUFFIX] = digest
     GOLDEN_PATH.write_text(
-        json.dumps(dict(sorted(fingerprints.items())), indent=2) + "\n",
+        json.dumps(dict(sorted(merged.items())), indent=2) + "\n",
         encoding="utf-8",
     )
+
+
+def check_data_digests(current: dict[str, str], golden_data: dict[str, str]) -> list[str]:
+    """Return one message per job whose data-only digest differs from the record.
+
+    Jobs with no recorded data digest are skipped (first recording). Messages
+    carry job names only, never values.
+    """
+    return [
+        f"{job}: data-only digest changed. The output VALUES differ from the record, "
+        f"so this is not a type-only change and the golden was not rewritten."
+        for job, digest in sorted(current.items())
+        if job in golden_data and golden_data[job] != digest
+    ]
 
 
 def check_fingerprints(current: dict[str, str], golden: dict[str, str]) -> list[str]:
@@ -115,3 +179,28 @@ def check_fingerprints(current: dict[str, str], golden: dict[str, str]) -> list[
                 f"--update-fingerprints after confirming the new output is correct."
             )
     return problems
+
+
+def coverage_problems(
+    golden: dict[str, str],
+    golden_data: dict[str, str],
+    current: dict[str, str],
+    current_data: dict[str, str],
+) -> list[str]:
+    """Jobs already on record that this run did not fingerprint (failed or missing).
+
+    A re-record must not drop a job's recorded digests, so every job in the
+    golden needs a fresh combined and data digest.
+    """
+    return [
+        f"{job}: no fresh digest from this run, so its recorded entry would be lost."
+        for job in sorted(set(golden) | set(golden_data))
+        if job not in current or job not in current_data
+    ]
+
+
+def missing_data_jobs(
+    golden: dict[str, str], golden_data: dict[str, str], current: dict[str, str]
+) -> list[str]:
+    """Jobs with a combined golden but no recorded data digest yet."""
+    return sorted(j for j in current if j in golden and j not in golden_data)
