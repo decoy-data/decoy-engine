@@ -84,6 +84,20 @@ def bind_date_read(schema: pa.Schema, candidates: Collection[str]) -> frozenset[
     return present if isinstance(meta, MalformedMeta) else present - meta.stored_index
 
 
+def date_scan_fields(schema: pa.Schema, read: Collection[str]) -> list[str]:
+    """The fields a column-only scan of a lazy source reads: `read`, then every other plain date
+    or timestamp field, in schema order. Rules 2 to 4 judge only `read`; the cell domain judges
+    every plain date field, so a passed-through column is scanned too."""
+    return [
+        f.name
+        for f in schema
+        if f.name in read
+        or pa.types.is_date32(f.type)
+        or pa.types.is_date64(f.type)
+        or pa.types.is_timestamp(f.type)
+    ]
+
+
 def _has_time_of_day(column: pa.Array | pa.ChunkedArray) -> bool:
     """Whether a `date64` column holds a non-null value that is not a whole number of days."""
     for start in range(0, len(column), _WINDOW_ROWS):
@@ -108,4 +122,4 @@ def check_source_dates(data: _Batch, *, table: str, date_read: Collection[str]) 
     return data
 
 
-__all__ = ["bind_date_read", "check_source_dates", "check_source_schema"]
+__all__ = ["bind_date_read", "check_source_dates", "check_source_schema", "date_scan_fields"]
