@@ -291,10 +291,10 @@ def ff_unified_admitted(tmp: Path) -> Run:
 
 
 def ff_unified_fallback(tmp: Path) -> Run:
-    """Cheap admission passes, the physical plan build raises, the lane returns None and the
-    pandas oracle completes the job."""
+    """Cheap admission passes, the physical plan build raises a reroutable Arrow error, the lane
+    returns None and the pandas oracle completes the job."""
     cfg, table = single_table(tmp, hash_column=False)
-    boom = mock.Mock(side_effect=RuntimeError("injected: physical plan inputs"))
+    boom = mock.Mock(side_effect=pa.ArrowInvalid("injected: physical plan inputs"))
     with mock.patch(
         "decoy_engine.execution.physical._live_inputs.build_live_physical_plan_inputs", boom
     ):
@@ -893,9 +893,10 @@ def _unified_fixture(tmp: Path) -> tuple[dict[str, Any], pa.Table]:
 
 
 def f_unified_fallback_miss(tmp: Path) -> dict[str, Any]:
-    """A plain exception inside the admitted lane reroutes to the oracle and the job completes."""
+    """A reroutable Arrow error inside the admitted lane reroutes to the oracle and the job
+    completes. Any other exception propagates (PROP-FALLBACK A5)."""
     cfg, table = _unified_fixture(tmp)
-    boom = mock.Mock(side_effect=RuntimeError("injected: physical plan inputs"))
+    boom = mock.Mock(side_effect=pa.ArrowInvalid("injected: physical plan inputs"))
     with mock.patch(
         "decoy_engine.execution.physical._live_inputs.build_live_physical_plan_inputs", boom
     ):

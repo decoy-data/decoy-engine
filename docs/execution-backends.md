@@ -33,18 +33,22 @@ are separate from the substrate. Rust and Arrow kernels can run inside those rou
   a native key, so its Python handler runs in place for the key as a reporting-only entry;
   the job is not rerouted and the key surface stays correct.
 - **excluded**: not admitted on that route (an off-the-key-surface FK cell, a native-chunked
-  FK cell, or the full-frame oracle itself).
+  FK cell, or the full-frame route itself).
 - **declined (caller-visible reason)**: a route decline excludes the job from that route.
   Auto routing can choose sequential or full-frame, subject to memory admission. A forced
   incompatible route raises an error. A native-kernel decline can instead retain the current
   route and use its reference implementation. Backend evidence identifies that choice. This is
   distinct from a reporting-only key decline, which runs in place.
-- **full-frame oracle**: the pandas adapter is the reference oracle for every native route,
-  and the path a native cell downgrades to (with a coded reason, byte-identical) when the
-  companion is absent. A few cells, such as out-of-core `bucket_perturb`, keep a dedicated
-  companion-absent Python bridge instead. The full-frame route can also run the unified native
-  slice. The full-frame path is not pure pandas: the pandas `faker` handler selects through the
-  compiled index kernel when the companion is present (`generation/pool/_sampler.py:138,167`),
+- **full-frame route (pandas adapter)**: the whole-frame pandas path. When a native kernel's
+  companion is missing, the cell falls back by route, with a coded reason. A route that keeps
+  chunked execution runs the pandas path per chunk. A few cells, such as out-of-core
+  `bucket_perturb`, keep a dedicated companion-absent Python bridge instead. The full-frame
+  route can also run the unified native slice. Output-rule conformance is the target on these
+  paths. Where a known exception remains (positional Faker missingness on the pandas path),
+  [Output rules](strategies.md#output-rules) states it. Planned for 1.0 (COMPANION-REQUIRED):
+  a native cell without its companion refuses instead of falling back.
+  The full-frame path is not pure pandas: when the companion is present, the pandas `faker`
+  handler selects through the compiled index kernel (`generation/pool/_sampler.py:138,167`),
   and the `windowed_date` mask handler draws its offsets through it too
   (`transforms/windowed_date.py:286`).
 
@@ -58,8 +62,9 @@ The router selects an execution route from job shape, eligibility, and memory si
 backend. Default byte-estimate routing can select OOC below five million
 rows. The row threshold applies when byte-estimate routing is disabled. A confirmed probe can
 select full-frame. The router lives in
-[`_pipeline_routing.py`](../src/decoy_engine/execution/_pipeline_routing.py). Byte-parity with
-the full-frame oracle is mandatory on every native route.
+[`_pipeline_routing.py`](../src/decoy_engine/execution/_pipeline_routing.py). Every native route
+must follow the written rule. Byte parity with the full-frame route is a
+metric, not the contract (see [Output rules](strategies.md#output-rules)).
 
 These cells identify available native implementations, not unconditional admission.
 Configuration, source dtype, companion availability, and runtime guards still apply. A Python
@@ -128,8 +133,13 @@ route; a `uint64` or `decimal` key component fails closed at the joiner
 the same child FK column tuple) is admitted: the parents' key relations are merged
 first-hit-wins in relationship order and the child is joined once, matching the full-frame
 oracle (`tests/parity/test_phase_d_dmp_multi_parent_ooc*.py`); parents whose masked key types
-differ fail closed (`out_of_core_fk_key_dtype_unsupported`) and the router keeps such a job on
-the sequential route. Distinct child keys referencing different parents are supported as before.
+differ fail closed on the out-of-core route (`out_of_core_fk_key_dtype_unsupported`). Today, for
+an auto-routed job: with byte-estimate routing on, the router keeps such a job on sequential
+when the full-frame estimate or the probe confirms a fit, and otherwise chooses out-of-core,
+where the job fails. With byte-estimate routing off, the job runs sequential below
+`out_of_core_threshold_rows` and out-of-core at or above it. Planned under FK-OOC-HAZARD-ROUTE:
+such a job always runs sequential. Distinct child keys referencing
+different parents are supported as before.
 A-9 delivered the admitted composite and multi-parent FK shapes. It did not schedule OOC
 `date_shift`. OOC `faker` is admitted only for deterministic REUSE on an exact-string source, with a
 provider on the native faker allowlist or a deterministic computed draw (`uuid`, string
@@ -319,8 +329,8 @@ Two independent routing layers compose in `_pipeline_routing.py`, in a fixed dec
         the plan: an accepted strategy set, an acyclic table-level FK
         graph, no `when` predicate; a multi-parent child is admitted) AND
         either the default byte-estimate routing applies (a compat-admitted job takes this
-        route whatever its row count, unless the full-frame estimate fits and an FK key
-        dtype hazard sends it to sequential, see below; `out_of_core_threshold_rows` is not
+        route whatever its row count, unless the full-frame estimate or the probe confirms a
+        fit and an FK key dtype hazard sends it to sequential, see below; `out_of_core_threshold_rows` is not
         consulted) or,
         with that flag off or for a job outside its scope, the largest mask table is
         at/above `out_of_core_threshold_rows`.
@@ -334,11 +344,12 @@ Two independent routing layers compose in `_pipeline_routing.py`, in a fixed dec
    - b. **sequential** -- the bounded-memory (but O(cardinality), so still
         OOM-able at extreme scale) `run_sequential` path -- for a
         pure-mask FK job that is NOT out-of-core-eligible (an unsupported
-        strategy, a self-referential FK, a multi-parent child whose
-        parents' masked key types differ, a key dtype the joiner rejects) or, when the row-count
-        gate is in force, is below the out-of-core size threshold. A job whose full-frame
-        estimate fits and that has an FK key dtype hazard (out-of-core rejects some key
-        types that sequential completes) also takes sequential. A cross-table cycle is
+        strategy, a self-referential FK, a key dtype the joiner rejects) or, when the row-count
+        gate is in force, is below the out-of-core size threshold. An auto-routed job with an
+        FK key dtype hazard (out-of-core rejects some key types that sequential completes) takes
+        sequential when a full-frame fit is estimated or probed. Otherwise the hazard does not
+        force sequential today; planned under FK-OOC-HAZARD-ROUTE, every hazard job runs
+        sequential. A cross-table cycle is
         never sequential: bounded admission excludes it.
         `_pipeline_route_exec.run_sequential_route` executes + packages it.
    - c. **full_frame** -- the adapter-selected `run` path -- for a job with
@@ -368,7 +379,8 @@ Two independent routing layers compose in `_pipeline_routing.py`, in a fixed dec
    sequential path is pandas-only by construction (`run_sequential` is
    typed to `PandasExecutionAdapter`), so it always constructs its own
    adapter regardless of the caller's `substrate` knob; the out-of-core
-   route is likewise pandas-oracle-parity by construction.
+   route is likewise judged against the written rule, not against pandas parity (see
+   [Output rules](strategies.md#output-rules)).
 
    `execution_mode="stream"` means "must stream" (RUN-STREAM E1a). `run_pipeline` translates it once to
    `auto` plus an immutable `stream_required`, and `decide_route` hands that run to
@@ -717,9 +729,10 @@ Output bytes never depend on the sink.
 - If a job lands on a native route, the strategies marked compiled Rust / compiled index
   selection / named-Arrow run natively; the dedicated-Python, reporting-only-key, excluded, and
   declined cells do not, and a declined cell always says why.
-- A missing native companion is not a silent slow-path: a native-kernel decline retains the
-  current route and uses its reference implementation, or downgrades to the byte-identical
-  full-frame oracle, always with a coded reason (a few cells keep a companion-absent Python
-  bridge instead).
+- A missing native companion is not a silent slow-path: a native-kernel decline keeps the
+  current route and uses its reference implementation, or falls back by route (a chunked route
+  runs the pandas path per chunk), always with a coded reason. Output-rule conformance is the
+  target on those paths; known exceptions are stated in [Output rules](strategies.md#output-rules).
+  A few cells keep a companion-absent Python bridge instead.
 - Generation speed comes from vectorized NumPy, not the companion; installing the companion does
   not change generation throughput.
