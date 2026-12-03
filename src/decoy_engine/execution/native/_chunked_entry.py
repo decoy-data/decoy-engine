@@ -339,11 +339,7 @@ def _native_route(
             )
             if chunk_result_sink is not None:
                 chunk_result = report(out=out, warnings=warnings, row_errors=())
-                chunk_result_sink.append(
-                    chunk_result
-                    if python_result is None
-                    else merge_python_result(chunk_result, python_result)
-                )
+                chunk_result_sink.append(merge_python_result(chunk_result, python_result))
             row_offset = dgrn.advance_row_offset(row_offset, chunk)
             if vault_writer is not None:
                 from decoy_engine.vault import collect_vault_entries

@@ -478,6 +478,7 @@ def test_the_failing_chunk_of_a_dictionary_table_reaches_the_sink_without_its_la
     assert _no_source_label(diagnostic, "SENTINEL-F0")
 
 
+@pytest.mark.serial
 def test_python_columns_report_their_timings_and_preserved_rows(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

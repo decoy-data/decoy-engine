@@ -23,9 +23,6 @@
   "tests/native/test_chunked_entry_side_channels.py::test_native_route_per_column_timings_and_aggregate": {
    "reason": "Asserts a recorded timing field exists or is non-negative or is synthetic input; no bound on this host speed."
   },
-  "tests/native/test_mixed_chunked.py::test_python_columns_report_their_timings_and_preserved_rows": {
-   "reason": "Asserts a recorded timing field exists or is non-negative or is synthetic input; no bound on this host speed."
-  },
   "tests/native/test_operator_registry.py::test_capability_diagnostics_are_routed_for_every_slice_operator": {
    "reason": "Name-only match triaged in P2: the test reads no clock, process memory, fixed port or rlimit."
   },

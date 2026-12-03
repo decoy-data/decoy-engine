@@ -128,11 +128,13 @@ def diagnostic_chunk(table: pa.Table) -> pa.Table:
     return pa.Table.from_batches([], schema=table.schema)
 
 
-def merge_python_result(native: Any, python: Any) -> Any:
+def merge_python_result(native: Any, python: Any | None) -> Any:
     """`native`, the assembled chunk's result, with the Python half's timings, conversion time and
     metrics (code-set corpora, date-preservation evidence) added. The route evidence stays the
     native result's own, except that each Python column reports its own elapsed time and the
-    rows it preserved, as the whole-oracle route does."""
+    rows it preserved, as the whole-oracle route does. A table with no Python half is `native`."""
+    if python is None:
+        return native
     metrics = dict(native.quality_metrics)
     for key, value in python.quality_metrics.items():
         if key == "chunked_route":
