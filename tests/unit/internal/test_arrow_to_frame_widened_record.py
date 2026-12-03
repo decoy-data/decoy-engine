@@ -316,12 +316,16 @@ def test_r2_a_null_index_columns_footer_is_not_read_when_metadata_is_ignored() -
     assert widened_columns(frame) == {"d": "date32[day]"}
 
 
-def test_r2_a_null_index_columns_footer_fails_as_pyarrow_does_when_it_is_read() -> None:
-    # pyarrow itself rejects this footer; the choke point adds no error of its own.
-    with pytest.raises(Exception) as native:
+def test_r2_a_null_index_columns_footer_is_dropped_and_read_as_if_ignored() -> None:
+    # pyarrow rejects this footer; the choke point drops the malformed blob instead.
+    with pytest.raises(Exception):
         _null_index_footer().to_pandas()
-    with pytest.raises(type(native.value)):
-        arrow_to_frame(_null_index_footer(), on_unrepresentable=_refuse, widen=True)
+    frame = arrow_to_frame(_null_index_footer(), on_unrepresentable=_refuse, widen=True)
+    ignored = arrow_to_frame(
+        _null_index_footer(), on_unrepresentable=_refuse, widen=True, ignore_metadata=True
+    )
+    pd.testing.assert_frame_equal(frame, ignored)
+    assert widened_columns(frame) == {"d": "date32[day]"}
 
 
 # ------------------------------------------------- one registry of widenable types
