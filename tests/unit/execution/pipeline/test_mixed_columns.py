@@ -192,7 +192,15 @@ def test_the_python_halfs_timings_and_metrics_join_the_chunk_result() -> None:
         outputs={"t": pa.table({"a": [1]})},
         timings=(record("a"),),
         boundary_conversion_ms=1.5,
-        quality_metrics={"chunked_route": {"table": "t"}},
+        quality_metrics={
+            "chunked_route": {
+                "table": "t",
+                "columns": [
+                    {"column": "a", "elapsed_ms": 0.5},
+                    {"column": "b", "elapsed_ms": 0.0},
+                ],
+            }
+        },
     )
     python = ExecutionResult(
         outputs={"t": pa.table({"b": [1]})},
@@ -207,6 +215,8 @@ def test_the_python_halfs_timings_and_metrics_join_the_chunk_result() -> None:
     merged = merge_python_result(native, python)
     assert [t.column for t in merged.timings] == ["a", "b"]
     assert merged.boundary_conversion_ms == 3.5
-    assert merged.quality_metrics["chunked_route"] == {"table": "t"}
+    columns = {c["column"]: c for c in merged.quality_metrics["chunked_route"]["columns"]}
+    assert columns["a"] == {"column": "a", "elapsed_ms": 0.5}
+    assert columns["b"] == {"column": "b", "elapsed_ms": 1.0, "preserved_rows": 3}
     assert merged.quality_metrics["code_set_corpora"] == [{"column": "b"}]
     assert merged.quality_metrics["date_preserve"][0]["preserved_rows"] == 3
