@@ -20,11 +20,24 @@ the exact engine it was tested with (`decoy-engine==X.Y.Z`).
 - a generate column of Faker type `word`, `sentence`, `date_of_birth`, `email`, `safe_email`, `free_email`, `company_email`, `user_name`, `phone_number`, `url`, `domain_name`, `ipv4`, `street_address`, `address`, `postcode` or `zipcode` now draws from a pool at 50,000 rows or more, so its values change for a given seed; `generate_rows` refuses a table holding such a column at 50,000 rows or more with `CODE_NOT_CLASS_A`
 - eligible string `fpe` payload columns with luhn, npi, ean13, gtin, isbn13 or vin checksums now run in the native companion. Checksum FK keys stay on Python. The companion ABI is now `decoy-native-abi-4`.
 - an out-of-core `code_set` column now runs only when its payload is `string`, `large_string` or an integer column proven to hold no null. An `auto` job with any other payload, such as a `float64` column or an integer column with a null, runs on the sequential or full-frame route. A forced out-of-core run is refused with `route/out_of_core_ineligible`, and the loader preflight can raise `runtime/out_of_core_code_set_source_not_text` directly, before any output is written
-- `date_shift` and `bucket_perturb` refuse a date they cannot compute with `runtime/date_outside_strategy_range`. The refusal happens when the offending batch is read, so a chunked caller may already hold earlier masked chunks. A text date outside the pandas range now stops the run instead of becoming a row error
+- `date_shift` and `bucket_perturb` refuse a date they cannot compute with `runtime/date_outside_strategy_range`. The refusal happens when the offending batch is read, so a chunked caller may already hold earlier masked chunks. A text date outside the pandas range now stops the run instead of becoming a row error. The source date check also runs on the raw Arrow table where data enters execution, before any step can drop a row, so a date it cannot compute stops the run instead of disappearing with a dropped row, and a `date64` time of day under a date strategy is refused with `runtime/source_date_type_unsupported`
 - `date_shift` refuses `date_format: mixed`, `ISO8601`, a pattern with no date directive, a pattern that ends in a bare `%` and a pattern with an unsupported directive, at plan compile with `plan/date_shift_date_format_unsupported`
 - a `code_set` or `corpus_source` value that is not a string (any non-null list, mapping or other type) is refused at `decoy validate` and compile, as is a URL with userinfo, a query or a fragment, with `plan/code_set_corpus_source_credentials`. A `code_set` name outside the ASCII allowlist, such as `café`, now fails the same way even with a clean local `corpus_source`. An unsupported `code_set` `mode` is refused when the column's config is read
 - `emit_step` now always passes `error_class` and `error_msg` to a step sink. A legacy sink whose `step()` lacks those parameters raises `TypeError`, which is swallowed, so it loses every step event and is no longer retried with fewer keywords
+- an admitted run no longer falls back to the pandas route on any exception from the unified slice. Only `pyarrow.ArrowInvalid`, `pyarrow.ArrowTypeError`, `pyarrow.ArrowCapacityError` and `MemoryError` fall back; any other exception reaches the caller with its own type, and a derived-column expression whose `compile_expr` raises anything but the engine's `ValidationError` now stops plan compile
 - the engine now needs pandas 2.0 or later (was 1.5); a consumer pinned to pandas 1.5 cannot install it
+
+### Changed (Unified slice reroutes only named errors, PROP-FALLBACK E-F2, 2026-12-02)
+
+An admitted run used to fall back to the pandas route on any exception from the unified slice, which hid lane bugs as slower runs. Now only `pyarrow.ArrowInvalid`, `pyarrow.ArrowTypeError`, `pyarrow.ArrowCapacityError` and `MemoryError` fall back, because the pandas route finishes those runs. Any other exception reaches the caller with its own type, and the log line names no value. A malformed derived-column expression is still skipped by the plan check, but only when `compile_expr` raises the engine's `ValidationError`; any other error from it now stops plan compile.
+
+### Fixed (The unified slice raises the oracle's FPE checksum error text, PROP-FALLBACK E-F2, 2026-12-02)
+
+With the native companion present, a failed FPE checksum raised different text in the unified slice than in the standard route. The full-frame handler and the out-of-core handler now build the message from the same per-code text the native route uses, kept in one place in `_strategies/_fpe.py`.
+
+### Fixed (Date range sentinel at the ingest door, DATE-RANGE-SENTINEL S5a-1c, 2026-12-02)
+
+The source date check now bounds the lazy date scan read like the chunked route does. It also runs before dedup and quarantine can drop a row, so a date the strategy cannot compute stops the run instead of disappearing with the dropped row. Output for in-range dates is unchanged.
 
 ### Changed (execution backends doc matches the code, DOC-EXEC-BACKENDS-TRUTH, 2026-12-02)
 
@@ -194,6 +207,8 @@ column is a join key, is served as before.
 ### Changed (Date range sentinel at the first door, DATE-RANGE-SENTINEL S5, 2026-12-01)
 
 The date range check now runs before a run starts. It reads every declared source schema, on every route that reads source dates, and refuses a date column that its `date_shift` or `bucket_perturb` strategy cannot compute with `runtime/date_outside_strategy_range`. Earlier, the same column failed partway through the run. The check judges both the source schema and the declared schema, and it keeps the column metadata of a projected read, including a custom `RangeIndex`. Output for in-range dates is unchanged.
+
+The source date check now also runs where data enters execution, on the raw Arrow table, before any pandas conversion: the pandas adapter, the sequential and chunked routes (each chunk, and the raw chunk before carried columns are replaced), the unified slice, the out-of-core preflight (a lazy source by footer and a column-only scan), and resident transforms. A `date64` time of day under a date strategy refuses with `runtime/source_date_type_unsupported` on these routes.
 
 ### Changed (Private spill writes in one routed form, RATCHET-BURNDOWN BD-E1b, 2026-12-01)
 

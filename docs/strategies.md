@@ -430,6 +430,18 @@ provider_config:
   (`date_preserve_values_unsupported_fk_shape`). Put it on the parent key of a
   single-column relationship between two tables; the child inherits it.
 
+#### Source dates the engine refuses at ingest
+
+The engine judges the pandas metadata and the `date64` ticks of the Arrow table it receives, before
+any pandas conversion, on every execution route and on every chunk. A `date_shift` or
+`bucket_perturb` target (or a `windowed_date` anchor) that holds a `date64` time of day, or whose
+stored pandas metadata would change the column, is refused with `runtime/source_date_type_unsupported`.
+A lazy Parquet source is judged from its footer first, then by a column-only scan of its date and
+timestamp fields.
+
+Known limit: a table that a caller builds from a folder of Parquet files carries the pandas metadata
+of one file. The engine judges that metadata, not the metadata of the other files.
+
 ### bucketize
 
 Rounds numeric values into fixed-width bins. Deterministic by construction

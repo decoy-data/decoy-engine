@@ -98,10 +98,6 @@
    "reason": "best-effort cleanup after the primary error is already raised or recorded",
    "max": 2
   },
-  "src/decoy_engine/execution/_unified_slice.py": {
-   "reason": "reroutes any exception to the pandas oracle; PROP-FALLBACK E-F2 (A5) narrows it",
-   "max": 1
-  },
   "src/decoy_engine/execution/_unified_slice_admission.py": {
    "reason": "unclassified catch-all with no named failure; open 24zi follow-up",
    "max": 2
@@ -188,10 +184,6 @@
   },
   "src/decoy_engine/phase.py": {
    "reason": "records the failure in a flag and raises a coded error after the handler closes",
-   "max": 1
-  },
-  "src/decoy_engine/plan/_checks.py": {
-   "reason": "skips an expression that fails to compile; PROP-FALLBACK E-F2 narrows it to the named error",
    "max": 1
   },
   "src/decoy_engine/plan/checks/_generate_columns.py": {

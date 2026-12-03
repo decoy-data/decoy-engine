@@ -32,6 +32,12 @@ _KEY_CHARS = 60
 
 # (release, the entry's first 60 normalized characters) -> why it is not a separate break.
 TRIAGED: dict[tuple[str, str], str] = {
+    ("0.28.7", "An admitted run used to fall back to the pandas route on any"): (
+        "the Breaking bullet on an admitted run no longer falling back to the pandas route on any unified-slice exception covers it"
+    ),
+    ("0.28.7", "The source date check now also runs where data enters execut"): (
+        "the Breaking bullet on `date_shift` and `bucket_perturb` refusing a date they cannot compute covers it, including the `date64` refusal"
+    ),
     ("0.28.7", "Profile reads now widen a far date or a nanosecond time that"): (
         "a relaxation: profile reads now succeed on a far date or nanosecond time; the refusal of a time outside one day is unchanged"
     ),
