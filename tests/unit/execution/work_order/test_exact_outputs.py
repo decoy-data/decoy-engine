@@ -284,3 +284,65 @@ def test_at23_a_composite_with_no_entry_names_its_own_columns() -> None:
         "t", ("x", "y"), "composite_fk_group", "faker", None, GroupSeed("nm", ("x", "y"))
     )
     assert resolve_operation(node, ws.NO_GRAPH).named_reads == frozenset({"x", "y"})
+
+
+# Allowlist: only flat types are gathered; everything else keeps the frame path.
+
+
+class _Ext(pa.ExtensionType):
+    def __init__(self) -> None:
+        super().__init__(pa.int64(), "test.exact_outputs_ext")
+
+    def __arrow_ext_serialize__(self) -> bytes:
+        return b""
+
+    @classmethod
+    def __arrow_ext_deserialize__(cls, storage_type: pa.DataType, serialized: bytes) -> _Ext:
+        return cls()
+
+
+FLAT = [
+    pa.bool_(), pa.int8(), pa.int64(), pa.uint64(), pa.float16(), pa.float32(), pa.float64(),
+    pa.decimal128(12, 2), pa.decimal256(40, 4), pa.date32(), pa.date64(), pa.time32("s"),
+    pa.time64("ns"), pa.timestamp("ns"), pa.timestamp("ms", tz="UTC"), pa.duration("us"),
+    pa.string(), pa.large_string(), pa.binary(), pa.large_binary(), pa.binary(4),
+]  # fmt: skip
+NESTED = [
+    pa.struct([("a", pa.int16())]), pa.list_(pa.int64()), pa.large_list(pa.int64()),
+    pa.list_view(pa.int64()), pa.list_(pa.int32(), 2), pa.map_(pa.string(), pa.int32()),
+    pa.dictionary(pa.int32(), pa.string()), pa.string_view(), pa.binary_view(), _Ext(),
+]  # fmt: skip
+
+
+def _recorded(t: pa.DataType) -> bool:
+    store = ExactOutputs()
+    store.begin_node(op(writes=frozenset({"c"})), 0)
+    store.gather("t", "c", np.array([], dtype=np.int64))
+    store.end_node()
+    empty = pa.table({"c": pa.chunked_array([], type=t)})
+    return "c" in store.take_arrow_columns("t", empty)
+
+
+@pytest.mark.parametrize("t", FLAT, ids=str)
+def test_a_flat_type_is_gathered(t: pa.DataType) -> None:
+    assert _recorded(t)
+
+
+@pytest.mark.parametrize("t", NESTED, ids=str)
+def test_a_type_outside_the_allowlist_records_nothing(t: pa.DataType) -> None:
+    assert not _recorded(t)
+
+
+def test_a_32_bit_offset_column_at_the_byte_limit_records_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from decoy_engine.execution.work_order import exact_outputs
+
+    source = pa.table({"c": pa.chunked_array([["aaaa", "bbbb"], ["cccc", "dddd"]])})
+    store = ExactOutputs()
+    for limit, want in ((2**31 - 1, True), (16, False)):
+        monkeypatch.setattr(exact_outputs, "MAX_32BIT_VALUE_BYTES", limit)
+        store.begin_node(op(writes=frozenset({"c"})), 4)
+        store.gather("t", "c", np.arange(4, dtype=np.int64))
+        store.end_node()
+        assert ("c" in store.take_arrow_columns("t", source)) is want

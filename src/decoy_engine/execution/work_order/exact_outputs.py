@@ -56,10 +56,35 @@ class _Open:
     n_rows: int
 
 
-def _holds_dictionary(t: pa.DataType) -> bool:
-    return pa.types.is_dictionary(t) or any(
-        _holds_dictionary(t.field(i).type) for i in range(t.num_fields)
-    )
+# Flat types only: a gather copies a value cell whole, so no hidden child, view or dictionary
+# data can ride along and every writer reads the result as it reads the source.
+GATHERABLE = (
+    pa.types.is_boolean,
+    pa.types.is_integer,
+    pa.types.is_floating,
+    pa.types.is_decimal,
+    pa.types.is_date,
+    pa.types.is_time,
+    pa.types.is_timestamp,
+    pa.types.is_duration,
+    pa.types.is_string,
+    pa.types.is_large_string,
+    pa.types.is_binary,
+    pa.types.is_large_binary,
+    pa.types.is_fixed_size_binary,
+)
+# `take` joins chunks, so a 32-bit-offset column of this many value bytes would overflow.
+MAX_32BIT_VALUE_BYTES = 2**31 - 1
+
+
+def _gatherable(column: pa.ChunkedArray) -> bool:
+    t = column.type
+    if not any(is_flat(t) for is_flat in GATHERABLE) or isinstance(t, pa.ExtensionType):
+        return False
+    if pa.types.is_string(t) or pa.types.is_binary(t):
+        data = sum(c.buffers()[2].size if c.buffers()[2] is not None else 0 for c in column.chunks)
+        return data < MAX_32BIT_VALUE_BYTES
+    return True
 
 
 class ExactOutputs:
@@ -118,11 +143,11 @@ class ExactOutputs:
             column = key[1]
             if not isinstance(output, Gather) or column not in source.schema.names:
                 continue
-            field = source.schema.field(column)
-            if _holds_dictionary(field.type):
+            data = source.column(column)
+            if not _gatherable(data):
                 continue
             resolved[column] = ExactColumn(
-                field, source.column(column).take(pa.array(output.indices, pa.int64()))
+                source.schema.field(column), data.take(pa.array(output.indices, pa.int64()))
             )
         return resolved
 
