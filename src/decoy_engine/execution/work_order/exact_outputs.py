@@ -129,7 +129,7 @@ class ExactOutputs:
     def end_node(self) -> None:
         op, self._op, self._open = self._op, None, None
         if op is not None:
-            self._written.setdefault(op.table, set()).update(op.writes)
+            self._written[op.table] = self._written.get(op.table, set()) | set(op.writes)
 
     def gather(self, table: str, column: str, indices: np.ndarray[Any, Any]) -> None:
         """Record `indices` for `column`, unless this is not a plain scalar write of its own rows."""
