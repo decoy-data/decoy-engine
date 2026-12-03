@@ -6,6 +6,8 @@ Owner: Cam. Author: Opus (planner). Date: 2026-12-03. Row: TYPE-ROUNDTRIP (group
 
 Parent plan: the row plan TYPE-ROUNDTRIP rev 6 (dev-loop state `plans/TYPE-ROUNDTRIP.md`, Codex delta GO on rev 6). This file is the S1 slice of it, re-anchored at the current `origin/main` and narrowed to S1. Where this file and rev 6 differ, this file wins for S1 (section 11 lists the differences). S0 merged as engine #924 (`a8afeaac`).
 
+Review history: rev 2 (2026-12-03) applies Dennis round 1: B1 pins the gather row order in AT-2 and AT-20 (independent `provider_for` permutation, 9+ distinct values, inverse and second-draw mutations); M1 fixes the baseline counts to 27 full and 42 chunked rows.
+
 Rules consulted: `00-universal.md`, `risk-and-exceptions.md`, `development-loop.md` (PLAN), `bugfix.md`, `cross-cutting-concerns.md`, `reuse-first.md`, `proportionality.md`, `testing.md` (Test depth), `api-and-compatibility.md`, `architecture.md` (placement and fan-out), `workspace-and-vcs.md` (commit messages).
 
 Anchors: a path with no prefix is under `src/decoy_engine/` in decoy-engine. Line numbers were read at `origin/main` `138045824` (2026-12-03) in the worktree `wt-type-rt-s1`. Builders re-measure at their slice base.
@@ -31,7 +33,7 @@ On the pandas routes, `shuffle` sends a column Arrow -> pandas -> `object` list 
 | `list<int64>` holding `[2**53+1, null]` | `list<double>`, value rounded | data loss |
 | `struct<a: int16>` | `struct<a: int64>`; with a null `struct<a: double>` (`!values`) | type drift, data change |
 
-That is 25 full-route rows. The 44 `shuffle|*|chunked` rows are `refused:strategy_not_chunk_safe`: `shuffle` is not chunk-safe by design, the refusal is coded and value-free, and S1 does not change it.
+That is 27 full-route rows (every listed source in both null variants, except `c_i64_null`, which drifts only with a null). The 42 `shuffle|*|chunked` rows are `refused:strategy_not_chunk_safe`: `shuffle` is not chunk-safe by design, the refusal is coded and value-free, and S1 does not change it.
 
 `hash` on the same inputs is exact because it reads its input from the source Arrow column kept on the side (`execution/_exact_int_sources.py`) and pandas only carries what it produced. `shuffle` does the opposite: its output is its input values, and they ride pandas both ways.
 
@@ -216,13 +218,13 @@ Each test is written first and fails at the slice base unless marked "guard". "M
 
 ### 5.1 Matrix ratchet
 
-AT-1r `tests/parity/type_roundtrip/test_type_roundtrip_matrix.py` (from S0, unedited) with `tests/sentry/baselines/type-roundtrip-drift.json` minus exactly the 25 `shuffle|*|full` rows listed in section 1. The 44 `shuffle|*|chunked` rows stay. Expected: `test_every_drift_is_listed_with_its_exact_observed_output` passes, and so do the other three matrix tests. The S0 test code and its `_expected` rule do not change; only baseline rows are deleted. Any other row S1 makes stale is reported in the PR and deleted; any new drift row is a stop. Mutation: revert the `record_gather` call; the 25 cells drift again and the test fails as "an unlisted drift".
+AT-1r `tests/parity/type_roundtrip/test_type_roundtrip_matrix.py` (from S0, unedited) with `tests/sentry/baselines/type-roundtrip-drift.json` minus exactly the 27 `shuffle|*|full` rows listed in section 1. The 42 `shuffle|*|chunked` rows stay. Expected: `test_every_drift_is_listed_with_its_exact_observed_output` passes, and so do the other three matrix tests. The S0 test code and its `_expected` rule do not change; only baseline rows are deleted. Any other row S1 makes stale is reported in the PR and deleted; any new drift row is a stop. Mutation: revert the `record_gather` call; the 27 cells drift again and the test fails as "an unlisted drift".
 
 ### 5.2 S1 tests
 
 | AT | Input | Expected | Mutation that turns it red |
 |---|---|---|---|
-| AT-2 exact, every type | deterministic `shuffle` with a namespace on each source type of the S0 matrix (`CANARY_CELLS` types, reuse its builder), with and without a null, full frame and sequential (`execution_mode="sequential"`, FK-free, as `test_u1_untouched_types_keep_source_type_sequential` does at `tests/parity/test_untouched_columns_keep_source_type.py:87`) | output type equals the source type after O3 (dictionary sources: `string`); multiset of non-missing cells equal by `repr`; null and NaN rows in their source position | (a) drop the `record_gather` call: types drift; (b) build `indices` from Arrow validity instead of the frame's missing mask: the NaN row moves; (c) skip O3 for exact text: `large_string` leaves as `large_string` |
+| AT-2 exact, every type | deterministic `shuffle` with a namespace on each source type of the S0 matrix (`CANARY_CELLS` types, reuse its builder), with and without a null, full frame and sequential (`execution_mode="sequential"`, FK-free, as `test_u1_untouched_types_keep_source_type_sequential` does at `tests/parity/test_untouched_columns_keep_source_type.py:87`) | output type equals the source type after O3 (dictionary sources: `string`); row order pinned: the published column equals, row by row (by `repr`, so NaN compares), `source.column(c).take(expected)`, where the test builds `expected` on its own: `perm = provider_for("mask.shuffle").permutation(mask_key, namespace, column, n_valid)` (the derivation `TestMaskShuffleGolden` uses, `tests/native/test_determinism_goldens.py:188`), scattered over the frame's non-missing positions (`expected = arange(n)`, `expected[pos] = pos[perm]`); each column holds at least 9 distinct non-missing values plus the null (and NaN for floats), so no permutation is its own inverse by chance; multiset equality and null/NaN positions follow from that check. Dictionary sources: today's output (pinned) | (a) drop the `record_gather` call: types drift; (b) build `indices` from Arrow validity instead of the frame's missing mask: the NaN row moves; (c) skip O3 for exact text: `large_string` leaves as `large_string`; (d) inverse permutation in `indices` (`indices[pos[perm]] = pos`): rows misalign; (e) a second `rng.permutation` draw for `indices`: rows misalign |
 | AT-3 permutation unchanged (guard) | `tests/native/test_determinism_goldens.py::TestMaskShuffleGolden` with the file unedited; plus a new cell: for a `string` column, the published order equals the handler's frame order | identical | use a fresh permutation for `indices`: the order differs; call `ctx.exact_outputs` directly instead of `record_gather`: the golden raises `AttributeError` |
 | AT-4 big ints | `int64 [2**53+1, 2**53+3, null]`; `uint64 [2**64-1, 1, null]`; null-free `uint64 [2**63+5, 1, 2]`; `int32` and `int8` with and without a null | exact values and types; the null-free `uint64` job succeeds (today: uncoded `OverflowError`) | revert the gather |
 | AT-5 nested and temporal | `list<int64> [[2**53+1, null], [1], null]`, `struct<a: int16>` with a null, `decimal128(38,10)`, `decimal256(40,4)`, `date64`, `timestamp[ns]` with nanoseconds, `timestamp[ms, tz=UTC]` | type and values exact | revert the gather |
@@ -235,7 +237,7 @@ AT-1r `tests/parity/type_roundtrip/test_type_roundtrip_matrix.py` (from S0, uned
 | AT-14 gated shuffle unchanged (guard) | `shuffle` with a `when:` that selects every row (so the length rule cannot hide the gate rule), on an `int64` column with a null | output equals today's (pinned at the slice base) | drop only the gate check in `record_gather`: the pinned output differs |
 | AT-18 field metadata scrubbed (F7b) | source field metadata canary (a raw sample string) on a shuffled column, also on a nested child field; read `result.outputs[t].schema` in memory | no canary in any field metadata at any depth; the pandas blob still names the column | pass exact columns as `carried`: the canary shows |
 | AT-19 dictionary keeps today's path (F7d) | `shuffle` on (a) ordered `dictionary<int32, string>` `["low", "high"]`, (b) `list<dictionary<int32, string>>`, (c) a dictionary column with a canary in a row that quarantine removes; full frame and sequential | output equals today's (pinned, `string`); no output dictionary holds the canary | resolve a `Gather` for a dictionary column: (a) and (b) leave as dictionaries, (c) the canary rides in `.dictionary` |
-| AT-20 FK parent shuffled (F7f) | FK parent `customers.id` `int64 [2**53+1, 5, null]` with `shuffle`; child `orders.customer_id` referencing 2**53+1; full frame and sequential | the child key equals a published parent key exactly; parent column `int64` | ingest the parent key without the exact list: the child key differs |
+| AT-20 FK parent shuffled (F7f) | FK parent `customers.id` `int64` with 9 distinct values including 2**53+1, plus a null, with `shuffle`; child `orders.customer_id` with rows referencing several parent rows (2**53+1 among them); full frame and sequential | for each child row, the child's output key equals the published parent key at the parent row that child referenced in the source (row by row, not membership); parent column `int64` | ingest the parent key without the exact list: the child key differs; inverse permutation in `indices`: the published parent key at the referenced row differs from the child key |
 | AT-22 derived reads a shuffled column (F7e) | `c` `int64 [2**53+1, 1, null]` with `shuffle`; `d` `derived` `case_when(c > 9007199254740992, 1, 0)`; full frame and sequential | `c` keeps today's path (pinned); row by row, `d` equals the expression on the published `c` | skip the `named_reads` drop in `begin_node`: `c` is exact, `d` was computed on the rounded value, the row check fails |
 | AT-22b gated derived reads a shuffled column (F7e) | `c` `double` with one valid NaN, `shuffle`; `flag` all 1; `d = c` with `when: flag == 1 or c > 0`; full frame and sequential | `c` keeps today's path (pinned); row by row, `d` equals the published `c` | build `named_reads` from `masked_reads` only: the predicate subtracts `c`, the gather survives, the published `c` holds NaN where `d` read null |
 | AT-23 `named_reads` resolution | unit on `resolve_operation`: scalar `derived` whose expression names `a` and whose `when:` names `b`; a `date_shift` with `group_by: g`; an FK node; a composite with no entry | `{a, b}` (plus own reads as declared); includes `g`; FK and no-entry composite give their own columns | drop the `when_columns_of` term: the `b` cell fails; drop `source_reads`: the `g` cell fails |
@@ -359,7 +361,7 @@ S1 is one PR in the engine. Content: sections 4 and 5. Size: about 150 source an
 | `execution/pipeline/_source_types.py` | `ExactColumn` input, O3 for exact text, length check, `hinted=` | +12 / -6 |
 | `safe_output/_file_metadata.py` | `hinted=` keyword | +8 / -3 |
 | `execution/_strategies/_shuffle.py` | `perm`, `indices`, `record_gather` | +8 / -1 |
-| `tests/sentry/baselines/type-roundtrip-drift.json` | delete 25 rows | -75 |
+| `tests/sentry/baselines/type-roundtrip-drift.json` | delete 27 rows | about -80 |
 | tests (five files above, AT-11, AT-24) | new | about +480 |
 | `docs/compatibility-contract.md`, `docs/strategies.md` (shuffle section), `changelog.d/type-roundtrip-s1.md`, `CODEMAP.md` work-order row | text | +20 |
 
@@ -384,7 +386,7 @@ None. For visibility: shuffled columns change output type (for the better) on ev
 
 ## 9. Answered technical questions (recommended option taken)
 
-1. Chunked `shuffle` rows in the drift baseline: they stay. The refusal is the designed, coded behavior; the ratchet deletes only the 25 full-route rows.
+1. Chunked `shuffle` rows in the drift baseline: they stay. The refusal is the designed, coded behavior; the ratchet deletes only the 27 full-route rows.
 2. Merge alone or stacked with S2: S1 merges alone, with its own full suite. S2 (redact) has no slice plan yet and should not hold S1.
 3. `named_reads` shape: a required positional field before `fk_edges`, so no constructor gets a silent default.
 4. `Given` in S1: declared (the assembler input type is final) but no `give` method or `record_given` until S2.
@@ -402,7 +404,7 @@ None. For visibility: shuffled columns change output type (for the better) on ev
 ## 11. Differences from row plan rev 6
 
 - File paths follow what S0 merged: the matrix is `tests/parity/type_roundtrip/test_type_roundtrip_matrix.py` and the fixture is `tests/parity/support/_typed_columns.py`.
-- Rev 6 said "S1 must delete every shuffle row". The matrix lists the chunked refusals as drift rows, so S1 deletes only the 25 full-route rows (9.1).
+- Rev 6 said "S1 must delete every shuffle row". The matrix lists the chunked refusals as drift rows, so S1 deletes only the 27 full-route rows (9.1).
 - New from the S0 baseline: `timestamp[ns]` loses nanoseconds, `timestamp[ms, tz]` changes unit, `struct<a: int16>` widens, `int8` widens. These are in AT-4 and AT-5 and in the contract text.
 - New AT-23 (`named_reads` unit) and AT-24 (leaf import), which rev 6 named in prose only.
 - S1 merges alone (9.2), and `give` / `record_given` move to S2 (9.4).
