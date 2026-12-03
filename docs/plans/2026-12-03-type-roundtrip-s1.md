@@ -287,7 +287,33 @@ dispatch call (records), gated copy from `gated_context` (`gate_positions` set, 
 
 ### Exit paths
 
-Success with exact columns; success with no recorded output (today's path); `output_assembly_rows_changed` (counts only) on a length mismatch. No new reason code.
+- Success with exact columns for the gathered `shuffle` columns.
+- Success with no recorded output: today's frame path for that column.
+- `output_assembly_rows_changed` (counts only) on a length mismatch in the assembler. No new reason code.
+
+### FK shapes
+
+- Shuffled column is an FK parent key (single column, same name or different name in the child): exact output; child map reads exact frame values (AT-20).
+- Shuffled column is an FK child key: the node is `fk` kind, its handler is bypassed; nothing records.
+- REMAP of orphan child keys through a parent `shuffle` (same-named column, some orphans, all orphans): runs inside the `fk` node; nothing records (AT-8).
+- Composite FK keys: `fk` or `composite` kind; nothing records.
+- Shuffled non-key column in a table with FKs: as a non-FK table.
+
+### Fields
+
+- New `ResolvedOperation.named_reads` (required, before `fk_edges`).
+- New `StrategyContext.exact_outputs` (default `None`).
+- New `WorkOrderRun.__init__(exact_outputs=None)` keyword.
+- `table_from_pandas_keeping_source_types(arrow_columns=)` type changes to `Mapping[str, ExactColumn]`.
+- `attach_output_metadata(hinted=)` new keyword.
+- No config, plan or artifact field changes.
+
+### Output surfaces
+
+- In-memory output table (`result.outputs[t]`): type, values, field metadata (AT-2, AT-18).
+- Parquet sink output and its pandas metadata blob (AT-10).
+- Route evidence, run card, reason codes, quarantine output: unchanged; quarantine filters the assembled table as today (AT-19 c).
+- Error messages: only the existing counts-only `_rows_changed` (AT-9).
 
 ## Reuse inventory
 
