@@ -24,6 +24,7 @@ reaches a message, and each is raised outside any `except` block.
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -33,7 +34,13 @@ from decoy_engine import reasons
 from decoy_engine.config import value_key
 from decoy_engine.generation.pool import GenerationError
 
-__all__ = ["ParentLookupResult", "lookup_parent_values"]
+__all__ = [
+    "ParentLookupResult",
+    "build_parent_index",
+    "lookup_parent_values",
+    "lookup_scope",
+    "probe_parent_index",
+]
 
 
 @dataclass(frozen=True)
@@ -57,6 +64,67 @@ def _key(value: Any) -> tuple[bool, Any]:
         return False, None
 
 
+def lookup_scope(child_table: str, child_column: str) -> str:
+    """The sentence that names the foreign key column in a refusal: names only, never a value."""
+    return f" Table {child_table!r}, column {child_column!r}."
+
+
+def build_parent_index(key_cells: Iterable[Any], *, where: str) -> dict[Any, int]:
+    """The row of each parent key: the build side of the join. A null key matches nothing.
+
+    Raises `runtime.parent_lookup_key_not_unique` when a key repeats.
+    """
+    row_of: dict[Any, int] = {}
+    repeated = False
+    for row, parent_key in enumerate(key_cells):
+        if parent_key is None:
+            continue
+        # Arrow values come back as plain builtins, so every parent key is keyable.
+        key = value_key(parent_key)
+        repeated = repeated or key in row_of
+        row_of[key] = row
+    if repeated:
+        raise GenerationError(
+            code=reasons.runtime.PARENT_LOOKUP_KEY_NOT_UNIQUE,
+            message=f"{reasons.runtime.PARENT_LOOKUP_KEY_NOT_UNIQUE.spec.summary}{where}",
+        )
+    return row_of
+
+
+def probe_parent_index(
+    row_of: dict[Any, int],
+    value_cells: Sequence[Any],
+    foreign_keys: Iterable[Any],
+    *,
+    where: str,
+) -> tuple[list[Any], list[bool]]:
+    """The probe side: each foreign key's parent value and whether its parent row was found.
+
+    Raises `runtime.parent_lookup_key_missing` when a non-null key matches no parent row.
+    """
+    values: list[Any] = []
+    found: list[bool] = []
+    missing = False
+    for foreign_key in foreign_keys:
+        if foreign_key is None:
+            values.append(None)
+            found.append(False)
+            continue
+        keyable, key = _key(foreign_key)
+        hit = row_of.get(key) if keyable else None
+        if hit is None:
+            missing = True
+            break
+        values.append(value_cells[hit])
+        found.append(True)
+    if missing:
+        raise GenerationError(
+            code=reasons.runtime.PARENT_LOOKUP_KEY_MISSING,
+            message=f"{reasons.runtime.PARENT_LOOKUP_KEY_MISSING.spec.summary}{where}",
+        )
+    return values, found
+
+
 def lookup_parent_values(
     pools: dict[str, pa.Table],
     *,
@@ -74,41 +142,10 @@ def lookup_parent_values(
     `runtime.parent_lookup_key_not_unique` when a parent key repeats and with
     `runtime.parent_lookup_key_missing` when a non-null foreign key matches no parent row.
     """
-    where = f" Table {child_table!r}, column {child_column!r}."
+    where = lookup_scope(child_table, child_column)
     parent = pools[parent_table]
-    cells = parent.column(value_column).to_pylist()
-    row_of: dict[Any, int] = {}
-    repeated = False
-    for row, parent_key in enumerate(parent.column(key_column).to_pylist()):
-        if parent_key is None:
-            continue
-        # Arrow values come back as plain builtins, so every parent key is keyable.
-        key = value_key(parent_key)
-        repeated = repeated or key in row_of
-        row_of[key] = row
-    if repeated:
-        raise GenerationError(
-            code=reasons.runtime.PARENT_LOOKUP_KEY_NOT_UNIQUE,
-            message=f"{reasons.runtime.PARENT_LOOKUP_KEY_NOT_UNIQUE.spec.summary}{where}",
-        )
-    values: list[Any] = []
-    found: list[bool] = []
-    missing = False
-    for foreign_key in foreign_keys:
-        if foreign_key is None:
-            values.append(None)
-            found.append(False)
-            continue
-        keyable, key = _key(foreign_key)
-        hit = row_of.get(key) if keyable else None
-        if hit is None:
-            missing = True
-            break
-        values.append(cells[hit])
-        found.append(True)
-    if missing:
-        raise GenerationError(
-            code=reasons.runtime.PARENT_LOOKUP_KEY_MISSING,
-            message=f"{reasons.runtime.PARENT_LOOKUP_KEY_MISSING.spec.summary}{where}",
-        )
+    row_of = build_parent_index(parent.column(key_column).to_pylist(), where=where)
+    values, found = probe_parent_index(
+        row_of, parent.column(value_column).to_pylist(), foreign_keys, where=where
+    )
     return ParentLookupResult(values, found, parent.schema.field(value_column).type)

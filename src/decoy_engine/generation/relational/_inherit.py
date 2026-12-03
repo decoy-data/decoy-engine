@@ -33,10 +33,10 @@ import pyarrow as pa
 from decoy_engine.config import GenerateInputRef, iter_generate_input_refs
 from decoy_engine.generation.relational._parent_lookup import lookup_parent_values
 
-__all__ = ["inherit_types", "inherit_values"]
+__all__ = ["inherit_edges", "inherit_types", "inherit_values"]
 
 
-def _edges(
+def inherit_edges(
     table_name: str, columns: Sequence[Mapping[str, Any]], col: Mapping[str, Any]
 ) -> tuple[GenerateInputRef | None, GenerateInputRef | None]:
     """The resolved `via` and `column` inputs of the `inherit` column `col`, None when absent."""
@@ -53,7 +53,7 @@ def _source(
     pools: Mapping[str, pa.Table],
 ) -> tuple[GenerateInputRef, GenerateInputRef] | None:
     """Both inputs of `col` when its parent table is finished and holds the key and the column."""
-    via, source = _edges(table_name, columns, col)
+    via, source = inherit_edges(table_name, columns, col)
     if via is None or source is None or source.source_table not in pools:
         return None
     names = pools[source.source_table].column_names

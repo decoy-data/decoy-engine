@@ -313,12 +313,17 @@ def test_preserve_values_without_a_date_format_is_a_coded_error(strategy: str) -
         run_oracle(strategy, config, strings(NORMAL[0]))
 
 
-def test_date_shift_group_by_with_preserve_values_fails_closed() -> None:
+def test_date_shift_group_by_with_preserve_values_runs_and_keeps_the_sentinel() -> None:
     frame, ctx = _frame_and_ctx()
-    config = operator_config("date_shift", preserve_values=[IN_RANGE], group_by="g")
-    with pytest.raises(StrategyError) as caught:
-        DateShiftStrategyHandler().run(frame, "d", seed_for("date_shift", config), ctx)
-    assert caught.value.code == "date_preserve_values_with_group_by_unsupported"
+    object.__setattr__(
+        ctx,
+        "group_anchor_snapshots",
+        {("t", "g"): pd.Series(["x"] * len(frame), index=frame.index)},
+    )
+    config = operator_config("date_shift", preserve_values=[IN_RANGE, OUT_OF_RANGE], group_by="g")
+    out, _ = DateShiftStrategyHandler().run(frame.copy(), "d", seed_for("date_shift", config), ctx)
+    kept = [i for i, v in enumerate(frame["d"]) if v in (IN_RANGE, OUT_OF_RANGE)]
+    assert kept and all(out["d"].iloc[i] == frame["d"].iloc[i] for i in kept)
 
 
 def test_the_default_format_constants_are_the_documented_ones() -> None:
