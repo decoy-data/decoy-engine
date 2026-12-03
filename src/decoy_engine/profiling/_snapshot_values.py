@@ -22,7 +22,7 @@ from __future__ import annotations
 import math
 import statistics
 from collections import Counter
-from collections.abc import Callable, Collection, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal, localcontext
 from itertools import islice, pairwise
 from typing import Any, Final
@@ -37,6 +37,7 @@ from decoy_engine.contracts.distribution_snapshot import (
     DatetimeBucket,
     encode_datetime_buckets,
 )
+from decoy_engine.contracts.snapshot_columns import freetext_stats
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.internal.pandas_compat import finite_numeric_cells
 from decoy_engine.profiling._distributions import _is_bool, _k_tail_quantiles, _kept_year_edge
@@ -67,7 +68,6 @@ from decoy_engine.quality.snapshot import (
     DistributionSnapshotError,
     check_contingency_top_k,
     compute_distribution_snapshot,
-    freetext_stats,
     numeric_stats,
 )
 
@@ -553,6 +553,7 @@ def distribution_snapshot_document(
     fanout_columns: Collection[str] = (),
     profile_row_cap: int | None = None,
     padded_code_columns: Collection[str] = (),
+    preserve_values_by_column: Mapping[str, Sequence[str]] | None = None,
 ) -> dict[str, Any]:
     """The snapshot JSON to write for `df`: the raw snapshot with sensitive columns' values withheld.
 
@@ -560,6 +561,8 @@ def distribution_snapshot_document(
     `distribution-snapshot/v2`. `compute_distribution_snapshot` stays raw for in-memory callers. `include_values=True`
     keeps every value and adds a `raw` policy marker. `profile_row_cap` limits the rows the
     sensitivity profile sees. A withheld digit-code column in `padded_code_columns` keeps lengths only.
+    `preserve_values_by_column` (column to ISO dates) adds exact `stats.sentinels` counts: real dates,
+    so it needs `include_values=True`.
     """
     if type(include_values) is not bool:
         raise TypeError(f"include_values must be a bool, not {type(include_values).__name__}")
@@ -570,8 +573,13 @@ def distribution_snapshot_document(
             )
         if profile_row_cap < 1:
             raise ValueError(f"profile_row_cap must be at least 1, not {profile_row_cap}")
+    if preserve_values_by_column and not include_values:
+        raise ValueError(
+            "preserve_values_by_column holds exact dates and needs include_values=True"
+        )
     doc = compute_distribution_snapshot(
         df,
+        preserve_values_by_column=preserve_values_by_column,
         joint_columns=joint_columns,
         numeric_bins=numeric_bins,
         categorical_top_k=categorical_top_k,

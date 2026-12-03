@@ -17,6 +17,7 @@ from typing import Any
 import pandas as pd
 
 from decoy_engine.context import ExecutionContext, emit_lineage, emit_step
+from decoy_engine.contracts.calendar_dates import holds_calendar_dates
 from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.detection.detectors import (
     _series_str,
@@ -219,8 +220,10 @@ def _profile_column_stats(
     unique_rate = round(distinct_count / non_null_count, 4) if non_null_count > 0 else 0.0
     is_likely_unique = unique_rate > 0.9 and distinct_count > 1
 
-    # Inferred type - a friendlier label than the raw pandas dtype.
-    if pd.api.types.is_datetime64_any_dtype(series):
+    # Inferred type - a friendlier label than the raw pandas dtype. A column of plain
+    # `datetime.date` cells is a date column too, read by calendar day (year 9999 included).
+    calendar_dates = holds_calendar_dates(non_null)
+    if pd.api.types.is_datetime64_any_dtype(series) or calendar_dates:
         inferred = "date"
     elif pd.api.types.is_bool_dtype(series):
         inferred = "boolean"
@@ -254,7 +257,10 @@ def _profile_column_stats(
         fs.mean_value = str(round(float(non_null.mean()), 4))
 
     # Native datetime stats.
-    if pd.api.types.is_datetime64_any_dtype(series) and non_null_count > 0:
+    if calendar_dates:
+        fs.date_min = f"{min(non_null.tolist()).isoformat()}T00:00:00"
+        fs.date_max = f"{max(non_null.tolist()).isoformat()}T00:00:00"
+    elif pd.api.types.is_datetime64_any_dtype(series) and non_null_count > 0:
         fs.date_min = non_null.min().isoformat()
         fs.date_max = non_null.max().isoformat()
 

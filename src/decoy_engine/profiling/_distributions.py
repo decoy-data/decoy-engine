@@ -15,6 +15,7 @@ from typing import Any, Final
 import numpy as np
 import pandas as pd
 
+from decoy_engine.contracts.calendar_dates import day_parts, holds_calendar_dates
 from decoy_engine.detection.types import DetectorMatch
 from decoy_engine.internal.pandas_compat import histogram_for_range
 from decoy_engine.profiling._value_redaction import MIN_RELEASE_COUNT, Rule
@@ -106,8 +107,23 @@ def _iso_day(stamp: pd.Timestamp) -> str:
     return f"{stamp.year:04d}-{stamp.month:02d}-{stamp.day:02d}"
 
 
+def _distribution_calendar_dates(non_null: pd.Series) -> Distribution:
+    """Decade bins on `datetime.date` cells, read by calendar day so year 9999 is counted."""
+    decades, per_decade = np.unique((day_parts(non_null)[0] // 10) * 10, return_counts=True)
+    cells = non_null.tolist()
+    return Distribution(
+        kind="date",
+        data=[float(c) for c in per_decade],
+        labels=[f"{int(d)}s" for d in decades],
+        min=min(cells).isoformat(),
+        max=max(cells).isoformat(),
+    )
+
+
 def _distribution_date(non_null: pd.Series) -> Distribution | None:
     """Decade bins on parsed date values."""
+    if holds_calendar_dates(non_null):
+        return _distribution_calendar_dates(non_null)
     coerced = pd.to_datetime(non_null, errors="coerce").dropna()
     if len(coerced) == 0:
         return None

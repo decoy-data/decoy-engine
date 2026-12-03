@@ -607,7 +607,11 @@ untouched until the release.
 (`distribution_snapshot_document` with `include_values=False`). Only the datetime bucket changed:
 `year_bins` entries are `{start_year, end_year, count}` year ranges instead of `{year, count}`.
 The raw writer, the DP writer and `include_values=True` keep writing v1, and every reader accepts
-both (`decoy_engine.contracts.distribution_snapshot`). The same change moves `value_policy` to
+both (`decoy_engine.contracts.distribution_snapshot`). A raw fit that names
+`preserve_values_by_column` (DATE-RANGE-SENTINEL S7) also writes v2, with one-year ranges, and adds
+an optional `stats.sentinels` list of `{date, count}` beside `year_bins`
+(`decoy_engine.contracts.distribution_sentinels`). A reader from before this field reads only the
+ordinary bins and emits no sentinel; an all-sentinel column gives it nothing to sample. The same change moves `value_policy` to
 `flagged-redacted/v2` (every unflagged column is also floored at 10 rows); readers accept v1 and
 v2. A column too small to floor is listed in `redacted_columns`. Generated output of a statistical
 column fitted from a new plain snapshot changes; an old snapshot generates as before. A plain v2

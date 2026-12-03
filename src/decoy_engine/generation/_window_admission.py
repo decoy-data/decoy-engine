@@ -129,6 +129,9 @@ def _check_histogram(
 
 
 def _check_datetime(table: str, col: dict[str, Any], spec: StatisticalSpec) -> None:
+    from decoy_engine.generation.statistical._datetime_bounds import bound_problem, parse_bound
+    from decoy_engine.generation.statistical._degenerate import has_only_sentinels
+
     buckets = spec.datetime_buckets
     # `_refuse_degenerate` passed, so a missing decode means the stats name a year outside the range.
     # A windowed column keeps the narrower rule it always had: a live bin in 9999 is refused here
@@ -142,16 +145,14 @@ def _check_datetime(table: str, col: dict[str, Any], spec: StatisticalSpec) -> N
             WINDOW_YEARS_RULE,
         )
     weights = [float(b.count) for b in buckets]
+    if has_only_sentinels(spec):
+        return  # no ordinary rows: the declared days need no range, bins or bounds
     parsed_bounds: dict[str, datetime] = {}
     for bound in ("min", "max"):
-        try:
-            parsed_bounds[bound] = datetime.fromisoformat(str(spec.stats[bound]))
-        except (KeyError, ValueError):
-            _refuse(
-                table, col, CODE_UNBOUNDED, bound, f"datetime {bound} is missing or unparseable"
-            )
-        if parsed_bounds[bound].tzinfo is not None:
-            _refuse(table, col, CODE_UNBOUNDED, bound, "timezone-aware datetime bound")
+        problem = bound_problem(spec.stats, bound)
+        if problem is not None:
+            _refuse(table, col, CODE_UNBOUNDED, bound, problem.text(bound))
+        parsed_bounds[bound] = parse_bound(spec.stats, bound)
     # A folded range has no per-year weights to check its edge against, so a bound may not fall
     # inside the outer range (the draw would pile up at the clamp). A bound outside it, as a
     # flagged column's year-around bound is, never moves a draw.
@@ -296,9 +297,20 @@ def _windowed_anchor_ok(
         return False
     lo_pad = timedelta(days=max(0, -int(col.get("min_days", 0))))
     hi_pad = timedelta(days=max(0, int(col.get("max_days", 0))))
-    lo = pd.Timestamp(str(spec.stats["min"]))
-    hi = pd.Timestamp(str(spec.stats["max"]))
-    if not (SUPPORTED_MIN + lo_pad <= lo and hi <= SUPPORTED_MAX - hi_pad):
+    # The anchor's ordinary range excludes its declared sentinels. A sentinel the supported dates
+    # cannot hold needs the derived column to declare it, or the draw fails mid-window.
+    declared = set(col.get("preserve_values") or ())
+    uncovered = any(
+        not (SUPPORTED_MIN.date() <= entry.day <= SUPPORTED_MAX.date())
+        and entry.day.isoformat() not in declared
+        for entry in spec.sentinels or ()
+    )
+    out_of_range = False
+    if spec.stats.get("min") is not None:
+        lo = pd.Timestamp(str(spec.stats["min"]))
+        hi = pd.Timestamp(str(spec.stats["max"]))
+        out_of_range = not (SUPPORTED_MIN + lo_pad <= lo and hi <= SUPPORTED_MAX - hi_pad)
+    if uncovered or out_of_range:
         _refuse(
             table,
             col,
