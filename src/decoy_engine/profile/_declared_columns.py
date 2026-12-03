@@ -443,9 +443,12 @@ class PreparedDeclaredSources:
         """`loader` wrapped so each table it returns is checked before the caller sees it.
 
         `served` names the tables with a declared schema; any other table is refused before the
-        loader runs, so an empty or partial schema map cannot let a loader read first.
+        loader runs, so an empty or partial schema map cannot let a loader read first. When it
+        is the schema map, the loaded field types must also equal the declared ones: routing
+        trusted the declaration, so a loader that returns other types is refused here.
         """
         declared_tables = frozenset(served)
+        declared_schemas = served if isinstance(served, Mapping) else {}
 
         def load(name: str) -> Any:
             if name not in declared_tables:
@@ -455,9 +458,27 @@ class PreparedDeclaredSources:
                 )
             loaded = loader(name)
             self.check_names(name, self._admitted(name, loaded.schema))
+            declared = declared_schemas.get(name)
+            if declared is not None:
+                _check_declared_types(name, declared, loaded.schema)
             return loaded
 
         return load
+
+
+def _check_declared_types(table: str, declared: pa.Schema, loaded: pa.Schema) -> None:
+    """Refuse a loaded schema whose field types differ from the declaration, naming the count."""
+    differing = 0
+    for field in declared:
+        index = loaded.get_field_index(field.name)
+        if index >= 0 and not loaded.field(index).type.equals(field.type):
+            differing += 1
+    if differing:
+        raise source_refusal(
+            CODES.SOURCE_FILE_DECLARED_COLUMN_MISSING,
+            table,
+            f"loader returned {differing} field type(s) that differ from source_loader_schemas",
+        )
 
 
 def _with_created(
