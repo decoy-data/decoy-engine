@@ -339,9 +339,9 @@ def test_a_32_bit_offset_column_at_the_byte_limit_records_nothing(
     from decoy_engine.execution.work_order import exact_outputs
 
     source = pa.table({"c": pa.chunked_array([["aaaa", "bbbb"], ["cccc", "dddd"]])})
-    store = ExactOutputs()
     for limit, want in ((2**31 - 1, True), (16, False)):
         monkeypatch.setattr(exact_outputs, "MAX_32BIT_VALUE_BYTES", limit)
+        store = ExactOutputs()  # a used store refuses on its written set, which hides the limit
         store.begin_node(op(writes=frozenset({"c"})), 4)
         store.gather("t", "c", np.arange(4, dtype=np.int64))
         store.end_node()

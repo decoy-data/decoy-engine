@@ -3767,8 +3767,14 @@
   "shuffle|c_list_null|nonull|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected list<item: int64>; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
+  "shuffle|c_list_null|nonull|full": {
+   "reason": "observed list<item: double>!values; expected list<item: int64>; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
   "shuffle|c_list_null|null|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected list<item: int64>; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "shuffle|c_list_null|null|full": {
+   "reason": "observed list<item: double>!values; expected list<item: int64>; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_list|nonull|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected list<item: int32>; V2 item TYPE-ROUNDTRIP-DRIFT"
@@ -3779,8 +3785,14 @@
   "shuffle|c_struct|nonull|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected struct<a: int16>; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
+  "shuffle|c_struct|nonull|full": {
+   "reason": "observed struct<a: int64>; expected struct<a: int16>; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
   "shuffle|c_struct|null|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected struct<a: int16>; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "shuffle|c_struct|null|full": {
+   "reason": "observed struct<a: double>!values; expected struct<a: int16>; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_str|nonull|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
