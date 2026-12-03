@@ -523,3 +523,25 @@ def test_a_non_admissible_group_key_is_still_typed_string_on_the_oracle_leg() ->
     run = run_one(make_config(cols), [table])
     assert run.ev[0].native_admitted is False
     assert _types(run.out) == [pa.string()]
+
+
+def test_an_all_null_group_chunk_is_string_in_the_yield_and_in_the_result_sink() -> None:
+    from decoy_engine import run_mask_pipeline_chunked
+
+    first = gk_source([None], pa.large_string())
+    results: list[Any] = []
+    out = list(
+        run_mask_pipeline_chunked(
+            make_config(columns()),
+            [first, gk_source(["x"], pa.large_string())],
+            table=TABLE,
+            engine_version=ENGINE_VERSION,
+            source_schema=first.schema,
+            key_provider=key_provider(),
+            chunk_result_sink=results,
+        )
+    )
+    assert out[0].schema.field(TARGET).type == pa.string()
+    sunk = [r.outputs[TABLE] for r in results]
+    assert [t.schema.field(TARGET).type for t in sunk] == [pa.string(), pa.string()]
+    assert pa.concat_tables(sunk).num_rows == 2

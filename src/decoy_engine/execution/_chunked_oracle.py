@@ -418,12 +418,24 @@ def _oracle_masked(
     first = state.first
     if first is None:  # pragma: no cover - callers return early for a zero-chunk state
         raise AssertionError("_oracle_masked called with a zero-chunk preflight state")
-    step = OracleChunkStep(
-        plan=state.plan, table=table, on_chunk=on_chunk, chunk_result_sink=chunk_result_sink
-    )
     # A chunk of only null group values has no string cell to type the key column, so the raw
     # oracle output is `null`; type it `string` as the normalized route does, so chunks agree.
+    # The pin runs inside the step, before the result reaches the sink or the yield.
     key_columns = _group_key_columns(config, table) if on_chunk is None else frozenset()
+    output_pin = None
+    if key_columns:
+        from ._faker_degenerate_pin import pin_degenerate_to_string
+
+        def output_pin(out: pa.Table) -> pa.Table:
+            return pin_degenerate_to_string(out, key_columns)
+
+    step = OracleChunkStep(
+        plan=state.plan,
+        table=table,
+        on_chunk=on_chunk,
+        chunk_result_sink=chunk_result_sink,
+        output_pin=output_pin,
+    )
 
     def _masked() -> Iterator[pa.Table]:
         row_offset = base_row_offset  # DGRN counter; inert for value-keyed strategies.
@@ -436,10 +448,6 @@ def _oracle_masked(
                 chunk_index=chunk_index,
                 row_offset=row_offset,
             )
-            if key_columns:
-                from ._faker_degenerate_pin import pin_degenerate_to_string
-
-                masked = pin_degenerate_to_string(masked, key_columns)
             row_offset = dgrn.advance_row_offset(row_offset, chunk)
             if vault_writer is not None:
                 from decoy_engine.vault import collect_vault_entries
