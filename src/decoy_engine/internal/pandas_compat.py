@@ -11,6 +11,7 @@ every pre-existing baseline digest.
 from __future__ import annotations
 
 import importlib
+import json
 import re
 from collections.abc import Callable, Iterable, Mapping
 from typing import TYPE_CHECKING, Any, Final, NoReturn, cast
@@ -19,7 +20,7 @@ import numpy as np
 import pandas as pd
 import pyarrow as pa
 
-from decoy_engine._pandas_meta import WIDENED_ATTR, present_fields_meta
+from decoy_engine._pandas_meta import WIDENED_ATTR, decode_pandas_blob, present_fields_meta
 from decoy_engine._pandas_meta._columns import arrow_columns
 from decoy_engine.internal.arrow_widening import (
     ARROW_INT64_MIN,
@@ -249,6 +250,43 @@ def _projected_meta(table: pa.Table) -> pa.Table:
     return table.replace_schema_metadata(reduced.metadata)
 
 
+_PLAIN_LEVEL: Final = {
+    "name": None,
+    "field_name": None,
+    "pandas_type": "unicode",
+    "numpy_type": "object",
+    "metadata": None,
+}
+
+
+def _label_free_meta(table: pa.Table) -> pa.Table:
+    """`table` whose pandas metadata cannot steer column labels.
+
+    Data columns are renamed by position afterwards, so pandas is given one plain label level and
+    each data column's `name` is its field name. Index and dtype descriptors stay. Metadata that
+    does not decode as a pandas blob is left for pyarrow to ignore or refuse as before."""
+    if not isinstance(table, pa.Table):
+        return table
+    blob = decode_pandas_blob(table.schema)
+    if not isinstance(blob, dict):
+        return table
+    columns, index = blob.get("columns"), blob.get("index_columns")
+    if not isinstance(columns, list) or not isinstance(index, list):
+        return table
+    plain = [
+        {**c, "name": c["field_name"]}
+        if isinstance(c, dict)
+        and isinstance(c.get("field_name"), str)
+        and c["field_name"] not in index
+        else c
+        for c in columns
+    ]
+    rewritten = {**blob, "columns": plain, "column_indexes": [dict(_PLAIN_LEVEL)]}
+    return table.replace_schema_metadata(
+        {**(table.schema.metadata or {}), b"pandas": json.dumps(rewritten).encode()}
+    )
+
+
 def arrow_to_frame(
     table: pa.Table,
     *,
@@ -328,7 +366,7 @@ def _convert(
     current = table
     failing: list[tuple[str, ClassifiedFailure | None]] = []
     for attempt in range(2):
-        converted = current if ignore_metadata else _projected_meta(current)
+        converted = current if ignore_metadata else _label_free_meta(_projected_meta(current))
         try:
             frame = converted.to_pandas(types_mapper=types_mapper, ignore_metadata=ignore_metadata)
             if ignore_metadata:

@@ -56,6 +56,10 @@ READ_SIDE = {
         "puts the reduced source blob of present_fields_meta on the table before to_pandas; the "
         "table stays in memory and is never written"
     ),
+    ("internal/pandas_compat.py", "_label_free_meta"): (
+        "rewrites the pandas blob so column labels are plain before to_pandas; the table stays in "
+        "memory and is never written"
+    ),
     ("_pandas_meta/_source_meta.py", "present_fields_meta"): (
         "drops the descriptors of absent fields from a source schema's blob; the schema is "
         "judged or converted in memory and never written"
