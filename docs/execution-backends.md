@@ -477,7 +477,8 @@ a measured fit).
 
 `fk_ooc_dtype_hazard` (caller-precomputed from the source schemas by
 `_pipeline_routing_fk_dtype`): out-of-core would reject a key type the oracle
-completes, so a fitting job with it takes sequential rather than out-of-core.
+completes, so a job with it takes sequential rather than out-of-core on every auto
+path, whether or not it fits.
 
 `vault_ooc_safe` (D3b, caller-precomputed by `out_of_core._vault_collect.vault_ooc_safe`):
 every vaulted column is on the reviewed allowlist, string-typed in and out, and not an

@@ -10,8 +10,8 @@ all of those. `out_of_core_compatible` inspects the plan and graph, never the
 source schemas, so it admits such a job and the reject surfaces only at run
 time.
 
-When the router prefers a bounded route for a job that fits full-frame, that
-job must not turn from an oracle success into an out-of-core reject. This module
+When the router picks a bounded route, a job must not turn from an oracle success
+into an out-of-core reject, whether or not it fits full-frame. This module
 answers the one question the router needs: would out-of-core type this job's FK
 components without rejecting? It dry-runs the joiner's own typing function over
 the masked parent-key types (derived from the plan's strategies and the source
