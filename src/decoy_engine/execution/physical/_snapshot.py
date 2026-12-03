@@ -253,7 +253,9 @@ def capture_physical_plan_inputs(
         merge_fan_in=_MERGE_FAN_IN_DEFAULT,
         lazy_transform_bearing=lazy_transform_bearing,
         fk_ooc_dtype_hazard=out_of_core_compatible
-        and fk_out_of_core_dtype_hazard(plan, graph, caller_sources=caller_sources),
+        and fk_out_of_core_dtype_hazard(
+            plan, graph, caller_sources=caller_sources, source_loader_schemas=source_loader_schemas
+        ),
     )
 
     return PhysicalPlanInputs(
