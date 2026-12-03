@@ -1421,8 +1421,8 @@ when the run has no mask secret.
 - `prefix`: constant text put before the key. Default none.
 
 Rows with the same `group_by` value get the same key on every run that uses the
-same mask secret. A null group value is not kept null: it is keyed from its text
-form, so all null rows share one key.
+same mask secret. A row whose group value is null gets a null key. No placeholder
+text is used, so a null never shares a key with a real "None", "<NA>" or "nan" value.
 
 Refusals at compile time: `group_key_group_by_missing`, `group_key_length_odd`,
 `group_key_length_out_of_range` and `group_key_missing_group_by_ref` (the

@@ -380,6 +380,22 @@ def _oracle_preflight_admitted(
     )
 
 
+def _group_key_columns(config: dict[str, Any], table: str) -> frozenset[str]:
+    from .native._chunked_schema_rule import group_key_pinned_columns
+
+    table_cfg = next(
+        (t for t in config.get("tables") or [] if isinstance(t, dict) and t.get("name") == table),
+        {},
+    )
+    return group_key_pinned_columns(
+        {
+            c["name"]: c
+            for c in table_cfg.get("columns") or []
+            if isinstance(c, dict) and "name" in c
+        }
+    )
+
+
 def _oracle_masked(
     state: OraclePreflightState,
     *,
@@ -402,8 +418,23 @@ def _oracle_masked(
     first = state.first
     if first is None:  # pragma: no cover - callers return early for a zero-chunk state
         raise AssertionError("_oracle_masked called with a zero-chunk preflight state")
+    # A chunk of only null group values has no string cell to type the key column, so the raw
+    # oracle output is `null`; type it `string` as the normalized route does, so chunks agree.
+    # The pin runs inside the step, before the result reaches the sink or the yield.
+    key_columns = _group_key_columns(config, table) if on_chunk is None else frozenset()
+    output_pin = None
+    if key_columns:
+        from ._faker_degenerate_pin import pin_degenerate_to_string
+
+        def output_pin(out: pa.Table) -> pa.Table:
+            return pin_degenerate_to_string(out, key_columns)
+
     step = OracleChunkStep(
-        plan=state.plan, table=table, on_chunk=on_chunk, chunk_result_sink=chunk_result_sink
+        plan=state.plan,
+        table=table,
+        on_chunk=on_chunk,
+        chunk_result_sink=chunk_result_sink,
+        output_pin=output_pin,
     )
 
     def _masked() -> Iterator[pa.Table]:

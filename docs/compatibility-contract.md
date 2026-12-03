@@ -83,6 +83,11 @@ declared integers, `date_shift` anchors, `top_code` columns and `group_key` sibl
 `NA` rule before, so they now mask more rows. A null-bearing integer column that a `when:` reads and
 that passes through is written as `int64` instead of `double`.
 
+**Pre-GA correction (`group_key` null group value, 2026-12-02).** Breaking, no shim: a row whose
+`group_by` value is null gets a null key on every route. It was keyed from the text "None", "<NA>"
+or "nan", so it shared a key with a real string of that spelling. Rows with a real "None", "<NA>" or
+"nan" string keep a key derived from that string.
+
 **Pre-GA additive name with VALIDATE-SUBSET-EDGES E1 (2026-11-24).** `decoy_engine.subset.drop_subset_block(config) -> dict` returns the run config with its `subset` block set to `None`, or the input dict itself when it has no block. `split_subset_config` now also refuses a bad `subset.edge_directions` entry (`subset_unknown_edge`, `subset_dangling_not_acknowledged`) before any read; no reason code, schema or config key changes, and a config that passed before passes now.
 
 **Pre-GA additive name with GEN-CATALOG GC3-E (2026-11-17).** `decoy_engine.code_set_catalog() -> dict[str, str]` returns each shipped code set name with its one-line description, in name order, read from the engine registry. It returns a new dict per call and reads no corpus file. No reason code, schema, config key or exit code changes.
@@ -1164,9 +1169,11 @@ pinned version for every locale. The rules for a Faker bump in a 1.x release:
   key) is keyed by the compiled raw-hex kernel. Its chunked output type is pinned to `string`
   on both chunked legs, with or without the companion. Under ROUTE-OUTPUT-CONTRACT the
   whole-frame route still resolves an empty column to `double` at assembly while the chunked
-  route yields `string`; keys are unchanged on every route and are never null. A wider
-  sibling type, a masked sibling and a self-anchor keep running on the oracle chunked leg with
-  their oracle output types.
+  route yields `string`; keys are unchanged on every route. A row whose `group_by` value is null has a null key, so a
+  nonempty all-null key column is `string` on the chunked route and `null` on the whole-frame
+  route; the values agree. The chunked output type is `string` for every `group_key` column
+  without `when:`, including a wider sibling type, a masked sibling and a self-anchor, which
+  keep running on the oracle chunked leg.
   `text_redact` joined both native routes on 2026-10-06 (slice C6c-i) as an `arrow_python`
   operator. A native-admissible column (no `ner`, a string `token`, `detectors` absent, null, a
   list or a tuple, no `when:`, a `string` source) runs the oracle's own span detection and splice

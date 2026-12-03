@@ -30,7 +30,7 @@ import pyarrow as pa
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._operator_registry import PYTHON_SCALAR, RUST_COMPANION
 from decoy_engine.execution._sequential_native_decisions import ColumnDecision
-from decoy_engine.execution._sequential_native_ops import NativeOp, NativeResult
+from decoy_engine.execution._sequential_native_ops import GROUP_KEY, NativeOp, NativeResult
 from decoy_engine.execution.native._group_key_ext import (
     RawHexDerivationKernel,
     load_compiled_raw_hex_kernel,
@@ -53,7 +53,6 @@ if TYPE_CHECKING:
     from decoy_engine.execution._sequential_native import SeqNativeRun
     from decoy_engine.plan._types import ColumnSeed
 
-GROUP_KEY = "group_key"
 SEQ_GROUP_KEY_DISPOSITION_KEY = "sequential_group_key"
 
 
@@ -190,6 +189,7 @@ def group_key_column(
         if gate is None:
             return None
         decision, bound = gate
+        derive_calls: list[int] = []
         out = derive_group_key_from_strings(
             stringify_group_by_series(df[group_by]),
             length=length,
@@ -198,8 +198,9 @@ def group_key_column(
             namespace=namespace,
             raw_hex_kernel=bound.kernel,
             native_threads=bound.native_threads,
+            derive_calls=derive_calls,
         )
-        decision.native_calls += 1
+        decision.native_calls += len(derive_calls)
         return out.to_pylist()
     except BaseException:
         del mask_key

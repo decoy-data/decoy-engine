@@ -44,6 +44,8 @@ class OracleChunkStep:
     table: str
     on_chunk: Callable[[Any, pa.Table], pa.Table] | None = None
     chunk_result_sink: list[Any] | None = None
+    # Types the table before the result is published, so the sink and the yield agree.
+    output_pin: Callable[[pa.Table], pa.Table] | None = None
 
 
 def oracle_chunk_step(
@@ -58,7 +60,7 @@ def oracle_chunk_step(
     """Mask one chunk on the oracle and return the table to yield.
 
     In this order: schema guards on `source_chunk`; DGRN offset domain check; adapter run; the
-    raw result goes to `step.chunk_result_sink` (always when `on_chunk` is None, and for a
+    `step.output_pin` types the output table; the result goes to `step.chunk_result_sink` (always when `on_chunk` is None, and for a
     failing chunk even when it is set, so a row-error chunk is reported unnormalized); fail
     closed on row errors; `on_chunk(result, source_chunk)`. The caller advances the row offset
     and adds vault entries.
@@ -133,6 +135,10 @@ def oracle_chunk_step(
         result = dataclasses.replace(
             result,
             outputs={**result.outputs, table: carry.reattach(result.outputs[table], adapter_chunk)},
+        )
+    if step.output_pin is not None:
+        result = dataclasses.replace(
+            result, outputs={**result.outputs, table: step.output_pin(result.outputs[table])}
         )
     if step.chunk_result_sink is not None and (step.on_chunk is None or result.row_errors):
         step.chunk_result_sink.append(result)

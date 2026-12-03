@@ -19,6 +19,7 @@ from decoy_engine.execution._sequential_native_ops import (
     BUCKET_PERTURB,
     DATE_SHIFT,
     FAKER,
+    GROUP_KEY,
     HASH,
     TEXT_MASK,
     TEXT_REDACT,
@@ -48,7 +49,7 @@ class ColumnDecision:
     pinned_type: pa.DataType
     rows: int = 0
     strategy: str = HASH
-    # bucket_perturb and date_shift: evidence comes from the compiled calls the kernel reported,
+    # bucket_perturb, date_shift and group_key: evidence comes from the compiled calls the kernel reported,
     # so a column that parsed nothing never claims a kernel ran; `counts_preserved` is set once
     # the native path has recorded its sentinel count.
     native_calls: int = 0
@@ -60,7 +61,7 @@ class ColumnDecision:
         return self.backend == RUST_COMPANION
 
     def entry(self) -> dict[str, Any]:
-        calls_decide = self.strategy in (BUCKET_PERTURB, DATE_SHIFT) and self.native
+        calls_decide = self.strategy in (BUCKET_PERTURB, DATE_SHIFT, GROUP_KEY) and self.native
         ran = self.native_calls > 0 if calls_decide else self.rows > 0
         none_reason = (
             _NO_CALLS_REASON.get(self.strategy, _REASON_NO_ROWS) if self.rows else _REASON_NO_ROWS
