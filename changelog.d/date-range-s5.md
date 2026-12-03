@@ -1,3 +1,5 @@
 ### Changed (Date range sentinel at the first door, DATE-RANGE-SENTINEL S5, 2026-12-01)
 
 The date range check now runs before a run starts. It reads every declared source schema, on every route that reads source dates, and refuses a date column that its `date_shift` or `bucket_perturb` strategy cannot compute with `runtime/date_outside_strategy_range`. Earlier, the same column failed partway through the run. The check judges both the source schema and the declared schema, and it keeps the column metadata of a projected read, including a custom `RangeIndex`. Output for in-range dates is unchanged.
+
+The source date check now also runs where data enters execution, on the raw Arrow table, before any pandas conversion: the pandas adapter, the sequential and chunked routes (each chunk, and the raw chunk before carried columns are replaced), the unified slice, the out-of-core preflight (a lazy source by footer and a column-only scan), and resident transforms. A `date64` time of day under a date strategy refuses with `runtime/source_date_type_unsupported` on these routes.
