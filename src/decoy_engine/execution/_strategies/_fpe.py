@@ -132,7 +132,11 @@ FPE_ROW_ERROR_MESSAGES = {
 
 
 _UNENCRYPTABLE_CODES = frozenset(
-    {"fpe_unencryptable_value", "fpe_unencryptable_domain", "fpe_unencryptable_length"}
+    {
+        reasons.runtime.FPE_UNENCRYPTABLE_VALUE,
+        reasons.runtime.FPE_UNENCRYPTABLE_DOMAIN,
+        reasons.runtime.FPE_UNENCRYPTABLE_LENGTH,
+    }
 )
 
 
