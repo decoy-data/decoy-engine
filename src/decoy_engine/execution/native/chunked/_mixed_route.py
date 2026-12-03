@@ -18,7 +18,6 @@ import pyarrow as pa
 from decoy_engine._pandas_meta import stored_index_fields
 from decoy_engine.execution._chunked_carry import frame_columns
 from decoy_engine.execution._output_projection import known_output_columns
-from decoy_engine.execution._runner import build_work_list
 from decoy_engine.execution.chunked import OracleChunkStep, oracle_chunk_step
 from decoy_engine.execution.native._chunked_oracle_rows import _oracle_preserved_rows
 from decoy_engine.execution.native._dispatch import (
@@ -34,8 +33,7 @@ from decoy_engine.execution.pipeline import (
     partition_columns,
     plan_for_nodes,
 )
-from decoy_engine.execution.work_order import WorkOrder, compile_work_order
-from decoy_engine.relationships import RelationshipGraph
+from decoy_engine.execution.work_order import WorkOrder
 
 
 def _avoiding(columns: set[str]) -> Callable[[Any], bool]:
@@ -58,6 +56,12 @@ def _config_with_columns(
         for t in config.get("tables") or []
     ]
     return {**config, "tables": tables}
+
+
+def _table_order(order: WorkOrder, table: str) -> WorkOrder:
+    """The table's slice of the plan's compiled order: its nodes in order, and their operations."""
+    nodes = tuple(n for n in order.ordered if n.table == table)
+    return WorkOrder(nodes, {n.key: order.ops[n.key] for n in nodes})
 
 
 @dataclass
@@ -192,10 +196,12 @@ def plan_mixed_route(
     declined = {r.column for r in whole.decline_records if r.column is not None}
     if not declined or any(r.table_wide for r in whole.decline_records):
         return None
-    nodes = [n for n in build_work_list(state.plan, state.registry) if n.table == table]
+    if state.work_order is None:
+        return None
+    order = _table_order(state.work_order, table)
+    nodes = order.ordered
     if any(n.kind != "scalar" for n in nodes):
         return None
-    order = compile_work_order(nodes, state.graph or RelationshipGraph(edges=(), ordering=()))
     declines = list(dict.fromkeys(whole.decline_records))
     for _ in range(len(nodes) + 1):
         part = partition_columns(table, _avoiding(declined), order)

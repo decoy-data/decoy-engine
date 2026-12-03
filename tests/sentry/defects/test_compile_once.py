@@ -124,12 +124,6 @@ ALLOWED: dict[Site, str] = {
     ("_chunked_carry.py", "untouched_columns", "resolve_operations"): (
         "existing carry analysis resolves the write set; tracked through S2b"
     ),
-    ("native/chunked/_mixed_route.py", "plan_mixed_route", "build_work_list"): (
-        "the mixed route lists a table's nodes to split them between the native and Python halves"
-    ),
-    ("native/chunked/_mixed_route.py", "plan_mixed_route", "compile_work_order"): (
-        "the mixed route compiles the table's order once and hands it to every partition retry"
-    ),
     ("_fk_keys.py", "lossless_int_columns", "source_anchor_columns"): (
         "hands the compiled nodes to the anchor walkers; builds none"
     ),
