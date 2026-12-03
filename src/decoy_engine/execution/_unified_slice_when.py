@@ -79,8 +79,9 @@ def compute_when_masks(frame: pd.DataFrame, nodes: Iterable[Any]) -> WhenMasks:
     here because this module stays clear of the physical seam's import sentry.
 
     The predicate runs through the oracle's `_eval_predicate` on the FULL frame, so pandas
-    resolves names exactly as the oracle does. Any failure propagates to the caller, which
-    declines the table before a node runs so the oracle reports the first error itself.
+    resolves names exactly as the oracle does. A predicate failure raises `StrategyError`, and the
+    caller declines the table before a node runs so the oracle reports the first error itself.
+    Any other exception propagates.
     """
     from decoy_engine.execution._unified_slice import UnifiedSliceInvariantError
 

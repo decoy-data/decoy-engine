@@ -175,6 +175,7 @@ PARAMETER_KIND_BY_NAME: dict[str, str] = {
     "min": "int", "max": "int", "use_weighting": "bool", "value": "str", "value_types": "types",
     "allowed_types": "types", "province_prefix": "str", "bank_code": "int", "dob": "str",
     "date_of_birth": "datetime", "sex": "str", "pesel": "str", "x": "seq", "birthday": "str",
+    "allowed_path_traversal_elements": "seq",
 }
 # fmt: on
 # Lower/upper pairs that also get ordered and equal-boundary rows.

@@ -1,0 +1,3 @@
+### Changed (Unified slice reroutes only named errors, PROP-FALLBACK E-F2, 2026-12-02)
+
+An admitted run used to fall back to the pandas route on any exception from the unified slice, which hid lane bugs as slower runs. Now only `pyarrow.ArrowInvalid`, `pyarrow.ArrowTypeError`, `pyarrow.ArrowCapacityError` and `MemoryError` fall back, because the pandas route finishes those runs. Any other exception reaches the caller with its own type, and the log line names no value. A malformed derived-column expression is still skipped by the plan check, but only when `compile_expr` raises the engine's `ValidationError`; any other error from it now stops plan compile.

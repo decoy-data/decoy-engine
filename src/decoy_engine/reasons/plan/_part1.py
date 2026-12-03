@@ -358,6 +358,7 @@ DATE_PRESERVE_VALUES_UNSUPPORTED_FK_SHAPE = _d(
 DATE_PRESERVE_VALUES_WITH_GROUP_BY_UNSUPPORTED = _d(
     "date_preserve_values_with_group_by_unsupported",
     "Date preserve values with group by unsupported.",
+    deprecated_in=UNRELEASED,
 )
 DATE_SHIFT_DATE_FORMAT_UNSUPPORTED = _d(
     "date_shift_date_format_unsupported",

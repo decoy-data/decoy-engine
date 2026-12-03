@@ -403,6 +403,12 @@ class PreparedDeclaredSources:
         date_read = _candidates(self._date_reads, self._config, table)
         return _admitted_columns(schema, table=table, date_read=date_read)
 
+    def date_read(self, table: str, schema: pa.Schema) -> frozenset[str]:
+        """The date-strategy-read fields of `schema` for `table`, bound as Door 1 binds them.
+        Empty when the route carries no policy."""
+        candidates = _candidates(self._date_reads, self._config, table)
+        return bind_date_read(schema, candidates) if candidates is not None else frozenset()
+
     def _created_or_none(self, table: str, columns: tuple[str, ...]) -> frozenset[str] | None:
         return None if self._created_targets is None else self.created(table, columns)
 
