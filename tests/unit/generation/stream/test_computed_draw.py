@@ -289,3 +289,41 @@ def test_the_first_values_match_the_committed_vector(name: str) -> None:
         else _provider_values(col, [3])
     )
     assert got == GOLDEN[name]
+
+
+# A registered callback owns the provider: the computed path must not bypass it.
+@pytest.mark.parametrize("provider", ["uuid", "random_int_range", "random_choice"])
+def test_a_registered_provider_callback_is_called_on_both_routes(provider: str) -> None:
+    from decoy_engine.providers_v2 import register_faker_provider_v2
+    from decoy_engine.providers_v2._faker_adapter import _unregister_faker_provider_v2
+
+    register_faker_provider_v2(provider, lambda fake: "custom")
+    try:
+        config, kwargs = _parts(_provider(provider), rows=30)
+        whole = _generate_tables_from_config(config, **kwargs)["t"]
+        assert set(whole.column("v").to_pylist()) == {"custom"}
+        for batch in (1, 7, 30):
+            result = run_generation(config, batch_rows=batch, legacy_kwargs=kwargs)
+            assert result.tables is not None
+            assert set(result.tables["t"].column("v").to_pylist()) == {"custom"}
+    finally:
+        _unregister_faker_provider_v2(provider)
+
+
+@pytest.mark.parametrize("faker_type", ["uuid4", "random_int", "random_element"])
+def test_a_registered_faker_type_callback_is_called_on_both_routes(faker_type: str) -> None:
+    from decoy_engine.internal.faker_setup import (
+        register_faker_provider,
+        unregister_faker_provider,
+    )
+
+    register_faker_provider(faker_type, lambda fake: "custom")
+    try:
+        config, kwargs = _parts(_faker(faker_type), rows=30)
+        whole = _generate_tables_from_config(config, **kwargs)["t"]
+        assert set(whole.column("v").to_pylist()) == {"custom"}
+        result = run_generation(config, batch_rows=7, legacy_kwargs=kwargs)
+        assert result.tables is not None
+        assert set(result.tables["t"].column("v").to_pylist()) == {"custom"}
+    finally:
+        unregister_faker_provider(faker_type)

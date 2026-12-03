@@ -168,7 +168,7 @@ def _draw(
         PoolBuilder,
         PoolSampler,
     )
-    from decoy_engine.providers_v2 import ProviderError, ProviderSpec
+    from decoy_engine.providers_v2 import ProviderError, ProviderSpec, faker_callback_reachable
 
     provider = str(col.get("provider"))
     caps = registry.get_capabilities(provider)
@@ -177,6 +177,9 @@ def _draw(
         raise ProviderError(code=reasons.provider.UNSUPPORTED_LOCALE)
     path = draw_path(caps)
     adapter = registry.get_adapter(provider)
+    if path == "computed" and faker_callback_reachable(provider, adapter, locale):
+        # A callback registered for this provider owns its values; keep the seeded adapter call.
+        path = "batch"
     namespace = f"gen-provider/{col.get(TABLE_KEY)}/{col.get('name')}"
     if path == "pool":
         build_seed, selection_seed = pool_seeds(gen_ctx)
