@@ -1343,7 +1343,7 @@ pinned version for every locale. The rules for a Faker bump in a 1.x release:
   slice, the mixed route or the physical drivers; they run on the output of the route chosen.
   The physical plan hash no longer includes the validator count. Validators do not change what a
   plain callable `sink` receives. On the unified slice, full frame, the mixed route and the physical
-  drivers, a validator failure raises before the run returns. The out-of-core route validates each batch as the sink receives it, after declared formatting, and a `TransactionalSink` aborts on a failure; it does not take a plain callable sink.)
+  drivers, a validator failure raises before the run returns. The out-of-core route validates each batch as the sink receives it, after declared formatting, and a `TransactionalSink` aborts on a failure; it does not take a plain callable sink. EXPECT-OFF-ROUTE S4, 2026-12-03, additive: `ValidationReport.results` holds one `ValidatorResult` per configured entry, passes included, and `leak_check` records each column or table it does not check with a registered `warning/leak_check_skip_*` code. A column that `leak_check` names in `columns:` and skips adds one `QualityWarning`, `warning/leak_check_column_not_checked`, under `quality_metrics["validation"]["warnings"]`. The run still passes. `plan_scope` and `unchecked_named_columns` are public in `decoy_engine.validators` so a caller can ask the same question before a run.)
   With `ParquetTransactionalSink` the published file is byte-identical to
   `pq.write_table` of the resident table whenever no row group was cut by the byte cap.
   `run_pipeline` now admits a `LazySource` in `sources` to auto-chunk and to the B7 split
