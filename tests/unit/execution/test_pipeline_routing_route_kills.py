@@ -59,6 +59,7 @@ _PLAN = SimpleNamespace(tag="plan")
 _REGISTRY = SimpleNamespace(tag="registry")
 _GRAPH = SimpleNamespace(tag="graph")
 _CALLER = {"caller": "sources"}
+_LOADER_SCHEMAS = {"loader": "schemas"}
 _KINDS = {"m": "mask"}
 _VAULT = SimpleNamespace(tag="vault")
 _CONFIG = {"cfg": "value"}
@@ -104,6 +105,7 @@ def _wire(
         registry=_REGISTRY,
         graph=_GRAPH,
         caller_sources=_CALLER,
+        source_loader_schemas=_LOADER_SCHEMAS,
         table_kinds=_KINDS,
         has_mask_table=True,
         has_generate_table=True,
@@ -180,7 +182,7 @@ def test_route_forwards_every_decide_execution_route_argument(
     assert kw.get("fk_ooc_dtype_hazard") is True
     h_args, h_kw = spies["hazard"].last
     assert h_args == (_PLAN, _GRAPH)
-    assert h_kw == {"caller_sources": _CALLER}
+    assert h_kw == {"caller_sources": _CALLER, "source_loader_schemas": _LOADER_SCHEMAS}
     assert kw.get("vault_ooc_safe") is True
     v_args, v_kw = spies["vault_safe"].last
     assert v_args == (_CONFIG, _PLAN, _GRAPH, _CALLER, _VAULT)

@@ -225,7 +225,12 @@ def _out_of_core_decision(
     )
     if not ok:
         raise _refusal(f"{chunk_fact}; out-of-core is also unavailable ({code or 'unsupported'})")
-    if fk_out_of_core_dtype_hazard(ctx.plan, ctx.graph, caller_sources=ctx.caller_sources):
+    if fk_out_of_core_dtype_hazard(
+        ctx.plan,
+        ctx.graph,
+        caller_sources=ctx.caller_sources,
+        source_loader_schemas=ctx.source_loader_schemas,
+    ):
         raise _refusal(f"{chunk_fact}; out-of-core is unavailable (fk_out_of_core_dtype_hazard)")
     lazy = {t for t in mask_tables if isinstance(ctx.caller_sources.get(t), LazySource)}
     failure = _source_failure(ctx, mask_tables, lazy)

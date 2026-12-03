@@ -82,6 +82,12 @@ _BUCKET_PERTURB_FORMAT = StrategyRequirement(
     "bucket_perturb reads dates from text; set provider_config.date_format.",
 )
 
+_FORMULA = StrategyRequirement(
+    (*_PROVIDER, "formula"),
+    reasons.plan.MASK_FORMULA_MISSING,
+    "formula needs provider_config.formula, a non-blank expression.",
+)
+
 REQUIREMENTS_BY_STRATEGY: Mapping[str, tuple[StrategyRequirement, ...]] = MappingProxyType(
     {
         "hash": (_namespace("hash"),),
@@ -90,6 +96,7 @@ REQUIREMENTS_BY_STRATEGY: Mapping[str, tuple[StrategyRequirement, ...]] = Mappin
             _namespace("date_shift"),
             _DATE_SHIFT_FORMAT,
         ),
+        "formula": (_FORMULA,),
         "bucket_perturb": (_namespace("bucket_perturb"), _BUCKET_PERTURB_FORMAT),
         "categorical": (_namespace("categorical"),),
         "tokenize": (_namespace("tokenize"),),

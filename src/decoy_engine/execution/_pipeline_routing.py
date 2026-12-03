@@ -12,6 +12,7 @@ Route decision order and rationale: docs/execution-backends.md, "Route decision 
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -195,6 +196,7 @@ def bounded_admission(
     vault_writer: Any,
     resolved_substrate: str = "pandas",
     sink: object | None = None,
+    source_loader_schemas: Mapping[str, pa.Schema] | None = None,
 ) -> BoundedAdmission:
     """The bounded-route admission for one job: sequential eligibility, the cross-table cycle
     test, out-of-core admission with the transform decline, and the FK dtype hazard, each from
@@ -226,7 +228,9 @@ def bounded_admission(
         has_mask_table=has_mask_table,
         config=config,
     )
-    hazard = compatible and fk_out_of_core_dtype_hazard(plan, graph, caller_sources=caller_sources)
+    hazard = compatible and fk_out_of_core_dtype_hazard(
+        plan, graph, caller_sources=caller_sources, source_loader_schemas=source_loader_schemas
+    )
     return BoundedAdmission(eligible, cyclic, compatible, code, hazard)
 
 
