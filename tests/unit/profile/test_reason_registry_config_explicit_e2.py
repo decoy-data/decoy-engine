@@ -54,7 +54,7 @@ def test_the_declaration_refusals_are_scanned_and_registry_backed() -> None:
         for s in scan.scan(scan.SRC, helpers)
         if s.file == "profile/_declared_columns.py" and s.family == "source_refusal"
     ]
-    assert len(sites) == 3
+    assert len(sites) == 4
     assert {s.value_class for s in sites} == {"registry"}
 
 
