@@ -1222,9 +1222,17 @@ Use it for ZIP-to-3-digits generalization or "keep last 4" identifier masking.
 ### formula
 
 Applies a user-defined expression to each value through a safe-eval boundary.
-Deterministic by its expression; nulls pass through.
+Nulls pass through.
 
 - `formula`: the expression string (required).
+
+A formula with no draw function is a pure function of the cell. `randint`, `choice`, `random`
+and `gauss` are keyed by the mask secret, the table and column, and the row number, so a formula
+that names one needs a mask secret. The noise is keyed by row position, not by the cell value:
+the same value in two rows gets different noise, and the same row number gets the same noise in
+two runs with the same secret. A `nested` child formula keys on the JSON leaf position, so its
+draws move when an earlier row's leaves change or when a `when:` gate selects different outer
+rows.
 
 A missing, empty or blank formula is refused at plan compile (`mask.formula_missing`), and so is
 one that does not parse or uses syntax the evaluator cannot run (`mask.formula_invalid`). The

@@ -100,8 +100,7 @@ _DEFERRED_GROUP_B: dict[str, tuple[str, str]] = {
 # DATASET counts, which a chunk cannot see. `formula` and `derived` emit a value
 # whose Arrow type is not analytically determinable from the plan (the expression
 # can change the column type), which the fixed-output-schema route cannot satisfy;
-# `formula` additionally carries an order-dependent RNG channel and `derived`
-# additionally needs same-row sibling-column context the per-column kernel does
+# `derived` additionally needs same-row sibling-column context the per-column kernel does
 # not receive. `nested` reuses the full pandas child-strategy dispatch plus a
 # per-cell JSON round-trip, an architectural port beyond dispatch-widening (like
 # SC3's faker). See docs/plans/2026-07-07-next-up-roadmap.md (SC4) + `_mask_group_c.py`.
@@ -115,9 +114,8 @@ _DEFERRED_GROUP_C: dict[str, tuple[str, str]] = {
     "formula": (
         "out_of_core_dynamic_output_type_unsupported",
         "formula emits a value whose Arrow type is not determinable from the plan "
-        "(the expression can change the column type) and carries an order-dependent "
-        "RNG channel; neither fits the fixed-schema streaming route. Falls back to "
-        "sequential/full-frame.",
+        "(the expression can change the column type), which does not fit the "
+        "fixed-schema streaming route. Falls back to sequential/full-frame.",
     ),
     "derived": (
         "out_of_core_dynamic_output_type_unsupported",

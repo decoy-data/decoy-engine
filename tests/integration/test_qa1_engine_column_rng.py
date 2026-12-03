@@ -159,12 +159,13 @@ def test_qa1_m21_mask_side_formula_strategy_uses_factory_rng():
     src = pd.Series([1, 2, 3, 4, 5])
     rule = {"column": "x", "formula": "value + randint(1, 100)"}
 
-    out_a = FormulaStrategy().apply(src.copy(), rule).tolist()
+    kw = {"draw_key": bytes(range(32)), "namespace": "formula/1:t/1:x"}
+    out_a = FormulaStrategy().apply(src.copy(), rule, **kw).tolist()
 
     # Pollute module-global random.
     random.seed(99999)
     for _ in range(500):
         random.random()
 
-    out_b = FormulaStrategy().apply(src.copy(), rule).tolist()
+    out_b = FormulaStrategy().apply(src.copy(), rule, **kw).tolist()
     assert out_a == out_b

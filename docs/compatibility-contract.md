@@ -948,6 +948,18 @@ pin, provider golden and `TestWindowedDateGolden` are re-baselined with it.
 `SEED_PROTOCOL_VERSION` stays 7: a bump would rekey every keyed column and vault before GA, and
 only this site moves.
 
+**2026-12-03, mask formula draws are keyed (pre-GA break, EXPR-ENGINE P1).** A mask `formula`
+that names a draw function (`randint`, `choice`, `random` or `gauss`) now seeds each row from
+`derive(mask_key, "formula/" + identity, r.to_bytes(8, "big"))`, where `r` is the global row
+number and the identity names the table and column. Before, one `random.Random` per column was
+seeded from the column name and formula text and used in row order. The output of every drawing
+formula changes, with no shim and no flag, and such a job now needs a mask secret. A formula with
+no draw function does not change. A nested child formula keys on its JSON leaf position instead
+of the row number, so its draws move when earlier leaves change or a `when:` gate selects
+different outer rows. `SEED_PROTOCOL_VERSION` stays 7. The draw-site entry `mask.formula` moves
+to `entropy_root` `mask_key`, identity `row_index`, partitionable, and the catalogue pin and
+provider golden are re-baselined with it.
+
 **Faker pin and output lock (FAKER-MIGRATE, owner decisions of 2026-11-18).** The Faker version is exact-pinned and
 is part of the determinism guarantee. `scripts/faker-determinism/output_lock.json` records the provider output of the
 pinned version for every locale. The rules for a Faker bump in a 1.x release:
