@@ -48,7 +48,7 @@ TRIAGED: dict[tuple[str, str], str] = {
         "a test lock change: it fails on a Faker upgrade that changes masked output and changes no engine behavior"
     ),
     ("0.28.7", "The structured-event helpers now share one dispatcher. A sin"): (
-        "an internal refactor: a raising sink is still swallowed and the added DEBUG log names only the exception class"
+        "the Breaking bullet on `emit_step` always passing `error_class` and `error_msg` to a step sink covers it"
     ),
     ("0.28.7", "A `provider` column that draws from a pool or through a keye"): (
         "a relaxation: the column now streams to a bounded sink with the same bytes; the byte-budget refusal is unchanged"
