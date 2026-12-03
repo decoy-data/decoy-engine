@@ -16,6 +16,7 @@ locale profile), and the IBM overpunch / zoned / packed-decimal conventions for 
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
@@ -256,3 +257,18 @@ class ProtectedQuarantineConfig(BaseModel):
     max_rows: int = Field(ge=1, le=100_000_000)
     max_bytes: int = Field(ge=1, le=1 << 40)
     required_protection: Literal["encrypted"]
+
+
+def declared_provider_config_items(
+    strategy: str, column_entry: Mapping[str, Any]
+) -> tuple[tuple[str, Any], ...]:
+    """The sorted `provider_config` items a column carries once its F06 declaration is applied.
+
+    A declared integer `bucketize` column keeps its integral result typed, so the flag rides in
+    the provider config. The plan compiler and every config-side gate read this one projection,
+    so a route that has only the config sees what the compiled plan sees."""
+    raw = column_entry.get("provider_config", {})
+    items = list(raw.items()) if isinstance(raw, dict) else []
+    if strategy == "bucketize" and column_entry.get("logical_type") == "integer":
+        items.append(("declared_integer_output", True))
+    return tuple(sorted(items))

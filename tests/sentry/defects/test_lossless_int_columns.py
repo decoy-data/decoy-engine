@@ -229,6 +229,8 @@ def test_imports_definitions_and_all_are_not_references() -> None:
         ("declared", "id == 5"),
         ("group_key", "id == 5"),
         ("group_key", "v == 5"),
+        ("top_code", "id == 5"),  # top_code names `v` even when no `when:` reads it
+        ("top_code", "v == 5"),
     ],
 )
 def test_the_unified_config_set_equals_the_plan_set(
