@@ -20,10 +20,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from decoy_engine.execution._errors import StrategyError
+from decoy_engine.execution._strategies._fpe import fpe_fail_closed_message
 from decoy_engine.kernel._scalar import _array_to_pylist, _is_missing
 
 from ._crypto_ext import FpeConfig, FpeRowError
-from ._crypto_reference import _ROW_ERROR_MESSAGES, _ReferenceFpe
+from ._crypto_reference import _ReferenceFpe
 
 if TYPE_CHECKING:
     import pyarrow as pa
@@ -54,10 +55,7 @@ def fpe_fail_closed_error(errors: tuple[FpeRowError, ...], column: str) -> Strat
     return StrategyError(
         code=first.code,
         strategy="fpe",
-        message=(
-            f"column {column!r}: {_ROW_ERROR_MESSAGES[first.code]} "
-            "The engine fails closed rather than emit unmaskable or non-round-trip output."
-        ),
+        message=fpe_fail_closed_message(column, first.code),
     )
 
 
