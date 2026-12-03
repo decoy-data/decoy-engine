@@ -282,7 +282,7 @@ OUT_OF_CORE_BUCKET_PERTURB_COLUMN_MISSING = _d(
 OUT_OF_CORE_BUCKET_PERTURB_DATE_OUT_OF_NATIVE_RANGE = _d(
     "out_of_core_bucket_perturb_date_out_of_native_range",
     "Out of core bucket perturb date out of native range.",
-    deprecated_in=UNRELEASED,
+    deprecated_in="1.37.0",
     replaced_by=("runtime", "date_outside_strategy_range"),
 )
 OUT_OF_CORE_BUCKET_PERTURB_SOURCE_TYPE_DRIFT = _d(
@@ -318,7 +318,7 @@ OUT_OF_CORE_CODE_SET_SOURCE_NOT_TEXT = _d(
     "out_of_core_code_set_source_not_text",
     "A code_set column is not text or a null-free integer, so out-of-core cannot key it as the "
     "full-frame route does.",
-    since=UNRELEASED,
+    since="1.37.0",
 )
 OUT_OF_CORE_CONCURRENCY_INVALID = _d(
     "out_of_core_concurrency_invalid", "Out of core concurrency invalid."
@@ -468,5 +468,5 @@ DATE_OUTSIDE_STRATEGY_RANGE = _d(
     "date_outside_strategy_range",
     "A date is outside the range its strategy can compute, and the column does not declare it.",
     retry=RetryClass.NEVER,
-    since=UNRELEASED,
+    since="1.37.0",
 )

@@ -329,7 +329,7 @@ CODE_SET_CORPUS_READ_ERROR = _d("code_set_corpus_read_error", "Code set corpus r
 CODE_SET_CORPUS_SOURCE_CREDENTIALS = _d(
     "code_set_corpus_source_credentials",
     "Code set corpus source carries credentials.",
-    since=UNRELEASED,
+    since="1.37.0",
 )
 CODE_SET_CORPUS_SOURCE_VERSION_INVALID = _d(
     "code_set_corpus_source_version_invalid", "Code set corpus source version invalid."
@@ -358,12 +358,12 @@ DATE_PRESERVE_VALUES_UNSUPPORTED_FK_SHAPE = _d(
 DATE_PRESERVE_VALUES_WITH_GROUP_BY_UNSUPPORTED = _d(
     "date_preserve_values_with_group_by_unsupported",
     "Date preserve values with group by unsupported.",
-    deprecated_in=UNRELEASED,
+    deprecated_in="1.37.0",
 )
 DATE_SHIFT_DATE_FORMAT_UNSUPPORTED = _d(
     "date_shift_date_format_unsupported",
     "A date_shift date_format cannot write a shifted date back.",
-    since=UNRELEASED,
+    since="1.37.0",
 )
 DATE_SHIFT_GROUP_BY_ON_FK_COLUMN_UNSUPPORTED = _d(
     "date_shift_group_by_on_fk_column_unsupported", "Date shift group by on FK column unsupported."
