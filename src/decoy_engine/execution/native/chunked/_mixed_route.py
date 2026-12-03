@@ -18,7 +18,7 @@ import pyarrow as pa
 from decoy_engine._pandas_meta import stored_index_fields
 from decoy_engine.execution._chunked_carry import frame_columns
 from decoy_engine.execution._output_projection import known_output_columns
-from decoy_engine.execution._runner import build_work_list, order_work
+from decoy_engine.execution._runner import build_work_list
 from decoy_engine.execution.chunked import OracleChunkStep, oracle_chunk_step
 from decoy_engine.execution.native._dispatch import (
     NativePreflight,
@@ -26,12 +26,14 @@ from decoy_engine.execution.native._dispatch import (
     NodeRouteRecord,
     plan_native_route,
 )
-from decoy_engine.execution.pipeline._column_partition import (
+from decoy_engine.execution.pipeline import (
     ColumnPartition,
+    assemble_mixed,
+    merge_half_warnings,
     partition_columns,
     plan_for_nodes,
 )
-from decoy_engine.execution.pipeline._mixed_columns import assemble_mixed, merge_half_warnings
+from decoy_engine.execution.work_order import WorkOrder, compile_work_order
 from decoy_engine.relationships import RelationshipGraph
 
 
@@ -81,9 +83,10 @@ class MixedHalf:
         *,
         chunk_index: int,
         row_offset: int,
-    ) -> tuple[pa.Table, tuple[Any, ...]]:
-        """The assembled chunk and the merged warnings. The guards see the full chunk and the
-        adapter only the columns the Python nodes read or write."""
+    ) -> tuple[pa.Table, tuple[Any, ...], Any]:
+        """The assembled chunk, the merged warnings and the Python half's own result (its
+        timings and metrics). The guards see the full chunk and the adapter only the columns the
+        Python nodes read or write."""
         python_out = oracle_chunk_step(
             self.state,
             self.step,
@@ -96,7 +99,7 @@ class MixedHalf:
         out = assemble_mixed(
             raw_chunk, self.partition, native_out, python_out, registry=self.registry
         )
-        return out, merge_half_warnings(native_warnings, result.warnings, self.rank)
+        return out, merge_half_warnings(native_warnings, result.warnings, self.rank), result
 
 
 @dataclass(frozen=True)
@@ -112,8 +115,28 @@ class MixedRoute:
         return dataclasses.replace(
             decision,
             node_routes=(*decision.node_routes, *self.python_routes),
-            decline_records=(*decision.decline_records, *self.declines),
+            decline_records=tuple(dict.fromkeys((*decision.decline_records, *self.declines))),
         )
+
+
+def merge_python_result(native: Any, python: Any) -> Any:
+    """`native`, the assembled chunk's result, with the Python half's timings, conversion time and
+    metrics (code-set corpora, date-preservation evidence) added. The route evidence stays the
+    native result's own."""
+    metrics = dict(native.quality_metrics)
+    for key, value in python.quality_metrics.items():
+        if key == "chunked_route":
+            continue
+        have = metrics.get(key)
+        metrics[key] = (
+            [*have, *value] if isinstance(have, list) and isinstance(value, list) else value
+        )
+    return dataclasses.replace(
+        native,
+        timings=(*native.timings, *python.timings),
+        boundary_conversion_ms=native.boundary_conversion_ms + python.boundary_conversion_ms,
+        quality_metrics=metrics,
+    )
 
 
 def plan_mixed_route(
@@ -137,18 +160,16 @@ def plan_mixed_route(
     declared = known_output_columns(state.plan, table)
     if state.projection_policy == "error" and set(first_schema.names) - declared:
         return None
-    declined = {r.column for r in whole.decline_records if not r.table_wide}
+    declined = {r.column for r in whole.decline_records if r.column is not None}
     if not declined or any(r.table_wide for r in whole.decline_records):
         return None
-    work = [n for n in build_work_list(state.plan, state.registry) if n.table == table]
-    for _ in range(len(work) + 1):
-        part = partition_columns(
-            state.plan,
-            table,
-            _avoiding(declined),
-            registry=state.registry,
-            graph=state.graph,
-        )
+    nodes = [n for n in build_work_list(state.plan, state.registry) if n.table == table]
+    if any(n.kind != "scalar" for n in nodes):
+        return None
+    order = compile_work_order(nodes, state.graph or RelationshipGraph(edges=(), ordering=()))
+    declines = list(dict.fromkeys(whole.decline_records))
+    for _ in range(len(nodes) + 1):
+        part = partition_columns(table, _avoiding(declined), order)
         if not isinstance(part, ColumnPartition) or not part.is_mixed:
             return None
         python_names = {c for n in part.python for c in n.columns}
@@ -166,10 +187,11 @@ def plan_mixed_route(
         )
         if pre.evidence.native_admitted:
             break
-        more = {r.column for r in pre.evidence.decline_records if not r.table_wide}
+        more = {r.column for r in pre.evidence.decline_records if r.column is not None}
         if not more - declined or any(r.table_wide for r in pre.evidence.decline_records):
             return None
         declined |= more
+        declines.extend(pre.evidence.decline_records)
     else:
         return None
     wanted = set(first_schema.names) - declared | (python_names & set(first_schema.names))
@@ -177,12 +199,12 @@ def plan_mixed_route(
         return None
     return MixedRoute(
         preflight=pre,
-        half=_half(state, config, table, part, work),
+        half=_half(state, config, table, part, order),
         python_routes=tuple(
             NodeRouteRecord(column=n.columns[0], strategy=n.strategy, route="oracle")
             for n in part.python
         ),
-        declines=tuple(whole.decline_records),
+        declines=tuple(dict.fromkeys(declines)),
     )
 
 
@@ -211,7 +233,7 @@ def try_mixed(
 
 
 def _half(
-    state: Any, config: dict[str, Any], table: str, part: ColumnPartition, work: list[Any]
+    state: Any, config: dict[str, Any], table: str, part: ColumnPartition, order: WorkOrder
 ) -> MixedHalf:
     python_names = {c for n in part.python for c in n.columns}
     frame = frame_columns(
@@ -220,12 +242,11 @@ def _half(
         state.first.schema.names,
         state.registry,
     )
-    ordered = order_work(work, state.graph or RelationshipGraph(edges=(), ordering=()))
-    rank = {c: i for i, n in enumerate(ordered) for c in n.columns}
+    rank = {c: i for i, n in enumerate(order.ordered) for c in n.columns}
     half_state = dataclasses.replace(state, projection_policy="warn")
     step = OracleChunkStep(plan=plan_for_nodes(state.plan, table, part.python), table=table)
     mixed = MixedHalf(part, half_state, step, tuple(frame), rank, state.registry, [])
     return dataclasses.replace(mixed, step=dataclasses.replace(step, on_chunk=mixed._keep))
 
 
-__all__ = ["MixedHalf", "MixedRoute", "plan_mixed_route", "try_mixed"]
+__all__ = ["MixedHalf", "MixedRoute", "merge_python_result", "plan_mixed_route", "try_mixed"]

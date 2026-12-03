@@ -22,6 +22,7 @@ table admits, and on the pandas oracle otherwise, behind one contract:
 
 from __future__ import annotations
 
+import functools
 from collections.abc import Iterable, Iterator
 from typing import Any
 
@@ -83,7 +84,11 @@ from decoy_engine.execution.native._route_decline_codes import (
     table_decline,
 )
 from decoy_engine.execution.native._when_mask import plan_when_masks
-from decoy_engine.execution.native.chunked._mixed_route import MixedHalf, try_mixed
+from decoy_engine.execution.native.chunked._mixed_route import (
+    MixedHalf,
+    merge_python_result,
+    try_mixed,
+)
 from decoy_engine.execution.native.chunked._oracle_route import _oracle_route
 from decoy_engine.fileaccess import FileAccess, entry_point
 from decoy_engine.generation.pool import PoolCache, ValuePool
@@ -287,25 +292,27 @@ def _native_route(
                     if isinstance(params_by_column.get(c), BucketPerturbParams)
                 },
             )
+            report = functools.partial(
+                _native_chunk_result,
+                table=table,
+                elapsed_s=elapsed_s,
+                col_seed_by_name=col_seed_by_name,
+                columns=columns,
+                read_passthrough=read_passthrough,
+                kernel_idle=kernel_idle,
+                preserved_rows=preserved_rows,
+                decision=decision,
+            )
+            # A mixed table's Python columns still hold their source values until the Python half
+            # has run, so a failing chunk is reported with its schema and no rows.
+            diagnostics = masked if mixed is None else masked.slice(0, 0)
             if row_errors:
                 # The oracle leg's rule: a per-row error cannot be routed on the chunked path, and
                 # yielding the chunk would leave the raw value in the output. Record the failing
                 # chunk, then fail before the offset advances, the vault is written or it yields.
                 if chunk_result_sink is not None:
                     chunk_result_sink.append(
-                        _native_chunk_result(
-                            table=table,
-                            out=masked,
-                            warnings=warnings,
-                            elapsed_s=elapsed_s,
-                            col_seed_by_name=col_seed_by_name,
-                            columns=columns,
-                            read_passthrough=read_passthrough,
-                            kernel_idle=kernel_idle,
-                            row_errors=row_errors,
-                            preserved_rows=preserved_rows,
-                            decision=decision,
-                        )
+                        report(out=diagnostics, warnings=warnings, row_errors=row_errors)
                     )
                 raise RowErrorsFailedError(
                     row_errors,
@@ -317,30 +324,29 @@ def _native_route(
                         chunk_row_offset=row_offset,
                     ),
                 )
+            python_result = None
             if mixed is not None:
-                masked, warnings = mixed.assemble(
-                    raw_chunk, masked, warnings, chunk_index=i, row_offset=row_offset
-                )
+                try:
+                    masked, warnings, python_result = mixed.assemble(
+                        raw_chunk, masked, warnings, chunk_index=i, row_offset=row_offset
+                    )
+                except RowErrorsFailedError as exc:
+                    if chunk_result_sink is not None:
+                        chunk_result_sink.append(
+                            report(out=diagnostics, warnings=warnings, row_errors=exc.records)
+                        )
+                    raise
             out = (
                 masked
                 if rule is None
                 else normalize_chunk(rule, masked, chunk, table=table, chunk_index=i)
             )
             if chunk_result_sink is not None:
+                chunk_result = report(out=out, warnings=warnings, row_errors=())
                 chunk_result_sink.append(
-                    _native_chunk_result(
-                        table=table,
-                        out=out,
-                        warnings=warnings,
-                        elapsed_s=elapsed_s,
-                        col_seed_by_name=col_seed_by_name,
-                        columns=columns,
-                        read_passthrough=read_passthrough,
-                        kernel_idle=kernel_idle,
-                        row_errors=(),
-                        preserved_rows=preserved_rows,
-                        decision=decision,
-                    )
+                    chunk_result
+                    if python_result is None
+                    else merge_python_result(chunk_result, python_result)
                 )
             row_offset = dgrn.advance_row_offset(row_offset, chunk)
             if vault_writer is not None:

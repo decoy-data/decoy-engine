@@ -15,13 +15,16 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from decoy_engine.execution.native._route_decline_codes import (
     RouteDeclineCode,
     RouteDeclineRecord,
     table_decline,
 )
+
+if TYPE_CHECKING:
+    from decoy_engine.execution.work_order import WorkOrder
 
 
 @dataclass(frozen=True)
@@ -110,25 +113,21 @@ def group_drivers_into_python(
 
 
 def partition_columns(
-    plan: Any,
     table: str,
     native_ok: Callable[[Any], bool],
-    *,
-    registry: Any,
-    graph: Any,
+    order: WorkOrder,
 ) -> ColumnPartition | RouteDeclineRecord:
     """Split the table's nodes into N and P, or return the table-wide decline.
 
-    `native_ok(node)` is the lane's own per-node verdict. A node whose writes cannot be named
-    declines the table, and so does any node that is not scalar: both keep today's route. The
-    returned halves are disjoint in what they write, and every node is in one of them."""
-    from decoy_engine.execution._runner import build_work_list, in_work_order
-    from decoy_engine.execution.work_order import resolve_operations
-
-    work = in_work_order(table, [n for n in build_work_list(plan, registry) if n.table == table])
+    `order` is the table's compiled work order (`compile_work_order`): the caller compiles it
+    once and every retry reuses it. `native_ok(node)` is the lane's own per-node verdict. A node
+    whose writes cannot be named declines the table, and so does any node that is not scalar:
+    both keep today's route. The returned halves are disjoint in what they write, and every node
+    is in one of them."""
+    work = order.ordered
     if any(n.kind != "scalar" for n in work):
         return table_decline(RouteDeclineCode.NON_SCALAR_NODE, table)
-    ops = resolve_operations(work, graph)
+    ops = order.ops
     if any(op.wildcard or op.reads_unknown for op in ops.values()):
         return table_decline(RouteDeclineCode.OTHER, table)
     seed = ColumnPartition(

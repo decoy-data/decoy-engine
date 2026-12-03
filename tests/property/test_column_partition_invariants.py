@@ -9,13 +9,14 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from decoy_engine.execution import _runner, work_order
+from decoy_engine.execution import _runner
 from decoy_engine.execution.native._route_decline_codes import RouteDeclineCode
-from decoy_engine.execution.pipeline._column_partition import (
+from decoy_engine.execution.pipeline import (
     ColumnPartition,
     group_drivers_into_python,
     partition_columns,
 )
+from decoy_engine.execution.work_order import WorkOrder
 
 COLUMNS = [f"c{i}" for i in range(8)]
 
@@ -94,27 +95,24 @@ def test_a_masked_read_of_a_python_written_column_moves_the_reader() -> None:
     assert part.native == ()
 
 
-def _partition_with(monkeypatch: pytest.MonkeyPatch, nodes: list[Any], ops: dict[Any, Any]) -> Any:
-    monkeypatch.setattr(_runner, "build_work_list", lambda _plan, _registry: nodes)
-    monkeypatch.setattr(_runner, "in_work_order", lambda _table, work: work)
-    monkeypatch.setattr(_runner, "column_dependency_edges", lambda _w: {})
-    monkeypatch.setattr(work_order, "resolve_operations", lambda _work, _graph: ops)
-    return partition_columns(None, "t", lambda _n: True, registry=None, graph=None)
+def _partition_with(nodes: list[Any], ops: dict[Any, Any]) -> Any:
+    order = WorkOrder(tuple(nodes), ops)
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(_runner, "column_dependency_edges", lambda _w: {})
+        return partition_columns("t", lambda _n: True, order)
 
 
-def test_a_non_scalar_node_declines_the_table(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_non_scalar_node_declines_the_table() -> None:
     node = SimpleNamespace(key="a", columns=("x",), table="t", kind="composite")
     ops = {"a": SimpleNamespace(writes=frozenset(), masked_reads=frozenset(), wildcard=False)}
-    got = _partition_with(monkeypatch, [node], ops)
+    got = _partition_with([node], ops)
     assert got.table_wide and got.code is RouteDeclineCode.NON_SCALAR_NODE
 
 
 @pytest.mark.parametrize("field", ["wildcard", "reads_unknown"])
-def test_a_node_with_unknown_writes_or_reads_declines_the_table(
-    monkeypatch: pytest.MonkeyPatch, field: str
-) -> None:
+def test_a_node_with_unknown_writes_or_reads_declines_the_table(field: str) -> None:
     node = SimpleNamespace(key="a", columns=("x",), table="t", kind="scalar")
     flags = {"wildcard": False, "reads_unknown": False, field: True}
     ops = {"a": SimpleNamespace(writes=frozenset(), masked_reads=frozenset(), **flags)}
-    got = _partition_with(monkeypatch, [node], ops)
+    got = _partition_with([node], ops)
     assert got.table_wide and got.code is RouteDeclineCode.OTHER

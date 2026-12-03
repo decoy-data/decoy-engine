@@ -41,8 +41,8 @@ from decoy_engine.execution._transactional_sink import TransactionalSink
 from decoy_engine.execution._transforms_gate import post_scan_resident_for
 from decoy_engine.execution.native._chunked_evidence import (
     check_decline_records_consistent,
-    copy_decline_records,
     copy_strategy_branch_calls,
+    finalize_route_evidence,
     merge_executed_backend,
 )
 from decoy_engine.fileaccess import FileRequest, FileRole, OutputTxn, ScratchArena
@@ -299,27 +299,8 @@ class OutputEvidenceAccumulator:
         return {"code_set_corpora": list(self._corpora.values())} if self._corpora else {}
 
     def route_evidence(self) -> dict[str, Any]:
-        head = self._route.head
-        if head is None:
-            return {
-                "table": None,
-                "native_admitted": False,
-                "reroute_reason": None,
-                "decline_records": [],
-                "strategy_branch_calls": {},
-                "pandas_read_passthrough": [],
-                "columns": [],
-            }
-        read_head = self._route.read_head
-        return {
-            "table": head["table"],
-            "native_admitted": head["native_admitted"],
-            "reroute_reason": head["reroute_reason"],
-            "decline_records": copy_decline_records(head),
-            "strategy_branch_calls": dict(self._route.branch_calls),
-            "pandas_read_passthrough": [] if read_head is None else list(read_head),
-            "columns": list(self._route.sums.values()),
-        }
+        route = self._route
+        return finalize_route_evidence(route.head, route.read_head, route.branch_calls, route.sums)
 
 
 @dataclasses.dataclass

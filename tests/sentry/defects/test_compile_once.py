@@ -127,11 +127,8 @@ ALLOWED: dict[Site, str] = {
     ("native/chunked/_mixed_route.py", "plan_mixed_route", "build_work_list"): (
         "the mixed route lists a table's nodes to split them between the native and Python halves"
     ),
-    ("pipeline/_column_partition.py", "partition_columns", "build_work_list"): (
-        "the column partition lists a table's nodes to split them by target"
-    ),
-    ("pipeline/_column_partition.py", "partition_columns", "resolve_operations"): (
-        "the column partition resolves each node's write set to keep a driver and its created column together"
+    ("native/chunked/_mixed_route.py", "plan_mixed_route", "compile_work_order"): (
+        "the mixed route compiles the table's order once and hands it to every partition retry"
     ),
     ("_fk_keys.py", "lossless_int_columns", "source_anchor_columns"): (
         "hands the compiled nodes to the anchor walkers; builds none"

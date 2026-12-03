@@ -10,9 +10,12 @@ import pytest
 
 from decoy_engine import reasons
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.execution.pipeline import _mixed_columns
-from decoy_engine.execution.pipeline._column_partition import ColumnPartition
-from decoy_engine.execution.pipeline._mixed_columns import assemble_mixed, merge_half_warnings
+from decoy_engine.execution.pipeline import (
+    ColumnPartition,
+    _mixed_columns,
+    assemble_mixed,
+    merge_half_warnings,
+)
 from decoy_engine.execution.pipeline._source_types import (
     empty_frame_for,
     table_from_pandas_keeping_source_types,
@@ -149,3 +152,61 @@ def test_created_columns_follow_the_frame_columns_when_a_frame_is_given() -> Non
         python_half=pa.table({"new": ["n", "n", "n"]}),
     )
     assert out.column_names == ["a", "b", "c", "new"]
+
+
+def test_a_python_target_the_python_table_leaves_out_is_refused_not_read_from_the_source(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two Python targets, `b` and `d`; the Python table is the right length and holds `d` but not
+    `b`. `b` is a target, so it is not an untouched source column and no half supplies it."""
+    monkeypatch.setattr(_mixed_columns, "untouched_columns", _fake_untouched)
+    source = SOURCE.append_column("d", pa.array(["u", "v", "w"]))
+    native = SimpleNamespace(key="n", columns=("a",))
+    py_b = SimpleNamespace(key="pb", columns=("b",))
+    py_d = SimpleNamespace(key="pd", columns=("d",))
+    partition = ColumnPartition(
+        "t", (native,), (py_b, py_d), frozenset({"a"}), frozenset({"b", "d"})
+    )
+    with pytest.raises(ExecutionError) as err:
+        assemble_mixed(
+            source,
+            partition,
+            pa.table({"a": ["A", "B", "C"]}),
+            pa.table({"d": ["D", "E", "F"]}),
+            registry=None,
+        )
+    assert err.value.code == reasons.runtime.OUTPUT_ASSEMBLY_COLUMNS_MISMATCH
+
+
+def test_the_python_halfs_timings_and_metrics_join_the_chunk_result() -> None:
+    from decoy_engine.execution._adapter import ExecutionResult
+    from decoy_engine.execution.native.chunked._mixed_route import merge_python_result
+    from decoy_engine.instrumentation.timing import StrategyTimingRecord
+
+    def record(column: str) -> StrategyTimingRecord:
+        return StrategyTimingRecord(
+            strategy_type="s", column=column, elapsed_ms=1.0, peak_memory_delta_kb=0
+        )
+
+    native = ExecutionResult(
+        outputs={"t": pa.table({"a": [1]})},
+        timings=(record("a"),),
+        boundary_conversion_ms=1.5,
+        quality_metrics={"chunked_route": {"table": "t"}},
+    )
+    python = ExecutionResult(
+        outputs={"t": pa.table({"b": [1]})},
+        timings=(record("b"),),
+        boundary_conversion_ms=2.0,
+        quality_metrics={
+            "chunked_route": {"table": "other"},
+            "code_set_corpora": [{"column": "b"}],
+            "date_preserve": [{"table": "t", "column": "b", "preserved_rows": 3}],
+        },
+    )
+    merged = merge_python_result(native, python)
+    assert [t.column for t in merged.timings] == ["a", "b"]
+    assert merged.boundary_conversion_ms == 3.5
+    assert merged.quality_metrics["chunked_route"] == {"table": "t"}
+    assert merged.quality_metrics["code_set_corpora"] == [{"column": "b"}]
+    assert merged.quality_metrics["date_preserve"][0]["preserved_rows"] == 3

@@ -185,3 +185,14 @@ def mask_chunked_in_job(*args: Any, **kwargs: Any) -> Any:
 
 
 mask_chunked_in_job.__signature__ = _core_without_sources()  # type: ignore[attr-defined]
+
+
+def force_whole_oracle(monkeypatch: Any) -> None:
+    """Reference mode for evidence tests that need the whole table on the oracle.
+
+    A table with a Python-only column beside native columns now runs mixed. A test whose subject
+    is the whole-oracle route's evidence says so here instead of using one Python-only column to
+    force it, and the mixed route has its own assertions."""
+    from decoy_engine.execution.native import _chunked_entry
+
+    monkeypatch.setattr(_chunked_entry, "try_mixed", lambda preflight, *_a, **_k: (preflight, None))

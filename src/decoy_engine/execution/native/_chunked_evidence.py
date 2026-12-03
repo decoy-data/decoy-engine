@@ -13,7 +13,7 @@ legacy, separately-owned record of the route that ran.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -47,6 +47,7 @@ __all__ = [
     "copy_decline_records",
     "copy_strategy_branch_calls",
     "executed_backend",
+    "finalize_route_evidence",
     "merge_executed_backend",
     "plan_column_backends",
 ]
@@ -230,6 +231,36 @@ def check_decline_records_consistent(
         )
 
 
+def finalize_route_evidence(
+    head: Mapping[str, Any] | None,
+    read_head: Sequence[str] | None,
+    branch_calls: Mapping[str, int],
+    sums: Mapping[str, dict[str, Any]],
+) -> dict[str, Any]:
+    """The one place a folded `chunked_route` becomes its evidence dict. The list aggregator and
+    the streamed accumulator both end here, so they cannot disagree on a key such as `mixed`."""
+    if head is None:
+        return {
+            "table": None,
+            "native_admitted": False,
+            "reroute_reason": None,
+            "decline_records": [],
+            "strategy_branch_calls": {},
+            "pandas_read_passthrough": [],
+            "columns": [],
+        }
+    return {
+        **({"mixed": True} if head.get("mixed") else {}),
+        "table": head["table"],
+        "native_admitted": head["native_admitted"],
+        "reroute_reason": head["reroute_reason"],
+        "decline_records": copy_decline_records(head),
+        "strategy_branch_calls": dict(branch_calls),
+        "pandas_read_passthrough": [] if read_head is None else list(read_head),
+        "columns": list(sums.values()),
+    }
+
+
 def aggregate_chunked_route_evidence(results: Iterable[Any]) -> dict[str, Any]:
     """Sum calls and elapsed time per column across the chunk results' evidence."""
     head: dict[str, Any] | None = None
@@ -276,23 +307,4 @@ def aggregate_chunked_route_evidence(results: Iterable[Any]) -> dict[str, Any]:
                 if "preserved_rows" in col:
                     acc["preserved_rows"] = acc.get("preserved_rows", 0) + col["preserved_rows"]
                 merge_executed_backend(acc, col)
-    if head is None:
-        return {
-            "table": None,
-            "native_admitted": False,
-            "reroute_reason": None,
-            "decline_records": [],
-            "strategy_branch_calls": {},
-            "pandas_read_passthrough": [],
-            "columns": [],
-        }
-    return {
-        **({"mixed": True} if head.get("mixed") else {}),
-        "table": head["table"],
-        "native_admitted": head["native_admitted"],
-        "reroute_reason": head["reroute_reason"],
-        "decline_records": copy_decline_records(head),
-        "strategy_branch_calls": branch_calls,
-        "pandas_read_passthrough": [] if read_head is None else list(read_head),
-        "columns": list(sums.values()),
-    }
+    return finalize_route_evidence(head, read_head, branch_calls, sums)
