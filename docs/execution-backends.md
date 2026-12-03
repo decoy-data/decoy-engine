@@ -134,11 +134,9 @@ the same child FK column tuple) is admitted: the parents' key relations are merg
 first-hit-wins in relationship order and the child is joined once, matching the full-frame
 oracle (`tests/parity/test_phase_d_dmp_multi_parent_ooc*.py`); parents whose masked key types
 differ fail closed on the out-of-core route (`out_of_core_fk_key_dtype_unsupported`). Today, for
-an auto-routed job: with byte-estimate routing on, the router keeps such a job on sequential
-when the full-frame estimate or the probe confirms a fit, and otherwise chooses out-of-core,
-where the job fails. With byte-estimate routing off, the job runs sequential below
-`out_of_core_threshold_rows` and out-of-core at or above it. Planned under FK-OOC-HAZARD-ROUTE:
-such a job always runs sequential. Distinct child keys referencing
+an auto-routed job, the router always runs such a job on sequential: whether the full-frame
+estimate fits, does not fit or cannot be priced, and with byte-estimate routing off at any row
+count. A forced `execution_mode="out_of_core"` run is refused before anything is published. Distinct child keys referencing
 different parents are supported as before.
 A-9 delivered the admitted composite and multi-parent FK shapes. It did not schedule OOC
 `date_shift`. OOC `faker` is admitted only for deterministic REUSE on an exact-string source, with a
@@ -329,8 +327,8 @@ Two independent routing layers compose in `_pipeline_routing.py`, in a fixed dec
         the plan: an accepted strategy set, an acyclic table-level FK
         graph, no `when` predicate; a multi-parent child is admitted) AND
         either the default byte-estimate routing applies (a compat-admitted job takes this
-        route whatever its row count, unless the full-frame estimate or the probe confirms a
-        fit and an FK key dtype hazard sends it to sequential, see below; `out_of_core_threshold_rows` is not
+        route whatever its row count, unless an FK key dtype hazard sends it to sequential, see below;
+        `out_of_core_threshold_rows` is not
         consulted) or,
         with that flag off or for a job outside its scope, the largest mask table is
         at/above `out_of_core_threshold_rows`.
@@ -347,9 +345,8 @@ Two independent routing layers compose in `_pipeline_routing.py`, in a fixed dec
         strategy, a self-referential FK, a key dtype the joiner rejects) or, when the row-count
         gate is in force, is below the out-of-core size threshold. An auto-routed job with an
         FK key dtype hazard (out-of-core rejects some key types that sequential completes) takes
-        sequential when a full-frame fit is estimated or probed. Otherwise the hazard does not
-        force sequential today; planned under FK-OOC-HAZARD-ROUTE, every hazard job runs
-        sequential. A cross-table cycle is
+        sequential on every auto path: the estimate fits, does not fit or cannot be priced,
+        and the row-count rule. A cross-table cycle is
         never sequential: bounded admission excludes it.
         `_pipeline_route_exec.run_sequential_route` executes + packages it.
    - c. **full_frame** -- the adapter-selected `run` path -- for a job with
@@ -512,9 +509,8 @@ cycle (A -> B -> A) is excluded from bounded admission: it runs full-frame when
 memory admission passes, otherwise it is rejected with
 `fk_full_frame_oom_risk_rejected`.
 
-When the full-frame estimate fits (or the probe confirms a fit) and the job
-has an FK key dtype hazard, the router picks sequential instead of
-out-of-core. Probe recovery selects full-frame only when no bounded route
+When the job has an FK key dtype hazard, the router picks sequential instead of
+out-of-core, whether or not the estimate or the probe confirms a fit. Probe recovery selects full-frame only when no bounded route
 applies.
 
 `largest_table_rows` carries the largest mask table's row count from the
