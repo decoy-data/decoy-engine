@@ -38,6 +38,14 @@ def utc_naive_datetimes(series: pd.Series) -> pd.Series:
     return stamps
 
 
+def _wall_clock(series: pd.Series) -> pd.Series:
+    """Datetimes as written, with a zone dropped rather than shifted; unparseable cells dropped."""
+    stamps = pd.to_datetime(series, errors="coerce").dropna()
+    if getattr(stamps.dtype, "tz", None) is not None:
+        stamps = stamps.dt.tz_localize(None)
+    return stamps
+
+
 def round_stat(value: float) -> float:
     """Round to the snapshot's float precision; return 0.0 for non-finite.
 
@@ -85,10 +93,14 @@ def datetime_stats(
     of the ordinary range and bins. With nothing declared this is the plain datetime fit.
     """
     calendar = holds_calendar_dates(non_null)
-    cells = non_null if calendar else utc_naive_datetimes(non_null)
+    if calendar:
+        cells, wall = non_null, non_null
+    else:
+        # A declared day is the day the source wrote, so it is read before the UTC shift.
+        cells, wall = utc_naive_datetimes(non_null), _wall_clock(non_null)
     if len(cells) == 0:
         return {}, tuple(SentinelCount(d, 0) for d in declared)
-    years, months, days = day_parts(cells)
+    years, months, days = day_parts(wall)
     on_sentinel = np.zeros(len(cells), dtype=bool)
     counts: list[SentinelCount] = []
     for d in declared:
@@ -97,9 +109,10 @@ def datetime_stats(
         counts.append(SentinelCount(d, int(hit.sum())))
     if on_sentinel.any():
         keep = ~on_sentinel
-        cells, years, months, days = cells[keep], years[keep], months[keep], days[keep]
+        cells = cells[keep]
     if len(cells) == 0:
         return {}, tuple(counts)
+    years, months, days = day_parts(cells)
     uniq, per_year = np.unique(years, return_counts=True)
     year_bins = [{"year": int(y), "count": int(c)} for y, c in zip(uniq, per_year, strict=True)]
     if calendar:

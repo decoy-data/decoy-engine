@@ -144,6 +144,8 @@ def _check_datetime(table: str, col: dict[str, Any], spec: StatisticalSpec) -> N
             "year_bins",
             WINDOW_YEARS_RULE,
         )
+    if spec.stats.get("past_sampled_years") is True:
+        _refuse(table, col, CODE_UNBOUNDED, "year_bins", WINDOW_YEARS_RULE)
     weights = [float(b.count) for b in buckets]
     if has_only_sentinels(spec):
         return  # no ordinary rows: the declared days need no range, bins or bounds
@@ -297,12 +299,17 @@ def _windowed_anchor_ok(
         return False
     lo_pad = timedelta(days=max(0, -int(col.get("min_days", 0))))
     hi_pad = timedelta(days=max(0, int(col.get("max_days", 0))))
-    # The anchor's ordinary range excludes its declared sentinels. A sentinel the supported dates
-    # cannot hold needs the derived column to declare it, or the draw fails mid-window.
+    # The anchor's ordinary range excludes its declared sentinels. A live one the derived column
+    # does not declare is shifted like any date, so its shifted day must stay inside the supported
+    # dates; a declared one is kept as written, and a zero-count one is never drawn.
     declared = set(col.get("preserve_values") or ())
     uncovered = any(
-        not (SUPPORTED_MIN.date() <= entry.day <= SUPPORTED_MAX.date())
+        entry.count > 0
         and entry.day.isoformat() not in declared
+        and not (
+            SUPPORTED_MIN + lo_pad <= pd.Timestamp(entry.day)
+            and pd.Timestamp(entry.day) <= SUPPORTED_MAX - hi_pad
+        )
         for entry in spec.sentinels or ()
     )
     out_of_range = False

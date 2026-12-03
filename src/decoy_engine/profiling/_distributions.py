@@ -8,6 +8,8 @@ Self-contained; imported back into profiler.py via _build_distribution.
 from __future__ import annotations
 
 import math
+import statistics
+from collections.abc import Collection
 from decimal import Decimal
 from itertools import pairwise
 from typing import Any, Final
@@ -16,6 +18,7 @@ import numpy as np
 import pandas as pd
 
 from decoy_engine.contracts.calendar_dates import day_parts, holds_calendar_dates
+from decoy_engine.contracts.distribution_snapshot import MAX_SAMPLED_YEAR
 from decoy_engine.detection.types import DetectorMatch
 from decoy_engine.internal.pandas_compat import histogram_for_range
 from decoy_engine.profiling._value_redaction import MIN_RELEASE_COUNT, Rule
@@ -239,6 +242,38 @@ def _kept_year_edge(rule: Rule, stats: dict[str, Any]) -> str:
     if rule is Rule.KEPT_YEAR_START:
         return f"{ranges[0]['start_year']:04d}-01-01T00:00:00"
     return f"{ranges[-1]['end_year']:04d}-12-31T23:59:59.999999"
+
+
+# A string column whose median label has this many words reads as sentences, so it is free text.
+FREETEXT_MIN_WORDS: Final = 3
+
+
+def labels_read_as_sentences(labels: Collection[str]) -> bool:
+    """True when the median distinct label has `FREETEXT_MIN_WORDS` or more words.
+
+    The one free-text test: a short string column that passes it is written as free text, never
+    as categorical. `labels` are the distinct cells as strings.
+    """
+    return bool(labels) and (
+        statistics.median(len(label.split()) for label in labels) >= FREETEXT_MIN_WORDS
+    )
+
+
+FAR_YEAR_FLAG: Final = "past_sampled_years"
+
+
+def has_far_year(stats: dict[str, Any]) -> bool:
+    """True when a live one-year bin lies past the last year a window can sample (read before folding)."""
+    return any(b["year"] > MAX_SAMPLED_YEAR for b in stats.get("year_bins") or ())
+
+
+def mark_far_year(stats: dict[str, Any], far: bool) -> None:
+    """Fold and top coding hide a far year, so record only that one existed.
+
+    Window admission reads the flag, so redaction cannot turn a refusal into an admission.
+    """
+    if far:
+        stats[FAR_YEAR_FLAG] = True
 
 
 def _is_bool(non_null: pd.Series) -> bool:

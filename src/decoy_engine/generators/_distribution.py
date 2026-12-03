@@ -24,7 +24,11 @@ from decoy_engine.contracts.calendar_range import (
 )
 from decoy_engine.contracts.distribution_sentinels import SENTINELS_KEY
 from decoy_engine.contracts.distribution_snapshot import year_weights
-from decoy_engine.generation.statistical._sentinels import refuse_bare_block, refuse_not_datetime
+from decoy_engine.generation.statistical._sentinels import (
+    refuse_bare_block,
+    refuse_bare_declaration,
+    refuse_not_datetime,
+)
 
 _MAX_REDRAWS = 64
 
@@ -117,6 +121,8 @@ class _DistributionMixin:
         # D6c: datetime. Weighted year choice from year_bins, then
         # uniform timestamp within that year clipped to [min, max].
         if kind == "datetime":
+            if column_config.get("preserve_values"):
+                refuse_bare_declaration(str(column_name))
             return self._generate_distribution_datetime(num_rows, snapshot, seed)
 
         self.logger.warning(
@@ -461,6 +467,7 @@ class _DistributionMixin:
         """
         from decoy_engine.generation.statistical import load_spec
         from decoy_engine.generation.statistical._degenerate import check_degenerate
+        from decoy_engine.generation.statistical._sample import _null_rate
         from decoy_engine.generation.statistical._sentinels import pick_sentinel, sentinel_cuts
 
         name = column_config.get("name", "unnamed_column")
@@ -468,6 +475,7 @@ class _DistributionMixin:
             "name": name,
             "source_column": column_config.get("source_column", name),
             "preserve_values": column_config.get("preserve_values"),
+            "null_probability": column_config.get("null_probability"),
         }
         spec = load_spec(spec_cfg, snapshot=document)
         check_degenerate(spec)
@@ -501,6 +509,11 @@ class _DistributionMixin:
                 day = pick_sentinel(float(u), cuts)
                 if day is not None:
                     values[i] = datetime(day.year, day.month, day.day)
+        rate = _null_rate(spec.cell_format)
+        if rate > 0:
+            for i, u in enumerate(np.random.default_rng([seed, 2]).random(num_rows)):
+                if u < rate:
+                    values[i] = None
         if all(_inside_ns_range(s.day) for s in sentinels):
             return pd.Series(pd.to_datetime(values), dtype="datetime64[ns]")
         return pd.Series(values, dtype=object)

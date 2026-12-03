@@ -20,7 +20,6 @@ around them (HIPAA Safe Harbor, 45 CFR 164.514(b)(2)(i)(C)).
 from __future__ import annotations
 
 import math
-import statistics
 from collections import Counter
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal, localcontext
@@ -40,7 +39,14 @@ from decoy_engine.contracts.distribution_snapshot import (
 from decoy_engine.contracts.snapshot_columns import freetext_stats
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.internal.pandas_compat import finite_numeric_cells
-from decoy_engine.profiling._distributions import _is_bool, _k_tail_quantiles, _kept_year_edge
+from decoy_engine.profiling._distributions import (
+    _is_bool,
+    _k_tail_quantiles,
+    _kept_year_edge,
+    has_far_year,
+    labels_read_as_sentences,
+    mark_far_year,
+)
 from decoy_engine.profiling._value_redaction import (
     DATA_RULES,
     MIN_RELEASE_COUNT,
@@ -78,8 +84,6 @@ _FALLBACK_DOMAIN: Final = (-1.5, 1.5)
 _NICE_MANTISSAS: Final = (1, 2, 5)  # Heckbert steps
 _MAX_STEP_TRIES: Final = 64
 _SHAPE_BLOCKS: Final = ("quantile_grid", "exact_values")  # a fallback domain pops these
-# A string column whose median label has this many words reads as sentences, so it is free text.
-FREETEXT_MIN_WORDS: Final = 3
 
 
 def _grid_step(d_lo: Decimal, d_hi: Decimal) -> Decimal:
@@ -199,17 +203,6 @@ def fold_ranges_under_k(
     return out
 
 
-def labels_read_as_sentences(labels: Collection[str]) -> bool:
-    """True when the median distinct label has `FREETEXT_MIN_WORDS` or more words.
-
-    The one free-text test: a short string column that passes it is written as free text, never
-    as categorical. `labels` are the distinct cells as strings.
-    """
-    return bool(labels) and (
-        statistics.median(len(label.split()) for label in labels) >= FREETEXT_MIN_WORDS
-    )
-
-
 def _kth_index(ranges: Sequence[tuple[int, int, int | float]]) -> int:
     """Index of the range that holds the `MIN_RELEASE_COUNT`-th row, counting in the order given."""
     running: int | float = 0
@@ -246,10 +239,8 @@ def release_ranges_at_k(
 def fold_year_bins(stats: dict[str, Any]) -> None:
     """Replace a datetime column's one-year bins with folded v2 ranges, flagged or not.
 
-    A column with fewer than K rows in all has nothing it may release, so it keeps no range. A
-    year past the last sampled year (a 9999 sentinel) is counted under the last sampled year: a
-    multi-year range cannot end later, and a bucket of its own would hold the few sentinel rows.
-    The years are then coded and folded by `release_ranges_at_k`.
+    A column with fewer than K rows in all keeps no range. A year past the last sampled year (a
+    9999 sentinel) is counted under that year, then coded and folded by `release_ranges_at_k`.
     """
     raw = stats.get("year_bins")
     if not raw:
@@ -274,6 +265,7 @@ def _withhold(container: dict[str, Any], scope: str) -> None:
 def _redact_column(non_null: pd.Series, col: dict[str, Any]) -> None:
     _apply(col, {}, snapshot_keeper("column"), denied_value=None)
     kind, stats = col["kind"], col["stats"]
+    far = kind == "datetime" and has_far_year(stats)
     if kind == "datetime":
         fold_year_bins(stats)
     if "cell_format" in col:
@@ -285,6 +277,7 @@ def _redact_column(non_null: pd.Series, col: dict[str, Any]) -> None:
     for key, rule in data_keys.items():
         if rule is not Rule.COARSE_RANGE and key in stats:
             stats[key] = _year_edge(rule, stats)
+    mark_far_year(stats, far)
     _withhold(stats, kind)
 
 
@@ -408,10 +401,12 @@ def _floor_column(non_null: pd.Series, col: dict[str, Any], *, numeric_bins: int
         for key in by_rule.get(Rule.K_TAIL_QUANTILES, ()):
             stats[key] = _k_tail_quantiles(stats[key], int(finite.size))
     if kind == "datetime" and stats.get("year_bins"):
+        far = has_far_year(stats)
         fold_year_bins(stats)
         for rule in (Rule.KEPT_YEAR_START, Rule.KEPT_YEAR_END):
             for key in by_rule.get(rule, ()):
                 stats[key] = _kept_year_edge(rule, stats)
+        mark_far_year(stats, far)
     if kind == "categorical" and not _is_bool(non_null):
         for key in by_rule.get(Rule.FOLD_UNDER_K, ()):
             _collapse_counted_items(stats, key, keep=_held_by_k)

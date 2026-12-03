@@ -50,6 +50,10 @@ _BARE_BLOCK = (
     "A snapshot with a stats.sentinels block needs the whole fit document "
     "(snapshot_document), the source column and preserve_values"
 )
+_BARE_DECLARATION = (
+    "preserve_values needs the whole fit document (snapshot_document) from a refit "
+    "with preserve_values_by_column"
+)
 _DATETIME_ONLY = "snapshot_document holds a datetime column only"
 
 
@@ -175,4 +179,13 @@ def refuse_not_datetime(name: str) -> NoReturn:
     )
     raise_bare(
         StatisticalSpecError(code=reasons.plan.STATISTICAL_KIND_UNSUPPORTED, message=refusal.text)
+    )
+
+
+def refuse_bare_declaration(name: str) -> NoReturn:
+    """A bare v1 `snapshot` entry has no recorded sentinels, so a declaration cannot be honored."""
+    _raise(
+        config_refusal(
+            config_position("statistical", Name(name)), Problem.NOT_ALLOWED, hint=_BARE_DECLARATION
+        )
     )

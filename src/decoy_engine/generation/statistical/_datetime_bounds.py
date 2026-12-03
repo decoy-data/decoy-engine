@@ -43,6 +43,8 @@ def bound_problem(stats: Mapping[str, Any], bound: str) -> BoundProblem | None:
     text = str(stats[bound])
     if _FINE_FRACTION.search(text) is not None:
         return BoundProblem.PRECISION
+    if text.endswith(("Z", "z")):
+        return BoundProblem.AWARE  # Python 3.10 cannot parse the suffix; 3.11 reads it as UTC
     try:
         parsed = datetime.fromisoformat(text)
     except ValueError:
