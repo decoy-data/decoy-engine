@@ -11,6 +11,52 @@ the run (the one-bad-rule-does-not-abort contract carried from V1). Strategies
 marked "needs namespace" require a `namespace` on the column; that namespace is
 what keeps masked values stable and joinable.
 
+## Output rules
+
+This section is the written rule for what a mask strategy outputs. The rule defines
+correct output. Agreement with the pandas route is a parity metric: a route that
+differs from pandas is not wrong for that reason alone, and pandas quirks are not copied
+into native code. Where a route and the rule disagree, the rule decides. If the pandas
+behavior is wrong and the fix is cheap, fix it. Otherwise record the difference in
+`tests/parity/SEMANTIC_DIFFERENCES.md`.
+
+**Output type.** The out-of-core route resolves a column's Arrow type with
+`masked_output_type` (`src/decoy_engine/execution/out_of_core/_mask.py:214`). That
+resolver covers `fpe`, `text_redact`, `categorical`, `text_mask`, `code_set`,
+`bucket_perturb`, `hash`, `faker`, `truncate`, `redact` and `passthrough`. For any other
+strategy it raises `out_of_core_strategy_unsupported` (`_mask.py:251`), and those strategies
+keep the type their route gives today. For example, an empty `group_key` column is
+`float64` (`tests/physical/test_shadow_group_key.py:510`). `hash` and `truncate` are
+`string`. `redact` takes the type of its replacement value. `passthrough` keeps the source
+type. `faker` is `string` unless its computed draw states another type.
+
+**Null and NaN.** A null source cell stays null unless its section says otherwise.
+`derived` fills a null target from its inputs, and `group_key` keys a null group value.
+NaN is a value, not a missing value. A positional `faker` reads NaN as a value.
+
+**Row count and order.** A mask keeps the row count and the row order. Job-level
+quarantine is separate (see the job-level config section on validators and quarantine).
+
+**Determinism.** The same input, mask secret, namespace and config give the same output on
+every route. The guarantee is section 3.3 of the compatibility contract.
+
+**Owner decisions, 2026-12-02.** Each rule below is the target. The current build differs
+where noted, until the named slice lands.
+
+- A null `group_by` value gets a null group key, not a key shared by all null rows. The
+  current build keys a null group value from its text form (see `group_key`). The change
+  lands with GROUP-KEY-NULL.
+- A multi-parent foreign-key job whose parent key types differ runs sequential, not
+  out-of-core. The current build sends a job that does not fit, or cannot be priced, to
+  out-of-core (`src/decoy_engine/execution/_pipeline_routing.py:447`). The change lands
+  with FK-OOC-HAZARD-ROUTE.
+- A positional `faker` treats NaN as a value. The current build decides missingness from
+  the pandas dtype (`src/decoy_engine/execution/native/_faker_null_mask.py`). The change
+  lands with OS-7b.
+- `code_set` spells a non-string source with Python `str()`: integer `7` gives `"7"`,
+  float `1.0` gives `"1.0"`, and boolean `True` gives `"True"`. This is the spelling the
+  current build uses (`src/decoy_engine/kernel/_code_set.py:31`).
+
 ## Mask strategies
 
 List each column once per table and declare each table once. A repeated column name in a
@@ -1501,7 +1547,7 @@ A null cell equals no literal, so `==`, `in` and
 the ordering tests do not select it, while `!=`, `not in` and `not (...)` do. A
 nullable column can give a missing result for a test, and a missing result
 selects nothing. The native chunked route takes the selection from the same pandas
-call the chunked oracle makes for the same chunk, so the two agree at identical
+call the chunked pandas path makes for the same chunk, so the two agree at identical
 chunking. A whole-frame run can select differently for a numeric column whose
 representation depends on the rows present (an integer column with nulls is read as
 floating point, so values above 2**53 compare differently); that is why the planner
@@ -1516,11 +1562,11 @@ Both native routes run `when:` for `hash`, `redact`, `truncate`, deterministic
 string source: chunked execution and the unified full-frame route (a single-table
 whole-frame job). A non-deterministic (seeded) `categorical` and a non-deterministic REUSE
 `faker` under `when:` also run on both native routes, over a string source with string
-predicate references, with output byte-identical to the pandas oracle (each selected row
-keys on its full-table position). Two shapes still run on the oracle: a `windowed_date`
+predicate references, with output equal to the pandas route's (each selected row
+keys on its full-table position). Two shapes still run on the pandas route: a `windowed_date`
 column under `when:`, and a numeric-source faker under `when:`. On the unified route a
 numeric-source faker or a non-string predicate reference simply declines to the full-frame
-oracle (same output); on the chunked route a positional `categorical`/`faker` whose target
+pandas route (same output); on the chunked route a positional `categorical`/`faker` whose target
 or any reference is not a string is rejected with
 `chunked_categorical_nondeterministic_when_not_supported` /
 `chunked_faker_nondeterministic_when_not_supported`, because the per-chunk predicate
@@ -1547,7 +1593,7 @@ whole-frame route keeps the type pandas infers for a column that is empty or
 entirely null (Arrow `null`).
 
 Security boundary: validation restricts a config-supplied predicate to the
-grammar above. The pandas oracle still evaluates a validated predicate with
+grammar above. The pandas route still evaluates a validated predicate with
 `DataFrame.eval` (`engine="numexpr"`, empty `local_dict` and `global_dict`), and
 the native route takes its row mask from that same call. A config that skips
 validation (a raw dict handed to `run_pipeline`) keeps today's behavior and is

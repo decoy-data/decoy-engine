@@ -33,17 +33,18 @@ are separate from the substrate. Rust and Arrow kernels can run inside those rou
   a native key, so its Python handler runs in place for the key as a reporting-only entry;
   the job is not rerouted and the key surface stays correct.
 - **excluded**: not admitted on that route (an off-the-key-surface FK cell, a native-chunked
-  FK cell, or the full-frame oracle itself).
+  FK cell, or the full-frame route itself).
 - **declined (caller-visible reason)**: a route decline excludes the job from that route.
   Auto routing can choose sequential or full-frame, subject to memory admission. A forced
   incompatible route raises an error. A native-kernel decline can instead retain the current
   route and use its reference implementation. Backend evidence identifies that choice. This is
   distinct from a reporting-only key decline, which runs in place.
-- **full-frame oracle**: the pandas adapter is the reference oracle for every native route,
-  and the path a native cell downgrades to (with a coded reason, byte-identical) when the
-  companion is absent. A few cells, such as out-of-core `bucket_perturb`, keep a dedicated
-  companion-absent Python bridge instead. The full-frame route can also run the unified native
-  slice.
+- **full-frame route (pandas adapter)**: the whole-frame pandas path. A native cell that
+  finds no companion falls back here with a coded reason. The fallback follows the written
+  rule in [Output rules](strategies.md#output-rules), not pandas. A few cells, such as
+  out-of-core `bucket_perturb`, keep a dedicated companion-absent Python bridge instead.
+  The full-frame route can also run the unified native slice. Planned for 1.0
+  (COMPANION-REQUIRED): a native cell without its companion refuses instead of falling back.
 
 The compiled companion is reachable only from masking. Generation never calls it (see
 "Generation" below).
@@ -56,7 +57,8 @@ backend. Default byte-estimate routing can select OOC below five million
 rows. The row threshold applies when byte-estimate routing is disabled. A confirmed probe can
 select full-frame. The router lives in
 [`_pipeline_routing.py`](../src/decoy_engine/execution/_pipeline_routing.py). Byte-parity with
-the full-frame oracle is mandatory on every native route.
+every native route must follow the written rule. Byte parity with the full-frame route is a
+metric, not the contract (see [Output rules](strategies.md#output-rules)).
 
 These cells identify available native implementations, not unconditional admission.
 Configuration, source dtype, companion availability, and runtime guards still apply. A Python
@@ -688,8 +690,8 @@ Output bytes never depend on the sink.
   selection / named-Arrow run natively; the dedicated-Python, reporting-only-key, excluded, and
   declined cells do not, and a declined cell always says why.
 - A missing native companion is not a silent slow-path: a native-kernel decline retains the
-  current route and uses its reference implementation, or downgrades to the byte-identical
-  full-frame oracle, always with a coded reason (a few cells keep a companion-absent Python
-  bridge instead).
+  current route and uses its reference implementation, or falls back to the full-frame route,
+  always with a coded reason and under the same written rule (a few cells keep a
+  companion-absent Python bridge instead).
 - Generation speed comes from vectorized NumPy, not the companion; installing the companion does
   not change generation throughput.
