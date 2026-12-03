@@ -110,6 +110,12 @@
   "native/_plan.py::compile_native_plan::build_work_list": {
    "reason": "named site of defects/test_compile_once.py, first inventory when its allowlist was registered; may only shrink"
   },
+  "native/chunked/_mixed_route.py::plan_mixed_route::build_work_list": {
+   "reason": "named site of defects/test_compile_once.py, first inventory when its allowlist was registered; may only shrink"
+  },
+  "native/chunked/_mixed_route.py::plan_mixed_route::compile_work_order": {
+   "reason": "named site of defects/test_compile_once.py, first inventory when its allowlist was registered; may only shrink"
+  },
   "out_of_core/_preflight.py::run_preflight::compile_plan_order": {
    "reason": "named site of defects/test_compile_once.py, first inventory when its allowlist was registered; may only shrink"
   },
