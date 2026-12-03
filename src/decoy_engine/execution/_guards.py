@@ -22,7 +22,9 @@ from typing import TYPE_CHECKING, Any
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import source_column_unrepresentable
 from decoy_engine._field_names import duplicate_names_message
+from decoy_engine._pandas_meta._columns import arrow_columns
 from decoy_engine.execution._chunked_input import INPUT_BUFFER_BYTES
 from decoy_engine.execution._errors import (
     ExecutionError,
@@ -31,6 +33,7 @@ from decoy_engine.execution._errors import (
 )
 from decoy_engine.execution._runner import build_work_list
 from decoy_engine.execution._transforms import TransformError
+from decoy_engine.internal.pandas_compat import arrow_to_frame
 from decoy_engine.io.source_dates import (
     bind_date_read,
     check_source_dates,
@@ -67,6 +70,43 @@ def refuse_duplicate_field_names(table: str, names: Iterable[str]) -> None:
     message = duplicate_names_message(table, names)
     if message is not None:
         raise TransformError(code=reasons.runtime.DUPLICATE_SOURCE_FIELD_NAMES, message=message)
+
+
+def label_field_mismatch(table: pa.Table) -> bool:
+    """Whether pandas would name this source's columns something other than its field names.
+
+    A zero-row conversion reads the label of each field exactly as the real one does (the stored
+    pandas metadata can relabel a field, swap two, or leave a stored index named like a label).
+    An integer or tuple label whose `str()` is the field name is not a mismatch: it is how pandas
+    wrote that field. A source with no pandas metadata, or one pandas cannot hold at zero rows,
+    is not judged here (the conversion itself refuses the second with its own code)."""
+    if table.schema.pandas_metadata is None:
+        return False
+    try:
+        probe = arrow_to_frame(
+            table.slice(0, 0), on_unrepresentable=source_column_unrepresentable()
+        )
+    except Exception:
+        return False
+    return [str(c) for c in probe.columns] != list(arrow_columns(table.schema))
+
+
+def refuse_label_field_mismatch(table: str, source: pa.Table) -> None:
+    """Refuse a source whose pandas labels are not its field names, before masking reads columns.
+
+    Masking reads `df["name"]` with the plan's names, and output assembly writes by field, so a
+    relabelled field would be masked, read by a `when:` predicate or carried under the wrong
+    column. The fix for the producer is to drop the stale pandas metadata. The message carries
+    the table (a config key) and counts, never a name."""
+    if label_field_mismatch(source):
+        summary = reasons.get("runtime", reasons.runtime.OUTPUT_ASSEMBLY_COLUMNS_MISMATCH).summary
+        raise ExecutionError(
+            code=reasons.runtime.OUTPUT_ASSEMBLY_COLUMNS_MISMATCH,
+            message=(
+                f"{summary} Table {table!r} has stored pandas labels that differ from its "
+                f"{len(arrow_columns(source.schema))} field names."
+            ),
+        )
 
 
 def refused_per_chunk(chunks: Iterator[pa.Table], *, table: str) -> Iterator[pa.Table]:
@@ -344,6 +384,7 @@ def run_chunk_ingest_guards(
     check_ingest_dates(plan, sources, registry)
     for name, tbl in sources.items():
         refuse_duplicate_field_names(name, tbl.schema.names)
+        refuse_label_field_mismatch(name, tbl)
     reject_null_bearing_int(plan, sources, registry, relationship_graph)
     reject_gated_hash_on_integer(
         plan, {name: tbl.schema for name, tbl in sources.items()}, registry, relationship_graph
@@ -352,12 +393,14 @@ def run_chunk_ingest_guards(
 
 __all__ = [
     "check_ingest_dates",
+    "label_field_mismatch",
     "null_bearing_int_candidates",
     "null_bearing_int_error",
     "prepare_declared_execution_sources",
     "refuse_dropped_declared_tables",
     "refuse_duplicate_field_names",
     "refuse_duplicate_run_sources",
+    "refuse_label_field_mismatch",
     "refuse_undeclared_loader_tables",
     "refused_per_chunk",
     "refusing_source_loader",

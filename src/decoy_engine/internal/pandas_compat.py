@@ -20,6 +20,7 @@ import pandas as pd
 import pyarrow as pa
 
 from decoy_engine._pandas_meta import WIDENED_ATTR, present_fields_meta
+from decoy_engine._pandas_meta._columns import arrow_columns
 from decoy_engine.internal.arrow_widening import (
     ARROW_INT64_MIN,
     WIDENABLE,
@@ -450,6 +451,21 @@ def arrow_to_frame_pair(
     return frames[0], frames[1]
 
 
+def _with_field_names(
+    df: pd.DataFrame, table: pa.Table, on_unrepresentable: _OnUnrepresentable
+) -> pd.DataFrame:
+    """`df` with its columns renamed to the table's field names, its widened record rekeyed."""
+    fields = list(arrow_columns(table.schema))
+    if [str(c) for c in df.columns] != fields:
+        _fail(on_unrepresentable, None)
+    record = df.attrs.get(WIDENED_ATTR)
+    renamed = dict(zip(df.columns, fields, strict=True))
+    df.columns = pd.Index(fields, dtype=object, tupleize_cols=False)
+    if isinstance(record, dict):
+        df.attrs[WIDENED_ATTR] = {renamed.get(k, k): v for k, v in record.items()}
+    return df
+
+
 def table_to_pandas_exact_ints(
     table: pa.Table,
     columns: Iterable[str],
@@ -457,8 +473,15 @@ def table_to_pandas_exact_ints(
     on_unrepresentable: _OnUnrepresentable,
     types_mapper: _Mapper = exact_int_types_mapper,
     on_unconvertible: Callable[[str], NoReturn] | None = None,
+    field_names: bool = False,
 ) -> pd.DataFrame:
     """`arrow_to_frame` with the named integer columns kept exact as nullable integer dtypes.
+
+    With `field_names`, the frame's columns are the physical field names: a masking frame is
+    addressed by the plan's names, which are the field names, so a label pandas read from stored
+    metadata (an integer, a tuple) is replaced by the `str()` form it was written from. A label
+    that is not that form is a relabelled field, which the ingest guard refuses before this runs;
+    the check here is the backstop, so no frame is renamed over a different field.
 
     Plain `to_pandas()` widens an integer column holding any null to float64, which rounds values
     beyond 2**53. Columns not named, or not integer-typed, keep pyarrow's default. A column that
@@ -466,6 +489,8 @@ def table_to_pandas_exact_ints(
     is given), which must raise.
     """
     df = arrow_to_frame(table, on_unrepresentable=on_unrepresentable)
+    if field_names:
+        df = _with_field_names(df, table, on_unrepresentable)
     for col in columns:
         if col not in table.column_names or not pa.types.is_integer(table.schema.field(col).type):
             continue

@@ -40,7 +40,6 @@ from typing import TYPE_CHECKING, Any, cast
 import pyarrow as pa
 
 from decoy_engine import reasons
-from decoy_engine._pandas_meta._columns import stored_index_fields
 from decoy_engine.errors import DecoyError
 from decoy_engine.execution import _guards
 from decoy_engine.execution import _unified_slice_admission as _admission
@@ -53,7 +52,6 @@ from decoy_engine.execution.native._route_decline_codes import (
     table_decline,
 )
 from decoy_engine.execution.native._when_admission import table_column_entries
-from decoy_engine.execution.pipeline._source_types import source_labels
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.io.bounded_reader import (
     SourceDateTypeUnsupportedError,
@@ -356,10 +354,7 @@ def _execute_admitted(
             frame=candidate.source_frame,
             source=source_table,
             untouched=passthrough_columns(
-                config,
-                table=candidate.table,
-                names=[*source_labels(source_table), *stored_index_fields(source_schema)],
-                registry=registry,
+                config, table=candidate.table, names=source_schema.names, registry=registry
             ),
             masked_table=shadow_result.outputs[candidate.table],
             nodes=physical_table.nodes,

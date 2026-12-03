@@ -139,7 +139,6 @@ from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
 
-from decoy_engine._pandas_meta._columns import stored_index_fields
 from decoy_engine.declared_casting._boundary import (
     declared_date_shift_columns,
     plan_column_shapes,
@@ -500,9 +499,7 @@ def run_sequential(
                         src,
                         untouched_columns(
                             nodes_by_table.get(table, ()),
-                            # the frame's labels (what the plan names), plus a stored index field,
-                            # which is no frame column but is carried when no rule changed it
-                            [*frames[table].columns, *stored_index_fields(src.schema)],
+                            src.column_names,
                             registry,
                             graph.edges,
                             table,

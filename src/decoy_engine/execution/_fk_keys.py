@@ -470,6 +470,7 @@ def to_pandas_fk_safe(
         types_mapper=_exact_fk_types_mapper,
         on_unconvertible=unsupported,
         on_unrepresentable=full_frame_unrepresentable(table_name, _FULL_FRAME_NOTE),
+        field_names=True,
     )
 
 
