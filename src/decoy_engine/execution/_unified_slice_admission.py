@@ -52,12 +52,8 @@ import pyarrow as pa
 from decoy_engine._arrow_types import columns_equal
 from decoy_engine._field_names import repeated_names
 from decoy_engine.config import post_scan_model_setting
-from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._fk_keys import lossless_int_columns_from_config, to_pandas_fk_safe
-from decoy_engine.execution._guards import (
-    reject_gated_hash_on_integer,
-    reject_null_bearing_int,
-)
+from decoy_engine.execution._guards import resident_ingest_admits
 from decoy_engine.execution._operator_registry import OPERATORS
 from decoy_engine.execution._runner import in_work_order
 from decoy_engine.execution._unified_slice_resident_types import (
@@ -572,10 +568,7 @@ def resident_contract_admission(
         for kernel in sorted(required_kernels):
             if not getattr(availability, kernel):
                 return table_decline(_KERNEL_UNAVAILABLE[kernel], table)
-    try:
-        reject_null_bearing_int(plan, {table: source}, registry, graph)
-        reject_gated_hash_on_integer(plan, {table: source.schema}, registry, graph)
-    except ExecutionError:
+    if not resident_ingest_admits(plan, {table: source}, registry, graph):
         return table_decline(Decline.SLICE_NULL_BEARING_INTEGER, table)
     return physical_table
 

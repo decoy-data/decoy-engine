@@ -177,16 +177,6 @@ class DateShiftStrategyHandler:
                 strategy="date_shift",
                 message=f"date_shift column {column!r}: provider_config.preserve_values is invalid.",
             ) from exc
-        if domain.sentinels and cfg.get("group_by"):
-            raise StrategyError(
-                code=reasons.runtime.DATE_PRESERVE_VALUES_WITH_GROUP_BY_UNSUPPORTED,
-                strategy="date_shift",
-                message=(
-                    f"date_shift column {column!r} sets both preserve_values and group_by. "
-                    "The entity anchor must row-align with the frame being shifted, which "
-                    "excluding sentinel rows breaks. Remove one of the two."
-                ),
-            )
 
         col = df[column]
         source_dtype = col.dtype

@@ -115,7 +115,8 @@ POSITIONAL_FAKER_SOURCE_TYPES: Final = frozenset(
     }
 )
 
-# The source families `bucketize` and `top_code` take natively: signed ints to int64, unsigned ints
+# The source families the numeric bucket admission accepts for `bucketize` and `top_code`. No
+# operator is registered for either, so both run on the oracle: signed ints to int64, unsigned ints
 # to uint32 (uint64 can exceed the exact-integer bound) and float64. Wider or narrower numeric
 # families, decimals and bool stay on the oracle, named by `route/source_type_not_numeric`.
 NUMERIC_BUCKET_SOURCE_TYPES: Final = frozenset(

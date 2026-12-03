@@ -420,12 +420,27 @@ provider_config:
   `quality_metrics["date_preserve"]` on the pandas routes, `preserved_rows` on the
   chunked-route and unified-slice column evidence, and on the out-of-core
   `out_of_core_bucket_perturb` entry.
-- Not supported, and rejected at compile time: `preserve_values` together with
-  `group_by` (`date_preserve_values_with_group_by_unsupported`), and on a key that
+- `preserve_values` works together with `group_by`. A preserved row keeps its value. Every other
+  row of a group shifts by the offset the group would have without the preserved rows, so a group
+  with a `9999-12-31` row keeps one offset for its other dates. This runs on the pandas routes
+  (full frame, auto and sequential); the native routes decline `group_by` as before.
+- Not supported, and rejected at compile time: `preserve_values` on a key that
   is part of a composite key, a same-table relationship, a multi-hop chain or a
   shared child, or on the child side of a relationship
   (`date_preserve_values_unsupported_fk_shape`). Put it on the parent key of a
   single-column relationship between two tables; the child inherits it.
+
+#### Source dates the engine refuses at ingest
+
+The engine judges the pandas metadata and the `date64` ticks of the Arrow table it receives, before
+any pandas conversion, on every execution route and on every chunk. A `date_shift` or
+`bucket_perturb` target (or a `windowed_date` anchor) that holds a `date64` time of day, or whose
+stored pandas metadata would change the column, is refused with `runtime/source_date_type_unsupported`.
+A lazy Parquet source is judged from its footer first, then by a column-only scan of its date and
+timestamp fields.
+
+Known limit: a table that a caller builds from a folder of Parquet files carries the pandas metadata
+of one file. The engine judges that metadata, not the metadata of the other files.
 
 ### bucketize
 

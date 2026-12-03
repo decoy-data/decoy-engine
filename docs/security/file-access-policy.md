@@ -260,8 +260,12 @@ base is opened, so a linked temp directory is followed. A root that cannot be op
 reclaim) is judged, by the same steps as a stage: `fstatat` without following, open `O_NOFOLLOW`,
 then `_judge_arena`. A valid marker and a free lock is `eligible`. A name with no valid marker is
 `eligible` only when empty and `kept` otherwise. `young` is never reported: arenas have no grace.
-`apply=False` changes nothing; `apply=True` raises `NotImplementedError` until the removal arm is
-wired in.
+`apply=False` changes nothing. `apply=True` removes each arena judged dead through the one apply
+arm of `_scratch` (the owner's reclaim runs the same arm): prove the marker, clear the tree but
+the marker, rename to the reclaim name, unlink the marker, `rmdir`, all under the judge's
+exclusive lock. It is `removed`, or `failed` when any step raises; a kill at any step leaves
+residue the next sweep finishes. An empty arena name with a free lock is removed by plain `rmdir`.
+Every other verdict (`live`, `lock_unavailable`, `unproven`, `kept`) is counted and left as it was.
 
 ## Operator requirements
 
