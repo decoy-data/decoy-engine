@@ -20,6 +20,7 @@ from decoy_engine import run_mask_chunked, run_mask_pipeline_chunked
 from decoy_engine.execution import ExecutionError, PandasExecutionAdapter, run_pipeline
 from decoy_engine.execution.native._chunked_schema_rule import _safe_cast
 from decoy_engine.execution.native._dispatch import NativeRouteEvidence
+from decoy_engine.io import SourceDateUnrepresentableError
 from decoy_engine.plan._errors import PlanCompileError
 from tests._declared_schema import declare_rest, declared_schema
 from tests._routing_overrides import override_routing
@@ -614,9 +615,10 @@ def test_e4_nullable_integers_agree_with_the_oracle_on_every_chunk() -> None:
     assert pa.concat_tables(oracle).equals(pa.concat_tables(got))
 
 
-def test_e4_timestamp_ns_minimum_agrees_with_the_oracle() -> None:
-    """(b) `-2**63` ns is pandas' NaT sentinel; the oracle used to turn it into null."""
-    values = [-(2**63), None, 5, -(2**63), 7, None, 9]
+def test_e4_timestamp_ns_lowest_admitted_tick_agrees_with_the_oracle() -> None:
+    """(b) `-2**63 + 1` ns is the lowest tick pandas holds. `-2**63` is its NaT sentinel and is
+    refused at the source (next test), so the repeated value here is the tick above it."""
+    values = [-(2**63) + 1, None, 5, -(2**63) + 1, 7, None, 9]
     src = _e4_source("t", values, pa.timestamp("ns"))
     chunks = split(src, 2)
     config = make_config([redact("s"), passthrough("t")])
@@ -624,6 +626,18 @@ def test_e4_timestamp_ns_minimum_agrees_with_the_oracle() -> None:
     assert column_values(got, "t") == column_values(oracle, "t")
     assert [v is None for v in column_values(got, "t")] == [v is None for v in values]
     assert pa.concat_tables(oracle).equals(pa.concat_tables(got))
+
+
+@pytest.mark.parametrize("api", ["oracle", "entry"])
+def test_e4_timestamp_ns_nat_sentinel_is_refused_at_the_source(api: str) -> None:
+    values = [-(2**63), None, 5, -(2**63), 7, None, 9]
+    chunks = split(_e4_source("t", values, pa.timestamp("ns")), 2)
+    config = make_config([redact("s"), passthrough("t")])
+    run = _oracle if api == "oracle" else _entry
+    with pytest.raises(SourceDateUnrepresentableError) as refused:
+        run(config, chunks)
+    assert (refused.value.table, refused.value.column) == (TABLE, "t")
+    assert refused.value.__cause__ is None and refused.value.__context__ is None
 
 
 def test_e4_list_of_int64_above_2_pow_53_agrees_with_the_oracle() -> None:
@@ -646,13 +660,8 @@ def test_e4_list_of_int64_above_2_pow_53_agrees_with_the_oracle() -> None:
             [1000, None, 3001, 5, 7, None, 9],
             "full_frame_value_unrepresentable",
         ),
-        (
-            pa.date32(),
-            [2**31 - 1, None, 0, 1, 2, None, 3],
-            "source_column_unrepresentable",
-        ),
     ],
-    ids=["time64_ns_with_nanoseconds", "date32_outside_pandas_range"],
+    ids=["time64_ns_with_nanoseconds"],
 )
 def test_e4_value_pandas_refuses_raises_on_the_oracle_and_is_exact_on_the_entry(
     dtype: pa.DataType, values: list[Any], code: str
@@ -668,6 +677,26 @@ def test_e4_value_pandas_refuses_raises_on_the_oracle_and_is_exact_on_the_entry(
     assert refused.value.__cause__ is None and refused.value.__context__ is None
     got = _entry(config, chunks)
     assert pa.concat_tables(got).column("p").equals(pa.chunked_array([pa.array(values, dtype)]))
+
+
+def test_e4_date32_outside_the_calendar_is_refused_on_both_apis() -> None:
+    """(d) The far `date32` is refused at the source. The oracle's first-chunk profile reads it
+    first and raises its own coded error; the entry, which carries the column, reaches the
+    source check and raises the date code. The admitted edge days stay exact on both."""
+    values = [2**31 - 1, None, 0, 1, 2, None, 3]
+    chunks = split(_e4_source("p", values, pa.date32()), 2)
+    config = make_config([redact("s"), passthrough("p")])
+    with pytest.raises(ExecutionError) as refused:
+        _oracle(config, chunks)
+    assert refused.value.code == "source_column_unrepresentable"
+    with pytest.raises(SourceDateUnrepresentableError) as at_source:
+        _entry(config, chunks)
+    assert (at_source.value.table, at_source.value.column) == (TABLE, "p")
+    edge = [2_932_896, None, -719_162, 1, 2, None, 3]
+    edge_chunks = split(_e4_source("p", edge, pa.date32()), 2)
+    oracle, got = _oracle(config, edge_chunks), _entry(config, edge_chunks)
+    assert pa.concat_tables(oracle).equals(pa.concat_tables(got))
+    assert pa.concat_tables(got).column("p").equals(pa.chunked_array([pa.array(edge, pa.date32())]))
 
 
 def test_e9_safe_cast_message_holds_no_value_and_no_exception_context() -> None:

@@ -17,6 +17,7 @@ import pytest
 from decoy_engine import run_pipeline
 from decoy_engine.config import PipelineConfig
 from decoy_engine.execution._errors import ExecutionError
+from decoy_engine.io import SourceDateUnrepresentableError
 
 _EV = "full-frame-range-test"
 
@@ -61,13 +62,14 @@ def _touched(name: str) -> dict:
 
 
 def test_far_date_raises_coded_error_naming_the_column(tmp_path) -> None:
-    # date32 at ~year 12921 (+4,000,000 days): valid in Arrow, overflows pandas.
+    # date32 at ~year 12921 (+4,000,000 days): valid in Arrow, outside years 1 to 9999. The source
+    # check refuses it before pandas sees it, so the date code replaces the conversion code.
     src = pa.table({"d": pa.array([4_000_000, 4_000_001], pa.date32()), "name": ["alice", "bob"]})
-    with pytest.raises(ExecutionError) as exc:
+    with pytest.raises(SourceDateUnrepresentableError) as exc:
         _run(tmp_path, [_touched("d"), _MASK_SIBLING], src)
-    assert exc.value.code == "full_frame_value_unrepresentable"
-    assert "'d'" in str(exc.value)  # the offending column is named
-    assert "'t'" in str(exc.value)  # and its table
+    assert exc.value.code == "source_date_unrepresentable"
+    assert (exc.value.table, exc.value.column, exc.value.count) == ("t", "d", 2)
+    assert "'d'" in str(exc.value) and "'t'" in str(exc.value)
 
 
 def test_sub_microsecond_time_raises_coded_error(tmp_path) -> None:
@@ -150,8 +152,8 @@ def _parquet_cfg(tmp_path: Path, table: pa.Table) -> dict:
     ).model_dump()
 
 
-def _assert_chain_free(exc: ExecutionError) -> None:
-    assert exc.code == "full_frame_value_unrepresentable"
+def _assert_chain_free(exc: Exception, code: str = "full_frame_value_unrepresentable") -> None:
+    assert getattr(exc, "code", None) == code
     assert exc.__context__ is None
     assert exc.__cause__ is None
     rendered = "".join(traceback.format_exception(exc))
@@ -159,9 +161,7 @@ def _assert_chain_free(exc: ExecutionError) -> None:
         assert marker not in rendered
 
 
-@pytest.mark.parametrize("source", sorted(_sources()))
-@pytest.mark.parametrize("shape", ["lazy", "lazy_resident_fallback", "resident"])
-def test_at7_full_frame_error_has_no_exception_chain(tmp_path, source: str, shape: str) -> None:
+def _run_shape(tmp_path, source: str, shape: str, expected: type[Exception]) -> Exception:
     from decoy_engine.profile import LazySource
 
     table = _sources()[source]
@@ -172,6 +172,17 @@ def test_at7_full_frame_error_has_no_exception_chain(tmp_path, source: str, shap
         else {"t": table}
     )
     extra = {"resident_fallback": True} if shape == "lazy_resident_fallback" else {}
-    with pytest.raises(ExecutionError) as caught:
+    with pytest.raises(expected) as caught:
         run_pipeline(cfg, sources=supplied, engine_version=_EV, **extra)
-    _assert_chain_free(caught.value)
+    return caught.value
+
+
+@pytest.mark.parametrize("shape", ["lazy", "lazy_resident_fallback", "resident"])
+def test_at7_full_frame_error_has_no_exception_chain(tmp_path, shape: str) -> None:
+    _assert_chain_free(_run_shape(tmp_path, "time64_ns", shape, ExecutionError))
+
+
+@pytest.mark.parametrize("shape", ["lazy", "lazy_resident_fallback", "resident"])
+def test_at7_far_date_is_refused_at_the_source_without_a_chain(tmp_path, shape: str) -> None:
+    exc = _run_shape(tmp_path, "date_year_10183", shape, SourceDateUnrepresentableError)
+    _assert_chain_free(exc, "source_date_unrepresentable")

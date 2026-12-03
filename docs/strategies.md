@@ -502,6 +502,23 @@ timestamp fields.
 Known limit: a table that a caller builds from a folder of Parquet files carries the pandas metadata
 of one file. The engine judges that metadata, not the metadata of the other files.
 
+#### Dates outside the calendar
+
+A plain `date32`, `date64` or `timestamp` column holds cells that Arrow stores as integers, and some
+of those integers name a day pandas and Python cannot hold. The engine refuses such a source with
+`runtime/source_date_unrepresentable`. It names the table and the column, and the count stays on the
+error object. No date value appears in the message.
+
+- A cell is refused when its day is outside years 1 to 9999, when a `ns` cell is the int64 minimum
+  (pandas reads it as `NaT`), or when a zoned timestamp has an unknown zone or a local time outside
+  years 1 to 9999.
+- This applies to every date column of every source, on every route, not only to columns a strategy
+  reads. A passthrough column with year 10000 is refused as a read column is. Earlier, a passthrough
+  column carried such a value through unchanged. Values inside the calendar, such as `9999-12-31`,
+  still pass through exactly.
+- A dictionary-encoded date column is judged by its own rule: a column a date strategy reads is
+  refused by kind, and an unread one is left to the conversion as before.
+
 ### bucketize
 
 Rounds numeric values into fixed-width bins. Deterministic by construction

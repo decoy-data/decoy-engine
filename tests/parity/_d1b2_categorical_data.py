@@ -65,9 +65,9 @@ def categorical_seed(
 def non_string_sources() -> dict[str, pa.Array]:
     """Sources the compiled index kernel does not admit, with a value-per-row mix of nulls.
 
-    `n_tz_nat` holds the tick pandas reads back as NaT: the Python path reports it missing
-    where the native path would select a category, which is why stage B declines every
-    non-string source instead of trying to admit the safe ones."""
+    `n_tz_nat` holds the lowest tick pandas can hold (INT64_MIN + 1, one above the NaT tick,
+    which the source check refuses). Stage B declines every non-string source instead of trying
+    to admit the safe ones, so this column keeps its Python selection."""
     utc = dt.timezone.utc
     return {
         "n_date": pa.array(
@@ -91,7 +91,9 @@ def non_string_sources() -> dict[str, pa.Array]:
             ],
             pa.timestamp("us", tz="UTC"),
         ),
-        "n_tz_nat": pa.array([-(2**63), 5, None, 7], pa.int64()).cast(pa.timestamp("ns", tz="UTC")),
+        "n_tz_nat": pa.array([-(2**63) + 1, 5, None, 7], pa.int64()).cast(
+            pa.timestamp("ns", tz="UTC")
+        ),
     }
 
 
@@ -331,7 +333,7 @@ EXPECTED_NON_STRING: dict[str, list[str | None]] = {
         "green",
     ],
     "n_tz_nat": [
-        None,
+        "red",
         "blue",
         None,
         "blue",
