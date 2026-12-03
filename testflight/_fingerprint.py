@@ -29,12 +29,19 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
 
-GOLDEN_PATH = Path(__file__).parent / "golden_fingerprints.json"
+# TESTFLIGHT_GOLDEN_PATH lets the update-command gate test run against a temp copy.
+GOLDEN_PATH = Path(
+    os.environ.get("TESTFLIGHT_GOLDEN_PATH") or Path(__file__).parent / "golden_fingerprints.json"
+)
+
+# Data-only digests live in the same file under "<job>.data" keys, beside the combined digest.
+DATA_SUFFIX = ".data"
 
 
 def fingerprint_outputs(outputs: dict[str, pa.Table]) -> str:
@@ -61,24 +68,64 @@ def fingerprint_outputs(outputs: dict[str, pa.Table]) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-def load_golden() -> dict[str, str]:
-    """Load the committed golden fingerprint map (job_name -> sha256 hex).
+def data_only_digest(outputs: dict[str, pa.Table]) -> str:
+    """Return a SHA-256 hex digest of a job's output VALUES only (no schema).
 
-    Returns an empty dict (not an error) when the file does not exist yet --
-    callers report that as a bootstrap NOTE, not a suite failure.
+    Hashes `to_pydict()` per table, so a type-only change (for example an
+    all-null column cast from null to string) leaves it fixed while any cell
+    change moves it. It lets a re-record of the combined digest prove that
+    no value changed.
     """
+    parts = {name: outputs[name].to_pydict() for name in sorted(outputs)}
+    canonical = json.dumps(parts, sort_keys=True, default=str)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _load_raw() -> dict[str, str]:
     if not GOLDEN_PATH.exists():
         return {}
     loaded: dict[str, str] = json.loads(GOLDEN_PATH.read_text(encoding="utf-8"))
     return loaded
 
 
-def write_golden(fingerprints: dict[str, str]) -> None:
-    """Write the golden fingerprint map, sorted for a stable, reviewable diff."""
+def load_golden() -> dict[str, str]:
+    """Load the committed golden fingerprint map (job_name -> sha256 hex).
+
+    Returns an empty dict (not an error) when the file does not exist yet --
+    callers report that as a bootstrap NOTE, not a suite failure. Data-only
+    entries are excluded; see `load_golden_data`.
+    """
+    return {k: v for k, v in _load_raw().items() if not k.endswith(DATA_SUFFIX)}
+
+
+def load_golden_data() -> dict[str, str]:
+    """Load the recorded data-only digests (job_name -> sha256 hex)."""
+    return {k[: -len(DATA_SUFFIX)]: v for k, v in _load_raw().items() if k.endswith(DATA_SUFFIX)}
+
+
+def write_golden(fingerprints: dict[str, str], data_digests: dict[str, str] | None = None) -> None:
+    """Write the golden map (combined plus data-only digests), sorted for a stable diff."""
+    merged = dict(fingerprints)
+    for job, digest in (data_digests or {}).items():
+        merged[job + DATA_SUFFIX] = digest
     GOLDEN_PATH.write_text(
-        json.dumps(dict(sorted(fingerprints.items())), indent=2) + "\n",
+        json.dumps(dict(sorted(merged.items())), indent=2) + "\n",
         encoding="utf-8",
     )
+
+
+def check_data_digests(current: dict[str, str], golden_data: dict[str, str]) -> list[str]:
+    """Return one message per job whose data-only digest differs from the record.
+
+    Jobs with no recorded data digest are skipped (first recording). Messages
+    carry job names only, never values.
+    """
+    return [
+        f"{job}: data-only digest changed. The output VALUES differ from the record, "
+        f"so this is not a type-only change and the golden was not rewritten."
+        for job, digest in sorted(current.items())
+        if job in golden_data and golden_data[job] != digest
+    ]
 
 
 def check_fingerprints(current: dict[str, str], golden: dict[str, str]) -> list[str]:

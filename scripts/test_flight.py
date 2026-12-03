@@ -31,8 +31,10 @@ if str(_REPO_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT / "src"))
 
 from testflight._fingerprint import (  # noqa: E402
+    check_data_digests,
     check_fingerprints,
     load_golden,
+    load_golden_data,
     write_golden,
 )
 from testflight._report import render_report  # noqa: E402
@@ -142,8 +144,21 @@ def main() -> int:
             for r in results
             if r.job_name != "[suite-guard]" and r.fingerprint
         }
+        current_data = {
+            r.job_name: r.data_digest
+            for r in results
+            if r.job_name != "[suite-guard]" and r.data_digest
+        }
         if args.update_fingerprints:
-            write_golden(current)
+            # A re-record may move the combined digest (type-only change) but never a
+            # value: every previously recorded data-only digest must still match.
+            data_problems = check_data_digests(current_data, load_golden_data())
+            if data_problems:
+                print("\nFINGERPRINTS: re-record refused, output values changed:")
+                for p in data_problems:
+                    print(f"  - {p}")
+                return 1
+            write_golden(current, current_data)
             print(
                 f"\nFINGERPRINTS: recorded {len(current)} job fingerprint(s) as the "
                 f"new golden (testflight/golden_fingerprints.json)."
@@ -157,7 +172,9 @@ def main() -> int:
                     "Not treated as a failure (bootstrap case)."
                 )
             else:
-                problems = check_fingerprints(current, golden)
+                problems = check_fingerprints(current, golden) + check_data_digests(
+                    current_data, load_golden_data()
+                )
                 if problems:
                     print("\nFINGERPRINTS: cross-process determinism drift detected:")
                     for p in problems:
