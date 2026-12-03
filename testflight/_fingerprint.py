@@ -29,16 +29,13 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
 
-# TESTFLIGHT_GOLDEN_PATH lets the update-command gate test run against a temp copy.
-GOLDEN_PATH = Path(
-    os.environ.get("TESTFLIGHT_GOLDEN_PATH") or Path(__file__).parent / "golden_fingerprints.json"
-)
+# Tests redirect this module attribute; no environment variable can move it.
+GOLDEN_PATH = Path(__file__).parent / "golden_fingerprints.json"
 
 # Data-only digests live in the same file under "<job>.data" keys, beside the combined digest.
 DATA_SUFFIX = ".data"
@@ -64,8 +61,29 @@ def fingerprint_outputs(outputs: dict[str, pa.Table]) -> str:
     for name in sorted(outputs):
         tbl = outputs[name]
         parts[name] = {"schema": str(tbl.schema), "data": tbl.to_pydict()}
-    canonical = json.dumps(parts, sort_keys=True, default=str)
+    return _canonical_digest(parts)
+
+
+def _canonical_digest(payload: Any) -> str:
+    """SHA-256 hex of the sorted-key JSON encoding (default=str) of `payload`."""
+    canonical = json.dumps(payload, sort_keys=True, default=str)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _normalize_numbers(value: Any) -> Any:
+    """Make equal numbers encode alike: an integral float becomes the int.
+
+    Lossless: a non-integral float, NaN or infinity is left as it is, so
+    only values that are numerically equal share an encoding. Without this a
+    double-to-int64 cast (7.0 -> 7) would read as a value change.
+    """
+    if isinstance(value, float):
+        return int(value) if value.is_integer() else value
+    if isinstance(value, list):
+        return [_normalize_numbers(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _normalize_numbers(v) for k, v in value.items()}
+    return value
 
 
 def data_only_digest(outputs: dict[str, pa.Table]) -> str:
@@ -76,9 +94,8 @@ def data_only_digest(outputs: dict[str, pa.Table]) -> str:
     change moves it. It lets a re-record of the combined digest prove that
     no value changed.
     """
-    parts = {name: outputs[name].to_pydict() for name in sorted(outputs)}
-    canonical = json.dumps(parts, sort_keys=True, default=str)
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    parts = {name: _normalize_numbers(outputs[name].to_pydict()) for name in sorted(outputs)}
+    return _canonical_digest(parts)
 
 
 def _load_raw() -> dict[str, str]:
@@ -162,3 +179,28 @@ def check_fingerprints(current: dict[str, str], golden: dict[str, str]) -> list[
                 f"--update-fingerprints after confirming the new output is correct."
             )
     return problems
+
+
+def coverage_problems(
+    golden: dict[str, str],
+    golden_data: dict[str, str],
+    current: dict[str, str],
+    current_data: dict[str, str],
+) -> list[str]:
+    """Jobs already on record that this run did not fingerprint (failed or missing).
+
+    A re-record must not drop a job's recorded digests, so every job in the
+    golden needs a fresh combined and data digest.
+    """
+    return [
+        f"{job}: no fresh digest from this run, so its recorded entry would be lost."
+        for job in sorted(set(golden) | set(golden_data))
+        if job not in current or job not in current_data
+    ]
+
+
+def missing_data_jobs(
+    golden: dict[str, str], golden_data: dict[str, str], current: dict[str, str]
+) -> list[str]:
+    """Jobs with a combined golden but no recorded data digest yet."""
+    return sorted(j for j in current if j in golden and j not in golden_data)

@@ -33,8 +33,10 @@ if str(_REPO_ROOT / "src") not in sys.path:
 from testflight._fingerprint import (  # noqa: E402
     check_data_digests,
     check_fingerprints,
+    coverage_problems,
     load_golden,
     load_golden_data,
+    missing_data_jobs,
     write_golden,
 )
 from testflight._report import render_report  # noqa: E402
@@ -151,13 +153,22 @@ def main() -> int:
         }
         if args.update_fingerprints:
             # A re-record may move the combined digest (type-only change) but never a
-            # value: every previously recorded data-only digest must still match.
-            data_problems = check_data_digests(current_data, load_golden_data())
-            if data_problems:
-                print("\nFINGERPRINTS: re-record refused, output values changed:")
-                for p in data_problems:
+            # value: the suite must pass, every recorded job must have a fresh digest,
+            # and every recorded data-only digest must still match.
+            golden = load_golden()
+            golden_data = load_golden_data()
+            refusals: list[str] = []
+            if not all_passed:
+                refusals.append("the suite did not pass, so nothing was fingerprinted fully.")
+            refusals += coverage_problems(golden, golden_data, current, current_data)
+            refusals += check_data_digests(current_data, golden_data)
+            if refusals:
+                print("\nFINGERPRINTS: re-record refused:")
+                for p in refusals:
                     print(f"  - {p}")
                 return 1
+            for job in missing_data_jobs(golden, golden_data, current):
+                print(f"FINGERPRINTS: first data-only digest recorded for {job} (no prior).")
             write_golden(current, current_data)
             print(
                 f"\nFINGERPRINTS: recorded {len(current)} job fingerprint(s) as the "
@@ -172,8 +183,15 @@ def main() -> int:
                     "Not treated as a failure (bootstrap case)."
                 )
             else:
-                problems = check_fingerprints(current, golden) + check_data_digests(
-                    current_data, load_golden_data()
+                golden_data = load_golden_data()
+                problems = (
+                    check_fingerprints(current, golden)
+                    + check_data_digests(current_data, golden_data)
+                    + [
+                        f"{j}: no data-only digest on record. Run --update-fingerprints "
+                        f"to record it deliberately."
+                        for j in missing_data_jobs(golden, golden_data, current)
+                    ]
                 )
                 if problems:
                     print("\nFINGERPRINTS: cross-process determinism drift detected:")
