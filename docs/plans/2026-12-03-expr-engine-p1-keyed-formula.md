@@ -4,7 +4,7 @@ Status: plan
 
 Owner: Cam. Author: Opus (planner). Date: 2026-12-03. Row: EXPR-ENGINE (group mask). Slice: P1, pulled into 1.0 by the owner on 2026-12-02. Risk: R2. Every mask `formula` that draws gets new output values, and the secret-admission classifier changes for those columns. Plan review: Dennis (up to 2 rounds), then Codex. Code gate: Codex and Dennis.
 
-Review history: rev 2 (2026-12-03) applies Dennis round 1 (GO): M1 adds the draw-site inventory doc and the out-of-core comments; M2 moves the family to `per_row_reseed`; M3 makes the classifier safe on a missing, non-str or unparseable formula; M4 scopes G1 to columns that are not nested children and adds `gauss` cases; L1 to L5 folded in. Rev 3 applies Codex round 2 (NO-GO, last round): one evaluation per physical row on the drawing path (no `Series.apply`), a 32-byte mask root required for a drawing formula, `MaskFormulaProvider.partitioned_draw`, a parseable indirect draw in AT-8, `DeriveContext` exported from `decoy_engine.determinism`, and the V2-LOG notes.
+Review history: rev 2 (2026-12-03) applies Dennis round 1 (GO): M1 adds the draw-site inventory doc and the out-of-core comments; M2 moves the family to `per_row_reseed`; M3 makes the classifier safe on a missing, non-str or unparseable formula; M4 scopes G1 to columns that are not nested children and adds `gauss` cases; L1 to L5 folded in. Rev 3 applies Codex round 2 (NO-GO, last round): one evaluation per physical row on the drawing path (no `Series.apply`), a 32-byte mask root required for a drawing formula, Python scalars on the drawing path (AT-17), a hand-derived protocol pin, `MaskFormulaProvider.partitioned_draw`, a parseable indirect draw in AT-8, `DeriveContext` exported from `decoy_engine.determinism`, and the V2-LOG notes.
 
 Anchors are in this repository (decoy-engine) at `origin/main` `542af47ba`, after P2 (#932, `677f576a2`) merged.
 
@@ -109,7 +109,7 @@ What is reused:
 1. `expressions/_safe_eval.py`: add `MASK_DRAW_NAMES`, the four names `make_mask_globals` binds. Build the factory from this tuple so the two cannot drift. Add `formula_draws(tree: ast.Expression) -> bool`, true when any `ast.Name` in the tree is in `MASK_DRAW_NAMES`. Walk the same first-statement tree `parse_formula` returns, because only that statement runs. Export both from `expressions/__init__.py`.
 2. `transforms/formula.py`:
    - `prepare` also returns `draws: bool` (or a small frozen result type, the builder chooses). `prepare` stays the one parse.
-   - `apply` gets the keyword-only arguments `draw_key: bytes | None = None` and `namespace: str | None = None`. When `draws` is true: require both, and require `len(draw_key) == 32`; anything else (no key, the 8-byte `job_seed`, a short key) raises `KeyedStrategyRequiresSecret` before any row is read. Then call one named function, `row_seeds(draw_key, namespace, rows) -> Iterator[int]`, that builds one `DeriveContext`, runs `derive_sources` over the non-null rows' numbers and yields each digest as an int. `apply` reseeds one `random.Random` from it before each non-null row. On the drawing path `apply` evaluates once per physical row: it iterates the cells by position (`for i, cell in enumerate(column.array)` or the equivalent over `column.tolist()`), builds the output list, and returns a `Series` with the input index. It never calls `Series.apply` or `map` there, because on a categorical those run once per category. The non-drawing path keeps today's `column.apply` so its bytes do not move (AT-14). `MaskFormulaProvider` (item 6) calls the same `row_seeds`, so the engine and the reference share one per-row seed rule. `row_numbers` is now also the seeding source. Without it, positions `0..n-1` are used (direct callers and tests).
+   - `apply` gets the keyword-only arguments `draw_key: bytes | None = None` and `namespace: str | None = None`. When `draws` is true: require both, and require `len(draw_key) == 32`; anything else (no key, the 8-byte `job_seed`, a short key) raises `KeyedStrategyRequiresSecret` before any row is read. Then call one named function, `row_seeds(draw_key, namespace, rows) -> Iterator[int]`, that builds one `DeriveContext`, runs `derive_sources` over the non-null rows' numbers and yields each digest as an int. `apply` reseeds one `random.Random` from it before each non-null row. On the drawing path `apply` evaluates once per physical row: it iterates the cells by position as Python scalars, the same values `Series.apply` passes today (`for i, cell in enumerate(column.tolist())`, or `column.astype(object)` read by position). It must not iterate `column.array` or `.to_numpy()`, which yield NumPy scalars: `str(value + randint(1, 1))` at `2**63 - 1` would wrap to a negative number. Nulls are checked with `pd.isna(cell)` and passed through as today. It builds the output list and returns a `Series` with the input index. It never calls `Series.apply` or `map` there, because on a categorical those run once per category. The non-drawing path keeps today's `column.apply` so its bytes do not move (AT-14). `MaskFormulaProvider` (item 6) calls the same `row_seeds`, so the engine and the reference share one per-row seed rule. `row_numbers` is now also the seeding source. Without it, positions `0..n-1` are used (direct callers and tests).
    - Delete the `sha256(column|formula)` seed and its comment block. Update the class docstring (the "QA-1 M21" paragraph).
 3. `execution/_strategies/_formula.py`: read `ctx.mask_key` and build the namespace only when the prepared `draws` is true. Pass both, with the existing `numbers`. Update the module docstring, because "No determinism keying" stops being true.
 4. `secret_providers/_requirements.py`: take `formula` out of `KNOWN_UNKEYED_STRATEGIES`. Add `CONDITIONALLY_KEYED_STRATEGIES = {"formula"}` and one helper, `formula_config_draws(config: object) -> bool`, used by `column_is_keyed` and by `_child_is_keyed`. It returns false unless `config` is a mapping whose `formula` is a `str` that `parse_formula` accepts and `formula_draws` marks as drawing. So a missing formula, a non-str value (`5`, `None`), a non-dict `strategy_config` and an unparseable text all count as not drawing, and admission never raises on them; P2's compile check and handler preflight refuse them. The column is keyed when `vault`, `deterministic`, or `formula_config_draws(provider_config)`; the nested child uses `child.strategy_config` as it comes. `test_classifier_equivalence.py:78` requires every strategy to be in a classifier set, so extend its check to the three sets and keep them disjoint.
@@ -192,8 +192,9 @@ Fixed vectors are the gate. Every key in the tests is a literal 32-byte value. E
 | AT-12 | Value-free errors | P2's leak test on `int(value) + randint(0, 9)` over a cell `abc`: the code and row number are present and `abc` is absent. |
 | AT-13 | Gate | With `when:` selecting rows 1 and 3 of 5, the two selected rows equal the same rows of a run with no gate. |
 | AT-14 | No-draw formulas unchanged | `tests/unit/transforms/test_formula_unchanged_vectors.py` passes with no edit. |
-| AT-16 | One draw per physical row on a categorical | A `category` column `["a", "a", "b", "a"]` with `value + str(randint(0, 10**6))` under key A: the four outputs equal a literal vector, rows 0, 1 and 3 differ from each other, and the output equals the run on the same cells as `object` dtype. |
-| AT-15 | Engine equals provider | `mask.formula` in `test_determinism_goldens.py`: engine output under key A equals `MaskFormulaProvider` output row by row. The protocol test pins `partitioned_draw(key, identity, 1_000_003)` to a literal. |
+| AT-16 | One draw per physical row on a categorical | A `category` column with categories `["a", "b", "unused"]` (`"unused"` is declared and never appears) and cells `["a", "a", None, "b", "a"]`, with `value + str(randint(0, 10**6))` under key A: the outputs equal a literal vector, row 2 stays null, rows 0, 1 and 4 differ from each other, and the output equals the run on the same cells as an `object` Series. |
+| AT-17 | Python scalars, as today | An `int64` column with `2**63 - 1` and `str(value + randint(1, 1))`: the drawing path gives `"9223372036854775808"`, the same text `Series.apply` gives on the same cell (Python int, no wraparound). |
+| AT-15 | Engine equals provider | `mask.formula` in `test_determinism_goldens.py`: engine output under key A equals `MaskFormulaProvider` output row by row. The protocol test pins `partitioned_draw(key, identity, 1_000_003)` to a literal that does not come from the provider: the expected value is produced once, by hand, with the public scalar `derive(key, "formula/" + identity, (1_000_003).to_bytes(8, "big"))` and `random.Random(int.from_bytes(seed, "big")).random()`, and the test writes out both that derivation and the literal. So a provider that encodes the row number little-endian cannot supply its own passing golden. |
 
 Existing tests whose expected values change. Rewrite them, do not delete them, and keep each one's intent:
 
@@ -214,6 +215,8 @@ Mutations (each must turn a named test red):
 | Use a constant row source (every row seeds from the same number) | AT-2 (literal vector), AT-1 |
 | Evaluate with `Series.apply` on the drawing path | AT-16 |
 | Accept an 8-byte key | AT-7 |
+| Iterate `column.array` (NumPy scalars) on the drawing path | AT-17 |
+| Encode the row number little-endian | AT-15 (hand-derived pin) |
 | Use `job_seed`, not `mask_key` | AT-15, AT-6 |
 | Drop the table from the identity | AT-11 |
 | Use `column`, not `draw_column` | AT-10 |
@@ -322,7 +325,7 @@ One slice. The classifier change and the seed change ship together. The seed cha
 | `src/decoy_engine/execution/native/_capabilities.py`, `out_of_core/_compat.py`, `out_of_core/_mask_group_c.py` | row, reason text and comments (no net lines in `_compat.py`) | ~14 changed |
 | `docs/native/draw-site-inventory.md` | `mask.formula` entry, family and partitionable counts | ~15 changed |
 | `tests/sentry/defects/test_strategy_docs_agree.py` | include the conditionally keyed set | ~3 changed |
-| tests (`tests/unit/transforms/test_formula_keyed_seed.py` plus the edits above) | AT-1 to AT-16 | +320 |
+| tests (`tests/unit/transforms/test_formula_keyed_seed.py` plus the edits above) | AT-1 to AT-17 | +330 |
 | sentry JSON (census, census baseline, catalogue pin, provider golden) | re-baseline | ~30 |
 | `docs/compatibility-contract.md`, `docs/strategies.md`, `docs/determinism.md`, `changelog.d/` | entries | +25 |
 
@@ -334,7 +337,7 @@ New public names: `MASK_DRAW_NAMES`, `formula_draws`, `CONDITIONALLY_KEYED_STRAT
 Test scope
 Tiers:        T0, T1, T3 because of a frozen contract surface (draw-site catalogue, compatibility
               contract) and secret admission (an authorization-like classifier)
-Named tests:  tests/unit/transforms/test_formula_keyed_seed.py (AT-1..AT-4, AT-7, AT-8, AT-10..AT-14, AT-16),
+Named tests:  tests/unit/transforms/test_formula_keyed_seed.py (AT-1..AT-4, AT-7, AT-8, AT-10..AT-14, AT-16, AT-17),
               tests/secret_providers/test_classifier_equivalence.py, test_keyed_columns.py (AT-6, AT-9),
               tests/native/test_determinism_goldens.py and test_determinism_protocol.py (AT-15), AT-5 under tests/integration
 Selection:    T1 by impact: every test that imports transforms.formula, execution._strategies._formula,
