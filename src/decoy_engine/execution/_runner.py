@@ -195,12 +195,24 @@ def top_code_columns(
     integer values on every route. Genuine float columns are unaffected (they are
     float64 on every route already, so no chunk-dependent widening arises).
     """
+    return top_code_exact_columns(
+        (node.table, node.strategy, node.columns)
+        for node in _nodes(plan, registry, work)
+        if node.kind == "scalar"
+    )
+
+
+def top_code_exact_columns(
+    records: Iterable[tuple[str, str, Iterable[str]]],
+) -> dict[str, set[str]]:
+    """Per-table columns of the `top_code` records among (table, strategy, target columns).
+
+    The one selection rule. The compiled walker feeds it scalar work nodes and the config walker
+    feeds it the validated entries, so unified admission and the oracle ingest the same columns."""
     out: dict[str, set[str]] = {}
-    for node in _nodes(plan, registry, work):
-        if node.kind != "scalar" or node.strategy != "top_code":
-            continue
-        for col in node.columns:
-            out.setdefault(node.table, set()).add(col)
+    for table, strategy, columns in records:
+        if strategy == "top_code":
+            out.setdefault(table, set()).update(columns)
     return out
 
 
