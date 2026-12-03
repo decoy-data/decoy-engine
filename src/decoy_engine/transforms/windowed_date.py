@@ -53,13 +53,15 @@ import pandas as pd
 import pyarrow as pa
 
 from decoy_engine import reasons
-from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.determinism import check_pool_size
 from decoy_engine.determinism._derive import DeriveContext
 from decoy_engine.errors import DecoyError
 from decoy_engine.generation.pool import derive_validated_indices
 from decoy_engine.plan._errors import PlanCompileError
-from decoy_engine.transforms.date_preserve import PRESERVE_KEY, preserve_config_problem
+from decoy_engine.transforms._windowed_sentinels import (
+    SentinelSplit,
+    preserve_sentinels,
+)
 
 # Closed enumeration of allowed distributions.
 WINDOWED_DATE_DISTRIBUTIONS: frozenset[str] = frozenset({"uniform", "early", "late"})
@@ -102,11 +104,7 @@ class WindowedDateError(DecoyError, ValueError):
 
 
 class WindowedDateAnchorRangeError(WindowedDateError):
-    """The anchor is a date outside ``SUPPORTED_MIN``..``SUPPORTED_MAX`` and not declared.
-
-    It raises the shared ``date_outside_strategy_range`` code, as ``date_shift`` and
-    ``bucket_perturb`` do. Declare the date in ``preserve_values`` to keep it.
-    """
+    """The anchor is outside ``SUPPORTED_MIN``..``SUPPORTED_MAX`` and not in ``preserve_values``."""
 
     code = reasons.runtime.DATE_OUTSIDE_STRATEGY_RANGE
 
@@ -230,16 +228,7 @@ class WindowedDateConfig:
                 ),
             )
 
-        problem = preserve_config_problem(
-            {PRESERVE_KEY: cfg.get(PRESERVE_KEY)}, ColumnShape.UNKNOWN
-        )
-        if problem is not None:
-            raise PlanCompileError(
-                code=reasons.plan.DATE_SHIFT_PRESERVE_VALUES_INVALID,
-                path=f"provider_config.{PRESERVE_KEY}",
-                message=f"windowed_date: {problem}",
-            )
-        sentinels = tuple(sorted({_dt.date.fromisoformat(e) for e in cfg.get(PRESERVE_KEY) or ()}))
+        sentinels = preserve_sentinels(cfg)
 
         return cls(
             anchor=str(anchor),
@@ -492,79 +481,6 @@ def _shift_and_format_batch(
     return result
 
 
-def _cell_day(raw: Any) -> _dt.date | None:
-    """The calendar day of one anchor cell, or None when it is null or not a readable date.
-
-    Reads the text grammar the anchor accepts, a ``date`` or a naive ``datetime``. It never uses
-    pandas, so a far day (9999-12-31) is read as it is. A zoned or malformed cell is not
-    matched here and goes on to the usual anchor checks.
-    """
-    if _is_null_cell(raw):
-        return None
-    if isinstance(raw, str):
-        # The same calendar and clock check the anchor gets later: a malformed clock on a
-        # declared day is not a sentinel, it falls through to the anchor_invalid refusal.
-        if _ISO_ANCHOR.match(raw) is None or not _names_a_real_instant(raw):
-            return None
-        try:
-            return _dt.date.fromisoformat(raw[:10])
-        except ValueError:
-            return None
-    if isinstance(raw, _dt.datetime):
-        return None if raw.tzinfo is not None else raw.date()
-    if isinstance(raw, _dt.date):
-        return raw
-    return None
-
-
-def _apply_with_sentinels(
-    config: WindowedDateConfig,
-    df: pd.DataFrame,
-    seed: bytes,
-    namespace: str,
-    row_offset: int,
-    positions: Sequence[int] | None,
-    on_preserved: Callable[[int], None] | None,
-) -> list[str | None]:
-    """Run `apply_windowed_date` with the rows on a declared anchor date taken out first.
-
-    A sentinel row is written as its own anchor date and never reaches the parse, the range
-    check or the offset draw, so a far anchor cannot fail the batch and the derived column's
-    source value is never read. The other rows keep their global row numbers, so each draws what
-    it would in a run where the sentinel rows are ordinary dates.
-    """
-    cells = list(df[config.anchor])
-    declared = set(config.preserve_values)
-    days = [_cell_day(c) for c in cells]
-    hit = [d is not None and d in declared for d in days]
-    if not any(hit):
-        return apply_windowed_date(
-            replace(config, preserve_values=()), df, seed, namespace, row_offset, positions
-        )
-    numbers: Sequence[int] = (
-        positions if positions is not None else range(row_offset, row_offset + len(cells))
-    )
-    rest = [i for i, h in enumerate(hit) if not h]
-    computed = apply_windowed_date(
-        replace(config, preserve_values=()),
-        df.iloc[rest],
-        seed,
-        namespace,
-        row_offset,
-        [int(numbers[i]) for i in rest],
-    )
-    if on_preserved is not None:
-        on_preserved(len(cells) - len(rest))
-    result: list[str | None] = [None] * len(cells)
-    for i, value in zip(rest, computed, strict=True):
-        result[i] = value
-    for i, is_sentinel in enumerate(hit):
-        day = days[i]
-        if is_sentinel and day is not None:
-            result[i] = day.isoformat()
-    return result
-
-
 def apply_windowed_date(
     config: WindowedDateConfig,
     df: pd.DataFrame,
@@ -586,9 +502,7 @@ def apply_windowed_date(
         namespace:  Per-column namespace string (e.g. "windowed_date/<col>") that keys the
                     draws, so two windowed_date columns in the same job produce
                     independent offsets.
-        on_preserved: Called once with the number of rows kept on a declared sentinel anchor, when
-                    there are any. The execution layer records it as the column's
-                    `date_preserve` count.
+        on_preserved: Called once with the count of rows kept on a declared sentinel anchor.
         row_offset: Durable global row number of `df`'s row 0 (Phase 4 slice
                     1 / DGRN). Default 0 keeps every full-frame / non-chunked
                     call byte-unchanged: `row_index` for local row `j` is
@@ -611,13 +525,18 @@ def apply_windowed_date(
             ``SUPPORTED_MIN``..``SUPPORTED_MAX``; with ``windowed_date_offset_out_of_range`` when
             the shifted date does, or the arithmetic overflows. Fail-closed: no row is clamped.
     """
-    if config.preserve_values:
-        return _apply_with_sentinels(
-            config, df, seed, namespace, row_offset, positions, on_preserved
-        )
     try:
         anchor_series = df[config.anchor]
-        # Batched path: the offset draw, the parse, the shift and the format run once per batch.
+        if config.preserve_values:
+            plain = replace(config, preserve_values=())
+            split = SentinelSplit(
+                list(anchor_series), set(config.preserve_values), row_offset, positions
+            )
+            computed = apply_windowed_date(
+                plain, df.iloc[split.rest], seed, namespace, row_offset, split.numbers
+            )
+            return split.merge(computed, on_preserved)
+        # Batched path: the offset draw, parse, shift and format run once per batch.
         # Any anomaly or Exception discards this work and reruns the batch through the per-row
         # loop below, which raises the first error in row order.
         batched: list[str | None] | None
