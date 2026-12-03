@@ -61,7 +61,10 @@ from decoy_engine.execution.native._chunked_pools import (
     resolve_admitted_pools,
 )
 from decoy_engine.execution.native._chunked_preflight_wiring import wire_nonempty_preflight
-from decoy_engine.execution.native._chunked_row_errors import format_error_records
+from decoy_engine.execution.native._chunked_row_errors import (
+    AttributedPositions,
+    format_error_records,
+)
 from decoy_engine.execution.native._chunked_schema_rule import (
     SchemaRule,
     build_schema_rule,
@@ -75,7 +78,6 @@ from decoy_engine.execution.native._dispatch import (
 )
 from decoy_engine.execution.native._faker_null_mask import plan_faker_null_masks
 from decoy_engine.execution.native._operator_params import (
-    BucketPerturbParams,
     TextMaskParams,
     resolve_params_by_column,
 )
@@ -247,7 +249,7 @@ def _native_route(
             dgrn.validate_chunk_row_offset_range(row_offset, chunk.num_rows)
             elapsed_s: dict[str, float] = {}
             kernel_idle: set[str] = set()
-            format_errors: dict[str, tuple[int, ...]] = {}
+            format_errors: dict[str, AttributedPositions] = {}
             operator_warnings: list[Any] = []
             preserved_rows: dict[str, int] = {}
             masked = _mask_chunk_native(
@@ -284,15 +286,7 @@ def _native_route(
                     table, masked.column_names, plan, state.projection_policy
                 ),
             )
-            row_errors = format_error_records(
-                table,
-                format_errors,
-                {
-                    c
-                    for c in format_errors
-                    if isinstance(params_by_column.get(c), BucketPerturbParams)
-                },
-            )
+            row_errors = format_error_records(table, format_errors)
             report = functools.partial(
                 _native_chunk_result,
                 table=table,
