@@ -580,5 +580,5 @@ CATEGORICAL_CATEGORIES_NOT_LIST = _d(
 DATE_PRESERVE_VALUES_WITH_GROUP_BY_UNSUPPORTED = _d(
     "date_preserve_values_with_group_by_unsupported",
     "Date preserve values with group by unsupported.",
-    deprecated_in=UNRELEASED,
+    deprecated_in="1.37.0",
 )
