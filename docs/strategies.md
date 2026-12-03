@@ -15,30 +15,44 @@ what keeps masked values stable and joinable.
 
 This section is the written rule for what a mask strategy outputs. The rule defines
 correct output. Agreement with the pandas route is a parity metric: a route that
-differs from pandas is not wrong for that reason alone, and pandas quirks are not copied
-into native code. Where a route and the rule disagree, the rule decides. If the pandas
+differs from pandas is not wrong for that reason alone, and new native code must not copy
+a pandas quirk. Where a route and the rule disagree, the rule decides. If the pandas
 behavior is wrong and the fix is cheap, fix it. Otherwise record the difference in
 `tests/parity/SEMANTIC_DIFFERENCES.md`.
 
-**Output type.** The out-of-core route resolves a column's Arrow type with
-`masked_output_type` (`src/decoy_engine/execution/out_of_core/_mask.py:214`). That
-resolver covers `fpe`, `text_redact`, `categorical`, `text_mask`, `code_set`,
-`bucket_perturb`, `hash`, `faker`, `truncate`, `redact` and `passthrough`. For any other
-strategy it raises `out_of_core_strategy_unsupported` (`_mask.py:251`), and those strategies
-keep the type their route gives today. For example, an empty `group_key` column is
-`float64` (`tests/physical/test_shadow_group_key.py:510`). `hash` and `truncate` are
-`string`. `redact` takes the type of its replacement value. `passthrough` keeps the source
-type. `faker` is `string` unless its computed draw states another type.
+**Output type.** `masked_output_type` (`src/decoy_engine/execution/out_of_core/_mask.py:214`)
+resolves a column's Arrow type for the strategies it covers: `fpe`, `text_redact`,
+`categorical`, `text_mask`, `code_set`, `bucket_perturb`, `hash`, `faker`, `truncate`,
+`redact` and `passthrough`. That is the resolver's type, not a promise about every emitted
+schema. `hash` and `truncate` resolve to `string`. `redact` takes the type of its replacement
+value. `passthrough` keeps the source type. `faker` resolves to `string` unless its computed
+draw states another type. For any other strategy the resolver raises
+`out_of_core_strategy_unsupported` (`_mask.py:251`), and those strategies keep the type their
+route gives today.
+
+Known exceptions in emitted schemas: the full-frame route emits `float64` for an empty
+tokenizing column and Arrow `null` for an all-null one (`_shadow_assembly.py:84`), and a
+streaming passthrough can narrow `large_string` to `string` (`_mask.py:178`). Cross-route
+agreement on degenerate types is planned under OS-D. An empty `group_key` column is `string`
+on the native chunked route (`tests/native/test_chunked_group_key_parity.py:509`) and `float64`
+on the full-frame route (`tests/physical/test_shadow_group_key.py:510`). `group_key` is outside
+the resolver's domain.
 
 **Null and NaN.** A null source cell stays null unless its section says otherwise.
-`derived` fills a null target from its inputs, and `group_key` keys a null group value.
-NaN is a value, not a missing value. A positional `faker` reads NaN as a value.
+`derived` fills a null target from its inputs. `group_key` gives a null group value a key
+(today from its text form, see the owner decisions below). NaN handling differs by route
+today. A positional `faker` on the native path skips the draw for a NumPy-backed NaN and
+draws for a valid Arrow-extension NaN. `code_set` maps NaN to null
+(`src/decoy_engine/kernel/_code_set.py:35`). Planned for 1.x (OS-7b): a positional `faker`
+reads NaN as a value on every route.
 
 **Row count and order.** A mask keeps the row count and the row order. Job-level
 quarantine is separate (see the job-level config section on validators and quarantine).
 
-**Determinism.** The same input, mask secret, namespace and config give the same output on
-every route. The guarantee is section 3.3 of the compatibility contract.
+**Determinism.** Within one execution path, the same input, mask secret, namespace and config
+give the same output. Across paths the values match, except for the exception in section 3.3
+of the compatibility contract: Python and companion paths can normalize Unicode differently,
+so the same input can give different hash tokens.
 
 **Owner decisions, 2026-12-02.** Each rule below is the target. The current build differs
 where noted, until the named slice lands.
@@ -47,8 +61,10 @@ where noted, until the named slice lands.
   current build keys a null group value from its text form (see `group_key`). The change
   lands with GROUP-KEY-NULL.
 - A multi-parent foreign-key job whose parent key types differ runs sequential, not
-  out-of-core. The current build sends a job that does not fit, or cannot be priced, to
-  out-of-core (`src/decoy_engine/execution/_pipeline_routing.py:447`). The change lands
+  out-of-core. Today the router sends such a job to sequential only when a full-frame fit is
+  estimated or probed for an auto-routed job (`src/decoy_engine/execution/_pipeline_routing.py:445`).
+  Otherwise it can choose out-of-core (`_pipeline_routing.py:447`), and with byte-estimate
+  routing off, the row-threshold branch can too (`_pipeline_routing.py:348`). The change lands
   with FK-OOC-HAZARD-ROUTE.
 - A positional `faker` treats NaN as a value. The current build decides missingness from
   the pandas dtype (`src/decoy_engine/execution/native/_faker_null_mask.py`). The change

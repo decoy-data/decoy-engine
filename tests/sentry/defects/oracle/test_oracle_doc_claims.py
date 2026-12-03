@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-REPO = Path(__file__).parents[2]
+REPO = Path(__file__).parents[4]
 DOCS = REPO / "docs"
 EXCLUDED_DIRS = frozenset({"plans", "records", "archive"})
 

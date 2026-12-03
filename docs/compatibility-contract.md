@@ -1752,8 +1752,9 @@ See §3.2. No exceptions.
 ### 4.7 Correctness rule, change classes and pandas disagreements
 
 The written rule decides what correct output is ("Output rules" in `strategies.md`).
-Pandas output is a parity metric, not the definition of correct. A pandas quirk is not
-copied into Rust or Arrow code. When a route and the pandas route disagree, the rule
+Pandas output is a parity metric, not the definition of correct. New Rust or Arrow code must
+not copy a pandas quirk; quirks already copied stay until their slice changes them. When a
+route and the pandas route disagree, the rule
 decides. If pandas is wrong and the fix is cheap, fix pandas. Otherwise list the difference
 in `tests/parity/SEMANTIC_DIFFERENCES.md`.
 
