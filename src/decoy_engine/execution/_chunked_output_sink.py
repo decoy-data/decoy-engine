@@ -240,6 +240,8 @@ def fold_route_evidence(state: _RouteFold, result: Any) -> None:
         else:
             acc["calls"] += col["calls"]
             acc["elapsed_ms"] += col["elapsed_ms"]
+            if "preserved_rows" in col:
+                acc["preserved_rows"] = acc.get("preserved_rows", 0) + col["preserved_rows"]
             merge_executed_backend(acc, col)
 
 

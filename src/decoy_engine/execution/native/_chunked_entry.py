@@ -86,6 +86,7 @@ from decoy_engine.execution.native._route_decline_codes import (
 from decoy_engine.execution.native._when_mask import plan_when_masks
 from decoy_engine.execution.native.chunked._mixed_route import (
     MixedHalf,
+    diagnostic_chunk,
     merge_python_result,
     try_mixed,
 )
@@ -304,8 +305,9 @@ def _native_route(
                 decision=decision,
             )
             # A mixed table's Python columns still hold their source values until the Python half
-            # has run, so a failing chunk is reported with its schema and no rows.
-            diagnostics = masked if mixed is None else masked.slice(0, 0)
+            # has run, so a failing chunk is reported with its schema and no data. A zero-length
+            # slice would keep the source buffers and dictionaries; an empty table owns none.
+            diagnostics = masked if mixed is None else diagnostic_chunk(masked)
             if row_errors:
                 # The oracle leg's rule: a per-row error cannot be routed on the chunked path, and
                 # yielding the chunk would leave the raw value in the output. Record the failing

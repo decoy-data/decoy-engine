@@ -9,6 +9,7 @@ import pytest
 
 from decoy_engine import run_mask_chunked, run_mask_pipeline_chunked
 from decoy_engine.errors import RowErrorsFailedError
+from decoy_engine.execution._chunked_output_sink import OutputEvidenceAccumulator
 from decoy_engine.execution._operator_registry import PANDAS_ORACLE
 from decoy_engine.execution.native._chunked_entry import aggregate_chunked_route_evidence
 from decoy_engine.execution.native._dispatch import (
@@ -22,6 +23,7 @@ from tests.native._chunked_entry_support import (
     NEEDS_COMPANION,
     TABLE,
     force_oracle,
+    force_whole_oracle,
     key_provider,
     make_config,
     passthrough,
@@ -410,3 +412,114 @@ def test_every_retry_keeps_its_decline_records(monkeypatch: pytest.MonkeyPatch) 
     assert _routes(decision) == {"a": "native", "p": "native", "b": "oracle", "f": "oracle"}
     declined = [r.column for r in decision.decline_records]
     assert declined == ["f", "b"]
+
+
+def _no_source_label(table: pa.Table, label: str) -> bool:
+    """True when no column of `table` holds `label`, not even in a dictionary it still owns."""
+    for column in table.columns:
+        for chunk in column.chunks:
+            held = chunk.dictionary.to_pylist() if isinstance(chunk, pa.DictionaryArray) else []
+            if label in held or label in chunk.to_pylist():
+                return False
+    return True
+
+
+def test_a_diagnostic_chunk_owns_no_dictionary_or_buffer_of_its_source() -> None:
+    """A zero-length slice keeps the source dictionary, so the labels stay readable. The
+    diagnostic is built from the schema alone."""
+    from decoy_engine.execution.native.chunked._mixed_route import diagnostic_chunk
+
+    masked = pa.table(
+        {
+            "d": pa.array(["a", "b", "c"]),
+            "f": pa.array(["SENTINEL-F0", "SENTINEL-F1", "SENTINEL-F0"]).dictionary_encode(),
+        }
+    )
+    assert not _no_source_label(masked.slice(0, 0), "SENTINEL-F0")  # why a slice is not enough
+    diagnostic = diagnostic_chunk(masked)
+    assert diagnostic.schema.equals(masked.schema)
+    assert diagnostic.num_rows == 0
+    assert _no_source_label(diagnostic, "SENTINEL-F0")
+
+
+def test_the_failing_chunk_of_a_dictionary_table_reaches_the_sink_without_its_labels() -> None:
+    """End to end: a Python column that arrives dictionary-encoded rides through the native half
+    with its source dictionary, and a native sibling's row error fails the chunk."""
+    from tests.native._chunked_date_shift_support import ds_col
+
+    src = pa.table(
+        {
+            "d": pa.array(["2020-03-15"] * 9 + ["not-a-date"] + ["2020-03-15"] * 4),
+            "f": pa.array(["SENTINEL-F" + str(i % 3) for i in range(14)]).dictionary_encode(),
+        }
+    )
+    sink: list[Any] = []
+    evidence: list[NativeRouteEvidence] = []
+    with pytest.raises(RowErrorsFailedError):
+        list(
+            run_mask_chunked(
+                make_config([ds_col("d"), force_oracle("f")]),
+                split(src, 7),
+                table=TABLE,
+                engine_version=ENGINE_VERSION,
+                key_provider=key_provider(),
+                chunk_result_sink=sink,
+                route_evidence_sink=evidence,
+            )
+        )
+    if _routes(evidence[0]) != {"d": "native", "f": "oracle"}:
+        pytest.skip("this companion cannot admit the native half of a dictionary table")
+    failing = [r for r in sink if r.row_errors]
+    assert len(failing) == 1
+    diagnostic = failing[0].outputs[TABLE]
+    assert diagnostic.num_rows == 0
+    assert _no_source_label(diagnostic, "SENTINEL-F0")
+
+
+def test_python_columns_report_their_timings_and_preserved_rows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The run card of a mixed table says what the whole-oracle run card says for a Python
+    column: its elapsed time and the rows it preserved."""
+    from tests.native._chunked_date_shift_support import ds_col
+
+    far = "9999-12-31"
+    dates = ["2020-03-15", far, "2020-04-01", "2020-05-05"] * 3
+    src = pa.table(
+        {
+            "d": pa.array(dates, pa.large_string()),
+            "s": pa.array([f"value{i}" for i in range(len(dates))]),
+        }
+    )
+    d = ds_col("d")
+    d["provider_config"]["preserve_values"] = [far]
+    config = make_config([d, truncate("s", 3)])
+
+    def evidence() -> dict[str, Any]:
+        sink: list[Any] = []
+        list(
+            run_mask_chunked(
+                config,
+                split(src, 5),
+                table=TABLE,
+                engine_version=ENGINE_VERSION,
+                key_provider=key_provider(),
+                chunk_result_sink=sink,
+            )
+        )
+        agg = aggregate_chunked_route_evidence(sink)
+        streamed = OutputEvidenceAccumulator()
+        for result in sink:
+            streamed.append(result)
+        assert streamed.route_evidence() == agg
+        return {"agg": agg, "cols": {c["column"]: c for c in agg["columns"]}}
+
+    mixed = evidence()
+    assert mixed["agg"]["mixed"] is True
+    assert mixed["cols"]["d"]["preserved_rows"] == 3
+    assert mixed["cols"]["d"]["elapsed_ms"] > 0
+    force_whole_oracle(monkeypatch)
+    whole = evidence()
+    assert "mixed" not in whole["agg"]
+    assert whole["cols"]["d"]["preserved_rows"] == mixed["cols"]["d"]["preserved_rows"]
+    assert whole["cols"]["d"]["elapsed_ms"] > 0

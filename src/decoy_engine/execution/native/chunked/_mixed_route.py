@@ -20,6 +20,7 @@ from decoy_engine.execution._chunked_carry import frame_columns
 from decoy_engine.execution._output_projection import known_output_columns
 from decoy_engine.execution._runner import build_work_list
 from decoy_engine.execution.chunked import OracleChunkStep, oracle_chunk_step
+from decoy_engine.execution.native._chunked_oracle_rows import _oracle_preserved_rows
 from decoy_engine.execution.native._dispatch import (
     NativePreflight,
     NativeRouteEvidence,
@@ -119,10 +120,19 @@ class MixedRoute:
         )
 
 
+def diagnostic_chunk(table: pa.Table) -> pa.Table:
+    """A table with `table`'s schema and no data, for a failing chunk's result.
+
+    A zero-length slice would still own the source buffers and the dictionary of a
+    dictionary-encoded column, so the labels would stay readable. An empty table owns neither."""
+    return pa.Table.from_batches([], schema=table.schema)
+
+
 def merge_python_result(native: Any, python: Any) -> Any:
     """`native`, the assembled chunk's result, with the Python half's timings, conversion time and
     metrics (code-set corpora, date-preservation evidence) added. The route evidence stays the
-    native result's own."""
+    native result's own, except that each Python column reports its own elapsed time and the
+    rows it preserved, as the whole-oracle route does."""
     metrics = dict(native.quality_metrics)
     for key, value in python.quality_metrics.items():
         if key == "chunked_route":
@@ -131,6 +141,23 @@ def merge_python_result(native: Any, python: Any) -> Any:
         metrics[key] = (
             [*have, *value] if isinstance(have, list) and isinstance(value, list) else value
         )
+    route = metrics.get("chunked_route")
+    if route is not None:
+        elapsed: dict[str, float] = {}
+        for rec in python.timings:
+            elapsed[rec.column] = elapsed.get(rec.column, 0.0) + rec.elapsed_ms
+        kept = _oracle_preserved_rows(python.quality_metrics)
+        metrics["chunked_route"] = {
+            **route,
+            "columns": [
+                {
+                    **c,
+                    **({"elapsed_ms": elapsed[c["column"]]} if c["column"] in elapsed else {}),
+                    **({"preserved_rows": kept[c["column"]]} if c["column"] in kept else {}),
+                }
+                for c in route["columns"]
+            ],
+        }
     return dataclasses.replace(
         native,
         timings=(*native.timings, *python.timings),
@@ -249,4 +276,11 @@ def _half(
     return dataclasses.replace(mixed, step=dataclasses.replace(step, on_chunk=mixed._keep))
 
 
-__all__ = ["MixedHalf", "MixedRoute", "merge_python_result", "plan_mixed_route", "try_mixed"]
+__all__ = [
+    "MixedHalf",
+    "MixedRoute",
+    "diagnostic_chunk",
+    "merge_python_result",
+    "plan_mixed_route",
+    "try_mixed",
+]
