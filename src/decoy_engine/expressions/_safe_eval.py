@@ -130,6 +130,8 @@ def safe_eval(
     expr: str,
     globals_: dict[str, Any],
     locals_: dict[str, Any],
+    *,
+    previously_parsed: ast.expr | None = None,
 ) -> Any:
     """Evaluate *expr* under the given scope in simpleeval's restricted sandbox.
 
@@ -147,11 +149,16 @@ def safe_eval(
     formula surface. A malformed expression still raises ``SyntaxError`` (via
     ``ast.parse``); a blocked or undefined name raises a simpleeval
     ``InvalidExpression`` subclass.
+
+    *previously_parsed* is the ``body`` of a ``parse_formula`` tree for the same *expr*; a caller
+    that runs one formula on many rows parses once and passes it, so no row parses again.
     """
     scope = {k: v for k, v in globals_.items() if k != "__builtins__"}
     scope.update(locals_)
     functions = {k: v for k, v in scope.items() if callable(v)}
-    return EvalWithCompoundTypes(names=scope, functions=functions).eval(expr)
+    return EvalWithCompoundTypes(names=scope, functions=functions).eval(
+        expr, previously_parsed=previously_parsed
+    )
 
 
 # ---- admissibility ------------------------------------------------------------------------------
@@ -200,3 +207,27 @@ def formula_is_evaluable(tree: ast.AST) -> bool:
         elif kind not in EVALUATED_NODE_TYPES and not isinstance(node, _STRUCTURAL):
             return False
     return True
+
+
+def parse_formula(text: str) -> ast.Expression | None:
+    """Parse *text* the way ``safe_eval`` always has; the tree, or None when it cannot run.
+
+    The one parser every formula check and the mask handler share. ``safe_eval`` hands simpleeval
+    the stripped text, which simpleeval parses as a module and evaluates by its first statement,
+    so a trailing ``;`` or a second statement behind one works today and must keep working. This
+    does the same and wraps that first statement as an ``ast.Expression`` that
+    ``formula_is_evaluable`` accepts only when the evaluator can run every node. It checks syntax
+    and evaluability only. Run it with ``safe_eval(..., previously_parsed=tree.body)``.
+    """
+    try:
+        module = ast.parse(text.strip())
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return None
+    if not module.body:
+        return None
+    first = module.body[0]
+    # simpleeval dispatches on the node type, so a first statement it can run (such as an
+    # assignment) rides in the Expression the same way a plain expression does.
+    body: Any = first.value if isinstance(first, ast.Expr) else first
+    tree = ast.Expression(body=body)
+    return tree if formula_is_evaluable(tree) else None

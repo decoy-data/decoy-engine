@@ -21,7 +21,6 @@ report consume the edges and hold no option-key table of their own.
 
 from __future__ import annotations
 
-import ast
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
@@ -41,7 +40,7 @@ from decoy_engine.config._generate_type_checks import (
 )
 from decoy_engine.config._generate_unique import unique_flag
 from decoy_engine.errors import PipelineValidationError
-from decoy_engine.expressions import formula_is_evaluable
+from decoy_engine.expressions import parse_formula
 
 __all__ = [
     "COMMON_OPTIONS",
@@ -201,12 +200,9 @@ def _distribution(value: Any, _: Mapping[str, Any]) -> list[Problem]:
 def _formula(value: Any, _: Mapping[str, Any]) -> list[Problem]:
     if not isinstance(value, str):
         return [((), _TYPE)]
-    try:
-        tree = ast.parse(value.strip(), mode="eval")
-    except (SyntaxError, ValueError, RecursionError, MemoryError):
-        return [((), _FORMULA)]
-    # Syntax the runtime evaluator cannot run (lambda, walrus) would generate all nulls.
-    return _OK if formula_is_evaluable(tree) else [((), _FORMULA)]
+    # Unparsable text, and syntax the runtime evaluator cannot run (lambda, walrus), would
+    # generate all nulls.
+    return _OK if parse_formula(value) is not None else [((), _FORMULA)]
 
 
 def _categories(value: Any, _: Mapping[str, Any]) -> list[Problem]:

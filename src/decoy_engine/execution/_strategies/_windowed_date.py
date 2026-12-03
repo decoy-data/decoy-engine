@@ -83,6 +83,7 @@ class WindowedDateStrategyHandler:
             namespace=namespace,
             row_offset=ctx.row_offset,
             positions=positions,
+            on_preserved=lambda count: ctx.record_date_preserved(column, count),
         )
         df[column] = date_list
         return df, []

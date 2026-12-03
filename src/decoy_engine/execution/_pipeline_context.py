@@ -103,9 +103,10 @@ class PipelineRunContext:
     # Caller handles.
     sink: TransactionalSink | None
     source_loader: Callable[[str], pa.Table] | None
+    # The declared schema of each `source_loader` table, which routing types FK keys from.
+    source_loader_schemas: Mapping[str, pa.Schema] | None
     vault_writer: Any
-    # MG-5: platform-injected token vault for the `tokenize` strategy. Threaded only to the
-    # full-frame adapter (run_pipeline forces full-frame for a tokenize job); else None.
+    # MG-5: platform-injected `tokenize` vault; threaded only to the full-frame adapter, else None.
     token_vault_writer: Any
     derive_key: Any
     instance_default_locale: str | None
@@ -246,9 +247,8 @@ def build_run_context(
             quarantine_runtime=quarantine_runtime,
         )
 
-    # Adapter selection runs up front, before any profiling or plan compilation, so an invalid
-    # substrate or count knob fails at submit time with a typed error. Construction is cheap and
-    # side-effect free for both adapters, so pure-generate jobs (which never use it) lose nothing.
+    # Adapter selection runs up front, so an invalid substrate or count knob fails at submit time
+    # with a typed error. Construction is cheap and side-effect free for both adapters.
     resolved_substrate = SUBSTRATE
     adapter = select_execution_adapter(fpe_chunk_count=fpe_chunk_count)
     # Auto-chunk knobs share the substrate knobs' fail-early contract.
@@ -290,8 +290,8 @@ def build_run_context(
 
         require_derivation_scope(token_vault_writer)
 
-    # Required strategy settings (a namespace, a date_shift format) are config-only too: after the
-    # vault refusal and before the source is read, a missing one is refused as `compile_plan` does.
+    # Required strategy settings (a namespace, a date_shift format) are config-only too: a missing
+    # one is refused before the source is read, as `compile_plan` does.
     from decoy_engine.contracts.column_shape import source_facts_of as facts_of_tables
     from decoy_engine.plan.checks import check_required_strategy_settings
 
@@ -309,17 +309,16 @@ def build_run_context(
     has_mask_table = any(kind == "mask" for kind in table_kinds.values())
     has_generate_table = any(kind == "generate" for kind in table_kinds.values())
 
-    # DE-03: resolve the output-projection policy once; generate-kind tables ride through the
-    # mask adapter as echoed sources, exempt (declared by their generate config, not the plan).
+    # DE-03: resolve the output-projection policy once; generate-kind tables ride the mask adapter
+    # as echoed sources, exempt (declared by their generate config).
     projection_policy = resolve_unconfigured_column_policy(config)
     generate_output_tables = frozenset(
         name for name, kind in table_kinds.items() if kind == "generate"
     )
 
-    # F13: admit the keyed-mask secret from configuration alone BEFORE any source is read, so a
-    # missing, inaccessible, expired or invalid secret fails closed while the source is untouched.
-    # A programmatic `key_provider` wins over `global_settings.mask_secret_ref`; there is no
-    # `job_seed` fallback for keyed work. `run_pipeline` closes `secret_scope` on every exit.
+    # F13: admit the keyed-mask secret from config alone BEFORE any source is read, so a bad secret
+    # fails closed while the source is untouched. A programmatic `key_provider` wins over
+    # `global_settings.mask_secret_ref`; no `job_seed` fallback. `run_pipeline` closes `secret_scope`.
     from decoy_engine.keyprovider import mask_key_from_provider
 
     admitted = secret_scope.adopt(admit_mask_key(config, key_provider=key_provider))
@@ -383,8 +382,7 @@ def build_run_context(
     assert_plan_requirements_admitted(plan, admitted)
     resolved_key_provider = admitted.key_provider
     # DE-02: the token vault holds reversible plaintext PII and must be encrypted under the SAME
-    # resolved mask key as the run. Fail closed (shared guard) if a caller-supplied vault writer
-    # is keyed differently, or is not the standard VaultWriter contract.
+    # resolved mask key as the run. Fail closed if a caller's vault writer is keyed differently.
     if vault_writer is not None:
         from decoy_engine.vault import assert_vault_writer_keyed
 
@@ -395,8 +393,8 @@ def build_run_context(
 
     graph = facts.graph
 
-    # Resident transform-bearing tables are transformed once, here (after their raw dates are
-    # judged), so routing prices the data that will run; `caller_sources` no longer holds the raw ones.
+    # Resident transform-bearing tables are transformed once here, after their raw dates are judged,
+    # so routing prices the data that will run.
     prepared = prepare_sources(
         config,
         caller_sources,
@@ -433,6 +431,7 @@ def build_run_context(
         generate_output_tables=generate_output_tables,
         sink=sink,
         source_loader=source_loader,
+        source_loader_schemas=source_loader_schemas,
         vault_writer=vault_writer,
         token_vault_writer=token_vault_writer,
         derive_key=derive_key,
@@ -536,6 +535,7 @@ def decide_route(ctx: PipelineRunContext) -> RouteDecision:
         engine_version=ctx.engine_version,
         prepared_tables=ctx.prepared.prepared,
         mixed_admitted=mixed is not None,
+        source_loader_schemas=ctx.source_loader_schemas,
     )
     execution_plan_decision, route_chunked, keep_lazy = _pipeline_routing.decide_chunk_route(
         ctx.config,

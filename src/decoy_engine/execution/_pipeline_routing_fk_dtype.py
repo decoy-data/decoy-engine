@@ -27,6 +27,7 @@ out-of-core.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 import pyarrow as pa
@@ -41,18 +42,31 @@ if TYPE_CHECKING:
 __all__ = ["fk_out_of_core_dtype_hazard"]
 
 
-def _schema_of(source: pa.Table | LazySource | None) -> pa.Schema | None:
-    return None if source is None else source.schema
+def _schema_of(
+    name: str,
+    caller_sources: Mapping[str, pa.Table | LazySource],
+    loader_schemas: Mapping[str, pa.Schema] | None,
+) -> pa.Schema | None:
+    """A table's schema: its caller source, else the schema its source loader declared."""
+    source = caller_sources.get(name)
+    if source is not None:
+        return source.schema
+    return None if loader_schemas is None else loader_schemas.get(name)
 
 
 def fk_out_of_core_dtype_hazard(
     plan: Plan,
     graph: RelationshipGraph,
     *,
-    caller_sources: dict[str, pa.Table | LazySource],
+    caller_sources: Mapping[str, pa.Table | LazySource],
+    source_loader_schemas: Mapping[str, pa.Schema] | None = None,
 ) -> bool:
     """True when out-of-core could reject (or cannot pin the type of) a relationship
-    key of this job although the oracle completes it."""
+    key of this job although the oracle completes it.
+
+    A table a `source_loader` supplies is absent from `caller_sources`; its declared
+    `source_loader_schemas` entry types it, so a typed loader job is judged on its real
+    key types and not counted as an unknown schema."""
     from decoy_engine.execution.out_of_core._batch_join import _resolve_output_types
     from decoy_engine.execution.out_of_core._compat import _column_seed
     from decoy_engine.execution.out_of_core._join import _python_roundtrip_type
@@ -75,8 +89,8 @@ def fk_out_of_core_dtype_hazard(
     for edge in graph.edges:
         if any((edge.parent_table, c) in child_key_cols for c in edge.parent_columns):
             return True
-        parent_schema = _schema_of(caller_sources.get(edge.parent_table))
-        child_schema = _schema_of(caller_sources.get(edge.child_table))
+        parent_schema = _schema_of(edge.parent_table, caller_sources, source_loader_schemas)
+        child_schema = _schema_of(edge.child_table, caller_sources, source_loader_schemas)
         if parent_schema is None or child_schema is None:
             return True
         try:

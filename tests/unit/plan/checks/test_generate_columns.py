@@ -701,6 +701,13 @@ def generated(config: dict[str, Any], column: str) -> list[Any]:
     return synthesize.generate_tables(_compile(config))["t"].column(column).to_pylist()
 
 
+@pytest.mark.parametrize("text", ["b + 'x'", "b + 'x';", "b + 'x'; 1"])
+def test_forward_read_is_refused_whatever_the_formula_ends_with(text: str) -> None:
+    """Name analysis reads the statement the runtime runs, so a trailing `;` hides no read."""
+    config = cfg([seq("n"), formula("a", text, ["b"]), formula("b", "'B'", ["n"])], n=1)
+    assert_refused(config, FORWARD, p("a", "references.0"))
+
+
 def test_unused_self_and_later_declarations_run_unchanged() -> None:
     own = cfg([formula("x", "1", ["x"])])
     assert_accepted(own)

@@ -867,10 +867,9 @@ def test_at11c_a_parent_anchor_outside_the_supported_range_is_refused(
     value: str, tmp_path: Path
 ) -> None:
     exc = _date_refusal(_one_parent(_birth(value), min_days=0, max_days=0), tmp_path)
-    assert exc.code == reasons.runtime.WINDOWED_DATE_ANCHOR_OUT_OF_RANGE
+    assert exc.code == reasons.runtime.DATE_OUTSIDE_STRATEGY_RANGE
     assert str(exc) == (
-        "[windowed_date_anchor_out_of_range] "
-        f"{_summary('runtime', 'windowed_date_anchor_out_of_range')}"
+        f"[date_outside_strategy_range] {_summary('runtime', 'date_outside_strategy_range')}"
     )
 
 
@@ -979,7 +978,7 @@ def test_at14_a_windowed_date_error_is_a_classified_family() -> None:
     assert WindowedDateError in registered_families()
     by_code = {
         "windowed_date_anchor_invalid": WindowedDateError,
-        "windowed_date_anchor_out_of_range": wd.WindowedDateAnchorRangeError,
+        "date_outside_strategy_range": wd.WindowedDateAnchorRangeError,
         "windowed_date_offset_out_of_range": wd.WindowedDateOffsetRangeError,
         "windowed_date_parent_anchor_null": wd.WindowedDateParentAnchorNullError,
     }

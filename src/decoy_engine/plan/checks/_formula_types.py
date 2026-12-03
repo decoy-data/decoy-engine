@@ -12,10 +12,15 @@ from __future__ import annotations
 
 import ast
 from collections.abc import Mapping
+from typing import Any
 
 import pyarrow as pa
 
-__all__ = ["check_formula_text_use"]
+from decoy_engine import reasons
+from decoy_engine._nested_json import nested_children
+from decoy_engine.expressions import parse_formula
+
+__all__ = ["check_formula_text_use", "check_mask_formulas"]
 
 _SCOPES = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
 _EQUALITY = (ast.Eq, ast.NotEq)
@@ -125,7 +130,6 @@ def check_formula_text_use(
     variable with the same spelling is not refused. ``types`` is ``reader_types`` for the config,
     so the verdict does not depend on what else reads the column.
     """
-    from decoy_engine import reasons
     from decoy_engine.plan.checks._generate_columns import _refusal
 
     def kind(name: str) -> pa.DataType | None:
@@ -145,3 +149,47 @@ def check_formula_text_use(
         reference, detail = scan.found
         code = reasons.plan.GENERATE_FORMULA_NUMBER_USED_AS_TEXT
         raise _refusal(code, table, column, "formula", ref=reference, detail=detail)
+
+
+def _mask_formula_texts(col: dict[str, Any], where: str) -> list[tuple[str, Any]]:
+    """The (path, formula) pairs of a `formula` column and of its `nested` formula children."""
+    found: list[tuple[str, Any]] = []
+    provider_config = col.get("provider_config")
+    if col.get("strategy") == "formula" and isinstance(provider_config, dict):
+        found.append((f"{where}.provider_config.formula", provider_config.get("formula")))
+    elif col.get("strategy") == "nested" and isinstance(provider_config, dict):
+        for child in nested_children(provider_config):
+            if child.strategy == "formula" and isinstance(child.strategy_config, dict):
+                path = f"{where}.{child.config_path}.strategy_config.formula"
+                found.append((path, child.strategy_config.get("formula")))
+    return found
+
+
+def check_mask_formulas(config: dict[str, Any]) -> None:
+    """Refuse a mask `formula` column whose text does not parse or cannot be evaluated.
+
+    Syntax and evaluability only (``parse_formula``); it applies no draw rule, so a working
+    formula such as ``gauss(0, 1)`` passes. A missing or blank formula is the required-settings
+    check's refusal (``mask.formula_missing``), so a value that is not text is skipped here. The
+    message names the column path, never the formula text.
+
+    Raises:
+        PlanCompileError: ``mask.formula_invalid``, for the first such column.
+    """
+    from decoy_engine.plan.checks._generate_columns import _located
+
+    tables = config.get("tables")
+    for table in tables if isinstance(tables, list) else []:
+        if not isinstance(table, dict):
+            continue
+        for col in table.get("columns") or []:
+            if not isinstance(col, dict):
+                continue
+            where = f"tables.{table.get('name', '?')}.columns.{col.get('name', '?')}"
+            for path, text in _mask_formula_texts(col, where):
+                if isinstance(text, str) and text.strip() and parse_formula(text) is None:
+                    raise _located(
+                        str(reasons.config.MASK_FORMULA_INVALID),
+                        path,
+                        where=f"table {table.get('name')!r}, column {col.get('name')!r}",
+                    )
