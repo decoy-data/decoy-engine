@@ -391,9 +391,10 @@ def lossless_int_columns_from_config(
 ) -> set[str]:
     """`lossless_int_columns(...).for_table(table, source)` from the validated config, for a
     caller that has no compiled plan (unified admission). It covers what that route admits:
-    declared integers, `group_key` `group_by` siblings, and the columns a `when:` reads.
-    Relationships are declined upstream and `date_shift`/`top_code` never reach it."""
+    declared integers, `top_code` columns, `group_key` `group_by` siblings, and the columns a
+    `when:` reads. Relationships are declined upstream and `date_shift` never reaches it."""
     from decoy_engine._lexeme import integer_columns_by_table
+    from decoy_engine.execution._runner import top_code_exact_columns
     from decoy_engine.execution.sequential._when_reads import when_columns_of
     from decoy_engine.plan.column_access import group_by_sibling
 
@@ -401,6 +402,9 @@ def lossless_int_columns_from_config(
     entries = next(
         (t.get("columns") or () for t in config.get("tables") or () if t.get("name") == table), ()
     )
+    exact |= top_code_exact_columns(
+        (table, e.get("strategy"), (e["name"],)) for e in entries if "name" in e
+    ).get(table, set())
     for entry in entries:
         group_by = group_by_sibling(entry.get("provider_config"))
         if entry.get("strategy") == "group_key" and group_by is not None:
