@@ -22,7 +22,7 @@ from typing import Any
 from decoy_engine import reasons
 from decoy_engine.config import is_exact_sequence_key
 from decoy_engine.errors import ValidationError
-from decoy_engine.expressions import formula_is_evaluable
+from decoy_engine.expressions import parse_formula
 from decoy_engine.internal.faker_locale import (
     effective_locale,
     faker_keys,
@@ -489,12 +489,9 @@ def _check_formula(
     text = col.get("formula")
     if not isinstance(text, str):
         return
-    try:
-        tree = ast.parse(text.strip(), mode="eval")
-    except (SyntaxError, ValueError, RecursionError, MemoryError):
-        return  # the config layer refuses an unparsable formula
     name = col["name"]
-    if not formula_is_evaluable(tree):
+    tree = parse_formula(text)
+    if tree is None:  # unparsable, or syntax the evaluator cannot run
         raise _refusal(reasons.config.GENERATE_FORMULA_INVALID, table, name, "formula")
     names = [c["name"] for c in cols]
     siblings = set(names)

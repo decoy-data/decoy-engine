@@ -19,6 +19,7 @@ import pytest
 
 import decoy_engine
 import decoy_engine.transforms as transforms_pkg
+from decoy_engine.execution import ExecutionError
 from decoy_engine.execution.native._draw_sites_mask import MASK_FORMULA_DRAW_SITE
 from decoy_engine.transforms.formula import FormulaStrategy
 
@@ -86,10 +87,10 @@ def test_formula_golden_output_unchanged() -> None:
     assert upper.tolist() == ["AB!", None, "CD!"]
     drawn = s.apply(pd.Series([1, 2, 3, 4, 5, 6]), {"formula": "randint(0,10**6)", "column": "c"})
     assert drawn.tolist() == [481873, 840937, 688685, 736277, 548342, 184269]
-    assert s.apply(pd.Series([1, 2]), {"column": "c"}).tolist() == [1, 2]
 
 
-def test_missing_formula_warns_on_module_logger(caplog: pytest.LogCaptureFixture) -> None:
-    with caplog.at_level(logging.WARNING, logger="decoy_engine.transforms.formula"):
+def test_missing_formula_is_refused_and_logs_nothing(caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level(logging.DEBUG), pytest.raises(ExecutionError) as caught:
         FormulaStrategy().apply(pd.Series([1]), {"column": "c"})
-    assert [r.name for r in caplog.records] == ["decoy_engine.transforms.formula"]
+    assert caught.value.code == "mask.formula_missing"
+    assert caplog.records == []

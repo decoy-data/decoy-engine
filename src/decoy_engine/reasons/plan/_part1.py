@@ -101,6 +101,7 @@ __all__ = [
     "GENERATION_NOT_CLASS_A",
     "GENERATION_UNBOUNDED_COLUMN",
     "HASH_REQUIRES_NAMESPACE",
+    "MASK_FORMULA_MISSING",
     "NESTED_STRATEGY_UNSET",
     "NESTED_TARGET_UNSET",
     "PINNED_DETERMINISM_FRESH",
@@ -404,6 +405,11 @@ DATE_SHIFT_WINDOW_INVALID = _d(
 )
 FPE_REQUIRES_NAMESPACE = _d("fpe_requires_namespace", "FPE requires namespace.", since="1.26.0")
 HASH_REQUIRES_NAMESPACE = _d("hash_requires_namespace", "Hash requires namespace.", since="1.26.0")
+MASK_FORMULA_MISSING = _d(
+    "mask.formula_missing",
+    "A mask formula column has no formula text.",
+    since=UNRELEASED,
+)
 NESTED_STRATEGY_UNSET = _d("nested_strategy_unset", "Nested strategy unset.", since="1.26.0")
 NESTED_TARGET_UNSET = _d("nested_target_unset", "Nested target unset.", since="1.26.0")
 SHUFFLE_REQUIRES_NAMESPACE = _d(

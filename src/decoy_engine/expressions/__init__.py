@@ -45,6 +45,7 @@ from decoy_engine.expressions._safe_eval import (
     _SafeRe,
     formula_is_evaluable,
     make_mask_globals,
+    parse_formula,
     safe_eval,
 )
 
@@ -62,6 +63,7 @@ __all__ = [
     "evaluate",
     "formula_is_evaluable",
     "make_mask_globals",
+    "parse_formula",
     "parse_when",
     "safe_eval",
     "when_column_refs",

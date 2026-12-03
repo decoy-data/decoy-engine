@@ -1,13 +1,14 @@
 import hashlib
-import logging
 import random
+from collections.abc import Sequence
 from typing import Any
 
 import pandas as pd
 
-from decoy_engine.expressions import make_mask_globals, safe_eval
-
-_LOG = logging.getLogger(__name__)
+from decoy_engine import reasons
+from decoy_engine._execution_error import ExecutionError
+from decoy_engine.expressions import make_mask_globals, parse_formula, safe_eval
+from decoy_engine.transforms.derived import failure_reason, failure_text
 
 
 class FormulaStrategy:
@@ -36,24 +37,70 @@ class FormulaStrategy:
 
     All eval() calls route through
     :func:`decoy_engine.expressions.safe_eval`.
+
+    A missing, blank or unusable formula raises before any row is read; the column is never
+    passed through. A failing row raises ``mask_formula_evaluation_failed`` naming the table,
+    column and global row number and a fixed reason word, never the cell or the formula text.
     """
 
-    def apply(self, column: pd.Series, rule: dict[str, Any]) -> pd.Series:
-        expr = rule.get("formula", "")
-        if not expr:
-            _LOG.warning(
-                f"formula strategy on '{rule.get('column', 'unnamed')}' "
-                f"missing 'formula' field; leaving column unchanged"
+    def apply(
+        self,
+        column: pd.Series,
+        rule: dict[str, Any],
+        *,
+        table: str | None = None,
+        row_numbers: Sequence[int] | None = None,
+    ) -> pd.Series:
+        """Run the rule's formula on each non-null cell.
+
+        ``row_numbers`` holds the full-table row number of each cell, in order, for the error
+        text; without it the position in *column* is named.
+        """
+        col_name = rule.get("column", "unnamed")
+        expr = rule.get("formula")
+        if not isinstance(expr, str) or not expr.strip():
+            raise ExecutionError(
+                code=reasons.runtime.MASK_FORMULA_MISSING,
+                message=f"mask column {col_name!r} has no formula; nothing was masked.",
             )
-            return column.copy()
+        tree = parse_formula(expr)
+        if tree is None:
+            raise ExecutionError(
+                code=reasons.runtime.MASK_FORMULA_INVALID,
+                message=(
+                    f"the formula of mask column {col_name!r} does not parse or uses syntax "
+                    "the evaluator cannot run; nothing was masked."
+                ),
+            )
         # QA-1-followup M21 (2026-06-01): per-formula Random instance.
         # Seed comes from the formula text + column name so the same
         # formula on the same column produces byte-identical output
         # across runs (deterministic), but two different formulas in
         # the same job no longer share module-global RNG state.
-        col_name = rule.get("column", "unnamed")
         seed_material = f"{col_name}|{expr}".encode()
         formula_seed = int(hashlib.sha256(seed_material).hexdigest()[:16], 16)
         rng = random.Random(formula_seed)
         scope = make_mask_globals(rng)
-        return column.apply(lambda v: v if pd.isna(v) else safe_eval(expr, scope, {"value": v}))
+        position = -1
+
+        def run_cell(v: Any) -> Any:
+            nonlocal position
+            position += 1
+            if pd.isna(v):
+                return v
+            reason: str | None = None
+            try:
+                return safe_eval(expr, scope, {"value": v}, previously_parsed=tree.body)
+            except Exception as exc:
+                # The exception can carry the cell (`int("abc")`): keep only its fixed reason word.
+                reason = failure_reason(exc)
+            # Raised after the `except` block closes, so nothing is chained.
+            row = position if row_numbers is None else int(row_numbers[position])
+            raise ExecutionError(
+                code=reasons.runtime.MASK_FORMULA_EVALUATION_FAILED,
+                message=failure_text(
+                    "mask formula", table=table, column=col_name, row_index=row, reason=reason
+                ),
+            )
+
+        return column.apply(run_cell)

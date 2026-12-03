@@ -1132,7 +1132,12 @@ Use it for ZIP-to-3-digits generalization or "keep last 4" identifier masking.
 Applies a user-defined expression to each value through a safe-eval boundary.
 Deterministic by its expression; nulls pass through.
 
-- `formula`: the expression string.
+- `formula`: the expression string (required).
+
+A missing, empty or blank formula is refused at plan compile (`mask.formula_missing`), and so is
+one that does not parse or uses syntax the evaluator cannot run (`mask.formula_invalid`). The
+column is never written unchanged. A row that fails stops the job with
+`mask_formula_evaluation_failed`, which names the table, column and row number but never the value.
 
 Use it for derived transforms that none of the other strategies cover. Prefer a
 purpose-built strategy where one exists.
