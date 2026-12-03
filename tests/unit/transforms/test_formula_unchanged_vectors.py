@@ -6,12 +6,14 @@ the one-parse change cannot move a successful column.
 
 from __future__ import annotations
 
+import random
 from typing import Any
 
 import pandas as pd
 import pytest
 import yaml
 
+from decoy_engine.expressions import make_mask_globals, parse_formula, safe_eval
 from decoy_engine.transforms.formula import FormulaStrategy
 
 _TEXT = ["Ab c", None, "xY"]
@@ -54,3 +56,32 @@ def test_block_scalar_formula_with_leading_spaces_still_runs() -> None:
         pd.Series(_TEXT, dtype=object), {"formula": decoded, "column": "c"}
     )
     assert out.tolist() == ["AB C", None, "XY"]
+
+
+def test_trailing_semicolon_mask_formula_keeps_its_output() -> None:
+    out = FormulaStrategy().apply(
+        pd.Series(_TEXT, dtype=object), {"formula": "value.upper();", "column": "c"}
+    )
+    assert out.tolist() == ["AB C", None, "XY"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["value.upper();", "i + 1;", "  value + 1  ", "value + 1; 2"],
+)
+def test_parse_formula_accepts_what_safe_eval_always_ran(text: str) -> None:
+    # The generate checks call the same parser, so `i + 1;` is covered by the same spelling set.
+    tree = parse_formula(text)
+    assert tree is not None
+    scope = make_mask_globals(random.Random(0))
+    local = {"value": "ab", "i": 1}
+    if "upper" not in text:
+        local = {"value": 1, "i": 1}
+    assert safe_eval(text, scope, local, previously_parsed=tree.body) == safe_eval(
+        text, scope, local
+    )
+
+
+@pytest.mark.parametrize("text", ["", "   ", "value +", "lambda: 1", ";"])
+def test_parse_formula_still_refuses_what_cannot_run(text: str) -> None:
+    assert parse_formula(text) is None

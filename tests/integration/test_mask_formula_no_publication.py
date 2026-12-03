@@ -77,3 +77,19 @@ def test_direct_leg_refuses_with_the_missing_code(
     for link in _chain(caught.value):
         assert CANARY not in str(link)
     assert CANARY not in caplog.text
+
+
+@pytest.mark.parametrize("formula", ["", "   ", "value +", "lambda: 1"])
+def test_gate_selecting_no_row_still_refuses_an_unusable_formula(formula: str) -> None:
+    """A compiled plan run directly: the `when:` gate must not let the column through unmasked."""
+    plan = sup.plan_of(
+        {
+            "c": sup.seed_of("formula", when="g == 1", formula=formula),
+            "g": sup.seed_of("passthrough"),
+        }
+    )
+    table = pa.table({"c": [f"{CANARY}-{i}" for i in range(5)], "g": pa.array([0] * 5)})
+    with pytest.raises(ExecutionError) as caught:
+        sup.run(plan, table)
+    assert caught.value.code in {"mask.formula_missing", "mask.formula_invalid"}
+    assert CANARY not in str(caught.value)

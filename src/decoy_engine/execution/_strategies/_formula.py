@@ -32,6 +32,12 @@ class FormulaStrategyHandler:
     wizard_options: tuple[StrategyOption, ...] = ()
     offer_in_wizard: bool = False
 
+    def preflight(self, plan: ColumnSeed, ctx: StrategyContext) -> None:
+        """Refuse a missing or unusable formula before the `when:` gate, so a gate that selects
+        no row cannot let the column through unmasked."""
+        cfg = provider_config_to_dict(plan.provider_config)
+        _V1_FORMULA.prepare({"formula": cfg.get("formula"), "column": "unnamed"})
+
     def run(
         self,
         df: pd.DataFrame,

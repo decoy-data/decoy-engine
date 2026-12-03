@@ -1,3 +1,4 @@
+import ast
 import hashlib
 import random
 from collections.abc import Sequence
@@ -43,18 +44,12 @@ class FormulaStrategy:
     column and global row number and a fixed reason word, never the cell or the formula text.
     """
 
-    def apply(
-        self,
-        column: pd.Series,
-        rule: dict[str, Any],
-        *,
-        table: str | None = None,
-        row_numbers: Sequence[int] | None = None,
-    ) -> pd.Series:
-        """Run the rule's formula on each non-null cell.
+    @staticmethod
+    def prepare(rule: dict[str, Any]) -> tuple[str, ast.Expression]:
+        """The formula text and its parsed tree, or a refusal before any row is read.
 
-        ``row_numbers`` holds the full-table row number of each cell, in order, for the error
-        text; without it the position in *column* is named.
+        ``apply`` and the handler's ``preflight`` both call this, so a missing or unusable
+        formula is refused whatever a ``when:`` gate selects.
         """
         col_name = rule.get("column", "unnamed")
         expr = rule.get("formula")
@@ -72,6 +67,23 @@ class FormulaStrategy:
                     "the evaluator cannot run; nothing was masked."
                 ),
             )
+        return expr, tree
+
+    def apply(
+        self,
+        column: pd.Series,
+        rule: dict[str, Any],
+        *,
+        table: str | None = None,
+        row_numbers: Sequence[int] | None = None,
+    ) -> pd.Series:
+        """Run the rule's formula on each non-null cell.
+
+        ``row_numbers`` holds the full-table row number of each cell, in order, for the error
+        text; without it the position in *column* is named.
+        """
+        col_name = rule.get("column", "unnamed")
+        expr, tree = self.prepare(rule)
         # QA-1-followup M21 (2026-06-01): per-formula Random instance.
         # Seed comes from the formula text + column name so the same
         # formula on the same column produces byte-identical output

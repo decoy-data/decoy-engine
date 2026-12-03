@@ -210,16 +210,24 @@ def formula_is_evaluable(tree: ast.AST) -> bool:
 
 
 def parse_formula(text: str) -> ast.Expression | None:
-    """Parse *text* (stripped) as one expression; the tree, or None when it cannot run.
+    """Parse *text* the way ``safe_eval`` always has; the tree, or None when it cannot run.
 
-    The one parser every formula check and the mask handler share. It checks syntax and
-    evaluability only (``formula_is_evaluable``), so a formula that parses and can be evaluated is
-    accepted whatever it calls. Stripping keeps a YAML block scalar with leading blanks working.
-    Run the result with ``EvalWithCompoundTypes.eval(text, previously_parsed=tree.body)``: the
-    evaluator dispatches on the body, not on the ``ast.Expression`` root.
+    The one parser every formula check and the mask handler share. ``safe_eval`` hands simpleeval
+    the stripped text, which simpleeval parses as a module and evaluates by its first statement,
+    so a trailing ``;`` or a second statement behind one works today and must keep working. This
+    does the same and wraps that first statement as an ``ast.Expression`` that
+    ``formula_is_evaluable`` accepts only when the evaluator can run every node. It checks syntax
+    and evaluability only. Run it with ``safe_eval(..., previously_parsed=tree.body)``.
     """
     try:
-        tree = ast.parse(text.strip(), mode="eval")
+        module = ast.parse(text.strip())
     except (SyntaxError, ValueError, RecursionError, MemoryError):
         return None
+    if not module.body:
+        return None
+    first = module.body[0]
+    # simpleeval dispatches on the node type, so a first statement it can run (such as an
+    # assignment) rides in the Expression the same way a plain expression does.
+    body: Any = first.value if isinstance(first, ast.Expr) else first
+    tree = ast.Expression(body=body)
     return tree if formula_is_evaluable(tree) else None
