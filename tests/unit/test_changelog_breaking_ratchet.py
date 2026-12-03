@@ -32,6 +32,60 @@ _KEY_CHARS = 60
 
 # (release, the entry's first 60 normalized characters) -> why it is not a separate break.
 TRIAGED: dict[tuple[str, str], str] = {
+    ("0.28.7", "Profile reads now widen a far date or a nanosecond time that"): (
+        "a relaxation: profile reads now succeed on a far date or nanosecond time; the refusal of a time outside one day is unchanged"
+    ),
+    ("0.28.7", "The out-of-core route masks a `code_set` column only when it"): (
+        "the Breaking bullet on an `auto` or forced out-of-core `code_set` integer column with a null covers it"
+    ),
+    ("0.28.7", "`decoy_engine` now also exports `FileAccessDenied` and `File"): (
+        "an addition: two names are exported and none is removed or renamed"
+    ),
+    ("0.28.7", "`text_mask` spans for the `pan` (luhn) and `npi` detectors n"): (
+        "output bytes do not change; a span the scheme refuses falls back to the Python path as before"
+    ),
+    ("0.28.7", "The Faker output lock now records what each provider route p"): (
+        "a test lock change: it fails on a Faker upgrade that changes masked output and changes no engine behavior"
+    ),
+    ("0.28.7", "The structured-event helpers now share one dispatcher. A sin"): (
+        "an internal refactor: a raising sink is still swallowed and the added DEBUG log names only the exception class"
+    ),
+    ("0.28.7", "A `provider` column that draws from a pool or through a keye"): (
+        "a relaxation: the column now streams to a bounded sink with the same bytes; the byte-budget refusal is unchanged"
+    ),
+    ("0.28.7", "`generate_rows` cannot serve a pooled column from a window, "): (
+        "the Breaking bullet on pooled Faker types at 50,000 rows or more names the `generate_rows` refusal with `CODE_NOT_CLASS_A`"
+    ),
+    ("0.28.7", "`scripts/dev/gates.sh` now fails when a test skips and no CI"): (
+        "a developer gate script, not a consumer surface"
+    ),
+    ("0.28.7", "The date range check now runs before a run starts. It reads "): (
+        "the Breaking bullet on `date_shift` and `bucket_perturb` refusing a date they cannot compute covers it"
+    ),
+    ("0.28.7", "`run_mask_chunked` has a new keyword, `sources`, a `SourceFa"): (
+        "an addition: `sources` is a new optional keyword and `None` keeps the old behavior"
+    ),
+    ("0.28.7", "`date_shift` and `bucket_perturb` now refuse a date they can"): (
+        "the Breaking bullet on `date_shift` and `bucket_perturb` refusing a date they cannot compute covers it"
+    ),
+    ("0.28.7", "Behavior changes. A text date outside the pandas range, or w"): (
+        "the Breaking bullet on `date_shift` and `bucket_perturb` refusing a date they cannot compute covers it"
+    ),
+    ("0.28.7", "`date_shift` now refuses `date_format: mixed`, `ISO8601` and"): (
+        "the Breaking bullet on `date_shift` refusing `date_format: mixed`, `ISO8601` and a pattern with no date directive covers it"
+    ),
+    ("0.28.7", "A `lookup` column now generates through the streamed core. A"): (
+        "a relaxation: the column now streams to a bounded sink with the same bytes; the byte-budget refusal is unchanged"
+    ),
+    ("0.28.7", "`code_set` error text, `codesets verify` reports and corpus "): (
+        "the Breaking bullet on `code_set` and `corpus_source` values refused at compile, and an unsupported `mode` refused at config read, covers it"
+    ),
+    ("0.28.7", "A `code_set` `corpus_source` or `code_set` name that holds U"): (
+        "the Breaking bullet on `code_set` and `corpus_source` values refused at compile covers it"
+    ),
+    ("0.28.7", "A `code_set` or `corpus_source` value that is a list or a ma"): (
+        "the Breaking bullet on `code_set` and `corpus_source` values refused at compile covers it"
+    ),
     ("0.28.6", "An untouched column that `pandas` cannot hold, such as a `ti"): (
         "a relaxation: the unified slice now writes a column it refused before; the full-frame refusal is unchanged"
     ),
