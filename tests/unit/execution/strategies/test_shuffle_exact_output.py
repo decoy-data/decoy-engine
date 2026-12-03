@@ -316,3 +316,21 @@ def test_a_text_column_over_the_byte_limit_keeps_the_frame_path(
     got = out.column("c")
     assert got.type == pa.string()
     assert got.to_pylist() == [values[i] for i in sup.expected_indices(column)]
+
+
+@pytest.mark.parametrize("route", ROUTES)
+@pytest.mark.parametrize(
+    "column",
+    [
+        pa.array([sup._D("1E+3"), sup._D("2E+3"), None, sup._D("4E+3")], pa.decimal128(8, -2)),
+        pa.array([b"", b"", None, b""], pa.binary(0)),
+    ],
+    ids=["negative_scale_decimal", "zero_width_binary"],
+)
+def test_a_type_parquet_rejects_keeps_the_frame_path_and_writes(
+    column: pa.Array, route: str, tmp_path: Path
+) -> None:
+    out = sup.run_one(sup.table_of(column), route)
+    path = tmp_path / "odd.parquet"
+    pq.write_table(output_table(out), path)
+    assert pq.read_table(path).num_rows == len(column)

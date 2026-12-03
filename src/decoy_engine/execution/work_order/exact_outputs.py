@@ -56,13 +56,23 @@ class _Open:
     n_rows: int
 
 
+def _plain_decimal(t: pa.DataType) -> bool:
+    """Parquet rejects a negative scale or a scale above the precision."""
+    return pa.types.is_decimal(t) and 0 <= t.scale <= t.precision
+
+
+def _sized_binary(t: pa.DataType) -> bool:
+    """Parquet rejects a zero-width fixed binary."""
+    return pa.types.is_fixed_size_binary(t) and t.byte_width >= 1
+
+
 # Flat types only: a gather copies a value cell whole, so no hidden child, view or dictionary
 # data can ride along and every writer reads the result as it reads the source.
 GATHERABLE = (
     pa.types.is_boolean,
     pa.types.is_integer,
     pa.types.is_floating,
-    pa.types.is_decimal,
+    _plain_decimal,
     pa.types.is_date,
     pa.types.is_time,
     pa.types.is_timestamp,
@@ -71,7 +81,7 @@ GATHERABLE = (
     pa.types.is_large_string,
     pa.types.is_binary,
     pa.types.is_large_binary,
-    pa.types.is_fixed_size_binary,
+    _sized_binary,
 )
 # `take` joins chunks, so a 32-bit-offset column of this many value bytes would overflow.
 MAX_32BIT_VALUE_BYTES = 2**31 - 1

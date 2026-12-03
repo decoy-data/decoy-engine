@@ -310,7 +310,8 @@ FLAT = [
 NESTED = [
     pa.struct([("a", pa.int16())]), pa.list_(pa.int64()), pa.large_list(pa.int64()),
     pa.list_view(pa.int64()), pa.list_(pa.int32(), 2), pa.map_(pa.string(), pa.int32()),
-    pa.dictionary(pa.int32(), pa.string()), pa.string_view(), pa.binary_view(), _Ext(),
+    pa.dictionary(pa.int32(), pa.string()), pa.decimal128(8, -2), pa.decimal128(4, 6),
+    pa.binary(0), pa.string_view(), pa.binary_view(), _Ext(),
 ]  # fmt: skip
 
 
