@@ -25,26 +25,34 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from decoy_engine import run_mask_pipeline_chunked
+from decoy_engine._arrow_types import CALENDAR_LAST_DAY_NUMBER
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution._fk_keys import _rebuilds_with_source_type
+from decoy_engine.io.bounded_reader import SourceDateUnrepresentableError
+from decoy_engine.io.source_dates import _span
 from tests.native._b8_support import (
+    FORCE,
     Run,
     assert_same_as_oracle,
     identical,
+    run_one,
     run_pair,
     same_field,
+    with_force,
 )
 from tests.native._chunked_entry_support import (
     NEEDS_COMPANION,
+    TABLE,
     faker_col,
+    force_oracle,
     hash_col,
     key_provider,
+    make_config,
     redact,
     truncate,
 )
 from tests.native._rev9_type_catalogue import CATALOGUE
 from tests.unit.execution._auto_chunk_support import (
-    TABLE,
     fixed_list_job,
     make_cfg,
     pass_col,
@@ -103,8 +111,17 @@ def test_type_catalogue_as_an_unconfigured_column(name: str, null: bool) -> None
 # ---------------------------------------------------------------------------
 
 _SIZES = (5, 3, 4, 1, 4)
+_MS_PER_DAY = 86_400_000
 _I64MIN = -(2**63)
 _I64MAX = 2**63 - 1
+
+
+def _admitted_ticks(unit: str) -> tuple[int, int]:
+    """First and last tick of the calendar in one unit, two days inside each edge so the local
+    time of a zoned value stays in the calendar too."""
+    per_day = {"s": 1, "ms": 10**3, "us": 10**6, "ns": 10**9}[unit] * 86_400
+    low, high = _span(unit)
+    return low + 2 * per_day, high - 2 * per_day
 
 
 def _per_chunk(make: Any) -> list[pa.Array]:
@@ -164,13 +181,15 @@ def _unusual() -> dict[str, list[pa.Array]]:
         lambda i, n: pa.array([decimal.Decimal(10**60 + j) for j in range(n)], pa.decimal256(76, 0))
     )
     cols["date32_far"] = _per_chunk(
-        lambda i, n: pa.array([2**31 - 1 - j for j in range(n)], pa.date32())
+        lambda i, n: pa.array([CALENDAR_LAST_DAY_NUMBER - j for j in range(n)], pa.date32())
     )
     cols["date32_ordinary"] = _per_chunk(
         lambda i, n: pa.array([dt.date(2020, 1, 1 + j) for j in range(n)], pa.date32())
     )
     cols["date64_far"] = _per_chunk(
-        lambda i, n: pa.array([2**62 - j * 86400000 for j in range(n)], pa.date64())
+        lambda i, n: pa.array(
+            [(CALENDAR_LAST_DAY_NUMBER - j) * _MS_PER_DAY for j in range(n)], pa.date64()
+        )
     )
     cols["time64_ns_unaligned"] = _per_chunk(
         lambda i, n: pa.array([1000 * j + 1 for j in range(n)], pa.time64("ns"))
@@ -178,9 +197,10 @@ def _unusual() -> dict[str, list[pa.Array]]:
     for unit in ("s", "ms", "us", "ns"):
         for tz in (None, "America/New_York", "+05:30"):
             t = pa.timestamp(unit, tz=tz)
+            low, high = _admitted_ticks(unit)
             cols[f"ts_{unit}_{tz or 'naive'}"] = _per_chunk(
-                lambda i, n, t=t: pa.array(
-                    [_I64MIN, _I64MAX, 0, _I64MIN + 1, 7][:n] + [0] * max(0, n - 5), t
+                lambda i, n, t=t, low=low, high=high: pa.array(
+                    [low, high, 0, low + 1, 7][:n] + [0] * max(0, n - 5), t
                 )
             )
         d = pa.duration(unit)
@@ -276,6 +296,41 @@ def test_many_unusual_columns_in_one_table() -> None:
         for name in unconfigured:
             assert same_field(out.schema.field(name), src.schema.field(name)), name
             assert identical(out.select([name]), src.select([name])), name
+
+
+_FAR_INPUTS = {
+    "date32_far": pa.array([2**31 - 1, 2**31 - 2, 2**31 - 3], pa.date32()),
+    "date64_far": pa.array([(2**31 - 1 - j) * 86_400_000 for j in range(3)], pa.date64()),
+    "ts_s_naive_max": pa.array([_I64MAX, 0, 1], pa.timestamp("s")),
+    "ts_ns_naive_min": pa.array([_I64MIN, 0, 1], pa.timestamp("ns")),
+}
+
+
+@NEEDS_COMPANION
+@pytest.mark.parametrize("route", ["native", "forced_oracle"])
+@pytest.mark.parametrize("name", list(_FAR_INPUTS))
+def test_far_unconfigured_date_is_refused_on_each_route(name: str, route: str) -> None:
+    """An unconfigured date column outside the calendar is refused, not passed through."""
+    far = _FAR_INPUTS[name]
+    chunk = pa.table({"s": pa.array(["a", "b", "c"]), name: far})
+    columns = [redact("s")]
+    if route == "forced_oracle":
+        columns.append(force_oracle(FORCE))
+        chunk = with_force(chunk)
+    with pytest.raises(SourceDateUnrepresentableError) as caught:
+        run_one(
+            make_config(columns, global_settings={"unconfigured_column_policy": "warn"}), [chunk]
+        )
+    text = str(caught.value)
+    assert "source_date_unrepresentable" in text
+    assert f"table '{TABLE}' column '{name}'" in text
+    for digits in (
+        "2147483647",
+        "185542587014400000",
+        "9223372036854775807",
+        "9223372036854775808",
+    ):
+        assert digits not in text
 
 
 # ---------------------------------------------------------------------------
