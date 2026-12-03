@@ -3707,38 +3707,20 @@
   "shuffle|c_date64|nonull|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected date64[ms]; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
-  "shuffle|c_date64|nonull|full": {
-   "reason": "observed date32[day]; expected date64[ms]; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
   "shuffle|c_date64|null|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected date64[ms]; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "shuffle|c_date64|null|full": {
-   "reason": "observed date32[day]; expected date64[ms]; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_dec12|nonull|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected decimal128(12, 2); V2 item TYPE-ROUNDTRIP-DRIFT"
   },
-  "shuffle|c_dec12|nonull|full": {
-   "reason": "observed decimal128(8, 2); expected decimal128(12, 2); V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
   "shuffle|c_dec12|null|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected decimal128(12, 2); V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "shuffle|c_dec12|null|full": {
-   "reason": "observed decimal128(8, 2); expected decimal128(12, 2); V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_dec256|nonull|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected decimal256(40, 4); V2 item TYPE-ROUNDTRIP-DRIFT"
   },
-  "shuffle|c_dec256|nonull|full": {
-   "reason": "observed decimal128(10, 4); expected decimal256(40, 4); V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
   "shuffle|c_dec256|null|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected decimal256(40, 4); V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "shuffle|c_dec256|null|full": {
-   "reason": "observed decimal128(10, 4); expected decimal256(40, 4); V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_dict|nonull|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
@@ -3749,38 +3731,20 @@
   "shuffle|c_f32|nonull|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected float; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
-  "shuffle|c_f32|nonull|full": {
-   "reason": "observed double!values; expected float; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
   "shuffle|c_f32|null|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected float; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "shuffle|c_f32|null|full": {
-   "reason": "observed double!values; expected float; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_f64|nonull|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
-  "shuffle|c_f64|nonull|full": {
-   "reason": "observed double!values; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
   "shuffle|c_f64|null|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "shuffle|c_f64|null|full": {
-   "reason": "observed double!values; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_i32|nonull|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected int32; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
-  "shuffle|c_i32|nonull|full": {
-   "reason": "observed int64; expected int32; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
   "shuffle|c_i32|null|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected int32; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "shuffle|c_i32|null|full": {
-   "reason": "observed double!values; expected int32; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_i64_null|nonull|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
@@ -3788,20 +3752,11 @@
   "shuffle|c_i64_null|null|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
-  "shuffle|c_i64_null|null|full": {
-   "reason": "observed double!values; expected int64; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
   "shuffle|c_i8|nonull|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected int8; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
-  "shuffle|c_i8|nonull|full": {
-   "reason": "observed int64; expected int8; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
   "shuffle|c_i8|null|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected int8; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "shuffle|c_i8|null|full": {
-   "reason": "observed double!values; expected int8; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_large_string|nonull|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
@@ -3812,14 +3767,8 @@
   "shuffle|c_list_null|nonull|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected list<item: int64>; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
-  "shuffle|c_list_null|nonull|full": {
-   "reason": "observed list<item: double>!values; expected list<item: int64>; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
   "shuffle|c_list_null|null|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected list<item: int64>; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "shuffle|c_list_null|null|full": {
-   "reason": "observed list<item: double>!values; expected list<item: int64>; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_list|nonull|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected list<item: int32>; V2 item TYPE-ROUNDTRIP-DRIFT"
@@ -3830,14 +3779,8 @@
   "shuffle|c_struct|nonull|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected struct<a: int16>; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
-  "shuffle|c_struct|nonull|full": {
-   "reason": "observed struct<a: int64>; expected struct<a: int16>; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
   "shuffle|c_struct|null|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected struct<a: int16>; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "shuffle|c_struct|null|full": {
-   "reason": "observed struct<a: double>!values; expected struct<a: int16>; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_str|nonull|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
@@ -3848,50 +3791,26 @@
   "shuffle|c_ts_ms_utc|nonull|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected timestamp[ms, tz=UTC]; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
-  "shuffle|c_ts_ms_utc|nonull|full": {
-   "reason": "observed timestamp[us, tz=UTC]; expected timestamp[ms, tz=UTC]; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
   "shuffle|c_ts_ms_utc|null|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected timestamp[ms, tz=UTC]; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "shuffle|c_ts_ms_utc|null|full": {
-   "reason": "observed timestamp[us, tz=UTC]; expected timestamp[ms, tz=UTC]; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_ts_ns|nonull|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected timestamp[ns]; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
-  "shuffle|c_ts_ns|nonull|full": {
-   "reason": "observed timestamp[us]!values; expected timestamp[ns]; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
   "shuffle|c_ts_ns|null|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected timestamp[ns]; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "shuffle|c_ts_ns|null|full": {
-   "reason": "observed timestamp[us]!values; expected timestamp[ns]; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_u64_big|nonull|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected uint64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
-  "shuffle|c_u64_big|nonull|full": {
-   "reason": "observed error:OverflowError; expected uint64; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
   "shuffle|c_u64_big|null|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected uint64; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "shuffle|c_u64_big|null|full": {
-   "reason": "observed double!values; expected uint64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_u64|nonull|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected uint64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
-  "shuffle|c_u64|nonull|full": {
-   "reason": "observed error:OverflowError; expected uint64; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
   "shuffle|c_u64|null|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected uint64; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "shuffle|c_u64|null|full": {
-   "reason": "observed double!values; expected uint64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "text_mask|c_binary|nonull|chunked": {
    "reason": "observed refused:chunked_text_mask_source_dtype_unsupported; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
