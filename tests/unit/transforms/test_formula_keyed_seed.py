@@ -440,6 +440,15 @@ def test_an_exact_integer_draw_survives_a_null_neighbour() -> None:
     assert [whole[0], whole[2]] == [BIG, BIG] == [left[0], right[0]]
 
 
+def test_a_drawing_formula_that_returns_a_list_runs() -> None:
+    # The null check looks at scalars only: a list result has no single truth value.
+    rule = {"formula": "[randint(1, 6), randint(1, 6)]", "column": "c"}
+    kw: dict[str, Any] = {"draw_key": KEY_A, "namespace": "formula/1:t/1:c"}
+    out = FormulaStrategy().apply(pd.Series(["x", None], dtype=object), rule, **kw).tolist()
+    assert isinstance(out[0], list) and len(out[0]) == 2
+    assert pd.isna(out[1])
+
+
 class _Provider:
     key_version = "v1"
 

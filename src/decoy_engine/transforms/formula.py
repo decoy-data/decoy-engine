@@ -173,7 +173,8 @@ class FormulaStrategy:
             # beyond 2**53, so a column with a null stays object; one without is inferred.
             values = [run_cell(cell) for cell in cells]
             out = pd.Series(values, index=column.index, dtype=object)
-            return out if any(pd.isna(v) for v in values) else out.infer_objects()
+            has_null = any(pd.api.types.is_scalar(v) and pd.isna(v) for v in values)
+            return out if has_null else out.infer_objects()
         except BaseException:
             del draw_key
             raise
