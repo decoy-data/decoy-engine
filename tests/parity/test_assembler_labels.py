@@ -98,6 +98,26 @@ def test_a_redacted_column_whose_label_is_not_its_field_name_stays_redacted() ->
     assert out.column("n").to_pylist() == [0, 1]
 
 
+def test_a_redacted_relabelled_column_stays_redacted_on_the_sequential_route() -> None:
+    source = _relabelled(pa.array(["sample-a", "sample-b"]))
+    columns = {"logical": column_seed("redact", namespace=None), "n": s.passthrough()}
+    plan = s.make_plan({"T": s.table_seed(columns)})
+    out = s.run_seq(s.Shape(plan, s.graph(), {"T": source})).outputs["T"]
+    assert out.schema.names == ["foo", "n"]
+    assert out.column("foo").to_pylist() == ["REDACTED", "REDACTED"]
+
+
+def test_a_field_name_in_the_untouched_set_is_refused() -> None:
+    """`foo` is a field name, not a frame label: carrying it would copy the source column over
+    whatever rule changed `logical`."""
+    source = _relabelled(pa.array(["sample-a", "sample-b"]))
+    frame = source.to_pandas()
+    assert list(frame.columns) == ["logical", "n"]
+    with pytest.raises(ExecutionError) as caught:
+        table_from_pandas_keeping_source_types(frame, source, {"foo", "n"})
+    assert caught.value.code == reasons.runtime.OUTPUT_ASSEMBLY_COLUMNS_MISMATCH
+
+
 def _colliding_source() -> pa.Table:
     """Two fields both named "1": the labels 1 and "1" read the same after `str()`."""
     return pa.table(

@@ -157,6 +157,21 @@ def _display_labels(source: pa.Table) -> list[Any] | None:
     return list(shown.columns)
 
 
+def _field_of_label(source: pa.Table) -> dict[Any, str]:
+    """`{pandas label: physical field name}` for the source's columns, by position. Empty when
+    the source gives no labels (they are the field names)."""
+    shown = _display_labels(source)
+    return {} if shown is None else dict(zip(shown, arrow_columns(source.schema), strict=True))
+
+
+def source_labels(source: pa.Table) -> list[Any]:
+    """The source's columns as pandas names them (the namespace a plan, a profile and every
+    strategy use), in source order. A caller that asks for a table's untouched columns passes
+    these, never the field names."""
+    shown = _display_labels(source)
+    return list(arrow_columns(source.schema)) if shown is None else shown
+
+
 def frame_field_names(frame: pd.DataFrame, source: pa.Table) -> list[Any]:
     """Each frame column's physical Arrow field name, by position in the source.
 
@@ -165,10 +180,7 @@ def frame_field_names(frame: pd.DataFrame, source: pa.Table) -> list[Any]:
     conversion gives the label at each field position, so a label maps to the field at its
     position and never to another field that shares its text. A frame column that is no source
     label (a created target) keeps its label."""
-    shown = _display_labels(source)
-    if shown is None:
-        return list(frame.columns)
-    by_label = dict(zip(shown, arrow_columns(source.schema), strict=True))
+    by_label = _field_of_label(source)
     return [by_label.get(c, c) for c in frame.columns]
 
 
@@ -227,9 +239,19 @@ def table_from_pandas_keeping_source_types(
     # `untouched` and the plan name columns in the frame's label namespace (what the profiler and
     # every strategy read), so the set is mapped to fields here, once, by position. A name is
     # never compared across the two namespaces.
-    fields_of_frame = frame_field_names(frame, source)
-    by_label = dict(zip(frame.columns, fields_of_frame, strict=True))
+    by_label = _field_of_label(source)
+    # A name that is no label but is the field of a differently-labelled column is a field-space
+    # name from a caller that skipped the label space: refuse, or it would carry the source column
+    # over a rule that changed it. A stored-index field is neither a label nor such a field.
+    as_fields = set(by_label.values())
+    stray = [c for c in untouched if c not in by_label and c in as_fields]
+    if stray:
+        raise _columns_mismatch(
+            f"{len(stray)} untouched names are source fields, not frame labels "
+            f"({frame.shape[1]} columns).",
+        )
     untouched = {by_label.get(c, c) for c in untouched}
+    fields_of_frame = [by_label.get(c, c) for c in frame.columns]
     frame = frame.copy(deep=False)
     frame.columns = pd.Index(fields_of_frame, dtype=object, tupleize_cols=False)
     if repeated_names(source.schema.names):
