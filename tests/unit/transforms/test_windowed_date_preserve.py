@@ -83,3 +83,25 @@ def test_preserve_values_config_is_validated_at_parse(bad: object) -> None:
 
 def test_empty_preserve_values_is_unset() -> None:
     assert _cfg(preserve_values=[]).preserve_values == ()
+
+
+def test_malformed_clock_on_a_declared_day_is_not_a_sentinel() -> None:
+    for bad in ("9999-12-31T99:99", "2099-01-01T24:00", "2099-01-01 10:61"):
+        with pytest.raises(WindowedDateError) as exc:
+            _run(_cfg(preserve_values=[bad[:10]]), ["2020-01-10", bad])
+        assert exc.value.code == "windowed_date_anchor_invalid"
+
+
+def test_a_valid_time_on_a_declared_day_is_still_preserved() -> None:
+    cells: list[object] = ["9999-12-31T23:59", "9999-12-31 00:00:01", "9999-12-31T01:02:03.5"]
+    assert _run(_cfg(preserve_values=[FAR]), cells) == [FAR] * 3
+
+
+def test_preserved_row_count_is_reported_once() -> None:
+    seen: list[int] = []
+    cells: list[object] = [FAR, "2020-01-10", dt.date(9999, 12, 31)]
+    _run(_cfg(preserve_values=[FAR]), cells, on_preserved=seen.append)
+    assert seen == [2]
+    seen.clear()
+    _run(_cfg(preserve_values=[FAR]), ["2020-01-10"], on_preserved=seen.append)
+    assert seen == []

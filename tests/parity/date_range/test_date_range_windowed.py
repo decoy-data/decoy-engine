@@ -15,7 +15,10 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from decoy_engine import run_mask_chunked, run_mask_pipeline_chunked
+from decoy_engine.execution._pipeline import run_pipeline
 from decoy_engine.reason_adapter import reason_from_exception
+from tests.native._chunked_entry_support import key_provider
 from tests.parity.date_range import _routes
 from tests.parity.date_range._routes import CODE, ROUTES, run_route
 
@@ -57,6 +60,62 @@ def _job(tmp_path: Path, table: pa.Table, route: str, **extra: Any) -> dict[str,
 
 def _ymd(cell: Any) -> str:
     return cell.isoformat() if isinstance(cell, dt.date) else str(cell)
+
+
+def _preserved_rows(route: str, cfg: dict[str, Any], table: pa.Table) -> int:
+    """The `date_preserve` count for ``t.d`` on ``route``, summed over a chunked run's chunks."""
+    provider = key_provider()
+    if route in ("chunked", "native_chunked"):
+        chunks = [table.slice(i, 2) for i in range(0, table.num_rows, 2)]
+        sink: list[Any] = []
+        if route == "chunked":
+            out = run_mask_pipeline_chunked(
+                cfg,
+                chunks,
+                table="t",
+                engine_version=_routes.ENGINE_VERSION,
+                source_schema=table.schema,
+                key_provider=provider,
+                chunk_result_sink=sink,
+            )
+        else:
+            out = run_mask_chunked(
+                cfg,
+                chunks,
+                table="t",
+                engine_version=_routes.ENGINE_VERSION,
+                key_provider=provider,
+                chunk_result_sink=sink,
+            )
+        list(out)
+        metrics = [r.quality_metrics for r in sink]
+    else:
+        sources = {"t": table}
+        if route == "sequential":
+            sources["parent"] = pa.table({"id": table.column("ref")})
+        result = run_pipeline(
+            cfg,
+            sources,
+            engine_version=_routes.ENGINE_VERSION,
+            execution_mode=route,  # type: ignore[arg-type]
+            key_provider=provider,
+        )
+        metrics = [result.quality_metrics]
+    return sum(
+        entry["preserved_rows"]
+        for m in metrics
+        for entry in m.get("date_preserve", [])
+        if (entry["table"], entry["column"]) == ("t", "d")
+    )
+
+
+@pytest.mark.parametrize("kind", sorted(KINDS))
+@pytest.mark.parametrize("route", ROUTES)
+def test_at_w1_the_preserved_rows_are_counted(tmp_path: Path, route: str, kind: str) -> None:
+    values, typ = KINDS[kind]
+    table = _table(values, typ)
+    cfg = _job(tmp_path, table, route, preserve_values=[FAR])
+    assert _preserved_rows(route, cfg, table) == 2
 
 
 @pytest.mark.parametrize("kind", sorted(KINDS))

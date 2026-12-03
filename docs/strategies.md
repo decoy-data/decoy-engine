@@ -1453,7 +1453,11 @@ same row, for example a discharge date a few days after an admission date.
   used. The row is kept and draws no offset, and every other row keeps its position, so
   it draws what it would without the sentinel rows. A declared date is not range-checked.
   Matching is by calendar day, so a datetime anchor on a declared day also matches. No
-  `date_format` is needed.
+  `date_format` is needed. A declared day with a malformed clock (`9999-12-31T99:99`)
+  is not a sentinel and is refused as an invalid anchor. The kept rows are counted in
+  `quality_metrics["date_preserve"]`, as for `date_shift`.
+- `preserve_values` is for masked `windowed_date` columns only. A generated
+  `windowed_date` column does not accept it.
 
 The output is text in `YYYY-MM-DD` form, from anchor plus `min_days` to anchor
 plus `max_days`, inclusive. The offset is drawn from a stream derived from the

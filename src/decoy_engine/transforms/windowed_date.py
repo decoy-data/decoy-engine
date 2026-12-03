@@ -43,7 +43,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -502,7 +502,9 @@ def _cell_day(raw: Any) -> _dt.date | None:
     if _is_null_cell(raw):
         return None
     if isinstance(raw, str):
-        if _ISO_ANCHOR.match(raw) is None:
+        # The same calendar and clock check the anchor gets later: a malformed clock on a
+        # declared day is not a sentinel, it falls through to the anchor_invalid refusal.
+        if _ISO_ANCHOR.match(raw) is None or not _names_a_real_instant(raw):
             return None
         try:
             return _dt.date.fromisoformat(raw[:10])
@@ -522,6 +524,7 @@ def _apply_with_sentinels(
     namespace: str,
     row_offset: int,
     positions: Sequence[int] | None,
+    on_preserved: Callable[[int], None] | None,
 ) -> list[str | None]:
     """Run `apply_windowed_date` with the rows on a declared anchor date taken out first.
 
@@ -550,6 +553,8 @@ def _apply_with_sentinels(
         row_offset,
         [int(numbers[i]) for i in rest],
     )
+    if on_preserved is not None:
+        on_preserved(len(cells) - len(rest))
     result: list[str | None] = [None] * len(cells)
     for i, value in zip(rest, computed, strict=True):
         result[i] = value
@@ -567,6 +572,7 @@ def apply_windowed_date(
     namespace: str,
     row_offset: int = 0,
     positions: Sequence[int] | None = None,
+    on_preserved: Callable[[int], None] | None = None,
 ) -> list[str | None]:
     """Generate one date per row within the configured window around the anchor.
 
@@ -580,6 +586,9 @@ def apply_windowed_date(
         namespace:  Per-column namespace string (e.g. "windowed_date/<col>") that keys the
                     draws, so two windowed_date columns in the same job produce
                     independent offsets.
+        on_preserved: Called once with the number of rows kept on a declared sentinel anchor, when
+                    there are any. The execution layer records it as the column's
+                    `date_preserve` count.
         row_offset: Durable global row number of `df`'s row 0 (Phase 4 slice
                     1 / DGRN). Default 0 keeps every full-frame / non-chunked
                     call byte-unchanged: `row_index` for local row `j` is
@@ -603,7 +612,9 @@ def apply_windowed_date(
             the shifted date does, or the arithmetic overflows. Fail-closed: no row is clamped.
     """
     if config.preserve_values:
-        return _apply_with_sentinels(config, df, seed, namespace, row_offset, positions)
+        return _apply_with_sentinels(
+            config, df, seed, namespace, row_offset, positions, on_preserved
+        )
     try:
         anchor_series = df[config.anchor]
         # Batched path: the offset draw, the parse, the shift and the format run once per batch.
