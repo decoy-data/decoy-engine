@@ -19,20 +19,6 @@ _DRAW_KEY_BYTES = 32
 _ROOT_LABEL = b"decoy-engine/formula-root/v1"
 
 
-def _formula_root(draw_key: bytes) -> bytes:
-    """The 32-byte key the row derivation takes. A 32-byte root is used as it is; a longer one
-    (a custom provider may return any length from 32) is reduced with HMAC-SHA256 keyed by it."""
-    try:
-        if len(draw_key) < _DRAW_KEY_BYTES:
-            raise KeyedStrategyRequiresSecret(KEY_REQUIRED_GUIDANCE)
-        if len(draw_key) == _DRAW_KEY_BYTES:
-            return draw_key
-        return hmac.new(draw_key, _ROOT_LABEL, hashlib.sha256).digest()
-    except BaseException:
-        del draw_key
-        raise
-
-
 def row_seeds(draw_key: bytes, namespace: str, rows: Sequence[int]) -> Iterator[int]:
     """One Random seed per row number: the HMAC digest of `r` (8 bytes, big-endian) as an int.
 
@@ -41,7 +27,16 @@ def row_seeds(draw_key: bytes, namespace: str, rows: Sequence[int]) -> Iterator[
     native protocol provider both call this, so there is one per-row seed rule.
     """
     try:
-        context = DeriveContext.for_column(_formula_root(draw_key), namespace)
+        if len(draw_key) < _DRAW_KEY_BYTES:
+            raise KeyedStrategyRequiresSecret(KEY_REQUIRED_GUIDANCE)
+        # A 32-byte root is used as it is; a longer one (a custom provider may return any length
+        # from 32) is reduced with HMAC-SHA256 keyed by it.
+        context = DeriveContext.for_column(
+            draw_key
+            if len(draw_key) == _DRAW_KEY_BYTES
+            else hmac.new(draw_key, _ROOT_LABEL, hashlib.sha256).digest(),
+            namespace,
+        )
         return _digest_ints(context, namespace, rows)
     except BaseException:
         del draw_key
