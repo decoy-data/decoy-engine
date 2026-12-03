@@ -99,6 +99,14 @@ for the full model.
   [relationships](relationships.md)).
 - Generation in seeded mode: same seed yields the same synthetic table.
 
+## The Faker output lock
+
+The deterministic `faker` strategy and the generator's `faker` types depend on the pinned Faker release, so its data is
+part of the guarantee. `scripts/faker-determinism/output_lock.json` records a digest of every provider's output for the
+pinned version in every locale, at two fixed clocks. The sentries in `tests/sentry/dependencies/` fail when the pin and
+the lock disagree. A Faker bump rewrites the lock with `scripts/faker-determinism/output_lock.py --write`, and the
+changelog names each changed pair. See [the compatibility contract](compatibility-contract.md), section 3.3.
+
 ## What is NOT deterministic
 
 - Profiling without a seed. `profile_source` falls back to OS entropy for

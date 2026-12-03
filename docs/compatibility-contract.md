@@ -406,6 +406,13 @@ pool in the certified locales instead of one seeded Faker call per row. A column
 or `inherit` column joins on keeps the per-row draw. No schema version, seed protocol or older pooled column
 moves. `generate_rows` refuses a table with such a pooled column with `CODE_NOT_CLASS_A`.
 
+**Pre-GA correction (FAKER-MIGRATE S2, 2026-12-02).** The pinned Faker moves from 40.23.0 to 40.54.0, and the
+deterministic output of the affected `faker` provider and locale pairs changes once. In `en_US` only the currency
+providers and `uuid1` and `uuid7` move; the name, address, email and phone providers and every harness-locale route and
+composite cell are unchanged. In other locales, `synthetic_account_number` (11 locales), the `vi_VN` address providers and
+`pt_BR` `person_phone` move. `uuid1` and `uuid7` no longer read the calendar. No schema version, seed protocol or
+derivation label moves. The parked platform stays on Faker 40.23.0 until it repins.
+
 **Pre-GA correction (DELIV E2f, `decoy-publication/v1` members, 2026-11-23).** Breaking for older readers, no new
 version, no kept reader. In the `decoy-publication/v1` descriptor: `rows` is nullable (an int, or null; the key
 stays required, and a `tables=` name that does not end in `.parquet` records null); `role` widens from `table` to
@@ -927,6 +934,17 @@ pin, provider golden and `TestWindowedDateGolden` are re-baselined with it.
 `SEED_PROTOCOL_VERSION` stays 7: a bump would rekey every keyed column and vault before GA, and
 only this site moves.
 
+**Faker pin and output lock (FAKER-MIGRATE, owner decisions of 2026-11-18).** The Faker version is exact-pinned and
+is part of the determinism guarantee. `scripts/faker-determinism/output_lock.json` records the provider output of the
+pinned version for every locale. The rules for a Faker bump in a 1.x release:
+
+- The freeze covers the default install. The `mimesis` extra rebinds five providers and is outside the freeze.
+- A lock diff may carry added providers, added locales, newly reproducible pairs and pairs that are no longer
+  calendar-dependent. A changed digest, a removed provider, locale or keyword argument, or a pair that becomes
+  unstable or calendar-dependent is a major change.
+- Linux is blocking now. A Windows-only difference is fixed in the engine, not excluded from the lock.
+- After 1.0, the pin moves only with a rewritten lock, the DP certified rows and a changelog fragment that names the diff.
+
 ### 3.4 The public API + CLI contract
 
 - **Pass-through text width (O3, 2026-11):** a pass-through `large_string` column leaves
@@ -956,7 +974,7 @@ only this site moves.
   `datetime64[ms]` or `timedelta64[ns]`, and `widened_columns(frame)` names its Arrow type.
   A widenable column whose own conversion fails with a memory error raises that value-free memory
   error and is not widened.
-  The public chunked oracles `run_mask_chunked` and `run_mask_pipeline_chunked` raise the same
+  The public chunked entry points `run_mask_chunked` and `run_mask_pipeline_chunked` raise the same
   coded `ExecutionError` for such a column (`runtime/source_column_unrepresentable` from the
   first-chunk profile read, `full_frame_value_unrepresentable` from a later chunk) where a raw
   `ArrowInvalid`, `ArrowTypeError` or `ValueError` used to escape. Catch `ExecutionError` and read
@@ -1188,7 +1206,8 @@ only this site moves.
   chunked column does.
   Deterministic Faker (and the `allow_collisions: true` alias) over a `bool`, signed-integer or
   unsigned-integer source joined the native routes on 2026-10-09 (slice C5c-ii), output
-  byte-identical to the pandas oracle. The draw keys from the source value, so the chunked route
+  byte-identical to the pandas route when it landed (a parity check, not the rule). The draw
+  keys from the source value, so the chunked route
   admits a column only from a producer that guarantees the stream schema (resident slices or
   fixed-schema reconstructed batches) and whose schema metadata is in a closed allowlist (metadata
   absent, or plain pyarrow `b"pandas"` metadata with an identity column mapping whose per-column
@@ -1217,7 +1236,7 @@ only this site moves.
   a closed grammar only (a comparison of one column and one literal, `in` and `not in` over a
   literal list, `and`, `or`, `not` and parentheses), validated when the config loads with the
   error type `when_outside_closed_grammar` at `tables.<i>.columns.<j>.when`; a blank value is
-  `None`. The pandas oracle still evaluates a validated predicate with `DataFrame.eval`, and a raw
+  `None`. The pandas route still evaluates a validated predicate with `DataFrame.eval`, and a raw
   dict passed to `run_pipeline` is not re-validated. On the chunked route `when:` runs natively for
   `hash`, `redact`, `truncate` and deterministic `categorical` over a `string` source: the row mask
   is the oracle's own predicate function over the oracle's own conversion of the columns the
@@ -1748,6 +1767,24 @@ See §3.2. No exceptions.
 - Ship features dark behind a flag (the `DECOY_ENABLE_ENVIRONMENTS` pattern) so
   code can land before it activates.
 
+### 4.7 Correctness rule, change classes and pandas disagreements
+
+The written rule decides what correct output is ("Output rules" in `strategies.md`).
+Pandas output is a parity metric, not the definition of correct. New Rust or Arrow code must
+not copy a pandas quirk; quirks already copied stay until their slice changes them. When a
+route and the pandas route disagree, the rule
+decides. If pandas is wrong and the fix is cheap, fix pandas. Otherwise list the difference
+in `tests/parity/SEMANTIC_DIFFERENCES.md`.
+
+Every change to output falls into one of four classes. GA is the first real user (section 1).
+
+| Class | Example | Before GA | After GA |
+|---|---|---|---|
+| A. No output change (docs, tests, tooling) | a doc rewording | any time | any time |
+| B. Output type only, degenerate shapes (empty, zero-row, all-null) | an all-null column typed `float64` becomes `string` | pre-GA correction | next major |
+| C. Masked value change | a null group value gets a null key instead of a shared text key | owner answer per change, with its fixed vector | next major, with a migration note |
+| D. Function-break or data-loss fix | a job that raises and should complete | any time | any time |
+
 ## 5. The decision procedure
 
 Before you change something, find it in this table.
@@ -1759,6 +1796,7 @@ Before you change something, find it in this table.
 | Add an optional field to an existing artifact | No (additive) | Add it; ensure old readers ignore it; no version bump. |
 | Change the **shape** of an existing `name/vN` artifact | **Yes** | Mint `name/v(N+1)`, keep the `vN` reader. PO review. |
 | Change hashing / FPE / Faker seeding / `derive` | **Yes** | Major-version project + migration story. Not a feature PR. |
+| Move the pinned Faker version | **Yes** | Rewrite `output_lock.json` and the DP rows with their tools (section 3.3). Added or newly reproducible pairs and no-longer-calendar-dependent pairs ship in 1.x; a changed digest is major. |
 | Change/remove a public Python symbol or default that affects output | **Yes** | Deprecation path §4.4, or major bump. |
 | Rename/remove a CLI verb or flag | **Yes** | Deprecation shim §4.4 (one-minor window). |
 | Edit a released disguise version | **Yes** | Forbidden. Add a new dated version. |

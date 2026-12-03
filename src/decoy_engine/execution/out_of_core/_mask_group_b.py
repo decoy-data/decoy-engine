@@ -64,6 +64,7 @@ from decoy_engine.execution._strategies._categorical import (
 )
 from decoy_engine.execution._strategies._fpe import (
     FF1_KEY_LABEL,
+    fpe_fail_closed_message,
     strategy_code_for_checksum,
     strategy_code_for_unencryptable,
 )
@@ -211,7 +212,7 @@ def fpe_array(
             raise StrategyError(
                 code=strategy_code_for_checksum(exc),
                 strategy="fpe",
-                message=f"column {column!r}: a value cannot carry the configured checksum.",
+                message=fpe_fail_closed_message(column, strategy_code_for_checksum(exc)),
             ) from exc
         return pa.array(out, type=pa.string())
     except BaseException:

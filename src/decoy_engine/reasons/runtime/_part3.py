@@ -20,7 +20,6 @@ __all__ = [
     "COLUMN_SHAPE_REQUIRED",
     "COMPUTED_DRAW_POSITION_OUT_OF_DOMAIN",
     "CONFIG_REFERENCES_STORED_INDEX",
-    "DATE_PRESERVE_VALUES_WITH_GROUP_BY_UNSUPPORTED",
     "DATE_SHIFT_GROUP_ANCHOR_SNAPSHOT_MISALIGNED",
     "DATE_SHIFT_GROUP_ANCHOR_SNAPSHOT_MISSING",
     "DATE_SHIFT_INVALID_CONFIG",
@@ -149,10 +148,6 @@ COLUMN_SHAPE_REQUIRED = _d(
     "column_shape_required",
     "A strategy reads numbers or dates from text and the plan lists no declaration for the column.",
     since="1.34.0",
-)
-DATE_PRESERVE_VALUES_WITH_GROUP_BY_UNSUPPORTED = _d(
-    "date_preserve_values_with_group_by_unsupported",
-    "Date preserve values with group by unsupported.",
 )
 DATE_SHIFT_GROUP_ANCHOR_SNAPSHOT_MISALIGNED = _d(
     "date_shift_group_anchor_snapshot_misaligned", "Date shift group anchor snapshot misaligned."

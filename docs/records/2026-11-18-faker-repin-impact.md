@@ -154,4 +154,4 @@ Counts from that diff, against the committed lock (107 locales, `faker_version` 
 - S2 build sheet step 7: no #661 or #778 golden outside `output_lock.json` needs a rewrite.
 - S2 build sheet step 4: needs the `argument_grid.py` entry of section 9.3 first.
 
-Owner sign-off (Q12b): pending
+Owner sign-off (Q12b): approved. Answered 2026-12-02T14:18:04Z; source: decision id 9262da90044786d8 (`OWNER-QUESTIONS.md`, section FAKER-MIGRATE--Q12b).
