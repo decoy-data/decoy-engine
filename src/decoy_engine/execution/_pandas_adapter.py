@@ -76,7 +76,10 @@ from decoy_engine.execution._strategies._fpe import FpeStrategyHandler
 from decoy_engine.execution._strategies._orphan import make_remap_fn
 from decoy_engine.execution._transactional_sink import TransactionalSink
 from decoy_engine.execution._when_gate import run_with_when_gate
-from decoy_engine.execution.pipeline._source_types import table_from_pandas_keeping_source_types
+from decoy_engine.execution.pipeline._source_types import (
+    frame_field_names,
+    table_from_pandas_keeping_source_types,
+)
 from decoy_engine.execution.sequential._when_reads import source_snapshot_columns
 from decoy_engine.execution.work_order import WorkOrderRun, compile_work_order
 from decoy_engine.execution.work_order.rows import positional_frame, take_source_snapshots
@@ -312,7 +315,10 @@ class PandasExecutionAdapter:
             if t not in generate_output_tables:
                 warnings.extend(
                     enforce_output_projection(
-                        t, frames[t].columns, plan, unconfigured_column_policy
+                        t,
+                        frame_field_names(frames[t], sources[t]),
+                        plan,
+                        unconfigured_column_policy,
                     )
                 )
 
@@ -324,7 +330,7 @@ class PandasExecutionAdapter:
                     sources[t],
                     untouched_columns(
                         (n for n in ordered if n.table == t),
-                        f.columns,
+                        frame_field_names(f, sources[t]),
                         registry,
                         relationship_graph.edges,
                         t,

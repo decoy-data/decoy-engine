@@ -7,6 +7,7 @@ changes their type on any route (UF-DOMAIN S1, plan 2026-11-22-uf-domain.md).
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping
+from typing import Any
 
 import pandas as pd
 import pyarrow as pa
@@ -142,6 +143,38 @@ def _columns_mismatch(detail: str) -> ExecutionError:
     )
 
 
+def _display_labels(source: pa.Table, stored: list[str]) -> list[Any] | None:
+    """The pandas labels `to_pandas()` gives the source's columns, one per physical field in
+    source order (a stored index field is not a column). None when the source has no pandas
+    metadata (the labels are the field names) or pandas cannot hold the zero-row frame."""
+    if source.schema.pandas_metadata is None:
+        return None
+    shown = _hint_part(source.slice(0, 0))
+    fields = [n for n in source.schema.names if n not in stored]
+    if shown is None or shown.shape[1] != len(fields):
+        return None
+    return list(shown.columns)
+
+
+def frame_field_names(frame: pd.DataFrame, source: pa.Table | None) -> list[Any]:
+    """Each frame column's physical Arrow field name, by position in the source.
+
+    A pandas label need not be the field name: an integer or tuple label, or a metadata name that
+    differs from the field, comes back from `to_pandas()` as that label. The source's own
+    conversion gives the label at each field position, so a label maps to the field at its
+    position and never to another field that shares its text. A frame column that is no source
+    label (a created target) keeps its label."""
+    if source is None:
+        return list(frame.columns)
+    stored = _stored_index_names(source)
+    shown = _display_labels(source, stored)
+    if shown is None:
+        return list(frame.columns)
+    fields = [n for n in source.schema.names if n not in stored]
+    by_label = dict(zip(shown, fields, strict=True))
+    return [by_label.get(c, c) for c in frame.columns]
+
+
 def table_from_pandas_keeping_source_types(
     frame: pd.DataFrame,
     source: pa.Table | None,
@@ -158,6 +191,9 @@ def table_from_pandas_keeping_source_types(
     nested types). Each `arrow_columns` entry is that array as given. Every other column comes
     from the frame through `from_pandas`, as a masked column always did; `keep_types` names the
     date columns whose source type is restored after that conversion.
+
+    `untouched`, `keep_types` and `arrow_columns` name source fields, never pandas labels; a frame
+    column is matched to its field by position (`frame_field_names`).
 
     The frame must still be the source's rows: same count and an index still in source order (no row
     dropped or reordered since the source was read), and its remaining columns in source order. A
@@ -190,6 +226,14 @@ def table_from_pandas_keeping_source_types(
     if not frame.index.equals(_expected_index(source, stored_index)):
         raise _rows_changed(
             f"The frame index no longer matches the source row order ({n_rows} rows).",
+        )
+    fields_of_frame = frame_field_names(frame, source)
+    frame = frame.copy(deep=False)
+    frame.columns = pd.Index(fields_of_frame, dtype=object, tupleize_cols=False)
+    if len(set(source.schema.names)) != len(source.schema.names):
+        # A field named twice cannot be told apart by name; counts only, never a name.
+        raise _columns_mismatch(
+            f"The source repeats a column name ({len(source.schema.names)} columns).",
         )
     dropped = {c for c in stored_index if c not in untouched and c not in given}
     names = [c for c in source.schema.names if c not in dropped]
@@ -250,4 +294,4 @@ def table_from_pandas_keeping_source_types(
     return pa.Table.from_arrays(columns, schema=schema)
 
 
-__all__ = ["table_from_pandas_keeping_source_types"]
+__all__ = ["frame_field_names", "table_from_pandas_keeping_source_types"]
