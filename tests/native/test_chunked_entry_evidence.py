@@ -385,6 +385,7 @@ def test_given_pool_cache_is_reused_across_routes_and_calls(
         return real_build(self, *a, **k)
 
     monkeypatch.setattr(PoolBuilder, "build", _counting)
+    force_whole_oracle(monkeypatch)  # the oracle leg is the whole-table route, not a mixed split
     cache = PoolCache()
     native_cfg = make_config([faker_col("f"), redact("r")])
     oracle_cfg = make_config([faker_col("f"), redact("r"), force_oracle("c")])
