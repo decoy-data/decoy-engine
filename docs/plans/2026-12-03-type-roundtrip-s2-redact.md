@@ -112,6 +112,7 @@ Numbers follow S1's list where the failure is the same class; new ones are R-num
 | R1 | An all-null or zero-row chunk gives a `null`-typed `masked`, so chunk types still disagree | function break (chunked) | the handler casts `masked` to `redact_output_type(...)` before the frame write (checked cast; `null` casts to any type), and an `Int64`, `boolean` or `float64` column keeps its type at zero rows and all missing; AT-16 |
 | R7 | The frame write aligns on the index instead of position, so rows move when the frame index is not `0..n` | data loss | the write assigns the array (`.array` of the converted column, or a NumPy array), never a Series with its own index; AT-15(d) |
 | R8 | A later node writes a non-integer value into the redacted `Int64` column (a `joint_mask` that also covers `c`, or a later gated write) and pandas raises `TypeError` | function break | the frame state is the one `lossless_int_columns` already gives FK keys, declared integers and `group_by` siblings (`_fk_keys.py:323-332` records the same `0.5`-into-`Int64` limit), so S2 adds no new frame shape. Section 9, Q6: the builder enumerates at the slice base the config shapes that let a later node write a column that has its own `redact` entry, and AT-29 pins each reachable shape |
+| R9 | `derived` builds its row context with `itertuples` (`_strategies/_derived.py:96-104`); over an `Int64` or `boolean` column the present cells arrive as NumPy `int64` or `bool_` scalars, and the expression evaluator mishandles them: `bounds.max` does not clip, `slice` refuses the index (`derived_evaluation_failed`), `c + c` on `bool_` stays a bool | data loss, function break | one boundary: `_row_cells` in `_derived.py` converts each present NumPy integer or boolean cell to its Python scalar (`.item()`) as the row context is built; missing cells (`pd.NA`, `None`, NaN) pass through unchanged, so `null_propagation` (`transforms/derived.py:192-208`, `261-263`) sees what it sees today. The evaluator is not changed. No other evaluator entry builds a row context from the post-mask frame (section 4.5); AT-30 |
 | R6 | A hand-built test context lacks `gate_positions` or `nested_outer_column` | function break (tests) | `writes_whole_column` reads both with `getattr` defaults, as `record_gather` does; existing redact unit tests stay unedited |
 | F12 | Values in an error | leak | no new error path. The cast cannot fail for one literal plus nulls; if it did, it would be a programming error whose text holds only the literal (config) and the types |
 
@@ -158,6 +159,8 @@ The `try` block then only builds `masked`. The assignment is positional (R7): `.
 
 `writes_whole_column(ctx) -> bool` moves the two context checks out of `record_gather` (`exact_outputs.py:174-178`) into `execution/work_order/exact_outputs.py`: true when `gate_positions` is None and `nested_outer_column` is empty. `record_gather` calls it. `_redact.py` imports it from the leaf `execution.work_order.exact_outputs`, as `_shuffle.py` imports `record_gather`.
 
+`_row_cells(frame, refs)` in `execution/_strategies/_derived.py` replaces the bare `itertuples` at line 96: it yields one tuple per row and turns each present `np.integer` or `np.bool_` cell into its Python scalar with `.item()`. Missing cells pass through as they are, so the missing-value policy of `apply_derived` is unchanged. This is the one place a post-mask frame becomes an expression row context in the mask path (4.5). A one-line comment says why: the expression evaluator is written for Python scalars, and a nullable column yields NumPy ones. The evaluator (`expressions/`, `transforms/derived.py`) is not changed.
+
 `redact_with_is_string`'s docstring changes: on the pandas routes a literal that `redact_keeps_type` admits now has a fixed type; the native kernels still take strings only, which is why the native requirements, the chunked schema rule and the source-type gate keep using this predicate.
 
 ### 4.4 Routes
@@ -176,8 +179,10 @@ The `try` block then only builds `masked`. The assignment is positional (R7): `.
 | Reader | What it does with an `Int64` (or `boolean`) column | Evidence |
 |---|---|---|
 | `group_key` sibling | `pd.isna(pd.NA)` is true; `str` of a present value is `"0"` | `transforms/group_key.py:171-176`; AT-27 |
-| `derived` | `itertuples` gives `0` and `pd.NA`; `pd.NA` is missing under `null_propagation` | `_strategies/_derived.py:96`, `transforms/derived.py:261-263`; AT-26, AT-28 |
-| `when:` predicate | reads the pre-mask source frame, not the redacted column | `_when_gate.py:541` (`when_source_frame`), contract line 1265; AT-26 |
+| `derived` | `itertuples` gives NumPy `int64` or `bool_` cells and `pd.NA`; `_row_cells` turns present NumPy integer and boolean cells into Python scalars (R9); `pd.NA` stays missing under `null_propagation` | `_strategies/_derived.py:96-104`, `transforms/derived.py:192-208,261-263`; AT-26, AT-28, AT-30 |
+| mask `formula` | reads only its own column (`df[column]`, `_strategies/_formula.py:57-59`); a column has one strategy (`config/_tables.py` `_column_names_unique`), so a formula column is never a redacted column | no row context from another column |
+| generation `derived` | builds its row context from generated values, not from a masked frame (`generation/_synthesize_derived.py:55-58`) | not reached by `redact` |
+| `when:` predicate | a vectorized pandas `eval` over the frame (`_eval_predicate`, `_when_gate.py:357`), with every `when:`-read column that a node writes swapped for its pre-mask snapshot (`when_source_frame`, `_when_gate.py:460-492`); it builds no row context, and it never reads the redacted values | `_when_gate.py:541`, contract line 1265; AT-26 |
 | FK parent map | FK keys already ingest as `Int64` | `_fk_keys.py:350-386`; AT-21 |
 | string strategies on the same column | cast an extension dtype to `object` first | `_redact.py:69`, `_text_redact.py:135`, `_text_mask.py:188` |
 | the assembler | `from_pandas` publishes the dtype's Arrow type and pandas metadata | `_source_types.py:243,264-270`; AT-10r |
@@ -188,6 +193,7 @@ The `try` block then only builds `masked`. The assignment is positional (R7): `.
 |---|---|---|---|
 | `test_redact_exact_output.py` | `tests/unit/execution/strategies/` (exists) | "Unit tests mirror `src/`" (`execution/_strategies/_redact.py`) | `test_shuffle_exact_output.py` |
 | `test_redact_exact_routes.py` | `tests/unit/execution/strategies/` | same | `test_shuffle_exact_readers.py` |
+| `test_redact_derived_reader.py` | `tests/unit/execution/strategies/` | same (`execution/_strategies/_derived.py`) | `test_redact_exact_routes.py` |
 
 No new source module. The S1 test helper `tests/unit/execution/strategies/_shuffle_exact_support.py` is imported, not moved or renamed.
 
@@ -217,6 +223,7 @@ AT-1r2 `tests/parity/type_roundtrip/test_type_roundtrip_matrix.py` (unedited) wi
 | AT-26 masked-value read and original-value predicate (F7e) | `c` `int64 [0, null, 7]` and `d` `int64 [9, 9, 9]`; `c` redacted with `0`; `d` `derived` `c + 1` gated by `when: c == 0`; full frame and sequential | `c` is `int64` `[0, null, 0]`; `d` is `[1, 9, 9]` (the predicate reads the original `c`, so only row 0 is selected; the expression reads the redacted `c`) | (a) make the predicate read the redacted frame: row 2 is selected and `d` is `[1, 9, 1]`; (b) write `masked.to_pylist()`: `d[0]` is `1.0` and `c` is `double` |
 | AT-27 one `group_key` per published group across chunks (V1-1) | `string` source `c` in two chunks `["a", "b"]` and `[null, "c"]`; `c` redacted with `0`; `k` `group_key(group_by=c)`; `run_mask_chunked`, and `run_pipeline` with auto-chunk forcing the same two chunks; compared with a forced full-frame run (the fixture style of `tests/unit/execution/test_group_key_chunked.py:1480`) | the run succeeds; `c` is `int64` `[0, 0, null, 0]`; the three present rows have one key, equal to `group_key` of `"0"`; the null row's key is null; the chunked output equals the full-frame output | write `masked.to_pylist()`: the job fails with `chunked_schema_mismatch`, or (with the join forced) row 3's key is that of `"0.0"` |
 | AT-28 representation-sensitive expression (V1-2) | `c` `int64 [5, null, 7]` redacted with `0`; `d` `derived` `concat(c, "!")` with `null_propagation: explicit_null`; full frame and sequential | `d` is `["0!", null, "0!"]` on both routes | write `masked.to_pylist()`: `d` is `["0.0!", null, "0.0!"]` |
+| AT-30 `derived` row context gets Python scalars (R9) | full frame and sequential, `null_propagation: explicit_null`, three cases: (a) `c` `int64 [5, null, 7]` redacted with `7`, `d` `derived` `c` with `bounds.max: 3`; (b) `c` `int64 [5, null, 7]` redacted with `1`, `d` `derived` `slice("abc", c)`; (c) `c` `bool [false, null, true]` redacted with `true`, `d` `derived` `c + c`; plus a unit cell on `_row_cells` over an `Int64` and a `boolean` column with a missing cell | (a) `d` is `[3, null, 3]`; (b) `d` is `["bc", null, "bc"]`, no `derived_evaluation_failed`; (c) `d` is `[2, null, 2]`; unit: present cells are `int` and `bool` (`type(v) is int`, `type(v) is bool`), the missing cell is `pd.NA` | skip the conversion in `_row_cells` (yield the `itertuples` tuple as is): (a) gives `[7, null, 7]`, (b) raises `derived_evaluation_failed`, (c) gives `[true, null, true]`; convert missing cells too (`.item()` on every cell): the unit cell raises or changes `pd.NA` |
 | AT-8r gated, nested and side-frame calls (F3, F3b, F4) | unit on `writes_whole_column`: `gate_positions` set; `nested_outer_column` set; a context with neither attribute; unit on `RedactHandler.run` with a nested context: the column is written as today. End to end: FK child `orders.customer_id` with orphan policy REMAP to parent `customers.customer_id` whose strategy is `redact` with `redact_with: 0`, orphans present, plus the all-orphan case, full frame and sequential | unit: false, false, true; nested frame column equals today's. End to end: the run succeeds; the child column equals today's REMAP output by value (pinned at the slice base); its type is pinned at the value measured at the S2 head; no `output_assembly_rows_changed` | remove each check from `writes_whole_column` in turn: its unit cell goes red |
 | AT-29 later writes into a redacted column (R8) | one cell for each config shape Q6 finds reachable at the slice base, where a later node writes a column that has its own `redact` entry with `redact_with: 0` and a null, gated and ungated; full frame | the run succeeds and the output equals the run with the redact write forced to `masked.to_pylist()` by value | none if Q6 finds no reachable shape (the builder records the search in the PR); a reachable shape that fails is a stop and a plan delta |
 | AT-10r read-back (F8) | AT-12, AT-15 and AT-16 full-frame outputs written with the engine's Parquet sink, read with `pq.read_table(path).to_pandas()` | no exception; `pq.read_table(path).schema` equals the in-memory output schema; an `int64` redact column with a null reads back as pandas `Int64`, a `bool` one as `boolean` | write `masked.to_pylist()`: the column reads back as `float64` |
@@ -224,7 +231,7 @@ AT-1r2 `tests/parity/type_roundtrip/test_type_roundtrip_matrix.py` (unedited) wi
 
 Guards that must stay green with their files unedited: AT-11 and AT-24 (S1); `tests/native/test_chunked_entry_values_schema.py::test_non_string_redact_with_keeps_the_oracle_value_and_type` and `::test_when_predicate_matches_the_oracle_and_routes_by_admission[redact_zero_numeric]`; `tests/parity/test_nonfk_dtype_matrix_b.py::test_at_b2_a_non_string_redact_with_stays_full_frame`; `tests/unit/kernel/test_scalar_vectorized_parity.py`; the redact cells in `tests/native/test_native_plan_config_aware.py`; `tests/physical/test_shadow_bindings.py::test_redact_with_non_string_value_is_not_slice_bound`; every out-of-core test that calls `masked_output_type`; every existing `test_group_key_chunked.py` cell.
 
-Placement: AT-8r unit cells on `writes_whole_column` in `tests/unit/execution/work_order/test_exact_outputs.py` (349 lines now, about +20); AT-12, AT-15, AT-17, AT-17b, AT-10r and AT-18r in `test_redact_exact_output.py`; AT-13, AT-16, AT-21, AT-26, AT-27, AT-28, AT-29 and the AT-8r REMAP and nested cells in `test_redact_exact_routes.py`. Each file under 600 lines.
+Placement: AT-8r unit cells on `writes_whole_column` in `tests/unit/execution/work_order/test_exact_outputs.py` (349 lines now, about +20); AT-12, AT-15, AT-17, AT-17b, AT-10r and AT-18r in `test_redact_exact_output.py`; AT-13, AT-16, AT-21, AT-26, AT-27, AT-28, AT-29 and the AT-8r REMAP and nested cells in `test_redact_exact_routes.py`; AT-30 in `tests/unit/execution/strategies/test_redact_derived_reader.py` (new, about 90 lines), beside the routes file, so neither passes 600 lines.
 
 Pinned values (AT-12 excluded literals, AT-17b, AT-8r REMAP) are measured on a node at the slice base before any source change and written into the test as literals. The AT-21 and AT-8r child types are measured at the S2 head and recorded in the PR.
 
@@ -300,6 +307,7 @@ Values with no null; values with a null; values with NaN; all null; zero rows. A
 
 - New `redact_output_type`, `redact_keeps_type` and `_FRAME_DTYPES` in `execution/_strategies/_redact.py`; `redact_output_type` exported through `execution/_strategies/__init__.py` (internal package).
 - New `writes_whole_column` in `execution/work_order/exact_outputs.py` (internal).
+- New private `_row_cells` in `execution/_strategies/_derived.py`.
 - No config, plan, artifact or public field changes.
 
 ### Output surfaces
@@ -328,7 +336,7 @@ Values with no null; values with a null; values with NaN; all null; zero rows. A
 
 ## Slices
 
-S2 is one PR in the engine. Content: sections 4 and 5. Size: about 45 source and 380 test lines (section 6). Test scope: T0, T1, then T3 (full suite on the merge head, diffed against the saved main baseline) because of the contract surface and the sentry baseline edit. Neighbours: S1 (engine #942) carries the assembler; S3 (CLI repin) follows the release that carries S1 and S2.
+S2 is one PR in the engine. Content: sections 4 and 5. Size: about 57 source and 470 test lines (section 6). Test scope: T0, T1, then T3 (full suite on the merge head, diffed against the saved main baseline) because of the contract surface and the sentry baseline edit. Neighbours: S1 (engine #942) carries the assembler; S3 (CLI repin) follows the release that carries S1 and S2.
 
 ## Pre-mortem
 
@@ -345,19 +353,21 @@ S2 is one PR in the engine. Content: sections 4 and 5. Size: about 45 source and
 | `execution/_strategies/_redact.py` | `redact_output_type`, `redact_keeps_type`, `_FRAME_DTYPES`, typed frame write, docstring | +28 / -3 |
 | `execution/_strategies/__init__.py` | export `redact_output_type` | +2 |
 | `execution/work_order/exact_outputs.py` | `writes_whole_column`; `record_gather` calls it | +8 / -4 |
+| `execution/_strategies/_derived.py` | `_row_cells`; the row loop calls it | +12 / -1 |
 | `execution/out_of_core/_mask.py` | call `redact_output_type` | +2 / -3 |
 | `execution/_chunked_group_key.py` | call `redact_output_type` in the `redact` branch (line 184) | +2 / -4 |
 | `tests/sentry/baselines/type-roundtrip-drift.json` | delete 46 rows | about -138 |
 | `tests/unit/execution/work_order/test_exact_outputs.py` | AT-8r unit | +20 |
 | `tests/unit/execution/strategies/test_redact_exact_output.py` (new) | AT-12, AT-15, AT-17, AT-17b, AT-10r, AT-18r | +170 |
 | `tests/unit/execution/strategies/test_redact_exact_routes.py` (new) | AT-13, AT-16, AT-21, AT-26, AT-27, AT-28, AT-29, AT-8r REMAP and nested | +190 |
+| `tests/unit/execution/strategies/test_redact_derived_reader.py` (new) | AT-30 | +90 |
 | `docs/compatibility-contract.md`, `docs/strategies.md` (redact section), `changelog.d/type-roundtrip-s2.md` | text | +14 |
 
 Public names added: none.
 
-Size: about 45 source lines and 380 test lines. Stop rule: S2 above 480 inserted lines (`git diff --stat`, the baseline JSON excluded) stops and reports.
+Size: about 57 source lines and 470 test lines. Stop rule: S2 above 580 inserted lines (`git diff --stat`, the baseline JSON excluded) stops and reports.
 
-Build order: (A) `redact_output_type` and its two callers, `redact_keeps_type`, AT-12 unit and parity cells; (B) `writes_whole_column`, AT-8r unit; (C) the typed frame write, AT-12 run cells, AT-15, AT-16, AT-13, AT-17, AT-17b, AT-21, AT-26, AT-27, AT-28, AT-8r REMAP and nested, AT-10r, AT-18r, the Q6 search and AT-29, matrix ratchet; (D) docs and changelog.
+Build order: (A) `redact_output_type` and its two callers, `redact_keeps_type`, AT-12 unit and parity cells; (B) `writes_whole_column`, AT-8r unit; (C) the typed frame write, AT-12 run cells, AT-15, AT-16, AT-13, AT-17, AT-17b, AT-21, AT-26, AT-27, AT-28, AT-8r REMAP and nested, AT-10r, AT-18r, the Q6 search and AT-29, matrix ratchet; then `_row_cells` and AT-30; (D) docs and changelog.
 
 ## 7. Frozen surfaces, docs and test depth
 
@@ -366,7 +376,7 @@ Build order: (A) `redact_output_type` and its two callers, `redact_keeps_type`, 
 - `docs/strategies.md` "redact" section (line 622): "fixed string" becomes "fixed value"; `redact_with` is the replacement value; add the output rule (the literal's type for `int`, `float`, `bool`; the exclusions above).
 - `changelog.d/type-roundtrip-s2.md`: one "Fixed" entry with the behavior lines. No `Breaking:` line (pre-GA output correction, precedent S1).
 - Testflight goldens: run the testflight fingerprint check on a node at the S2 head. A job whose fingerprint moves because it holds a non-string `redact` column, or a column derived from one, is re-recorded with the reason in the PR. Any other moved job is a stop.
-- Test depth: T0 per edit (the touched file's tests). T1 impact set at minimum: `tests/unit/execution/work_order/`, `tests/unit/execution/strategies/`, `tests/unit/execution/pipeline/`, `tests/unit/kernel/test_scalar_vectorized_parity.py`, `tests/unit/execution/test_group_key_chunked.py`, `tests/unit/transforms/` (derived and group_key), `tests/native/test_chunked_entry_values_schema.py`, `tests/native/test_native_plan_config_aware.py`, `tests/parity/test_nonfk_dtype_matrix_b.py`, every test file that names `masked_output_type` (`tests/native/test_o3_passthrough_text_width.py`, `tests/unit/execution/test_bucket_perturb_format_guard.py`, `tests/unit/execution/test_gated_string_on_numeric.py`, `tests/unit/plan/test_check_when_numeric.py`, `tests/unit/execution/strategies/test_faker_computed_routes.py`), the out-of-core tests, `tests/sentry/defects/`, `tests/sentry/layout/`, `tests/physical/` (Linux node, `VMRUN_LINUX=1`). The S0 matrix carries the slow marker and runs at T2 and in the full suite. Full suite: yes. Triggers: a frozen-contract surface (output types in ROUTE-OUTPUT-CONTRACT) and a sentry baseline edit. It diffs against the saved main baseline. If S1 is still open when S2 is gate-ready, the stacked-PR rule applies: one full suite on the stack top merged into main, then merge in order.
+- Test depth: T0 per edit (the touched file's tests). T1 impact set at minimum: `tests/unit/execution/work_order/`, `tests/unit/execution/strategies/`, `tests/unit/execution/pipeline/`, `tests/unit/kernel/test_scalar_vectorized_parity.py`, `tests/unit/execution/test_group_key_chunked.py`, `tests/unit/transforms/` (derived and group_key), every test file that names `DerivedHandler` or the `derived` strategy under `tests/unit/execution/`, `tests/native/test_chunked_entry_values_schema.py`, `tests/native/test_native_plan_config_aware.py`, `tests/parity/test_nonfk_dtype_matrix_b.py`, every test file that names `masked_output_type` (`tests/native/test_o3_passthrough_text_width.py`, `tests/unit/execution/test_bucket_perturb_format_guard.py`, `tests/unit/execution/test_gated_string_on_numeric.py`, `tests/unit/plan/test_check_when_numeric.py`, `tests/unit/execution/strategies/test_faker_computed_routes.py`), the out-of-core tests, `tests/sentry/defects/`, `tests/sentry/layout/`, `tests/physical/` (Linux node, `VMRUN_LINUX=1`). The S0 matrix carries the slow marker and runs at T2 and in the full suite. Full suite: yes. Triggers: a frozen-contract surface (output types in ROUTE-OUTPUT-CONTRACT) and a sentry baseline edit. It diffs against the saved main baseline. If S1 is still open when S2 is gate-ready, the stacked-PR rule applies: one full suite on the stack top merged into main, then merge in order.
 
 ## 8. Owner questions
 
@@ -398,9 +408,10 @@ None. For visibility: non-string-redacted columns change output type (for the be
 - Rev 1 and rev 2 recorded a `Given` in the S1 store and left the frame `float64`. Codex round 2 showed two V1 breaks from that split: a chunked `group_key` gave two keys for one published group, and `concat(c, "!")` gave `"0.0!"`. Rev 3 writes the typed frame column instead; no store change, no `Given`, no `give` or `record_given`.
 - The int bound is now the `int64` range, not 2**53: the `Int64` frame holds every `int64` literal exactly. Rev 6's V2-LOG item "int literals above 2**53 with a typed frame copy" is done.
 - `bool` writes `boolean` and an all-null `float` chunk writes `float64`, so those literals are fixed in all-null chunks too (rev 6 named only the int drift).
+- Final edit after Codex plan round 2 (rev 3): `derived` now converts present NumPy integer and boolean cells to Python scalars where it builds its row context (R9, AT-30). The evaluator is unchanged; `when:` evaluates a vectorized predicate on the pre-mask frame (`_when_gate.py:460-492`) and builds no row context, and no other mask-path evaluator reads a row context from the post-mask frame (4.5).
 - New AT-27 (V1-1, one key per group across chunks), AT-28 (V1-2, `concat`), AT-29 (later writers, R8). AT-26 now uses original `c = [0, null, 7]` and `d = [9, 9, 9]`, so it pins the original-value predicate and the masked-value expression together.
 - AT-25 (store rules) is gone with `Given`. AT-10r now asserts the `Int64` read-back. AT-18r is a guard (the frame path already scrubs field metadata).
 - The physical-shadow route row cites `_shadow_full_frame.py:118-120`: the full-frame delegation does not admit `redact`.
 - F8 cites the frame path's own metadata (`_source_types.py:264-270`, `_file_metadata.py:304-330`), not the S1 hint rule for `Gather`.
-- Rev 6 sized S2 at about 10 source and 120 test lines, with a stop at 250. This plan has about 45 source and 380 test lines and stops at 480; rev 2 had 60 and 420, stop 550.
+- Rev 6 sized S2 at about 10 source and 120 test lines, with a stop at 250. This plan has about 57 source and 470 test lines and stops at 580; rev 2 had 60 and 420, stop 550.
 - 46 drift rows: only `redact[0]` drifts in the S0 baseline, so the ratchet deletes those rows and no others.
