@@ -440,6 +440,18 @@ def test_an_exact_integer_draw_survives_a_null_neighbour() -> None:
     assert [whole[0], whole[2]] == [BIG, BIG] == [left[0], right[0]]
 
 
+def test_an_exact_integer_draw_survives_a_float_neighbour() -> None:
+    # Codex R2: a float in the same batch must not round the integer either.
+    formula = f"randint({BIG}, {BIG}) if value else 0.5"
+    kw: dict[str, Any] = {"draw_key": KEY_A, "namespace": "formula/1:t/1:c"}
+    rule = {"formula": formula, "column": "c"}
+    alone = FormulaStrategy().apply(pd.Series([True], dtype=object), rule, **kw).tolist()
+    mixed = FormulaStrategy().apply(pd.Series([True, False], dtype=object), rule, **kw).tolist()
+    assert alone == [BIG]
+    assert mixed == [BIG, 0.5]
+    assert type(mixed[0]) is int
+
+
 def test_a_drawing_formula_that_returns_a_list_runs() -> None:
     # The null check looks at scalars only: a list result has no single truth value.
     rule = {"formula": "[randint(1, 6), randint(1, 6)]", "column": "c"}
