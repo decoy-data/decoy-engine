@@ -103,6 +103,8 @@ class PipelineRunContext:
     # Caller handles.
     sink: TransactionalSink | None
     source_loader: Callable[[str], pa.Table] | None
+    # The declared schema of each `source_loader` table, which routing types FK keys from.
+    source_loader_schemas: Mapping[str, pa.Schema] | None
     vault_writer: Any
     # MG-5: platform-injected token vault for the `tokenize` strategy. Threaded only to the
     # full-frame adapter (run_pipeline forces full-frame for a tokenize job); else None.
@@ -433,6 +435,7 @@ def build_run_context(
         generate_output_tables=generate_output_tables,
         sink=sink,
         source_loader=source_loader,
+        source_loader_schemas=source_loader_schemas,
         vault_writer=vault_writer,
         token_vault_writer=token_vault_writer,
         derive_key=derive_key,
@@ -536,6 +539,7 @@ def decide_route(ctx: PipelineRunContext) -> RouteDecision:
         engine_version=ctx.engine_version,
         prepared_tables=ctx.prepared.prepared,
         mixed_admitted=mixed is not None,
+        source_loader_schemas=ctx.source_loader_schemas,
     )
     execution_plan_decision, route_chunked, keep_lazy = _pipeline_routing.decide_chunk_route(
         ctx.config,

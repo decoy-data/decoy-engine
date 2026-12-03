@@ -541,6 +541,7 @@ def resolve_execution_route(
     engine_version: str,
     prepared_tables: frozenset[str] = frozenset(),
     mixed_admitted: bool = False,
+    source_loader_schemas: Mapping[str, pa.Schema] | None = None,
 ) -> tuple[str, str]:
     """`run_pipeline`'s single call site bundling every routing SIGNAL in this
     module (out-of-core admission + size, the B1b byte estimate, the B2
@@ -613,7 +614,9 @@ def resolve_execution_route(
         probe_recovers_full_frame=probe,
         lazy_transform_bearing=lazy,
         fk_ooc_dtype_hazard=ooc_ok
-        and fk_out_of_core_dtype_hazard(plan, graph, caller_sources=caller_sources),
+        and fk_out_of_core_dtype_hazard(
+            plan, graph, caller_sources=caller_sources, source_loader_schemas=source_loader_schemas
+        ),
         vault_ooc_safe=ooc_ok and vault_ooc_safe(config, plan, graph, caller_sources, vault_writer),
         mixed_admitted=mixed_admitted,
     )
