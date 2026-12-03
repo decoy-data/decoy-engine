@@ -1160,9 +1160,11 @@ pinned version for every locale. The rules for a Faker bump in a 1.x release:
   key) is keyed by the compiled raw-hex kernel. Its chunked output type is pinned to `string`
   on both chunked legs, with or without the companion. Under ROUTE-OUTPUT-CONTRACT the
   whole-frame route still resolves an empty column to `double` at assembly while the chunked
-  route yields `string`; keys are unchanged on every route and are never null. A wider
-  sibling type, a masked sibling and a self-anchor keep running on the oracle chunked leg with
-  their oracle output types.
+  route yields `string`; keys are unchanged on every route. A row whose `group_by` value is null has a null key, so a
+  nonempty all-null key column is `string` on the chunked route and `null` on the whole-frame
+  route; the values agree. The chunked output type is `string` for every `group_key` column
+  without `when:`, including a wider sibling type, a masked sibling and a self-anchor, which
+  keep running on the oracle chunked leg.
   `text_redact` joined both native routes on 2026-10-06 (slice C6c-i) as an `arrow_python`
   operator. A native-admissible column (no `ner`, a string `token`, `detectors` absent, null, a
   list or a tuple, no `when:`, a `string` source) runs the oracle's own span detection and splice

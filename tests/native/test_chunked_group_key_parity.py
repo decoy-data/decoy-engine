@@ -23,7 +23,6 @@ from decoy_engine.execution.native import _operator_step
 from decoy_engine.execution.native._chunked_schema_rule import build_schema_rule
 from decoy_engine.execution.native._group_key_kernel import native_group_key
 from decoy_engine.providers_v2 import get_default_registry
-from tests._declared_schema import declared_schema
 from tests.native._chunked_entry_support import (
     ENGINE_VERSION,
     NEEDS_COMPANION,
@@ -467,7 +466,7 @@ def test_the_pin_keys_on_the_sibling_type_not_the_target(
         "self_anchor",
     ],
 )
-def test_a_non_admissible_group_key_is_not_pinned(case: str) -> None:
+def test_every_unconditional_group_key_is_pinned_to_string(case: str) -> None:
     sibling = {
         "int32_sibling": pa.int32(),
         "uint64_sibling": pa.uint64(),
@@ -485,10 +484,12 @@ def test_a_non_admissible_group_key_is_not_pinned(case: str) -> None:
         cols = [redact(GB), gk_col(), passthrough("p")]
     elif case == "self_anchor":
         cols = [gk_col(group_by=TARGET), passthrough("p")]
-    assert TARGET not in _rule_strings(cols, table)
+    # The key is a string or a null whatever the sibling is, so an all-null chunk is still
+    # typed `string` and a streamed writer never waits for a later chunk to learn the type.
+    assert TARGET in _rule_strings(cols, table)
 
 
-def test_a_when_gated_or_missing_sibling_group_key_is_not_pinned() -> None:
+def test_a_when_gated_group_key_is_not_pinned() -> None:
     table = pa.table(
         {
             GB: pa.array([], pa.string()),
@@ -499,7 +500,6 @@ def test_a_when_gated_or_missing_sibling_group_key_is_not_pinned() -> None:
     gated = gk_col()
     gated["when"] = "p > 1"
     assert TARGET not in _rule_strings([passthrough(GB), gated, passthrough("p")], table)
-    assert TARGET not in _rule_strings(columns(gk_col(group_by="nope")), table)
 
 
 @NEEDS_COMPANION
@@ -517,21 +517,9 @@ def test_the_empty_chunk_type_diff_against_the_full_frame_route_is_the_recorded_
     assert full.schema.field(TARGET).type == pa.float64()
 
 
-def test_a_non_admissible_group_key_keeps_the_type_its_leg_produces() -> None:
-    from decoy_engine import run_mask_pipeline_chunked
-
+def test_a_non_admissible_group_key_is_still_typed_string_on_the_oracle_leg() -> None:
     cols = [redact(GB), gk_col(), passthrough("p")]
     table = gk_source([], pa.string())
     run = run_one(make_config(cols), [table])
     assert run.ev[0].native_admitted is False
-    want = list(
-        run_mask_pipeline_chunked(
-            make_config(cols),
-            [table],
-            table=TABLE,
-            engine_version=ENGINE_VERSION,
-            source_schema=declared_schema(make_config(cols), TABLE),
-            key_provider=key_provider(),
-        )
-    )
-    assert _types(run.out) == _types(want)
+    assert _types(run.out) == [pa.string()]

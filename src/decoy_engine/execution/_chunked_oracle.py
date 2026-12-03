@@ -380,6 +380,22 @@ def _oracle_preflight_admitted(
     )
 
 
+def _group_key_columns(config: dict[str, Any], table: str) -> frozenset[str]:
+    from .native._chunked_schema_rule import group_key_pinned_columns
+
+    table_cfg = next(
+        (t for t in config.get("tables") or [] if isinstance(t, dict) and t.get("name") == table),
+        {},
+    )
+    return group_key_pinned_columns(
+        {
+            c["name"]: c
+            for c in table_cfg.get("columns") or []
+            if isinstance(c, dict) and "name" in c
+        }
+    )
+
+
 def _oracle_masked(
     state: OraclePreflightState,
     *,
@@ -405,6 +421,9 @@ def _oracle_masked(
     step = OracleChunkStep(
         plan=state.plan, table=table, on_chunk=on_chunk, chunk_result_sink=chunk_result_sink
     )
+    # A chunk of only null group values has no string cell to type the key column, so the raw
+    # oracle output is `null`; type it `string` as the normalized route does, so chunks agree.
+    key_columns = _group_key_columns(config, table) if on_chunk is None else frozenset()
 
     def _masked() -> Iterator[pa.Table]:
         row_offset = base_row_offset  # DGRN counter; inert for value-keyed strategies.
@@ -417,6 +436,10 @@ def _oracle_masked(
                 chunk_index=chunk_index,
                 row_offset=row_offset,
             )
+            if key_columns:
+                from ._faker_degenerate_pin import pin_degenerate_to_string
+
+                masked = pin_degenerate_to_string(masked, key_columns)
             row_offset = dgrn.advance_row_offset(row_offset, chunk)
             if vault_writer is not None:
                 from decoy_engine.vault import collect_vault_entries

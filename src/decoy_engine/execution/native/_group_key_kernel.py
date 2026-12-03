@@ -96,8 +96,7 @@ def derive_group_key_from_strings(
         has_null = string_col.null_count > 0
         to_derive = pc.drop_null(string_col) if has_null else string_col  # type: ignore[attr-defined, unused-ignore]
         if has_null and len(to_derive) == 0:
-            if derive_calls is not None:
-                derive_calls.append(n)
+            # No kernel call happens, so none is recorded.
             return pa.nulls(n, type=pa.string())
         hex_out = raw_hex_kernel.derive_hex_raw_batch(
             to_derive,
@@ -107,7 +106,7 @@ def derive_group_key_from_strings(
             native_threads=native_threads,
         )
         if derive_calls is not None:
-            derive_calls.append(n)
+            derive_calls.append(len(to_derive))
         # Runtime invariants on the kernel's own result, mirroring `native_categorical`:
         # the isinstance/type check comes FIRST so a non-`pa.Array` result cannot leak
         # an uncoded AttributeError.

@@ -30,6 +30,7 @@ from tests.native._chunked_group_key_support import (
     TARGET,
     columns,
     expected_key,
+    gk_source,
     key_provider,
     make_config,
     run_one,
@@ -43,6 +44,8 @@ from tests.physical._shadow_helpers import (
     build_config,
     write_read_only_fixture,
 )
+from tests.unit.execution import _auto_chunk_support as auto_support
+from tests.unit.execution import _b6a_support as b6a
 
 NEEDS_COMPANION = pytest.mark.skipif(
     not native_companion_status().ok,
@@ -205,3 +208,29 @@ def _run_job(tmp_path: Path, name: str, **kwargs: Any) -> Any:
         key_provider=key_provider(),
         **kwargs,
     )
+
+
+def test_leading_null_groups_do_not_hold_back_a_streamed_writer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A chunk of only null groups must still type the key column `string`; otherwise the
+    # writer waits for a later chunk and a sink without spill raises hold_back_spill_unavailable.
+    source = gk_source([None] * 32 + ["x"], pa.large_string())
+    cfg = auto_support.make_cfg(
+        columns(), path=auto_support.write_source(source, tmp_path / "src.parquet")
+    )
+    monkeypatch.setattr(b6a.sink_module(), "ROW_GROUP_ROWS", 16)
+    sink = b6a.RecordingSink()
+    b6a.run_streamed(cfg, source, sink, key_provider=key_provider())
+    keys = sink.table("t").column(TARGET).to_pylist()
+    assert keys[:32] == [None] * 32 and isinstance(keys[32], str)
+    assert sink.count("commit") == 1
+
+
+@NEEDS_COMPANION
+def test_sequential_all_null_sibling_records_no_kernel_call() -> None:
+    shape = _shape(pa.array([None, None, None], pa.string()))
+    seq = run_seq(shape)
+    assert seq.outputs["t"].column("g").to_pylist() == [None, None, None]
+    (entry,) = [e for e in seq.quality_metrics["sequential_group_key"] if e["column"] == "g"]
+    assert entry["executed_backend"] == "none"
