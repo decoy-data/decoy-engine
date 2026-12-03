@@ -7,7 +7,7 @@ from typing import Any
 
 import pandas as pd
 
-from decoy_engine.fileaccess._errors import guarded, guarded_iter, guarded_with_parser_errors
+from decoy_engine.fileaccess._errors import guarded_iter, guarded_with_parser_errors
 from decoy_engine.fileaccess._types import FileHandle
 
 # The pandas failures of a malformed file. Their text can name a cell, so only a caller that
@@ -33,12 +33,6 @@ def read_csv(
         handle.library_path(),
         decoder_passthrough=decoder_passthrough,
         **kwargs,
-    )
-
-
-def read_parquet(handle: FileHandle, **kwargs: Any) -> pd.DataFrame:
-    return guarded(
-        handle.display, _strict(handle), pd.read_parquet, handle.library_path(), **kwargs
     )
 
 

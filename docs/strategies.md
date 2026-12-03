@@ -622,6 +622,13 @@ the table and column names. Both draw from the mask key, so both are byte-stable
 Use it to break the row-to-value linkage while keeping the column's exact value
 distribution.
 
+On the pandas routes a flat column keeps the source Arrow type and its exact values: a null or
+NaN stays in its own row, an integer above 2**53 is not rounded, and decimal, date, time,
+timestamp, duration, text and binary types are not re-inferred. Text leaves as `string`. Other
+columns keep the older output, which pandas re-infers: list, struct, map, view, dictionary and
+extension types, a text column of 2 GB or more with 32-bit offsets, a `when:` gate, a column an
+earlier step wrote, and a column that a later step reads.
+
 ### redact
 
 Replaces every non-null value with a fixed string. Nulls are preserved. No

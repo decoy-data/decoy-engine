@@ -234,30 +234,6 @@ def test_every_documented_under_cap_failure_shape_survives_a_strict_guard(index:
         list(guarded_iter("k", True, _raising_iter(exc)))
 
 
-def test_a_text_matched_memory_failure_is_scrubbed_but_still_classified(rooted, root_dir) -> None:  # type: ignore[no-untyped-def]
-    """Arrow embeds the offending cell in its `Wrapping <cell> failed` text, which is also the
-    under-cap marker. The class and the marker survive; the cell value does not."""
-    import numpy as np
-    import pyarrow.parquet as pq
-
-    from decoy_engine.execution._isolated_common import is_memory_failure
-    from decoy_engine.fileaccess.adapters import pandas as pandas_adapter
-
-    cell = b"SSN-123-45-6789\xff\xfe"
-    offsets = np.array([0, len(cell)], dtype="int32").tobytes()
-    column = pa.Array.from_buffers(
-        pa.string(), 1, [None, pa.py_buffer(offsets), pa.py_buffer(cell)]
-    )
-    pq.write_table(pa.table({"a": column}), root_dir / "cells.parquet")
-    with pytest.raises(pa.ArrowException) as info:
-        pandas_adapter.read_parquet(_handle(rooted, "cells.parquet"))
-    text = f"{info.value!s} {info.value!r}"
-    assert "SSN-123-45-6789" not in text and "6789" not in text
-    assert is_memory_failure(info.value)
-    assert info.value.__cause__ is None and info.value.__context__ is None
-    assert not isinstance(info.value, FileAccessReadError)
-
-
 def test_an_exception_that_cannot_be_rebuilt_becomes_a_read_error() -> None:
     class OddError(Exception):
         def __init__(self, a: int, b: int) -> None:

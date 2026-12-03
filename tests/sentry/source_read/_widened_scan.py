@@ -34,7 +34,6 @@ CHOKE_FUNCTIONS = frozenset(
         (WIDENING_MODULE, "widen_columns"),
         (WIDENING_MODULE, "widen_array"),
         (scan.CHOKE_POINT, "_first_failing_column"),
-        (scan.CHOKE_POINT, "_projected_meta"),
         (scan.CHOKE_POINT, "arrow_to_frame"),
         (scan.CHOKE_POINT, "arrow_to_series"),
         (scan.CHOKE_POINT, "arrow_to_frame_pair"),

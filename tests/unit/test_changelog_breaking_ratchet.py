@@ -32,6 +32,18 @@ _KEY_CHARS = 60
 
 # (release, the entry's first 60 normalized characters) -> why it is not a separate break.
 TRIAGED: dict[tuple[str, str], str] = {
+    ("0.28.8", "A relationship job whose parent keys mask to different types"): (
+        "a fix: the job used to fail and now runs on the sequential route; the forced out-of-core refusal is unchanged"
+    ),
+    ("0.28.8", "Testflight fingerprints now record a data-only digest (cell "): (
+        "testflight is the engine's own golden gate script, not a consumer surface; masking output is unchanged"
+    ),
+    ("0.28.8", "Integral floats and ints share one data-only encoding. A re-"): (
+        "testflight is the engine's own golden gate script, not a consumer surface; masking output is unchanged"
+    ),
+    ("0.28.8", "Changed: `pyfloat(positive=True, max_value=0)` raised `Recur"): (
+        "not a break: a call that used to raise `RecursionError` now returns a float"
+    ),
     ("0.28.7", "The source date check now bounds the lazy date scan read lik"): (
         "the Breaking bullet on `date_shift` and `bucket_perturb` refusing a date they cannot compute covers it, including the limit that text dates are not parsed at ingest"
     ),
