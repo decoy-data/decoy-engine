@@ -25,6 +25,7 @@ from decoy_engine.execution import _chunked_text_mask as text_mask_gate
 from decoy_engine.execution._chunked_carry import adapter_fk_safe_columns
 from decoy_engine.execution._chunked_fk import reject_lossy_chunked_fk_passthrough
 from decoy_engine.execution._chunked_fk_dtype import reject_mismatched_chunked_fk_declared_dtype
+from decoy_engine.execution._guards import check_ingest_dates
 from decoy_engine.execution._row_error_summary import chunk_row_error_summary
 
 if TYPE_CHECKING:
@@ -66,6 +67,9 @@ def oracle_chunk_step(
 
     carry = state.carry
     table = step.table
+    # Door 2 on the raw chunk: a carried column reaches the adapter only as an all-null
+    # placeholder, so this is the one place its cells are judged.
+    check_ingest_dates(step.plan, {table: source_chunk}, state.registry)
     if state.guard_passthrough_fk_columns:
         reject_lossy_chunked_fk_passthrough(
             source_chunk, table=table, passthrough_fk_columns=state.guard_passthrough_fk_columns

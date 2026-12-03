@@ -956,7 +956,7 @@ only this site moves.
   `datetime64[ms]` or `timedelta64[ns]`, and `widened_columns(frame)` names its Arrow type.
   A widenable column whose own conversion fails with a memory error raises that value-free memory
   error and is not widened.
-  The public chunked oracles `run_mask_chunked` and `run_mask_pipeline_chunked` raise the same
+  The public chunked entry points `run_mask_chunked` and `run_mask_pipeline_chunked` raise the same
   coded `ExecutionError` for such a column (`runtime/source_column_unrepresentable` from the
   first-chunk profile read, `full_frame_value_unrepresentable` from a later chunk) where a raw
   `ArrowInvalid`, `ArrowTypeError` or `ValueError` used to escape. Catch `ExecutionError` and read
@@ -1188,7 +1188,8 @@ only this site moves.
   chunked column does.
   Deterministic Faker (and the `allow_collisions: true` alias) over a `bool`, signed-integer or
   unsigned-integer source joined the native routes on 2026-10-09 (slice C5c-ii), output
-  byte-identical to the pandas oracle. The draw keys from the source value, so the chunked route
+  byte-identical to the pandas route when it landed (a parity check, not the rule). The draw
+  keys from the source value, so the chunked route
   admits a column only from a producer that guarantees the stream schema (resident slices or
   fixed-schema reconstructed batches) and whose schema metadata is in a closed allowlist (metadata
   absent, or plain pyarrow `b"pandas"` metadata with an identity column mapping whose per-column
@@ -1217,7 +1218,7 @@ only this site moves.
   a closed grammar only (a comparison of one column and one literal, `in` and `not in` over a
   literal list, `and`, `or`, `not` and parentheses), validated when the config loads with the
   error type `when_outside_closed_grammar` at `tables.<i>.columns.<j>.when`; a blank value is
-  `None`. The pandas oracle still evaluates a validated predicate with `DataFrame.eval`, and a raw
+  `None`. The pandas route still evaluates a validated predicate with `DataFrame.eval`, and a raw
   dict passed to `run_pipeline` is not re-validated. On the chunked route `when:` runs natively for
   `hash`, `redact`, `truncate` and deterministic `categorical` over a `string` source: the row mask
   is the oracle's own predicate function over the oracle's own conversion of the columns the
@@ -1747,6 +1748,24 @@ See §3.2. No exceptions.
   head** — the gap-closure work already enforces this.
 - Ship features dark behind a flag (the `DECOY_ENABLE_ENVIRONMENTS` pattern) so
   code can land before it activates.
+
+### 4.7 Correctness rule, change classes and pandas disagreements
+
+The written rule decides what correct output is ("Output rules" in `strategies.md`).
+Pandas output is a parity metric, not the definition of correct. New Rust or Arrow code must
+not copy a pandas quirk; quirks already copied stay until their slice changes them. When a
+route and the pandas route disagree, the rule
+decides. If pandas is wrong and the fix is cheap, fix pandas. Otherwise list the difference
+in `tests/parity/SEMANTIC_DIFFERENCES.md`.
+
+Every change to output falls into one of four classes. GA is the first real user (section 1).
+
+| Class | Example | Before GA | After GA |
+|---|---|---|---|
+| A. No output change (docs, tests, tooling) | a doc rewording | any time | any time |
+| B. Output type only, degenerate shapes (empty, zero-row, all-null) | an all-null column typed `float64` becomes `string` | pre-GA correction | next major |
+| C. Masked value change | a null group value gets a null key instead of a shared text key | owner answer per change, with its fixed vector | next major, with a migration note |
+| D. Function-break or data-loss fix | a job that raises and should complete | any time | any time |
 
 ## 5. The decision procedure
 

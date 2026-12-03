@@ -425,8 +425,7 @@ def check_date_preserve_values(config: dict[str, Any], shapes: ColumnShapes | No
 
     Raises:
         PlanCompileError: ``date_shift_preserve_values_invalid`` (bad literal, missing or
-            unsupported ``date_format``), ``date_preserve_values_with_group_by_unsupported``,
-            or ``date_preserve_values_unsupported_fk_shape``.
+            unsupported ``date_format``), or ``date_preserve_values_unsupported_fk_shape``.
     """
     edges = _relationship_edges(config)
     tables = config.get("tables", []) if isinstance(config.get("tables"), list) else []
@@ -442,17 +441,6 @@ def check_date_preserve_values(config: dict[str, Any], shapes: ColumnShapes | No
                         code=reasons.plan.DATE_SHIFT_PRESERVE_VALUES_INVALID,
                         path=f"{prefix}.preserve_values",
                         message=f"date_shift column {name!r} in table {table_name!r}: {problem}",
-                    )
-                if pc.get("group_by"):
-                    raise PlanCompileError(
-                        code=reasons.plan.DATE_PRESERVE_VALUES_WITH_GROUP_BY_UNSUPPORTED,
-                        path=f"{prefix}.group_by",
-                        message=(
-                            f"date_shift column {name!r} in table {table_name!r} sets both "
-                            "preserve_values and group_by. The entity anchor must row-align "
-                            "with the frame being shifted, which excluding sentinel rows "
-                            "breaks. Remove one of the two."
-                        ),
                     )
             fk_problem = _fk_shape_problem(table_name, name, edges)
             if fk_problem is not None:
