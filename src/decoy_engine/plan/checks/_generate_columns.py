@@ -440,8 +440,13 @@ def _unbound_reads(text: str) -> set[str]:
     """
     import symtable
 
+    # Analyse the statement the runtime evaluates (the first, as `parse_formula` reads it), not
+    # the raw text: a trailing `;` or a second statement is no syntax error for the evaluator.
+    tree = parse_formula(text)
+    if tree is None:
+        return set()  # the config layer refuses an unparsable formula
     try:
-        root = symtable.symtable(text.strip(), "<formula>", "eval")
+        root = symtable.symtable(ast.unparse(tree.body), "<formula>", "eval")
     except (SyntaxError, ValueError, RecursionError, MemoryError):
         return set()  # the config layer refuses an unparsable formula
     reads: set[str] = set()
