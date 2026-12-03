@@ -18,17 +18,26 @@ from typing import Any
 
 import pandas as pd
 import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 
 from decoy_engine import reasons
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution._errors import ExecutionError
 from tests._declared_schema import declare_rest
+from tests.acceptance._f06_support import run as run_f06
+from tests.acceptance.test_f06_route_parity import _fk_cfg, _fk_sources
 from tests.native._chunked_date_shift_support import ds_col
 from tests.native._chunked_entry_support import key_provider, make_config, passthrough, redact
 from tests.parity import _d2b_shapes as s
 from tests.parity._d1a_hash_data import column_seed
-from tests.unit.execution._auto_chunk_support import write_source
+from tests.unit.execution._auto_chunk_support import (
+    TABLE,
+    make_cfg,
+    pass_col,
+    redact_col,
+    write_source,
+)
 from tests.unit.execution.when import _write_support as ws
 from tests.unit.profile.test_widened_profile import _relabelled
 
@@ -152,3 +161,74 @@ def test_a_masked_integer_labelled_date64_keeps_its_type(tmp_path: Path) -> None
     )
     assert out.schema.field("1").type == pa.date64()
     assert out.schema.names == ["1", "2"]
+
+
+@pytest.mark.parametrize("route", ["out_of_core", "full_frame"])
+def test_a_swapped_parent_is_refused_before_routing(route: str, tmp_path: Path) -> None:
+    """Fields `id` and `label` carry each other's stored label. Every route is behind the one
+    entry check, out-of-core included, so none publishes logical `id` values as `label`."""
+    from decoy_engine.execution._transactional_sink import ParquetTransactionalSink
+    from decoy_engine.profile._readers import LazySource
+
+    sources = _fk_sources()
+    plain = sources["parent"]
+    frame = plain.select(["label", "id"]).to_pandas()
+    swapped = (
+        _rewritten(
+            pa.Table.from_pandas(frame, preserve_index=False),
+            ["id", "label"],
+            ["label", "id"],
+        )
+        .set_column(0, "id", plain.column("id"))
+        .set_column(1, "label", plain.column("label"))
+    )
+    lazy: dict[str, Any] = {}
+    for name, table in {**sources, "parent": swapped}.items():
+        pq.write_table(table, tmp_path / f"{name}.parquet")
+        lazy[name] = LazySource(path=tmp_path / f"{name}.parquet")
+    with pytest.raises(ExecutionError) as caught:
+        run_f06(
+            _fk_cfg(tmp_path, endpoints=False),
+            lazy,
+            execution_mode=route,
+            sink=ParquetTransactionalSink(tmp_path / "published"),
+        )
+    assert caught.value.code == _REFUSED
+    assert not (tmp_path / "published").exists() or not list((tmp_path / "published").iterdir())
+
+
+def test_the_unified_lane_refuses_swapped_labels_beside_an_unconvertible_column(
+    tmp_path: Path,
+) -> None:
+    """Fields `x` and `y` carry each other's label and are never read by a rule, and an unread
+    dictionary column with uint64 indices cannot be converted by pandas: a probe that converts
+    would give up there. The labels are judged from the stored metadata, so it still refuses."""
+    frame = pd.DataFrame({"h": ["a", "b"], "n": [1, 2], "y": [3, 4], "x": [5, 6]})
+    swapped = _rewritten(
+        pa.Table.from_pandas(frame, preserve_index=False),
+        ["h", "n", "x", "y"],
+        ["h", "n", "y", "x"],
+    )
+    wide = pa.DictionaryArray.from_arrays(pa.array([0, 1], pa.uint64()), pa.array(["p", "q"]))
+    source = swapped.append_column("d1", wide)
+    columns = [redact_col("h"), pass_col("n"), pass_col("x"), pass_col("y"), pass_col("d1")]
+    stored = pa.table({n: ["u", "v"] for n in source.schema.names})
+    path = write_source(stored, tmp_path / "t.parquet")
+    with pytest.raises(ExecutionError) as caught:
+        run_pipeline(
+            make_cfg(columns, path=path),
+            sources={TABLE: source},
+            engine_version="test",
+            key_provider=key_provider(),
+            auto_chunk=False,
+            unified_slice_enabled=True,
+        )
+    assert caught.value.code == _REFUSED
+
+
+def test_a_label_check_that_cannot_decode_the_metadata_fails_closed() -> None:
+    source = pa.table({"a": [1]}).replace_schema_metadata({b"pandas": b"{not json"})
+    plan = s.make_plan({"T": s.table_seed({"a": s.passthrough()})})
+    with pytest.raises(ExecutionError) as caught:
+        s.run_full(s.Shape(plan, s.graph(), {"T": source}))
+    assert caught.value.code == _REFUSED

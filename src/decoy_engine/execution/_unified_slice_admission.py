@@ -53,7 +53,7 @@ from decoy_engine._arrow_types import columns_equal
 from decoy_engine._field_names import repeated_names
 from decoy_engine.config import post_scan_model_setting
 from decoy_engine.execution._fk_keys import lossless_int_columns_from_config, to_pandas_fk_safe
-from decoy_engine.execution._guards import label_field_mismatch, resident_ingest_admits
+from decoy_engine.execution._guards import resident_ingest_admits
 from decoy_engine.execution._operator_registry import OPERATORS
 from decoy_engine.execution._runner import in_work_order
 from decoy_engine.execution._unified_slice_resident_types import (
@@ -356,10 +356,6 @@ def cheap_admission(
     # dtype (`int64`->`Int64`), or its output pandas metadata diverges from the oracle's.
     if designates_stored_index(source.schema, source.num_rows):
         return table_decline(Decline.SLICE_SOURCE_STORED_INDEX, table)
-    if label_field_mismatch(source):
-        # Stored pandas labels that are not the field names: the oracle refuses it with its own
-        # coded error, so the same job fails the same way on either route.
-        return table_decline(Decline.SLICE_FRAME_COLUMNS_MISMATCH, table)
     if any(pa.types.is_null(field.type) for field in source.schema):
         # An untyped column (`null`, a wholly-empty CSV column) has no reviewed behavior on this
         # lane, whether a rule touches it or not, so it keeps the oracle.
