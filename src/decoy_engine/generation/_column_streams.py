@@ -11,6 +11,7 @@ RNG families), consumed incrementally:
 - categorical and lookup: one `random.Random(base_int("py"))`, `choices(k=batch)` per call
   (`ChoiceStream`);
 - per-row faker: `seed_instance(row_int("faker", global_i))` then the provider;
+- computed faker (uuid4, random_int, random_element): one persistent word stream, row-addressed;
 - pooled faker: pool built once, then one persistent `default_rng(selection_seed)`; its picks can
   also leave as an Arrow array (`next_array`), which `stream/_batches.py` uses when no consumer
   needs Python values;
@@ -51,6 +52,7 @@ from decoy_engine.generation.statistical._stream import (
     open_statistical_stream,
     statistical_mask_context,
 )
+from decoy_engine.generation.stream._computed_draw import open_faker_type_stream
 from decoy_engine.generation.stream._provider import open_provider_stream
 from decoy_engine.generators.derivation import (
     TABLE_KEY,
@@ -453,6 +455,7 @@ def make_column_stream(
             ledger,
             stage,
             faker_payload,
+            numeric,
         )
     elif kind == "reference":
         inner = ReferenceStream(
@@ -499,7 +502,13 @@ def _faker_stream(
     ledger: GenerationBudgetLedger,
     stage: ExitStack,
     faker_payload: int | None,
+    numeric: bool,
 ) -> ColumnStream:
+    computed = open_faker_type_stream(
+        col, ctx, numeric=numeric, provider_snapshot=provider_snapshot
+    )
+    if computed is not None:
+        return computed
     faker_type = col.get("faker_type", _faker_pool.DEFAULT_FAKER_TYPE)
     requested = requested_locale(col.get("locale"), instance_default_locale)
     # Pool admission is the TABLE row count, fixed for the column before the first batch.

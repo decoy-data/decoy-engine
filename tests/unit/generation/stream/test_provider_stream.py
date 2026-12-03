@@ -35,7 +35,8 @@ _BATCHES = (1, 7, 4096)
 # One provider per streamed draw path: a pooled Faker or Mimesis provider and a keyed identifier.
 POOL_PROVIDERS = ("person_first_name", "person_email", "address_city", "lorem_text")
 KEYED_PROVIDERS = ("synthetic_npi", "synthetic_ssn")
-STREAMED = (*POOL_PROVIDERS, *KEYED_PROVIDERS)
+COMPUTED_PROVIDERS = ("uuid", "random_int_range", "random_choice")
+STREAMED = (*POOL_PROVIDERS, *KEYED_PROVIDERS, *COMPUTED_PROVIDERS)
 
 
 def _plan_parts(
@@ -112,8 +113,6 @@ def test_a_provider_column_beside_other_streamed_columns_stays_streamed() -> Non
     ("provider", "extra", "reason"),
     [
         ("address_full", {}, "provider_draw_path_declined:batch"),
-        ("random_choice", {}, "provider_draw_path_declined:batch"),
-        ("uuid", {}, "provider_draw_path_declined:batch"),
         ("person_first_name", {"field": "first_name", "group": "g"}, "provider_composite_group"),
         ("no_such_provider", {}, "provider_unresolved"),
     ],
@@ -195,10 +194,11 @@ def test_a_byte_ceiling_refuses_before_any_provider_draw(monkeypatch: pytest.Mon
     assert calls == []
 
 
-def test_a_computed_provider_has_a_registered_decline() -> None:
-    config = fx.config([fx.table("t", 40, [_col("random_choice")])])
+@pytest.mark.parametrize("provider", ["uuid", "random_int_range", "random_choice"])
+def test_a_computed_provider_streams(provider: str) -> None:
+    config = fx.config([fx.table("t", 40, [_col(provider)])])
     column = classify_plan(config).columns[0]
-    assert not column.eligible and column.reason == "provider_draw_path_declined:batch"
+    assert column.eligible, column.reason
 
 
 # A5 error cell
