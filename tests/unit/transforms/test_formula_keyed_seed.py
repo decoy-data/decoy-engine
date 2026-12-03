@@ -452,6 +452,18 @@ def test_an_exact_integer_draw_survives_a_float_neighbour() -> None:
     assert type(mixed[0]) is int
 
 
+def test_a_small_integer_draw_writes_the_same_text_beside_a_null() -> None:
+    # Codex R3: `7` beside a null must not become `7.0` in the written output.
+    rule = {"formula": "randint(7, 7)", "column": "c"}
+    kw: dict[str, Any] = {"draw_key": KEY_A, "namespace": "formula/1:t/1:c"}
+
+    def first_csv_row(cells: list[Any]) -> str:
+        out = FormulaStrategy().apply(pd.Series(cells, dtype=object), rule, **kw)
+        return str(out.to_csv(index=False, header=False).splitlines()[0])
+
+    assert first_csv_row(["x"]) == first_csv_row(["x", None]) == "7"
+
+
 def test_a_drawing_formula_that_returns_a_list_runs() -> None:
     # The null check looks at scalars only: a list result has no single truth value.
     rule = {"formula": "[randint(1, 6), randint(1, 6)]", "column": "c"}

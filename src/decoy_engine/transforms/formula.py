@@ -16,8 +16,6 @@ from decoy_engine.transforms.derived import failure_reason, failure_text
 
 # A drawing formula needs the mask root (`MIN_SECRET_BYTES` or more), never the 8-byte job seed.
 _DRAW_KEY_BYTES = 32
-# The largest integer magnitude a float64 holds exactly.
-_FLOAT_EXACT_INT = 2**53
 _ROOT_LABEL = b"decoy-engine/formula-root/v1"
 
 
@@ -171,15 +169,13 @@ class FormulaStrategy:
                 return column.apply(run_cell)
             # One evaluation per physical row, in order, on Python scalars: `Series.apply` runs once
             # per category on a categorical, and NumPy scalars would wrap an int64 sum.
-            # Inference must never round a value: a null or a float beside an integer beyond 2**53
-            # would make it float64, so such a batch stays object. The rule looks at the values,
-            # not at the batch layout, so a row gives the same value in any batch.
+            # Inference must never turn an integer into a float: a null or a float beside an int
+            # would make it float64, which rounds beyond 2**53 and writes `7` as `7.0`. Such a batch
+            # stays object, so a row gives the same value and text in any batch.
             values = [run_cell(cell) for cell in cells]
             out = pd.Series(values, index=column.index, dtype=object)
             inferred = out.infer_objects()
-            if inferred.dtype.kind == "f" and any(
-                type(v) is int and abs(v) > _FLOAT_EXACT_INT for v in values
-            ):
+            if inferred.dtype.kind == "f" and any(type(v) is int for v in values):
                 return out
             return inferred
         except BaseException:
