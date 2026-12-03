@@ -52,15 +52,15 @@ OUTPUT_BOUND = (
 # Read-side rebuilds (S5a-1a): a source table's own pandas blob, reduced to the fields the table
 # still holds, handed to `to_pandas` and never published. (path, function) -> reason. Shrink-only.
 READ_SIDE = {
-    ("internal/pandas_compat.py", "_projected_meta"): (
+    ("internal/arrow_meta_prep.py", "_projected_meta"): (
         "puts the reduced source blob of present_fields_meta on the table before to_pandas; the "
         "table stays in memory and is never written"
     ),
-    ("internal/pandas_compat.py", "_label_free_meta"): (
+    ("internal/arrow_meta_prep.py", "_label_free_meta"): (
         "rewrites the pandas blob so column labels are plain before to_pandas; the table stays in "
         "memory and is never written"
     ),
-    ("internal/pandas_compat.py", "_drop_pandas_meta"): (
+    ("internal/arrow_meta_prep.py", "_drop_pandas_meta"): (
         "removes an unusable pandas blob so the table converts as plain Arrow; the table stays in "
         "memory and is never written"
     ),
