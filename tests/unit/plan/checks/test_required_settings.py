@@ -23,7 +23,9 @@ from decoy_engine.profile import Profile
 
 SRC = Path(__file__).resolve().parents[4] / "src" / "decoy_engine"
 GUARD_NAME = re.compile(
-    r"reasons\.runtime\.([A-Z_]+(?:_REQUIRES_NAMESPACE|_REQUIRES_DATE_FORMAT|_UNSET))\b"
+    r"reasons\.runtime\.("
+    r"[A-Z_]+(?:_REQUIRES_NAMESPACE|_REQUIRES_DATE_FORMAT|_UNSET)|MASK_FORMULA_MISSING"
+    r")\b"
 )
 # A runtime guard with no descriptor needs a reason here. None today: every guard that matches
 # the pattern is reachable from a config column and has a mapping entry.
@@ -50,6 +52,7 @@ SATISFIED: dict[str, dict[str, Any]] = {
     "shuffle": {"namespace": "ns", "deterministic": True},
     "code_set": {"namespace": "ns", "provider_config": {"mode": "gen"}},
     "nested": {"provider_config": {"strategy": "redact", "target": "$.a"}},
+    "formula": {"provider_config": {"formula": "value"}},
 }
 
 _EMPTY = Profile(

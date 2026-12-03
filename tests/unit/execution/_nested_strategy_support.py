@@ -29,6 +29,8 @@ class _FakeCtx:
         self.job_seed = _JOB_SEED
         self.mask_key = _JOB_SEED
         self.row_offset = 0
+        # formula reads the gate positions to name a failing row; a flat run has no when: gate.
+        self.gate_positions = None
         # date_shift reads where a column sits in the plan; a flat run has no plan entries.
         self.nested_outer_column = ""
         self.current_table = ""
