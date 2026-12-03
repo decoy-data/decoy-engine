@@ -44,7 +44,7 @@ from __future__ import annotations
 import datetime as _dt
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
@@ -53,11 +53,13 @@ import pandas as pd
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.determinism import check_pool_size
 from decoy_engine.determinism._derive import DeriveContext
 from decoy_engine.errors import DecoyError
 from decoy_engine.generation.pool import derive_validated_indices
 from decoy_engine.plan._errors import PlanCompileError
+from decoy_engine.transforms.date_preserve import PRESERVE_KEY, preserve_config_problem
 
 # Closed enumeration of allowed distributions.
 WINDOWED_DATE_DISTRIBUTIONS: frozenset[str] = frozenset({"uniform", "early", "late"})
@@ -100,9 +102,13 @@ class WindowedDateError(DecoyError, ValueError):
 
 
 class WindowedDateAnchorRangeError(WindowedDateError):
-    """The anchor is a date outside ``SUPPORTED_MIN``..``SUPPORTED_MAX``."""
+    """The anchor is a date outside ``SUPPORTED_MIN``..``SUPPORTED_MAX`` and not declared.
 
-    code = reasons.runtime.WINDOWED_DATE_ANCHOR_OUT_OF_RANGE
+    It raises the shared ``date_outside_strategy_range`` code, as ``date_shift`` and
+    ``bucket_perturb`` do. Declare the date in ``preserve_values`` to keep it.
+    """
+
+    code = reasons.runtime.DATE_OUTSIDE_STRATEGY_RANGE
 
 
 class WindowedDateOffsetRangeError(WindowedDateError):
@@ -144,12 +150,15 @@ class WindowedDateConfig:
         max_days:     Maximum offset from anchor in days (must be >= min_days).
         distribution: Sampling distribution over [min_days, max_days]. One of
                       "uniform", "early", or "late".
+        preserve_values: Anchor dates that are sentinels. A row whose anchor falls on one gets
+                      that date as its derived cell, is never range-checked and draws nothing.
     """
 
     anchor: str
     min_days: int
     max_days: int
     distribution: str
+    preserve_values: tuple[_dt.date, ...] = ()
 
     @classmethod
     def from_dict(cls, cfg: dict[str, Any]) -> WindowedDateConfig:
@@ -221,11 +230,23 @@ class WindowedDateConfig:
                 ),
             )
 
+        problem = preserve_config_problem(
+            {PRESERVE_KEY: cfg.get(PRESERVE_KEY)}, ColumnShape.UNKNOWN
+        )
+        if problem is not None:
+            raise PlanCompileError(
+                code=reasons.plan.DATE_SHIFT_PRESERVE_VALUES_INVALID,
+                path=f"provider_config.{PRESERVE_KEY}",
+                message=f"windowed_date: {problem}",
+            )
+        sentinels = tuple(sorted({_dt.date.fromisoformat(e) for e in cfg.get(PRESERVE_KEY) or ()}))
+
         return cls(
             anchor=str(anchor),
             min_days=min_days,
             max_days=max_days,
             distribution=distribution,
+            preserve_values=sentinels,
         )
 
 
@@ -471,6 +492,74 @@ def _shift_and_format_batch(
     return result
 
 
+def _cell_day(raw: Any) -> _dt.date | None:
+    """The calendar day of one anchor cell, or None when it is null or not a readable date.
+
+    Reads the text grammar the anchor accepts, a ``date`` or a naive ``datetime``. It never uses
+    pandas, so a far day (9999-12-31) is read as it is. A zoned or malformed cell is not
+    matched here and goes on to the usual anchor checks.
+    """
+    if _is_null_cell(raw):
+        return None
+    if isinstance(raw, str):
+        if _ISO_ANCHOR.match(raw) is None:
+            return None
+        try:
+            return _dt.date.fromisoformat(raw[:10])
+        except ValueError:
+            return None
+    if isinstance(raw, _dt.datetime):
+        return None if raw.tzinfo is not None else raw.date()
+    if isinstance(raw, _dt.date):
+        return raw
+    return None
+
+
+def _apply_with_sentinels(
+    config: WindowedDateConfig,
+    df: pd.DataFrame,
+    seed: bytes,
+    namespace: str,
+    row_offset: int,
+    positions: Sequence[int] | None,
+) -> list[str | None]:
+    """Run `apply_windowed_date` with the rows on a declared anchor date taken out first.
+
+    A sentinel row is written as its own anchor date and never reaches the parse, the range
+    check or the offset draw, so a far anchor cannot fail the batch and the derived column's
+    source value is never read. The other rows keep their global row numbers, so each draws what
+    it would in a run where the sentinel rows are ordinary dates.
+    """
+    cells = list(df[config.anchor])
+    declared = set(config.preserve_values)
+    days = [_cell_day(c) for c in cells]
+    hit = [d is not None and d in declared for d in days]
+    if not any(hit):
+        return apply_windowed_date(
+            replace(config, preserve_values=()), df, seed, namespace, row_offset, positions
+        )
+    numbers: Sequence[int] = (
+        positions if positions is not None else range(row_offset, row_offset + len(cells))
+    )
+    rest = [i for i, h in enumerate(hit) if not h]
+    computed = apply_windowed_date(
+        replace(config, preserve_values=()),
+        df.iloc[rest],
+        seed,
+        namespace,
+        row_offset,
+        [int(numbers[i]) for i in rest],
+    )
+    result: list[str | None] = [None] * len(cells)
+    for i, value in zip(rest, computed, strict=True):
+        result[i] = value
+    for i, is_sentinel in enumerate(hit):
+        day = days[i]
+        if is_sentinel and day is not None:
+            result[i] = day.isoformat()
+    return result
+
+
 def apply_windowed_date(
     config: WindowedDateConfig,
     df: pd.DataFrame,
@@ -509,10 +598,12 @@ def apply_windowed_date(
             row number is below 0 or at or above 2**62.
         WindowedDateError: with ``windowed_date_anchor_invalid`` when a non-null anchor fails the
             accepted grammar, has an unsupported type or a timezone, or parses to NaT (including
-            ``""`` and ``"NaT"``); with ``windowed_date_anchor_out_of_range`` when it lies outside
+            ``""`` and ``"NaT"``); with ``date_outside_strategy_range`` when it lies outside
             ``SUPPORTED_MIN``..``SUPPORTED_MAX``; with ``windowed_date_offset_out_of_range`` when
             the shifted date does, or the arithmetic overflows. Fail-closed: no row is clamped.
     """
+    if config.preserve_values:
+        return _apply_with_sentinels(config, df, seed, namespace, row_offset, positions)
     try:
         anchor_series = df[config.anchor]
         # Batched path: the offset draw, the parse, the shift and the format run once per batch.
