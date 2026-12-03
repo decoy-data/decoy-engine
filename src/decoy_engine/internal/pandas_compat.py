@@ -19,7 +19,8 @@ import numpy as np
 import pandas as pd
 import pyarrow as pa
 
-from decoy_engine._pandas_meta import WIDENED_ATTR, present_fields_meta
+from decoy_engine._pandas_meta import WIDENED_ATTR, arrow_columns
+from decoy_engine.internal.arrow_meta_prep import _label_free_meta, _projected_meta
 from decoy_engine.internal.arrow_widening import (
     ARROW_INT64_MIN,
     WIDENABLE,
@@ -234,20 +235,6 @@ def unwidened(column: Any) -> Any:
     return wide.cast(original)
 
 
-def _projected_meta(table: pa.Table) -> pa.Table:
-    """`table` carrying only the pandas descriptors of the fields it holds.
-
-    The reduction itself is `present_fields_meta`, so the admission verdict judges the blob a
-    route converts. The same table object comes back when nothing is dropped."""
-    if not isinstance(table, pa.Table):
-        return table
-    schema = table.schema
-    reduced = present_fields_meta(schema)
-    if reduced is schema:
-        return table
-    return table.replace_schema_metadata(reduced.metadata)
-
-
 def arrow_to_frame(
     table: pa.Table,
     *,
@@ -275,55 +262,43 @@ def arrow_to_frame(
         types_mapper=types_mapper,
         ignore_metadata=ignore_metadata,
     )
-    return _stamped(
-        frame, _record_from_frame(frame, table, physical, ignore_metadata, on_unrepresentable)
-    )
+    return _stamped(frame, _record_from_frame(frame, physical, on_unrepresentable))
 
 
 def _record_from_frame(
     frame: pd.DataFrame,
-    original: pa.Table,
     physical: Mapping[str, str],
-    ignore_metadata: bool,
     on_unrepresentable: _OnUnrepresentable,
-) -> dict[Any, str]:
-    """`{label: original Arrow type}` for each widened column, keyed by the frame's own label.
+) -> dict[str, str]:
+    """`{field name: original Arrow type}` for each widened column that is a datetime in `frame`.
 
-    A zero-row conversion of the unwidened table takes the same footer path as the real one, so
-    it maps each widened field (`physical`) to its frame position. The footer can relabel a
-    field, so the physical name is never the key, and a datetime dtype alone records nothing."""
-    if not physical:
-        return {}
-    source = original if ignore_metadata else _projected_meta(original)
-    failure: ClassifiedFailure | None = None
-    try:
-        probe = source.slice(0, 0).to_pandas(
-            types_mapper=pd.ArrowDtype, ignore_metadata=ignore_metadata
-        )
-        stored = source.schema.pandas_metadata or {}
-    except (*_UNREPRESENTABLE, TypeError, KeyError) as exc:
-        failure, raised = _classify(exc), exc
-    else:
-        raised = None
-    if raised is not None:  # outside the handler: memory and resource failures keep their class
-        _raise_resource(failure, raised)
-        if failure is not None and failure.fresh is not None:
-            raise failure.fresh from None
-        _fail(on_unrepresentable, None)
-    raw = stored.get("index_columns") if isinstance(stored, dict) and not ignore_metadata else None
-    index = {c for c in raw if isinstance(c, str)} if isinstance(raw, list) else set()
-    fields = [n for n in source.schema.names if n not in index]
-    if not probe.columns.equals(frame.columns) or len(fields) != len(frame.columns):
-        _fail(on_unrepresentable, None)
-    record: dict[Any, str] = {}
-    for position, name in enumerate(fields):
+    `_convert` named the frame's columns by field name, so the record is keyed by that name and
+    a datetime dtype alone records nothing."""
+    record: dict[str, str] = {}
+    for position, name in enumerate(frame.columns):
         if name not in physical or frame.dtypes.iloc[position].kind not in "mM":
             continue
-        label = frame.columns[position]
-        if len(frame.columns.get_indexer_for([label])) > 1:
-            _fail(on_unrepresentable, str(label))
-        record[label] = physical[name]
+        if len(frame.columns.get_indexer_for([name])) > 1:
+            _fail(on_unrepresentable, str(name))
+        record[name] = physical[name]
     return record
+
+
+def _named_by_field(
+    frame: pd.DataFrame, converted: pa.Table, on_unrepresentable: _OnUnrepresentable
+) -> pd.DataFrame:
+    """`frame` with its columns named by the table's physical field names.
+
+    A pandas label read from stored metadata (a relabelled field, a swap, an integer, `None` or
+    tuple label) is never trusted: the plan, the profile and the handlers all address a column by
+    its field name. Position is the link, and the non-index fields keep their physical order in
+    the converted frame. A count that differs means pandas read the table some other way, which
+    is refused without a value."""
+    fields = list(arrow_columns(converted.schema))
+    if len(fields) != len(frame.columns):
+        _fail(on_unrepresentable, None)
+    frame.columns = pd.Index(fields, dtype=object, tupleize_cols=False)
+    return frame
 
 
 def _convert(
@@ -339,10 +314,12 @@ def _convert(
     current = table
     failing: list[tuple[str, ClassifiedFailure | None]] = []
     for attempt in range(2):
-        converted = current if ignore_metadata else _projected_meta(current)
+        converted = current if ignore_metadata else _label_free_meta(_projected_meta(current))
         try:
             frame = converted.to_pandas(types_mapper=types_mapper, ignore_metadata=ignore_metadata)
-            return frame, record
+            if ignore_metadata:
+                converted = converted.replace_schema_metadata(None)
+            return _named_by_field(frame, converted, on_unrepresentable), record
         except _UNREPRESENTABLE as exc:
             failure = _classify(exc)
             original = exc
@@ -443,9 +420,7 @@ def arrow_to_frame_pair(
         if union - set(physical):
             wide, physical = widen_columns(table, union)
             frame, _ = _convert(wide, **{**kwargs, "widen": False})
-        record = _record_from_frame(
-            frame, table, physical, kwargs["ignore_metadata"], on_unrepresentable
-        )
+        record = _record_from_frame(frame, physical, on_unrepresentable)
         frames.append(_stamped(frame, record))
     return frames[0], frames[1]
 
