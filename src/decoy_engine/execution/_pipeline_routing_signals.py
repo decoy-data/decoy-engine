@@ -200,9 +200,8 @@ def _resolve_largest_mask_table_rows(
     """
     mask_tables = [t for t in profile.tables if table_kinds.get(t.name) == "mask"]
     if not mask_tables:
-        # No mask table in the profile: defensively fall back to any resident
-        # mask signal. Off the FK+mask shape this resolver is not consulted, so
-        # this branch is belt-and-suspenders rather than a live routing path.
+        # No mask table in the profile: defensively fall back to any resident mask signal.
+        # Off the FK+mask shape this resolver is not consulted, so this is belt-and-suspenders.
         return largest_mask_table_rows(caller_sources, table_kinds=table_kinds), True
 
     best_rows: int | None = None
@@ -470,10 +469,9 @@ def resolve_probe_recovery(
     specs = _mask_specs(mask_tables, caller_sources)
     raw = raw_data_bytes(specs)
     if raw.priceable_bytes * MIN_PLAUSIBLE_K_FULL_FRAME > budget.budget_bytes:
-        # Clearly busts even under the most favorable real full_frame k this
-        # repo has evidence for -- no measured k could bring this under
-        # budget, so the probe cost is not worth paying (§13's "skip the
-        # probe when the static estimate clearly busts").
+        # Busts even under the most favorable real full_frame k this repo has evidence for, so
+        # the probe cost is not worth paying (§13's "skip the probe when the static estimate
+        # clearly busts").
         return None
 
     largest = max(mask_tables, key=lambda t: t.row_count)
