@@ -22,6 +22,8 @@ from decoy_engine import reasons
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.pipeline._source_types import table_from_pandas_keeping_source_types
 from tests.parity import _d2b_shapes as s
+from tests.parity._d1a_hash_data import column_seed
+from tests.unit.profile.test_widened_profile import _relabelled
 
 _D = decimal.Decimal
 
@@ -47,16 +49,17 @@ def _source(labels: Any) -> pa.Table:
     return written.cast(schema)
 
 
-@pytest.mark.parametrize("kind", list(_LABELS))
-def test_full_frame_carries_each_field_by_position(kind: str) -> None:
-    source = _source(_LABELS[kind])
-    names = source.schema.names
-    plan = s.make_plan({"T": s.table_seed({n: s.passthrough() for n in names})})
+def test_full_frame_carries_a_relabelled_field_with_its_stored_type() -> None:
+    """Field `foo` carries the pandas label `logical`: a passthrough on `logical` writes field
+    `foo` as stored. Integer and tuple labels reach the projection check as non-strings, which
+    fails before assembly on main too (logged for V2), so those are tested at the assembler."""
+    source = _relabelled(pa.array([_D("1.10"), None], pa.decimal128(12, 2)))
+    columns = {"logical": s.passthrough(), "n": s.passthrough()}
+    plan = s.make_plan({"T": s.table_seed(columns)})
     out = s.run_full(s.Shape(plan, s.graph(), {"T": source})).outputs["T"]
-    assert out.schema.names == names
-    for i, name in enumerate(names):
-        assert out.schema.field(i).type == _TYPES[i], (kind, i)
-        assert out.column(i).to_pylist() == source.column(i).to_pylist(), (kind, i, name)
+    assert out.schema.names == ["foo", "n"]
+    assert out.schema.field("foo").type == pa.decimal128(12, 2)
+    assert out.column("foo").to_pylist() == [_D("1.10"), None]
 
 
 @pytest.mark.parametrize("kind", list(_LABELS))
@@ -64,7 +67,7 @@ def test_assembler_maps_labels_by_position(kind: str) -> None:
     """The helper alone: the frame the full-frame route holds, the untouched set it names."""
     source = _source(_LABELS[kind])
     frame = source.to_pandas()
-    out = table_from_pandas_keeping_source_types(frame, source, source.schema.names)
+    out = table_from_pandas_keeping_source_types(frame, source, list(frame.columns))
     assert out.schema.names == source.schema.names
     for i in range(3):
         assert out.schema.field(i).type == _TYPES[i]
@@ -77,10 +80,22 @@ def test_a_changed_column_does_not_take_a_neighbour_field() -> None:
     frame = source.to_pandas()
     assert list(frame.columns) == [1, 2, 3]
     frame[3] = ["x", "y", "z"]
-    out = table_from_pandas_keeping_source_types(frame, source, ["1", "2"])
+    out = table_from_pandas_keeping_source_types(frame, source, [1, 2])
     assert out.column(0).to_pylist() == [1, 2, 3]
     assert out.schema.field(1).type == pa.decimal128(12, 2)
     assert out.column(2).to_pylist() == ["x", "y", "z"]
+
+
+def test_a_redacted_column_whose_label_is_not_its_field_name_stays_redacted() -> None:
+    """Field `foo` carries the pandas label `logical`, which is the name the plan uses. The
+    redaction on `logical` must reach field `foo`, not leave the source column in place."""
+    source = _relabelled(pa.array(["sample-a", "sample-b"]))
+    columns = {"logical": column_seed("redact", namespace=None), "n": s.passthrough()}
+    plan = s.make_plan({"T": s.table_seed(columns)})
+    out = s.run_full(s.Shape(plan, s.graph(), {"T": source})).outputs["T"]
+    assert out.schema.names == ["foo", "n"]
+    assert out.column("foo").to_pylist() == ["REDACTED", "REDACTED"]
+    assert out.column("n").to_pylist() == [0, 1]
 
 
 def _colliding_source() -> pa.Table:

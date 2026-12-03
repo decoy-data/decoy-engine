@@ -262,7 +262,6 @@ _PINNED_RUN_CALLS = frozenset(
         "compile_work_order",
         "WorkOrderRun",
         "list",
-        "frame_field_names",
         "table_from_pandas_keeping_source_types",
         "untouched_columns",
         "apply_degenerate_faker_pin",
