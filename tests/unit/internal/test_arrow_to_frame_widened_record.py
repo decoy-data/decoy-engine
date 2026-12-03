@@ -174,24 +174,24 @@ def test_at6_an_all_null_time_converts_as_null_and_a_date_widens_past_9999_only(
 # ------------------------------------------------------------------ AT-16 to AT-22
 
 
-def test_at16_a_relabelled_field_is_recorded_under_the_frame_label() -> None:
+def test_at16_a_relabelled_field_is_recorded_under_its_field_name() -> None:
     far = arrow_to_frame(
         _relabelled("foo", "logical", _date32(0, FAR)), on_unrepresentable=_refuse, widen=True
     )
-    assert list(far.columns) == ["logical", "n"]
-    assert widened_columns(far) == {"logical": "date32[day]"}
+    assert list(far.columns) == ["foo", "n"]
+    assert widened_columns(far) == {"foo": "date32[day]"}
     twin = arrow_to_frame(
         _relabelled("foo", "logical", _date32(0, 1)), on_unrepresentable=_refuse, widen=True
     )
     assert widened_columns(twin) == {}
 
 
-def test_at17_a_relabelled_pair_widens_both_sides_under_the_label() -> None:
+def test_at17_a_relabelled_pair_widens_both_sides_under_the_field_name() -> None:
     source = _relabelled("foo", "logical", _date32(0, FAR))
     output = _relabelled("foo", "logical", _date32(0, 1))
     src, out = arrow_to_frame_pair(source, output, on_unrepresentable=_refuse, widen=True)
-    assert str(src["logical"].dtype) == str(out["logical"].dtype) == "datetime64[ms]"
-    assert widened_columns(src) == widened_columns(out) == {"logical": "date32[day]"}
+    assert str(src["foo"].dtype) == str(out["foo"].dtype) == "datetime64[ms]"
+    assert widened_columns(src) == widened_columns(out) == {"foo": "date32[day]"}
 
 
 def test_at18_ignore_metadata_keeps_the_physical_name() -> None:
@@ -201,7 +201,7 @@ def test_at18_ignore_metadata_keeps_the_physical_name() -> None:
     assert widened_columns(frame) == {"foo": "date32[day]"}
 
 
-def test_at19_a_numeric_footer_label_survives_as_an_int_key() -> None:
+def test_at19_a_numeric_footer_label_is_not_trusted_the_field_name_is_the_key() -> None:
     table = pa.Table.from_pandas(pd.DataFrame({1: [0, 1], 2: [3, 4]}), preserve_index=False)
     meta = _footer(table)
     meta["column_indexes"] = [
@@ -215,8 +215,8 @@ def test_at19_a_numeric_footer_label_survives_as_an_int_key() -> None:
     ]
     table = _with_footer(table.set_column(0, "1", _date32(0, FAR)), meta)
     frame = arrow_to_frame(table, on_unrepresentable=_refuse, widen=True)
-    assert 1 in frame.columns  # the footer restores the int label; "1" would be the physical name
-    assert widened_columns(frame) == {1: "date32[day]"}
+    assert "1" in frame.columns  # the footer's int label is ignored; the field name names it
+    assert widened_columns(frame) == {"1": "date32[day]"}
 
 
 def test_at20_a_stored_index_named_like_a_column_is_not_recorded() -> None:
@@ -244,16 +244,16 @@ def test_at20_a_stored_index_named_like_a_column_is_not_recorded() -> None:
     assert str(frame["d"].dtype).startswith("datetime64")
 
 
-def test_at21_a_duplicate_label_over_a_widened_column_is_refused() -> None:
+def test_at21_a_duplicate_label_over_a_widened_column_is_named_by_field() -> None:
     table = pa.table({"a": _date32(0, FAR), "b": [1, 2]})
     meta = _footer(pa.Table.from_pandas(pd.DataFrame({"dup": [0, 1], "dup2": [1, 2]})))
     meta["index_columns"] = []
     for entry, field in zip(meta["columns"], ("a", "b"), strict=True):
         entry.update(name="dup", field_name=field)
     meta["columns"] = [c for c in meta["columns"] if c["field_name"] in ("a", "b")]
-    with pytest.raises(_RefusedError) as caught:
-        arrow_to_frame(_with_footer(table, meta), on_unrepresentable=_refuse, widen=True)
-    assert caught.value.__cause__ is None and caught.value.__context__ is None
+    frame = arrow_to_frame(_with_footer(table, meta), on_unrepresentable=_refuse, widen=True)
+    assert list(frame.columns) == ["a", "b"]
+    assert widened_columns(frame) == {"a": "date32[day]"}
 
 
 def test_at22_the_probe_uses_the_projected_footer() -> None:
@@ -301,15 +301,6 @@ def test_r1_a_whole_table_memory_failure_is_never_followed_by_a_widen_retry() ->
     assert is_memory_failure(caught.value)
     assert caught.value.__cause__ is None and caught.value.__context__ is None
     assert "123456789" not in _text(caught.value)
-
-
-def test_r1_a_memory_failure_in_the_probe_keeps_its_class(monkeypatch: pytest.MonkeyPatch) -> None:
-    def exhausted(_arrow_type: pa.DataType) -> Any:
-        raise pa.ArrowMemoryError("out of memory")
-
-    monkeypatch.setattr("decoy_engine.internal.pandas_compat.pd.ArrowDtype", exhausted)
-    with pytest.raises(MemoryError):
-        arrow_to_frame(pa.table({"d": _date32(FAR, 0)}), on_unrepresentable=_refuse, widen=True)
 
 
 def _null_index_footer() -> pa.Table:

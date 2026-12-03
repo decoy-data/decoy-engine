@@ -276,55 +276,43 @@ def arrow_to_frame(
         types_mapper=types_mapper,
         ignore_metadata=ignore_metadata,
     )
-    return _stamped(
-        frame, _record_from_frame(frame, table, physical, ignore_metadata, on_unrepresentable)
-    )
+    return _stamped(frame, _record_from_frame(frame, physical, on_unrepresentable))
 
 
 def _record_from_frame(
     frame: pd.DataFrame,
-    original: pa.Table,
     physical: Mapping[str, str],
-    ignore_metadata: bool,
     on_unrepresentable: _OnUnrepresentable,
-) -> dict[Any, str]:
-    """`{label: original Arrow type}` for each widened column, keyed by the frame's own label.
+) -> dict[str, str]:
+    """`{field name: original Arrow type}` for each widened column that is a datetime in `frame`.
 
-    A zero-row conversion of the unwidened table takes the same footer path as the real one, so
-    it maps each widened field (`physical`) to its frame position. The footer can relabel a
-    field, so the physical name is never the key, and a datetime dtype alone records nothing."""
-    if not physical:
-        return {}
-    source = original if ignore_metadata else _projected_meta(original)
-    failure: ClassifiedFailure | None = None
-    try:
-        probe = source.slice(0, 0).to_pandas(
-            types_mapper=pd.ArrowDtype, ignore_metadata=ignore_metadata
-        )
-        stored = source.schema.pandas_metadata or {}
-    except (*_UNREPRESENTABLE, TypeError, KeyError) as exc:
-        failure, raised = _classify(exc), exc
-    else:
-        raised = None
-    if raised is not None:  # outside the handler: memory and resource failures keep their class
-        _raise_resource(failure, raised)
-        if failure is not None and failure.fresh is not None:
-            raise failure.fresh from None
-        _fail(on_unrepresentable, None)
-    raw = stored.get("index_columns") if isinstance(stored, dict) and not ignore_metadata else None
-    index = {c for c in raw if isinstance(c, str)} if isinstance(raw, list) else set()
-    fields = [n for n in source.schema.names if n not in index]
-    if not probe.columns.equals(frame.columns) or len(fields) != len(frame.columns):
-        _fail(on_unrepresentable, None)
-    record: dict[Any, str] = {}
-    for position, name in enumerate(fields):
+    `_convert` named the frame's columns by field name, so the record is keyed by that name and
+    a datetime dtype alone records nothing."""
+    record: dict[str, str] = {}
+    for position, name in enumerate(frame.columns):
         if name not in physical or frame.dtypes.iloc[position].kind not in "mM":
             continue
-        label = frame.columns[position]
-        if len(frame.columns.get_indexer_for([label])) > 1:
-            _fail(on_unrepresentable, str(label))
-        record[label] = physical[name]
+        if len(frame.columns.get_indexer_for([name])) > 1:
+            _fail(on_unrepresentable, str(name))
+        record[name] = physical[name]
     return record
+
+
+def _named_by_field(
+    frame: pd.DataFrame, converted: pa.Table, on_unrepresentable: _OnUnrepresentable
+) -> pd.DataFrame:
+    """`frame` with its columns named by the table's physical field names.
+
+    A pandas label read from stored metadata (a relabelled field, a swap, an integer, `None` or
+    tuple label) is never trusted: the plan, the profile and the handlers all address a column by
+    its field name. Position is the link, and the non-index fields keep their physical order in
+    the converted frame. A count that differs means pandas read the table some other way, which
+    is refused without a value."""
+    fields = list(arrow_columns(converted.schema))
+    if len(fields) != len(frame.columns):
+        _fail(on_unrepresentable, None)
+    frame.columns = pd.Index(fields, dtype=object, tupleize_cols=False)
+    return frame
 
 
 def _convert(
@@ -343,7 +331,9 @@ def _convert(
         converted = current if ignore_metadata else _projected_meta(current)
         try:
             frame = converted.to_pandas(types_mapper=types_mapper, ignore_metadata=ignore_metadata)
-            return frame, record
+            if ignore_metadata:
+                converted = converted.replace_schema_metadata(None)
+            return _named_by_field(frame, converted, on_unrepresentable), record
         except _UNREPRESENTABLE as exc:
             failure = _classify(exc)
             original = exc
@@ -444,26 +434,9 @@ def arrow_to_frame_pair(
         if union - set(physical):
             wide, physical = widen_columns(table, union)
             frame, _ = _convert(wide, **{**kwargs, "widen": False})
-        record = _record_from_frame(
-            frame, table, physical, kwargs["ignore_metadata"], on_unrepresentable
-        )
+        record = _record_from_frame(frame, physical, on_unrepresentable)
         frames.append(_stamped(frame, record))
     return frames[0], frames[1]
-
-
-def _with_field_names(
-    df: pd.DataFrame, table: pa.Table, on_unrepresentable: _OnUnrepresentable
-) -> pd.DataFrame:
-    """`df` with its columns renamed to the table's field names, its widened record rekeyed."""
-    fields = list(arrow_columns(table.schema))
-    if [str(c) for c in df.columns] != fields:
-        _fail(on_unrepresentable, None)
-    record = df.attrs.get(WIDENED_ATTR)
-    renamed = dict(zip(df.columns, fields, strict=True))
-    df.columns = pd.Index(fields, dtype=object, tupleize_cols=False)
-    if isinstance(record, dict):
-        df.attrs[WIDENED_ATTR] = {renamed.get(k, k): v for k, v in record.items()}
-    return df
 
 
 def table_to_pandas_exact_ints(
@@ -473,15 +446,8 @@ def table_to_pandas_exact_ints(
     on_unrepresentable: _OnUnrepresentable,
     types_mapper: _Mapper = exact_int_types_mapper,
     on_unconvertible: Callable[[str], NoReturn] | None = None,
-    field_names: bool = False,
 ) -> pd.DataFrame:
     """`arrow_to_frame` with the named integer columns kept exact as nullable integer dtypes.
-
-    With `field_names`, the frame's columns are the physical field names: a masking frame is
-    addressed by the plan's names, which are the field names, so a label pandas read from stored
-    metadata (an integer, a tuple) is replaced by the `str()` form it was written from. A label
-    that is not that form is a relabelled field, which the ingest guard refuses before this runs;
-    the check here is the backstop, so no frame is renamed over a different field.
 
     Plain `to_pandas()` widens an integer column holding any null to float64, which rounds values
     beyond 2**53. Columns not named, or not integer-typed, keep pyarrow's default. A column that
@@ -489,8 +455,6 @@ def table_to_pandas_exact_ints(
     is given), which must raise.
     """
     df = arrow_to_frame(table, on_unrepresentable=on_unrepresentable)
-    if field_names:
-        df = _with_field_names(df, table, on_unrepresentable)
     for col in columns:
         if col not in table.column_names or not pa.types.is_integer(table.schema.field(col).type):
             continue

@@ -281,15 +281,19 @@ def test_gate_names_match_main_conversion(route: str, monkeypatch: pytest.Monkey
     assert spies.dispatches == 0
 
 
-def test_a_relabelled_field_is_refused_not_gated_on_its_pandas_label() -> None:
-    """The Parquet field `foo` carries the pandas label `logical`. The plan, the profile and the
-    gate read field names, so a relabelled source is refused before any gate reads a column."""
+def test_gate_reads_the_field_name_of_a_relabelled_field() -> None:
+    """The Parquet field `foo` carries the pandas label `logical`. The gate reads the field name,
+    so `foo > 0` selects rows, with a plain or a nullable field."""
     plain = {"a_first": ["x", "y"], "z": ["p", "q"], "foo": [1, 0]}
-    source = _relabelled(plain, "foo", "logical")
-    for run in (ws.run, run_seq):
-        with pytest.raises(ExecutionError) as caught:
-            run(_gated_plan("logical > 0"), source)
-        assert caught.value.code == "output_assembly_columns_mismatch"
+    out = run_seq(_gated_plan("foo > 0"), _relabelled(plain, "foo", "logical"))
+    assert out.column("z").to_pylist() == ["REDACTED", "q"]
+    nullable = {
+        "z": ["p", "q", "r"],
+        "a_first": ["x", "y", "w"],
+        "foo": pd.array([1, None, 0], "Int64"),
+    }
+    out = run_seq(_gated_plan("foo > 0"), _relabelled(nullable, "foo", "logical"))
+    assert out.column("z").to_pylist() == ["REDACTED", "q", "r"]
 
 
 @pytest.mark.parametrize("route", ["single", "sequential"])

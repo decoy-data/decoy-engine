@@ -23,8 +23,6 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine._field_names import duplicate_names_message
-from decoy_engine._pandas_meta._columns import stored_index_fields
-from decoy_engine._pandas_meta._source_meta import decode_pandas_blob
 from decoy_engine.execution._chunked_input import INPUT_BUFFER_BYTES
 from decoy_engine.execution._errors import (
     ExecutionError,
@@ -71,56 +69,6 @@ def refuse_duplicate_field_names(table: str, names: Iterable[str]) -> None:
         raise TransformError(code=reasons.runtime.DUPLICATE_SOURCE_FIELD_NAMES, message=message)
 
 
-def label_field_mismatch(schema: pa.Schema) -> bool:
-    """Whether the stored pandas metadata names a column something other than its field name.
-
-    Decided from the metadata alone: no conversion runs, so no column type can make the answer
-    fail open. A data column's stored `name` is the `str()` form of its pandas label, so it
-    equals the field name unless the field was relabelled or two fields were swapped (an integer
-    label 1 or a tuple label stored for field "1" or "('a', 'x')" agree). A stored index whose
-    own name is that of a data field is refused too. Metadata that does not decode, or whose
-    columns are not entries, counts as a mismatch. A schema with no pandas metadata agrees."""
-    if (schema.metadata or {}).get(b"pandas") is None:
-        return False
-    blob = decode_pandas_blob(schema)
-    columns = blob.get("columns") if isinstance(blob, dict) else None
-    if not isinstance(columns, list) or not all(isinstance(entry, dict) for entry in columns):
-        return True
-    stored = stored_index_fields(schema)
-    present = set(schema.names)
-    data_fields: set[str] = set()
-    index_names: list[Any] = []
-    for entry in columns:
-        field = entry.get("field_name")
-        if not isinstance(field, str) or field not in present:
-            continue
-        if field in stored:
-            index_names.append(entry.get("name"))
-        elif entry.get("name") != field:
-            return True
-        else:
-            data_fields.add(field)
-    return any(isinstance(n, str) and n in data_fields for n in index_names)
-
-
-def refuse_label_field_mismatch(table: str, schema: pa.Schema) -> None:
-    """Refuse a source whose pandas labels are not its field names, before anything reads a column.
-
-    Masking reads `df["name"]` with the plan's names and output assembly writes by field, so a
-    relabelled field would be masked, read by a `when:` predicate or carried under the wrong
-    column. The fix for the producer is to drop the stale pandas metadata. The message carries
-    the table (a config key) and a count, never a name."""
-    if label_field_mismatch(schema):
-        summary = reasons.get("runtime", reasons.runtime.OUTPUT_ASSEMBLY_COLUMNS_MISMATCH).summary
-        raise ExecutionError(
-            code=reasons.runtime.OUTPUT_ASSEMBLY_COLUMNS_MISMATCH,
-            message=(
-                f"{summary} Table {table!r} has stored pandas labels that differ from its "
-                f"{len(schema.names)} fields."
-            ),
-        )
-
-
 def refused_per_chunk(chunks: Iterator[pa.Table], *, table: str) -> Iterator[pa.Table]:
     """Refuse each later chunk as it is pulled; installed innermost, so it runs before every
     wrapper and drift validator a chunked entry adds around the iterator."""
@@ -140,20 +88,15 @@ def refuse_duplicate_run_sources(
 ) -> None:
     """`run_pipeline`'s entry check: every caller table or `LazySource` footer, then every
     declared descriptor whose reader keeps duplicates, before profiling or routing reads any
-    column by name. A source whose stored pandas labels differ from its field names is refused
-    here too, so no route (full-frame, sequential, unified, chunked, out-of-core) is reached with
-    one. Metadata only: a footer for Parquet, nothing for a resident table."""
+    column by name. Metadata only: a footer for Parquet, nothing for a resident table."""
     for name, source in caller_sources.items():
         refuse_duplicate_field_names(name, source.schema.names)
-        refuse_label_field_mismatch(name, source.schema)
     from decoy_engine.profile import build_declared_source
 
     for name, descriptor in (config.get("sources") or {}).items():
         if descriptor.get("format") in _NO_DUPLICATE_FORMATS:
             continue
-        declared = build_declared_source(name, descriptor).schema()
-        refuse_duplicate_field_names(name, declared.names)
-        refuse_label_field_mismatch(name, declared)
+        refuse_duplicate_field_names(name, build_declared_source(name, descriptor).schema().names)
 
 
 def refuse_undeclared_loader_tables(
@@ -401,7 +344,6 @@ def run_chunk_ingest_guards(
     check_ingest_dates(plan, sources, registry)
     for name, tbl in sources.items():
         refuse_duplicate_field_names(name, tbl.schema.names)
-        refuse_label_field_mismatch(name, tbl.schema)
     reject_null_bearing_int(plan, sources, registry, relationship_graph)
     reject_gated_hash_on_integer(
         plan, {name: tbl.schema for name, tbl in sources.items()}, registry, relationship_graph
@@ -410,14 +352,12 @@ def run_chunk_ingest_guards(
 
 __all__ = [
     "check_ingest_dates",
-    "label_field_mismatch",
     "null_bearing_int_candidates",
     "null_bearing_int_error",
     "prepare_declared_execution_sources",
     "refuse_dropped_declared_tables",
     "refuse_duplicate_field_names",
     "refuse_duplicate_run_sources",
-    "refuse_label_field_mismatch",
     "refuse_undeclared_loader_tables",
     "refused_per_chunk",
     "refusing_source_loader",

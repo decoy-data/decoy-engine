@@ -7,10 +7,6 @@
    "reason": "the choke point: the one table conversion, with the coded callback",
    "max": 1
   },
-  "internal/pandas_compat.py::_record_from_frame::to_pandas": {
-   "reason": "zero-row probe of the same table: it holds no cell, so it cannot quote a value",
-   "max": 1
-  },
   "internal/pandas_compat.py::arrow_to_series::to_pandas": {
    "reason": "the choke point: the one column conversion and its retry that tells a memory failure apart",
    "max": 2
@@ -25,10 +21,6 @@
   },
   "fileaccess/adapters/pandas.py::read_csv_parser_errors::pandas_read:read_csv": {
    "reason": "guard wrapper for a CSV text parse; the caller replaces the parser error",
-   "max": 1
-  },
-  "fileaccess/adapters/pandas.py::read_parquet::pandas_read:read_parquet": {
-   "reason": "guard wrapper with no src caller; tests and the file-access registry use it",
    "max": 1
   },
   "profile/_cloud_readers.py::_csv_sample_from_window::pandas_read:read_csv": {

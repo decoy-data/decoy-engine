@@ -1,12 +1,15 @@
 ### Fixed (assembler labels, ASSEMBLER-LABELS, 2026-12-03)
 
-A source whose pandas labels are integers or tuples (a Parquet file written from a frame with
-integer or MultiIndex columns) now masks like any other source. The engine reads each such column
-under its field name, so a plan that names the column by its field name finds it, and the output
-fields equal the source fields.
+A source file can store pandas column labels that differ from its real field names. Examples are a
+relabelled field, two fields that swapped labels, a stored index named like a data column, and
+integer, `None` or tuple labels. These sources now run. The engine names every column by its field
+name, whatever the stored labels say. A rule, a `when:` predicate and the profile all use the field
+name, and each output column holds the values of the field the rule named. Before, a rule or a
+`when:` predicate could read the wrong column, or the source column could be copied over a masked
+one.
 
-A table whose stored pandas labels differ from its field names (a relabelled field, two fields
-swapped, a stored index named like a label) is now refused before masking, with
-`output_assembly_columns_mismatch`. Before, a rule or a `when:` predicate could read the wrong
-column, or the raw source column could be copied over a masked one. To fix such a file, drop its
-stale pandas metadata.
+A rule that names a stored label instead of the field name now gets the unknown-column error.
+The unused pandas-adapter `read_parquet` helper is removed.
+
+The pandas metadata of an output Parquet file is rebuilt from the output schema, so a stored
+source label is never carried into the output.
