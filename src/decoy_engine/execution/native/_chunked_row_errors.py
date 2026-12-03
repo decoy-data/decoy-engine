@@ -13,33 +13,25 @@ offset (`_row_errors.drain_row_errors`), so adding it here would make the legs d
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Mapping
 
 from decoy_engine.execution._row_errors import RowErrorRecord, drain_row_errors
-from decoy_engine.execution.native._date_shift_ext import (
-    BUCKET_PERTURB_OPERATOR_ID,
-    DATE_SHIFT_OPERATOR_ID,
-    format_error_row_errors,
-)
+from decoy_engine.execution.native._date_shift_ext import format_error_row_errors
+
+# One column's row errors: the operator that produced them and the chunk-local positions. The
+# operator picks the reason text, so no caller keeps a side set of "columns of operator X".
+AttributedPositions = tuple[str, tuple[int, ...]]
 
 
 def format_error_records(
-    table: str,
-    positions_by_column: Mapping[str, tuple[int, ...]],
-    bucket_columns: Collection[str] = (),
+    table: str, attributed: Mapping[str, AttributedPositions]
 ) -> tuple[RowErrorRecord, ...]:
-    """One `format_error` record per chunk-local position, columns in oracle work order.
-
-    A column in `bucket_columns` carries bucket_perturb's reason text, the rest date_shift's."""
+    """One `format_error` record per chunk-local position, columns in oracle work order."""
     return tuple(
         record
-        for column in sorted(positions_by_column)
+        for column in sorted(attributed)
         for record in drain_row_errors(
-            format_error_row_errors(
-                column,
-                positions_by_column[column],
-                BUCKET_PERTURB_OPERATOR_ID if column in bucket_columns else DATE_SHIFT_OPERATOR_ID,
-            ),
+            format_error_row_errors(column, attributed[column][1], attributed[column][0]),
             table=table,
         )
     )
