@@ -306,3 +306,14 @@ def test_first_data_digest_recording_is_explicit(tmp_path: Path) -> None:
     assert proc.returncode == 0, proc.stdout[-1500:]
     assert "first data-only digest recorded for b" in proc.stdout
     assert json.loads(gp.read_text(encoding="utf-8"))["b" + DATA_SUFFIX] == "6" * 64
+
+
+def test_first_data_recording_refused_when_combined_moved(tmp_path: Path) -> None:
+    golden = _golden()
+    del golden["b" + DATA_SUFFIX]
+    proc, gp, before = _run_cli(
+        tmp_path, golden, _rows(combined_shift="x"), "--update-fingerprints"
+    )
+    assert proc.returncode == 1
+    assert gp.read_bytes() == before
+    assert "b:" in proc.stdout

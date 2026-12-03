@@ -162,6 +162,14 @@ def main() -> int:
                 refusals.append("the suite did not pass, so nothing was fingerprinted fully.")
             refusals += coverage_problems(golden, golden_data, current, current_data)
             refusals += check_data_digests(current_data, golden_data)
+            # A first data digest has nothing to compare, so it may only be recorded
+            # for a job whose combined digest still equals the stored one.
+            refusals += [
+                f"{job}: no data-only digest on record and the combined digest moved, "
+                f"so a value change cannot be ruled out."
+                for job in missing_data_jobs(golden, golden_data, current)
+                if current[job] != golden[job]
+            ]
             if refusals:
                 print("\nFINGERPRINTS: re-record refused:")
                 for p in refusals:
