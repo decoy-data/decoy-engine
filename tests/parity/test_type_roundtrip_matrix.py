@@ -89,6 +89,14 @@ SIBLING_CELLS: dict[str, list[Any]] = {
 # Strategies whose output may equal the passthrough output on every type, with why. A strategy
 # must change the data on some type to count as run; this list may only shrink.
 SAME_AS_INPUT = {"passthrough": "copies the input by contract"}
+# Sources whose cells a pandas no-op already changes, so they cannot show a handler worked: the
+# pandas route turns a float NaN into a null and widens an int list holding a null to double.
+# The `worked` test skips them; the exact-cell and drift checks still cover them.
+LOSSY_ON_PANDAS_ROUTE = {
+    "c_f32": "NaN becomes null",
+    "c_f64": "NaN becomes null",
+    "c_list_null": "an int list holding a null widens to double",
+}
 # Strategies that refuse every source type here, with why. The list may only shrink: a strategy
 # that starts running must leave it, and a strategy that stops running must join it.
 UNREACHABLE = {
@@ -402,6 +410,8 @@ def test_every_reachable_strategy_changes_the_data_of_an_admitted_input(matrix: 
     for k, out in cells.items():
         label, source, tail = k.split("|", 2)
         control = cells[f"passthrough|{source}|{tail}"]
+        if source in LOSSY_ON_PANDAS_ROUTE:
+            continue
         if tail == "nonull|full" and out is not None and control is not None and out != control:
             worked.add(label)
     assert labels - ran == set(UNREACHABLE)
