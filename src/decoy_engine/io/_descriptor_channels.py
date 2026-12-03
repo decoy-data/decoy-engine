@@ -96,3 +96,18 @@ def descriptor_verdict(field: pa.Field, meta: SourceMeta) -> Verdict:
         return "meaning_change"
     # Stored column labels are not judged: the converter names columns by physical field.
     return _extension_verdict(field, meta)
+
+
+def asks_arrow_date64(field: pa.Field, meta: SourceMeta) -> bool:
+    """Whether the descriptor of a `date64` field gives it `ArrowDtype(date64[ms])`, whose scalar
+    access floors a negative tick to its day. Any other descriptor leaves the bare Python date."""
+    if not pa.types.is_date64(field.type):
+        return False
+    for entry in meta.extension_entries(field.name):
+        try:
+            dtype = _extension_dtype(entry, field)
+        except _DTYPE_ERRORS:
+            return False
+        if dtype is not None:  # the first entry that sets a dtype wins
+            return isinstance(dtype, pd.ArrowDtype) and pa.types.is_date64(dtype.pyarrow_dtype)
+    return False

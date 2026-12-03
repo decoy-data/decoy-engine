@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import Any
 
 from decoy_engine import reasons
+from decoy_engine.contracts.declared_casting import declared_provider_config_items
 from decoy_engine.contracts.distribution_behavior import distribution_behavior_for
 from decoy_engine.execution._technique_class import technique_class_for
 from decoy_engine.plan._errors import PlanCompileError
@@ -212,17 +213,11 @@ def _build_seed_envelope(
                     cardinality_mode = "reuse"
                     deterministic = True
                 provider_config_raw = col_entry.get("provider_config", {})
-                if isinstance(provider_config_raw, dict):
-                    provider_config = tuple(sorted(provider_config_raw.items()))
-                else:
+                if not isinstance(provider_config_raw, dict):
                     provider_config_raw = {}
-                    provider_config = tuple()
-                if strategy == "bucketize" and col_entry.get("logical_type") == "integer":
-                    # F06: a declared integer column keeps bucketize's integral result typed
-                    # (the legacy string rendering would force a second parse after masking).
-                    provider_config = tuple(
-                        sorted((*provider_config, ("declared_integer_output", True)))
-                    )
+                # F06: a declared integer bucketize keeps its integral result typed; the
+                # contract helper is the one place that projection is written.
+                provider_config = declared_provider_config_items(strategy, col_entry)
                 # pool_size is resolved once here so runtime consumers read a
                 # single typed source of truth; top-level wins, provider_config
                 # is the fallback, contradictions fail closed. The compile-time

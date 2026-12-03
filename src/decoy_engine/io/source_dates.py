@@ -1,8 +1,9 @@
-"""The checked source read, schema half (DATE-RANGE-SENTINEL S5a, section 4.4b).
+"""The checked source read (DATE-RANGE-SENTINEL S5a, section 4.4b).
 
-`check_source_dates` is the one place the source date domain is judged. This slice holds rules 1
-to 4: the type gate, the strategy input restrictions (dictionary, pandas metadata) and the
-calendar day of a `date64`. The cell domain (rule 5) comes later, and no route calls this yet.
+`check_source_dates` is the one place the source date domain is judged: the type gate, the
+strategy input restrictions (dictionary, pandas metadata), the calendar day of a `date64` and the
+cell domain. A plain date or timestamp cell that pandas and Python cannot hold is refused here, on
+every route, before anything converts it.
 
 `date_read` is the set of physical field names a date strategy reads in the table. A field outside
 it keeps main's conversion, so only rule 1 applies to it. The check returns its input object on
@@ -13,12 +14,16 @@ the column and holds no value.
 from __future__ import annotations
 
 from collections.abc import Collection
+from datetime import datetime, timedelta, timezone
 from typing import Any, NoReturn, TypeVar
 
+import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 
 from decoy_engine._arrow_types import (
+    CALENDAR_FIRST_DAY_NUMBER,
+    CALENDAR_LAST_DAY_NUMBER,
     is_admitted_date_shape,
     is_date_dictionary,
     is_date_leaf,
@@ -27,14 +32,24 @@ from decoy_engine._arrow_types import (
     type_nodes,
 )
 from decoy_engine._pandas_meta import MalformedMeta, parse_source_meta, present_fields_meta
-from decoy_engine.io._descriptor_channels import descriptor_verdict
-from decoy_engine.io.bounded_reader import SourceDateTypeUnsupportedError
+from decoy_engine.io._descriptor_channels import asks_arrow_date64, descriptor_verdict
+from decoy_engine.io.bounded_reader import (
+    SourceDateTypeUnsupportedError,
+    SourceDateUnrepresentableError,
+)
 
 _pc: Any = pc  # pc.* funcs are generated at import; the stubs miss them.
 _Batch = TypeVar("_Batch", pa.Table, pa.RecordBatch)
 
 _MS_PER_DAY = 86_400_000
 _WINDOW_ROWS = 65_536  # rows scanned at once, so scratch stays small on a long column
+_TICKS_PER_SECOND = {"s": 1, "ms": 1_000, "us": 1_000_000, "ns": 1_000_000_000}
+_SECONDS_PER_DAY = 86_400
+# pandas reads the int64 minimum as NaT, so it is never a holdable instant.
+_FIRST_TICK = int(np.iinfo(np.int64).min) + 1
+_LAST_TICK = int(np.iinfo(np.int64).max)
+# Two days is wider than any zone offset, so a cell this far inside the span needs no zone test.
+_ZONE_MARGIN_DAYS = 2
 
 
 def _holds_dates(arrow_type: pa.DataType) -> bool:
@@ -109,16 +124,129 @@ def _has_time_of_day(column: pa.Array | pa.ChunkedArray) -> bool:
     return False
 
 
-def check_source_dates(data: _Batch, *, table: str, date_read: Collection[str]) -> _Batch:
-    """Judge one table or record batch by rules 1 to 4 and return it unchanged.
+def _span(unit: str) -> tuple[int, int]:
+    """First and last tick of calendar years 1 to 9999 in one unit, inside the int64 range."""
+    per_day = _TICKS_PER_SECOND[unit] * _SECONDS_PER_DAY
+    low = max(CALENDAR_FIRST_DAY_NUMBER * per_day, _FIRST_TICK)
+    high = min((CALENDAR_LAST_DAY_NUMBER + 1) * per_day - 1, _LAST_TICK)
+    return low, high
 
-    A refusal raises `SourceDateTypeUnsupportedError` naming the table, the column and the kind.
-    A `date64` a strategy reads must hold whole days (kind `date64_time_of_day`)."""
+
+def _date64_span(*, floors: bool) -> tuple[int, int]:
+    """The `date64` ticks whose day is in the calendar. A bare value gets its day truncated toward
+    zero. A field read as `ArrowDtype(date64[ms])` gets it floored, which moves the low edge up."""
+    first = CALENDAR_FIRST_DAY_NUMBER * _MS_PER_DAY
+    low = first if floors else first - _MS_PER_DAY + 1
+    return low, (CALENDAR_LAST_DAY_NUMBER + 1) * _MS_PER_DAY - 1
+
+
+def _count_true(mask: Any) -> int:
+    return int(_pc.sum(mask).as_py() or 0)
+
+
+def _outside(ints: Any, low: int, high: int) -> Any:
+    """Per-cell mask of the cells outside `[low, high]`; a null cell stays null."""
+    return _pc.or_(
+        _pc.less(ints, pa.scalar(low, ints.type)), _pc.greater(ints, pa.scalar(high, ints.type))
+    )
+
+
+def _resolve_zone(zone: str) -> Any | None:
+    """The tzinfo that pyarrow gives pandas for this zone, or None when it does not resolve."""
+    try:
+        return pa.lib.string_to_tzinfo(zone)
+    except (KeyError, pa.ArrowInvalid):
+        return None
+
+
+def _band_failures(values: Any, tzinfo: Any, unit: str, low: int, high: int) -> list[int]:
+    """The distinct instants whose local time leaves `[low, high]` or cannot be converted. The
+    offset is added back to the integer tick, so the unit's precision is kept."""
+    ticks = _TICKS_PER_SECOND[unit]
+    epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
+    failed: list[int] = []
+    for value in _pc.unique(values).to_pylist():
+        try:
+            offset = (epoch + timedelta(seconds=value // ticks)).astimezone(tzinfo).utcoffset()
+        except OverflowError:
+            failed.append(value)
+            continue
+        shift = 0 if offset is None else int(offset.total_seconds()) * ticks
+        if not low <= value + shift <= high:
+            failed.append(value)
+    return failed
+
+
+def _zoned_failures(ints: Any, tzinfo: Any, unit: str, low: int, high: int) -> int:
+    """Rows outside the span, plus rows near its edge whose local time leaves it."""
+    margin = _ZONE_MARGIN_DAYS * _TICKS_PER_SECOND[unit] * _SECONDS_PER_DAY
+    rows = _count_true(_outside(ints, low, high))
+    near_edge = _pc.and_(
+        _pc.invert(_outside(ints, low, high)), _outside(ints, low + margin, high - margin)
+    )
+    edge_values = _pc.filter(ints, _pc.fill_null(near_edge, False))
+    failed = _band_failures(edge_values, tzinfo, unit, low, high) if len(edge_values) else []
+    if failed:
+        rows += _count_true(_pc.is_in(ints, value_set=pa.array(failed, pa.int64())))
+    return rows
+
+
+def _unholdable_rows(column: Any, field: pa.Field, *, floors: bool) -> int | None:
+    """The non-null rows of one plain date or timestamp column that no route can hold, or None
+    when the column is holdable. A zone that does not resolve refuses the column with the count
+    of its non-null rows, which is 0 when it is empty. One window is read at a time."""
+    arrow_type = field.type
+    zone = arrow_type.tz if pa.types.is_timestamp(arrow_type) else None
+    tzinfo = None if zone is None else _resolve_zone(zone)
+    unresolved = zone is not None and tzinfo is None
+    if pa.types.is_date32(arrow_type):
+        (low, high), cast_to = (CALENDAR_FIRST_DAY_NUMBER, CALENDAR_LAST_DAY_NUMBER), pa.int32()
+    elif pa.types.is_date64(arrow_type):
+        (low, high), cast_to = _date64_span(floors=floors), pa.int64()
+    else:
+        (low, high), cast_to = _span(arrow_type.unit), pa.int64()
+    rows = 0
+    for start in range(0, len(column), _WINDOW_ROWS):
+        ints = column.slice(start, _WINDOW_ROWS).cast(cast_to)
+        if unresolved:
+            rows += len(ints) - ints.null_count
+        elif tzinfo is not None:
+            rows += _zoned_failures(ints, tzinfo, arrow_type.unit, low, high)
+        else:
+            rows += _count_true(_outside(ints, low, high))
+    return rows if rows or unresolved else None
+
+
+def _check_cells(data: pa.Table | pa.RecordBatch, table: str) -> None:
+    """Rule 5: refuse the first plain date or timestamp column, in schema order, with a cell that
+    no route can hold. A dictionary column is not judged here (rule 3)."""
+    meta = None
+    for i, field in enumerate(data.schema):
+        if not is_date_leaf(field.type):
+            continue
+        floors = False
+        if pa.types.is_date64(field.type):
+            meta = meta or parse_source_meta(present_fields_meta(data.schema))
+            floors = not isinstance(meta, MalformedMeta) and asks_arrow_date64(field, meta)
+        count = _unholdable_rows(data.column(i), field, floors=floors)
+        if count is not None:
+            # No handler is open at the raise, so the error carries no cause or context.
+            raise SourceDateUnrepresentableError(table=table, column=field.name, count=count)
+
+
+def check_source_dates(data: _Batch, *, table: str, date_read: Collection[str]) -> _Batch:
+    """Judge one table or record batch by rules 1 to 5 and return it unchanged.
+
+    A refusal of type, encoding or metadata raises `SourceDateTypeUnsupportedError` naming the
+    table, the column and the kind. A `date64` a strategy reads must hold whole days (kind
+    `date64_time_of_day`). A plain date or timestamp cell outside what pandas and Python can hold
+    raises `SourceDateUnrepresentableError` with the row count on the object, never in the text."""
     check_source_schema(data.schema, table=table, date_read=date_read)
     for i, field in enumerate(data.schema):
         if field.name in date_read and pa.types.is_date64(field.type):
             if _has_time_of_day(data.column(i)):
                 _refuse(table, field.name, "date64_time_of_day")
+    _check_cells(data, table)
     return data
 
 

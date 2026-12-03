@@ -116,6 +116,8 @@ def test_remap_sites_report_the_deferred_reason(
     install_companion(monkeypatch)
     run = run_chain(_PAYLOAD, _SEEDS, hk_policy=OrphanPolicy.REMAP, **mode_kwargs(mode, tmp_path))
     remap = [e for e in run.result.quality_metrics[KEY] if e["path"] == "fk_remap"]
+    # The join hashed the child keys in Python, so the REMAP entry carries how many rows.
+    assert all(e.pop("python_rows") > 0 for e in remap)
     assert remap == [
         {
             "table": "child",

@@ -18,6 +18,7 @@ from decoy_engine import reasons, run_mask_chunked
 from decoy_engine.errors import RowErrorsFailedError
 from decoy_engine.execution import ExecutionError, _pandas_adapter
 from decoy_engine.execution._pandas_adapter import PandasExecutionAdapter
+from decoy_engine.io import SourceDateUnrepresentableError
 from decoy_engine.profile import _walk
 from tests.native._b8_support import run_mask_chunked_below_gate
 from tests.native._chunked_entry_support import (
@@ -30,6 +31,8 @@ from tests.native._chunked_entry_support import (
 from tests.native._rev9_support import (
     BY_NAME,
     I64MIN,
+    REFUSED,
+    REFUSED_IDS,
     SHAPE_IDS,
     SHAPES,
     Shape,
@@ -150,7 +153,10 @@ def test_public_oracle_behavior_is_unchanged(shape: Shape, pos: int, configured:
 @pytest.mark.parametrize("unit", ["s", "ms", "us", "ns"])
 @pytest.mark.parametrize("kind", ["timestamp", "duration"])
 def test_min_int64_is_yielded_itself_and_the_oracle_keeps_it(kind: str, unit: str) -> None:
-    shape = BY_NAME[f"{kind}_{unit}_min"]
+    # A timestamp is held from its first admitted instant (INT64_MIN would be refused at the
+    # source); a duration still carries the raw int64 minimum.
+    shape = BY_NAME[f"{kind}_{unit}_" + ("first" if kind == "timestamp" else "min")]
+    expected = shape.bad.cast(pa.int64())[0].as_py()
     chunks = stream(shape, 1)
     for configured in (True, False):
         config = config_for(configured=configured)
@@ -158,13 +164,32 @@ def test_min_int64_is_yielded_itself_and_the_oracle_keeps_it(kind: str, unit: st
         public = run_public if configured else run_public_below_gate
         out, *_ = entry(config, chunks)
         stored = out[1].column("x").cast(pa.int64())
-        assert stored[0].as_py() == I64MIN
+        assert stored[0].as_py() == expected
+        assert (expected == I64MIN) is (kind == "duration")
         # Rule 3 (A1): the public oracle no longer nulls it; only the source null is null.
         assert public(config, chunks)[1].column("x").is_null().to_pylist() == [
             False,
             True,
             False,
         ]
+
+
+@pytest.mark.parametrize("route", _ROUTES)
+@pytest.mark.parametrize("configured", [True, False], ids=["configured", "unconfigured"])
+@pytest.mark.parametrize("pos", [0, 2])
+@pytest.mark.parametrize("shape", REFUSED, ids=REFUSED_IDS)
+def test_a_carried_value_no_route_can_hold_is_refused_at_the_source(
+    shape: Shape, pos: int, configured: bool, route: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The original far, `INT64_MIN` and zone-edge values of the shapes above are refused with
+    the date code, naming table and column, with no value in the text and no chain."""
+    with pytest.raises(SourceDateUnrepresentableError) as info:
+        _entry(shape, pos, configured, route, monkeypatch)
+    err = info.value
+    assert (err.table, err.column, err.count) == (TABLE, "x", 1)
+    assert err.code == reasons.runtime.SOURCE_DATE_UNREPRESENTABLE
+    assert not any(ch.isdigit() for ch in str(err).split("table")[0]), PINNED_UNDER
+    assert err.__cause__ is None and err.__context__ is None
 
 
 # ---------------------------------------------------------------------------
@@ -276,7 +301,7 @@ def test_public_oracle_under_the_same_spy_receives_real_columns(
 # Test 19: a row-error chunk keeps the real carried column in the sink.
 # ---------------------------------------------------------------------------
 
-_ROW_ERROR_SHAPES = ["time64ns_unaligned", "dict_uint64_indices", "list_int", "date32_far"]
+_ROW_ERROR_SHAPES = ["time64ns_unaligned", "dict_uint64_indices", "list_int", "date32_edge"]
 
 
 def _row_error_config(strategy: str, configured: bool) -> dict[str, Any]:

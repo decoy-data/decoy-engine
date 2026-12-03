@@ -17,7 +17,7 @@ import string
 
 import pyarrow as pa
 
-from tests.native._rev9_support import I64MIN, SHAPES
+from tests.native._rev9_support import I64MIN, PROFILE_SHAPES
 
 N = 60
 
@@ -106,8 +106,10 @@ def _cases() -> dict[str, pa.Array]:
 
 CASES: dict[str, pa.Array] = _cases()
 
+# Profiling reads no source check, so these keep the original values their base profiles are
+# pinned on (the refused far and INT64_MIN shapes included).
 # The test 15 shapes pandas converts and profiles (`public` is "exact" or "altered").
-for _shape in SHAPES:
+for _shape in PROFILE_SHAPES:
     if _shape.public in ("exact", "altered"):
         CASES[f"shape_{_shape.name}"] = pa.concat_arrays([_shape.bad] * (N // 3))
 

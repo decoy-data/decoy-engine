@@ -31,6 +31,7 @@ from tests.native._c6c_i_support import (
     SHAPES,
     tr_col,
 )
+from tests.native._span_evidence import span_backend, span_compiled
 from tests.physical._shadow_helpers import build_config, write_read_only_fixture
 from tests.physical.test_unified_route_evidence import (
     _FAKER,
@@ -55,13 +56,15 @@ def _source(values: list[str | None]) -> pa.Table:
     )
 
 
-def _assert_text_redact_evidence(nodes: dict[str, dict[str, Any]], *, calls: int = 1) -> None:
+def _assert_text_redact_evidence(
+    nodes: dict[str, dict[str, Any]], *, rows: int, calls: int = 1
+) -> None:
     assert_exact_evidence(
         _evidence_for(nodes, OPERATOR),
         operator=OPERATOR,
-        compiled=False,
+        compiled=span_compiled(rows),
         planned=ARROW_PYTHON,
-        executed=ARROW_PYTHON,
+        executed=span_backend(rows),
         calls=calls,
         table="t",
         columns=["s"],
@@ -81,7 +84,7 @@ def test_unified_route_equals_the_oracle(
 ) -> None:
     columns = [tr_col("s", **ADMITTED_CONFIGS[config]), _PASS]
     nodes = lane_nodes(tmp_path, _source(SHAPES[shape]), columns, monkeypatch)
-    _assert_text_redact_evidence(nodes)
+    _assert_text_redact_evidence(nodes, rows=len(SHAPES[shape]))
 
 
 # ---------------------------------------------------------------------------
@@ -95,7 +98,7 @@ def test_a_text_redact_only_table_runs_the_unified_lane(
     table = pa.table({"s": pa.array(CORPUS, pa.string())})
     nodes = lane_nodes(tmp_path, table, [tr_col("s", label_token=True)], monkeypatch)
     assert len(nodes) == 1
-    _assert_text_redact_evidence(nodes)
+    _assert_text_redact_evidence(nodes, rows=table.num_rows)
 
 
 @NEEDS_COMPANION
@@ -110,7 +113,7 @@ def test_a_mixed_hash_and_text_redact_table_runs_the_unified_lane(
         }
     )
     nodes = lane_nodes(tmp_path, table, [_HASH, tr_col("s")], monkeypatch)
-    _assert_text_redact_evidence(nodes)
+    _assert_text_redact_evidence(nodes, rows=table.num_rows)
     assert_exact_evidence(
         _evidence_for(nodes, "native_keyed_hash"),
         operator="native_keyed_hash",
@@ -135,7 +138,7 @@ def test_a_text_redact_only_table_runs_with_the_compiled_companion_absent(
     )
     table = pa.table({"s": pa.array(CORPUS, pa.string())})
     nodes = lane_nodes(tmp_path, table, [tr_col("s")], monkeypatch)
-    _assert_text_redact_evidence(nodes)
+    _assert_text_redact_evidence(nodes, rows=table.num_rows)
 
 
 # ---------------------------------------------------------------------------
@@ -165,7 +168,7 @@ def test_text_redact_beside_redact_and_truncate_keeps_the_table_native(
         "native_truncate",
         OPERATOR,
     }
-    _assert_text_redact_evidence(nodes)
+    _assert_text_redact_evidence(nodes, rows=table.num_rows)
 
 
 @NEEDS_COMPANION
@@ -181,12 +184,12 @@ def test_text_redact_beside_hash_and_faker_keeps_each_on_its_own_backend(
         }
     )
     nodes = lane_nodes(tmp_path, table, [_HASH, _FAKER, tr_col("s")], monkeypatch)
-    _assert_text_redact_evidence(nodes)
+    _assert_text_redact_evidence(nodes, rows=table.num_rows)
     backends = {ev["operator"]: ev["executed_backend"] for ev in nodes.values()}
     assert backends == {
         "native_keyed_hash": RUST_COMPANION,
         "native_faker_select": RUST_POOL_SELECT,
-        OPERATOR: ARROW_PYTHON,
+        OPERATOR: span_backend(table.num_rows),
     }
 
 
@@ -295,11 +298,12 @@ def test_output_is_reproducible_and_independent_of_the_mask_key_and_job_seed(
 # ---------------------------------------------------------------------------
 
 
-def test_the_unified_evidence_never_claims_compiled_work_for_text_redact(
+def test_the_unified_evidence_claims_compiled_work_only_for_a_kernel_call(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     table = pa.table({"s": pa.array(CORPUS, pa.string())})
     nodes = lane_nodes(tmp_path, table, [tr_col("s")], monkeypatch)
     ev = _evidence_for(nodes, OPERATOR)
-    assert ev["compiled_kernel_executed"] is False
-    assert ev["planned_backend"] == ev["executed_backend"] == ARROW_PYTHON
+    assert ev["compiled_kernel_executed"] is span_compiled(len(CORPUS))
+    assert ev["planned_backend"] == ARROW_PYTHON
+    assert ev["executed_backend"] == span_backend(len(CORPUS))
