@@ -178,8 +178,13 @@ class PandasExecutionAdapter:
         code_set_records: Mapping[tuple[str, str], object] | None = None,
         pin_degenerate_faker: bool = False,
         token_vault_writer: TokenVaultWriter | None = None,
+        lossless_plan: Plan | None = None,
     ) -> ExecutionResult:
         """Mask every table in `sources`; inputs must already be transformed (a Plan has none).
+
+        `lossless_plan` is the FULL table plan when `plan` is a column-trimmed half (the mixed
+        route's Python half): the exact-integer set comes from it, so a column only a dropped
+        node reads (a native node's `when:`) is converted as the whole-oracle run converts it.
 
         `pin_degenerate_faker` (C5c-ii, full-frame callers only): see
         `apply_degenerate_faker_pin`."""
@@ -200,7 +205,11 @@ class PandasExecutionAdapter:
         order = compile_work_order(build_work_list(plan, registry), relationship_graph)
         ordered = list(order.ordered)
         group_anchor_cols = source_snapshot_columns(order)
-        lossless = lossless_int_columns(plan, registry, relationship_graph, ordered)
+        lossless = (
+            lossless_int_columns(plan, registry, relationship_graph, ordered)
+            if lossless_plan is None
+            else lossless_int_columns(lossless_plan, registry, relationship_graph)
+        )
         converted = {
             t: positional_frame(to_pandas_fk_safe(tbl, lossless.for_table(t, tbl), table_name=t))
             for t, tbl in sources.items()

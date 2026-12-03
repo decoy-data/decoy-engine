@@ -279,7 +279,11 @@ def _half(
     )
     rank = {c: i for i, n in enumerate(order.ordered) for c in n.columns}
     half_state = dataclasses.replace(state, projection_policy="warn")
-    step = OracleChunkStep(plan=plan_for_nodes(state.plan, table, part.python), table=table)
+    step = OracleChunkStep(
+        plan=plan_for_nodes(state.plan, table, part.python),
+        table=table,
+        lossless_plan=state.plan,
+    )
     mixed = MixedHalf(part, half_state, step, tuple(frame), rank, state.registry, [])
     return dataclasses.replace(mixed, step=dataclasses.replace(step, on_chunk=mixed._keep))
 
