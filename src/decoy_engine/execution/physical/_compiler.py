@@ -168,6 +168,7 @@ def out_of_core_not_ready_reason(inputs: PhysicalPlanInputs) -> str:
     from decoy_engine.execution._pipeline_routing import (
         _has_cross_table_fk_cycle,
         _sequential_eligible,
+        out_of_core_allowed,
     )
 
     vault_writer_sentinel = object() if inputs.vault_writer_present else None
@@ -188,8 +189,9 @@ def out_of_core_not_ready_reason(inputs: PhysicalPlanInputs) -> str:
     facts = inputs.out_of_core_facts
     if not facts.compatible:
         return facts.reject_code or _reasons.OUT_OF_CORE_NOT_READY_INCOMPATIBLE
-    probe_fits = inputs.use_probe_routing and facts.probe_recovers_full_frame is True
-    if facts.fk_ooc_dtype_hazard and (facts.full_frame_fits_estimate is True or probe_fits):
+    if not out_of_core_allowed(
+        out_of_core_compatible=facts.compatible, fk_ooc_dtype_hazard=facts.fk_ooc_dtype_hazard
+    ):
         return _reasons.OUT_OF_CORE_NOT_READY_FK_DTYPE_HAZARD
     if facts.largest_table_rows is None:
         return _reasons.OUT_OF_CORE_NOT_READY_NO_SIZE_SIGNAL
