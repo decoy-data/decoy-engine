@@ -591,6 +591,13 @@ self-reference with a null root), is compared as an integer key. A column with a
 float, so against an integer parent it is still a type mismatch, and so is an all-null float column.
 The tag stayed `v2` for that change; the field set only grew.
 
+Recorded pre-GA semantic change (DATE-RANGE-SENTINEL S6, 2026-12-03): a `date_shift` or `bucket_perturb` column
+that declares `preserve_values` dates leaves the rows whose source value is a declared date out of its residual-PII
+identity count, and an affected `residual_pii[]` finding carries the optional `declared_sentinel_rows` count. Policy
+validation still reads whole-column equality from every row. A column that is unchanged only because every non-null
+row is a declared sentinel date now grades `info` where it used to grade `fail`; one unchanged non-sentinel row still
+grades `fail`. A column with a `when` gate is not excluded. The tag stays `v3`; the field set only grew.
+
 Row 31 DI-1b (2026-11) adds the optional `post_scan.distribution: {tolerance_pct, on_breach}` config block and an
 optional `distribution` section of the v3 report. `tolerance_pct` is a strict number above 0 and at most 100;
 `on_breach` is `warn` only until the blocking slice, so `fail` is refused at config load. The block needs
