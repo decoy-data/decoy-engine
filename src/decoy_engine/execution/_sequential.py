@@ -173,7 +173,7 @@ from decoy_engine.execution.pipeline._validation_point import judge_table, judge
 from decoy_engine.execution.pipeline.post_scan import note_quarantined, publish_after_gate
 from decoy_engine.execution.sequential._when_reads import source_snapshot_columns
 from decoy_engine.execution.sequential._whole_table_sink import is_whole_table_sink
-from decoy_engine.execution.work_order import WorkOrderRun, compile_work_order
+from decoy_engine.execution.work_order import ExactOutputs, WorkOrderRun, compile_work_order
 from decoy_engine.execution.work_order.rows import positional_frame, take_source_snapshots
 from decoy_engine.fileaccess import FileAccess, entry_point
 from decoy_engine.generation.pool._cache import PoolCache
@@ -290,7 +290,8 @@ def run_sequential(
     graph = relationship_graph
     order = compile_work_order(build_work_list(plan, registry), graph)
     ordered = list(order.ordered)
-    run_state = WorkOrderRun(order)
+    exact = ExactOutputs()
+    run_state = WorkOrderRun(order, exact)
     node_by_key: dict[_NodeKey, WorkNode] = {n.key: n for n in ordered}
     nodes_by_table: dict[str, list[WorkNode]] = {}
     for node in ordered:
@@ -325,6 +326,7 @@ def run_sequential(
         declared_date_columns=declared_date_shift_columns(plan),
         column_shapes=plan_column_shapes(plan),
         source_snapshot_columns=group_anchor_cols,
+        exact_outputs=exact,
     )
 
     parent_map_cache: dict[_NodeKey, dict[_KeyTuple, _KeyTuple]] = {}
@@ -505,6 +507,7 @@ def run_sequential(
                             table,
                         ),
                         [c for (t, c) in ctx.native_date_columns if t == table],
+                        arrow_columns=exact.take_arrow_columns(table, src),
                         kept_index=kept_index,
                     ),
                     faker_pin,
