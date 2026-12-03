@@ -45,7 +45,7 @@ def _step(params: Any, values: pa.Array, **kw: Any) -> Any:
 
 def _with_operator_rows(monkeypatch: pytest.MonkeyPatch) -> None:
     """Rows for the two operators the activation slice registers, so the lookup can be run."""
-    rows = dict(OPERATORS)
+    rows: dict[str, Any] = dict(OPERATORS)
     rows["bucketize"] = SimpleNamespace(operator_id="native_bucketize", strategy="bucketize")
     rows["top_code"] = SimpleNamespace(operator_id="native_top_code", strategy="top_code")
     monkeypatch.setattr(_date_shift_ext, "OPERATORS", rows)
