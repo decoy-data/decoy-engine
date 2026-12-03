@@ -49,7 +49,7 @@ from ._builder import build_source_frames as build_source_frames
 from ._coverage import check_suite_strategy_coverage
 from ._evaluate import InvariantResult as InvariantResult
 from ._evaluate import evaluate_invariants as evaluate_invariants
-from ._fingerprint import fingerprint_outputs
+from ._fingerprint import data_only_digest, fingerprint_outputs
 from ._invariants import FIXED_TS
 from ._spec import FlightManifest, load_manifest
 
@@ -91,6 +91,7 @@ class JobResult:
     # Exception class name for `error`; safe to log, unlike the message text.
     error_type: str | None = None
     fingerprint: str = ""
+    data_digest: str = ""
 
 
 # Fixed text for a failed invariant; the detail can quote a cell value.
@@ -331,6 +332,7 @@ def run_job(manifest_path: Path) -> JobResult:
             # result_a only -- result_b is already proven equal to result_a
             # in-process by check_determinism above when the family runs.
             fingerprint = fingerprint_outputs(result_a.outputs)
+            data_digest = data_only_digest(result_a.outputs)
 
     except Exception as exc:
         elapsed = time.monotonic() - t0
@@ -350,6 +352,7 @@ def run_job(manifest_path: Path) -> JobResult:
         elapsed_s=elapsed,
         invariant_results=inv_results,
         fingerprint=fingerprint,
+        data_digest=data_digest,
     )
 
 

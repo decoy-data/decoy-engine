@@ -98,7 +98,7 @@ SNAPSHOT_PATH = (
 # Dependency versions the expectations were captured under. Faker output is a function of the
 # Faker data tables, so a Faker bump legitimately moves every faker fixture; the pin test names
 # that cause instead of leaving a wall of digest failures.
-PINNED_FAKER_VERSION = "40.23.0"
+PINNED_FAKER_VERSION = "40.54.0"
 
 ENTRY_GENERATE_TABLES = "generate_tables"
 ENTRY_COMPOSITE = "composite_sampler"

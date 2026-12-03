@@ -705,6 +705,15 @@ SOURCES: tuple[Source, ...] = (
         ),
     ),
     Source(
+        "type-roundtrip-drift",
+        "tests/sentry/baselines/type-roundtrip-drift.json",
+        lambda: set(
+            json.loads((BASELINES / "type-roundtrip-drift.json").read_text(encoding="utf-8"))[
+                "entries"
+            ]
+        ),
+    ),
+    Source(
         "root-surface",
         "tests/sentry/baselines/root-surface.json",
         _root_surface_keys,

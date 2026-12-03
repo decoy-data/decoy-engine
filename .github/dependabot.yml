@@ -18,6 +18,8 @@ updates:
     groups:
       python-minor-patch:
         update-types: ["minor", "patch"]
+        # Faker moves only with the output lock and the DP rows (S2 of FAKER-MIGRATE).
+        exclude-patterns: ["faker"]
     labels: ["deps", "python"]
 
   - package-ecosystem: "github-actions"
