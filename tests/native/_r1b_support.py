@@ -246,7 +246,7 @@ def run_chunked(
 ) -> Any:
     table = compiled.table
     evidence = chunk_evidence()
-    format_errors: dict[str, tuple[int, ...]] = {}
+    format_errors: dict[str, tuple[str, tuple[int, ...]]] = {}
     kernel_idle: set[str] = set()
     out = _chunk_masking._mask_chunk_native(
         table.select([TARGET]),
