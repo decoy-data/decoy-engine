@@ -85,7 +85,9 @@ def _whole_child(key: pa.Array) -> Any:
 
 
 def _shared(key: pa.Array) -> Any:
-    return _batch_join.mint_remap_values([key], [_SEED], CANARY)
+    return _batch_join.mint_remap_values(
+        [key], [_SEED], CANARY, child_table="orders", child_columns=["customer_id"]
+    )
 
 
 def _batch_joiner(key: pa.Array) -> Any:

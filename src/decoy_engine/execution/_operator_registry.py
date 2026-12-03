@@ -27,6 +27,7 @@ import pyarrow as pa
 
 __all__ = [
     "ARROW_PYTHON",
+    "COMPILED_BACKENDS",
     "DETERMINISTIC_FAKER_SOURCE_TYPES",
     "OPERATORS",
     "PANDAS_ORACLE",
@@ -330,6 +331,12 @@ _SPECS = (
 # Keyed by strategy. Read-only so a consumer cannot mutate the shared facts.
 OPERATORS: Final[Mapping[str, OperatorSpec]] = MappingProxyType(
     {spec.strategy: spec for spec in _SPECS}
+)
+
+
+# The backends a compiled kernel runs under: an operator that names a required kernel plans one.
+COMPILED_BACKENDS: Final = frozenset(
+    spec.planned_backend for spec in OPERATORS.values() if spec.required_kernel is not None
 )
 
 

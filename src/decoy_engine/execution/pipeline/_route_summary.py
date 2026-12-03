@@ -18,7 +18,11 @@ from dataclasses import dataclass
 from typing import Any
 
 from decoy_engine import reasons
-from decoy_engine.execution._operator_registry import OPERATORS, PANDAS_ORACLE
+from decoy_engine.execution._operator_registry import (
+    ARROW_PYTHON,
+    COMPILED_BACKENDS,
+    PANDAS_ORACLE,
+)
 
 ROUTE_UNKNOWN = "unknown"
 ROUTE_AUTO_CHUNK = "auto_chunk"
@@ -29,12 +33,25 @@ NATIVE_DECLINED_PREFIX = "declined: "
 # `<kernel>_extension_unavailable` / `<kernel>_ext_unavailable` (route namespace) and the
 # physical companion's own code. One rule, so a new kernel needs no second list.
 _NOT_INSTALLED_SUFFIXES = ("_extension_unavailable", "_ext_unavailable")
-# The backends a compiled kernel runs under, read from the operator registry: an operator that
-# names a required kernel plans one of these. Equality of planned and executed backend proves a
-# kernel ran only for a backend in this set; `arrow_python` equals itself without one.
-_COMPILED_BACKENDS = frozenset(
-    spec.planned_backend for spec in OPERATORS.values() if spec.required_kernel is not None
-)
+# The out-of-core and sequential routes publish one list of per-column disposition entries per
+# strategy, at the top level of `quality_metrics`, under a key each writer registers
+# (`out_of_core_<strategy>`, `sequential_<strategy>`). The prefix is the writers' shared naming
+# rule, so a strategy added to either route is read without an edit here; a guard test checks
+# every registered key against it.
+_DISPOSITION_PREFIXES = ("out_of_core_", "sequential_")
+# A REMAP entry that ran native and Python rows both (`_sequential_native_decisions.MIXED`).
+MIXED_DISPOSITION = "mixed"
+# Entries that say no backend ran: a column no kernel call touched, or a key copied from its
+# parent (`none`, `inherited`). They are neither compiled nor Python evidence.
+_NO_BACKEND_EVIDENCE = frozenset({"none", "inherited"})
+# Two writers record a `python_scalar` entry at table preparation from the schema alone: the
+# sequential route's declined FK key column and the out-of-core route's deferred REMAP. Neither
+# says a row ran, so neither is execution evidence. The out-of-core join adds `python_rows` to
+# its REMAP entries once it hashed child keys, which makes them evidence. A sequential REMAP
+# record (same path word) counts rows and is always evidence.
+DECLARED_KEY_PATH = "fk_key_declined"
+DECLARED_REMAP_PATH = "fk_remap"
+_OUT_OF_CORE_PREFIX = "out_of_core_"
 
 
 @dataclass(frozen=True)
@@ -78,6 +95,13 @@ class RouteSummary:
     # Sorted distinct `executed_backend` over every lane column (unified-slice nodes and chunked
     # columns). Empty when no lane evidence exists.
     executed_backends: tuple[str, ...] = ()
+    # True when any writer (slice node, chunked column, out-of-core or sequential disposition
+    # entry) recorded a compiled call. Read this, not `native_executed`, to say a kernel ran.
+    compiled_kernel_ran: bool = False
+    # What the run's columns ran on: "compiled" (compiled, perhaps beside Arrow), "arrow" (Arrow
+    # in Python only), "mixed" (compiled or Arrow beside Python columns), "python", or None when
+    # no writer recorded a backend.
+    backend_mix: str | None = None
 
 
 def _block(metrics: Mapping[str, Any], key: str) -> Mapping[str, Any]:
@@ -168,7 +192,7 @@ def _native_executed(units: list[_Unit]) -> bool | None:
     return any(
         chunked.get("native_admitted") is True
         and any(
-            _text_or_none(col.get("planned_backend")) in _COMPILED_BACKENDS
+            _text_or_none(col.get("planned_backend")) in COMPILED_BACKENDS
             and col.get("executed_backend") == col.get("planned_backend")
             for col in _mappings(chunked, "columns")
         )
@@ -272,6 +296,43 @@ def _executed_backends(metrics: Mapping[str, Any], units: list[_Unit]) -> tuple[
     return tuple(sorted(found))
 
 
+def _is_declaration(key: str, entry: Mapping[str, Any]) -> bool:
+    """Whether a disposition entry is a preparation-time declaration, not a record of rows run."""
+    path = entry.get("path")
+    if path == DECLARED_KEY_PATH:
+        return True
+    minted = entry.get("python_rows")
+    ran = isinstance(minted, int) and not isinstance(minted, bool) and minted > 0
+    return path == DECLARED_REMAP_PATH and key.startswith(_OUT_OF_CORE_PREFIX) and not ran
+
+
+def _disposition_backends(metrics: Mapping[str, Any]) -> set[str]:
+    """Every `executed_backend` the out-of-core and sequential disposition entries name."""
+    keys = [k for k in metrics if isinstance(k, str) and k.startswith(_DISPOSITION_PREFIXES)]
+    return {
+        b
+        for key in keys
+        for e in _mappings(metrics, key)
+        if not _is_declaration(key, e) and isinstance(b := e.get("executed_backend"), str)
+    }
+
+
+def _backend_mix(backends: set[str]) -> tuple[bool, str | None]:
+    """`(compiled_kernel_ran, backend_mix)` over every executed backend any writer named."""
+    compiled = bool(backends & COMPILED_BACKENDS) or MIXED_DISPOSITION in backends
+    arrow = ARROW_PYTHON in backends
+    python = MIXED_DISPOSITION in backends or bool(
+        backends - COMPILED_BACKENDS - _NO_BACKEND_EVIDENCE - {ARROW_PYTHON, MIXED_DISPOSITION}
+    )
+    if (compiled or arrow) and python:
+        return compiled, "mixed"
+    if compiled:
+        return True, "compiled"
+    if arrow:
+        return False, "arrow"
+    return False, "python" if python else None
+
+
 def route_summary(
     quality_metrics: Mapping[str, Any] | None,
     *,
@@ -301,6 +362,9 @@ def route_summary(
         thread_cap = next((v for v in requested if v is not None), None)
     memory_cap = _int_or_none(ooc.get("memory_cap_bytes"))
     mixed_output = _mode(_block(_block(metrics, "mixed_route"), "output"))
+    kernel_ran, mix = _backend_mix(
+        {*_executed_backends(metrics, units), *_disposition_backends(metrics)}
+    )
 
     return RouteSummary(
         route=route,
@@ -321,4 +385,6 @@ def route_summary(
         native_executed=_native_executed(units),
         declines=_declines(metrics, units),
         executed_backends=_executed_backends(metrics, units),
+        compiled_kernel_ran=kernel_ran,
+        backend_mix=mix,
     )

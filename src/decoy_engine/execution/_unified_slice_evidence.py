@@ -151,7 +151,10 @@ def assemble_node_evidence(
             "compiled_kernel_executed": evidence.compiled_kernel_executed,
             "planned_backend": planned,
             "executed_backend": _chunked_evidence.executed_backend(
-                planned, native_admitted=True, kernel_idle=kernel_idle
+                planned,
+                native_admitted=True,
+                kernel_idle=kernel_idle,
+                compiled_call=evidence.compiled_kernel_executed,
             ),
             "calls": evidence.batches_run,
             **(

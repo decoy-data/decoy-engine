@@ -127,6 +127,15 @@ table-wide cause. `RouteSummary` gains `declines: tuple[RouteDecline, ...]` and 
 read from `quality_metrics` only. Both default to `()`, so an existing `RouteSummary(...)` call keeps working. Both are empty when the run recorded no decline or no lane evidence. The engine root
 is unchanged; `route_summary` stays the root name. Output data is unchanged.
 
+**Pre-GA additive fields with ROUTE-LABEL-TRUTH E-EV (2026-12-02).** `RouteSummary` gains `compiled_kernel_ran: bool`
+(default `False`) and `backend_mix: str | None` (default `None`; `"compiled"`, `"arrow"`, `"mixed"`, `"python"`). Both read
+the per-column `executed_backend` of the unified-slice nodes, the chunked columns and the out-of-core and sequential
+disposition entries (top-level `quality_metrics` keys `out_of_core_<strategy>` and `sequential_<strategy>`). A
+`mixed` sequential REMAP entry counts as a compiled run. `text_redact` and `text_mask` columns now report
+`executed_backend` `rust_companion` (and the slice node's `compiled_kernel_executed` and the chunked
+`compiled_kernel_executed` become true) only when the compiled span kernel saw a batch; the out-of-core text
+dispositions count those batches and no longer book a call for an empty array. Output data is unchanged.
+
 **Pre-GA additive function with F24 84-E2 (2026-11-18).** `decoy_engine.generation.generated_lifecycle_terms(config, spec_widths)`
 is a new name; it returns the resident bytes and the largest unique working set of a config's generate tables for
 `estimate_job`. `estimate_job` now fills the three lifecycle fields of `JobEstimate` for generate-only and mixed jobs
@@ -1163,7 +1172,8 @@ pinned version for every locale. The rules for a Faker bump in a 1.x release:
   list or a tuple, no `when:`, a `string` source) runs the oracle's own span detection and splice
   over Arrow values, so values equal the oracle byte for byte. The column's own speed is
   unchanged; what changes is that it no longer sends the rest of its table to pandas. Evidence
-  reports `arrow_python`, never a compiled kernel. Its chunked output type is pinned to `string`
+  reports `rust_companion` for a column whose span kernel saw at least one batch, and `arrow_python`
+  when it saw none (no companion, or zero rows). Its chunked output type is pinned to `string`
   on both chunked legs, with or without the companion. Under ROUTE-OUTPUT-CONTRACT the unified
   full-frame route still resolves an empty or all-null column to `null`, while the chunked route
   yields `string`; values are unchanged. `ner`, a non-string `token` and a `detectors` value that
