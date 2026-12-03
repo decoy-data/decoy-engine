@@ -1,0 +1,2307 @@
+{
+  "entries": [
+    {
+      "code": "code_set_corpus_source_credentials",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "plan",
+      "owner": "PlanCompileError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "configuration",
+          "phase": "compile",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "Code set corpus source carries credentials.",
+      "symbol": "CODE_SET_CORPUS_SOURCE_CREDENTIALS"
+    },
+    {
+      "code": "date_shift_date_format_unsupported",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "plan",
+      "owner": "PlanCompileError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "configuration",
+          "phase": "compile",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "A date_shift date_format cannot write a shifted date back.",
+      "symbol": "DATE_SHIFT_DATE_FORMAT_UNSUPPORTED"
+    },
+    {
+      "code": "bucket_perturb_date_format_unsupported",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The bucket_perturb date format is not supported.",
+      "symbol": "BUCKET_PERTURB_DATE_FORMAT_UNSUPPORTED"
+    },
+    {
+      "code": "bucket_perturb_preserve_values_invalid",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The bucket_perturb preserve_values setting is invalid.",
+      "symbol": "BUCKET_PERTURB_PRESERVE_VALUES_INVALID"
+    },
+    {
+      "code": "bucket_perturb_requires_date_format",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "A native bucket_perturb column needs an explicit date format.",
+      "symbol": "BUCKET_PERTURB_REQUIRES_DATE_FORMAT"
+    },
+    {
+      "code": "bucket_perturb_requires_namespace",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "A native bucket_perturb column needs a namespace.",
+      "symbol": "BUCKET_PERTURB_REQUIRES_NAMESPACE"
+    },
+    {
+      "code": "bucket_perturb_special_date_format",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The bucket_perturb date format is a pandas special value.",
+      "symbol": "BUCKET_PERTURB_SPECIAL_DATE_FORMAT"
+    },
+    {
+      "code": "bucket_perturb_timezone_directive",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The bucket_perturb date format carries a time zone directive.",
+      "symbol": "BUCKET_PERTURB_TIMEZONE_DIRECTIVE"
+    },
+    {
+      "code": "bucket_perturb_unsupported_bucket",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The bucket_perturb bucket is not week, month or quarter.",
+      "symbol": "BUCKET_PERTURB_UNSUPPORTED_BUCKET"
+    },
+    {
+      "code": "bucketize_declared_integer_output",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "A bucketize column with a declared integer output does not run natively.",
+      "symbol": "BUCKETIZE_DECLARED_INTEGER_OUTPUT"
+    },
+    {
+      "code": "bucketize_integer_width_out_of_range",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The bucketize integer width has no exact bucket bounds.",
+      "symbol": "BUCKETIZE_INTEGER_WIDTH_OUT_OF_RANGE"
+    },
+    {
+      "code": "categorical_categories_not_all_string",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "A native categorical column needs string categories.",
+      "symbol": "CATEGORICAL_CATEGORIES_NOT_ALL_STRING"
+    },
+    {
+      "code": "categorical_categories_not_nonempty_list",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "A native categorical column needs a non-empty list of categories.",
+      "symbol": "CATEGORICAL_CATEGORIES_NOT_NONEMPTY_LIST"
+    },
+    {
+      "code": "categorical_from_profile_not_chunk_safe",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "Categories read from the profile cannot run on the chunked route.",
+      "symbol": "CATEGORICAL_FROM_PROFILE_NOT_CHUNK_SAFE"
+    },
+    {
+      "code": "categorical_not_deterministic",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "A categorical column runs natively only in its deterministic form.",
+      "symbol": "CATEGORICAL_NOT_DETERMINISTIC"
+    },
+    {
+      "code": "categorical_requires_namespace",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "A native categorical column needs a namespace.",
+      "symbol": "CATEGORICAL_REQUIRES_NAMESPACE"
+    },
+    {
+      "code": "categorical_weights_negative",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "A categorical weight is negative.",
+      "symbol": "CATEGORICAL_WEIGHTS_NEGATIVE"
+    },
+    {
+      "code": "categorical_weights_not_numeric",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The categorical weights are not all numbers.",
+      "symbol": "CATEGORICAL_WEIGHTS_NOT_NUMERIC"
+    },
+    {
+      "code": "categorical_weights_shape",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The categorical weights do not match the categories.",
+      "symbol": "CATEGORICAL_WEIGHTS_SHAPE"
+    },
+    {
+      "code": "categorical_weights_unbuildable_cdf",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The categorical weights cannot build a cumulative table.",
+      "symbol": "CATEGORICAL_WEIGHTS_UNBUILDABLE_CDF"
+    },
+    {
+      "code": "date_shift_group_by_not_native",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "A date_shift column with group_by does not run natively.",
+      "symbol": "DATE_SHIFT_GROUP_BY_NOT_NATIVE"
+    },
+    {
+      "code": "date_shift_jitter_days_invalid",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The date_shift jitter_days value is invalid.",
+      "symbol": "DATE_SHIFT_JITTER_DAYS_INVALID"
+    },
+    {
+      "code": "date_shift_jitter_days_out_of_range",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The date_shift jitter_days value is out of range.",
+      "symbol": "DATE_SHIFT_JITTER_DAYS_OUT_OF_RANGE"
+    },
+    {
+      "code": "date_shift_jitter_days_with_bounds",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The date_shift window mixes jitter_days with explicit bounds.",
+      "symbol": "DATE_SHIFT_JITTER_DAYS_WITH_BOUNDS"
+    },
+    {
+      "code": "date_shift_max_days_invalid",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The date_shift upper bound is invalid.",
+      "symbol": "DATE_SHIFT_MAX_DAYS_INVALID"
+    },
+    {
+      "code": "date_shift_max_days_not_int",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The date_shift upper bound is not an integer.",
+      "symbol": "DATE_SHIFT_MAX_DAYS_NOT_INT"
+    },
+    {
+      "code": "date_shift_max_days_out_of_range",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The date_shift upper bound is out of range.",
+      "symbol": "DATE_SHIFT_MAX_DAYS_OUT_OF_RANGE"
+    },
+    {
+      "code": "date_shift_min_days_invalid",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The date_shift lower bound is invalid.",
+      "symbol": "DATE_SHIFT_MIN_DAYS_INVALID"
+    },
+    {
+      "code": "date_shift_min_days_not_int",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The date_shift lower bound is not an integer.",
+      "symbol": "DATE_SHIFT_MIN_DAYS_NOT_INT"
+    },
+    {
+      "code": "date_shift_min_days_out_of_range",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The date_shift lower bound is out of range.",
+      "symbol": "DATE_SHIFT_MIN_DAYS_OUT_OF_RANGE"
+    },
+    {
+      "code": "date_shift_preserve_values_invalid",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The date_shift preserve_values setting is invalid.",
+      "symbol": "DATE_SHIFT_PRESERVE_VALUES_INVALID"
+    },
+    {
+      "code": "date_shift_requires_date_format",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "A native date_shift column needs an explicit date format.",
+      "symbol": "DATE_SHIFT_REQUIRES_DATE_FORMAT"
+    },
+    {
+      "code": "date_shift_requires_namespace",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "A native date_shift column needs a namespace.",
+      "symbol": "DATE_SHIFT_REQUIRES_NAMESPACE"
+    },
+    {
+      "code": "date_shift_special_date_format",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The date_shift date format is a pandas special value.",
+      "symbol": "DATE_SHIFT_SPECIAL_DATE_FORMAT"
+    },
+    {
+      "code": "date_shift_timezone_directive",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The date_shift date format carries a time zone directive.",
+      "symbol": "DATE_SHIFT_TIMEZONE_DIRECTIVE"
+    },
+    {
+      "code": "group_key_length_not_int",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The group_key length is not an integer.",
+      "symbol": "GROUP_KEY_LENGTH_NOT_INT"
+    },
+    {
+      "code": "group_key_length_out_of_range",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The group_key length is not an even number from 8 to 64.",
+      "symbol": "GROUP_KEY_LENGTH_OUT_OF_RANGE"
+    },
+    {
+      "code": "group_key_requires_group_by",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "A group_key column needs a group_by column name.",
+      "symbol": "GROUP_KEY_REQUIRES_GROUP_BY"
+    },
+    {
+      "code": "kernel_less_expression",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The strategy evaluates an expression and has no native kernel.",
+      "symbol": "KERNEL_LESS_EXPRESSION"
+    },
+    {
+      "code": "kernel_less_multi_column",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The strategy masks several columns together and has no native kernel.",
+      "symbol": "KERNEL_LESS_MULTI_COLUMN"
+    },
+    {
+      "code": "kernel_less_per_row_faker",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The provider draws per row and has no bounded pool or native kernel.",
+      "symbol": "KERNEL_LESS_PER_ROW_FAKER"
+    },
+    {
+      "code": "kernel_less_vault",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The strategy writes to a vault and has no native kernel.",
+      "symbol": "KERNEL_LESS_VAULT"
+    },
+    {
+      "code": "kernel_less_whole_column",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The strategy needs the whole column at once and has no native kernel.",
+      "symbol": "KERNEL_LESS_WHOLE_COLUMN"
+    },
+    {
+      "code": "no_native_operator",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The strategy has no native operator yet.",
+      "symbol": "NO_NATIVE_OPERATOR"
+    },
+    {
+      "code": "redact_with_not_string",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The redact replacement is not a string.",
+      "symbol": "REDACT_WITH_NOT_STRING"
+    },
+    {
+      "code": "slice_columns_malformed",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The table columns are missing, malformed or repeated.",
+      "symbol": "SLICE_COLUMNS_MALFORMED"
+    },
+    {
+      "code": "slice_config_names_mismatch",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The configured columns differ from the resident columns.",
+      "symbol": "SLICE_CONFIG_NAMES_MISMATCH"
+    },
+    {
+      "code": "slice_duplicate_resident_field",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The resident table repeats a field name.",
+      "symbol": "SLICE_DUPLICATE_RESIDENT_FIELD"
+    },
+    {
+      "code": "slice_frame_columns_mismatch",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The converted frame columns differ from the resident columns.",
+      "symbol": "SLICE_FRAME_COLUMNS_MISMATCH"
+    },
+    {
+      "code": "slice_frame_conversion_failed",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The resident table does not convert to a frame.",
+      "symbol": "SLICE_FRAME_CONVERSION_FAILED"
+    },
+    {
+      "code": "slice_frame_index_mismatch",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The converted frame has a non-default index.",
+      "symbol": "SLICE_FRAME_INDEX_MISMATCH"
+    },
+    {
+      "code": "slice_frame_round_trip_failed",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The converted frame does not convert back to Arrow.",
+      "symbol": "SLICE_FRAME_ROUND_TRIP_FAILED"
+    },
+    {
+      "code": "slice_frame_round_trip_mismatch",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The converted frame does not match the resident values.",
+      "symbol": "SLICE_FRAME_ROUND_TRIP_MISMATCH"
+    },
+    {
+      "code": "slice_key_binding_missing",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "A keyed operator has no key binding.",
+      "symbol": "SLICE_KEY_BINDING_MISSING"
+    },
+    {
+      "code": "slice_namespace_not_utf8",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "A namespace does not encode as UTF-8.",
+      "symbol": "SLICE_NAMESPACE_NOT_UTF8"
+    },
+    {
+      "code": "slice_node_coverage_mismatch",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The nodes do not cover the resident columns one to one.",
+      "symbol": "SLICE_NODE_COVERAGE_MISMATCH"
+    },
+    {
+      "code": "slice_node_not_scalar",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "A node is not a single-column scalar node.",
+      "symbol": "SLICE_NODE_NOT_SCALAR"
+    },
+    {
+      "code": "slice_node_set_invalid",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The physical plan has no nodes or repeats a node.",
+      "symbol": "SLICE_NODE_SET_INVALID"
+    },
+    {
+      "code": "slice_not_single_mask_table",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The job is not exactly one mask table.",
+      "symbol": "SLICE_NOT_SINGLE_MASK_TABLE"
+    },
+    {
+      "code": "slice_null_bearing_integer",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "A column holds integers with nulls that the oracle refuses.",
+      "symbol": "SLICE_NULL_BEARING_INTEGER"
+    },
+    {
+      "code": "slice_operator_obligation_not_routed",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "An operator needs a prepass or diagnostic the slice does not route.",
+      "symbol": "SLICE_OPERATOR_OBLIGATION_NOT_ROUTED"
+    },
+    {
+      "code": "slice_output_type_indeterminate",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The node output type is not known before the run.",
+      "symbol": "SLICE_OUTPUT_TYPE_INDETERMINATE"
+    },
+    {
+      "code": "slice_quarantine_present",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The job quarantines rows.",
+      "symbol": "SLICE_QUARANTINE_PRESENT"
+    },
+    {
+      "code": "slice_resident_sources_mismatch",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The resident sources are not exactly the mask table.",
+      "symbol": "SLICE_RESIDENT_SOURCES_MISMATCH"
+    },
+    {
+      "code": "slice_resident_type_not_admitted",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The resident column type is outside the operator's admitted types.",
+      "symbol": "SLICE_RESIDENT_TYPE_NOT_ADMITTED"
+    },
+    {
+      "code": "slice_runtime_reroute",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The unified slice stopped at run time and the table ran on the pandas oracle.",
+      "symbol": "SLICE_RUNTIME_REROUTE"
+    },
+    {
+      "code": "slice_source_identity_changed",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The resident table changed between planning and admission.",
+      "symbol": "SLICE_SOURCE_IDENTITY_CHANGED"
+    },
+    {
+      "code": "slice_source_loader_present",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "A source loader supplies the sources lazily.",
+      "symbol": "SLICE_SOURCE_LOADER_PRESENT"
+    },
+    {
+      "code": "slice_source_malformed",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The resident table fails full validation.",
+      "symbol": "SLICE_SOURCE_MALFORMED"
+    },
+    {
+      "code": "slice_source_not_admitted_file",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The source is not a file in an admitted format.",
+      "symbol": "SLICE_SOURCE_NOT_ADMITTED_FILE"
+    },
+    {
+      "code": "slice_source_not_resident",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The mask table source is not resident in memory.",
+      "symbol": "SLICE_SOURCE_NOT_RESIDENT"
+    },
+    {
+      "code": "slice_source_null_typed_field",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The resident table has a null-typed field.",
+      "symbol": "SLICE_SOURCE_NULL_TYPED_FIELD"
+    },
+    {
+      "code": "slice_source_stored_index",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The resident table stores a pandas index.",
+      "symbol": "SLICE_SOURCE_STORED_INDEX"
+    },
+    {
+      "code": "slice_strategy_not_bound",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The strategy has no slice binding.",
+      "symbol": "SLICE_STRATEGY_NOT_BOUND"
+    },
+    {
+      "code": "slice_table_not_full_frame",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The physical plan does not run the table on the full-frame driver.",
+      "symbol": "SLICE_TABLE_NOT_FULL_FRAME"
+    },
+    {
+      "code": "slice_table_transforms_present",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The table declares transforms.",
+      "symbol": "SLICE_TABLE_TRANSFORMS_PRESENT"
+    },
+    {
+      "code": "slice_vault_column_present",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "A column writes to a vault.",
+      "symbol": "SLICE_VAULT_COLUMN_PRESENT"
+    },
+    {
+      "code": "slice_when_name_collision",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "Two column names collide in a when: expression.",
+      "symbol": "SLICE_WHEN_NAME_COLLISION"
+    },
+    {
+      "code": "slice_when_reference_missing",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "A when: expression reads a column the source lacks.",
+      "symbol": "SLICE_WHEN_REFERENCE_MISSING"
+    },
+    {
+      "code": "text_mask_ner_not_native",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "A text_mask column with ner does not run natively.",
+      "symbol": "TEXT_MASK_NER_NOT_NATIVE"
+    },
+    {
+      "code": "text_redact_detectors_malformed",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The text_redact detectors setting is malformed.",
+      "symbol": "TEXT_REDACT_DETECTORS_MALFORMED"
+    },
+    {
+      "code": "text_redact_ner_not_native",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "A text_redact column with ner does not run natively.",
+      "symbol": "TEXT_REDACT_NER_NOT_NATIVE"
+    },
+    {
+      "code": "text_redact_token_not_string",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The text_redact token is not a string.",
+      "symbol": "TEXT_REDACT_TOKEN_NOT_STRING"
+    },
+    {
+      "code": "truncate_keep_invalid",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The truncate keep setting is not head or tail.",
+      "symbol": "TRUNCATE_KEEP_INVALID"
+    },
+    {
+      "code": "truncate_length_invalid",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The truncate length is not an integer of at least 1.",
+      "symbol": "TRUNCATE_LENGTH_INVALID"
+    },
+    {
+      "code": "truncate_mask_char_invalid",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "The truncate mask character is not a single character.",
+      "symbol": "TRUNCATE_MASK_CHAR_INVALID"
+    },
+    {
+      "code": "date_outside_strategy_range",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "runtime",
+      "owner": "DateRangeError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "execution",
+          "phase": "mask",
+          "retry": "never",
+          "severity": "error"
+        },
+        {
+          "outcome": "execution",
+          "phase": "generate",
+          "retry": "never",
+          "severity": "error"
+        },
+        {
+          "outcome": "execution",
+          "phase": "finalize",
+          "retry": "never",
+          "severity": "error"
+        },
+        {
+          "outcome": "execution",
+          "phase": "unknown",
+          "retry": "never",
+          "severity": "error"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "A date is outside the range its strategy can compute, and the column does not declare it.",
+      "symbol": "DATE_OUTSIDE_STRATEGY_RANGE"
+    },
+    {
+      "code": "out_of_core_code_set_source_not_text",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "runtime",
+      "owner": "ExecutionError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "execution",
+          "phase": "mask",
+          "retry": "unknown",
+          "severity": "error"
+        },
+        {
+          "outcome": "execution",
+          "phase": "generate",
+          "retry": "unknown",
+          "severity": "error"
+        },
+        {
+          "outcome": "execution",
+          "phase": "finalize",
+          "retry": "unknown",
+          "severity": "error"
+        },
+        {
+          "outcome": "execution",
+          "phase": "unknown",
+          "retry": "unknown",
+          "severity": "error"
+        }
+      ],
+      "since": "1.37.0",
+      "summary": "A code_set column is not text or a null-free integer, so out-of-core cannot key it as the full-frame route does.",
+      "symbol": "OUT_OF_CORE_CODE_SET_SOURCE_NOT_TEXT"
+    }
+  ],
+  "event_schema_version": 1,
+  "reason_schema_version": 1,
+  "registry_version": "1.37.0"
+}

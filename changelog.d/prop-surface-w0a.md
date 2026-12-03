@@ -1,5 +1,0 @@
-### Added (root exports for consumed types, 24zj W0a, 2026-11-30)
-
-`decoy_engine` now also exports 28 types that callers receive or catch: `PipelineConfigError`, `FixedWidthLayout`, `GenerateColumnConfig`, `CustomDetectorSpec`, `FixedWidthWriteError`, `TokenVaultWriter`, `FileAccess`, `FileHandle`, `FileRequest`, `FileRole`, `OutputDir`, `OutputTxn`, `PlanCompileError`, `ColumnSeed`, `Plan`, `PlanCompileResult`, `SeedEnvelope`, `DpVerification`, `GenerationPlan`, `PinnedSnapshot`, `PinnedStatisticalSpec`, `LazySource`, `Profile`, `PublicationState`, `ConfigRef`, `Links`, `NativeRoute` and `TableDelivery`. Each is the same object as in its owning package, so `isinstance` and `except` agree on both paths.
-
-Six of them are also new exports of their owning package: `decoy_engine.config.GenerateColumnConfig`, `decoy_engine.execution.TokenVaultWriter`, `decoy_engine.plan.DpVerification`, `decoy_engine.plan.GenerationPlan`, `decoy_engine.plan.PinnedSnapshot` and `decoy_engine.plan.PinnedStatisticalSpec`. No name is removed or renamed.
