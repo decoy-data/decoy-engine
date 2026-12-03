@@ -49,6 +49,12 @@ class DeclaredSentinels:
 
     def mask(self, source: Column) -> np.ndarray[Any, Any]:
         """Which rows of the source column are on a declared date."""
+        if (
+            len(source) == source.null_count
+            if isinstance(source, pa.Array | pa.ChunkedArray)
+            else source.isna().all()
+        ):
+            return np.zeros(len(source), dtype=bool)  # no cell to read: no shape to guess
         if isinstance(source, pa.ChunkedArray):
             source = source.combine_chunks()
         typed = isinstance(source, pa.Array) and (
@@ -115,9 +121,13 @@ def compare_without_sentinels(
         if passes_through(exc):
             raise
         return IdentityFailure(type(exc).__name__)
+    # Whole-column equality (`all_same`) is read from the full columns, never the filtered ones.
+    whole = compare(src, out)
     facts = compare(_keep(src, ~sentinel), _keep(out, ~sentinel))
+    if isinstance(whole, IdentityFailure):
+        return whole
     if isinstance(facts, IdentityFacts):
-        return replace(facts, excluded=int(sentinel.sum()))
+        return replace(facts, all_same=whole.all_same, excluded=int(sentinel.sum()))
     return facts
 
 

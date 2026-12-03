@@ -15,7 +15,12 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
-from decoy_engine.verification.postmask import from_table, run_post_mask, run_post_mask_tables
+from decoy_engine.verification.postmask import (
+    from_table,
+    post_scan_verdict,
+    run_post_mask,
+    run_post_mask_tables,
+)
 
 LIMIT = "512MB"
 SENTINEL = "9999-12-31"
@@ -122,3 +127,53 @@ def test_a_typed_date_column_excludes_its_sentinel_rows(tmp_path: Path) -> None:
         if f["column"] == "dob":
             assert f["declared_sentinel_rows"] == 20
             assert f["severity"] != "fail"
+
+
+def _policy(report: dict[str, Any]) -> dict[str, Any]:
+    (row,) = [f for f in report["policy_validation"] if f["column"] == "dob"]
+    return row
+
+
+@pytest.mark.parametrize("route", ROUTES)
+def test_at_p1_end_to_end_policy_and_gate_accept_a_preserved_column(
+    route: str, tmp_path: Path
+) -> None:
+    values = pa.array([SENTINEL, OTHER] * 50)
+    report = _run(route, values, values, _config(), tmp_path)
+    assert _dob(report)["severity"] != "fail"
+    policy = _policy(report)
+    assert policy["severity"] == "info"
+    assert policy["bytes_identical"] is True
+    assert not post_scan_verdict(report).blocking
+    assert report["fail_count"] == 0
+
+
+@pytest.mark.parametrize("route", ROUTES)
+def test_whole_column_equality_is_read_before_the_sentinel_filter(
+    route: str, tmp_path: Path
+) -> None:
+    """Only the excluded positions changed, and a real row stayed: not the same column."""
+    values = pa.array([SENTINEL, OTHER] * 5 + ["1980-05-17"])
+    moved = pa.array([OTHER, SENTINEL] * 5 + ["1980-05-17"])
+    policy = _policy(_run(route, values, moved, _config(), tmp_path))
+    assert policy["bytes_identical"] is False
+
+
+@pytest.mark.parametrize("route", ROUTES)
+def test_an_unchanged_real_row_next_to_sentinels_still_fails_policy(
+    route: str, tmp_path: Path
+) -> None:
+    values = pa.array([SENTINEL, OTHER] * 5 + ["1980-05-17", "1981-06-18"])
+    policy = _policy(_run(route, values, values, _config(), tmp_path))
+    assert policy["severity"] == "fail"
+
+
+def test_an_all_null_date32_column_has_no_sentinel_match_on_either_path(tmp_path: Path) -> None:
+    config = _config(provider_config={"preserve_values": BOTH})
+    nulls = pa.nulls(20, pa.date32())
+    tables = _run("tables", nulls, nulls, config, tmp_path)
+    frame = pd.DataFrame({"dob": pd.Series([None] * 20, dtype=object)})
+    frames = run_post_mask({"t": frame}, {"t": frame}, config=config)
+    for report in (tables, frames):
+        assert _policy(report)["severity"] != "error"
+        assert report["error_count"] == 0
