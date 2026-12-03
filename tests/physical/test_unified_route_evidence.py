@@ -351,6 +351,7 @@ def test_all_null_is_idle_for_bucket_perturb_and_date_shift(
     )
 
 
+@pytest.mark.serial
 @NEEDS_COMPANION
 def test_all_null_group_key_sibling_runs_no_compiled_kernel(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
