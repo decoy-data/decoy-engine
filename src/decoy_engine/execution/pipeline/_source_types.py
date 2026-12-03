@@ -7,6 +7,7 @@ changes their type on any route (UF-DOMAIN S1, plan 2026-11-22-uf-domain.md).
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping
+from typing import TYPE_CHECKING
 
 import pandas as pd
 import pyarrow as pa
@@ -17,7 +18,10 @@ from decoy_engine._execution_error import source_column_unrepresentable
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.fileaccess import classified_failure
 from decoy_engine.internal.pandas_compat import arrow_to_frame
-from decoy_engine.safe_output import attach_output_metadata
+from decoy_engine.safe_output import attach_output_metadata, output_schema
+
+if TYPE_CHECKING:
+    from decoy_engine.execution.work_order.exact_outputs import ExactColumn
 
 
 def _with_source_types(
@@ -147,7 +151,7 @@ def table_from_pandas_keeping_source_types(
     source: pa.Table | None,
     untouched: Collection[str],
     keep_types: Collection[str] = (),
-    arrow_columns: Mapping[str, pa.Array | pa.ChunkedArray] | None = None,
+    arrow_columns: Mapping[str, ExactColumn] | None = None,
     kept_index: pd.Index | None = None,
 ) -> pa.Table:
     """The one place a masked pandas frame becomes an output table.
@@ -155,7 +159,9 @@ def table_from_pandas_keeping_source_types(
     The output has the source's row count and column order. Each `untouched` column (the columns
     no strategy changed, `_chunked_carry.untouched_columns`) is the source column as stored, so
     pandas never gets to change its type (decimal precision, nullable ints, `large_string`,
-    nested types). Each `arrow_columns` entry is that array as given. Every other column comes
+    nested types). Each `arrow_columns` entry (`ExactOutputs.take_arrow_columns`) is that exact
+    array under the source field's type, with no field metadata; an entry whose type carries
+    child field metadata falls back to the frame. Every other column comes
     from the frame through `from_pandas`, as a masked column always did; `keep_types` names the
     date columns whose source type is restored after that conversion.
 
@@ -170,6 +176,20 @@ def table_from_pandas_keeping_source_types(
         return pa.Table.from_pandas(frame, preserve_index=False)
     given = dict(arrow_columns or {})
     n_rows = source.num_rows
+    for entry in given.values():
+        if len(entry.array) != n_rows:
+            raise _rows_changed(
+                f"An exact column has {len(entry.array)} rows and the source has {n_rows}."
+            )
+    # `from_arrays` keeps child field metadata of an array whose type equals the schema type, and
+    # a cast to the scrubbed type corrupts some nested types, so such a column takes the frame path.
+    given = {
+        name: entry
+        for name, entry in given.items()
+        if output_schema(pa.schema([entry.field]))
+        .field(0)
+        .type.equals(entry.array.type, check_metadata=True)
+    }
     # A source that stores its pandas index as a column reads back with that column as the frame
     # index, so the frame no longer holds it. The output drops it, unless a rule left it untouched
     # (a configured passthrough column is never dropped).
@@ -194,6 +214,7 @@ def table_from_pandas_keeping_source_types(
     dropped = {c for c in stored_index if c not in untouched and c not in given}
     names = [c for c in source.schema.names if c not in dropped]
     source_names = set(names)
+    exact = {c for c in names if c in given}
     carried = {c for c in names if c in untouched or c in given}
     # Source columns keep the source's order. A column the frame holds and the source does not
     # (a created target) sits where the frame put it.
@@ -218,14 +239,13 @@ def table_from_pandas_keeping_source_types(
     fields: list[pa.Field] = []
     columns: list[pa.Array | pa.ChunkedArray] = []
     for name in order:
-        if name in given:
-            columns.append(given[name])
-            fields.append(pa.field(name, given[name].type))
-        elif name in carried:
-            column = source.column(name)
-            field = source.schema.field(name)
+        if name in carried:
+            if name in given:
+                column, field = given[name].array, given[name].field
+            else:
+                column, field = source.column(name), source.schema.field(name)
             if is_text(field.type):
-                # O3: carried text leaves as `string` while it fits 32-bit offsets.
+                # O3: text leaves as `string` while it fits 32-bit offsets.
                 column = TextWidthState().observe_column(column)
                 field = field.with_type(column.type)
             columns.append(column)
@@ -244,8 +264,9 @@ def table_from_pandas_keeping_source_types(
     schema = attach_output_metadata(
         pa.schema(fields),
         built.schema.metadata,
-        carried=carried,
+        carried=carried - exact,
         carried_meta=hints,
+        hinted=exact,
     )
     return pa.Table.from_arrays(columns, schema=schema)
 
