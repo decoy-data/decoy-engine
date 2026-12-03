@@ -484,6 +484,14 @@ provider_config:
   row of a group shifts by the offset the group would have without the preserved rows, so a group
   with a `9999-12-31` row keeps one offset for its other dates. This runs on the pandas routes
   (full frame, auto and sequential); the native routes decline `group_by` as before.
+- A declared date can also be a real date. A genuine `1900-01-01` birth date in a column that
+  declares `1900-01-01` passes unmasked, because the engine cannot tell the two apart. The
+  post-mask check leaves declared sentinel rows out of its source comparison, so a column that is
+  mostly sentinels does not grade `fail` for them. A detector finding on such a column carries
+  `declared_sentinel_rows`, the number of rows left out, and its message says so, so the
+  exclusion is never silent. Any other row left unchanged still counts and still grades `fail`.
+  A column with no `preserve_values` has no such field. A column with a `when` gate is not
+  excluded, because a row the gate skipped is unmasked without being a declared sentinel.
 - Not supported, and rejected at compile time: `preserve_values` on a key that
   is part of a composite key, a same-table relationship, a multi-hop chain or a
   shared child, or on the child side of a relationship
