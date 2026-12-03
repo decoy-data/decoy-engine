@@ -44,15 +44,10 @@ import pandas as pd
 from decoy_engine import reasons
 from decoy_engine._execution_error import ExecutionError
 from decoy_engine.contracts.column_shape import ColumnShape
-from decoy_engine.contracts.format_error_reasons import format_error_reason
 from decoy_engine.determinism import derive
 from decoy_engine.generation.pool._canonicalize import _canonicalize_source
 from decoy_engine.transforms.date_preserve import DatePartition, preserve_config_problem
 from decoy_engine.transforms.dates._format_rule import date_format_problem
-
-# The row error's reason, shared by the pandas handler and every native route so their
-# records compare equal. It never carries a cell value; the text is owned by the leaf.
-FORMAT_ERROR_REASON = format_error_reason("bucket_perturb")
 
 # Supported bucket names and their corresponding date-truncation strategies.
 _VALID_BUCKETS = frozenset({"week", "month", "quarter"})

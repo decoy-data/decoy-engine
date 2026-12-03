@@ -49,7 +49,6 @@ import pyarrow.compute as pc
 
 from decoy_engine import reasons
 from decoy_engine.generation.pool import GenerationError
-from decoy_engine.transforms.bucket_perturb import FORMAT_ERROR_REASON
 from decoy_engine.transforms.date_preserve import DatePartition
 
 if TYPE_CHECKING:
@@ -308,7 +307,6 @@ def native_bucket_perturb(
 
 
 __all__ = [
-    "FORMAT_ERROR_REASON",
     "has_timezone_directive",
     "native_bucket_perturb",
     "native_range_exceeded",

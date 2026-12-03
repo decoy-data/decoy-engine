@@ -74,13 +74,13 @@ def test_operator_id_resolves_to_the_leaf_text_through_its_spec() -> None:
         format_error_reason("native_no_such_operator")
 
 
-def test_old_constant_names_are_aliases_of_the_leaf() -> None:
+def test_old_constant_names_are_gone() -> None:
+    """The reason text has one owner; no module keeps a copy under the old constant name."""
     from decoy_engine.execution.native import _bucket_perturb_ext
     from decoy_engine.transforms import bucket_perturb
 
-    assert bucket_perturb.FORMAT_ERROR_REASON == _BUCKET_PERTURB
-    assert _bucket_perturb_ext.FORMAT_ERROR_REASON == _BUCKET_PERTURB
-    assert _date_shift_ext.FORMAT_ERROR_REASON == _DATE_SHIFT
+    for module in (bucket_perturb, _bucket_perturb_ext, _date_shift_ext):
+        assert not hasattr(module, "FORMAT_ERROR_REASON")
 
 
 @pytest.mark.parametrize("text", [_BUCKET_PERTURB, _DATE_SHIFT, _BUCKETIZE])

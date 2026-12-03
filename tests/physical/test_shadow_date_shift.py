@@ -35,6 +35,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from decoy_engine.contracts.column_shape import NO_SOURCES
+from decoy_engine.contracts.format_error_reasons import format_error_reason
 from decoy_engine.determinism import derive
 from decoy_engine.errors import RowErrorsFailedError
 from decoy_engine.execution import _unified_slice_admission as admission
@@ -48,7 +49,7 @@ from decoy_engine.execution.native._companion_status import (
     KernelAvailability,
     native_companion_status,
 )
-from decoy_engine.execution.native._date_shift_ext import FORMAT_ERROR_REASON, native_date_shift
+from decoy_engine.execution.native._date_shift_ext import native_date_shift
 from decoy_engine.execution.native._dispatch import plan_native_route
 from decoy_engine.execution.native._index_ext import load_compiled_index_kernel
 from decoy_engine.execution.native._operator_params import DateShiftParams
@@ -94,6 +95,7 @@ from tests.physical._shadow_helpers import (
 
 _MASK_KEY = bytes(range(32))
 _FMT = "%Y-%m-%d"
+FORMAT_ERROR_REASON = format_error_reason("date_shift")
 _KAT_PATH = Path(__file__).resolve().parents[1] / "vectors" / "date_shift_kat.json"
 
 _NEEDS_COMPANION = pytest.mark.skipif(

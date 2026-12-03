@@ -61,10 +61,6 @@ from decoy_engine.transforms.date_shift import order_window
 if TYPE_CHECKING:
     from decoy_engine.execution.native._index_ext import IndexDerivationKernel
 
-# The oracle's `reason` string for a parse failure, reproduced verbatim so the
-# native and oracle `RowError` records compare equal.
-FORMAT_ERROR_REASON = _leaf_reason("date_shift")
-
 BUCKET_PERTURB_OPERATOR_ID = OPERATORS["bucket_perturb"].operator_id
 DATE_SHIFT_OPERATOR_ID = OPERATORS["date_shift"].operator_id
 
@@ -244,7 +240,6 @@ def native_date_shift(
 __all__ = [
     "BUCKET_PERTURB_OPERATOR_ID",
     "DATE_SHIFT_OPERATOR_ID",
-    "FORMAT_ERROR_REASON",
     "format_error_reason",
     "format_error_row_errors",
     "native_date_shift",
