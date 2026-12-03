@@ -482,8 +482,11 @@ provider_config:
   `quality_metrics["date_preserve"]` on the pandas routes, `preserved_rows` on the
   chunked-route and unified-slice column evidence, and on the out-of-core
   `out_of_core_bucket_perturb` entry.
-- Not supported, and rejected at compile time: `preserve_values` together with
-  `group_by` (`date_preserve_values_with_group_by_unsupported`), and on a key that
+- `preserve_values` works together with `group_by`. A preserved row keeps its value. Every other
+  row of a group shifts by the offset the group would have without the preserved rows, so a group
+  with a `9999-12-31` row keeps one offset for its other dates. This runs on the pandas routes
+  (full frame, auto and sequential); the native routes decline `group_by` as before.
+- Not supported, and rejected at compile time: `preserve_values` on a key that
   is part of a composite key, a same-table relationship, a multi-hop chain or a
   shared child, or on the child side of a relationship
   (`date_preserve_values_unsupported_fk_shape`). Put it on the parent key of a
