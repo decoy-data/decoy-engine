@@ -1,0 +1,3 @@
+### Fixed (FK dtype hazard routing, ORACLE-SPEC--FK-OOC-HAZARD-ROUTE, 2026-12-02)
+
+A relationship job whose parent keys mask to different types (for example one `int64` parent and one `float64` parent feeding the same child column) no longer fails with `out_of_core_fk_key_dtype_unsupported` after the parent tables are written. On `auto` the job now runs on the sequential route whether the size estimate fits, does not fit, cannot be priced, or the row count would have chosen out-of-core. The physical-plan explanation reports `out_of_core_fk_key_dtype_hazard` for these jobs in every case. A forced `execution_mode="out_of_core"` run still refuses.

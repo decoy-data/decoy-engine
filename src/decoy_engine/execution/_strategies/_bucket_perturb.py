@@ -20,6 +20,7 @@ import pandas as pd
 
 from decoy_engine import reasons
 from decoy_engine.contracts.column_shape import ColumnShape
+from decoy_engine.contracts.format_error_reasons import format_error_reason
 from decoy_engine.execution._adapter import (
     StrategyContext,
     StrategyOption,
@@ -32,7 +33,6 @@ from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.transforms.bucket_perturb import (
     BUCKET_PERTURB_INVALID_CONFIG_TEXT,
-    FORMAT_ERROR_REASON,
     VALID_BUCKETS,
     apply_bucket_perturb,
     apply_bucket_perturb_dates,
@@ -169,7 +169,7 @@ class BucketPerturbStrategyHandler:
                     column=column,
                     row_index=i,
                     trigger="format_error",
-                    reason=FORMAT_ERROR_REASON,
+                    reason=format_error_reason("bucket_perturb"),
                 )
             )
         result = df.copy()

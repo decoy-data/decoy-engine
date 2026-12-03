@@ -71,6 +71,7 @@ import pandas as pd
 
 from decoy_engine import reasons
 from decoy_engine.contracts.column_shape import ColumnShape
+from decoy_engine.contracts.format_error_reasons import format_error_reason
 from decoy_engine.contracts.strategy_requirements import requirement_missing
 from decoy_engine.determinism._derive import DeriveContext
 from decoy_engine.execution._adapter import (
@@ -254,7 +255,7 @@ class DateShiftStrategyHandler:
                     column=column,
                     row_index=int(i),
                     trigger="format_error",
-                    reason="value is not a parseable date under date_shift",
+                    reason=format_error_reason("date_shift"),
                 )
             )
         if shape is ColumnShape.TIMESTAMP_TZ and isinstance(source_dtype, pd.DatetimeTZDtype):

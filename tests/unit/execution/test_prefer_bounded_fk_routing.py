@@ -11,8 +11,9 @@ replaced it:
   - a job no bounded route can take (a cross-table cycle, or one disqualified
     from sequential) still runs full-frame on a confirmed fit and still rejects
     when it does not fit;
-  - a fitting job carrying a key type out-of-core rejects but the oracle
-    completes takes sequential instead, on both full-frame admission paths;
+  - a job carrying a key type out-of-core rejects but the oracle completes takes
+    sequential instead, whether the estimate fits, does not fit, is unpriceable, or the
+    row-count rule would have chosen out-of-core;
   - the explicit modes, the lazy-transform rule and the
     `use_byte_estimate_routing=False` rollback are untouched.
 """
@@ -228,12 +229,9 @@ class TestT4RouteUnchangedClasses:
             "out_of_core_large_fk",
         )
 
-    def test_rollback_flag_off_ignores_the_dtype_hazard(self) -> None:
+    def test_rollback_flag_off_still_keeps_a_hazard_job_off_out_of_core(self) -> None:
         off = {"use_byte_estimate_routing": False, "fk_ooc_dtype_hazard": True}
-        assert _route(largest_table_rows=_OOC_THRESHOLD, **off) == (
-            "out_of_core",
-            "out_of_core_large_fk",
-        )
+        assert _route(largest_table_rows=_OOC_THRESHOLD, **off) == _BOUNDED_SEQ
 
     def test_probe_flag_off_ignores_a_probe_fit(self) -> None:
         # With the probe off, a probe fit is not a fit at all: the job is bounded because
@@ -249,8 +247,8 @@ class TestT4RouteUnchangedClasses:
 
 
 class TestT5cDtypeRetentionOnBothAdmissionPaths:
-    """A fitting job whose key types out-of-core rejects (but the oracle completes) must
-    not turn into an out-of-core reject. Sequential completes every such shape."""
+    """A job whose key types out-of-core rejects (but the oracle completes) must
+    not turn into an out-of-core reject, fitting or not. Sequential completes every such shape."""
 
     @_FIT_PATHS
     def test_hazard_job_takes_sequential_not_out_of_core(self, fit: dict[str, Any]) -> None:
@@ -265,20 +263,27 @@ class TestT5cDtypeRetentionOnBothAdmissionPaths:
     def test_no_hazard_still_takes_out_of_core(self, fit: dict[str, Any]) -> None:
         assert _route(fk_ooc_dtype_hazard=False, **fit) == _BOUNDED_OOC
 
-    def test_the_guard_applies_only_to_a_fit_admission(self) -> None:
-        # Not fitting is the existing behavior: eligibility alone picks the bounded route.
+    def test_a_hazard_job_that_does_not_fit_takes_sequential(self) -> None:
         got = _route(
             fk_ooc_dtype_hazard=True, full_frame_fits_estimate=False, probe_recovers_full_frame=None
         )
-        assert got == _BOUNDED_OOC
+        assert got == _BOUNDED_SEQ
 
-    def test_a_probe_fit_with_the_probe_off_is_not_a_fit(self) -> None:
+    def test_a_probe_fit_with_the_probe_off_is_a_non_fit_and_still_sequential(self) -> None:
         got = _route(fk_ooc_dtype_hazard=True, use_probe_routing=False, **_PROBE_FIT)
-        assert got == _BOUNDED_OOC
+        assert got == _BOUNDED_SEQ
 
-    def test_unpriceable_estimate_is_not_a_fit(self) -> None:
+    def test_unpriceable_hazard_job_takes_sequential(self) -> None:
         got = _route(fk_ooc_dtype_hazard=True, full_frame_fits_estimate=None)
-        assert got == _BOUNDED_OOC
+        assert got == _BOUNDED_SEQ
+
+    def test_hazard_job_takes_sequential_when_the_row_count_would_pick_out_of_core(self) -> None:
+        got = _route(
+            fk_ooc_dtype_hazard=True,
+            use_byte_estimate_routing=False,
+            largest_table_rows=_OOC_THRESHOLD,
+        )
+        assert got == _BOUNDED_SEQ
 
     def test_incompatible_hazard_job_is_sequential_either_way(self) -> None:
         got = _route(fk_ooc_dtype_hazard=True, out_of_core_compatible=False)
