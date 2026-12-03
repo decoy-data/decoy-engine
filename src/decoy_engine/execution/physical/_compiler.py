@@ -227,6 +227,7 @@ def _relationship_alternatives(
         _reasons.ROUTE_PROBE_RECOVERED_FULL_FRAME,
         _reasons.ROUTE_OVERRIDE_FULL_FRAME,
     )
+    out_of_core_reason: str
     if _hazard_blocks_out_of_core(inputs) and route_reason != _reasons.ROUTE_OVERRIDE_FULL_FRAME:
         out_of_core_reason = _reasons.OUT_OF_CORE_NOT_READY_FK_DTYPE_HAZARD
     elif preferred_over_bounded:
