@@ -61,10 +61,11 @@ where noted, until the named slice lands.
   current build keys a null group value from its text form (see `group_key`). The change
   lands with GROUP-KEY-NULL.
 - A multi-parent foreign-key job whose parent key types differ runs sequential, not
-  out-of-core. Today the router sends such a job to sequential only when a full-frame fit is
-  estimated or probed for an auto-routed job (`src/decoy_engine/execution/_pipeline_routing.py:445`).
-  Otherwise it can choose out-of-core (`_pipeline_routing.py:447`), and with byte-estimate
-  routing off, the row-threshold branch can too (`_pipeline_routing.py:348`). The change lands
+  out-of-core. Today, for an auto-routed job with byte-estimate routing on, the router sends
+  such a job to sequential when the full-frame estimate or the probe confirms a fit
+  (`src/decoy_engine/execution/_pipeline_routing.py:445`), and otherwise to out-of-core
+  (`_pipeline_routing.py:452`). With byte-estimate routing off, it runs sequential below
+  `out_of_core_threshold_rows` and out-of-core at or above it (`_pipeline_routing.py:348`). The change lands
   with FK-OOC-HAZARD-ROUTE.
 - A positional `faker` treats NaN as a value. The current build decides missingness from
   the pandas dtype (`src/decoy_engine/execution/native/_faker_null_mask.py`). The change
