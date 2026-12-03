@@ -260,6 +260,65 @@ Pinned "today's output" values (AT-8 REMAP, AT-14, AT-19, AT-22, AT-22b) are mea
 | 9 | refactor | N/A: additive; the frame write in the handler is unchanged | | |
 | 10 | frozen | output types of `shuffle` on pandas routes (ROUTE-OUTPUT-CONTRACT): class D pre-GA correction in the contract; no public symbol, seed, plan hash or reason code moves | AT-3 (determinism golden); testflight fingerprint check | a moved fingerprint on a job with no shuffled column is a stop |
 
+## Enumerations
+
+### Routes
+
+| Route | Runs the `shuffle` handler | S1 change |
+|---|---|---|
+| full frame (`_pandas_adapter.py`) | yes | store, `dispatch` hooks, `arrow_columns=` |
+| sequential (`_sequential.py`) | yes | same |
+| physical shadow | through the pandas adapter | none needed |
+| chunked oracle leg | refused (`strategy_not_chunk_safe`) | none; it gets a store via the adapter |
+| chunked native, unified slice, native | no handler (`KERNEL_LESS_WHOLE_COLUMN`) | none; `_unified_slice_evidence.py` allowlisted in AT-11 |
+| out-of-core | refused | none |
+
+### Assembler call sites (walked by AT-11)
+
+`_pandas_adapter.py:322`, `_sequential.py:497` (pass `take_arrow_columns`), `_unified_slice_evidence.py:232` (allowlisted: runs no handler). Grep at `138045824` found no other call; AT-11 walks the AST, so an aliased call is also seen.
+
+### Node kinds at `begin_node`
+
+`scalar` (records if not wildcard), `composite`, `fk`, `passthrough` (never record; drops still apply by `writes`, `named_reads`, `reads_unknown`, `wildcard`).
+
+### Contexts that reach `record_gather`
+
+dispatch call (records), gated copy from `gated_context` (`gate_positions` set, no record), nested child (`nested_outer_column` set, no record), REMAP inside an `fk` node (no record), hand-built test context without the field (no record).
+
+### Exit paths
+
+Success with exact columns; success with no recorded output (today's path); `output_assembly_rows_changed` (counts only) on a length mismatch. No new reason code.
+
+## Reuse inventory
+
+- `ResolvedOperation` (`work_order/operations.py`): writes, wildcard, kind, reads; one new field `named_reads`.
+- `WorkOrderRun.dispatch` (`work_order/commits.py`): the existing per-node choke point.
+- `table_from_pandas_keeping_source_types(arrow_columns=...)`: the existing, unused slot.
+- `TextWidthState` (O3) and `_rows_changed` in `pipeline/_source_types.py`.
+- `_field` scrubber in `safe_output/_file_metadata.py`.
+- `when_columns_of` (`sequential/_when_reads.py`).
+- `exact_int_sources` conventions (`getattr(ctx, ..., None)`, release by table).
+- S0 matrix and its `CANARY_CELLS` builder for AT-2; `_auto_chunk_support` helpers for runs.
+- Arrow `ChunkedArray.take`.
+
+## Frozen contracts
+
+- ROUTE-OUTPUT-CONTRACT (`docs/compatibility-contract.md` section 3.4): `shuffle` output types change on pandas routes. Recorded as a class D pre-GA correction (section 7).
+- Determinism goldens: unchanged (AT-3). Seed protocol, plan hash, reason codes, routes, vault format: unchanged.
+- No public Python symbol or CLI surface changes.
+
+## Slices
+
+S1 is one PR in the engine. Content: sections 4 and 5. Size: about 150 source and 480 test lines (section 6). Tests: AT-1r to AT-24 listed in 5.2. Test scope: T0, T1, then T3 (full suite on the merge head, diffed against the saved main baseline) because of the contract surface and the sentry baseline edit. Neighbours: S2 (`redact`, engine) builds on this store; S3 (CLI repin) follows the release that carries S1 and S2.
+
+## Pre-mortem
+
+- A later-reader case outside `named_reads` (a reader that reads the frame without a declared read, for example a post-mask check inside the run) sees a frame value that differs from the published one. Only differs above 2**53 or for types pandas widens; values match otherwise. VERIFY greps the readers of `frames[t]` after dispatch and lists them in the PR.
+- The pandas hint for a gathered `object` frame column makes Parquet read-back produce `object` dtype, or fail. AT-10 catches it; the resolution is pre-decided (4.4).
+- `_pandas_adapter.py` passes its 700-line ceiling. Move the wiring into `exact_outputs.py`; never raise the ceiling.
+- The S0 matrix shows other rows stale because the assembler change moves a non-shuffle column. That would mean the O3 or metadata change leaked into the carried path; stop and fix, not delete rows silently.
+- Testflight fingerprints move for jobs without a shuffled column: stop (section 7).
+
 ## 6. Files and size
 
 | File | Change | Estimate |
