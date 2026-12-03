@@ -34,13 +34,16 @@ from decoy_engine.execution.native._fpe_route import fpe_config_from_params
 from decoy_engine.execution.native._group_key_kernel import native_group_key
 from decoy_engine.execution.native._kernels_keyed import native_keyed_hash
 from decoy_engine.execution.native._kernels_scalar import (
+    native_bucketize,
     native_passthrough,
     native_redact,
     native_text_mask,
     native_text_redact,
+    native_top_code,
     native_truncate,
 )
 from decoy_engine.execution.native._operator_params import (
+    BucketizeParams,
     BucketPerturbParams,
     CategoricalParams,
     DateShiftParams,
@@ -53,10 +56,12 @@ from decoy_engine.execution.native._operator_params import (
     RedactParams,
     TextMaskParams,
     TextRedactParams,
+    TopCodeParams,
     TruncateParams,
 )
 from decoy_engine.generation.pool import GenerationError
 from decoy_engine.internal.pandas_compat import arrow_to_series
+from decoy_engine.kernel import SparseLabels
 from decoy_engine.transforms.date_preserve import DateDomain, DatePartition
 
 if TYPE_CHECKING:
@@ -277,6 +282,7 @@ class StepResult:
     # D1c: rows this batch emitted unchanged because they matched `preserve_values` (a count,
     # never a value). Zero for every column that does not opt in.
     preserved_rows: int = 0
+    top_code_counts: tuple[int, int] | None = None  # (over, under) of this batch or chunk
 
 
 def _partition_of(
@@ -315,6 +321,7 @@ def run_kernel_step(
     gate_positions: np.ndarray[Any, Any] | None = None,
     table: str = "",
     column: str = "",
+    nan_labels: SparseLabels | None = None,
 ) -> StepResult:
     """Run one operator's compiled kernel over `source` and say whether it ran.
 
@@ -336,6 +343,12 @@ def run_kernel_step(
     try:
         if isinstance(params, PassthroughParams):
             return StepResult(native_passthrough(source), None)
+        if isinstance(params, BucketizeParams):
+            b = native_bucketize(source, params, nan_labels)
+            return StepResult(b.labels, None, tuple(b.exit_positions.to_pylist()))
+        if isinstance(params, TopCodeParams):
+            t = native_top_code(source, params, nan_labels)
+            return StepResult(t.labels, None, top_code_counts=(t.over_count, t.under_count))
         if isinstance(params, RedactParams):
             return StepResult(native_redact(source, redact_with=params.redact_with), None)
         if isinstance(params, TruncateParams):
@@ -487,7 +500,6 @@ def run_kernel_step(
             )
             return StepResult(out, sum(derive_calls) > 0)
         if not isinstance(params, DateShiftParams):
-            # bucketize and top_code have scalar entries but no native route yet.
             raise AssertionError(f"no native kernel step for {type(params).__name__}")
         partition = _partition_of(params.domain, source, table=table, column=column)
         out, positions = native_date_shift(
