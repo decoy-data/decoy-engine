@@ -66,6 +66,9 @@ class Shape:
     bad: pa.Array
     good: pa.Array
     public: str
+    # False for a value the source check admits that replaced a refused one: the profile parity
+    # suite pins its base profile by content, and profiles the refused original instead.
+    pinned: bool = True
 
 
 def _dict(indices: list[Any], values: list[Any], index_type: Any = None) -> pa.Array:
@@ -84,6 +87,7 @@ def _tz_shapes() -> list[Shape]:
                     pa.array([_LAST_SECONDS * _UNIT_MULT[unit], None, 0], t),
                     pa.array([1, None, 2], t),
                     "exact",
+                    pinned=False,
                 )
             )
     # pandas' nanosecond bounds: the nearest ticks where both the instant and the local time fit.
@@ -95,13 +99,15 @@ def _tz_shapes() -> list[Shape]:
                 pa.array([value, None, 0], t),
                 pa.array([1, None, 2], t),
                 "exact",
+                pinned=False,
             )
         )
     return out
 
 
 def _refused_shapes() -> list[Shape]:
-    """The source values the checked read refuses on every route (their `public` is unused)."""
+    """The source values the checked read refuses on every route. `public` keeps the pin each had
+    before, which the profile parity suite still profiles (profiling reads no source check)."""
     out: list[Shape] = []
     for unit in ("s", "ms", "us"):
         for tz in ("America/New_York", "+05:30", "Europe/London"):
@@ -111,7 +117,7 @@ def _refused_shapes() -> list[Shape]:
                     f"ts_{unit}_{tz}_far",
                     pa.array([_FAR_SECONDS * _UNIT_MULT[unit], None, 0], t),
                     pa.array([1, None, 2], t),
-                    "refused",
+                    "exact",
                 )
             )
     for tz, value in (
@@ -125,7 +131,7 @@ def _refused_shapes() -> list[Shape]:
                 f"ts_ns_{tz}_edge",
                 pa.array([value, None, 0], t),
                 pa.array([1, None, 2], t),
-                "refused",
+                "exact",
             )
         )
     for unit in ("s", "ms", "us", "ns"):
@@ -135,7 +141,7 @@ def _refused_shapes() -> list[Shape]:
                 f"timestamp_{unit}_min",
                 pa.array([I64MIN, None, 7], t),
                 pa.array([1, None, 2], t),
-                "refused",
+                "altered",
             )
         )
     out.append(
@@ -143,7 +149,7 @@ def _refused_shapes() -> list[Shape]:
             "date32_far",
             pa.array([2**31 - 1, None, 0], pa.date32()),
             pa.array([0, None, 1], pa.date32()),
-            "refused",
+            "ValueError",
         )
     )
     out.append(
@@ -151,7 +157,7 @@ def _refused_shapes() -> list[Shape]:
             "date64_far",
             pa.array([2**62, None, 0], pa.date64()),
             pa.array([0, None, 86400000], pa.date64()),
-            "refused",
+            "ValueError",
         )
     )
     return out
@@ -169,6 +175,7 @@ def _min_shapes() -> list[Shape]:
                 pa.array([first, None, 7], t),
                 pa.array([1, None, 2], t),
                 "exact",
+                pinned=False,
             )
         )
     for unit in ("s", "ms", "us", "ns"):
@@ -197,12 +204,14 @@ def _build_shapes() -> list[Shape]:
             pa.array([DATE32_LAST, None, DATE32_FIRST], pa.date32()),
             pa.array([0, None, 1], pa.date32()),
             "exact",
+            pinned=False,
         ),
         Shape(
             "date64_edge",
             pa.array([DATE32_LAST * 86400000, None, DATE32_FIRST * 86400000], pa.date64()),
             pa.array([0, None, 86400000], pa.date64()),
             "exact",
+            pinned=False,
         ),
         Shape(
             "time32s_out_of_day",
@@ -285,6 +294,8 @@ def _build_shapes() -> list[Shape]:
 SHAPES: list[Shape] = _build_shapes()
 REFUSED: list[Shape] = _refused_shapes()
 REFUSED_IDS = [s.name for s in REFUSED]
+# What the profile parity suite profiles: every pinned shape, with the refused originals.
+PROFILE_SHAPES: list[Shape] = [s for s in SHAPES if s.pinned] + REFUSED
 SHAPE_IDS = [s.name for s in SHAPES]
 BY_NAME = {s.name: s for s in SHAPES}
 

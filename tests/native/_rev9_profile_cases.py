@@ -17,7 +17,7 @@ import string
 
 import pyarrow as pa
 
-from tests.native._rev9_support import I64MIN, SHAPES
+from tests.native._rev9_support import I64MIN, PROFILE_SHAPES
 
 N = 60
 
@@ -69,10 +69,7 @@ def _cases() -> dict[str, pa.Array]:
             pa.timestamp("us", "America/New_York"),
         ),
         "ts_s": pa.array([i if i % 6 else None for i in range(N)], pa.timestamp("s")),
-        # INT64_MIN + 1 is the lowest tick the source check admits (INT64_MIN is pandas' NaT).
-        "ts_ns_min": pa.array(
-            [I64MIN + 1 if i % 10 == 0 else i for i in range(N)], pa.timestamp("ns")
-        ),
+        "ts_ns_min": pa.array([I64MIN if i % 10 == 0 else i for i in range(N)], pa.timestamp("ns")),
         "dur_ms_min": pa.array(
             [I64MIN if i % 10 == 0 else (i % 7) for i in range(N)], pa.duration("ms")
         ),
@@ -109,8 +106,10 @@ def _cases() -> dict[str, pa.Array]:
 
 CASES: dict[str, pa.Array] = _cases()
 
+# Profiling reads no source check, so these keep the original values their base profiles are
+# pinned on (the refused far and INT64_MIN shapes included).
 # The test 15 shapes pandas converts and profiles (`public` is "exact" or "altered").
-for _shape in SHAPES:
+for _shape in PROFILE_SHAPES:
     if _shape.public in ("exact", "altered"):
         CASES[f"shape_{_shape.name}"] = pa.concat_arrays([_shape.bad] * (N // 3))
 
