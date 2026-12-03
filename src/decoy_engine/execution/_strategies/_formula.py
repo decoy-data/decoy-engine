@@ -59,12 +59,18 @@ class FormulaStrategyHandler:
             ctx.gate_positions,
             code=reasons.runtime.CHUNKED_ROW_OFFSET_OUT_OF_DOMAIN,
         )
-        _, tree = _V1_FORMULA.prepare(rule)
+        prepared = _V1_FORMULA.prepare(rule)
+        tree = prepared[1]
         keyed: dict[str, Any] = {}
         if formula_draws(tree):
             identity = context_draw_identity(ctx, column, strategy="formula")
             keyed = {"draw_key": ctx.mask_key, "namespace": f"formula/{identity}"}
         df[column] = _V1_FORMULA.apply(
-            df[column], rule, table=ctx.current_table, row_numbers=numbers.tolist(), **keyed
+            df[column],
+            rule,
+            table=ctx.current_table,
+            row_numbers=numbers.tolist(),
+            prepared=prepared,
+            **keyed,
         )
         return df, []

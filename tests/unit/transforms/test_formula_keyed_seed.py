@@ -7,6 +7,7 @@ and every expected vector is a literal computed once from the reference derivati
 
 from __future__ import annotations
 
+import ast
 import dataclasses
 import json
 import logging
@@ -23,6 +24,7 @@ from decoy_engine import reasons
 from decoy_engine.execution import ExecutionError, PandasExecutionAdapter
 from decoy_engine.execution._adapter import StrategyContext
 from decoy_engine.execution._strategies._formula import FormulaStrategyHandler
+from decoy_engine.execution.native._determinism_protocol import provider_for
 from decoy_engine.expressions import MASK_DRAW_NAMES, formula_draws, parse_formula
 from decoy_engine.generation.pool._cache import PoolCache
 from decoy_engine.keyprovider import KeyedStrategyRequiresSecret, SecretKeyProvider
@@ -417,3 +419,86 @@ def test_python_scalars_do_not_wrap() -> None:
         namespace="formula/1:t/1:c",
     )
     assert out.tolist() == ["9223372036854775808"]
+
+
+# Review round 1 -------------------------------------------------------------------------------
+BIG = 2**53 + 1  # a float64 cannot hold it
+
+
+def test_an_exact_integer_draw_survives_a_null_neighbour() -> None:
+    formula = f"randint({BIG}, {BIG})"
+    rule = {"formula": formula, "column": "c"}
+    kw: dict[str, Any] = {"draw_key": KEY_A, "namespace": "formula/1:t/1:c"}
+    alone = FormulaStrategy().apply(pd.Series(["x"], dtype=object), rule, **kw).tolist()
+    beside_null = FormulaStrategy().apply(pd.Series(["x", None], dtype=object), rule, **kw).tolist()
+    assert alone == [BIG]
+    assert beside_null[0] == BIG
+    assert pd.isna(beside_null[1])
+    whole = _handler(["x", None, "y", None], formula, KEY_A)
+    left = _handler(["x", None], formula, KEY_A, row_offset=0)
+    right = _handler(["y", None], formula, KEY_A, row_offset=2)
+    assert [whole[0], whole[2]] == [BIG, BIG] == [left[0], right[0]]
+
+
+class _Provider:
+    key_version = "v1"
+
+    def __init__(self, key: bytes) -> None:
+        self._key = key
+
+    def mask_key(self) -> bytes:
+        return self._key
+
+
+# The mask root is reduced to 32 bytes with HMAC-SHA256 keyed by the root over a fixed label.
+ROOT64_VECTOR = [169393, 289074, 961235, 616614, 889320]
+
+
+@pytest.mark.no_default_secret
+def test_a_custom_provider_with_a_64_byte_root_runs() -> None:
+    cells = [0] * 5
+    tbl = pa.table({"c": cells, "g": pa.array([0] * 5, type=pa.int64())})
+    result = PandasExecutionAdapter().run(
+        _plan(NOISE),
+        {"t": tbl},
+        registry=sup.REG,
+        relationship_graph=sup.GRAPH,
+        namespace_registry=sup.NS,
+        key_provider=_Provider(b"K" * 64),
+    )
+    assert sup.column(result, "c", "t") == ROOT64_VECTOR
+
+
+@pytest.mark.parametrize("width", [8, 31])
+def test_the_reference_provider_refuses_a_short_key(width: int) -> None:
+    p = provider_for("mask.formula")
+    with pytest.raises(KeyedStrategyRequiresSecret):
+        p.row_seed(bytes(width), "1:t/1:c", 0)
+    with pytest.raises(KeyedStrategyRequiresSecret):
+        p.partitioned_draw(bytes(width), "1:t/1:c", 0)
+
+
+def test_32_byte_keys_are_not_reduced() -> None:
+    assert provider_for("mask.formula").partitioned_draw(KEY_A, "1:t/1:c", 1_000_003) == (
+        0.28076453108144195
+    )
+
+
+@pytest.mark.parametrize("repeat", [1, 2])
+def test_the_formula_is_parsed_once_cold_and_warm(
+    monkeypatch: pytest.MonkeyPatch, repeat: int
+) -> None:
+    formula = "int(value) + 12345"
+    parsed: list[str] = []
+    real = ast.parse
+
+    def spy(source: Any, *args: Any, **kwargs: Any) -> Any:
+        if isinstance(source, str) and source.strip() == formula:
+            parsed.append(source)
+        return real(source, *args, **kwargs)
+
+    monkeypatch.setattr(ast, "parse", spy)
+    for _ in range(repeat):
+        parsed.clear()
+        _pipe(["1", "2", "3"], formula, None)
+        assert len(parsed) == 1

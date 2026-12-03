@@ -1,4 +1,6 @@
 import ast
+import hashlib
+import hmac
 import random
 from collections.abc import Iterator, Sequence
 from typing import Any
@@ -12,8 +14,23 @@ from decoy_engine.expressions import formula_draws, make_mask_globals, parse_for
 from decoy_engine.keyprovider import KEY_REQUIRED_GUIDANCE, KeyedStrategyRequiresSecret
 from decoy_engine.transforms.derived import failure_reason, failure_text
 
-# The mask root length (`MIN_SECRET_BYTES`): a drawing formula refuses the 8-byte public job seed.
+# A drawing formula needs the mask root (`MIN_SECRET_BYTES` or more), never the 8-byte job seed.
 _DRAW_KEY_BYTES = 32
+_ROOT_LABEL = b"decoy-engine/formula-root/v1"
+
+
+def _formula_root(draw_key: bytes) -> bytes:
+    """The 32-byte key the row derivation takes. A 32-byte root is used as it is; a longer one
+    (a custom provider may return any length from 32) is reduced with HMAC-SHA256 keyed by it."""
+    try:
+        if len(draw_key) < _DRAW_KEY_BYTES:
+            raise KeyedStrategyRequiresSecret(KEY_REQUIRED_GUIDANCE)
+        if len(draw_key) == _DRAW_KEY_BYTES:
+            return draw_key
+        return hmac.new(draw_key, _ROOT_LABEL, hashlib.sha256).digest()
+    except BaseException:
+        del draw_key
+        raise
 
 
 def row_seeds(draw_key: bytes, namespace: str, rows: Sequence[int]) -> Iterator[int]:
@@ -24,7 +41,8 @@ def row_seeds(draw_key: bytes, namespace: str, rows: Sequence[int]) -> Iterator[
     native protocol provider both call this, so there is one per-row seed rule.
     """
     try:
-        return _digest_ints(DeriveContext.for_column(draw_key, namespace), namespace, rows)
+        context = DeriveContext.for_column(_formula_root(draw_key), namespace)
+        return _digest_ints(context, namespace, rows)
     except BaseException:
         del draw_key
         raise
@@ -103,21 +121,21 @@ class FormulaStrategy:
         row_numbers: Sequence[int] | None = None,
         draw_key: bytes | None = None,
         namespace: str | None = None,
+        prepared: tuple[str, ast.Expression] | None = None,
     ) -> pd.Series:
         """Run the rule's formula on each non-null cell.
 
         ``row_numbers`` holds the full-table row number of each cell, in order. It names a
         failing row and seeds a drawing formula; without it the position in *column* is used.
-        ``draw_key`` (exactly 32 bytes) and ``namespace`` are required only when the formula
-        names a draw function.
+        ``draw_key`` (the mask root, at least 32 bytes) and ``namespace`` are required only when the formula
+        names a draw function. ``prepared`` is the result of ``prepare(rule)`` when the caller has
+        it, so the formula is parsed once.
         """
         try:
             col_name = rule.get("column", "unnamed")
-            expr, tree = self.prepare(rule)
+            expr, tree = prepared if prepared is not None else self.prepare(rule)
             draws = formula_draws(tree)
-            if draws and (
-                draw_key is None or namespace is None or len(draw_key) != _DRAW_KEY_BYTES
-            ):
+            if draws and (draw_key is None or namespace is None):
                 raise KeyedStrategyRequiresSecret(KEY_REQUIRED_GUIDANCE)
             rng = random.Random()
             scope = make_mask_globals(rng)
@@ -156,7 +174,11 @@ class FormulaStrategy:
                 return column.apply(run_cell)
             # One evaluation per physical row, in order, on Python scalars: `Series.apply` runs once
             # per category on a categorical, and NumPy scalars would wrap an int64 sum.
-            return pd.Series([run_cell(cell) for cell in cells], index=column.index)
+            # A null among integers would make inference return float64 and round an integer
+            # beyond 2**53, so a column with a null stays object; one without is inferred.
+            values = [run_cell(cell) for cell in cells]
+            out = pd.Series(values, index=column.index, dtype=object)
+            return out if any(pd.isna(v) for v in values) else out.infer_objects()
         except BaseException:
             del draw_key
             raise

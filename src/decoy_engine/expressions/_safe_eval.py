@@ -37,9 +37,9 @@ security profile owned by the derive op directly.
 from __future__ import annotations
 
 import ast
-import functools
 import random as _random
 import re as _re
+import unicodedata
 from typing import Any
 
 from simpleeval import EvalWithCompoundTypes
@@ -128,6 +128,16 @@ def make_mask_globals(rng: _random.Random) -> dict[str, Any]:
     for name in MASK_DRAW_NAMES:
         scope[name] = getattr(rng, name)
     return scope
+
+
+def formula_may_draw(text: str) -> bool:
+    """False when *text* cannot name a draw function, so a keyed-ness check can skip the parse.
+
+    An identifier is a substring of its source text; Python folds identifiers with NFKC, so the
+    text is folded the same way. True only says a name appears somewhere (a string, a comment);
+    `formula_draws` on the parsed tree decides."""
+    folded = unicodedata.normalize("NFKC", text)
+    return any(name in folded for name in MASK_DRAW_NAMES)
 
 
 def formula_draws(tree: ast.Expression) -> bool:
@@ -220,7 +230,6 @@ def formula_is_evaluable(tree: ast.AST) -> bool:
     return True
 
 
-@functools.lru_cache(maxsize=256)
 def parse_formula(text: str) -> ast.Expression | None:
     """Parse *text* the way ``safe_eval`` always has; the tree, or None when it cannot run.
 
@@ -230,9 +239,6 @@ def parse_formula(text: str) -> ast.Expression | None:
     does the same and wraps that first statement as an ``ast.Expression`` that
     ``formula_is_evaluable`` accepts only when the evaluator can run every node. It checks syntax
     and evaluability only. Run it with ``safe_eval(..., previously_parsed=tree.body)``.
-
-    Memoised by text: admission, the plan checks and the handler all ask about one formula, and a
-    keyed-ness check must not cost a parse per call. Callers treat the tree as read-only.
     """
     try:
         module = ast.parse(text.strip())

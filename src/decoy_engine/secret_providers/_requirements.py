@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any
 from decoy_engine import reasons
 from decoy_engine._nested_json import NestedChild, nested_children
 from decoy_engine._opaque import OpaqueBox
-from decoy_engine.expressions import formula_draws, parse_formula
+from decoy_engine.expressions import formula_draws, formula_may_draw, parse_formula
 from decoy_engine.keyprovider import MaskSecretError, SecretKeyProvider
 from decoy_engine.secret_providers._errors import (
     BAD_ENCODING_MESSAGE,
@@ -218,7 +218,9 @@ def formula_config_draws(config: object) -> bool:
     if not isinstance(config, Mapping):
         return False
     text = config.get("formula")
-    tree = parse_formula(text) if isinstance(text, str) else None
+    if not isinstance(text, str) or not formula_may_draw(text):
+        return False
+    tree = parse_formula(text)
     return tree is not None and formula_draws(tree)
 
 
