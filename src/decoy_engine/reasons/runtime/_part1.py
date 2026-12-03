@@ -45,6 +45,9 @@ __all__ = [
     "INVALID_NATIVE_THREADS",
     "LAZY_SOURCE_CHANGED",
     "LAZY_SOURCE_ROW_COUNT_MISMATCH",
+    "MASK_FORMULA_EVALUATION_FAILED",
+    "MASK_FORMULA_INVALID",
+    "MASK_FORMULA_MISSING",
     "MIXED_KEY_PAYLOAD_MISALIGNED",
     "MULTI_TABLE_RESULT_HAS_NO_SINGLE_OUTPUT",
     "NAMESPACE_EMPTY",
@@ -235,6 +238,21 @@ LAZY_SOURCE_CHANGED = _d("lazy_source_changed", "Lazy source changed.")
 LAZY_SOURCE_ROW_COUNT_MISMATCH = _d(
     "lazy_source_row_count_mismatch", "Lazy source row count mismatch."
 )
+MASK_FORMULA_EVALUATION_FAILED = _d(
+    "mask_formula_evaluation_failed",
+    "A mask formula failed on a row.",
+    since=UNRELEASED,
+)
+MASK_FORMULA_INVALID = _d(
+    "mask.formula_invalid",
+    "A mask formula does not parse or uses syntax the evaluator cannot run.",
+    since=UNRELEASED,
+)
+MASK_FORMULA_MISSING = _d(
+    "mask.formula_missing",
+    "A mask formula column has no formula text.",
+    since=UNRELEASED,
+)
 MIXED_KEY_PAYLOAD_MISALIGNED = _d("mixed_key_payload_misaligned", "Mixed key payload misaligned.")
 MULTI_TABLE_RESULT_HAS_NO_SINGLE_OUTPUT = _d(
     "multi_table_result_has_no_single_output", "Multi table result has no single output."
@@ -264,7 +282,7 @@ OUT_OF_CORE_BUCKET_PERTURB_COLUMN_MISSING = _d(
 OUT_OF_CORE_BUCKET_PERTURB_DATE_OUT_OF_NATIVE_RANGE = _d(
     "out_of_core_bucket_perturb_date_out_of_native_range",
     "Out of core bucket perturb date out of native range.",
-    deprecated_in=UNRELEASED,
+    deprecated_in="1.37.0",
     replaced_by=("runtime", "date_outside_strategy_range"),
 )
 OUT_OF_CORE_BUCKET_PERTURB_SOURCE_TYPE_DRIFT = _d(
@@ -300,7 +318,7 @@ OUT_OF_CORE_CODE_SET_SOURCE_NOT_TEXT = _d(
     "out_of_core_code_set_source_not_text",
     "A code_set column is not text or a null-free integer, so out-of-core cannot key it as the "
     "full-frame route does.",
-    since=UNRELEASED,
+    since="1.37.0",
 )
 OUT_OF_CORE_CONCURRENCY_INVALID = _d(
     "out_of_core_concurrency_invalid", "Out of core concurrency invalid."
@@ -450,5 +468,5 @@ DATE_OUTSIDE_STRATEGY_RANGE = _d(
     "date_outside_strategy_range",
     "A date is outside the range its strategy can compute, and the column does not declare it.",
     retry=RetryClass.NEVER,
-    since=UNRELEASED,
+    since="1.37.0",
 )

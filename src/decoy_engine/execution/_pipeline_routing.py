@@ -12,6 +12,7 @@ Route decision order and rationale: docs/execution-backends.md, "Route decision 
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -195,6 +196,7 @@ def bounded_admission(
     vault_writer: Any,
     resolved_substrate: str = "pandas",
     sink: object | None = None,
+    source_loader_schemas: Mapping[str, pa.Schema] | None = None,
 ) -> BoundedAdmission:
     """The bounded-route admission for one job: sequential eligibility, the cross-table cycle
     test, out-of-core admission with the transform decline, and the FK dtype hazard, each from
@@ -226,7 +228,9 @@ def bounded_admission(
         has_mask_table=has_mask_table,
         config=config,
     )
-    hazard = compatible and fk_out_of_core_dtype_hazard(plan, graph, caller_sources=caller_sources)
+    hazard = compatible and fk_out_of_core_dtype_hazard(
+        plan, graph, caller_sources=caller_sources, source_loader_schemas=source_loader_schemas
+    )
     return BoundedAdmission(eligible, cyclic, compatible, code, hazard)
 
 
@@ -274,6 +278,13 @@ def lazy_transform_route(eligible: bool, route_reason: str, cyclic: bool) -> tup
     )
 
 
+def out_of_core_allowed(*, out_of_core_compatible: bool, fk_ooc_dtype_hazard: bool) -> bool:
+    """The one admission decision for the out-of-core route: the compat gate admits the job
+    and no FK key type is one the route rejects at run time. Every router site and the
+    physical-plan explanation read this, so they cannot disagree."""
+    return out_of_core_compatible and not fk_ooc_dtype_hazard
+
+
 def decide_execution_route(
     profile: Any,
     *,
@@ -316,14 +327,16 @@ def decide_execution_route(
         post_scan_resident=post_scan_resident,
     )
     cyclic = _has_cross_table_fk_cycle(graph)
+    ooc_allowed = out_of_core_allowed(
+        out_of_core_compatible=out_of_core_compatible, fk_ooc_dtype_hazard=fk_ooc_dtype_hazard
+    )
     # D3b: the vault is the ONLY disqualifier lifted, and only onto out-of-core.
     vault_ooc_ready = (
         vault_ooc_safe
         and vault_writer is not None
         and not cyclic
         and has_mask_table
-        and out_of_core_compatible
-        and not fk_ooc_dtype_hazard
+        and ooc_allowed
         and _sequential_eligible(
             profile,
             has_generate_table=has_generate_table,
@@ -349,7 +362,7 @@ def decide_execution_route(
         eligible
         and not cyclic
         and has_mask_table
-        and out_of_core_compatible
+        and ooc_allowed
         and largest_table_rows is not None
         and rows >= out_of_core_threshold_rows
     )
@@ -441,14 +454,12 @@ def decide_execution_route(
         # Only a bounded-eligible job gets past the two returns above with a fit, and it
         # falls through to a bounded route (the oracle is far slower per row). Out-of-core
         # rejects some key types the oracle and sequential both complete, so such a job
-        # takes sequential instead.
-        if (full_frame_fits_estimate is True or probe_fits) and fk_ooc_dtype_hazard:
-            return "sequential", route_reason
+        # (`not ooc_allowed`) takes sequential below, on a fit and on a non-fit alike.
         # Does not fit (or UNPRICEABLE): route bounded by ELIGIBILITY alone,
         # never by an estimate of out_of_core/sequential peak -- their k's
         # are unmeasured placeholders (§13), and out_of_core's own runtime
         # budget (Sprint 1b) caps it regardless of how this job got routed there.
-        if eligible and not cyclic and out_of_core_compatible:
+        if eligible and not cyclic and ooc_allowed:
             return "out_of_core", reasons.route.BYTE_ESTIMATE_BOUNDED_OUT_OF_CORE
         if eligible and not cyclic:
             return "sequential", route_reason

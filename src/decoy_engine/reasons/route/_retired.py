@@ -45,5 +45,5 @@ WHEN_READS_MASKED_COLUMN = _catalog.route("RouteDeclineCode")(
 STREAMING_DISABLED = _catalog.route("decoy_engine.execution._chunked_output_sink")(
     "streaming_disabled",
     "Streamed chunked output is disabled for this run.",
-    deprecated_in=UNRELEASED,
+    deprecated_in="1.37.0",
 )

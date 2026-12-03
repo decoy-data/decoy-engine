@@ -353,13 +353,13 @@ class TestFormula:
         assert float(out[1]) == 4.0
         assert out[2] is None
 
-    def test_missing_formula_config_passes_through_unchanged(self) -> None:
-        # No 'formula' field: the empty default is a passthrough, not a bogus
-        # non-empty expression that would eval and raise.
+    def test_missing_formula_config_is_refused_not_passed_through(self) -> None:
+        # No 'formula' field: the column is never published as the source values (EXPR-ENGINE P2).
         src = pa.table({"n": [10, 20, 30]})
         seed = _col("formula", provider_config=())
-        out = _run(_plan("n", seed), src).output.column("n").to_pylist()
-        assert [float(x) for x in out] == [10.0, 20.0, 30.0]
+        with pytest.raises(ExecutionError) as caught:
+            _run(_plan("n", seed), src)
+        assert caught.value.code == "mask.formula_missing"
 
     def test_random_formula_is_seeded_by_column_name(self) -> None:
         # The per-formula RNG seed folds in the column name, so the same random
@@ -400,15 +400,15 @@ class TestFormulaTransformDirect:
         assert out1 == out2  # deterministic
         assert out1 == [656672, 216344, 662965, 32663]  # seed-derivation KAT
 
-    def test_missing_formula_key_passes_through(self) -> None:
-        # A rule with no 'formula' key leaves the column unchanged (the default
-        # is the empty passthrough, never a bogus expression that would raise).
+    def test_missing_formula_key_is_refused(self) -> None:
+        # A rule with no 'formula' key is refused, never passed through (EXPR-ENGINE P2).
         import pandas as pd
 
         from decoy_engine.transforms.formula import FormulaStrategy
 
-        out = FormulaStrategy().apply(pd.Series([7, 8, 9]), {"column": "c"}).tolist()
-        assert out == [7, 8, 9]
+        with pytest.raises(ExecutionError) as caught:
+            FormulaStrategy().apply(pd.Series([7, 8, 9]), {"column": "c"})
+        assert caught.value.code == "mask.formula_missing"
 
     def test_missing_column_key_defaults_to_unnamed_seed(self) -> None:
         # An absent 'column' key must default the seed's name component to

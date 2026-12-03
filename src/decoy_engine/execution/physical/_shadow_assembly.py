@@ -18,8 +18,9 @@ import pyarrow as pa
 from decoy_engine._arrow_types import TextWidthState, array_chunks, is_text, join_text_parts
 from decoy_engine.execution._operator_registry import OPERATORS
 from decoy_engine.execution._row_errors import RowError, RowErrorRecord
+from decoy_engine.execution._strategies import top_code_warning
 from decoy_engine.execution.native._fpe_route import fpe_config_from_params, fpe_residual_warnings
-from decoy_engine.execution.native._operator_params import FpeParams, TextMaskParams
+from decoy_engine.execution.native._operator_params import FpeParams, TextMaskParams, TopCodeParams
 from decoy_engine.execution.native._text_mask_route import text_mask_sub_floor_warning
 
 if TYPE_CHECKING:
@@ -34,6 +35,7 @@ __all__ = [
     "per_node_warnings",
     "rebase_row_errors",
     "text_mask_node_warnings",
+    "top_code_node_warnings",
 ]
 
 # Tokenizing strategies build a fresh column: empty -> float64, all-null -> null,
@@ -125,6 +127,18 @@ def text_mask_node_warnings(
     ]
 
 
+def top_code_node_warnings(
+    binding: ExecutionBinding, column: str, evidence: OperatorCallEvidence
+) -> list[QualityWarning]:
+    """A top_code node's one aggregate warning, from the over and under counts accumulated across
+    this column's batches (the oracle's whole-column scope); `[]` for any other operator or when
+    nothing was generalized. The warning never rides the output."""
+    if not isinstance(binding.params, TopCodeParams):
+        return []
+    warning = top_code_warning(column, evidence.top_code_over, evidence.top_code_under)
+    return [] if warning is None else [warning]
+
+
 def per_node_warnings(
     binding: ExecutionBinding, source: pa.Table, column: str, evidence: OperatorCallEvidence
 ) -> list[QualityWarning]:
@@ -135,6 +149,7 @@ def per_node_warnings(
     return [
         *fpe_node_warnings(binding, source, column),
         *text_mask_node_warnings(binding, evidence.text_mask_sub_floor_notices, column),
+        *top_code_node_warnings(binding, column, evidence),
     ]
 
 

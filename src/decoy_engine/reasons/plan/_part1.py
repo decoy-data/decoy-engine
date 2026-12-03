@@ -101,6 +101,7 @@ __all__ = [
     "GENERATION_NOT_CLASS_A",
     "GENERATION_UNBOUNDED_COLUMN",
     "HASH_REQUIRES_NAMESPACE",
+    "MASK_FORMULA_MISSING",
     "NESTED_STRATEGY_UNSET",
     "NESTED_TARGET_UNSET",
     "PINNED_DETERMINISM_FRESH",
@@ -328,7 +329,7 @@ CODE_SET_CORPUS_READ_ERROR = _d("code_set_corpus_read_error", "Code set corpus r
 CODE_SET_CORPUS_SOURCE_CREDENTIALS = _d(
     "code_set_corpus_source_credentials",
     "Code set corpus source carries credentials.",
-    since=UNRELEASED,
+    since="1.37.0",
 )
 CODE_SET_CORPUS_SOURCE_VERSION_INVALID = _d(
     "code_set_corpus_source_version_invalid", "Code set corpus source version invalid."
@@ -357,12 +358,12 @@ DATE_PRESERVE_VALUES_UNSUPPORTED_FK_SHAPE = _d(
 DATE_PRESERVE_VALUES_WITH_GROUP_BY_UNSUPPORTED = _d(
     "date_preserve_values_with_group_by_unsupported",
     "Date preserve values with group by unsupported.",
-    deprecated_in=UNRELEASED,
+    deprecated_in="1.37.0",
 )
 DATE_SHIFT_DATE_FORMAT_UNSUPPORTED = _d(
     "date_shift_date_format_unsupported",
     "A date_shift date_format cannot write a shifted date back.",
-    since=UNRELEASED,
+    since="1.37.0",
 )
 DATE_SHIFT_GROUP_BY_ON_FK_COLUMN_UNSUPPORTED = _d(
     "date_shift_group_by_on_fk_column_unsupported", "Date shift group by on FK column unsupported."
@@ -405,6 +406,11 @@ DATE_SHIFT_WINDOW_INVALID = _d(
 )
 FPE_REQUIRES_NAMESPACE = _d("fpe_requires_namespace", "FPE requires namespace.", since="1.26.0")
 HASH_REQUIRES_NAMESPACE = _d("hash_requires_namespace", "Hash requires namespace.", since="1.26.0")
+MASK_FORMULA_MISSING = _d(
+    "mask.formula_missing",
+    "A mask formula column has no formula text.",
+    since=UNRELEASED,
+)
 NESTED_STRATEGY_UNSET = _d("nested_strategy_unset", "Nested strategy unset.", since="1.26.0")
 NESTED_TARGET_UNSET = _d("nested_target_unset", "Nested target unset.", since="1.26.0")
 SHUFFLE_REQUIRES_NAMESPACE = _d(

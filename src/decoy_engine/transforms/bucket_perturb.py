@@ -49,10 +49,6 @@ from decoy_engine.generation.pool._canonicalize import _canonicalize_source
 from decoy_engine.transforms.date_preserve import DatePartition, preserve_config_problem
 from decoy_engine.transforms.dates._format_rule import date_format_problem
 
-# The row error's reason, shared by the pandas handler and every native route so their
-# records compare equal. It never carries a cell value.
-FORMAT_ERROR_REASON = "value is not a parseable date under bucket_perturb"
-
 # Supported bucket names and their corresponding date-truncation strategies.
 _VALID_BUCKETS = frozenset({"week", "month", "quarter"})
 VALID_BUCKETS = _VALID_BUCKETS  # public alias for the strategy catalog

@@ -422,6 +422,8 @@ WINDOWED_DATE_ANCHOR_OUT_OF_RANGE = _d(
     "windowed_date_anchor_out_of_range",
     "Windowed date anchor is outside the supported date range.",
     since="1.32.0",
+    deprecated_in=UNRELEASED,
+    replaced_by=("runtime", "date_outside_strategy_range"),
 )
 WINDOWED_DATE_OFFSET_OUT_OF_RANGE = _d(
     "windowed_date_offset_out_of_range",
@@ -580,5 +582,5 @@ CATEGORICAL_CATEGORIES_NOT_LIST = _d(
 DATE_PRESERVE_VALUES_WITH_GROUP_BY_UNSUPPORTED = _d(
     "date_preserve_values_with_group_by_unsupported",
     "Date preserve values with group by unsupported.",
-    deprecated_in=UNRELEASED,
+    deprecated_in="1.37.0",
 )
