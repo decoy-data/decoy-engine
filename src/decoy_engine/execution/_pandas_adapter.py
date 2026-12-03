@@ -78,7 +78,7 @@ from decoy_engine.execution._transactional_sink import TransactionalSink
 from decoy_engine.execution._when_gate import run_with_when_gate
 from decoy_engine.execution.pipeline._source_types import table_from_pandas_keeping_source_types
 from decoy_engine.execution.sequential._when_reads import source_snapshot_columns
-from decoy_engine.execution.work_order import WorkOrderRun, compile_work_order
+from decoy_engine.execution.work_order import ExactOutputs, WorkOrderRun, compile_work_order
 from decoy_engine.execution.work_order.rows import positional_frame, take_source_snapshots
 from decoy_engine.expressions._when_parser import validate_plan_when
 from decoy_engine.generation.pool._cache import PoolCache
@@ -216,6 +216,7 @@ class PandasExecutionAdapter:
             group_anchor_snapshots |= take_source_snapshots(order, group_anchor_cols, t, frame)
 
         cache = pool_cache if pool_cache is not None else PoolCache()
+        exact = ExactOutputs()
         ctx = StrategyContext(
             registry=registry,
             pool_cache=cache,
@@ -236,9 +237,10 @@ class PandasExecutionAdapter:
             vault_writer=token_vault_writer,
             declared_date_columns=declared_date_shift_columns(plan),
             column_shapes=plan_column_shapes(plan),
+            exact_outputs=exact,
         )
 
-        run_state = WorkOrderRun(order)
+        run_state = WorkOrderRun(order, exact)
         node_by_key: dict[_NodeKey, WorkNode] = {n.key: n for n in ordered}
         for t, frame in frames.items():
             register_exact_int_sources(ctx, t, sources[t], frame, order)
@@ -330,6 +332,7 @@ class PandasExecutionAdapter:
                         t,
                     ),
                     [c for (table, c) in ctx.native_date_columns if table == t],
+                    arrow_columns=exact.take_arrow_columns(t, sources[t]),
                     kept_index=kept_indexes[t],
                 )
                 for t, f in frames.items()

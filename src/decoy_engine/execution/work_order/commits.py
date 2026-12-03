@@ -16,6 +16,7 @@ from decoy_engine.execution.work_order.compile import WorkOrder
 
 if TYPE_CHECKING:
     from decoy_engine.execution._runner import WorkNode
+    from decoy_engine.execution.work_order.exact_outputs import ExactOutputs
     from decoy_engine.generation.pool import QualityWarning
 
 
@@ -44,9 +45,10 @@ class Selection:
 class WorkOrderRun:
     """Per-run state for one `WorkOrder`; created before the first dispatch."""
 
-    def __init__(self, order: WorkOrder) -> None:
+    def __init__(self, order: WorkOrder, exact_outputs: ExactOutputs | None = None) -> None:
         self.order = order
         self.selection = Selection()
+        self.exact_outputs = exact_outputs
 
     def dispatch(
         self,
@@ -58,4 +60,11 @@ class WorkOrderRun:
     ) -> list[QualityWarning]:
         """Run `call(node, frames, ...)` (the adapter's node dispatch) with a fresh selection."""
         self.selection = Selection()
-        return call(node, frames, *args, **kwargs)
+        store = self.exact_outputs
+        if store is None:
+            return call(node, frames, *args, **kwargs)
+        store.begin_node(self.order.ops[node.key], len(frames[node.table]))
+        try:
+            return call(node, frames, *args, **kwargs)
+        finally:
+            store.end_node()
