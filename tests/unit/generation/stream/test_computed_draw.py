@@ -28,6 +28,7 @@ from decoy_engine.generation.stream._computed_draw import (
 )
 from decoy_engine.generation.stream._provider import open_provider_stream
 from decoy_engine.generation.synthesize import _generate_tables_from_config
+from decoy_engine.generation.window import generate_rows
 from decoy_engine.generators.derivation import GenDeriveContext, with_table
 from tests.parity import _f0_fixtures as fx
 from tests.parity._fr0_support import partition_from_cuts, plan_of, run_resident
@@ -185,6 +186,20 @@ def test_every_layout_and_the_whole_table_draw_give_one_column(
     # layouts with each other and with the whole-table draw.
     one = run_resident(cfg, partition_from_cuts({"t": []}))["t"]
     assert ipc_bytes(streamed) == ipc_bytes(one) == ipc_bytes(whole)
+
+
+WINDOWS = ((0, 1), (0, 120), (5, 40), (37, 83), (100, 20), (119, 1))
+
+
+# Only uuid4 is admitted to the window route (random_int and random_element have no payload bound).
+@pytest.mark.parametrize("name", ["faker_uuid4"])
+def test_a_window_read_gives_the_rows_of_the_whole_table_draw(name: str) -> None:
+    col, _ = ADMITTED[name]
+    plan = plan_of(fx.config([fx.table("t", ROWS, [col])]))
+    whole = _plan_entry.generate_tables(plan)["t"].column("v").to_pylist()
+    for offset, count in WINDOWS:
+        got = generate_rows(plan, table="t", offset=offset, count=count, seed=20261016)
+        assert got.table.column("v").to_pylist() == whole[offset : offset + count]
 
 
 def test_the_new_stream_is_not_the_per_row_faker_draw() -> None:
