@@ -23,7 +23,7 @@ from tests._declared_schema import declare_rest
 from tests._routing_overrides import override_routing
 from tests.native._chunked_entry_support import key_provider, make_config, passthrough, redact
 from tests.parity import _d2b_shapes as s
-from tests.parity._typed_columns import typed_columns as _typed_columns
+from tests.parity.support._typed_columns import typed_columns as _typed_columns
 from tests.unit.execution._auto_chunk_support import (
     TABLE,
     hash_col,

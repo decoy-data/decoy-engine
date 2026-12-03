@@ -29,10 +29,10 @@ from decoy_engine.execution.native._chunked_entry import run_mask_chunked
 from decoy_engine.execution.pipeline import _resident_fit
 from tests._exception_surfaces import rendered_surfaces
 from tests.native._chunked_entry_support import key_provider
-from tests.parity._typed_columns import typed_columns
+from tests.parity.support._typed_columns import typed_columns
 from tests.unit.execution import _auto_chunk_support as support
 
-BASELINE = Path(__file__).resolve().parents[1] / "sentry/baselines/type-roundtrip-drift.json"
+BASELINE = Path(__file__).resolve().parents[2] / "sentry/baselines/type-roundtrip-drift.json"
 V2_ITEM = "V2 item TYPE-ROUNDTRIP-DRIFT"
 CANARIES = ("9007199254740993", "9223372036854775813")  # 2**53 + 1 and 2**63 + 5
 NAN_OR_NULL = ("None", "nan")
@@ -45,7 +45,7 @@ LONG_CANARY = 6
 SHORT_CANARY_SURFACES = ("exc.str", "exc.repr", "exc.args", "exc.chain", "exc.attrs", "exc.records")
 # The source cells, 3 distinct non-null values per type. Two leaves are exempt from the canary
 # rule: bool (two values, no source data) and NaN (not a value).
-# Matrix-owned: `_typed_columns.py` has other users. A value of 6+ characters is a substring
+# Matrix-owned: `support/_typed_columns.py` has other users. A value of 6+ characters is a substring
 # canary; the few types too narrow for that (int8, the int16 struct field) use 3 to 5 characters
 # that no type name or row count contains.
 _NAN = float("nan")
