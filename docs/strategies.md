@@ -492,6 +492,8 @@ provider_config:
   exclusion is never silent. Any other row left unchanged still counts and still grades `fail`.
   A column with no `preserve_values` has no such field. A column with a `when` gate is not
   excluded, because a row the gate skipped is unmasked without being a declared sentinel.
+  A column with a `when` gate keeps every row comparable in the post-mask check. Its declared
+  sentinel rows are therefore not excluded, and its check can grade `fail`.
 - Not supported, and rejected at compile time: `preserve_values` on a key that
   is part of a composite key, a same-table relationship, a multi-hop chain or a
   shared child, or on the child side of a relationship

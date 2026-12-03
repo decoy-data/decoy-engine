@@ -5,3 +5,5 @@ The post-mask residual-PII check now leaves declared sentinel rows out of its so
 A residual-PII finding on such a column carries a new field, `declared_sentinel_rows`, the number of rows left out, and its message says so. A column that declares no sentinels has no such field, so existing reports keep their shape. A column with a `when` gate is not excluded. `windowed_date` columns are not excluded either: their derived cell holds the anchor's sentinel, never the source value.
 
 Policy validation reads whole-column equality from the full columns, so a column that is unchanged only because every non-null row is a declared sentinel date grades `info`, not `fail`. A date column that holds only nulls matches no sentinel on either path.
+
+Limit: a column with a `when` gate keeps every row comparable in the post-mask check. Its declared sentinel rows are therefore not excluded, and its check can grade `fail`.
