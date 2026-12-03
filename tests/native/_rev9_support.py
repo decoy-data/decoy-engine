@@ -45,7 +45,19 @@ from tests.native._chunked_entry_support import (
 
 I64MIN = -(2**63)
 _FAR_SECONDS = 253402300799 + 86400  # one day past 9999-12-31T23:59:59Z
+_LAST_SECONDS = 253402300799 - 86400  # a day inside year 9999, so UTC and local both fit
+_FIRST_SECONDS = -62135596800  # 0001-01-01T00:00:00Z
 _UNIT_MULT = {"s": 1, "ms": 10**3, "us": 10**6, "ns": 10**9}
+# Calendar years 1 to 9999 as `date32` day numbers.
+DATE32_FIRST, DATE32_LAST = -719_162, 2_932_896
+
+
+# The first and last admitted ns ticks that keep the local time inside years 1 to 9999.
+_NS_EDGE = {
+    "America/New_York": -(2**63) + 1 + 17_760 * 10**9,
+    "+05:30": 2**63 - 1 - 19_800 * 10**9,
+    "Europe/London": -(2**63) + 1 + 60 * 10**9,
+}
 
 
 @dataclass(frozen=True)
@@ -68,18 +80,14 @@ def _tz_shapes() -> list[Shape]:
             t = pa.timestamp(unit, tz=tz)
             out.append(
                 Shape(
-                    f"ts_{unit}_{tz}_far",
-                    pa.array([_FAR_SECONDS * _UNIT_MULT[unit], None, 0], t),
+                    f"ts_{unit}_{tz}_last",
+                    pa.array([_LAST_SECONDS * _UNIT_MULT[unit], None, 0], t),
                     pa.array([1, None, 2], t),
                     "exact",
                 )
             )
-    # pandas' nanosecond bounds: the local time of the extreme value leaves 1677..2262.
-    for tz, value in (
-        ("America/New_York", -(2**63) + 1),
-        ("+05:30", 2**63 - 1),
-        ("Europe/London", -(2**63) + 1),
-    ):
+    # pandas' nanosecond bounds: the nearest ticks where both the instant and the local time fit.
+    for tz, value in _NS_EDGE.items():
         t = pa.timestamp("ns", tz=tz)
         out.append(
             Shape(
@@ -92,19 +100,87 @@ def _tz_shapes() -> list[Shape]:
     return out
 
 
-def _min_shapes() -> list[Shape]:
+def _refused_shapes() -> list[Shape]:
+    """The source values the checked read refuses on every route (their `public` is unused)."""
     out: list[Shape] = []
-    for kind in ("timestamp", "duration"):
-        for unit in ("s", "ms", "us", "ns"):
-            t = pa.timestamp(unit) if kind == "timestamp" else pa.duration(unit)
+    for unit in ("s", "ms", "us"):
+        for tz in ("America/New_York", "+05:30", "Europe/London"):
+            t = pa.timestamp(unit, tz=tz)
             out.append(
                 Shape(
-                    f"{kind}_{unit}_min",
-                    pa.array([I64MIN, None, 7], t),
+                    f"ts_{unit}_{tz}_far",
+                    pa.array([_FAR_SECONDS * _UNIT_MULT[unit], None, 0], t),
                     pa.array([1, None, 2], t),
-                    "altered",
+                    "refused",
                 )
             )
+    for tz, value in (
+        ("America/New_York", -(2**63) + 1),
+        ("+05:30", 2**63 - 1),
+        ("Europe/London", -(2**63) + 1),
+    ):
+        t = pa.timestamp("ns", tz=tz)
+        out.append(
+            Shape(
+                f"ts_ns_{tz}_edge",
+                pa.array([value, None, 0], t),
+                pa.array([1, None, 2], t),
+                "refused",
+            )
+        )
+    for unit in ("s", "ms", "us", "ns"):
+        t = pa.timestamp(unit)
+        out.append(
+            Shape(
+                f"timestamp_{unit}_min",
+                pa.array([I64MIN, None, 7], t),
+                pa.array([1, None, 2], t),
+                "refused",
+            )
+        )
+    out.append(
+        Shape(
+            "date32_far",
+            pa.array([2**31 - 1, None, 0], pa.date32()),
+            pa.array([0, None, 1], pa.date32()),
+            "refused",
+        )
+    )
+    out.append(
+        Shape(
+            "date64_far",
+            pa.array([2**62, None, 0], pa.date64()),
+            pa.array([0, None, 86400000], pa.date64()),
+            "refused",
+        )
+    )
+    return out
+
+
+def _min_shapes() -> list[Shape]:
+    out: list[Shape] = []
+    for unit in ("s", "ms", "us", "ns"):
+        # The first admitted instant: year 1 for s, ms and us, and INT64_MIN + 1 (not NaT) for ns.
+        first = _FIRST_SECONDS * _UNIT_MULT[unit] if unit != "ns" else I64MIN + 1
+        t = pa.timestamp(unit)
+        out.append(
+            Shape(
+                f"timestamp_{unit}_first",
+                pa.array([first, None, 7], t),
+                pa.array([1, None, 2], t),
+                "exact",
+            )
+        )
+    for unit in ("s", "ms", "us", "ns"):
+        t = pa.duration(unit)
+        out.append(
+            Shape(
+                f"duration_{unit}_min",
+                pa.array([I64MIN, None, 7], t),
+                pa.array([1, None, 2], t),
+                "altered",
+            )
+        )
     return out
 
 
@@ -117,16 +193,16 @@ def _build_shapes() -> list[Shape]:
             "ArrowInvalid",
         ),
         Shape(
-            "date32_far",
-            pa.array([2**31 - 1, None, 0], pa.date32()),
+            "date32_edge",
+            pa.array([DATE32_LAST, None, DATE32_FIRST], pa.date32()),
             pa.array([0, None, 1], pa.date32()),
-            "ValueError",
+            "exact",
         ),
         Shape(
-            "date64_far",
-            pa.array([2**62, None, 0], pa.date64()),
+            "date64_edge",
+            pa.array([DATE32_LAST * 86400000, None, DATE32_FIRST * 86400000], pa.date64()),
             pa.array([0, None, 86400000], pa.date64()),
-            "ValueError",
+            "exact",
         ),
         Shape(
             "time32s_out_of_day",
@@ -207,6 +283,8 @@ def _build_shapes() -> list[Shape]:
 
 
 SHAPES: list[Shape] = _build_shapes()
+REFUSED: list[Shape] = _refused_shapes()
+REFUSED_IDS = [s.name for s in REFUSED]
 SHAPE_IDS = [s.name for s in SHAPES]
 BY_NAME = {s.name: s for s in SHAPES}
 

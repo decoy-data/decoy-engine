@@ -69,7 +69,10 @@ def _cases() -> dict[str, pa.Array]:
             pa.timestamp("us", "America/New_York"),
         ),
         "ts_s": pa.array([i if i % 6 else None for i in range(N)], pa.timestamp("s")),
-        "ts_ns_min": pa.array([I64MIN if i % 10 == 0 else i for i in range(N)], pa.timestamp("ns")),
+        # INT64_MIN + 1 is the lowest tick the source check admits (INT64_MIN is pandas' NaT).
+        "ts_ns_min": pa.array(
+            [I64MIN + 1 if i % 10 == 0 else i for i in range(N)], pa.timestamp("ns")
+        ),
         "dur_ms_min": pa.array(
             [I64MIN if i % 10 == 0 else (i % 7) for i in range(N)], pa.duration("ms")
         ),
