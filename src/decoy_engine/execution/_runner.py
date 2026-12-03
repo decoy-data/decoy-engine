@@ -212,7 +212,7 @@ def top_code_exact_columns(
     out: dict[str, set[str]] = {}
     for table, strategy, columns in records:
         if strategy == "top_code":
-            out.setdefault(table, set()).update(columns)
+            out[table] = out.get(table, set()) | set(columns)
     return out
 
 
