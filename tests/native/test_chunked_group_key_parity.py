@@ -185,8 +185,8 @@ _FALSE = "f8de89be6b051dcd"
 @pytest.mark.parametrize(
     ("typ", "values", "want"),
     [
-        (pa.string(), ["alice", "bob", None, "alice"], [_ALICE, _BOB, _NONE, _ALICE]),
-        (pa.int64(), [42, None, 42], [_FORTY_TWO, _NA, _FORTY_TWO]),
+        (pa.string(), ["alice", "bob", None, "alice"], [_ALICE, _BOB, None, _ALICE]),
+        (pa.int64(), [42, None, 42], [_FORTY_TWO, None, _FORTY_TWO]),
         (pa.bool_(), [True, False, True], [_TRUE, _FALSE, _TRUE]),
     ],
     ids=["string", "int64", "bool"],
@@ -327,15 +327,15 @@ def _null_sibling_chunk(n: int) -> pa.Table:
 
 @NEEDS_COMPANION
 @pytest.mark.parametrize("typ_values", [(pa.int64(), [1, 2, 1]), (pa.string(), ["a", "b", "a"])])
-def test_a_later_null_typed_sibling_chunk_stringifies_none_like_the_oracle(
+def test_a_later_null_typed_sibling_chunk_gets_null_keys_like_the_oracle(
     typ_values: tuple[pa.DataType, list[Any]],
 ) -> None:
     typ, values = typ_values
     chunks = [gk_source(values, typ), _null_sibling_chunk(3), gk_source(values[:2], typ)]
     native, forced = run_pair(columns(), [c for c in chunks])
     assert_native_equals_oracle(native, forced)
-    assert native.out[1].column(TARGET).to_pylist() == [_NONE] * 3, (
-        "a raw null column stringifies as 'None', never the cast table's '<NA>'"
+    assert native.out[1].column(TARGET).to_pylist() == [None] * 3, (
+        "a raw null column gets null keys, never a sentinel string"
     )
 
 
@@ -380,8 +380,8 @@ def test_a_metadata_bearing_sibling_survives_an_unrelated_null_typed_column(dtyp
     assert native.ev[0].native_admitted is True
     for got, want in zip(native.out, forced.out, strict=True):
         assert got.column(TARGET).to_pylist() == want.column(TARGET).to_pylist()
-    # The metadata-bearing null is "<NA>" on the oracle; a cast table (no metadata) would say "None".
-    assert native.out[1].column(TARGET).to_pylist()[1] == expected_key("<NA>")
+    # The null sibling cell gets a null key on both legs, whatever the pandas dtype sidecar says.
+    assert native.out[1].column(TARGET).to_pylist()[1] is None
 
 
 def _force_cols() -> list[dict[str, Any]]:
