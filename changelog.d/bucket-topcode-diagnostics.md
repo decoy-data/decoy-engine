@@ -1,0 +1,3 @@
+### Changed (operator diagnostics for bucketize and top_code, BUCKET-TOPCODE-NATIVE S1d, 2026-12-03)
+
+The row-error reason text of bucket_perturb and date_shift now lives in `contracts/format_error_reasons.py` beside bucketize's, and `format_error_reason(operator_id)` reads it through the operator spec. The texts are unchanged. The native step runs bucketize and top_code with valid-NaN labels, bucketize range exits and top_code counts, and the chunk and unified routes carry them as attributed row errors and one warning per chunk or column. No operator is registered yet, so no job route changes.
