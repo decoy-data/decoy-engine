@@ -80,6 +80,13 @@ def test_rows_is_a_leaf_of_the_work_order_package() -> None:
     }, sorted(internal)
 
 
+def test_exact_outputs_is_a_leaf_of_the_work_order_package() -> None:
+    """Shuffle imports `exact_outputs`; it takes no `decoy_engine` module at import time, so it
+    cannot pull the compiler (or `_column_access`) in behind a strategy."""
+    eager = _eager_imports(EXECUTION / "work_order" / "exact_outputs.py")
+    assert [n for n in eager if n.startswith("decoy_engine")] == []
+
+
 def test_the_probe_sees_an_eager_import(tmp_path: Path) -> None:
     """Seeded positive: the scanner reports a module-level import and skips a guarded one."""
     probe = tmp_path / "m.py"
