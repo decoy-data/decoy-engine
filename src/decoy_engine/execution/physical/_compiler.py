@@ -144,6 +144,17 @@ def layer2_chunk_decision(inputs: PhysicalPlanInputs) -> tuple[ExecutionPlan | N
     return decision, route_chunked
 
 
+def _hazard_blocks_out_of_core(inputs: PhysicalPlanInputs) -> bool:
+    """The shared admission decision (`_pipeline_routing.out_of_core_allowed`) read for the
+    explanation: a compatible job that the FK dtype hazard keeps off out-of-core."""
+    from decoy_engine.execution._pipeline_routing import out_of_core_allowed
+
+    facts = inputs.out_of_core_facts
+    return facts.compatible and not out_of_core_allowed(
+        out_of_core_compatible=facts.compatible, fk_ooc_dtype_hazard=facts.fk_ooc_dtype_hazard
+    )
+
+
 def out_of_core_not_ready_reason(inputs: PhysicalPlanInputs) -> str:
     """Why `out_of_core` was not `out_of_core_ready` in `decide_execution_
     route`'s own terms, for a job that reached `sequential` or `full_frame`
@@ -168,9 +179,12 @@ def out_of_core_not_ready_reason(inputs: PhysicalPlanInputs) -> str:
     from decoy_engine.execution._pipeline_routing import (
         _has_cross_table_fk_cycle,
         _sequential_eligible,
-        out_of_core_allowed,
     )
 
+    # The hazard is the reason out-of-core can never take this job, whatever else (a vault
+    # writer, a size signal) also keeps it off; it is read before the live conjunction.
+    if _hazard_blocks_out_of_core(inputs):
+        return _reasons.OUT_OF_CORE_NOT_READY_FK_DTYPE_HAZARD
     vault_writer_sentinel = object() if inputs.vault_writer_present else None
     eligible, eligibility_reason = _sequential_eligible(
         inputs.profile,
@@ -189,10 +203,6 @@ def out_of_core_not_ready_reason(inputs: PhysicalPlanInputs) -> str:
     facts = inputs.out_of_core_facts
     if not facts.compatible:
         return facts.reject_code or _reasons.OUT_OF_CORE_NOT_READY_INCOMPATIBLE
-    if not out_of_core_allowed(
-        out_of_core_compatible=facts.compatible, fk_ooc_dtype_hazard=facts.fk_ooc_dtype_hazard
-    ):
-        return _reasons.OUT_OF_CORE_NOT_READY_FK_DTYPE_HAZARD
     if facts.largest_table_rows is None:
         return _reasons.OUT_OF_CORE_NOT_READY_NO_SIZE_SIGNAL
     if facts.largest_table_rows < inputs.out_of_core_threshold_rows:
@@ -217,7 +227,9 @@ def _relationship_alternatives(
         _reasons.ROUTE_PROBE_RECOVERED_FULL_FRAME,
         _reasons.ROUTE_OVERRIDE_FULL_FRAME,
     )
-    if preferred_over_bounded:
+    if _hazard_blocks_out_of_core(inputs) and route_reason != _reasons.ROUTE_OVERRIDE_FULL_FRAME:
+        out_of_core_reason = _reasons.OUT_OF_CORE_NOT_READY_FK_DTYPE_HAZARD
+    elif preferred_over_bounded:
         # full_frame won on a CONFIRMED fit (or an explicit operator
         # override), not because the bounded routes were ineligible --
         # both alternatives share the same reason token that explains why.

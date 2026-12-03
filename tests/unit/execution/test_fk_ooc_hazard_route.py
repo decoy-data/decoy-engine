@@ -152,3 +152,29 @@ def test_forced_out_of_core_refuses_and_publishes_nothing(tmp_path: Path) -> Non
         )
     assert str(exc.value.code) == _CODE
     assert not target.exists() or list(target.rglob("*.parquet")) == []
+
+
+@pytest.mark.parametrize(
+    ("fits", "byte_routing"),
+    [pytest.param(True, True, id="fits"), pytest.param(None, False, id="byte_routing_off")],
+)
+def test_vault_job_explanation_names_the_hazard_not_the_fit_or_the_vault(
+    tmp_path: Path, fits: bool | None, byte_routing: bool
+) -> None:
+    cfg, sources = _job(tmp_path)
+    inputs = capture_physical_plan_inputs(cfg, sources, engine_version=_VERSION)
+    facts = dataclasses.replace(
+        inputs.out_of_core_facts,
+        full_frame_fits_estimate=fits,
+        probe_recovers_full_frame=None,
+        largest_table_rows=10,
+    )
+    inputs = dataclasses.replace(
+        inputs,
+        out_of_core_facts=facts,
+        use_byte_estimate_routing=byte_routing,
+        vault_writer_present=True,
+    )
+    selection = select_driver(inputs)
+    ooc = [a for a in selection.rejected_alternatives if a.driver is DriverId.OUT_OF_CORE]
+    assert [a.reason for a in ooc] == [_HAZARD]
