@@ -1,3 +1,0 @@
-### Added (Route summary declines and executed backends, ROUTE-LABEL-TRUTH 1b-ii-b, 2026-12-01)
-
-`route_summary` now returns `declines`, the first cause that kept each routed table off the native lane, as `RouteDecline(table, column, strategy, code, summary)` records, and `executed_backends`, the sorted backends that ran. `RouteDecline` is exported from `decoy_engine.execution.pipeline`. A multi-table split that ran a non-empty table full frame on the pandas adapter now lists `pandas_oracle` in `executed_backends`. Output data does not change. See "Why a table did not take the native lane" in `docs/execution-backends.md`.

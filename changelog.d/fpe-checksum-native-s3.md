@@ -1,3 +1,0 @@
-### Changed (Native PAN and NPI text_mask spans, FPE-CHECKSUM-NATIVE S3, 2026-12-02)
-
-`text_mask` spans for the `pan` (luhn) and `npi` detectors now run on the Rust companion when their strategy is `fpe`, like the other digit detectors. Which detectors are eligible comes from the same checksum decision the `fpe` column routes use, and the span path forwards the scheme to `fpe_transform_batch`. Output bytes do not change. A span the detector accepts but the scheme refuses (for example the NPI `3234567899`, which does not start with 1 or 2) is rejected by the kernel and handled by the Python oracle path, so the sub-floor policy and its notice apply exactly as before.

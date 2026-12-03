@@ -50,28 +50,27 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 from decoy_engine import reasons
+from decoy_engine.contracts.format_error_reasons import format_error_reason as _leaf_reason
 from decoy_engine.execution._operator_registry import OPERATORS
 from decoy_engine.execution._row_errors import RowError
 from decoy_engine.execution.native._bucket_perturb_ext import native_range_exceeded
 from decoy_engine.generation.pool import GenerationError
-from decoy_engine.transforms.bucket_perturb import FORMAT_ERROR_REASON as _BUCKET_REASON
 from decoy_engine.transforms.date_preserve import DatePartition
 from decoy_engine.transforms.date_shift import order_window
 
 if TYPE_CHECKING:
     from decoy_engine.execution.native._index_ext import IndexDerivationKernel
 
-# The oracle's `reason` string for a parse failure, reproduced verbatim so the
-# native and oracle `RowError` records compare equal.
-FORMAT_ERROR_REASON = "value is not a parseable date under date_shift"
-
 BUCKET_PERTURB_OPERATOR_ID = OPERATORS["bucket_perturb"].operator_id
 DATE_SHIFT_OPERATOR_ID = OPERATORS["date_shift"].operator_id
 
 
 def format_error_reason(operator_id: str) -> str:
-    """The one choice of `format_error` reason text: bucket_perturb's, else date_shift's."""
-    return _BUCKET_REASON if operator_id == BUCKET_PERTURB_OPERATOR_ID else FORMAT_ERROR_REASON
+    """The `format_error` reason text of the operator `operator_id`, owned by the leaf."""
+    for spec in OPERATORS.values():
+        if spec.operator_id == operator_id:
+            return _leaf_reason(spec.strategy)
+    raise LookupError(f"no operator is registered under id {operator_id!r}")
 
 
 def format_error_row_errors(
@@ -241,7 +240,6 @@ def native_date_shift(
 __all__ = [
     "BUCKET_PERTURB_OPERATOR_ID",
     "DATE_SHIFT_OPERATOR_ID",
-    "FORMAT_ERROR_REASON",
     "format_error_reason",
     "format_error_row_errors",
     "native_date_shift",

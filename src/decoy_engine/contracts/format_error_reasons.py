@@ -15,6 +15,8 @@ __all__ = ["format_error_reason"]
 _REASONS: Mapping[str, str] = MappingProxyType(
     {
         "bucketize": "value is out of range under bucketize",
+        "bucket_perturb": "value is not a parseable date under bucket_perturb",
+        "date_shift": "value is not a parseable date under date_shift",
     }
 )
 
