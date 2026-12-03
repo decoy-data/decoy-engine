@@ -157,6 +157,25 @@ class TestUnknownOrUntypeableIsConservative:
         sources = {"parent": pa.table({"pk": pa.array([1])})}
         assert fk_out_of_core_dtype_hazard(_plan("passthrough"), _graph(), caller_sources=sources)
 
+    def test_a_loader_table_is_typed_from_its_declared_schema(self) -> None:
+        # A `source_loader` table is not a caller source; its declared schema types the key,
+        # so a clean string key is no hazard and a decimal key still is.
+        plan = _plan("hash")
+        clean = {
+            "parent": pa.schema([("pk", pa.string())]),
+            "child": pa.schema([("fk", pa.string())]),
+        }
+        assert not fk_out_of_core_dtype_hazard(
+            plan, _graph(), caller_sources={}, source_loader_schemas=clean
+        )
+        decimal = {
+            t: pa.schema([(f, pa.decimal128(10, 0))])
+            for t, f in (("parent", "pk"), ("child", "fk"))
+        }
+        assert fk_out_of_core_dtype_hazard(
+            _plan("passthrough"), _graph(), caller_sources={}, source_loader_schemas=decimal
+        )
+
     def test_a_missing_key_column_is_a_hazard(self) -> None:
         sources = {"parent": pa.table({"other": pa.array([1])}), "child": pa.table({"fk": [1]})}
         assert fk_out_of_core_dtype_hazard(_plan("passthrough"), _graph(), caller_sources=sources)

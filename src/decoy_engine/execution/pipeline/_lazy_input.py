@@ -122,6 +122,7 @@ def resident_fallback_tables(
             post_validation=post_validation,
             sink=sink,
             table_kinds=kinds,
+            source_loader_schemas=source_loader_schemas,
         )
         if not eligible:
             return frozenset(candidates)
@@ -138,6 +139,7 @@ def _relationship_job_is_bounded(
     post_validation: bool,
     table_kinds: dict[str, str],
     sink: object | None = None,
+    source_loader_schemas: Mapping[str, Any] | None = None,
 ) -> bool:
     """Whether routing would take a bounded route for this job, from the router's own answer."""
     from decoy_engine.execution import _pipeline_routing as routing
@@ -158,4 +160,5 @@ def _relationship_job_is_bounded(
         fidelity_report=fidelity_report,
         post_validation=post_validation,
         vault_writer=None,
+        source_loader_schemas=source_loader_schemas,
     ).admitted
