@@ -37,9 +37,13 @@ import logging
 import time
 from typing import TYPE_CHECKING, Any, cast
 
+import pyarrow as pa
+
 from decoy_engine import reasons
 from decoy_engine.errors import DecoyError
+from decoy_engine.execution import _guards
 from decoy_engine.execution import _unified_slice_admission as _admission
+from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._row_errors import RowErrorRecord
 from decoy_engine.execution._unified_slice_when import compute_when_masks
 from decoy_engine.execution.native._route_decline_codes import (
@@ -49,11 +53,13 @@ from decoy_engine.execution.native._route_decline_codes import (
 )
 from decoy_engine.execution.native._when_admission import table_column_entries
 from decoy_engine.generation.pool._events import QualityWarning
+from decoy_engine.io.bounded_reader import (
+    SourceDateTypeUnsupportedError,
+    SourceDateUnrepresentableError,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
-
-    import pyarrow as pa
 
     from decoy_engine.execution._adapter import ExecutionAdapter, ExecutionResult
     from decoy_engine.execution._pipeline_context import PipelineRunContext, RouteDecision
@@ -83,6 +89,14 @@ DECLINE_KEY = "unified_slice_decline"
 
 _logger = logging.getLogger(__name__)
 _REROUTE_LOG = "unified_slice_unexpected_exception_reroute exc_type=%s table=%s"
+# The only exceptions that send an admitted slice back to the pandas oracle (PROP-FALLBACK A5).
+# Arrow refuses data the oracle accepts (a mixed-type object column), and the lane holds the
+# shadow snapshot and the reconstructed output together, so its peak memory is above the
+# oracle's: the oracle completes both runs. `ArrowCapacityError` (a column past 2 GiB) is
+# its own class, not an `ArrowInvalid`. The Arrow classes are named exactly because they
+# subclass ValueError and TypeError, which must propagate. Everything else is a lane bug or a
+# user error the oracle raises too; it reaches the caller unchanged.
+_REROUTABLE = (pa.ArrowInvalid, pa.ArrowTypeError, pa.ArrowCapacityError, MemoryError)
 
 
 class UnifiedSliceInvariantError(DecoyError):
@@ -280,7 +294,16 @@ def _execute_admitted(
         )
         snapshot = capture_shadow_snapshot({candidate.table: candidate.source})
 
-        when = compute_when_masks(candidate.source_frame, physical_table.nodes)
+        try:
+            when = compute_when_masks(candidate.source_frame, physical_table.nodes)
+        except StrategyError:
+            # The masks are all computed before the first node runs, so a failing predicate
+            # can pre-empt an earlier node's failure. Decline so the oracle raises its own
+            # first error, in its own order. The decline is returned after the handler
+            # closes, so no cause or context carries the predicate.
+            when = None
+        if when is None:
+            return table_decline(RouteDeclineCode.SLICE_RUNTIME_REROUTE, candidate.table)
         collector = TimingCollector()
         try:
             with use_collector(collector):
@@ -397,7 +420,11 @@ def _execute_admitted(
             table_kinds=dict(table_kinds),
             row_errors=_typed_row_errors(shadow_result.row_errors),
         )
-    except UnifiedSliceInvariantError:
+    except (
+        UnifiedSliceInvariantError,
+        SourceDateUnrepresentableError,
+        SourceDateTypeUnsupportedError,
+    ):
         raise
     except PoolBuildFailed as failed:
         # Provider code or the cache insert raised. Rerouting would run the
@@ -405,7 +432,7 @@ def _execute_admitted(
         # Captured here and raised after the handler: re-raising inside it would
         # make `PoolBuildFailed` the `__context__` of an exception that had none.
         pool_failure = failed.original
-    except Exception as exc:
+    except _REROUTABLE as exc:
         _logger.warning(_REROUTE_LOG, type(exc).__name__, candidate.table)
         return table_decline(RouteDeclineCode.SLICE_RUNTIME_REROUTE, candidate.table)
     # Only the PoolBuildFailed handler falls through to here. A bare `raise` (no
@@ -472,6 +499,13 @@ def maybe_run_unified_slice(
     if not (ctx.has_mask_table and ctx.unified_slice_enabled):
         return None
 
+    # Door 2: the raw resident tables are judged before `cheap_admission` converts any column. A
+    # date refusal raises here, outside every handler, and never becomes a decline to the oracle.
+    _guards.check_ingest_dates(
+        ctx.plan,
+        {n: s for n, s in caller_sources.items() if isinstance(s, pa.Table)},
+        ctx.registry,
+    )
     # `ctx.resolved_substrate` is set once by `run_pipeline`; admission reads it, never re-derives.
     candidate = _admission.cheap_admission(
         route=decision.route,

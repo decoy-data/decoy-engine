@@ -125,6 +125,10 @@ path = "tests/physical/test_bench_unified_slice_harness_smoke.py"
 job = "native-companion.yml:core-companion-present"
 
 [[cover]]
+path = "tests/physical/test_c8_ii_unified_when.py"
+job = "native-companion.yml:core-companion-present"
+
+[[cover]]
 path = "tests/physical/test_shadow_chunked.py"
 job = "native-companion.yml:core-companion-present"
 
@@ -142,6 +146,10 @@ job = "native-companion.yml:core-companion-present"
 
 [[cover]]
 path = "tests/physical/test_unified_slice_admission.py"
+job = "native-companion.yml:core-companion-present"
+
+[[cover]]
+path = "tests/physical/test_unified_slice_exception_boundary.py"
 job = "native-companion.yml:core-companion-present"
 
 [[cover]]
@@ -198,10 +206,6 @@ question = "TEST-SPEED OQ1: no companion lane for tests/physical yet (slice G1-c
 
 [[pending]]
 path = "tests/physical/test_c6c_i_text_redact_unified.py"
-question = "TEST-SPEED OQ1: no companion lane for tests/physical yet (slice G1-cover)"
-
-[[pending]]
-path = "tests/physical/test_c8_ii_unified_when.py"
 question = "TEST-SPEED OQ1: no companion lane for tests/physical yet (slice G1-cover)"
 
 [[pending]]
