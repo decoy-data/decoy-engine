@@ -48,6 +48,7 @@ __all__ = [
     "GRAPH_SINK_HAS_OUTPUTS",
     "MASK_BAD_COLUMNS_TYPE",
     "MASK_BAD_COLUMN_SPEC_TYPE",
+    "MASK_FORMULA_INVALID",
     "MASK_FORMULA_MISSING",
     "MASK_REFERENCE_MISSING",
     "MASK_TEXT_MASK_DETECTOR_UNKNOWN",
@@ -361,4 +362,12 @@ MASK_TEXT_MASK_STRATEGY_UNSUPPORTED = _d(
     "mask.text_mask_strategy_unsupported",
     "A text_mask strategy cannot be applied to this detector.",
     since="1.32.0",
+)
+
+# mask formula: text that does not parse, or syntax the evaluator cannot run. The text names the
+# column, never the formula or a cell value.
+MASK_FORMULA_INVALID = _d(
+    "mask.formula_invalid",
+    "A mask formula does not parse or uses syntax the evaluator cannot run.",
+    since=UNRELEASED,
 )

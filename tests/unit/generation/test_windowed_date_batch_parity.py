@@ -38,7 +38,9 @@ from tests.unit.generation._windowed_date_corpus import (
     reference_apply_windowed_date,
 )
 
-DIGEST = "eff3f16d994866360d797932020cf01f5d580b75f625c512697f929337a5b846"
+# Re-pinned at DATE-RANGE-SENTINEL S3: six anchor-out-of-range corpus cases now report
+# date_outside_strategy_range (changelog.d/date-range-s3.md); every ok output is unchanged.
+DIGEST = "67b740e914e898e4729c491e69f468c632ad226886f0326552317ecf92686eaa"
 
 CASES = build_cases()
 CASE_IDS = [c.name for c in CASES]

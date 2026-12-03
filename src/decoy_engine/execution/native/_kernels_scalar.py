@@ -49,13 +49,22 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
 
+import pandas as pd
 import pyarrow as pa
+import pyarrow.compute as pc
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import source_column_unrepresentable
 from decoy_engine.detection.detectors import Span, iter_spans
 from decoy_engine.errors import FpeUnencryptableError, PipelineValidationError
 from decoy_engine.execution._errors import text_mask_unsupported_pair_error
-from decoy_engine.execution._strategies import validated_truncate_params
+from decoy_engine.execution._strategies import (
+    BucketizeSettings,
+    TopCodeSettings,
+    render_exceptional_bucket_labels,
+    render_exceptional_top_code,
+    validated_truncate_params,
+)
 from decoy_engine.execution._strategies._text_redact import _splice
 from decoy_engine.execution.native._operator_params import BucketizeParams, TopCodeParams
 from decoy_engine.execution.native._text_mask_native_fpe import (
@@ -75,8 +84,10 @@ from decoy_engine.execution.native._text_redact_kernel import (
     merge_text_redact_spans,
     requested_rust_ids,
 )
+from decoy_engine.internal.pandas_compat import arrow_to_frame
 from decoy_engine.kernel import (
     BucketizeResult,
+    SparseLabels,
     TopCodeResult,
     bucketize_array,
     passthrough_array,
@@ -131,19 +142,68 @@ def native_truncate(
     return truncate_array(array, length=length, keep=keep, mask_char=mask_char)
 
 
-def native_bucketize(array: pa.Array | pa.ChunkedArray, params: BucketizeParams) -> BucketizeResult:
+def native_bucketize(
+    array: pa.Array | pa.ChunkedArray,
+    params: BucketizeParams,
+    exceptional: SparseLabels | None = None,
+) -> BucketizeResult:
     """String bucket labels for a numeric array, and the rows an integer width cannot label.
 
     The width, format and rounding rules live in `bucketize_array`; params carry the handler's own
     resolved settings, so this adds no rule of its own. Exit positions are for the caller to turn
-    into row errors.
+    into row errors. `exceptional` holds the raw valid-NaN labels from `raw_nan_labels`.
     """
-    return bucketize_array(array, params.width, params.fmt)
+    return bucketize_array(array, params.width, params.fmt, exceptional=exceptional)
 
 
-def native_top_code(array: pa.Array | pa.ChunkedArray, params: TopCodeParams) -> TopCodeResult:
+def native_top_code(
+    array: pa.Array | pa.ChunkedArray,
+    params: TopCodeParams,
+    exceptional: SparseLabels | None = None,
+) -> TopCodeResult:
     """Top-coded string labels for a numeric array, with the over and under counts."""
-    return top_code_array(array, params.cap, params.over_label, params.floor, params.under_label)
+    return top_code_array(
+        array,
+        params.cap,
+        params.over_label,
+        params.floor,
+        params.under_label,
+        exceptional=exceptional,
+    )
+
+
+def raw_nan_labels(
+    raw: pa.Table, column: str, params: BucketizeParams | TopCodeParams
+) -> SparseLabels | None:
+    """Labels for the valid NaNs of `column` in `raw`, rendered the way the oracle renders them.
+
+    Whether pandas treats a physical NaN as missing depends on the dtype that `raw`'s pandas
+    metadata restores: a plain float column reads it as missing, a `Float64` or `double[pyarrow]`
+    column as a present value that prints. So only the NaN rows are converted, through the same
+    Arrow-to-pandas path as the oracle's frame, and handed to the handler's own renderer with the
+    dtype kept. `raw` is the table as the source produced it, never a normalized copy. Returns
+    None when the column holds no valid NaN, which is the common case and costs one scan.
+    """
+    source = raw.column(column)
+    if source.type != pa.float64():
+        return None
+    nan_rows = pc.fill_null(pc.is_nan(source), False)  # type: ignore[attr-defined, unused-ignore]
+    positions = pc.indices_nonzero(nan_rows)  # type: ignore[attr-defined, unused-ignore]
+    if len(positions) == 0:
+        return None
+    sparse = arrow_to_frame(
+        raw.select([column]).take(positions), on_unrepresentable=source_column_unrepresentable()
+    )
+    nums = pd.to_numeric(sparse[column], errors="coerce")
+    if isinstance(params, BucketizeParams):
+        labels = render_exceptional_bucket_labels(
+            nums, BucketizeSettings(params.width, params.fmt, params.declared_integer_output)
+        )
+    else:
+        labels = render_exceptional_top_code(
+            nums, TopCodeSettings(params.cap, params.over_label, params.floor, params.under_label)
+        )
+    return SparseLabels(positions.cast(pa.int64()), pa.array(labels.tolist(), type=pa.string()))
 
 
 # Cells per kernel call: bounds the resident candidate-list memory independent of column size.
@@ -416,9 +476,12 @@ def native_text_mask(
 __all__ = [
     "SpanCallTally",
     "count_compiled_span_calls",
+    "native_bucketize",
     "native_passthrough",
     "native_redact",
     "native_text_mask",
     "native_text_redact",
+    "native_top_code",
     "native_truncate",
+    "raw_nan_labels",
 ]

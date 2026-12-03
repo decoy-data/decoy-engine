@@ -21,6 +21,7 @@ import pytest
 from decoy_engine import reasons, run_pipeline
 from decoy_engine._execution_error import ExecutionError
 from decoy_engine.config import PipelineConfig
+from decoy_engine.contracts.format_error_reasons import format_error_reason
 from decoy_engine.errors import RowErrorsFailedError
 from decoy_engine.execution import PandasExecutionAdapter
 from decoy_engine.execution.native._bucket_perturb_ext import native_bucket_perturb
@@ -31,12 +32,13 @@ from decoy_engine.plan._types import ColumnSeed, SeedEnvelope, TableSeed
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships._graph import RelationshipGraph
 from decoy_engine.relationships._namespace import NamespaceRegistry
-from decoy_engine.transforms.bucket_perturb import FORMAT_ERROR_REASON, apply_bucket_perturb
+from decoy_engine.transforms.bucket_perturb import apply_bucket_perturb
 from tests._date_domain import bucket_partition
 
 _SEED = b"\xb0\x0c\xfe\x00\x12\x34\x56\x78"
 _MARKER = "SECRETMARKER-4471"
 _FMT = "%Y-%m-%d"
+FORMAT_ERROR_REASON = format_error_reason("bucket_perturb")
 _NEEDS_COMPANION = pytest.mark.skipif(
     not native_companion_status().ok, reason="compiled decoy-engine-native companion unavailable"
 )
@@ -337,9 +339,7 @@ def test_one_builder_serves_both_operators_value_free(strategy: str, reason: str
         ("c", 3, "format_error", reason),
         ("c", 5, "format_error", reason),
     ]
-    records = format_error_records(
-        "t", {"c": (3, 5)}, bucket_columns={"c"} if strategy == "bucket_perturb" else ()
-    )
+    records = format_error_records("t", {"c": (operator_id, (3, 5))})
     assert [(r.table, r.column, r.row_index, r.reason) for r in records] == [
         ("t", "c", 3, reason),
         ("t", "c", 5, reason),
@@ -347,6 +347,7 @@ def test_one_builder_serves_both_operators_value_free(strategy: str, reason: str
 
 
 def test_sequential_bindings_and_a_mixed_records_call() -> None:
+    from decoy_engine.execution._operator_registry import OPERATORS
     from decoy_engine.execution._sequential_native_ops import (
         bucket_row_errors,
         date_shift_row_errors,
@@ -360,7 +361,13 @@ def test_sequential_bindings_and_a_mixed_records_call() -> None:
         (4, bucket),
     ]
     assert [(r.row_index, r.reason) for r in date_shift_row_errors("d", (2,))] == [(2, shift)]
-    records = format_error_records("t", {"b": (1,), "d": (2,)}, bucket_columns={"b"})
+    records = format_error_records(
+        "t",
+        {
+            "b": (OPERATORS["bucket_perturb"].operator_id, (1,)),
+            "d": (OPERATORS["date_shift"].operator_id, (2,)),
+        },
+    )
     assert [(r.column, r.row_index, r.reason) for r in records] == [
         ("b", 1, bucket),
         ("d", 2, shift),

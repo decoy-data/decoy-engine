@@ -21,13 +21,18 @@ import pyarrow as pa
 from decoy_engine import reasons
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._errors import ExecutionError
+from decoy_engine.execution._operator_registry import OPERATORS
 from decoy_engine.execution._runner import work_order_key
+from decoy_engine.execution._strategies import top_code_warning
+from decoy_engine.execution.native._chunked_row_errors import AttributedPositions
 from decoy_engine.execution.native._fpe_route import (
     fpe_config_from_params,
     fpe_fail_closed_error,
     fpe_residual_warnings,
 )
+from decoy_engine.execution.native._kernels_scalar import raw_nan_labels
 from decoy_engine.execution.native._operator_params import (
+    BucketizeParams,
     BucketPerturbParams,
     CategoricalParams,
     FakerParams,
@@ -36,6 +41,7 @@ from decoy_engine.execution.native._operator_params import (
     OperatorParams,
     TextMaskParams,
     TextRedactParams,
+    TopCodeParams,
     is_positional_faker_seed,
 )
 from decoy_engine.execution.native._operator_step import run_kernel_step, run_kernel_step_masked
@@ -70,7 +76,7 @@ def _mask_chunk_native(
     params_by_column: dict[str, OperatorParams] | None = None,
     kernel_idle: set[str] | None = None,
     row_offset: int = 0,
-    format_errors: dict[str, tuple[int, ...]] | None = None,
+    format_errors: dict[str, AttributedPositions] | None = None,
     operator_warnings: list[Any] | None = None,
     raw_chunk: pa.Table | None = None,
     raw_hex_kernel: RawHexDerivationKernel | None = None,
@@ -111,8 +117,8 @@ def _mask_chunk_native(
     empty group_key chunk, or a zero-row chunk of the seeded categorical), so the chunk's route
     evidence does not credit the companion for work it did not do.
 
-    `format_errors`, when given, receives each date_shift column's chunk-local positions of
-    non-null values that did not parse. The oracle chunked leg records `row_index` within its
+    `format_errors`, when given, receives each row-erroring column's operator ID and chunk-local
+    positions: date_shift and bucket_perturb values that did not parse, bucketize range exits. The oracle chunked leg records `row_index` within its
     chunk and never adds the chunk's global offset, so these are not rebased either. A date_shift
     column that has such positions with no `format_errors` to carry them raises: dropping them
     would let the raw value reach the output with the job succeeding.
@@ -190,6 +196,11 @@ def _mask_chunk_native(
                         "native route admitted a group_key column with no raw_hex_kernel; "
                         "preflight's raw-hex probe should have loaded one for any admitted node."
                     )
+            nan_labels = (
+                raw_nan_labels(chunk if raw_chunk is None else raw_chunk, name, params)
+                if isinstance(params, (BucketizeParams, TopCodeParams))
+                else None
+            )
             when_mask = (when_masks or {}).get(name)
             if when_mask is not None:
                 result = run_kernel_step_masked(
@@ -221,6 +232,7 @@ def _mask_chunk_native(
                     missing_mask=(faker_missing or {}).get(name),
                     table=table,
                     column=name,
+                    nan_labels=nan_labels,
                 )
             out = result.out
             if preserved_rows is not None and getattr(params, "preserve", None) is not None:
@@ -237,6 +249,11 @@ def _mask_chunk_native(
                             column=name,
                         )
                     )
+            if result.top_code_counts is not None and operator_warnings is not None:
+                # One warning per chunk, from the counts the kernel returned.
+                top_code = top_code_warning(name, *result.top_code_counts)
+                if top_code is not None:
+                    operator_warnings.append(top_code)
             if isinstance(params, FpeParams):
                 if result.fpe_errors:
                     # fpe fail-closed KILLS on the first bad value (unlike date_shift's survive), the
@@ -286,7 +303,10 @@ def _mask_chunk_native(
                         f"date_shift column {name!r} has unparseable values but the caller "
                         "gave no format_errors channel to carry them."
                     )
-                format_errors[name] = result.format_error_positions
+                format_errors[name] = (
+                    OPERATORS[strategy].operator_id,
+                    result.format_error_positions,
+                )
             elapsed = time.perf_counter() - t0
             if counted:
                 evidence.kernel_calls[strategy] = evidence.kernel_calls.get(strategy, 0) + 1
