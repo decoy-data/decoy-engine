@@ -24,6 +24,8 @@ from decoy_engine.execution import _transforms
 from decoy_engine.execution._transforms_gate import transform_bearing_mask_tables
 from decoy_engine.execution._transforms_table import apply_resident_table
 from decoy_engine.execution.pipeline import ResidentFit, check_pre_transform
+from decoy_engine.io.source_dates import check_source_dates
+from decoy_engine.profile import PreparedDeclaredSources
 from decoy_engine.profile._readers import LazySource
 
 __all__ = ["PreparedSources", "prepare_resident_transforms", "prepare_transform_sources"]
@@ -46,6 +48,7 @@ def prepare_transform_sources(
     config: Mapping[str, Any],
     caller_sources: Mapping[str, pa.Table | LazySource],
     *,
+    declared: PreparedDeclaredSources,
     profile: Any,
     graph: Any,
     execution_mode: str,
@@ -79,12 +82,16 @@ def prepare_transform_sources(
     # The one transform copy site: price it before the first whole-table pandas copy.
     pre_transform_fit = check_pre_transform(config, caller_sources, graph, execution_mode)
     return replace(
-        prepare_resident_transforms(config, caller_sources), pre_transform_fit=pre_transform_fit
+        prepare_resident_transforms(config, caller_sources, declared=declared),
+        pre_transform_fit=pre_transform_fit,
     )
 
 
 def prepare_resident_transforms(
-    config: Mapping[str, Any], caller_sources: Mapping[str, pa.Table | LazySource]
+    config: Mapping[str, Any],
+    caller_sources: Mapping[str, pa.Table | LazySource],
+    *,
+    declared: PreparedDeclaredSources,
 ) -> PreparedSources:
     bearing = transform_bearing_mask_tables(config)
     sources: dict[str, pa.Table | LazySource] = dict(caller_sources)
@@ -93,6 +100,11 @@ def prepare_resident_transforms(
         source = sources.get(name)
         if isinstance(source, pa.Table):
             _transforms.check_transform_source_schema(config, name, source.schema)
+            # The raw table, before the pandas copy: a transform such as `dedupe` can turn
+            # two distinct source ticks into one day and hide the bad one from the later door.
+            check_source_dates(
+                source, table=name, date_read=declared.date_read(name, source.schema)
+            )
             sources[name] = apply_resident_table(config, name, source)
             prepared.add(name)
         # The raw table is no longer referenced from `sources`; the caller's own

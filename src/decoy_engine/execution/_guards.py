@@ -23,6 +23,7 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine._field_names import duplicate_names_message
+from decoy_engine.execution._chunked_input import INPUT_BUFFER_BYTES
 from decoy_engine.execution._errors import (
     ExecutionError,
     declared_table_dropped,
@@ -30,13 +31,22 @@ from decoy_engine.execution._errors import (
 )
 from decoy_engine.execution._runner import build_work_list
 from decoy_engine.execution._transforms import TransformError
+from decoy_engine.io.source_dates import (
+    bind_date_read,
+    check_source_dates,
+    check_source_schema,
+    date_scan_fields,
+)
 from decoy_engine.plan._checks import _INT_NULL_REJECTED_STRATEGIES
-from decoy_engine.plan.column_access import config_date_reads, created_columns
+from decoy_engine.plan.column_access import config_date_reads, created_columns, plan_date_reads
 from decoy_engine.profile import (
     DeclarationRequest,
     PreparedDeclaredSources,
     prepare_declared_sources,
 )
+from decoy_engine.profile._readers import LazySource
+
+_DATE_SCAN_ROWS = 65_536  # the lazy scan's batch size; it only bounds peak memory
 
 if TYPE_CHECKING:
     from decoy_engine.execution._runner import WorkNode
@@ -124,7 +134,7 @@ def refuse_dropped_declared_tables(
 
 
 def refusing_source_loader(
-    loader: Callable[[str], pa.Table] | None,
+    loader: Callable[[str], pa.Table] | None, plan: Plan, registry: ProviderRegistry
 ) -> Callable[[str], pa.Table] | None:
     """A loader table is known only when it is loaded, so that call is its earliest point."""
     if loader is None:
@@ -133,15 +143,20 @@ def refusing_source_loader(
     def load(name: str) -> pa.Table:
         table = loader(name)
         refuse_duplicate_field_names(name, table.schema.names)
+        check_ingest_dates(plan, {name: table}, registry)
         return table
 
     return load
 
 
 def null_bearing_int_candidates(
-    work: Iterable[WorkNode], relationship_graph: RelationshipGraph
+    work: Iterable[WorkNode],
+    relationship_graph: RelationshipGraph,
+    strategies: frozenset[str] = _INT_NULL_REJECTED_STRATEGIES,
 ) -> Iterator[WorkNode]:
-    """Scalar nodes whose strategy is in the int+null reject set and that are masked.
+    """Scalar nodes whose strategy is in `strategies` (default: the int+null reject set) and
+    that are masked. The out-of-core code_set source guard passes `{"code_set"}` so the FK
+    exemption stays in this one place.
 
     FK-child columns are EXEMPT: they are resolved through the relationship edge
     (not masked by the strategy), and an FK job runs via the pandas oracle on both
@@ -149,7 +164,7 @@ def null_bearing_int_candidates(
     route's guard so the predicate cannot drift between resident and lazy sources.
     """
     for node in work:
-        if node.kind != "scalar" or node.strategy not in _INT_NULL_REJECTED_STRATEGIES:
+        if node.kind != "scalar" or node.strategy not in strategies:
             continue
         if relationship_graph.parents_of(node.table, node.columns):
             continue  # FK child: resolved via the edge, not masked; no divergence
@@ -256,6 +271,60 @@ def prepare_declared_execution_sources(
     )
 
 
+def check_ingest_dates(
+    plan: Plan, sources: Mapping[str, pa.Table | LazySource], registry: ProviderRegistry
+) -> None:
+    """Door 2: judge the source dates of every table by the checked-read rules, on Arrow data,
+    before any pandas conversion or native kernel.
+
+    A table is judged whole. A `LazySource` is judged on its footer, then by a column-only scan
+    that reads each top-level plain date field, so no table is loaded. The key of `sources`
+    names the table in a refusal."""
+    for table, source in sources.items():
+        read = bind_date_read(source.schema, plan_date_reads(plan, table, registry))
+        if not isinstance(source, LazySource):
+            check_source_dates(source, table=table, date_read=read)
+            continue
+        check_source_schema(source.schema, table=table, date_read=read)
+        scan = date_scan_fields(source.schema, read)
+        if scan:
+            # The chunked route's bounded read settings: PyArrow 25 pre-buffers by default and
+            # can then hold a whole file's compressed column data during this scan.
+            opened = source.open_batches(
+                _DATE_SCAN_ROWS,
+                pre_buffer=False,
+                buffer_size=INPUT_BUFFER_BYTES,
+                use_threads=False,
+                columns=scan,
+            )
+            try:
+                for batch in opened.batches:
+                    check_source_dates(batch, table=table, date_read=read)
+            finally:
+                opened.close()
+
+
+def resident_ingest_admits(
+    plan: Plan,
+    sources: Mapping[str, pa.Table],
+    registry: ProviderRegistry,
+    relationship_graph: RelationshipGraph,
+) -> bool:
+    """Whether the resident tables pass the integer guards. The unified slice declines to the
+    oracle on False, where the same guards then refuse with their typed error."""
+    try:
+        reject_null_bearing_int(plan, sources, registry, relationship_graph)
+        reject_gated_hash_on_integer(
+            plan,
+            {name: tbl.schema for name, tbl in sources.items()},
+            registry,
+            relationship_graph,
+        )
+    except ExecutionError:
+        return False
+    return True
+
+
 def run_chunk_ingest_guards(
     plan: Plan,
     sources: Mapping[str, pa.Table],
@@ -268,8 +337,11 @@ def run_chunk_ingest_guards(
     `run`, and the native chunk loop before it masks, so an input one route
     refuses is refused by the other with the same error. A new ingest guard is
     added here and reaches both. The duplicate-name refusal runs first: the guards after
-    it look fields up by name and would raise an uncoded `KeyError` on a repeated one.
+    it look fields up by name and would raise an uncoded `KeyError` on a repeated one. The
+    source date check comes first of all: it judges the raw Arrow input before any guard or
+    conversion touches it.
     """
+    check_ingest_dates(plan, sources, registry)
     for name, tbl in sources.items():
         refuse_duplicate_field_names(name, tbl.schema.names)
     reject_null_bearing_int(plan, sources, registry, relationship_graph)
@@ -279,6 +351,7 @@ def run_chunk_ingest_guards(
 
 
 __all__ = [
+    "check_ingest_dates",
     "null_bearing_int_candidates",
     "null_bearing_int_error",
     "prepare_declared_execution_sources",
@@ -290,5 +363,6 @@ __all__ = [
     "refusing_source_loader",
     "reject_gated_hash_on_integer",
     "reject_null_bearing_int",
+    "resident_ingest_admits",
     "run_chunk_ingest_guards",
 ]

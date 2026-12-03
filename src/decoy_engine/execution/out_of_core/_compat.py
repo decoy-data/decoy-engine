@@ -18,9 +18,11 @@ from decoy_engine.declared_casting._refusals import note_declined
 from decoy_engine.execution.native._real_type_admission import faker_provider_decline
 from decoy_engine.execution.native._requirements import faker_pool_precondition_met
 from decoy_engine.execution.native._route_decline_codes import RouteDeclineCode
+from decoy_engine.execution.out_of_core._null_int_guard import code_set_source_rejection
 
 if TYPE_CHECKING:
     from decoy_engine.execution._runner import WorkNode
+    from decoy_engine.execution.out_of_core._null_int_guard import CodeSetSourceFacts
     from decoy_engine.plan._types import ColumnSeed, Plan
     from decoy_engine.providers_v2 import ProviderRegistry
     from decoy_engine.relationships import RelationshipGraph
@@ -180,6 +182,7 @@ def check_out_of_core_compatibility(
     *,
     source_types: Mapping[tuple[str, str], pa.DataType] | None = None,
     registry: ProviderRegistry | None = None,
+    code_set_facts: CodeSetSourceFacts | None = None,
 ) -> OutOfCoreCompatibility:
     """Return the current Option 4 compatibility decision.
 
@@ -334,7 +337,9 @@ def check_out_of_core_compatibility(
         elif node.strategy in _GROUP_C_CONDITIONAL:
             # code_set / bucket_perturb are ported only for the config shapes the
             # out-of-core kernel reproduces byte-for-byte; other shapes MISS.
-            conditional = _group_c_conditional_rejection(node)
+            conditional = _group_c_conditional_rejection(node) or code_set_source_rejection(
+                node, relationship_graph, source_types, code_set_facts
+            )
             if conditional is not None:
                 rejections.append(conditional)
         elif node.strategy in _FAKER_CONDITIONAL:

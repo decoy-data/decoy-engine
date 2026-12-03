@@ -138,6 +138,9 @@ def _to_date(v: Any) -> date | None:
     detection - `0001-01-01` and `9999-12-31` are exactly the values we
     want to flag, and they're outside pandas' supported range.
     """
+    # A Timestamp is a datetime, so this precedes the datetime branch: `.date()` stops at year 9999.
+    if isinstance(v, pd.Timestamp) and not 1 <= v.year <= 9999:
+        return None
     if isinstance(v, datetime):
         return v.date()
     if isinstance(v, date):
@@ -155,7 +158,7 @@ def _to_date(v: Any) -> date | None:
     # Fall back to pandas (handles US/EU formats, datetimes with timezones, etc.).
     try:
         ts = pd.to_datetime(s, errors="coerce")
-        if pd.isna(ts):
+        if pd.isna(ts) or not 1 <= ts.year <= 9999:
             return None
         return ts.to_pydatetime().date()
     except Exception:

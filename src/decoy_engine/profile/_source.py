@@ -35,8 +35,8 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
-from decoy_engine import fileaccess, reason_adapter, reasons
-from decoy_engine._execution_error import ExecutionError, source_column_unrepresentable
+from decoy_engine import fileaccess, reason_adapter
+from decoy_engine._execution_error import source_column_unrepresentable
 from decoy_engine._field_names import DuplicateFieldNamesError
 from decoy_engine._lexeme import profile_descriptors
 from decoy_engine.contracts.column_shape import source_format_for
@@ -58,7 +58,7 @@ from decoy_engine.profile._readers import (
 from decoy_engine.profile._readers_resident import ResidentTableSource
 from decoy_engine.profile._types import Profile, Relationship, TableProfile
 from decoy_engine.profile._walk import walk_dataframe
-from decoy_engine.profile.arrow import ArrowSampleSource, recover_temporal_profile
+from decoy_engine.profile.arrow import ArrowSampleSource
 from decoy_engine.safe_output import safe_error_type
 
 if TYPE_CHECKING:
@@ -344,30 +344,24 @@ def _profile_bounded(
 ) -> TableProfile:
     """The bounded profile: the true row count, one `<= sample_rows` sample, the pandas walk.
 
-    A Parquet reader hands over the sample as a table and it is converted here, so a failed
-    conversion can try `recover_temporal_profile` on the same table. When neither the whole
-    conversion nor the recovery gives a profile, the coded `source_column_unrepresentable`
-    error is raised once the conversion's handler has closed."""
+    A Parquet reader hands over the sample as a table and it is converted here with widening on,
+    so a far date or nanosecond time profiles like an in-range one. A column that cannot widen
+    raises the coded `source_column_unrepresentable` once the conversion's handler has closed."""
     row_count = reader.row_count()
     # The profiled frame is parsed from exactly the cap, so no later row can change a
     # column's inferred type. An estimated row count (CSV) can undershoot the sample, so
     # when the cap is filled a second read asks for one row more. That frame is only
     # counted, never profiled. An exact count already says the source is larger.
-    table = reader.sample_table(sample_rows) if isinstance(reader, ArrowSampleSource) else None
-    sample_df: pd.DataFrame | None = None
-    unconvertible: ExecutionError | None = None
-    if table is None:
+    if isinstance(reader, ArrowSampleSource):
+        table = reader.sample_table(sample_rows)
+        proven_total = table.num_rows
+        # Widened: a far date or nanosecond time profiles like its in-range twin.
+        sample_df = arrow_to_frame(
+            table, on_unrepresentable=source_column_unrepresentable(), widen=True
+        )
+    else:
         sample_df = reader.sample_frame(sample_rows)
         proven_total = len(sample_df)
-    else:
-        proven_total = table.num_rows
-        try:
-            sample_df = arrow_to_frame(table, on_unrepresentable=source_column_unrepresentable())
-        except ExecutionError as exc:
-            if exc.code != reasons.runtime.SOURCE_COLUMN_UNREPRESENTABLE:
-                raise
-            # Kept, not raised: the flat-temporal recovery below may still profile the sample.
-            unconvertible = exc
     if (
         not row_count.exact
         and proven_total == sample_rows
@@ -395,26 +389,7 @@ def _profile_bounded(
             source_format=source_format,
         )
 
-    if sample_df is not None:
-        profile = walk(sample_df)
-    elif table is not None and unconvertible is not None:
-        # The whole-sample conversion failed; only the one flat-temporal case recovers.
-        recovered = recover_temporal_profile(
-            table,
-            table_name=table_name,
-            total_row_count=effective_total,
-            declared_pk_cols=declared_pk_cols,
-            fk_specs=fk_specs,
-            source_format=source_format,
-            walk_frame=walk,
-        )
-        if recovered is None:
-            # The coded error was built after the conversion handler closed and names the
-            # column only, so raising it here carries no pandas or Arrow text.
-            raise unconvertible
-        profile = recovered
-    else:
-        raise AssertionError("a sample is a frame or a failed table")
+    profile = walk(sample_df)
     return replace(profile, row_count_exact=row_count.exact)
 
 

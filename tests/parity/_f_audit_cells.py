@@ -721,6 +721,7 @@ def _cells(unmarked_windowed: Callable[..., list[Any]]) -> tuple[Cell, ...]:
             mutants=m("lookup"),
         ),
         Cell("provider", cfg_provider, {("t", "x"): "provider", ("t", "x_m"): "provider"}),
+        Cell("inherit", cfg_inherit, {("kids", "copied"): "inherit"}),
         Cell("constant", cfg_constant, {("t", "k"): "constant", ("t", "k_m"): "constant"}),
         Cell(
             "distribution",
@@ -830,7 +831,6 @@ def legacy_cells(unmarked_windowed: Callable[..., list[Any]]) -> tuple[Cell, ...
         Cell("grouped-series", fx.cfg_grouped_windowed, {}, admission_key=("gw", "cum")),
         Cell("group-key", fx.cfg_grouped_windowed, {}, admission_key=("gw", "gkey")),
         Cell("lookup-all-null", cfg_lookup_all_null, {}, admission_key=("t", "x")),
-        Cell("inherit", cfg_inherit, {}, admission_key=("kids", "copied")),
         Cell("provider-batch", cfg_provider_batch, {}, admission_key=("t", "x")),
         Cell(
             "determinism-fresh",

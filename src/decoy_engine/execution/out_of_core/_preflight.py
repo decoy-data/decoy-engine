@@ -15,9 +15,15 @@ import pyarrow as pa
 from decoy_engine import reasons
 from decoy_engine._opaque import OpaqueBox
 from decoy_engine.execution._errors import ExecutionError
+from decoy_engine.execution._guards import check_ingest_dates
 from decoy_engine.execution.out_of_core import _mask_group_c
 from decoy_engine.execution.out_of_core._compat import check_out_of_core_compatibility
-from decoy_engine.execution.out_of_core._null_int_guard import reject_null_bearing_int_ooc
+from decoy_engine.execution.out_of_core._null_int_guard import (
+    CodeSetSourceFacts,
+    null_free_int_columns,
+    refuse_unadmitted_code_set_source,
+    reject_null_bearing_int_ooc,
+)
 from decoy_engine.execution.out_of_core._route_policy import resolve_reorder_threshold_rows
 from decoy_engine.execution.out_of_core._source import LazySource
 from decoy_engine.execution.out_of_core._vault_collect import assert_vault_inputs
@@ -74,8 +80,18 @@ def run_preflight(
         if getattr(source, "schema", None) is not None
         for field in source.schema
     }
+    # The loaded schema is complete here, so a column it lacks is another gate's to refuse.
+    facts = CodeSetSourceFacts(
+        null_free_int_columns(work, sources, relationship_graph, scan=True), defer_unknown=True
+    )
+    refuse_unadmitted_code_set_source(work, relationship_graph, source_types, facts)
     compat = check_out_of_core_compatibility(
-        plan, work, relationship_graph, source_types=source_types, registry=registry
+        plan,
+        work,
+        relationship_graph,
+        source_types=source_types,
+        registry=registry,
+        code_set_facts=facts,
     )
     if not compat.accepted:
         raise ExecutionError(
@@ -89,6 +105,8 @@ def run_preflight(
                 code=reasons.runtime.OUT_OF_CORE_SOURCE_MISSING,
                 message="out-of-core FK route requires every parent and child source.",
             )
+    # The source dates: a table by its cells, a lazy source from its footer and a column-only scan.
+    check_ingest_dates(plan, sources, registry)
     # Last: it may scan a stats-less source, so run it only once the cheap gates passed.
     reject_null_bearing_int_ooc(work, sources, relationship_graph)
     return OocPreflight(mask_key, reorder_threshold_rows)

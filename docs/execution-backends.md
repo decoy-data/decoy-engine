@@ -43,9 +43,12 @@ are separate from the substrate. Rust and Arrow kernels can run inside those rou
   and the path a native cell downgrades to (with a coded reason, byte-identical) when the
   companion is absent. A few cells, such as out-of-core `bucket_perturb`, keep a dedicated
   companion-absent Python bridge instead. The full-frame route can also run the unified native
-  slice.
+  slice. The full-frame path is not pure pandas: the pandas `faker` handler selects through the
+  compiled index kernel when the companion is present (`generation/pool/_sampler.py:138,167`),
+  and the `windowed_date` mask handler draws its offsets through it too
+  (`transforms/windowed_date.py:286`).
 
-The compiled companion is reachable only from masking. Generation never calls it (see
+Generation reaches the compiled companion in one place, the `windowed_date` offset draw (see
 "Generation" below).
 
 ## Masking by route
@@ -94,7 +97,7 @@ The FK key surface here is only `hash`, `redact`, `truncate`, `passthrough`.
 | `redact`, `truncate` | named-Arrow | named-Arrow |
 | `passthrough` | no-op | no-op |
 | `text_mask` | compiled span kernel for an admitted non-NER config on an exact-string source (`out_of_core/_text_mask_native.py`); NER configs and other sources stay on the dedicated Python per-cell loop | excluded (off the key surface) |
-| `code_set` (mask mode without `chapter_preserve`) | dedicated Python (no kernel on any route; backlog: Arrow dict-map) | excluded (off the key surface) |
+| `code_set` (mask mode without `chapter_preserve`) | named-Arrow dict-map (`code_set_map`, `kernel/_code_set.py`), with a Python corpus selector run once per distinct value (`out_of_core/_mask_group_c.py:108,395`) | excluded (off the key surface) |
 | `faker` (deterministic REUSE, exact-string, native allowlist provider or computed `uuid` / string `random_choice`) | compiled index selection | excluded (off the key surface) |
 | `date_shift`, `bucketize` | declined (`out_of_core_row_error_strategy_unsupported`) | excluded (off the key surface) |
 | `categorical` (non-deterministic) | declined (`out_of_core_categorical_nondeterministic_unsupported`) | excluded (off the key surface) |
@@ -187,6 +190,13 @@ chunked-route tests prove the `arrow_python` routing and byte-parity with the or
 that the compiled span kernel is consumed; the compiled-span-consumption witness is the
 sequential route's.
 
+`code_set` (mask mode, conditions in `_chunked_code_set.py`), `bucketize`, `top_code` and
+`windowed_date` are admitted to the chunked lane but have no native operator
+(`execution/_operator_registry.py` registers none of them; `_chunked.py` and
+`_chunked_fk_vocab.py` admit them). The lane runs natively only when the whole table admits
+(`native/_chunked_entry.py`), so one such column sends every column of that table to the pandas
+chunked path.
+
 ### Native admission qualifications
 
 The route tables above identify available native implementations, not unconditional admission.
@@ -195,13 +205,13 @@ Each cell is further qualified by the guards below.
 | Strategy | Exact qualification to document |
 | --- | --- |
 | `hash` | SEQ/OOC native hashing admits string, large_string, bool, and signed/unsigned integers. Timestamp types decline there. Chunked also admits timezone-aware timestamps through its shared predicate, subject to other guards. Namespace requirements remain enforced. |
-| `fpe` | Native payload requires exact string, namespace, valid FPE configuration, and no checksum option. SEQ keys additionally admit supported integer representations. Do not imply all integer payloads are native. |
+| `fpe` | Native payload requires exact string, namespace, and valid FPE configuration. A `checksum` option is native for `luhn`, `npi`, `ean13`, `gtin`, `isbn13` and `vin` on a payload column whose charset is ASCII digits (ASCII alphanumerics for `vin`); `iban`, a charset outside that alphabet, and the FK key context stay on Python (`native/_operator_config_rejections.py:343-368`, `_operator_registry.py:315`). SEQ keys additionally admit supported integer representations. Do not imply all integer payloads are native. |
 | `categorical` | SEQ/OOC native selection requires deterministic mode, namespace, exact-string source, string categories, and a buildable weighted CDF. Seeded positional categorical is separately native on chunked. OOC rejects its non-deterministic mode. |
 | `bucket_perturb` | OOC requires explicit `date_format` at route admission. Native execution further requires exact string, namespace, supported bucket and format, no timezone or special pandas format, and valid preserve_values. Runtime range guards still apply. |
 | `date_shift` | Native SEQ/chunked requires exact string, namespace, explicit non-special timezone-free format (plan compile requires one, except for a top-level declared-casting column), no group_by, integer day bounds within the accepted range, and valid preserve_values. Main OOC rejects the entire strategy. |
 | `faker` | Providers are the native faker allowlist (`provider_allowlist` in `execution/_operator_registry.py`) on these native paths. SEQ admits exact string with deterministic REUSE or positional REUSE. Chunked additionally admits bool/integer deterministic REUSE with its fixed-schema producer guarantee and accepted conversion metadata. Positional bool/integer/float REUSE requires explicit pool_size. Other modes and providers use their existing Python path. Computed draws with exact-string output (`uuid`, string `random_choice`) run natively on SEQ and OOC, as described in `docs/strategies.md`. Numeric computed draws (`random_int_range`, numeric or boolean `random_choice`) and all computed draws on chunked and unified stay on the Python path. OOC admits deterministic REUSE with an exact-string source through the compiled index selection (run-scoped pool); other faker shapes, and a non-string source, decline. |
 | `text_redact` / `text_mask` | Native paths have source/configuration guards. NER remains Python. OOC text_mask runs the compiled span kernel for an admitted non-NER config on an exact-string source (`out_of_core/_mask_group_c.py:224-227`); NER configs keep the dedicated loop, including batched NER inference. |
-| `code_set` | OOC admits mask mode without chapter_preserve. Gen mode and chapter_preserve remain route declines. There is no named Arrow code-set kernel on main. |
+| `code_set` | OOC admits mask mode without chapter_preserve, and only a text (`string`, `large_string`) or null-free integer source. Gen mode, chapter_preserve and every other source type decline (`out_of_core_code_set_source_not_text`). OOC runs the named-Arrow dict-map `code_set_map`, which calls the Python corpus selector once per distinct value. SEQ and chunked have no such kernel. |
 | `group_key` | SEQ runs the raw-hex kernel when `decide_group_key` admits the column: the `group_by` sibling is present, is not the column itself, is unmasked and not an FK key or FK child, and has Arrow type string, int64 or bool (`_sequential_native_group_key.py:106-130`); anything else keeps the shared Python handler. Native chunked requires an exact string/int64/bool sibling, an unmasked non-self sibling, and valid even length in [8,64]. Unified full-frame also has a native implementation. |
 | `redact` / `truncate` / `passthrough` | Keep the named-Arrow/no-op classifications, but do not promise arbitrary dtype/schema identity beyond each route's existing contract. |
 
@@ -227,8 +237,9 @@ The codes fall in three families.
   `grouped_series`), `kernel_less_multi_column` (`nested`, `joint_mask`), `kernel_less_vault`
   (`tokenize`), `kernel_less_per_row_faker` (a Faker provider with no bounded pool, and composite
   bundles) and `no_native_operator` (any other strategy without an operator). A Faker provider
-  outside the native allowlist keeps `faker_provider_not_native`, and `fpe` with a checksum keeps
-  `fpe_checksum_not_native`.
+  outside the native allowlist keeps `faker_provider_not_native`, and `fpe` keeps
+  `fpe_checksum_not_native` for a checksum scheme or charset the native path does not run (for
+  example `iban`) and for the FK key context.
 - **Config codes** say which config rule kept a column off its native operator. They exist for
   `categorical_*`, `bucket_perturb_*`, `date_shift_*`, `group_key_*`, `text_redact_*`,
   `text_mask_*`, `bucketize_*`, `truncate_*` and `redact_with_not_string`, plus
@@ -247,13 +258,16 @@ The codes fall in three families.
 
 These run their own Python handler by design, not the generic fallback:
 
-- `code_set`: no native kernel on any route. On the handler routes in mask mode it masks once per distinct value, up to a memory cap (65,536 entries or 8 MiB of key text), then falls back to one call per value. It remaps each value through a required corpus
-  state table (a keyed corpus lookup), which no per-value Arrow/Rust kernel carries today, so it
-  runs its dedicated Python handler everywhere; backlog: kernelize as a named-Arrow dict-map that
-  threads the corpus. Its chunked and out-of-core support is this same mask-mode handler, admitted
+- `code_set`: no Rust kernel on any route. On the handler routes in mask mode it masks once per distinct value, up to a memory cap (65,536 entries or 8 MiB of key text), then falls back to one call per value. It remaps each value through a required corpus
+  state table (a keyed corpus lookup), which no Rust kernel carries today, so the selection runs
+  in Python on SEQ and chunked. Out-of-core wraps the same selector in the Arrow dict-map
+  `code_set_map`, which selects once per distinct value and expands with an Arrow take. Its chunked and out-of-core support is this same mask-mode handler, admitted
   for mask mode without `chapter_preserve`; `gen` mode and `chapter_preserve` decline
   (`out_of_core_code_set_shape_unsupported`, pinned by
-  `tests/parity/test_out_of_core_group_c_parity.py`).
+  `tests/parity/test_out_of_core_group_c_parity.py`). Out-of-core also declines a source whose key
+  text could differ from full frame (an integer column with a null, float, date, decimal, bool,
+  dictionary): `out_of_core_code_set_source_not_text`, pinned by
+  `tests/parity/test_ooc_code_set_source.py`.
 - NER (the `ner` config of `text_redact` / `text_mask`): Python by design (spaCy inference).
 - `faker` masking runs as compiled index selection only on its native legs. Providers are
   providers on the native faker allowlist on these native paths. SEQ admits an exact-`string`
@@ -551,7 +565,8 @@ route does not depend on the memory the host has, so each route needs its own gu
    column keeps its index width. A masked `hash`, `redact` (a string `redact_with`) or deterministic `faker` (integer sources)
    column of an integer-with-nulls, decimal or binary type also stays chunked, when no `when:`
    reads it. Memory is bounded by the chunk size.
-2. **Unified slice.** A small, resident, Parquet-backed table that the physical plan admits.
+2. **Unified slice.** A small, resident table from a Parquet, CSV or fixed_width file source
+   that the physical plan admits (`_unified_slice_admission.py:172`).
 3. **Full-frame.** Every other table. The table is held whole, once as Arrow and once as a pandas
    copy, so a large table that cannot be chunked (a `shuffle` column, for example) needs several
    times its Arrow size. Memory grows with the row count: the baseline record measures about 2 GB
@@ -601,22 +616,40 @@ it is logged as a V2 item.
 
 ## Generation
 
-Generation computes every value on Python and NumPy and never on the Rust companion. The Rust
-generation-kernel-selection experiment (FR3) was shelved after it measured slower than
-vectorized NumPy RNG, so this is by design, not a gap. The compiled index kernel is reachable
-only from masking's deterministic pool path; no generation column enters it. PoolSampler's
-compiled deterministic selection branch serves masking. Generation's pool call sets
-deterministic=False and REUSE. The streamed pooled selector also uses NumPy integers. Per-kind
-compute:
-`sequence` and sequential `reference` draw by direct index (no selection event); `categorical`
-and random/weighted `reference` draw via Python RNG; pooled `faker` via NumPy selection; per-row
-`faker` via live provider calls; `windowed_date` via a NumPy offset draw plus date arithmetic.
-The ineligible families run on the legacy whole-table synthesize path with distinct compute:
-`formula` is a formula-expression evaluation; `derived` and `derived_aggregate` select nothing
-(they are computed from other columns); `statistical`, `grouped_series`, and `group_key` are
-whole-table synthesize. Resident and streamed materialization produce byte-identical output for
-admitted streamed generation shapes; this does not imply that every legacy whole-table
-statistical family streams.
+Generation computes almost every value on Python and NumPy. The one use of the compiled companion
+is the `windowed_date` offset draw, which calls the same `apply_windowed_date` handler as masking
+(`generation/_column_streams.py:111`, `transforms/windowed_date.py:286`) and so reaches the
+compiled index kernel when the companion is present. No other generation column enters it. The
+Rust generation-kernel-selection experiment (FR3) was shelved after it measured slower than
+vectorized NumPy RNG, so this is by design, not a gap. PoolSampler's compiled deterministic
+selection branch serves masking. Generation's pool call sets deterministic=False and REUSE. The
+streamed pooled selector also uses NumPy integers.
+
+Every kind is listed in `ADMISSION_MATRIX` (`generation/_admission.py:57`). Per-kind compute on
+the streamed core:
+
+- `sequence` and sequential `reference` draw by direct index (no selection event).
+- `categorical`, `lookup` and random/weighted `reference` draw through a persistent Python
+  `random.Random`.
+- `constant` draws nothing: it repeats the one configured value.
+- `distribution` draws from one persistent NumPy generator.
+- `faker` draws from a pool via NumPy selection, or per row through live provider calls.
+- `provider` draws through one persistent pooled or keyed draw. The seeded-batch path and a
+  composite group stay on the whole-table route.
+- `inherit` copies a column of the parent row its `via` reference names.
+- `windowed_date` is a derived offset (compiled index kernel when present) plus date arithmetic.
+- `statistical` streams when the pinned snapshot gives the column a `cell_format`
+  (`generation/_admission.py:73-78`). Each row is reseeded from its absolute row number in
+  Python, so a batch equals the same rows of one draw.
+
+The kinds `formula`, `derived`, `derived_aggregate`, `grouped_series` and `group_key` are not
+admitted. So are a column with `determinism: fresh`, a `unique` column that is not a `sequence`,
+and a member of a unique pair. Admission is whole-plan: one declined column sends the whole plan
+to the legacy whole-table synthesize path. There `formula` is a formula-expression evaluation,
+`derived` and `derived_aggregate` select nothing (they are computed from other columns), and
+`grouped_series` and `group_key` are whole-table synthesize. `statistical` also lands there when
+its snapshot has no `cell_format`. Resident and streamed materialization produce byte-identical
+output for admitted streamed generation shapes.
 
 ## Advisory job estimate and lifecycle peak
 

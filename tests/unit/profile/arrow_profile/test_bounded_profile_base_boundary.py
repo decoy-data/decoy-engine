@@ -48,7 +48,8 @@ def _formatted(exc: BaseException) -> str:
 def _marker_table() -> pa.Table:
     return pa.table(
         {
-            "t": pa.array([int(MARKER)], pa.time64("ns")),
+            # Outside one day, so the time cannot widen and stays a coded refusal.
+            "t": pa.array([86_400 * 10**9 + int(MARKER)], pa.time64("ns")),
             "dec": pa.array([decimal.Decimal("1.5")]),
         }
     )
@@ -261,14 +262,16 @@ def test_at8_a_resident_table_with_a_stored_index_and_a_bad_time(
         }
     ).replace_schema_metadata(base.schema.metadata)
     good = bad.set_column(1, "t", pa.array([1000, 2000, 3000], pa.time64("ns")))
-    # #799: a resident column pandas cannot hold is the one coded error, as on the merge base.
+    # Widening profiles the bad time; the stored index stays hidden and the profile equals the
+    # twin's (S1b-2b).
     assert not assert_matches_base(bad, "resident", tmp_path, monkeypatch)
-    with pytest.raises(ExecutionError) as caught:
-        bounded_profile(make_reader("resident", bad, b"", tmp_path, monkeypatch), "resident")
-    assert caught.value.code == "source_column_unrepresentable" and caught.value.column == "t"
+    widened = bounded_profile(make_reader("resident", bad, b"", tmp_path, monkeypatch), "resident")
+    assert [c.name for c in widened.columns] == ["v", "t"]
+    assert (_column(widened, "v").dtype, _column(widened, "v").distinct_count) == ("Int64", 2)
+    t = _column(widened, "t")
+    assert (t.dtype, t.null_count, t.distinct_count) == ("object", 0, 3)
     twin = bounded_profile(make_reader("resident", good, b"", tmp_path, monkeypatch), "resident")
-    assert [c.name for c in twin.columns] == ["v", "t"]  # the stored index stays hidden
-    assert (_column(twin, "v").dtype, _column(twin, "v").distinct_count) == ("Int64", 2)
+    assert widened == twin
     assert_matches_base(good, "resident", tmp_path, monkeypatch)
 
 
@@ -348,7 +351,7 @@ def _profile(table: pa.Table, kind: str, tmp_path: Path, mp: pytest.MonkeyPatch)
     return bounded_profile(make_reader(kind, table, data, tmp_path, mp), kind)
 
 
-def test_at3c_pandas_metadata_never_enters_recovery(
+def test_at3c_a_pandas_footer_does_not_block_widening(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import datetime
@@ -372,9 +375,9 @@ def test_at3c_pandas_metadata_never_enters_recovery(
     assert _profile(twin, "local", tmp_path, monkeypatch).columns  # the twin converts whole
     read_back = pq.ParquetFile(io.BytesIO(parquet_bytes(bad))).schema_arrow
     assert b"pandas" in (read_back.metadata or {})
-    with pytest.raises(ExecutionError) as caught:
-        _profile(bad, "local", tmp_path, monkeypatch)
-    assert caught.value.code == "source_column_unrepresentable"
+    assert not assert_matches_base(bad, "local", tmp_path, monkeypatch)  # equals its twin
+    t = _column(_profile(bad, "local", tmp_path, monkeypatch), "t")
+    assert (t.dtype, t.distinct_count) == ("object", 4)
 
 
 # ------------------------------------------------------------------ AT-12: period and float

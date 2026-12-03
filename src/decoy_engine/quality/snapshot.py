@@ -47,6 +47,7 @@ from decoy_engine.internal.pandas_compat import (
     finite_numeric_cells,
     histogram_for_range,
     numeric_cells,
+    text_form,
     utc_naive_datetimes,
 )
 
@@ -286,19 +287,17 @@ def _stats_for(
     if high_cardinality:
         return "categorical", _high_cardinality_categorical_stats(non_null)
     if pd.api.types.is_bool_dtype(non_null):
-        stats = _categorical_stats(non_null.astype(str), top_k=top_k)
-        return "categorical", stats
+        return "categorical", _categorical_stats(non_null.astype(str), top_k=top_k)
     if pd.api.types.is_numeric_dtype(non_null):
-        stats = numeric_stats(non_null, bins=numeric_bins)
-        return "numeric", stats
+        return "numeric", numeric_stats(non_null, bins=numeric_bins)
     if pd.api.types.is_datetime64_any_dtype(non_null):
         return "datetime", _datetime_stats(non_null)
 
     distinct = non_null.nunique()
+    text = text_form(non_null)
     if distinct <= CATEGORICAL_DISTINCT_CAP:
-        stats = _categorical_stats(non_null.astype(str), top_k=top_k)
-        return "categorical", stats
-    return "freetext", freetext_stats(non_null.astype(str), bins=numeric_bins)
+        return "categorical", _categorical_stats(text, top_k=top_k)
+    return "freetext", freetext_stats(text, bins=numeric_bins)
 
 
 def _high_cardinality_categorical_stats(non_null: pd.Series) -> dict[str, Any]:

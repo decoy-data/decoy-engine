@@ -236,3 +236,81 @@ def test_a_chunked_array_input_masks_byte_identically(tmp_path: pathlib.Path) ->
     out = _mask_group_c._code_set_array(chunked, job_seed=_JOB_SEED, namespace=_NS, cfg=cfg)
     assert out.type == pa.string()
     assert out.to_pylist() == _reference(["a", "b", None, "a", None, "c"], cfg)
+
+
+# --- S2 backstop: a batch the source gate would not admit aborts the run (AT-10) --------------
+
+_REFUSED_ARRAYS = {
+    "int64-with-null": pa.array([94310417, None, 2], pa.int64()),
+    "float64": pa.array([1.5, 2.5], pa.float64()),
+    "null": pa.nulls(3),
+    "dictionary-of-string": pa.array(["a", "b", "a"]).dictionary_encode(),
+}
+
+
+@pytest.mark.parametrize("name", list(_REFUSED_ARRAYS))
+def test_the_kernel_refuses_a_source_the_gate_would_have_declined(name: str) -> None:
+    with pytest.raises(ExecutionError) as caught:
+        _mask_group_c._code_set_array(
+            _REFUSED_ARRAYS[name],
+            job_seed=_JOB_SEED,
+            namespace=_NS,
+            cfg={"code_set": "mcc"},
+            table="t",
+            column="pay",
+        )
+    assert caught.value.code == "out_of_core_code_set_source_not_text"
+    assert "code_set column pay in table t is " in caught.value.message
+    assert "refused before any output is written" in caught.value.message
+    assert "94310417" not in caught.value.message  # AT-12: the refuse text carries no cell value
+    assert "(" not in caught.value.message.split(";")[0].replace("dictionary<", "")  # no tuple repr
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        pa.array(["x", "y", "x", None], pa.string()),
+        pa.array(["x", "y", "x", None], pa.large_string()),
+        pa.array([1, 2, 1, 3], pa.int64()),
+    ],
+    ids=["string", "large_string", "null-free-int64"],
+)
+def test_the_kernel_still_masks_the_admitted_sources(values: pa.Array) -> None:
+    cfg = {"code_set": "mcc"}
+    got = _mask_group_c._code_set_array(
+        values, job_seed=_JOB_SEED, namespace=_NS, cfg=cfg, table="t", column="pay"
+    )
+    assert got.to_pylist() == _reference(values.to_pylist(), cfg)
+
+
+# --- AT-12: the two fixed texts carry no value and name the column as a bare string -----------
+
+
+def test_the_gate_decline_text_is_value_free_and_names_the_column_bare() -> None:
+    from decoy_engine.execution.out_of_core._compat import check_out_of_core_compatibility
+    from tests.parity.test_ooc_code_set_source import _typed_job, _work
+
+    plan, tables, graph = _typed_job(pa.array([94310417, None, 2], pa.int64()))
+    source_types = {(t, f.name): f.type for t, tbl in tables.items() for f in tbl.schema}
+    compat = check_out_of_core_compatibility(
+        plan, _work(plan, graph), graph, source_types=source_types
+    )
+    messages = [r.message for r in compat.rejections if r.code.endswith("source_not_text")]
+    assert messages, "the int-with-null column must be declined"
+    for message in messages:
+        assert "94310417" not in message
+        assert "code_set column pay in table parent is " in message or "cpay" in message
+        assert "('" not in message and '("' not in message
+        assert "An auto run masks it on the sequential or full-frame route." in message
+
+
+@pytest.mark.parametrize("overrides", [{"mode": "gen"}, {"chapter_preserve": True}])
+def test_the_kernel_names_the_shape_before_the_source(overrides: dict[str, Any]) -> None:
+    with pytest.raises(ExecutionError) as caught:
+        _mask_group_c._code_set_array(
+            pa.array([1.5], pa.float64()),
+            job_seed=_JOB_SEED,
+            namespace=_NS,
+            cfg={"code_set": "mcc", **overrides},
+        )
+    assert caught.value.code == "out_of_core_code_set_shape_unsupported"
