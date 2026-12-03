@@ -32,6 +32,9 @@ _KEY_CHARS = 60
 
 # (release, the entry's first 60 normalized characters) -> why it is not a separate break.
 TRIAGED: dict[tuple[str, str], str] = {
+    ("0.28.7", "The source date check now bounds the lazy date scan read lik"): (
+        "the Breaking bullet on `date_shift` and `bucket_perturb` refusing a date they cannot compute covers it, including the limit that text dates are not parsed at ingest"
+    ),
     ("0.28.7", "An admitted run used to fall back to the pandas route on any"): (
         "the Breaking bullet on an admitted run no longer falling back to the pandas route on any unified-slice exception covers it"
     ),
