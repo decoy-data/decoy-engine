@@ -226,13 +226,14 @@ def _apply_bounds(value: Any, bounds: dict[str, float] | None) -> Any:
         return value
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return value
-    result = float(value)
-    if "min" in bounds:
-        result = max(result, bounds["min"])
-    if "max" in bounds:
-        result = min(result, bounds["max"])
+    # Compare in the value's own type: an int above 2**53 must not round through float.
+    result: int | float = value
+    if "min" in bounds and result < bounds["min"]:
+        result = bounds["min"]
+    if "max" in bounds and result > bounds["max"]:
+        result = bounds["max"]
     # Preserve int type when the original was int and result is still whole.
-    if isinstance(value, int) and result == int(result):
+    if isinstance(value, int) and isinstance(result, float) and result == int(result):
         return int(result)
     return result
 

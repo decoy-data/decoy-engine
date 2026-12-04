@@ -40,7 +40,6 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import Any
 
-import numpy as np
 import pandas as pd
 
 from decoy_engine import reasons
@@ -52,13 +51,20 @@ from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.transforms.derived import DerivedConfig, apply_derived
 
+_PYTHON_SCALAR_DTYPES = (pd.Int64Dtype(), pd.BooleanDtype())
+
 
 def _row_cells(df: pd.DataFrame, refs: list[str]) -> Iterator[tuple[Any, ...]]:
-    """One tuple of the referenced cells per row. A nullable integer or boolean column gives
-    NumPy scalars, and the expression evaluator is written for Python ones. Missing cells pass
-    through unchanged."""
-    for row in df[refs].itertuples(index=False, name=None):
-        yield tuple(v.item() if isinstance(v, (np.integer, np.bool_)) else v for v in row)
+    """One tuple of the referenced cells per row. An Int64 or boolean column (the dtypes the
+    engine writes for an integer or boolean literal) gives NumPy scalars, and the expression
+    evaluator is written for Python ones, so only those columns convert. Every other dtype keeps
+    its cells, and with them its output type. Missing cells pass through unchanged."""
+    frame = df[refs]
+    convert = [dt in _PYTHON_SCALAR_DTYPES for dt in frame.dtypes]
+    for row in frame.itertuples(index=False, name=None):
+        yield tuple(
+            v.item() if conv and v is not pd.NA else v for v, conv in zip(row, convert, strict=True)
+        )
 
 
 class DerivedStrategyHandler:

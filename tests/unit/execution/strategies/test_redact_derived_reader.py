@@ -7,6 +7,7 @@ evaluator is written for Python ones.
 from __future__ import annotations
 
 import dataclasses
+from types import SimpleNamespace
 from typing import Any
 
 import pandas as pd
@@ -73,3 +74,40 @@ def test_at30_row_cells_gives_python_scalars_and_leaves_missing_cells_alone() ->
     assert type(first[2]) is float
     assert second[0] is pd.NA
     assert second[1] is pd.NA
+
+
+# A job with no redaction must keep its exact ids and its column type
+
+
+def run_handler(frame: pd.DataFrame, bounds: dict[str, float] | None = None) -> pd.DataFrame:
+    cfg: tuple[tuple[str, Any], ...] = (("expression", "c"),)
+    if bounds is not None:
+        cfg += (("bounds", bounds),)
+    seed = dataclasses.replace(ws.derived("c"), provider_config=cfg)
+    ctx = SimpleNamespace(current_table="t")
+    out, _ = _derived.DerivedStrategyHandler().run(frame, "d", seed, ctx)  # type: ignore[arg-type]
+    return out
+
+
+def test_at30_bounds_keep_an_exact_integer_above_2_pow_53() -> None:
+    big = 2**53 + 1
+    frame = pd.DataFrame({"c": pd.array([big, -5], dtype="Int64")})
+    out = run_handler(frame, {"min": 0})
+    assert [repr(v) for v in out["d"].tolist()[:2]] == [repr(big), "0"]
+    assert out["d"].tolist()[0] == big
+
+
+def test_at30_bounds_inside_the_range_leave_the_integer_unchanged() -> None:
+    big = 2**53 + 1
+    frame = pd.DataFrame({"c": pd.array([big], dtype="Int64")})
+    assert run_handler(frame, {"min": 0, "max": 2.0**60})["d"].tolist() == [big]
+
+
+@pytest.mark.parametrize(("dtype", "want"), [("UInt32", "uint32"), ("Int32", "int32")])
+def test_at30_another_nullable_integer_dtype_keeps_its_type_through_an_identity(
+    dtype: str, want: str
+) -> None:
+    frame = pd.DataFrame({"c": pd.array([7, 8], dtype=dtype)})
+    out = run_handler(frame)
+    assert str(out["d"].dtype) == want
+    assert out["d"].tolist() == [7, 8]
