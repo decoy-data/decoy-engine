@@ -40,6 +40,7 @@ from typing import Any
 
 import pyarrow as pa
 
+from decoy_engine.config import generate_columns_of
 from decoy_engine.contracts.column_shape import SourceFacts
 from decoy_engine.execution._runner import WorkNode, build_work_list
 from decoy_engine.execution.native._capabilities import (
@@ -250,7 +251,7 @@ def native_route_eligibility(
     rejections: list[str] = []
 
     if table_cfg is not None:
-        if table_cfg.get("generate_columns"):
+        if generate_columns_of(table_cfg):
             rejections.append("generation_not_native_route:generate_columns")
         for col in table_cfg.get("columns", ()):
             reason = _column_rejection(col, registry, table=table, profile=profile)

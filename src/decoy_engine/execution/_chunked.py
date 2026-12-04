@@ -167,6 +167,7 @@ from typing import Any
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine.config import generate_columns_of
 from decoy_engine.declared_casting._eligibility import declared_route_guard
 from decoy_engine.execution._guards import (  # re-exported: the core's declaration-gate seam
     prepare_declared_execution_sources as prepare_declared_execution_sources,
@@ -294,7 +295,7 @@ def check_chunked_compatibility(config: dict[str, Any], *, table: str, registry:
             path=f"tables.{table}",
             message=f"table {table!r} is not in the config (tables: {known}).",
         )
-    if table_cfg.get("generate_columns"):
+    if generate_columns_of(table_cfg):
         raise PlanCompileError(
             code=reasons.plan.CHUNKED_GENERATE_UNSUPPORTED,
             path=f"tables.{table}",

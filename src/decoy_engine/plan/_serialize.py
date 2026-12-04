@@ -35,6 +35,7 @@ from decoy_engine._config_text import (
     config_root_position,
 )
 from decoy_engine._error_base import raise_bare
+from decoy_engine.config import generate_columns_of
 from decoy_engine.expressions._when_parser import validate_envelope_when
 from decoy_engine.fileaccess import FileAccess, entry_point
 from decoy_engine.plan._checks_dp import check_dp_generate_contract, verify_dp_snapshots
@@ -403,7 +404,7 @@ def _require_statistical_snapshots_pinned(
         if not isinstance(table_entry, dict):
             continue
         table_name = table_entry.get("name", "?")
-        for col_entry in table_entry.get("generate_columns", []) or []:
+        for col_entry in generate_columns_of(table_entry):
             if not isinstance(col_entry, dict) or not column_pins_snapshot(col_entry):
                 continue
             snapshot_file = col_entry.get("snapshot_file")

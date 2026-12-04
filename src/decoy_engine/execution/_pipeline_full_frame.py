@@ -73,10 +73,11 @@ def run_full_frame_route(
     *,
     pregenerated: dict[str, pa.Table] | None = None,
     pregenerated_warnings: tuple[Any, ...] = (),
+    pregenerated_route: Any = None,
 ) -> ExecutionResult:
     """`pregenerated` hands over generate outputs a prior route already built (the mixed
     route's runtime decline), so generation is never run twice; `pregenerated_warnings` hands
-    over the warnings that generation raised.
+    over the warnings that generation raised; `pregenerated_route` hands over the route it took.
 
     A job with declared columns applies the F06 boundary here (pre-mask cast, post-mask format);
     any failure aborts the protected-quarantine session so no partial artifact survives."""
@@ -91,6 +92,7 @@ def run_full_frame_route(
             decision,
             pregenerated=pregenerated,
             pregenerated_warnings=pregenerated_warnings,
+            pregenerated_route=pregenerated_route,
             cast_run=cast_run,
         )
     except BaseException as failure:
@@ -105,6 +107,7 @@ def _run_full_frame(
     *,
     pregenerated: dict[str, pa.Table] | None,
     pregenerated_warnings: tuple[Any, ...],
+    pregenerated_route: Any,
     cast_run: Any,
 ) -> ExecutionResult:
     # TB-1: only full_frame / auto-chunk below needs every source resident, and a loader-backed
@@ -183,6 +186,7 @@ def _run_full_frame(
             publish=publish,
             pregenerated=pregenerated,
             pregenerated_warnings=pregenerated_warnings,
+            pregenerated_route=pregenerated_route,
             cast_run=cast_run,
             stream=decision.stream,
         )

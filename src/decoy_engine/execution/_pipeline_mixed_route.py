@@ -62,6 +62,7 @@ from decoy_engine.execution._transforms_admission import stamp_out_of_core_decli
 from decoy_engine.execution.pipeline import store_resident_fit
 from decoy_engine.execution.pipeline._validation_point import judge_then_seal
 from decoy_engine.execution.pipeline.post_scan import attach_cast_run
+from decoy_engine.generation.stream._route_report import GENERATION_ROUTE_KEY
 from decoy_engine.profile._readers import LazySource
 from decoy_engine.validators import active_validation_session
 
@@ -73,19 +74,21 @@ __all__ = ["run_mixed_route"]
 ROUTE_NAME = "mixed"
 
 
-def _generate(ctx: PipelineRunContext) -> tuple[dict[str, pa.Table], tuple[Any, ...]]:
-    """The generate tables and the warnings generation raised."""
+def _generate(ctx: PipelineRunContext) -> tuple[dict[str, pa.Table], tuple[Any, ...], Any]:
+    """The generate tables, the warnings generation raised and the route it took."""
     from decoy_engine.generation.synthesize import generate_tables
 
     raised: list[Any] = []
+    routes: list[Any] = []
     tables = generate_tables(
         ctx.plan,
         derive_key=ctx.derive_key,
         instance_default_locale=ctx.instance_default_locale,
         provider_snapshot=ctx.provider_snapshot,
         on_warning=raised.append,
+        on_route=routes.append,
     )
-    return tables, tuple(raised)
+    return tables, tuple(raised), routes[0]
 
 
 def _runtime_decline(
@@ -113,6 +116,7 @@ def _fall_back(
     decision: RouteDecision,
     generate_outputs: dict[str, pa.Table],
     generate_warnings: tuple[Any, ...],
+    generation_route: Any,
     reason: str,
 ) -> ExecutionResult:
     """Continue on the full-frame path, reusing the generate outputs already built."""
@@ -128,7 +132,11 @@ def _fall_back(
     # still live, before the lazy mask sources are read whole.
     declined = store_resident_fit(ctx, declined, generate_outputs.values())
     return _pipeline_full_frame.run_full_frame_route(
-        ctx, declined, pregenerated=generate_outputs, pregenerated_warnings=generate_warnings
+        ctx,
+        declined,
+        pregenerated=generate_outputs,
+        pregenerated_warnings=generate_warnings,
+        pregenerated_route=generation_route,
     )
 
 
@@ -167,14 +175,18 @@ def run_mixed_route(ctx: PipelineRunContext, decision: RouteDecision) -> Executi
     if static is None:  # pragma: no cover - the router sets both together
         raise AssertionError("run_mixed_route reached without a static admission")
 
-    generate_outputs, generate_warnings = _generate(ctx)
+    generate_outputs, generate_warnings, generation_route = _generate(ctx)
     declined = _runtime_decline(static, ctx, generate_outputs)
     if declined is not None:
-        return _fall_back(ctx, decision, generate_outputs, generate_warnings, declined)
+        return _fall_back(
+            ctx, decision, generate_outputs, generate_warnings, generation_route, declined
+        )
     cast_run = open_cast_run(ctx.plan, ctx.quarantine_runtime)
     attach_cast_run(cast_run)
     try:
-        return _run_admitted(ctx, decision, static, generate_outputs, generate_warnings, cast_run)
+        return _run_admitted(
+            ctx, decision, static, generate_outputs, generate_warnings, generation_route, cast_run
+        )
     except BaseException as failure:
         if cast_run is not None:
             cast_run.abort(failure)
@@ -187,6 +199,7 @@ def _run_admitted(
     static: MixedStaticPlan,
     generate_outputs: dict[str, pa.Table],
     generate_warnings: tuple[Any, ...],
+    generation_route: Any,
     cast_run: Any,
 ) -> ExecutionResult:
 
@@ -252,6 +265,7 @@ def _run_admitted(
             per_table[name] = table_metrics
 
         quality_metrics: dict[str, Any] = {
+            GENERATION_ROUTE_KEY: generation_route.as_block(),
             "mixed_route": {
                 "edge": _edge_block(static),
                 "output": {"mode": mode, "reason": mode_reason},

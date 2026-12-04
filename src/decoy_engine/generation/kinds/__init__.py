@@ -28,6 +28,7 @@ from decoy_engine.generation.kinds._lookup import (
     lookup_values,
     parse_lookup_bytes,
 )
+from decoy_engine.generation.kinds._mt_replay import replay_choice, replay_ok, replay_randbelow
 from decoy_engine.generation.kinds._output_type import (
     OutputType,
     cast_output_columns,
@@ -84,5 +85,8 @@ __all__ = [
     "parse_lookup_bytes",
     "provider_column_values",
     "provider_generate",
+    "replay_choice",
+    "replay_ok",
+    "replay_randbelow",
     "to_lexeme",
 ]

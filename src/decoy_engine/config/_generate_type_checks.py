@@ -387,6 +387,10 @@ def refuse_fixed_width_output_types(config: Mapping[str, Any]) -> None:
     fail at write time, after the whole run. The location is the target layout column. The message
     is the registry summary; nothing from the config is quoted and nothing is chained.
     """
+    # Deferred: `_tables` imports this module through `_generate_options`, so a top-level
+    # import would be circular.
+    from decoy_engine.config._tables import generate_columns_of
+
     targets = config.get("targets")
     tables = config.get("tables")
     if not isinstance(targets, Mapping) or not isinstance(tables, list):
@@ -400,7 +404,7 @@ def refuse_fixed_width_output_types(config: Mapping[str, Any]) -> None:
         layout = target.get("layout")
         columns = layout.get("columns") if isinstance(layout, Mapping) else None
         in_layout = {c.get("name") for c in columns or [] if isinstance(c, Mapping)}
-        for col in table.get("generate_columns") or []:
+        for col in generate_columns_of(table):
             if not isinstance(col, Mapping) or col.get("name") not in in_layout:
                 continue
             parsed = parse_output_type(col.get("output_type"))

@@ -30,10 +30,19 @@ from tests.native._chunked_entry_support import (
     column_values,
     faker_col,
     force_oracle,
+    force_whole_oracle,
     key_provider,
     make_config,
     passthrough,
 )
+
+
+@pytest.fixture(autouse=True)
+def _whole_oracle(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests pin the whole-table oracle route's admission and parity. The mixed route has
+    its own tests in `test_mixed_chunked.py`."""
+    force_whole_oracle(monkeypatch)
+
 
 GS = {"unconfigured_column_policy": "warn"}
 
