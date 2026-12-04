@@ -35,6 +35,7 @@ from tests.native._chunked_entry_support import (
     column_values,
     faker_col,
     force_oracle,
+    force_whole_oracle,
     forced_reason,
     hash_col,
     is_forced,
@@ -46,6 +47,13 @@ from tests.native._chunked_entry_support import (
     string_source,
     truncate,
 )
+
+
+@pytest.fixture(autouse=True)
+def _whole_oracle(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests pin the whole-table oracle route's admission and parity. The mixed route has
+    its own tests in `test_mixed_chunked.py`."""
+    force_whole_oracle(monkeypatch)
 
 
 def _oracle(config: dict[str, Any], chunks: list[pa.Table]) -> list[pa.Table]:

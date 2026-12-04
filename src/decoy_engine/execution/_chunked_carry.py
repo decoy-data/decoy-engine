@@ -282,11 +282,25 @@ def adapter_fk_safe_columns(plan: Any, registry: Any, graph: Any, table: str) ->
     return lossless_int_columns(plan, registry, graph).for_table(table)
 
 
+def frame_columns(
+    config: Mapping[str, Any], table: str, names: Sequence[str], registry: Any
+) -> tuple[str, ...]:
+    """The columns the unified slice converts to pandas, in source order: every column a rule
+    changes or reads (a node's target, a `group_by` sibling, a `when:` or `derived` read, a
+    `joint_mask` `key_by`). The rest are passthrough columns nothing reads, so any Arrow type is
+    fine for them and they are written from the source. It is the complement of the chunked
+    lane's `carried_columns`, so both lanes agree on which columns pandas never sees; a node whose
+    reads cannot be named puts every column in the frame."""
+    carried = carried_columns(config, table=table, names=names, registry=registry)
+    return tuple(name for name in names if name not in carried)
+
+
 __all__ = [
     "PASSTHROUGH_UNREPRESENTABLE_CODE",
     "CarryPlan",
     "adapter_fk_safe_columns",
     "carried_columns",
+    "frame_columns",
     "has_when",
     "is_stock_adapter",
     "passthrough_columns",

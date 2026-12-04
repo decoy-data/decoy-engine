@@ -315,6 +315,9 @@ baseline = "tests/sentry/baselines/output-assembly-one-path.json"
 [[sentry]]
 id = "output-assembly-exact-path"
 baseline = "tests/sentry/baselines/output-assembly-exact-path.json"
+approved_growth = [
+  { key = "execution/pipeline/_mixed_columns.py::assemble_mixed", decision = "owner 2026-12-04 PCR-S1-AT11-EXEMPT assemble_mixed joins already-masked native and python halves (decision af8b73b3c21c8b55)" },
+]
 
 [[sentry]]
 id = "faker-pool-size-one-resolver"

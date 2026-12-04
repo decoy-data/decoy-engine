@@ -31,6 +31,7 @@ from tests.native._c8_i_support import (
 )
 from tests.native._chunked_entry_support import (
     TABLE,
+    force_whole_oracle,
     make_config,
     passthrough,
     redact,
@@ -39,6 +40,13 @@ from tests.native._chunked_entry_support import (
 
 REG = get_default_registry()
 _SCHEMA = pa.schema([("s", pa.string()), ("p", pa.string()), ("u", pa.string()), ("n", pa.int64())])
+
+
+@pytest.fixture(autouse=True)
+def _whole_oracle(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests pin the whole-table oracle route's evidence and parity. The mixed route has
+    its own tests in `test_mixed_chunked.py`."""
+    force_whole_oracle(monkeypatch)
 
 
 def _when(col: dict[str, Any], expr: str) -> dict[str, Any]:

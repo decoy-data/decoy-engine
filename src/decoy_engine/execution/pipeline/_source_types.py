@@ -7,7 +7,6 @@ changes their type on any route (UF-DOMAIN S1, plan 2026-11-22-uf-domain.md).
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping
-from typing import TYPE_CHECKING
 
 import pandas as pd
 import pyarrow as pa
@@ -16,12 +15,10 @@ from decoy_engine import reasons
 from decoy_engine._arrow_types import TextWidthState, is_text
 from decoy_engine._execution_error import source_column_unrepresentable
 from decoy_engine.execution._errors import ExecutionError
+from decoy_engine.execution.work_order.exact_outputs import ExactColumn
 from decoy_engine.fileaccess import classified_failure
 from decoy_engine.internal.pandas_compat import arrow_to_frame
 from decoy_engine.safe_output import attach_output_metadata, output_schema
-
-if TYPE_CHECKING:
-    from decoy_engine.execution.work_order.exact_outputs import ExactColumn
 
 
 def _with_source_types(
@@ -146,6 +143,21 @@ def _columns_mismatch(detail: str) -> ExecutionError:
     )
 
 
+def _half_rows(half: str, got: int, want: int) -> ExecutionError:
+    """Refusal: one half of a mixed table came back with another row count. Names the half and
+    the counts, never a value."""
+    return ExecutionError(
+        code=reasons.runtime.HANDLER_ROW_COUNT_CHANGED,
+        message=f"the {half} half returned {got} rows for {want} given.",
+    )
+
+
+def empty_frame_for(source: pa.Table) -> pd.DataFrame:
+    """A zero-column frame on the index `source.to_pandas()` would give, so the assembler's own
+    row and index checks run unchanged when no pandas frame exists (a mixed table)."""
+    return pd.DataFrame(index=_expected_index(source, _stored_index_names(source)))
+
+
 def table_from_pandas_keeping_source_types(
     frame: pd.DataFrame,
     source: pa.Table | None,
@@ -153,6 +165,7 @@ def table_from_pandas_keeping_source_types(
     keep_types: Collection[str] = (),
     arrow_columns: Mapping[str, ExactColumn] | None = None,
     kept_index: pd.Index | None = None,
+    python_half: pa.Table | None = None,
 ) -> pa.Table:
     """The one place a masked pandas frame becomes an output table.
 
@@ -171,13 +184,22 @@ def table_from_pandas_keeping_source_types(
     With `kept_index` (the stored index `positional_frame` set aside), the frame is a masking frame:
     its index must still be `RangeIndex(len(kept_index))`, so a dropped or reordered row takes the
     same error path, and it then takes the kept labels as they are, with no sort or alignment.
-    With `source=None` there is nothing to keep, and the whole frame converts."""
+    With `source=None` there is nothing to keep, and the whole frame converts.
+
+    `python_half` is the Python half of a mixed table (PER-COLUMN-ROUTING): its columns are taken
+    as they are, like `arrow_columns`. A source column is then taken from `arrow_columns`, else
+    from the source when it is in `untouched`, else from `python_half`, and a source column no
+    one supplies raises `OUTPUT_ASSEMBLY_COLUMNS_MISMATCH`. A column in both `arrow_columns` and
+    `python_half` raises the same code. A `python_half` column the source does not hold (a created
+    column) goes after every source column, in `python_half` order, where the oracle puts it."""
     if source is None:
         return pa.Table.from_pandas(frame, preserve_index=False)
     given = dict(arrow_columns or {})
     n_rows = source.num_rows
     for entry in given.values():
         if len(entry.array) != n_rows:
+            if python_half is not None:
+                raise _half_rows("native", len(entry.array), n_rows)
             raise _rows_changed(
                 f"An exact column has {len(entry.array)} rows and the source has {n_rows}."
             )
@@ -190,6 +212,21 @@ def table_from_pandas_keeping_source_types(
         .field(0)
         .type.equals(entry.array.type, check_metadata=True)
     }
+    created: list[str] = []
+    python_names = set(python_half.column_names) if python_half is not None else set()
+    if python_half is not None:
+        both = [c for c in python_half.column_names if c in given]
+        if both:
+            raise _columns_mismatch(f"{len(both)} column(s) came from both halves.")
+        if python_half.num_rows != n_rows:
+            raise _half_rows("python", python_half.num_rows, n_rows)
+        for name in python_half.column_names:
+            # The oracle's result type, not the source type: a hash of a binary column is a string.
+            given[name] = ExactColumn(
+                pa.field(name, python_half.schema.field(name).type), python_half.column(name)
+            )
+            if name not in source.schema.names:
+                created.append(name)
     # A source that stores its pandas index as a column reads back with that column as the frame
     # index, so the frame no longer holds it. The output drops it, unless a rule left it untouched
     # (a configured passthrough column is never dropped).
@@ -214,7 +251,7 @@ def table_from_pandas_keeping_source_types(
     dropped = {c for c in stored_index if c not in untouched and c not in given}
     names = [c for c in source.schema.names if c not in dropped]
     source_names = set(names)
-    exact = {c for c in names if c in given}
+    exact = {c for c in names if c in given and c not in python_names}
     carried = {c for c in names if c in untouched or c in given}
     # Source columns keep the source's order. A column the frame holds and the source does not
     # (a created target) sits where the frame put it.
@@ -225,7 +262,7 @@ def table_from_pandas_keeping_source_types(
         raise _columns_mismatch(
             f"The frame has {frame.shape[1]} columns and the source has {len(names)}.",
         )
-    order = list(frame.columns)
+    order = [*frame.columns, *created]
     previous: str | None = None
     for name in names:
         if name in frame.columns:
@@ -239,7 +276,10 @@ def table_from_pandas_keeping_source_types(
     fields: list[pa.Field] = []
     columns: list[pa.Array | pa.ChunkedArray] = []
     for name in order:
-        if name in carried:
+        if name in python_names:
+            columns.append(given[name].array)
+            fields.append(given[name].field)
+        elif name in carried:
             if name in given:
                 column, field = given[name].array, given[name].field
             else:
@@ -271,4 +311,4 @@ def table_from_pandas_keeping_source_types(
     return pa.Table.from_arrays(columns, schema=schema)
 
 
-__all__ = ["table_from_pandas_keeping_source_types"]
+__all__ = ["empty_frame_for", "table_from_pandas_keeping_source_types"]

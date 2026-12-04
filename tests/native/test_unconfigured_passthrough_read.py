@@ -32,6 +32,7 @@ from tests.native._chunked_entry_support import (
     TABLE,
     faker_col,
     force_oracle,
+    force_whole_oracle,
     forced_reason,
     hash_col,
     key_provider,
@@ -45,6 +46,14 @@ from tests.native._rev9_support import (
     run_public_below_gate,
     same_column,
 )
+
+
+@pytest.fixture(autouse=True)
+def _whole_oracle(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests pin the whole-table oracle route's admission and parity. The mixed route has
+    its own tests in `test_mixed_chunked.py`."""
+    force_whole_oracle(monkeypatch)
+
 
 CODE = "chunked_passthrough_value_unrepresentable"
 _T64 = BY_NAME["time64ns_unaligned"]
