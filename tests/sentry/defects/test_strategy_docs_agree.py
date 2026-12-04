@@ -170,14 +170,17 @@ def test_format_error_strategies_say_what_an_unparseable_cell_does() -> None:
 
 
 def test_keyed_sections_name_mask_key_not_job_seed() -> None:
-    from decoy_engine.secret_providers._requirements import ALWAYS_KEYED_STRATEGIES
+    from decoy_engine.secret_providers._requirements import (
+        ALWAYS_KEYED_STRATEGIES,
+        CONDITIONALLY_KEYED_STRATEGIES,
+    )
 
     user_facing, _ = _registry()
     allowed = _allowed_sentences()
     strategies = STRATEGIES.read_text(encoding="utf-8")
     bad: list[str] = []
     headings = _headings(_mask_part(strategies))
-    for name in sorted(ALWAYS_KEYED_STRATEGIES & user_facing):
+    for name in sorted((ALWAYS_KEYED_STRATEGIES | CONDITIONALLY_KEYED_STRATEGIES) & user_facing):
         if not _has_heading(headings, name):
             continue  # a missing section is the section-list test's finding
         bad += [

@@ -47,6 +47,11 @@ approved_growth = [
   { key = "decoy_engine/execution/_strategies/_faker_positional.py::computed_mask_draw::seed", decision = "owner 2026-11-23 go-with-recommended (plan 2026-11-22-gen-nonfaker-draws section 5.2): the computed uuid, integer and choice draw takes the mask key or job seed and wipes it on every exit; owner confirmed 2026-11-23" },
   { key = "decoy_engine/generation/stream/_provider.py::_open_pool::build_seed", decision = "owner 2026-12-01 GEN-STREAM-ALL S2b stream pool opener seeds, classed not-secret" },
   { key = "decoy_engine/generation/stream/_provider.py::_open_pool::selection_seed", decision = "owner 2026-12-01 GEN-STREAM-ALL S2b stream pool opener seeds, classed not-secret" },
+  { key = "decoy_engine/execution/native/protocol/providers_mask.py::MaskFormulaProvider.partitioned_draw::mask_key", decision = "owner 2026-12-03 EXPR-ENGINE P1 keyed formula draws" },
+  { key = "decoy_engine/execution/native/protocol/providers_mask.py::MaskFormulaProvider.rng::mask_key", decision = "owner 2026-12-03 EXPR-ENGINE P1 keyed formula draws" },
+  { key = "decoy_engine/execution/native/protocol/providers_mask.py::MaskFormulaProvider.row_seed::mask_key", decision = "owner 2026-12-03 EXPR-ENGINE P1 keyed formula draws" },
+  { key = "decoy_engine/transforms/formula.py::FormulaStrategy.apply::draw_key", decision = "owner 2026-12-03 EXPR-ENGINE P1 keyed formula draws" },
+  { key = "decoy_engine/transforms/formula.py::row_seeds::draw_key", decision = "owner 2026-12-03 EXPR-ENGINE P1 keyed formula draws" },
 ]
 
 [[sentry]]

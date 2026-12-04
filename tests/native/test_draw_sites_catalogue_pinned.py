@@ -79,8 +79,9 @@ def test_lookup_by_id_returns_the_catalogued_entry() -> None:
 # Re-pinned for GEN-NONFAKER-DRAWS S1: mask.faker_computed_value, mask.faker_computed_position,
 # mask.faker_computed_uuid_value and mask.faker_computed_uuid_position appended at the end of the catalogue; gen.pool_nondeterministic and gen.faker_pool_selection carry
 # the promoted `derive_pool_indices` name in their call sites (metadata only).
+# Re-pinned for EXPR-ENGINE P1: only the mask.formula entry moves (keyed per-row seed, partitionable).
 # Re-pinned for GEN-NONFAKER-DRAWS S3: gen.computed_draw appended at the end of the catalogue.
-_CATALOGUE_DIGEST = "fba4e804f5494b17a5277d63478c18ba75f4afe331bb88195439863f2a77f6d7"
+_CATALOGUE_DIGEST = "87cb50a3756b608cf04e769caa0192dff5c3f5b9111b08744e9d71c90f2c89ff"
 
 _ORDERED_IDS = [
     "mask.shuffle",
@@ -169,7 +170,7 @@ _ENTRY_DIGESTS = [
     "e5e15c7f6cf521636920a2d6c4141e63ff8a49bb8256385c4a5230c577376146",  # gen.identifier_deterministic
     "c175f6bbb2e582aff8d45beee43466397a3c29ed6b0b5e8986d7863cf6909f57",  # gen.identifier_nondeterministic
     "5e6fa8311c566b1ffeb9e2d8496d76ee0bb91b37827e074b587384b90b9c3328",  # gen.derive_context
-    "7f1198095c8c582ff3d9e340712005d1afa7d6d6198887418f8e33b93bfffa03",  # mask.formula
+    "7b68d85b95687299770cd057e6440671d1cb9a16e34d9c74e98a311aeb680295",  # mask.formula
     "ab83162c11f2c4dbe9ca55d9c2e90f288f472fb41eb843b9284c4fa4ad71d609",  # gen.faker_pool_build
     "ef6491df7db835d9ffa0f91b537ee0a60ed8c322ae9596ee88368668990a5e33",  # gen.faker_pool_selection
     "e49b4f3e3eeb2f621368bb10b751a73087ba63f4d4b4794f0ed49418af92858f",  # mask.faker_nondeterministic

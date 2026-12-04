@@ -19,6 +19,7 @@ Public API:
         Domain,
         IdentityDomain,
         SEED_PROTOCOL_VERSION,
+        DeriveContext,
         DeterminismError,
     )
 
@@ -39,6 +40,7 @@ from __future__ import annotations
 
 from decoy_engine.determinism._derive import (
     SEED_PROTOCOL_VERSION,
+    DeriveContext,
     DeterminismError,
     Domain,
     IdentityDomain,
@@ -57,6 +59,7 @@ from decoy_engine.determinism._seeds import (
 __all__ = [
     "COMPOSITE_SEED_WIDTHS",
     "SEED_PROTOCOL_VERSION",
+    "DeriveContext",
     "DeterminismError",
     "Domain",
     "IdentityDomain",

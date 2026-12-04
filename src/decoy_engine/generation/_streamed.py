@@ -570,5 +570,5 @@ def _run_legacy(
     counts = {name: tbl.num_rows for name, tbl in out.items()}
     declines = tuple(f"{c.table}.{c.column}:{c.reason}" for c in admission.declines)
     return GenerationResult(
-        "resident", f"legacy:{admission.reason()}", counts, out, ledger.peak_bytes, declines
+        "resident", f"legacy:{admission.decline_code}", counts, out, ledger.peak_bytes, declines
     )

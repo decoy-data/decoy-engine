@@ -94,7 +94,10 @@ for the full model.
   and the same column in two tables gets two different permutations.
 - Strategies that are deterministic by construction: `bucketize` (same value,
   same bucket), `redact` and `text_redact` (pure function of input and config),
-  `truncate`, `formula` (deterministic by its expression).
+  `truncate`, and `formula` when it names no draw function (a pure function of the cell). A
+  `formula` that names `randint`, `choice`, `random` or `gauss` is keyed instead: each row
+  draws from the mask secret, the table and column, and the row number, so it needs a mask
+  secret. A `nested` child formula keys on the JSON leaf position.
 - Foreign-key remapping: a masked join is byte-stable across runs (see
   [relationships](relationships.md)).
 - Generation in seeded mode: same seed yields the same synthetic table.
