@@ -50,7 +50,7 @@ _TABLE_D: dict[str, str | None] = {
     "dir/u:p@h": None,
     "C:\\data\\a:b@c": None,
     "s3:/u:p@b/k": None,
-    "dir/x://y": None,
+    "dir/ab://y": None,
     # rule 2b: connection-string characters
     _AZURE: None,
     "Server=h;Database=d;Password=hunter2;": None,
