@@ -93,9 +93,10 @@ def test_r5_a_four_century_bucket_draws_without_overflow() -> None:
     stats = doc["columns"]["d"]["stats"]
     stats["year_bins"] = [{"start_year": 1700, "end_year": 2100, "count": 290}]
     stats["max"] = "2100-12-31T00:00:00"
-    out = pd.to_datetime(_dist(doc, days, 2000))
-    ordinary = out[out.dt.date != date(1600, 1, 1)]
-    assert len(ordinary) > 0 and ordinary.dt.year.between(1700, 2100).all()
+    out = _dist(doc, days, 2000)
+    # The far sentinel makes this an object column, so filter it before any datetime conversion.
+    ordinary = [v for v in out if pd.notna(v) and v.date() != date(1600, 1, 1)]
+    assert ordinary and all(1700 <= v.year <= 2100 for v in ordinary)
 
 
 def test_r5_a_bucket_outside_the_bounds_without_a_declaration_is_a_coded_refusal() -> None:
