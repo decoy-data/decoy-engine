@@ -1,0 +1,1333 @@
+{
+  "entries": [
+    {
+      "code": "date_shift_typed_type_not_native",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "The date_shift column is a typed date whose resident type is not date32.",
+      "symbol": "DATE_SHIFT_TYPED_TYPE_NOT_NATIVE"
+    },
+    {
+      "code": "gen_legacy_by_entries_malformed",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "The conditional category entries are malformed, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_BY_ENTRIES_MALFORMED"
+    },
+    {
+      "code": "gen_legacy_categorical_condition_on",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "A conditional categorical column reads a sibling row by row, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_CATEGORICAL_CONDITION_ON"
+    },
+    {
+      "code": "gen_legacy_categories_not_a_nonempty_list",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "The categories are not a non-empty list, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_CATEGORIES_NOT_A_NONEMPTY_LIST"
+    },
+    {
+      "code": "gen_legacy_derived",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "A derived column reads its sibling columns row by row, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_DERIVED"
+    },
+    {
+      "code": "gen_legacy_derived_aggregate",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "A derived aggregate reduces a whole column, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_DERIVED_AGGREGATE"
+    },
+    {
+      "code": "gen_legacy_determinism_fresh",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "A column with fresh determinism has no repeatable stream, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_DETERMINISM_FRESH"
+    },
+    {
+      "code": "gen_legacy_duplicate_column_name",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "A table repeats a column name, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_DUPLICATE_COLUMN_NAME"
+    },
+    {
+      "code": "gen_legacy_faker_custom_or_unresolved_provider",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "A faker column uses a custom or unresolved provider, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_FAKER_CUSTOM_OR_UNRESOLVED_PROVIDER"
+    },
+    {
+      "code": "gen_legacy_formula",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "A formula column is coerced as a whole column, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_FORMULA"
+    },
+    {
+      "code": "gen_legacy_group_key",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "A group key needs group-scoped keys across the table, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_GROUP_KEY"
+    },
+    {
+      "code": "gen_legacy_grouped_series",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "A grouped series sorts by group and restores order, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_GROUPED_SERIES"
+    },
+    {
+      "code": "gen_legacy_inherit_parent_ineligible",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "An inherit column's parent cannot stream, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_INHERIT_PARENT_INELIGIBLE"
+    },
+    {
+      "code": "gen_legacy_inherit_parent_unresolved",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "An inherit column names a parent that is not in the plan, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_INHERIT_PARENT_UNRESOLVED"
+    },
+    {
+      "code": "gen_legacy_inherit_self",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "An inherit column reads its own table, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_INHERIT_SELF"
+    },
+    {
+      "code": "gen_legacy_inherit_via_not_earlier",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "An inherit column's via reference is not an earlier column, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_INHERIT_VIA_NOT_EARLIER"
+    },
+    {
+      "code": "gen_legacy_int_category_outside_int64",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "An integer category is outside the 64-bit range, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_INT_CATEGORY_OUTSIDE_INT64"
+    },
+    {
+      "code": "gen_legacy_lookup_all_null_output",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "A lookup column emits only nulls, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_LOOKUP_ALL_NULL_OUTPUT"
+    },
+    {
+      "code": "gen_legacy_lookup_empty_table",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "A lookup column is in a table with no rows, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_LOOKUP_EMPTY_TABLE"
+    },
+    {
+      "code": "gen_legacy_lookup_nan_entry",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "A lookup list holds a NaN entry, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_LOOKUP_NAN_ENTRY"
+    },
+    {
+      "code": "gen_legacy_lookup_null_entry",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "A lookup list holds a null entry, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_LOOKUP_NULL_ENTRY"
+    },
+    {
+      "code": "gen_legacy_lookup_value_type",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "A lookup list is not one scalar type, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_LOOKUP_VALUE_TYPE"
+    },
+    {
+      "code": "gen_legacy_lookup_value_type_unknown",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "The lookup list value type is not known before the draw, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_LOOKUP_VALUE_TYPE_UNKNOWN"
+    },
+    {
+      "code": "gen_legacy_mixed_or_unsupported_category_types",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "The categories are not one supported scalar type, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_MIXED_OR_UNSUPPORTED_CATEGORY_TYPES"
+    },
+    {
+      "code": "gen_legacy_provider_batch",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "The provider draw path has no batch stream, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_PROVIDER_BATCH"
+    },
+    {
+      "code": "gen_legacy_provider_custom_callback",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "A custom provider callback has no batch-stable output, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_PROVIDER_CUSTOM_CALLBACK"
+    },
+    {
+      "code": "gen_legacy_provider_group",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "A composite provider column draws a group of fields, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_PROVIDER_GROUP"
+    },
+    {
+      "code": "gen_legacy_provider_unresolved",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "The provider name does not resolve to a registered provider, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_PROVIDER_UNRESOLVED"
+    },
+    {
+      "code": "gen_legacy_reference_cardinality_repair",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "A reference with a per-parent count bound needs repair over the whole column, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_REFERENCE_CARDINALITY_REPAIR"
+    },
+    {
+      "code": "gen_legacy_reference_cycle",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "Reference columns form a cycle, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_REFERENCE_CYCLE"
+    },
+    {
+      "code": "gen_legacy_reference_fitted_fanout",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "A reference with a fitted fan-out needs the whole column, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_REFERENCE_FITTED_FANOUT"
+    },
+    {
+      "code": "gen_legacy_reference_parent_ineligible",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "A reference column's parent column cannot stream, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_REFERENCE_PARENT_INELIGIBLE"
+    },
+    {
+      "code": "gen_legacy_reference_parent_unresolved",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "A reference column names a parent column that is not in the plan, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_REFERENCE_PARENT_UNRESOLVED"
+    },
+    {
+      "code": "gen_legacy_reference_to_own_table",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "A reference column points at its own table, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_REFERENCE_TO_OWN_TABLE"
+    },
+    {
+      "code": "gen_legacy_statistical_condition_ineligible",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "A statistical condition column cannot stream, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_STATISTICAL_CONDITION_INELIGIBLE"
+    },
+    {
+      "code": "gen_legacy_statistical_condition_not_earlier",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "A statistical condition column is not an earlier column, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_STATISTICAL_CONDITION_NOT_EARLIER"
+    },
+    {
+      "code": "gen_legacy_statistical_dependent",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "A statistical column depends on a column that cannot stream, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_STATISTICAL_DEPENDENT"
+    },
+    {
+      "code": "gen_legacy_statistical_spec_unknown",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "A statistical column has no compiled spec, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_STATISTICAL_SPEC_UNKNOWN"
+    },
+    {
+      "code": "gen_legacy_statistical_spec_unpinned",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "A statistical column's spec is not pinned to a snapshot, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_STATISTICAL_SPEC_UNPINNED"
+    },
+    {
+      "code": "gen_legacy_statistical_type_inferred",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "A statistical column has no declared cell format, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_STATISTICAL_TYPE_INFERRED"
+    },
+    {
+      "code": "gen_legacy_statistical_untyped",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "A statistical column has no declared type, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_STATISTICAL_UNTYPED"
+    },
+    {
+      "code": "gen_legacy_unique",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "A unique column needs the whole column at once, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_UNIQUE"
+    },
+    {
+      "code": "gen_legacy_unique_pair",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "A column in a unique_together pair needs the whole column, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_UNIQUE_PAIR"
+    },
+    {
+      "code": "gen_legacy_unknown_kind",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "A column has a generator kind that has no streamed route, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_UNKNOWN_KIND"
+    },
+    {
+      "code": "gen_legacy_weights_do_not_match_categories",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "The weights do not match the categories, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_WEIGHTS_DO_NOT_MATCH_CATEGORIES"
+    },
+    {
+      "code": "gen_legacy_windowed_date_anchor_ineligible",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "A windowed date anchor column cannot stream, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_WINDOWED_DATE_ANCHOR_INELIGIBLE"
+    },
+    {
+      "code": "gen_legacy_windowed_date_anchor_not_earlier",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "A windowed date anchor is not an earlier column, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_WINDOWED_DATE_ANCHOR_NOT_EARLIER"
+    },
+    {
+      "code": "gen_legacy_windowed_date_anchor_not_in_table",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "A windowed date anchor is not a column of its table, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_WINDOWED_DATE_ANCHOR_NOT_IN_TABLE"
+    },
+    {
+      "code": "gen_legacy_windowed_date_anchor_not_reproducible",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "A windowed date anchor cannot be reproduced per row, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_WINDOWED_DATE_ANCHOR_NOT_REPRODUCIBLE"
+    },
+    {
+      "code": "gen_legacy_windowed_date_anchor_type_unsupported",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "A windowed date anchor has an unsupported type, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_WINDOWED_DATE_ANCHOR_TYPE_UNSUPPORTED"
+    },
+    {
+      "code": "gen_legacy_windowed_date_anchor_via",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.generation._admission",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.39.0",
+      "summary": "A windowed date anchored through a reference needs the parent row, so generation keeps the whole-table route.",
+      "symbol": "GEN_LEGACY_WINDOWED_DATE_ANCHOR_VIA"
+    }
+  ],
+  "event_schema_version": 1,
+  "reason_schema_version": 1,
+  "registry_version": "1.39.0"
+}

@@ -9,6 +9,82 @@ the exact engine it was tested with (`decoy-engine==X.Y.Z`).
 
 ## [Unreleased]
 
+## [0.28.10] - 2026-12-04
+
+### Breaking for consumers
+
+- generated uuid4, random_int, random_element, text and paragraph columns, and provider uuid, random_int_range and random_choice columns, draw new values for the same seed
+- a fitted datetime bound with more than microsecond precision, or with a UTC offset, is refused with `plan/generation_unbounded_column` on plan compile, `sample_column` and window admission; the offset case used to fail at the draw with an uncoded `TypeError`
+
+### Fixed (redact keeps the type of a non-string literal, TYPE-ROUNDTRIP S2, 2026-12-04)
+
+`redact` with an int, a float that is not NaN or a bool `redact_with` now writes `int64`, `double` or `bool` on every pandas route and in every chunk, with a nullable field. Before, a column with a null became `double`, an all-null chunk was typed `null`, and a chunked job whose chunks differed in nulls failed with `chunked_schema_mismatch`. `group_key` and `derived` columns that read a redacted column now see `0`, not `0.0`. A `when:`-gated or nested call, an int outside `int64`, NaN and `None` keep the earlier output.
+
+A `derived` expression that reads an `Int64` or `boolean` column now gets plain Python values, so its bounds and `slice()` apply to those cells as they do to other columns.
+
+The pandas `redact` output type for an int, float or bool literal now equals the native kernel's type, so the kernel test that pinned that difference now asserts they agree. `derived` bounds keep an integer above 2**53 exact, and a `derived` identity over a `UInt32` or `Int32` column keeps its type.
+
+### Changed (A typed date column shifts on the native sequential route, DATE-SHIFT-TYPED, 2026-12-04)
+
+On the sequential route, `date_shift` on a `date32` source column now runs on the native kernel. It
+needs no `date_format`. The output for a given seed and input equals the pandas path. A column that
+holds a cell that is not a date keeps that cell and reports one row error for it. A typed column
+that is not `date32` (for example `date64`), or that has a `when:` predicate, stays on the pandas
+path. The full-frame and chunked routes still run it on the pandas path.
+
+New code: `route/date_shift_typed_type_not_native`.
+
+### Added (declared sentinel dates in fitted datetime columns, DATE-RANGE-SENTINEL S7, 2026-12-03)
+
+A fit can now count chosen calendar dates exactly. `distribution_snapshot_document` and `compute_distribution_snapshot` take `preserve_values_by_column`, a mapping of column name to ISO dates. Each named date column gets `stats.sentinels`, one `{date, count}` entry per declared day (a zero included), and its `min`, `max` and `year_bins` leave those rows out. The option needs `include_values=True` because the dates are real values; a redacted fit refuses it before writing. A fit that uses it writes `distribution-snapshot/v2` with one-year ranges. A fit without it is byte for byte as before.
+
+A `statistical` generate column names the same dates in `preserve_values`. A declared day comes out as itself at its observed rate, and no other row lands on it. Both fitted date generators do this: the statistical sampler, and the `distribution` strategy when it is given the whole fit as `snapshot_document`. The loader refuses, with no date or count in the message, a declaration that does not match the recorded days, a recorded day with no declaration, a malformed or inconsistent block, and a block in a snapshot that is not a raw release. A generated `windowed_date` column accepts `preserve_values` too, so a derived cell keeps its anchor's sentinel.
+
+#### Changed (calendar-date columns and datetime bounds)
+
+A column of plain `datetime.date` cells is now a datetime column in the fit and a date column in the profile. It was a categorical or a mixed column, and a `9999-12-31` cell was dropped by a nanosecond parse. The cell is now counted once (snapshot year bin 9999, profile decade 9990s). A column that mixes dates with other cells keeps its old kind.
+
+A fitted datetime bound with more than microsecond precision, or with a UTC offset, is now refused with `plan/generation_unbounded_column` on plan compile, on `sample_column` and on window admission. Python 3.10 refused the first at compile and 3.11 drew a value below the fitted minimum; the second failed at the draw with an uncoded `TypeError`.
+
+Snapshot format: `stats.sentinels` is an optional field inside `distribution-snapshot/v2`. Readers from before it read the ordinary bins and emit no sentinel.
+
+Seeded output of a fitted date range from `snapshot_document` can change for the same seed, because a draw now picks its range once and is placed on the range's open instants. A fit with no declared dates keeps its draws.
+
+### Changed (generate side of the computed draws, GEN-NONFAKER-DRAWS S3, 2026-12-03)
+
+A `faker_type` of `uuid4`, `random_int` or `random_element`, and a `provider` of `uuid`,
+`random_int_range` or `random_choice`, now draw from one seeded word stream per column instead of
+one Faker call per row. A value depends only on its row number, so batch layout does not change a
+column. The same seed gives new values. Ranges, step, element sets, column types and the version 4
+uuid layout are the same. A `faker_type` column keeps its type (int64 for `random_int` when numeric
+typing applies, text otherwise). A `provider` column stays text.
+
+`faker_type: text` and `paragraph` join the pooled types in every certified locale (en_US, en_GB,
+fr_FR, de_DE, es_ES). They draw from a pool of 10,000 values and give new values for the same
+seed. Join-key columns of these two types stay per row.
+
+Arguments outside the contract (a `uuid4` with `cast_to`, float or bool bounds, weighted or mixed
+`random_element`, a `unique` column, or a custom provider that claims the name) keep the per-row
+path and their bytes.
+
+Re-pin checklist: any stored output of these seven generate shapes made before this change.
+
+### Changed (coded declines for streamed generation, GEN-STREAM-ALL S4a, 2026-12-04)
+
+When a generate plan cannot stream, `GenerationResult.reason` is now `legacy:<code>` with a
+registered `route.gen_legacy_*` code, in place of `legacy:<table>.<column>:<free text>`. Each
+decline has its own code, and the text names no table, column or value. `GenerationResult.declines`
+and the generated bytes do not change.
+
+New reason codes: `route/gen_legacy_unique`, `route/gen_legacy_derived`, `route/gen_legacy_formula`, `route/gen_legacy_grouped_series`, `route/gen_legacy_derived_aggregate`, `route/gen_legacy_group_key`, `route/gen_legacy_inherit_self`, `route/gen_legacy_provider_batch`, `route/gen_legacy_provider_group`, `route/gen_legacy_provider_custom_callback`, `route/gen_legacy_provider_unresolved`, `route/gen_legacy_categorical_condition_on`, `route/gen_legacy_categories_not_a_nonempty_list`, `route/gen_legacy_weights_do_not_match_categories`, `route/gen_legacy_by_entries_malformed`, `route/gen_legacy_int_category_outside_int64`, `route/gen_legacy_mixed_or_unsupported_category_types`, `route/gen_legacy_reference_to_own_table`, `route/gen_legacy_reference_cardinality_repair`, `route/gen_legacy_reference_fitted_fanout`, `route/gen_legacy_reference_parent_unresolved`, `route/gen_legacy_reference_parent_ineligible`, `route/gen_legacy_reference_cycle`, `route/gen_legacy_unique_pair`, `route/gen_legacy_determinism_fresh`, `route/gen_legacy_windowed_date_anchor_via`, `route/gen_legacy_windowed_date_anchor_not_in_table`, `route/gen_legacy_windowed_date_anchor_not_earlier`, `route/gen_legacy_windowed_date_anchor_not_reproducible`, `route/gen_legacy_windowed_date_anchor_ineligible`, `route/gen_legacy_windowed_date_anchor_type_unsupported`, `route/gen_legacy_lookup_empty_table`, `route/gen_legacy_lookup_all_null_output`, `route/gen_legacy_lookup_value_type_unknown`, `route/gen_legacy_lookup_null_entry`, `route/gen_legacy_lookup_nan_entry`, `route/gen_legacy_lookup_value_type`, `route/gen_legacy_inherit_parent_unresolved`, `route/gen_legacy_inherit_via_not_earlier`, `route/gen_legacy_inherit_parent_ineligible`, `route/gen_legacy_statistical_dependent`, `route/gen_legacy_statistical_spec_unknown`, `route/gen_legacy_statistical_spec_unpinned`, `route/gen_legacy_statistical_type_inferred`, `route/gen_legacy_statistical_untyped`, `route/gen_legacy_statistical_condition_not_earlier`, `route/gen_legacy_statistical_condition_ineligible`, `route/gen_legacy_faker_custom_or_unresolved_provider`, `route/gen_legacy_duplicate_column_name`, `route/gen_legacy_unknown_kind`.
+
+### Changed (Typed date columns shift through one checked path, DATE-SHIFT-TYPED, 2026-12-04)
+
+`date_shift` on a typed date column now reads `date32` cells without a per-cell loop and shifts
+them with whole-day arithmetic in one place, keyed by the same canonical date text as before. The
+output for a given seed and input is unchanged. Nulls, declared sentinel dates and invalid cells
+keep their source value.
+
 ## [0.28.9] - 2026-12-03
 
 ### Breaking for consumers

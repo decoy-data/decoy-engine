@@ -18,6 +18,7 @@ from __future__ import annotations
 from typing import Any
 
 from decoy_engine import reasons
+from decoy_engine.config import generate_columns_of
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.transforms.windowed_date import (
     WINDOWED_DATE_DISTRIBUTIONS,
@@ -69,7 +70,7 @@ def check_windowed_date_refs(config: dict[str, Any]) -> None:
         for col_entry in table_entry.get("columns", []) or []:
             if isinstance(col_entry, dict) and col_entry.get("name"):
                 all_col_names.add(str(col_entry["name"]))
-        for col_entry in table_entry.get("generate_columns", []) or []:
+        for col_entry in generate_columns_of(table_entry):
             if isinstance(col_entry, dict) and col_entry.get("name"):
                 all_col_names.add(str(col_entry["name"]))
 
@@ -112,7 +113,7 @@ def check_windowed_date_refs(config: dict[str, Any]) -> None:
             validate_window_config(pc)
 
         # Check generate-kind columns (type: windowed_date).
-        for col_entry in table_entry.get("generate_columns") or []:
+        for col_entry in generate_columns_of(table_entry):
             if not isinstance(col_entry, dict):
                 continue
             if col_entry.get("type") != "windowed_date":

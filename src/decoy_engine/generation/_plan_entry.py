@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
 
+from decoy_engine.config import generate_columns_of
 from decoy_engine.fileaccess import FileAccess, entry_point
 from decoy_engine.generation._streamed import GenerationResult, run_generation
 from decoy_engine.generation.kinds import LookupList
@@ -62,7 +63,7 @@ def _config_declares_statistical_column(config: dict[str, Any]) -> bool:
         isinstance(col, dict) and col.get("type") == "statistical"
         for table in tables
         if isinstance(table, dict)
-        for col in table.get("generate_columns", []) or []
+        for col in generate_columns_of(table)
     )
 
 
@@ -169,7 +170,7 @@ def _decode_fanouts(
     index = {s.source_path: i for i, s in enumerate(generation.snapshots)}
     out: dict[tuple[str, str], FanoutSpec] = {}
     for table in config.get("tables") or []:
-        for col in table.get("generate_columns") or []:
+        for col in generate_columns_of(table):
             if not column_pins_snapshot(col) or col.get("type") != "reference":
                 continue
             i = index.get(str(col.get("snapshot_file")))
