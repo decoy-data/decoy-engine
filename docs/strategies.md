@@ -1501,7 +1501,7 @@ same row, for example a discharge date a few days after an admission date.
   is not a sentinel and is refused as an invalid anchor. The kept rows are counted in
   `quality_metrics["date_preserve"]`, as for `date_shift`.
 - A generated `windowed_date` column accepts `preserve_values` too. When its anchor is a
-  `statistical` column that declares a sentinel (see [statistical](#statistical)), name the
+  `statistical` column that declares a sentinel (see "Declared sentinel dates (statistical)" below), name the
   same date here: window admission refuses a sentinel anchor outside 1700-01-01 to 2200-12-31
   that this column does not declare, with `plan/generation_unbounded_column` on `anchor`.
 
