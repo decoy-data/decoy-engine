@@ -42,7 +42,7 @@ from typing import Any
 import pyarrow as pa
 
 from decoy_engine._execution_error import source_column_unrepresentable
-from decoy_engine.config import generated_arrow_type, reference_root
+from decoy_engine.config import generate_columns_of, generated_arrow_type, reference_root
 from decoy_engine.generation._numeric_derived import derived_uses_as_numbers
 from decoy_engine.generation.kinds import output_arrow_type
 from decoy_engine.generation.pool import INT64_MAX, INT64_MIN
@@ -257,7 +257,7 @@ def _generated_type(
 
 
 def _generate_columns(config: Mapping[str, Any]) -> tuple[dict[str, Any], dict[Key, Any]]:
-    tables = {t["name"]: t for t in config.get("tables") or [] if t.get("generate_columns")}
+    tables = {t["name"]: t for t in config.get("tables") or [] if generate_columns_of(t)}
     cols = {(tn, c["name"]): c for tn, t in tables.items() for c in t["generate_columns"]}
     return tables, cols
 
