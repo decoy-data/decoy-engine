@@ -22,6 +22,9 @@ _MAX_BLOCK = 65_536
 # `n` must have a bit length of at most 32: `getrandbits(k)` is then one word shifted right.
 _MAX_POOL = 2**32
 
+# Indices drawn per replay call: scratch stays one chunk whatever the batch size.
+_REPLAY_CHUNK = 4096
+
 # Test seam: True or False forces the self-test result. None runs the real self-test.
 _replay_ok_override: bool | None = None
 _replay_ok_cache: bool | None = None
@@ -74,6 +77,15 @@ def replay_randbelow(rng: random.Random, n: int, k: int) -> np.ndarray:
                 bit_gen.state = before
                 bit_gen.random_raw(used)
     _store(rng, bit_gen, gauss_next)
+    return out
+
+
+def replay_choice(rng: random.Random, vals: list[Any], size: int) -> list[Any]:
+    """`rng.choice(vals)` for `size` rows: indices drawn in chunks, keys gathered from the list."""
+    out: list[Any] = []
+    for start in range(0, size, _REPLAY_CHUNK):
+        idx = replay_randbelow(rng, len(vals), min(_REPLAY_CHUNK, size - start))
+        out.extend([vals[i] for i in idx.tolist()])
     return out
 
 

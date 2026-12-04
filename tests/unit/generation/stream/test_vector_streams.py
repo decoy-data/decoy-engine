@@ -378,7 +378,7 @@ def test_other_reference_kinds_never_replay(
     def spy(*args: Any, **kwargs: Any) -> Any:
         raise AssertionError("replay_randbelow called")
 
-    monkeypatch.setattr(cs, "replay_randbelow", spy)
+    monkeypatch.setattr(cs, "replay_choice", spy)
     stream = _ref_stream(distribution, weights=weights)
     assert not stream._replay
     assert len(stream.next_batch(0, 100)) == 100
@@ -391,7 +391,7 @@ def test_other_stream_kinds_never_call_the_replay(
     def spy(*args: Any, **kwargs: Any) -> Any:
         raise AssertionError("replay called")
 
-    monkeypatch.setattr(cs, "replay_randbelow", spy)
+    monkeypatch.setattr(cs, "replay_choice", spy)
     monkeypatch.setattr(_mt_replay, "replay_randbelow", spy)
     cols = {
         "categorical": {"type": "categorical", "categories": ["a", "b", "c"]},
