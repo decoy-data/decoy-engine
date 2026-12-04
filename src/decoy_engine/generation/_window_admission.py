@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any, NoReturn
 import pandas as pd
 
 from decoy_engine import reasons as reason_codes
+from decoy_engine.config import generate_columns_of
 from decoy_engine.contracts.distribution_snapshot import (
     MAX_SAMPLED_YEAR,
     WINDOW_YEARS_RULE,
@@ -365,7 +366,7 @@ def classify_window_table(
         (
             t
             for t in config.get("tables") or []
-            if t.get("name") == table and t.get("generate_columns")
+            if t.get("name") == table and generate_columns_of(t)
         ),
         None,
     )

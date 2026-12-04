@@ -36,7 +36,7 @@ import numpy as np
 import pyarrow as pa
 from faker import Faker
 
-from decoy_engine.config import is_self_reference
+from decoy_engine.config import generate_columns_of, is_self_reference
 from decoy_engine.generation import _faker_pool, relational
 from decoy_engine.generation._admission import admitted_types
 from decoy_engine.generation._numeric_typing import (
@@ -149,7 +149,7 @@ def _generate_tables_from_config(
     tables_list = config.get("tables") or []
     # Generate tables only (mask tables are skipped). Key by name + build the dep
     # graph so a `reference` column can read its already-generated parent's pool.
-    generate_by_name = {t["name"]: t for t in tables_list if t.get("generate_columns")}
+    generate_by_name = {t["name"]: t for t in tables_list if generate_columns_of(t)}
     # Parents-before-children, ties by declaration and first-reference order (never a `set`).
     ordered = [name for name, _parents in generation_order(config)]
     numeric = numeric_plan(config, provider_snapshot=provider_snapshot)
@@ -254,9 +254,7 @@ def generation_order(config: dict[str, Any]) -> tuple[tuple[str, tuple[str, ...]
     not a parent. Takes unvalidated dicts, so a `reference_table` that is not a
     generate table raises a typed `ValueError` here rather than a `KeyError` downstream.
     """
-    generate_by_name = {
-        t["name"]: t for t in config.get("tables") or [] if t.get("generate_columns")
-    }
+    generate_by_name = {t["name"]: t for t in config.get("tables") or [] if generate_columns_of(t)}
     deps = {
         name: reference_parents(name, t["generate_columns"], generate_by_name)
         for name, t in generate_by_name.items()
