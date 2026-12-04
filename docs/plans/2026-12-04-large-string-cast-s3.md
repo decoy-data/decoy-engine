@@ -1,4 +1,4 @@
-Status: plan (revision 1, 2026-12-04)
+Status: plan (revision 2, 2026-12-04, after Dennis R1)
 
 # LARGE-STRING-CAST S3: exact-string operators take `large_string` through one boundary cast
 
@@ -10,7 +10,7 @@ This plan replaces section 5 "S3" and guarantees 5 and 6 of `docs/plans/2026-11-
 
 Rules consulted: dev-rules `README.md`, `00-universal.md`, `risk-and-exceptions.md`, `development-loop.md` (PLAN), `feature-dev.md`, `testing.md` (Test depth), `cross-cutting-concerns.md`, `catalogs/recurring-defects.md`; engine `CODEMAP.md` ("Where things go"). The CLI half needs no plan: no CLI file changes.
 
-Risk: R2 (route admission on the default masking route; no output byte changes). Plan review: Dennis, then Codex. Code gate: Codex and Dennis.
+Risk: R2 (route admission on the default masking route; same output as the `string` source). Plan review: Dennis, then Codex. Code gate: Codex and Dennis.
 
 ## 1. Why this is a re-plan
 
@@ -28,7 +28,7 @@ A table with a `large_string` column (Polars, DuckDB and some Parquet writers wr
 
 - Under 100,000 rows: the unified slice admits it. Today `cheap_admission` declines with `slice_frame_round_trip_mismatch`, because pandas turns `large_string` into `string` on the round trip, so the table goes to the pandas oracle. A 99,999-row table is then slower than the 100,000-row table with the same schema.
 - At 100,000 rows and above, resident table: the auto-chunk dispatcher masks natively. Today the native check declines with `source_type_not_string` for `categorical`, `bucket_perturb`, `date_shift`, `text_redact`, `fpe` and `text_mask`, and the whole table runs on the oracle.
-- The masked column is `string`, as on the oracle route today. Untouched `large_string` columns are written as S1 and O3 already decide. No output byte changes.
+- The masked column is `string`, as on the oracle route today. The output equals the output of the same job on a `string` source. Untouched `large_string` columns are written as S1 and O3 already decide. A job that now takes the fast route can differ in output from the run it had before only where the old oracle route and the fast route differed; AT-1, AT-2 and AT-7 prove they do not. The type round-trip matrix (below) may change cells for `large_string`, in the shrinking direction only.
 - A column that cannot narrow (one array with more than 2 GiB of text) keeps the old route and records the new code `large_string_offsets_overflow`. The job does not fail.
 
 Strategies covered: `redact`, `truncate`, `text_redact`, `text_mask`, `faker`, `categorical`, `bucket_perturb`, `date_shift`, `fpe`, `hash`. The set is read from the operator registry, not typed again (section 5.1).
@@ -49,12 +49,12 @@ Non-goals (unchanged from the old plan): `string_view` sources; the sequential F
 
 | # | Failure | Result |
 |---|---|---|
-| F1 | One array holds more than 2 GiB of text, so `narrow_text` raises `pa.ArrowInvalid` | Decline `large_string_offsets_overflow`, old route. Unified: oracle. Dispatcher: whole-table oracle lane, chosen before any chunk is masked. The decline is returned after the `except` block closes, so no cause or context carries Arrow's message. |
+| F1 | One array holds more than 2 GiB of text, so `narrow_text` raises `pa.ArrowInvalid` | Decline `large_string_offsets_overflow`, old route. Unified: oracle. Dispatcher: chunked oracle lane (`_run_legacy`), chosen before any chunk is masked. The decline is returned after the `except` block closes, so no cause or context carries Arrow's message. |
 | F2 | The overflow shows up only in the last slice of the resident table | The dispatcher narrows every slice before the first call to `_core.mask_chunked`. No chunk is masked before the decision. |
-| F3 | The helper changes the caller's table | The helper builds a new table with `Table.set_column`. AT-6 checks the caller's schema and the identity of untouched columns. |
+| F3 | The helper changes the caller's table | `pa.Table` is immutable. The helper builds a new table with `Table.set_column`, and callers write it into their own copy of the `caller_sources` mapping. AT-6 asserts the caller's mapping still holds the original table object, with its `large_string` schema. |
 | F4 | A targeted column is not `large_string` (already `string`, or another type) | Returned as is. Other types keep their existing decline. |
 | F5 | A column name repeats in a config | Admission already declines duplicates before this point (`slice_columns_malformed`). The helper assumes unique names and does not re-check. |
-| F6 | An operator added later has a string-only domain and is not narrowed | The set comes from `OPERATORS`, so a new string-only operator is narrowed with no edit here. AT-11 asserts the derived set equals the ten named strategies today, so a registry change shows up in review. |
+| F6 | An operator added later has a string-only domain and is not narrowed | The set comes from `OPERATORS`, so a new string-only operator is narrowed with no edit here. AT-11 asserts the derived set equals the ten names in section 5.1 today, so a registry change shows up in review. |
 | F7 | `large_string` with nulls or empty strings | `narrow_text` copies offsets and keeps validity. AT-2 includes nulls and empty strings. |
 
 ## 5. Design
@@ -72,7 +72,7 @@ def narrow_targeted_text(table, targeted: Collection[str]) -> NarrowedSource | R
 def targeted_text_columns(config, table_name, registry) -> frozenset[str]
 ```
 
-- `targeted_text_columns` returns the names of columns whose strategy has the exact-string domain in the operator registry (`OPERATORS[...].unified_resident_types == {pa.string()}`, plus `faker`, whose deterministic domain contains `string`). It reuses the config walk behind `frame_columns`; it adds no second walk of `columns`.
+- `targeted_text_columns` returns the names of columns whose strategy satisfies one rule: `pa.string()` is in `OPERATORS[strategy].unified_resident_types`, excluding `passthrough` (`_operator_registry.py:162`, domain `{string, int64, bool}`) and `group_key` (`None`, line 289). `hash` (line 220, `{string, int64}`) and `faker` (line 230, `{string}`) qualify by that rule; `faker` needs no special case. The expected set, by name: `redact`, `truncate`, `text_redact`, `text_mask`, `hash`, `faker`, `categorical`, `bucket_perturb`, `date_shift`, `fpe`. It reuses the config walk behind `frame_columns`; it adds no second walk of `columns`.
 - `narrow_targeted_text` loops over the targeted names that are `large_string` in the table. For each, it calls `_arrow_types.narrow_text` on every chunk of the column, then `Table.set_column` with the narrowed chunked array. `pa.ArrowInvalid` becomes `table_decline(Decline.LARGE_STRING_OFFSETS_OVERFLOW, table)`. If nothing needs narrowing it returns the input table object unchanged.
 - It calls `narrow_text` and never `.cast(...)`. `_arrow_types.narrow_text` stays the one owner of offset width.
 
@@ -80,15 +80,16 @@ Choke point (cross-cutting concerns): `narrow_targeted_text` is the one place a 
 
 ### 5.2 Unified slice (S3a)
 
-- `cheap_admission` calls `targeted_text_columns` and `narrow_targeted_text` right after the `source.validate` check and before `designates_stored_index`. It carries `execution_source` on `CheapCandidate`. Frame, round trip and `columns_equal` use `execution_source`. Net change in `_unified_slice_admission.py`: at most +8 lines (592 to 600). If the builder cannot hold +8, it moves another helper out first, as its own commit with no behavior change. It adds no ceiling entry.
-- `_execute_admitted` replaces the table in a copy of `caller_sources` with `candidate.execution_source`. The identity check, the `resident_contract_admission` source, `capture_shadow_snapshot` and `compute_when_masks` read it. `reconstruct_source_shaped_output` keeps `candidate.source` for untouched columns. Net +20 lines at most (561 to 581).
+- `cheap_admission` (`_unified_slice_admission.py:221`) calls `targeted_text_columns` and `narrow_targeted_text` right after the `source.validate` check and before `designates_stored_index`. It carries `execution_source` on `CheapCandidate`. Frame, round trip and `columns_equal` use `execution_source`. Net change in `_unified_slice_admission.py`: at most +8 lines (592 to 600). If the builder cannot hold +8, it moves another helper out first, as its own commit with no behavior change. It adds no ceiling entry.
+- `_execute_admitted` writes the narrowed table into a copy of the `caller_sources` mapping (the caller's mapping is not touched) with `candidate.execution_source`. The identity check, the `resident_contract_admission` source, `capture_shadow_snapshot` and `compute_when_masks` read it. `reconstruct_source_shaped_output` keeps `candidate.source` for untouched columns. Net +20 lines at most (561 to 581).
 - The overflow decline returns from `cheap_admission` as a `RouteDeclineRecord`, the same shape as every other cheap decline.
 
 ### 5.3 Resident auto-chunk dispatcher (S3b)
 
-- `run_auto_chunk` calls the helper once, in the `lane == LANE_DISPATCHER` branch with a resident `pa.Table`, before `_run_dispatcher`. On overflow it records the decline and calls the existing whole-table oracle path (`_run_legacy`), so no chunk has been masked. The `_run_streamed` branch and any `LazySource` are not touched.
+- The narrowing happens in Python, per slice, in `_run_dispatcher` (`_pipeline_auto_chunk.py:290`): it narrows every resident slice and keeps them before it calls `_core.mask_chunked`. It does not happen inside Rust `mask_chunked`. The unified-slice helper and this loop both call `narrow_targeted_text` (on the slice table). On overflow in any slice nothing has been masked yet.
+- Evidence for the decline: `_run_dispatcher` returns the decline to `run_auto_chunk`, which then takes the `else` branch (`_run_legacy`, the chunked oracle lane, line 554) and passes the decline code as the `lane_reason` that `_legacy_route_evidence` (line 185) already stamps as `reroute_reason`. So the code shows in `quality_metrics["chunked_route"]` and `auto_chunk.lane_reason`. The builder confirms the exact field in AT-8. The `_run_streamed` branch and any `LazySource` are not touched.
 - `_pipeline_auto_chunk.py` is at 600. The first commit of S3b moves `_collector` (about 20 lines, `_pipeline_auto_chunk.py:420-436`) to `execution/pipeline/_resident_collector.py` with no behavior change. That frees room. The second commit adds the call (about 12 lines). The file ends at 600 or fewer.
-- The oracle fallback after overflow reuses `_run_legacy`. S3b adds no new oracle path.
+- The fallback reuses `_run_legacy` (the chunked oracle lane, not the whole-table full-frame route). S3b adds no new oracle path.
 
 ### 5.4 Reason code
 
@@ -122,7 +123,7 @@ Searched 2026-12-04 in the code and against the Arrow documentation.
 
 #### Routes
 
-- Unified slice (S3a): `_unified_slice_admission.py:196` `cheap_admission`, `_unified_slice.py:190` `_execute_admitted`.
+- Unified slice (S3a): `_unified_slice_admission.py:221` `cheap_admission`, `_unified_slice.py:190` `_execute_admitted`.
 - Resident dispatcher (S3b): `_pipeline_auto_chunk.py:545` branch `lane == LANE_DISPATCHER`.
 - Unchanged: streamed lane (`_run_streamed`), public iterable, sequential FK, out-of-core.
 
@@ -144,7 +145,7 @@ Masked column type `string` (as the oracle gives today); untouched columns as S1
 
 ### 5.6c Frozen contracts
 
-No output bytes, schema or `--json` shape change. Additive: one reason code (`since=UNRELEASED`). No compatibility-contract entry is needed; the changelog fragment says "Changed: no output change".
+The output equals the `string` source's output; no `--json` shape change. Additive: one reason code (`since=UNRELEASED`). No compatibility-contract entry is needed; the changelog fragment says "Changed: no output change".
 
 ### 5.7 Class table
 
@@ -167,17 +168,17 @@ Red-first evidence: each test is written and run on `origin/main` `45709a52f` pl
 
 | ID | Test | Red on base because | Slice |
 |---|---|---|---|
-| AT-1 | Unified, 2,000 rows, a `large_string` target for each of the ten strategies (one cell each): route is `unified_slice`, output equals the output of the same job on the `string` cast of the source, and the masked column type is `string`. | Admission returns `slice_frame_round_trip_mismatch`; route is `pandas_oracle`. | S3a |
-| AT-2 | Same cells with nulls, empty strings and a multi-chunk source column. Values, nulls and row order equal the oracle run. | Same decline. | S3a |
+| AT-1 | Unified, 2,000 rows, a `large_string` target for each of the ten strategies (one cell each): route is `unified_slice`, the full output table (schema, schema metadata, values, nulls, order) equals the oracle's output for the same job on the original `large_string` source, run with the unified slice off. | Admission returns `slice_frame_round_trip_mismatch`; route is `pandas_oracle`. | S3a |
+| AT-2 | Same cells with nulls, empty strings and a multi-chunk source column. The full table, with schema and metadata, equals the oracle run on the original `large_string` source (unified slice off). | Same decline. | S3a |
 | AT-3 | The compiled binding input type, the resident-admission input type and the captured snapshot type are each `pa.string()` for a narrowed target. | Types are `large_string`, or the route declines before compile. | S3a |
-| AT-4 | Overflow: make `narrow_text` raise `pa.ArrowInvalid` only for the marked column (patch the imported name in `_text_boundary`). The unified route returns the registered decline, runs the oracle, calls no coordinator and writes nothing partial. The decline carries no cell value, and `__cause__` and `__context__` are `None`. A direct unit cell shows a real fitting array narrows to equal values. | The code does not exist; the cell cannot select it. | S3a |
+| AT-4 | Overflow (a stub `_text_boundary.py` with the final signatures lands first, so the red is the assertion and not an ImportError): make `narrow_text` raise `pa.ArrowInvalid` only for the marked column (patch the imported name in `_text_boundary`). The unified route returns the registered decline, runs the oracle, calls no coordinator and writes nothing partial. The decline carries no cell value, and `__cause__` and `__context__` are `None`. A direct unit cell shows a real fitting array narrows to equal values. | The code does not exist; the cell cannot select it. | S3a |
 | AT-5 | Control: a `large_string` column read by a `when:` predicate and not targeted keeps the decline and the oracle result. A `large_string` column no rule targets is written as S1 and O3 already write it. | Passes before and after. | S3a |
-| AT-6 | The caller's table keeps its `large_string` schema and the same untouched column objects after a run on the unified route and on the dispatcher route. | Passes on base (control); a narrow-in-place mutation (M3) turns it red. | S3a, S3b |
-| AT-7 | Dispatcher, 120,000 rows over at least three slices, resident table, `large_string` target for `categorical`, `bucket_perturb`, `date_shift`, `text_redact`, `fpe`, `text_mask` and `redact`: route evidence shows the native backend, `native_admitted` is true, and the output equals the oracle run on the `string` cast. | Evidence shows `source_type_not_string` and the oracle. | S3b |
-| AT-8 | Dispatcher overflow in the last of three slices: a spy on `_core.mask_chunked` records no call, the decline is recorded, the oracle lane runs, and the output equals the oracle run. | No code; `mask_chunked` is called or the job declines per strategy. | S3b |
+| AT-6 | The caller's `caller_sources` mapping still holds the original table object (identity and `large_string` schema) after a run on the unified route and on the dispatcher route. | Passes on base (control); a narrow-in-place mutation (M3) turns it red. | S3a, S3b |
+| AT-7 | Dispatcher, 120,000 rows over at least three slices, resident table, `large_string` target for `categorical`, `bucket_perturb`, `date_shift`, `text_redact`, `fpe`, `text_mask` and `redact`: route evidence shows the native backend, `native_admitted` is true, and the full output table, with schema and metadata, equals the oracle run on the original `large_string` source (dispatcher off, whole-table oracle). | Evidence shows `source_type_not_string` and the oracle. | S3b |
+| AT-8 | Dispatcher overflow (same stub rule) in the last of three slices: a spy on `_core.mask_chunked` records no call, the decline is recorded, the chunked oracle lane runs, the decline code is in the route evidence, and the output equals the oracle run. | No code; `mask_chunked` is called or the job declines per strategy. | S3b |
 | AT-9 | Control: a public one-shot iterable with `large_string`, the streamed lane, the sequential FK route and out-of-core keep `source_type_not_string`. | Passes before and after. | S3b |
-| AT-10 | Choke point: an AST test over `_unified_slice_admission.py`, `_unified_slice.py`, `_pipeline_auto_chunk.py` and `_text_boundary.py` only. None of the first three may call `narrow_text` or cast to a text type; `_text_boundary.py` calls `narrow_text` and never casts. Covered shapes: `x.cast(pa.string())`, `x.cast(pa.large_string())`, `x.cast("string")`, `pc.cast(x, ...)`, and `narrow_text` reached through `from ... import narrow_text as n` or a module alias. Seeded cases for each shape must fail. No allowlist and no baseline. | The new module does not exist. | S3a |
-| AT-11 | The derived targeted set equals the ten named strategies. | New function. | S3a |
+| AT-10 | Choke point: an AST test (it also covers `narrow_text_columns`, called at `_pipeline_auto_chunk.py:411`, which stays the output-side helper and may not be used for input narrowing) over `_unified_slice_admission.py`, `_unified_slice.py`, `_pipeline_auto_chunk.py` and `_text_boundary.py` only. None of the first three may call `narrow_text` or cast to a text type; `_text_boundary.py` calls `narrow_text` and never casts. Covered shapes: `x.cast(pa.string())`, `x.cast(pa.large_string())`, `x.cast("string")`, `pc.cast(x, ...)`, and `narrow_text` reached through `from ... import narrow_text as n` or a module alias. Seeded cases for each shape must fail. No allowlist and no baseline. | The new module does not exist. | S3a |
+| AT-11 | The derived targeted set equals exactly the ten names in section 5.1, and excludes `passthrough` and `group_key`. | New function. | S3a |
 | AT-12 | Size claim: a 99,999-row and a 100,000-row `large_string` job both report a native backend (unified and dispatcher). | The 99,999-row job reports `pandas_oracle`. | S3b |
 
 Named mutations, run on the final head of each slice, with the head recorded (recurring-defects class 9):
@@ -187,11 +188,15 @@ Named mutations, run on the final head of each slice, with the head recorded (re
 - M3: narrow in place with table internals instead of `set_column` (AT-6 red).
 - M4: catch and ignore `pa.ArrowInvalid` (AT-4 and AT-8 red).
 - M5: narrow an untargeted column (AT-5 red).
-- M6: narrow slices lazily inside `_core.mask_chunked` (AT-8 red: the spy sees a call).
+- M6: narrow slices lazily, after the first `_core.mask_chunked` call (AT-8 red: the spy sees a call).
 - M7: add a direct `narrow_text` call in `_unified_slice.py` (AT-10 red).
 - M8: put the first cell value in the decline text (AT-4 red).
 
-Test depth (testing.md): T0 the touched file's tests per edit; T1 impact-selected tests per commit; T2 the gate set plus M1 to M8 on the exact head. Builders run no full suite. T1 does not run the native-companion lane, and engine #856 went red on main for that reason, so the S3b gate also runs the companion lane for `tests/native` and `tests/parity` on the exact head before merge.
+Test depth (testing.md): T0 the touched file's tests per edit; T1 impact-selected tests per commit; T2 the gate set (including the type round-trip matrix, section 6.1) plus M1 to M8 on the exact head. Builders run no full suite. T1 does not run the native-companion lane, and engine #856 went red on main for that reason, so the S3b gate also runs the companion lane for `tests/native` and `tests/parity` on the exact head before merge.
+
+### 6.1 Type round-trip matrix (H2)
+
+`tests/parity/type_roundtrip/test_type_roundtrip_matrix.py` runs its full cells with the unified slice on, and `tests/sentry/baselines/type-roundtrip-drift.json` lists `c_large_string` cells for `bucket_perturb`, `date_shift` and `fpe`. S3a can move those cells. This matrix is in the S3a T1 and T2 set and in the S3b gate. Rule for the baseline: an entry may be removed (the drift shrinks), or its reason text may be updated with a stated cause. No entry is added and no count grows. If a cell turns from a drift into a new drift, the slice stops and reports. The builder records the before and after entries in the report.
 
 ## 7. Slices
 
@@ -206,11 +211,11 @@ S3b depends on S3a (the module and the code). Each slice stays under 650 lines. 
 
 Source: `execution/pipeline/_text_boundary.py` (new), `execution/pipeline/_resident_collector.py` (new, moved code), `execution/_unified_slice_admission.py` (at most +8), `execution/_unified_slice.py` (at most +20), `execution/_pipeline_auto_chunk.py` (net 0 or less), `reasons/route/_slice.py`, `execution/native/_route_decline_codes.py`.
 
-Tests: `tests/unit/execution/pipeline/test_text_boundary.py` (new), `tests/physical/test_unified_slice_large_string.py` (new), `tests/unit/execution/test_auto_chunk_large_string.py` (new), `tests/sentry/defects/test_text_boundary_one_path.py` (new).
+Tests: `tests/parity/type_roundtrip/test_type_roundtrip_matrix.py` (run, and its drift baseline), `tests/unit/execution/pipeline/test_text_boundary.py` (new), `tests/physical/test_unified_slice_large_string.py` (new), `tests/unit/execution/test_auto_chunk_large_string.py` (new), `tests/sentry/defects/test_text_boundary_one_path.py` (new).
 
 Docs: `CODEMAP.md`, `docs/execution-backends.md`, `docs/qa/` (the execution-routes page), `changelog.d/large-string-cast.md`.
 
-The module-size, f29-producer, lossless-int and output-assembly baselines do not change. A diff in `tests/sentry/baselines/` fails the slice. Moved pins are listed in the report (class 11).
+The module-size, f29-producer, lossless-int and output-assembly baselines do not change. The one allowed baseline edit is `tests/sentry/baselines/type-roundtrip-drift.json`, shrink or reason-text update only (section 6.1); any other diff in `tests/sentry/baselines/`, or any growth, fails the slice. Moved pins are listed in the report (class 11).
 
 ## 9. Release and CLI
 
