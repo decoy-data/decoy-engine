@@ -960,6 +960,7 @@
               "pooled": {
                 "type": "null"
               },
+              "preserve_values": {},
               "snapshot_file": {},
               "source_column": {},
               "type": {},
@@ -1098,6 +1099,7 @@
               "pooled": {
                 "type": "null"
               },
+              "preserve_values": {},
               "type": {},
               "unique": {}
             },

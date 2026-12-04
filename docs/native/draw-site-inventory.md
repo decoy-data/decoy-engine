@@ -44,7 +44,7 @@ partitionable.
 
 ## Summary
 
-- 47 catalogued draw sites (plus 43 mirror call sites: the pandas substrate,
+- 47 catalogued draw sites (plus 44 mirror call sites: the pandas substrate,
   the out-of-core batched path, the delegation handlers, and the 9 identifier
   provider adapters).
 - 29 partitionable, 18 not.
@@ -437,6 +437,8 @@ legacy per-row idiom, not `GenDeriveContext`), then an inverse-CDF or weighted
 draw. Reseed-per-row makes any chunking byte-identical to a serial pass, the WS4
 chunk-safety contract. `freetext` draws a variable number of `randrange` calls
 within a row, but the per-row reseed contains it.
+The datetime branch lives in `generation/statistical/_datetime_draw.py::sample_datetime`
+(split out of `sample_column` for size): same reseed, same draw order.
 
 ### mask.formula
 `transforms/formula.py::FormulaStrategy.apply`. One `random.Random` reseeded before every
