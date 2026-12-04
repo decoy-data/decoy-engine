@@ -732,12 +732,12 @@ output bytes or a stored digest with no error, so each is part of the determinis
 `fpe-key/v1` is a retired label: no live code uses it, and `ff1-key/v1` replaced it. `ff1-key/v1` is the one label that 3.1 lists too. `vault-key/v1` (`derive(mask_key, "vault", b"vault-key/v1")`) is also a derivation label, but only 3.1 lists it, so it is not in the block below.
 
 ```
-canary-span-normalization/v1           decoy-engine/determinism/v1   decoy-engine/keyprovider/v1
-decoy-engine/protected-quarantine/v1   decoy-probe/v1                decoy-publication-result/v1
-decoy-resume-key-check/v1              decoy-vault-key-check/v1      decoy.shuffle.unkeyed/v1
-fpe-sub-floor-synthetic/v1             joint_mask/gen_row/v1         joint_mask/keyed_row/v1
-joint_mask/null_fallback/v1            name_email/v1                 pinned-plan-fingerprint/v1
-tokenize-key/v1
+canary-span-normalization/v1           decoy-engine/determinism/v1   decoy-engine/formula-root/v1
+decoy-engine/keyprovider/v1            decoy-engine/protected-quarantine/v1   decoy-probe/v1
+decoy-publication-result/v1            decoy-resume-key-check/v1     decoy-vault-key-check/v1
+decoy.shuffle.unkeyed/v1               fpe-sub-floor-synthetic/v1    joint_mask/gen_row/v1
+joint_mask/keyed_row/v1                joint_mask/null_fallback/v1   name_email/v1
+pinned-plan-fingerprint/v1             tokenize-key/v1
 ```
 
 **Rules:**
