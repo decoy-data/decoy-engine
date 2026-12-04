@@ -3,7 +3,8 @@
 A column owns one `PCG64` seeded from its `GenDeriveContext`. Each value takes a fixed number of
 raw 64-bit words (uuid two, the others one), so a value is a pure function of its row number:
 `next_array(offset, size)` restarts from the saved state and advances `offset * words`. Batch
-layout, call order and the whole-table draw cannot change a column. `Generator.integers` is not
+layout, call order and the whole-table draw cannot change a column; `next_batch` draws in
+bounded physical batches so no Arrow string offset can pass 32 bits. `Generator.integers` is not
 used: it buffers 32-bit halves inside one call, so two calls would not equal one long call.
 
 Bits become values through the shared formatter in `generation.pool` (the masking side uses the
@@ -37,6 +38,9 @@ __all__ = [
 ]
 
 _UUID_WORDS = 2
+# Arrow strings use 32-bit offsets; a uuid is 36 bytes, so one formatter call overflows at
+# 59,652,324 rows. 2**24 rows keeps every batch far below that.
+_DRAW_BATCH_ROWS = 1 << 24
 
 
 class ComputedDrawStream:
@@ -74,10 +78,13 @@ class ComputedDrawStream:
 
     def next_batch(self, offset: int, size: int) -> list[Any]:
         """The values as text, which is what the per-row path returns."""
-        arr = self.next_array(offset, size)
-        if arr.type != pa.string():
-            arr = pc.cast(arr, pa.string())
-        return arr.to_pylist()  # type: ignore[no-any-return]
+        values: list[Any] = []
+        for start in range(0, size, _DRAW_BATCH_ROWS):
+            arr = self.next_array(offset + start, min(_DRAW_BATCH_ROWS, size - start))
+            if arr.type != pa.string():
+                arr = pc.cast(arr, pa.string())
+            values.extend(arr.to_pylist())
+        return values
 
 
 def faker_type_draw_spec(
