@@ -63,6 +63,7 @@ from decoy_engine.contracts.calendar_range import (
 from decoy_engine.contracts.column_shape import TYPED_DATE_SHAPES, ColumnShape
 from decoy_engine.transforms.dates._days import (
     _calendar_date,
+    _date32_days,
     _day_number,
     _far_day,
     _is_typed_date,
@@ -277,7 +278,7 @@ class DateDomain:
         parsed: pd.Series | None
         if self.kind == "date":
             parsed = None
-            days, valid = _typed_days(source)
+            days, valid = _date32_days(arrow) or _typed_days(source)
         else:
             parsed = _parse_text(source, self.date_format)
             days, valid = _local_days(parsed)

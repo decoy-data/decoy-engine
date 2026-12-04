@@ -92,7 +92,8 @@ def native_range_exceeded(partition: DatePartition) -> bool:
     The kernels do their date arithmetic on pandas Timestamps (1677-09-21 to 2262-04-11); near
     either bound that arithmetic wraps to a wrong date with no exception. The partition already
     refused such rows, so this is the second line: an internal invariant that never fires on a
-    correct partition. A typed `date` never reaches a kernel and is not checked."""
+    correct partition. A typed `date` does no Timestamp arithmetic and is not checked here; the
+    date_shift kernel checks its own result (`shift_typed_days`)."""
     if partition.domain.kind == "date":
         return False
     rows = partition.compute_rows
