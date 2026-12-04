@@ -140,6 +140,7 @@ names as the registry, both ways.
 | Signed evidence: the `decoy.evidence.statement/v1` statement, the detached signature object, the trust policy, `expectations` version 1 and the wire result tokens | F33 V1 plan, section 10 | `src/decoy_engine/signed_evidence/`, `src/decoy_engine/reasons/evidence/` | `tests/unit/signed_evidence/test_conformance_corpus.py`, `tests/unit/signed_evidence/test_expectations.py`, `tests/unit/reasons/test_signed_evidence_codes.py` |
 | Output Parquet key/value metadata: the allow-list (version 1: schema key `b"pandas"` in its sanitized form and nothing else, no field metadata at any depth) | OUTPUT-METADATA-LEAK plan | `src/decoy_engine/safe_output/_file_metadata.py`, `src/decoy_engine/fileaccess/adapters/arrow.py`, `src/decoy_engine/_pandas_meta/` | `tests/unit/safe_output/test_file_metadata.py`, `tests/security/test_output_metadata_canary.py`, `tests/sentry/defects/test_output_metadata_choke_point.py` |
 | Tag census: every `"<name>/vN"` constant in Python source is classified | contract 3.1, 3.3 | `src/decoy_engine/contracts/stability.py` | `tests/sentry/release/test_tag_census.py`, `accepted-known-limit: S7A-KL-2` |
+| Environment variables | `DECOY_ML_DISABLED: public`; `DECOY_PACK_REQUIRE_SIGNATURE: public`; `DECOY_PACK_SIGNING_KEY: public`; `DECOY_CUSTOM_PROVIDERS_DIR: public`; `DECOY_SFTP_KNOWN_HOSTS: public`; `DECOY_INSIDE_ISOLATED_WORKER: internal`; `DECOY_NATIVE_MASK_THREAD_KNEE: internal`; `DECOY_ENGINE_NATIVE_FORCE_PANIC_IN_DETACH: internal`; `DECOY_ENGINE_NATIVE_FORCE_PANIC_IN_WORKER: internal` | `src/decoy_engine/internal/env_flags.py`, `src/decoy_engine/internal/faker_setup.py`, `src/decoy_engine/connectors/sftp.py`, `src/decoy_engine/profiling/model_pack/loader.py`, `src/decoy_engine/profiling/model_pack/provenance.py`, `decoy-engine-native/src/threads.rs` | `tests/sentry/release/test_env_names.py` |
 | `when:` reserved column names: `RESERVED_NAMES`, snapshot and grammar-keyword guard; reference prefixes `source.` and `masked.` and backtick quoting | contract 3.4 | `src/decoy_engine/expressions/_when_parser.py`, `src/decoy_engine/expressions/when_grammar.lark` | `tests/sentry/defects/test_when_reserved_names.py`, `tests/unit/test_c8_i_when_grammar.py` |
 | Engine version literal | `pyproject.toml` | `src/decoy_engine/release.py` | `tests/unit/test_version_agreement.py` |
 
@@ -148,6 +149,8 @@ docstrings) are left out, so a docstring edit does not touch them. Validators an
 (such as the ones `is_pre_ga()` switches) do not appear in a schema; their unit tests pin them.
 Regenerate the snapshots with `python scripts/release/frozen_schemas.py --write` only for a
 reviewed change; `--check` prints the file and the first differing JSON pointer, never a value.
+
+The "Environment variables" row lists every `DECOY_*` name the engine reads, as `name: tier`. Public names keep their spelling and meaning for the life of 1.x. Internal names may change in any release.
 
 Consumers of `run_pipeline` keywords (PROP-SURFACE E-S1b, 2026-11-30): the platform passes `chunked_dispatcher_enabled` and
 `multi_table_dispatch_enabled` from `api/jobs/v2_runner.py`, so both stay on the signature.

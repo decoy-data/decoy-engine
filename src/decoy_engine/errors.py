@@ -178,11 +178,8 @@ class PKDuplicatesError(DecoyError):
     """Column declared ``primary_key: true`` produced duplicate values
     after generation. Strict-by-default since a non-unique PK breaks
     join semantics downstream (same key identifies multiple rows).
-
-    Set ``DECOY_PK_LENIENT=1`` to downgrade to a logged warning + a
-    manifest entry so a one-off scrub with a faker-based PK + small
-    row_count can still ship. Tier-1 audit (2026-05-20) flipped the
-    default from lenient to strict -- analytics pipelines should not
+    No setting turns it into a warning. Tier-1 audit (2026-05-20) flipped
+    the default from lenient to strict -- analytics pipelines should not
     silently ship duplicate primary keys.
 
     Maps to code ``pk.duplicates``. Carries the column name + counts
@@ -210,8 +207,7 @@ class PKDuplicatesError(DecoyError):
             message += (
                 f". The declared strategy ({strategy!r}) doesn't guarantee "
                 f"uniqueness at this row count. Switch to 'sequence' for a "
-                f"hard uniqueness guarantee, or set DECOY_PK_LENIENT=1 to "
-                f"downgrade this to a warning."
+                f"hard uniqueness guarantee."
             )
         super().__init__(message)
 
