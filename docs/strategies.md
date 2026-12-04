@@ -2617,7 +2617,19 @@ Built-in validators (11):
   FK-child columns, and `when:`-gated columns are excluded by construction.
   Requires the pre-mask source table for every table in scope (passed by
   `run_pipeline` automatically); a table in scope with no source raises rather
-  than silently skipping.
+  than silently skipping. Every column or table it does not check is recorded
+  in the entry's result (`ValidatorResult.skipped`) with a registered code
+  (`leak_check_skip_passthrough`, `_fk_child`, `_when`, `_exempt`,
+  `_missing_column`, `_below_min_rows`, `_table_not_produced`). When `columns:`
+  names a column and the check skips it, the run passes and adds one
+  `QualityWarning`, `leak_check_column_not_checked`, to
+  `quality_metrics["validation"]["warnings"]`. With the default scope a skip is
+  recorded and raises no warning.
+  One case raises no warning even when `columns:` names the column. If the run
+  produces no `customers` table and `columns:` names `customers.email`, the report
+  records one `leak_check_skip_table_not_produced` skip with `column=None`, and the
+  warning builder filters it out. Inspect `ValidatorResult.skipped` for missing
+  tables. Watching `warnings` alone misses this case.
 - `regex_match`: every non-null value in the named columns matches
   `params.pattern` via `re.fullmatch` (whole-cell; GE
   `expect_column_values_to_match_regex` semantics).
