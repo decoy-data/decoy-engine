@@ -159,15 +159,6 @@ def _check_datetime(table: str, col: dict[str, Any], spec: StatisticalSpec) -> N
         if problem is not None:
             _refuse(table, col, CODE_UNBOUNDED, bound, problem.text(bound))
         parsed_bounds[bound] = parse_bound(spec.stats, bound)
-    declared_days = frozenset(e.day for e in spec.sentinels or ())
-    if has_closed_bucket(buckets, parsed_bounds["min"], parsed_bounds["max"], declared_days):
-        _refuse(
-            table,
-            col,
-            CODE_UNBOUNDED,
-            "preserve_values",
-            "a weighted year range has no drawable instant",
-        )
     # A folded range has no per-year weights to check its edge against, so a bound may not fall
     # inside the outer range (the draw would pile up at the clamp). A bound outside it, as a
     # flagged column's year-around bound is, never moves a draw.
@@ -180,6 +171,15 @@ def _check_datetime(table: str, col: dict[str, Any], spec: StatisticalSpec) -> N
     last_instant = datetime(last.end_year, 12, 31, 23, 59, 59, 999999)
     if last.start_year != last.end_year and parsed_bounds["max"] < last_instant:
         _refuse(table, col, CODE_DEGENERATE, "max", "datetime max is inside its range")
+    declared_days = frozenset(e.day for e in spec.sentinels or ())
+    if has_closed_bucket(buckets, parsed_bounds["min"], parsed_bounds["max"], declared_days):
+        _refuse(
+            table,
+            col,
+            CODE_UNBOUNDED,
+            "preserve_values",
+            "a weighted year range has no drawable instant",
+        )
 
 
 def _check_categorical(
