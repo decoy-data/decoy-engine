@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any
 from decoy_engine import reasons
 from decoy_engine._nested_json import NestedChild, nested_children
 from decoy_engine._opaque import OpaqueBox
+from decoy_engine.expressions import formula_draws, formula_may_draw, parse_formula
 from decoy_engine.keyprovider import MaskSecretError, SecretKeyProvider
 from decoy_engine.secret_providers._errors import (
     BAD_ENCODING_MESSAGE,
@@ -196,7 +197,6 @@ KNOWN_UNKEYED_STRATEGIES = frozenset(
         "derived",
         "derived_aggregate",
         "faker",
-        "formula",
         "from_parent",
         "geo_generalize",
         "passthrough",
@@ -208,6 +208,22 @@ KNOWN_UNKEYED_STRATEGIES = frozenset(
 )
 
 
+# Keyed only when the config says so: a `formula` that names a draw function. A missing,
+# non-str or unparseable formula does not draw; the mask formula checks refuse it with a code.
+CONDITIONALLY_KEYED_STRATEGIES = frozenset({"formula"})
+
+
+def formula_config_draws(config: object) -> bool:
+    """True when `config` is a mapping whose `formula` is a parseable text that names a draw."""
+    if not isinstance(config, Mapping):
+        return False
+    text = config.get("formula")
+    if not isinstance(text, str) or not formula_may_draw(text):
+        return False
+    tree = parse_formula(text)
+    return tree is not None and formula_draws(tree)
+
+
 def _child_is_keyed(child: NestedChild) -> bool:
     child_cfg = child.strategy_config
     child_det = bool(child_cfg.get("deterministic")) if isinstance(child_cfg, dict) else False
@@ -215,7 +231,11 @@ def _child_is_keyed(child: NestedChild) -> bool:
         child.strategy == "nested"
         or child.strategy in ALWAYS_KEYED_STRATEGIES
         or child_det
-        or (child.strategy not in KNOWN_UNKEYED_STRATEGIES)
+        or (child.strategy == "formula" and formula_config_draws(child_cfg))
+        or (
+            child.strategy not in KNOWN_UNKEYED_STRATEGIES
+            and child.strategy not in CONDITIONALLY_KEYED_STRATEGIES
+        )
     )
 
 
@@ -226,6 +246,8 @@ def column_is_keyed(
     persisted, encrypted, for reversal); a nested wrapper is keyed if its child is."""
     if vault or deterministic or strategy in ALWAYS_KEYED_STRATEGIES:
         return True
+    if strategy in CONDITIONALLY_KEYED_STRATEGIES:
+        return formula_config_draws(provider_config)
     if strategy == "nested":
         # nested-of-nested is not a shipped pattern; classify it keyed rather than exempt it.
         return any(_child_is_keyed(c) for c in nested_children(provider_config))

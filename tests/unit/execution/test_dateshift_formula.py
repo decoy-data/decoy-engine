@@ -70,9 +70,14 @@ def _plan_cols(cols: tuple[tuple[str, ColumnSeed], ...]) -> Any:
     )
 
 
-def _run(plan: Any, table: pa.Table) -> ExecutionResult:
+def _run(plan: Any, table: pa.Table, key_provider: Any = None) -> ExecutionResult:
     return PandasExecutionAdapter().run_single(
-        plan, table, registry=_REG, relationship_graph=_GRAPH, namespace_registry=_NS
+        plan,
+        table,
+        registry=_REG,
+        relationship_graph=_GRAPH,
+        namespace_registry=_NS,
+        key_provider=key_provider,
     )
 
 
@@ -362,19 +367,26 @@ class TestFormula:
         assert caught.value.code == "mask.formula_missing"
 
     def test_random_formula_is_seeded_by_column_name(self) -> None:
-        # The per-formula RNG seed folds in the column name, so the same random
+        # The row seed folds in the column identity, so the same random
         # expression on two differently-named columns yields different output.
+        from decoy_engine.keyprovider import SecretKeyProvider
+
         expr = (("formula", "value + randint(0, 1000000)"),)
+        kp = SecretKeyProvider(b"expr-p1-secret-key-A-0123456789ab", key_version="v1")
         out_x = (
             _run(
-                _plan("colx", _col("formula", provider_config=expr)), pa.table({"colx": [0, 0, 0]})
+                _plan("colx", _col("formula", provider_config=expr)),
+                pa.table({"colx": [0, 0, 0]}),
+                kp,
             )
             .output.column("colx")
             .to_pylist()
         )
         out_y = (
             _run(
-                _plan("coly", _col("formula", provider_config=expr)), pa.table({"coly": [0, 0, 0]})
+                _plan("coly", _col("formula", provider_config=expr)),
+                pa.table({"coly": [0, 0, 0]}),
+                kp,
             )
             .output.column("coly")
             .to_pylist()
@@ -387,18 +399,18 @@ class TestFormulaTransformDirect:
     the per-formula RNG seed derivation and the rule-key defaults."""
 
     def test_random_output_is_deterministic_and_seed_pinned(self) -> None:
-        # The seed is sha256(col|formula)[:16] base 16; this KAT pins the exact
-        # derivation so a changed hex slice, base, or a nulled seed (which would
-        # make the RNG non-deterministic) all change the output.
+        # Each row seeds from derive(key, "formula/" + identity, row); this KAT pins the exact
+        # derivation so a changed namespace, row encoding or key makes the output move.
         import pandas as pd
 
         from decoy_engine.transforms.formula import FormulaStrategy
 
         rule = {"formula": "value + randint(1, 1000000)", "column": "amt"}
-        out1 = FormulaStrategy().apply(pd.Series([0, 0, 0, 0]), rule).tolist()
-        out2 = FormulaStrategy().apply(pd.Series([0, 0, 0, 0]), rule).tolist()
+        kw = {"draw_key": bytes(range(32)), "namespace": "formula/1:t/3:amt"}
+        out1 = FormulaStrategy().apply(pd.Series([0, 0, 0, 0]), rule, **kw).tolist()
+        out2 = FormulaStrategy().apply(pd.Series([0, 0, 0, 0]), rule, **kw).tolist()
         assert out1 == out2  # deterministic
-        assert out1 == [656672, 216344, 662965, 32663]  # seed-derivation KAT
+        assert out1 == [729827, 637446, 358626, 177243]  # seed-derivation KAT
 
     def test_missing_formula_key_is_refused(self) -> None:
         # A rule with no 'formula' key is refused, never passed through (EXPR-ENGINE P2).
@@ -410,21 +422,17 @@ class TestFormulaTransformDirect:
             FormulaStrategy().apply(pd.Series([7, 8, 9]), {"column": "c"})
         assert caught.value.code == "mask.formula_missing"
 
-    def test_missing_column_key_defaults_to_unnamed_seed(self) -> None:
-        # An absent 'column' key must default the seed's name component to
-        # "unnamed", so output matches an explicit column="unnamed".
+    def test_drawing_formula_with_no_key_is_refused(self) -> None:
+        # A direct caller with no mask key cannot draw: the formula is keyed work.
         import pandas as pd
 
+        from decoy_engine.keyprovider import KeyedStrategyRequiresSecret
         from decoy_engine.transforms.formula import FormulaStrategy
 
-        expr = "value + randint(1, 1000000)"
-        default = FormulaStrategy().apply(pd.Series([0, 0, 0]), {"formula": expr}).tolist()
-        explicit = (
-            FormulaStrategy()
-            .apply(pd.Series([0, 0, 0]), {"formula": expr, "column": "unnamed"})
-            .tolist()
-        )
-        assert default == explicit
+        with pytest.raises(KeyedStrategyRequiresSecret):
+            FormulaStrategy().apply(
+                pd.Series([0, 0, 0]), {"formula": "value + randint(1, 1000000)"}
+            )
 
 
 class TestGroupAnchorSnapshotMisalignedFailsClosed:
