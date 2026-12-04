@@ -240,3 +240,26 @@ def test_a_cell_that_is_not_a_date_keeps_its_value_and_is_one_row_error(
     assert decision.preserved_rows == 1
     seen = f"{ctx.row_errors!r} {ctx.row_errors} {decision.reason} {caplog.text}"
     assert len(str(bad)) < 3 or str(bad) not in seen
+
+
+def test_a_sentinel_datetime_keeps_its_time_of_day(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Kills: building the typed output from the date32 array, which turns a datetime on a
+    sentinel day into a date."""
+    install_date_shift(monkeypatch, ReferenceDateShiftKernel())
+    cells = [dt.datetime(1999, 12, 31, 14, 30), dt.date(2020, 5, 1)]
+    out, _, _ = _handler(cells, native=True)
+    expected, _, _ = _handler(cells, native=False)
+    assert out == expected
+    assert out[0] == dt.datetime(1999, 12, 31, 14, 30)
+
+
+def test_an_integer_cell_beside_a_missing_value_stays_exact(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Kills: turning pd.NA into None, which makes pandas infer float64 and round 2**53 + 1."""
+    install_date_shift(monkeypatch, ReferenceDateShiftKernel())
+    cells = [2**53 + 1, pd.NA]
+    out, _, _ = _handler(cells, native=True)
+    expected, _, _ = _handler(cells, native=False)
+    assert int(out[0]) == int(expected[0]) == 2**53 + 1
+    assert out[1] is pd.NA and expected[1] is pd.NA

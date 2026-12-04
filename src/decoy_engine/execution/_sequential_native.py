@@ -550,7 +550,7 @@ class SeqNativeRun:
                 decision.preserved_rows += count
                 if count:  # the Python handler records a count only when a sentinel matched
                     ctx.record_date_preserved(column, count)
-            return restore_source_cells(out, df[column], positions)
+            return restore_source_cells(out, df[column], positions, partition)
         except BaseException:
             del mask_key
             raise

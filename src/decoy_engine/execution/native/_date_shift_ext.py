@@ -303,11 +303,23 @@ def date_shift_input(
 
 
 def restore_source_cells(
-    out: pa.Array, series: pd.Series[Any], positions: Iterable[int]
+    out: pa.Array, series: pd.Series[Any], positions: Iterable[int], partition: Any = None
 ) -> list[Any]:
-    """`out` as a list with the source cell put back on each format-error position.
+    """The output cells, with every cell the kernel did not shift keeping its source value.
 
-    A `date32` array cannot hold a cell that is not a date, so the kernel leaves null there."""
+    A `date32` array cannot hold a cell that is not a date, a null as `pd.NA`, or the time of
+    day on a sentinel `datetime`. A typed partition therefore starts from the source cells and
+    replaces only the valid, non-sentinel positions with the shifted dates, so the types match
+    the Python handler. A text partition holds the source text in `out`, so only the format-error
+    positions are put back."""
+    if partition is not None and partition.domain.kind == "date":
+        cells = series.astype(object).tolist()
+        rows = partition.compute_rows
+        moved = rows[partition.valid[rows]]
+        shifted = out.take(pa.array(moved, type=pa.int64())).to_pylist()
+        for pos, value in zip(moved.tolist(), shifted, strict=True):
+            cells[pos] = value
+        return cells
     cells = out.to_pylist()
     for pos in positions:
         cells[pos] = series.iloc[pos]
