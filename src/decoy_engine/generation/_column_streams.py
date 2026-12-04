@@ -40,7 +40,13 @@ import pyarrow.compute as pc
 from decoy_engine.generation import _faker_pool
 from decoy_engine.generation import stream as gen_stream
 from decoy_engine.generation._numeric_typing import _fits, sequence_affixes
-from decoy_engine.generation.kinds import ConstantStream, ParametricStream, lookup_digests
+from decoy_engine.generation.kinds import (
+    ConstantStream,
+    ParametricStream,
+    lookup_digests,
+    replay_ok,
+    replay_randbelow,
+)
 from decoy_engine.generation.pool import (
     DEFAULT_POOL_SIZE,
     faker_pool_resident_bytes,
@@ -283,6 +289,12 @@ class PooledFakerStream:
         return self._selector.take(size)
 
 
+# Indices drawn per replay call: scratch stays one chunk whatever the batch size.
+_REPLAY_CHUNK = 4096
+# `choice` over fewer keys than this reads one 32-bit word per try.
+_REPLAY_POOL_LIMIT = 2**32
+
+
 class ReferenceStream:
     """Reference column without cardinality repair, over an already-sealed parent key list.
 
@@ -305,10 +317,19 @@ class ReferenceStream:
         self._distribution = col.get("distribution", "random")
         self._weights = col.get("weights") or None
         self._rng = random.Random(ctx.base_int("py"))
+        # Decided once per stream: only `random` over a non-empty pool that `getrandbits` serves
+        # in one word replays `choice`. Every other shape keeps the per-row draw below.
+        self._replay = (
+            self._distribution == "random"
+            and 0 < len(ref_vals) < _REPLAY_POOL_LIMIT
+            and replay_ok()
+        )
 
     def next_batch(self, offset: int, size: int) -> list[Any]:
         if not self._vals:
             return [None] * size
+        if self._replay:
+            return self._replayed(size)
         out: list[Any] = []
         for i in range(offset, offset + size):
             if self._distribution == "sequential":
@@ -317,6 +338,15 @@ class ReferenceStream:
                 out.append(self._rng.choices(self._vals, weights=self._weights, k=1)[0])
             else:
                 out.append(self._rng.choice(self._vals))
+        return out
+
+    def _replayed(self, size: int) -> list[Any]:
+        """`choice` per row, with the indices drawn in chunks and the keys gathered from the list."""
+        vals = self._vals
+        out: list[Any] = []
+        for start in range(0, size, _REPLAY_CHUNK):
+            idx = replay_randbelow(self._rng, len(vals), min(_REPLAY_CHUNK, size - start))
+            out.extend([vals[i] for i in idx.tolist()])
         return out
 
 

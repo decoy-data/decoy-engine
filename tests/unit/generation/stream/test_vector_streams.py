@@ -15,7 +15,7 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine.generation import _column_streams as cs
-from decoy_engine.generation.kinds import ConstantStream, ParametricStream
+from decoy_engine.generation.kinds import ConstantStream, ParametricStream, _mt_replay
 from decoy_engine.generation.kinds import _constant as ck
 from decoy_engine.generators.derivation import GenDeriveContext, with_table
 from tests.parity import _f0_fixtures as fx
@@ -250,3 +250,173 @@ def test_assembler_takes_the_array_path(name: str, monkeypatch: pytest.MonkeyPat
     run_resident(_config(name, 50, 0.0), batch_rows=20)
     assert calls
     assert set(calls) == {"array"}
+
+
+# GEN-VECTOR-STREAMS S2-lite: reference `random` replays CPython `choice` in chunks.
+
+_PARENT = [f"K{i:05d}" for i in range(1000)]
+
+
+def _ref_stream(
+    distribution: str = "random",
+    vals: list[Any] | None = None,
+    weights: list[float] | None = None,
+) -> cs.ReferenceStream:
+    col: dict[str, Any] = {"name": "v", "table": "t", "type": "reference"}
+    col["distribution"] = distribution
+    if weights is not None:
+        col["weights"] = weights
+    pool = _PARENT if vals is None else vals
+    return cs.ReferenceStream(col, _ctx(col), pool, rows=100_000)
+
+
+def _per_row_choice(stream: cs.ReferenceStream, vals: list[Any], size: int) -> list[Any]:
+    """Today's loop, written out: one `choice` per row on the stream's own generator."""
+    return [stream._rng.choice(vals) for _ in range(size)]
+
+
+@pytest.mark.parametrize("size", [0, 1, 4095, 4096, 4097, 9000])
+def test_reference_random_equals_per_row_choice_and_state(size: int) -> None:
+    stream, twin = _ref_stream(), _ref_stream()
+    assert stream._replay
+    assert stream.next_batch(0, size) == _per_row_choice(twin, _PARENT, size)
+    assert stream._rng.getstate() == twin._rng.getstate()
+
+
+def test_reference_random_is_independent_of_the_batch_split() -> None:
+    whole, split = _ref_stream(), _ref_stream()
+    pieces: list[Any] = []
+    offset = 0
+    for size in (4095, 1, 4096, 3, 5000):
+        pieces.extend(split.next_batch(offset, size))
+        offset += size
+    assert pieces == whole.next_batch(0, offset)
+    assert split._rng.getstate() == whole._rng.getstate()
+
+
+def test_reference_random_over_a_power_of_two_pool_plus_one() -> None:
+    vals = list(range(2**10 + 1))
+    stream, twin = _ref_stream(vals=vals), _ref_stream(vals=vals)
+    assert stream.next_batch(0, 9000) == _per_row_choice(twin, vals, 9000)
+    assert stream._rng.getstate() == twin._rng.getstate()
+
+
+def test_reference_random_keeps_duplicates_and_nulls_in_the_pool() -> None:
+    vals: list[Any] = ["a", None, "a", "b", None]
+    stream, twin = _ref_stream(vals=vals), _ref_stream(vals=vals)
+    assert stream.next_batch(0, 300) == _per_row_choice(twin, vals, 300)
+
+
+def _reference_config(rows: int, null_probability: float) -> dict[str, Any]:
+    child: dict[str, Any] = {
+        "name": "r",
+        "type": "reference",
+        "reference_table": "p",
+        "reference_column": "k",
+        "distribution": "random",
+    }
+    if null_probability:
+        child["null_probability"] = null_probability
+    return fx.config(
+        [
+            fx.table("c", rows, [child]),
+            fx.table("p", 50, [{"name": "k", "type": "sequence", "start": 1}]),
+        ]
+    )
+
+
+def _run(cfg: dict[str, Any], tmp: Path) -> tuple[bytes, bytes]:
+    resident = ipc_bytes(run_resident(cfg, batch_rows=4096)["c"])
+    _, tables = run_streamed(cfg, tmp, batch_rows=4096)
+    return resident, ipc_bytes(tables["c"])
+
+
+@pytest.mark.parametrize("rows", [1, 4095, 4096, 4097, 10_001])
+@pytest.mark.parametrize("p", _NULLS)
+def test_reference_random_output_equals_the_fallback_over_the_pipeline(
+    rows: int, p: float, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cfg = _reference_config(rows, p)
+    replayed = _run(cfg, tmp_path / "on")
+    monkeypatch.setattr(_mt_replay, "_replay_ok_override", False)
+    assert _run(cfg, tmp_path / "off") == replayed
+
+
+def test_a_failed_self_test_keeps_todays_loop(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_mt_replay, "_replay_ok_override", False)
+    stream, twin = _ref_stream(), _ref_stream()
+    assert not stream._replay
+    assert stream.next_batch(0, 50) == _per_row_choice(twin, _PARENT, 50)
+
+
+def test_a_pool_of_2_pow_32_keys_keeps_todays_loop(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cs, "_REPLAY_POOL_LIMIT", len(_PARENT))
+    assert not _ref_stream()._replay
+    monkeypatch.setattr(cs, "_REPLAY_POOL_LIMIT", len(_PARENT) + 1)
+    assert _ref_stream()._replay
+
+
+def test_an_empty_pool_gives_nulls_and_draws_nothing() -> None:
+    stream = _ref_stream(vals=[])
+    before = stream._rng.getstate()
+    assert not stream._replay
+    assert stream.next_batch(0, 5) == [None] * 5
+    assert stream._rng.getstate() == before
+
+
+@pytest.mark.parametrize(
+    ("distribution", "weights"),
+    [
+        ("weighted", [float(i + 1) for i in range(len(_PARENT))]),
+        ("weighted", None),
+        ("sequential", None),
+    ],
+)
+def test_other_reference_kinds_never_replay(
+    distribution: str, weights: list[float] | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def spy(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("replay_randbelow called")
+
+    monkeypatch.setattr(cs, "replay_randbelow", spy)
+    stream = _ref_stream(distribution, weights=weights)
+    assert not stream._replay
+    assert len(stream.next_batch(0, 100)) == 100
+
+
+@pytest.mark.parametrize("kind", ["categorical", "lookup", "sequence", "constant"])
+def test_other_stream_kinds_never_call_the_replay(
+    kind: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def spy(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("replay called")
+
+    monkeypatch.setattr(cs, "replay_randbelow", spy)
+    monkeypatch.setattr(_mt_replay, "replay_randbelow", spy)
+    cols = {
+        "categorical": {"type": "categorical", "categories": ["a", "b", "c"]},
+        "lookup": {"type": "categorical", "categories": ["a", "b"], "weights": [1, 3]},
+        "sequence": {"type": "sequence", "start": 1},
+        "constant": {"type": "constant", "value": 1},
+    }
+    cfg = fx.config([fx.table("t", 5000, [{"name": "v", **cols[kind]}])])
+    assert run_resident(cfg, batch_rows=4096)["t"].num_rows == 5000
+
+
+def test_the_ledger_is_the_same_with_and_without_the_replay(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from decoy_engine.generation import _streamed
+    from decoy_engine.generation._budget_ledger import GenerationBudgetLedger
+    from tests.parity._fr0_support import prepared_config
+
+    def run() -> tuple[list[tuple[str, int]], int]:
+        ledger = GenerationBudgetLedger(1 << 40)
+        _streamed.run_generation(
+            prepared_config(_reference_config(9000, 0.3)), ledger=ledger, batch_rows=4096
+        )
+        return list(ledger.events), ledger.peak_bytes
+
+    on = run()
+    monkeypatch.setattr(_mt_replay, "_replay_ok_override", False)
+    assert run() == on
