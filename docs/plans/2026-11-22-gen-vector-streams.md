@@ -1,4 +1,4 @@
-Status: plan (revision 5, 2026-11-26; fix round 2 after Dennis review; re-anchored to #813 head `308cef4a3` and the passed GSA S1b and S2 plan)
+Status: plan (revision 6, 2026-12-04; S2 re-anchored to engine main `af92e990f` after the Codex NO-GO on revision 5; see section 16, which wins over earlier S2 text)
 
 # GEN-VECTOR-STREAMS: sequence, constant, distribution, categorical and reference streams hand the assembler Arrow arrays, with the same bytes
 
@@ -374,3 +374,157 @@ Verdict GO-WITH-FIXES: 0 BLOCKER, 2 HIGH, 4 MEDIUM, 6 LOW. All fixes are plan te
 | LOW-1 (V2-LOG, DESIGN) | Sections 6 and 7.2 place both prefix sets beside the ledger. Reservation sentry, M16r and M16s. |
 | LOW-2 (V2-LOG) | Deferred. A replay population may be reserved and unused after E6 fallback. |
 | LOW-3 (V2-LOG) | Header and round 1 anchor row agree. Compare stream-body anchors at `f329ccd46` and `308cef4a3`; reversing the direction fails that check. |
+
+## 16. Revision 6 (2026-12-04): S2 re-anchored to engine main `af92e990f`
+
+Status of this section: plan. It replaces the S2 parts of sections 3 to 12 (guarantees 1, 4, 6, 7 and 8 for categorical and reference, section 5.3, section 5.4, the S2 rows of sections 8, 9 and 12). Where this section and an earlier section disagree about S2, this section wins. S1 (#848) has merged and is not changed.
+
+Reason: the Codex review of revision 5 (2026-12-04) was NO-GO with four V1 blockers. Revision 5 was anchored to plans that did not land in the form it assumed. This revision reads the code that shipped.
+
+### 16.1 Change list
+
+1. Re-anchored to the shipped draw. GSA S2 shipped as #870 with no `weighted_draw`, no AT-S2-10 guard and no lookup scratch helper. Categorical and lookup both draw through `ChoiceStream.next_batch`, which calls `self._rng.choices(self._values, weights=self._weights, k=size)` (`generation/_column_streams.py:227-228`). Reference draws per row at `:309-320`. Every CPython fallback in S2 now calls these same lines. Lookup keeps the list path and its bytes (16.4, AT-S2-3).
+2. S2 owns the weighted-scratch calculation: `replay_population_parts` and its measurement test (AT-S2-9). The mandatory CPython-scratch term of revision 5 (guarantee 8) is removed. It priced memory that today's draw already uses without a charge, so it raised the refusal floor of jobs that run today. That is not a V1 blocker and it needs an owner call (V2 list, 16.8).
+3. Every optional-memory trial is priced through `_Plan.streaming_peak()` or `_Plan.resident_peak()` (`generation/stream/_preflight.py:80-86`), so the fidelity sample (#917) and inherit indexes (#918) are always in the sum. New tight-ceiling cell with a nonzero existing charge (AT-S2-6).
+4. The 32-bit offset guard now covers the categorical population, the masked and unmasked categorical gather, and the masked and unmasked reference gather, in addition to the parent copy. It reads the one shared limit `_arrow_types._OFFSET_LIMIT` (`_arrow_types.py:146`) at call time, beside `join_text_parts` (`:271`). No new limit (AT-S2-7).
+5. A parent copy dropped at seal releases both its charges at seal, before the first child draw. The test checks `ledger.charged_bytes` at the child's first draw and the order of `Reservation.release` calls, not `ledger.events`, which records reservations only (`generation/_budget_ledger.py:94`) (AT-S2-8).
+6. S2 splits into S2a (reference) and S2b (categorical and weighted reference), each under 650 changed lines (16.6).
+7. Dropped as not V1 (16.8): the `_streamed.py` to `stream/_table_stage.py` move, the `key_pool_bytes` move, the optional-reservation sentry, the `mt_replay` three-Python CI job, the Faker pool switch to `arrow_allocated_bytes`, and the AT-S2-10 guard entries.
+
+### 16.2 Anchors on `af92e990f`
+
+Paths are under `src/decoy_engine/`. The builder rechecks each line on the merged head of the slices in 16.7.
+
+| Fact | Where |
+|---|---|
+| `ChoiceStream`, the one categorical and lookup draw | `generation/_column_streams.py:211-228`; `CategoricalStream` `:231-235`; lookup builds a plain `ChoiceStream` at `:431-433` |
+| `ReferenceStream` | `generation/_column_streams.py:286-320`; built from `key_pools[...]` at `:457-465` |
+| `NullMaskedStream.next_array` and the masked string constant guard (`repeats_string`) | `generation/_column_streams.py:323-349`; `kinds/_constant.py:55-58` |
+| Assembler list-or-array rule | `generation/stream/_batches.py:57-71` (`array_columns`), `:99-104` (type check) |
+| `pool_take` | `generation/pool/_value_pool.py:194` |
+| `_Plan` and its two peak methods | `generation/stream/_preflight.py:66-86`; `_preflight` `:89-127` |
+| `_fits` with the calibration band | `generation/_streamed.py:192-195` |
+| Mode decided once on the baseline | `generation/_streamed.py:342-357` |
+| Charge taken before `_run_admitted` (`faker_provider_init`) | `generation/_streamed.py:250-256` |
+| Parent key pool charge, table stage, drain, seal | `generation/_streamed.py:463-470` (charge), `:478-490` (stage), `:491-493` (drain), `:494-495` (seal) |
+| `Reservation.release`, `events` | `generation/_budget_ledger.py:58-69`, `:94` |
+| `_OFFSET_LIMIT`, `_span_bytes`, `join_text_parts`, `arrow_column_bytes` | `_arrow_types.py:146`, `:261-268`, `:271-282`, `:429-441` |
+| `key_pool_bytes` | `generation/_bounds.py:305` |
+| Module sizes | `_column_streams.py` 544, `_streamed.py` 574, `stream/_preflight.py` 127; module-size goal 600 (`tests/sentry/test_module_size.py:72`) |
+
+### 16.3 Acceptance tests (behavior, failure mode, proving test)
+
+Goldens are captured on the slice's base head, before any stream change, through `generate_tables_streamed` with a bounded Parquet sink and with a resident run. The existing `tests/unit/generation/stream/_vector_golden.py` (S1) holds them. Tables hold no Faker, lookup or provider columns, so S1b-C cannot move them. Parquet bytes are compared with the footer `created_by` stripped.
+
+| ID | Behavior | Failure mode it stops | Test that proves it | Slice |
+|---|---|---|---|---|
+| AT-S2-1 | Reference `random`, `sequential`, `weighted` with no `weights` (S2a) and `weighted` with weights (S2b), and categorical weighted and unweighted (S2b), give byte-identical output on the array path: values, schema and Parquet bytes, for 1, 7 and 120,000 rows, with null probability 0, 0.3 and 1, and an empty parent pool | the replay draws other values, or the gather changes bytes | `test_vector_streams.py::test_s2_golden_parity[...]`, parametrized over the cells; fail-before is AT-S2-3 | S2a, S2b |
+| AT-S2-2 | Output does not depend on batch layout, and a stream that alternates `next_batch` and `next_array` over `[7, 4096, 3]` equals the one-path golden | the replay does not write the RNG state back, so later rows move | `test_vector_streams.py::test_s2_partition_invariance` (layouts `[7, 4096, 3, 4]`, `[0, 4110]`, `[1]*10 + [4100]`, `[4110]` through `run_generation(partition=...)`) and `::test_s2_mixed_paths` | S2a, S2b |
+| AT-S2-3 | The array path is taken: a spy sees `next_array`, no `next_batch`, and a `pool_take` call (spy on the name the stream module imports). Lookup keeps the list path: a lookup column calls `ChoiceStream.next_batch`, never the replay (spy on `_mt_replay`), and the existing lookup goldens in `test_lookup_stream.py` pass unchanged | the speed path is never used; or lookup changes route or bytes | `test_vector_streams.py::test_s2_array_path_taken`, `::test_lookup_keeps_list_path` | S2a, S2b |
+| AT-S2-4 | The replay equals CPython: `replay_randbelow` equals `choice` and `replay_choices` equals `choices` (no weights in S2a; with weights, a zero weight and an `n` just above a power of two in S2b), seeds x sizes 0, 1, 7, 4096, and full `getstate()` equality after each call. Crafted state cells pick `u = 0.5` with weights `[1, 1]` (index 1, kills `side="left"`) and `u = 0.75` with `[5e-324, 0.0]` (clip keeps index 1). `_replay_ok_override = False` forces E2 and output still equals AT-S2-1. An adapter that raises in the probe gives E2 with the stream state untouched | the replay differs from CPython on some input, or an adapter failure escapes | `tests/unit/generation/kinds/test_mt_replay.py` | S2a, S2b |
+| AT-S2-5 | E6 for weighted columns: length mismatch, zero total, a negative weight, a cumulative weight above 2**53, a `Decimal` weight, categorical `weights: []` at `k = 0`. Each raises CPython's exception type and text at the same batch, or gives CPython's values, because the stream calls `ChoiceStream.next_batch` / `ReferenceStream.next_batch`. `prepare_population` runs once per stream, at construction, after its reservation event | the replay accepts a population CPython rejects, or prepares it per batch | `test_mt_replay.py::test_e6_cells`, `test_vector_streams.py::test_population_prepared_once` | S2b |
+| AT-S2-6 | Optional memory never refuses a job that fits today. Each trial (parent copy in S2a, population in S2b) is priced by `trial.streaming_peak()` or `trial.resident_peak()` for the mode chosen on the baseline. Cells: (a) the floor cell: at the smallest ceiling the base head passes, the job completes on the list path with no `parent_key_array` or `replay_population` event, output equal to the golden, and one byte lower refuses with `GENERATION_BUDGET_EXCEEDED` before any sink write, as today; (b) the tight-ceiling cell: a ledger passed to `run_generation(ledger=...)` with a nonzero charge already held (a test reservation, plus the `partition_layout` charge), a plan with a statistical column (fidelity term > 0) and an inherit column (inherit index term > 0), and a ceiling where baseline fits and baseline plus the copy fits only if fidelity or inherit indexes were left out: the copy is declined, the job completes, and output, `mode` and `reason` equal the baseline run; (c) at the floor plus the trial's own bytes, the copy (or population) is admitted and its events appear; (d) the mode cell: a bounded sink whose baseline streams and whose trial fits only the resident peak: nothing admitted, mode `streamed`, reason `eligible`, and the mode is decided once (spy on `_fits` call order) | a trial priced with its own sum leaves out a held term, admits memory the live ledger then refuses, and fails a job that ran before; or admission flips the mode | `tests/unit/generation/stream/test_optional_admission.py` | S2a (copy), S2b (population) |
+| AT-S2-7 | 32-bit offsets, with `_arrow_types._OFFSET_LIMIT` set to 100 by `monkeypatch` (the module attribute; no code imports the value by name): (a) a categorical whose ten 36-byte categories total 360 bytes has no population array, `supports_array` is False, and a one-row job equals the golden; (b) categorical categories `["x" * 60, "y"]` with weight on the long one, null probability 0.9, batch 4: the unmasked gather would be 240 bytes, the masked output fits, the array path returns one masked gather and equals the golden; (c) the same with null probability 0: the gather would pass the limit, so that batch is built as the list path builds it from the same indices, and equals the golden; (d) and (e) the same two cells for a reference column over a parent with one 60-byte key; (f) after each cell, the stream's `random.Random` state and the mask generator state equal a CPython twin after the same rows; (g) no module under `generation/` defines its own offset limit (a test reads the source for `2**31` and `2147483647`) | a population or a gathered batch passes the offset limit and the job fails or emits a chunked column where today's list path succeeds | `test_vector_streams.py::test_offset_limit_cells` | S2a (d, e, g), S2b (a, b, c) |
+| AT-S2-8 | A copy dropped at seal releases at seal. With `stream._parent_keys._build_key_array` patched to return a two-chunk `pa.ChunkedArray` (and a second cell where the actual key payload at seal passes the patched limit, and a third where the keys do not convert, E9): at the child's first draw (spy on the child stream's first `next_batch`), `ledger.charged_bytes` equals the charges of the same run with the copy never admitted; both the `parent_key_array:` retained and the `parent_key_array_build:` reservations are released (spy on `Reservation.release`, ordered before the child spy); the child takes the list path; the child equals the golden | a dropped copy stays charged for the rest of the run, or the test checks a boundary that does not exist | `test_vector_streams.py::test_dropped_copy_releases_at_seal` | S2a |
+| AT-S2-9 | Sizes are upper bounds of what is really allocated: `reference_array_parts(rows, type, payload)` retained and conversion peak each at or above the measurement (`pa.total_allocated_bytes` after the copy, and during conversion) for string, large_string and int64 keys, payload 0, 1 and 64, rows 1 and 4096, including one-row `[""]`; `replay_population_parts(n, type, payload, weighted)` retained (float64 cumulative weights plus population array) and build peak (the `list(accumulate(...))` floats and list slots plus the float64 copy plus the Arrow builder) at or above `tracemalloc` peak plus `pa.total_allocated_bytes` for n 1, 1,000 and 1,000,000; `arrow_allocated_bytes(t, r, w, validity) >= arrow_column_bytes(t, r, w)` over int64, float64, bool, string, binary, large_string, large_binary, r 0, 1, 7, 4096, w 0, 1, 64 | an estimate lower than real memory lets a job pass preflight and overrun the ceiling | `tests/unit/test_arrow_types.py::test_allocated_covers_logical`, `tests/unit/generation/pool/test_resident_sizes.py` | S2a (copy, helper), S2b (population) |
+| AT-S2-10 | Each retained charge is released exactly once on every exit: success, seal failure, child failure, sink failure | a leaked charge refuses a later run in the same process | `test_vector_streams.py::test_copy_charge_released_once` | S2a |
+| AT-S2-11 | Speed (perf, Dell `vm-run`): 10,000,000 child rows, one reference column over 100,000 parent keys, at or under 60 ns per row on the candidate; the base head is timed first and recorded as the fail-before (above 60). S2b records weighted and unweighted categorical with and without the replay; unweighted categorical keeps the CPython draw if it is not faster end to end (one constant in `_mt_replay.py`, value from this measurement) | no gain, or a slowdown on the common unweighted case | `tests/perf/test_vector_streams_perf.py`, run on the Dell | S2a, S2b |
+
+### 16.4 Design (S2 as shipped code allows)
+
+Replay. `generation/kinds/_mt_replay.py`, exported through `generation.kinds`. Unchanged from section 5.3 in method: read `rng.getstate()`, load the 624 words into `np.random.MT19937`, draw, write back with `setstate` using native ints and the old `gauss_next`. `replay_ok()` runs once per process on disposable `random.Random` objects. S2a ships `replay_randbelow` and the unweighted form of `replay_choices`. S2b adds `ReplayPopulation`, `prepare_population` (E6 checks once) and the weighted form. The preflight calls `replay_ok()` before admission, so E2 also means no population is admitted.
+
+Fallback is the shipped draw. A stream that cannot replay returns `pa.array(self.next_batch(offset, size), type=self._type)`, where `next_batch` is the unchanged code at `_column_streams.py:227-228` or `:309-320`. So the CPython draw stays at one place per stream kind, and the fallback cannot drift from it.
+
+Categorical and lookup (S2b). `ChoiceStream` stays the one draw and its `next_batch` does not change. `CategoricalStream` alone gains `supports_array`, `next_array` and `gathers = True`. A plain `ChoiceStream` (lookup) has no `supports_array`, so `array_columns` keeps lookup on the list path with today's bytes. A lookup array path is V2.
+
+Reference (S2a, weighted with weights in S2b). `ReferenceStream` takes the sealed record `SealedKeys(keys, array)`. `supports_array` is `array is not None`; in S2a it is also False for `weighted` with non-empty `weights`. `random` uses `replay_randbelow`; `weighted` with no `weights` uses unweighted `replay_choices` (two words a row, as `choices(vals, None, k=1)`); `sequential` uses `np.arange(offset, offset + size) % n`; an empty pool gives `pa.nulls(size, array.type)`.
+
+Gather and offsets. Both streams gather with `pool_take(pool, indices)`. `pool_take` accepts a numpy index array or a `pa.Array` index with nulls. A gathering stream declares `gathers = True`, and its `next_array` takes an optional `masked` boolean array. `NullMaskedStream.next_array` checks `gathers`: when True it draws its mask first and passes it in, so the stream gathers once with null indices at the masked rows, and a masked row holds no value bytes. This is safe because the mask uses its own `default_rng` and the stream uses its own `random.Random`; the order of the two draws does not change either state. A stream without `gathers` keeps today's path, and the `repeats_string` guard stays as it is.
+
+Before a gather, the stream calls `_arrow_types.gather_fits_offsets(pool, indices)` on the rows that are not masked. It returns True for any type that is not `string` or `binary`. For those two it sums the row lengths read from the pool's offsets buffer (the same reading as `_span_bytes`) and compares with `_OFFSET_LIMIT` at call time. When the batch does not fit, the stream builds that batch the way the list path does: `pa.array([None if m else values[i] for ...], type=...)` from the same indices. The RNG was already advanced once, so its state is the same either way. The population check is `_arrow_types.text_fits_offsets(arrow_type, nbytes)`, also reading `_OFFSET_LIMIT`. A categorical computes `nbytes` from its categories at construction and builds no population array when they do not fit. A parent copy uses it at preflight on the projected payload, and at seal on the actual payload (sum of key lengths). These two helpers sit beside `join_text_parts`. There is still one limit constant.
+
+Parent copy (S2a). `generation/stream/_parent_keys.py` (new, about 70 lines) holds `SealedKeys`, `reserve_parent_copy` and `seal_parent_keys`. Byte formulas: `reference_array_parts` in `generation/pool/_resident.py`, using a new `_arrow_types.arrow_allocated_bytes` beside `arrow_column_bytes`. `column_reads_array` in `stream/_batches.py` is the plan-wide predicate from section 5.4. `array_columns` delegates to it. Lifetime:
+
+1. Preflight admits the copy or not (16.5).
+2. Before the parent's first batch, an admitted copy reserves `parent_key_array:<t>.<c>` (retained bytes) on `run_stack`, beside `parent_key_pool` (`_streamed.py:463-470`).
+3. At seal (`_streamed.py:494-495`), `seal_parent_keys` reserves `parent_key_array_build:<t>.<c>` (the conversion peak). It then checks the actual payload, builds the copy with the parent field type, and releases the build charge.
+4. If the payload does not fit (E10), the conversion fails (E9), or the result is a `pa.ChunkedArray` (E10), `seal_parent_keys` sets `array = None` and releases both charges before it returns. The child table's streams open after that, so the release comes before the first child draw.
+5. Otherwise the retained charge is held to run exit.
+
+`_streamed.py` gains only the calls (about +15) and stays under 600.
+
+### 16.5 Admission priced through the peak methods
+
+One function in `generation/stream/_preflight.py`:
+
+`admit_optional(plan, candidates, ledger, stream_it) -> tuple[_Plan, frozenset[str]]`
+
+Each candidate has a label and a pure `apply(plan) -> _Plan` that returns a `dataclasses.replace` of the plan with the candidate's bytes added:
+
+- a parent copy adds its retained bytes to `key_pools`, and sets `stage_peak = max(stage_peak, conversion peak)`. The conversion runs at seal, between table stages.
+- a population (S2b) adds its retained bytes and its build peak to its own table's stage. `_Plan` gains `stage_by_table: dict[str, int]` (default empty, filled by `_preflight`), and `stage_peak` is recomputed as the maximum over it.
+
+The loop starts from the baseline plan. For each candidate in plan table order, then column order: `trial = apply(current)`. It keeps `trial` only when `_fits(ledger, trial.streaming_peak() if stream_it else trial.resident_peak())`. `stream_it` and the resident refusal check run once, on the baseline, before the loop (`_streamed.py:342-357`), and are never recomputed. No code outside `_Plan` adds up a peak. The two methods are the only formula, so the fidelity sample and the inherit indexes are always in the trial. `_fits` reads `ledger.remaining_bytes`, so charges already held (`faker_provider_init`, a caller's own reservation) are counted. An unbounded ledger admits every candidate.
+
+S4a does not change `_fits`, the peak methods or the streamed `reason`. It changes the legacy reason string (`_streamed.py:573`) and `_admission.py`. AT-S2-6 cell (b) is run again on the merged head of whichever of S4a and S2a lands second.
+
+### 16.6 Slices
+
+| Slice | Content | Size (changed lines) | Gate | Test depth |
+|---|---|---|---|---|
+| S2a REFERENCE-REPLAY | `_mt_replay.py` (adapter, `replay_ok`, `replay_randbelow`, unweighted `replay_choices`); `ReferenceStream.next_array` for `random`, `sequential`, unweighted `weighted`, empty pool; `gathers` and `masked` on `NullMaskedStream`; `pool_take` index type; `gather_fits_offsets`, `text_fits_offsets`, `arrow_allocated_bytes`; `reference_array_parts`; `stream/_parent_keys.py`; `column_reads_array`; `admit_optional` with copy candidates. Tests AT-S2-1 to 4, 6 (copy), 7 (d, e, g), 8, 9 (copy, helper), 10, 11 (reference) | about 300 code, 330 tests: 630 | Codex and Dennis (R2) | T0 per edit; T1 impact selection per commit; T2 on the exact head with the mutations below and the Codex node command (16.9); AT-S2-11 on the Dell. No escalation trigger, so no full suite |
+| S2b CATEGORICAL-REPLAY | `ReplayPopulation`, `prepare_population`, weighted `replay_choices`; `CategoricalStream.next_array` and its population array with the offset check; `ReferenceStream` `weighted` with weights; `replay_population_parts`; population candidates and `stage_by_table`; the live `replay_population:<t>.<c>` reservation before each build. Tests AT-S2-1, 2, 3 (categorical and lookup), 4 (weighted), 5, 6 (population), 7 (a, b, c), 9 (population), 11 (categorical) | about 120 code, 300 tests: 420 | Codex and Dennis (R2) | as S2a |
+
+Named mutations (each must turn its test red on the slice's final head, head recorded):
+
+| ID | Mutation | Red test | Slice |
+|---|---|---|---|
+| N1 | `random()` replay uses `b >> 5` | AT-S2-1, AT-S2-4 | S2a |
+| N2 | replay skips the `setstate` write-back | AT-S2-2 | S2a |
+| N3 | `replay_randbelow` drops rejected words | AT-S2-1, AT-S2-4 | S2a |
+| N4 | the trial adds its own sum and leaves out `fidelity` or `inherit_indexes` | AT-S2-6 (b) | S2a |
+| N5 | `stream_it` recomputed after admission | AT-S2-6 (d) | S2a |
+| N6 | the copy added to both peaks with no trial (mandatory) | AT-S2-6 (a) | S2a |
+| N7 | `NullMaskedStream` gathers unmasked then masks (today's order) for a gathering inner | AT-S2-7 (e) | S2a |
+| N8 | `gather_fits_offsets` removed | AT-S2-7 (d) | S2a |
+| N9 | a dropped copy releases at run exit, not at seal | AT-S2-8 | S2a |
+| N10 | `seal_parent_keys` keeps a chunked copy | AT-S2-8 | S2a |
+| N11 | `weighted` with no `weights` routed to `replay_randbelow` | AT-S2-1 | S2a |
+| N12 | `searchsorted(side="left")`, or the clip to `n - 1` removed | AT-S2-4 crafted cells | S2b |
+| N13 | E6 check removed for negative weights or above 2**53 | AT-S2-5 | S2b |
+| N14 | `prepare_population` per batch | AT-S2-5 call count | S2b |
+| N15 | population build without its reservation, or preflight leaves the population out | AT-S2-6 (c), AT-S2-6 (a) | S2b |
+| N16 | categorical population built with no offset check | AT-S2-7 (a) | S2b |
+| N17 | `ChoiceStream` gains `supports_array` (lookup moves to the array path) | AT-S2-3 lookup cell | S2b |
+
+### 16.7 Other slices on the same files, and merge order
+
+| Slice | Files it shares with S2 | Overlap |
+|---|---|---|
+| GSA S4a coded declines (`feat/gen-stream-all-s4a`, in build at `af92e990f`) | `generation/_streamed.py` (legacy reason line `:573`), `generation/_admission.py` (S2 does not touch it) | one file, different functions |
+| GSA S1b-C pool rule (not built) | `generation/_column_streams.py` (`_faker_stream`, `PooledFakerStream`), `generation/_faker_pool.py` (S2 does not touch it), `stream/_preflight.py` (the pool size passed to `faker_pool_resident_bytes`) | different classes and lines; S2 does not change the Faker pool pricing (16.8), so the two do not edit the same expressions |
+
+Merge order: (1) S4a, (2) S2a, (3) S2b. S1b-C can merge at any point. Whichever of S1b-C and an S2 slice merges second merges main into its branch (no rebase, no force-push), recounts `_column_streams.py` (544 now, about 590 after S2a and S2b; the builder moves `ReferenceStream` to `generation/relational/` if the count passes 600), and reruns AT-S2-1 and AT-S2-6. S2b starts from the S2a merged head. Neither S2 slice waits on S1b-C.
+
+### 16.8 V2 list (not V1 blockers)
+
+1. Price CPython's per-call cumulative-weights list for weighted categorical, lookup and weighted reference on the CPython path. This raises the refusal floor of jobs that run today. Owner call, with a changelog line.
+2. A lookup array path through `ChoiceStream` and the replay.
+3. The `mt_replay` CI job on 3.10, 3.11 and 3.12. The runtime probe `replay_ok()` already keeps output right on any interpreter.
+4. The optional-reservation sentry (labels registered as required or optional).
+5. Switch `faker_pool_resident_parts` to `arrow_allocated_bytes` (allocation rounding). This is after S1b-C, so the two do not change the same formula.
+6. The `stream/_table_stage.py` and `key_pool_bytes` moves (GEN-PER-COLUMN owns them).
+7. A guard that categorical has one draw site (replaces the AT-S2-10 entries that had no guard to join).
+8. Free a reserved replay population after an E6 fallback (revision 5, round 2 LOW-2).
+
+### 16.9 How each Codex blocker is closed
+
+| Blocker | Closed by |
+|---|---|
+| 1. Draw and budget helpers never landed | 16.1 item 1, 16.4: fallback is `ChoiceStream.next_batch` / `ReferenceStream.next_batch`; lookup stays a plain `ChoiceStream` with no array path (AT-S2-3, N17); S2b owns `replay_population_parts` and its measurement (AT-S2-9) |
+| 2. AT-8 peak omits #917/#918 | 16.5: trials go only through `_Plan.streaming_peak()` / `resident_peak()`; AT-S2-6 (b) tight ceiling with a nonzero existing charge, fidelity and inherit terms present; N4 |
+| 3. Offset guard covers the parent pool only | 16.4: `text_fits_offsets` for the categorical population and the parent copy; `gather_fits_offsets` before every categorical and reference gather; masked gathers take the mask first; both read `_arrow_types._OFFSET_LIMIT`; AT-S2-7 with output and RNG state; N7, N8, N16 |
+| 4. AT-10(b) release boundary | 16.4 lifetime step 4: release inside `seal_parent_keys`, before the child's streams open; AT-S2-8 checks `charged_bytes` at the child's first draw and the `Reservation.release` order; N9 |
+
+Test-node command for both slices, after the acceptance cases exist: `pytest -q tests/unit/generation/stream/test_vector_streams.py tests/unit/generation/stream/test_optional_admission.py tests/unit/generation/kinds/test_mt_replay.py tests/unit/generation/stream/test_lookup_stream.py tests/unit/generation/relational/test_inherit_stream.py tests/unit/generation/statistical/test_statistical_stream_rest.py tests/unit/generation/pool/test_resident_sizes.py tests/unit/test_arrow_types.py`.
