@@ -172,7 +172,10 @@ def try_pool(
     key_columns: frozenset[tuple[str, str]],
     provider_snapshot: Mapping[str, Callable[[Faker], Any]] | None = None,
 ) -> list[Any] | None:
-    """`_faker`'s one-call entry point into the GP2 pool bridge.
+    """`_faker`'s one-call entry point into the GP2 pool bridge, and into the computed draws.
+
+    A `faker_type` on a computed draw (uuid4, random_int, random_element) returns its word-stream
+    text here, so the whole-table route equals the streamed one.
 
     Returns `None` when the column is ineligible (cheap gate) or the locked
     resolver forced a fallback (`build_and_sample`); either way `_faker` falls
@@ -187,6 +190,17 @@ def try_pool(
     against the live custom-provider registry exactly as before.
     """
     faker_type = col.get("faker_type", DEFAULT_FAKER_TYPE)
+    from decoy_engine.generation.stream._computed_draw import (
+        ComputedDrawStream,
+        faker_type_draw_spec,
+    )
+
+    spec = faker_type_draw_spec(col, numeric=False, provider_snapshot=provider_snapshot)
+    if spec is not None:
+        ctx = GenDeriveContext.for_column(
+            derive_key=derive_key, column_config=col, fallback_seed=seed
+        )
+        return ComputedDrawStream(spec, ctx).next_batch(0, n)
     requested = requested_locale(col.get("locale"), instance_default_locale)
     opted_out = pool_opted_out(col, table=col.get(TABLE_KEY, ""), key_columns=key_columns)
     if not pool_eligible(faker_type, requested, n, opted_out=opted_out):

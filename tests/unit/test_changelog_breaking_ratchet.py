@@ -32,6 +32,30 @@ _KEY_CHARS = 60
 
 # (release, the entry's first 60 normalized characters) -> why it is not a separate break.
 TRIAGED: dict[tuple[str, str], str] = {
+    ("0.28.9", "Each row now seeds its own Random from the mask secret, the "): (
+        "the Breaking bullet on drawing mask formulas needing a mask secret and giving different output covers it"
+    ),
+    ("0.28.9", "A source date or timestamp cell that pandas and Python canno"): (
+        "the Breaking bullet on a source date cell outside years 1 to 9999 failing the job covers it"
+    ),
+    ("0.28.9", "An anchor outside 1700-01-01 to 2200-12-31 that is not decla"): (
+        "the anchor is refused with the code date_shift and bucket_perturb already use; an out-of-range anchor was refused before under the deprecated windowed_date code"
+    ),
+    ("0.28.9", 'The kept rows are counted in `quality_metrics["date_preserve'): (
+        "a malformed declared day was already unusable as an anchor; it now gets a clear refusal, and no valid config changes"
+    ),
+    ("0.28.9", "A mask column with `strategy: formula` and no usable formula"): (
+        "a fix: the job used to publish the raw source values with a warning; refusing it is the safe outcome and no working config changes"
+    ),
+    ("0.28.9", "A row that fails now raises `runtime/mask_formula_evaluation"): (
+        "a row that fails already failed the run; only the reason code and its text changed"
+    ),
+    ("0.28.9", "The formula is parsed once per column instead of once per ro"): (
+        "a formula that does not parse was already refused by the config layer; the plan check now refuses it earlier with the same outcome"
+    ),
+    ("0.28.9", "A `source_loader` that returns field types different from it"): (
+        "a fix: a loader that returned mismatched key types slipped past the routing check; no matching loader changes"
+    ),
     ("0.28.8", "A relationship job whose parent keys mask to different types"): (
         "a fix: the job used to fail and now runs on the sequential route; the forced out-of-core refusal is unchanged"
     ),

@@ -1811,5 +1811,75 @@
     "kwargs": {},
     "pool_digest": "a5f954ef94757c8b73ae8882c14b66cf7d749eceeca8045c634ace1e879e8971",
     "output_digest": "7f9ed9ec663046b9d8d1c1efede39f8dd4cb34147e435d21337f59e2c23b43e0"
+  },
+  {
+    "faker_type": "text",
+    "locale": "en_US",
+    "kwargs": {},
+    "pool_digest": "cda9c1a777ce7ddfef1e8214a6753386923ac53abb1d00835f6d067ca81fe721",
+    "output_digest": "d980ffe8ae6457ba44815770d76aecda95bc53e5ff24bbb1d5e0ae286fba4891"
+  },
+  {
+    "faker_type": "text",
+    "locale": "en_GB",
+    "kwargs": {},
+    "pool_digest": "878f00ccac716bcf97da7c37b2546755dac5ee41bb00dc4e8991cd533340fc26",
+    "output_digest": "5018a93e1aaec79ce7da110e86d8eda994c894ecaf3c059d424d45c82b6fd0b5"
+  },
+  {
+    "faker_type": "text",
+    "locale": "fr_FR",
+    "kwargs": {},
+    "pool_digest": "b16855bb959ecfa3dc1a587473bc33f0465b40dcaf0393f5ce29c15a25326c35",
+    "output_digest": "41540da421c5c3b3fa2da7baa374e5061ba9ea38c7de43b1f79553e4598635ae"
+  },
+  {
+    "faker_type": "text",
+    "locale": "de_DE",
+    "kwargs": {},
+    "pool_digest": "f6ee9aef57ba671153576e6d8dd9b7e9db8d1a4a8e45b947dc81cc94cce7af58",
+    "output_digest": "39f81b0784d806cfb36e4891cd8c6fcc2442b1438a592de1fd9b9497d9c57543"
+  },
+  {
+    "faker_type": "text",
+    "locale": "es_ES",
+    "kwargs": {},
+    "pool_digest": "c732fd3cd8116524b2addd59e1438c63a42279237c1ef7e013632405c60d8159",
+    "output_digest": "945ffd324e36579bf7cc5d765eebfac6e61f1b645eefa02d98ba8b8346490188"
+  },
+  {
+    "faker_type": "paragraph",
+    "locale": "en_US",
+    "kwargs": {},
+    "pool_digest": "64fc95e6627aa9a14ae88ddfa496001695905bd03f0eebe4eb91908e896f8227",
+    "output_digest": "16d6b0fee205a17f6a65bb220ff02ac032d395c66e8453dfc7d568e62e6d14f6"
+  },
+  {
+    "faker_type": "paragraph",
+    "locale": "en_GB",
+    "kwargs": {},
+    "pool_digest": "8e53444b00d78eb9ffc0b0de0ea7b63c9081057ee56da41b03b223402df24b20",
+    "output_digest": "9a69b3edfeb627ef1e461398b167a04fa39542a1d6378f19fa41fec445fbcd5f"
+  },
+  {
+    "faker_type": "paragraph",
+    "locale": "fr_FR",
+    "kwargs": {},
+    "pool_digest": "f154ca9f73506998a55ad99c487983d513b459bc2f4286cfcda37d0e2d9c2578",
+    "output_digest": "f1caa83de734d6d4ce7b90e8f5a4618bebef3ee72d3fa78df404bfa89bd5ebb9"
+  },
+  {
+    "faker_type": "paragraph",
+    "locale": "de_DE",
+    "kwargs": {},
+    "pool_digest": "581d987ba48ca2cd76aedf1f86a421e8004828510d7fa4bec86107543737a073",
+    "output_digest": "a4094741fcfee152755099ad0c0eabc4ba90d42de6ea814c84f7e14864a3fb63"
+  },
+  {
+    "faker_type": "paragraph",
+    "locale": "es_ES",
+    "kwargs": {},
+    "pool_digest": "8183b64b3a7dd3bc47882e4156fb8a223e7beba0a8cbb82338058122f1e58000",
+    "output_digest": "2235890a17d6a4097123cbe6fd3d60a223bc13eee3ed89542a13c5ceba81f4c9"
   }
 ]
