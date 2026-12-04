@@ -62,7 +62,7 @@ from decoy_engine.execution._transforms_admission import stamp_out_of_core_decli
 from decoy_engine.execution.pipeline import store_resident_fit
 from decoy_engine.execution.pipeline._validation_point import judge_then_seal
 from decoy_engine.execution.pipeline.post_scan import attach_cast_run
-from decoy_engine.generation._route_report import GENERATION_ROUTE_KEY
+from decoy_engine.generation.stream._route_report import GENERATION_ROUTE_KEY
 from decoy_engine.profile._readers import LazySource
 from decoy_engine.validators import active_validation_session
 

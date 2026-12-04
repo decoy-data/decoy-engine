@@ -55,7 +55,6 @@ from decoy_engine.generation._column_streams import (
     KeyPool,
     make_column_stream,
 )
-from decoy_engine.generation._route_report import GenerationDecline
 from decoy_engine.generation.pool import (
     key_column_set,
     provider_init_bytes,
@@ -69,6 +68,7 @@ from decoy_engine.generation.relational import (
 from decoy_engine.generation.stream import check_width, table_batches
 from decoy_engine.generation.stream._inputs import ColumnInputs
 from decoy_engine.generation.stream._preflight import _bound_payload, _payloads, _preflight
+from decoy_engine.generation.stream._route_report import GenerationDecline
 from decoy_engine.progress import get_active_channel
 
 if TYPE_CHECKING:

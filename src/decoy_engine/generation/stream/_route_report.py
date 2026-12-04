@@ -8,7 +8,7 @@ registered decline code. It never holds a value, a decline summary or an excepti
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Strict
@@ -50,9 +50,7 @@ class GenerationRoute:
     def as_block(self) -> dict[str, Any]:
         return {
             "route": self.route,
-            "declines": [
-                {"table": d.table, "column": d.column, "code": d.code} for d in self.declines
-            ],
+            "declines": [asdict(d) for d in self.declines],
         }
 
 

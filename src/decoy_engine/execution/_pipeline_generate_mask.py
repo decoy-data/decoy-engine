@@ -32,7 +32,7 @@ from decoy_engine.execution import _chunked_output_sink as _output_sink
 from decoy_engine.execution import _pipeline_multi_table as _multi_table
 from decoy_engine.execution import _pipeline_route_exec as _route_exec
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.generation._route_report import GENERATION_ROUTE_KEY
+from decoy_engine.generation.stream._route_report import GENERATION_ROUTE_KEY
 from decoy_engine.profile._readers import LazySource
 from decoy_engine.progress import get_active_channel
 

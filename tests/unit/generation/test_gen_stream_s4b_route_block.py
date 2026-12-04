@@ -15,7 +15,7 @@ from pydantic import ValidationError
 from decoy_engine import reasons
 from decoy_engine.config import PipelineConfig
 from decoy_engine.execution import run_pipeline
-from decoy_engine.generation._route_report import read_generation_route
+from decoy_engine.generation.stream._route_report import read_generation_route
 
 
 def _config(columns: list[dict[str, Any]]) -> dict[str, Any]:

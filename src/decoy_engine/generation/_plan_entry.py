@@ -25,7 +25,6 @@ from typing import TYPE_CHECKING, Any
 import pyarrow as pa
 
 from decoy_engine.fileaccess import FileAccess, entry_point
-from decoy_engine.generation._route_report import GenerationRoute, route_of
 from decoy_engine.generation._streamed import GenerationResult, run_generation
 from decoy_engine.generation.kinds import LookupList
 from decoy_engine.generation.statistical import (
@@ -33,6 +32,7 @@ from decoy_engine.generation.statistical import (
     fanout_spec_from_snapshot,
     spec_from_dict,
 )
+from decoy_engine.generation.stream._route_report import GenerationRoute, route_of
 from decoy_engine.plan._generation import column_pins_snapshot
 from decoy_engine.plan._types import unfreeze_json
 from decoy_engine.plan.checks import ReadLookup, lookup_columns
