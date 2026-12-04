@@ -148,6 +148,10 @@ GEN_DRAW_SITES: tuple[DrawSite, ...] = (
             "generation/relational/_cardinality.py::apply_cardinality_bounds",
             "generation/statistical/_fanout.py::fitted_reference_values",
             "generation/relational/_self_reference.py::self_reference",
+            # Bulk replay of CPython's Mersenne Twister `_randbelow`: ReferenceStream draws a
+            # chunk of `distribution: random` keys in one numpy pass. Same output bytes and
+            # same final Random state as the per-row `choice` above, so the same draw site.
+            "generation/kinds/_mt_replay.py::replay_randbelow",
         ),
     ),
     # -- Generation: per-row reseeded formula / faker scope ------------------
