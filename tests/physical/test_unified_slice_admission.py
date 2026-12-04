@@ -1007,3 +1007,44 @@ def test_no_derived_operator_in_the_unified_slice(tmp_path: Path) -> None:
     assert isinstance(
         _resident_contract(forged, plan, source, registry=registry), RouteDeclineRecord
     )
+
+
+@pytest.mark.parametrize("cells", [[1, 2, 3], [None, None, None]], ids=["values", "all_null"])
+def test_a_typed_date_shift_column_still_declines_the_unified_slice(
+    tmp_path: Path, cells: list[int | None]
+) -> None:
+    """DATE-SHIFT-TYPED T2 control: only the sequential route admits a `date32` column yet.
+
+    The decline is the config gate's own refusal, which fires before the type gate.
+    Kills: adding `pa.date32()` to date_shift's `unified_resident_types` before the output type is
+    fixed. The output keeps type `date32`, an all-null column too."""
+    from decoy_engine import run_pipeline
+    from decoy_engine.execution._unified_slice import DECLINE_KEY
+    from tests.native._chunked_entry_support import key_provider
+    from tests.unit.strategies.test_date_shift_typed import _cfg
+
+    days = pa.array([None if c is None else 19_000 + c for c in cells], pa.int32())
+    table = pa.table({"d": days.cast(pa.date32()), "p": pa.array(cells, pa.int64())})
+    cfg = _cfg(tmp_path, table)
+    runs = [
+        run_pipeline(
+            cfg,
+            {"t": table},
+            engine_version=ENGINE_VERSION,
+            key_provider=key_provider(),
+            unified_slice_enabled=flag,
+        )
+        for flag in (False, True)
+    ]
+    off, on = runs
+    assert on.quality_metrics[DECLINE_KEY]["code"] == "date_shift_requires_date_format"
+    assert on.quality_metrics[DECLINE_KEY]["column"] == "d"
+    assert on.outputs["t"].schema.field("d").type == pa.date32()
+    assert on.outputs["t"].equals(off.outputs["t"])
+
+
+def test_date_shift_unified_domain_stays_string_only() -> None:
+    """DATE-SHIFT-TYPED T2: `date32` joins the unified slice with its output type fix, not before.
+
+    Kills: adding `pa.date32()` to date_shift's `unified_resident_types`."""
+    assert OPERATORS["date_shift"].unified_resident_types == frozenset({pa.string()})

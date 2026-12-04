@@ -37,12 +37,17 @@ v1 scope: STRING source, EXPLICIT `date_format` (no `%z`/`%Z`), no `group_by`,
 integer `min_days`/`max_days` inside the pandas Timedelta range, on the full-frame
 route and, per chunk, on the chunked route. Every other shape declines to the
 oracle at admission (`date_shift_config_rejection`).
+
+A typed date (`partition.domain.kind == "date"`) takes the typed branch: the keys come from the
+partition's day numbers (`canonicalize_date_days`) and the days move in `shift_typed_days`, with
+no parse and no format. The sequential route admits a typed `date32` column; the unified slice and
+the chunked route still decline it.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable
-from typing import TYPE_CHECKING
+from collections.abc import Callable, Iterable
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pandas as pd
@@ -54,12 +59,16 @@ from decoy_engine.contracts.format_error_reasons import format_error_reason as _
 from decoy_engine.execution._operator_registry import OPERATORS
 from decoy_engine.execution._row_errors import RowError
 from decoy_engine.execution.native._bucket_perturb_ext import native_range_exceeded
-from decoy_engine.generation.pool import GenerationError
+from decoy_engine.generation.pool import GenerationError, canonicalize_date_days
 from decoy_engine.transforms.date_preserve import DatePartition
-from decoy_engine.transforms.date_shift import order_window
+from decoy_engine.transforms.date_shift import order_window, shift_typed_days
 
 if TYPE_CHECKING:
     from decoy_engine.execution.native._index_ext import IndexDerivationKernel
+    from decoy_engine.transforms.date_preserve import DateDomain
+
+# What a failed Arrow conversion raises. A caller reads none of their text, which quotes the cell.
+CONVERSION_ERRORS = (pa.ArrowInvalid, pa.ArrowTypeError, pa.ArrowNotImplementedError)
 
 BUCKET_PERTURB_OPERATOR_ID = OPERATORS["bucket_perturb"].operator_id
 DATE_SHIFT_OPERATOR_ID = OPERATORS["date_shift"].operator_id
@@ -181,6 +190,35 @@ def native_date_shift(
         if native_range_exceeded(partition):  # pragma: no cover - the partition refuses these
             raise AssertionError("a date within reach of the pandas range reached the kernel.")
         domain = partition.domain
+        if domain.kind == "date":
+            # The typed branch: keyed offsets from the day numbers, then the one arithmetic. A
+            # null is not a live row and a sentinel row is not in `compute_rows`, so both keep
+            # their source value. A non-null cell that is not a date (an object column can hold
+            # one) is a format error, as in the oracle. The array holds null there, because a
+            # `date32` array cannot carry the source cell: the caller puts it back.
+            if domain.window is None:  # pragma: no cover - a date_shift domain carries its window
+                raise AssertionError("a date_shift partition carries no shift window")
+            typed_min, typed_range = resolve_shift_range(*domain.window)
+            rows = partition.compute_rows
+            live = partition.valid[rows]
+            typed_offsets = np.zeros(len(rows), dtype=np.int64)
+            if live.any():
+                typed_offsets[live] = (
+                    _derive_offsets(
+                        canonicalize_date_days(partition.days[rows[live]]),
+                        range_size=typed_range,
+                        mask_key=mask_key,
+                        namespace=namespace,
+                        index_kernel=index_kernel,
+                        native_threads=native_threads,
+                    ).astype(np.int64)
+                    + typed_min
+                )
+            if derive_calls is not None:
+                derive_calls.append(int(live.any()))
+            source_null = partition.source.isna().to_numpy()[rows]
+            typed_errors = tuple(int(i) for i in rows[~live & ~source_null])
+            return shift_typed_days(partition=partition, offsets=typed_offsets), typed_errors
         date_format = domain.date_format
         if (
             domain.window is None or date_format is None or partition.arrow is None
@@ -237,11 +275,65 @@ def native_date_shift(
         raise
 
 
+def date_shift_input(
+    series: pd.Series[Any],
+    decision: Any,
+    domain: DateDomain,
+    pin: Callable[[pd.Series[Any], Any], pa.Array],
+) -> pa.Array | None:
+    """The Arrow input of a date_shift column, or None when the partition reads the cells itself.
+
+    A text domain takes the pinned conversion unchanged. A typed domain converts only a column
+    that is already date-typed: PyArrow reads the integer 10957 as 2000-01-01, so converting an
+    object column would shift a cell that is not a date. With no array the partition checks every
+    cell with its per-cell date test, so a non-date cell stays a row error. The conversion error is
+    dropped unread because its text quotes the offending cell."""
+    if domain.kind != "date":
+        return pin(series, decision)
+    dtype = series.dtype
+    if not (
+        pd.api.types.is_datetime64_any_dtype(dtype)
+        or (isinstance(dtype, pd.ArrowDtype) and pa.types.is_date(dtype.pyarrow_dtype))
+    ):
+        return None
+    try:
+        return pa.array(series, type=pa.date32(), from_pandas=True)
+    except CONVERSION_ERRORS:
+        return None
+
+
+def restore_source_cells(
+    out: pa.Array, series: pd.Series[Any], positions: Iterable[int], partition: Any = None
+) -> list[Any]:
+    """The output cells, with every cell the kernel did not shift keeping its source value.
+
+    A `date32` array cannot hold a cell that is not a date, a null as `pd.NA`, or the time of
+    day on a sentinel `datetime`. A typed partition therefore starts from the source cells and
+    replaces only the valid, non-sentinel positions with the shifted dates, so the types match
+    the Python handler. A text partition holds the source text in `out`, so only the format-error
+    positions are put back."""
+    if partition is not None and partition.domain.kind == "date":
+        cells = series.astype(object).tolist()
+        rows = partition.compute_rows
+        moved = rows[partition.valid[rows]]
+        shifted = out.take(pa.array(moved, type=pa.int64())).to_pylist()
+        for pos, value in zip(moved.tolist(), shifted, strict=True):
+            cells[pos] = value
+        return cells
+    cells = out.to_pylist()
+    for pos in positions:
+        cells[pos] = series.iloc[pos]
+    return cells
+
+
 __all__ = [
     "BUCKET_PERTURB_OPERATOR_ID",
+    "CONVERSION_ERRORS",
     "DATE_SHIFT_OPERATOR_ID",
+    "date_shift_input",
     "format_error_reason",
     "format_error_row_errors",
     "native_date_shift",
     "resolve_shift_range",
+    "restore_source_cells",
 ]

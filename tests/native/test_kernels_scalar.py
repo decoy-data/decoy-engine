@@ -397,9 +397,9 @@ def test_native_redact_and_truncate_emit_stable_string_type(label: str, series: 
 # string a column needs; the oracle's type is the pandas artifact, reconciled in 2.7):
 #   1. an all-null column -- pandas infers null-type.
 #   2. an empty (zero-row) column -- pandas infers double (its empty-column default).
-# The third is genuinely out of the admitted contract (excluded at eligibility):
-#   3. a non-string `redact_with` -- no shipped disguise uses one; pandas promotes
-#      int+null to double, native keeps the value's own type (int64).
+# The third is genuinely out of the admitted contract (excluded at eligibility), and no
+# longer diverges (TYPE-ROUNDTRIP S2): a non-string `redact_with` keeps its own type
+# (int64) in both the native kernel and the pandas handler, so its test asserts agreement.
 # In every case native emits the stable string a streaming column needs; the oracle's
 # type is a pandas inference artifact. Reconciling it (or excluding these at
 # eligibility) is a Task 2.6/2.7 responsibility; these tests pin the divergence so it
@@ -408,7 +408,7 @@ def test_native_redact_and_truncate_emit_stable_string_type(label: str, series: 
 # ---------------------------------------------------------------------------
 
 
-def test_native_redact_non_string_redact_with_type_diverges_from_pandas_oracle() -> None:
+def test_native_redact_non_string_redact_with_type_matches_pandas_oracle() -> None:
     series = pd.Series(["a", "b", None], dtype=object)
     df = pd.DataFrame({"col": series})
     out_df, _ = RedactHandler().run(df.copy(), "col", _seed("redact", {"redact_with": 7}), ctx=None)
@@ -416,7 +416,7 @@ def test_native_redact_non_string_redact_with_type_diverges_from_pandas_oracle()
     native_arr = native_redact(pa.array(series, from_pandas=True), redact_with=7)
     assert native_arr.to_pylist() == [_as_comparable(v) for v in out_df["col"].tolist()]
     assert native_arr.type == pa.int64()
-    assert _oracle_arrow_type(out_df) == pa.float64()
+    assert _oracle_arrow_type(out_df) == native_arr.type
 
 
 def test_native_redact_all_null_column_type_diverges_from_pandas_oracle() -> None:

@@ -8,6 +8,7 @@ How a value is drawn follows from the provider's capability row, never from a na
   does, through the registry's pool seam;
 - a `decoy_native` identifier draws each row through the adapter's keyed path with the row
   ordinal as the source value, the same pattern masking uses for a positional column;
+- a computed Faker provider (uuid, bounded integer, element choice) reads one seeded word stream;
 - a non-poolable Faker provider asks the adapter for one seeded batch.
 
 The registry declares no output type, and some providers return an int or a date. Every value
@@ -46,7 +47,7 @@ __all__ = [
     "provider_table_values",
 ]
 
-DrawPath = Literal["pool", "keyed", "batch"]
+DrawPath = Literal["pool", "keyed", "batch", "computed"]
 _T = TypeVar("_T")
 
 # A provider column is the registry-backed sibling of a faker column and draws from its family.
@@ -55,6 +56,8 @@ _VALUE_FAMILY = "faker"
 
 def draw_path(caps: CapabilityMatrix) -> DrawPath | None:
     """How a provider's values are drawn, or None when generation has no path for its backend."""
+    if caps.backend_type == "faker" and caps.draw == "computed":
+        return "computed"
     if caps.backend_type in ("faker", "mimesis") and caps.poolable:
         return "pool"
     if caps.backend_type == "decoy_native":
@@ -165,7 +168,7 @@ def _draw(
         PoolBuilder,
         PoolSampler,
     )
-    from decoy_engine.providers_v2 import ProviderError, ProviderSpec
+    from decoy_engine.providers_v2 import ProviderError, ProviderSpec, faker_callback_reachable
 
     provider = str(col.get("provider"))
     caps = registry.get_capabilities(provider)
@@ -174,6 +177,9 @@ def _draw(
         raise ProviderError(code=reasons.provider.UNSUPPORTED_LOCALE)
     path = draw_path(caps)
     adapter = registry.get_adapter(provider)
+    if path == "computed" and faker_callback_reachable(provider, adapter, locale):
+        # A callback registered for this provider owns its values; keep the seeded adapter call.
+        path = "batch"
     namespace = f"gen-provider/{col.get(TABLE_KEY)}/{col.get('name')}"
     if path == "pool":
         build_seed, selection_seed = pool_seeds(gen_ctx)
@@ -186,6 +192,10 @@ def _draw(
         return list(sampled.tolist())
     if path == "keyed":
         return _draw_keyed(adapter, provider, n, gen_ctx, locale, namespace)
+    if path == "computed":
+        from decoy_engine.generation.stream._computed_draw import computed_provider_stream
+
+        return computed_provider_stream(col, gen_ctx).next_batch(0, n)
     if path == "batch":
         spec = ProviderSpec(
             locale=locale, deterministic=False, namespace=namespace, seed=pool_seeds(gen_ctx)[0]

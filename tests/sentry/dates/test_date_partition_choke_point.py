@@ -20,6 +20,7 @@ PRIMITIVES = (
     ("execution/_strategies/_date_shift.py", "_shift_dates"),
     ("execution/native/_date_shift_ext.py", "native_date_shift"),
     ("execution/native/_bucket_perturb_ext.py", "native_bucket_perturb"),
+    ("transforms/date_shift.py", "shift_typed_days"),
     ("transforms/bucket_perturb.py", "apply_bucket_perturb"),
     ("transforms/bucket_perturb.py", "apply_bucket_perturb_dates"),
 )
@@ -126,3 +127,52 @@ def test_date_arithmetic_lives_only_in_a_primitive_or_a_listed_helper() -> None:
 def test_every_helper_row_names_a_real_function() -> None:
     for rel, name in HELPERS:
         _function(rel, name)
+
+
+# The date_shift modules never add days with a `timedelta(days=...)`: the one arithmetic is
+# `shift_typed_days`. bucket_perturb uses `timedelta` on its own path and is not listed.
+DATE_SHIFT_MODULES = (
+    "execution/_strategies/_date_shift.py",
+    "execution/native/_date_shift_ext.py",
+    "transforms/date_shift.py",
+)
+
+
+def _days_timedelta_calls(tree: ast.Module) -> list[int]:
+    """Line of each `timedelta(days=...)` call, by bare name, attribute or `as` alias."""
+    aliases = {"timedelta"}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module == "datetime":
+            aliases |= {a.asname for a in node.names if a.name == "timedelta" and a.asname}
+    lines = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        name = func.id if isinstance(func, ast.Name) else getattr(func, "attr", "")
+        if name in aliases and any(k.arg == "days" for k in node.keywords):
+            lines.append(node.lineno)
+    return lines
+
+
+def test_date_shift_modules_add_no_timedelta_days() -> None:
+    offenders = {rel: _days_timedelta_calls(_tree(SRC / rel)) for rel in DATE_SHIFT_MODULES}
+    assert {rel: lines for rel, lines in offenders.items() if lines} == {}
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import datetime\nx = d + datetime.timedelta(days=1)",
+        "from datetime import timedelta as td\nx = d + td(days=1)",
+        "from datetime import timedelta\nx = d + timedelta(days=n)",
+    ],
+)
+def test_the_days_rule_catches_every_spelling(source: str) -> None:
+    assert _days_timedelta_calls(ast.parse(source)) == [2]
+
+
+def test_the_days_rule_ignores_other_calls() -> None:
+    assert (
+        _days_timedelta_calls(ast.parse("from datetime import timedelta\ntimedelta(hours=1)")) == []
+    )

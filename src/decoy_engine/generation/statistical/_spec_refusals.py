@@ -47,6 +47,15 @@ def _snapshot_declares_flag(
     return isinstance(entry, Mapping) and entry.get("carrier") == "flag"
 
 
+def _raw_marker(snap: Mapping[str, Any]) -> bool:
+    listed = snap.get(REDACTED_COLUMNS_KEY)
+    return (
+        snap.get(VALUE_POLICY_KEY) == POLICY_RAW
+        and isinstance(listed, (list, tuple))
+        and all(isinstance(c, str) for c in listed)
+    )
+
+
 def withheld_values_refusal(
     name: Any,
     snap: Mapping[str, Any],
@@ -56,6 +65,7 @@ def withheld_values_refusal(
     dp_verified: bool,
     condition_on: Any,
     holds_numeric_shape: bool = False,
+    holds_sentinels: bool = False,
 ) -> Refusal | None:
     """The refusal for a column that would sample categories a redacted fit snapshot withheld.
 
@@ -66,7 +76,22 @@ def withheld_values_refusal(
     legacy snapshot can hold it as a real category. Numeric and datetime columns read
     coarse bins and years that carry no cell value, so they reach it only through a restored
     `quantile_grid` or `exact_values` block (`holds_numeric_shape`).
+
+    A `stats.sentinels` block (`holds_sentinels`) holds exact dates, so it is never a legacy read:
+    only a well-formed `raw` marker admits it, and a missing or malformed one refuses.
     """
+    if holds_sentinels:
+        if _raw_marker(snap):
+            return None
+        return config_refusal(
+            config_position("statistical", Name(name)),
+            Problem.NOT_ALLOWED,
+            hint=(
+                "The snapshot holds exact sentinel dates under stats.sentinels but is not a "
+                "well-formed raw release (a value_policy of raw and a redacted_columns list). "
+                "Refit with `--include-values`"
+            ),
+        )
     if VALUE_POLICY_KEY not in snap and REDACTED_COLUMNS_KEY not in snap:
         return None
     samples_values = (

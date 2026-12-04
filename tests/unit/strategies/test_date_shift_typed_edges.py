@@ -169,8 +169,8 @@ class _Seam:
         self.asked += 1
 
 
-def test_a_typed_column_never_reaches_the_sequential_native_seam() -> None:
-    """Kills: dropping the shape guard before `seq.date_shift_column`."""
+def test_a_typed_column_reaches_the_sequential_native_seam() -> None:
+    """A typed date column asks the sequential native seam, the same as a text column."""
     from decoy_engine.execution._strategies._date_shift import DateShiftStrategyHandler
 
     seed = _seed()
@@ -181,7 +181,7 @@ def test_a_typed_column_never_reaches_the_sequential_native_seam() -> None:
     typed_ctx = _ctx({("t", "d"): ColumnShape.DATE})
     object.__setattr__(typed_ctx, "seq_native", typed_seam)
     DateShiftStrategyHandler().run(_frame([dt.date(2024, 1, 15)]), "d", seed, typed_ctx)
-    assert typed_seam.asked == 0
+    assert typed_seam.asked == 1
     text_ctx = _ctx({})
     object.__setattr__(text_ctx, "seq_native", text_seam)
     DateShiftStrategyHandler().run(_frame(["2024-01-15"]), "d", with_format, text_ctx)
@@ -305,3 +305,41 @@ def test_mixed_batch_dst_and_fixed_offset(tmp_path: Path) -> None:
     moved = _shift_zoned(fixed, [10, 0])
     assert moved.iloc[0].tz_localize(None) == pd.Timestamp("2024-03-15 15:30")
     assert str(moved.dt.tz) == str(fixed.dt.tz) and pd.isna(moved.iloc[1])
+
+
+def _shift_frame(cells: list[Any], preserve: tuple[str, ...] = ()) -> tuple[list[Any], list[Any]]:
+    """The public oracle (the handler, no native route) over one object column of ``cells``."""
+    from decoy_engine.execution._strategies._date_shift import DateShiftStrategyHandler
+
+    seed = _seed()
+    if preserve:
+        seed = dataclasses.replace(
+            seed, provider_config=(*seed.provider_config, ("preserve_values", list(preserve)))
+        )
+    ctx = _ctx({("t", "d"): ColumnShape.DATE})
+    out, _ = DateShiftStrategyHandler().run(_frame(cells), "d", seed, ctx)
+    return list(out["d"]), list(ctx.row_errors)
+
+
+def test_oracle_keeps_the_row_contract_with_sentinels_and_non_date_cells() -> None:
+    """Regression guard (T1-i). Kills: `_shift_dates` returning the full-length kernel array, so
+    `_shift_rows`' strict zip with `compute_rows` fails."""
+    first, kept, second = dt.date(2020, 5, 1), dt.date(1999, 12, 31), dt.date(2021, 6, 1)
+    plain, _ = _shift_frame([first, kept, second])
+    out, errors = _shift_frame([first, kept, second], preserve=("1999-12-31",))
+    assert len(out) == 3 and errors == []
+    assert out[1] == kept and out[0] == plain[0] and out[2] == plain[2]
+    assert out[0] != first and out[2] != second
+    out, errors = _shift_frame([first, kept, "x"], preserve=("1999-12-31",))
+    assert out[1] == kept and out[2] == "x" and out[0] == plain[0]
+    assert [e.row_index for e in errors] == [2]
+
+
+def test_oracle_non_date_cells_in_a_date_column_are_row_errors() -> None:
+    """Control (T1-g): passes before and after. Kills: treating a string cell as a date."""
+    day = dt.date(2024, 2, 29)
+    out, errors = _shift_frame([day, dt.datetime(2024, 2, 29, 13, 45), "x", 5, None, day])
+    assert out[2] == "x" and out[3] == 5 and out[4] is None
+    assert type(out[0]) is dt.date and out[0] == out[1] == out[5] != day
+    assert [e.row_index for e in errors] == [2, 3]
+    assert {e.trigger for e in errors} == {"format_error"}

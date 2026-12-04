@@ -12,7 +12,7 @@ It is not a roadmap and tracks no work. A check that fails becomes a roadmap row
 
 ## Sections
 
-Eighteen sections, 225 checks.
+Eighteen sections, 275 checks.
 
 | # | File | Area | Checks |
 |---|---|---|---|
@@ -27,7 +27,7 @@ Eighteen sections, 225 checks.
 | 09 | [Domain strategies](09-mask-domain-strategies.md) | geo_generalize, joint_mask, code_set, composites, group_key, grouped_series | DOM-01 to DOM-14 |
 | 10 | [Expressions and conditional masking](10-expressions-and-when.md) | formula, derived, derived_aggregate, `when:` | EXPR-01 to EXPR-12 |
 | 11 | [Relationships and subsetting](11-relationships-and-subsetting.md) | FK preservation, orphans, composite and self keys, subset | REL-01 to REL-13 |
-| 12 | [Generation](12-generation.md) | Generate types, uniqueness, pooling, references | GEN-01 to GEN-14 |
+| 12 | [Generation](12-generation.md) | Generate types, uniqueness, pooling, references | GEN-01 to GEN-64 |
 | 13 | [Fit, fidelity and differential privacy](13-fit-fidelity-dp.md) | Snapshots, statistical columns, quality report, DP fit | FIT-01 to FIT-13 |
 | 14 | [Declared casting, validators and quarantine](14-casting-validators-quarantine.md) | Parse and output formats, validators, row errors | CAST-01 to CAST-13 |
 | 15 | [Execution routes and the native companion](15-execution-routes-native.md) | Routing, chunking, out-of-core, Rust parity | ROUTE-01 to ROUTE-12 |

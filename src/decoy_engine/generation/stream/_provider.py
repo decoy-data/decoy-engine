@@ -5,6 +5,7 @@
 
 - `pool`: the pool is built once; picks come from one persistent `default_rng(selection_seed)`,
   `size` indices per call, which is the draw the whole-table sampler makes in one call;
+- `computed`: one word stream per column (`_computed_draw.py`), a pure function of the row number;
 - `keyed`: each row draws through the keyed adapter path with its global row number as the source
   value, so a batch needs no state.
 
@@ -32,6 +33,7 @@ from decoy_engine.generation.kinds._provider import (
 )
 from decoy_engine.generation.pool import DEFAULT_POOL_SIZE, PoolBuilder, faker_pool_resident_bytes
 from decoy_engine.generation.pool._value_pool import pool_pick
+from decoy_engine.generation.stream._computed_draw import computed_provider_stream
 from decoy_engine.generators.derivation import TABLE_KEY, GenDeriveContext, pool_seeds
 from decoy_engine.internal.faker_locale import effective_locale
 from decoy_engine.providers_v2 import ProviderError, get_default_registry
@@ -82,7 +84,18 @@ def _open_keyed(
     )
 
 
-DRAW_STREAMS: dict[str, _Opener] = {"pool": _open_pool, "keyed": _open_keyed}
+def _open_computed(
+    col: dict[str, Any], ctx: GenDeriveContext, registry: ProviderRegistry, locale: str
+) -> RowDraw:
+    stream = computed_provider_stream(col, ctx)
+    return stream.next_batch
+
+
+DRAW_STREAMS: dict[str, _Opener] = {
+    "pool": _open_pool,
+    "keyed": _open_keyed,
+    "computed": _open_computed,
+}
 
 
 def stream_decline(col: dict[str, Any]) -> str | None:

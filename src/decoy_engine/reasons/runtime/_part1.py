@@ -241,17 +241,17 @@ LAZY_SOURCE_ROW_COUNT_MISMATCH = _d(
 MASK_FORMULA_EVALUATION_FAILED = _d(
     "mask_formula_evaluation_failed",
     "A mask formula failed on a row.",
-    since=UNRELEASED,
+    since="1.38.0",
 )
 MASK_FORMULA_INVALID = _d(
     "mask.formula_invalid",
     "A mask formula does not parse or uses syntax the evaluator cannot run.",
-    since=UNRELEASED,
+    since="1.38.0",
 )
 MASK_FORMULA_MISSING = _d(
     "mask.formula_missing",
     "A mask formula column has no formula text.",
-    since=UNRELEASED,
+    since="1.38.0",
 )
 MIXED_KEY_PAYLOAD_MISALIGNED = _d("mixed_key_payload_misaligned", "Mixed key payload misaligned.")
 MULTI_TABLE_RESULT_HAS_NO_SINGLE_OUTPUT = _d(

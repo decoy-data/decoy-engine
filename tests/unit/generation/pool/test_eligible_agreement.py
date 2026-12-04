@@ -88,7 +88,7 @@ def test_the_old_135_pairs_are_a_subset_and_the_difference_is_group_a_and_b() ->
     expected = {(t, loc) for t in new_types if t != "zipcode" for loc in LOCALES}
     expected.add(("zipcode", "en_US"))  # the only locale zipcode certified in
     assert pairs - old == expected
-    assert len(expected) == 76
+    assert len(expected) == 86
 
 
 def test_the_key_opt_out_types_are_the_writers_group_a_and_b() -> None:

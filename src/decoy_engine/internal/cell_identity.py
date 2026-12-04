@@ -76,17 +76,26 @@ _BOTH_NULL, _ONE_NULL, _SAME, _DIFFERENT = range(4)
 @dataclass(frozen=True)
 class IdentityFacts:
     """`comparable`: rows where both cells hold a value. `identical`: those that are the same
-    value. `all_same`: every row is the same value or null on both sides."""
+    value. `all_same`: every row is the same value or null on both sides. `excluded`: rows the
+    caller left out of the other three because the column declares them as sentinels (None when it
+    declares none)."""
 
     comparable: int
     identical: int
     all_same: bool
+    excluded: int | None = None
 
     def merge(self, other: IdentityFacts) -> IdentityFacts:
+        excluded = (
+            None
+            if self.excluded is None and other.excluded is None
+            else (self.excluded or 0) + (other.excluded or 0)
+        )
         return IdentityFacts(
             self.comparable + other.comparable,
             self.identical + other.identical,
             self.all_same and other.all_same,
+            excluded,
         )
 
 

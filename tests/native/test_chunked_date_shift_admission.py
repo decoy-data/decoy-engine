@@ -698,3 +698,29 @@ def test_a_real_date_shift_column_is_not_the_forcing_stand_in() -> None:
         "passthrough",
         "categorical",
     }
+
+
+def test_a_typed_date32_column_still_declines_the_chunked_route(tmp_path: Path) -> None:
+    """DATE-SHIFT-TYPED T2 control: the chunked route keeps its string-only gate until a later
+    slice. The reason is the one main gives today, and the output keeps `date32`."""
+    from decoy_engine import run_mask_chunked
+    from tests.unit.strategies.test_date_shift_typed import _cfg
+
+    days = pa.array([19_000, None, 19_002, 19_003], pa.int32()).cast(pa.date32())
+    table = pa.table({"d": days, "p": pa.array(range(4), pa.int64())})
+    ev: list[Any] = []
+    out = pa.concat_tables(
+        list(
+            run_mask_chunked(
+                _cfg(tmp_path, table),
+                split(table, 2),
+                table="t",
+                engine_version=ENGINE_VERSION,
+                key_provider=key_provider(),
+                route_evidence_sink=ev,
+            )
+        )
+    )
+    assert ev[0].native_admitted is False
+    assert ev[0].reroute_reason == "fallback_policy_not_native:d:python_only"
+    assert out.schema.field("d").type == pa.date32()

@@ -310,6 +310,8 @@ list and points here for the pairs. A rename takes a new row in the release that
 
 F22 (atomic and idempotent publication, row 59) adds no public renames. The owner did not approve its four names (`CommitUncertain`, `LockUnavailable`, `LockTimeout`, `LeafTooLarge`) on 2026-11-12, so they stay internal `decoy_engine.fileaccess` classes, and a consumer sees them only as the reason codes `decoy/publication_commit_uncertain`, `decoy/publication_lock_unavailable`, `decoy/publication_lock_timeout` and `decoy/publication_failed`.
 
+**Pre-GA output change (generate-side computed draws, GEN-NONFAKER-DRAWS S3, 2026-12-03).** A generate column of `faker_type` `uuid4`, `random_int` or `random_element`, or of `provider` `uuid`, `random_int_range` or `random_choice`, draws from one seeded word stream per column, so the same seed gives new values. Ranges, element sets, uuid version 4 layout and column types are unchanged. `faker_type` `text` and `paragraph` now pool (GEN-STREAM-ALL group A) and give new values for the same seed. Arguments outside the contract keep the per-row path and their bytes. A code rollback is safe. Re-pin checklist: any stored output of these generate shapes.
+
 **Pre-GA output change (date_shift zoned text cells, DATE-SHIFT-FORMAT S1, 2026-12-01).** A `date_shift` text cell with a `%z` or `%Z` format now keeps the UTC offset it was written with, so a cell's output no longer depends on its batch or chunk. A `%Z` column of one named zone whose cells span a DST change writes `UTC-04:00` where it wrote `EDT`. Columns whose cells share one offset, and naive columns, are byte for byte unchanged. A text cell that is exactly `now` or `today` is now a `format_error` row error (`date_shift` and `bucket_perturb`) where it was the current time. A code rollback is safe. Re-pin checklist: any stored `date_shift` output made from a zoned text column that spans a DST change.
 
 **Pre-GA refusal added (date_shift `date_format` required, DATE-SHIFT-FORMAT, 2026-11-20).** A `date_shift` column
@@ -392,6 +394,8 @@ recommended declaration changes typed output: `bucketize` under `lower` writes i
 `column_shape_required` (plan and runtime) ships in 0.28.4 (registry 1.34.0).
 
 **Pre-GA correction (TYPE-ROUNDTRIP S1, 2026-12-03).** `shuffle` writes the source column's Arrow type and exact values on every pandas route (full frame, sequential and the physical shadow that delegates to them). A null or NaN stays in its row, and `large_string` leaves as `string` as every carried text column does. Before, a column with a null became `double` and values above 2**53 were rounded, a null-free `uint64` above 2**63 failed the job with an uncoded error, nanoseconds were lost, and decimal, `date64` and timestamp unit types were re-inferred. The same output type rule is the ROUTE-OUTPUT-CONTRACT statement for `shuffle`. Exclusions keep the earlier output: a `when:`-gated or nested call, a column an earlier node wrote, a column whose type is not flat (list, struct, map, view, dictionary and extension types), a 32-bit-offset text column of 2 GB or more, and a column a later node names. The permutation does not change. No plan hash, seed protocol, route or reason code moves.
+
+**Pre-GA correction (TYPE-ROUNDTRIP S2, 2026-12-04).** `redact` with an `int` `redact_with` in the `int64` range, a `float` that is not NaN or a `bool` writes the literal's type into the working frame (`Int64`, `float64`, `boolean`), so the output is `int64`, `double` or `bool` with a nullable field, on every pandas route and in every chunk. This is the ROUTE-OUTPUT-CONTRACT rule for non-string `redact`, as the S1 paragraph is for `shuffle`. Later steps that read the column (`group_key`, `derived`, an FK child map) read the published value `0`, not `0.0`. Before, a column with a null or NaN became `double`, values derived from it used `0.0`, an all-null chunk was typed `null`, and a chunked job whose chunks differed in nulls failed with `chunked_schema_mismatch`. A `when:`-gated or nested call, an int outside `int64`, NaN, `None`, a non-scalar literal and a mixed-type column the kernel reads as a list keep the earlier behavior. A `when:` predicate still reads the original values. The out-of-core route already wrote the literal type and is unchanged.
 
 **Pre-GA correction (BUCKET-TOPCODE-NATIVE S1a, 2026-11-24).** Three byte changes in the `bucketize` handler, on every route that runs it. With an integer width, a finite value of magnitude 2**53 or more (B2) and either infinity (B3) now give one `format_error` row error with the reason `value is out of range under bucketize` and a null cell; before, the label was rounded or the cast failed with no code. A valid NaN stays ordinary missing. With quarantine on the row leaves the main output; with the fail policy the job fails before it publishes. With a float width, an integer source of any pandas dtype is converted to float64 with round-to-nearest before the division (B4), so `int64[pyarrow]` gives the labels NumPy `int64` and nullable `Int64` already gave and no longer raises with the value in the message: 9007199254740993 at width 2.5 gives lower `9007199254740992.0`. Values below 2**53 and float sources are unchanged. No plan hash, seed protocol, route or reason code moves.
 
@@ -593,6 +597,13 @@ self-reference with a null root), is compared as an integer key. A column with a
 float, so against an integer parent it is still a type mismatch, and so is an all-null float column.
 The tag stayed `v2` for that change; the field set only grew.
 
+Recorded pre-GA semantic change (DATE-RANGE-SENTINEL S6, 2026-12-03): a `date_shift` or `bucket_perturb` column
+that declares `preserve_values` dates leaves the rows whose source value is a declared date out of its residual-PII
+identity count, and an affected `residual_pii[]` finding carries the optional `declared_sentinel_rows` count. Policy
+validation still reads whole-column equality from every row. A column that is unchanged only because every non-null
+row is a declared sentinel date now grades `info` where it used to grade `fail`; one unchanged non-sentinel row still
+grades `fail`. A column with a `when` gate is not excluded. The tag stays `v3`; the field set only grew.
+
 Row 31 DI-1b (2026-11) adds the optional `post_scan.distribution: {tolerance_pct, on_breach}` config block and an
 optional `distribution` section of the v3 report. `tolerance_pct` is a strict number above 0 and at most 100;
 `on_breach` is `warn` only until the blocking slice, so `fail` is refused at config load. The block needs
@@ -609,7 +620,11 @@ untouched until the release.
 (`distribution_snapshot_document` with `include_values=False`). Only the datetime bucket changed:
 `year_bins` entries are `{start_year, end_year, count}` year ranges instead of `{year, count}`.
 The raw writer, the DP writer and `include_values=True` keep writing v1, and every reader accepts
-both (`decoy_engine.contracts.distribution_snapshot`). The same change moves `value_policy` to
+both (`decoy_engine.contracts.distribution_snapshot`). A raw fit that names
+`preserve_values_by_column` (DATE-RANGE-SENTINEL S7) also writes v2, with one-year ranges, and adds
+an optional `stats.sentinels` list of `{date, count}` beside `year_bins`
+(`decoy_engine.contracts.distribution_sentinels`). A reader from before this field reads only the
+ordinary bins and emits no sentinel; an all-sentinel column gives it nothing to sample. The same change moves `value_policy` to
 `flagged-redacted/v2` (every unflagged column is also floored at 10 rows); readers accept v1 and
 v2. A column too small to floor is listed in `redacted_columns`. Generated output of a statistical
 column fitted from a new plain snapshot changes; an old snapshot generates as before. A plain v2
@@ -732,12 +747,12 @@ output bytes or a stored digest with no error, so each is part of the determinis
 `fpe-key/v1` is a retired label: no live code uses it, and `ff1-key/v1` replaced it. `ff1-key/v1` is the one label that 3.1 lists too. `vault-key/v1` (`derive(mask_key, "vault", b"vault-key/v1")`) is also a derivation label, but only 3.1 lists it, so it is not in the block below.
 
 ```
-canary-span-normalization/v1           decoy-engine/determinism/v1   decoy-engine/keyprovider/v1
-decoy-engine/protected-quarantine/v1   decoy-probe/v1                decoy-publication-result/v1
-decoy-resume-key-check/v1              decoy-vault-key-check/v1      decoy.shuffle.unkeyed/v1
-fpe-sub-floor-synthetic/v1             joint_mask/gen_row/v1         joint_mask/keyed_row/v1
-joint_mask/null_fallback/v1            name_email/v1                 pinned-plan-fingerprint/v1
-tokenize-key/v1
+canary-span-normalization/v1           decoy-engine/determinism/v1   decoy-engine/formula-root/v1
+decoy-engine/keyprovider/v1            decoy-engine/protected-quarantine/v1   decoy-probe/v1
+decoy-publication-result/v1            decoy-resume-key-check/v1     decoy-vault-key-check/v1
+decoy.shuffle.unkeyed/v1               fpe-sub-floor-synthetic/v1    joint_mask/gen_row/v1
+joint_mask/keyed_row/v1                joint_mask/null_fallback/v1   name_email/v1
+pinned-plan-fingerprint/v1             tokenize-key/v1
 ```
 
 **Rules:**
@@ -949,6 +964,18 @@ The draw-site entry `mask.windowed_date` moves to family `source_keyed_hmac` and
 pin, provider golden and `TestWindowedDateGolden` are re-baselined with it.
 `SEED_PROTOCOL_VERSION` stays 7: a bump would rekey every keyed column and vault before GA, and
 only this site moves.
+
+**2026-12-03, mask formula draws are keyed (pre-GA break, EXPR-ENGINE P1).** A mask `formula`
+that names a draw function (`randint`, `choice`, `random` or `gauss`) now seeds each row from
+`derive(mask_key, "formula/" + identity, r.to_bytes(8, "big"))`, where `r` is the global row
+number and the identity names the table and column. Before, one `random.Random` per column was
+seeded from the column name and formula text and used in row order. The output of every drawing
+formula changes, with no shim and no flag, and such a job now needs a mask secret. A formula with
+no draw function does not change. A nested child formula keys on its JSON leaf position instead
+of the row number, so its draws move when earlier leaves change or a `when:` gate selects
+different outer rows. `SEED_PROTOCOL_VERSION` stays 7. The draw-site entry `mask.formula` moves
+to `entropy_root` `mask_key`, identity `row_index`, partitionable, and the catalogue pin and
+provider golden are re-baselined with it.
 
 **Faker pin and output lock (FAKER-MIGRATE, owner decisions of 2026-11-18).** The Faker version is exact-pinned and
 is part of the determinism guarantee. `scripts/faker-determinism/output_lock.json` records the provider output of the
@@ -1345,7 +1372,7 @@ pinned version for every locale. The rules for a Faker bump in a 1.x release:
   slice, the mixed route or the physical drivers; they run on the output of the route chosen.
   The physical plan hash no longer includes the validator count. Validators do not change what a
   plain callable `sink` receives. On the unified slice, full frame, the mixed route and the physical
-  drivers, a validator failure raises before the run returns. The out-of-core route validates each batch as the sink receives it, after declared formatting, and a `TransactionalSink` aborts on a failure; it does not take a plain callable sink.)
+  drivers, a validator failure raises before the run returns. The out-of-core route validates each batch as the sink receives it, after declared formatting, and a `TransactionalSink` aborts on a failure; it does not take a plain callable sink. EXPECT-OFF-ROUTE S4, 2026-12-03, additive: `ValidationReport.results` holds one `ValidatorResult` per configured entry, passes included, and `leak_check` records each column or table it does not check with a `leak_check_skip_*` code. A column that `leak_check` names in `columns:` and skips adds one `QualityWarning`, `leak_check_column_not_checked`, under `quality_metrics["validation"]["warnings"]`. The run still passes. The `warning/` prefix is registry notation for the namespace. The emitted string is the bare code. A named table the run does not produce records one `leak_check_skip_table_not_produced` skip with `column=None`, and the warning builder drops it, so a caller must read `ValidatorResult.skipped` to see it. `plan_scope` and `unchecked_named_columns` are public in `decoy_engine.validators`. `plan_scope(config, entry).config_skips()` returns only the exclusions known from config. `unchecked_named_columns(config, report)` needs a completed `ValidationReport`. A caller needs that report to detect skips from a missing output or too few non-null cells.)
   With `ParquetTransactionalSink` the published file is byte-identical to
   `pq.write_table` of the resident table whenever no row group was cut by the byte cap.
   `run_pipeline` now admits a `LazySource` in `sources` to auto-chunk and to the B7 split

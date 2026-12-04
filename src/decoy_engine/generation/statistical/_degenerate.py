@@ -18,12 +18,18 @@ from itertools import pairwise
 from typing import TYPE_CHECKING, NoReturn
 
 from decoy_engine import reasons
-from decoy_engine._config_text import Name, Problem, config_position, config_refusal
+from decoy_engine._config_text import Name, Problem, Refusal, config_position, config_refusal
 from decoy_engine.contracts.distribution_snapshot import (
     MAX_BIN_YEAR,
     SAMPLED_YEARS_RULE,
     names_unsupported_year,
     names_year_beyond,
+)
+from decoy_engine.generation.statistical._datetime_bounds import (
+    BoundProblem,
+    bound_problem,
+    has_closed_bucket,
+    parse_bound,
 )
 
 if TYPE_CHECKING:
@@ -124,6 +130,8 @@ def _datetime_finding(spec: StatisticalSpec) -> tuple[str, str] | None:
             return None
         return "year_bins", "year_bins entries are malformed"
     weights = [float(b.count) for b in buckets]
+    if has_only_sentinels(spec):
+        return None  # every non-null cell is a declared sentinel: no ordinary range to check
     if not buckets:
         return "year_bins", "snapshot has no year_bins"
     if _weights_unusable(weights):
@@ -139,6 +147,11 @@ def _datetime_finding(spec: StatisticalSpec) -> tuple[str, str] | None:
     except (KeyError, ValueError, TypeError):
         pass
     return None
+
+
+def has_only_sentinels(spec: StatisticalSpec) -> bool:
+    """True when the column declares sentinels and no ordinary row has weight."""
+    return spec.sentinels is not None and not any(b.count > 0 for b in spec.datetime_buckets or ())
 
 
 def names_far_year(spec: StatisticalSpec) -> bool:
@@ -177,11 +190,60 @@ def _refuse_far_year(spec: StatisticalSpec) -> NoReturn:
     raise StatisticalSpecError(code=reasons.plan.GENERATION_UNBOUNDED_COLUMN, message=refusal.text)
 
 
+_ALL_DECLARED = "a weighted year range has no drawable instant inside the fitted bounds"
+_UNREADABLE_BOUND = "datetime bound is missing or unparseable"
+_AWARE_BOUND = "timezone-aware datetime bound"
+_FINE_MIN = "datetime min has more than microsecond precision"
+_FINE_MAX = "datetime max has more than microsecond precision"
+
+
+def _raise_unbounded(refusal: Refusal) -> NoReturn:
+    from decoy_engine.generation.statistical._spec import StatisticalSpecError
+
+    raise StatisticalSpecError(code=reasons.plan.GENERATION_UNBOUNDED_COLUMN, message=refusal.text)
+
+
+def _refuse_bound(spec: StatisticalSpec, problem: BoundProblem, bound: str) -> NoReturn:
+    at = config_position("statistical", Name(spec.column))
+    if problem is BoundProblem.UNPARSEABLE:
+        _raise_unbounded(config_refusal(at, Problem.NOT_ALLOWED, hint=_UNREADABLE_BOUND))
+    if problem is BoundProblem.AWARE:
+        _raise_unbounded(config_refusal(at, Problem.NOT_ALLOWED, hint=_AWARE_BOUND))
+    if bound == "min":
+        _raise_unbounded(config_refusal(at, Problem.NOT_ALLOWED, hint=_FINE_MIN))
+    _raise_unbounded(config_refusal(at, Problem.NOT_ALLOWED, hint=_FINE_MAX))
+
+
+def _refuse_all_declared(spec: StatisticalSpec) -> NoReturn:
+    at = config_position("statistical", Name(spec.column))
+    _raise_unbounded(config_refusal(at, Problem.NOT_ALLOWED, hint=_ALL_DECLARED))
+
+
+def refuse_if_all_declared(spec: StatisticalSpec) -> None:
+    """Refuse a column with a weighted year range that sits wholly on declared days.
+
+    A fit can leave ordinary bounds on a declared day (a zoned value whose UTC day is the declared
+    one), so a range with weight would have no tick left to draw once the declared days are cut.
+    """
+    declared = frozenset(c.day for c in spec.sentinels or ())
+    if has_only_sentinels(spec) or spec.kind != "datetime":
+        return
+    low, high = parse_bound(spec.stats, "min"), parse_bound(spec.stats, "max")
+    if has_closed_bucket(spec.datetime_buckets or (), low, high, declared):
+        _refuse_all_declared(spec)
+
+
 def check_degenerate(spec: StatisticalSpec) -> None:
     """Raise `STATISTICAL_STATS_DEGENERATE` when `spec`'s snapshot cannot be sampled, or
     `GENERATION_UNBOUNDED_COLUMN` when a datetime snapshot names a year the sampler cannot hold."""
     if spec.kind == "datetime" and names_far_year(spec):
         _refuse_far_year(spec)
+    if spec.kind == "datetime" and not has_only_sentinels(spec):
+        for bound in ("min", "max"):
+            problem = bound_problem(spec.stats, bound)
+            if problem is not None:
+                _refuse_bound(spec, problem, bound)
     finding = degenerate_finding(spec)
     if finding is not None:
         refuse_degenerate(column_label(spec.column), f"{finding[1]}. {_REFIT_HINT}")
+    refuse_if_all_declared(spec)

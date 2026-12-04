@@ -38,6 +38,8 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
+import pyarrow as pa
+
 from decoy_engine import reasons
 from decoy_engine.generation.pool._errors import GenerationError
 
@@ -119,3 +121,12 @@ def _canonicalize_source(value: Any) -> bytes:
     # Default: string / object dtype. NFC normalization for cross-client
     # input stability.
     return unicodedata.normalize("NFC", str(value)).encode("utf-8")
+
+
+def canonicalize_date_days(days: Any) -> pa.Array:
+    """The digest input of each date, from its day number since 1970-01-01 (years 1 to 9999).
+
+    Each value's UTF-8 bytes equal ``_canonicalize_source(date)``, the ISO form the per-row oracle
+    keys on, so the batch route and the oracle draw the same offset. A caller passes only days a
+    date partition has already range-checked."""
+    return pa.array(days, type=pa.int32()).cast(pa.date32()).cast(pa.string())

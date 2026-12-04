@@ -3,19 +3,24 @@
 V1 carryover (S9 spec §4 row 10: "out-of-scope for S9 to expand"). The
 safe-eval logic is REUSED from V1 `transforms/formula.FormulaStrategy` rather
 than reimplemented (reimplementing a security-sensitive eval is exactly the
-risk the reuse rule avoids). No determinism keying: a formula is deterministic
-by its expression. The expression comes from `provider_config["formula"]`;
+risk the reuse rule avoids). A formula with no draw function is a pure function of the cell and
+reads no key. One that names `randint`, `choice`, `random` or `gauss` is keyed: each row seeds
+from the mask key, the table and column identity and the global row number. The expression
+comes from `provider_config["formula"]`;
 nulls pass through (V1 contract). A missing, blank or unusable formula is refused before any row
 is read, as the plan check refuses it at compile; the column is never passed through.
 """
 
 from __future__ import annotations
 
+from typing import Any
+
 import pandas as pd
 
 from decoy_engine import reasons
 from decoy_engine.execution._adapter import StrategyContext, StrategyOption, provider_config_to_dict
-from decoy_engine.execution._positional_keys import row_positions
+from decoy_engine.execution._positional_keys import context_draw_identity, row_positions
+from decoy_engine.expressions import formula_draws
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.transforms.formula import FormulaStrategy
@@ -54,7 +59,18 @@ class FormulaStrategyHandler:
             ctx.gate_positions,
             code=reasons.runtime.CHUNKED_ROW_OFFSET_OUT_OF_DOMAIN,
         )
+        prepared = _V1_FORMULA.prepare(rule)
+        tree = prepared[1]
+        keyed: dict[str, Any] = {}
+        if formula_draws(tree):
+            identity = context_draw_identity(ctx, column, strategy="formula")
+            keyed = {"draw_key": ctx.mask_key, "namespace": f"formula/{identity}"}
         df[column] = _V1_FORMULA.apply(
-            df[column], rule, table=ctx.current_table, row_numbers=numbers.tolist()
+            df[column],
+            rule,
+            table=ctx.current_table,
+            row_numbers=numbers.tolist(),
+            prepared=prepared,
+            **keyed,
         )
         return df, []
