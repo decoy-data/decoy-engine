@@ -21,7 +21,11 @@ from decoy_engine.execution.native._crypto_ext import (
     CryptoExtensionUnavailableError,
     load_compiled_crypto_kernel,
 )
-from decoy_engine.execution.native._dispatch import NativeRouteEvidence, _downgrade_to_oracle
+from decoy_engine.execution.native._dispatch import (
+    NativePreflight,
+    NativeRouteEvidence,
+    _downgrade_to_oracle,
+)
 from decoy_engine.execution.native._operator_params import ComputedDrawSource
 from decoy_engine.execution.native._provider_class import resolve_faker_variant
 from decoy_engine.execution.native._route_decline_codes import (
@@ -34,7 +38,7 @@ from decoy_engine.generation.pool import ValuePool
 
 
 def resolve_admitted_pools(
-    state: Any, *, table: str, decision: NativeRouteEvidence, index_kernel: Any = None
+    state: Any, preflight: NativePreflight, *, table: str
 ) -> tuple[NativeRouteEvidence, dict[str, ValuePool | ComputedDrawSource]]:
     """Resolve every faker column's pool once, from the caller's registry, before
     the route is committed; the native loop then uses these same pools.
@@ -48,6 +52,7 @@ def resolve_admitted_pools(
     `ComputedDrawSource` instead, holding the compiled hash kernel when the variant needs one.
     No compiled hash kernel downgrades the table to the oracle, which draws the same bytes.
     """
+    decision = preflight.evidence
     plan = state.plan
     table_seed = next((ts for (name, ts) in plan.seed_envelope.per_table if name == table), None)
     if table_seed is None:  # pragma: no cover - admission implies a seed envelope
@@ -63,7 +68,7 @@ def resolve_admitted_pools(
     )
     sources: dict[str, ValuePool | ComputedDrawSource] = dict(pools)
     # With the index kernel bound, `ready` is False only for a variant that needs the hash kernel.
-    bound = BoundFakerKernel.bind(index_kernel, None)
+    bound = BoundFakerKernel.bind(preflight.index_kernel, None)
     for column, seed in col_seed_by_name.items():
         if seed.strategy != "faker":
             continue
