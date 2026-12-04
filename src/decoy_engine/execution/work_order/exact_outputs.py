@@ -32,16 +32,6 @@ class Gather:
 
 
 @dataclass(frozen=True)
-class Given:
-    """A finished Arrow column. Declared so the assembler input is final; nothing records one yet."""
-
-    array: pa.Array
-
-
-ExactOutput = Gather | Given
-
-
-@dataclass(frozen=True)
 class ExactColumn:
     """What the assembler writes for one column: the source field and the exact array."""
 
@@ -101,7 +91,7 @@ class ExactOutputs:
     """Per run. Exact Arrow outputs recorded by handlers, keyed by (table, column)."""
 
     def __init__(self) -> None:
-        self._outputs: dict[tuple[str, str], ExactOutput] = {}
+        self._outputs: dict[tuple[str, str], Gather] = {}
         self._written: dict[str, set[str]] = {}
         self._all_written: set[str] = set()
         self._open: _Open | None = None
@@ -112,14 +102,12 @@ class ExactOutputs:
         for column in op.writes:
             self._outputs.pop((table, column), None)
         if op.reads_unknown:
-            self._drop_gathers(table)
+            self._drop_table(table)
         else:
             for column in op.named_reads:
-                if isinstance(self._outputs.get((table, column)), Gather):
-                    del self._outputs[(table, column)]
+                self._outputs.pop((table, column), None)
         if op.wildcard:
-            for key in [k for k in self._outputs if k[0] == table]:
-                del self._outputs[key]
+            self._drop_table(table)
             self._all_written.add(table)
         self._op = op
         self._open = (
@@ -151,7 +139,7 @@ class ExactOutputs:
         for key in [k for k in self._outputs if k[0] == table]:
             output = self._outputs.pop(key)
             column = key[1]
-            if not isinstance(output, Gather) or column not in source.schema.names:
+            if column not in source.schema.names:
                 continue
             data = source.column(column)
             if not _gatherable(data):
@@ -161,8 +149,8 @@ class ExactOutputs:
             )
         return resolved
 
-    def _drop_gathers(self, table: str) -> None:
-        for key in [k for k, v in self._outputs.items() if k[0] == table and isinstance(v, Gather)]:
+    def _drop_table(self, table: str) -> None:
+        for key in [k for k in self._outputs if k[0] == table]:
             del self._outputs[key]
 
 
@@ -185,4 +173,4 @@ def record_gather(ctx: object, column: str, indices: np.ndarray[Any, Any]) -> No
     store.gather(getattr(ctx, "current_table", ""), column, indices)
 
 
-__all__ = ["ExactColumn", "ExactOutputs", "Gather", "Given", "record_gather", "writes_whole_column"]
+__all__ = ["ExactColumn", "ExactOutputs", "Gather", "record_gather", "writes_whole_column"]
