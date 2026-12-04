@@ -20,9 +20,8 @@ around them (HIPAA Safe Harbor, 45 CFR 164.514(b)(2)(i)(C)).
 from __future__ import annotations
 
 import math
-import statistics
 from collections import Counter
-from collections.abc import Callable, Collection, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal, localcontext
 from itertools import islice, pairwise
 from typing import Any, Final
@@ -37,9 +36,17 @@ from decoy_engine.contracts.distribution_snapshot import (
     DatetimeBucket,
     encode_datetime_buckets,
 )
+from decoy_engine.contracts.snapshot_columns import freetext_stats
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.internal.pandas_compat import finite_numeric_cells
-from decoy_engine.profiling._distributions import _is_bool, _k_tail_quantiles, _kept_year_edge
+from decoy_engine.profiling._distributions import (
+    _is_bool,
+    _k_tail_quantiles,
+    _kept_year_edge,
+    has_far_year,
+    labels_read_as_sentences,
+    mark_far_year,
+)
 from decoy_engine.profiling._value_redaction import (
     DATA_RULES,
     MIN_RELEASE_COUNT,
@@ -67,7 +74,6 @@ from decoy_engine.quality.snapshot import (
     DistributionSnapshotError,
     check_contingency_top_k,
     compute_distribution_snapshot,
-    freetext_stats,
     numeric_stats,
 )
 
@@ -78,8 +84,6 @@ _FALLBACK_DOMAIN: Final = (-1.5, 1.5)
 _NICE_MANTISSAS: Final = (1, 2, 5)  # Heckbert steps
 _MAX_STEP_TRIES: Final = 64
 _SHAPE_BLOCKS: Final = ("quantile_grid", "exact_values")  # a fallback domain pops these
-# A string column whose median label has this many words reads as sentences, so it is free text.
-FREETEXT_MIN_WORDS: Final = 3
 
 
 def _grid_step(d_lo: Decimal, d_hi: Decimal) -> Decimal:
@@ -199,17 +203,6 @@ def fold_ranges_under_k(
     return out
 
 
-def labels_read_as_sentences(labels: Collection[str]) -> bool:
-    """True when the median distinct label has `FREETEXT_MIN_WORDS` or more words.
-
-    The one free-text test: a short string column that passes it is written as free text, never
-    as categorical. `labels` are the distinct cells as strings.
-    """
-    return bool(labels) and (
-        statistics.median(len(label.split()) for label in labels) >= FREETEXT_MIN_WORDS
-    )
-
-
 def _kth_index(ranges: Sequence[tuple[int, int, int | float]]) -> int:
     """Index of the range that holds the `MIN_RELEASE_COUNT`-th row, counting in the order given."""
     running: int | float = 0
@@ -246,10 +239,8 @@ def release_ranges_at_k(
 def fold_year_bins(stats: dict[str, Any]) -> None:
     """Replace a datetime column's one-year bins with folded v2 ranges, flagged or not.
 
-    A column with fewer than K rows in all has nothing it may release, so it keeps no range. A
-    year past the last sampled year (a 9999 sentinel) is counted under the last sampled year: a
-    multi-year range cannot end later, and a bucket of its own would hold the few sentinel rows.
-    The years are then coded and folded by `release_ranges_at_k`.
+    A column with fewer than K rows in all keeps no range. A year past the last sampled year (a
+    9999 sentinel) is counted under that year, then coded and folded by `release_ranges_at_k`.
     """
     raw = stats.get("year_bins")
     if not raw:
@@ -274,6 +265,7 @@ def _withhold(container: dict[str, Any], scope: str) -> None:
 def _redact_column(non_null: pd.Series, col: dict[str, Any]) -> None:
     _apply(col, {}, snapshot_keeper("column"), denied_value=None)
     kind, stats = col["kind"], col["stats"]
+    far = kind == "datetime" and has_far_year(stats)
     if kind == "datetime":
         fold_year_bins(stats)
     if "cell_format" in col:
@@ -285,6 +277,7 @@ def _redact_column(non_null: pd.Series, col: dict[str, Any]) -> None:
     for key, rule in data_keys.items():
         if rule is not Rule.COARSE_RANGE and key in stats:
             stats[key] = _year_edge(rule, stats)
+    mark_far_year(stats, far)
     _withhold(stats, kind)
 
 
@@ -408,10 +401,12 @@ def _floor_column(non_null: pd.Series, col: dict[str, Any], *, numeric_bins: int
         for key in by_rule.get(Rule.K_TAIL_QUANTILES, ()):
             stats[key] = _k_tail_quantiles(stats[key], int(finite.size))
     if kind == "datetime" and stats.get("year_bins"):
+        far = has_far_year(stats)
         fold_year_bins(stats)
         for rule in (Rule.KEPT_YEAR_START, Rule.KEPT_YEAR_END):
             for key in by_rule.get(rule, ()):
                 stats[key] = _kept_year_edge(rule, stats)
+        mark_far_year(stats, far)
     if kind == "categorical" and not _is_bool(non_null):
         for key in by_rule.get(Rule.FOLD_UNDER_K, ()):
             _collapse_counted_items(stats, key, keep=_held_by_k)
@@ -553,6 +548,7 @@ def distribution_snapshot_document(
     fanout_columns: Collection[str] = (),
     profile_row_cap: int | None = None,
     padded_code_columns: Collection[str] = (),
+    preserve_values_by_column: Mapping[str, Sequence[str]] | None = None,
 ) -> dict[str, Any]:
     """The snapshot JSON to write for `df`: the raw snapshot with sensitive columns' values withheld.
 
@@ -560,6 +556,8 @@ def distribution_snapshot_document(
     `distribution-snapshot/v2`. `compute_distribution_snapshot` stays raw for in-memory callers. `include_values=True`
     keeps every value and adds a `raw` policy marker. `profile_row_cap` limits the rows the
     sensitivity profile sees. A withheld digit-code column in `padded_code_columns` keeps lengths only.
+    `preserve_values_by_column` (column to ISO dates) adds exact `stats.sentinels` counts: real dates,
+    so it needs `include_values=True`.
     """
     if type(include_values) is not bool:
         raise TypeError(f"include_values must be a bool, not {type(include_values).__name__}")
@@ -570,8 +568,13 @@ def distribution_snapshot_document(
             )
         if profile_row_cap < 1:
             raise ValueError(f"profile_row_cap must be at least 1, not {profile_row_cap}")
+    if preserve_values_by_column and not include_values:
+        raise ValueError(
+            "preserve_values_by_column holds exact dates and needs include_values=True"
+        )
     doc = compute_distribution_snapshot(
         df,
+        preserve_values_by_column=preserve_values_by_column,
         joint_columns=joint_columns,
         numeric_bins=numeric_bins,
         categorical_top_k=categorical_top_k,

@@ -44,11 +44,11 @@ partitionable.
 
 ## Summary
 
-- 46 catalogued draw sites (plus 43 mirror call sites: the pandas substrate,
+- 47 catalogued draw sites (plus 44 mirror call sites: the pandas substrate,
   the out-of-core batched path, the delegation handlers, and the 9 identifier
   provider adapters).
-- 28 partitionable, 18 not.
-- Family breakdown: `source_keyed_hmac` 20, `numpy_pcg64` 10, `faker_seed_instance`
+- 29 partitionable, 18 not.
+- Family breakdown: `source_keyed_hmac` 20, `numpy_pcg64` 11, `faker_seed_instance`
   5, `python_mt19937` 6, `per_row_reseed` 3, `per_group_stream` 1,
   `gen_derive_context` 1.
 - GP2 (2026-09-17) added `gen.faker_pool_build` / `gen.faker_pool_selection`: a
@@ -337,6 +337,14 @@ whole-column draw as `gen.pool_nondeterministic`, but keyed from the column's OW
 with different config never collapse onto one selection stream. Seeded but
 stream-positional, so NOT partitionable. Mirror: `generation/pool/_sampler.py:136`.
 
+### gen.computed_draw
+`generation/stream/_computed_draw.py::ComputedDrawStream`. Generate-side `uuid4`, `random_int`,
+`random_element` and `provider: uuid`, `random_int_range`, `random_choice`. One
+`PCG64(GenDeriveContext.base_int("draw"))` per column; each value takes a fixed number of raw
+64-bit words (uuid two, the others one), so row `r` starts at word `r * words`. A batch restores
+the saved state, calls `advance(offset * words)` and reads `size * words` words. Index is
+`word % count`. Partitionable by global row number.
+
 ### gen.identifier_nondeterministic
 `providers_v2/identifiers/_ssn.py:165`. Every identifier adapter has two unseeded
 `np.random.default_rng()` draws: one in `generate()` (per row) and one in
@@ -429,6 +437,8 @@ legacy per-row idiom, not `GenDeriveContext`), then an inverse-CDF or weighted
 draw. Reseed-per-row makes any chunking byte-identical to a serial pass, the WS4
 chunk-safety contract. `freetext` draws a variable number of `randrange` calls
 within a row, but the per-row reseed contains it.
+The datetime branch lives in `generation/statistical/_datetime_draw.py::sample_datetime`
+(split out of `sample_column` for size): same reseed, same draw order.
 
 ### mask.formula
 `transforms/formula.py::FormulaStrategy.apply`. One `random.Random` reseeded before every
@@ -628,7 +638,7 @@ The `unit_float_from_bits53(raw_u64)` primitive extracts the upper 53 bits of a
 FULL 64-bit value (`(raw_u64 >> 11) / 2**53`), matching NumPy's own `random()`
 construction and always `< 1.0` (the all-ones input maps to `(2**53 - 1) / 2**53`).
 
-Registry: exactly one provider per catalogued `draw_site_id` (46 sites; 28
+Registry: exactly one provider per catalogued `draw_site_id` (47 sites; 29
 partitionable, 18 not). An import-time invariant fails if the registry drifts
 from `DRAW_SITES`.
 
@@ -640,6 +650,7 @@ from `DRAW_SITES`.
 | gen.pool_build_faker              | faker_seed_instance | yes           | seed_protocol_v7 (pool_seed via derive); Faker/provider adapter |
 | mask.text_mask_faker              | faker_seed_instance | yes           | Faker (seed_instance detaches a per-instance random.Random) |
 | gen.derive_context                | gen_derive_context  | yes           | seed_protocol_v7 |
+| gen.computed_draw                 | numpy_pcg64         | yes           | seed_protocol_v7 (GenDeriveContext); numpy NEP-19 PCG64 |
 | gen.composite_build_pool          | numpy_pcg64         | no            | seed_protocol_v7; numpy NEP-19 PCG64 |
 | gen.distribution                  | numpy_pcg64         | no            | seed_protocol_v7 (GenDeriveContext); numpy NEP-19 PCG64 |
 | gen.distribution_snapshot         | numpy_pcg64         | no            | seed_protocol_v7 (GenDeriveContext); numpy NEP-19 PCG64 |

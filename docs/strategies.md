@@ -1500,8 +1500,10 @@ same row, for example a discharge date a few days after an admission date.
   `date_format` is needed. A declared day with a malformed clock (`9999-12-31T99:99`)
   is not a sentinel and is refused as an invalid anchor. The kept rows are counted in
   `quality_metrics["date_preserve"]`, as for `date_shift`.
-- `preserve_values` is for masked `windowed_date` columns only. A generated
-  `windowed_date` column does not accept it.
+- A generated `windowed_date` column accepts `preserve_values` too. When its anchor is a
+  `statistical` column that declares a sentinel (see "Declared sentinel dates (statistical)" below), name the
+  same date here: window admission refuses a sentinel anchor outside 1700-01-01 to 2200-12-31
+  that this column does not declare, with `plan/generation_unbounded_column` on `anchor`.
 
 The output is text in `YYYY-MM-DD` form, from anchor plus `min_days` to anchor
 plus `max_days`, inclusive. The offset is drawn from a stream derived from the
@@ -1733,11 +1735,11 @@ take it.
 | `categorical` | `categories` | `weights`, `condition_on`, `by`, `output_type` | |
 | `reference` | `reference_table`, `reference_column` | `distribution`, `weights`, `min_per_parent`, `max_per_parent`, `root_count`, `snapshot_file`, `source_column` | `weights` if `distribution: weighted` |
 | `formula` | `formula` | `references`, `output_type` | |
-| `statistical` | `snapshot_file` | `source_column`, `high_cardinality`, `allow_real_categories`, `other_mode`, `condition_on` | |
+| `statistical` | `snapshot_file` | `source_column`, `high_cardinality`, `allow_real_categories`, `other_mode`, `condition_on`, `preserve_values` | |
 | `derived` | `expression` | `bounds`, `null_propagation`, `output_type` | |
 | `derived_aggregate` | `op`, `column` (at plan compile) | `from_table`, `via`, `output_type` | |
 | `grouped_series` | `group_by`, `order_by` | `generator`, `step`, `max_step`, `start`, `output_type` | |
-| `windowed_date` | `anchor`, `max_days` | `anchor_via`, `min_days`, `distribution`, `output_type` | |
+| `windowed_date` | `anchor`, `max_days` | `anchor_via`, `min_days`, `distribution`, `preserve_values`, `output_type` | |
 | `group_key` | `group_by` | `length`, `prefix` | |
 | `constant` | `value` | `output_type` | |
 | `distribution` | `family` | `low`, `high`, `min`, `max`, `output_type` | `low`, `high` if `family: uniform` |
@@ -2399,6 +2401,43 @@ code, on plan compile and on `sample_column`. A profile with a live 9999 bin (a 
 sentinel) compiles and samples: the final year ends at its last instant. Window admission still
 refuses a live 9999 bin.
 
+A fitted datetime bound the sampler cannot hold is refused with the same code before any draw, on
+plan compile, on `sample_column` and on window admission: a bound with more than microsecond
+precision, and a bound with a UTC offset. The text is the same on every Python version.
+
+#### Declared sentinel dates (statistical)
+
+A fit can count chosen calendar dates exactly. `distribution_snapshot_document(df,
+include_values=True, preserve_values_by_column={"end": ["9999-12-31"]})` (and
+`compute_distribution_snapshot`) writes, for each named date column, `stats.sentinels`: one
+`{"date", "count"}` entry per declared day, a zero count included. The column's `min`, `max` and
+`year_bins` then leave those rows out, so an outlier no longer bends the fitted range. A column of
+plain `datetime.date` cells is read by calendar day, so a `9999-12-31` cell is counted once and
+not dropped by a nanosecond parse. The fit holds real dates, so it needs `include_values=True`; a
+redacted fit refuses the option before it writes anything.
+
+To generate from such a snapshot, name the same dates on the column:
+
+```yaml
+- name: end_date
+  type: statistical
+  snapshot_file: fit.json
+  preserve_values: ["9999-12-31"]
+```
+
+A declared day is drawn with probability `count / non-null count` and comes out as itself. Every
+other row takes the ordinary draw, which never lands on a declared day, so the observed rate is not
+raised by a second path. A column of only sentinels needs no ordinary range, and an all-null column
+draws nothing. Day-resolution columns give a `date`; others give midnight of that day.
+
+The loader refuses, value-free, a `preserve_values` that does not match the recorded days
+(`plan/statistical_snapshot_schema_mismatch`), a snapshot recorded with sentinels but no
+declaration, a declaration on a snapshot fitted without them (refit), a block that is malformed or
+whose counts do not add up to the column, and a block in a snapshot that is not a well-formed raw
+release (`plan/statistical_snapshot_values_redacted`). The legacy `distribution` strategy takes the
+whole fit as `snapshot_document` with `source_column` and `preserve_values` for the same behavior;
+a bare `snapshot` that holds a `stats.sentinels` block is refused.
+
 ### lookup
 
 Draws each row from a list in a file or in a shipped code set, optionally weighted.
@@ -2578,7 +2617,19 @@ Built-in validators (11):
   FK-child columns, and `when:`-gated columns are excluded by construction.
   Requires the pre-mask source table for every table in scope (passed by
   `run_pipeline` automatically); a table in scope with no source raises rather
-  than silently skipping.
+  than silently skipping. Every column or table it does not check is recorded
+  in the entry's result (`ValidatorResult.skipped`) with a registered code
+  (`leak_check_skip_passthrough`, `_fk_child`, `_when`, `_exempt`,
+  `_missing_column`, `_below_min_rows`, `_table_not_produced`). When `columns:`
+  names a column and the check skips it, the run passes and adds one
+  `QualityWarning`, `leak_check_column_not_checked`, to
+  `quality_metrics["validation"]["warnings"]`. With the default scope a skip is
+  recorded and raises no warning.
+  One case raises no warning even when `columns:` names the column. If the run
+  produces no `customers` table and `columns:` names `customers.email`, the report
+  records one `leak_check_skip_table_not_produced` skip with `column=None`, and the
+  warning builder filters it out. Inspect `ValidatorResult.skipped` for missing
+  tables. Watching `warnings` alone misses this case.
 - `regex_match`: every non-null value in the named columns matches
   `params.pattern` via `re.fullmatch` (whole-cell; GE
   `expect_column_values_to_match_regex` semantics).

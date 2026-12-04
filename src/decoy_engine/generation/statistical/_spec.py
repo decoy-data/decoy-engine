@@ -42,12 +42,11 @@ behind its own opt-in.
 
 from __future__ import annotations
 
-import hashlib
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from typing import Any
 
-from decoy_engine import fileaccess, reasons
+from decoy_engine import reasons
 from decoy_engine._config_text import (
     Expected,
     Name,
@@ -55,12 +54,11 @@ from decoy_engine._config_text import (
     Refusal,
     config_position,
     config_refusal,
-    read_config,
 )
 from decoy_engine._error_base import raise_bare
 from decoy_engine.contracts import distribution_snapshot as dsc
+from decoy_engine.contracts.distribution_sentinels import SENTINELS_KEY, SentinelCount
 from decoy_engine.errors import DecoyError
-from decoy_engine.fileaccess import FileRole
 from decoy_engine.generation.statistical._cell_format import (
     CellFormat,
     cell_format_from_dict,
@@ -71,7 +69,8 @@ from decoy_engine.generation.statistical._numeric_shape import (
     decode_numeric_shape,
     numeric_shape_withheld,
 )
-from decoy_engine.generation.statistical._snapshot_io import parse_snapshot_json
+from decoy_engine.generation.statistical._sentinels import load_sentinels, restore_sentinels
+from decoy_engine.generation.statistical._snapshot_io import load_snapshot
 from decoy_engine.generation.statistical._spec_refusals import (
     dp_carrier_refusal,
     withheld_values_refusal,
@@ -137,6 +136,10 @@ class StatisticalSpec:
     cell_format: CellFormat | None = None
     # Year ranges from the contract decoder; admission and the sampler read these, not `year_bins`.
     datetime_buckets: tuple[dsc.DatetimeBucket, ...] | None = None
+    # Declared sentinel days with their exact counts, and the column's non-null count, which gives
+    # each day its rate (`_sentinels.py`). None for a column fitted without declared sentinels.
+    sentinels: tuple[SentinelCount, ...] | None = None
+    non_null_count: int | None = None
 
 
 def spec_to_dict(spec: StatisticalSpec) -> dict[str, Any]:
@@ -154,6 +157,9 @@ def spec_to_dict(spec: StatisticalSpec) -> dict[str, Any]:
         del data["cell_format"]["char_class"]
     if data.get("datetime_buckets") is None:
         del data["datetime_buckets"]
+    del data["sentinels"]  # read back from `stats`, where the block is stored once
+    if spec.sentinels is None:
+        del data["non_null_count"]
     return data
 
 
@@ -162,12 +168,15 @@ def spec_from_dict(data: Mapping[str, Any]) -> StatisticalSpec:
     plain-dict (or thawed frozen-mapping) form. A missing `carrier` key
     (every pre-phase-6 serialized spec, and every legacy non-DP spec)
     defaults to `None`, matching `spec_to_dict`'s omission."""
+    stats = dict(data["stats"])
+    buckets = dsc.pinned_buckets(str(data["kind"]), stats, data.get("datetime_buckets"))
+    non_null = data.get("non_null_count")
     return StatisticalSpec(
         column=str(data["column"]),
         source_column=str(data["source_column"]),
         kind=str(data["kind"]),
         dtype=str(data["dtype"]),
-        stats=dict(data["stats"]),
+        stats=stats,
         other_mode=str(data["other_mode"]),
         condition_on=data["condition_on"],
         joint=dict(data["joint"]) if data.get("joint") is not None else None,
@@ -177,57 +186,15 @@ def spec_from_dict(data: Mapping[str, Any]) -> StatisticalSpec:
         cell_format=cell_format_from_dict(
             column_label(data["column"]), str(data["kind"]), data.get("cell_format")
         ),
-        datetime_buckets=dsc.pinned_buckets(
-            str(data["kind"]), dict(data["stats"]), data.get("datetime_buckets")
-        ),
+        datetime_buckets=buckets,
+        sentinels=restore_sentinels(stats, non_null, buckets, data["column"]),
+        non_null_count=non_null,
     )
 
 
-# `_load_snapshot` is the sole `open()` site for a snapshot artifact in this package (guide section
-# 4.7 item 3). `load_spec` never calls it: it takes the snapshot the compiler already read and
-# pinned. It remains for compile-time callers that must read a path, and for tests building fixtures.
 def _load_snapshot(path: str) -> tuple[str, dict[str, Any]]:
-    """Read + parse a snapshot artifact. Returns `(content_sha256, parsed)`.
-    No caching: every call is a fresh read + hash + parse."""
-    at_snapshot = config_position("snapshot_file")
-    # Reading and parsing run through `read_config`, so the refusal holds a position and no
-    # exception text, and has no cause or context.
-    raw = read_config(
-        lambda: fileaccess.read_all(
-            FileRole.SNAPSHOT, path, fileaccess.position_key("snapshot_file")
-        ),
-        at_snapshot,
-        lambda r: _refuse(reasons.plan.STATISTICAL_SNAPSHOT_UNREADABLE, r),
-    )
-    digest = hashlib.sha256(raw).hexdigest()
-    snap = parse_snapshot_json(raw, at=at_snapshot)
-    if not isinstance(snap, dict):
-        raise_bare(
-            _refuse(
-                reasons.plan.STATISTICAL_SNAPSHOT_SCHEMA_MISMATCH,
-                config_refusal(
-                    at_snapshot,
-                    Problem.WRONG_TYPE,
-                    expected=Expected.MAPPING,
-                    got=snap,
-                    hint="The snapshot must be a JSON object at the top level",
-                ),
-            )
-        )
-    version = snap.get("schema_version")
-    if version not in dsc.ACCEPTED_SCHEMA_VERSIONS:
-        raise_bare(
-            _refuse(
-                reasons.plan.STATISTICAL_SNAPSHOT_SCHEMA_MISMATCH,
-                config_refusal(
-                    config_position("snapshot_file", "schema_version"),
-                    Problem.MISMATCH,
-                    expected=Expected.SCHEMA_VERSION,
-                    hint="This engine consumes only the accepted schema versions",
-                ),
-            )
-        )
-    return digest, snap
+    """Read and parse a snapshot artifact (`_snapshot_io.load_snapshot`); kept for compile callers."""
+    return load_snapshot(path)
 
 
 def load_spec(
@@ -399,9 +366,12 @@ def load_spec(
         holds_numeric_shape=kind == "numeric"
         and not dp_verified
         and numeric_shape_withheld(col_stats),
+        holds_sentinels=SENTINELS_KEY in col_stats,
     )
     if withheld is not None:
         raise_bare(_refuse(reasons.plan.STATISTICAL_SNAPSHOT_VALUES_REDACTED, withheld))
+    declared = col_cfg.get("preserve_values")
+    sentinels = load_sentinels(declared, snap, col_entry, col_stats, kind=kind, name=name)
 
     if high_cardinality and col_cfg.get("allow_real_categories") is not True:
         raise_bare(
@@ -580,4 +550,6 @@ def load_spec(
         carrier=carrier,
         cell_format=cell_format,
         datetime_buckets=buckets,
+        sentinels=sentinels[0] if sentinels else None,
+        non_null_count=sentinels[1] if sentinels else None,
     )

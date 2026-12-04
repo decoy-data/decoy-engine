@@ -11,6 +11,7 @@ RNG families), consumed incrementally:
 - categorical and lookup: one `random.Random(base_int("py"))`, `choices(k=batch)` per call
   (`ChoiceStream`);
 - per-row faker: `seed_instance(row_int("faker", global_i))` then the provider;
+- computed faker (uuid4, random_int, random_element): one persistent word stream, row-addressed;
 - pooled faker: pool built once, then one persistent `default_rng(selection_seed)`; its picks can
   also leave as an Arrow array (`next_array`), which `stream/_batches.py` uses when no consumer
   needs Python values;
@@ -30,6 +31,7 @@ from __future__ import annotations
 
 import random
 from contextlib import ExitStack
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
 import numpy as np
@@ -51,6 +53,7 @@ from decoy_engine.generation.statistical._stream import (
     open_statistical_stream,
     statistical_mask_context,
 )
+from decoy_engine.generation.stream._computed_draw import open_faker_type_stream
 from decoy_engine.generation.stream._provider import open_provider_stream
 from decoy_engine.generators.derivation import (
     TABLE_KEY,
@@ -91,7 +94,7 @@ class WindowedDateStream:
         from decoy_engine.transforms.windowed_date import WindowedDateConfig
 
         cfg: dict[str, Any] = {"anchor": gen_stream.sibling_input(col, "windowed_date") or ""}
-        for key in ("min_days", "max_days", "distribution"):
+        for key in ("min_days", "max_days", "distribution", "preserve_values"):
             if key in col:
                 cfg[key] = col[key]
         self._config = WindowedDateConfig.from_dict(cfg)
@@ -441,18 +444,16 @@ def make_column_stream(
             stage=stage,
         )
     elif kind == "faker":
-        inner = _faker_stream(
-            f"{table}.{col['name']}",
+        inner = faker_column_stream(
             col,
             ctx,
-            rows,
             seed,
             instance_default_locale,
             provider_snapshot,
-            key_columns,
-            ledger,
-            stage,
-            faker_payload,
+            numeric=numeric,
+            pool=_PoolAdmission(
+                f"{table}.{col['name']}", rows, key_columns, ledger, stage, faker_payload
+            ),
         )
     elif kind == "reference":
         inner = ReferenceStream(
@@ -487,44 +488,77 @@ def _lookup_list(col: dict[str, Any], table: str, inputs: ColumnInputs | None) -
     return found
 
 
-def _faker_stream(
-    label: str,
+def faker_column_stream(
     col: dict[str, Any],
     ctx: GenDeriveContext,
-    rows: int,
     seed: int,
     instance_default_locale: str | None,
     provider_snapshot: Mapping[str, Callable[[Faker], Any]] | None,
-    key_columns: frozenset[tuple[str, str]],
-    ledger: GenerationBudgetLedger,
-    stage: ExitStack,
-    faker_payload: int | None,
+    *,
+    numeric: bool,
+    pool: _PoolAdmission | None,
 ) -> ColumnStream:
+    """The one place a `faker` column picks its draw: computed, pooled or per row.
+
+    A computed draw (uuid4, random_int, random_element) wins unless a custom provider claims the
+    name. `pool` carries what pool admission and its byte reservation need; a caller with no
+    table row count (the window read) passes `None` and so never pools.
+    """
+    computed = open_faker_type_stream(
+        col, ctx, numeric=numeric, provider_snapshot=provider_snapshot
+    )
+    if computed is not None:
+        return computed
+    if pool is not None:
+        pooled = _pooled_faker_stream(col, ctx, instance_default_locale, provider_snapshot, pool)
+        if pooled is not None:
+            return pooled
+    return PerRowFakerStream(col, ctx, seed, instance_default_locale, provider_snapshot)
+
+
+@dataclass(frozen=True)
+class _PoolAdmission:
+    label: str
+    rows: int
+    key_columns: frozenset[tuple[str, str]]
+    ledger: GenerationBudgetLedger
+    stage: ExitStack
+    faker_payload: int | None
+
+
+def _pooled_faker_stream(
+    col: dict[str, Any],
+    ctx: GenDeriveContext,
+    instance_default_locale: str | None,
+    provider_snapshot: Mapping[str, Callable[[Faker], Any]] | None,
+    pool: _PoolAdmission,
+) -> PooledFakerStream | None:
     faker_type = col.get("faker_type", _faker_pool.DEFAULT_FAKER_TYPE)
     requested = requested_locale(col.get("locale"), instance_default_locale)
     # Pool admission is the TABLE row count, fixed for the column before the first batch.
-    opted_out = _faker_pool.pool_opted_out(col, table=col[TABLE_KEY], key_columns=key_columns)
-    if _faker_pool.pool_eligible(faker_type, requested, rows, opted_out=opted_out):
-        raw_kwargs = col.get("faker_kwargs") or {}
-        # Reserve before the provider calls that build the pool allocate anything.
-        reservation = ledger.reserve(
-            f"faker_pool_build:{label}",
-            faker_pool_resident_bytes(
-                DEFAULT_POOL_SIZE, faker_payload if faker_payload is not None else 0
-            ),
-        )
-        selector = _faker_pool.open_pooled_selector(
-            faker_type=faker_type,
-            faker_kwargs=raw_kwargs if isinstance(raw_kwargs, dict) else {},
-            gen_ctx=ctx,
-            effective_locale=requested,
-            provider_snapshot=provider_snapshot,
-        )
-        if selector is not None:
-            stage.callback(reservation.release)
-            return PooledFakerStream(selector)
+    opted_out = _faker_pool.pool_opted_out(col, table=col[TABLE_KEY], key_columns=pool.key_columns)
+    if not _faker_pool.pool_eligible(faker_type, requested, pool.rows, opted_out=opted_out):
+        return None
+    raw_kwargs = col.get("faker_kwargs") or {}
+    # Reserve before the provider calls that build the pool allocate anything.
+    reservation = pool.ledger.reserve(
+        f"faker_pool_build:{pool.label}",
+        faker_pool_resident_bytes(
+            DEFAULT_POOL_SIZE, pool.faker_payload if pool.faker_payload is not None else 0
+        ),
+    )
+    selector = _faker_pool.open_pooled_selector(
+        faker_type=faker_type,
+        faker_kwargs=raw_kwargs if isinstance(raw_kwargs, dict) else {},
+        gen_ctx=ctx,
+        effective_locale=requested,
+        provider_snapshot=provider_snapshot,
+    )
+    if selector is None:
         reservation.release()
-    return PerRowFakerStream(col, ctx, seed, instance_default_locale, provider_snapshot)
+        return None
+    pool.stage.callback(reservation.release)
+    return PooledFakerStream(selector)
 
 
 __all__ = [
@@ -539,6 +573,7 @@ __all__ = [
     "SequenceStream",
     "WindowedDateStream",
     "draw_batch",
+    "faker_column_stream",
     "make_column_stream",
     "supports_array",
 ]

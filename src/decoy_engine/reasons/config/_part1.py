@@ -369,5 +369,5 @@ MASK_TEXT_MASK_STRATEGY_UNSUPPORTED = _d(
 MASK_FORMULA_INVALID = _d(
     "mask.formula_invalid",
     "A mask formula does not parse or uses syntax the evaluator cannot run.",
-    since=UNRELEASED,
+    since="1.38.0",
 )
