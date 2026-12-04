@@ -205,17 +205,16 @@ class _Walk:
 
 
 def _has_scp_userinfo(text: str) -> bool:
-    """`name:secret@` inside one segment (D6), found with one scan per segment."""
+    """`name:secret@` inside one segment (D6): any colon before the segment's last `@`.
+
+    A colon at index 0 (`:p@h`) and a `::` run (`u::p@h`) count too: both still split a name from a
+    secret, and the text is only withheld, never rewritten, so the cost of a false hit is a hidden
+    publish form.
+    """
     for seg in _SEGMENT_BREAK.split(text):
         at = seg.rfind("@")
-        if at < 0:
-            continue
-        colon = seg.find(":", 1, at)
-        while colon >= 0:
-            # `::` is a chain separator, not a name:secret colon.
-            if seg[colon - 1] != ":" and seg[colon + 1] != ":":
-                return True
-            colon = seg.find(":", colon + 1, at)
+        if at >= 0 and seg.find(":", 0, at) >= 0:
+            return True
     return False
 
 

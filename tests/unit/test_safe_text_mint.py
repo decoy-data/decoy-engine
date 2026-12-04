@@ -52,6 +52,10 @@ _FIXTURE_SRC = textwrap.dedent(
         return SafeName.identifier(name)
 
 
+    def unlisted_path(path):
+        return SafePath.local_display(path)
+
+
     def outer(name):
         def inner():
             return SafeName.identifier(name)
@@ -152,6 +156,13 @@ def test_an_unlisted_function_is_withheld_in_production(
     with caplog.at_level(logging.WARNING, logger="decoy_engine._safe_text"):
         assert listed["unlisted"](canary) is WITHHELD
     assert canary not in caplog.text
+
+
+def test_an_unlisted_function_cannot_mint_a_path(listed: dict[str, Any]) -> None:
+    canary = _canary()
+    with pytest.raises(TypeError) as err:
+        listed["unlisted_path"](f"data/{canary}.csv")
+    assert canary not in str(err.value)
 
 
 # A21: the key names one code object, not a function name.
