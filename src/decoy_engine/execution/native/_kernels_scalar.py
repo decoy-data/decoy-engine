@@ -54,18 +54,22 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 from decoy_engine import reasons
+from decoy_engine._arrow_types import array_chunks, is_text, join_text_parts, scatter_text
 from decoy_engine._execution_error import source_column_unrepresentable
-from decoy_engine.detection.detectors import Span, iter_spans
+from decoy_engine.contracts.label_text import is_utf8_text
+from decoy_engine.detection.detectors import _SPAN_DETECTORS, Span, iter_spans
 from decoy_engine.errors import FpeUnencryptableError, PipelineValidationError
 from decoy_engine.execution._errors import text_mask_unsupported_pair_error
 from decoy_engine.execution._strategies import (
     BucketizeSettings,
     TopCodeSettings,
+    redact_label,
     render_exceptional_bucket_labels,
     render_exceptional_top_code,
     validated_truncate_params,
 )
 from decoy_engine.execution._strategies._text_redact import _splice
+from decoy_engine.execution.native import _text_redact_kernel
 from decoy_engine.execution.native._operator_params import BucketizeParams, TopCodeParams
 from decoy_engine.execution.native._text_mask_native_fpe import (
     encrypt_spans,
@@ -80,9 +84,12 @@ from decoy_engine.execution.native._text_mask_native_splice import (
 )
 from decoy_engine.execution.native._text_mask_route import text_mask_fail_closed_error
 from decoy_engine.execution.native._text_redact_kernel import (
+    SUPPORTED_IDS,
     load_text_redact_kernel,
+    load_text_span_splice,
     merge_text_redact_spans,
     requested_rust_ids,
+    splice_chunk,
 )
 from decoy_engine.internal.pandas_compat import arrow_to_frame
 from decoy_engine.kernel import (
@@ -301,6 +308,90 @@ def native_text_redact(
                 spans = merge_text_redact_spans(text, detector_ids, rust_candidates=cands)
             routed.append(text if not spans else _splice(text, spans, token, label_token))
     return pa.array(routed, type=pa.string())
+
+
+def _oracle_redact(
+    text: str | None, detector_ids: list[str] | None, token: str, label_token: bool
+) -> str | None:
+    if text is None:
+        return None
+    spans = iter_spans(text, detector_ids, extra_spans=None)
+    return text if not spans else _splice(text, spans, token, label_token)
+
+
+def _candidates_redact(
+    array: pa.Array | pa.ChunkedArray, detectors: tuple[str, ...] | None, token: str, label: bool
+) -> pa.Array | pa.ChunkedArray:
+    """`native_text_redact`, with a cell over the detector offset limit set aside for the oracle.
+
+    The limit is read when called. A wheel older than the S0 guard would wrap that cell's u32
+    offsets, so the cell never reaches the candidates kernel; it takes the oracle path.
+    """
+    if not is_text(array.type):
+        return native_text_redact(array, detectors=detectors, token=token, label_token=label)
+    limit = _text_redact_kernel.DETECTOR_OFFSET_LIMIT
+    big = pc.fill_null(pc.greater(pc.binary_length(array), limit), False)  # type: ignore[attr-defined, unused-ignore]
+    if not pc.any(big).as_py():  # type: ignore[attr-defined, unused-ignore]
+        return native_text_redact(array, detectors=detectors, token=token, label_token=label)
+    kept = pc.if_else(big, pa.scalar(None, array.type), array)  # type: ignore[attr-defined, unused-ignore]
+    out = native_text_redact(kept, detectors=detectors, token=token, label_token=label)
+    ids = list(detectors) if detectors is not None else None
+    fixed = [_oracle_redact(t, ids, token, label) for t in array.filter(big).to_pylist()]
+    mask = big.combine_chunks() if isinstance(big, pa.ChunkedArray) else big
+    return scatter_text(out, mask, pa.array(fixed, type=pa.string()))
+
+
+def splice_text_redact(
+    array: pa.Array | pa.ChunkedArray,
+    *,
+    detectors: tuple[str, ...] | None,
+    token: str,
+    label_token: bool,
+) -> tuple[pa.Array | pa.ChunkedArray, bool]:
+    """`native_text_redact` over the additive Arrow entry: `(values, ran)`.
+
+    `ran` is True only when at least one real input cell was spliced in Rust. No route calls this
+    yet; routes still use `native_text_redact`. Eligible cells cross the boundary in Arrow buffers;
+    only the cells the entry declines are repaired in Python (plan 5.3).
+
+    Without the entry (E1, E1b), for non-string input, for the private empty selection, for a
+    detector without a Rust implementation, or for a literal token that is not UTF-8, the result
+    is the candidates-or-oracle path with `ran=False`. A failure of the entry after its probe
+    raises a fixed engine error and is never retried on Python.
+    """
+    detector_ids = list(detectors) if detectors is not None else None
+    entry = load_text_span_splice()
+    plain = (
+        entry is None
+        or detectors == ()
+        or not is_text(array.type)
+        or not _all_rust_supported(detector_ids)
+        or (not label_token and not is_utf8_text(token))
+    )
+    if plain:
+        return _candidates_redact(array, detectors, token, label_token), False
+    assert entry is not None  # noqa: S101 - narrowed above for the type checker
+    rust_ids = requested_rust_ids(detector_ids)
+    outs = [redact_label(i) if label_token else token for i in rust_ids]
+    pieces: list[pa.Array | pa.ChunkedArray] = []
+    ran = False
+
+    def oracle(text: str | None) -> str | None:
+        return _oracle_redact(text, detector_ids, token, label_token)
+
+    for chunk in array_chunks(array):
+        spliced = splice_chunk(entry, chunk, rust_ids, outs, oracle, pieces)
+        ran = ran or spliced
+    if not pieces:
+        return pa.array([], type=pa.string()), False
+    return join_text_parts(pieces), ran
+
+
+def _all_rust_supported(detector_ids: list[str] | None) -> bool:
+    asked = _SPAN_DETECTORS if detector_ids is None else detector_ids
+    return all(d in SUPPORTED_IDS for d in asked if d in _SPAN_DETECTORS) and bool(
+        requested_rust_ids(detector_ids)
+    )
 
 
 def native_text_mask(

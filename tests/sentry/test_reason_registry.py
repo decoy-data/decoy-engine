@@ -186,7 +186,6 @@ ADAPTERS: dict[tuple[str, str], str] = {
     ("execution/native/_route_decline_codes.py", "RouteDeclineRecord.to_payload"): _REWRAP,
     # -- compiled-kernel translators ---------------------------------------------------------
     ("execution/native/_crypto_ext.py", "_translate_compiled_kernel_error"): _KERNEL,
-    ("execution/native/_fpe_ext.py", "_translate_compiled_fpe_error"): _KERNEL,
     ("execution/native/_group_key_ext.py", "_translate_compiled_raw_hex_kernel_error"): _KERNEL,
     ("execution/native/_index_ext.py", "_translate_compiled_index_kernel_error"): _KERNEL,
     # -- dict payloads whose code is read from a registry-backed name ------------------------

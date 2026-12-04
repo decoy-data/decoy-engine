@@ -645,7 +645,9 @@ def test_empty_selection_redacts_nothing_but_all_selection_redacts() -> None:
 
 
 def test_requested_rust_ids_filters_dedupes_and_expands_none() -> None:
-    assert requested_rust_ids(None) == list(SUPPORTED_IDS)
+    assert requested_rust_ids(None) == [
+        d for d in detection_detectors._SPAN_DETECTORS if d in SUPPORTED_IDS
+    ]
     # ssn/us_zip are supported now, so they survive the filter in requested order; only ids
     # outside the catalog (and duplicates) are dropped.
     assert requested_rust_ids(["ssn", "email", "us_zip", "ipv4"]) == [
