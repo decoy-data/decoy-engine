@@ -328,11 +328,11 @@ _MASK: dict[str, _Ortho] = {
     ),
     "formula": _Ortho(
         False,
-        True,
-        True,
         False,
         False,
-        notes="One shared RNG across rows via column.apply; order-dependent, self-seeded (no key), arbitrary output type.",
+        True,
+        False,
+        notes="A drawing formula reseeds per row from the mask key and the global row number; arbitrary output type.",
     ),
     "grouped_series": _Ortho(
         False,
