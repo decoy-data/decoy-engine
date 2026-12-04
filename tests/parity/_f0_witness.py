@@ -376,6 +376,17 @@ class EndToEndWitness:
         mp.setattr(_streamed, "make_column_stream", make_stream)
         mp.setattr(_column_streams, "random", SimpleNamespace(Random=_RecordingRandom))
 
+        # A replayed `reference` `random` draw never calls `Random.choice`; `_replayed` is the one
+        # place it returns the keys that `choice` would have picked, so record them there.
+        real_replayed = _column_streams.ReferenceStream._replayed
+
+        def replayed(stream: Any, size: int) -> list[Any]:
+            out = real_replayed(stream, size)
+            outer._record(PYTHON_RNG, {"method": "choice", "result": list(out)})
+            return out
+
+        mp.setattr(_column_streams.ReferenceStream, "_replayed", replayed)
+
         real_core_providers = _column_streams.get_faker_providers
 
         def core_providers(*a: Any, **kw: Any) -> dict[str, Callable[..., Any]]:
