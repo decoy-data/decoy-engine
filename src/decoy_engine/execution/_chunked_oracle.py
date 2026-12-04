@@ -78,6 +78,8 @@ class OraclePreflightState:
     hash_fk_key_columns: Any = None
     # `run_mask_chunked` only (revision 9): which passthrough columns never enter pandas.
     carry: Any = None
+    # The plan's work order, compiled once in preflight; the mixed route splits it per table.
+    work_order: Any = None
     # The admitted secret this stream owns; `close_secret` releases it when the stream ends.
     secret_owner: Any = None
 
@@ -311,8 +313,9 @@ def _oracle_preflight_admitted(
     # str() conversion or date parsing). The iterable's dtype can drift across
     # chunks, so the columns are resolved once, the first chunk is validated
     # here, and every later chunk is validated in the masking loop.
+    compiled_order: list[Any] = []
     text_mask_cols = text_mask_gate.text_mask_source_columns(
-        plan, resolved_registry, graph, table=table
+        plan, resolved_registry, graph, table=table, order_sink=compiled_order
     )
     text_mask_gate.reject_unsafe_text_mask_chunk_schema(first.schema, text_mask_cols, table=table)
     code_set_cols = code_set_gate.code_set_source_columns(
@@ -377,6 +380,7 @@ def _oracle_preflight_admitted(
         declared_fk_dtypes=declared_fk_dtypes,
         hash_fk_key_columns=hash_fk_key_columns,
         carry=carry,
+        work_order=compiled_order[0],
     )
 
 

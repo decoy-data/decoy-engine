@@ -53,6 +53,7 @@ from tests.native._chunked_entry_support import (
     NEEDS_COMPANION,
     TABLE,
     force_oracle,
+    force_whole_oracle,
     forced_reason,
     hash_col,
     is_forced,
@@ -77,6 +78,14 @@ from tests.native._chunked_group_key_support import (
 )
 from tests.native.test_chunked_entry_values_schema import _full_frame
 from tests.unit.execution import _auto_chunk_support as auto
+
+
+@pytest.fixture(autouse=True)
+def _whole_oracle(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests pin the whole-table oracle route's admission and parity. The mixed route has
+    its own tests in `test_mixed_chunked.py`."""
+    force_whole_oracle(monkeypatch)
+
 
 _STRATEGY = "group_key"
 _STRINGS: list[str | None] = ["a", "b", None, "a", "c", "b", "a", "d", None, "c"]

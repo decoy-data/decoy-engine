@@ -13,7 +13,7 @@ legacy, separately-owned record of the route that ran.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -49,6 +49,7 @@ __all__ = [
     "copy_decline_records",
     "copy_strategy_branch_calls",
     "executed_backend",
+    "finalize_route_evidence",
     "merge_executed_backend",
     "plan_column_backends",
 ]
@@ -168,6 +169,7 @@ def chunk_route_evidence(
     pandas_read_passthrough: Iterable[str] = (),
     kernel_idle_columns: Iterable[str] = (),
     preserved_rows: Mapping[str, int] | None = None,
+    oracle_columns: Iterable[str] = (),
 ) -> dict[str, Any]:
     """One chunk's evidence: every column called once, with its own elapsed time.
 
@@ -197,8 +199,10 @@ def chunk_route_evidence(
     mask left it idle do not. A strategy that never activated is absent, never zero. The
     per-column `calls` field is a different, per-column chunk count and is unchanged."""
     idle = frozenset(kernel_idle_columns)
+    on_oracle = frozenset(oracle_columns)
     kept = preserved_rows or {}
     return {
+        **({"mixed": True} if on_oracle else {}),
         "table": table,
         "native_admitted": native_admitted,
         "reroute_reason": reroute_reason,
@@ -212,7 +216,7 @@ def chunk_route_evidence(
                 "planned_backend": c.planned_backend,
                 "executed_backend": executed_backend(
                     c.planned_backend,
-                    native_admitted=native_admitted,
+                    native_admitted=native_admitted and c.column not in on_oracle,
                     kernel_idle=c.column in idle,
                     compiled_call=c.strategy in _SPAN_KERNEL_STRATEGIES and c.column not in idle,
                 ),
@@ -244,6 +248,36 @@ def check_decline_records_consistent(
             code=reasons.runtime.CHUNKED_ROUTE_EVIDENCE_INCONSISTENT,
             message=f"{who} takes the results of one call; chunk evidence disagrees on decline_records.",
         )
+
+
+def finalize_route_evidence(
+    head: Mapping[str, Any] | None,
+    read_head: Sequence[str] | None,
+    branch_calls: Mapping[str, int],
+    sums: Mapping[str, dict[str, Any]],
+) -> dict[str, Any]:
+    """The one place a folded `chunked_route` becomes its evidence dict. The list aggregator and
+    the streamed accumulator both end here, so they cannot disagree on a key such as `mixed`."""
+    if head is None:
+        return {
+            "table": None,
+            "native_admitted": False,
+            "reroute_reason": None,
+            "decline_records": [],
+            "strategy_branch_calls": {},
+            "pandas_read_passthrough": [],
+            "columns": [],
+        }
+    return {
+        **({"mixed": True} if head.get("mixed") else {}),
+        "table": head["table"],
+        "native_admitted": head["native_admitted"],
+        "reroute_reason": head["reroute_reason"],
+        "decline_records": copy_decline_records(head),
+        "strategy_branch_calls": dict(branch_calls),
+        "pandas_read_passthrough": [] if read_head is None else list(read_head),
+        "columns": list(sums.values()),
+    }
 
 
 def aggregate_chunked_route_evidence(results: Iterable[Any]) -> dict[str, Any]:
@@ -292,22 +326,4 @@ def aggregate_chunked_route_evidence(results: Iterable[Any]) -> dict[str, Any]:
                 if "preserved_rows" in col:
                     acc["preserved_rows"] = acc.get("preserved_rows", 0) + col["preserved_rows"]
                 merge_executed_backend(acc, col)
-    if head is None:
-        return {
-            "table": None,
-            "native_admitted": False,
-            "reroute_reason": None,
-            "decline_records": [],
-            "strategy_branch_calls": {},
-            "pandas_read_passthrough": [],
-            "columns": [],
-        }
-    return {
-        "table": head["table"],
-        "native_admitted": head["native_admitted"],
-        "reroute_reason": head["reroute_reason"],
-        "decline_records": copy_decline_records(head),
-        "strategy_branch_calls": branch_calls,
-        "pandas_read_passthrough": [] if read_head is None else list(read_head),
-        "columns": list(sums.values()),
-    }
+    return finalize_route_evidence(head, read_head, branch_calls, sums)

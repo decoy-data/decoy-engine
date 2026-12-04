@@ -2,8 +2,8 @@
 
 `auto_chunk` is a transparent optimization, so a non-deterministic Faker job must succeed and
 equal the forced whole-frame run of the identical config for every source dtype, with the
-namespace configured and unset. A string source runs the native leg; any other source takes the
-chunked-oracle leg. The multi-table split reclassifies each table through the single-table
+namespace configured and unset. A string or numeric source runs the native leg; a null-typed
+source runs its Faker column on the oracle beside the native passthrough column. The multi-table split reclassifies each table through the single-table
 planner, so an above-threshold Faker table inside a split run now runs chunked and must equal
 its whole-frame run, with the default namespace of ITS table and the row offset restarting at 0.
 """
@@ -105,9 +105,10 @@ def test_string_and_numeric_run_the_native_leg_and_every_other_source_runs_the_o
         assert route["native_admitted"] is True
         assert evidence["planned_backend"] == evidence["executed_backend"] == "rust_companion"
     else:
-        assert route["native_admitted"] is False
-        assert "faker_source_type_not_string:f:" in route["reroute_reason"]
+        # `p` is native, so the table runs mixed: only the null-typed Faker column takes the oracle.
+        assert route["native_admitted"] is True
         assert evidence["executed_backend"] == "pandas_oracle"
+        assert [r["column"] for r in route["decline_records"]] == ["f"]
 
 
 # ---------------------------------------------------------------------------

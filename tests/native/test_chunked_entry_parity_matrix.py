@@ -39,6 +39,7 @@ from tests.native._chunked_entry_support import (
     TABLE,
     faker_col,
     force_oracle,
+    force_whole_oracle,
     hash_col,
     key_provider,
     make_config,
@@ -51,6 +52,13 @@ from tests.native._chunked_entry_support import (
 # A vault writer goes through the internal entry: the public one refuses it (B-6 B0).
 from tests.native._chunked_entry_support import mask_chunked_in_job as _run_mask_chunked
 from tests.unit.vault._support import vault_writer
+
+
+@pytest.fixture(autouse=True)
+def _whole_oracle(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests pin the whole-table oracle route's admission and parity. The mixed route has
+    its own tests in `test_mixed_chunked.py`."""
+    force_whole_oracle(monkeypatch)
 
 
 def _oracle(config: dict[str, Any], chunks: Any, **kw: Any) -> Any:

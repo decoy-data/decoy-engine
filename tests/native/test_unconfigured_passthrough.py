@@ -53,6 +53,7 @@ from tests.native._chunked_entry_support import (
     TABLE,
     faker_col,
     force_oracle,
+    force_whole_oracle,
     hash_col,
     key_provider,
     make_config,
@@ -64,6 +65,14 @@ from tests.native._chunked_entry_support import (
 from tests.native._rev9_support import companion_missing
 from tests.native._rev9_type_catalogue import CATALOGUE
 from tests.unit.vault._support import vault_writer
+
+
+@pytest.fixture(autouse=True)
+def _whole_oracle(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests pin the whole-table oracle route's admission and parity. The mixed route has
+    its own tests in `test_mixed_chunked.py`."""
+    force_whole_oracle(monkeypatch)
+
 
 # ---------------------------------------------------------------------------
 # Builders
