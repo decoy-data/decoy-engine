@@ -40,6 +40,7 @@ from decoy_engine.plan.column_access._declarations import (
 from decoy_engine.profile import DeclarationRequest, profile_source
 from decoy_engine.providers_v2 import get_default_registry
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
+from tests.native._chunked_entry_support import force_whole_oracle
 from tests.native.test_column_access_surfaces import (
     test_g1_every_scalar_handler_has_a_declaration_and_no_more as inventory_test,
 )
@@ -220,6 +221,9 @@ def test_created_target_route_matrix(
     if (entry, route) == ("group_key", "native"):
         _native_group_key_selects_no_target(tmp_path, monkeypatch)
         return
+    if route == "native":
+        # This row pins the whole-table decline; the mixed route has its own tests.
+        force_whole_oracle(monkeypatch)
     config = _config(tmp_path, entry, fk=route == "out_of_core")
     evidence: list[Any] = []
     refusal = _expected_refusal(entry, route)

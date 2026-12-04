@@ -53,11 +53,20 @@ from tests.native._chunked_entry_support import (
     TABLE,
     column_values,
     force_oracle,
+    force_whole_oracle,
     forced_reason,
     hash_col,
     key_provider,
     split,
 )
+
+
+@pytest.fixture(autouse=True)
+def _whole_oracle(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests pin the whole-table oracle route's admission and parity. The mixed route has
+    its own tests in `test_mixed_chunked.py`."""
+    force_whole_oracle(monkeypatch)
+
 
 NONDET = "categorical_nondeterministic_not_chunk_safe"
 WHEN_CODE = "chunked_categorical_nondeterministic_when_not_supported"

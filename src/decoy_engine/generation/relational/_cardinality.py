@@ -120,6 +120,32 @@ def reference_draw_extras(
     return extra
 
 
+def draw_reference_keys(
+    rng: random.Random,
+    vals: Sequence[Any],
+    distribution: str,
+    weights: Sequence[float] | None,
+    offset: int,
+    size: int,
+) -> list[Any]:
+    """`size` keys for the child rows `offset .. offset + size`, drawn from a non-empty pool.
+
+    One place for the non-replay reference draw: the streamed and the whole-table route both
+    call it. `weighted` is one `choices(k=size)` call: CPython reads one `random()` per item
+    after its weight checks, so it is the same draw as `size` calls with `k=1`, without
+    rebuilding the cumulative weights for every row. `sequential` draws nothing. Any other
+    value draws one `choice` per row.
+    """
+    n = len(vals)
+    if distribution == "sequential":
+        return [vals[i % n] for i in range(offset, offset + size)]
+    if distribution == "weighted":
+        if size == 0:
+            return []
+        return rng.choices(vals, weights=weights, k=size)
+    return [rng.choice(vals) for _ in range(size)]
+
+
 def check_reference_pool(
     col: dict[str, Any],
     keys: Sequence[Any],

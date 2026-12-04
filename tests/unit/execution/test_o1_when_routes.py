@@ -27,7 +27,12 @@ from tests.native._b8_support import (
     run_mask_chunked_below_gate,
     run_mask_pipeline_chunked_below_gate,
 )
-from tests.native._chunked_entry_support import ENGINE_VERSION, key_provider, split
+from tests.native._chunked_entry_support import (
+    ENGINE_VERSION,
+    force_whole_oracle,
+    key_provider,
+    split,
+)
 from tests.unit.execution._o1_when_support import (
     CLASSES,
     FLOAT_OPS,
@@ -185,8 +190,10 @@ def test_chunked_oracle_selects_like_the_python_reference(
 @pytest.mark.parametrize("size", CHUNK_SIZES)
 @pytest.mark.parametrize("cls", CHUNKED_CLASSES)
 def test_chunked_native_selects_like_the_python_reference(
-    tmp_path: Path, cls: str, size: int
+    tmp_path: Path, cls: str, size: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # The whole-table decline is the subject; the mixed route has its own tests.
+    force_whole_oracle(monkeypatch)
     for expression in ALL_EXPRESSIONS:
         cfg, tables = build_case(cls, tmp_path, expression)
         ev: list[Any] = []

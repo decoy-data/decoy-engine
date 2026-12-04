@@ -116,9 +116,10 @@ GEN_DRAW_SITES: tuple[DrawSite, ...] = (
         call_site="generation/_synthesize_derived.py::_reference",
         entropy_root="job_seed",
         seed_derivation='random.Random(GenDeriveContext.for_column(...).base_int("py"))',
-        api_operation="random.Random(col_seed).choice / .choices per row",
+        api_operation="random.Random(col_seed).choice per row / .choices per batch",
         call_shape=(
-            "per row: rng.choice(ref_vals) | rng.choices(..., k=1)  # sequential stream; "
+            "weighted: rng.choices(..., k=batch); sequential: index; other: per-row rng.choice  "
+            "# sequential stream; "
             "fitted: rng.shuffle(slots) then rng.shuffle(stubs) on the same stream"
         ),
         consumes_variable_draws=True,
@@ -146,6 +147,7 @@ GEN_DRAW_SITES: tuple[DrawSite, ...] = (
         mirror_call_sites=(
             "generators/columns.py::ColumnGenerator._generate_reference_column",
             "generation/relational/_cardinality.py::apply_cardinality_bounds",
+            "generation/relational/_cardinality.py::draw_reference_keys",
             "generation/statistical/_fanout.py::fitted_reference_values",
             "generation/relational/_self_reference.py::self_reference",
             # Bulk replay of CPython's Mersenne Twister `_randbelow`: ReferenceStream draws a

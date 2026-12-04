@@ -21,9 +21,16 @@ from tests.native._chunked_date_shift_support import (
     source,
     with_force,
 )
-from tests.native._chunked_entry_support import NEEDS_COMPANION, force_oracle
+from tests.native._chunked_entry_support import NEEDS_COMPANION, force_oracle, force_whole_oracle
 
 _BAD = "not-a-date"
+
+
+@pytest.fixture(autouse=True)
+def _whole_oracle(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The forced leg is the whole-table oracle the native leg is compared with. A forced
+    Python-only column beside native ones now runs mixed and would leave `d` native."""
+    force_whole_oracle(monkeypatch)
 
 
 def _good(n: int, start: int = 0) -> list[str | None]:

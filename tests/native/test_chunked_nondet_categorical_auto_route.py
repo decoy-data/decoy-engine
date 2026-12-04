@@ -28,6 +28,7 @@ from tests.native._chunked_entry_support import (
     ENGINE_VERSION,
     NEEDS_COMPANION,
     TABLE,
+    force_whole_oracle,
     key_provider,
 )
 
@@ -92,8 +93,9 @@ def test_the_auto_routed_job_succeeds_and_equals_the_full_frame_run(
 @NEEDS_COMPANION
 @pytest.mark.parametrize("kind", ["string", "int64", "float64", "null"])
 def test_string_runs_the_native_leg_and_every_non_string_runs_the_oracle_leg(
-    kind: str, tmp_path: Path
+    kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    force_whole_oracle(monkeypatch)  # the whole-table decline reason; a split has its own tests
     auto = _run(
         _config(kind, tmp_path, False), kind, auto_chunk_threshold_rows=3, chunk_size_rows=4
     )
@@ -110,7 +112,10 @@ def test_string_runs_the_native_leg_and_every_non_string_runs_the_oracle_leg(
 
 @NEEDS_COMPANION
 @pytest.mark.parametrize("kind", ["int64", "float64", "null"])
-def test_the_route_evidence_matches_the_direct_chunked_entry(kind: str, tmp_path: Path) -> None:
+def test_the_route_evidence_matches_the_direct_chunked_entry(
+    kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    force_whole_oracle(monkeypatch)
     auto = _run(
         _config(kind, tmp_path, False), kind, auto_chunk_threshold_rows=3, chunk_size_rows=4
     )
