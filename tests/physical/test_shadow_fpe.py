@@ -523,6 +523,7 @@ def test_nonstring_source_declines(tmp_path: Path) -> None:
     assert QUALITY_METRICS_KEY not in on.quality_metrics
 
 
+@_NEEDS_COMPANION
 def test_large_string_source_runs_the_lane_and_equals_the_oracle(tmp_path: Path) -> None:
     # LARGE-STRING-CAST S3a: the targeted column is narrowed to string before admission.
     source = pa.table({"c": pa.array(["123456789", "987654321"], type=pa.large_string())})
