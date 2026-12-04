@@ -44,7 +44,7 @@ partitionable.
 
 ## Summary
 
-- 47 catalogued draw sites (plus 44 mirror call sites: the pandas substrate,
+- 47 catalogued draw sites (plus 45 mirror call sites: the pandas substrate,
   the out-of-core batched path, the delegation handlers, and the 9 identifier
   provider adapters).
 - 29 partitionable, 18 not.
@@ -401,7 +401,9 @@ path. NOT partitionable.
 `choice(ref_vals)` or `choices(..., k=1)`; the `sequential` distribution draws
 nothing (`ref_vals[i % len]`). Cardinality repair
 (`generators/columns.py:596-656`) adds `shuffle`/`choices` on the same stream.
-V1 mirror at `generators/columns.py:507`.
+V1 mirror at `generators/columns.py:507`. The chunked `ReferenceStream` draws `random`
+keys in bulk through `generation/kinds/_mt_replay.py::replay_randbelow`, which replays
+CPython's `_randbelow`: same bytes and same final `Random` state as the per-row `choice`.
 
 ### gen.categorical_unique
 `generation/_unique.py`. `random.Random(base_int("py")).sample(distinct, min(n, len))`:
