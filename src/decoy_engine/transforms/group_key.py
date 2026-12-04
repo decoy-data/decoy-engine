@@ -136,7 +136,7 @@ def apply_group_key(
     df: pd.DataFrame,
     seed: bytes,
     namespace: str,
-) -> list[str]:
+) -> list[str | None]:
     """Derive a consistent key for each row based on its group_by column value.
 
     Pattern: HKDF-SHA256 + HMAC-SHA256 keyed derivation via
@@ -156,8 +156,10 @@ def apply_group_key(
                    from other derive() calls in the same job.
 
     Returns:
-        List of key strings aligned to df rows. Each string is ``config.prefix``
-        followed by ``config.length`` lowercase hex characters.
+        List aligned to df rows. Each entry is ``config.prefix``
+        followed by ``config.length`` lowercase hex characters, or None for a
+        row whose group_by value is null (no sentinel string, so a null never
+        shares a key with a real "None" or "<NA>" value).
     """
     try:
         group_col = config.group_by
@@ -166,8 +168,11 @@ def apply_group_key(
         # Cache: avoid re-deriving for the same group value in the same call.
         key_cache: dict[Any, str] = {}
 
-        result: list[str] = []
+        result: list[str | None] = []
         for raw_val in df[group_col]:
+            if pd.isna(raw_val):
+                result.append(None)
+                continue
             if raw_val not in key_cache:
                 source = str(raw_val).encode("utf-8")
                 raw_bytes = derive(seed, namespace, source)

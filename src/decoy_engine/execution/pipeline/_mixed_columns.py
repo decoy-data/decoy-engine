@@ -18,6 +18,7 @@ from decoy_engine.execution.pipeline._source_types import (
     empty_frame_for,
     table_from_pandas_keeping_source_types,
 )
+from decoy_engine.execution.work_order.exact_outputs import ExactColumn
 
 PROJECTION_SOURCE = "output_projection"
 
@@ -36,7 +37,12 @@ def assemble_mixed(
     A target that neither half supplies raises `OUTPUT_ASSEMBLY_COLUMNS_MISMATCH` in the
     assembler, so a column the partition forgot never leaves as its raw source value."""
     native = {
-        c: native_out.column(c) for c in native_out.column_names if c in partition.native_targets
+        c: ExactColumn(
+            batch.schema.field(c) if c in batch.schema.names else native_out.schema.field(c),
+            native_out.column(c),
+        )
+        for c in native_out.column_names
+        if c in partition.native_targets
     }
     python_cols = [c for c in python_out.column_names if c in partition.python_targets]
     untouched = untouched_columns(

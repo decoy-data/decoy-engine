@@ -23,6 +23,7 @@ from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._pipeline import run_pipeline
 from decoy_engine.execution.capacity import estimate_job_capacity
 from decoy_engine.internal.pandas_compat import WidenedTypeName, arrow_to_frame, widened_columns
+from decoy_engine.io import SourceDateUnrepresentableError
 from decoy_engine.profile._readers import build_profile_source
 from decoy_engine.profile._readers_resident import ResidentTableSource
 from decoy_engine.profile._source import _profile_one_source
@@ -30,6 +31,7 @@ from decoy_engine.profile._walk import walk_dataframe
 from decoy_engine.profiling import profile_columns, redact_profile_dict
 
 FAR = 2_932_897  # 10000-01-01
+LAST = FAR - 1  # 9999-12-31, the last day the source check admits
 
 
 def _date32(*days: int | None) -> pa.Array:
@@ -135,7 +137,7 @@ def _profile(kind: str, table: pa.Table, tmp_path: Path) -> Any:
 def test_at16_a_relabelled_far_date_profiles_like_its_twin(kind: str, tmp_path: Path) -> None:
     far = _profile(kind, _relabelled(_date32(0, FAR)), tmp_path)
     twin = _profile(kind, _relabelled(_date32(0, 1)), tmp_path)
-    assert [c.name for c in far.columns] == ["logical", "n"]
+    assert [c.name for c in far.columns] == ["foo", "n"]
     assert far.columns[0].dtype == "object"
     assert far == twin
 
@@ -147,8 +149,8 @@ def _text(exc: BaseException) -> str:
     return "".join(traceback.format_exception(exc)) + repr(exc) + str(exc)
 
 
-def _pipeline(tmp_path: Path, source: str) -> tuple[str, Any]:
-    table = pa.table({"d": _date32(FAR, 0, 1), "e": ["a@x.test", "b@x.test", "c@x.test"]})
+def _pipeline(tmp_path: Path, source: str, day: int = LAST) -> tuple[str, Any]:
+    table = pa.table({"d": _date32(day, 0, 1), "e": ["a@x.test", "b@x.test", "c@x.test"]})
     path = tmp_path / "t.parquet"
     pq.write_table(table, path)
     target = tmp_path / "out.parquet"
@@ -170,7 +172,7 @@ def _pipeline(tmp_path: Path, source: str) -> tuple[str, Any]:
     sources = {"t": table if source == "resident" else pq.read_table(path)}
     try:
         result = run_pipeline(config, sources, engine_version="0.1.0")
-    except ExecutionError as exc:
+    except (ExecutionError, SourceDateUnrepresentableError) as exc:
         for leak in ("10000", "2932897"):
             assert leak not in _text(exc)
         return "coded", exc.code
@@ -183,7 +185,14 @@ def test_at10_no_widened_type_is_written(tmp_path: Path, source: str) -> None:
     # Both routes carry the date column in Arrow, so the job succeeds and `d` stays a `date32`.
     assert outcome == "success"
     assert detail.schema.field("d").type == pa.date32()
-    assert detail.column("d").combine_chunks().equals(_date32(FAR, 0, 1))
+    assert detail.column("d").combine_chunks().equals(_date32(LAST, 0, 1))
+
+
+@pytest.mark.parametrize("source", ["resident", "file"])
+def test_at10_a_day_past_9999_is_refused_at_the_source(tmp_path: Path, source: str) -> None:
+    # The fixture used to carry year 10000 through. It is not a date the engine can hold, so the
+    # source check refuses it with the date code; 9999-12-31 above is the admitted extreme.
+    assert _pipeline(tmp_path, source, day=FAR) == ("coded", "source_date_unrepresentable")
 
 
 # ------------------------------------------------- fix round: redaction, forged record, registry

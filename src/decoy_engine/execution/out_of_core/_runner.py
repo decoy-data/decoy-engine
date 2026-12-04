@@ -58,6 +58,11 @@ from decoy_engine.execution._output_projection import (
 from decoy_engine.execution._publication_observer import observed_abort, observed_commit
 from decoy_engine.execution._transactional_sink import TransactionalSink
 from decoy_engine.execution.out_of_core import _join as _join_ooc
+from decoy_engine.execution.out_of_core._batch_join import (
+    RemapMintTally,
+    bind_remap_mint_tally,
+    unbind_remap_mint_tally,
+)
 from decoy_engine.execution.out_of_core._budget import (
     check_temp_disk_budget,
     resolve_temp_disk_budget,
@@ -249,6 +254,8 @@ def run_fk_out_of_core(
     if temp_disk_budget_bytes is None:
         # A direct caller gets the same cap the route computes, measured on the arena itself.
         temp_disk_budget_bytes = resolve_temp_disk_budget(root)
+    remap_mints = RemapMintTally()
+    mint_token = bind_remap_mint_tally(remap_mints)
     try:
         parent_relations: dict[RelationshipEdge, ParentKeyRelation] = {}
         outputs: dict[str, pa.Table] = {}
@@ -346,6 +353,7 @@ def run_fk_out_of_core(
                 # footprint peaks with each table's relation/join staging, and
                 # a walk here costs a handful of stats, not a watcher thread.
                 check_temp_disk_budget(root, max_bytes=temp_disk_budget_bytes)
+        hash_run.note_remap_python_rows(remap_mints.rows)
         quality_metrics: dict[str, Any] = {
             **({"code_set_corpora": list(code_set_corpora.values())} if code_set_corpora else {}),
             **hash_run.metrics(),
@@ -371,6 +379,7 @@ def run_fk_out_of_core(
             observed_abort(sink, failure)
         raise
     finally:
+        unbind_remap_mint_tally(mint_token)
         # The relation/join staging subtrees hold (source_key, masked_key) pairs
         # on disk and the staged subtree holds output values (which can include
         # preserved raw orphan keys), so they go as soon as the run ends, even

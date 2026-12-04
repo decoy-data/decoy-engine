@@ -83,6 +83,11 @@ declared integers, `date_shift` anchors, `top_code` columns and `group_key` sibl
 `NA` rule before, so they now mask more rows. A null-bearing integer column that a `when:` reads and
 that passes through is written as `int64` instead of `double`.
 
+**Pre-GA correction (`group_key` null group value, 2026-12-02).** Breaking, no shim: a row whose
+`group_by` value is null gets a null key on every route. It was keyed from the text "None", "<NA>"
+or "nan", so it shared a key with a real string of that spelling. Rows with a real "None", "<NA>" or
+"nan" string keep a key derived from that string.
+
 **Pre-GA additive name with VALIDATE-SUBSET-EDGES E1 (2026-11-24).** `decoy_engine.subset.drop_subset_block(config) -> dict` returns the run config with its `subset` block set to `None`, or the input dict itself when it has no block. `split_subset_config` now also refuses a bad `subset.edge_directions` entry (`subset_unknown_edge`, `subset_dangling_not_acknowledged`) before any read; no reason code, schema or config key changes, and a config that passed before passes now.
 
 **Pre-GA additive name with GEN-CATALOG GC3-E (2026-11-17).** `decoy_engine.code_set_catalog() -> dict[str, str]` returns each shipped code set name with its one-line description, in name order, read from the engine registry. It returns a new dict per call and reads no corpus file. No reason code, schema, config key or exit code changes.
@@ -126,6 +131,15 @@ is a new frozen dataclass: `table`, `column`, `strategy`, `code` and `summary`, 
 table-wide cause. `RouteSummary` gains `declines: tuple[RouteDecline, ...]` and `executed_backends: tuple[str, ...]`,
 read from `quality_metrics` only. Both default to `()`, so an existing `RouteSummary(...)` call keeps working. Both are empty when the run recorded no decline or no lane evidence. The engine root
 is unchanged; `route_summary` stays the root name. Output data is unchanged.
+
+**Pre-GA additive fields with ROUTE-LABEL-TRUTH E-EV (2026-12-02).** `RouteSummary` gains `compiled_kernel_ran: bool`
+(default `False`) and `backend_mix: str | None` (default `None`; `"compiled"`, `"arrow"`, `"mixed"`, `"python"`). Both read
+the per-column `executed_backend` of the unified-slice nodes, the chunked columns and the out-of-core and sequential
+disposition entries (top-level `quality_metrics` keys `out_of_core_<strategy>` and `sequential_<strategy>`). A
+`mixed` sequential REMAP entry counts as a compiled run. `text_redact` and `text_mask` columns now report
+`executed_backend` `rust_companion` (and the slice node's `compiled_kernel_executed` and the chunked
+`compiled_kernel_executed` become true) only when the compiled span kernel saw a batch; the out-of-core text
+dispositions count those batches and no longer book a call for an empty array. Output data is unchanged.
 
 **Pre-GA additive function with F24 84-E2 (2026-11-18).** `decoy_engine.generation.generated_lifecycle_terms(config, spec_widths)`
 is a new name; it returns the resident bytes and the largest unique working set of a config's generate tables for
@@ -376,6 +390,8 @@ therefore stops compiling, and their per-row `format_error` can no longer come f
 hash and the physical plan hash move for any pipeline that uses `bucketize`, `top_code` or `fpe`. Adding the
 recommended declaration changes typed output: `bucketize` under `lower` writes integers where it wrote text.
 `column_shape_required` (plan and runtime) ships in 0.28.4 (registry 1.34.0).
+
+**Pre-GA correction (TYPE-ROUNDTRIP S1, 2026-12-03).** `shuffle` writes the source column's Arrow type and exact values on every pandas route (full frame, sequential and the physical shadow that delegates to them). A null or NaN stays in its row, and `large_string` leaves as `string` as every carried text column does. Before, a column with a null became `double` and values above 2**53 were rounded, a null-free `uint64` above 2**63 failed the job with an uncoded error, nanoseconds were lost, and decimal, `date64` and timestamp unit types were re-inferred. The same output type rule is the ROUTE-OUTPUT-CONTRACT statement for `shuffle`. Exclusions keep the earlier output: a `when:`-gated or nested call, a column an earlier node wrote, a column whose type is not flat (list, struct, map, view, dictionary and extension types), a 32-bit-offset text column of 2 GB or more, and a column a later node names. The permutation does not change. No plan hash, seed protocol, route or reason code moves.
 
 **Pre-GA correction (BUCKET-TOPCODE-NATIVE S1a, 2026-11-24).** Three byte changes in the `bucketize` handler, on every route that runs it. With an integer width, a finite value of magnitude 2**53 or more (B2) and either infinity (B3) now give one `format_error` row error with the reason `value is out of range under bucketize` and a null cell; before, the label was rounded or the cast failed with no code. A valid NaN stays ordinary missing. With quarantine on the row leaves the main output; with the fail policy the job fails before it publishes. With a float width, an integer source of any pandas dtype is converted to float64 with round-to-nearest before the division (B4), so `int64[pyarrow]` gives the labels NumPy `int64` and nullable `Int64` already gave and no longer raises with the value in the message: 9007199254740993 at width 2.5 gives lower `9007199254740992.0`. Values below 2**53 and float sources are unchanged. No plan hash, seed protocol, route or reason code moves.
 
@@ -1155,15 +1171,18 @@ pinned version for every locale. The rules for a Faker bump in a 1.x release:
   key) is keyed by the compiled raw-hex kernel. Its chunked output type is pinned to `string`
   on both chunked legs, with or without the companion. Under ROUTE-OUTPUT-CONTRACT the
   whole-frame route still resolves an empty column to `double` at assembly while the chunked
-  route yields `string`; keys are unchanged on every route and are never null. A wider
-  sibling type, a masked sibling and a self-anchor keep running on the oracle chunked leg with
-  their oracle output types.
+  route yields `string`; keys are unchanged on every route. A row whose `group_by` value is null has a null key, so a
+  nonempty all-null key column is `string` on the chunked route and `null` on the whole-frame
+  route; the values agree. The chunked output type is `string` for every `group_key` column
+  without `when:`, including a wider sibling type, a masked sibling and a self-anchor, which
+  keep running on the oracle chunked leg.
   `text_redact` joined both native routes on 2026-10-06 (slice C6c-i) as an `arrow_python`
   operator. A native-admissible column (no `ner`, a string `token`, `detectors` absent, null, a
   list or a tuple, no `when:`, a `string` source) runs the oracle's own span detection and splice
   over Arrow values, so values equal the oracle byte for byte. The column's own speed is
   unchanged; what changes is that it no longer sends the rest of its table to pandas. Evidence
-  reports `arrow_python`, never a compiled kernel. Its chunked output type is pinned to `string`
+  reports `rust_companion` for a column whose span kernel saw at least one batch, and `arrow_python`
+  when it saw none (no companion, or zero rows). Its chunked output type is pinned to `string`
   on both chunked legs, with or without the companion. Under ROUTE-OUTPUT-CONTRACT the unified
   full-frame route still resolves an empty or all-null column to `null`, while the chunked route
   yields `string`; values are unchanged. `ner`, a non-string `token` and a `detectors` value that

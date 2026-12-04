@@ -74,9 +74,6 @@
   "tests/physical/test_shadow_coordinator.py::test_bound_node_run_under_a_collector_records_exactly_one_timing": {
    "reason": "Asserts a recorded timing field exists or is non-negative or is synthetic input; no bound on this host speed."
   },
-  "tests/physical/test_unified_route_evidence.py::test_all_null_group_key_sibling_still_runs_the_compiled_kernel": {
-   "reason": "Name-only match triaged in P2: the test reads no clock, process memory, fixed port or rlimit."
-  },
   "tests/physical/test_unified_route_evidence.py::test_all_null_is_idle_for_bucket_perturb_and_date_shift": {
    "reason": "Name-only match triaged in P2: the test reads no clock, process memory, fixed port or rlimit."
   },

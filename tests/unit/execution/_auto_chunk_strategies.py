@@ -218,6 +218,13 @@ PLANNED_BACKEND: dict[str, str] = {
     # because the provider has no native pool: planned `rust_pool_select`, executed on pandas.
     "faker:deterministic": "rust_pool_select",
 }
+# text_redact and text_mask plan `arrow_python` (no required kernel) but call the compiled span
+# kernel only when the companion loads, so with it they execute on the companion and without it
+# they stay `arrow_python` (E-EV, #936).
+EXECUTED_BACKEND_OVERRIDE: dict[str, str] = {
+    "text_redact": "rust_companion",
+    "text_mask": "rust_companion",
+}
 # B1's refusal reason (prefix) for the keys the native route does not run, as observed on main.
 REFUSAL: dict[str, str] = {
     "bucketize": "fallback_policy_not_native:val",

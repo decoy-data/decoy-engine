@@ -502,6 +502,23 @@ timestamp fields.
 Known limit: a table that a caller builds from a folder of Parquet files carries the pandas metadata
 of one file. The engine judges that metadata, not the metadata of the other files.
 
+#### Dates outside the calendar
+
+A plain `date32`, `date64` or `timestamp` column holds cells that Arrow stores as integers, and some
+of those integers name a day pandas and Python cannot hold. The engine refuses such a source with
+`runtime/source_date_unrepresentable`. It names the table and the column, and the count stays on the
+error object. No date value appears in the message.
+
+- A cell is refused when its day is outside years 1 to 9999, when a `ns` cell is the int64 minimum
+  (pandas reads it as `NaT`), or when a zoned timestamp has an unknown zone or a local time outside
+  years 1 to 9999.
+- This applies to every date column of every source, on every route, not only to columns a strategy
+  reads. A passthrough column with year 10000 is refused as a read column is. Earlier, a passthrough
+  column carried such a value through unchanged. Values inside the calendar, such as `9999-12-31`,
+  still pass through exactly.
+- A dictionary-encoded date column is judged by its own rule: a column a date strategy reads is
+  refused by kind, and an unread one is left to the conversion as before.
+
 ### bucketize
 
 Rounds numeric values into fixed-width bins. Deterministic by construction
@@ -594,6 +611,13 @@ the table and column names. Both draw from the mask key, so both are byte-stable
 
 Use it to break the row-to-value linkage while keeping the column's exact value
 distribution.
+
+On the pandas routes a flat column keeps the source Arrow type and its exact values: a null or
+NaN stays in its own row, an integer above 2**53 is not rounded, and decimal, date, time,
+timestamp, duration, text and binary types are not re-inferred. Text leaves as `string`. Other
+columns keep the older output, which pandas re-infers: list, struct, map, view, dictionary and
+extension types, a text column of 2 GB or more with 32-bit offsets, a `when:` gate, a column an
+earlier step wrote, and a column that a later step reads.
 
 ### redact
 
@@ -1404,8 +1428,8 @@ when the run has no mask secret.
 - `prefix`: constant text put before the key. Default none.
 
 Rows with the same `group_by` value get the same key on every run that uses the
-same mask secret. A null group value is not kept null: it is keyed from its text
-form, so all null rows share one key.
+same mask secret. A row whose group value is null gets a null key. No placeholder
+text is used, so a null never shares a key with a real "None", "<NA>" or "nan" value.
 
 Refusals at compile time: `group_key_group_by_missing`, `group_key_length_odd`,
 `group_key_length_out_of_range` and `group_key_missing_group_by_ref` (the

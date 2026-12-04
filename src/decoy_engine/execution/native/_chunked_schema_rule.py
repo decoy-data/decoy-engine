@@ -21,12 +21,12 @@ by definition the rule pins one type per column for the whole call:
   companion, so both legs agree with or without it. The whole-frame route still resolves
   the type at assembly, so this is the same recorded route-dependent difference
   (docs/compatibility-contract.md, ROUTE-OUTPUT-CONTRACT).
-- a native-admissible group_key column (no `when:`, a sibling the first chunk carries in
-  `{string, int64, bool}` that no other node masks): `string`, by the same cast. Its output is
-  always a populated hex string, so pandas' empty -> float64 is the only inference artifact
-  (there is no all-null case). The decision keys on the SIBLING's type, never the target's,
-  because the key overwrites the target. The whole-frame route still resolves an empty column
-  to float64 at assembly, the same recorded route-dependent difference.
+- a group_key column with no `when:`: `string`, by the same cast, whatever its sibling is and
+  whether or not the native operator runs it. Its output is hex strings or nulls (a null
+  group value gets a null key), so a chunk of only null groups would otherwise be typed `null`
+  and a streamed writer would wait on a later chunk. The whole-frame route still resolves an
+  empty column to float64 and an all-null column to `null` at assembly, the same recorded
+  route-dependent difference.
 - a text_redact column whose config the native operator takes (no `ner`, a string `token`,
   list-or-null `detectors`, no `when:`): `string`, by the same cast. Its output is always
   strings or nulls, so pandas' empty -> float64 and all-null -> null are inference artifacts.
@@ -69,7 +69,7 @@ from decoy_engine import reasons
 from decoy_engine._arrow_types import TextWidthState
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._strategies._redact import redact_with_is_string
-from decoy_engine.plan.column_access import group_by_sibling, handler_written_columns
+from decoy_engine.plan.column_access import handler_written_columns
 
 _STRING_OUTPUT_STRATEGIES = frozenset({"hash", "truncate", "redact"})
 
@@ -195,44 +195,18 @@ def date_shift_pinned_columns(
     return frozenset(pinned)
 
 
-def group_key_pinned_columns(
-    configured: dict[str, dict[str, Any]],
-    first_schema: pa.Schema,
-    *,
-    table: str,
-    written: frozenset[str] | None,
-) -> frozenset[str]:
+def group_key_pinned_columns(configured: dict[str, dict[str, Any]]) -> frozenset[str]:
     """The group_key columns whose output is pinned to `string`.
 
-    One classifier for both schema-rule construction sites, config plus the first chunk's real
-    SIBLING type, independent of whether the compiled companion is installed. The sibling must
-    reach group_key unmasked: not the column itself (a self-anchor), not a configured column
-    with any strategy but a plain `passthrough`, and not a column another handler writes
-    (`written`, the columns composites write beyond their own; `None` when unknown)."""
-    from decoy_engine.execution.native._operator_config_rejections import (
-        group_key_config_rejection,
-        group_key_sibling_type_admitted,
+    An unconditional group_key (no `when:`) emits string keys or nulls on every route, whatever
+    its sibling is and whether or not the compiled companion runs it. The pin is therefore
+    config-only: a chunk of only null groups still types as `string`, so a streamed writer never
+    waits on a later chunk to learn the column type."""
+    return frozenset(
+        name
+        for name, col in configured.items()
+        if col.get("strategy") == "group_key" and not _has_when(col)
     )
-
-    pinned: set[str] = set()
-    for name, col in configured.items():
-        if col.get("strategy") != "group_key" or _has_when(col) or written is None:
-            continue
-        group_by = group_by_sibling(col.get("provider_config"))
-        if group_by is None or group_by == name or group_by in written:
-            continue
-        sibling = configured.get(group_by)
-        if sibling is not None and (sibling.get("strategy") != "passthrough" or _has_when(sibling)):
-            continue
-        if group_by not in first_schema.names:
-            continue
-        if not group_key_sibling_type_admitted(first_schema.field(group_by).type):
-            continue
-        provider_config = col.get("provider_config")
-        cfg = provider_config if isinstance(provider_config, dict) else {}
-        if group_key_config_rejection(name, table, None, provider_config=cfg) is None:
-            pinned.add(name)
-    return frozenset(pinned)
 
 
 @dataclass(frozen=True)
@@ -263,8 +237,8 @@ def build_schema_rule(
     definition, so they join the string-pinned set on both routes. A categorical column
     the native operator cannot run is not listed and keeps the type its route produced.
 
-    A native-admissible date_shift column is added by `date_shift_pinned_columns`, a
-    native-admissible group_key column by `group_key_pinned_columns`, a native-admissible
+    A native-admissible date_shift column is added by `date_shift_pinned_columns`, an
+    unconditional group_key column by `group_key_pinned_columns`, a native-admissible
     text_redact column by `text_redact_pinned_columns`, a position-keyed faker column by
     `faker_positional_pinned_columns` and an admitted `when:` column by `when_pinned_columns`,
     so every caller gets the pins without passing anything.
@@ -296,7 +270,7 @@ def build_schema_rule(
     strings |= deterministic_faker_pin_columns(config, table, first.schema, registry)
     strings |= date_shift_pinned_columns(configured, first.schema, table=table)
     strings |= when_pinned_columns(config, first.schema, table=table, registry=registry)
-    strings |= group_key_pinned_columns(configured, first.schema, table=table, written=written)
+    strings |= group_key_pinned_columns(configured)
     passthrough: dict[str, pa.DataType] = {}
     passthrough_fields: dict[str, pa.Field] = {}
     for field in first.schema:

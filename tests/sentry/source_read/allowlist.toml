@@ -11,13 +11,6 @@ reason = "the choke point: the one table conversion, with the coded callback"
 
 [[allow]]
 file = "internal/pandas_compat.py"
-scope = "_record_from_frame"
-kind = "to_pandas"
-count = 1
-reason = "zero-row probe of the same table: it holds no cell, so it cannot quote a value"
-
-[[allow]]
-file = "internal/pandas_compat.py"
 scope = "arrow_to_series"
 kind = "to_pandas"
 count = 2
@@ -43,13 +36,6 @@ scope = "read_csv_parser_errors"
 kind = "pandas_read:read_csv"
 count = 1
 reason = "guard wrapper for a CSV text parse; the caller replaces the parser error"
-
-[[allow]]
-file = "fileaccess/adapters/pandas.py"
-scope = "read_parquet"
-kind = "pandas_read:read_parquet"
-count = 1
-reason = "guard wrapper with no src caller; tests and the file-access registry use it"
 
 [[allow]]
 file = "profile/_cloud_readers.py"

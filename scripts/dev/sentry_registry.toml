@@ -308,6 +308,10 @@ id = "output-assembly-one-path"
 baseline = "tests/sentry/baselines/output-assembly-one-path.json"
 
 [[sentry]]
+id = "output-assembly-exact-path"
+baseline = "tests/sentry/baselines/output-assembly-exact-path.json"
+
+[[sentry]]
 id = "faker-pool-size-one-resolver"
 baseline = "tests/sentry/baselines/faker-pool-size-one-resolver.json"
 
@@ -349,7 +353,6 @@ id = "source-read-boundary"
 baseline = "tests/sentry/baselines/source-read-boundary.json"
 approved_growth = [
   { key = "internal/pandas_compat.py::_convert::to_pandas", decision = "owner 2026-12-02 DATE-SHIFT-TYPED S1b-2b moves the arrow_to_frame read into _convert (moved_from recorded)" },
-  { key = "internal/pandas_compat.py::_record_from_frame::to_pandas", decision = "owner 2026-12-02 DATE-SHIFT-TYPED S1b-2b zero-row probe; it holds no cell, and _recovery.py::recover_temporal_profile is retired in the same slice" },
 ]
 
 [[sentry]]

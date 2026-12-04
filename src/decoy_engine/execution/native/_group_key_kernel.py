@@ -20,8 +20,9 @@ drive this operator:
   `Series.astype(str)` (the same path the oracle's frame takes), on a sibling
   slice that PRESERVES the source metadata so the pandas dtype -- and the exact
   string a null becomes (`"None"` for object, `"<NA>"` for a nullable extension
-  dtype) -- match the oracle (`_stringify_sibling`). A null cell always yields a
-  string, so group_key never emits a null; its only degenerate shape is EMPTY.
+  dtype) -- match the oracle (`_stringify_sibling`) for every NON-null cell. A null
+  cell is NOT stringified: a null `group_by` value gets a null key (no sentinel), so
+  it never shares a key with a real "None", "<NA>" or "nan" string.
 
 v1 scope (see docs/plans/2026-09-21-native-group-key.md): the `group_by` sibling
 must be an UNMASKED/passthrough column; every other shape declines to the oracle at
@@ -58,11 +59,11 @@ def stringify_group_by_series(series: Any) -> pa.Array:
     native chunked/full-frame route slices the source table and converts it in
     `_stringify_sibling` below; the sequential route reads its own adapter frame,
     which is that same `to_pandas_fk_safe` frame). Sharing this one formatter is
-    what keeps every route byte-identical to the oracle, including the exact
-    string a null becomes (`"None"` for object, `"<NA>"` for a nullable
-    extension dtype).
+    what keeps every route byte-identical to the oracle. A null cell stays null
+    in the result (no `"None"`/`"<NA>"` sentinel), so it can get a null key.
     """
-    return pa.array(series.astype(str).to_numpy(), type=pa.string())
+    null_mask = series.isna().to_numpy(dtype=bool)
+    return pa.array(series.astype(str).to_numpy(), type=pa.string(), mask=null_mask)
 
 
 def derive_group_key_from_strings(
@@ -90,15 +91,22 @@ def derive_group_key_from_strings(
     """
     try:
         n = len(string_col)
+        # A null group_by cell gets a null key: only the non-null cells reach the kernel,
+        # and the keys are scattered back to their rows afterwards.
+        has_null = string_col.null_count > 0
+        to_derive = pc.drop_null(string_col) if has_null else string_col  # type: ignore[attr-defined, unused-ignore]
+        if has_null and len(to_derive) == 0:
+            # No kernel call happens, so none is recorded.
+            return pa.nulls(n, type=pa.string())
         hex_out = raw_hex_kernel.derive_hex_raw_batch(
-            string_col,
+            to_derive,
             mask_key=mask_key,
             namespace=namespace,
             hex_chars=length,
             native_threads=native_threads,
         )
         if derive_calls is not None:
-            derive_calls.append(n)
+            derive_calls.append(len(to_derive))
         # Runtime invariants on the kernel's own result, mirroring `native_categorical`:
         # the isinstance/type check comes FIRST so a non-`pa.Array` result cannot leak
         # an uncoded AttributeError.
@@ -108,24 +116,29 @@ def derive_group_key_from_strings(
                 code=reasons.runtime.RAW_HEX_BATCH_TYPE_MISMATCH,
                 message=f"derive_hex_raw_batch returned {got}, expected a string Arrow array",
             )
-        if len(hex_out) != n:
+        if len(hex_out) != len(to_derive):
             raise GenerationError(
                 code=reasons.runtime.RAW_HEX_BATCH_LENGTH_MISMATCH,
-                message=f"derive_hex_raw_batch returned {len(hex_out)} keys for {n} input rows",
+                message=(
+                    f"derive_hex_raw_batch returned {len(hex_out)} keys "
+                    f"for {len(to_derive)} input rows"
+                ),
             )
         if hex_out.null_count != 0:
-            # The stringify makes every cell non-null (a null becomes its stringified
-            # form, "None" or "<NA>"), so the kernel must return a fully-valid key
-            # column; a null here means the never-null invariant was violated upstream.
+            # Only non-null cells were sent, so the kernel must return a fully-valid key
+            # column; a null here means the kernel broke its contract.
             raise GenerationError(
                 code=reasons.runtime.RAW_HEX_BATCH_UNEXPECTED_NULL,
                 message="derive_hex_raw_batch returned a null key for a populated string row",
             )
+        if has_null:
+            valid = pc.is_valid(string_col)  # type: ignore[attr-defined, unused-ignore]
+            position = pc.subtract(pc.cumulative_sum(valid.cast(pa.int64())), 1)  # type: ignore[attr-defined, unused-ignore]
+            hex_out = hex_out.take(pc.if_else(valid, position, pa.scalar(None, pa.int64())))  # type: ignore[attr-defined, unused-ignore]
         if not prefix:
             return hex_out
-        # Vectorized `prefix + key` per row; no nulls are present, so the default
-        # emit-null handling never fires. The last positional argument is the
-        # separator (empty), so each element is the plain concatenation.
+        # `prefix + key` per row; a null key stays null (the join's default null handling).
+        # The last positional argument is the (empty) separator.
         prefix_col = pa.array([prefix] * n, type=pa.string())
         # `binary_join_element_wise(a, b, sep)` concatenates a + sep + b per row; the
         # separator is the empty string, so each element is `prefix + key`. The paired
@@ -140,8 +153,7 @@ def derive_group_key_from_strings(
 
 def _stringify_sibling(sibling: pa.Table) -> pa.Array:
     """Stringify a group_by sibling exactly as the oracle's frame path does,
-    giving a `pa.string()` array where a null cell becomes the oracle's own
-    stringified null.
+    giving a `pa.string()` array where a null cell stays null (see `stringify_group_by_series`).
 
     The oracle builds its frame with `to_pandas_fk_safe(source_table, cols)` over
     the WHOLE source table (`_pandas_adapter.py`), so two source facts must reach
@@ -193,8 +205,8 @@ def native_group_key(
     its `b"pandas"` schema-metadata sidecar, which `_stringify_sibling` needs to
     restore the exact pandas dtype -- and null form -- the oracle sees. Derives
     the raw (uncanonicalized) hex key via the compiled kernel and prepends
-    `prefix`. Output is always populated `pa.string()` (a null sibling cell
-    yields the key for the sibling's stringified null, never a null); the
+    `prefix`. Output is `pa.string()`; a null sibling cell
+    yields a null key (no sentinel string); the
     empty-column reconciliation to the oracle's float64 inference happens at
     final assembly (`_shadow_assembly.assemble_column`, the tokenizing branch).
 

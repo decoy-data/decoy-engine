@@ -90,26 +90,24 @@ def _extension_verdict(field: pa.Field, meta: SourceMeta) -> Verdict:
     return "identity"
 
 
-def _label_verdict(field: pa.Field, meta: SourceMeta) -> Verdict:
-    try:
-        labels = meta.labels()
-    except TypeError:
-        return "malformed"
-    if labels.get(field.name, field.name) != field.name:
-        return "meaning_change"
-    # A stored index field leaves the frame, so its label cannot collide with a data column.
-    live = set(meta.names) - meta.stored_index
-    collides = any(
-        key != field.name and key in live and name == field.name for key, name in labels.items()
-    )
-    return "meaning_change" if collides else "identity"
-
-
 def descriptor_verdict(field: pa.Field, meta: SourceMeta) -> Verdict:
     """The verdict on the descriptor of `field`, given a structurally valid blob."""
     if _zone_fires(field, meta):
         return "meaning_change"
-    ext = _extension_verdict(field, meta)
-    if ext != "identity":
-        return ext
-    return _label_verdict(field, meta)
+    # Stored column labels are not judged: the converter names columns by physical field.
+    return _extension_verdict(field, meta)
+
+
+def asks_arrow_date64(field: pa.Field, meta: SourceMeta) -> bool:
+    """Whether the descriptor of a `date64` field gives it `ArrowDtype(date64[ms])`, whose scalar
+    access floors a negative tick to its day. Any other descriptor leaves the bare Python date."""
+    if not pa.types.is_date64(field.type):
+        return False
+    for entry in meta.extension_entries(field.name):
+        try:
+            dtype = _extension_dtype(entry, field)
+        except _DTYPE_ERRORS:
+            return False
+        if dtype is not None:  # the first entry that sets a dtype wins
+            return isinstance(dtype, pd.ArrowDtype) and pa.types.is_date64(dtype.pyarrow_dtype)
+    return False

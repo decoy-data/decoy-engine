@@ -15,9 +15,10 @@ from decoy_engine import reasons
 from decoy_engine._arrow_types import TextWidthState, is_text
 from decoy_engine._execution_error import source_column_unrepresentable
 from decoy_engine.execution._errors import ExecutionError
+from decoy_engine.execution.work_order.exact_outputs import ExactColumn
 from decoy_engine.fileaccess import classified_failure
 from decoy_engine.internal.pandas_compat import arrow_to_frame
-from decoy_engine.safe_output import attach_output_metadata
+from decoy_engine.safe_output import attach_output_metadata, output_schema
 
 
 def _with_source_types(
@@ -162,7 +163,7 @@ def table_from_pandas_keeping_source_types(
     source: pa.Table | None,
     untouched: Collection[str],
     keep_types: Collection[str] = (),
-    arrow_columns: Mapping[str, pa.Array | pa.ChunkedArray] | None = None,
+    arrow_columns: Mapping[str, ExactColumn] | None = None,
     kept_index: pd.Index | None = None,
     python_half: pa.Table | None = None,
 ) -> pa.Table:
@@ -171,7 +172,9 @@ def table_from_pandas_keeping_source_types(
     The output has the source's row count and column order. Each `untouched` column (the columns
     no strategy changed, `_chunked_carry.untouched_columns`) is the source column as stored, so
     pandas never gets to change its type (decimal precision, nullable ints, `large_string`,
-    nested types). Each `arrow_columns` entry is that array as given. Every other column comes
+    nested types). Each `arrow_columns` entry (`ExactOutputs.take_arrow_columns`) is that exact
+    array under the source field's type, with no field metadata; an entry whose type carries
+    child field metadata falls back to the frame. Every other column comes
     from the frame through `from_pandas`, as a masked column always did; `keep_types` names the
     date columns whose source type is restored after that conversion.
 
@@ -193,7 +196,24 @@ def table_from_pandas_keeping_source_types(
         return pa.Table.from_pandas(frame, preserve_index=False)
     given = dict(arrow_columns or {})
     n_rows = source.num_rows
+    for entry in given.values():
+        if len(entry.array) != n_rows:
+            if python_half is not None:
+                raise _half_rows("native", len(entry.array), n_rows)
+            raise _rows_changed(
+                f"An exact column has {len(entry.array)} rows and the source has {n_rows}."
+            )
+    # `from_arrays` keeps child field metadata of an array whose type equals the schema type, and
+    # a cast to the scrubbed type corrupts some nested types, so such a column takes the frame path.
+    given = {
+        name: entry
+        for name, entry in given.items()
+        if output_schema(pa.schema([entry.field]))
+        .field(0)
+        .type.equals(entry.array.type, check_metadata=True)
+    }
     created: list[str] = []
+    python_names = set(python_half.column_names) if python_half is not None else set()
     if python_half is not None:
         both = [c for c in python_half.column_names if c in given]
         if both:
@@ -201,12 +221,12 @@ def table_from_pandas_keeping_source_types(
         if python_half.num_rows != n_rows:
             raise _half_rows("python", python_half.num_rows, n_rows)
         for name in python_half.column_names:
-            given[name] = python_half.column(name)
+            # The oracle's result type, not the source type: a hash of a binary column is a string.
+            given[name] = ExactColumn(
+                pa.field(name, python_half.schema.field(name).type), python_half.column(name)
+            )
             if name not in source.schema.names:
                 created.append(name)
-    for array in (arrow_columns or {}).values():
-        if len(array) != n_rows:
-            raise _half_rows("native", len(array), n_rows)
     # A source that stores its pandas index as a column reads back with that column as the frame
     # index, so the frame no longer holds it. The output drops it, unless a rule left it untouched
     # (a configured passthrough column is never dropped).
@@ -231,6 +251,7 @@ def table_from_pandas_keeping_source_types(
     dropped = {c for c in stored_index if c not in untouched and c not in given}
     names = [c for c in source.schema.names if c not in dropped]
     source_names = set(names)
+    exact = {c for c in names if c in given and c not in python_names}
     carried = {c for c in names if c in untouched or c in given}
     # Source columns keep the source's order. A column the frame holds and the source does not
     # (a created target) sits where the frame put it.
@@ -255,14 +276,16 @@ def table_from_pandas_keeping_source_types(
     fields: list[pa.Field] = []
     columns: list[pa.Array | pa.ChunkedArray] = []
     for name in order:
-        if name in given:
-            columns.append(given[name])
-            fields.append(pa.field(name, given[name].type))
+        if name in python_names:
+            columns.append(given[name].array)
+            fields.append(given[name].field)
         elif name in carried:
-            column = source.column(name)
-            field = source.schema.field(name)
+            if name in given:
+                column, field = given[name].array, given[name].field
+            else:
+                column, field = source.column(name), source.schema.field(name)
             if is_text(field.type):
-                # O3: carried text leaves as `string` while it fits 32-bit offsets.
+                # O3: text leaves as `string` while it fits 32-bit offsets.
                 column = TextWidthState().observe_column(column)
                 field = field.with_type(column.type)
             columns.append(column)
@@ -281,8 +304,9 @@ def table_from_pandas_keeping_source_types(
     schema = attach_output_metadata(
         pa.schema(fields),
         built.schema.metadata,
-        carried=carried,
+        carried=carried - exact,
         carried_meta=hints,
+        hinted=exact,
     )
     return pa.Table.from_arrays(columns, schema=schema)
 

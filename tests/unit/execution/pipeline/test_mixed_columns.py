@@ -20,6 +20,7 @@ from decoy_engine.execution.pipeline._source_types import (
     empty_frame_for,
     table_from_pandas_keeping_source_types,
 )
+from decoy_engine.execution.work_order.exact_outputs import ExactColumn
 
 SOURCE = pa.table({"a": ["x", "y", "z"], "b": [1, 2, 3], "c": ["p", "q", "r"]})
 
@@ -30,11 +31,17 @@ def _build(
     native: dict[str, pa.Array] | None = None,
     python: pa.Table | None = None,
 ) -> pa.Table:
+    exact = {
+        name: ExactColumn(
+            SOURCE.schema.field(name) if name in SOURCE.schema.names else pa.field(name, a.type), a
+        )
+        for name, a in (native or {}).items()
+    }
     return table_from_pandas_keeping_source_types(
         empty_frame_for(SOURCE),
         SOURCE,
         untouched,
-        arrow_columns=native,
+        arrow_columns=exact,
         python_half=python,
     )
 
@@ -148,7 +155,7 @@ def test_created_columns_follow_the_frame_columns_when_a_frame_is_given() -> Non
         frame,
         SOURCE,
         {"c"},
-        arrow_columns={"a": pa.array(["A", "B", "C"])},
+        arrow_columns={"a": ExactColumn(SOURCE.schema.field("a"), pa.array(["A", "B", "C"]))},
         python_half=pa.table({"new": ["n", "n", "n"]}),
     )
     assert out.column_names == ["a", "b", "c", "new"]

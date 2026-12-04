@@ -1,0 +1,3 @@
+### Fixed (Date range sentinel, source cells no route can hold, DATE-RANGE-SENTINEL S5a-2, 2026-12-03)
+
+A source date or timestamp cell that pandas and Python cannot hold is now refused at the source, on every route, with `runtime/source_date_unrepresentable`. The check covers days outside years 1 to 9999, the nanosecond `NaT` value, and zoned timestamps whose zone is unknown or whose local time leaves the calendar. It names the table and column and shows no value. It judges every date column, including a passthrough or carried column no strategy reads, so such a value no longer passes through a run unchanged. A dictionary-encoded date column is still judged only by its own rule.
