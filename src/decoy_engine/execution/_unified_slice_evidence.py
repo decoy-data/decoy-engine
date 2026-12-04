@@ -218,8 +218,10 @@ def reconstruct_source_shaped_output(
         if node.strategy == "passthrough":
             continue
         column = node.columns[0]
-        if node.execution is not None and not is_text(
-            node.execution.output_schema.field(column).type
+        if (
+            node.strategy == "date_shift"
+            and node.execution is not None
+            and not is_text(node.execution.output_schema.field(column).type)
         ):
             # A typed date column: the oracle restores an all-null column to the source's type.
             keep_types.append(column)
