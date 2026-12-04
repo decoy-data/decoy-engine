@@ -827,6 +827,94 @@ Test depth (C1a and C1b): T0 the CLI ratchet tests; T1 impact selection. Trigger
 test tooling, so one full CLI suite at each merge, diffed against the stored main baseline. Use
 `gates.sh --full`.
 
+## RG-C1 re-anchor and split (2026-12-04)
+
+Author: Opus planner, 2026-12-04. Bases: CLI `origin/main` `c4467413`, engine `origin/main` `092843364`. RG-E1 (#787), RG-E2 (#801), RG-E3 (#850) and the move rule (#872) are merged. No CLI PR for RG-C1 exists (`gh pr list -R decoy-data/decoy --state all --search "RG-C1"`). The sections RG-C1a and RG-C1b above stay the contract; this section fixes their line references and splits RG-C1a, which is too large for one PR at the engine's real size.
+
+### Why this is in the V1 bar
+
+The CLI ratchet is the only guard that keeps the leak sentries' baselines from growing (value-free text, log hygiene, raw-value isolation). Today a CLI PR can delete a registry row and its baseline file, or delete a sentry test file, and `ratchet_check.py` passes (a removed row is read only to check a replacement's keys, `_ratchet.py:493-498`; with no replacement there is no finding). That turns off a leak sentry by accident. RG-C1a closes that. It adds no allowlist row, baseline or inventory entry.
+
+### Re-anchored references
+
+| Plan text | Now on CLI main |
+|---|---|
+| `_ratchet.py` 342 lines, `created_in` rule `:274-275` | 558 lines; `created_in` rule `:481-482` and slice match `:544-546`; `release_identity.py` loaded at `:67-76` |
+| `startswith` in `parse_registry` | `_ratchet.py:107` |
+| `sentry_registry.toml` 201 lines, kinds `:7-17` | 254 lines, kinds `:7-11`, 40 rows, all with `kind` |
+| `KINDS` at `_baseline_sources.py:31` | `_baseline_sources.py:31` (unchanged) |
+| `gates.sh:269` | `gates.sh:349-351` (the `sentry)` step) |
+| `ci.yml:283-285` | `ci.yml:286-290` ("Baselines only shrink", step-level PR `if`) |
+| `test_lint_debt.py:50` copies the checker into a scratch tree | `:50`, copies `_ratchet.py` and `release_identity.py`; add `tests/sentry/ratchet/_integrity.py` |
+| `layout/test_vendored_files.py:44-48` | the sha pin table is at `:28`; `_ratchet_cases.py` is already vendored |
+| engine `_integrity.py` | 517 lines; the CLI port keeps every helper (the CLI registry has `split = true` rows, so `transfer_findings` applies) |
+| engine `ratchet_check.py` base run | `:62-282`, about 220 lines |
+
+`tests/sentry/ratchet/` does not exist on CLI main. `tests/sentry/layout/` has 9 entries; the new package is a sibling, not under `layout/`.
+
+### RG-C1a-1 REGISTRY-INTEGRITY (CLI, R2)
+
+Files:
+- `tests/sentry/ratchet/__init__.py`, `tests/sentry/ratchet/_integrity.py` (new): port engine `_integrity.py:1-415` (base tree reader, `Side`, `open_input`, `list_entries`, `safe_path`, `registry_present`, `validate_registry`, `closed_keys`, `decisions`, `table_names`, `fresh`, `new_decisions`, `new_baseline_findings`, `transfer_findings`). `validate_registry` takes the CLI row schema: required `kind` in `KINDS`, `consumer` required on `json` rows and refused on other kinds, `approved_growth` optional, `split` optional bool. Decision strings use the CLI grammar from `release_identity.py` (loaded by path, as `_ratchet.py:67-76` does).
+- `tests/sentry/_ratchet.py`: load the helper by path; `check()` calls `registry_present`, `validate_registry`, `closed_keys`, `new_baseline_findings` and the decision report; replace the `startswith` at `:107` with `safe_path` (about +30).
+- `scripts/dev/sentry_registry.toml`: empty `[retired]`, `[retired_files]`, `[checker_change]` tables and their header comment (about +15). Empty tables, so nothing is admitted.
+- `tests/sentry/test_baseline_registry.py`: read the schema from `_integrity.validate_registry`, not its own copy (one schema).
+- Fixture writers that build registries must write a valid `kind`: `tests/sentry/test_ratchet_check.py` row writers, `tests/sentry/cli_text/test_error_emitter_ratchet.py:22`, `tests/sentry/test_lint_debt.py:50` (copy `_integrity.py` too).
+- `tests/sentry/ratchet/test_integrity.py` (new).
+
+Behavior: a removed registry row, a deleted or emptied registry file, a new baseline without `created_in`, an unsafe baseline path, a bad kind or consumer, and a weak decision string each fail with one finding line that names ids, paths and keys only. A removed row passes only with a dated `[retired]` decision new in the diff. A base file the checker cannot read fails closed with one line (`BaseReadError`), never as an empty file.
+
+Acceptance tests (red first; ported RG-E1 cases with CLI rows):
+
+| Test | Red on main | Green after |
+|---|---|---|
+| `test_removed_registry_row_without_retirement_fails` | passes (row ignored) | exit 1, one finding |
+| `test_removed_registry_row_with_dated_retirement_passes` | n/a (pin) | exit 0, the decision is reported |
+| `test_deleted_registry_file_fails`, `test_emptied_registry_file_fails` | passes | exit 1 |
+| `test_cli_integrity_rejects_invalid_kind_or_consumer` (missing kind, unknown kind, `json` row without consumer, consumer on `from_scan`) | passes | exit 1 per cell |
+| `test_absolute_and_outside_baseline_paths_fail`, dotdot and backslash cells | backslash and dotdot cells pass | exit 1 |
+| `test_new_baseline_without_created_in_fails` | pin (fails today too) | still fails |
+| `test_listed_base_registry_read_failure_fails` | crash or pass | exit 1, one `base` line |
+| `test_live_cli_registry_kinds_and_consumers_pass` | n/a (pin) | exit 0 on the live registry against `origin/main` |
+
+Size: helper about 400, `_ratchet.py` +30, TOML +15, fixture edits about 15, tests about 190. Total about 650. If it passes 650, move the `transfer_findings` cases (split successors) to RG-C1a-2 with their helper; nothing else moves.
+
+Repo: CLI. Full suite: yes (test tooling). Gate: Codex; `gates.sh --full` once at merge.
+
+### RG-C1a-2 SENTRY-FILES-AND-BASE-RUN (CLI, R2)
+
+Starts after RG-C1a-1 merges.
+
+Files:
+- `tests/sentry/ratchet/_integrity.py`: port engine `:416-517` (`outside_sentries`, `is_test_filename`, `is_sentry_glob`, `sentry_set`, `sentry_file_findings`, `_renames`, `checkout_renames`), about +100.
+- `scripts/dev/ratchet_check.py` (59 lines): `--with-base` and `--schema-waiver-env` from engine `:62-282`. The extraction paths add `src/decoy/distribution/release_identity.py` (the CLI checker loads it by path). Keep `--slice`. About +190.
+- `scripts/dev/gates.sh:351`: call `ratchet_check.py --with-base`; pass the label in the `bash -c` string as RG-E3 does (about +6).
+- `.github/workflows/ci.yml:290`: `python scripts/dev/ratchet_check.py --with-base --base ${{ github.event.pull_request.base.sha }}`; step-level `if` kept (+1).
+- `tests/sentry/ratchet/test_base_run.py` (new) and sentry-file cases in `test_integrity.py`.
+- `CHANGELOG.md`: one "Internal" line.
+
+Behavior: a deleted sentry test file fails unless a dated `[retired_files]` decision is new in the diff; a rename passes. The base commit's own checker runs against the head tree, so an edit to the checker cannot excuse its own change. A base without a checker skips with a message only in the baseline tree; a directory at the checker path fails.
+
+Acceptance tests (red first):
+
+| Test | Red on main | Green after |
+|---|---|---|
+| `test_deleted_sentry_file_fails` | passes | exit 1 |
+| `test_renamed_sentry_file_passes` | n/a (pin) | exit 0 |
+| `test_base_checker_catches_growth_hidden_by_branch_checker_edit` | passes (branch checker edited to allow growth) | exit 1 from the base run |
+| `test_base_checker_ignores_tampered_head_helper` | passes | exit 1 |
+| `test_checker_path_is_a_directory_fails` | crash | exit 1, one line |
+| `test_ci_runs_base_checker_on_pull_requests` | fails (no `--with-base` in `ci.yml`) | passes; checks the command and the step-level `if` |
+| `test_missing_checker_skips_in_baseline_tree` | n/a (pin) | exit 0 with the skip line |
+
+Size: helper +100, checker +190, gates and CI +7, tests about 300, CHANGELOG 1. Total about 600.
+
+Repo: CLI. Full suite: yes (CI config and test tooling). Gate: Codex; `gates.sh --full` once at merge.
+
+### RG-C1b needs a scope call
+
+RG-C1b registers a new recomputed baseline, `sentry-limits` ("one new baseline" in its size line). The 2026-12-04 planning rule says no allowlist, ratchet, baseline or inventory grows. RG-C1b also guards a loosened numeric constant, which is a test-tooling gap, not a function break, data loss or a plausible leak. Recommendation: move RG-C1b to 1.x and close the RATCHET-GROWTH 1.0 row when RG-C1a-2 merges. This is not planned further here; the orchestrator or the owner makes the call.
+
 # Defect classes
 
 From the plan contract's class list (classes 1 to 10, checked by `~/bin/plan-lint`).
