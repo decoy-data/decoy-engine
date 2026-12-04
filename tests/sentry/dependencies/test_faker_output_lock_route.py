@@ -65,7 +65,7 @@ def _expected_route_keys(registry: Any, locale: str) -> set[str]:
     keys: set[str] = set()
     for name in registry.known_providers():
         cap = registry.get_capabilities(name)
-        if draw_path(cap) in ("pool", "batch") and locale in cap.supported_locales:
+        if draw_path(cap) in ("pool", "batch", "computed") and locale in cap.supported_locales:
             keys.add(name)
     return keys
 

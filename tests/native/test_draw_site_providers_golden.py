@@ -208,6 +208,7 @@ _SCENARIOS: dict[str, Callable[[], Any]] = {
         .hex()[:32]
     ),
     "mask.tokenize": lambda: provider_for("mask.tokenize").draw(_MK, _NS, b"alice").hex(),
+    "gen.computed_draw": lambda: provider_for("gen.computed_draw").partitioned_draw(_ctx(), 3, 4),
 }
 
 
@@ -253,6 +254,7 @@ _GOLDEN_OUTPUT: dict[str, str] = {
     "gen.faker_unique_retry": "8120cf533ae61ba59a34796b5c426152a987f73e197cff99377ccd35f59da88c",
     "gen.reference_unique": "91d4682e727cac0aea21c39e8e18839ce8337cbc9c5d8c9083417350b7ee5bd3",
     "gen.unique_pair": "12bb5d6bf1cb5f88bf02cc27f901d636257733275fb353619fded1fd5c50a559",
+    "gen.computed_draw": "f6cb0738ece76f0b667b2fee21a3b091766b29a1052a39162ed525bafd2b8d15",
     "gen.composite_build_pool": "e804c947fbca8cbce1e13b3f6c5860e7050f6434e2b1c37f4a0278d080f521ce",
     "gen.derive_context": "7846c03077346d8ac4b081666ff721c8a7a0c74cbfb6f92e5bf8e5cabd8249dc",
     "gen.distribution": "da8c203a890d906561c0bae8871bfe163b9936f95da4ef0634a02360384e5e6d",
@@ -297,5 +299,6 @@ _GOLDEN_OUTPUT: dict[str, str] = {
 
 # Re-captured for DUP-FREEZE E2: the two joint_mask stream providers join the registry.
 # Re-captured for GEN-NONFAKER-DRAWS S1: the four computed-draw providers join the registry.
-_GOLDEN_REGISTRY = "7d06f3d93e2393456c8c156e839a4ac5d0cc9ec56825c5fa0ddf2077d90712a9"
 # Re-captured for EXPR-ENGINE P1: mask.formula joins the per-row keyed group (its provider overrides partitioned_draw).
+# Re-captured for GEN-NONFAKER-DRAWS S3: the gen.computed_draw provider joins the registry.
+_GOLDEN_REGISTRY = "60dbe5d3ea2b52c18ca19bdd031ac357081c2f9fdde99d80d2c2178c220b1ed3"
