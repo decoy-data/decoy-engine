@@ -187,8 +187,13 @@ def test_computed_with_when_keeps_whole_frame(provider, config, deterministic, a
 
 @by_mode
 def test_rebound_uuid_keeps_whole_frame(deterministic, tmp_path):
+    from decoy_engine.execution._chunked import check_chunked_compatibility
+
     columns = _columns("uuid", {}, deterministic)
     registry = uuid_as_int()
+    with pytest.raises(PlanCompileError) as exc:
+        check_chunked_compatibility(make_config(columns), table=TABLE, registry=registry)
+    assert exc.value.code == "chunked_strategy_conditions_unmet"
     whole = _whole(columns, _table(), tmp_path, registry=registry)
     auto = _pipeline(
         columns,
