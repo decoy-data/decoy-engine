@@ -462,7 +462,7 @@ def plan_native_route(
                 if is_computed_faker_column(config, table, node.column, registry):
                     # A computed draw reads the Arrow null mask only, so it needs an exact string
                     # source; any other source keeps the oracle's own missingness.
-                    source_refusal = Decline.FAKER_SOURCE_NOT_STRING
+                    source_refusal: Decline | None = Decline.FAKER_SOURCE_NOT_STRING
                 elif chunked_positional_column(config, table, node.strategy, node.column):
                     source_refusal = faker_source_decline(ftype, "positional")
                 elif is_effective_deterministic_faker_column(config, table, node.column):

@@ -166,13 +166,12 @@ def sample_faker_array_positional(
     positions as `gate_positions` (C8-iii-d-2), so the key of local row `i` is
     `row_offset + gate_positions[i]` -- that row's full-table number, equal to the d-1 oracle's.
 
-    Unlike `sample_faker_array` the keys are a dense `uint64` column, so the index null mask
-    is the keys' (none) and cannot equal the source's. Nulls are restored from the SOURCE and
-    still consume their ordinal, as the oracle's `na_mask` does.
+    The keys are a dense `uint64` column, so the index null mask is none; nulls are restored
+    from the SOURCE and still consume their ordinal, as the oracle's `na_mask` does.
 
-    `missing_mask` is the oracle's own missingness for the batch (see `_faker_null_mask`): pandas
-    decides it from the dtype it rebuilds, so it is not always Arrow validity. Both routes pass
-    it; `None` falls back to Arrow validity, which is the oracle's answer for a string source.
+    `missing_mask` is the oracle's own missingness (see `_faker_null_mask`): pandas decides it from
+    the dtype it rebuilds, so it is not always Arrow validity. `None` means Arrow validity, the
+    oracle's answer for a string source.
 
     `code` is the registered runtime code raised for a row number outside the unsigned
     64-bit domain; a computed draw passes its own, as `positional_pool_indices` does.
@@ -313,7 +312,6 @@ def run_kernel_step(
     """Run one operator's compiled kernel over `source` and say whether it ran.
 
     `table` and `column` name the source for a date refusal (date_shift, bucket_perturb).
-
     `sibling` is group_key's input (the single-column slice of its group_by column) and
     `source` is ignored for it. `row_offset` only matters to the position-keyed categorical and
     the position-keyed faker, which also keys on `job_seed` (never `mask_key`) and reads
@@ -390,7 +388,9 @@ def run_kernel_step(
                 native_threads=native_threads,
             )
             return StepResult(result.values, True, fpe_errors=result.errors)
-        if isinstance(pool, ComputedDrawSource) and isinstance(params, FakerParams):
+        if isinstance(pool, ComputedDrawSource):
+            if not isinstance(params, FakerParams):  # pragma: no cover - only faker has a source
+                raise AssertionError("a computed draw source reached a non-faker operator.")
             from decoy_engine.execution.native.draw import computed_faker_step  # cycle
 
             out = computed_faker_step(

@@ -404,6 +404,8 @@ def _computed_pinned_columns(
     from ._faker_degenerate_pin import deterministic_faker_pin_columns
     from .native._provider_class import resolve_faker_variant
 
+    if state.first is None:
+        return frozenset()
     table_cfg = next(
         (t for t in config.get("tables") or [] if isinstance(t, dict) and t.get("name") == table),
         {},
