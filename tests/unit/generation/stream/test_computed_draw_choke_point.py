@@ -20,7 +20,7 @@ from decoy_engine.generation.stream._batches import table_batches
 from tests.unit.generation.stream.test_computed_draw_batching import CASES, _stream
 
 ROWS = 23
-BOUND_BYTES = 64
+CHUNK_BYTES = 64
 LONG = {"name": "v", "type": "faker", "faker_type": "random_element"}
 WIDE = {**LONG, "faker_kwargs": {"elements": ["a" * 40]}}
 MIXED = {**LONG, "faker_kwargs": {"elements": ["a", "bb", "cccc"]}}
@@ -67,7 +67,7 @@ def test_a_byte_bound_leaves_the_values_unchanged(
     base = _stream(CASES[case])
     whole_batch = base.next_batch(offset, ROWS)
     whole_array = base.next_array(offset, ROWS)
-    monkeypatch.setattr(cd, "_DRAW_BATCH_BYTES", BOUND_BYTES, raising=False)
+    monkeypatch.setattr(cd, "_DRAW_BATCH_BYTES", CHUNK_BYTES, raising=False)
     bounded = _stream(CASES[case])
     assert bounded.next_batch(offset, ROWS) == whole_batch
     got = bounded.next_array(offset, ROWS)
@@ -115,13 +115,13 @@ def test_no_formatter_call_passes_the_byte_bound(
     case: str, path: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     spy = _Spy(monkeypatch)
-    monkeypatch.setattr(cd, "_DRAW_BATCH_BYTES", BOUND_BYTES, raising=False)
+    monkeypatch.setattr(cd, "_DRAW_BATCH_BYTES", CHUNK_BYTES, raising=False)
     s = _stream(CASES[case])
     _paths(s)[path]()
     assert (
         0
         < spy.biggest()
-        <= BOUND_BYTES // {"uuid": 36, "random_int_range": 20, "random_choice": 1}[case]
+        <= CHUNK_BYTES // {"uuid": 36, "random_int_range": 20, "random_choice": 1}[case]
     )
 
 
