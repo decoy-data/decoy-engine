@@ -176,7 +176,7 @@ SNAPSHOT_VALUE_FREE_STATS: Final[frozenset[tuple[str, str]]] = frozenset(
     # Degree histogram: integer counts only, never a key value.
     | _free("fanout", "rows", "keys", "degrees")
     | _free("categorical", "other_count", "high_cardinality")
-    | _free("datetime", "year_bins")
+    | _free("datetime", "year_bins", "past_sampled_years")
     | _free("year_bin", "year", "start_year", "end_year", "count")
     | _free("freetext", "length", "length_bin_edges", "length_bin_counts")
     | _free("length", "min", "max", "mean", "std")

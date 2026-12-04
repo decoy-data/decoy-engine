@@ -81,7 +81,8 @@ def test_lookup_by_id_returns_the_catalogued_entry() -> None:
 # the promoted `derive_pool_indices` name in their call sites (metadata only).
 # Re-pinned for EXPR-ENGINE P1: only the mask.formula entry moves (keyed per-row seed, partitionable).
 # Re-pinned for GEN-NONFAKER-DRAWS S3: gen.computed_draw appended at the end of the catalogue.
-_CATALOGUE_DIGEST = "87cb50a3756b608cf04e769caa0192dff5c3f5b9111b08744e9d71c90f2c89ff"
+# Re-pinned for DATE-RANGE-SENTINEL S7: gen.statistical_per_row gains the split-out datetime sampler mirror call site (metadata only).
+_CATALOGUE_DIGEST = "b4b997605f89aba9a6607a7c28160bb23928761924f55f809d8ad1ffac0f8e4e"
 
 _ORDERED_IDS = [
     "mask.shuffle",
@@ -155,7 +156,7 @@ _ENTRY_DIGESTS = [
     # gen.reference carries GEN-REL E1/E2 (relational repair, self-reference) in path::function form.
     "d708861d65e4f7efd8c6b39464a1200a8e2158e1c7b5862f7bbf40a84bbafe4e",  # gen.reference
     "8b47094cdc123d559a1b924657ac2d84aa012ed0d92fe1a4030b763b04c55f1c",  # gen.formula_per_row
-    "8eee3a31f0bf72952a59e8528cecfda9a4d05e97b123e382b2cab08c76c1e1b9",  # gen.statistical_per_row
+    "42824cb06c560e0b03d57b024cda93f579a3a5ed66c4168abb3c00bd4018f640",  # gen.statistical_per_row
     "c5a8c289a8a94d363e365084d2148580330cdccdc27d4144bc983f482ddaab17",  # gen.null_probability
     "fc5e96755c56b1f7e9ce4aa51d224dd3f3b0902e7ba55255f6c877dec13e5d35",  # gen.distribution_snapshot
     "ee9e6455a43a920d72e77cf6f7c843a86912152573ffde62a8652c98ec19d876",  # gen.pool_deterministic

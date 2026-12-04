@@ -332,6 +332,8 @@ _BASE_OPTIONS: Mapping[str, TypeOptions] = {
             "allow_real_categories": _B,
             "other_mode": _S,
             "condition_on": OptionSpec(_str, ref_kind="column", same_batch=True),
+            # Calendar dates the fit counted exactly (`decoy fit --preserve-date`); S7.
+            "preserve_values": OptionSpec(_str_list),
         },
         required=("snapshot_file",),
     ),
@@ -375,6 +377,8 @@ _BASE_OPTIONS: Mapping[str, TypeOptions] = {
             "max_days": _I,
             "min_days": _I,
             "distribution": _S,
+            # Anchor dates that stay as they are in the derived cell (S3, Q2).
+            "preserve_values": OptionSpec(_str_list),
         },
         required=("anchor", "max_days"),
     ),

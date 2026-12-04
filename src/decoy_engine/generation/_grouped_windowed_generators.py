@@ -150,6 +150,8 @@ def _windowed_date_generate(
         cfg_dict["max_days"] = col["max_days"]
     if "distribution" in col:
         cfg_dict["distribution"] = col["distribution"]
+    if "preserve_values" in col:
+        cfg_dict["preserve_values"] = col["preserve_values"]
     config = WindowedDateConfig.from_dict(cfg_dict)
     if col.get("anchor_via") is not None:
         anchor_vals = _parent_anchor_cells(col, generated, pools or {}, siblings)
