@@ -2578,6 +2578,11 @@ Built-in validators (11):
   `QualityWarning`, `leak_check_column_not_checked`, to
   `quality_metrics["validation"]["warnings"]`. With the default scope a skip is
   recorded and raises no warning.
+  One case raises no warning even when `columns:` names the column. If the run
+  produces no `customers` table and `columns:` names `customers.email`, the report
+  records one `leak_check_skip_table_not_produced` skip with `column=None`, and the
+  warning builder filters it out. Inspect `ValidatorResult.skipped` for missing
+  tables. Watching `warnings` alone misses this case.
 - `regex_match`: every non-null value in the named columns matches
   `params.pattern` via `re.fullmatch` (whole-cell; GE
   `expect_column_values_to_match_regex` semantics).
