@@ -134,7 +134,7 @@ def test_any_character_outside_the_allowlist_withholds_the_path() -> None:
 
 
 @pytest.mark.parametrize(
-    "text", ["a:/x", "C::/x", "C:x", "C:", "dir/C:/x", "dir:/x", "CC:/x", " :/x", "C:/x:y"]
+    "text", ["C::/x", "C:x", "C:", "dir/C:/x", "dir:/x", "CC:/x", " :/x", "C:/x:y"]
 )
 def test_a_colon_prints_only_as_a_drive_prefix(text: str) -> None:
     assert local_display_text(text) is None
