@@ -166,17 +166,23 @@ class ExactOutputs:
             del self._outputs[key]
 
 
+def writes_whole_column(ctx: object) -> bool:
+    """Whether `ctx` is a plain whole-column call. A gated copy covers only the selected rows,
+    and a nested child is not the outer column. A hand-built context with neither field is whole."""
+    return getattr(ctx, "gate_positions", None) is None and not getattr(
+        ctx, "nested_outer_column", ""
+    )
+
+
 def record_gather(ctx: object, column: str, indices: np.ndarray[Any, Any]) -> None:
     """Record a gather for the node being dispatched, when `ctx` is a plain whole-column call.
 
     A gated copy covers only the selected rows, and a nested child is not the outer column, so
     neither records. A hand-built context with no store does nothing."""
     store = getattr(ctx, "exact_outputs", None)
-    if store is None or getattr(ctx, "gate_positions", None) is not None:
-        return
-    if getattr(ctx, "nested_outer_column", ""):
+    if store is None or not writes_whole_column(ctx):
         return
     store.gather(getattr(ctx, "current_table", ""), column, indices)
 
 
-__all__ = ["ExactColumn", "ExactOutputs", "Gather", "Given", "record_gather"]
+__all__ = ["ExactColumn", "ExactOutputs", "Gather", "Given", "record_gather", "writes_whole_column"]

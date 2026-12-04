@@ -230,9 +230,8 @@ class DateShiftStrategyHandler:
         # group_by is not native, but admission declines it, so the seam books the row and
         # returns None (reporting the honest python_scalar backend) rather than being gated out.
         seq = getattr(ctx, "seq_native", None)
-        # Admission declines a non-string source (`date_shift_source_not_string`), but a typed column
-        # must not even reach the seam: it has no format for the kernel and would be booked native.
-        if seq is not None and shape is None:
+        # A typed column reaches the seam too: its admission already read the plan shape.
+        if seq is not None:
             native_out = seq.date_shift_column(
                 ctx,
                 df,

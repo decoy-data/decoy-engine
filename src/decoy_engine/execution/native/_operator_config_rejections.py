@@ -17,6 +17,7 @@ from typing import Any, Literal
 import pyarrow as pa
 
 from decoy_engine.contracts.bucketize_width import is_oversized_integer_width
+from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.execution._operator_registry import OPERATORS
 from decoy_engine.execution.native._categorical_prepared import prepare_categorical
 from decoy_engine.execution.native._requirements import resolve_input_arrow_type
@@ -170,8 +171,14 @@ def date_shift_config_rejection(
     namespace: str | None,
     provider_config: dict[str, Any],
     resident_sources: Mapping[str, Any] | None = None,
+    shape: ColumnShape | None = None,
 ) -> ConfigRejection | None:
     """The rejection of a `date_shift` column that cannot run natively, or None.
+
+    `shape` is the plan's native date shape of the column. A `DATE` shape reads the cells as dates
+    with no parse, so it needs no `date_format`; the rest of the config checks apply, and the
+    resident type must resolve to `date32`. A caller that passes no shape keeps the text rules,
+    so a typed column still declines there.
 
     v1 admits ONLY the namespaced, string-source, explicit-`date_format`,
     tz-free, no-`group_by` variant with integer day bounds. A missing format only
@@ -185,18 +192,20 @@ def date_shift_config_rejection(
         return _reject(Decline.DATE_SHIFT_REQUIRES_NAMESPACE, name)
     if provider_config.get("group_by"):
         return _reject(Decline.DATE_SHIFT_GROUP_BY_NOT_NATIVE, name)
+    typed = shape is ColumnShape.DATE
     date_format = provider_config.get("date_format")
-    if not isinstance(date_format, str) or not date_format:
-        return _reject(Decline.DATE_SHIFT_REQUIRES_DATE_FORMAT, name)
-    if date_format in _PANDAS_SPECIAL_DATE_FORMATS:
-        return _reject(Decline.DATE_SHIFT_SPECIAL_DATE_FORMAT, name)
-    from decoy_engine.execution.native._bucket_perturb_ext import has_timezone_directive
+    if not typed:
+        if not isinstance(date_format, str) or not date_format:
+            return _reject(Decline.DATE_SHIFT_REQUIRES_DATE_FORMAT, name)
+        if date_format in _PANDAS_SPECIAL_DATE_FORMATS:
+            return _reject(Decline.DATE_SHIFT_SPECIAL_DATE_FORMAT, name)
+        from decoy_engine.execution.native._bucket_perturb_ext import has_timezone_directive
 
-    if has_timezone_directive(date_format):
-        return _reject(Decline.DATE_SHIFT_TIMEZONE_DIRECTIVE, name)
+        if has_timezone_directive(date_format):
+            return _reject(Decline.DATE_SHIFT_TIMEZONE_DIRECTIVE, name)
     from decoy_engine.transforms.date_preserve import preserve_config_problem
 
-    if preserve_config_problem(provider_config) is not None:
+    if preserve_config_problem(provider_config, shape) is not None:
         return _reject(Decline.DATE_SHIFT_PRESERVE_VALUES_INVALID, name)
     # Imported lazily: the transform module pulls in pandas, which the planning boundary keeps
     # off its module-load path.
@@ -221,6 +230,15 @@ def date_shift_config_rejection(
     # `resident_sources` makes the resolution resident-Arrow-authoritative
     # (Track A Option 2); the unified-slice lane always gives it, so this
     # deferral never actually fires there.
+    if typed:
+        # A typed column is admitted only on a proven `date32` resident: an unknown type declines.
+        resolved = resolve_input_arrow_type(table, name, profile, resident_sources=resident_sources)
+        if resolved != pa.date32():
+            return ConfigRejection(
+                f"date_shift_typed_type_not_native:{name}:{resolved!s}",
+                Decline.DATE_SHIFT_TYPED_TYPE_NOT_NATIVE,
+            )
+        return None
     if profile is not None or resident_sources is not None:
         resolved = resolve_input_arrow_type(table, name, profile, resident_sources=resident_sources)
         if resolved is not None and resolved != pa.string():
