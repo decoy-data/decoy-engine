@@ -561,11 +561,6 @@ _DECLINE_CASES: dict[str, tuple[pa.Table, list[dict[str, Any]], Callable[..., No
     ),
     "when_set": (string_source(), [faker_column()], _when),
     "vault_set": (string_source(), [faker_column(vault=True)], None),
-    "large_string_source": (
-        pa.table({"c": pa.array([f"src_{i % 7}" for i in range(40)], type=pa.large_string())}),
-        [faker_column()],
-        None,
-    ),
     # C5c-ii: a deterministic Faker over int/uint/bool now ADMITS on the unified route (see
     # test_c5c_i_unified_positional). Float is covered there too (it declines by raising the same
     # float-canonicalization error on both lanes, so it is not a clean-decline matrix case).
@@ -594,6 +589,14 @@ def test_10_missing_pool_size_runs_native_like_the_declared_default(
     leaf = assert_lane_parity(omitted)
     assert [e["operator"] for e in evidence_by_operator(leaf)] == [FAKER_OP]
     assert lane_run(omitted).outputs["t"].equals(lane_run(declared).outputs["t"])
+
+
+@NEEDS_COMPANION
+def test_10_large_string_source_runs_the_lane_and_equals_the_oracle(tmp_path: Path) -> None:
+    # LARGE-STRING-CAST S3a: the targeted column is narrowed to string before admission.
+    source = pa.table({"c": pa.array([f"src_{i % 7}" for i in range(40)], type=pa.large_string())})
+    leaf = assert_lane_parity(Case(tmp_path, source, [faker_column()]))
+    assert [e["operator"] for e in evidence_by_operator(leaf)] == [FAKER_OP]
 
 
 @pytest.mark.parametrize("name", sorted(_DECLINE_CASES))

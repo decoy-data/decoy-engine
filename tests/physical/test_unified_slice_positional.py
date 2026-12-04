@@ -515,7 +515,6 @@ _DECLINES: dict[str, tuple[pa.Table, list[dict[str, Any]], Callable[..., None] |
     # `when:` now runs natively (see tests/physical/test_c8_iii_d2_unified_positional_when.py).
     "faker_vault": (str_source(30), [nd_faker(vault=True)], None),
     "faker_timestamp_source": (_timestamps(), [nd_faker()], None),
-    "faker_large_string_source": (_typed(pa.large_string()), [nd_faker()], None),
     "cat_from_profile": (
         str_source(30),
         [
@@ -532,7 +531,6 @@ _DECLINES: dict[str, tuple[pa.Table, list[dict[str, Any]], Callable[..., None] |
     "cat_numeric_categories": (str_source(30), [cat_col(categories=[1, 2, 3])], None),
     "cat_vault": (str_source(30), [cat_col(vault=True)], None),
     "cat_int_source": (_typed(pa.int64()), [cat_col()], None),
-    "cat_large_string_source": (_typed(pa.large_string()), [cat_col()], None),
     "det_faker_provider_outside_allowlist": (
         str_source(30),
         [nd_faker(provider="person_dob", deterministic=True)],
@@ -544,6 +542,18 @@ _DECLINES: dict[str, tuple[pa.Table, list[dict[str, Any]], Callable[..., None] |
         None,
     ),
 }
+
+
+@NEEDS_COMPANION
+@pytest.mark.parametrize(
+    "column", [nd_faker(), cat_col()], ids=["faker_large_string_source", "cat_large_string_source"]
+)
+def test_6_large_string_source_runs_the_lane_and_equals_the_oracle(
+    tmp_path: Path, column: dict[str, Any]
+) -> None:
+    # LARGE-STRING-CAST S3a: the targeted column is narrowed to string before admission.
+    leaf = parity(Case(tmp_path, _typed(pa.large_string()), [column]))
+    assert leaf["nodes"]
 
 
 @pytest.mark.parametrize("name", sorted(_DECLINES))
