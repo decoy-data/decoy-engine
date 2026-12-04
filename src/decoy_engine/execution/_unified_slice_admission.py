@@ -75,6 +75,10 @@ from decoy_engine.execution.native._route_decline_codes import (
     column_decline,
     table_decline,
 )
+from decoy_engine.execution.pipeline._text_boundary import (
+    narrow_targeted_text,
+    targeted_text_columns,
+)
 from decoy_engine.profile._readers import LazySource
 
 if TYPE_CHECKING:
@@ -213,6 +217,7 @@ class CheapCandidate:
 
     table: str
     source: pa.Table
+    execution_source: pa.Table  # `source` with each targeted `large_string` column narrowed
     source_frame: pd.DataFrame
     frame_columns: tuple[str, ...]
     boundary_conversion_ms: float
@@ -348,6 +353,7 @@ def cheap_admission(
         # inheriting whatever `pa.Table.validate()`'s cheap default (schema-
         # only) would have missed.
         return table_decline(Decline.SLICE_SOURCE_MALFORMED, table)
+    execution_source = narrow_targeted_text(source, targeted_text_columns(config, table))
 
     # This is the SAME Arrow->pandas conversion the legacy route performs on this table
     # (`_pandas_adapter.py`'s `to_pandas_fk_safe`), done once here and carried on
@@ -373,7 +379,7 @@ def cheap_admission(
         # oracle, so they must here too (one construction, shared with the adapter). Only the
         # frame columns are converted; pyarrow skips metadata entries for columns the selection
         # dropped, and a stored index was declined above.
-        frame_source = source.select(list(in_frame))
+        frame_source = execution_source.select(list(in_frame))
         frame = (
             to_pandas_fk_safe(frame_source, exact, table_name=table)
             if in_frame
@@ -413,7 +419,7 @@ def cheap_admission(
         return table_decline(Decline.SLICE_FRAME_ROUND_TRIP_FAILED, table)
     boundary_conversion_ms += (time.perf_counter() - round_trip_t0) * 1000.0
     for name in in_frame:
-        resident_col = source.column(name)
+        resident_col = execution_source.column(name)
         if resident_col.null_count == len(resident_col):
             # An all-null column masks to all-null on either route. pandas collapses it to the
             # object/null dtype, which would trip the type check below with no real divergence.
@@ -425,6 +431,7 @@ def cheap_admission(
     return CheapCandidate(
         table=table,
         source=source,
+        execution_source=execution_source,
         source_frame=frame,
         frame_columns=in_frame,
         boundary_conversion_ms=boundary_conversion_ms,

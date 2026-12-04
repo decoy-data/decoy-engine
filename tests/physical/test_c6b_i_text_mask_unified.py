@@ -361,10 +361,9 @@ def test_native_coordinator_exception_is_pre_fallback(tmp_path: Path, batch_rows
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("typ", [pa.int64(), pa.large_string()], ids=["int64", "large_string"])
-def test_a_non_string_source_declines_the_lane(tmp_path: Path, typ: pa.DataType) -> None:
-    values = [10, 22, None, 333] if typ == pa.int64() else ["a@b.com", None, "x 123-45-6789 y", ""]
-    source = pa.table({"s": pa.array(values, typ), "p": pa.array(range(4), pa.int64())})
+def test_a_non_string_source_declines_the_lane(tmp_path: Path) -> None:
+    values = [10, 22, None, 333]
+    source = pa.table({"s": pa.array(values, pa.int64()), "p": pa.array(range(4), pa.int64())})
     path = write_read_only_fixture(tmp_path, source, "tm")
     cfg = build_config(tmp_path, "t", path, [tm_col("s"), _PASS])
     off = _run_flagged(cfg, path, flag=False)
@@ -373,6 +372,20 @@ def test_a_non_string_source_declines_the_lane(tmp_path: Path, typ: pa.DataType)
     # pandas oracle: no unified quality metrics AND the flag-on output is byte-identical to the
     # flag-off oracle (schema + values + b"pandas" metadata), i.e. the decline perturbs nothing.
     assert QUALITY_METRICS_KEY not in on.quality_metrics
+    assert on.outputs["t"].equals(off.outputs["t"], check_metadata=True)
+
+
+def test_a_large_string_source_runs_the_lane_and_equals_the_oracle(tmp_path: Path) -> None:
+    # LARGE-STRING-CAST S3a: the targeted column is narrowed to string before admission.
+    values = ["a@b.com", None, "x 123-45-6789 y", ""]
+    source = pa.table(
+        {"s": pa.array(values, pa.large_string()), "p": pa.array(range(4), pa.int64())}
+    )
+    path = write_read_only_fixture(tmp_path, source, "tm")
+    cfg = build_config(tmp_path, "t", path, [tm_col("s"), _PASS])
+    off = _run_flagged(cfg, path, flag=False)
+    on = _run_flagged(cfg, path, flag=True)
+    assert QUALITY_METRICS_KEY in on.quality_metrics
     assert on.outputs["t"].equals(off.outputs["t"], check_metadata=True)
 
 
