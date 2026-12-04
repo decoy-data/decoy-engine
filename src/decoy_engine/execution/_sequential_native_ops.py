@@ -27,7 +27,7 @@ Reason codes carry the strategy, the column name and the Arrow type only, never 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
@@ -37,6 +37,8 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 from decoy_engine import reasons
+from decoy_engine.contracts.column_shape import ColumnShape
+from decoy_engine.declared_casting._boundary import plan_native_date_shapes
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._operator_registry import PYTHON_SCALAR
@@ -384,13 +386,18 @@ def _bucket_apply(bound: BoundIndexKernel, values: pa.Array, call: BucketCall) -
     return NativeResult(out, positions)
 
 
-def _date_shift_admit(column: str, input_type: pa.DataType, seed: ColumnSeed) -> str | None:
+def _date_shift_admit(
+    column: str, input_type: pa.DataType, seed: ColumnSeed, *, shape: ColumnShape | None = None
+) -> str | None:
     """Why a date_shift column stays on Python, or None.
 
     Adapts the route-neutral `date_shift_config_rejection` to the SEQ admit signature: a
     one-field empty table stands in for the resident source so the type gate resolves the
     pinned Arrow type, and a config the handler would raise on declines so the handler raises
-    its own coded error on Python."""
+    its own coded error on Python. `shape` is the plan's date shape of the column."""
+    if shape is ColumnShape.DATE and seed.when:
+        # `when_native_rejection` takes a string target only, and a typed date is not one.
+        return f"{reasons.runtime.WHEN_PREDICATE_NOT_NATIVE}:{column}"
     rejection = date_shift_config_rejection(
         column,
         column,
@@ -398,8 +405,18 @@ def _date_shift_admit(column: str, input_type: pa.DataType, seed: ColumnSeed) ->
         namespace=seed.namespace,
         provider_config=provider_config_to_dict(seed.provider_config),
         resident_sources={column: pa.schema([pa.field(column, input_type)]).empty_table()},
+        shape=shape,
     )
     return None if rejection is None else rejection.reason
+
+
+def with_date_shape(op: NativeOp, plan: Plan, table: str, column: str) -> NativeOp:
+    """`op` with the plan's date shape of `(table, column)` bound into its admission (date_shift
+    only). The shape view skips an F06-declared date column, so that column keeps the text gate."""
+    if op.strategy != DATE_SHIFT:
+        return op
+    shape = plan_native_date_shapes(plan).get((table, column))
+    return replace(op, admit=partial(_date_shift_admit, shape=shape))
 
 
 def _faker_apply(bound: BoundIndexKernel, values: pa.Array, call: FakerCall) -> NativeResult:
@@ -568,4 +585,5 @@ __all__ = [
     "fpe_op",
     "hash_op",
     "text_redact_op",
+    "with_date_shape",
 ]

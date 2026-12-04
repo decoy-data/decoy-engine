@@ -27,7 +27,7 @@ from decoy_engine import reasons
 from decoy_engine._arrow_types import TextWidthState, narrow_passthrough
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.execution._strategies import truncate_params
+from decoy_engine.execution._strategies import redact_output_type, truncate_params
 from decoy_engine.execution.native._provider_class import computed_mask_spec
 from decoy_engine.execution.out_of_core._categorical_native import native_categorical_array
 from decoy_engine.execution.out_of_core._faker_native import NativeFaker, native_faker_array
@@ -242,9 +242,7 @@ def masked_output_type(seed: ColumnSeed, source_type: pa.DataType | None = None)
         truncate_params(cfg)
         return pa.string()
     if seed.strategy == "redact":
-        # from_pandas matches redact_array's own inference, which treats
-        # degenerate scalars (None, NaN) as nulls rather than typed values.
-        return pa.array([cfg.get("redact_with", "REDACTED")], from_pandas=True).type
+        return redact_output_type(cfg.get("redact_with", "REDACTED"))
     if seed.strategy == "passthrough":
         return _required_source_type(source_type, seed.strategy)
     raise ExecutionError(

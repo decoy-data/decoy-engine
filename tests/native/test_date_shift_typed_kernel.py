@@ -29,6 +29,7 @@ from decoy_engine.transforms.date_preserve import DatePartition, DateRangeError
 from decoy_engine.transforms.date_shift import shift_typed_days
 from tests._date_domain import shift_partition
 from tests.native._chunked_entry_support import NEEDS_COMPANION
+from tests.parity._d2c_date_shift_data import ReferenceDateShiftKernel
 from tests.unit.strategies.test_date_shift_typed import NS, _ctx, _seed
 
 CORPUS = json.loads(
@@ -193,3 +194,22 @@ def test_shift_typed_days_returns_one_value_per_row() -> None:
 def test_offsets_are_keyword_only() -> None:
     with pytest.raises(TypeError):
         shift_typed_days(_partition(_dates(["2000-01-01"])), np.zeros(1, dtype=np.int64))  # type: ignore[misc]
+
+
+def test_a_cell_that_is_not_a_date_is_a_format_error_and_a_null_is_not() -> None:
+    """Kills: the typed branch returning no error positions; counting a null as an error."""
+    cells = pd.Series([dt.date(2020, 5, 1), dt.date(1999, 12, 31), "x", None], dtype=object)
+    part = shift_partition(
+        cells, date_format=None, shape=DATE, arrow=None, preserve_values=["1999-12-31"]
+    )
+    out, errors = native_date_shift(
+        partition=part,
+        mask_key=_ctx({}).mask_key,
+        namespace=NS,
+        index_kernel=ReferenceDateShiftKernel(),
+    )
+    assert errors == (2,)
+    assert out.type == pa.date32()
+    assert out[1].as_py() == dt.date(1999, 12, 31)  # the sentinel row keeps its source day
+    assert out[0].as_py() is not None
+    assert out[2].as_py() is None and out[3].as_py() is None
