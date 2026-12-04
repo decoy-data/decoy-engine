@@ -376,16 +376,24 @@ class EndToEndWitness:
         mp.setattr(_streamed, "make_column_stream", make_stream)
         mp.setattr(_column_streams, "random", SimpleNamespace(Random=_RecordingRandom))
 
-        # A replayed `reference` `random` draw never calls `Random.choice`; `_replayed` is the one
-        # place it returns the keys that `choice` would have picked, so record them there.
-        real_replayed = _column_streams.ReferenceStream._replayed
+        # A replayed `reference` `random` draw never calls `Random.choice`. Replay the draw on a
+        # clone of the stream's generator, record each `choice` it makes exactly as the recording
+        # class does, and require the stream's keys and its generator state to equal that
+        # reference. The output of the replay is never the source of the recorded event.
+        real_reference_batch = _column_streams.ReferenceStream.next_batch
 
-        def replayed(stream: Any, size: int) -> list[Any]:
-            out = real_replayed(stream, size)
-            outer._record(PYTHON_RNG, {"method": "choice", "result": list(out)})
+        def reference_batch(stream: Any, offset: int, size: int) -> list[Any]:
+            if not getattr(stream, "_replay", False):
+                return real_reference_batch(stream, offset, size)
+            reference = _RecordingRandom()
+            reference.setstate(stream._rng.getstate())
+            out = real_reference_batch(stream, offset, size)
+            expected = [reference.choice(stream._vals) for _ in range(size)]
+            if out != expected or stream._rng.getstate() != reference.getstate():
+                raise WitnessError("a replayed reference draw differs from per-row choice")
             return out
 
-        mp.setattr(_column_streams.ReferenceStream, "_replayed", replayed)
+        mp.setattr(_column_streams.ReferenceStream, "next_batch", reference_batch)
 
         real_core_providers = _column_streams.get_faker_providers
 
