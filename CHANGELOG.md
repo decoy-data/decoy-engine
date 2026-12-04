@@ -14,6 +14,9 @@ the exact engine it was tested with (`decoy-engine==X.Y.Z`).
 ### Breaking for consumers
 
 - drawing mask formulas now give different output and need a mask secret.
+- a source date or timestamp cell outside years 1 to 9999, or one pandas cannot hold, now fails the job with `runtime/source_date_unrepresentable`, also in a column with no rule. Before, an unconfigured column passed it through.
+- a rule or `when:` predicate must name the source field, not a stored pandas label. A stored label now gets the unknown-column error.
+- a null `group_by` value now gives a null `group_key`. Keys made by earlier releases for null groups no longer match.
 
 ### Changed (Mask formula draws are keyed by the mask secret, EXPR-ENGINE-P1, 2026-12-03)
 

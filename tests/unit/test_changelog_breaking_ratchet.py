@@ -36,7 +36,7 @@ TRIAGED: dict[tuple[str, str], str] = {
         "the Breaking bullet on drawing mask formulas needing a mask secret and giving different output covers it"
     ),
     ("0.28.9", "A source date or timestamp cell that pandas and Python canno"): (
-        "a refusal at the source of a date cell no route can hold; the run used to fail later or pass the value through unchanged, and no valid input changes"
+        "the Breaking bullet on a source date cell outside years 1 to 9999 failing the job covers it"
     ),
     ("0.28.9", "An anchor outside 1700-01-01 to 2200-12-31 that is not decla"): (
         "the anchor is refused with the code date_shift and bucket_perturb already use; an out-of-range anchor was refused before under the deprecated windowed_date code"
