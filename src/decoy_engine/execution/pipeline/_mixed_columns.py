@@ -23,6 +23,16 @@ from decoy_engine.execution.work_order.exact_outputs import ExactColumn
 PROJECTION_SOURCE = "output_projection"
 
 
+def _native_field(batch: pa.Table, native_out: pa.Table, name: str) -> pa.Field:
+    """The field for a native target. The source field is kept when the native type equals it
+    (so field metadata survives); a native op that changes the type (a hash of an int64 is a
+    string) keeps its own field, or the assembler would drop the entry as a type mismatch."""
+    out_field = native_out.schema.field(name)
+    if name in batch.schema.names and batch.schema.field(name).type.equals(out_field.type):
+        return batch.schema.field(name)
+    return out_field
+
+
 def assemble_mixed(
     batch: pa.Table,
     partition: ColumnPartition,
@@ -37,10 +47,7 @@ def assemble_mixed(
     A target that neither half supplies raises `OUTPUT_ASSEMBLY_COLUMNS_MISMATCH` in the
     assembler, so a column the partition forgot never leaves as its raw source value."""
     native = {
-        c: ExactColumn(
-            batch.schema.field(c) if c in batch.schema.names else native_out.schema.field(c),
-            native_out.column(c),
-        )
+        c: ExactColumn(_native_field(batch, native_out, c), native_out.column(c))
         for c in native_out.column_names
         if c in partition.native_targets
     }

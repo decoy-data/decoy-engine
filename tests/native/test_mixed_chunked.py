@@ -24,6 +24,7 @@ from tests.native._chunked_entry_support import (
     TABLE,
     force_oracle,
     force_whole_oracle,
+    hash_col,
     key_provider,
     make_config,
     passthrough,
@@ -526,3 +527,15 @@ def test_python_columns_report_their_timings_and_preserved_rows(
     assert "mixed" not in whole["agg"]
     assert whole["cols"]["d"]["preserved_rows"] == mixed["cols"]["d"]["preserved_rows"]
     assert whole["cols"]["d"]["elapsed_ms"] > 0
+
+
+def test_a_native_hash_of_an_int64_column_keeps_its_string_type_in_a_mixed_table() -> None:
+    config = make_config([*_columns()[:3], hash_col("p")])
+    expected = _oracle(config)
+    mixed, _, decision = _mixed(config)
+    routes = {n.column: n.route for n in decision.node_routes}
+    assert routes["f"] == "oracle" and routes["p"] != "oracle"
+    assert _source().schema.field("p").type == pa.int64()
+    assert not pa.types.is_integer(mixed.schema.field("p").type)
+    assert mixed.schema.field("p").type == expected.schema.field("p").type
+    assert mixed.column("p").equals(expected.column("p"))
