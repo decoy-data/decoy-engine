@@ -353,6 +353,7 @@ ENGINE_FILES = (
     "src", "scripts/release", "scripts/dev/registry_renumber.py",
     "scripts/dev/_registry_renumber_git.py", F29, PIN,
     "tests/unit/progress/test_consumer_contract.py", "docs/reasons.md", "CHANGELOG.md",
+    "tests/unit/reasons/test_scan_checks_reasons.py",
     "changelog.d/README.md", "pyproject.toml",
 )  # fmt: skip
 DOCSTRING = '"""Catalog of the ``config`` namespace, part 2."""'

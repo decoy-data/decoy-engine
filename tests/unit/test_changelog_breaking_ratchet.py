@@ -32,6 +32,15 @@ _KEY_CHARS = 60
 
 # (release, the entry's first 60 normalized characters) -> why it is not a separate break.
 TRIAGED: dict[tuple[str, str], str] = {
+    ("0.28.10", "A fit can now count chosen calendar dates exactly. `distribu"): (
+        "the refusal applies only to the new preserve_values_by_column option on a redacted fit; no existing call changes"
+    ),
+    ("0.28.10", "A `statistical` generate column names the same dates in `pre"): (
+        "the loader refusals apply only to the new preserve_values declaration and its snapshot block; no existing config or snapshot changes"
+    ),
+    ("0.28.10", "A fitted datetime bound with more than microsecond precision"): (
+        "the Breaking bullet on a fitted datetime bound with sub-microsecond precision or a UTC offset covers it"
+    ),
     ("0.28.9", "Each row now seeds its own Random from the mask secret, the "): (
         "the Breaking bullet on drawing mask formulas needing a mask secret and giving different output covers it"
     ),
