@@ -118,6 +118,7 @@ def run_generate_and_mask_steps(
     publish: _output_sink.OutputPublish,
     pregenerated: dict[str, pa.Table] | None = None,
     pregenerated_warnings: tuple[Any, ...] = (),
+    pregenerated_route: Any = None,
     cast_run: Any = None,
     stream: StreamVerdict | None = None,
 ) -> GenerateMaskStepResult:
@@ -133,7 +134,7 @@ def run_generate_and_mask_steps(
     # filters by `generate_columns` presence internally.
     generate_outputs: dict[str, pa.Table] = {}
     generate_warnings: list[Any] = list(pregenerated_warnings)
-    generation_routes: list[Any] = []
+    generation_routes: list[Any] = [] if pregenerated_route is None else [pregenerated_route]
     if has_generate_table:
         generate_outputs = (
             pregenerated
