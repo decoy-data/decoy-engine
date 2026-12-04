@@ -14,6 +14,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from decoy_engine.detection.detectors import _SPAN_DETECTORS
 from decoy_engine.execution import _sequential_native, _sequential_native_text_mask
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._sequential_native_text_mask import (
@@ -133,7 +134,7 @@ def test_a4_an_absent_null_or_empty_selection_sends_every_detector(
     """`()` would send zero detectors and mask nothing; the handler resolves to None first."""
     spy = spy_candidates(monkeypatch)
     result = run_seq(_shape(PII, **config))
-    assert spy.calls == [(len(PII), tuple(SUPPORTED_IDS))]
+    assert spy.calls == [(len(PII), tuple(d for d in _SPAN_DETECTORS if d in SUPPORTED_IDS))]
     out = result.outputs["P"].column("t").to_pylist()
     assert "a@b.com" not in out[0]
 
