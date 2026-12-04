@@ -68,7 +68,11 @@ from decoy_engine.generation.relational import (
 from decoy_engine.generation.stream import check_width, table_batches
 from decoy_engine.generation.stream._inputs import ColumnInputs
 from decoy_engine.generation.stream._preflight import _bound_payload, _payloads, _preflight
-from decoy_engine.generation.stream._route_report import GenerationDecline
+from decoy_engine.generation.stream._route_report import (
+    GenerationDecline,
+    GenerationRoute,
+    route_of,
+)
 from decoy_engine.progress import get_active_channel
 
 if TYPE_CHECKING:
@@ -103,6 +107,11 @@ class GenerationResult:
     decline_records: tuple[GenerationDecline, ...] = field(default=())
     # F22: the streamed sink's `CommitReceipt` (typed loosely: `publication` is a tier above).
     publication_receipt: Any = None
+
+    @property
+    def route(self) -> GenerationRoute:
+        """The one place a result becomes its run-record route, for every entry point."""
+        return route_of(self.mode, self.reason, self.decline_records)
 
 
 def is_bounded_sink(sink: Any) -> bool:

@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Strict
+from pydantic import AfterValidator, BaseModel, ConfigDict, Strict, model_validator
 
 from decoy_engine import reasons
 
@@ -68,7 +68,7 @@ def _registered_decline_code(code: str) -> str:
 
 
 class _Decline(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
 
     table: Annotated[str, Strict()]
     column: Annotated[str, Strict()]
@@ -79,10 +79,17 @@ class GenerationRouteBlock(BaseModel):
     """Reads a stored block. A free-text `route`, a non-string or unregistered `code`, or an
     unknown field is refused."""
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
 
     route: Literal["streamed", "resident", "legacy"]
     declines: list[_Decline]
+
+    @model_validator(mode="after")
+    def _route_matches_declines(self) -> GenerationRouteBlock:
+        # The writer reaches `legacy` only through a decline, and never otherwise carries one.
+        if (self.route == "legacy") != bool(self.declines):
+            raise ValueError("the route and its declines disagree")
+        return self
 
 
 def read_generation_route(block: object) -> GenerationRouteBlock:

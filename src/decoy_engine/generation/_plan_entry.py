@@ -32,7 +32,7 @@ from decoy_engine.generation.statistical import (
     fanout_spec_from_snapshot,
     spec_from_dict,
 )
-from decoy_engine.generation.stream._route_report import GenerationRoute, route_of
+from decoy_engine.generation.stream._route_report import GenerationRoute
 from decoy_engine.plan._generation import column_pins_snapshot
 from decoy_engine.plan._types import unfreeze_json
 from decoy_engine.plan.checks import ReadLookup, lookup_columns
@@ -293,7 +293,7 @@ def generate_tables(
     )
     assert result.tables is not None  # noqa: S101 -- sink=None can only run resident
     if on_route is not None:
-        on_route(route_of(result.mode, result.reason, result.decline_records))
+        on_route(result.route)
     return result.tables
 
 

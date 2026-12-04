@@ -7,6 +7,7 @@ the decline and nothing else. A11: the reader model refuses a free-text `route` 
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -14,8 +15,11 @@ from pydantic import ValidationError
 
 from decoy_engine import reasons
 from decoy_engine.config import PipelineConfig
-from decoy_engine.execution import run_pipeline
+from decoy_engine.execution import ParquetTransactionalSink, run_pipeline
+from decoy_engine.generation._plan_entry import generate_tables_streamed
 from decoy_engine.generation.stream._route_report import read_generation_route
+from tests.unit.generation.relational._support import plan_of
+from tests.unit.generation.unique._gu_e2_support import cfg, table
 
 
 def _config(columns: list[dict[str, Any]]) -> dict[str, Any]:
@@ -86,5 +90,49 @@ GOOD_DECLINE = {"table": "t", "column": "c", "code": "gen_legacy_derived"}
     ],
 )
 def test_the_reader_refuses_free_text_and_unregistered_codes(block: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError):
+        read_generation_route(block)
+
+
+def test_a_streamed_run_reports_the_streamed_route_without_declines(tmp_path: Path) -> None:
+    plan = plan_of(cfg([table("t", 50, [ID])]))
+    result = generate_tables_streamed(
+        plan, sink=ParquetTransactionalSink(tmp_path / "out"), budget_bytes=256 * 1024 * 1024
+    )
+    assert result.mode == "streamed"
+    assert result.route.as_block() == {"route": "streamed", "declines": []}
+    assert read_generation_route(result.route.as_block()).route == "streamed"
+
+
+def test_a_legacy_result_reports_its_declines_through_the_same_property() -> None:
+    plan = plan_of(cfg([table("t", 5, [ID, DERIVED])]))
+    result = generate_tables_streamed(plan, sink=None)
+    assert result.route.as_block() == {
+        "route": "legacy",
+        "declines": [GOOD_DECLINE],
+    }
+
+
+def test_the_reader_error_does_not_echo_a_rejected_value() -> None:
+    sentinel = "SENTINEL-4f1c9e"
+    for block in (
+        {"route": sentinel, "declines": []},
+        {"route": "legacy", "declines": [{**GOOD_DECLINE, "code": sentinel}]},
+        {"route": "legacy", "declines": [{**GOOD_DECLINE, "table": 7, "column": sentinel}]},
+    ):
+        with pytest.raises(ValidationError) as caught:
+            read_generation_route(block)
+        assert sentinel not in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        {"route": "legacy", "declines": []},
+        {"route": "streamed", "declines": [GOOD_DECLINE]},
+        {"route": "resident", "declines": [GOOD_DECLINE]},
+    ],
+)
+def test_the_reader_refuses_a_route_that_contradicts_its_declines(block: dict[str, Any]) -> None:
     with pytest.raises(ValidationError):
         read_generation_route(block)
