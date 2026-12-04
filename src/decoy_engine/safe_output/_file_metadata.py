@@ -307,6 +307,7 @@ def attach_output_metadata(
     *,
     carried: Collection[str],
     carried_meta: Mapping[bytes, bytes] | None = None,
+    hinted: Collection[str] = (),
 ) -> pa.Schema:
     """`schema` with its schema metadata replaced by the sanitized form of `meta`.
 
@@ -317,10 +318,12 @@ def attach_output_metadata(
     strip field metadata again; this is the in-memory entry.
 
     `carried_meta` is the source's schema metadata: its pandas entry for a carried column rides
-    into the blob so that column reads back with the dtype the source named."""
+    into the blob so that column reads back with the dtype the source named. `hinted` columns take
+    that blob entry too but have their field rebuilt with no metadata: the values are exact, the
+    field is not the source's."""
     keep = frozenset(carried)
     fields = [f if f.name in keep else _field(f) for f in schema]
-    meta = _with_carried_entries(meta, carried_meta, keep)
+    meta = _with_carried_entries(meta, carried_meta, keep | frozenset(hinted))
     source_items = tuple(meta.items()) if meta else ()
     kept = _kept_metadata(source_items, tuple((f.name, f.type) for f in fields))
     out = pa.schema(fields)

@@ -90,29 +90,12 @@ def _extension_verdict(field: pa.Field, meta: SourceMeta) -> Verdict:
     return "identity"
 
 
-def _label_verdict(field: pa.Field, meta: SourceMeta) -> Verdict:
-    try:
-        labels = meta.labels()
-    except TypeError:
-        return "malformed"
-    if labels.get(field.name, field.name) != field.name:
-        return "meaning_change"
-    # A stored index field leaves the frame, so its label cannot collide with a data column.
-    live = set(meta.names) - meta.stored_index
-    collides = any(
-        key != field.name and key in live and name == field.name for key, name in labels.items()
-    )
-    return "meaning_change" if collides else "identity"
-
-
 def descriptor_verdict(field: pa.Field, meta: SourceMeta) -> Verdict:
     """The verdict on the descriptor of `field`, given a structurally valid blob."""
     if _zone_fires(field, meta):
         return "meaning_change"
-    ext = _extension_verdict(field, meta)
-    if ext != "identity":
-        return ext
-    return _label_verdict(field, meta)
+    # Stored column labels are not judged: the converter names columns by physical field.
+    return _extension_verdict(field, meta)
 
 
 def asks_arrow_date64(field: pa.Field, meta: SourceMeta) -> bool:

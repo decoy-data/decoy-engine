@@ -187,7 +187,16 @@ def _mutated(t: pa.DataType, key: str) -> tuple[pa.Table, str]:
     return table_of(columns, entries), "c"
 
 
-_KEYS = [*OVERRIDES, *RENAMES, "missing_numpy_type", "missing_pandas_type", "name_collision"]
+# Stored labels are not judged: the converter names columns by physical field, never by label.
+_KEYS = [*OVERRIDES, "missing_numpy_type", "missing_pandas_type"]
+
+
+@pytest.mark.parametrize("tname", sorted(TYPES))
+@pytest.mark.parametrize("key", [*RENAMES, "name_collision"])
+def test_a_stored_label_is_identity_for_every_type(tname: str, key: str) -> None:
+    table, name = _mutated(TYPES[tname], key)
+    assert verdict_of(table, name) == "identity"
+    assert check_source_dates(table, table="t", date_read={name}) is table
 
 
 @settings(

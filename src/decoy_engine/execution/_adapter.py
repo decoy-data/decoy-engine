@@ -37,6 +37,7 @@ from decoy_engine.instrumentation.timing import StrategyTimingRecord
 if TYPE_CHECKING:
     from decoy_engine.execution._output_projection import UnconfiguredColumnPolicy
     from decoy_engine.execution._sequential_native import SeqNativeRun
+    from decoy_engine.execution.work_order.exact_outputs import ExactOutputs
     from decoy_engine.generation.pool._cache import PoolCache
     from decoy_engine.keyprovider import KeyProvider
     from decoy_engine.plan._types import ColumnSeed, Plan
@@ -281,6 +282,9 @@ class StrategyContext:
     # columns keyed (table, column), so deterministic keying sees exact integers. The
     # adapter fills it per table or chunk and releases it with that frame.
     exact_int_sources: dict[tuple[str, str], pa.ChunkedArray] = field(default_factory=dict)
+    # Exact Arrow outputs the handlers record for the assembler (`shuffle`). None on a hand-built
+    # context and on every route that builds no store, which keeps the frame path.
+    exact_outputs: ExactOutputs | None = None
     # Positions, in the full frame, of the rows a `when:` gate handed to the handler.
     # None means every row in order. Set only on the per-call copy the gate makes.
     gate_positions: np.ndarray[Any, Any] | None = None
