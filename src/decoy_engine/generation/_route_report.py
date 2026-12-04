@@ -84,7 +84,7 @@ class GenerationRouteBlock(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     route: Literal["streamed", "resident", "legacy"]
-    declines: tuple[_Decline, ...]
+    declines: list[_Decline]
 
 
 def read_generation_route(block: object) -> GenerationRouteBlock:
