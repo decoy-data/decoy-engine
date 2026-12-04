@@ -54,11 +54,15 @@ from pathlib import Path
 
 FRAGMENT_DIR = "changelog.d"
 DP_PROVENANCE = "src/decoy_engine/quality/dp_certified_stacks.py"
+# The one test that pins the registry version literal; the stamp moves it with REGISTRY_VERSION.
+REGISTRY_TEST = "tests/unit/reasons/test_scan_checks_reasons.py"
+_REGISTRY_TEST_ANCHOR = re.compile(r'(assert reasons\.REGISTRY_VERSION == ")([^"]*)(")')
 REGISTRY_PATHS = (
     "src/decoy_engine/reasons",
     "tests/fixtures/f29",
     "docs/reasons.md",
     DP_PROVENANCE,
+    REGISTRY_TEST,
 )
 F29 = "tests/fixtures/f29"
 REASON_PIN = f"{F29}/reason-registry-release.json"
@@ -437,6 +441,8 @@ def _registry_plan(
             writes[rel] = new
     doc = _read(root, rr.REASONS_MD)
     writes[rr.REASONS_MD] = rr.ANCHORS[rr.REASONS_MD].sub(rf"\g<1>{t.version}\g<3>", doc)
+    test = _read(root, REGISTRY_TEST)
+    writes[REGISTRY_TEST] = _REGISTRY_TEST_ANCHOR.sub(rf"\g<1>{t.version}\g<3>", test)
     created: list[str] = []
     if t.writes_fixture:
         name = f"{F29}/{pol.fixture_name(t.version, pol.release_fixture_slug(version))}"

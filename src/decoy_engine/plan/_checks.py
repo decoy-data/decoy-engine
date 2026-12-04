@@ -26,7 +26,7 @@ from typing import Any
 from decoy_engine import reasons
 from decoy_engine._config_text import Problem, at_generate_column, config_position, config_refusal
 from decoy_engine._error_base import raise_bare
-from decoy_engine.config import relationship_shape_error
+from decoy_engine.config import generate_columns_of, relationship_shape_error
 from decoy_engine.generation.pool import unique_capacity_ok
 from decoy_engine.plan._errors import PlanCompileError, refusal_error
 from decoy_engine.plan._pool_size import resolve_pool_size
@@ -346,7 +346,7 @@ def check_statistical_columns(
         if not isinstance(table_entry, dict):
             continue
         table_name = table_entry.get("name", "?")
-        for col_entry in table_entry.get("generate_columns", []) or []:
+        for col_entry in generate_columns_of(table_entry):
             if not isinstance(col_entry, dict):
                 continue
             col_name = col_entry.get("name", "?")
@@ -502,7 +502,7 @@ def check_derived_column_refs(config: dict[str, Any]) -> None:
         for col_entry in table_entry.get("columns", []) or []:
             if isinstance(col_entry, dict) and col_entry.get("name"):
                 all_col_names.add(str(col_entry["name"]))
-        for col_entry in table_entry.get("generate_columns", []) or []:
+        for col_entry in generate_columns_of(table_entry):
             if isinstance(col_entry, dict) and col_entry.get("name"):
                 all_col_names.add(str(col_entry["name"]))
 
@@ -523,7 +523,7 @@ def check_derived_column_refs(config: dict[str, Any]) -> None:
                         (e.get("provider_config") or {}).get("expression"),
                         "columns",
                     )
-            for e in t.get("generate_columns") or []:
+            for e in generate_columns_of(t):
                 if isinstance(e, dict) and e.get("type") == "derived":
                     yield e.get("name", "?"), e.get("expression"), "generate_columns"
 

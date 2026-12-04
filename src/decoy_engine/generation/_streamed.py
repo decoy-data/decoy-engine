@@ -34,6 +34,7 @@ from typing import TYPE_CHECKING, Any
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine.config import generate_columns_of
 from decoy_engine.generation._admission import PlanAdmission, classify_plan
 from decoy_engine.generation._bounds import (
     accumulator_bytes,
@@ -164,9 +165,7 @@ def _make_layout(
 def _table_order(config: dict[str, Any]) -> list[dict[str, Any]]:
     from decoy_engine.generation.synthesize import generation_order
 
-    generate_by_name = {
-        t["name"]: t for t in config.get("tables") or [] if t.get("generate_columns")
-    }
+    generate_by_name = {t["name"]: t for t in config.get("tables") or [] if generate_columns_of(t)}
     return [generate_by_name[name] for name, _parents in generation_order(config)]
 
 

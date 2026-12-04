@@ -31,6 +31,7 @@ import pyarrow as pa
 from decoy_engine import reasons
 from decoy_engine.config import (
     categorical_arrow_type,
+    generate_columns_of,
     is_self_reference,
     per_parent_bounds,
 )
@@ -319,7 +320,7 @@ def classify_plan(
     """
     from decoy_engine.generation._reproducibility import reproducibility_exclusions
 
-    tables = {t["name"]: t for t in (config.get("tables") or []) if t.get("generate_columns")}
+    tables = {t["name"]: t for t in (config.get("tables") or []) if generate_columns_of(t)}
     # Only a windowed_date column reads a sibling's reproducibility, so skip the closure otherwise.
     has_windowed = any(
         c.get("type") == "windowed_date" for t in tables.values() for c in t["generate_columns"]

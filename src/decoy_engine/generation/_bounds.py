@@ -24,7 +24,7 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine._arrow_types import arrow_column_bytes, is_variable_width
-from decoy_engine.config import categorical_categories, reference_root
+from decoy_engine.config import categorical_categories, generate_columns_of, reference_root
 from decoy_engine.generation._faker_pool import POOL_ELIGIBLE_LOCALE_PAIRS
 from decoy_engine.generation.kinds import (
     constant_payload_bound,
@@ -187,7 +187,7 @@ def compute_payload_bounds(
     provider_snapshot: Mapping[str, Callable[[Faker], Any]] | None = None,
 ) -> dict[tuple[str, str], int | None]:
     """Per `(table, column)` value-width upper bound in bytes; `None` means unbounded."""
-    tables = {t["name"]: t for t in (config.get("tables") or []) if t.get("generate_columns")}
+    tables = {t["name"]: t for t in (config.get("tables") or []) if generate_columns_of(t)}
     out: dict[tuple[str, str], int | None] = {}
 
     def bound(table: str, col: dict[str, Any]) -> int | None:
@@ -331,7 +331,7 @@ def _resident_by_table(
     rows_of = {
         t["name"]: int(t.get("row_count") or 0)
         for t in (config.get("tables") or [])
-        if t.get("generate_columns")
+        if generate_columns_of(t)
     }
     # Keyed by name: the legacy path stores columns in a dict, so a repeated name keeps one
     # column alive, and counting each declaration would overstate the bytes.
@@ -369,7 +369,7 @@ def _floor_by_table(
 
     floors = _resident_by_table(config, admission, floor)
     for t in config.get("tables") or []:
-        if t.get("generate_columns"):
+        if generate_columns_of(t):
             floors[t["name"]] += table_unique_peak(t, _floor_payload)
     return floors
 

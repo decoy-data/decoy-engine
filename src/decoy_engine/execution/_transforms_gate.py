@@ -12,7 +12,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from decoy_engine import reasons
-from decoy_engine.config import post_scan_resident_reason
+from decoy_engine.config import generate_columns_of, post_scan_resident_reason
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.reasons import ReasonCode
 from decoy_engine.validators import resident_route_reason
@@ -39,7 +39,7 @@ def find_table_config(config: Mapping[str, Any], table: str) -> Mapping[str, Any
 def _is_transform_bearing_mask(entry: Mapping[str, Any]) -> bool:
     # Generate-kind tables never had transforms applied (generate-side
     # transforms are out of scope), so they are not treated as bearing any.
-    return bool(entry.get("transforms")) and not entry.get("generate_columns")
+    return bool(entry.get("transforms")) and not generate_columns_of(entry)
 
 
 def transform_bearing_mask_tables(config: Mapping[str, Any]) -> frozenset[str]:
