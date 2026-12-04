@@ -1,4 +1,4 @@
-Status: plan (revision 3, 2026-12-04, after Dennis R1 and Codex R1; unified slice only)
+Status: plan (revision 4, 2026-12-04, after Dennis R1 and Codex R1 and R3; unified slice only)
 
 # LARGE-STRING-CAST S3: the unified slice takes `large_string` targets through one boundary cast
 
@@ -162,9 +162,9 @@ The oracle switch for AT-1 and AT-2 is `run_pipeline(..., unified_slice_enabled=
 | ID | Test | Red on base because | 
 |---|---|---|
 | AT-1 | A 2,000-row `large_string` target for each of the ten strategies (one cell each): route is `unified_slice`, and the full output table (schema, schema metadata, values, nulls, order) equals the `unified_slice_enabled=False` output for the same job on the original source. | Admission returns `slice_frame_round_trip_mismatch`; route is `pandas_oracle`. |
-| AT-2 | Same cells with nulls, empty strings, a multi-chunk source column, and an all-null `large_string` target per strategy. The full table, with schema and metadata, equals the `unified_slice_enabled=False` run. | Same decline. |
+| AT-2 | Same cells with nulls, a multi-chunk source column, and an all-null `large_string` target per strategy. For successful inputs the full table, with schema and metadata, equals the `unified_slice_enabled=False` run. Every all-null cell also asserts unified-route evidence (the round-trip comparison skips all-null columns, so output equality alone can pass through the fallback). An empty string in a `date_shift` or `bucket_perturb` target is a non-null, unparseable date: both routes give `format_error` and raise `RowErrorsFailedError`. For those two cells the test asserts the coordinator ran (unified evidence) and compares the row-error records with the oracle's, and expects no output table. | Same decline. |
 | AT-3 | The compiled binding input type, the resident-admission input type and the captured snapshot type are each `pa.string()` for a narrowed target. | Types are `large_string`, or the route declines before compile. |
-| AT-4 | Narrowing failure: patch `narrow_text` in `_text_boundary` to raise `pa.ArrowInvalid` for the marked column. The decline code is `slice_frame_round_trip_mismatch`; `to_payload()` equals the exact expected dict with the table name and passes `json.dumps`; `__cause__` and `__context__` are `None`; the output equals the oracle. A direct unit cell shows a real fitting array narrows to equal values. | On base the patched name does not exist in the module; with the stub, the unified route declines on its own so the payload assertion is the red (a table object in the payload fails `json.dumps`). |
+| AT-4 | Narrowing failure. The test injects a `narrow_text` that raises `pa.ArrowInvalid` for the marked column and first asserts it was called on the marked chunk (a recording spy). With the fix, the run returns normally (the record is a dataclass, so the test reads the returned decline, not exception attributes); the decline code is `slice_frame_round_trip_mismatch`; `to_payload()` equals the exact expected dict with the table name and passes `json.dumps`; the output equals the oracle. A direct unit cell shows a real fitting array narrows to equal values. | On base nothing calls `narrow_text`, so the spy assertion is red (the payload assertions alone pass on base). M4 turns it red again if `ArrowInvalid` escapes. |
 | AT-5 | Controls, passing before and after: (a) a `large_string` column that no rule targets keeps today's behavior and is written as S1 and O3 decide; (b) a targeted `large_string` column that has its own `when:` keeps the `when:` decline (`_when_admission.py:106`) and runs on the oracle with the same output. | Passes before and after. |
 | AT-6 | The caller's `caller_sources` mapping still holds the original table object (identity and `large_string` schema) after a unified run. | Passes on base (control); M3 turns it red. |
 | AT-9 | Controls, passing before and after: a one-shot iterable with `large_string`, the streamed lane, the sequential FK route and out-of-core keep `source_type_not_string`; the resident dispatcher is unchanged. | Passes before and after. |
@@ -176,7 +176,7 @@ Named mutations, run on the final head, with the head recorded (recurring-defect
 - M1: remove the narrowing call in `cheap_admission` (AT-1 red).
 - M2: compile from `candidate.source` while admission reads `execution_source` (AT-3 red).
 - M3: narrow in place with table internals instead of `set_column` (AT-6 red).
-- M4: let `pa.ArrowInvalid` propagate (AT-4 red).
+- M4: let `pa.ArrowInvalid` propagate (AT-4 red: the run raises).
 - M5: narrow an untargeted column (AT-5 red).
 - M7: add a direct `narrow_text` call in `_unified_slice.py` (AT-10 red).
 
@@ -194,11 +194,25 @@ Test depth (testing.md): T0 the touched file's tests per edit; T1 impact-selecte
 
 One slice, under 650 lines.
 
+### 7.1 Existing tests that assert the old decline
+
+These end-to-end cases expect today's `large_string` decline and would fail once S3a admits the column. S3a moves their `large_string` cases to admission and parity expectations in place (admitted on the unified slice, output equal to the oracle). It keeps the `int64` decline cases and the direct tests of unnormalized inputs. No baseline grows.
+
+| File | Case |
+|---|---|
+| `tests/physical/test_c6b_i_text_mask_unified.py` | parametrization at line 364, id `large_string` (`text_mask`) |
+| `tests/physical/test_c6c_i_text_redact_unified.py` | parametrization at line 246, id `large_string` (`text_redact`) |
+| `tests/physical/test_unified_slice_faker.py` | case `large_string_source` (line 564) |
+| `tests/physical/test_unified_slice_positional.py` | cases `faker_large_string_source` (line 518), `cat_large_string_source` (line 535) and the `large_string_source` lambda (line 848) |
+| `tests/physical/test_shadow_fpe.py` | parametrization at line 521, id `large_string` (`fpe`) |
+
+The builder runs `pytest tests/physical -k large_string` on the companion node and lists every other case that flips. A case outside this list that flips is reported, not edited silently. `tests/native/` cases that test the chunked route's `source_type_not_string` decline are unchanged (that route is not touched).
+
 ## 8. Files
 
 Source: `execution/pipeline/_text_boundary.py` (new), `execution/_unified_slice_admission.py` (at most +8), `execution/_unified_slice.py` (at most +20).
 
-Tests: `tests/parity/type_roundtrip/test_type_roundtrip_matrix.py` (run, and its drift baseline), `tests/unit/execution/pipeline/test_text_boundary.py` (new), `tests/physical/test_unified_slice_large_string.py` (new), `tests/sentry/defects/test_text_boundary_one_path.py` (new).
+Tests: the five existing files in section 7.1 (edited in place); `tests/parity/type_roundtrip/test_type_roundtrip_matrix.py` (run, and its drift baseline), `tests/unit/execution/pipeline/test_text_boundary.py` (new), `tests/physical/test_unified_slice_large_string.py` (new), `tests/sentry/defects/test_text_boundary_one_path.py` (new).
 
 Docs: `CODEMAP.md`, `docs/execution-backends.md`, `changelog.d/large-string-cast.md`.
 
