@@ -49,7 +49,11 @@ def _redraw_off_days(
             return out
         span = (hi_ns[hit] - lo_ns[hit]).astype(np.float64)
         out[hit] = lo_ns[hit] + (rng.random(int(hit.sum())) * span).astype(np.int64)
-    out[np.isin(out // NS_PER_DAY, days)] = fallback_ns
+    # The fitted minimum can sit on a declared day: fall back to the first open day at or after it.
+    day = fallback_ns // NS_PER_DAY
+    while day in days:
+        day += 1
+    out[np.isin(out // NS_PER_DAY, days)] = max(fallback_ns, day * NS_PER_DAY)
     return out
 
 
@@ -497,8 +501,10 @@ class _DistributionMixin:
                 "max": spec.stats["max"],
                 "year_bins": [{"year": y, "count": w} for y, w in weights.items()],
             }
+            # Its own stream: a `null_probability` override restarts `default_rng(seed)` for its mask.
+            sampler_seed = int(np.random.default_rng([seed, 3]).integers(2**62))
             base = self._generate_distribution_datetime(
-                num_rows, {"kind": "datetime", "stats": stats}, seed, avoid_days=avoid
+                num_rows, {"kind": "datetime", "stats": stats}, sampler_seed, avoid_days=avoid
             )
             values: list[Any] = list(base)
         else:

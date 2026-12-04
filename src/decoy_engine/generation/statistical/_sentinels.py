@@ -15,7 +15,7 @@ Every refusal is value-free: it names the column and the rule, never a date or a
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any, NoReturn
 
 from decoy_engine import reasons
@@ -189,3 +189,15 @@ def refuse_bare_declaration(name: str) -> NoReturn:
             config_position("statistical", Name(name)), Problem.NOT_ALLOWED, hint=_BARE_DECLARATION
         )
     )
+
+
+def first_open_day(low: date, high: date, declared: frozenset[date]) -> date | None:
+    """The first day from `low` to `high` that is not declared, or None when all of them are."""
+    day = low
+    for _ in range(len(declared) + 1):
+        if day > high:
+            return None
+        if day not in declared:
+            return day
+        day += timedelta(days=1)
+    return None

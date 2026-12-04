@@ -18,6 +18,7 @@ from decoy_engine.generation.statistical._datetime_bounds import parse_bound
 from decoy_engine.generation.statistical._sentinels import (
     MAX_REDRAWS,
     as_cell,
+    first_open_day,
     pick_sentinel,
     sentinel_cuts,
 )
@@ -83,4 +84,8 @@ def _ordinary(
         ts = min(max(year_start + timedelta(seconds=rng.random() * year_seconds), lo), hi)
         if ts.date() not in declared:
             return ts
-    return lo
+    # Every redraw hit a declared day: take the first open instant of the fitted range.
+    open_day = first_open_day(lo.date(), hi.date(), declared)
+    return (
+        lo if open_day is None else max(lo, datetime(open_day.year, open_day.month, open_day.day))
+    )

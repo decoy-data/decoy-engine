@@ -25,7 +25,12 @@ from decoy_engine.contracts.distribution_snapshot import (
     names_unsupported_year,
     names_year_beyond,
 )
-from decoy_engine.generation.statistical._datetime_bounds import BoundProblem, bound_problem
+from decoy_engine.generation.statistical._datetime_bounds import (
+    BoundProblem,
+    bound_problem,
+    parse_bound,
+)
+from decoy_engine.generation.statistical._sentinels import first_open_day
 
 if TYPE_CHECKING:
     from decoy_engine.generation.statistical._spec import StatisticalSpec
@@ -185,6 +190,7 @@ def _refuse_far_year(spec: StatisticalSpec) -> NoReturn:
     raise StatisticalSpecError(code=reasons.plan.GENERATION_UNBOUNDED_COLUMN, message=refusal.text)
 
 
+_ALL_DECLARED = "the ordinary range lies wholly on declared preserve_values days"
 _AWARE_BOUND = "timezone-aware datetime bound"
 _FINE_MIN = "datetime min has more than microsecond precision"
 _FINE_MAX = "datetime max has more than microsecond precision"
@@ -205,6 +211,25 @@ def _refuse_bound(spec: StatisticalSpec, problem: BoundProblem, bound: str) -> N
     _raise_unbounded(config_refusal(at, Problem.NOT_ALLOWED, hint=_FINE_MAX))
 
 
+def _refuse_all_declared(spec: StatisticalSpec) -> NoReturn:
+    at = config_position("statistical", Name(spec.column))
+    _raise_unbounded(config_refusal(at, Problem.NOT_ALLOWED, hint=_ALL_DECLARED))
+
+
+def refuse_if_all_declared(spec: StatisticalSpec) -> None:
+    """Refuse a column whose ordinary rows could only be drawn on a declared day.
+
+    A fit can leave ordinary bounds that sit on a declared day (a zoned value whose UTC day is
+    the declared one), so every ordinary draw would be redrawn off it and none could be.
+    """
+    declared = frozenset(c.day for c in spec.sentinels or ())
+    if not declared or has_only_sentinels(spec) or spec.kind != "datetime":
+        return
+    low, high = parse_bound(spec.stats, "min"), parse_bound(spec.stats, "max")
+    if low <= high and first_open_day(low.date(), high.date(), declared) is None:
+        _refuse_all_declared(spec)
+
+
 def check_degenerate(spec: StatisticalSpec) -> None:
     """Raise `STATISTICAL_STATS_DEGENERATE` when `spec`'s snapshot cannot be sampled, or
     `GENERATION_UNBOUNDED_COLUMN` when a datetime snapshot names a year the sampler cannot hold."""
@@ -218,3 +243,4 @@ def check_degenerate(spec: StatisticalSpec) -> None:
     finding = degenerate_finding(spec)
     if finding is not None:
         refuse_degenerate(column_label(spec.column), f"{finding[1]}. {_REFIT_HINT}")
+    refuse_if_all_declared(spec)
