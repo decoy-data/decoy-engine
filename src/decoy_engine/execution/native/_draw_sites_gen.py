@@ -210,6 +210,11 @@ GEN_DRAW_SITES: tuple[DrawSite, ...] = (
             "makes any chunking byte-identical to a serial pass. freetext draws a variable "
             "number of randrange calls within the row, but the per-row reseed contains it."
         ),
+        mirror_call_sites=(
+            # The datetime branch of sample_column was split into its own file for size. Same
+            # col_seed + start + i reseed and same draw order, so the same draw site.
+            "generation/statistical/_datetime_draw.py::sample_datetime",
+        ),
     ),
     # -- Generation: null-probability post-pass (whole-column numpy) ---------
     DrawSite(

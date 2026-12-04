@@ -37,6 +37,7 @@ from typing import Any, Final
 import numpy as np
 import pandas as pd
 
+from decoy_engine.contracts.calendar_dates import holds_calendar_dates
 from decoy_engine.internal.pandas_compat import finite_numeric_cells, utc_naive_datetimes
 
 MAX_DECIMAL_PLACES: Final = 15
@@ -133,6 +134,8 @@ def _decimal_places(non_null: pd.Series) -> int | None:
 
 
 def _resolution(non_null: pd.Series) -> str:
+    if holds_calendar_dates(non_null):
+        return "day"  # plain dates have no time of day, and a far one does not parse as a stamp
     stamps = utc_naive_datetimes(non_null)
     if len(stamps) == 0 or (stamps.dt.nanosecond != 0).any():
         return "microsecond"

@@ -46,18 +46,16 @@ from __future__ import annotations
 import random
 from bisect import bisect_right
 from collections.abc import Callable, Mapping, Sequence
-from datetime import datetime, timedelta
 from typing import Any, Final, NamedTuple, TypeVar
 
 from decoy_engine import reasons
-from decoy_engine.contracts.distribution_snapshot import MAX_BIN_YEAR
 from decoy_engine.generation.statistical._cell_format import (
     CellFormat,
     emits_int,
-    floor_datetime,
     format_numeric,
     is_integer_dtype,
 )
+from decoy_engine.generation.statistical._datetime_draw import sample_datetime
 from decoy_engine.generation.statistical._degenerate import check_degenerate, column_label
 from decoy_engine.generation.statistical._numeric_shape import (
     NumericShape,
@@ -519,33 +517,7 @@ def sample_column(
         return out
 
     if spec.kind == "datetime":
-        buckets = spec.datetime_buckets or ()
-        weights = [float(b.count) for b in buckets]
-        # Drop zero-weight bins before drawing: random.choices can round a draw up to the cumulative
-        # total and land on a trailing zero-weight range, so a range admission ignored (weight 0, e.g.
-        # 9999) could still be picked and crash the range end. Non-empty since sum(weights) > 0.
-        kept = [(b, w) for b, w in zip(buckets, weights, strict=True) if w > 0]
-        ranges = [b for b, _ in kept]
-        weights = [w for _, w in kept]
-        lo = datetime.fromisoformat(str(spec.stats["min"]))
-        hi = datetime.fromisoformat(str(spec.stats["max"]))
-        out = []
-        for i in range(n):
-            rng.seed(col_seed + start + i)
-            chosen = rng.choices(ranges, weights=weights, k=1)[0]
-            year_start = datetime(chosen.start_year, 1, 1)
-            # Uniform over the whole range, so a multi-year bucket spreads across its years.
-            # The final calendar year ends at its last instant: year 10000 cannot be built.
-            range_end = (
-                datetime(chosen.end_year + 1, 1, 1)
-                if chosen.end_year < MAX_BIN_YEAR
-                else datetime.max
-            )
-            year_seconds = (range_end - year_start).total_seconds()
-            ts = min(max(year_start + timedelta(seconds=rng.random() * year_seconds), lo), hi)
-            value = floor_datetime(ts, fmt.resolution, lo) if fmt and fmt.resolution else ts
-            out.append(None if null_rate and rng.random() < null_rate else value)
-        return out
+        return sample_datetime(spec, n, rng, col_seed=col_seed, start=start, null_rate=null_rate)
 
     if spec.kind == "freetext":
         edges, _, length_cum = freetext_tables(spec)

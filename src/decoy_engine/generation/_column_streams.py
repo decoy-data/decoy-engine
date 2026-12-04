@@ -100,7 +100,7 @@ class WindowedDateStream:
         from decoy_engine.transforms.windowed_date import WindowedDateConfig
 
         cfg: dict[str, Any] = {"anchor": gen_stream.sibling_input(col, "windowed_date") or ""}
-        for key in ("min_days", "max_days", "distribution"):
+        for key in ("min_days", "max_days", "distribution", "preserve_values"):
             if key in col:
                 cfg[key] = col[key]
         self._config = WindowedDateConfig.from_dict(cfg)
