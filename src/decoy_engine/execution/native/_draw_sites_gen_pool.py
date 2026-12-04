@@ -220,6 +220,30 @@ COMPUTED_DRAW_SITES: tuple[DrawSite, ...] = (
             "generates values and does not re-identify a source value."
         ),
     ),
+    DrawSite(
+        draw_site_id="gen.computed_draw",
+        family="numpy_pcg64",
+        call_site="generation/stream/_computed_draw.py::ComputedDrawStream._words",
+        entropy_root="job_seed",
+        seed_derivation=(
+            'np.random.PCG64(GenDeriveContext.for_column(derive_key, col, seed).base_int("draw"))'
+        ),
+        api_operation="PCG64.advance(offset * words_per_value) then PCG64.random_raw(size * words)",
+        call_shape=(
+            "uuid: two raw words, 16 bytes, version and variant bits set | "
+            "int: lo + (word % count) * step | choice: elements[word % count]"
+        ),
+        consumes_variable_draws=False,
+        identity="global_row_number",
+        null_draw_behavior="every row draws; null_probability is gen.null_probability afterwards",
+        partitionable=True,
+        config_fingerprint_source="strategy_config_fingerprint(column_config)",
+        provider_version=f"{_V6} (GenDeriveContext); numpy NEP-19 PCG64",
+        notes=(
+            "Row-addressed: a value depends only on its row number, so batch layout and call "
+            "order cannot change a column. Generate side of the computed Faker draws."
+        ),
+    ),
 )
 
 __all__ = ["COMPUTED_DRAW_SITES", "GEN_POOL_DRAW_SITES"]

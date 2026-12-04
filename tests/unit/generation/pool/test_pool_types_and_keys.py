@@ -33,6 +33,8 @@ NEW_TYPES = frozenset(
         "word",
         "sentence",
         "date_of_birth",
+        "text",
+        "paragraph",
         "email",
         "safe_email",
         "free_email",

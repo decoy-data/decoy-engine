@@ -181,9 +181,9 @@ def _build_streams(
 ) -> dict[str, Callable[[int, int, Mapping[str, list[Any]]], list[Any]]]:
     """One window-drawing callable per column, built once and reused for every chunk."""
     from decoy_engine.generation._column_streams import (
-        PerRowFakerStream,
         SequenceStream,
         WindowedDateStream,
+        faker_column_stream,
     )
     from decoy_engine.generation.statistical import sample_column
     from decoy_engine.generators.derivation import GenDeriveContext, with_table
@@ -198,8 +198,17 @@ def _build_streams(
             ctx = GenDeriveContext.for_column(
                 derive_key=derive_key, column_config=col, fallback_seed=seed
             )
+            # No table row count here, so a window never pools; numeric typing is applied later.
             draws[name] = _positional(
-                PerRowFakerStream(col, ctx, seed, instance_default_locale, provider_snapshot)
+                faker_column_stream(
+                    col,
+                    ctx,
+                    seed,
+                    instance_default_locale,
+                    provider_snapshot,
+                    numeric=False,
+                    pool=None,
+                )
             )
         elif kind == "statistical":
             spec = specs[(table, name)]

@@ -48,6 +48,21 @@ _COUNT_MAX = 2**56
 INT64_MIN, INT64_MAX = -(2**63), 2**63 - 1
 COMPUTED_NAMESPACE_MARKER = "/computed:"
 _HEX = np.frombuffer(b"0123456789abcdef", dtype=np.uint8)
+
+
+def _hex_pairs() -> np.ndarray[Any, Any]:
+    """One uint16 per byte value whose two memory bytes are its high and low hex digits."""
+    byte = np.arange(256)
+    pairs = np.empty((256, 2), dtype=np.uint8)
+    pairs[:, 0] = _HEX[byte >> 4]
+    pairs[:, 1] = _HEX[byte & 0x0F]
+    table: np.ndarray[Any, Any] = pairs.view(np.uint16).reshape(256)
+    return table
+
+
+_HEX_PAIRS = _hex_pairs()
+# (first byte, first text column, hex digits) of the five groups of 8-4-4-4-12.
+_UUID_GROUPS = ((0, 0, 8), (8, 9, 4), (12, 14, 4), (16, 19, 4), (20, 24, 12))
 _SCALARS = (str, int, float, bool)
 
 
@@ -217,16 +232,13 @@ def uuid_from_bits(bits: np.ndarray[Any, Any]) -> pa.Array:
     raw[:, 6] = (raw[:, 6] & 0x0F) | 0x40
     raw[:, 8] = (raw[:, 8] & 0x3F) | 0x80
     n = raw.shape[0]
-    digits = np.empty((n, 32), dtype=np.uint8)
-    digits[:, 0::2] = _HEX[raw >> 4]
-    digits[:, 1::2] = _HEX[raw & 0x0F]
-    text = np.full((n, 36), ord("-"), dtype=np.uint8)
-    for src, dst, width in ((0, 0, 8), (8, 9, 4), (12, 14, 4), (16, 19, 4), (20, 24, 12)):
+    digits = _HEX_PAIRS[raw].view(np.uint8).reshape(n, 32)
+    text = np.empty((n, 36), dtype=np.uint8)
+    text[:, (8, 13, 18, 23)] = ord("-")
+    for src, dst, width in _UUID_GROUPS:
         text[:, dst : dst + width] = digits[:, src : src + width]
     offsets = (np.arange(n + 1, dtype=np.int32) * 36).astype(np.int32)
-    return pa.StringArray.from_buffers(
-        n, pa.py_buffer(offsets), pa.py_buffer(text.tobytes()), None, 0
-    )
+    return pa.StringArray.from_buffers(n, pa.py_buffer(offsets), pa.py_buffer(text), None, 0)
 
 
 def uuid_from_hex(hexes: pa.Array) -> pa.Array:
