@@ -169,8 +169,8 @@ class _Seam:
         self.asked += 1
 
 
-def test_a_typed_column_never_reaches_the_sequential_native_seam() -> None:
-    """Kills: dropping the shape guard before `seq.date_shift_column`."""
+def test_a_typed_column_reaches_the_sequential_native_seam() -> None:
+    """A typed date column asks the sequential native seam, the same as a text column."""
     from decoy_engine.execution._strategies._date_shift import DateShiftStrategyHandler
 
     seed = _seed()
@@ -181,7 +181,7 @@ def test_a_typed_column_never_reaches_the_sequential_native_seam() -> None:
     typed_ctx = _ctx({("t", "d"): ColumnShape.DATE})
     object.__setattr__(typed_ctx, "seq_native", typed_seam)
     DateShiftStrategyHandler().run(_frame([dt.date(2024, 1, 15)]), "d", seed, typed_ctx)
-    assert typed_seam.asked == 0
+    assert typed_seam.asked == 1
     text_ctx = _ctx({})
     object.__setattr__(text_ctx, "seq_native", text_seam)
     DateShiftStrategyHandler().run(_frame(["2024-01-15"]), "d", with_format, text_ctx)

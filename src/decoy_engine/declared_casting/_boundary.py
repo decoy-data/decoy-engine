@@ -26,7 +26,7 @@ from decoy_engine import reasons
 from decoy_engine.contracts import (
     declared_casting as C,  # noqa: N812 -- short alias for the contract namespace
 )
-from decoy_engine.contracts.column_shape import ColumnShape
+from decoy_engine.contracts.column_shape import ColumnShape, native_date_shapes
 from decoy_engine.contracts.declared_casting import date_shift_owns_declared_format
 from decoy_engine.declared_casting import _catalog
 from decoy_engine.declared_casting import (
@@ -181,6 +181,15 @@ def plan_column_shapes(plan: Any) -> dict[tuple[str, str], ColumnShape]:
     the plan lists the column with a shape that needs none, never from the pandas dtype.
     """
     return {(c.table, c.column): c.shape for c in getattr(plan, "column_shapes", None) or ()}
+
+
+def plan_native_date_shapes(plan: Any) -> dict[tuple[str, str], ColumnShape]:
+    """(table, column) -> the shape of each column a date strategy reads as a native date.
+
+    The one view every route reads. An F06-declared date_shift column is left out, because it keeps
+    its legacy text output, so a caller that read `plan_column_shapes` directly would type it.
+    """
+    return native_date_shapes(plan_column_shapes(plan), declared_date_shift_columns(plan))
 
 
 @dataclass
