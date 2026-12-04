@@ -59,6 +59,8 @@ def open_spans(
     lo: int, hi: int, declared_day_numbers: Iterable[int], ticks_per_day: int
 ) -> list[Span]:
     """The closed window `lo..hi` minus every declared day, as ordered closed spans."""
+    if lo > hi:
+        return []
     spans: list[Span] = []
     start = lo
     for day in sorted(set(declared_day_numbers)):

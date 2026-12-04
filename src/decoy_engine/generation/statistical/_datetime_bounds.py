@@ -92,7 +92,7 @@ def bucket_window(bucket: Any, low: datetime, high: datetime) -> tuple[int, int]
         if bucket.end_year < MAX_BIN_YEAR
         else datetime.max
     )
-    return to_ticks(min(max(first, low), high)), to_ticks(min(max(last, low), high))
+    return to_ticks(max(first, low)), to_ticks(min(last, high))  # empty when it lies outside
 
 
 def bucket_spans(

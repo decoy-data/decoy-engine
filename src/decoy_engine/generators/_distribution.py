@@ -23,7 +23,6 @@ from decoy_engine.contracts.calendar_range import (
     admit_ns_datetime_snapshot,
 )
 from decoy_engine.contracts.distribution_sentinels import SENTINELS_KEY
-from decoy_engine.contracts.distribution_snapshot import year_weights
 from decoy_engine.generation.statistical._sentinels import (
     refuse_bare_block,
     refuse_bare_declaration,
@@ -306,8 +305,6 @@ class _DistributionMixin:
         num_rows: int,
         snapshot: dict[str, Any],
         seed: int,
-        *,
-        declared_days: np.ndarray[Any, Any] | None = None,
     ) -> pd.Series:
         """D6c datetime sampler.
 
@@ -434,15 +431,38 @@ class _DistributionMixin:
         rand_floats = rng.random(size=num_rows)
         offsets = (rand_floats * (hi_ns - lo_ns)).astype(np.int64)
         sample_ns = lo_ns + offsets
-        if declared_days is not None and declared_days.size:
-            # Each year is placed once on its own open spans, so a declared day moves no weight.
-            for year in np.unique(years_arr):
-                rows = years_arr == year
-                spans = open_spans(
-                    int(lo_ns[rows][0]), int(hi_ns[rows][0]), declared_days.tolist(), NS_PER_DAY
-                )
-                sample_ns[rows] = place_many(rand_floats[rows], spans)
         return pd.Series(pd.to_datetime(sample_ns, unit="ns"))
+
+    def _fitted_ordinary_ns(
+        self,
+        num_rows: int,
+        spec: Any,
+        seed: int,
+        declared: np.ndarray[Any, Any],
+    ) -> np.ndarray[Any, Any]:
+        """Ordinary rows of a fitted column: pick a stored bucket by weight, place on its open spans.
+
+        The bucket is chosen once; a declared day only shortens its span, so no weight moves to
+        another bucket. A bucket's window is its first to its last nanosecond, within the fitted
+        bounds, and its end is inclusive.
+        """
+        buckets = [b for b in spec.datetime_buckets or () if b.count > 0]
+        rng = np.random.default_rng(seed)
+        weights = np.asarray([float(b.count) for b in buckets])
+        chosen = rng.choice(len(buckets), size=num_rows, p=weights / weights.sum())
+        u = rng.random(size=num_rows)
+        low = admit_ns_datetime_snapshot(str(spec.stats["min"]), str(spec.stats["max"]), ())
+        out = np.empty(num_rows, dtype=np.int64)
+        for at, bucket in enumerate(buckets):
+            rows = chosen == at
+            if not rows.any():
+                continue
+            first = _year_start_ns(bucket.start_year)
+            last = _year_start_ns(bucket.end_year + 1) - 1
+            window = (max(first, low.min_ns), min(last, low.max_ns))
+            spans = open_spans(window[0], window[1], declared.tolist(), NS_PER_DAY)
+            out[rows] = place_many(u[rows], spans)
+        return out
 
     def _generate_distribution_fitted_datetime(
         self, num_rows: int, column_config: dict[str, Any], document: dict[str, Any]
@@ -480,16 +500,12 @@ class _DistributionMixin:
             dtype=np.int64,
         )
         if ordinary:
-            weights = year_weights(buckets)
-            stats = {
-                "min": spec.stats["min"],
-                "max": spec.stats["max"],
-                "year_bins": [{"year": y, "count": w} for y, w in weights.items()],
-            }
             # Its own stream: a `null_probability` override restarts `default_rng(seed)` for its mask.
             sampler_seed = int(np.random.default_rng([seed, 3]).integers(2**62))
-            base = self._generate_distribution_datetime(
-                num_rows, {"kind": "datetime", "stats": stats}, sampler_seed, declared_days=declared
+            base = pd.Series(
+                pd.to_datetime(
+                    self._fitted_ordinary_ns(num_rows, spec, sampler_seed, declared), unit="ns"
+                )
             )
             values: list[Any] = list(base)
         else:
@@ -508,6 +524,16 @@ class _DistributionMixin:
         if all(_inside_ns_range(s.day) for s in sentinels):
             return pd.Series(pd.to_datetime(values), dtype="datetime64[ns]")
         return pd.Series(values, dtype=object)
+
+
+def _year_start_ns(year: int) -> int:
+    """Nanoseconds at January 1 of `year`, held to the nanosecond domain's two ends."""
+    day = int(np.datetime64(f"{year:04d}-01-01", "D").astype(np.int64))
+    if day <= NS_FIRST_DAY_NUMBER:
+        return NS_MIN_NS
+    if day >= NS_END_DAY_NUMBER:
+        return NS_MAX_NS + 1
+    return day * NS_PER_DAY
 
 
 def _inside_ns_range(day: date) -> bool:
