@@ -50,8 +50,8 @@ the job-level `validators:` block, and the two quarantine stores (the JSONL
 | CAST-11 | `regex_match` with a pattern, `column_in_set` with `allow_null: false` on a column with nulls. | Whole-cell matching. Nulls are findings only when `allow_null` is false. |
 | CAST-12 | A row that fails two validators and has a row error, with all triggers on. | The row appears once in the JSONL. `total_quarantined` is 1. `counts_by_trigger` may sum higher. |
 | CAST-13 | Protected quarantine run that seals rows; then a run that fails after the seal. | First returns `ExecutionResult.quarantine_access`; the token opens the rows and is not in evidence or `repr`. Second leaves no sealed artifact and returns no token. |
-| CAST-14 | `leak_check` with `columns: {customers: [email]}` where `email` is `passthrough`; then the same entry with no `columns:`. | Both runs pass. The first has result status `skipped` with `leak_check_skip_passthrough` and one `leak_check_column_not_checked` warning that names the table, column and reason. The second records the skip and raises no warning. |
-| CAST-15 | A `leak_check` scoped to a 10-row table with `min_rows: 50`; then a scope that names a table the run does not produce. | Skips recorded as `leak_check_skip_below_min_rows` and `leak_check_skip_table_not_produced`. Neither run fails. |
+| CAST-14 | `leak_check` with `columns: {customers: [email]}` where `email` is `passthrough`; then the same entry with no `columns:`. | Both runs pass. The first has result status `skipped` with `warning.leak_check_skip_passthrough` and one `warning.leak_check_column_not_checked` warning that names the table, column and reason. The second records the skip and raises no warning. |
+| CAST-15 | A `leak_check` scoped to a 10-row table with `min_rows: 50`; then a scope that names a table the run does not produce. | Skips recorded as `warning.leak_check_skip_below_min_rows` and `warning.leak_check_skip_table_not_produced`. Neither run fails. |
 
 ## Open points
 
