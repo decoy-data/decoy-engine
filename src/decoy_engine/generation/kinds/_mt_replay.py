@@ -102,6 +102,6 @@ def replay_ok() -> bool:
     if _replay_ok_cache is None:
         try:
             _replay_ok_cache = _self_test()
-        except Exception:
+        except (KeyError, TypeError, ValueError):  # a numpy MT19937 state it cannot load
             _replay_ok_cache = False
     return _replay_ok_cache
