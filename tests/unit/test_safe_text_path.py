@@ -6,6 +6,7 @@ or a query is withheld. The rules run reject first, then accept.
 
 from __future__ import annotations
 
+import string
 from pathlib import Path, PureWindowsPath
 
 import pytest
@@ -18,13 +19,25 @@ _AZURE = "DefaultEndpointsProtocol=https;AccountName=demo;AccountKey=hunter2;End
 # input -> printed text, or None when withheld
 _TABLE_D: dict[str, str | None] = {
     # printed
-    "/data/orders@2026.csv": "/data/orders@2026.csv",
     "relative/x.csv": "relative/x.csv",
-    "report#1.csv": "report#1.csv",
     "C:\\data\\x.csv": "C:\\data\\x.csv",
     "C:/data/x.csv": "C:/data/x.csv",
-    "C:foo": "C:foo",
+    "C:\\x": "C:\\x",
+    "dir.v2/x-1_a.csv": "dir.v2/x-1_a.csv",
     "my data/x y.csv": "my data/x y.csv",
+    # withheld by the allowlist: `@`, `#`, `%`, `~`, a lone drive colon, Unicode names
+    "/data/orders@2026.csv": None,
+    "report#1.csv": None,
+    "a%20b.csv": None,
+    "~/x.csv": None,
+    "C:foo": None,
+    "1:/x": None,
+    ":/x": None,
+    "ordenes_a\u00f1o.csv": None,
+    # Codex round on 5de15971: three more credential spellings
+    "dir/user:CANARY PHRASE@host/file": None,
+    "app/CANARY@db.example:1521/service": None,
+    "x://CANARY@host/file": None,
     # withheld: network shares and every URL, `file:` included (scan_locator classes them
     # network or url; the first AE1a2 rules printed UNC and file URLs)
     "\\\\server\\share\\x.csv": None,
@@ -110,13 +123,21 @@ def test_a_path_like_that_returns_bytes_is_withheld() -> None:
     assert local_display_text(Bytes()) is None
 
 
-def test_rule_2b_characters_are_a_subset_of_the_shared_name_rule() -> None:
-    """The two rules must not drift: every character the path rule rejects is one the name rule
-    rejects, and the path rule does not reject the separators a path needs."""
-    for char in ";=":
-        assert _name.CONNECTION_CHARS.search(char)
-        assert _name._NAME_FORBIDDEN.search(char)
-    assert not _name.CONNECTION_CHARS.search("/\\@:.#")
+def test_any_character_outside_the_allowlist_withholds_the_path() -> None:
+    allowed = set(string.ascii_letters + string.digits + " _.-/\\")
+    for code in range(0x2600):
+        char = chr(code)
+        if char in allowed:
+            continue
+        for template in ("dir/{}x.csv", "{}x.csv", "dir/x.csv{}", "C:/{}x.csv"):
+            assert local_display_text(template.format(char)) is None, hex(code)
+
+
+@pytest.mark.parametrize(
+    "text", ["a:/x", "C::/x", "C:x", "C:", "dir/C:/x", "dir:/x", "CC:/x", " :/x", "C:/x:y"]
+)
+def test_a_colon_prints_only_as_a_drive_prefix(text: str) -> None:
+    assert local_display_text(text) is None
 
 
 def test_reasons_re_exports_the_leafs_name_rule_by_identity() -> None:

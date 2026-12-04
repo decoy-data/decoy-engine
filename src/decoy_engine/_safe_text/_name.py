@@ -9,9 +9,6 @@ from __future__ import annotations
 import re
 
 _NAME_FORBIDDEN = re.compile(r"[/\\;=@]|://")
-# The two characters of ``_NAME_FORBIDDEN`` that mark a connection string. The path rules reject
-# them too; a test checks that they stay inside ``_NAME_FORBIDDEN``.
-CONNECTION_CHARS = re.compile(r"[;=]")
 MAX_NAME_LEN = 128
 
 
