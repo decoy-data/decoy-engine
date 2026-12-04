@@ -29,32 +29,12 @@ from decoy_engine.generation.statistical._sentinels import (
     refuse_bare_declaration,
     refuse_not_datetime,
 )
-
-_MAX_REDRAWS = 64
-
-
-def _redraw_off_days(
-    rng: np.random.Generator,
-    sample_ns: np.ndarray[Any, Any],
-    lo_ns: np.ndarray[Any, Any],
-    hi_ns: np.ndarray[Any, Any],
-    days: np.ndarray[Any, Any],
-    fallback_ns: int,
-) -> np.ndarray[Any, Any]:
-    """Redraw each draw that lands on a declared day, so only the sentinel path emits that day."""
-    out = sample_ns.copy()
-    for _ in range(_MAX_REDRAWS):
-        hit = np.isin(out // NS_PER_DAY, days)
-        if not hit.any():
-            return out
-        span = (hi_ns[hit] - lo_ns[hit]).astype(np.float64)
-        out[hit] = lo_ns[hit] + (rng.random(int(hit.sum())) * span).astype(np.int64)
-    # The fitted minimum can sit on a declared day: fall back to the first open day at or after it.
-    day = fallback_ns // NS_PER_DAY
-    while day in days:
-        day += 1
-    out[np.isin(out // NS_PER_DAY, days)] = max(fallback_ns, day * NS_PER_DAY)
-    return out
+from decoy_engine.generation.statistical.sentinel_draw import (
+    open_spans,
+    pick_sentinel,
+    place_many,
+    sentinel_cuts,
+)
 
 
 class _DistributionMixin:
@@ -327,7 +307,7 @@ class _DistributionMixin:
         snapshot: dict[str, Any],
         seed: int,
         *,
-        avoid_days: np.ndarray[Any, Any] | None = None,
+        declared_days: np.ndarray[Any, Any] | None = None,
     ) -> pd.Series:
         """D6c datetime sampler.
 
@@ -454,8 +434,14 @@ class _DistributionMixin:
         rand_floats = rng.random(size=num_rows)
         offsets = (rand_floats * (hi_ns - lo_ns)).astype(np.int64)
         sample_ns = lo_ns + offsets
-        if avoid_days is not None and avoid_days.size:
-            sample_ns = _redraw_off_days(rng, sample_ns, lo_ns, hi_ns, avoid_days, int(ts_min_ns))
+        if declared_days is not None and declared_days.size:
+            # Each year is placed once on its own open spans, so a declared day moves no weight.
+            for year in np.unique(years_arr):
+                rows = years_arr == year
+                spans = open_spans(
+                    int(lo_ns[rows][0]), int(hi_ns[rows][0]), declared_days.tolist(), NS_PER_DAY
+                )
+                sample_ns[rows] = place_many(rand_floats[rows], spans)
         return pd.Series(pd.to_datetime(sample_ns, unit="ns"))
 
     def _generate_distribution_fitted_datetime(
@@ -466,13 +452,12 @@ class _DistributionMixin:
         The document, the source column and `preserve_values` go through the same loader the
         statistical generator uses, so both generators hold one validated spec. A declared day is
         drawn at its observed rate (`count / non_null_count`); every other row comes from the
-        ordinary bins, redrawn while it lands on a declared day. Declared days that pandas cannot
+        ordinary bins, placed on the open spans of their year. Declared days that pandas cannot
         hold (9999-12-31) come back as Python datetimes in an object column.
         """
         from decoy_engine.generation.statistical import load_spec
         from decoy_engine.generation.statistical._degenerate import check_degenerate
         from decoy_engine.generation.statistical._sample import _null_rate
-        from decoy_engine.generation.statistical._sentinels import pick_sentinel, sentinel_cuts
 
         name = column_config.get("name", "unnamed_column")
         spec_cfg = {
@@ -490,7 +475,7 @@ class _DistributionMixin:
         cuts = sentinel_cuts(sentinels, spec.non_null_count or 1)
         buckets = spec.datetime_buckets or ()
         ordinary = any(b.count > 0 for b in buckets)
-        avoid = np.asarray(
+        declared = np.asarray(
             sorted(s.day.toordinal() - date(1970, 1, 1).toordinal() for s in sentinels),
             dtype=np.int64,
         )
@@ -504,7 +489,7 @@ class _DistributionMixin:
             # Its own stream: a `null_probability` override restarts `default_rng(seed)` for its mask.
             sampler_seed = int(np.random.default_rng([seed, 3]).integers(2**62))
             base = self._generate_distribution_datetime(
-                num_rows, {"kind": "datetime", "stats": stats}, sampler_seed, avoid_days=avoid
+                num_rows, {"kind": "datetime", "stats": stats}, sampler_seed, declared_days=declared
             )
             values: list[Any] = list(base)
         else:

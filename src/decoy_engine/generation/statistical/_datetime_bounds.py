@@ -15,10 +15,15 @@ Messages name the bound (`min` or `max`) and never its value.
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
-from datetime import datetime
+from collections.abc import Iterable, Mapping
+from datetime import date, datetime, timedelta
 from enum import Enum
 from typing import Any
+
+from decoy_engine.contracts.distribution_snapshot import MAX_BIN_YEAR
+from decoy_engine.generation.statistical.sentinel_draw import open_spans
+
+TICKS_PER_DAY = 86_400_000_000
 
 
 class BoundProblem(Enum):
@@ -52,6 +57,57 @@ def bound_problem(stats: Mapping[str, Any], bound: str) -> BoundProblem | None:
     return BoundProblem.AWARE if parsed.tzinfo is not None else None
 
 
+_UNREADABLE = "datetime bound is unparseable"
+
+
 def parse_bound(stats: Mapping[str, Any], bound: str) -> datetime:
-    """The naive datetime of an admitted bound. Call only after `bound_problem` returned None."""
-    return datetime.fromisoformat(str(stats[bound]))
+    """The naive datetime of a bound, or a fixed refusal text that never holds the bound itself."""
+    parsed = None
+    try:
+        parsed = datetime.fromisoformat(str(stats[bound]))
+    except (ValueError, KeyError):
+        pass  # refused below, outside the handler, so the text of the bound is not chained
+    if parsed is None:
+        raise ValueError(_UNREADABLE) from None
+    return parsed
+
+
+_MICRO = timedelta(microseconds=1)
+
+
+def to_ticks(moment: datetime) -> int:
+    """Whole microseconds since `datetime.min`, so a draw works in integers."""
+    return (moment - datetime.min) // _MICRO
+
+
+def from_ticks(ticks: int) -> datetime:
+    return datetime.min + timedelta(microseconds=ticks)
+
+
+def bucket_window(bucket: Any, low: datetime, high: datetime) -> tuple[int, int]:
+    """The closed tick window of one year range, clamped to the fitted bounds `low..high`."""
+    first = datetime(bucket.start_year, 1, 1)
+    last = (
+        datetime(bucket.end_year + 1, 1, 1) - _MICRO
+        if bucket.end_year < MAX_BIN_YEAR
+        else datetime.max
+    )
+    return to_ticks(min(max(first, low), high)), to_ticks(min(max(last, low), high))
+
+
+def bucket_spans(
+    bucket: Any, low: datetime, high: datetime, declared: Iterable[date]
+) -> list[tuple[int, int]]:
+    """The ticks of one year range that are not on a declared day."""
+    first, last = bucket_window(bucket, low, high)
+    days = (d.toordinal() - 1 for d in declared)
+    return open_spans(first, last, days, TICKS_PER_DAY)
+
+
+def has_closed_bucket(
+    buckets: Iterable[Any], low: datetime, high: datetime, declared: frozenset[date]
+) -> bool:
+    """True when a bucket the fit gave weight has no tick left once the declared days are cut."""
+    return any(
+        not bucket_spans(b, low, high, declared) for b in buckets if b.count > 0 and declared
+    )

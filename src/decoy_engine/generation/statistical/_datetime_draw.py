@@ -14,12 +14,15 @@ from typing import TYPE_CHECKING, Any
 
 from decoy_engine.contracts.distribution_snapshot import MAX_BIN_YEAR
 from decoy_engine.generation.statistical._cell_format import floor_datetime
-from decoy_engine.generation.statistical._datetime_bounds import parse_bound
-from decoy_engine.generation.statistical._sentinels import (
-    MAX_REDRAWS,
+from decoy_engine.generation.statistical._datetime_bounds import (
+    bucket_spans,
+    from_ticks,
+    parse_bound,
+)
+from decoy_engine.generation.statistical.sentinel_draw import (
     as_cell,
-    first_open_day,
     pick_sentinel,
+    place,
     sentinel_cuts,
 )
 
@@ -50,6 +53,7 @@ def sample_datetime(
     cuts = sentinel_cuts(spec.sentinels or (), spec.non_null_count or 1)
     declared: frozenset[date] = frozenset(c.day for c in spec.sentinels or ())
     day_resolution = bool(fmt and fmt.resolution == "day")
+    spans = [bucket_spans(b, lo, hi, declared) for b in ranges] if declared and ordinary else None
     out: list[Any] = []
     for i in range(n):
         rng.seed(col_seed + start + i)
@@ -57,7 +61,7 @@ def sample_datetime(
         if day is not None:
             value: Any = as_cell(day, day_resolution=day_resolution)
         else:
-            ts = _ordinary(rng, ranges, weights, lo, hi, declared)
+            ts = _ordinary(rng, ranges, weights, lo, hi, spans)
             value = floor_datetime(ts, fmt.resolution, lo) if fmt and fmt.resolution else ts
         out.append(None if null_rate and rng.random() < null_rate else value)
     return out
@@ -69,23 +73,22 @@ def _ordinary(
     weights: list[float],
     lo: datetime,
     hi: datetime,
-    declared: frozenset[date],
+    spans: list[list[tuple[int, int]]] | None,
 ) -> datetime:
-    """One draw from the year ranges, clamped to the fitted bounds and off every declared day."""
-    for _ in range(MAX_REDRAWS if declared else 1):
-        chosen = rng.choices(ranges, weights=weights, k=1)[0]
-        year_start = datetime(chosen.start_year, 1, 1)
-        # Uniform over the whole range, so a multi-year bucket spreads across its years.
-        # The final calendar year ends at its last instant: year 10000 cannot be built.
-        range_end = (
-            datetime(chosen.end_year + 1, 1, 1) if chosen.end_year < MAX_BIN_YEAR else datetime.max
-        )
-        year_seconds = (range_end - year_start).total_seconds()
-        ts = min(max(year_start + timedelta(seconds=rng.random() * year_seconds), lo), hi)
-        if ts.date() not in declared:
-            return ts
-    # Every redraw hit a declared day: take the first open instant of the fitted range.
-    open_day = first_open_day(lo.date(), hi.date(), declared)
-    return (
-        lo if open_day is None else max(lo, datetime(open_day.year, open_day.month, open_day.day))
+    """One draw from the year ranges, clamped to the fitted bounds.
+
+    With declared days the range is chosen once by its weight and the draw is placed on that
+    range's open spans, so a declared day never moves weight to another year.
+    """
+    if spans is not None:
+        chosen_at = rng.choices(range(len(ranges)), weights=weights, k=1)[0]
+        return from_ticks(place(rng.random(), spans[chosen_at]))
+    chosen = rng.choices(ranges, weights=weights, k=1)[0]
+    year_start = datetime(chosen.start_year, 1, 1)
+    # Uniform over the whole range, so a multi-year bucket spreads across its years.
+    # The final calendar year ends at its last instant: year 10000 cannot be built.
+    range_end = (
+        datetime(chosen.end_year + 1, 1, 1) if chosen.end_year < MAX_BIN_YEAR else datetime.max
     )
+    year_seconds = (range_end - year_start).total_seconds()
+    return min(max(year_start + timedelta(seconds=rng.random() * year_seconds), lo), hi)

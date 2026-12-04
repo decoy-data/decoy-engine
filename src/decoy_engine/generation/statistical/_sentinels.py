@@ -15,7 +15,7 @@ Every refusal is value-free: it names the column and the rule, never a date or a
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from datetime import date, datetime, timedelta
+from datetime import date
 from typing import Any, NoReturn
 
 from decoy_engine import reasons
@@ -35,10 +35,6 @@ from decoy_engine.contracts.distribution_sentinels import (
     decode_sentinels,
     parse_declared_days,
 )
-
-# Redraws of the ordinary sampler before it falls back to the ordinary minimum. A declared day is
-# one day of the sampled range, so this only runs out on a range that is that one day.
-MAX_REDRAWS = 64
 
 _NOT_COVERED = (
     "preserve_values must name exactly the dates the snapshot recorded under stats.sentinels. "
@@ -131,36 +127,6 @@ def restore_sentinels(
         _refuse_block(config_position("statistical", Name(column)))
 
 
-def sentinel_cuts(
-    sentinels: Sequence[SentinelCount], non_null_count: int
-) -> list[tuple[date, float]]:
-    """Each declared day with the cumulative probability at which its share ends.
-
-    A zero-count day has no share and is left out. The last cut is 1.0 when the column holds only
-    sentinels, so a uniform draw below 1.0 always lands on one of them.
-    """
-    cuts: list[tuple[date, float]] = []
-    running = 0
-    for entry in sentinels:
-        if entry.count:
-            running += entry.count
-            cuts.append((entry.day, running / non_null_count))
-    return cuts
-
-
-def pick_sentinel(u: float, cuts: Sequence[tuple[date, float]]) -> date | None:
-    """The declared day a uniform draw `u` selects, or None for an ordinary cell."""
-    for day, upper in cuts:
-        if u < upper:
-            return day
-    return None
-
-
-def as_cell(day: date, *, day_resolution: bool) -> datetime | date:
-    """A declared day as the sampler's cell: a `date` at day resolution, else midnight."""
-    return day if day_resolution else datetime(day.year, day.month, day.day)
-
-
 def refuse_bare_block(name: str) -> NoReturn:
     """The bare `snapshot` entry of the `distribution` strategy cannot hold a sentinel block."""
     _raise(
@@ -189,15 +155,3 @@ def refuse_bare_declaration(name: str) -> NoReturn:
             config_position("statistical", Name(name)), Problem.NOT_ALLOWED, hint=_BARE_DECLARATION
         )
     )
-
-
-def first_open_day(low: date, high: date, declared: frozenset[date]) -> date | None:
-    """The first day from `low` to `high` that is not declared, or None when all of them are."""
-    day = low
-    for _ in range(len(declared) + 1):
-        if day > high:
-            return None
-        if day not in declared:
-            return day
-        day += timedelta(days=1)
-    return None

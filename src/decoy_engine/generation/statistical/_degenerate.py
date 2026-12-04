@@ -28,9 +28,9 @@ from decoy_engine.contracts.distribution_snapshot import (
 from decoy_engine.generation.statistical._datetime_bounds import (
     BoundProblem,
     bound_problem,
+    has_closed_bucket,
     parse_bound,
 )
-from decoy_engine.generation.statistical._sentinels import first_open_day
 
 if TYPE_CHECKING:
     from decoy_engine.generation.statistical._spec import StatisticalSpec
@@ -191,6 +191,7 @@ def _refuse_far_year(spec: StatisticalSpec) -> NoReturn:
 
 
 _ALL_DECLARED = "the ordinary range lies wholly on declared preserve_values days"
+_UNREADABLE_BOUND = "datetime bound is missing or unparseable"
 _AWARE_BOUND = "timezone-aware datetime bound"
 _FINE_MIN = "datetime min has more than microsecond precision"
 _FINE_MAX = "datetime max has more than microsecond precision"
@@ -204,6 +205,8 @@ def _raise_unbounded(refusal: Refusal) -> NoReturn:
 
 def _refuse_bound(spec: StatisticalSpec, problem: BoundProblem, bound: str) -> NoReturn:
     at = config_position("statistical", Name(spec.column))
+    if problem is BoundProblem.UNPARSEABLE:
+        _raise_unbounded(config_refusal(at, Problem.NOT_ALLOWED, hint=_UNREADABLE_BOUND))
     if problem is BoundProblem.AWARE:
         _raise_unbounded(config_refusal(at, Problem.NOT_ALLOWED, hint=_AWARE_BOUND))
     if bound == "min":
@@ -217,16 +220,16 @@ def _refuse_all_declared(spec: StatisticalSpec) -> NoReturn:
 
 
 def refuse_if_all_declared(spec: StatisticalSpec) -> None:
-    """Refuse a column whose ordinary rows could only be drawn on a declared day.
+    """Refuse a column with a weighted year range that sits wholly on declared days.
 
-    A fit can leave ordinary bounds that sit on a declared day (a zoned value whose UTC day is
-    the declared one), so every ordinary draw would be redrawn off it and none could be.
+    A fit can leave ordinary bounds on a declared day (a zoned value whose UTC day is the declared
+    one), so a range with weight would have no tick left to draw once the declared days are cut.
     """
     declared = frozenset(c.day for c in spec.sentinels or ())
     if not declared or has_only_sentinels(spec) or spec.kind != "datetime":
         return
     low, high = parse_bound(spec.stats, "min"), parse_bound(spec.stats, "max")
-    if low <= high and first_open_day(low.date(), high.date(), declared) is None:
+    if has_closed_bucket(spec.datetime_buckets or (), low, high, declared):
         _refuse_all_declared(spec)
 
 
@@ -238,7 +241,7 @@ def check_degenerate(spec: StatisticalSpec) -> None:
     if spec.kind == "datetime" and not has_only_sentinels(spec):
         for bound in ("min", "max"):
             problem = bound_problem(spec.stats, bound)
-            if problem in (BoundProblem.AWARE, BoundProblem.PRECISION):
+            if problem is not None:
                 _refuse_bound(spec, problem, bound)
     finding = degenerate_finding(spec)
     if finding is not None:

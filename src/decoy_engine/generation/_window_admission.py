@@ -129,9 +129,12 @@ def _check_histogram(
 
 
 def _check_datetime(table: str, col: dict[str, Any], spec: StatisticalSpec) -> None:
-    from decoy_engine.generation.statistical._datetime_bounds import bound_problem, parse_bound
+    from decoy_engine.generation.statistical._datetime_bounds import (
+        bound_problem,
+        has_closed_bucket,
+        parse_bound,
+    )
     from decoy_engine.generation.statistical._degenerate import has_only_sentinels
-    from decoy_engine.generation.statistical._sentinels import first_open_day
 
     buckets = spec.datetime_buckets
     # `_refuse_degenerate` passed, so a missing decode means the stats name a year outside the range.
@@ -157,12 +160,7 @@ def _check_datetime(table: str, col: dict[str, Any], spec: StatisticalSpec) -> N
             _refuse(table, col, CODE_UNBOUNDED, bound, problem.text(bound))
         parsed_bounds[bound] = parse_bound(spec.stats, bound)
     declared_days = frozenset(e.day for e in spec.sentinels or ())
-    if (
-        declared_days
-        and first_open_day(parsed_bounds["min"].date(), parsed_bounds["max"].date(), declared_days)
-        is None
-        and parsed_bounds["min"] <= parsed_bounds["max"]
-    ):
+    if has_closed_bucket(buckets, parsed_bounds["min"], parsed_bounds["max"], declared_days):
         _refuse(table, col, CODE_UNBOUNDED, "preserve_values", "ordinary range is wholly declared")
     # A folded range has no per-year weights to check its edge against, so a bound may not fall
     # inside the outer range (the draw would pile up at the clamp). A bound outside it, as a

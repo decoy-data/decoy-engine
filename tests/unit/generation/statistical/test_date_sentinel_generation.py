@@ -176,7 +176,7 @@ def test_at_f2_an_all_sentinel_column_emits_only_the_sentinel(tmp_path: Path) ->
     doc = _fit([FAR] * 50 + [None] * 5, [FAR_TEXT])
     values = _generate(_plan(tmp_path, doc, {"preserve_values": [FAR_TEXT]}, rows=200))
     non_null = [v for v in values if v is not None]
-    assert non_null and {_day(v) for v in non_null} == {FAR}
+    assert non_null and set(non_null) == {FAR}  # plain dates, not midnight datetimes
 
 
 def test_at_f2_an_all_null_column_with_a_declaration_emits_nulls(tmp_path: Path) -> None:
