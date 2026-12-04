@@ -89,6 +89,7 @@ from decoy_engine.execution._sequential_native_ops import (
     hash_op,
     integer_key_representation_lost,
     text_redact_op,
+    with_date_shape,
 )
 from decoy_engine.execution._sequential_native_text_mask import (
     TEXT_MASK,
@@ -102,7 +103,12 @@ from decoy_engine.execution.native._crypto_ext import (
     CryptoExtensionUnavailableError,
     load_compiled_crypto_kernel,
 )
-from decoy_engine.execution.native._date_shift_ext import native_date_shift
+from decoy_engine.execution.native._date_shift_ext import (
+    CONVERSION_ERRORS,
+    date_shift_input,
+    native_date_shift,
+    restore_source_cells,
+)
 from decoy_engine.execution.native._fpe_ext import load_compiled_fpe_kernel
 from decoy_engine.execution.native._index_ext import load_compiled_index_kernel
 from decoy_engine.execution.native._text_mask_route import text_mask_sub_floor_warning
@@ -126,7 +132,6 @@ REASON_KEY_NOT_INJECTIVE = reasons.route.SEQUENTIAL_FK_KEY_INJECTIVITY_NOT_GUARA
 # Injective per-value maps (the catalog's join_safe rows); the rest may collide, so not keys.
 _KEY_STRATEGIES = tuple(info.name for info in strategy_catalog() if info.join_safe)
 REASON_BUCKET_OUT_OF_RANGE = reasons.route.SEQUENTIAL_BUCKET_PERTURB_DATE_OUT_OF_NATIVE_RANGE
-_CONVERSION_ERRORS = (pa.ArrowInvalid, pa.ArrowTypeError, pa.ArrowNotImplementedError)
 
 
 # Loaders live here so each resolves through this module's globals (tests patch the name).
@@ -224,6 +229,7 @@ class SeqNativeRun:
             op = _OPS.get(seed.strategy)
             if op is None or source_schema.get_field_index(column) < 0:
                 continue
+            op = with_date_shape(op, plan, table, column)
             is_child = column in fk_children
             input_type = source_schema.field(column).type
             if op.strategy not in _KEY_STRATEGIES:
@@ -523,7 +529,7 @@ class SeqNativeRun:
             if gate is None:
                 return None
             decision, bound = gate
-            array = self._pinned_array(df[column], decision)
+            array = date_shift_input(df[column], decision, domain, self._pinned_array)
             partition = domain.partition(
                 df[column], table=ctx.current_table, column=column, arrow=array
             )
@@ -544,7 +550,7 @@ class SeqNativeRun:
                 decision.preserved_rows += count
                 if count:  # the Python handler records a count only when a sentinel matched
                     ctx.record_date_preserved(column, count)
-            return out.to_pylist()
+            return restore_source_cells(out, df[column], positions)
         except BaseException:
             del mask_key
             raise
@@ -600,7 +606,7 @@ class SeqNativeRun:
         failed = False
         try:
             values = pa.array(series, type=decision.pinned_type, from_pandas=True)
-        except _CONVERSION_ERRORS:
+        except CONVERSION_ERRORS:
             failed = True
         # Raised outside the handler: pyarrow's own message quotes the offending cell.
         if failed:

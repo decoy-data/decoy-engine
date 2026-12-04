@@ -178,6 +178,7 @@ def test_serialized_code_values_are_pinned() -> None:
         "DATE_SHIFT_MAX_DAYS_INVALID": "date_shift_max_days_invalid",
         "DATE_SHIFT_MIN_DAYS_OUT_OF_RANGE": "date_shift_min_days_out_of_range",
         "DATE_SHIFT_MAX_DAYS_OUT_OF_RANGE": "date_shift_max_days_out_of_range",
+        "DATE_SHIFT_TYPED_TYPE_NOT_NATIVE": "date_shift_typed_type_not_native",
         "GROUP_KEY_REQUIRES_GROUP_BY": "group_key_requires_group_by",
         "GROUP_KEY_LENGTH_NOT_INT": "group_key_length_not_int",
         "GROUP_KEY_LENGTH_OUT_OF_RANGE": "group_key_length_out_of_range",
