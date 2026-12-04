@@ -66,7 +66,7 @@ class TestSiteIsSeeded:
 
     def test_only_the_expected_sites_still_have_no_entropy_root(self) -> None:
         none_roots = {s.draw_site_id for s in DRAW_SITES if s.entropy_root == "none"}
-        assert none_roots == {"gen.identifier_nondeterministic", "mask.formula"}
+        assert none_roots == {"gen.identifier_nondeterministic"}
 
     def test_capabilities_row_does_not_call_the_variant_unseeded(self) -> None:
         from decoy_engine.execution.native._capabilities import capabilities_for

@@ -39,6 +39,7 @@ from __future__ import annotations
 import ast
 import random as _random
 import re as _re
+import unicodedata
 from typing import Any
 
 from simpleeval import EvalWithCompoundTypes
@@ -104,6 +105,11 @@ MASK_GLOBALS: dict[str, Any] = {
 }
 
 
+# The names `make_mask_globals` binds to the row's Random. One tuple feeds the scope factory and
+# `formula_draws`, so the classifier and the handler cannot disagree on what draws.
+MASK_DRAW_NAMES: tuple[str, ...] = ("randint", "choice", "random", "gauss")
+
+
 def make_mask_globals(rng: _random.Random) -> dict[str, Any]:
     """QA-1 M21 (2026-06-01): construct a MASK_GLOBALS scope whose RNG bindings
     target the passed-in Random instance.
@@ -119,11 +125,26 @@ def make_mask_globals(rng: _random.Random) -> dict[str, Any]:
     normal-distribution draw can call `gauss(mu, sigma)` via this scope.
     """
     scope = dict(MASK_GLOBALS)
-    scope["randint"] = rng.randint
-    scope["choice"] = rng.choice
-    scope["random"] = rng.random
-    scope["gauss"] = rng.gauss
+    for name in MASK_DRAW_NAMES:
+        scope[name] = getattr(rng, name)
     return scope
+
+
+def formula_may_draw(text: str) -> bool:
+    """False when *text* cannot name a draw function, so a keyed-ness check can skip the parse.
+
+    An identifier is a substring of its source text; Python folds identifiers with NFKC, so the
+    text is folded the same way. True only says a name appears somewhere (a string, a comment);
+    `formula_draws` on the parsed tree decides."""
+    folded = unicodedata.normalize("NFKC", text)
+    return any(name in folded for name in MASK_DRAW_NAMES)
+
+
+def formula_draws(tree: ast.Expression) -> bool:
+    """True when the tree names a draw function (`MASK_DRAW_NAMES`).
+
+    Pass the tree `parse_formula` returns: it holds the one statement that runs."""
+    return any(isinstance(n, ast.Name) and n.id in MASK_DRAW_NAMES for n in ast.walk(tree))
 
 
 def safe_eval(

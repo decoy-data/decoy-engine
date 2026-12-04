@@ -181,8 +181,8 @@ _SCENARIOS: dict[str, Callable[[], Any]] = {
         provider_for("gen.derive_context").row_int(_ctx(), "py", 4),
     ),
     "mask.formula": lambda: (
-        provider_for("mask.formula").formula_seed("c", "value + 1"),
-        provider_for("mask.formula").rng("c", "value + 1").random(),
+        provider_for("mask.formula").row_seed(_MK * 4, "1:t/1:c", 5),
+        provider_for("mask.formula").partitioned_draw(_MK * 4, "1:t/1:c", 5),
     ),
     "gen.faker_pool_build": lambda: provider_for("gen.faker_pool_build").build_seed(_ctx()).hex(),
     "gen.faker_pool_selection": lambda: _np(
@@ -280,7 +280,7 @@ _GOLDEN_OUTPUT: dict[str, str] = {
     "mask.faker_computed_position": "e629fa6598d732768f7c726b4b621285f9c3b85303900aa912017db7617d8bdb",
     "mask.faker_computed_value": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
     "mask.faker_nondeterministic": "4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce",
-    "mask.formula": "8a2485547325a73e8b0837a111c526674f9fc24c8d416534b866d5d9c9513fc8",
+    "mask.formula": "c8418ce4845744efdda46f80193972be59b0b78f990f58cbdee47827c9bfc076",
     "mask.fpe": "aefa0682ed1d2c6c5805b325fa89461786fcbee38277f00d544a1b201fbd07e6",
     "mask.group_key": "91a8c3eee175ca44a828249240e4abde92559c0cddf6bec7c6773929406e7d65",
     "mask.grouped_series_monotone_walk": "fb2192725ef26f254b1124356a13d36ece77d43e3051d4bbf1b889e99b3555c1",
@@ -297,4 +297,5 @@ _GOLDEN_OUTPUT: dict[str, str] = {
 
 # Re-captured for DUP-FREEZE E2: the two joint_mask stream providers join the registry.
 # Re-captured for GEN-NONFAKER-DRAWS S1: the four computed-draw providers join the registry.
-_GOLDEN_REGISTRY = "7187d188604c352a90aba93740bf151a35ba910cec3e53c61d00cfe030fc4f02"
+_GOLDEN_REGISTRY = "7d06f3d93e2393456c8c156e839a4ac5d0cc9ec56825c5fa0ddf2077d90712a9"
+# Re-captured for EXPR-ENGINE P1: mask.formula joins the per-row keyed group (its provider overrides partitioned_draw).
