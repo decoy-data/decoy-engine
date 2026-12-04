@@ -34,6 +34,7 @@ from tests.native._chunked_entry_support import (
     NEEDS_COMPANION,
     TABLE,
     force_oracle,
+    force_whole_oracle,
     key_provider,
     make_config,
     passthrough,
@@ -106,12 +107,32 @@ def test_chunked_native_equals_whole_frame(provider, config, deterministic, size
 
 @by_mode
 @by_provider
-def test_chunked_oracle_equals_whole_frame(provider, config, deterministic, tmp_path):
+def test_chunked_oracle_equals_whole_frame(provider, config, deterministic, tmp_path, monkeypatch):
+    force_whole_oracle(monkeypatch)  # f itself must run on the oracle, not ride the mixed split
     columns = _columns(provider, config, deterministic)
     whole = _whole(columns, _table(), tmp_path)
     chunks = [with_force(c) for c in split(_table(), 7)]
     run = run_one(make_config([*columns, force_oracle(FORCE)]), chunks)
     assert run.ev[0].native_admitted is False
+    assert _route_of(run, "f") == "oracle"
+    out = pa.concat_tables(run.out)
+    assert out.column("f").to_pylist() == whole.column("f").to_pylist()
+    assert out.schema.field("f").type == pa.string()
+
+
+@NEEDS_COMPANION
+@by_mode
+@by_provider
+def test_chunked_mixed_split_equals_whole_frame(provider, config, deterministic, tmp_path):
+    """A Python-only column beside the computed column splits the table: f stays native, the
+    forced column goes to Python, and f still equals the whole-frame result."""
+    columns = _columns(provider, config, deterministic)
+    whole = _whole(columns, _table(), tmp_path)
+    chunks = [with_force(c) for c in split(_table(), 7)]
+    run = run_one(make_config([*columns, force_oracle(FORCE)]), chunks)
+    assert run.ev[0].native_admitted, run.ev[0].reroute_reason
+    assert _route_of(run, "f") == "native_pool"
+    assert _route_of(run, FORCE) == "oracle"
     out = pa.concat_tables(run.out)
     assert out.column("f").to_pylist() == whole.column("f").to_pylist()
     assert out.schema.field("f").type == pa.string()
@@ -313,8 +334,12 @@ def test_float_source_with_nan_declines_to_oracle(provider, config, tmp_path):
     columns = _columns(provider, config, False)
     whole = _whole(columns, table, tmp_path)
     run = run_one(make_config(columns), split(table, 7))
-    assert run.ev[0].native_admitted is False
-    assert (run.ev[0].reroute_reason or "").startswith("faker_source_type_not_string:f:")
+    # Only f declines, so the table runs mixed: f goes to the oracle by itself and the decline
+    # stays on the record against f.
+    assert _route_of(run, "f") == "oracle"
+    assert [(r.code, r.column, r.table_wide) for r in run.ev[0].decline_records] == [
+        (RouteDeclineCode.FAKER_SOURCE_NOT_STRING, "f", False)
+    ]
     values = pa.concat_tables(run.out).column("f").to_pylist()
     assert values == whole.column("f").to_pylist()
     assert values[2] is None and values[3] is None
@@ -322,6 +347,7 @@ def test_float_source_with_nan_declines_to_oracle(provider, config, tmp_path):
 
 @by_mode
 def test_oracle_prewarm_builds_no_pool_for_computed(deterministic, monkeypatch, tmp_path):
+    force_whole_oracle(monkeypatch)
     from decoy_engine.generation.pool import PoolBuilder
 
     columns = _columns("uuid", {}, deterministic)
@@ -344,6 +370,7 @@ def test_oracle_prewarm_builds_no_pool_for_computed(deterministic, monkeypatch, 
     chunks = [with_force(c) for c in split(table, 7)]
     forced = run_one(make_config([*columns, force_oracle(FORCE)]), chunks)
     assert forced.ev[0].native_admitted is False
+    assert _route_of(forced, "f") == "oracle"
     assert pa.concat_tables(forced.out).column("f").to_pylist() == whole.column("f").to_pylist()
 
 
