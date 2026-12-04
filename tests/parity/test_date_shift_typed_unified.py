@@ -112,7 +112,7 @@ def test_t3a_2_a_table_with_only_the_typed_column_loads_the_kernel(
 def test_t3a_3_the_binding_and_the_emitted_field_are_date32_for_a_typed_column(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Kills: `masked_output_type` giving `string`, and `assemble_column` ignoring the field."""
+    """Kills: `masked_output_type` giving `string`."""
     table = pa.table(
         {
             "d": pa.array(_dates(20), pa.date32()),
@@ -154,8 +154,8 @@ def test_t3a_4_the_schema_with_metadata_equals_the_oracle(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, values: list[Any]
 ) -> None:
     """Replaces the B5 entry: the pandas metadata is the oracle's. Kills: dropping `keep_types`
-    (the all-null column leaves as Arrow null), `output_type` ignored, and date32 kept for zero
-    rows (the oracle gives double)."""
+    (the all-null column leaves as Arrow null) and a zero-row column that is not `double`
+    (the oracle gives double)."""
     table = _table(values, with_p=False)
     on, off, node = _pair(monkeypatch, _config(tmp_path, table), table)
     assert node["executed_backend"] in {RUST_COMPANION, ARROW_PYTHON}
