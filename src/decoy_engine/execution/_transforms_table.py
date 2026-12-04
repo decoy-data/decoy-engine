@@ -34,7 +34,13 @@ import pyarrow.compute as pc
 
 from decoy_engine import reasons
 from decoy_engine._pandas_meta import stored_index_fields
-from decoy_engine.config import SOURCE_ORIGIN, TableConfig, TransformOp, final_bindings
+from decoy_engine.config import (
+    SOURCE_ORIGIN,
+    TableConfig,
+    TransformOp,
+    final_bindings,
+    generate_columns_of,
+)
 from decoy_engine.execution import _transforms
 from decoy_engine.execution._fk_keys import to_pandas_fk_safe
 from decoy_engine.execution._transforms_gate import find_table_config
@@ -114,7 +120,7 @@ def _apply_ops(table: pa.Table, ops: Sequence[TransformOp]) -> pa.Table:
 
 def _transform_ops(config: Mapping[str, Any], table_name: str) -> list[TransformOp]:
     entry = find_table_config(config, table_name)
-    if entry is None or entry.get("generate_columns") or not entry.get("transforms"):
+    if entry is None or generate_columns_of(entry) or not entry.get("transforms"):
         return []
     return list(TableConfig.model_validate(dict(entry)).transforms)
 

@@ -184,7 +184,10 @@ def _row_count(table: Mapping[str, Any]) -> int | None:
 
 
 def _columns(table: Mapping[str, Any]) -> list[Mapping[str, Any]]:
-    return [c for c in table.get("generate_columns") or [] if isinstance(c, Mapping)]
+    # Deferred: `_tables` imports this module, so a top-level import would be circular.
+    from decoy_engine.config._tables import generate_columns_of
+
+    return [c for c in generate_columns_of(table) if isinstance(c, Mapping)]
 
 
 def _is_set(value: Any) -> bool:
