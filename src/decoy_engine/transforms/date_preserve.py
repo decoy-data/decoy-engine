@@ -273,15 +273,7 @@ class DateDomain:
         strategy reports it as it always has). ``arrow`` is the same cells as an Arrow array when
         the caller holds one, for the native kernels.
         """
-        source = values.astype(object) if pd.api.types.is_extension_array_dtype(values) else values
-        parsed: pd.Series | None
-        if self.kind == "date":
-            parsed = None
-            days, valid = _typed_days(source)
-        else:
-            parsed = _parse_text(source, self.date_format)
-            days, valid = _local_days(parsed)
-            self._read_far_text(source, days, valid)
+        source, parsed, days, valid = self._read_days(values)
         sentinels = valid & np.isin(days, self._sentinel_days)
         outside = (
             valid & ~sentinels & ((days < _day_number(self.low)) | (days > _day_number(self.high)))
@@ -301,6 +293,30 @@ class DateDomain:
             column=column,
             arrow=arrow,
         )
+
+    def _read_days(
+        self, values: pd.Series
+    ) -> tuple[pd.Series, pd.Series | None, np.ndarray[Any, Any], np.ndarray[Any, Any]]:
+        """The source, its parse (None for a native date), and each cell's day and validity."""
+        source = values.astype(object) if pd.api.types.is_extension_array_dtype(values) else values
+        parsed: pd.Series | None
+        if self.kind == "date":
+            parsed = None
+            days, valid = _typed_days(source)
+        else:
+            parsed = _parse_text(source, self.date_format)
+            days, valid = _local_days(parsed)
+            self._read_far_text(source, days, valid)
+        return source, parsed, days, valid
+
+    def sentinel_mask(self, values: pd.Series) -> np.ndarray[Any, Any]:
+        """Which rows of ``values`` are on a declared sentinel date: matching only, no range check.
+
+        The post-mask check asks this of a source batch the run already accepted, so a far cell
+        is read for its day and never refused. A null or malformed cell is not a sentinel.
+        """
+        _, _, days, valid = self._read_days(values)
+        return valid & np.isin(days, self._sentinel_days)
 
     @property
     def _sentinel_days(self) -> np.ndarray[Any, Any]:
