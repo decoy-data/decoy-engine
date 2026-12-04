@@ -160,6 +160,7 @@ def _runtime_imports(node: ast.AST) -> Iterator[ast.Import | ast.ImportFrom]:
 
 
 def _non_stdlib_imports(source: str) -> list[str]:
+    """Imports that leave the standard library and this package's own modules."""
     bad: list[str] = []
     for node in _runtime_imports(ast.parse(source)):
         if isinstance(node, ast.ImportFrom):
@@ -167,13 +168,22 @@ def _non_stdlib_imports(source: str) -> list[str]:
         else:
             roots = [a.name for a in node.names]
         bad += [
-            r for r in roots if r.startswith(".") or r.split(".")[0] not in sys.stdlib_module_names
+            r
+            for r in roots
+            if r.startswith(".")
+            or (r.split(".")[0] not in sys.stdlib_module_names and not _own_module(r))
         ]
     return bad
 
 
+def _own_module(name: str) -> bool:
+    return name == "decoy_engine._safe_text" or name.startswith("decoy_engine._safe_text.")
+
+
 def test_the_leaf_imports_only_the_standard_library() -> None:
-    assert _non_stdlib_imports(_LEAF.read_text(encoding="utf-8")) == []
+    # Every file of the package, not only the init: the leaf is a package since AE1a1.
+    for path in sorted(_LEAF.parent.glob("*.py")):
+        assert _non_stdlib_imports(path.read_text(encoding="utf-8")) == [], path.name
 
 
 def test_the_import_walker_sees_every_suite_but_not_type_checking() -> None:

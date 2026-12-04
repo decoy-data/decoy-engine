@@ -47,7 +47,7 @@
   "reasons/_location.py::<module>::regex": {
    "reason": "allowlist test that a stored location is provably local (whole-value fullmatch); it refuses anything with a scheme or host and extracts nothing, so it cannot answer a credential question; on main via export-remote-path"
   },
-  "reasons/_record.py::<module>::regex": {
+  "_safe_text/_name.py::<module>::regex": {
    "reason": "refuses slashes, backslashes, at sign and scheme marks in a reason name; a closed-name check, not a locator parse"
   },
   "records/_export_rules.py::<module>::regex": {
