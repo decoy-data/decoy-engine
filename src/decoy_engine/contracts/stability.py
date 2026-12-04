@@ -180,6 +180,7 @@ INTERNAL_TAGS: Final[dict[str, tuple[str, str]]] = {
 DERIVATION_LABELS: Final[dict[str, str]] = {
     "canary-span-normalization/v1": "verification/canary/_types.py",
     "decoy-engine/determinism/v1": "determinism/_derive.py",
+    "decoy-engine/formula-root/v1": "transforms/formula.py",
     "decoy-engine/keyprovider/v1": "keyprovider.py",
     "decoy-engine/protected-quarantine/v1": "declared_casting/_quarantine_local.py",
     "decoy-probe/v1": "support/_probe.py",
