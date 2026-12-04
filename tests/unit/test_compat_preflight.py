@@ -38,6 +38,11 @@ def test_touched_frozen_ignores_non_frozen() -> None:
     assert preflight.touched_frozen(changed) == []
 
 
+def test_env_var_readers_are_frozen() -> None:
+    # ENV-FREEZE E1: a file that reads a public DECOY_* name is on the pre-flight.
+    assert preflight.touched_frozen(["src/decoy_engine/connectors/sftp.py"])
+
+
 def test_determinism_dir_is_frozen() -> None:
     assert preflight.touched_frozen(["src/decoy_engine/determinism/_derive.py"])
 
