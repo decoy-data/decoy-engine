@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution.native._categorical_prepared import (
     PreparedCategorical,
     prepare_chunked_categoricals,
@@ -16,14 +17,25 @@ from decoy_engine.execution.native._chunk_masking import (
     _resolve_faker_pools,
     pool_values_are_strings,
 )
+from decoy_engine.execution.native._crypto_ext import (
+    CryptoExtensionUnavailableError,
+    load_compiled_crypto_kernel,
+)
 from decoy_engine.execution.native._dispatch import NativeRouteEvidence, _downgrade_to_oracle
-from decoy_engine.execution.native._route_decline_codes import RouteDeclineCode, column_decline
+from decoy_engine.execution.native._operator_params import ComputedDrawSource
+from decoy_engine.execution.native._provider_class import resolve_faker_variant
+from decoy_engine.execution.native._route_decline_codes import (
+    RouteDeclineCode,
+    column_decline,
+    table_decline,
+)
+from decoy_engine.execution.native.draw import BoundFakerKernel
 from decoy_engine.generation.pool import ValuePool
 
 
 def resolve_admitted_pools(
-    state: Any, *, table: str, decision: NativeRouteEvidence
-) -> tuple[NativeRouteEvidence, dict[str, ValuePool]]:
+    state: Any, *, table: str, decision: NativeRouteEvidence, index_kernel: Any = None
+) -> tuple[NativeRouteEvidence, dict[str, ValuePool | ComputedDrawSource]]:
     """Resolve every faker column's pool once, from the caller's registry, before
     the route is committed; the native loop then uses these same pools.
 
@@ -31,6 +43,10 @@ def resolve_admitted_pools(
     the string pool the native sampler gathers from, so the table reroutes to the
     oracle with a coded reason instead of failing after admission. The pools stay
     in `state.pool_cache`, so the oracle route's own warm-up is a cache hit.
+
+    A computed draw (uuid, exact-string choice) has no pool: its column gets a
+    `ComputedDrawSource` instead, holding the compiled hash kernel when the variant needs one.
+    No compiled hash kernel downgrades the table to the oracle, which draws the same bytes.
     """
     plan = state.plan
     table_seed = next((ts for (name, ts) in plan.seed_envelope.per_table if name == table), None)
@@ -45,6 +61,31 @@ def resolve_admitted_pools(
         pool_cache=state.pool_cache,
         registry=state.registry,
     )
+    sources: dict[str, ValuePool | ComputedDrawSource] = dict(pools)
+    # With the index kernel bound, `ready` is False only for a variant that needs the hash kernel.
+    bound = BoundFakerKernel.bind(index_kernel, None)
+    for column, seed in col_seed_by_name.items():
+        if seed.strategy != "faker":
+            continue
+        variant = resolve_faker_variant(
+            seed.provider, provider_config_to_dict(seed.provider_config), state.registry
+        )
+        if variant.kind != "computed" or variant.spec is None:
+            continue
+        hash_kernel = None
+        if not bound.ready(variant.spec):
+            try:
+                hash_kernel = load_compiled_crypto_kernel()
+            except CryptoExtensionUnavailableError:
+                return (
+                    _downgrade_to_oracle(
+                        decision,
+                        "crypto_extension_unavailable",
+                        table_decline(RouteDeclineCode.CRYPTO_EXT_UNAVAILABLE, table),
+                    ),
+                    {},
+                )
+        sources[column] = ComputedDrawSource(variant.spec, hash_kernel)
     for column, pool in pools.items():
         if not pool_values_are_strings(pool):
             provider = col_seed_by_name[column].provider
@@ -58,7 +99,7 @@ def resolve_admitted_pools(
                 ),
                 {},
             )
-    return decision, pools
+    return decision, sources
 
 
 def prepared_categoricals(state: Any, *, table: str) -> dict[str, PreparedCategorical]:

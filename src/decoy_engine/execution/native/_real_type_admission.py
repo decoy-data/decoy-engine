@@ -141,6 +141,18 @@ def _binding_matches_stock(
     return not stock.has(provider) or type(adapter) is type(stock.get_adapter(provider))
 
 
+def is_computed_faker_column(
+    config: dict[str, Any], table: str, column: str, registry: ProviderRegistry | None = None
+) -> bool:
+    """True when the live binding of `column`'s faker provider draws without a pool."""
+    variant = resolve_faker_variant(
+        _column_values(config, table, "provider").get(column),
+        _column_values(config, table, "provider_config").get(column),
+        registry,
+    )
+    return variant.kind == "computed"
+
+
 def faker_provider_decline(
     column: str,
     provider: object,
@@ -319,7 +331,7 @@ def real_type_decline(
                 column,
                 providers.get(column),
                 provider_configs.get(column),
-                runs_computed=False,
+                runs_computed=True,
                 registry=registry,
             )
         ):

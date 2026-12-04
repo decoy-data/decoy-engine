@@ -83,7 +83,10 @@ from decoy_engine.execution.native._operator_params import (  # noqa: F401 -- re
     _resolve_truncate_keep,
 )
 from decoy_engine.execution.native._plan import compile_native_plan
-from decoy_engine.execution.native._real_type_admission import real_type_decline
+from decoy_engine.execution.native._real_type_admission import (
+    is_computed_faker_column,
+    real_type_decline,
+)
 from decoy_engine.execution.native._requirements import (
     CHUNKED_ROUTE_VETOED_STRATEGIES,
     NATIVE_KERNEL_STRATEGIES,
@@ -456,7 +459,11 @@ def plan_native_route(
                 ftype = first_schema.field(node.column).type
                 if pa.types.is_string(ftype) or pa.types.is_large_string(ftype):
                     continue
-                if chunked_positional_column(config, table, node.strategy, node.column):
+                if is_computed_faker_column(config, table, node.column, registry):
+                    # A computed draw reads the Arrow null mask only, so it needs an exact string
+                    # source; any other source keeps the oracle's own missingness.
+                    source_refusal = Decline.FAKER_SOURCE_NOT_STRING
+                elif chunked_positional_column(config, table, node.strategy, node.column):
                     source_refusal = faker_source_decline(ftype, "positional")
                 elif is_effective_deterministic_faker_column(config, table, node.column):
                     # C5c-ii: deterministic Faker over bool/int/uint keys from the source value,

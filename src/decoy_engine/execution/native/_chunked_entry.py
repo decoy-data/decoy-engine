@@ -77,6 +77,7 @@ from decoy_engine.execution.native._dispatch import (
 )
 from decoy_engine.execution.native._faker_null_mask import plan_faker_null_masks
 from decoy_engine.execution.native._operator_params import (
+    ComputedDrawSource,
     TextMaskParams,
     resolve_params_by_column,
 )
@@ -164,7 +165,7 @@ def _native_route(
     table: str,
     decision: NativeRouteEvidence,
     index_kernel: Any,
-    pool_by_column: dict[str, ValuePool],
+    pool_by_column: dict[str, ValuePool | ComputedDrawSource],
     categorical_by_column: dict[str, PreparedCategorical],
     vault_writer: Any,
     chunk_result_sink: list[Any] | None,
@@ -458,9 +459,11 @@ def _route_chunked(
                 f"{sorted(preflight.unconfigured_passthrough)}",
                 table_decline(RouteDeclineCode.UNCONFIGURED_SET_MISMATCH, table),
             )
-    pools: dict[str, ValuePool] = {}
+    pools: dict[str, ValuePool | ComputedDrawSource] = {}
     if decision.native_admitted and any(n.strategy == "faker" for n in decision.node_routes):
-        decision, pools = resolve_admitted_pools(state, table=table, decision=decision)
+        decision, pools = resolve_admitted_pools(
+            state, table=table, decision=decision, index_kernel=preflight.index_kernel
+        )
     if route_evidence_sink is not None:
         route_evidence_sink.append(decision)
     columns = (

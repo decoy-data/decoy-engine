@@ -16,30 +16,18 @@ from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 import pyarrow as pa
-import pyarrow.compute as pc
 
-from decoy_engine import reasons
-from decoy_engine._opaque import OpaqueBox
 from decoy_engine.execution._adapter import StrategyContext
-from decoy_engine.execution._positional_keys import positional_key_array
 from decoy_engine.execution._sequential_native_ops import FAKER
 from decoy_engine.execution._strategies._faker_positional import resolve_selection_namespace
-from decoy_engine.execution.native._operator_step import sample_faker_array_positional
-from decoy_engine.execution.native.draw import (
-    BoundFakerKernel,
-    deterministic_computed_array,
-    keyed_uuid_array,
-)
+from decoy_engine.execution.native.draw import BoundFakerKernel, computed_draw_array
 from decoy_engine.generation.pool import ComputedDrawSpec, computed_selection_namespace
-from decoy_engine.providers_v2 import FAMILY_UUID
 
 if TYPE_CHECKING:
     from decoy_engine.execution._sequential_native import SeqNativeRun
     from decoy_engine.plan._types import ColumnSeed
 
 __all__ = ["computed_faker_array", "computed_faker_column"]
-
-_POSITION_CODE = reasons.runtime.COMPUTED_DRAW_POSITION_OUT_OF_DOMAIN
 
 
 def computed_faker_column(
@@ -77,42 +65,21 @@ def computed_faker_array(
     number under the job seed.
 
     A null source stays null; in positional mode it still consumes its row number."""
-    if plan.deterministic:
-        return deterministic_computed_array(
-            values,
-            spec,
-            column_namespace=str(plan.namespace),
-            mask_key=OpaqueBox(ctx.mask_key),
-            index_kernel=bound.kernel,
-            hash_kernel=bound.hash_kernel,
-            native_threads=bound.native_threads,
+    return computed_draw_array(
+        values,
+        spec,
+        deterministic=bool(plan.deterministic),
+        column_namespace=str(plan.namespace),
+        selection_namespace=computed_selection_namespace(
+            resolve_selection_namespace(ctx, column, plan.namespace), spec.provider
         )
-    namespace = computed_selection_namespace(
-        resolve_selection_namespace(ctx, column, plan.namespace), spec.provider
-    )
-    gate_positions = getattr(ctx, "gate_positions", None)
-    if spec.family != FAMILY_UUID:
-        return sample_faker_array_positional(
-            values,
-            pool=spec,
-            row_offset=ctx.row_offset,
-            job_seed=ctx.job_seed,
-            namespace=namespace,
-            index_kernel=bound.kernel,
-            native_threads=bound.native_threads,
-            missing_mask=None,
-            gate_positions=gate_positions,
-            code=_POSITION_CODE,
-        )
-    keys = positional_key_array(
-        ctx.row_offset, len(values), code=_POSITION_CODE, gate_positions=gate_positions
-    )
-    drawn = keyed_uuid_array(
-        keys,
-        key=OpaqueBox(ctx.job_seed),
-        namespace=namespace,
+        if not plan.deterministic
+        else "",
+        mask_key=ctx.mask_key,
+        job_seed=ctx.job_seed,
+        row_offset=ctx.row_offset,
+        gate_positions=getattr(ctx, "gate_positions", None),
+        index_kernel=bound.kernel,
         hash_kernel=bound.hash_kernel,
         native_threads=bound.native_threads,
     )
-    valid = pc.is_valid(values)  # type: ignore[attr-defined, unused-ignore]
-    return pc.if_else(valid, drawn, pa.scalar(None, pa.string()))  # type: ignore[attr-defined, unused-ignore]

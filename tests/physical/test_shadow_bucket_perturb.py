@@ -51,10 +51,10 @@ from decoy_engine.execution._strategies._bucket_perturb import BucketPerturbStra
 from decoy_engine.execution._unified_slice import QUALITY_METRICS_KEY
 from decoy_engine.execution.native._bucket_perturb_ext import native_bucket_perturb
 from decoy_engine.execution.native._companion_status import native_companion_status
+from decoy_engine.execution.native._date_shift_ext import partition_of_source
 from decoy_engine.execution.native._dispatch import plan_native_route
 from decoy_engine.execution.native._index_ext import load_compiled_index_kernel
 from decoy_engine.execution.native._operator_params import BucketPerturbParams
-from decoy_engine.execution.native._operator_step import _partition_of
 from decoy_engine.execution.native._plan import native_route_eligibility
 from decoy_engine.execution.physical._compiler import compile_physical_plan
 from decoy_engine.execution.physical._plan import ExecutionBinding, KeyBinding, PhysicalTable
@@ -171,7 +171,7 @@ def test_coordinator_matches_oracle_byte_identical(
 def _partition(array: pa.Array, bucket: str, fmt: str) -> Any:
     """The batch partition the way production builds it: the column's domain over the cells."""
     domain = domain_for("bucket_perturb", {"bucket": bucket, "date_format": fmt})
-    return _partition_of(domain, array, table="t", column="c")
+    return partition_of_source(domain, array, table="t", column="c")
 
 
 # ── Direct kernel differential vs the pandas oracle transform ────────
