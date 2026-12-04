@@ -2042,6 +2042,10 @@
     "outputs_streamed": false,
     "route_reason": "generate_plus_mask"
    },
+   "generation_route": {
+    "declines": [],
+    "route": "resident"
+   },
    "post_scan_integrity": {
     "keys": [
      {

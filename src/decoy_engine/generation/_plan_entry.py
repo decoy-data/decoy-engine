@@ -33,6 +33,7 @@ from decoy_engine.generation.statistical import (
     fanout_spec_from_snapshot,
     spec_from_dict,
 )
+from decoy_engine.generation.stream._route_report import GenerationRoute
 from decoy_engine.plan._generation import column_pins_snapshot
 from decoy_engine.plan._types import unfreeze_json
 from decoy_engine.plan.checks import ReadLookup, lookup_columns
@@ -225,6 +226,7 @@ def generate_tables(
     budget_bytes: int | None = None,
     file_access: FileAccess | None = None,
     on_warning: Callable[[QualityWarning], None] | None = None,
+    on_route: Callable[[GenerationRoute], None] | None = None,
 ) -> dict[str, pa.Table]:
     """Build one Arrow table per generate table in the compiled ``Plan``.
 
@@ -270,6 +272,9 @@ def generate_tables(
     (code ``warning.generation_fidelity_below_threshold``) as it is raised. It never changes
     the generated tables.
 
+    ``on_route`` (additive, default ``None``) receives the route the run took and its coded
+    declines once generation ends, for the run record. It never changes the generated tables.
+
     Raises:
         TypeError: ``plan`` is not a compiled ``Plan``, or the Plan has no
             ``generation`` payload (a Plan compiled without any
@@ -288,6 +293,8 @@ def generate_tables(
         on_warning=on_warning,
     )
     assert result.tables is not None  # noqa: S101 -- sink=None can only run resident
+    if on_route is not None:
+        on_route(result.route)
     return result.tables
 
 
