@@ -247,13 +247,13 @@ def test_route_reaches_faker_only_through_generate_batch(monkeypatch: pytest.Mon
         {"name": "e", "type": "provider", "provider": "composite_person", "field": "email"},
         {"name": "f", "type": "provider", "provider": "composite_person", "field": "first_name"},
     ]
-    cols = [prov("lorem_text"), prov("uuid"), *group]
+    cols = [prov("lorem_text"), prov("address_full"), *group]
     generate(cfg([table("t", 20, cols)]))
 
     assert Counter(p for p, _ in calls) == Counter(
         {
             "lorem_text": 1,
-            "uuid": 1,
+            "address_full": 1,
             "person_first_name": 1,
             "person_last_name": 1,
             "person_dob": 1,
@@ -384,7 +384,7 @@ def _patch_targets() -> list[tuple[str, Any, str]]:
     return [
         ("synthetic_npi", NpiAdapter, "generate"),
         ("person_phone", PoolBuilder, "build"),
-        ("uuid", FakerAdapter, "generate_batch"),
+        ("address_full", FakerAdapter, "generate_batch"),
     ]
 
 

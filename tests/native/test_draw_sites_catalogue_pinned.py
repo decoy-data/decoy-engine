@@ -19,7 +19,7 @@ def _digest(value: object) -> str:
 
 
 def test_catalogue_length_and_order_are_unchanged() -> None:
-    assert len(protocol.DRAW_SITES) == len(_ORDERED_IDS) == 46
+    assert len(protocol.DRAW_SITES) == len(_ORDERED_IDS) == 47
     assert [site.draw_site_id for site in protocol.DRAW_SITES] == _ORDERED_IDS
 
 
@@ -80,7 +80,8 @@ def test_lookup_by_id_returns_the_catalogued_entry() -> None:
 # mask.faker_computed_uuid_value and mask.faker_computed_uuid_position appended at the end of the catalogue; gen.pool_nondeterministic and gen.faker_pool_selection carry
 # the promoted `derive_pool_indices` name in their call sites (metadata only).
 # Re-pinned for EXPR-ENGINE P1: only the mask.formula entry moves (keyed per-row seed, partitionable).
-_CATALOGUE_DIGEST = "6843253c7046ffb7dd72a774c1ae152055ad0a20face8c1e8bd6d74ff20d5912"
+# Re-pinned for GEN-NONFAKER-DRAWS S3: gen.computed_draw appended at the end of the catalogue.
+_CATALOGUE_DIGEST = "87cb50a3756b608cf04e769caa0192dff5c3f5b9111b08744e9d71c90f2c89ff"
 
 _ORDERED_IDS = [
     "mask.shuffle",
@@ -129,6 +130,7 @@ _ORDERED_IDS = [
     "mask.faker_computed_position",
     "mask.faker_computed_uuid_value",
     "mask.faker_computed_uuid_position",
+    "gen.computed_draw",
 ]
 
 _ENTRY_DIGESTS = [
@@ -179,6 +181,7 @@ _ENTRY_DIGESTS = [
     "4e3f2dbebab3c3388bf218cffc285c3fe9ed0a53929283c9fc7b3af391b53d36",  # mask.faker_computed_position
     "b4389c0f85b4922068f795798b8b68386f469f30336e3fa46c376cec9f5d2576",  # mask.faker_computed_uuid_value
     "e1056e7c7ef8f58361c8ff9fe8c03e3f76aaa956e5f386f0ec2a92d6d3eb5bb0",  # mask.faker_computed_uuid_position
+    "5245c72798c2787408831e878434dbfe100f64013efaee5bcb7d66208369c1d9",  # gen.computed_draw
 ]
 
 _MAP_DIGESTS = {

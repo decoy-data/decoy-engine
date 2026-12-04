@@ -1,7 +1,7 @@
 """The route-level cells of the Faker output lock: `route`, `mask_pool` and `composite`.
 
 `route` cells call production `provider_generate` for every registry row (Faker or Mimesis backed)
-whose draw path is `pool` or `batch`, at `ROUTE_ROWS` rows. `composite` cells call production
+whose draw path is `pool`, `batch` or `computed`, at `ROUTE_ROWS` rows. `composite` cells call production
 `provider_table_values` for every output of every composite row, one cell per `<composite>.<field>`,
 at `COMPOSITE_ROWS` rows. `mask_pool` cells digest the default masking pool of every allowlisted
 Faker provider that masks from a pool, at the size production resolves. All three read the full
@@ -60,7 +60,10 @@ def scalar_providers(registry: Any, access: Any, locale: str) -> list[str]:
     out: list[str] = []
     for name in sorted(registry.known_providers()):
         cap = registry.get_capabilities(name)
-        if access.draw_path(cap) in ("pool", "batch") and locale in cap.supported_locales:
+        if (
+            access.draw_path(cap) in ("pool", "batch", "computed")
+            and locale in cap.supported_locales
+        ):
             out.append(name)
     return out
 
