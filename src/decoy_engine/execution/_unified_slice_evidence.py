@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any, Final
 import numpy as np
 import pyarrow as pa
 
+from decoy_engine._arrow_types import is_text
 from decoy_engine._execution_error import source_column_unrepresentable
 from decoy_engine.execution import _unified_slice_admission as _admission
 from decoy_engine.execution._operator_registry import OPERATORS
@@ -212,10 +213,16 @@ def reconstruct_source_shaped_output(
     # A zero-row overlay of `to_pylist()` would give pandas `float64`, so an empty table assigns
     # `to_pandas()`, which carries the coordinator's empty dtype for the column.
     empty = masked_table.num_rows == 0
+    keep_types: list[str] = []
     for node in nodes:
         if node.strategy == "passthrough":
             continue
         column = node.columns[0]
+        if node.execution is not None and not is_text(
+            node.execution.output_schema.field(column).type
+        ):
+            # A typed date column: the oracle restores an all-null column to the source's type.
+            keep_types.append(column)
         masked_col = masked_table.column(column)
         if node.execution is not None and node.execution.when_expression is not None:
             _write_back_when(frame, column, masked_col, _when_mask_of(node, when_selected))
@@ -232,6 +239,6 @@ def reconstruct_source_shaped_output(
     # C5c-ii option A: an all-null/empty admitted deterministic-Faker column over bool/int/uint is
     # `string` here too, matching the full-frame oracle so the flag-on/flag-off D9 parity holds.
     out = pin_degenerate_to_string(
-        table_from_pandas_keeping_source_types(frame, source, untouched), degenerate_pin
+        table_from_pandas_keeping_source_types(frame, source, untouched, keep_types), degenerate_pin
     )
     return {table: out}

@@ -54,7 +54,10 @@ _NULL_ON_EMPTY_STRATEGIES = frozenset(
 
 
 def assemble_column(
-    strategy: str, parts: list[pa.Array | pa.ChunkedArray]
+    strategy: str,
+    parts: list[pa.Array | pa.ChunkedArray],
+    *,
+    output_type: pa.DataType | None = None,
 ) -> pa.Array | pa.ChunkedArray:
     """Reconcile the concatenated native output onto the oracle's own
     pandas-round-trip schema for this slice's two degenerate shapes (C3): a
@@ -70,7 +73,14 @@ def assemble_column(
     representing that. Using the array's own type is what makes this
     reconciliation track the oracle's real behavior instead of the
     profiler's.
+
+    `output_type` is the compiled field type of a date_shift node. A non-text field (a typed
+    date) keeps the native array's type; zero rows give `double`, as the oracle's pandas round
+    trip does. `None` keeps the text rules below.
     """
+    if output_type is not None and not is_text(output_type):
+        combined = join_text_parts(parts)
+        return pa.array([], type=pa.float64()) if len(combined) == 0 else combined
     if strategy not in _TOKENIZING_STRATEGIES and strategy not in _NULL_ON_EMPTY_STRATEGIES:
         # passthrough is value-identity: every pandas-built route writes the column as the source
         # holds it (UF-DOMAIN S1, `table_from_pandas_keeping_source_types`), so the shadow output

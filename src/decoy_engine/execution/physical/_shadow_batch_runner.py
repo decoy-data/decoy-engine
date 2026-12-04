@@ -242,7 +242,16 @@ def run_shadow_batches(
                         ),
                     )
 
-                columns[column] = assemble_column(node.strategy, parts)
+                columns[column] = assemble_column(
+                    node.strategy,
+                    parts,
+                    # Only date_shift reads the compiled field: passthrough keeps its own branch.
+                    output_type=(
+                        binding.output_schema.field(column).type
+                        if node.strategy == "date_shift"
+                        else None
+                    ),
+                )
                 warnings.extend(per_node_warnings(binding, source, column, evidence))
 
         if columns:

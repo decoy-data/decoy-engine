@@ -14,6 +14,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.execution.native._categorical_prepared import PreparedCategorical
 from decoy_engine.execution.native._operator_params import (
     BucketPerturbParams,
@@ -54,11 +55,13 @@ _BUCKET = BucketPerturbParams(
     "month", _FMT, "ns", domain_for("bucket_perturb", {"bucket": "month", "date_format": _FMT})
 )
 _DATE_SHIFT = DateShiftParams(
-    _FMT,
     -365,
     365,
     "ns",
     domain_for("date_shift", {"min_days": -365, "max_days": 365, "date_format": _FMT}),
+)
+_TYPED_DOMAIN = domain_for(
+    "date_shift", {"min_days": -365, "max_days": 365}, shape=ColumnShape.DATE
 )
 _CATEGORICAL = CategoricalParams(PreparedCategorical(("a", "b"), None), "ns")
 _POSITIONAL = CategoricalParams(PreparedCategorical(("a", "b"), None, positional=True), "ns")
@@ -74,7 +77,7 @@ _NEEDS_KERNEL: list[tuple[str, OperatorParams | None, bool]] = [
     ("bucket_without_date_format", dataclasses.replace(_BUCKET, date_format=None), True),
     ("bucket_without_bucket", dataclasses.replace(_BUCKET, bucket=None), False),
     ("date_shift_full", _DATE_SHIFT, True),
-    ("date_shift_without_date_format", dataclasses.replace(_DATE_SHIFT, date_format=None), False),
+    ("date_shift_typed", dataclasses.replace(_DATE_SHIFT, domain=_TYPED_DOMAIN), True),
     ("date_shift_without_min_days", dataclasses.replace(_DATE_SHIFT, min_days=None), True),
     ("group_key", _GROUP_KEY, False),
 ]

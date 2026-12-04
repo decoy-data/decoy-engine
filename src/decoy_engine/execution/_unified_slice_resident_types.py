@@ -30,9 +30,9 @@ _PANDAS = b"pandas"
 # checks the sibling column), so it has no entry. Reasons behind individual
 # domains: hash also requires null-freedom, enforced separately via the same
 # `reject_null_bearing_int` guard the legacy adapter runs; categorical,
-# bucket_perturb, date_shift and Pooled Faker key on a STRING source (the
-# compiled index kernel's admitted input; Faker's binder also accepts
-# large_string, the slice does not, like every sibling index operator).
+# bucket_perturb and Pooled Faker key on a STRING source (the compiled index
+# kernel's admitted input; Faker's binder also accepts large_string, the slice
+# does not, like every sibling index operator). date_shift also takes date32.
 _ADMITTED_RESIDENT_TYPES: dict[str, frozenset[pa.DataType]] = {
     spec.strategy: spec.unified_resident_types
     for spec in OPERATORS.values()
