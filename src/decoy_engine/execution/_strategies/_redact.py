@@ -13,6 +13,7 @@ from typing import Any
 import pandas as pd
 import pyarrow as pa
 
+from decoy_engine._execution_error import source_column_unrepresentable
 from decoy_engine.execution._adapter import (
     StrategyContext,
     StrategyOption,
@@ -21,6 +22,7 @@ from decoy_engine.execution._adapter import (
 )
 from decoy_engine.execution.work_order.exact_outputs import writes_whole_column
 from decoy_engine.generation.pool._events import QualityWarning
+from decoy_engine.internal.pandas_compat import arrow_to_series
 from decoy_engine.kernel import redact_array
 from decoy_engine.plan._types import ColumnSeed
 
@@ -95,7 +97,12 @@ class RedactHandler:
                 # A Python list loses the integer type when the column holds a null, and every
                 # later reader of the frame reads this column. `.array` keeps the write by position.
                 typed = masked.cast(redact_output_type(redact_with))
-                df[column] = typed.to_pandas(types_mapper=_FRAME_DTYPES.get).array
+                df[column] = arrow_to_series(
+                    typed,
+                    on_unrepresentable=source_column_unrepresentable(),
+                    types_mapper=_FRAME_DTYPES.get,
+                    name=column,
+                ).array
             else:
                 df[column] = masked.to_pylist()
         return df, []
