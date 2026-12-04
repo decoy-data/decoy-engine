@@ -15,6 +15,7 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine.execution._runner import WorkNode, build_work_list
+from decoy_engine.execution.work_order import exact_outputs
 from decoy_engine.execution.work_order.exact_outputs import ExactOutputs, record_gather
 from decoy_engine.execution.work_order.operations import ResolvedOperation, resolve_operation
 from decoy_engine.plan import GroupSeed
@@ -347,3 +348,17 @@ def test_a_32_bit_offset_column_at_the_byte_limit_records_nothing(
         store.gather("t", "c", np.arange(4, dtype=np.int64))
         store.end_node()
         assert ("c" in store.take_arrow_columns("t", source)) is want
+
+
+@pytest.mark.parametrize(
+    ("ctx", "want"),
+    [
+        (SimpleNamespace(gate_positions=None, nested_outer_column=""), True),
+        (SimpleNamespace(gate_positions=np.array([0]), nested_outer_column=""), False),
+        (SimpleNamespace(gate_positions=None, nested_outer_column="outer"), False),
+        (SimpleNamespace(), True),
+    ],
+    ids=["whole", "gated", "nested", "bare"],
+)
+def test_writes_whole_column_reads_the_gate_and_the_nesting(ctx: Any, want: bool) -> None:
+    assert exact_outputs.writes_whole_column(ctx) is want

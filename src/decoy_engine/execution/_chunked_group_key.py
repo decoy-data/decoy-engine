@@ -73,6 +73,7 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine.execution._adapter import provider_config_to_dict
+from decoy_engine.execution._strategies._redact import redact_output_type
 from decoy_engine.execution._strategies._text_redact import _DEFAULT_TOKEN
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.plan._types import ColumnSeed
@@ -178,10 +179,8 @@ def _static_group_by_source_type(node: WorkNode, source_type: pa.DataType) -> pa
         # branch (see each module's own docstring).
         return pa.string()
     if strategy == "redact":
-        # Config-aware (the constant replacement value's own inferred
-        # type), not data-dependent -- mirrors out_of_core._mask.
-        # masked_output_type's identical redact resolution.
-        return pa.array([cfg.get("redact_with", "REDACTED")], from_pandas=True).type
+        # Config-aware (the replacement value's own type), not data-dependent.
+        return redact_output_type(cfg.get("redact_with", "REDACTED"))
     if strategy == "passthrough":
         return source_type
     if strategy == "categorical":

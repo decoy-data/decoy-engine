@@ -631,10 +631,15 @@ earlier step wrote, and a column that a later step reads.
 
 ### redact
 
-Replaces every non-null value with a fixed string. Nulls are preserved. No
+Replaces every non-null value with a fixed value. Nulls are preserved. No
 keying, no namespace.
 
-- `redact_with`: the replacement string (default `REDACTED`).
+- `redact_with`: the replacement value (default `REDACTED`).
+
+A string gives a `string` column. On the pandas routes an `int` in the `int64` range, a `float`
+that is not NaN and a `bool` give `int64`, `double` and `bool` columns, in every chunk, with a
+nullable field. A `when:`-gated or nested call, an int outside `int64`, NaN and `None` keep the
+older output, which pandas re-infers.
 
 Use it when a column should simply be removed from view.
 
