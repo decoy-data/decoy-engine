@@ -6,9 +6,8 @@ reason records, the progress events and ``SafeName`` apply the same rule. Stdlib
 
 from __future__ import annotations
 
-import re
+from decoy_engine._safe_text._locator import NAME_FORBIDDEN
 
-_NAME_FORBIDDEN = re.compile(r"[/\\;=@]|://")
 MAX_NAME_LEN = 128
 
 
@@ -22,7 +21,7 @@ def approve_name(value: object) -> str | None:
         isinstance(value, str)
         and 0 < len(value) <= MAX_NAME_LEN
         and value.isprintable()
-        and not _NAME_FORBIDDEN.search(value)
+        and not NAME_FORBIDDEN.search(value)
     ):
         return value
     return None

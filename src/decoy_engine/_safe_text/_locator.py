@@ -30,6 +30,8 @@ _SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]+:")
 _HOST = re.compile(r"(?:\[[0-9A-Za-z:.%_~-]+\]|[A-Za-z0-9._~%!$&'()*+,;=-]*)(?::[0-9]*)?")
 # `name:secret@` inside one segment: an scp-style or `/tmp/a:b@c` shape (D6).
 _SEGMENT_BREAK = re.compile(r"[\s/\\]+")
+# Marks a printable table or column name must not hold (see `_name.approve_name`).
+NAME_FORBIDDEN = re.compile(r"[/\\;=@]|://")
 _SCHEME_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+.-")
 
 
