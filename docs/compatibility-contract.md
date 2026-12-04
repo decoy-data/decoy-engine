@@ -739,12 +739,12 @@ output bytes or a stored digest with no error, so each is part of the determinis
 `fpe-key/v1` is a retired label: no live code uses it, and `ff1-key/v1` replaced it. `ff1-key/v1` is the one label that 3.1 lists too. `vault-key/v1` (`derive(mask_key, "vault", b"vault-key/v1")`) is also a derivation label, but only 3.1 lists it, so it is not in the block below.
 
 ```
-canary-span-normalization/v1           decoy-engine/determinism/v1   decoy-engine/keyprovider/v1
-decoy-engine/protected-quarantine/v1   decoy-probe/v1                decoy-publication-result/v1
-decoy-resume-key-check/v1              decoy-vault-key-check/v1      decoy.shuffle.unkeyed/v1
-fpe-sub-floor-synthetic/v1             joint_mask/gen_row/v1         joint_mask/keyed_row/v1
-joint_mask/null_fallback/v1            name_email/v1                 pinned-plan-fingerprint/v1
-tokenize-key/v1
+canary-span-normalization/v1           decoy-engine/determinism/v1   decoy-engine/formula-root/v1
+decoy-engine/keyprovider/v1            decoy-engine/protected-quarantine/v1   decoy-probe/v1
+decoy-publication-result/v1            decoy-resume-key-check/v1     decoy-vault-key-check/v1
+decoy.shuffle.unkeyed/v1               fpe-sub-floor-synthetic/v1    joint_mask/gen_row/v1
+joint_mask/keyed_row/v1                joint_mask/null_fallback/v1   name_email/v1
+pinned-plan-fingerprint/v1             tokenize-key/v1
 ```
 
 **Rules:**
@@ -956,6 +956,18 @@ The draw-site entry `mask.windowed_date` moves to family `source_keyed_hmac` and
 pin, provider golden and `TestWindowedDateGolden` are re-baselined with it.
 `SEED_PROTOCOL_VERSION` stays 7: a bump would rekey every keyed column and vault before GA, and
 only this site moves.
+
+**2026-12-03, mask formula draws are keyed (pre-GA break, EXPR-ENGINE P1).** A mask `formula`
+that names a draw function (`randint`, `choice`, `random` or `gauss`) now seeds each row from
+`derive(mask_key, "formula/" + identity, r.to_bytes(8, "big"))`, where `r` is the global row
+number and the identity names the table and column. Before, one `random.Random` per column was
+seeded from the column name and formula text and used in row order. The output of every drawing
+formula changes, with no shim and no flag, and such a job now needs a mask secret. A formula with
+no draw function does not change. A nested child formula keys on its JSON leaf position instead
+of the row number, so its draws move when earlier leaves change or a `when:` gate selects
+different outer rows. `SEED_PROTOCOL_VERSION` stays 7. The draw-site entry `mask.formula` moves
+to `entropy_root` `mask_key`, identity `row_index`, partitionable, and the catalogue pin and
+provider golden are re-baselined with it.
 
 **Faker pin and output lock (FAKER-MIGRATE, owner decisions of 2026-11-18).** The Faker version is exact-pinned and
 is part of the determinism guarantee. `scripts/faker-determinism/output_lock.json` records the provider output of the

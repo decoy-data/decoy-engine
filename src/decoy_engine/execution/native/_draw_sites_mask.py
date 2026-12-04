@@ -375,28 +375,30 @@ MASK_DRAW_SITES: tuple[DrawSite, ...] = (
     ),
 )
 
-# The mask.formula site (its own random.Random over the mask side).
+# The mask.formula site (one Random reseeded per row from the mask key).
 MASK_FORMULA_DRAW_SITE = DrawSite(
     draw_site_id="mask.formula",
-    family="python_mt19937",
+    family="per_row_reseed",
     call_site="transforms/formula.py::FormulaStrategy.apply",
-    entropy_root="none",
+    entropy_root="mask_key",
     seed_derivation=(
-        'formula_seed = int(sha256(f"{col_name}|{expr}").hexdigest()[:16], 16); '
-        "rng = random.Random(formula_seed)"
+        'digest_r = DeriveContext.for_column(mask_key, "formula/" + identity)'
+        '.derive_source("formula/" + identity, r.to_bytes(8, "big")); '
+        'rng.seed(int.from_bytes(digest_r, "big"))'
     ),
-    api_operation="random.Random(formula_seed) exposed as randint/choice/random in the scope",
-    call_shape="column.apply(lambda v: safe_eval(expr, make_mask_globals(rng), {'value': v}))",
+    api_operation="random.Random reseeded per row, exposed as randint/choice/random/gauss in the scope",
+    call_shape="per non-null row: rng.seed(row_seed(r)); safe_eval(expr, make_mask_globals(rng), {'value': v})",
     consumes_variable_draws=True,
-    identity="column",
-    null_draw_behavior="null cells skipped by pd.isna; a non-null row draws only if the formula calls rng",
-    partitionable=False,
-    config_fingerprint_source="sha256(column_name + '|' + formula_text)",
-    provider_version="CPython Mersenne Twister",
+    identity="row_index",
+    null_draw_behavior="null cells are skipped and derive nothing; every non-null row reseeds, whether or not its branch draws",
+    partitionable=True,
+    config_fingerprint_source="none (the formula text is not part of the seed)",
+    provider_version=f"{_V6}; formula per-row keyed seed (2026-12-03)",
     notes=(
-        "One Random shared across all rows via column.apply, seeded from the formula "
-        "text and column name (NOT the mask_key or namespace). Whether a row consumes a "
-        "draw depends on the formula body, so the stream is order-dependent and NOT "
-        "partitionable. Non-deterministic across mask_key by design (self-seeded)."
+        "Only a formula that names randint, choice, random or gauss draws, and only that case is "
+        "keyed. r is the global row number (the leaf position for a nested child). The identity "
+        "is the (table, column) identity of the outer column. Replaced one Random per column "
+        "seeded from sha256(column|formula); output changed once pre-GA with "
+        "SEED_PROTOCOL_VERSION unchanged (see the compatibility contract)."
     ),
 )

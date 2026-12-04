@@ -63,9 +63,8 @@ handle them), never a wrong output:
   route-dependent. Not batch-local by construction.
 - formula and derived. Both produce a value whose Arrow type is not analytically
   determinable from the plan (the expression can change the column's type), which
-  the out-of-core route's fixed-output-schema requirement cannot satisfy; formula
-  additionally carries an order-dependent RNG channel (randint/choice/random/gauss
-  re-seeded per batch) and derived additionally needs same-row sibling-column
+  the out-of-core route's fixed-output-schema requirement cannot satisfy; derived
+  additionally needs same-row sibling-column
   context the per-column mask kernel does not receive.
 - nested. Reuses the full pandas child-strategy dispatch (SCALAR_HANDLERS) plus a
   per-cell JSON round-trip; porting it requires running the pandas handler stack

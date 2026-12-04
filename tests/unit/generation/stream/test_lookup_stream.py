@@ -166,7 +166,7 @@ def test_a_list_that_changes_the_resident_output_is_declined(
     col = {"file": _parquet_list(tmp_path, values), "null_probability": 0.3}
     config, kwargs = _plan_parts(col)
     result = _equal_to_legacy(config, kwargs)
-    assert result.reason == f"legacy:t.x:{reason}"
+    assert result.reason == f"legacy:gen_legacy_{reason}"
 
 
 def test_an_integer_list_beyond_int64_is_declined(tmp_path: Path) -> None:
@@ -203,7 +203,7 @@ def test_a_nan_list_keeps_the_resident_child_keys(tmp_path: Path) -> None:
 def test_all_null_output_keeps_the_resident_type(tmp_path: Path) -> None:
     config, kwargs = _plan_parts({**_cases(tmp_path)["csv"], "null_probability": 1.0})
     result = _equal_to_legacy(config, kwargs)
-    assert result.reason == "legacy:t.x:lookup_all_null_output"
+    assert result.reason == "legacy:gen_legacy_lookup_all_null_output"
     assert result.tables is not None and result.tables["t"].schema.field("x").type == pa.null()
 
 
