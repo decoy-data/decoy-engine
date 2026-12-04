@@ -23,6 +23,7 @@ from decoy_engine.determinism import derive
 from decoy_engine.execution._adapter import StrategyContext, StrategyOption, option
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._positional_keys import context_draw_identity
+from decoy_engine.execution.work_order.exact_outputs import record_gather
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.plan._types import ColumnSeed
 
@@ -73,7 +74,8 @@ class ShuffleStrategyHandler:
         )
         rng = np.random.default_rng(seed_int)
 
-        permuted = non_na_values[rng.permutation(len(non_na_values))]
+        perm = rng.permutation(len(non_na_values))
+        permuted = non_na_values[perm]
         out: list[object] = [None] * len(source)
         for offset, position in enumerate(non_na_positions):
             out[int(position)] = permuted[offset]
@@ -82,4 +84,9 @@ class ShuffleStrategyHandler:
         # re-infer float64 from int + None mixes (the V1 anti-pattern QA Q13
         # surfaced and the rev 2 plan's "verified-fixed" triage missed).
         df[column] = pd.Series(out, dtype=object, index=df.index)
+        # The frame copy cannot hold every Arrow type, so the output is taken from the source
+        # column by the same permutation; rows the frame reads as missing keep their own index.
+        indices = np.arange(len(source), dtype=np.int64)
+        indices[non_na_positions] = non_na_positions[perm]
+        record_gather(ctx, column, indices)
         return df, []

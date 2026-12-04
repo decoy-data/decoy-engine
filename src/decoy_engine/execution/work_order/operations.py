@@ -46,6 +46,10 @@ class ResolvedOperation:
     `reads_unknown` means the declaration cannot name its reads, so every column of the table is
     read at its dispatch value. The `when:` predicate reads are separate: they come from the
     node's seed (`sequential._when_reads.source_snapshot_columns`).
+
+    `named_reads` is every column the node names, `ColumnAccess.reads`: its expression, its
+    `when:` predicate and its anchors. A recorded exact output of a named column is dropped, so
+    the node reads what is published. Unlike `masked_reads` it keeps the predicate's columns.
     """
 
     node: WorkNode
@@ -58,6 +62,7 @@ class ResolvedOperation:
     masked_reads: frozenset[str]
     reads_own_target: bool
     reads_unknown: bool
+    named_reads: frozenset[str]
     fk_edges: tuple[RelationshipEdge, ...] = ()
 
     @property
@@ -101,11 +106,11 @@ def resolve_operation(node: WorkNode, graph: RelationshipGraph) -> ResolvedOpera
     none = frozenset[str]()
     if edges:
         return ResolvedOperation(
-            node, "fk", own, False, False, False, none, none, False, False, edges
+            node, "fk", own, False, False, False, none, none, False, False, own, edges
         )
     if entry is None:  # a composite FK group with no edge: dispatch refuses it
         return ResolvedOperation(
-            node, "composite", own, False, False, False, none, none, False, False
+            node, "composite", own, False, False, False, none, none, False, False, own
         )
     composite = node.kind == "composite"
     access = declared_access(entry, composite)
@@ -116,15 +121,25 @@ def resolve_operation(node: WorkNode, graph: RelationshipGraph) -> ResolvedOpera
         writes = access.writes if not access.writes_unknown else own
         return ResolvedOperation(
             node, "composite", writes, access.writes_unknown, False, False,
-            source, masked, False, unknown,
+            source, masked, False, unknown, access.reads,
         )  # fmt: skip
     if node.strategy == "passthrough" and passthrough_leaves_input():
         return ResolvedOperation(
-            node, "passthrough", none, False, False, has_when, source, masked, False, unknown
+            node,
+            "passthrough",
+            none,
+            False,
+            False,
+            has_when,
+            source,
+            masked,
+            False,
+            unknown,
+            access.reads,
         )
     return ResolvedOperation(
         node, "scalar", own | access.writes, access.writes_unknown, creates_own_target(entry),
-        has_when, source, masked, reads_own, unknown,
+        has_when, source, masked, reads_own, unknown, access.reads,
     )  # fmt: skip
 
 

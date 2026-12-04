@@ -17,6 +17,8 @@ import ast
 from collections import Counter
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[3]
 EXECUTION = ROOT / "src" / "decoy_engine" / "execution"
 ASSEMBLER = ("execution/pipeline/_source_types.py", "table_from_pandas_keeping_source_types")
@@ -118,3 +120,113 @@ def test_scan_sees_record_batch_and_schema_conversions() -> None:
         "def f(x):\n    a = pa.RecordBatch.from_pandas(x)\n    return pa.Schema.from_pandas(x), a\n"
     )
     assert _sites(code) == ["f", "f"]
+
+
+# TYPE-ROUNDTRIP S1 (AT-11): an exact output reaches an output table only through
+# `ExactOutputs.take_arrow_columns`. Every assembler call under `execution/` passes
+# `arrow_columns=<store>.take_arrow_columns(...)`, or is listed with the reason it runs no handler.
+
+ASSEMBLER_FUNCTION = "table_from_pandas_keeping_source_types"
+EXACT_ALLOWED: dict[tuple[str, str], str] = {
+    ("execution/_unified_slice_evidence.py", "reconstruct_source_shaped_output"): (
+        "rebuilds an output from already masked Arrow columns; it runs no strategy handler"
+    ),
+}
+
+
+def _aliases(tree: ast.AST) -> set[str]:
+    """Every local name the assembler is bound to by an import."""
+    names = {ASSEMBLER_FUNCTION}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            names |= {a.asname for a in node.names if a.name == ASSEMBLER_FUNCTION and a.asname}
+    return names
+
+
+def _exact_sites(source: str) -> list[tuple[str, bool]]:
+    """(enclosing function, passes `arrow_columns=<...>.take_arrow_columns(...)`) per assembler call."""
+    tree = ast.parse(source)
+    aliases = _aliases(tree)
+    found: list[tuple[str, bool]] = []
+
+    def called(call: ast.Call) -> bool:
+        f = call.func
+        return (isinstance(f, ast.Name) and f.id in aliases) or (
+            isinstance(f, ast.Attribute) and f.attr in aliases
+        )
+
+    def exact(call: ast.Call) -> bool:
+        for kw in call.keywords:
+            v = kw.value
+            if kw.arg == "arrow_columns":
+                return (
+                    isinstance(v, ast.Call)
+                    and isinstance(v.func, ast.Attribute)
+                    and v.func.attr == "take_arrow_columns"
+                )
+        return False
+
+    def walk(node: ast.AST, function: str) -> None:
+        for child in ast.iter_child_nodes(node):
+            inner = (
+                child.name
+                if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
+                else function
+            )
+            if isinstance(child, ast.Call) and called(child):
+                found.append((function, exact(child)))
+            walk(child, inner)
+
+    walk(tree, "<module>")
+    return found
+
+
+def _exact_live() -> dict[tuple[str, str], bool]:
+    live: dict[tuple[str, str], bool] = {}
+    for path in sorted(EXECUTION.rglob("*.py")):
+        rel = "execution/" + path.relative_to(EXECUTION).as_posix()
+        for function, ok in _exact_sites(path.read_text(encoding="utf-8")):
+            live[(rel, function)] = live.get((rel, function), True) and ok
+    return live
+
+
+def test_at11_every_assembler_call_takes_its_exact_columns_from_the_store() -> None:
+    bad = sorted(k for k, ok in _exact_live().items() if not ok and k not in EXACT_ALLOWED)
+    assert not bad, (
+        f"an assembler call without arrow_columns=<store>.take_arrow_columns(...): {bad}"
+    )
+
+
+def test_at11_every_listed_exemption_still_calls_the_assembler_without_the_store() -> None:
+    live = _exact_live()
+    stale = sorted(k for k in EXACT_ALLOWED if k not in live or live[k])
+    assert not stale, f"remove the stale entry: {stale}"
+
+
+_TAKES = """
+def run(frames, sources, exact):
+    return table_from_pandas_keeping_source_types(
+        frames, sources, set(), arrow_columns=exact.take_arrow_columns("t", sources)
+    )
+"""
+
+
+@pytest.mark.parametrize(
+    "tail",
+    ["", ", arrow_columns={}", ", arrow_columns=None", ', arrow_columns=exact.other("t")'],
+    ids=["missing", "empty_dict", "none", "other_call"],
+)
+def test_at11_scan_refuses_every_call_without_the_store(tail: str) -> None:
+    code = f"def run(f, s, exact):\n    return table_from_pandas_keeping_source_types(f, s, set(){tail})\n"
+    assert _exact_sites(code) == [("run", False)]
+
+
+def test_at11_scan_accepts_the_store_call_and_sees_an_alias_and_a_module_attribute() -> None:
+    assert _exact_sites(_TAKES) == [("run", True)]
+    aliased = (
+        "from m import table_from_pandas_keeping_source_types as build\n"
+        "def run(f, s):\n    return build(f, s, set())\n"
+    )
+    assert _exact_sites(aliased) == [("run", False)]
+    attr = "def run(f, s):\n    return mod.table_from_pandas_keeping_source_types(f, s, set())\n"
+    assert _exact_sites(attr) == [("run", False)]

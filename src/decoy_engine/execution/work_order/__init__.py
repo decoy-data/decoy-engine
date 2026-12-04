@@ -22,6 +22,11 @@ if TYPE_CHECKING:
         compile_plan_order,
         compile_work_order,
     )
+    from decoy_engine.execution.work_order.exact_outputs import (
+        ExactColumn,
+        ExactOutputs,
+        record_gather,
+    )
     from decoy_engine.execution.work_order.operations import (
         ResolvedOperation,
         resolve_operation,
@@ -30,12 +35,15 @@ if TYPE_CHECKING:
 
 # name -> submodule providing it, explicit so a typo fails at access time.
 _LAZY_EXPORTS: dict[str, str] = {
+    "ExactColumn": "exact_outputs",
+    "ExactOutputs": "exact_outputs",
     "ResolvedOperation": "operations",
     "Selection": "commits",
     "WorkOrder": "compile",
     "WorkOrderRun": "commits",
     "compile_plan_order": "compile",
     "compile_work_order": "compile",
+    "record_gather": "exact_outputs",
     "resolve_operation": "operations",
     "resolve_operations": "operations",
 }
@@ -55,12 +63,15 @@ def __dir__() -> list[str]:
 
 
 __all__ = [
+    "ExactColumn",
+    "ExactOutputs",
     "ResolvedOperation",
     "Selection",
     "WorkOrder",
     "WorkOrderRun",
     "compile_plan_order",
     "compile_work_order",
+    "record_gather",
     "resolve_operation",
     "resolve_operations",
 ]

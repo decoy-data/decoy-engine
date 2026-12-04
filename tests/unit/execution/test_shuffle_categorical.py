@@ -199,13 +199,9 @@ class TestShuffle:
         assert out["n"].dtype == object  # a dropped dtype=object re-infers int64
 
     def test_datetime_column_output_type_and_permutation_pinned(self) -> None:
-        # A datetime column distinguishes to_numpy(dtype=object) from dtype=None:
-        # the explicit object boxing (values become datetime.datetime) makes the
-        # adapter emit timestamp[us], while dtype=None keeps the source
-        # timestamp[ns]. Pin the unit AND the deterministic permutation so the
-        # dtype=None mutant (which yields ns) fails here.
-        # NOTE: the ns->us narrowing is current product behavior (a separate,
-        # tracked concern); this test pins it, it does not endorse it.
+        # Shuffle writes the source column's exact Arrow type (timestamp[ns]) since
+        # TYPE-ROUNDTRIP S1; the frame path used to narrow it to timestamp[us]. Pin the type
+        # AND the deterministic permutation.
         src = pa.table(
             {
                 "d": pa.array(
@@ -218,7 +214,7 @@ class TestShuffle:
         col = _run(
             _plan("d", _col("shuffle", namespace="sh", deterministic=True)), src
         ).output.column("d")
-        assert col.type == pa.timestamp("us")
+        assert col.type == pa.timestamp("ns")
         # Re-pinned under F13 because job_seed keying was removed (was 04-04, 05-05, 02-02,
         # 01-01, 03-03); the direct handler under the same secret reproduces it.
         expected = ["2024-05-05", "2024-04-04", "2024-03-03", "2024-01-01", "2024-02-02"]
