@@ -74,6 +74,16 @@ class ResidualPIIFinding:
 
 
 @dataclass(frozen=True)
+class SentinelResidualPIIFinding(ResidualPIIFinding):
+    """A residual-PII finding on a column that declares sentinel dates in `preserve_values`
+    (DATE-RANGE-SENTINEL S6): `declared_sentinel_rows` is how many source rows the identity count
+    left out. Only such a finding has the field, so every other report row keeps its shape, and a
+    reader of the base fields reads this row unchanged."""
+
+    declared_sentinel_rows: int = 0
+
+
+@dataclass(frozen=True)
 class FKPreservationFinding:
     """One declared FK edge, from the facts of its child key. Severity: ``fail`` when the run
     introduced orphans; ``warning`` when every output orphan was in the source or the key carries
