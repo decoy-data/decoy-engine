@@ -9,6 +9,88 @@ the exact engine it was tested with (`decoy-engine==X.Y.Z`).
 
 ## [Unreleased]
 
+## [0.28.9] - 2026-12-03
+
+### Breaking for consumers
+
+- drawing mask formulas now give different output and need a mask secret.
+
+### Changed (Mask formula draws are keyed by the mask secret, EXPR-ENGINE-P1, 2026-12-03)
+
+A mask `formula` that calls `randint`, `choice`, `random` or `gauss` used to draw from one `random.Random` per column, seeded from the column name and the formula text. Anyone with the config and the output could replay the noise and undo it, and a null row moved every later row.
+
+Each row now seeds its own Random from the mask secret, the table and column, and the full-table row number. The output of every drawing formula changes, so regenerate stored output. A job with a drawing formula now needs a mask secret and is refused at admission without one (`keyed_strategy_requires_secret`). A formula that names no draw function is unchanged and still needs no secret. A nested child formula keys on its JSON leaf position.
+
+### Changed (post-mask sentinel exclusion, DATE-RANGE-SENTINEL S6, 2026-12-03)
+
+The post-mask residual-PII check now leaves declared sentinel rows out of its source comparison. A `date_shift` or `bucket_perturb` column that lists a date in `preserve_values` keeps those rows unmasked on purpose. Before, a column made of such rows read as a mask that did not fire and graded `fail`. Now only the other rows count, so a real unchanged row still grades `fail`.
+
+A residual-PII finding on such a column carries a new field, `declared_sentinel_rows`, the number of rows left out, and its message says so. A column that declares no sentinels has no such field, so existing reports keep their shape. A column with a `when` gate is not excluded. `windowed_date` columns are not excluded either: their derived cell holds the anchor's sentinel, never the source value.
+
+Policy validation reads whole-column equality from the full columns, so a column that is unchanged only because every non-null row is a declared sentinel date grades `info`, not `fail`. A date column that holds only nulls matches no sentinel on either path.
+
+Limit: a column with a `when` gate keeps every row comparable in the post-mask check. Its declared sentinel rows are therefore not excluded, and its check can grade `fail`.
+
+### Fixed (assembler labels, ASSEMBLER-LABELS, 2026-12-03)
+
+A source file can store pandas column labels that differ from its real field names. Examples are a
+relabelled field, two fields that swapped labels, a stored index named like a data column, and
+integer, `None` or tuple labels. These sources now run. The engine names every column by its field
+name, whatever the stored labels say. A rule, a `when:` predicate and the profile all use the field
+name, and each output column holds the values of the field the rule named. Before, a rule or a
+`when:` predicate could read the wrong column, or the source column could be copied over a masked
+one.
+
+A rule that names a stored label instead of the field name now gets the unknown-column error.
+The unused pandas-adapter `read_parquet` helper is removed.
+
+The pandas metadata of an output Parquet file is rebuilt from the output schema, so a stored
+source label is never carried into the output.
+
+### Fixed (shuffle keeps the source type and exact values, TYPE-ROUNDTRIP S1, 2026-12-03)
+
+`shuffle` now writes the source column's Arrow type and exact values for flat types on the full-frame and sequential routes. Before, an integer column with a null became `double` and values above 2**53 were rounded, a null-free `uint64` above 2**63 failed the job with an uncoded error, NaN became null, nanoseconds were lost, and decimal, `date64` and timestamp unit types were re-inferred. A null or NaN stays in its row, and the permutation does not change. A `when:`-gated shuffle, a column an earlier step wrote, a list, struct, map, view or dictionary column, a very large text column, and a column a later step reads keep the older output. A float NaN in a shuffled column now stays NaN; the old path wrote null.
+
+### Fixed (group_key gives a null group value a null key, GROUP-KEY-NULL, 2026-12-02)
+
+A row whose `group_by` value is null now gets a null `group_key` on every route (full frame, unified, chunked and sequential). Before, the null was keyed from the text "None", "<NA>" or "nan", so it shared a key with a real string of that spelling. Real "None", "<NA>" and "nan" strings keep their keys. Jobs with a null `group_by` value produce different output for those rows.
+
+### Fixed (Date range sentinel, source cells no route can hold, DATE-RANGE-SENTINEL S5a-2, 2026-12-03)
+
+A source date or timestamp cell that pandas and Python cannot hold is now refused at the source, on every route, with `runtime/source_date_unrepresentable`. The check covers days outside years 1 to 9999, the nanosecond `NaT` value, and zoned timestamps whose zone is unknown or whose local time leaves the calendar. It names the table and column and shows no value. It judges every date column, including a passthrough or carried column no strategy reads, so such a value no longer passes through a run unchanged. A dictionary-encoded date column is still judged only by its own rule.
+
+### Fixed (Route evidence records only compiled calls, ROUTE-LABEL-TRUTH E-EV, 2026-12-02)
+
+`text_redact` and `text_mask` columns report `rust_companion` when the compiled span kernel handled at least one batch, and `arrow_python` when it handled none. The chunked merge keeps a compiled chunk whatever order idle chunks arrive in. The out-of-core text dispositions stop counting a call for an empty array. `RouteSummary` gains `compiled_kernel_ran` and `backend_mix`, read from the slice, chunked, out-of-core and sequential evidence (including `group_key` and a mixed REMAP entry).
+
+### Changed (Shared ingest gates for bucketize and top_code, BUCKET-TOPCODE-NATIVE S1g, 2026-12-03)
+
+The F06 provider-config projection and the `top_code` column selection each have one definition now. Unified admission reads `top_code` columns as exact integers, the same set the plan route uses. Compiled plans are unchanged and no run changes.
+
+### Changed (windowed_date preserve_values, DATE-RANGE-SENTINEL S3, 2026-12-03)
+
+`windowed_date` now accepts `preserve_values`, a list of ISO dates that mark sentinel anchors. A row whose anchor is a declared date, such as `9999-12-31`, gets that same date as its derived cell, never the derived column's own source value. The row is kept, and the other rows draw the offsets they would have drawn anyway.
+
+An anchor outside 1700-01-01 to 2200-12-31 that is not declared now fails with `runtime/date_outside_strategy_range`, the code `date_shift` and `bucket_perturb` use. The reason `runtime/windowed_date_anchor_out_of_range` is deprecated and replaced by it. The offset check keeps `runtime/windowed_date_offset_out_of_range`.
+
+The kept rows are counted in `quality_metrics["date_preserve"]`. A declared day with a malformed clock is refused as an invalid anchor. `preserve_values` applies to masked `windowed_date` columns only, not to generated ones.
+
+The generated output of `windowed_date` is unchanged for every input that has no out-of-range anchor. Only the error code and text of an out-of-range anchor changed.
+
+### Fixed (A mask formula that cannot run is refused, EXPR-ENGINE-P2, 2026-12-02)
+
+A mask column with `strategy: formula` and no usable formula used to warn and write the source column unchanged, so a job succeeded and published the raw values. A missing, empty, blank or non-text formula is now refused at plan compile (and in `decoy validate`) with `plan/mask.formula_missing`, and again when the handler runs, with `runtime/mask.formula_missing`. A formula that does not parse, or uses syntax the evaluator cannot run, is refused with `config/mask.formula_invalid` at plan compile and `runtime/mask.formula_invalid` in the handler. A `nested` formula child is checked the same way.
+
+A row that fails now raises `runtime/mask_formula_evaluation_failed`. The text names the table, the column, the full-table row number and a fixed reason. It never carries the cell value or the formula text, and the original error is not chained.
+
+The formula is parsed once per column instead of once per row. One shared parser, `parse_formula`, now serves the mask check and both generate-formula checks. Output of formulas that already worked is unchanged. A generate formula that does not parse is now refused by the plan check as well as by the config layer.
+
+### Fixed (FK dtype hazard routing for source-loader jobs, ORACLE-SPEC--FK-OOC-HAZARD-ROUTE, 2026-12-03)
+
+A relationship job whose tables come from a `source_loader` is now typed from its declared `source_loader_schemas` when the router checks for the FK dtype hazard. Before, those tables counted as an unknown schema, so every large loader job was kept off out-of-core and ran sequential, whatever its key types. A loader job with clean keys routes to out-of-core again when it is large. A loader job with a real hazard (decimal, uint64, mixed int and float keys) still runs sequential.
+
+A `source_loader` that returns field types different from its `source_loader_schemas` entry is now refused with `source_file.declared_column_missing` before the table reaches execution, so a loader cannot slip a mismatched key type past the routing check.
+
 ## [0.28.8] - 2026-12-03
 
 ### Breaking for consumers
