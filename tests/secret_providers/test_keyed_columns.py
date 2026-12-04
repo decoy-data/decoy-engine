@@ -45,7 +45,6 @@ KNOWN_UNKEYED = (
     "derived",
     "derived_aggregate",
     "faker",
-    "formula",
     "from_parent",
     "geo_generalize",
     "passthrough",
@@ -55,8 +54,46 @@ KNOWN_UNKEYED = (
     "truncate",
 )
 
+DRAWING = {"formula": "value + randint(0, 9)"}
+NON_DRAWING = {"formula": "value.upper()"}
+
 ORACLE = [
     ("empty", {}, ()),
+    (
+        "formula that draws",
+        _cfg(_col("a", "formula", provider_config=DRAWING)),
+        (K("t", "a", "formula"),),
+    ),
+    ("formula that does not draw", _cfg(_col("a", "formula", provider_config=NON_DRAWING)), ()),
+    ("formula with no text", _cfg(_col("a", "formula", provider_config={})), ()),
+    ("formula with a bad text", _cfg(_col("a", "formula", provider_config={"formula": "x +"})), ()),
+    (
+        "formula deterministic flip",
+        _cfg(_col("a", "formula", provider_config=NON_DRAWING, deterministic=True)),
+        (K("t", "a", "formula"),),
+    ),
+    (
+        "nested formula that draws",
+        _cfg(
+            _col(
+                "a",
+                "nested",
+                provider_config={"strategy": "formula", "strategy_config": DRAWING},
+            )
+        ),
+        (K("t", "a", "nested"),),
+    ),
+    (
+        "nested formula that does not draw",
+        _cfg(
+            _col(
+                "a",
+                "nested",
+                provider_config={"strategy": "formula", "strategy_config": NON_DRAWING},
+            )
+        ),
+        (),
+    ),
     ("redact only", _cfg(_col("a", "redact")), ()),
     ("faker plain", _cfg(_col("a", "faker")), ()),
     ("faker deterministic", _cfg(_col("a", "faker", deterministic=True)), (K("t", "a", "faker"),)),
@@ -178,11 +215,13 @@ def test_secret_needed_exactly_when_keyed_or_composite_parent(config, expected):
 def test_oracle_covers_every_catalog_strategy():
     from decoy_engine.secret_providers._requirements import (
         ALWAYS_KEYED_STRATEGIES,
+        CONDITIONALLY_KEYED_STRATEGIES,
         KNOWN_UNKEYED_STRATEGIES,
     )
 
     assert set(ALWAYS_KEYED) == ALWAYS_KEYED_STRATEGIES
     assert set(KNOWN_UNKEYED) == KNOWN_UNKEYED_STRATEGIES
+    assert {"formula"} == CONDITIONALLY_KEYED_STRATEGIES
 
 
 def test_keyed_column_is_frozen_and_value_free():

@@ -370,19 +370,36 @@ class WindowedDateProvider(DrawSiteProvider):
 
 
 class MaskFormulaProvider(DrawSiteProvider):
-    """``mask.formula``: one ``random.Random`` self-seeded from the formula text.
+    """``mask.formula``: one ``random.Random`` reseeded before every row from a per-row key.
 
-    ``formula_seed = int(sha256(f"{column}|{formula}").hexdigest()[:16], 16)``,
-    then ``random.Random(formula_seed)`` shared across all rows via
-    ``column.apply``. Order-dependent (a row draws only if the formula calls the
-    RNG), so NON-partitionable, and independent of ``mask_key`` by design.
+    The seed is the big-endian integer of ``derive(mask_key, "formula/" + identity, r)`` with
+    ``r`` the global row number as 8 bytes big-endian, so row ``r`` depends on the key, the
+    (table, column) identity and ``r`` only. Partitionable. The engine and this reference share
+    ``transforms.formula.row_seeds``.
     """
 
     draw_site_id = "mask.formula"
 
-    def formula_seed(self, column: str, formula: str) -> int:
-        seed_material = f"{column}|{formula}".encode()
-        return int(hashlib.sha256(seed_material).hexdigest()[:16], 16)
+    def row_seed(self, mask_key: bytes, identity: str, r: int) -> int:
+        try:
+            from decoy_engine.transforms.formula import row_seeds
 
-    def rng(self, column: str, formula: str) -> random.Random:
-        return random.Random(self.formula_seed(column, formula))
+            return next(row_seeds(mask_key, "formula/" + identity, [r]))
+        except BaseException:
+            del mask_key
+            raise
+
+    def rng(self, mask_key: bytes, identity: str, r: int) -> random.Random:
+        try:
+            return random.Random(self.row_seed(mask_key, identity, r))
+        except BaseException:
+            del mask_key
+            raise
+
+    def partitioned_draw(self, mask_key: bytes, identity: str, r: int) -> float:
+        """The first ``random()`` of row ``r``."""
+        try:
+            return self.rng(mask_key, identity, r).random()
+        except BaseException:
+            del mask_key
+            raise

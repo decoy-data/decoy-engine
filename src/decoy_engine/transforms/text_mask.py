@@ -113,7 +113,8 @@ from decoy_engine.errors import FpeChecksumError, FpeUnencryptableError, Pipelin
 from decoy_engine.transforms._faker_span import shared_faker
 from decoy_engine.transforms._text_mask_splice import splice_spans, warn_passthrough_unmatched
 from decoy_engine.transforms._text_mask_synthetic import _synthetic_span_value
-from decoy_engine.transforms.date_shift import _COMMON_FORMATS, shift_date_text
+from decoy_engine.transforms.date_shift import _COMMON_FORMATS
+from decoy_engine.transforms.dates._days import shift_date_text
 from decoy_engine.transforms.fpe import (
     _CHARSETS,
     FF1_KEY_LABEL,

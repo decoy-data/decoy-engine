@@ -8,6 +8,7 @@ the size cap; behavior is byte-identical to the in-class versions.
 
 from __future__ import annotations
 
+from datetime import date, datetime
 from typing import Any
 
 import numpy as np
@@ -20,6 +21,18 @@ from decoy_engine.contracts.calendar_range import (
     NS_MIN_NS,
     NS_PER_DAY,
     admit_ns_datetime_snapshot,
+)
+from decoy_engine.contracts.distribution_sentinels import SENTINELS_KEY
+from decoy_engine.generation.statistical._sentinels import (
+    refuse_bare_block,
+    refuse_bare_declaration,
+    refuse_not_datetime,
+)
+from decoy_engine.generation.statistical.sentinel_draw import (
+    open_spans,
+    pick_sentinel,
+    place_many,
+    sentinel_cuts,
 )
 
 
@@ -63,6 +76,9 @@ class _DistributionMixin:
         snapshot (tests pin this contract).
         """
         column_name = column_config.get("name", "unnamed_column")
+        document = column_config.get("snapshot_document")
+        if document is not None:
+            return self._generate_distribution_fitted_datetime(num_rows, column_config, document)
         snapshot = column_config.get("snapshot")
         if not isinstance(snapshot, dict):
             self.logger.warning(
@@ -88,6 +104,8 @@ class _DistributionMixin:
         # D6c: datetime. Weighted year choice from year_bins, then
         # uniform timestamp within that year clipped to [min, max].
         if kind == "datetime":
+            if column_config.get("preserve_values"):
+                refuse_bare_declaration(str(column_name))
             return self._generate_distribution_datetime(num_rows, snapshot, seed)
 
         self.logger.warning(
@@ -323,6 +341,8 @@ class _DistributionMixin:
             collapses to the full span)
         """
         stats = snapshot.get("stats") or {}
+        if SENTINELS_KEY in stats:
+            refuse_bare_block("distribution")
         year_bins = stats.get("year_bins") or snapshot.get("year_bins") or []
         min_iso = stats.get("min") or snapshot.get("min")
         max_iso = stats.get("max") or snapshot.get("max")
@@ -412,3 +432,109 @@ class _DistributionMixin:
         offsets = (rand_floats * (hi_ns - lo_ns)).astype(np.int64)
         sample_ns = lo_ns + offsets
         return pd.Series(pd.to_datetime(sample_ns, unit="ns"))
+
+    def _fitted_ordinary_ns(
+        self,
+        num_rows: int,
+        spec: Any,
+        seed: int,
+        declared: np.ndarray[Any, Any],
+    ) -> np.ndarray[Any, Any]:
+        """Ordinary rows of a fitted column: pick a stored bucket by weight, place on its open spans.
+
+        The bucket is chosen once; a declared day only shortens its span, so no weight moves to
+        another bucket. A bucket's window is its first to its last nanosecond, within the fitted
+        bounds, and its end is inclusive.
+        """
+        buckets = [b for b in spec.datetime_buckets or () if b.count > 0]
+        rng = np.random.default_rng(seed)
+        weights = np.asarray([float(b.count) for b in buckets])
+        chosen = rng.choice(len(buckets), size=num_rows, p=weights / weights.sum())
+        u = rng.random(size=num_rows)
+        low = admit_ns_datetime_snapshot(str(spec.stats["min"]), str(spec.stats["max"]), ())
+        out = np.empty(num_rows, dtype=np.int64)
+        for at, bucket in enumerate(buckets):
+            rows = chosen == at
+            if not rows.any():
+                continue
+            first = _year_start_ns(bucket.start_year)
+            last = _year_start_ns(bucket.end_year + 1) - 1
+            window = (max(first, low.min_ns), min(last, low.max_ns))
+            spans = open_spans(window[0], window[1], declared.tolist(), NS_PER_DAY)
+            out[rows] = place_many(u[rows], spans)
+        return out
+
+    def _generate_distribution_fitted_datetime(
+        self, num_rows: int, column_config: dict[str, Any], document: dict[str, Any]
+    ) -> pd.Series:
+        """A datetime column drawn from a whole fit document, with its declared sentinel days.
+
+        The document, the source column and `preserve_values` go through the same loader the
+        statistical generator uses, so both generators hold one validated spec. A declared day is
+        drawn at its observed rate (`count / non_null_count`); every other row comes from the
+        ordinary bins, placed on the open spans of their year. Declared days that pandas cannot
+        hold (9999-12-31) come back as Python datetimes in an object column.
+        """
+        from decoy_engine.generation.statistical import load_spec
+        from decoy_engine.generation.statistical._degenerate import check_degenerate
+        from decoy_engine.generation.statistical._sample import _null_rate
+
+        name = column_config.get("name", "unnamed_column")
+        spec_cfg = {
+            "name": name,
+            "source_column": column_config.get("source_column", name),
+            "preserve_values": column_config.get("preserve_values"),
+            "null_probability": column_config.get("null_probability"),
+        }
+        spec = load_spec(spec_cfg, snapshot=document)
+        check_degenerate(spec)
+        if spec.kind not in ("datetime", "empty"):
+            refuse_not_datetime(str(name))
+        seed = self._column_ctx(str(name), column_config).base_int("np")
+        sentinels = spec.sentinels or ()
+        cuts = sentinel_cuts(sentinels, spec.non_null_count or 1)
+        buckets = spec.datetime_buckets or ()
+        ordinary = any(b.count > 0 for b in buckets)
+        declared = np.asarray(
+            sorted(s.day.toordinal() - date(1970, 1, 1).toordinal() for s in sentinels),
+            dtype=np.int64,
+        )
+        if ordinary:
+            # Its own stream: a `null_probability` override restarts `default_rng(seed)` for its mask.
+            sampler_seed = int(np.random.default_rng([seed, 3]).integers(2**62))
+            base = pd.Series(
+                pd.to_datetime(
+                    self._fitted_ordinary_ns(num_rows, spec, sampler_seed, declared), unit="ns"
+                )
+            )
+            values: list[Any] = list(base)
+        else:
+            values = [None] * num_rows
+        if cuts:
+            draws = np.random.default_rng([seed, 1]).random(num_rows)
+            for i, u in enumerate(draws):
+                day = pick_sentinel(float(u), cuts)
+                if day is not None:
+                    values[i] = datetime(day.year, day.month, day.day)
+        rate = _null_rate(spec.cell_format)
+        if rate > 0:
+            for i, u in enumerate(np.random.default_rng([seed, 2]).random(num_rows)):
+                if u < rate:
+                    values[i] = None
+        if all(_inside_ns_range(s.day) for s in sentinels):
+            return pd.Series(pd.to_datetime(values), dtype="datetime64[ns]")
+        return pd.Series(values, dtype=object)
+
+
+def _year_start_ns(year: int) -> int:
+    """Nanoseconds at January 1 of `year`, held to the nanosecond domain's two ends."""
+    day = int(np.datetime64(f"{year:04d}-01-01", "D").astype(np.int64))
+    if day <= NS_FIRST_DAY_NUMBER:
+        return NS_MIN_NS
+    if day >= NS_END_DAY_NUMBER:
+        return NS_MAX_NS + 1
+    return day * NS_PER_DAY
+
+
+def _inside_ns_range(day: date) -> bool:
+    return NS_FIRST_DAY_NUMBER <= day.toordinal() - date(1970, 1, 1).toordinal() < NS_END_DAY_NUMBER

@@ -68,6 +68,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine.contracts.column_shape import ColumnShape
@@ -83,11 +84,12 @@ from decoy_engine.execution._adapter import (
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._row_errors import RowError
 from decoy_engine.execution.work_order.rows import snapshot_rows
+from decoy_engine.generation.pool import canonicalize_date_days
 from decoy_engine.generation.pool._canonicalize import _canonicalize_source
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.transforms.date_preserve import DatePartition, date_domain_from_config
-from decoy_engine.transforms.date_shift import shift_window
+from decoy_engine.transforms.date_shift import shift_typed_days, shift_window
 from decoy_engine.transforms.dates._format_rule import date_format_problem
 
 
@@ -274,13 +276,36 @@ def _offsets(
     namespace: str,
     min_days: int,
     range_size: int,
+    *,
+    sources: list[bytes] | None = None,
 ) -> list[int]:
     """The keyed day offset of every row (0 for a row not in ``usable_idx``).
 
     The digest input is each usable row's own value, or its group anchor when ``group_by`` is set.
+    A caller that already holds the canonical bytes of the usable rows (the typed date keys) hands
+    them in ``sources`` and ``values`` only sets the row count.
     """
     # Canonical anchor bytes for usable rows only, in row order, so the
     # batched derivation sees the same sources the old per-row loop did.
+    if sources is None:
+        sources = _anchor_sources(values, usable_idx, anchor_col)
+    # One keyed context per column: the HKDF key and the HMAC prefix are
+    # constant across rows, so only the per-row finish remains.
+    shifts = [0] * len(values)
+    if sources:
+        digests = DeriveContext.for_column(ctx.mask_key, namespace).derive_sources(
+            namespace, sources
+        )
+        for i, d in zip(usable_idx, digests, strict=True):
+            shifts[i] = min_days + (int.from_bytes(d[:8], "big") % range_size)
+    return shifts
+
+
+def _anchor_sources(
+    values: list[Any], usable_idx: np.ndarray[Any, Any], anchor_col: pd.Series | None
+) -> list[bytes]:
+    """The canonical digest input of each usable row, in row order: its own value, or its group
+    anchor when ``group_by`` is set."""
     sources: list[bytes] = []
     for i in usable_idx:
         value = values[i]
@@ -306,17 +331,7 @@ def _offsets(
         else:
             anchor = value
         sources.append(_canonicalize_source(anchor))
-
-    # One keyed context per column: the HKDF key and the HMAC prefix are
-    # constant across rows, so only the per-row finish remains.
-    shifts = [0] * len(values)
-    if sources:
-        digests = DeriveContext.for_column(ctx.mask_key, namespace).derive_sources(
-            namespace, sources
-        )
-        for i, d in zip(usable_idx, digests, strict=True):
-            shifts[i] = min_days + (int.from_bytes(d[:8], "big") % range_size)
-    return shifts
+    return sources
 
 
 def _shift_zoned(parsed: pd.Series, shifts: list[int]) -> pd.Series:
@@ -347,29 +362,35 @@ def _shift_dates(
     ctx: StrategyContext,
     namespace: str,
 ) -> tuple[list[Any], np.ndarray[Any, Any]]:
-    """The typed-date path over the partition's rows to compute: ``datetime.date`` plus a timedelta.
+    """The typed-date path over the partition's rows to compute, through `shift_typed_days`.
 
-    The partition proved every date lies inside the shifted window's reach of the calendar, so the
-    add cannot leave years 1 to 9999. A cell that is not a date is a row error and keeps its value.
+    The partition proved every date lies inside the shifted window's reach of the calendar. A
+    cell that is not a date is a row error and keeps its value. Returns one cell per row in
+    ``partition.compute_rows``, in that order.
     """
     min_days, range_size = _window_of(partition)
+    rows = partition.compute_rows
     col = partition.rest_source()
     cells = list(col)
     source_null = col.isna().to_numpy()
-    values: list[Any] = [None] * len(cells)
-    usable = np.zeros(len(cells), dtype=bool)
-    for i, cell in enumerate(cells):
-        if source_null[i]:
-            continue
-        if isinstance(cell, datetime.datetime):
-            cell = cell.date()  # a naive timestamp has no digest; its calendar date does
-        if isinstance(cell, datetime.date):
-            values[i] = cell
-            usable[i] = True
+    usable = partition.valid[rows]
     usable_idx = np.flatnonzero(usable)
-    shifts = _offsets(values, usable_idx, anchor_col, ctx, namespace, min_days, range_size)
+    if anchor_col is None:
+        keys = canonicalize_date_days(partition.days[rows][usable])
+        keyed: list[bytes] | None = [key.encode("utf-8") for key in keys.to_pylist()]
+    else:
+        keyed = None
+    values: list[Any] = [None] * len(cells)
+    if keyed is None:
+        for i in usable_idx:
+            values[i] = cells[i].date() if isinstance(cells[i], datetime.datetime) else cells[i]
+    shifts = _offsets(
+        values, usable_idx, anchor_col, ctx, namespace, min_days, range_size, sources=keyed
+    )
+    moved = shift_typed_days(partition=partition, offsets=np.array(shifts, dtype=np.int64))
+    shifted = moved.take(pa.array(rows)).to_pylist()
     for i in usable_idx:
-        cells[i] = values[i] + datetime.timedelta(days=shifts[i])
+        cells[i] = shifted[i]
     return cells, np.flatnonzero(~usable & ~source_null)
 
 

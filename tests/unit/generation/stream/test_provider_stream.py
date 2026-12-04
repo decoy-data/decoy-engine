@@ -35,7 +35,8 @@ _BATCHES = (1, 7, 4096)
 # One provider per streamed draw path: a pooled Faker or Mimesis provider and a keyed identifier.
 POOL_PROVIDERS = ("person_first_name", "person_email", "address_city", "lorem_text")
 KEYED_PROVIDERS = ("synthetic_npi", "synthetic_ssn")
-STREAMED = (*POOL_PROVIDERS, *KEYED_PROVIDERS)
+COMPUTED_PROVIDERS = ("uuid", "random_int_range", "random_choice")
+STREAMED = (*POOL_PROVIDERS, *KEYED_PROVIDERS, *COMPUTED_PROVIDERS)
 
 
 def _plan_parts(
@@ -112,8 +113,6 @@ def test_a_provider_column_beside_other_streamed_columns_stays_streamed() -> Non
     ("provider", "extra", "reason"),
     [
         ("address_full", {}, "provider_draw_path_declined:batch"),
-        ("random_choice", {}, "provider_draw_path_declined:batch"),
-        ("uuid", {}, "provider_draw_path_declined:batch"),
         ("person_first_name", {"field": "first_name", "group": "g"}, "provider_composite_group"),
         ("no_such_provider", {}, "provider_unresolved"),
     ],
@@ -147,7 +146,7 @@ def test_the_matrix_row_is_admitted() -> None:
 def test_a_declined_provider_shape_runs_the_resident_route_with_equal_bytes() -> None:
     config, kwargs = _plan_parts([_col("address_full")], rows=40)
     result = _streamed(config, kwargs, 7)
-    assert result.reason == "legacy:t.x:provider_draw_path_declined:batch"
+    assert result.reason == "legacy:gen_legacy_provider_batch"
     legacy = _generate_tables_from_config(config, **kwargs)["t"]
     assert result.tables is not None
     assert result.tables["t"].column("x").to_pylist() == legacy.column("x").to_pylist()
@@ -195,10 +194,11 @@ def test_a_byte_ceiling_refuses_before_any_provider_draw(monkeypatch: pytest.Mon
     assert calls == []
 
 
-def test_a_computed_provider_has_a_registered_decline() -> None:
-    config = fx.config([fx.table("t", 40, [_col("random_choice")])])
+@pytest.mark.parametrize("provider", ["uuid", "random_int_range", "random_choice"])
+def test_a_computed_provider_streams(provider: str) -> None:
+    config = fx.config([fx.table("t", 40, [_col(provider)])])
     column = classify_plan(config).columns[0]
-    assert not column.eligible and column.reason == "provider_draw_path_declined:batch"
+    assert column.eligible, column.reason
 
 
 # A5 error cell
@@ -247,7 +247,7 @@ def test_a_custom_callback_provider_keeps_the_resident_route_and_bytes() -> None
         assert classify_plan(config).columns[0].reason == "provider_custom_callback"
         for batch in (1, 7, 30):
             result = _streamed(config, kwargs, batch)
-            assert result.reason == "legacy:t.x:provider_custom_callback"
+            assert result.reason == "legacy:gen_legacy_provider_custom_callback"
             got = result.tables
             assert got is not None
             assert ipc_bytes(got["t"]) == ipc_bytes(resident), batch

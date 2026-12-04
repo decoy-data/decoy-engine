@@ -7,14 +7,23 @@ could be reversed by search, was deleted (roadmap row 24zb). What stays is the c
 (``_COMMON_FORMATS``), imported by ``text_mask`` for date spans in free text (no column strategy
 detects a format: it is required), and the one shift-window resolver
 (``shift_window``, ``shift_window_problem``) that every date_shift route reads its bounds from.
+It also holds the one arithmetic of a typed date, ``shift_typed_days``.
 """
 
+from __future__ import annotations
+
 from collections.abc import Mapping
-from datetime import datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+import numpy as np
+import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._arrow_types import CALENDAR_FIRST_DAY_NUMBER, CALENDAR_LAST_DAY_NUMBER
 from decoy_engine.plan._errors import PlanCompileError
+
+if TYPE_CHECKING:  # `date_preserve` imports this module, so the import would be a cycle
+    from decoy_engine.transforms.date_preserve import DatePartition
 
 # The handler's defaults when a config names no bound.
 DEFAULT_MIN_DAYS = -365
@@ -127,16 +136,24 @@ _COMMON_FORMATS = [
 ]
 
 
-def shift_date_text(dt: datetime, days: int, fmt: str) -> str | None:
-    """`dt` plus `days` printed with `fmt`, or None when the sum leaves years 1 to 9999.
+def shift_typed_days(*, partition: DatePartition, offsets: np.ndarray[Any, Any]) -> pa.Array:
+    """The one arithmetic of a typed date: each computed row moves by its offset, in whole days.
 
-    The None is returned after the handler closes, so no OverflowError context is kept.
-    glibc strftime drops the zero padding of ``%Y`` below year 1000, so the year is padded here.
+    ``offsets`` holds one entry per row in ``partition.compute_rows``. The result has one value per
+    partition row: the shifted day on a computed row that holds a date, the source day on a
+    sentinel row, null on a null or a cell that is not a date. The partition already refused every
+    date within the window's reach of year 1 or 9999, so the check below never fires on a correct
+    partition. It fails closed and names no day, because the message reaches job logs.
     """
-    try:
-        shifted = dt + timedelta(days=days)
-    except OverflowError:
-        shifted = None
-    if shifted is None:
-        return None
-    return shifted.strftime(fmt.replace("%Y", f"{shifted.year:04d}"))
+    rows = partition.compute_rows
+    if len(offsets) != len(rows):  # pragma: no cover - callers build one offset per computed row
+        raise AssertionError("date_shift got a different number of offsets than rows to compute.")
+    days = partition.days.copy()
+    moved = rows[partition.valid[rows]]
+    days[moved] += offsets[partition.valid[rows]]
+    if moved.size and (
+        int(days[moved].min()) < CALENDAR_FIRST_DAY_NUMBER
+        or int(days[moved].max()) > CALENDAR_LAST_DAY_NUMBER
+    ):
+        raise AssertionError("a shifted date left years 1 to 9999.")
+    return pa.array(days.astype(np.int32), mask=~partition.valid, type=pa.int32()).cast(pa.date32())

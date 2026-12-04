@@ -310,6 +310,8 @@ list and points here for the pairs. A rename takes a new row in the release that
 
 F22 (atomic and idempotent publication, row 59) adds no public renames. The owner did not approve its four names (`CommitUncertain`, `LockUnavailable`, `LockTimeout`, `LeafTooLarge`) on 2026-11-12, so they stay internal `decoy_engine.fileaccess` classes, and a consumer sees them only as the reason codes `decoy/publication_commit_uncertain`, `decoy/publication_lock_unavailable`, `decoy/publication_lock_timeout` and `decoy/publication_failed`.
 
+**Pre-GA output change (generate-side computed draws, GEN-NONFAKER-DRAWS S3, 2026-12-03).** A generate column of `faker_type` `uuid4`, `random_int` or `random_element`, or of `provider` `uuid`, `random_int_range` or `random_choice`, draws from one seeded word stream per column, so the same seed gives new values. Ranges, element sets, uuid version 4 layout and column types are unchanged. `faker_type` `text` and `paragraph` now pool (GEN-STREAM-ALL group A) and give new values for the same seed. Arguments outside the contract keep the per-row path and their bytes. A code rollback is safe. Re-pin checklist: any stored output of these generate shapes.
+
 **Pre-GA output change (date_shift zoned text cells, DATE-SHIFT-FORMAT S1, 2026-12-01).** A `date_shift` text cell with a `%z` or `%Z` format now keeps the UTC offset it was written with, so a cell's output no longer depends on its batch or chunk. A `%Z` column of one named zone whose cells span a DST change writes `UTC-04:00` where it wrote `EDT`. Columns whose cells share one offset, and naive columns, are byte for byte unchanged. A text cell that is exactly `now` or `today` is now a `format_error` row error (`date_shift` and `bucket_perturb`) where it was the current time. A code rollback is safe. Re-pin checklist: any stored `date_shift` output made from a zoned text column that spans a DST change.
 
 **Pre-GA refusal added (date_shift `date_format` required, DATE-SHIFT-FORMAT, 2026-11-20).** A `date_shift` column
@@ -616,7 +618,11 @@ untouched until the release.
 (`distribution_snapshot_document` with `include_values=False`). Only the datetime bucket changed:
 `year_bins` entries are `{start_year, end_year, count}` year ranges instead of `{year, count}`.
 The raw writer, the DP writer and `include_values=True` keep writing v1, and every reader accepts
-both (`decoy_engine.contracts.distribution_snapshot`). The same change moves `value_policy` to
+both (`decoy_engine.contracts.distribution_snapshot`). A raw fit that names
+`preserve_values_by_column` (DATE-RANGE-SENTINEL S7) also writes v2, with one-year ranges, and adds
+an optional `stats.sentinels` list of `{date, count}` beside `year_bins`
+(`decoy_engine.contracts.distribution_sentinels`). A reader from before this field reads only the
+ordinary bins and emits no sentinel; an all-sentinel column gives it nothing to sample. The same change moves `value_policy` to
 `flagged-redacted/v2` (every unflagged column is also floored at 10 rows); readers accept v1 and
 v2. A column too small to floor is listed in `redacted_columns`. Generated output of a statistical
 column fitted from a new plain snapshot changes; an old snapshot generates as before. A plain v2
@@ -739,12 +745,12 @@ output bytes or a stored digest with no error, so each is part of the determinis
 `fpe-key/v1` is a retired label: no live code uses it, and `ff1-key/v1` replaced it. `ff1-key/v1` is the one label that 3.1 lists too. `vault-key/v1` (`derive(mask_key, "vault", b"vault-key/v1")`) is also a derivation label, but only 3.1 lists it, so it is not in the block below.
 
 ```
-canary-span-normalization/v1           decoy-engine/determinism/v1   decoy-engine/keyprovider/v1
-decoy-engine/protected-quarantine/v1   decoy-probe/v1                decoy-publication-result/v1
-decoy-resume-key-check/v1              decoy-vault-key-check/v1      decoy.shuffle.unkeyed/v1
-fpe-sub-floor-synthetic/v1             joint_mask/gen_row/v1         joint_mask/keyed_row/v1
-joint_mask/null_fallback/v1            name_email/v1                 pinned-plan-fingerprint/v1
-tokenize-key/v1
+canary-span-normalization/v1           decoy-engine/determinism/v1   decoy-engine/formula-root/v1
+decoy-engine/keyprovider/v1            decoy-engine/protected-quarantine/v1   decoy-probe/v1
+decoy-publication-result/v1            decoy-resume-key-check/v1     decoy-vault-key-check/v1
+decoy.shuffle.unkeyed/v1               fpe-sub-floor-synthetic/v1    joint_mask/gen_row/v1
+joint_mask/keyed_row/v1                joint_mask/null_fallback/v1   name_email/v1
+pinned-plan-fingerprint/v1             tokenize-key/v1
 ```
 
 **Rules:**
@@ -956,6 +962,18 @@ The draw-site entry `mask.windowed_date` moves to family `source_keyed_hmac` and
 pin, provider golden and `TestWindowedDateGolden` are re-baselined with it.
 `SEED_PROTOCOL_VERSION` stays 7: a bump would rekey every keyed column and vault before GA, and
 only this site moves.
+
+**2026-12-03, mask formula draws are keyed (pre-GA break, EXPR-ENGINE P1).** A mask `formula`
+that names a draw function (`randint`, `choice`, `random` or `gauss`) now seeds each row from
+`derive(mask_key, "formula/" + identity, r.to_bytes(8, "big"))`, where `r` is the global row
+number and the identity names the table and column. Before, one `random.Random` per column was
+seeded from the column name and formula text and used in row order. The output of every drawing
+formula changes, with no shim and no flag, and such a job now needs a mask secret. A formula with
+no draw function does not change. A nested child formula keys on its JSON leaf position instead
+of the row number, so its draws move when earlier leaves change or a `when:` gate selects
+different outer rows. `SEED_PROTOCOL_VERSION` stays 7. The draw-site entry `mask.formula` moves
+to `entropy_root` `mask_key`, identity `row_index`, partitionable, and the catalogue pin and
+provider golden are re-baselined with it.
 
 **Faker pin and output lock (FAKER-MIGRATE, owner decisions of 2026-11-18).** The Faker version is exact-pinned and
 is part of the determinism guarantee. `scripts/faker-determinism/output_lock.json` records the provider output of the

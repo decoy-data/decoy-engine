@@ -12,6 +12,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 from pandas.errors import OutOfBoundsDatetime
 from pytz.exceptions import InvalidTimeError  # type: ignore[import-untyped]
 
@@ -199,3 +200,29 @@ def _far_day(text: str, date_format: str) -> int | None:
         return None
     calendar = _calendar_parse(text, date_format)
     return FAR_UNKNOWN_DAY if calendar is None else _day_number(calendar)
+
+
+def _date32_days(arrow: Any) -> tuple[np.ndarray[Any, Any], np.ndarray[Any, Any]] | None:
+    """The day number and the not-null mask of a ``date32`` array, or None for any other input.
+
+    The same pair ``_typed_days`` gives for the same cells, read without a per-cell loop."""
+    if not isinstance(arrow, pa.Array) or not pa.types.is_date32(arrow.type):
+        return None
+    days = arrow.cast(pa.int32()).fill_null(0).to_numpy(zero_copy_only=False)
+    valid = arrow.is_valid().to_numpy(zero_copy_only=False)
+    return np.array(days, dtype=np.int64), np.array(valid, dtype=bool)
+
+
+def shift_date_text(dt: datetime.datetime, days: int, fmt: str) -> str | None:
+    """`dt` plus `days` printed with `fmt`, or None when the sum leaves years 1 to 9999.
+
+    The None is returned after the handler closes, so no OverflowError context is kept.
+    glibc strftime drops the zero padding of ``%Y`` below year 1000, so the year is padded here.
+    """
+    try:
+        shifted = dt + datetime.timedelta(days=days)
+    except OverflowError:
+        shifted = None
+    if shifted is None:
+        return None
+    return shifted.strftime(fmt.replace("%Y", f"{shifted.year:04d}"))

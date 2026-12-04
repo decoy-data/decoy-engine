@@ -37,6 +37,10 @@ v1 scope: STRING source, EXPLICIT `date_format` (no `%z`/`%Z`), no `group_by`,
 integer `min_days`/`max_days` inside the pandas Timedelta range, on the full-frame
 route and, per chunk, on the chunked route. Every other shape declines to the
 oracle at admission (`date_shift_config_rejection`).
+
+A typed date (`partition.domain.kind == "date"`) takes the typed branch: the keys come from the
+partition's day numbers (`canonicalize_date_days`) and the days move in `shift_typed_days`, with
+no parse and no format. The kernel is ready for it; no route admits a typed column yet.
 """
 
 from __future__ import annotations
@@ -54,9 +58,9 @@ from decoy_engine.contracts.format_error_reasons import format_error_reason as _
 from decoy_engine.execution._operator_registry import OPERATORS
 from decoy_engine.execution._row_errors import RowError
 from decoy_engine.execution.native._bucket_perturb_ext import native_range_exceeded
-from decoy_engine.generation.pool import GenerationError
+from decoy_engine.generation.pool import GenerationError, canonicalize_date_days
 from decoy_engine.transforms.date_preserve import DatePartition
-from decoy_engine.transforms.date_shift import order_window
+from decoy_engine.transforms.date_shift import order_window, shift_typed_days
 
 if TYPE_CHECKING:
     from decoy_engine.execution.native._index_ext import IndexDerivationKernel
@@ -181,6 +185,31 @@ def native_date_shift(
         if native_range_exceeded(partition):  # pragma: no cover - the partition refuses these
             raise AssertionError("a date within reach of the pandas range reached the kernel.")
         domain = partition.domain
+        if domain.kind == "date":
+            # The typed branch: keyed offsets from the day numbers, then the one arithmetic. A
+            # null is not a live row and a sentinel row is not in `compute_rows`, so both keep
+            # their source value. A typed date has no parse, so there is no format error.
+            if domain.window is None:  # pragma: no cover - a date_shift domain carries its window
+                raise AssertionError("a date_shift partition carries no shift window")
+            typed_min, typed_range = resolve_shift_range(*domain.window)
+            rows = partition.compute_rows
+            live = partition.valid[rows]
+            typed_offsets = np.zeros(len(rows), dtype=np.int64)
+            if live.any():
+                typed_offsets[live] = (
+                    _derive_offsets(
+                        canonicalize_date_days(partition.days[rows[live]]),
+                        range_size=typed_range,
+                        mask_key=mask_key,
+                        namespace=namespace,
+                        index_kernel=index_kernel,
+                        native_threads=native_threads,
+                    ).astype(np.int64)
+                    + typed_min
+                )
+            if derive_calls is not None:
+                derive_calls.append(int(live.any()))
+            return shift_typed_days(partition=partition, offsets=typed_offsets), ()
         date_format = domain.date_format
         if (
             domain.window is None or date_format is None or partition.arrow is None

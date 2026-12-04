@@ -422,7 +422,7 @@ WINDOWED_DATE_ANCHOR_OUT_OF_RANGE = _d(
     "windowed_date_anchor_out_of_range",
     "Windowed date anchor is outside the supported date range.",
     since="1.32.0",
-    deprecated_in=UNRELEASED,
+    deprecated_in="1.38.0",
     replaced_by=("runtime", "date_outside_strategy_range"),
 )
 WINDOWED_DATE_OFFSET_OUT_OF_RANGE = _d(

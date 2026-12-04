@@ -19,7 +19,7 @@ def _digest(value: object) -> str:
 
 
 def test_catalogue_length_and_order_are_unchanged() -> None:
-    assert len(protocol.DRAW_SITES) == len(_ORDERED_IDS) == 46
+    assert len(protocol.DRAW_SITES) == len(_ORDERED_IDS) == 47
     assert [site.draw_site_id for site in protocol.DRAW_SITES] == _ORDERED_IDS
 
 
@@ -79,7 +79,10 @@ def test_lookup_by_id_returns_the_catalogued_entry() -> None:
 # Re-pinned for GEN-NONFAKER-DRAWS S1: mask.faker_computed_value, mask.faker_computed_position,
 # mask.faker_computed_uuid_value and mask.faker_computed_uuid_position appended at the end of the catalogue; gen.pool_nondeterministic and gen.faker_pool_selection carry
 # the promoted `derive_pool_indices` name in their call sites (metadata only).
-_CATALOGUE_DIGEST = "1f8ebd50563a8ceed6e6c200fd62a85703bedcbab3e0a430209a231018dc50cd"
+# Re-pinned for EXPR-ENGINE P1: only the mask.formula entry moves (keyed per-row seed, partitionable).
+# Re-pinned for GEN-NONFAKER-DRAWS S3: gen.computed_draw appended at the end of the catalogue.
+# Re-pinned for DATE-RANGE-SENTINEL S7: gen.statistical_per_row gains the split-out datetime sampler mirror call site (metadata only).
+_CATALOGUE_DIGEST = "b4b997605f89aba9a6607a7c28160bb23928761924f55f809d8ad1ffac0f8e4e"
 
 _ORDERED_IDS = [
     "mask.shuffle",
@@ -128,6 +131,7 @@ _ORDERED_IDS = [
     "mask.faker_computed_position",
     "mask.faker_computed_uuid_value",
     "mask.faker_computed_uuid_position",
+    "gen.computed_draw",
 ]
 
 _ENTRY_DIGESTS = [
@@ -152,7 +156,7 @@ _ENTRY_DIGESTS = [
     # gen.reference carries GEN-REL E1/E2 (relational repair, self-reference) in path::function form.
     "d708861d65e4f7efd8c6b39464a1200a8e2158e1c7b5862f7bbf40a84bbafe4e",  # gen.reference
     "8b47094cdc123d559a1b924657ac2d84aa012ed0d92fe1a4030b763b04c55f1c",  # gen.formula_per_row
-    "8eee3a31f0bf72952a59e8528cecfda9a4d05e97b123e382b2cab08c76c1e1b9",  # gen.statistical_per_row
+    "42824cb06c560e0b03d57b024cda93f579a3a5ed66c4168abb3c00bd4018f640",  # gen.statistical_per_row
     "c5a8c289a8a94d363e365084d2148580330cdccdc27d4144bc983f482ddaab17",  # gen.null_probability
     "fc5e96755c56b1f7e9ce4aa51d224dd3f3b0902e7ba55255f6c877dec13e5d35",  # gen.distribution_snapshot
     "ee9e6455a43a920d72e77cf6f7c843a86912152573ffde62a8652c98ec19d876",  # gen.pool_deterministic
@@ -167,7 +171,7 @@ _ENTRY_DIGESTS = [
     "e5e15c7f6cf521636920a2d6c4141e63ff8a49bb8256385c4a5230c577376146",  # gen.identifier_deterministic
     "c175f6bbb2e582aff8d45beee43466397a3c29ed6b0b5e8986d7863cf6909f57",  # gen.identifier_nondeterministic
     "5e6fa8311c566b1ffeb9e2d8496d76ee0bb91b37827e074b587384b90b9c3328",  # gen.derive_context
-    "7f1198095c8c582ff3d9e340712005d1afa7d6d6198887418f8e33b93bfffa03",  # mask.formula
+    "7b68d85b95687299770cd057e6440671d1cb9a16e34d9c74e98a311aeb680295",  # mask.formula
     "ab83162c11f2c4dbe9ca55d9c2e90f288f472fb41eb843b9284c4fa4ad71d609",  # gen.faker_pool_build
     "ef6491df7db835d9ffa0f91b537ee0a60ed8c322ae9596ee88368668990a5e33",  # gen.faker_pool_selection
     "e49b4f3e3eeb2f621368bb10b751a73087ba63f4d4b4794f0ed49418af92858f",  # mask.faker_nondeterministic
@@ -178,6 +182,7 @@ _ENTRY_DIGESTS = [
     "4e3f2dbebab3c3388bf218cffc285c3fe9ed0a53929283c9fc7b3af391b53d36",  # mask.faker_computed_position
     "b4389c0f85b4922068f795798b8b68386f469f30336e3fa46c376cec9f5d2576",  # mask.faker_computed_uuid_value
     "e1056e7c7ef8f58361c8ff9fe8c03e3f76aaa956e5f386f0ec2a92d6d3eb5bb0",  # mask.faker_computed_uuid_position
+    "5245c72798c2787408831e878434dbfe100f64013efaee5bcb7d66208369c1d9",  # gen.computed_draw
 ]
 
 _MAP_DIGESTS = {
