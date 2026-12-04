@@ -863,7 +863,7 @@ The CLI ratchet is the only guard that keeps the leak sentries' baselines from g
 ### RG-C1a-1 VENDOR-AND-SCHEMA (CLI, R2)
 
 Files:
-- `tests/sentry/layout/_ratchet_cases.py`: re-vendored at engine `6c2b985e3` (+18). `tests/sentry/layout/test_vendored_files.py`: `ENGINE_COMMIT` and the one digest (2 lines changed). `ci/vendored.toml`: the two existing rows' `commit`, one `blob_sha256` (3 lines changed, 0 rows added).
+- `tests/sentry/layout/_ratchet_cases.py`: re-vendored at engine `6c2b985e3` (+18). `tests/sentry/layout/test_vendored_files.py`: `ENGINE_COMMIT` and the one digest (2 lines changed). `ci/vendored.toml`: the two existing rows' `commit`, one `blob_sha256` (3 lines changed, 0 rows added). `tests/sentry/layout/__init__.py`: add `REGISTRY_PATH_CASES` to the import and `__all__` (2 lines), because the ported test imports it from `tests.sentry.layout`. Check: on a node, `pytest -q tests/sentry/ratchet/test_integrity.py -k safe_path_table` collects and passes all 13 path cases.
 - `tests/sentry/ratchet/__init__.py`, `tests/sentry/ratchet/_integrity.py` (new): port engine `_integrity.py:1-303` (base-tree reader, `Side`, `open_input`, `list_entries`, `safe_path`, `registry_present`, `validate_registry`, `closed_keys`) plus `decision_problem` (finding 2). `validate_registry` takes the CLI row schema: required `kind` in `KINDS`, `consumer` required on `json` rows and refused on other kinds, `approved_growth` optional, `split` optional bool. About 300.
 - `tests/sentry/_ratchet.py`: load the helper by path; `check()` calls `registry_present`, `validate_registry` and `closed_keys`; `safe_path` replaces the `startswith` at `:107` (about +20).
 - `scripts/dev/sentry_registry.toml`: empty `[retired]`, `[retired_files]`, `[checker_change]` tables and their header comment (+15). Empty tables admit nothing.
@@ -895,10 +895,10 @@ Starts after RG-C1a-1 merges.
 
 Files:
 - `tests/sentry/ratchet/_integrity.py`: port engine `:305-415` (`decisions`, `table_names`, `fresh`, `new_decisions`, `new_baseline_findings`, `transfer_findings`) and `pair_keys` from engine `ratchet/_bounds.py:114-138`. `transfer_findings` uses CLI `max_raised` (finding 1). About +140.
-- `tests/sentry/_ratchet.py`: a removed row passes only with a fresh `[retired]` decision or a full transfer of its keys to successors; the union block at `:493-500` and `:530-560` is replaced by `transfer_findings`; new decision rows are reported. About +25 and -30.
-- `tests/sentry/ratchet/test_integrity.py`: retirement and split cases.
+- `tests/sentry/_ratchet.py`: a removed row passes only with a fresh `[retired]` decision or a valid split into successors (rule below); the union block at `:493-500` and `:530-560` is replaced by `transfer_findings`; new decision rows are reported. About +25 and -30.
+- `tests/sentry/ratchet/test_integrity.py`: retirement and split cases, including the shrinking split: donor keys `f`, `g`, `h`; two successors keep `f` and `g`; `h` is gone; exit 0. The duplicate-claim case still exits 1.
 
-Behavior: each donor key goes to exactly one successor key. A key with no successor and no retirement fails. Two successors claiming one donor key fail. A successor whose ceiling is higher than its donor's fails (`max_raised`). `created_in` on a new baseline stays required (`_ratchet.py:481-482`).
+Behavior: each successor key has exactly one donor key. Each unretired donor row supplies at least one key to a successor. A donor key with no successor is dropped and passes: a split may shrink, which the existing contract allows (section at line 317). A donor row that supplies no key and has no retirement fails. Two successors claiming one donor key fail. A successor whose ceiling is higher than its donor's fails (`max_raised`). `created_in` on a new baseline stays required (`_ratchet.py:481-482`).
 
 Acceptance tests (red first; the first three stay together):
 
