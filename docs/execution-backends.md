@@ -576,6 +576,8 @@ route does not depend on the memory the host has, so each route needs its own gu
    reads it. Memory is bounded by the chunk size.
 2. **Unified slice.** A small, resident table from a Parquet, CSV or fixed_width file source
    that the physical plan admits (`_unified_slice_admission.py:172`).
+   A `large_string` column that a text rule targets is narrowed to `string` first, so it runs here
+   like a `string` column. If one array holds more than 2 GiB of text, the table keeps the oracle.
 3. **Full-frame.** Every other table. The table is held whole, once as Arrow and once as a pandas
    copy, so a large table that cannot be chunked (a `shuffle` column, for example) needs several
    times its Arrow size. Memory grows with the row count: the baseline record measures about 2 GB

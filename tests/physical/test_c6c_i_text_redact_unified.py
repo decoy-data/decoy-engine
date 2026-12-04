@@ -243,14 +243,23 @@ def test_an_excluded_config_declines_the_lane_and_leaves_the_column_unchanged(
     assert on.outputs["t"].column("s").to_pylist() == CORPUS
 
 
-@pytest.mark.parametrize("typ", [pa.int64(), pa.large_string()], ids=["int64", "large_string"])
-def test_a_non_string_source_declines_the_lane_and_equals_the_oracle(
-    tmp_path: Path, typ: pa.DataType
-) -> None:
-    values = [10, 22, None, 333] if typ == pa.int64() else ["a@b.com", None, "x", ""]
-    source = pa.table({"s": pa.array(values, typ), "p": pa.array(range(4), pa.int64())})
+def test_a_non_string_source_declines_the_lane_and_equals_the_oracle(tmp_path: Path) -> None:
+    values = [10, 22, None, 333]
+    source = pa.table({"s": pa.array(values, pa.int64()), "p": pa.array(range(4), pa.int64())})
     off, on = _run_both(tmp_path, source, [tr_col("s"), _PASS])
     _assert_declined_and_equal(off, on)
+
+
+def test_a_large_string_source_runs_the_lane_and_equals_the_oracle(tmp_path: Path) -> None:
+    # LARGE-STRING-CAST S3a: the targeted column is narrowed to string before admission.
+    values = ["a@b.com", None, "x", ""]
+    source = pa.table(
+        {"s": pa.array(values, pa.large_string()), "p": pa.array(range(4), pa.int64())}
+    )
+    off, on = _run_both(tmp_path, source, [tr_col("s"), _PASS])
+    assert QUALITY_METRICS_KEY in on.quality_metrics
+    assert off.outputs["t"].schema.equals(on.outputs["t"].schema, check_metadata=True)
+    assert off.outputs["t"].to_pylist() == on.outputs["t"].to_pylist()
 
 
 def test_a_chained_comparison_when_predicate_is_rejected_at_compile(tmp_path: Path) -> None:
