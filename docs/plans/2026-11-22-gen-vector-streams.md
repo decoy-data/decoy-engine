@@ -1,4 +1,4 @@
-Status: plan (revision 6, 2026-12-04; S2 re-anchored to engine main `af92e990f` after the Codex NO-GO on revision 5; see section 16, which wins over earlier S2 text)
+Status: plan (revision 7, 2026-12-04: S2-lite, section 17; sections 15-16 are the record)
 
 # GEN-VECTOR-STREAMS: sequence, constant, distribution, categorical and reference streams hand the assembler Arrow arrays, with the same bytes
 
@@ -528,3 +528,42 @@ Merge order: (1) S4a, (2) S2a, (3) S2b. S1b-C can merge at any point. Whichever 
 | 4. AT-10(b) release boundary | 16.4 lifetime step 4: release inside `seal_parent_keys`, before the child's streams open; AT-S2-8 checks `charged_bytes` at the child's first draw and the `Reservation.release` order; N9 |
 
 Test-node command for both slices, after the acceptance cases exist: `pytest -q tests/unit/generation/stream/test_vector_streams.py tests/unit/generation/stream/test_optional_admission.py tests/unit/generation/kinds/test_mt_replay.py tests/unit/generation/stream/test_lookup_stream.py tests/unit/generation/relational/test_inherit_stream.py tests/unit/generation/statistical/test_statistical_stream_rest.py tests/unit/generation/pool/test_resident_sizes.py tests/unit/test_arrow_types.py`.
+
+## 17. Revision 7: S2-lite (2026-12-04, Fable advisor after the round 2 cap)
+
+Revision 6 failed Codex round 2 (three V1 items) and round 1 before it. Every finding in both rounds came from new retained memory (the parent-key Arrow copy, the population array) or the array-path fallbacks around it. Revision 7 drops both. It replaces S2a and S2b with one slice, S2-lite. Sections 16.x stay as the record and move to V2 (see the V2 list below).
+
+### 17.1 Scope (allowlist of one shape)
+
+- Only `ReferenceStream` with distribution `random`, a non-empty pool, `len(pool) < 2**32`, and `replay_ok()` true.
+- `next_batch` draws indices with `replay_randbelow`, in fixed chunks of at most 4096, then gathers from the existing Python key list (`[vals[i] for i in idx]`). It still returns a list.
+- No `supports_array`, `SealedKeys`, `admit_optional`, new ledger label, offset helper or `NullMaskedStream` change.
+- Weighted, sequential, categorical and lookup streams keep today's code, byte for byte.
+- Scratch is a constant (one 4096-index chunk, about 200 KB), not sized by the data, so the memory model does not change.
+- Expected gain: about 5x on reference `random` (468 ns/row today). This is an estimate; the row promises 2x to 5x, and the perf check below records it.
+
+### 17.2 Acceptance tests
+
+| Behaviour | Failure mode it stops | Test |
+|---|---|---|
+| The replayed draw equals CPython `choice`, including `getstate()` afterwards, for seeds x sizes 0, 1, 7, 4096, and n at and just above a power of two | wrong values, RNG state drift | `tests/unit/generation/test_mt_replay.py` |
+| Golden parity and partition invariance, null probability 0, 0.3, 1, chunk boundaries 4095/4096/4097 | output drift across chunk splits | `tests/unit/generation/test_vector_streams.py` |
+| `replay_ok` forced False, or n >= 2**32: today's loop, same bytes | a silent change on the fallback | same file |
+| A spy shows weighted, sequential, categorical and lookup never call `_mt_replay` | scope creep | same file |
+| Ledger events and the refusal floor equal the base head; there is no new label | a memory-model change | same file |
+| Perf on the Dell: the candidate takes at most half the base time; recorded, not a merge blocker | no gain | recorded in the PR |
+
+Mutations: N1, N2 and N3 from revision 6.
+
+### 17.3 Files (one slice, about 290 lines)
+
+- New `generation/kinds/_mt_replay.py` (about 70 lines).
+- `generation/kinds/__init__.py` (2 lines).
+- `generation/_column_streams.py` (about 15 lines, 544 to about 560).
+- Tests (about 200 lines).
+
+`_streamed.py`, `_preflight.py`, `_batches.py`, `_budget_ledger.py` and `_arrow_types.py` are not touched. The slice therefore does not conflict with GEN-STREAM-ALL S4a or S1b-C. Merge order: any.
+
+### 17.4 V2
+
+These move to V2: the Arrow parent-key copy, categorical and weighted replay, the lookup array path, and the CPython-scratch charge.
