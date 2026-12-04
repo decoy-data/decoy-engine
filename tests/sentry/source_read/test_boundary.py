@@ -206,10 +206,10 @@ def test_a_raised_count_in_the_allowlist_does_not_hide_a_missing_site(tree: dict
 
 def test_a_removed_allowlisted_site_is_stale(tree: dict[str, str]) -> None:
     path = "fileaccess/adapters/pandas.py"
-    text = tree[path].replace("pd.read_parquet", "None", 1)
+    text = tree[path].replace("pd.read_csv", "None", 1)
     assert text != tree[path]
     assert problems({**tree, path: text}) == [
-        "stale fileaccess/adapters/pandas.py::read_parquet::pandas_read:read_parquet"
+        "stale fileaccess/adapters/pandas.py::read_csv::pandas_read:read_csv"
     ]
 
 

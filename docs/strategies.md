@@ -484,6 +484,16 @@ provider_config:
   row of a group shifts by the offset the group would have without the preserved rows, so a group
   with a `9999-12-31` row keeps one offset for its other dates. This runs on the pandas routes
   (full frame, auto and sequential); the native routes decline `group_by` as before.
+- A declared date can also be a real date. A genuine `1900-01-01` birth date in a column that
+  declares `1900-01-01` passes unmasked, because the engine cannot tell the two apart. The
+  post-mask check leaves declared sentinel rows out of its source comparison, so a column that is
+  mostly sentinels does not grade `fail` for them. A detector finding on such a column carries
+  `declared_sentinel_rows`, the number of rows left out, and its message says so, so the
+  exclusion is never silent. Any other row left unchanged still counts and still grades `fail`.
+  A column with no `preserve_values` has no such field. A column with a `when` gate is not
+  excluded, because a row the gate skipped is unmasked without being a declared sentinel.
+  A column with a `when` gate keeps every row comparable in the post-mask check. Its declared
+  sentinel rows are therefore not excluded, and its check can grade `fail`.
 - Not supported, and rejected at compile time: `preserve_values` on a key that
   is part of a composite key, a same-table relationship, a multi-hop chain or a
   shared child, or on the child side of a relationship
@@ -611,6 +621,13 @@ the table and column names. Both draw from the mask key, so both are byte-stable
 
 Use it to break the row-to-value linkage while keeping the column's exact value
 distribution.
+
+On the pandas routes a flat column keeps the source Arrow type and its exact values: a null or
+NaN stays in its own row, an integer above 2**53 is not rounded, and decimal, date, time,
+timestamp, duration, text and binary types are not re-inferred. Text leaves as `string`. Other
+columns keep the older output, which pandas re-infers: list, struct, map, view, dictionary and
+extension types, a text column of 2 GB or more with 32-bit offsets, a `when:` gate, a column an
+earlier step wrote, and a column that a later step reads.
 
 ### redact
 

@@ -1,6 +1,6 @@
 """AT-M3 (unit part): `arrow_to_frame` hands pyarrow only the descriptors of the fields it holds.
 
-The projection filter lives in `internal.pandas_compat._projected_meta`. A descriptor of a field
+The projection filter lives in `internal.arrow_meta_prep._projected_meta`. A descriptor of a field
 the table no longer carries must not break or change the read of the fields it does carry.
 """
 
@@ -15,7 +15,8 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine._execution_error import source_column_unrepresentable
-from decoy_engine.internal.pandas_compat import _projected_meta, arrow_to_frame
+from decoy_engine.internal.arrow_meta_prep import _projected_meta
+from decoy_engine.internal.pandas_compat import arrow_to_frame
 from decoy_engine.io import SourceDateTypeUnsupportedError, check_source_schema
 
 

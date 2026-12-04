@@ -1,0 +1,9 @@
+{
+ "sentry_id": "output-assembly-exact-path",
+ "created_in": "TYPE-ROUNDTRIP-S1",
+ "entries": {
+  "execution/_unified_slice_evidence.py::reconstruct_source_shaped_output": {
+   "reason": "TYPE-ROUNDTRIP S1: rebuilds an output from already masked Arrow columns; it runs no strategy handler"
+  }
+ }
+}

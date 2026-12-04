@@ -281,11 +281,11 @@ def test_gate_names_match_main_conversion(route: str, monkeypatch: pytest.Monkey
     assert spies.dispatches == 0
 
 
-def test_gate_reads_the_pandas_label_of_a_field() -> None:
-    """(3) The Parquet field `foo` carries the pandas label `logical`; main evaluates
-    `logical > 0` on it. (4) A nullable field read by its physical name still selects rows."""
+def test_gate_reads_the_field_name_of_a_relabelled_field() -> None:
+    """The Parquet field `foo` carries the pandas label `logical`. The gate reads the field name,
+    so `foo > 0` selects rows, with a plain or a nullable field."""
     plain = {"a_first": ["x", "y"], "z": ["p", "q"], "foo": [1, 0]}
-    out = run_seq(_gated_plan("logical > 0"), _relabelled(plain, "foo", "logical"))
+    out = run_seq(_gated_plan("foo > 0"), _relabelled(plain, "foo", "logical"))
     assert out.column("z").to_pylist() == ["REDACTED", "q"]
     nullable = {
         "z": ["p", "q", "r"],

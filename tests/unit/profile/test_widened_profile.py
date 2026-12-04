@@ -137,7 +137,7 @@ def _profile(kind: str, table: pa.Table, tmp_path: Path) -> Any:
 def test_at16_a_relabelled_far_date_profiles_like_its_twin(kind: str, tmp_path: Path) -> None:
     far = _profile(kind, _relabelled(_date32(0, FAR)), tmp_path)
     twin = _profile(kind, _relabelled(_date32(0, 1)), tmp_path)
-    assert [c.name for c in far.columns] == ["logical", "n"]
+    assert [c.name for c in far.columns] == ["foo", "n"]
     assert far.columns[0].dtype == "object"
     assert far == twin
 

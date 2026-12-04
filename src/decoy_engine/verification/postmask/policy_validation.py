@@ -196,8 +196,10 @@ def _decide(
     src_distinct: int,
     out_distinct: int,
     bytes_identical: bool,
+    declared_only: bool = False,
 ) -> PolicyValidationFinding:
-    """The decision table, shared by the frame check and the facts check."""
+    """The decision table, shared by the frame check and the facts check. `declared_only`: every
+    non-null row is a declared sentinel date, which the column keeps unmasked on purpose."""
     if strategy in _NO_OP_BY_DESIGN:
         return PolicyValidationFinding(
             table=table,
@@ -220,6 +222,18 @@ def _decide(
             output_distinct=out_distinct,
             bytes_identical=False,
             message="output differs from source as expected.",
+        )
+
+    if declared_only:
+        return PolicyValidationFinding(
+            table=table,
+            column=column,
+            strategy=strategy,
+            severity="info",
+            source_distinct=src_distinct,
+            output_distinct=out_distinct,
+            bytes_identical=True,
+            message="every unchanged row is a declared sentinel date kept on purpose.",
         )
 
     # Bytes identical when the strategy was NOT no-op-by-design.
@@ -323,6 +337,8 @@ def policy_findings(
                     fact.source_distinct,
                     fact.output_distinct,
                     fact.bytes_identical,
+                    declared_only=fact.declared_sentinel_rows is not None
+                    and fact.comparable_rows == 0,
                 )
             )
     return findings
