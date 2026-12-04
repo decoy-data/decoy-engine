@@ -11,3 +11,5 @@ A column of plain `datetime.date` cells is now a datetime column in the fit and 
 A fitted datetime bound with more than microsecond precision, or with a UTC offset, is now refused with `plan/generation_unbounded_column` on plan compile, on `sample_column` and on window admission. Python 3.10 refused the first at compile and 3.11 drew a value below the fitted minimum; the second failed at the draw with an uncoded `TypeError`.
 
 Snapshot format: `stats.sentinels` is an optional field inside `distribution-snapshot/v2`. Readers from before it read the ordinary bins and emit no sentinel.
+
+Seeded output of a fitted date range from `snapshot_document` can change for the same seed, because a draw now picks its range once and is placed on the range's open instants. A fit with no declared dates keeps its draws.

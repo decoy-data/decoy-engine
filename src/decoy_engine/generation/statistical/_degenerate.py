@@ -190,7 +190,7 @@ def _refuse_far_year(spec: StatisticalSpec) -> NoReturn:
     raise StatisticalSpecError(code=reasons.plan.GENERATION_UNBOUNDED_COLUMN, message=refusal.text)
 
 
-_ALL_DECLARED = "the ordinary range lies wholly on declared preserve_values days"
+_ALL_DECLARED = "a weighted year range has no drawable instant inside the fitted bounds"
 _UNREADABLE_BOUND = "datetime bound is missing or unparseable"
 _AWARE_BOUND = "timezone-aware datetime bound"
 _FINE_MIN = "datetime min has more than microsecond precision"
@@ -226,7 +226,7 @@ def refuse_if_all_declared(spec: StatisticalSpec) -> None:
     one), so a range with weight would have no tick left to draw once the declared days are cut.
     """
     declared = frozenset(c.day for c in spec.sentinels or ())
-    if not declared or has_only_sentinels(spec) or spec.kind != "datetime":
+    if has_only_sentinels(spec) or spec.kind != "datetime":
         return
     low, high = parse_bound(spec.stats, "min"), parse_bound(spec.stats, "max")
     if has_closed_bucket(spec.datetime_buckets or (), low, high, declared):

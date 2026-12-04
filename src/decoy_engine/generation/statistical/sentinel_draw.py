@@ -14,6 +14,7 @@ on the caller's tick origin.
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from collections.abc import Iterable, Sequence
 from datetime import date, datetime
 from typing import Any
@@ -88,11 +89,19 @@ def place(u: float, spans: Sequence[Span]) -> int:
 
 
 def place_many(u: np.ndarray[Any, Any], spans: Sequence[Span]) -> np.ndarray[Any, Any]:
-    """`place` for an array of uniform draws, as int64 ticks."""
-    widths = np.asarray([b - a + 1 for a, b in spans], dtype=np.int64)
-    starts = np.asarray([a for a, _ in spans], dtype=np.int64)
-    total = int(widths.sum())
-    k = np.minimum((u * total).astype(np.int64), total - 1)
-    ends = np.cumsum(widths)
-    which = np.searchsorted(ends, k, side="right")
-    return starts[which] + (k - (ends[which] - widths[which]))
+    """`place` for an array of uniform draws, as int64 ticks.
+
+    The widths are summed as Python ints: a window wider than about 292 years holds more
+    nanoseconds than an int64, though every tick in it still fits one.
+    """
+    ends: list[int] = []
+    total = 0
+    for a, b in spans:
+        total += b - a + 1
+        ends.append(total)
+    out = np.empty(len(u), dtype=np.int64)
+    for i, draw in enumerate(u.tolist()):
+        k = min(int(draw * total), total - 1)
+        at = bisect_right(ends, k)
+        out[i] = spans[at][0] + (k - (ends[at - 1] if at else 0))
+    return out

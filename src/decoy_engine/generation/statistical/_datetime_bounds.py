@@ -108,6 +108,4 @@ def has_closed_bucket(
     buckets: Iterable[Any], low: datetime, high: datetime, declared: frozenset[date]
 ) -> bool:
     """True when a bucket the fit gave weight has no tick left once the declared days are cut."""
-    return any(
-        not bucket_spans(b, low, high, declared) for b in buckets if b.count > 0 and declared
-    )
+    return any(not bucket_spans(b, low, high, declared) for b in buckets if b.count > 0)
