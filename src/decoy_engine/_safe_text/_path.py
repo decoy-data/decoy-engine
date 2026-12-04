@@ -1,8 +1,11 @@
-"""Which path text may print (F31 AE1a2, plan rev 2.1 "Path rules").
+"""Which path text may print (F31 AE1a2, plan rev 2.1 "Path rules", rebuilt on `scan_locator`).
 
-Reject rules run first, then the accept rules, so a value never prints because one accept rule
-matched before a reject rule looked. The result is the text to print or ``None`` for withheld.
-Stdlib only.
+`_locator.scan_locator` is the one place that decides whether a locator is a local path, a URL, a
+network share or carries credentials, so this module parses none of those marks itself. A path
+prints only when it is a plain local or drive path, `scan_locator` finds no credential in it, and
+its publish form is the text itself (a hidden userinfo or a URL inside the value makes the publish
+form differ or vanish). A network share, a device path and every URL, `file:` URLs included, are
+withheld. The result is the text to print or ``None`` for withheld. Stdlib only.
 """
 
 from __future__ import annotations
@@ -11,13 +14,12 @@ import os
 import re
 from typing import Final
 
+from decoy_engine._safe_text._locator import LocatorKind, scan_locator
 from decoy_engine._safe_text._name import CONNECTION_CHARS
 
 _MAX_LEN: Final = 512
-# `name:secret@` inside one segment, at the start or after any separator (rule 3).
-_USERINFO = re.compile(r"(?:^|[/\\])[^/\\]*:[^/\\]*@")
-_DRIVE = re.compile(r"[A-Za-z]:[\\/]")
-_UNC = re.compile(r"\\\\[^\\/@:?]+\\[^\\/@:?]+")
+_PRINTABLE_KINDS: Final = frozenset({LocatorKind.LOCAL, LocatorKind.DRIVE})
+# A scheme or `host:port` prefix reads as a locator even with no separator after the colon.
 _SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]+:")
 
 
@@ -31,25 +33,9 @@ def local_display_text(path: object) -> str | None:
         return None
     if not text.isprintable() or text != text.strip():
         return None
-    if "?" in text or CONNECTION_CHARS.search(text) or _USERINFO.search(text):
+    if "?" in text or CONNECTION_CHARS.search(text) or _SCHEME.match(text):
         return None
-    if "://" in text:
-        text = _file_url_path(text)
-        if text is None or "://" in text:
-            return None
-    if text.startswith("//"):
-        return None
-    if _DRIVE.match(text) or _UNC.match(text):
+    scan = scan_locator(text)
+    if scan.kind in _PRINTABLE_KINDS and not scan.carries_credentials and scan.published == text:
         return text
-    if _SCHEME.match(text):
-        return None
-    return text
-
-
-def _file_url_path(text: str) -> str | None:
-    """The path of a local ``file:`` URL, or ``None`` for any other URL."""
-    if text.startswith("file:///"):
-        return text[len("file://") :]
-    if text.startswith("file://localhost/"):
-        return text[len("file://localhost") :]
     return None

@@ -261,6 +261,15 @@ def test_a_template_slot_with_the_wrong_minted_type_is_withheld(
     assert str(listed["templated"](path, name)) == "<withheld> at <withheld> and <withheld>"
 
 
+def test_a_slot_named_in_both_mappings_is_withheld(
+    listed: dict[str, Any], production: None
+) -> None:
+    name = listed["shown"]("orders")
+    path = listed["shown_path"]("data/x.csv")
+    made = SafeText.literal_template("at {n} done", names={"n": name}, paths={"n": path})
+    assert str(made) == "at <withheld> done"
+
+
 def test_a_template_slot_raises_under_strict(listed: dict[str, Any]) -> None:
     with pytest.raises(TypeError):
         listed["templated"]("orders", "data/x.csv")

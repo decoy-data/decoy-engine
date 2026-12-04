@@ -23,10 +23,14 @@ _TABLE_D: dict[str, str | None] = {
     "report#1.csv": "report#1.csv",
     "C:\\data\\x.csv": "C:\\data\\x.csv",
     "C:/data/x.csv": "C:/data/x.csv",
-    "\\\\server\\share\\x.csv": "\\\\server\\share\\x.csv",
-    "file:///data/x.csv": "/data/x.csv",
-    "file://localhost/data/x.csv": "/data/x.csv",
+    "C:foo": "C:foo",
     "my data/x y.csv": "my data/x y.csv",
+    # withheld: network shares and every URL, `file:` included (scan_locator classes them
+    # network or url; the first AE1a2 rules printed UNC and file URLs)
+    "\\\\server\\share\\x.csv": None,
+    "file:///data/x.csv": None,
+    "file://localhost/data/x.csv": None,
+    "\\\\?\\C:\\x": None,
     # withheld: URLs, hosts and userinfo
     "s3://u:p@b/k": None,
     "postgresql://u:p@h:5432/db": None,
@@ -44,6 +48,9 @@ _TABLE_D: dict[str, str | None] = {
     " /x": None,
     "/x ": None,
     "dir/u:p@h": None,
+    "C:\\data\\a:b@c": None,
+    "s3:/u:p@b/k": None,
+    "dir/x://y": None,
     # rule 2b: connection-string characters
     _AZURE: None,
     "Server=h;Database=d;Password=hunter2;": None,
@@ -69,10 +76,6 @@ def test_a_path_object_prints_and_a_remote_one_is_withheld() -> None:
 
 def test_a_file_url_with_a_credential_is_withheld() -> None:
     assert local_display_text("file://u:p@localhost/data/x.csv") is None
-
-
-def test_a_file_url_cannot_smuggle_a_double_slash_path() -> None:
-    assert local_display_text("file:////host/share/x") is None
 
 
 def test_the_length_limit_is_512_characters() -> None:
