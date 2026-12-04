@@ -465,7 +465,7 @@ One PR per slice.
 
 ## 16. Revision 4 (2026-12-04): S1a merged, S1b re-anchored and split
 
-Author: Opus planner, 2026-12-04. Base: CLI `origin/main` `c4467413`, pin `decoy-engine==0.28.8` (`pyproject.toml:163`; carries E6 from 0.28.6). This file now holds revision 3 exactly as it passed (store copy, sha256 `d0f15533cf23...`); the repo copy was round 2. Sections 1 to 15 stay the contract. This section only re-anchors what is left of S1 and splits it into two PRs under the 650-line limit.
+Author: Opus planner, 2026-12-04. Base: CLI `origin/main` `c4467413`, pin `decoy-engine==0.28.8` (`pyproject.toml:163`; carries E6 from 0.28.6). This file now holds revision 3 exactly as it passed (store copy, sha256 `d0f15533cf23...`); the repo copy was round 2. Sections 1 to 15 stay the contract. This section only re-anchors what is left of S1 and splits it into three PRs under the 650-line limit.
 
 ### 16.1 What S1a shipped (CLI #481, `4ccf6c87`, merged 2026-12-02)
 
@@ -482,65 +482,100 @@ Nothing calls `open_target_sink` yet. `execute` still runs the no-sink path (`_e
 | Change | Effect on S1b |
 |---|---|
 | #496 `refuse_missing_targets(config_dict, result.outputs)` at `_execute.py:510`, before vault and quarantine | On a sink run a streamed table is absent from `result.outputs`, so this call refuses every streamed run (exit 3). S1b must pass the tables the sink saw. Fix in the one predicate: `missing_target_tables(config_dict, outputs, written=())` (`io/resident/_target_set.py:35`, used by `refuse_missing_targets` at `:47`); a name in `written` counts as returned. `execute` passes `target.rows_written().keys()` on a sink run. No second copy of the rule |
-| #498 quarantine staged until the tables are written: `write_outputs` on `_Direct` calls `self._placer.publish_quarantine()` after `write_targets` (`_delivery.py:402-405`) | A sink run skips `write_outputs`, so on the pass-through kind the quarantine file is never published (data loss of the quarantine sidecar). S1b adds `DeliverySink.publish_streamed_quarantine()`: calls `self._placer.publish_quarantine()` on `_Direct` (`_placers.py:74`), does nothing on the staged kinds (their settle path already owns it). `execute` calls it right after `target.stage_resident(...)`, the same place in the order as `write_outputs` |
+| #498 quarantine staged until the tables are written: `write_outputs` on `_Direct` calls `self._placer.publish_quarantine()` after `write_targets` (`_delivery.py:402-405`) | A sink run skips `write_outputs`, so on the pass-through kind the quarantine file would never be published. Fix: see 16.3 item 1 (one publish after the stack exits, on both paths) |
 | `write_outputs` also runs `check_target_formats(config_dict, chunked=False)` and `preflight_csv_targets(...)` (`_delivery.py:401,406`) | The sink path skips both. The builder confirms `check_target_formats` already ran in prepare. `preflight_csv_targets` checks a CSV target against a resident table; `write_chunked_output` refuses an unwritable chunk itself. AT-S1a covers parity on the fixture set. If either check has no streamed twin, the builder stops and reports; no new check is invented in S1b |
 | #492 expect card, #495 report keywords | No change to the S1b order; `_report_kwargs` stay as they are |
 | `_execute.py` is 579 lines; cap 600 | The wiring is about +14 lines and `record_rows` removes about 12 (`_execute.py:539-552`). End at or below 585. The run-package shape sentry guards it |
 | `_delivery.py` 704, `_targets.py` 785, `_result.py` 550, `_render.py` 259 | All stay below 800 |
 
-### 16.3 S1b-1 SINK-WIRING (CLI, R2)
+### 16.3 Changes after Codex plan review R1 of revision 4 (NO-GO, 4 findings)
 
-Goal: a plain `decoy run` passes `TargetSink` when `sink_unused_reason` returns None, with nothing visible on any failure, and the per-table rows correct.
+1. Quarantine publishes after the tables, on both paths. Revision 4 called a new method inside the `ExitStack`, before the pass-through's deferred table replace. A failed replace would leave a new quarantine file visible. Now `write_outputs` no longer calls `self._placer.publish_quarantine()` (`_delivery.py:404`). One method, `DeliverySink.publish_quarantine_after_tables()`, makes the `_Direct` decision for both paths: on `_Direct` it calls `Direct.publish_quarantine()` (`_placers.py:74`); on the staged kinds it does nothing. `execute` calls it once, right after the `with ExitStack()` block exits without an exception (step 9 of 4.4), for sink and no-sink runs alike. On an exception the stack unwinds, `layout.abandon()` runs `DeliverySink.abort()`, and `Direct.abort()` drops the staged quarantine rows. AT-S1p tests the fault case.
+2. The `_result.py` count projection and a compact `--json` check stay in S1b-1 with the wiring. They do not move under any size fallback.
+3. Existing delivery tests that hook the resident writer are moved to the active writer in S1b-1 (budgeted), and a two-target missing-table case is added.
+4. AT-S1e's `/result/route/sink` wire value moves to S1b-3 (AT-S1f), where the field is first passed to `build_run_result`.
+5. Size. S1b is now three slices. S1b-1 and S1b-2 merge as one stack (one full suite on the stack top, then merge in order), so main never holds the wiring without its coverage.
+
+### 16.4 S1b-1 SINK-WIRING (CLI, R2)
+
+Goal: a plain `decoy run` passes `TargetSink` when `sink_unused_reason` returns None. Nothing becomes visible on a failure. `--json` table rows are right for streamed tables.
 
 Files:
-- `src/decoy/cli/run/_execute.py`: steps 3 to 10 of 4.4. `with ExitStack() as stack:` around `run_pipeline` through staging. `sink=target` only when `target` is not None. `refuse_missing_targets(..., written=...)`. Sink run: `target.stage_resident(result.outputs)`, then `sink.publish_streamed_quarantine()`. No-sink run: `write_outputs` as today. After the stack: `record_rows(ctx, result, target)`.
-- `src/decoy/cli/io/resident/_target_set.py`: the `written` argument (about +6).
-- `src/decoy/cli/io/_delivery.py`: `publish_streamed_quarantine()` (about +8).
-- `src/decoy/cli/run/_result.py`: when `ctx._sink_rows` is set, pass `project_tables` the count-only output view of 4.2 and keep the real execution for `build_run_result` (about +15). Without this a streamed table reports `not_run` in `--json`.
-- `tests/e2e/run_stream/test_sink_failures.py` (new): AT-S1c, d, j, l, n, per kind.
-- `tests/e2e/run_stream/test_sink_run.py` (new): AT-S1a, e, h, m, plus the two re-anchor cells below.
-- `CHANGELOG.md`: one "Changed" line (plain runs stream output to the target).
+- `src/decoy/cli/run/_execute.py`: steps 3 to 10 of 4.4. `with ExitStack() as stack:` around `run_pipeline` through staging; `sink=target` only when `target` is not None; `refuse_missing_targets(..., written=...)`; sink run: `target.stage_resident(result.outputs)`; no-sink run: `write_outputs` as today. After the block: `sink.publish_quarantine_after_tables()`, then `record_rows(ctx, result, target)`. About +20, -12.
+- `src/decoy/cli/io/resident/_target_set.py`: `missing_target_tables(config_dict, outputs, written=())` (`:35`); `refuse_missing_targets` (`:47`) passes it through. A name in `written` counts as returned. About +6.
+- `src/decoy/cli/io/_delivery.py`: `publish_quarantine_after_tables()`; `write_outputs` drops its own call at `:404`. About +8, -1.
+- `src/decoy/cli/run/_result.py`: when `ctx._sink_rows` is set, pass `project_tables` the count-only output view of 4.2 and keep the real execution for `build_run_result`. About +15.
+- Existing tests moved to the active writer (about +80):
+  - `tests/e2e/delivery_sink/test_sink_kind_r.py:52-74` (AT-15): the second-table fault moves from `_delivery.write_target` to `DeliverySink.write_chunked`; assert the fault fired. Add a resident-path control cell with the sink forced off (patch `sink_unused_reason`), keeping the `write_target` hook.
+  - `tests/e2e/delivery_sink/test_sink_round3.py:173` (AT-83): observe `write_chunked` or `write_outputs`, whichever the run used; assert at least one write call ran before `deliver`.
+  - `tests/e2e/delivery_sink/test_sink_round2.py:296-305` (writer canary): the canary covers `write_chunked` too; the cell asserts the canary was reached.
+  - `tests/unit/cli_fmt/test_write_targets_missing_table.py:531` (quarantine fault hook): follow the publish to `publish_quarantine_after_tables`.
+- `tests/e2e/run_stream/_support.py`: the `TargetSink` spy helper for the streaming precondition (about +30).
+- `tests/e2e/run_stream/test_sink_wiring.py` (new): AT-S1a, c, n, o, o2, p, m-lite.
+- `CHANGELOG.md`: one "Changed" line.
 
-Behavior and failure modes: section 1 failure table and 4.4, unchanged. Added by the re-anchor:
+Behavior and failure modes: section 1 failure table and 4.4, with these changes:
 
 | Failure | Behavior |
 |---|---|
-| A declared table neither streamed nor returned | `TargetTableMissingError`, raised before vault, quarantine and staging; nothing visible; exit as today |
-| Quarantine rows on a pass-through sink run | the quarantine file is published at the same point as on a no-sink run |
+| A declared table neither streamed nor returned | `TargetTableMissingError` (`target.table_missing`) before vault, quarantine and staging; nothing visible; exit 3 |
+| Pass-through: the deferred table replace fails at stack exit | the exception leaves the `with`; `publish_quarantine_after_tables` is never called; `Direct.abort()` drops the staged rows; the old quarantine file keeps its bytes; exit 3 |
+| Quarantine rows on a successful pass-through run | the file is published after every table, sink or no sink |
 
-Acceptance tests (red first; each is red on main because `execute` never passes the sink):
+Acceptance tests (red first):
 
 | AT | Red on main | Green after |
 |---|---|---|
-| AT-S1a, c, d, e, h, j, l, m, n | as section 7 (the streaming precondition spy finds no `write_batches` call) | as section 7 |
-| AT-S1o (new) `test_streamed_table_is_not_missing`: one-table auto-chunk run, strict kind | precondition red on main; with wiring but without `written`, exit 3 `TargetTableMissingError` | exit 0, target delivered. Mutation: drop `written` from the call |
-| AT-S1p (new) `test_pass_through_quarantine_published`: pass-through kind, one row quarantined, sink used | precondition red on main; with wiring but without `publish_streamed_quarantine`, no quarantine file | quarantine file at its path with the row count the engine reports. Mutation: remove the call |
+| AT-S1a, c, n | as section 7 (the spy finds no `write_batches` call) | as section 7 |
+| AT-S1o `test_streamed_table_is_not_missing`: one-table auto-chunk run, strict kind | precondition red; with wiring but no `written`, exit 3 `target.table_missing` | exit 0, delivered. Mutation: drop `written` |
+| AT-S1o2 `test_table_missing_from_sink_and_outputs_refuses`: two targets, one streams, the other is absent from both `rows_written()` and `result.outputs` (engine hook drops it) | n/a on main (sink not passed); with `written` taken as "all declared", exit 0 | exit 3, `target.table_missing`, nothing visible on the strict kind, no `LATEST` change. Mutation: treat `written` as every declared table |
+| AT-S1p `test_pass_through_quarantine_after_tables`, pass-through kind, sink used. (1) one row quarantined, clean run. (2) an earlier run's quarantine sidecar seeded at the path; a fault hook at the final deferred table replace (`_targets.py:695`) | (1) with wiring and no publish call, no quarantine file. (2) with the publish inside the `with`, the new sidecar is visible | (1) quarantine file present with the engine's row count. (2) the hook fired; exit 3; the sidecar bytes equal the seeded bytes; no temp or staged name left in the folder. Mutation: call the publish inside the `with` |
+| AT-S1m-lite `test_streamed_table_counts_in_json`: strict kind, one streamed table named `sales@west` | precondition red; with wiring but no count view, `outcome: not_run`, `rows_out: null` | `outcome: succeeded`, `rows_source: "outputs"`, `rows_out` equal to the row count. Mutation: drop the count view |
+| Moved AT-15, AT-83, writer canary, quarantine hook | n/a (existing) | each asserts its fault or hook fired on the sink path; the AT-15 resident control passes unchanged |
 
-Size: source about 60, tests about 300 (failures) + 280 (run), CHANGELOG 2. Total about 640. If the builder's count passes 650, move AT-S1m to S1b-2 together with the `_result.py` change; nothing else moves.
+Size: source about 50 net, existing-test moves about 80, `_support.py` 30, new tests about 380 (a 100, c 80, n 60, o and o2 50, p 60, m-lite 30), CHANGELOG 2. Total about 545.
 
-Repo: CLI (`decoy-data/decoy`). Full suite: yes. Triggers: shared fixtures (`tests/e2e/run_stream/_support.py` gains the spy helper) and the delivery path every run uses. Gate: Dennis, then Codex; `gates.sh --full` once at merge.
+Repo: CLI. Full suite: yes (shared e2e fixtures, the delivery path every run uses). Gate: Dennis, then Codex. Stacked with S1b-2: one `gates.sh --full` on the S1b-2 head, then merge S1b-1 and S1b-2 in order.
 
-### 16.4 S1b-2 SINK-SURFACE (CLI, R1)
+### 16.5 S1b-2 SINK-COVERAGE (CLI, R2, tests only)
 
-Starts after S1b-1 merges.
+Built on the S1b-1 branch; merges right after it.
+
+Files:
+- `tests/e2e/run_stream/test_sink_failures.py` (new): AT-S1d, j, l (per kind).
+- `tests/e2e/run_stream/test_sink_run.py` (new): AT-S1e, h, and AT-S1m in full (per kind, nested pass-through folder, `Files` count, envelope paths).
+
+Behavior: none new; S1b-2 only proves S1b-1 per kind.
+
+Acceptance tests: as section 7, with one change. AT-S1e in this slice asserts the `run_pipeline` call spy (no `sink=` on the relationship run), the exit code, delivery, and the orphan withhold. It does not assert `/result/route/sink`; that value is asserted in S1b-3 (AT-S1f). Red-first: each AT is red on CLI main (spy precondition) and green on the S1b-1 head; the builder records one mutation run per AT from section 7.
+
+Size: d 80, e 110, h 50, j 130, l 80, m 90. Total about 540.
+
+Repo: CLI. Full suite: the stack run above. Gate: Codex.
+
+### 16.6 S1b-3 SINK-SURFACE (CLI, R1)
+
+Starts after S1b-2 merges.
 
 Files:
 - `src/decoy/cli/run/_result.py`: `sink=ctx._sink_fact` to `build_run_result` (5.5).
 - `src/decoy/cli/run/_render.py`: `Sink` fact beside `Route` (5.5).
 - `tests/fixtures/release_freeze/json-shapes.json`: `"/result/route/sink": "string"`.
-- `CHANGELOG.md` and `docs/cli-reference.md`: the field and fact, with the "used means passed, not every table streamed" note.
-- `tests/e2e/run_stream/test_sink_surface.py` (new): AT-S1f, g, k.
+- `CHANGELOG.md`, `docs/cli-reference.md`: the field and the fact, with the note that `used` means the CLI passed the sink, not that every table streamed.
+- `tests/e2e/run_stream/test_sink_surface.py` (new): AT-S1f (now also the `post_scan` wire value on the clean relationship run from AT-S1e), g, k.
 - `tests/sentry/run/test_one_sink_choke_point.py` (new): class 4 row, H5 rule, no-I/O rule (section 6).
-- `tests/e2e/run_stream/test_sink_rss.py` (new): AT-S1b, Linux marker; the builder runs it on the Dell and records host, head and the four peaks in the PR body.
+- `tests/e2e/run_stream/test_sink_rss.py` (new): AT-S1b.
 
-Behavior: G5 and 5.5. Failure modes: none new; a refusal before `execute` keeps today's wire form (field absent).
+Behavior: G5 and 5.5. A refusal before `execute` keeps today's wire form (field absent).
 
-Acceptance tests: AT-S1b, f, g, k as section 7. Red on main: `/result/route/sink` is absent and no `Sink` fact renders (AT-S1f "used" cell fails); the choke-point sentry fails on a second `run_pipeline(..., sink=` site seeded in its scratch case.
+Acceptance tests: AT-S1b, f, g, k as section 7. Red on main: `/result/route/sink` is absent and no `Sink` fact renders; the choke-point sentry fails on a second `run_pipeline(..., sink=` site seeded in its scratch case.
 
-Size: source about 30, snapshot 1, docs about 15, tests about 200 + 190 + 90. Total about 530.
+Size: source about 30, snapshot 1, docs about 15, tests about 210 + 190 + 90. Total about 540.
 
-Repo: CLI. Full suite: yes (frozen `--json` shape snapshot). Gate: Codex; `gates.sh --full` once at merge.
+Repo: CLI. Full suite: yes (frozen `--json` shape). Gate: Codex; `gates.sh --full` once at merge.
 
-### 16.5 What does not change
+### 16.7 Notes
 
-S2 and M1 (sections 4.3, 12, 14) stay as written and start after S1b-2. RS-Q8 used its default. No allowlist, baseline or inventory grows: the choke-point sentry is a new rule with no baseline file.
+- AT-S1b (RSS at 4M and 8M rows) uses the existing opt-in of `tests/e2e/run_stream/test_lazy_perf.py:28`: it runs only with `DECOY_RUN_STREAM_PERF=1`, carries the `serial` marker, and skips off Linux. The ordinary Linux gate skips it. The builder runs it on the Dell and records host, head and the four peaks in the PR body.
+- Target format checks: CLI prepare already checks target formats (`_execute.py:390`), and the chunked CSV writer checks the first schema and each later chunk (`_targets.py:744`). The sink path needs no new check.
+- S2 and M1 (sections 4.3, 12, 14) stay as written and start after S1b-3. RS-Q8 used its default. No allowlist, baseline or inventory grows: the choke-point sentry is a new rule with no baseline file.
