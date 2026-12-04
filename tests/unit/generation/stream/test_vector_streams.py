@@ -15,11 +15,13 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine.generation import _column_streams as cs
+from decoy_engine.generation import _synthesize_derived as sd
 from decoy_engine.generation.kinds import ConstantStream, ParametricStream, _mt_replay
 from decoy_engine.generation.kinds import _constant as ck
 from decoy_engine.generators.derivation import GenDeriveContext, with_table
 from tests.parity import _f0_fixtures as fx
 from tests.parity._fr0_support import run_resident, run_streamed
+from tests.unit.generation.stream._gvs3_cfg import at8_config
 from tests.unit.generation.stream._support import ipc_bytes
 from tests.unit.generation.stream._vector_golden import GOLDEN
 
@@ -420,3 +422,59 @@ def test_the_ledger_is_the_same_with_and_without_the_replay(
     on = run()
     monkeypatch.setattr(_mt_replay, "_replay_ok_override", False)
     assert run() == on
+
+
+# GEN-VECTOR-STREAMS S3: `weighted` and `sequential` reference draws are batched.
+
+
+def test_stream_and_whole_table_share_one_draw(monkeypatch: pytest.MonkeyPatch) -> None:
+    real = cs.draw_reference_keys
+    calls: list[str] = []
+
+    def spy_stream(*args: Any) -> Any:
+        calls.append("stream")
+        return real(*args)
+
+    def spy_whole(*args: Any) -> Any:
+        calls.append("whole")
+        return real(*args)
+
+    monkeypatch.setattr(cs, "draw_reference_keys", spy_stream)
+    monkeypatch.setattr(sd, "draw_reference_keys", spy_whole)
+    weights = [float(i + 1) for i in range(len(_PARENT))]
+    assert len(_ref_stream("weighted", weights=weights).next_batch(0, 10)) == 10
+    col = with_table(
+        {
+            "name": "v",
+            "type": "reference",
+            "reference_table": "p",
+            "reference_column": "k",
+            "distribution": "weighted",
+            "weights": weights,
+        },
+        "t",
+    )
+    assert len(sd._reference(col, 10, 3, None, {"p": pa.table({"k": _PARENT})})) == 10
+    assert calls == ["stream", "whole"]
+
+
+# SHA-256 of the Arrow IPC bytes of the read-back child table, captured on the S2-lite head
+# `b8f0c050c` before this slice changed any code: (batch_rows, resident, streamed).
+_AT8 = {
+    4096: (
+        "a01bdde12b78055b0e0cd3764113810fe543f3ae988fda2ff32de880195e7d4a",
+        "a01bdde12b78055b0e0cd3764113810fe543f3ae988fda2ff32de880195e7d4a",
+    ),
+    9000: (
+        "a01bdde12b78055b0e0cd3764113810fe543f3ae988fda2ff32de880195e7d4a",
+        "a01bdde12b78055b0e0cd3764113810fe543f3ae988fda2ff32de880195e7d4a",
+    ),
+}
+
+
+@pytest.mark.parametrize("batch_rows", [4096, 9000])
+def test_reference_weighted_and_sequential_pipeline_parity(batch_rows: int, tmp_path: Path) -> None:
+    cfg = at8_config()
+    resident = _sha(ipc_bytes(run_resident(cfg, batch_rows=batch_rows)["c"]))
+    _, tables = run_streamed(cfg, tmp_path / "out", batch_rows=batch_rows)
+    assert (resident, _sha(ipc_bytes(tables["c"]))) == _AT8[batch_rows]
