@@ -1,0 +1,91 @@
+"""The generation route as a run record: `quality_metrics["generation_route"]` (GEN-STREAM-ALL S4).
+
+`GenerationResult` knows which route generation took and why a plan kept the whole-table route.
+This module turns that into one value-free block, and owns the model that reads the block back.
+The block holds the route token, and for each declining column its table name, column name and
+registered decline code. It never holds a value, a decline summary or an exception text.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Annotated, Any, Literal
+
+from pydantic import AfterValidator, BaseModel, ConfigDict, Strict
+
+from decoy_engine import reasons
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+__all__ = [
+    "GENERATION_ROUTE_KEY",
+    "GenerationDecline",
+    "GenerationRoute",
+    "GenerationRouteBlock",
+    "read_generation_route",
+    "route_of",
+]
+
+GENERATION_ROUTE_KEY = "generation_route"
+_LEGACY_PREFIX = "legacy:"
+
+
+@dataclass(frozen=True)
+class GenerationDecline:
+    """One column the streamed admission declined: names and a registered code, no value."""
+
+    table: str
+    column: str
+    code: str
+
+
+@dataclass(frozen=True)
+class GenerationRoute:
+    """The route generation took and the declines behind a `legacy` route."""
+
+    route: Literal["streamed", "resident", "legacy"]
+    declines: tuple[GenerationDecline, ...] = ()
+
+    def as_block(self) -> dict[str, Any]:
+        return {
+            "route": self.route,
+            "declines": [
+                {"table": d.table, "column": d.column, "code": d.code} for d in self.declines
+            ],
+        }
+
+
+def route_of(mode: str, reason: str, declines: Sequence[GenerationDecline]) -> GenerationRoute:
+    """`legacy` when the result reason is a coded decline, else the mode of the run."""
+    if reason.startswith(_LEGACY_PREFIX):
+        return GenerationRoute("legacy", tuple(declines))
+    return GenerationRoute("streamed" if mode == "streamed" else "resident")
+
+
+def _registered_decline_code(code: str) -> str:
+    if not code.startswith("gen_legacy_") or not reasons.is_registered(code, ("route",)):
+        raise ValueError("not a registered generation decline code")
+    return code
+
+
+class _Decline(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    table: Annotated[str, Strict()]
+    column: Annotated[str, Strict()]
+    code: Annotated[str, Strict(), AfterValidator(_registered_decline_code)]
+
+
+class GenerationRouteBlock(BaseModel):
+    """Reads a stored block. A free-text `route`, a non-string or unregistered `code`, or an
+    unknown field is refused."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    route: Literal["streamed", "resident", "legacy"]
+    declines: tuple[_Decline, ...]
+
+
+def read_generation_route(block: object) -> GenerationRouteBlock:
+    return GenerationRouteBlock.model_validate(block, strict=True)

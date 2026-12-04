@@ -32,6 +32,7 @@ from decoy_engine.execution import _chunked_output_sink as _output_sink
 from decoy_engine.execution import _pipeline_multi_table as _multi_table
 from decoy_engine.execution import _pipeline_route_exec as _route_exec
 from decoy_engine.execution._errors import ExecutionError
+from decoy_engine.generation._route_report import GENERATION_ROUTE_KEY
 from decoy_engine.profile._readers import LazySource
 from decoy_engine.progress import get_active_channel
 
@@ -132,6 +133,7 @@ def run_generate_and_mask_steps(
     # filters by `generate_columns` presence internally.
     generate_outputs: dict[str, pa.Table] = {}
     generate_warnings: list[Any] = list(pregenerated_warnings)
+    generation_routes: list[Any] = []
     if has_generate_table:
         generate_outputs = (
             pregenerated
@@ -142,6 +144,7 @@ def run_generate_and_mask_steps(
                 instance_default_locale=instance_default_locale,
                 provider_snapshot=provider_snapshot,
                 on_warning=generate_warnings.append,
+                on_route=generation_routes.append,
             )
         )
 
@@ -367,6 +370,9 @@ def run_generate_and_mask_steps(
                 table_kinds=table_kinds,
                 now_iso=now_iso,
             )
+
+    if generation_routes:
+        mask_quality_metrics[GENERATION_ROUTE_KEY] = generation_routes[0].as_block()
 
     return GenerateMaskStepResult(
         generate_outputs=generate_outputs,

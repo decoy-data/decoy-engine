@@ -55,6 +55,7 @@ from decoy_engine.generation._column_streams import (
     KeyPool,
     make_column_stream,
 )
+from decoy_engine.generation._route_report import GenerationDecline
 from decoy_engine.generation.pool import (
     key_column_set,
     provider_init_bytes,
@@ -98,6 +99,8 @@ class GenerationResult:
     tables: dict[str, pa.Table] | None
     peak_reserved_bytes: int
     declines: tuple[str, ...] = field(default=())
+    # The same declines as registered codes, for the run record (`_route_report`).
+    decline_records: tuple[GenerationDecline, ...] = field(default=())
     # F22: the streamed sink's `CommitReceipt` (typed loosely: `publication` is a tier above).
     publication_receipt: Any = None
 
@@ -569,6 +572,15 @@ def _run_legacy(
                     check_width(out[t["name"]].column(c["name"]).combine_chunks(), bound, c["name"])
     counts = {name: tbl.num_rows for name, tbl in out.items()}
     declines = tuple(f"{c.table}.{c.column}:{c.reason}" for c in admission.declines)
+    records = tuple(
+        GenerationDecline(c.table, c.column, c.decline_code) for c in admission.declines
+    )
     return GenerationResult(
-        "resident", f"legacy:{admission.decline_code}", counts, out, ledger.peak_bytes, declines
+        "resident",
+        f"legacy:{admission.decline_code}",
+        counts,
+        out,
+        ledger.peak_bytes,
+        declines,
+        records,
     )
