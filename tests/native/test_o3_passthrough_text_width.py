@@ -166,16 +166,20 @@ def _no_large_text(outputs: dict[str, pa.Table]) -> None:
         assert all(not pa.types.is_large_string(f.type) for f in table.schema), name
 
 
-def test_o3a_unified_slice_declines_large_string_and_writes_string(tmp_path: Path) -> None:
-    """The slice admits `string` sources only, so a `large_string` source takes the pandas
-    fallback; the control run shows the slice is otherwise live for this shape."""
+def test_o3a_unified_slice_admits_large_string_and_writes_string(tmp_path: Path) -> None:
+    """LARGE-STRING-CAST S3a: targeted `large_string` columns are narrowed to `string` per chunk,
+    so the slice now admits this shape and writes the same bytes as the `string` control."""
     cfg, table = r3.single_table(tmp_path, hash_column=False)
     control = r3._go(cfg, {"t": table}, key_provider=r3.key_provider())
     assert "unified_slice_activation" in control.quality_metrics
     got = r3._go(cfg, {"t": _large_text(table)}, key_provider=r3.key_provider())
-    assert "unified_slice_activation" not in got.quality_metrics
+    assert "unified_slice_activation" in got.quality_metrics
     assert got.outputs["t"].schema.field("p").type == pa.string()
     assert got.outputs["t"].column("p").to_pylist() == table.column("p").to_pylist()
+    for name in ("r", "tr"):
+        assert got.outputs["t"].column(name).to_pylist() == (
+            control.outputs["t"].column(name).to_pylist()
+        )
 
 
 @r3._ROW_ROUTING
