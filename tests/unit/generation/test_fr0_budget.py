@@ -476,7 +476,7 @@ def _formula_free_legacy() -> dict[str, Any]:
 @pytest.mark.parametrize(
     ("case", "expected_reason"),
     [
-        ("legacy_family", "legacy:t.gk:family_declined:group_key"),
+        ("legacy_family", "legacy:gen_legacy_group_key"),
         ("no_sink", "no_sink"),
         ("callable_sink", "sink_not_bounded"),
     ],

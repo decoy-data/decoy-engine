@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
 
+from decoy_engine import reasons
 from decoy_engine.config import (
     categorical_arrow_type,
     is_self_reference,
@@ -51,6 +52,31 @@ if TYPE_CHECKING:
     from decoy_engine.generation.kinds import LookupList
     from decoy_engine.generation.statistical import StatisticalSpec
 
+_RENAMED = {"inherit_from_own_table": "inherit_self", "provider_composite_group": "provider_group"}
+_DECLINED_KINDS = frozenset(
+    {"derived", "formula", "grouped_series", "derived_aggregate", "group_key"}
+)
+
+
+def decline_code(reason: str) -> str:
+    """The registered `route` code for one fixed decline identifier."""
+    head, _, tail = reason.partition(":")
+    if head == "family_declined":
+        name = tail if tail in _DECLINED_KINDS else "unknown_kind"
+    elif head == "provider_draw_path_declined":
+        name = "provider_batch"
+    else:
+        name = _RENAMED.get(head, head)
+    code = f"gen_legacy_{name}"
+    if ("route", code) not in reasons.REASONS:
+        raise KeyError(f"unregistered decline {code}")
+    return code
+
+
+def _summary(name: str) -> str:
+    return reasons.REASONS[("route", f"gen_legacy_{name}")].summary
+
+
 # Every generator kind `GenerateColumnConfig.type` allows, with its admission and the reason.
 # `tests/unit/generation/test_fr0_admission.py` fails if a kind is added to the config Literal
 # without a row here.
@@ -73,21 +99,21 @@ ADMISSION_MATRIX: dict[str, tuple[bool, str]] = {
         "registry provider; one persistent pooled or keyed draw. The seeded-batch path and a "
         "composite group stay on the whole-table route",
     ),
-    "formula": (False, "whole-column pandas coercion"),
+    "formula": (False, _summary("formula")),
     "statistical": (
         True,
         "column of a pinned snapshot with a cell_format, masked or conditioned on an earlier "
         "admitted column; seeded per absolute row, so a batch equals the same rows of one draw",
     ),
-    "derived": (False, "reads sibling columns row by row; no sibling-input seam yet"),
-    "derived_aggregate": (False, "whole-column reduction"),
-    "grouped_series": (False, "group sort then restore; needs a bounded sort or two-pass design"),
+    "derived": (False, _summary("derived")),
+    "derived_aggregate": (False, _summary("derived_aggregate")),
+    "grouped_series": (False, _summary("grouped_series")),
     "windowed_date": (
         True,
         "CHANGED semantics (FR1): same-table earlier eligible anchor (string ISO / date32 / "
         "naive timestamp); null anchor -> null, invalid anchor -> WindowedDateError",
     ),
-    "group_key": (False, "group-scoped keys; needs a bounded two-pass design"),
+    "group_key": (False, _summary("group_key")),
     "inherit": (
         True,
         "copies a column of the parent row its via reference names; the parent rows are kept "
@@ -109,6 +135,8 @@ class ColumnAdmission:
     generated_type: pa.DataType | None = None
     # What one retained cell of a scored (`statistical`) column costs the fidelity sample.
     scored_cell_bytes: int | None = None
+    # The registered `route` code of a decline; empty when the column is admitted.
+    decline_code: str = ""
 
 
 @dataclass(frozen=True)
@@ -122,6 +150,12 @@ class PlanAdmission:
     @property
     def declines(self) -> tuple[ColumnAdmission, ...]:
         return tuple(c for c in self.columns if not c.eligible)
+
+    @property
+    def decline_code(self) -> str | None:
+        """The registered `route` code of the first decline, or None when the plan is eligible."""
+        first = next(iter(self.declines), None)
+        return None if first is None else first.decline_code
 
     def reason(self) -> str:
         """First decline as `table.column:reason`, or `eligible`."""
@@ -307,7 +341,14 @@ def classify_plan(
     in_progress: set[tuple[str, str]] = set()
 
     def decline(table: str, col: dict[str, Any], reason: str) -> ColumnAdmission:
-        return ColumnAdmission(table, col["name"], str(col.get("type")), False, reason)
+        return ColumnAdmission(
+            table,
+            col["name"],
+            str(col.get("type")),
+            False,
+            reason,
+            decline_code=decline_code(reason),
+        )
 
     def admit(
         table: str,
