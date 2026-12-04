@@ -53,6 +53,10 @@ from decoy_engine.plan.column_access import (
 )
 from decoy_engine.profiling import KEY_BATCH_ROWS, column_distinct, passes_through
 from decoy_engine.providers_v2 import get_default_registry
+from decoy_engine.verification.postmask._date_sentinels import (
+    DeclaredSentinels,
+    compare_without_sentinels,
+)
 from decoy_engine.verification.postmask._stream_input import CellView, TableBatches, key_batches
 
 
@@ -204,6 +208,9 @@ class ColumnFacts:
     source_distinct_failed: bool = False
     # Null count and moments of the output column, from the same pass as the detector rates.
     output_values: ValueFacts | None = None
+    # Source rows on a date the column declares in `preserve_values`, left out of the identity
+    # counts above; None when it declares none.
+    declared_sentinel_rows: int | None = None
 
     @property
     def error(self) -> str | None:
@@ -427,6 +434,7 @@ def column_facts(
     memory_limit: str,
     value_columns: Collection[str] | None = None,
     identity: Mapping[str, IdentityFacts | IdentityFailure] | None = None,
+    sentinels: Mapping[str, DeclaredSentinels] | None = None,
 ) -> dict[str, ColumnFacts]:
     """Facts for each of `columns` that the output has, keyed by column name.
 
@@ -434,7 +442,8 @@ def column_facts(
     (`ColumnFacts.output_values`); `None` tallies every column. The run passes only the columns
     a distribution check reads, so an unconfigured run pays nothing for them. `identity` holds
     the identity a frame caller computed on its original cells, before any conversion; then the
-    source batches are not read for identity."""
+    source batches are not read for identity. `sentinels` holds the columns with declared sentinel
+    dates; their sentinel source rows are left out of the batch comparison."""
     wanted = list(dict.fromkeys(c for c in columns if c in output.schema.names))
     if not wanted:
         return {}
@@ -477,7 +486,13 @@ def column_facts(
                 # Typed arrays straight to the authority; one column that cannot be compared does
                 # not take the other columns down with it.
                 _add_identity(
-                    tallies[c], compare_or_failure(_column(src_batch, c), _column(out_batch, c))
+                    tallies[c],
+                    compare_without_sentinels(
+                        compare_or_failure,
+                        _column(src_batch, c),
+                        _column(out_batch, c),
+                        (sentinels or {}).get(c),
+                    ),
                 )
             if c in refused or tallies[c].unreadable:
                 # A placeholder for refused cells, or a column a batch already showed is unreadable.
@@ -531,6 +546,7 @@ def column_facts(
             or distinct_failed,
             source_distinct_failed=source_failed,
             output_values=t.values.done() if t.values is not None and c not in refused else None,
+            declared_sentinel_rows=None if t.error else same.excluded,
         )
     return facts
 

@@ -449,6 +449,11 @@ SOURCES: tuple[Source, ...] = (
         in_code("defects/test_output_assembly_one_path.py", "ALLOWED"),
     ),
     Source(
+        "output-assembly-exact-path",
+        "defects/test_output_assembly_one_path.py",
+        in_code("defects/test_output_assembly_one_path.py", "EXACT_ALLOWED"),
+    ),
+    Source(
         "validation-route-allowlist",
         "defects/test_validation_sites.py",
         in_code("defects/test_validation_sites.py", "ROUTE_ALLOWLIST"),

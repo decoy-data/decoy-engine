@@ -241,6 +241,7 @@ def test_g3_mixed_surface_precedence() -> None:
 
 _PINNED_RUN_CALLS = frozenset(
     {
+        "ExactOutputs",  # the per-run exact-output store (TYPE-ROUNDTRIP S1)
         "ExecutionResult",
         "PoolCache",
         "StrategyContext",
@@ -253,6 +254,7 @@ _PINNED_RUN_CALLS = frozenset(
         "dict",
         "drain_row_errors",
         "enforce_output_projection",
+        "exact.take_arrow_columns",  # exact shuffle outputs handed to the one assembler
         "frames.items",
         "converted.items",
         "frozenset",

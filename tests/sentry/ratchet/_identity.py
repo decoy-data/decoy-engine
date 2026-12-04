@@ -66,6 +66,7 @@ IDENTITY: dict[str, Identity] = {
     "column-shape-classifier": Identity("BF", _E),
     "bucketize-width-contract": Identity("F", _E),
     "output-assembly-one-path": Identity("FQ", _E),
+    "output-assembly-exact-path": Identity("FQ", _E),
     "config-refusal-text": Identity("FQB", _E),
     "engine-exception-text-copies": Identity("PFQBB", _E, frozenset({"audit", "extra"})),
     "compile-once": Identity("FQB", _E),

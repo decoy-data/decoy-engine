@@ -42,6 +42,12 @@ from decoy_engine.verification.postmask._column_facts import (
     compare_or_failure,
     standalone_writes,
 )
+from decoy_engine.verification.postmask._date_sentinels import (
+    DeclaredSentinels,
+    annotate_findings,
+    compare_without_sentinels,
+    declared_sentinels,
+)
 from decoy_engine.verification.postmask._keys import KeyResult
 from decoy_engine.verification.postmask._stream_input import CellView, TableBatches, from_table
 from decoy_engine.verification.postmask.distribution import (
@@ -130,7 +136,7 @@ def run_post_mask(
     with fileaccess.protected_scratch_dir(prefix="decoy-post-scan-columns-") as scratch:
         return _assemble(
             config,
-            lambda: _frame_tables(source_frames, output_frames),
+            lambda: _frame_tables(source_frames, output_frames, declared_sentinels(config)),
             lambda: fk_findings(config, source_frames, output_frames, keys),
             scratch=scratch,
             memory_limit=MEMORY_LIMIT,
@@ -221,14 +227,22 @@ def _frame_table(
 
 
 def _frame_identity(
-    src: pd.Series, out: pd.Series, src_view: CellView, out_view: CellView
+    src: pd.Series,
+    out: pd.Series,
+    src_view: CellView,
+    out_view: CellView,
+    declared: DeclaredSentinels | None,
 ) -> IdentityFacts | IdentityFailure:
     refused = src_view.refused or out_view.refused
-    return IdentityFailure(refused) if refused else compare_or_failure(src, out)
+    if refused:
+        return IdentityFailure(refused)
+    return compare_without_sentinels(compare_or_failure, src, out, declared)
 
 
 def _frame_tables(
-    source_frames: dict[str, pd.DataFrame], output_frames: dict[str, pd.DataFrame]
+    source_frames: dict[str, pd.DataFrame],
+    output_frames: dict[str, pd.DataFrame],
+    declared: Mapping[tuple[str, str], DeclaredSentinels] | None = None,
 ) -> tuple[dict[str, TableBatches], dict[str, TableBatches], dict[str, str]]:
     """Both sides as tables. Each column's identity and distinct counts are read from the frame
     cells first, so no Arrow conversion decides them. A name whose frame cannot be converted at
@@ -249,7 +263,13 @@ def _frame_tables(
             out_table = _frame_table(name, out_cols, out_views)
             if src_frame is not None and len(src_frame) == len(out_frame):
                 identity = {
-                    c: _frame_identity(src_cols[c], series, src_views[c], out_views[c])
+                    c: _frame_identity(
+                        src_cols[c],
+                        series,
+                        src_views[c],
+                        out_views[c],
+                        (declared or {}).get((name, c)),
+                    )
                     for c, series in out_cols.items()
                     if c in src_cols
                 }
@@ -302,6 +322,7 @@ def _assemble(
         scratch=scratch,
         memory_limit=memory_limit,
         distribution=distribution,
+        declared=declared_sentinels(config),
     )
     failed = {**failed, **suite_failed}
 
@@ -310,7 +331,9 @@ def _assemble(
             writes = standalone_writes(
                 config, {n: t.schema.names for n, t in output_tables.items()}
             )
-        residual_pii = check_residual_pii(facts, config, failed, writes=writes)
+        residual_pii = annotate_findings(
+            check_residual_pii(facts, config, failed, writes=writes), facts
+        )
     except Exception as exc:
         if passes_through(exc):
             raise
@@ -419,6 +442,7 @@ def _suite_facts(
     scratch: Path,
     memory_limit: str,
     distribution: DistributionInput | None = None,
+    declared: Mapping[tuple[str, str], DeclaredSentinels] | None = None,
 ) -> tuple[dict[str, dict[str, ColumnFacts]], dict[str, str]]:
     """Facts for every output column, per output table, against its source when it has one, and
     the class name of the error for each table whose facts could not be computed. Output null
@@ -435,6 +459,7 @@ def _suite_facts(
                 memory_limit=memory_limit,
                 value_columns=distribution_value_columns(distribution, name),
                 identity=table.identity,
+                sentinels={c: d for (t, c), d in (declared or {}).items() if t == name},
             )
         except Exception as exc:
             if passes_through(exc):

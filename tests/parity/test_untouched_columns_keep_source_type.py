@@ -18,6 +18,7 @@ from decoy_engine.execution import run_pipeline
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._unified_slice_evidence import reconstruct_source_shaped_output
 from decoy_engine.execution.pipeline._source_types import table_from_pandas_keeping_source_types
+from decoy_engine.execution.work_order.exact_outputs import ExactColumn
 from decoy_engine.relationships._graph import OrphanPolicy
 from tests._declared_schema import declare_rest
 from tests._routing_overrides import override_routing
@@ -237,7 +238,7 @@ def test_u8_zero_column_frame_takes_source_row_count() -> None:
 
 def test_u8_arrow_columns_are_written_as_given() -> None:
     source = _source3()
-    given = pa.array([10, 20, 30], pa.int8())
+    given = ExactColumn(pa.field("a", pa.int8()), pa.array([10, 20, 30], pa.int8()))
     frame = source.to_pandas()[["b"]]
     out = table_from_pandas_keeping_source_types(frame, source, {"c"}, arrow_columns={"a": given})
     assert out.column_names == ["a", "b", "c"]
