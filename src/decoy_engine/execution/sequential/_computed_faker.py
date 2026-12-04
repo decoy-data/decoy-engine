@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 import pandas as pd
 import pyarrow as pa
 
+from decoy_engine._opaque import OpaqueBox
 from decoy_engine.execution._adapter import StrategyContext
 from decoy_engine.execution._sequential_native_ops import FAKER
 from decoy_engine.execution._strategies._faker_positional import resolve_selection_namespace
@@ -75,8 +76,7 @@ def computed_faker_array(
         )
         if not plan.deterministic
         else "",
-        mask_key=ctx.mask_key,
-        job_seed=ctx.job_seed,
+        keys=OpaqueBox(ctx.mask_key, ctx.job_seed),
         row_offset=ctx.row_offset,
         gate_positions=getattr(ctx, "gate_positions", None),
         index_kernel=bound.kernel,

@@ -114,8 +114,7 @@ def computed_draw_array(
     deterministic: bool,
     column_namespace: str,
     selection_namespace: str,
-    mask_key: bytes | None,
-    job_seed: bytes | None,
+    keys: OpaqueBox,
     row_offset: int,
     gate_positions: np.ndarray[Any, Any] | None,
     index_kernel: IndexDerivationKernel,
@@ -124,6 +123,8 @@ def computed_draw_array(
 ) -> pa.Array:
     """One batch's exact-string computed values, for every route that draws them natively.
 
+    `keys` boxes `(mask_key, job_seed)`; each is unpacked only where it is consumed.
+
     Deterministic keys each source value under the mask key and `column_namespace` (the draw
     shared with the out-of-core route; the provider wrap happens inside). Positional keys each
     row's full-table number under the job seed; `selection_namespace` arrives already wrapped
@@ -131,51 +132,46 @@ def computed_draw_array(
     column defaults that it starts from. A null source stays null; in positional mode a null
     row still consumes its row number. An empty batch returns an empty `string` array and makes
     no kernel call."""
-    try:
-        if len(values) == 0:
-            return pa.array([], pa.string())
-        if deterministic:
-            if mask_key is None:  # pragma: no cover - require_mask_key always resolves a key
-                raise AssertionError("deterministic computed draw reached with mask_key=None.")
-            return deterministic_computed_array(
-                values,
-                spec,
-                column_namespace=column_namespace,
-                mask_key=OpaqueBox(mask_key),
-                index_kernel=index_kernel,
-                hash_kernel=hash_kernel,
-                native_threads=native_threads,
-            )
-        if job_seed is None:  # pragma: no cover - the chunked adapter always passes the job seed
-            raise AssertionError("positional computed draw reached with job_seed=None.")
-        if spec.family != FAMILY_UUID:
-            return sample_faker_array_positional(
-                values,
-                pool=spec,
-                row_offset=row_offset,
-                job_seed=job_seed,
-                namespace=selection_namespace,
-                index_kernel=index_kernel,
-                native_threads=native_threads,
-                missing_mask=None,
-                gate_positions=gate_positions,
-                code=_POSITION_CODE,
-            )
-        keys = positional_key_array(
-            row_offset, len(values), code=_POSITION_CODE, gate_positions=gate_positions
-        )
-        drawn = keyed_uuid_array(
-            keys,
-            key=OpaqueBox(job_seed),
-            namespace=selection_namespace,
+    if len(values) == 0:
+        return pa.array([], pa.string())
+    if deterministic:
+        if keys.item(0) is None:  # pragma: no cover - require_mask_key always resolves a key
+            raise AssertionError("deterministic computed draw reached with mask_key=None.")
+        return deterministic_computed_array(
+            values,
+            spec,
+            column_namespace=column_namespace,
+            mask_key=OpaqueBox(keys.item(0)),
+            index_kernel=index_kernel,
             hash_kernel=hash_kernel,
             native_threads=native_threads,
         )
-        valid = pc.is_valid(values)  # type: ignore[attr-defined, unused-ignore]
-        return pc.if_else(valid, drawn, pa.scalar(None, pa.string()))  # type: ignore[attr-defined, unused-ignore]
-    except BaseException:
-        del mask_key, job_seed
-        raise
+    if keys.item(1) is None:  # pragma: no cover - the chunked adapter always passes the job seed
+        raise AssertionError("positional computed draw reached with job_seed=None.")
+    if spec.family != FAMILY_UUID:
+        return sample_faker_array_positional(
+            values,
+            pool=spec,
+            row_offset=row_offset,
+            job_seed=keys.item(1),
+            namespace=selection_namespace,
+            index_kernel=index_kernel,
+            native_threads=native_threads,
+            missing_mask=None,
+            gate_positions=gate_positions,
+            code=_POSITION_CODE,
+        )
+    drawn = keyed_uuid_array(
+        positional_key_array(
+            row_offset, len(values), code=_POSITION_CODE, gate_positions=gate_positions
+        ),
+        key=OpaqueBox(keys.item(1)),
+        namespace=selection_namespace,
+        hash_kernel=hash_kernel,
+        native_threads=native_threads,
+    )
+    valid = pc.is_valid(values)  # type: ignore[attr-defined, unused-ignore]
+    return pc.if_else(valid, drawn, pa.scalar(None, pa.string()))  # type: ignore[attr-defined, unused-ignore]
 
 
 def computed_faker_step(
@@ -183,8 +179,7 @@ def computed_faker_step(
     source: pa.Array | pa.ChunkedArray,
     drawn_from: ComputedDrawSource,
     *,
-    mask_key: bytes | None,
-    job_seed: bytes | None,
+    keys: OpaqueBox,
     row_offset: int,
     gate_positions: np.ndarray[Any, Any] | None,
     index_kernel: IndexDerivationKernel,
@@ -202,8 +197,7 @@ def computed_faker_step(
         selection_namespace=computed_selection_namespace(
             params.selection_namespace or "", drawn_from.spec.provider
         ),
-        mask_key=mask_key,
-        job_seed=job_seed,
+        keys=keys,
         row_offset=row_offset,
         gate_positions=gate_positions,
         index_kernel=index_kernel,

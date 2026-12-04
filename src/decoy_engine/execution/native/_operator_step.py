@@ -21,6 +21,7 @@ import pyarrow.compute as pc
 
 from decoy_engine import reasons
 from decoy_engine._arrow_types import combine_text, scatter_text
+from decoy_engine._opaque import OpaqueBox
 from decoy_engine.execution._positional_keys import positional_key_array
 from decoy_engine.execution.native._bucket_perturb_ext import native_bucket_perturb
 from decoy_engine.execution.native._categorical_ext import (
@@ -397,8 +398,7 @@ def run_kernel_step(
                 params,
                 source,
                 pool,
-                mask_key=mask_key,
-                job_seed=job_seed,
+                keys=OpaqueBox(mask_key, job_seed),
                 row_offset=row_offset,
                 gate_positions=gate_positions,
                 index_kernel=_index_kernel_for(params, index_kernel),
