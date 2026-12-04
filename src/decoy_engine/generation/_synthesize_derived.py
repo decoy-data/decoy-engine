@@ -12,7 +12,11 @@ from typing import TYPE_CHECKING, Any
 
 from decoy_engine import reasons
 from decoy_engine.config import per_parent_bounds, value_key
-from decoy_engine.generation.relational import check_fitted_bounds, check_reference_pool
+from decoy_engine.generation.relational import (
+    check_fitted_bounds,
+    check_reference_pool,
+    draw_reference_keys,
+)
 from decoy_engine.generation.statistical import (
     FanoutSpec,
     StatisticalSpecError,
@@ -222,19 +226,9 @@ def _reference(
     # Instance-local Random: parity-preserving, thread-safe (F1 fix).
     rng = random.Random(col_seed)
 
-    values: list[Any] = []
-    for i in range(n):
-        if distribution == "random":
-            values.append(rng.choice(ref_vals))
-        elif distribution == "sequential":
-            values.append(ref_vals[i % len(ref_vals)])
-        elif distribution == "weighted":
-            # The pool check already refused a weights list of the wrong length.
-            values.append(rng.choices(ref_vals, weights=col.get("weights") or None, k=1)[0])
-        else:
-            # V1 unknown -> warn + random; the v2 falls through silently (parity
-            # in values, not in log lines).
-            values.append(rng.choice(ref_vals))
+    # The pool check already refused a weights list of the wrong length. An unknown distribution
+    # draws as `random` (V1 warns; the v2 falls through silently, parity in values, not in logs).
+    values = draw_reference_keys(rng, ref_vals, distribution, col.get("weights") or None, 0, n)
 
     if min_per > 0 or max_per > 0:
         from decoy_engine.generators.columns import ColumnGenerator

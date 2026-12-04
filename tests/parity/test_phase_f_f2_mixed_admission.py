@@ -569,3 +569,14 @@ def test_an_extra_unconfigured_caller_source_is_refused_at_the_gate(
         assert raised.value.code == "source_file.undeclared_table"
         assert "source extra " in str(raised.value)
     assert static_reasons == []
+
+
+@pytest.mark.parametrize("dirt", sorted(DIRTY))
+def test_a_runtime_fallback_still_reports_the_generation_route(tmp_path: Path, dirt: str) -> None:
+    child = child_table(pa.array(KEYS, pa.string()))
+    config = mixed_config(tmp_path, child, coupled=False, parent_columns=DIRTY[dirt])
+    got = run(config, {CHILD: child})
+    assert got.quality_metrics["execution"]["route_reason"].startswith("mixed_runtime_declined:")
+    block = got.quality_metrics["generation_route"]
+    assert block["route"] in {"resident", "legacy"}
+    assert set(block) == {"route", "declines"}

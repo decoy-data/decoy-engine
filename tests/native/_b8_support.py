@@ -2,8 +2,8 @@
 
 `run_pair` runs one table twice through `run_mask_chunked`: as configured (the route
 under test) and with the oracle route forced by a `force_oracle("cat_force")` column
-(a numeric-categories categorical the native route never admits), dropped before the two
-are compared.
+(a numeric-categories categorical the native route never admits) under the whole-table
+reference mode (no mixed split), dropped before the two are compared.
 `assert_same_as_oracle` is the comparison of acceptance test 2: values, Arrow types,
 field nullability and metadata, warnings, timing columns, vault entries, sink lengths
 and the route each side took.
@@ -190,14 +190,21 @@ def run_pair(
     """(native-route run, forced-oracle run) of the same columns and chunks."""
     gs = policy_settings(policy)
     native = run_one(make_config(columns, global_settings=gs), chunks, vault=vault, **kw)
-    forced = run_one(
-        make_config([*columns, force_oracle(FORCE)], global_settings=gs),
-        [with_force(c) for c in chunks],
-        vault=vault,
-        **kw,
-    )
-    # run_pair always forces the oracle leg with a categorical column named FORCE, so by
-    # construction that leg must stay on the oracle with the exact column-qualified reason.
+    # The Python-only FORCE column alone now splits the table (it runs on the oracle, the rest
+    # stays native). The forced leg is the whole-table oracle reference, so the mixed split is
+    # switched off for it, the same reference mode `force_whole_oracle` gives the evidence tests.
+    with mock.patch.object(
+        _chunked_entry, "try_mixed", lambda preflight, *_a, **_k: (preflight, None)
+    ):
+        forced = run_one(
+            make_config([*columns, force_oracle(FORCE)], global_settings=gs),
+            [with_force(c) for c in chunks],
+            vault=vault,
+            **kw,
+        )
+    # run_pair forces the oracle leg with the whole-table reference mode and a categorical
+    # column named FORCE, so by construction that leg must stay on the oracle with the exact
+    # column-qualified reason.
     # Asserting it here protects every run_pair consumer (even ones that never call
     # assert_same_as_oracle) from silently degrading into a native-vs-native comparison.
     assert forced.ev[0].native_admitted is False, forced.ev[0]

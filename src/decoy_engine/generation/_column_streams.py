@@ -54,7 +54,7 @@ from decoy_engine.generation.pool import (
     faker_pool_resident_bytes,
     int_from_index,
 )
-from decoy_engine.generation.relational import check_reference_pool
+from decoy_engine.generation.relational import check_reference_pool, draw_reference_keys
 from decoy_engine.generation.statistical._stream import (
     open_statistical_stream,
     statistical_mask_context,
@@ -331,15 +331,9 @@ class ReferenceStream:
             return [None] * size
         if self._replay:
             return replay_choice(self._rng, self._vals, size)
-        out: list[Any] = []
-        for i in range(offset, offset + size):
-            if self._distribution == "sequential":
-                out.append(self._vals[i % len(self._vals)])
-            elif self._distribution == "weighted":
-                out.append(self._rng.choices(self._vals, weights=self._weights, k=1)[0])
-            else:
-                out.append(self._rng.choice(self._vals))
-        return out
+        return draw_reference_keys(
+            self._rng, self._vals, self._distribution, self._weights, offset, size
+        )
 
 
 class NullMaskedStream:
