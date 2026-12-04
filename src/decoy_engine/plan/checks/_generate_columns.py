@@ -20,7 +20,7 @@ from functools import lru_cache, partial
 from typing import Any
 
 from decoy_engine import reasons
-from decoy_engine.config import is_exact_sequence_key
+from decoy_engine.config import generate_columns_of, is_exact_sequence_key
 from decoy_engine.errors import ValidationError
 from decoy_engine.expressions import parse_formula
 from decoy_engine.internal.faker_locale import (
@@ -546,7 +546,7 @@ def _check_reference_weights(
     rows = parent.get("row_count") if parent else None
     if parent is None or not isinstance(rows, int) or isinstance(rows, bool):
         return
-    for candidate in parent.get("generate_columns") or []:
+    for candidate in generate_columns_of(parent):
         if not isinstance(candidate, dict) or candidate.get("name") != col.get("reference_column"):
             continue
         if is_exact_sequence_key(candidate) and len(weights) != rows:
@@ -577,7 +577,7 @@ def check_faker_default_locale(
             continue
         if table is not None and entry["name"] != table:
             continue
-        for col in entry.get("generate_columns") or []:
+        for col in generate_columns_of(entry):
             if isinstance(col, dict) and isinstance(col.get("name"), str) and not col.get("locale"):
                 if col.get("type") == "faker":
                     view.check(entry["name"], col, instance_default_locale)
