@@ -409,7 +409,7 @@ HASH_REQUIRES_NAMESPACE = _d("hash_requires_namespace", "Hash requires namespace
 MASK_FORMULA_MISSING = _d(
     "mask.formula_missing",
     "A mask formula column has no formula text.",
-    since=UNRELEASED,
+    since="1.38.0",
 )
 NESTED_STRATEGY_UNSET = _d("nested_strategy_unset", "Nested strategy unset.", since="1.26.0")
 NESTED_TARGET_UNSET = _d("nested_target_unset", "Nested target unset.", since="1.26.0")
