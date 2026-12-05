@@ -454,7 +454,9 @@ def engine_message_findings() -> set[str]:
 
 def test_public_models_are_found_and_cover_the_defining_modules() -> None:
     files = {p.relative_to(SRC).as_posix() for p in _defining_files(reachable_models())}
-    assert {"config/_pipeline.py", "config/_sources.py", "sdk.py"} <= files
+    # sdk.py is absent on purpose: its only root-reachable model, ConnectorConfig, left the
+    # root in PROP-SURFACE-W2 (docs/plans/PROP-SURFACE-WIDE-PLAN.md, D6).
+    assert {"config/_pipeline.py", "config/_sources.py"} <= files
 
 
 def test_no_raw_validation_error_route() -> None:

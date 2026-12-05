@@ -21,6 +21,7 @@ from typing import Any, Literal
 
 import pyarrow as pa
 
+from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._operator_registry import OPERATORS
 from decoy_engine.execution._strategies._redact import redact_with_is_string
@@ -40,11 +41,6 @@ from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.plan.column_access import SIBLING_REFERENCE_KEYS
 
 FallbackPolicy = Literal["native", "python_only", "reject_large"]
-
-# Strategies whose output preserves the input column type (no tokenization /
-# stringification). Every other static-output strategy emits a string surface
-# (a digest, a bucket label, a formatted date, a generalized code).
-_TYPE_PRESERVING = frozenset({"passthrough", "shuffle"})
 
 # Strategies that read a durable side table to run natively.
 _STATE_TABLE_BY_STRATEGY: dict[str, str] = {
@@ -308,31 +304,6 @@ def _required_input_columns(node: Any, cfg: dict[str, Any]) -> tuple[str, ...]:
     return tuple(seen)
 
 
-def _output_arrow_schema(
-    node: Any,
-    caps: StrategyCapabilities,
-    profile: Any,
-    *,
-    resident_sources: Mapping[str, Any] | None = None,
-) -> pa.Schema | None:
-    if not caps.output_type_is_static:
-        return None
-    fields: list[pa.Field] = []
-    for col in node.columns:
-        if node.strategy in _TYPE_PRESERVING:
-            # passthrough's output type equals its input type, so this is the
-            # site that makes passthrough's OUTPUT schema resident-authoritative
-            # too (not only its input_schema): both come from the same call.
-            arrow_type = _input_arrow_type(
-                node.table, col, profile, resident_sources=resident_sources
-            )
-        else:
-            # A masked/tokenized/generalized surface is a string.
-            arrow_type = pa.string()
-        fields.append(pa.field(col, arrow_type))
-    return pa.schema(fields)
-
-
 def resolve_input_arrow_type(
     table: str,
     column: str,
@@ -357,7 +328,7 @@ def resolve_input_arrow_type(
     Without a usable resident source, falls back to the profile: `column`'s
     dtype label, mapped through `_DTYPE_TO_ARROW` / the tz-aware datetime
     pattern. None is the "unknowable" signal a caller must not paper over
-    with a default: `_input_arrow_type` below still defaults to `pa.string()`
+    with a default: `output_arrow_schema` still defaults to `pa.string()`
     for the type-preserving output-schema use (a determinate schema is
     required there and string is the safe universal fallback), but a caller
     deciding whether a value is admissible to the native hash kernel must
@@ -380,14 +351,6 @@ def resolve_input_arrow_type(
                 return pa.timestamp("ns", tz=tz_match.group("tz"))
             return None
     return None
-
-
-def _input_arrow_type(
-    table: str, column: str, profile: Any, *, resident_sources: Mapping[str, Any] | None = None
-) -> pa.DataType:
-    return resolve_input_arrow_type(table, column, profile, resident_sources=resident_sources) or (
-        pa.string()
-    )
 
 
 def _required_prepasses(
@@ -514,6 +477,7 @@ def _config_gate_rejection(
     profile: Any,
     *,
     resident_sources: Mapping[str, Any] | None = None,
+    shape: ColumnShape | None = None,
 ) -> ConfigRejection | None:
     """Dispatch to the config/type gate for `strategy_name`, or None for a
     strategy that has none. Shared with `native_route_eligibility` via the
@@ -576,6 +540,7 @@ def _config_gate_rejection(
             namespace=getattr(node.plan_slice, "namespace", None),
             provider_config=cfg,
             resident_sources=resident_sources,
+            shape=shape,
         )
     return None
 
@@ -606,8 +571,9 @@ def requirements_for(
 ) -> NodeRequirements:
     """Resolve one WorkNode's native execution requirements.
 
-    ``plan`` is accepted for future resolution needs (namespace bindings,
-    relationship edges) and is not read for the scalar node kinds today.
+    ``plan`` supplies the native date shape of a date_shift column
+    (`plan_native_date_shapes`), the one answer to "text or typed"; no other
+    plan field is read for the scalar node kinds.
 
     ``resident_sources`` (Track A Option 2), when given, makes every physical
     type decision below resident-Arrow-authoritative rather than profile-
@@ -616,10 +582,18 @@ def requirements_for(
     still-unwired `native_route_eligibility`) omits it and keeps the
     pre-existing profile-only behavior.
     """
+    from decoy_engine.execution.native._operator_config_rejections import output_arrow_schema
+
     strategy_name = _resolve_strategy_name(node)
     caps = capabilities_for(strategy_name)
     cfg = _config_dict(node)
     column_name = node.columns[0] if node.columns else "?"
+    date_shape = None
+    if strategy_name == "date_shift":
+        # Lazy: the planning boundary keeps this module off the declared-casting import path.
+        from decoy_engine.declared_casting._boundary import plan_native_date_shapes
+
+        date_shape = plan_native_date_shapes(plan).get((node.table, column_name))
     # A pool strategy (faker) is admitted through `native_pool_rejection`
     # instead of the kernel-only check below, which additionally enforces the
     # JC-5 deterministic-reuse precondition -- a separate admitted set from
@@ -634,14 +608,14 @@ def requirements_for(
     else:
         kernel_reason = native_kernel_rejection(column_name, strategy_name)
     config_reason = _config_gate_rejection(
-        node, strategy_name, cfg, profile, resident_sources=resident_sources
+        node, strategy_name, cfg, profile, resident_sources=resident_sources, shape=date_shape
     )
     state_tables = tuple(t for t in (_STATE_TABLE_BY_STRATEGY.get(strategy_name),) if t is not None)
     policy = _fallback_policy(caps, config_reason.reason if config_reason else None, kernel_reason)
     return NodeRequirements(
         required_input_columns=_required_input_columns(node, cfg),
-        output_arrow_schema=_output_arrow_schema(
-            node, caps, profile, resident_sources=resident_sources
+        output_arrow_schema=output_arrow_schema(
+            node, caps, profile, resident_sources=resident_sources, date_shape=date_shape
         ),
         lowering_id=f"{node.kind}:{strategy_name}",
         required_prepasses=_required_prepasses(node, caps, cfg),

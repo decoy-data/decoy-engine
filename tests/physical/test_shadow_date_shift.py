@@ -34,7 +34,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from decoy_engine.contracts.column_shape import NO_SOURCES
+from decoy_engine.contracts.column_shape import NO_SOURCES, ColumnShape
 from decoy_engine.contracts.format_error_reasons import format_error_reason
 from decoy_engine.determinism import derive
 from decoy_engine.errors import RowErrorsFailedError
@@ -49,11 +49,10 @@ from decoy_engine.execution.native._companion_status import (
     KernelAvailability,
     native_companion_status,
 )
-from decoy_engine.execution.native._date_shift_ext import native_date_shift
+from decoy_engine.execution.native._date_shift_ext import native_date_shift, partition_of_source
 from decoy_engine.execution.native._dispatch import plan_native_route
 from decoy_engine.execution.native._index_ext import load_compiled_index_kernel
 from decoy_engine.execution.native._operator_params import DateShiftParams
-from decoy_engine.execution.native._operator_step import _partition_of
 from decoy_engine.execution.native._plan import native_route_eligibility
 from decoy_engine.execution.native._route_decline_codes import RouteDeclineRecord
 from decoy_engine.execution.physical import _shadow_batch_runner
@@ -171,7 +170,7 @@ def _partition(array: pa.Array | pa.ChunkedArray, min_days: int, max_days: int, 
     domain = domain_for(
         "date_shift", {"min_days": min_days, "max_days": max_days, "date_format": fmt}
     )
-    return _partition_of(domain, array, table="t", column="c")
+    return partition_of_source(domain, array, table="t", column="c")
 
 
 def _native(
@@ -1011,7 +1010,6 @@ def test_quarantine_configured_job_takes_oracle(tmp_path: Path) -> None:
 
 
 _FULL_PARAMS = DateShiftParams(
-    _FMT,
     -365,
     365,
     "ns",
@@ -1054,10 +1052,13 @@ def test_date_shift_binding_needs_kernel_not_pool() -> None:
     binding = _binding()
     assert binding.needs_index_kernel is True
     assert binding.pool_binding is None
-    assert (
-        _binding(params=dataclasses.replace(_FULL_PARAMS, date_format=None)).needs_index_kernel
-        is False
+    typed = dataclasses.replace(
+        _FULL_PARAMS,
+        domain=domain_for(
+            "date_shift", {"min_days": -365, "max_days": 365}, shape=ColumnShape.DATE
+        ),
     )
+    assert _binding(params=typed).needs_index_kernel is True
 
 
 @_NEEDS_COMPANION
@@ -1181,19 +1182,14 @@ def test_invariant_codes_cover_every_index_kernel_consumer() -> None:
             "date_shift node reached run_operator with no KeyBinding",
         ),
         (
-            {"params": dataclasses.replace(_FULL_PARAMS, date_format=None)},
-            {},
-            "date_shift node reached run_operator with no resolved date_format/min_days/max_days",
-        ),
-        (
             {"params": dataclasses.replace(_FULL_PARAMS, min_days=None)},
             {},
-            "date_shift node reached run_operator with no resolved date_format/min_days/max_days",
+            "date_shift node reached run_operator with no resolved min_days/max_days",
         ),
         (
             {"params": dataclasses.replace(_FULL_PARAMS, max_days=None)},
             {},
-            "date_shift node reached run_operator with no resolved date_format/min_days/max_days",
+            "date_shift node reached run_operator with no resolved min_days/max_days",
         ),
         (
             {},
@@ -1206,7 +1202,7 @@ def test_invariant_codes_cover_every_index_kernel_consumer() -> None:
             "date_shift node reached run_operator with no target column",
         ),
     ],
-    ids=["key_binding", "date_format", "min_days", "max_days", "index_kernel", "column"],
+    ids=["key_binding", "min_days", "max_days", "index_kernel", "column"],
 )
 def test_run_operator_fails_closed_on_each_missing_binding_field(
     overrides: dict[str, Any], kwargs: dict[str, Any], message: str

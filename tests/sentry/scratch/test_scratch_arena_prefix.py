@@ -116,6 +116,69 @@ def choke_point_findings(src: Path) -> list[str]:
     return out
 
 
+# S-G6b (F25 G6-2): engine code outside `fileaccess` gets stage scratch only from `stage_scratch()`.
+# A module here still makes its own arena or plain scratch directory until the named 4c slice moves
+# it; an entry leaves with that slice and none is added.
+STAGE_PENDING = {
+    "decoy_engine/profiling/_scan_integrity.py": "protected_scratch_dir",  # 4c slice S2a-1c-iii
+}
+# The call sites that may pass `stage_scratch(win32_stand_in=True)`: each hands the stage only to
+# `stage_child`, so the work that needs no arena (frame-only checks, an all-resident subset) still
+# runs where there is none; an arena operation a producer reaches there refuses typed.
+STAGE_STAND_IN_SITES = frozenset(
+    {
+        "decoy_engine/verification/postmask/runner.py",
+        "decoy_engine/verification/postmask/fk_preservation.py",
+        "decoy_engine/execution/pipeline/post_scan/_gate.py",
+        "decoy_engine/execution/pipeline/_subset_stage.py",
+    }
+)
+STAGE_OWN_ARENA = (".ScratchArena.fresh",)
+STAGE_PLAIN_DIR = (".protected_scratch_dir",)
+STAGE_UNDER_ROOT = (".open_protected_dir", ".mkdir", ".makedirs")
+
+
+def _mentions_scratch_root(nodes: list[ast.AST], scope: Scope, index: ProjectIndex) -> bool:
+    for top in nodes:
+        for node in ast.walk(top):
+            if isinstance(node, (ast.Name, ast.Attribute)) and (
+                (resolve(node, scope, index) or "").endswith("scratch_root")
+                or getattr(node, "id", getattr(node, "attr", "")) == "scratch_root"
+            ):
+                return True
+    return False
+
+
+def stage_scratch_findings(src: Path) -> list[str]:
+    """Calls that make scratch without `stage_scratch()`: an arena of its own, a plain scratch
+    directory, or `open_protected_dir(create=True)` / `Path.mkdir` under `scratch_root()`."""
+    _, index = scan_tree(src)
+    out: list[str] = []
+    for rel, name, tree, pkg in indexed_modules(index):
+        if rel.startswith("decoy_engine/fileaccess/"):
+            continue
+        for qual, node, scope in scoped_nodes(tree, name, pkg):
+            if not isinstance(node, ast.Call):
+                continue
+            called = resolve(node.func, scope, index) or ""
+            operands: list[ast.AST] = [*node.args, *(k.value for k in node.keywords)]
+            if isinstance(node.func, ast.Attribute):
+                operands.append(node.func.value)
+            if called.endswith(".stage_scratch") and rel not in STAGE_STAND_IN_SITES:
+                if any(k.arg == "win32_stand_in" for k in node.keywords):
+                    out.append(f"{rel}:{getattr(node, 'lineno', 0)} {qual}: win32 stand-in opt-in")
+            own = called.endswith(STAGE_OWN_ARENA + STAGE_PLAIN_DIR)
+            if own and STAGE_PENDING.get(rel) and called.endswith(STAGE_PENDING[rel]):
+                continue
+            under_root = (
+                called.endswith(STAGE_UNDER_ROOT) or getattr(node.func, "attr", "") == "mkdir"
+            ) and _mentions_scratch_root(operands, scope, index)
+            if not (own or under_root):
+                continue
+            out.append(f"{rel}:{getattr(node, 'lineno', 0)} {qual}: {called}")
+    return out
+
+
 def _is_create_flag(rel: str, node: ast.AST, scope: Scope, index: ProjectIndex) -> bool:
     if rel == OUTPUT and isinstance(node, ast.Name) and node.id == "_FILE_CREATE":
         return True
@@ -147,7 +210,7 @@ def _flag_definition(tree: ast.Module) -> set[int]:
 
 
 @pytest.mark.usefixtures("scratch_env_clean")
-@pytest.mark.parametrize("cell", ["names", "open_name", "create_choke_point"])
+@pytest.mark.parametrize("cell", ["names", "open_name", "create_choke_point", "stage_entry"])
 def test_arena_prefix_used_only_by_open(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cell: str
 ) -> None:
@@ -162,6 +225,8 @@ def test_arena_prefix_used_only_by_open(
             name = os.path.basename(arena.local_path())
             assert SWEEP_NAME.fullmatch(name), name
             assert os.listdir(tmp_path) == [name]
+    elif cell == "stage_entry":
+        assert stage_scratch_findings(SRC) == []
     else:
         assert choke_point_findings(SRC) == []
 
@@ -281,3 +346,39 @@ def test_a_seeded_bypass_is_seen(tmp_path: Path, cell: str) -> None:
     else:
         files["fileaccess/_output.py"] = _OUTPUT.format(**{**_CLEAN, **_OUTPUT_SEEDS[cell]})
     assert choke_point_findings(_seed(tmp_path / "seeded", files)), f"{cell} went unseen"
+
+
+_STAGE_SEEDS = {
+    "aliased_fresh": (
+        "from decoy_engine.fileaccess import ScratchArena as A\n\n\n"
+        "def stage():\n    return A.fresh()\n"
+    ),
+    "plain_scratch_dir": (
+        "from decoy_engine import fileaccess\n\n\ndef stage():\n"
+        "    return fileaccess.protected_scratch_dir(prefix='x-')\n"
+    ),
+    "open_protected_under_root": (
+        "from decoy_engine.fileaccess import open_protected_dir, scratch_root\n\n\n"
+        "def stage():\n    return open_protected_dir(scratch_root() / 'x', create=True)\n"
+    ),
+    "stand_in_opt_in": (
+        "from decoy_engine.fileaccess import stage_scratch\n\n\n"
+        "def stage():\n    return stage_scratch(win32_stand_in=True)\n"
+    ),
+    "makedirs_under_root": (
+        "import os\nfrom decoy_engine.fileaccess import scratch_root\n\n\n"
+        "def stage():\n    os.makedirs(scratch_root() / 'x')\n"
+    ),
+    "mkdir_under_root": (
+        "from decoy_engine.fileaccess import scratch_root\n\n\n"
+        "def stage():\n    (scratch_root() / 'x').mkdir()\n"
+    ),
+}
+
+
+@pytest.mark.parametrize("cell", sorted(_STAGE_SEEDS))
+def test_a_stage_scratch_bypass_is_seen(tmp_path: Path, cell: str) -> None:
+    clean = "from decoy_engine.fileaccess import stage_scratch\n\n\ndef stage():\n    return stage_scratch()\n"
+    assert stage_scratch_findings(_seed(tmp_path / "clean", {"execution.py": clean})) == []
+    seeded = _seed(tmp_path / "seeded", {"execution.py": _STAGE_SEEDS[cell]})
+    assert stage_scratch_findings(seeded), f"{cell} went unseen"

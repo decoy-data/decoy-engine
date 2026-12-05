@@ -340,7 +340,7 @@ class CODES:
     FK_PARALLEL_BRANCHES = reasons.config.FK_PARALLEL_BRANCHES  # validation, warning (advisory)
     FK_NONDETERMINISTIC_MASK = (
         reasons.config.FK_NONDETERMINISTIC_MASK
-    )  # validation, warning (advisory; error under DECOY_FK_STRICT_DETERMINISM=1)
+    )  # validation, warning (advisory)
     # Pre-V1 tier-1 audit fixes (2026-05-20):
     # Reject column_relationships entries whose child / junction node
     # can't carry the relationship at run time. source.* nodes are

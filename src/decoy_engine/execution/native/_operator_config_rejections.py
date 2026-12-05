@@ -19,6 +19,7 @@ import pyarrow as pa
 from decoy_engine.contracts.bucketize_width import is_oversized_integer_width
 from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.execution._operator_registry import OPERATORS
+from decoy_engine.execution.native._capabilities import StrategyCapabilities
 from decoy_engine.execution.native._categorical_prepared import prepare_categorical
 from decoy_engine.execution.native._requirements import resolve_input_arrow_type
 from decoy_engine.execution.native._route_decline_codes import (
@@ -163,6 +164,64 @@ def _date_shift_bound_rejection(
     return None
 
 
+def date_shift_resident_decline(
+    name: str, resident_type: pa.DataType | None
+) -> ConfigRejection | None:
+    """The decline of a typed `date_shift` column whose resident type is not `date32`, or None.
+
+    The one place that knows which resident type a typed date_shift column may run on. An
+    unknown type (no resident table) declines too."""
+    if resident_type == pa.date32():
+        return None
+    return ConfigRejection(
+        f"date_shift_typed_type_not_native:{name}:{resident_type!s}",
+        Decline.DATE_SHIFT_TYPED_TYPE_NOT_NATIVE,
+    )
+
+
+def masked_output_type(strategy: str, date_shape: ColumnShape | None) -> pa.DataType:
+    """The Arrow type a masked column leaves as: `date32` for a typed date_shift column, else text.
+
+    Every later site (binding, assembly, overlay) reads the compiled field built from this."""
+    if strategy == "date_shift" and date_shape is ColumnShape.DATE:
+        return pa.date32()
+    return pa.string()
+
+
+# Strategies whose output preserves the input column type. Every other static-output strategy
+# emits text, except a typed date_shift column (`masked_output_type`).
+_TYPE_PRESERVING = frozenset({"passthrough", "shuffle"})
+
+
+def output_arrow_schema(
+    node: Any,
+    caps: StrategyCapabilities,
+    profile: Any,
+    *,
+    resident_sources: Mapping[str, Any] | None = None,
+    date_shape: ColumnShape | None = None,
+) -> pa.Schema | None:
+    """The compiled output schema of one node, or None when its output type is not static.
+
+    Every later site (binding, assembly, overlay) reads these fields and never decides a type
+    again. A type-preserving strategy takes its resident input type (text when unknown)."""
+    if not caps.output_type_is_static:
+        return None
+    fields: list[pa.Field] = []
+    for col in node.columns:
+        if node.strategy in _TYPE_PRESERVING:
+            arrow_type = (
+                resolve_input_arrow_type(
+                    node.table, col, profile, resident_sources=resident_sources
+                )
+                or pa.string()
+            )
+        else:
+            arrow_type = masked_output_type(node.strategy, date_shape)
+        fields.append(pa.field(col, arrow_type))
+    return pa.schema(fields)
+
+
 def date_shift_config_rejection(
     name: str,
     table: str,
@@ -231,14 +290,14 @@ def date_shift_config_rejection(
     # (Track A Option 2); the unified-slice lane always gives it, so this
     # deferral never actually fires there.
     if typed:
-        # A typed column is admitted only on a proven `date32` resident: an unknown type declines.
-        resolved = resolve_input_arrow_type(table, name, profile, resident_sources=resident_sources)
-        if resolved != pa.date32():
-            return ConfigRejection(
-                f"date_shift_typed_type_not_native:{name}:{resolved!s}",
-                Decline.DATE_SHIFT_TYPED_TYPE_NOT_NATIVE,
-            )
-        return None
+        # The resident table alone decides: the profile is never read for a typed column.
+        resident = (resident_sources or {}).get(table)
+        resident_type = (
+            resident.schema.field(name).type
+            if isinstance(resident, pa.Table) and name in resident.schema.names
+            else None
+        )
+        return date_shift_resident_decline(name, resident_type)
     if profile is not None or resident_sources is not None:
         resolved = resolve_input_arrow_type(table, name, profile, resident_sources=resident_sources)
         if resolved is not None and resolved != pa.string():
@@ -438,11 +497,14 @@ __all__ = [
     "bucketize_config_rejection",
     "categorical_config_rejection",
     "date_shift_config_rejection",
+    "date_shift_resident_decline",
     "fpe_checksum_config_rejection",
     "fpe_checksum_rejection",
     "group_key_config_rejection",
     "group_key_sibling_type_admitted",
     "is_deterministic_categorical",
+    "masked_output_type",
+    "output_arrow_schema",
     "text_mask_config_rejection",
     "text_redact_config_rejection",
 ]

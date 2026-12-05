@@ -10,7 +10,7 @@ gates that branch on it are wired ahead of time so the flip is the last step,
 not a scramble.
 
 This module is the engine-owned source of truth. The platform reads it across
-the in-process boundary (ADR-0001): `from decoy_engine import RELEASE_PHASE`.
+the in-process boundary (ADR-0001): `from decoy_engine.release import RELEASE_PHASE`.
 There is no separate platform constant to keep in sync.
 """
 
@@ -47,7 +47,7 @@ RELEASE_PHASE: ReleasePhase = "pre-ga"
 # The engine's own version claim, kept a literal (tests/unit/test_version_agreement.py says
 # why) and bumped with [project].version. The package root re-exports it; modules inside the
 # package read it here so none of them imports the root facade.
-__version__ = "0.28.10"
+__version__ = "0.28.11"
 
 
 def is_pre_ga() -> bool:

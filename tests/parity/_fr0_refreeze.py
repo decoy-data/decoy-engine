@@ -27,7 +27,7 @@ from tests.parity import _f0_fixtures as fx
 from tests.parity import _fr0_semantic_gate as gate
 from tests.parity._f0_canonical import table_fingerprint
 
-RE_FROZEN_ON = "2026-11-13"
+RE_FROZEN_ON = "2026-12-05"
 # Fixtures whose checked-in digest moved in the latest re-freeze, and why. `nulls` moved twice;
 # its previous digests are those of the 2026-10-18 re-freeze.
 REFROZEN: dict[str, dict[str, Any]] = {
@@ -49,10 +49,10 @@ REFROZEN: dict[str, dict[str, Any]] = {
     },
     "live_faker": {
         "reason": (
-            "schema only: unformatted sequence and numeric faker columns now declare int64 instead of string; every cell prints as the same text and every null stays at the same row; 2026-11-10: the `fallback` column (an unknown faker type, now refused at compile) was removed from the fixture"
+            "schema only: unformatted sequence and numeric faker columns now declare int64 instead of string; every cell prints as the same text and every null stays at the same row; 2026-11-10: the `fallback` column (an unknown faker type, now refused at compile) was removed from the fixture; 2026-12-05 (GEN-STREAM-ALL S1b-C): the legacy-ten `city` and `name` columns now pools at any row count, so its values move (the pool is `min(rows, 10,000)` values, in build order for a small table); other columns are unchanged"
         ),
         "previous_tables": {
-            "live": "8aba04ab3f97f3d163a41609c45e4cad07b93e724a9fddf4b5d199240a2e83b7"
+            "live": "138be283ade86ae610b3be41dbd782f9ece18cc89c286257b3daf1f2790b9f91"
         },
     },
     "reference": {
@@ -65,12 +65,28 @@ REFROZEN: dict[str, dict[str, Any]] = {
     },
     "nulls": {
         "reason": (
-            "schema only: unformatted sequence and numeric faker columns now declare int64 instead of string; every cell prints as the same text and every null stays at the same row (also the 2026-10-18 null-type change, see _f0_expected.py)"
+            "schema only: unformatted sequence and numeric faker columns now declare int64 instead of string; every cell prints as the same text and every null stays at the same row (also the 2026-10-18 null-type change, see _f0_expected.py); 2026-12-05 (GEN-STREAM-ALL S1b-C): the legacy-ten `first_name` column now pools at any row count, so its values move (the pool is `min(rows, 10,000)` values, in build order for a small table); other columns are unchanged"
         ),
         "previous_tables": {
-            "nulls": "0049feb16d5d0bcbd64050769c50fe3fcaaad68a17414b7bd53ab054a06a311b",
+            "nulls": "b50fc72af868f3b4939885213bdabc243221ba63dda6df3b3be46e9e46edebc8",
             "empty": "2445c1c0db89b65b0be8c6c6f88cf5befd76dd3251e7a8f9701fffe9db6872fd",
         },
+    },
+}
+REFROZEN["live_faker_default_locale"] = {
+    "reason": (
+        "2026-12-05 (GEN-STREAM-ALL S1b-C): the legacy-ten `city` columns now pool at any row count, so their values move (the pool is `min(rows, 10,000)` values, in build order for a small table); the schema and row count are unchanged"
+    ),
+    "previous_tables": {
+        "live_loc": "e8f47e28ec52dad4cd488b3192634a844b344516e078d724fb887b163293dc6c"
+    },
+}
+REFROZEN["keyed_derive"] = {
+    "reason": (
+        "2026-12-05 (GEN-STREAM-ALL S1b-C): the legacy-ten `city` column now pools at any row count, so its values move; the categorical, formula and null columns are unchanged"
+    ),
+    "previous_tables": {
+        "keyed": "804855ce5453a6123e93f42d1c394abd4824705604fa4204c8b88b0e029a4bf9"
     },
 }
 LARGE_ROWS = 20_000

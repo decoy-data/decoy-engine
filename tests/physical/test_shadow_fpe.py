@@ -515,20 +515,23 @@ def test_companion_absent_declines(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     assert off.outputs["t"].equals(on.outputs["t"])
 
 
-@pytest.mark.parametrize(
-    "typ, values",
-    [
-        (pa.large_string(), ["123456789", "987654321"]),
-        (pa.int64(), [123456789, 987654321]),
-    ],
-    ids=["large_string", "int64"],
-)
-def test_nonstring_source_declines(tmp_path: Path, typ: pa.DataType, values: list[Any]) -> None:
-    source = pa.table({"c": pa.array(values, type=typ)})
+def test_nonstring_source_declines(tmp_path: Path) -> None:
+    source = pa.table({"c": pa.array([123456789, 987654321], type=pa.int64())})
     path = write_read_only_fixture(tmp_path, source, "fpe")
     config = build_config(tmp_path, "t", path, [_fpe_column()])
     on = _run(config, path, flag=True)
     assert QUALITY_METRICS_KEY not in on.quality_metrics
+
+
+@_NEEDS_COMPANION
+def test_large_string_source_runs_the_lane_and_equals_the_oracle(tmp_path: Path) -> None:
+    # LARGE-STRING-CAST S3a: the targeted column is narrowed to string before admission.
+    source = pa.table({"c": pa.array(["123456789", "987654321"], type=pa.large_string())})
+    path = write_read_only_fixture(tmp_path, source, "fpe")
+    config = build_config(tmp_path, "t", path, [_fpe_column()])
+    off, on = _run(config, path, flag=False), _run(config, path, flag=True)
+    assert QUALITY_METRICS_KEY in on.quality_metrics
+    assert off.outputs["t"].equals(on.outputs["t"], check_metadata=True)
 
 
 def test_fpe_requires_the_fpe_kernel() -> None:

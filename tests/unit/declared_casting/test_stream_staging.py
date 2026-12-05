@@ -341,3 +341,20 @@ def test_each_root_arm_stages_the_same_bytes(tmp_path: Path, arm: str) -> None:
         staged = Path(_stage(tmp_path, root=arena)["t"].path)
         assert staged.parent == Path(arena.local_path())
         assert staged.read_bytes() == expected
+
+
+def test_win32_stand_in_refuses_typed_before_any_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Until G6-3 gives the stand-in its file operations, the staging copy refuses as the arena did."""
+    from decoy_engine.declared_casting._stream import run_staged
+    from decoy_engine.fileaccess import FileAccessUnavailable, _scratch
+
+    monkeypatch.setenv("TMPDIR", str(tmp_path / "tmp"))
+    (tmp_path / "tmp").mkdir()
+    monkeypatch.setattr(_scratch, "_arena_supported", lambda: False)
+    seen: dict[str, Any] = {}
+    with pytest.raises(FileAccessUnavailable):
+        run_staged(_fn(seen), _call(tmp_path, seen), 1000, _NO_CAP)
+    assert seen == {}, "the route never ran"
+    assert list((tmp_path / "tmp").iterdir()) == []

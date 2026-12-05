@@ -34,7 +34,7 @@ class-level test below and the TEST-3 write-up for the full trail).
 
 6. PKDuplicatesError: NO equivalent test exists anywhere in the suite, and
    none can meaningfully be written for the end-to-end contract described
-   in its docstring (strict-by-default, `DECOY_PK_LENIENT=1` opt-out) --
+   in its docstring (strict-by-default) --
    that contract is not wired to any current code path. See the class
    below.
 """
@@ -48,7 +48,7 @@ from decoy_engine.errors import PKDuplicatesError
 
 class TestPKDuplicatesErrorGap:
     """PKDuplicatesError (errors.py, code='pk.duplicates') is fully specified
-    -- constructor, message formatting, the DECOY_PK_LENIENT env var contract,
+    -- constructor, message formatting,
     a Tier-1 audit citation -- but a repo-wide search finds zero call sites
     outside its own class body:
 
@@ -90,14 +90,18 @@ class TestPKDuplicatesErrorGap:
         assert exc.column == "patient_id"
         assert exc.duplicate_count == 3
         assert "3 duplicate value(s)" in str(exc)
-        assert "DECOY_PK_LENIENT=1" in str(exc)
+        assert str(exc) == (
+            "PK column 'patient_id' has 3 duplicate value(s) out of 1000 non-null rows. "
+            "The declared strategy ('faker') doesn't guarantee uniqueness at this row "
+            "count. Switch to 'sequence' for a hard uniqueness guarantee."
+        )
 
     def test_message_without_strategy_omits_remediation_hint(self) -> None:
         # Strategy is optional; without it there's no "switch to sequence"
         # remediation hint to give (the hint is strategy-specific).
         exc = PKDuplicatesError(column="id", total_non_null=10, unique_values=10)
         assert exc.duplicate_count == 0
-        assert "DECOY_PK_LENIENT" not in str(exc)
+        assert str(exc) == "PK column 'id' has 0 duplicate value(s) out of 10 non-null rows"
 
     def test_unreachable_from_any_current_code_path(self) -> None:
         # Documents (does not merely assert) the gap: importing the class

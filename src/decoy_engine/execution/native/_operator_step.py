@@ -21,14 +21,14 @@ import pyarrow.compute as pc
 
 from decoy_engine import reasons
 from decoy_engine._arrow_types import combine_text, scatter_text
-from decoy_engine._execution_error import source_column_unrepresentable
+from decoy_engine._opaque import OpaqueBox
 from decoy_engine.execution._positional_keys import positional_key_array
 from decoy_engine.execution.native._bucket_perturb_ext import native_bucket_perturb
 from decoy_engine.execution.native._categorical_ext import (
     native_categorical,
     native_categorical_positional,
 )
-from decoy_engine.execution.native._date_shift_ext import native_date_shift
+from decoy_engine.execution.native._date_shift_ext import native_date_shift, partition_of_source
 from decoy_engine.execution.native._fpe_ext import native_fpe
 from decoy_engine.execution.native._fpe_route import fpe_config_from_params
 from decoy_engine.execution.native._group_key_kernel import native_group_key
@@ -47,6 +47,7 @@ from decoy_engine.execution.native._operator_params import (
     BucketizeParams,
     BucketPerturbParams,
     CategoricalParams,
+    ComputedDrawSource,
     DateShiftParams,
     FakerParams,
     FpeParams,
@@ -61,9 +62,7 @@ from decoy_engine.execution.native._operator_params import (
     TruncateParams,
 )
 from decoy_engine.generation.pool import GenerationError
-from decoy_engine.internal.pandas_compat import arrow_to_series
 from decoy_engine.kernel import SparseLabels
-from decoy_engine.transforms.date_preserve import DateDomain, DatePartition
 
 if TYPE_CHECKING:
     from decoy_engine.execution.native._crypto_ext import FpeRowError
@@ -98,16 +97,13 @@ def sample_faker_array(
     object) since the unified side has only its resolved parameters, not a
     compiled `ColumnSeed`.
 
-    Reproduces `FakerStrategyHandler.run`'s deterministic-reuse selection
-    exactly, scoped to the ONE JC-5-admitted variant
-    (`faker_pool_precondition_met` already proved `deterministic=True`,
-    `cardinality_mode=reuse`, a namespace, and a pool_size before this table
-    reached the native route): `select_seed` is always `mask_key` (the DE-02
-    seam re-keys deterministic selection onto the keyed IKM; pool BUILD stays
-    on job_seed, resolved once before the chunk loop by `_resolve_faker_pools`).
-    `pool_size` is `pool.size` -- the pool as actually BUILT -- never the
-    compiled config's own pool-size value (the build may have resolved it
-    differently), matching the oracle's own `PoolSampler._deterministic`.
+    Reproduces `FakerStrategyHandler.run`'s deterministic-reuse selection for the ONE
+    JC-5-admitted variant (`faker_pool_precondition_met` proved `deterministic=True`,
+    `cardinality_mode=reuse`, a namespace and a pool_size): `select_seed` is always `mask_key`
+    (the DE-02 seam re-keys selection onto the keyed IKM; pool BUILD stays on job_seed,
+    resolved once before the chunk loop by `_resolve_faker_pools`).
+    `pool_size` is `pool.size`, the pool as actually BUILT, never the compiled config's own
+    pool-size value (the build may differ), matching the oracle's `PoolSampler._deterministic`.
 
     One batch call derives every row's pool index; the gather is then a
     null-safe NumPy lookup into `pool.values`, never a per-row Python loop.
@@ -171,13 +167,12 @@ def sample_faker_array_positional(
     positions as `gate_positions` (C8-iii-d-2), so the key of local row `i` is
     `row_offset + gate_positions[i]` -- that row's full-table number, equal to the d-1 oracle's.
 
-    Unlike `sample_faker_array` the keys are a dense `uint64` column, so the index null mask
-    is the keys' (none) and cannot equal the source's. Nulls are restored from the SOURCE and
-    still consume their ordinal, as the oracle's `na_mask` does.
+    The keys are a dense `uint64` column, so the index null mask is none; nulls are restored
+    from the SOURCE and still consume their ordinal, as the oracle's `na_mask` does.
 
-    `missing_mask` is the oracle's own missingness for the batch (see `_faker_null_mask`): pandas
-    decides it from the dtype it rebuilds, so it is not always Arrow validity. Both routes pass
-    it; `None` falls back to Arrow validity, which is the oracle's answer for a string source.
+    `missing_mask` is the oracle's own missingness (see `_faker_null_mask`): pandas decides it from
+    the dtype it rebuilds, so it is not always Arrow validity. `None` means Arrow validity, the
+    oracle's answer for a string source.
 
     `code` is the registered runtime code raised for a row number outside the unsigned
     64-bit domain; a computed draw passes its own, as `positional_pool_indices` does.
@@ -286,15 +281,6 @@ class StepResult:
     top_code_counts: tuple[int, int] | None = None  # (over, under) of this batch or chunk
 
 
-def _partition_of(
-    domain: DateDomain, source: pa.Array | pa.ChunkedArray, *, table: str, column: str
-) -> DatePartition:
-    """The batch's rows split by the column's domain: sentinels, rows to compute, or a refusal."""
-    array = source.combine_chunks() if isinstance(source, pa.ChunkedArray) else source
-    series = arrow_to_series(array, on_unrepresentable=source_column_unrepresentable())
-    return domain.partition(series, table=table, column=column, arrow=array)
-
-
 def _index_kernel_for(
     params: OperatorParams, index_kernel: IndexDerivationKernel | None
 ) -> IndexDerivationKernel:
@@ -314,7 +300,7 @@ def run_kernel_step(
     native_threads: int | None,
     index_kernel: IndexDerivationKernel | None = None,
     raw_hex_kernel: RawHexDerivationKernel | None = None,
-    pool: ValuePool | None = None,
+    pool: ValuePool | ComputedDrawSource | None = None,
     sibling: pa.Table | None = None,
     row_offset: int = 0,
     job_seed: bytes | None = None,
@@ -326,9 +312,7 @@ def run_kernel_step(
 ) -> StepResult:
     """Run one operator's compiled kernel over `source` and say whether it ran.
 
-    `table` and `column` name the source for a date refusal (`DateRangeError`); only
-    date_shift and bucket_perturb read them.
-
+    `table` and `column` name the source for a date refusal (date_shift, bucket_perturb).
     `sibling` is group_key's input (the single-column slice of its group_by column) and
     `source` is ignored for it. `row_offset` only matters to the position-keyed categorical and
     the position-keyed faker, which also keys on `job_seed` (never `mask_key`) and reads
@@ -405,6 +389,22 @@ def run_kernel_step(
                 native_threads=native_threads,
             )
             return StepResult(result.values, True, fpe_errors=result.errors)
+        if isinstance(pool, ComputedDrawSource):
+            if not isinstance(params, FakerParams):  # pragma: no cover - only faker has a source
+                raise AssertionError("a computed draw source reached a non-faker operator.")
+            from decoy_engine.execution.native.draw import computed_faker_step  # cycle
+
+            out = computed_faker_step(
+                params,
+                source,
+                pool,
+                keys=OpaqueBox(mask_key, job_seed),
+                row_offset=row_offset,
+                gate_positions=gate_positions,
+                index_kernel=_index_kernel_for(params, index_kernel),
+                native_threads=native_threads,
+            )
+            return StepResult(out, len(source) > 0)
         if isinstance(params, FakerParams) and params.positional:
             if pool is None or job_seed is None or params.selection_namespace is None:
                 # The unified route never builds positional params, and the chunked adapter passes
@@ -473,7 +473,7 @@ def run_kernel_step(
             return StepResult(out, True)
         derive_calls: list[int] = []
         if isinstance(params, BucketPerturbParams):
-            partition = _partition_of(params.domain, source, table=table, column=column)
+            partition = partition_of_source(params.domain, source, table=table, column=column)
             out, positions = native_bucket_perturb(
                 partition=partition,
                 mask_key=mask_key,
@@ -501,7 +501,7 @@ def run_kernel_step(
             return StepResult(out, sum(derive_calls) > 0)
         if not isinstance(params, DateShiftParams):
             raise AssertionError(f"no native kernel step for {type(params).__name__}")
-        partition = _partition_of(params.domain, source, table=table, column=column)
+        partition = partition_of_source(params.domain, source, table=table, column=column)
         out, positions = native_date_shift(
             partition=partition,
             mask_key=mask_key,
@@ -530,7 +530,7 @@ def run_kernel_step_masked(
     mask_key: bytes | None,
     native_threads: int | None,
     index_kernel: IndexDerivationKernel | None = None,
-    pool: ValuePool | None = None,
+    pool: ValuePool | ComputedDrawSource | None = None,
     row_offset: int = 0,
     job_seed: bytes | None = None,
     missing_mask: pa.Array | None = None,

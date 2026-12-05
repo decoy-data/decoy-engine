@@ -8,8 +8,8 @@ from typing import Protocol
 
 import pytest
 
-from decoy_engine import KeyProvider, SecretKeyProvider, SeedKeyProvider, run_mask_pipeline_chunked
-from decoy_engine.keyprovider import KeyedStrategyRequiresSecret
+from decoy_engine import KeyProvider, SecretKeyProvider, run_mask_pipeline_chunked
+from decoy_engine.keyprovider import KeyedStrategyRequiresSecret, SeedKeyProvider
 from decoy_engine.secret_providers import MASK_ROOT_V1, REQUIREMENTS, prepare_legacy
 from tests.secret_providers._helpers import (
     ENGINE_VERSION,

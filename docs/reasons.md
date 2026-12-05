@@ -18,7 +18,7 @@ Namespaces: `config`, `plan`, `runtime`, `provider`, `quality`, `connector`, `su
 
 ### Versioning
 
-`registry_version` (`1.39.0`), `reason_schema_version` (`1`) and `event_schema_version` (`1`) are independent.
+`registry_version` (`1.40.0`), `reason_schema_version` (`1`) and `event_schema_version` (`1`) are independent.
 
 Codes are append-only: a code never disappears or changes meaning. A retired code stays as a tombstone. It names its replacement when one exists; a code with no successor retires without a link, and any link it does name must point at a live code.
 
@@ -110,7 +110,7 @@ A publication failure after a successful verification stays a publication failur
 ## Getting a reason
 
 ```python
-from decoy_engine import reason_from_exception, reasons_from_report
+from decoy_engine.reason_adapter import reason_from_exception, reasons_from_report
 
 try:
     run_pipeline(config, sources, engine_version="1.0")

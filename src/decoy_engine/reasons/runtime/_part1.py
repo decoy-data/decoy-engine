@@ -121,6 +121,11 @@ __all__ = [
     "SITE_NOT_PARTITIONABLE",
     "SITE_NOT_REPRODUCIBLE",
     "SOURCE_COLUMN_UNREPRESENTABLE",
+    "TEXT_SPLICE_CATALOG_MISMATCH",
+    "TEXT_SPLICE_CONTRACT_MISMATCH",
+    "TEXT_SPLICE_OUTPUT_INVALID",
+    "TEXT_SPLICE_UNKNOWN_DETECTOR",
+    "TEXT_SPLICE_UNSUPPORTED_TYPE",
     "VAULT_REQUIRES_RESIDENT_OUTPUT",
 ]
 
@@ -469,4 +474,34 @@ DATE_OUTSIDE_STRATEGY_RANGE = _d(
     "A date is outside the range its strategy can compute, and the column does not declare it.",
     retry=RetryClass.NEVER,
     since="1.37.0",
+)
+
+# The Arrow splice boundary of text_redact. The raw extension names the same five codes; the engine
+# maps each to its fixed text and never carries the extension's own message.
+_d = _catalog.runtime("ExecutionError")
+
+TEXT_SPLICE_UNSUPPORTED_TYPE = _d(
+    "text_splice_unsupported_type",
+    "The text splice accepts only string and large_string columns.",
+    since="1.40.0",
+)
+TEXT_SPLICE_CATALOG_MISMATCH = _d(
+    "text_splice_catalog_mismatch",
+    "The detector catalog of the native extension does not match this engine.",
+    since="1.40.0",
+)
+TEXT_SPLICE_CONTRACT_MISMATCH = _d(
+    "text_splice_contract_mismatch",
+    "The splice contract of the native extension does not match this engine.",
+    since="1.40.0",
+)
+TEXT_SPLICE_UNKNOWN_DETECTOR = _d(
+    "text_splice_unknown_detector",
+    "The text splice was asked for a detector the native extension does not know.",
+    since="1.40.0",
+)
+TEXT_SPLICE_OUTPUT_INVALID = _d(
+    "text_splice_output_invalid",
+    "The text splice request or its result was not valid.",
+    since="1.40.0",
 )

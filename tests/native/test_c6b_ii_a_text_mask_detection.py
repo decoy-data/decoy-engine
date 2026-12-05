@@ -13,7 +13,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
-from decoy_engine.detection.detectors import Span
+from decoy_engine.detection.detectors import _SPAN_DETECTORS, Span
 from decoy_engine.errors import FpeUnencryptableError
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution.native import (
@@ -251,7 +251,10 @@ def test_a3_none_all_explicit_full_and_single(spies: _Spies) -> None:
     cells = list(ELIGIBLE_TEXTS)
     every = _native(cells, detectors=None, **_SWEEP)
     assert every == _oracle(cells, detectors=None, **_SWEEP)
-    assert spies.kernel_calls[-1] == (len(cells), tuple(SUPPORTED_IDS))
+    assert spies.kernel_calls[-1] == (
+        len(cells),
+        tuple(d for d in _SPAN_DETECTORS if d in SUPPORTED_IDS),
+    )
     # An explicit list of every detector is the same set, so the same output.
     full = tuple(DETECTOR_SELECTIONS_ALL)
     assert _native(cells, detectors=full, **_SWEEP) == _oracle(cells, detectors=full, **_SWEEP)

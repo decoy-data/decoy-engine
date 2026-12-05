@@ -71,6 +71,7 @@ from decoy_engine.verification.postmask import (
 if TYPE_CHECKING:
     from decoy_engine.execution._adapter import ExecutionResult
     from decoy_engine.execution._pipeline_context import PipelineRunContext
+    from decoy_engine.fileaccess._scratch import StageScratch
     from decoy_engine.plan.column_access import TableWrites
     from decoy_engine.profiling.model_pack import DetectorSet
     from decoy_engine.verification.postmask import TableBatches
@@ -136,7 +137,9 @@ class PostScanGate:
         # Key and cast columns of each table only the route reads, copied once to scratch Parquet.
         self._teed: dict[str, LazySource] = {}
         self._scratch = ExitStack()
-        self._scratch_root: Path | None = None
+        self._stage: StageScratch | None = None  # the stage's one arena, opened on first use
+        self._scratch_root: Path | None = None  # the tee's child of it
+        self._children = 0
         self._distribution = DistributionState.for_run(config)
 
     @property
@@ -237,9 +240,7 @@ class PostScanGate:
             columns = (*columns, *cast.declared_columns(name))
         kept = table.select([c for c in dict.fromkeys(columns) if c in table.column_names])
         if self._scratch_root is None:
-            self._scratch_root = self._scratch.enter_context(
-                fileaccess.protected_scratch_dir(prefix="decoy-post-scan-tee-")
-            )
+            self._scratch_root = self._child("tee")
         path = self._scratch_root / f"t{len(self._teed):04d}.parquet"
         # The out-of-core key stager is the engine's one narrow-column scratch writer: 0600 files
         # under the engine-issued scratch root, read back through its own scratch reader.
@@ -251,8 +252,16 @@ class PostScanGate:
             stager.close()
         self._teed[name] = stager.source()
 
+    def _child(self, name: str) -> Path:
+        """A private directory for one producer, under the stage's arena. The arena is opened on
+        the first call and closed with the gate, so a run that never needs scratch makes none."""
+        if self._stage is None:
+            self._stage = self._scratch.enter_context(fileaccess.stage_scratch(win32_stand_in=True))
+        self._children += 1
+        return fileaccess.stage_child(self._stage, f"{name}-{self._children:04d}")
+
     def close(self) -> None:
-        """Remove the tee's scratch files."""
+        """Remove the stage's scratch: the tee's files and every producer's directory."""
         self._scratch.close()
 
     def attach_cast_run(self, cast_run: Any) -> None:
@@ -353,17 +362,16 @@ class PostScanGate:
         masked = suite_tables(staged, self._sources)
 
         def suite(keys: tuple[KeyResult, ...]) -> dict[str, Any]:
-            with fileaccess.protected_scratch_dir(prefix="decoy-post-scan-columns-") as scratch:
-                return run_post_mask_tables(
-                    {n: self._source(n, self._sources[n], True) for n in masked},
-                    {n: staged[n] for n in masked},
-                    config=self._config,
-                    keys=keys,
-                    scratch=scratch,
-                    memory_limit=self.memory_limit,
-                    distribution=self._distribution_input(masked, self._sources, True),
-                    writes=self._writes,
-                )
+            return run_post_mask_tables(
+                {n: self._source(n, self._sources[n], True) for n in masked},
+                {n: staged[n] for n in masked},
+                config=self._config,
+                keys=keys,
+                scratch=self._child("columns"),
+                memory_limit=self.memory_limit,
+                distribution=self._distribution_input(masked, self._sources, True),
+                writes=self._writes,
+            )
 
         return suite
 
@@ -405,18 +413,17 @@ class PostScanGate:
             return ()
         # The gate's connections go through the run's own recorder and thread cap, which
         # `execute_route` binds around the route and this check alike.
-        with fileaccess.protected_scratch_dir(prefix="decoy-post-scan-gate-") as scratch:
-            return check_keys(
-                rels,
-                {
-                    name: self._source(name, src, raw_sources)
-                    for name, src in {**sources, **self._teed}.items()
-                },
-                dict(outputs),
-                scratch=scratch,
-                memory_limit=self.memory_limit,
-                quarantined=self._quarantined,
-            )
+        return check_keys(
+            rels,
+            {
+                name: self._source(name, src, raw_sources)
+                for name, src in {**sources, **self._teed}.items()
+            },
+            dict(outputs),
+            scratch=self._child("keys"),
+            memory_limit=self.memory_limit,
+            quarantined=self._quarantined,
+        )
 
     def _column_suite(
         self,
@@ -435,6 +442,7 @@ class PostScanGate:
             keys=keys,
             distribution=self._distribution_input(masked, sources, raw_sources),
             writes=self._writes,
+            _scratch=self._child("columns"),
         )
 
     def _distribution_input(

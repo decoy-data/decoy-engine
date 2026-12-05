@@ -164,7 +164,8 @@ def test_eligible_column_reaches_the_pool_bridge(monkeypatch) -> None:
 
 def test_below_threshold_column_never_reaches_the_pool_bridge(monkeypatch) -> None:
     calls = _spy_build_and_sample(monkeypatch)
-    col = {"name": "city", "type": "faker", "faker_type": "city"}
+    # Group B types keep the row minimum; the legacy ten pool at any row count (S1b-C).
+    col = {"name": "mail", "type": "faker", "faker_type": "email"}
     out = _synthesize._faker(with_table(col, ""), _faker_pool.N_THRESHOLD - 1, 42, None, None)
     assert not calls, "below-threshold column reached the pool bridge; per-row is required"
     assert len(out) == _faker_pool.N_THRESHOLD - 1

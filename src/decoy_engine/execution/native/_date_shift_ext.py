@@ -33,15 +33,15 @@ the positions mean afterwards:
   and keeps the positions chunk-local, because the oracle chunked leg reports
   `row_index` within its chunk and never adds the chunk's global offset.
 
-v1 scope: STRING source, EXPLICIT `date_format` (no `%z`/`%Z`), no `group_by`,
+v1 scope (text column): STRING source, EXPLICIT `date_format` (no `%z`/`%Z`), no `group_by`,
 integer `min_days`/`max_days` inside the pandas Timedelta range, on the full-frame
 route and, per chunk, on the chunked route. Every other shape declines to the
 oracle at admission (`date_shift_config_rejection`).
 
 A typed date (`partition.domain.kind == "date"`) takes the typed branch: the keys come from the
 partition's day numbers (`canonicalize_date_days`) and the days move in `shift_typed_days`, with
-no parse and no format. The sequential route admits a typed `date32` column; the unified slice and
-the chunked route still decline it.
+no parse and no format. The sequential route and the unified slice admit a typed `date32` column;
+the chunked route still declines it.
 """
 
 from __future__ import annotations
@@ -55,11 +55,13 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import source_column_unrepresentable
 from decoy_engine.contracts.format_error_reasons import format_error_reason as _leaf_reason
 from decoy_engine.execution._operator_registry import OPERATORS
 from decoy_engine.execution._row_errors import RowError
 from decoy_engine.execution.native._bucket_perturb_ext import native_range_exceeded
 from decoy_engine.generation.pool import GenerationError, canonicalize_date_days
+from decoy_engine.internal.pandas_compat import arrow_to_series
 from decoy_engine.transforms.date_preserve import DatePartition
 from decoy_engine.transforms.date_shift import order_window, shift_typed_days
 
@@ -72,6 +74,15 @@ CONVERSION_ERRORS = (pa.ArrowInvalid, pa.ArrowTypeError, pa.ArrowNotImplementedE
 
 BUCKET_PERTURB_OPERATOR_ID = OPERATORS["bucket_perturb"].operator_id
 DATE_SHIFT_OPERATOR_ID = OPERATORS["date_shift"].operator_id
+
+
+def partition_of_source(
+    domain: DateDomain, source: pa.Array | pa.ChunkedArray, *, table: str, column: str
+) -> DatePartition:
+    """The batch's rows split by the column's domain: sentinels, rows to compute, or a refusal."""
+    array = source.combine_chunks() if isinstance(source, pa.ChunkedArray) else source
+    series = arrow_to_series(array, on_unrepresentable=source_column_unrepresentable())
+    return domain.partition(series, table=table, column=column, arrow=array)
 
 
 def format_error_reason(operator_id: str) -> str:
@@ -334,6 +345,7 @@ __all__ = [
     "format_error_reason",
     "format_error_row_errors",
     "native_date_shift",
+    "partition_of_source",
     "resolve_shift_range",
     "restore_source_cells",
 ]

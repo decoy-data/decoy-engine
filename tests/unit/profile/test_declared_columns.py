@@ -12,7 +12,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from decoy_engine import compile_plan, declared_columns
+from decoy_engine import compile_plan
 from decoy_engine._pandas_meta import arrow_columns
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.errors import PipelineValidationError
@@ -24,6 +24,7 @@ from decoy_engine.profile import (
     _declared_columns,
     check_columns_declared,
     declaration_findings,
+    declared_columns,
     prepare_declared_sources,
     profile_source,
     source_columns,
