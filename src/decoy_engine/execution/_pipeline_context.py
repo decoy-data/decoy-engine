@@ -248,6 +248,7 @@ def build_run_context(
         )
 
     resolved_substrate = SUBSTRATE
+    require_bool("unified_slice_enabled", unified_slice_enabled)
     adapter = select_execution_adapter(
         fpe_chunk_count=fpe_chunk_count, native_enabled=unified_slice_enabled
     )
@@ -274,7 +275,6 @@ def build_run_context(
         use_byte_estimate_routing and _pipeline_routing.USE_BYTE_ESTIMATE_ROUTING
     )
     use_probe_routing = use_probe_routing and _pipeline_routing.USE_PROBE_ROUTING
-    require_bool("unified_slice_enabled", unified_slice_enabled)
     # A1 post-validation knobs share the substrate knobs' fail-early contract.
     require_bool("post_validation", post_validation)
     require_bool("post_validation_enforce", post_validation_enforce)

@@ -128,9 +128,10 @@ def test_the_native_off_adapter_selects_no_passthrough_carry() -> None:
     assert is_stock_adapter(NativeOffPandasAdapter()) is False
 
 
-def _t64_table(rows: int) -> pa.Table:
-    """Only the last value is unrepresentable (a nanosecond part), so it sits in a late chunk."""
-    values = [1_000 * i for i in range(rows - 1)] + [3_600_000_000_000 + 987654321]
+def _t64_table(rows: int, *, bad: str = "last") -> pa.Table:
+    """One value is unrepresentable (a nanosecond part), in the first or the last chunk."""
+    values = [1_000 * i for i in range(rows)]
+    values[0 if bad == "first" else -1] = 3_600_000_000_000 + 987654321
     return pa.table(
         {
             "t": pa.array(values, pa.time64("ns")),
@@ -159,8 +160,9 @@ def test_c4_the_default_stream_carries_an_unread_time64_value(tmp_path: Path) ->
     assert _output(target).column("t").equals(table.column("t"))
 
 
-def test_c4_stream_with_the_flag_off_refuses_in_a_late_chunk_value_free(tmp_path: Path) -> None:
-    cfg, source = _t64_job(tmp_path, _t64_table(4))
+@pytest.mark.parametrize("bad", ["first", "last"])
+def test_c4_stream_with_the_flag_off_refuses_value_free(tmp_path: Path, bad: str) -> None:
+    cfg, source = _t64_job(tmp_path, _t64_table(4, bad=bad))
     sink, target = rs.real_sink(tmp_path)
     with pytest.raises(ExecutionError) as caught:
         rs.run_stream(
@@ -172,9 +174,10 @@ def test_c4_stream_with_the_flag_off_refuses_in_a_late_chunk_value_free(tmp_path
     assert not (target / "t.parquet").exists()
 
 
-def test_c4_plain_auto_chunk_with_the_flag_off_refuses_in_a_late_chunk(tmp_path: Path) -> None:
-    # Three chunks of `support.CHUNK`, so the lane (not full frame) runs and the value is late.
-    table = _t64_table(support.CHUNK * 2 + 4)
+@pytest.mark.parametrize("bad", ["first", "last"])
+def test_c4_plain_auto_chunk_with_the_flag_off_refuses(tmp_path: Path, bad: str) -> None:
+    # Three chunks of `support.CHUNK`, so the lane (not full frame) runs.
+    table = _t64_table(support.CHUNK * 2 + 4, bad=bad)
     cfg = _resident_cfg(tmp_path, table, [support.redact_col("r"), support.pass_col("t")])
     default = support.run_default(cfg, table)  # the default lane carries the column and runs
     assert default.outputs[support.TABLE].column("t").equals(table.column("t"))
@@ -183,3 +186,20 @@ def test_c4_plain_auto_chunk_with_the_flag_off_refuses_in_a_late_chunk(tmp_path:
     assert caught.value.code in _REFUSALS
     for marker in _MARKERS:
         assert marker not in str(caught.value)
+
+
+@pytest.mark.parametrize("bad", ["false", 0, None])
+def test_a_non_bool_flag_is_refused_coded_before_an_adapter_is_chosen(
+    tmp_path: Path, bad: Any
+) -> None:
+    from decoy_engine.execution._substrate import select_execution_adapter
+
+    with pytest.raises(ExecutionError) as direct:
+        select_execution_adapter(native_enabled=bad)
+    assert direct.value.code == "invalid_execution_knob"
+    table = rs.two_column_table(4)
+    cfg = _resident_cfg(tmp_path, table, [support.redact_col("r"), support.pass_col("p")])
+    with pytest.raises(ExecutionError) as run:
+        support.run_full_frame(cfg, table, unified_slice_enabled=bad)
+    assert run.value.code == "invalid_execution_knob"
+    assert "unified_slice_enabled" in str(run.value)

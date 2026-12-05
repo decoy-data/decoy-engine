@@ -71,6 +71,7 @@ def select_execution_adapter(
             selection time, not mid-job.
     """
     require_positive_int("fpe_chunk_count", fpe_chunk_count)
+    require_bool("native_enabled", native_enabled)
     from decoy_engine.execution._pandas_adapter import (
         NativeOffPandasAdapter,
         PandasExecutionAdapter,
