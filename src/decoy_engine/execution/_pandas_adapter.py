@@ -693,3 +693,13 @@ class PandasExecutionAdapter:
         if errored_keys_cache is not None:
             errored_keys_cache[cache_key] = errored
         return out
+
+
+class NativeOffPandasAdapter(PandasExecutionAdapter):
+    """The stock pandas adapter, marked as the caller's "native off" choice.
+
+    `run_pipeline(unified_slice_enabled=False)` hands this to the chunked lane. The lane reads
+    the type as one fact in two places: the native preflight sends the table to the oracle with
+    the coded decline `native_off_requested`, and carry selection treats it as a non-stock
+    adapter, so no column skips the oracle's conversion (the rule base `--chunked` applies).
+    """
