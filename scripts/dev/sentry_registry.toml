@@ -366,6 +366,9 @@ approved_growth = [
 [[sentry]]
 id = "sentry-limits"
 baseline = "tests/sentry/baselines/sentry-limits.json"
+approved_growth = [
+  { key = "test_outbound_clients.py::WALK_FLOOR", decision = "owner 2026-12-05 floor 144 to 142, G7-2 rewrite removes two call sites (question 58--G7-2, approve-142)" },
+]
 
 [[sentry]]
 id = "root-surface"
