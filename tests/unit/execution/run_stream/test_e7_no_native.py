@@ -154,11 +154,13 @@ def test_c4_stream_with_the_flag_off_refuses_the_value_free(tmp_path: Path) -> N
 
 
 def test_c4_plain_auto_chunk_with_the_flag_off_refuses_the_value_free(tmp_path: Path) -> None:
-    cfg = _resident_cfg(tmp_path, _T64, [support.redact_col("r"), support.pass_col("t")])
-    default = support.run_default(cfg, _T64)  # the default lane carries the column and runs
-    assert default.outputs[support.TABLE].column("t").equals(_T64.column("t"))
+    # Above the test threshold, so the table takes the auto-chunk lane, not full frame.
+    table = pa.concat_tables([_T64] * 4)
+    cfg = _resident_cfg(tmp_path, table, [support.redact_col("r"), support.pass_col("t")])
+    default = support.run_default(cfg, table)  # the default lane carries the column and runs
+    assert default.outputs[support.TABLE].column("t").equals(table.column("t"))
     with pytest.raises(ExecutionError) as caught:
-        support.run_default(cfg, _T64, unified_slice_enabled=False)
+        support.run_default(cfg, table, unified_slice_enabled=False)
     assert caught.value.code == "source_column_unrepresentable"
     for marker in _MARKERS:
         assert marker not in str(caught.value)
