@@ -366,9 +366,6 @@ approved_growth = [
 [[sentry]]
 id = "sentry-limits"
 baseline = "tests/sentry/baselines/sentry-limits.json"
-approved_growth = [
-  { key = "test_outbound_clients.py::WALK_FLOOR", decision = "owner 2026-11-29 floor 146 to 144, G7-3 deletes two files the walk saw (question G7-3--walk-floor, approve-144)" },
-]
 
 [[sentry]]
 id = "root-surface"
