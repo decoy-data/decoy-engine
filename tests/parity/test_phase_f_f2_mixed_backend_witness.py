@@ -209,7 +209,8 @@ def test_a_handoff_mutant_that_changes_the_parent_key_set_changes_the_orphan_cou
         out, raised, route = recorded(ctx)  # the recorder keeps the true generated tables
         parent = out[PARENT]
         if mutation == "truncated":
-            return {**out, PARENT: parent.slice(0, SEAM_PARENT_ROWS // 2)}, raised, route
+            # Half of the child-visible keys (P0 to P59), whatever the parent's row count.
+            return {**out, PARENT: parent.slice(0, 30)}, raised, route
         ids = pa.array(["Q" + v for v in parent.column("id").to_pylist()], pa.string())
         mutated = parent.set_column(parent.schema.get_field_index("id"), "id", ids)
         return {**out, PARENT: mutated}, raised, route

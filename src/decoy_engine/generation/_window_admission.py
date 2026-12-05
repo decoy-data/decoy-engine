@@ -3,7 +3,9 @@
 A windowed read computes row `i` directly from `(column seed, i)`, which is only sound for
 columns whose value at row `i` has no prefix state. That is Class A: statistical
 (numeric / categorical / datetime / freetext), sequence, per-row built-in Faker, and
-windowed_date over a Class A anchor. Everything else is Class B (pooled Faker, the ordinary
+windowed_date over a Class A anchor. A Faker column the full run pools is Class A below the
+pool threshold (the window draws the whole small column once) and Class B from it up, where the
+column is too large to draw whole. Everything else is Class B (large pooled Faker, the ordinary
 `categorical` pool, null injection, reference, derived, grouped) and is not served here.
 
 The classifier is fail-closed and runs BEFORE any value is drawn. Two outcomes besides Class A:
@@ -355,6 +357,7 @@ def classify_window_table(
     """Classify one generate table for a windowed read. Raises on any refusal, else A or B."""
     from decoy_engine.generation._faker_pool import (
         DEFAULT_FAKER_TYPE,
+        N_THRESHOLD,
         pool_eligible,
         pool_opted_out,
     )
@@ -411,7 +414,9 @@ def classify_window_table(
             pooled = pool_eligible(
                 col.get("faker_type", DEFAULT_FAKER_TYPE), locale, rows, opted_out=opted_out
             )
-            if not pooled:
+            # A pooled column at the threshold or above is Class B and never drawn here, so only
+            # a column that will be drawn (per row, or whole under the threshold) is bounded.
+            if not (pooled and rows >= N_THRESHOLD):
                 _check_faker(table, col, max_cell_chars, provider_snapshot)
         elif kind == "sequence":
             _check_sequence(table, col, max_cell_chars, window_end)
@@ -449,7 +454,11 @@ def _class_b_reason(
     pair_members: frozenset[str] = frozenset(),
     key_columns: frozenset[tuple[str, str]] = frozenset(),
 ) -> str | None:
-    from decoy_engine.generation._faker_pool import DEFAULT_FAKER_TYPE, pool_opted_out
+    from decoy_engine.generation._faker_pool import (
+        DEFAULT_FAKER_TYPE,
+        N_THRESHOLD,
+        pool_opted_out,
+    )
 
     kind = col.get("type")
     # Unique draws read the whole column's history, so they cannot be seeked to a window. Checked
@@ -465,7 +474,7 @@ def _class_b_reason(
     if kind == "faker":
         locale = requested_locale(col.get("locale"), instance_default_locale)
         opted_out = pool_opted_out(col, table=table, key_columns=key_columns)
-        if pool_eligible(
+        if rows >= N_THRESHOLD and pool_eligible(
             col.get("faker_type", DEFAULT_FAKER_TYPE), locale, rows, opted_out=opted_out
         ):
             return "pooled_faker"

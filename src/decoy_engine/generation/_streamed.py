@@ -68,7 +68,12 @@ from decoy_engine.generation.relational import (
 )
 from decoy_engine.generation.stream import check_width, table_batches
 from decoy_engine.generation.stream._inputs import ColumnInputs
-from decoy_engine.generation.stream._preflight import _bound_payload, _payloads, _preflight
+from decoy_engine.generation.stream._preflight import (
+    _bound_payload,
+    _payloads,
+    _preflight,
+    legacy_pool_bytes,
+)
 from decoy_engine.generation.stream._route_report import (
     GenerationDecline,
     GenerationRoute,
@@ -557,6 +562,7 @@ def _run_legacy(
             (table_unique_peak(t, _bound_payload(bounds, t["name"])) for t in tables),
             default=0,
         )
+        need += legacy_pool_bytes(tables, bounds, instance_default_locale)
         if not _fits(ledger, need):
             raise GenerationBudgetExceeded(
                 code=reasons.runtime.GENERATION_BUDGET_EXCEEDED,
