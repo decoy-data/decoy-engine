@@ -68,9 +68,6 @@ from decoy_engine.context import (
     ExecutionContext,
     Logger,
     StructuredEvents,
-    emit_lineage,
-    emit_step,
-    emit_throughput_sample,
     make_key_resolver,
 )
 from decoy_engine.data_discovery import (
@@ -231,7 +228,6 @@ from decoy_engine.profiling import (
 )
 from decoy_engine.profiling.model_pack import classifier_status, load_detectors
 from decoy_engine.progress import (
-    CallbackSink,
     CheckpointEvent,
     CheckpointInfo,
     PhaseEvent,
@@ -241,10 +237,8 @@ from decoy_engine.progress import (
     RetryEvent,
     RetryInfo,
     RouteEvent,
-    StructuredEventsSink,
     TerminalEvent,
     WarningEvent,
-    event_to_dict,
 )
 from decoy_engine.providers import (
     atomic_swap_db_providers,
@@ -331,7 +325,6 @@ __all__ = [
     "SEED_PROTOCOL_VERSION",
     "AdapterError",
     "BackendAdapter",
-    "CallbackSink",
     "CapabilityMatrix",
     "CapacityEstimate",
     "CapacityVerdict",
@@ -469,7 +462,6 @@ __all__ = [
     "StrategyInfo",
     "StrategyOption",
     "StructuredEvents",
-    "StructuredEventsSink",
     "TableDelivery",
     "TableScan",
     "TerminalEvent",
@@ -510,12 +502,8 @@ __all__ = [
     "derive_value",
     "detect_usable_cpus",
     "distribution_snapshot_document",
-    "emit_lineage",
-    "emit_step",
-    "emit_throughput_sample",
     "estimate_job",
     "estimate_job_capacity",
-    "event_to_dict",
     "generate_tables",
     "generated_table_to_pandas",
     "get_default_pool_cache",

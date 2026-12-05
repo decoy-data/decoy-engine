@@ -42,6 +42,9 @@ def test_every_root_name_has_exactly_one_tier(walk) -> None:
     for name in ("FileSource", "FileSink", "ConnectorConfig", "SDK_VERSION", "CAP_STREAMING"):
         assert ("decoy_engine", name) not in tiers
         assert tiers[("decoy_engine.sdk", name)] == st.EXPERIMENTAL
+    # 24zj W3: the progress and context helpers are no longer root exports.
+    for name in ("CallbackSink", "StructuredEventsSink", "event_to_dict", "emit_step"):
+        assert ("decoy_engine", name) not in tiers
     assert tiers[("decoy_engine", "run_pipeline")] == st.FROZEN
     assert tiers[("decoy_engine", "register_faker_provider")] == st.EXPERIMENTAL
 

@@ -368,6 +368,12 @@ REMOVED_PUBLIC_NAMES = (
     "FileSink",
     "FileSource",
     "WriteResult",
+    "CallbackSink",
+    "StructuredEventsSink",
+    "emit_lineage",
+    "emit_step",
+    "emit_throughput_sample",
+    "event_to_dict",
 )
 
 
@@ -379,7 +385,7 @@ def test_removed_names_are_gone_from_the_public_surface(name):
         getattr(decoy_engine, name)
 
 
-MOVED_PUBLIC_NAMES: tuple[tuple[str, str], ...] = (  # (name, home module); W3 to W7 add more
+MOVED_PUBLIC_NAMES: tuple[tuple[str, str], ...] = (  # (name, home module); W4 to W7 add more
     ("CAP_DRY_RUN", "decoy_engine.sdk"),
     ("CAP_INTROSPECTION", "decoy_engine.sdk"),
     ("CAP_MULTIPART", "decoy_engine.sdk"),
@@ -393,6 +399,12 @@ MOVED_PUBLIC_NAMES: tuple[tuple[str, str], ...] = (  # (name, home module); W3 t
     ("FileSink", "decoy_engine.sdk"),
     ("FileSource", "decoy_engine.sdk"),
     ("WriteResult", "decoy_engine.sdk"),
+    ("CallbackSink", "decoy_engine.progress"),
+    ("StructuredEventsSink", "decoy_engine.progress"),
+    ("emit_lineage", "decoy_engine.context"),
+    ("emit_step", "decoy_engine.context"),
+    ("emit_throughput_sample", "decoy_engine.context"),
+    ("event_to_dict", "decoy_engine.progress"),
 )
 
 
