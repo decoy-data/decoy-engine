@@ -881,3 +881,32 @@ class TestIsolationReentryGuard:
         assert result.isolated is True
         assert captured["env"] is not None
         assert captured["env"].get(_REENTRY_ENV) == "1"
+
+
+class TestWorkerReadsParquetThroughTheAdapter:
+    """The isolated worker reads an eager Parquet source through the capability and the Arrow
+    adapter, as its IPC arm does, so a scratch read is a registered choke point (F25 S3a-read)."""
+
+    def test_eager_parquet_read_goes_through_the_arrow_adapter(self, tmp_path, monkeypatch):
+        import pyarrow.parquet as pq
+
+        from decoy_engine.execution import _isolated_worker
+        from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
+
+        path = tmp_path / "t.parquet"
+        pq.write_table(pa.table({"a": [1, 2, 3]}), path)
+        seen: list[str] = []
+        real = arrow_adapter.read_table
+
+        def spy(handle, **kwargs):
+            seen.append(handle.display)
+            return real(handle, **kwargs)
+
+        monkeypatch.setattr(arrow_adapter, "read_table", spy)
+
+        loaded = _isolated_worker._load_sources(
+            {"t": {"path": str(path), "format": "parquet"}}, lazy=False
+        )
+
+        assert seen == [str(path)]
+        assert loaded["t"].to_pylist() == [{"a": 1}, {"a": 2}, {"a": 3}]

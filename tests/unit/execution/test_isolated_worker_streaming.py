@@ -339,7 +339,7 @@ def test_bad_manifest_precedes_reads(monkeypatch, bad, lazy):
         pytest.fail("source opened before manifest validation")
 
     monkeypatch.setattr(_isolated_worker, "LazySource", unexpected)
-    monkeypatch.setattr(_isolated_worker.pq, "read_table", unexpected)
+    monkeypatch.setattr(_isolated_worker.arrow_adapter, "read_table", unexpected)
     monkeypatch.setattr(_isolated_worker, "ipc_read_path", unexpected, raising=False)
     entries = {
         "a": {"format": "parquet", "path": "a"},
