@@ -10,7 +10,7 @@ Fail closed: a module that mentions `stage_scratch`, `lazy_stage_scratch`, `Scra
 `protected_scratch_dir` or `allocate_protected_dir` in any way (call, alias assignment, attribute,
 import under any alias, re-export, string) needs a row, whether or not it calls the name. Only the
 two defining modules are exempt. The two package `__init__` modules are parsed like the rest, but
-their import statements and `__all__` entries only forward the names and do not count.
+their `__all__` entries and imports under the name's own spelling only forward it and do not count.
 """
 
 from __future__ import annotations
@@ -59,15 +59,24 @@ def _names(node: ast.AST) -> set[str]:
 
 
 def _forwarding(tree: ast.Module) -> set[int]:
-    """The ids of the nodes in import statements and in the `__all__` assignment: all a package
-    `__init__` may do with the names without needing a row."""
+    """The ids of the nodes in the `__all__` assignment and in imports that keep a name's own
+    spelling: all a package `__init__` may do with the names without needing a row."""
     ignored: set[int] = set()
     for node in ast.walk(tree):
         is_all = isinstance(node, ast.Assign) and any(
             isinstance(t, ast.Name) and t.id == "__all__" for t in node.targets
         )
-        if is_all or isinstance(node, (ast.Import, ast.ImportFrom)):
+        if is_all:
             ignored.update(id(n) for n in ast.walk(node))
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            # A name imported under its own name is forwarded; one imported under another is aliased.
+            ignored.update(
+                id(n)
+                for n in ast.walk(node)
+                if not (
+                    isinstance(n, ast.alias) and n.asname not in (None, n.name.rsplit(".", 1)[-1])
+                )
+            )
     return ignored
 
 
@@ -211,6 +220,21 @@ def test_a_package_init_that_makes_scratch_is_seen(tmp_path: Path, cell: str) ->
     assert [s.split(":")[0] for s in unlisted(src, "")] == [module], f"{cell} went unseen"
     row = f"{HEADING}\n\n| Module | Where |\n|---|---|\n| `{rel}` | the stage |\n"
     assert unlisted(src, row) == []
+
+
+_ALIASED = {
+    "stage_scratch_as": "from decoy_engine.fileaccess import stage_scratch as open_stage\n",
+    "arena_as": "from decoy_engine.fileaccess import ScratchArena as A\n",
+}
+
+
+@pytest.mark.parametrize("alias", sorted(_ALIASED))
+@pytest.mark.parametrize("cell", sorted(_INITS))
+def test_an_aliased_import_in_a_package_init_is_seen(tmp_path: Path, cell: str, alias: str) -> None:
+    rel, module = _INITS[cell]
+    src = _seed(tmp_path, "x = 1\n")
+    (src / PACKAGE / rel).write_text(_ALIASED[alias])
+    assert [s.split(":")[0] for s in unlisted(src, "")] == [module], f"{cell}/{alias} unseen"
 
 
 def test_a_package_init_that_only_forwards_the_names_is_clean(tmp_path: Path) -> None:
