@@ -1210,7 +1210,9 @@ pinned version for every locale. The rules for a Faker bump in a 1.x release:
   over Arrow values, so values equal the oracle byte for byte. The column's own speed is
   unchanged; what changes is that it no longer sends the rest of its table to pandas. Evidence
   reports `rust_companion` for a column whose span kernel saw at least one batch, and `arrow_python`
-  when it saw none (no companion, or zero rows). Its chunked output type is pinned to `string`
+  when it saw none (no companion, or zero rows). Since the text_redact Rust splice, a `text_redact`
+  column plans `rust_companion` and reports it only when a batch spliced at least one cell in Rust;
+  an admitted column of nulls, or of cells the kernel declines, reports `arrow_python` on every route. Its chunked output type is pinned to `string`
   on both chunked legs, with or without the companion. Under ROUTE-OUTPUT-CONTRACT the unified
   full-frame route still resolves an empty or all-null column to `null`, while the chunked route
   yields `string`; values are unchanged. `ner`, a non-string `token` and a `detectors` value that

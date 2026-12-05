@@ -1,4 +1,4 @@
-"""C6c-i acceptance: text_redact as an ARROW_PYTHON operator on the unified full-frame route.
+"""C6c-i acceptance: text_redact on the companion backend on the unified full-frame route.
 
 Every admitted case drives the real `run_pipeline` lane with the pandas oracle poisoned, so a
 silent decline to the oracle cannot pass, and compares byte for byte against a separate
@@ -18,7 +18,6 @@ from decoy_engine.execution import _unified_slice_admission, run_pipeline
 from decoy_engine.execution._adapter import ExecutionResult
 from decoy_engine.execution._unified_slice import QUALITY_METRICS_KEY
 from decoy_engine.execution.native._chunked_evidence import (
-    ARROW_PYTHON,
     RUST_COMPANION,
     RUST_POOL_SELECT,
 )
@@ -31,7 +30,7 @@ from tests.native._c6c_i_support import (
     SHAPES,
     tr_col,
 )
-from tests.native._span_evidence import span_backend, span_compiled
+from tests.native._span_evidence import splice_backend, splice_compiled
 from tests.physical._shadow_helpers import build_config, write_read_only_fixture
 from tests.physical.test_unified_route_evidence import (
     _FAKER,
@@ -57,14 +56,14 @@ def _source(values: list[str | None]) -> pa.Table:
 
 
 def _assert_text_redact_evidence(
-    nodes: dict[str, dict[str, Any]], *, rows: int, calls: int = 1
+    nodes: dict[str, dict[str, Any]], *, values: list[str | None], calls: int = 1
 ) -> None:
     assert_exact_evidence(
         _evidence_for(nodes, OPERATOR),
         operator=OPERATOR,
-        compiled=span_compiled(rows),
-        planned=ARROW_PYTHON,
-        executed=span_backend(rows),
+        compiled=splice_compiled(values),
+        planned=RUST_COMPANION,
+        executed=splice_backend(values),
         calls=calls,
         table="t",
         columns=["s"],
@@ -84,7 +83,9 @@ def test_unified_route_equals_the_oracle(
 ) -> None:
     columns = [tr_col("s", **ADMITTED_CONFIGS[config]), _PASS]
     nodes = lane_nodes(tmp_path, _source(SHAPES[shape]), columns, monkeypatch)
-    _assert_text_redact_evidence(nodes, rows=len(SHAPES[shape]))
+    # No requested detector has a Rust implementation, so nothing can splice there.
+    ran_in_rust = [] if config == "detectors_unknown_is_noop" else SHAPES[shape]
+    _assert_text_redact_evidence(nodes, values=ran_in_rust)
 
 
 # ---------------------------------------------------------------------------
@@ -98,7 +99,7 @@ def test_a_text_redact_only_table_runs_the_unified_lane(
     table = pa.table({"s": pa.array(CORPUS, pa.string())})
     nodes = lane_nodes(tmp_path, table, [tr_col("s", label_token=True)], monkeypatch)
     assert len(nodes) == 1
-    _assert_text_redact_evidence(nodes, rows=table.num_rows)
+    _assert_text_redact_evidence(nodes, values=CORPUS)
 
 
 @NEEDS_COMPANION
@@ -113,7 +114,7 @@ def test_a_mixed_hash_and_text_redact_table_runs_the_unified_lane(
         }
     )
     nodes = lane_nodes(tmp_path, table, [_HASH, tr_col("s")], monkeypatch)
-    _assert_text_redact_evidence(nodes, rows=table.num_rows)
+    _assert_text_redact_evidence(nodes, values=CORPUS[:n])
     assert_exact_evidence(
         _evidence_for(nodes, "native_keyed_hash"),
         operator="native_keyed_hash",
@@ -138,7 +139,7 @@ def test_a_text_redact_only_table_runs_with_the_compiled_companion_absent(
     )
     table = pa.table({"s": pa.array(CORPUS, pa.string())})
     nodes = lane_nodes(tmp_path, table, [tr_col("s")], monkeypatch)
-    _assert_text_redact_evidence(nodes, rows=table.num_rows)
+    _assert_text_redact_evidence(nodes, values=CORPUS)
 
 
 # ---------------------------------------------------------------------------
@@ -168,7 +169,7 @@ def test_text_redact_beside_redact_and_truncate_keeps_the_table_native(
         "native_truncate",
         OPERATOR,
     }
-    _assert_text_redact_evidence(nodes, rows=table.num_rows)
+    _assert_text_redact_evidence(nodes, values=CORPUS[:n])
 
 
 @NEEDS_COMPANION
@@ -184,12 +185,12 @@ def test_text_redact_beside_hash_and_faker_keeps_each_on_its_own_backend(
         }
     )
     nodes = lane_nodes(tmp_path, table, [_HASH, _FAKER, tr_col("s")], monkeypatch)
-    _assert_text_redact_evidence(nodes, rows=table.num_rows)
+    _assert_text_redact_evidence(nodes, values=CORPUS[:n])
     backends = {ev["operator"]: ev["executed_backend"] for ev in nodes.values()}
     assert backends == {
         "native_keyed_hash": RUST_COMPANION,
         "native_faker_select": RUST_POOL_SELECT,
-        OPERATOR: span_backend(table.num_rows),
+        OPERATOR: splice_backend(CORPUS[:n]),
     }
 
 
@@ -313,6 +314,6 @@ def test_the_unified_evidence_claims_compiled_work_only_for_a_kernel_call(
     table = pa.table({"s": pa.array(CORPUS, pa.string())})
     nodes = lane_nodes(tmp_path, table, [tr_col("s")], monkeypatch)
     ev = _evidence_for(nodes, OPERATOR)
-    assert ev["compiled_kernel_executed"] is span_compiled(len(CORPUS))
-    assert ev["planned_backend"] == ARROW_PYTHON
-    assert ev["executed_backend"] == span_backend(len(CORPUS))
+    assert ev["compiled_kernel_executed"] is splice_compiled(CORPUS)
+    assert ev["planned_backend"] == RUST_COMPANION
+    assert ev["executed_backend"] == splice_backend(CORPUS)

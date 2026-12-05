@@ -173,11 +173,11 @@ def test_output_is_string_typed_and_equals_the_python_path(
         assert result.type == pa.string()
 
 
-def test_an_all_null_batch_reports_a_native_execution(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_an_all_null_column_is_admitted_and_idle(monkeypatch: pytest.MonkeyPatch) -> None:
     kernel = install_marking(monkeypatch)
     run = run_chain(_payload([None, None, None]), _SEEDS, batch_rows=2)
-    assert len(kernel.calls) == 2
-    assert entry(run)["executed_backend"] == RUST_COMPANION
+    assert len(kernel.calls) == 2  # each batch still books its helper call
+    assert entry(run)["executed_backend"] == "arrow_python"
 
 
 # --- T2: config transport, above all None-means-all-detectors --------------------------------
