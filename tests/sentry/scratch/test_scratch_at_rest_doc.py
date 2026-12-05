@@ -6,10 +6,11 @@ honest while it is complete, so this walks every engine module's syntax tree by 
 module that makes scratch and has no row. A row that names no module under `src/decoy_engine`
 fails too.
 
-Fail closed: a module that mentions `stage_scratch`, `lazy_stage_scratch`, `ScratchArena.fresh`,
+Fail closed: a module that mentions `stage_scratch`, `lazy_stage_scratch`, `ScratchArena`,
 `protected_scratch_dir` or `allocate_protected_dir` in any way (call, alias assignment, attribute,
-import, re-export, string) needs a row, whether or not it calls the name. Only the two defining
-modules and the two package `__init__` re-export modules are exempt.
+import under any alias, re-export, string) needs a row, whether or not it calls the name. Only the
+two defining modules are exempt. The two package `__init__` modules are parsed like the rest, but
+their import statements and `__all__` entries only forward the names and do not count.
 """
 
 from __future__ import annotations
@@ -28,13 +29,13 @@ HEADING = "## Scratch at rest"
 DEFINERS = frozenset(
     {"decoy_engine/fileaccess/_scratch.py", "decoy_engine/fileaccess/_protected_dir.py"}
 )
-# The package's public re-exports only forward the names; the modules that use them have rows.
+# The package's public re-export modules may import and list the names; any other use needs a row.
 RE_EXPORTS = frozenset({"decoy_engine/__init__.py", "decoy_engine/fileaccess/__init__.py"})
 WATCHED = frozenset(
     {
         "stage_scratch",
         "lazy_stage_scratch",
-        "ScratchArena.fresh",
+        "ScratchArena",
         "protected_scratch_dir",
         "allocate_protected_dir",
     }
@@ -44,16 +45,12 @@ ROW = re.compile(r"^\|\s*`([^`]+)`\s*\|")
 
 def _names(node: ast.AST) -> set[str]:
     """The watched names `node` mentions: a bare name, an attribute, an import (aliased or not),
-    a string such as `__all__` entries or a `getattr` name, or `ScratchArena.fresh`."""
+    or a string such as an `__all__` entry or a `getattr` name."""
     found: set[str] = set()
     if isinstance(node, ast.Name):
         found.add(node.id)
     elif isinstance(node, ast.Attribute):
         found.add(node.attr)
-        owner = node.value
-        owner_name = getattr(owner, "id", getattr(owner, "attr", ""))
-        if node.attr == "fresh" and owner_name == "ScratchArena":
-            found.add("ScratchArena.fresh")
     elif isinstance(node, ast.alias):
         found.add(node.name.rsplit(".", 1)[-1])
     elif isinstance(node, ast.Constant) and isinstance(node.value, str):
@@ -61,17 +58,34 @@ def _names(node: ast.AST) -> set[str]:
     return found & WATCHED
 
 
+def _forwarding(tree: ast.Module) -> set[int]:
+    """The ids of the nodes in import statements and in the `__all__` assignment: all a package
+    `__init__` may do with the names without needing a row."""
+    ignored: set[int] = set()
+    for node in ast.walk(tree):
+        is_all = isinstance(node, ast.Assign) and any(
+            isinstance(t, ast.Name) and t.id == "__all__" for t in node.targets
+        )
+        if is_all or isinstance(node, (ast.Import, ast.ImportFrom)):
+            ignored.update(id(n) for n in ast.walk(node))
+    return ignored
+
+
 def producers(src: Path) -> dict[str, str]:
     """Each module (path under `src`) that mentions a watched name in any way, with the first
     mention. A call, an alias assignment, an attribute load, an import and a re-export all count,
-    so a module cannot make scratch through a spelling that only a call-target walk would miss."""
+    so a module cannot make scratch through a spelling that only a call-target walk would miss.
+    The two package `__init__` modules are parsed like the rest, but their imports and `__all__`
+    entries only forward the names and do not count."""
     found: dict[str, str] = {}
     for file in sorted((src / PACKAGE).rglob("*.py")):
         rel = file.relative_to(src).as_posix()
-        if rel in DEFINERS or rel in RE_EXPORTS:
+        if rel in DEFINERS:
             continue
-        for node in ast.walk(ast.parse(file.read_text(encoding="utf-8"))):
-            if names := _names(node):
+        tree = ast.parse(file.read_text(encoding="utf-8"))
+        skip = _forwarding(tree) if rel in RE_EXPORTS else set()
+        for node in ast.walk(tree):
+            if id(node) not in skip and (names := _names(node)):
                 found[rel] = f"{rel}:{getattr(node, 'lineno', 0)}: {sorted(names)[0]}"
                 break
     return found
@@ -141,6 +155,10 @@ _SEEDS = {
     "reexport": (
         "from decoy_engine.fileaccess import stage_scratch\n\n__all__ = ['stage_scratch']\n"
     ),
+    "class_alias": (
+        "from decoy_engine.fileaccess import ScratchArena as A\n\n\n"
+        "def run():\n    with A.fresh():\n        pass\n"
+    ),
     "arena_fresh": (
         "from decoy_engine.fileaccess import ScratchArena\n\n\n"
         "def run():\n    with ScratchArena.fresh():\n        pass\n"
@@ -172,6 +190,36 @@ def test_a_seeded_producer_without_a_row_is_seen(tmp_path: Path, cell: str) -> N
     src = _seed(tmp_path, _SEEDS[cell])
     assert [s.split(":")[0] for s in unlisted(src, "")] == [_MODULE], f"{cell} went unseen"
     assert unlisted(src, _TABLE) == [], f"{cell}: a row did not clear it"
+
+
+_INITS = {
+    "root_init": ("__init__.py", "decoy_engine/__init__.py"),
+    "fileaccess_init": ("fileaccess/__init__.py", "decoy_engine/fileaccess/__init__.py"),
+}
+_INIT_HELPER = (
+    "from decoy_engine.fileaccess import stage_scratch\n"
+    "__all__ = ['stage_scratch']\n\n\n"
+    "def helper():\n    with stage_scratch():\n        pass\n"
+)
+
+
+@pytest.mark.parametrize("cell", sorted(_INITS))
+def test_a_package_init_that_makes_scratch_is_seen(tmp_path: Path, cell: str) -> None:
+    rel, module = _INITS[cell]
+    src = _seed(tmp_path, "x = 1\n")
+    (src / PACKAGE / rel).write_text(_INIT_HELPER)
+    assert [s.split(":")[0] for s in unlisted(src, "")] == [module], f"{cell} went unseen"
+    row = f"{HEADING}\n\n| Module | Where |\n|---|---|\n| `{rel}` | the stage |\n"
+    assert unlisted(src, row) == []
+
+
+def test_a_package_init_that_only_forwards_the_names_is_clean(tmp_path: Path) -> None:
+    src = _seed(tmp_path, "x = 1\n")
+    (src / PACKAGE / "fileaccess" / "__init__.py").write_text(
+        "from decoy_engine.fileaccess._scratch import ScratchArena, stage_scratch\n"
+        "__all__ = ['ScratchArena', 'stage_scratch']\n"
+    )
+    assert unlisted(src, "") == []
 
 
 def test_a_module_that_makes_no_scratch_needs_no_row(tmp_path: Path) -> None:

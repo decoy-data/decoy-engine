@@ -298,7 +298,8 @@ The out-of-core disk cap measures the same directory, so the cap and the spill c
     says.
   - `spill_dir` of the profiling scan: its DuckDB spill directory goes there.
   - Every other producer in the table has no such argument and uses the one scratch root.
-  A caller who needs all scratch on one disk must set `TMPDIR` as well.
+  A caller who needs all scratch on one disk must also put the chosen scratch root (`TMPDIR`,
+  `TEMP`, `TMP` or the system default) on that disk.
 
 A stage opens one arena under the root with `fileaccess.stage_scratch()` and hands private child
 directories to its producers. A killed run leaves one arena, and `sweep_scratch` can prove and
@@ -335,9 +336,9 @@ with roadmap row 74b.
 
 ### Scratch by producer
 
-Every module that makes scratch has one row. `tests/sentry/scratch/test_scratch_at_rest_doc.py`
-fails when a module calls `stage_scratch`, `lazy_stage_scratch`, `ScratchArena.fresh`,
-`protected_scratch_dir` or `allocate_protected_dir` and has no row here.
+Every module that makes scratch, or takes an arena made elsewhere, has one row. `tests/sentry/scratch/test_scratch_at_rest_doc.py`
+fails when a module mentions `stage_scratch`, `lazy_stage_scratch`, `ScratchArena`,
+`protected_scratch_dir` or `allocate_protected_dir` in any way and has no row here.
 
 | Module | Made by | What it holds | File protection |
 |---|---|---|---|
@@ -351,6 +352,12 @@ fails when a module calls `stage_scratch`, `lazy_stage_scratch`, `ScratchArena.f
 | `execution/_pipeline_auto_chunk.py` | `lazy_stage_scratch` | The same hold-back for the no-sink collector, on the first spill only. | 0600 files in 0700 directories. |
 | `profiling/_scan_integrity.py` | `protected_scratch_dir` (4c slice S2a-1c-iii moves it to a stage) | DuckDB spill of the declared-relationship scan. It goes under `spill_dir` when the caller names one. | DuckDB's mode, in a 0700 directory. Owner-only DACL on Windows. |
 | `execution/_isolated_run.py` | `allocate_protected_dir` (4c slice S3a moves it) | The isolated route's job directory: the payload and the staged sources, and the staged output when the call has no `output_dir`. With an `output_dir` the child writes to the publication stage beside it, which is not scratch. The job directory goes under `staging_dir` when the caller names one. | The payload is 0600, in a 0700 directory. Owner-only DACL on Windows. |
+| `execution/_chunked_output_sink.py` | takes the sink's arena (`open_spill_scratch`) | The hold-back spill: one `hold-<id>` child per spill, removed when the spill closes. Makes no arena. | 0600 Arrow IPC files in a 0700 child. |
+| `execution/out_of_core/_scratch.py` | adopts a path as a non-owning `ScratchArena` | The helpers the out-of-core route uses under its arena: private files, private directories and the adopted arena a DuckDB connection spills into. Owns and removes nothing. | 0600 for files made here, 0700 for directories. |
+| `execution/out_of_core/_duckdb.py` | takes an arena child | The DuckDB connection of the out-of-core route spills into it. | DuckDB's mode, in the 0700 child. |
+| `execution/out_of_core/_stage.py` | takes an arena child | The masked key copy (`masked_keys.parquet`) of one table. | 0600 file in a 0700 child. |
+| `execution/out_of_core/_emit.py` | takes an arena | The key copy and the relation files of a table with outgoing edges. Makes no arena. | 0600 files in 0700 children. |
+| `execution/out_of_core/_rewrite_pass.py` | takes arena children | The joiners' edge directories and the relation files of one table. Makes no arena. | 0600 files and DuckDB's mode, in 0700 children. |
 
 Scratch that is not yet under the one root, and that this page makes no at-rest claim for:
 
