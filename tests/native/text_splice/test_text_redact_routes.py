@@ -24,7 +24,7 @@ from decoy_engine import reasons
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._sequential_native_ops import SEQ_TEXT_REDACT_DISPOSITION_KEY
-from decoy_engine.execution._unified_slice import QUALITY_METRICS_KEY
+from decoy_engine.execution._unified_slice import DECLINE_KEY, QUALITY_METRICS_KEY
 from decoy_engine.execution.native import _kernels_scalar as ks
 from decoy_engine.execution.native._chunked_entry import aggregate_chunked_route_evidence
 from decoy_engine.keyprovider import SecretKeyProvider
@@ -176,9 +176,11 @@ def mark_the_entry(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ks, "load_text_span_splice", lambda: marked)
 
 
-def fail_the_entry(monkeypatch: pytest.MonkeyPatch) -> None:
+def fail_the_entry(
+    monkeypatch: pytest.MonkeyPatch, exc_cls: type[Exception] = RuntimeError
+) -> None:
     def boom(*_a: Any, **_k: Any) -> Any:
-        raise RuntimeError(f"boundary down {SENTINEL}")
+        raise exc_cls(f"boundary down {SENTINEL}")
 
     monkeypatch.setattr(ks, "load_text_span_splice", lambda: boom)
 
@@ -264,7 +266,7 @@ def test_equal_bytes_and_backend_still_differ_in_branch_counts() -> None:
     assert "text_redact" not in (empty.branch_calls or {})
 
 
-# AT-6, AT-7: a failure after the probe, as each route sees it.
+# AT-6, AT-7: a failure after the probe (any class but MemoryError), as each route sees it.
 
 
 @pytest.mark.parametrize("route", ROUTES)
@@ -278,3 +280,27 @@ def test_a_boundary_failure_surfaces_as_the_fixed_engine_error(
     assert exc.code == reasons.runtime.TEXT_SPLICE_OUTPUT_INVALID
     assert SENTINEL not in str(exc)
     assert exc.__cause__ is None and exc.__context__ is None
+
+
+# A MemoryError crosses the splice boundary untranslated: unified reroutes it to the oracle, and
+# the other routes raise it as they did before the splice.
+
+
+@pytest.mark.parametrize("route", ["chunked", "sequential", "out_of_core"])
+def test_a_memory_error_after_the_probe_is_not_translated(
+    route: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fail_the_entry(monkeypatch, MemoryError)
+    with pytest.raises(MemoryError):
+        DRIVERS[route](tmp_path, [SPLICED], {"token": TOKEN})
+
+
+def test_a_memory_error_after_the_probe_reroutes_unified_to_the_oracle(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fail_the_entry(monkeypatch, MemoryError)
+    result = _unified_run(tmp_path, SPLICED, {"token": TOKEN})
+    assert result.outputs["t"].column("s").to_pylist() == ["mail <X> now", None, "plain"]
+    assert QUALITY_METRICS_KEY not in result.quality_metrics
+    assert result.quality_metrics[DECLINE_KEY]["code"] == "slice_runtime_reroute"
+    assert SENTINEL not in repr((result.warnings, result.quality_metrics, result.row_errors))
