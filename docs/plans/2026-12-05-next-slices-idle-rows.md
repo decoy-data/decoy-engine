@@ -1,6 +1,7 @@
 # Next slices for three idle 1.0 rows (engine)
 
-Status: plan (re-anchor of three passed plans on engine main `cb8036513`, 2026-12-05)
+Status: plan (re-anchor of three passed plans on engine main `cb8036513`, 2026-12-05; section 3
+S2b is revision 2)
 
 Rows: 24zj PROP-SURFACE (W7), DATE-SHIFT-TYPED (T3b), PER-COLUMN-ROUTING (S2).
 Risk tier: R2 for each slice (W7: frozen public API; T3b and S2: which code masks a column).
@@ -209,32 +210,83 @@ native columns on the kernels and the rest on the oracle, with output equal to t
 | P16 needs the ROUTE-LABEL-TRUTH carve-out from `unified_slice_unexpected_error` | That code is gone. Since #923 only the named Arrow and memory errors reroute (`_REROUTABLE`, `_unified_slice.py:99`). Every other error reaches the caller unchanged | P16 is a guard cell, green on the base. No source change for it |
 | S1 builds `partition_columns`, `group_drivers_into_python`, `plan_for_nodes`, `assemble_mixed` | All four are on main (`pipeline/_column_partition.py:91,115,150`, `pipeline/_mixed_columns.py:36`) | S2 calls them |
 | `_shadow_batch_runner.py` 350, `_shadow_coordinator.py` 289, `_shadow_full_frame.py` 394, `_unified_slice_evidence.py` 226 | 351, 334, 390, 246 | The planned edits fit. All stay under 600 |
-| validators judge the coordinator result | `ShadowCoordinator.run` calls `_validated`, but the slice sets `validation_owner="unified_slice"` and judges its own rendered output | The mixed output is judged once, after `assemble_mixed`. Test P22 |
-| new modules may go in `execution/` | `execution/` is frozen at 104 modules (CODEMAP "Where Things Go", row "Pipeline spine and routes") | The new module goes in `execution/pipeline/`. See 3.5 |
+| validators judge the coordinator result | the slice sets `validation_owner="unified_slice"`; the caller's `_render_and_seal` judges the rendered output | The slice returns the assembled table, so it is judged once, as today |
+| new modules may go in `execution/` | `execution/` is frozen (ceiling 101 in `tests/sentry/baselines/package-fanout.json`) | The new module goes in `execution/pipeline/`. See 3.5 |
 
-### 3.2 Where the split goes
+### 3.2 S2b rev 2: one split record that every later step reads
 
-New module `execution/pipeline/_slice_mixed.py` (about 120 lines). It does not import
-`execution.physical`. It holds two functions:
+Rev 1 let each step work out the two halves again: the gate from a trimmed table, the coordinator
+from the whole plan, the Python half from a trimmed seed envelope, the assembler from the
+coordinator's table. Codex found five places where those views disagree. Rev 2 has one decision
+point. `split_for_slice` runs once and returns a frozen `SliceSplit`. No later step reads
+`node.execution`, the config or the seed envelope to decide which half a column is in.
 
-- `split_for_slice(physical_table, order) -> ColumnPartition | RouteDeclineRecord`. It calls
-  `partition_columns(table, native_ok, order)` with `native_ok(node) = node.execution is not None`.
-  `group_drivers_into_python` then decides the halves, as on the chunked lane. A table with no
-  Python node gives a partition that is not mixed, and the caller takes today's path.
-- `run_python_half(...)`: runs the pandas adapter over `plan_for_nodes(plan, table,
-  partition.python)` on the source frame, then `assemble_mixed` on the coordinator's partial table.
+New module `execution/pipeline/_slice_mixed.py` (about 170 lines). It does not import
+`execution.physical` at module level.
 
-`_execute_admitted` (`_unified_slice.py:166`) calls `split_for_slice` right after
-`compile_physical_plan`. For a mixed partition it calls `resident_contract_admission` with the
-physical table trimmed to the native nodes and the source projected to the columns those nodes
-cover. The gate's own coverage check then holds for the native half, and the gate is not edited.
+`SliceSplit` fields:
+
+| Field | Holds | Read by |
+|---|---|---|
+| `partition` | the `ColumnPartition` from `partition_columns`, after `group_drivers_into_python` | `assemble_mixed`, evidence, P25 |
+| `native_plan` | the physical plan with this table's nodes cut to the physical nodes whose column is a native target | the resident gate, the `when:` masks, the coordinator, native evidence, reconstruction |
+| `deferred` | the Python targets that are source columns | the coordinator's `deferred_columns` (S2a) |
+| `python_plan` | `plan_for_nodes(plan, table, partition.python)` | the pandas adapter |
+| `python_input` | the columns the Python nodes read or write, from `frame_columns` over the Python-only config, in source order | the adapter input projection |
+
+How the split is decided:
+
+1. The caller counts the unbound nodes of the compiled physical table (`node.execution is None`).
+   With none, it does not call `split_for_slice` at all. An all-native table runs today's code,
+   line for line. With every node unbound it declines as today.
+2. `split_for_slice(physical_table, plan, config, registry, graph, source_names)` builds the
+   table's work order as the pandas adapter does (`compile_work_order(build_work_list(plan,
+   registry), graph)`, cut to the table). It collects `bound`, the columns of the physical nodes
+   that have a binding. `native_ok` takes a work node and returns `node.columns[0] in bound`.
+   `partition_columns` checks that every node is scalar before it calls `native_ok`, so the
+   one-column read is safe. The predicate never touches `.execution` on a work node.
+3. From the partition it builds the other four fields. A partition that is not mixed, or a
+   table-wide decline from `partition_columns`, returns the decline and the table takes today's
+   route.
+
+How each step uses it, in order, inside `_execute_admitted`:
+
+1. **Gate.** `resident_contract_admission(split.native_plan, ..., source=<source projected to the
+   native targets>, frame_names=<frame columns in the native targets>)`. The gate is not edited.
+   Any decline declines the whole table (the added non-goal).
+2. **`when:` masks.** `compute_when_masks` gets the nodes of `split.native_plan` only. A Python
+   node's `when:` is the adapter's job.
+3. **Coordinator.** `ShadowCoordinator.run(split.native_plan, snapshot, when_masks=...,
+   deferred_columns={table: split.deferred})`. The snapshot is the full source table. The runner
+   sees no node for a Python column, so a bound driver that grouping moved to Python cannot run
+   natively.
+4. **Native reconstruction.** `reconstruct_source_shaped_output` runs as today with `nodes` =
+   the native plan's nodes and `untouched` = today's passthrough columns plus `split.deferred`.
+   The result is a full source-shaped table. Its native columns are masked and typed by the
+   existing rule (an all-null typed date column is restored to `date32`). Its Python columns
+   still hold source values, and it is never returned.
+5. **Python half.** `run_python_half(split, source_table, ...)` calls the pandas adapter once:
+   plan `split.python_plan`, input `source_table.select(split.python_input)`,
+   `lossless_plan=plan`, `unconfigured_column_policy="warn"`, `row_offset=0`. The input is the
+   source Arrow table, not the frame the reconstruction wrote on, so a Python node that reads a
+   native column reads its source value. The half's projection warnings are dropped: every column
+   it calls undeclared is configured in the full plan. The slice admits only a table whose source
+   columns are all configured (cheap admission), so the caller's policy has nothing more to judge.
+6. **Assembly.** `assemble_mixed(source_table, split.partition, native_out, python_out,
+   registry=registry)`, with `native_out` from step 4. Its fail-closed rule raises if a target has
+   no supplier, so a Python column cannot leave with the source value step 4 left in it.
+7. **Row errors.** `finalize_quarantine` gets `(*shadow_result.row_errors, *python.row_errors)`
+   over the assembled table, and `ExecutionResult.row_errors` carries the same tuple. Warnings go
+   through `merge_half_warnings` in work order.
+8. **Evidence.** Native nodes get today's evidence from `split.native_plan`. Each node in
+   `split.partition.python` gets `executed_backend = pandas_oracle`. The block gains `mixed: true`.
 
 Added non-goal: a decline from the gate on the native half declines the whole table, as today.
 Moving that node to the Python half and trying again is not in S2. It is logged for 1.x.
 
-### 3.3 Choke point
+### 3.3 Choke points
 
-Rule: on the slice, the pandas adapter is called from one place.
+Rule 1: on the slice, the pandas adapter is called from one place.
 Enforced by construction: `run_python_half` is the only function on the slice path that holds the
 adapter. `_unified_slice.py` passes it through and does not call it.
 Guard: `tests/sentry/test_oracle_step_choke_point.py` gains a second scanned set
@@ -242,45 +294,81 @@ Guard: `tests/sentry/test_oracle_step_choke_point.py` gains a second scanned set
 `adapter.run` site is in `pipeline/_slice_mixed.py`. The chunked set and its one site do not change.
 Mutation: add an `adapter.run` call in `_unified_slice.py` (the guard goes red).
 
+Rule 2: on the mixed path, which half a column is in comes from `SliceSplit` only.
+Enforced by construction: the mixed branch of `_execute_admitted` passes `split.native_plan` to
+the gate, the masks, the coordinator and reconstruction; the original `physical_plan` name is not
+read after the split.
+Guard: P26 below. Mutation: pass the original physical plan to the coordinator (P26 red with
+`SCHEMA_DIFF` on a valid job).
+
 ### 3.4 Acceptance tests
 
-P5, P18, P19, P20 and both P-bench records stay as written in the passed plan. Changed and new
-cells:
+S2a keeps P18, P19 and P20 as written in the passed plan. S2b cells, all through `run_pipeline`
+and each compared with a forced-oracle run for values, the full schema and schema metadata:
 
-- **P16 typed Python error (guard).** A Python-half handler stub raises
-  `ExecutionError(code=X)` on a mixed slice table. The run fails with code `X` and its exit code.
-  Nothing is published. Green on the base by design; it pins #923 for the mixed path.
-- **P22 one judgement (new).** A mixed table with a configured validator that only the Python
-  column can fail. Behaviour: the validator sees the assembled table, runs once, and fails the
-  run. Failure mode: the validator runs on the partial native table, where the Python column is
-  absent, and passes. Mutation: judge before `assemble_mixed` (P22 red).
-- **P23 the gate sees only the native half (new).** A mixed table whose Python column has a
-  resident type no native strategy admits (`large_string` under `shuffle`). Behaviour: the slice
-  admits the table as mixed. Failure mode: the trimmed gate still checks the Python column and
-  declines with `SLICE_RESIDENT_TYPE_NOT_ADMITTED` or a coverage mismatch. Red first: today the
-  first unbound node declines the table.
-- **P24 a native-half decline keeps today's route (guard for the added non-goal).** A mixed table
-  whose bound native node fails the gate (a null-bearing integer under `hash`). The whole table
-  declines with the gate's code and runs on the oracle. Output equals today's.
-- **P25 both lanes group the same way (new).** One config on the chunked lane and on the slice: the
+- **P5 mixed on full frame.** As in the passed plan (one `shuffle`, nine `hash`). Red first.
+- **P5b all-native table is untouched (guard, finding 2).** A table the slice admits today, all
+  nodes bound. A spy shows `split_for_slice` is not called, and the output and evidence equal
+  the base. Mutation: call the split for every table with `native_ok` reading `.execution` on the
+  work node (P5 and P5b fail with `AttributeError`).
+- **P16 typed Python error (guard).** A Python-half handler stub raises `ExecutionError(code=X)`.
+  The run fails with code `X` and its exit code. Nothing is published.
+- **P27 Python row error fails closed (finding 1).** The malformed `top_code` fixture of
+  `tests/physical/test_shadow_full_frame.py:447` on the Python half, beside a native `hash`
+  column, with no quarantine configured. Behaviour: `RowErrorsFailedError`; no output is
+  published; the input literal is not in `str(exc)`. Failure mode: only the native half's records
+  reach `finalize_quarantine`, the run succeeds and the malformed source value is published. Red
+  first. Mutation: pass only `shadow_result.row_errors` (P27 red).
+- **P28 strict projection (finding 3).** `unconfigured_column_policy=error`, every column
+  configured, a Python `formula` column that reads a native `hash` column. Behaviour: the run
+  succeeds as mixed with no projection warning or error; the formula output equals the oracle's,
+  so it read the source value; an int64 column with nulls on the Python half converts as the
+  whole-table oracle does. Failure modes: the adapter reports the native column as undeclared and
+  the job fails; or the Python node reads the masked value. Red first. Mutations: run the half
+  under the caller's policy (P28 red); feed the half from the reconstructed frame (P28 red);
+  drop `lossless_plan` (the int64 cell red).
+- **P26 a promoted bound driver runs on Python only (finding 4).** A bound native node that
+  `group_drivers_into_python` moves to Python (the driver of a Python created column), beside an
+  independent native column. Behaviour: the run succeeds; the driver's `executed_backend` is
+  `pandas_oracle`, the independent column's is native; output equals the oracle. Failure mode: the
+  coordinator gets the original plan, runs the driver natively, produces a deferred column and
+  raises `SCHEMA_DIFF` on a valid job. Red first.
+- **P29 all-null typed date keeps its type (finding 5).** The all-null `date32` `date_shift` case
+  of `tests/parity/test_date_shift_typed_unified.py:151` with a Python `shuffle` column added.
+  Behaviour: the output field is `date32`, and the whole schema with metadata equals the forced
+  oracle. Failure mode: the coordinator's partial table goes straight to `assemble_mixed` and the
+  field leaves as Arrow `null`. Red first. Mutation: pass `shadow_result.outputs[table]` to
+  `assemble_mixed` (P29 red).
+- **P23 the gate sees only the native half.** On the P5 table, a spy on
+  `resident_contract_admission` shows a physical table and a source that hold the nine native
+  columns and not the `shuffle` column. The table admits as mixed.
+- **P24 a native-half decline keeps today's route (guard for the non-goal).** The P5 table with
+  the companion kernel that `hash` needs reported unavailable. This passes cheap admission and
+  fails the resident gate. The whole table declines with the gate's code and runs on the oracle.
+- **P25 both lanes group the same way.** One config on the chunked lane and on the slice: the
   Python target sets are equal. A spy shows both called `group_drivers_into_python`.
 - **P17 label, engine half.** `RouteSummary.executed_backends` for the P5 table holds a native
   backend and `pandas_oracle`. The CLI half is S3.
+- **P-bench.** As in the passed plan.
 
-Mutations on the final head: the ones the passed plan names for S2 (P5, P19, P20), P22, the choke
-point in 3.3, and "`native_ok` returns true for every node" (P5 red: the unbound node reaches the
-coordinator).
+Validators: the slice returns the assembled table and the caller's `_render_and_seal` judges it
+once, as today (`_pipeline_full_frame.py:40-60`). P27 covers the row-error side of that boundary,
+so rev 1's P22 is dropped.
+
+Mutations on the S2b final head: the ones named in the cells above, the two choke-point mutations
+in 3.3, and the passed plan's P5 mutation.
 
 ### 3.5 Placement and design notes
 
 | New file | Directory | CODEMAP line | Beside | First caller |
 |---|---|---|---|---|
-| `_slice_mixed.py` | `src/decoy_engine/execution/pipeline/` (20 modules, limit 25) | "Pipeline spine and routes": new route clusters go in `execution/pipeline/` | `_column_partition.py`, `_mixed_columns.py` | `_unified_slice.py`, same slice (S2b) |
+| `_slice_mixed.py` | `src/decoy_engine/execution/pipeline/` (20 modules, 21 after, limit 25) | "Pipeline spine and routes": new route clusters go in `execution/pipeline/` | `_column_partition.py`, `_mixed_columns.py` | `_unified_slice.py`, same slice (S2b) |
 | `test_unified_slice_mixed.py` | `tests/physical/` | "Physical seam" tests | `test_unified_slice_admission.py` | n/a |
 | `deferred_columns` keyword (S2a) | the four `physical/` files | n/a | n/a | S2b. S2a merges before its caller; proportionality allows this when the plan names the later slice, and S2b lands before the row closes |
 
-Design notes: one reason to change per module. The split and the Python half change when mixed
-routing changes; the admission gate changes when a strategy's native domain changes. Keeping them
+Design notes: one typed record (`SliceSplit`) carries the split, so no step takes the halves as
+loose arguments or works them out again. One reason to change per module. The split and the Python
+half change when mixed routing changes; the admission gate changes when a strategy's native domain changes. Keeping them
 apart is why the gate is called on a trimmed table and not edited. One place per fact: the
 partition rule is `partition_columns`, the assembly rule is `assemble_mixed`, and both lanes read
 them. The builder checks `tests/sentry/layout/test_execution_import_order.py` for the new module's
@@ -290,8 +378,8 @@ imports before writing it; if `pipeline/` may not import the adapter, stop and r
 
 | File | Change | Lines |
 |---|---|---|
-| `execution/pipeline/_slice_mixed.py` | new, 3.2 | about +120 |
-| `execution/_unified_slice.py` | call the split; trimmed gate call; pass the partial result to `run_python_half` | at most +15 |
+| `execution/pipeline/_slice_mixed.py` | new, 3.2: `SliceSplit`, `split_for_slice`, `run_python_half` | about +170 |
+| `execution/_unified_slice.py` | 564 lines today. The mixed branch (steps 1 to 7 of 3.2) is one call into `_slice_mixed.py` per step; if the file would pass 595, move the branch body into `_slice_mixed.py` and stop at one call | at most +30 |
 | `execution/_unified_slice_evidence.py` | Python nodes get evidence with `executed_backend = pandas_oracle`; `mixed` flag | about +30 |
 | `physical/_shadow_batch_runner.py`, `_shadow_coordinator.py`, `_shadow_full_frame.py`, `_shadow_result.py` | `deferred_columns`, as in the passed plan | about +40 |
 | `_unified_slice_admission.py` | none | 0 |
@@ -299,14 +387,15 @@ imports before writing it; if `pipeline/` may not import the adapter, stop and r
 | `docs/records/2026-12-xx-per-column-routing-bench.md` | the P-bench record | new |
 | `changelog.d/per-column-routing-s2.md` | `Breaking:` line B3 (`unified_slice_activation`), `### Changed` | +8 |
 
-About 205 source lines and 700 test lines. That is more than one builder slice, and the two parts
+About 270 source lines and 800 test lines. That is more than one builder slice, and the two parts
 carry different risk, so split:
 
 - **S2a** (first): the `deferred_columns` keyword through the four `physical/` files, with P18, P19
   and P20 called on `ShadowCoordinator.run` directly. No caller passes the keyword yet, so no route
   changes. About 45 source, 300 test.
 - **S2b** (after S2a): the new module, the `_unified_slice.py` call, evidence, docs and bench, with
-  P5, P16, P17 and P22 to P25. About 160 source, 400 test.
+  P5, P5b, P16, P17 and P23 to P29. About 225 source, 500 test. If the build passes 300 source
+  lines, stop and report.
 
 Gates: R2 with the owner's PCR-1 answer. A full suite on each merge head; mutations on the S2b
 final head.
@@ -324,7 +413,8 @@ or E8 edits `_unified_slice.py`, S2b rebases on it. S2a is not affected.
   on a mixed chunk still raises `RowErrorsFailedError` before the chunk is yielded.
 - S2: a Python-half `ExecutionError` leaves with its own code (P16). A coordinator
   `SCHEMA_DIFF` on a deferred column becomes `UnifiedSliceInvariantError` and nothing is published
-  (P19, P20). A gate decline on the native half returns the table to the oracle (P24).
+  (P19, P20). A gate decline on the native half returns the table to the oracle (P24). A row
+  error from either half reaches `finalize_quarantine` and fails closed (P27).
 
 ### Routes
 
@@ -362,10 +452,10 @@ or E8 edits `_unified_slice.py`, S2b rebases on it. S2a is not affected.
 
 | Class | Topic | Closing structure | Sentry or property test | Mutation |
 |---|---|---|---|---|
-| 1 | value-free errors and logs | no new message carries a cell: S2 `SCHEMA_DIFF` names table and column only; T3b adds no message | P19; T3b-6 year-10000 cell | put a cell in the `SCHEMA_DIFF` detail: P19 fails |
+| 1 | value-free errors and logs | no new message carries a cell: S2 `SCHEMA_DIFF` names table and column only; a Python row error fails closed with no literal in its text; T3b adds no message | P19; P27; T3b-6 year-10000 cell | pass only the native row errors: P27 fails |
 | 2 | cleanup | N/A: no new resource, temp file or registry entry; the W7 guard restores the default registry in its own teardown | | |
 | 3 | state | N/A: no persisted or cross-run state; the partition is computed once per run and passed down | | |
-| 4 | route | one partition rule and one assembler for both lanes; one adapter call site per lane (3.3) | P25; `test_oracle_step_choke_point.py` | add an `adapter.run` call in `_unified_slice.py`: the sentry fails |
+| 4 | route | one partition rule and one assembler for both lanes; one adapter call site per lane; one `SliceSplit` read by every step (3.3) | P25; P26; `test_oracle_step_choke_point.py` | pass the original physical plan to the coordinator: P26 fails |
 | 5 | referential | N/A: no FK table reaches T3b's native path or the slice split (FK shapes above) | | |
 | 6 | untrusted input | N/A: no new config key or parser; T3b reads the first chunk's Arrow type, which `validate_chunk_schema` already pins for later chunks | | |
 | 7 | toctou | N/A: single-threaded per table; the split is decided once before any node runs and is not checked again | | |
@@ -409,8 +499,10 @@ or E8 edits `_unified_slice.py`, S2b rebases on it. S2a is not affected.
 - BUCKET A5a changes `real_type_decline` in a way row 15 did not expect. Guard: T3b starts after
   A5a and T3b-7 is written against the merged code.
 - S2's trimmed gate hides a rule that needed the whole table (for example the null-bearing integer
-  check reading a Python column). Guard: P24, and the reviewer reads each whole-table check in
-  `resident_contract_admission` against the trimmed call.
+  check reading a Python column). Guard: P23 and P28's int64 cell, and the reviewer reads each
+  whole-table check in `resident_contract_admission` against the trimmed call.
+- A step reads the halves from somewhere other than `SliceSplit`. Guard: P26, P28, P29 each fail
+  for one such step.
 - S2 evidence says native for a column the oracle ran. Guard: P5 asserts each column's
   `executed_backend`.
 - S2a merges and S2b stalls, leaving a keyword no one passes. Guard: the row does not close
