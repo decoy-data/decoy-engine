@@ -84,8 +84,8 @@ def producers(src: Path) -> dict[str, str]:
     """Each module (path under `src`) that mentions a watched name in any way, with the first
     mention. A call, an alias assignment, an attribute load, an import and a re-export all count,
     so a module cannot make scratch through a spelling that only a call-target walk would miss.
-    The two package `__init__` modules are parsed like the rest, but their imports and `__all__`
-    entries only forward the names and do not count."""
+    The two package `__init__` modules are parsed like the rest, but only their `__all__`
+    entries and imports that keep the name's own spelling are forwarding and do not count."""
     found: dict[str, str] = {}
     for file in sorted((src / PACKAGE).rglob("*.py")):
         rel = file.relative_to(src).as_posix()

@@ -336,8 +336,10 @@ with roadmap row 74b.
 
 ### Scratch by producer
 
-Every module that opens or names a scratch arena through `stage_scratch`, `lazy_stage_scratch`,
-`ScratchArena`, `protected_scratch_dir` or `allocate_protected_dir` has one row.
+Every module other than the two defining modules (`fileaccess/_scratch.py` and
+`fileaccess/_protected_dir.py`, which implement the arena itself) that opens or names a scratch
+arena through `stage_scratch`, `lazy_stage_scratch`, `ScratchArena`, `protected_scratch_dir` or
+`allocate_protected_dir` has one row.
 `tests/sentry/scratch/test_scratch_at_rest_doc.py` fails when such a module has no row here.
 A module that only receives an arena as an argument, and never names these, writes under that
 arena's protection and is not listed. The Arrow adapter (`fileaccess/adapters/arrow.py`), which
