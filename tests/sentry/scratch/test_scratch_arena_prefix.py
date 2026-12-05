@@ -120,7 +120,6 @@ def choke_point_findings(src: Path) -> list[str]:
 # A module here still makes its own arena or plain scratch directory until the named 4c slice moves
 # it; an entry leaves with that slice and none is added.
 STAGE_PENDING = {
-    "decoy_engine/declared_casting/_stream.py": "ScratchArena.fresh",  # arm (a), 4c slice S4b
     "decoy_engine/profiling/_scan_integrity.py": "protected_scratch_dir",  # 4c slice S2a-1c-iii
 }
 STAGE_OWN_ARENA = (".ScratchArena.fresh",)
