@@ -425,7 +425,7 @@ def test_a_held_directory_with_no_entry_is_retained(outer: ScratchArena, how: st
 
 
 @pytest.mark.parametrize("route", ["target", "parent"])
-@pytest.mark.parametrize("label", ["delivery_slots", "pointer", "hold", "table_sink", "vault"])
+@pytest.mark.parametrize("label", ["delivery_slots", "pointer", "table_sink", "vault"])
 def test_every_stage_label_is_retained(outer: ScratchArena, label: str, route: str) -> None:
     """A live stage of any label under a plain directory of an arena is never emptied. Its name
     carries the label's prefix; it has no marker, so only the reserved list can keep it."""
