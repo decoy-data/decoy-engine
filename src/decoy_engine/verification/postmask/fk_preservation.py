@@ -31,19 +31,19 @@ def fk_findings(
     source_frames: Mapping[str, pd.DataFrame],
     output_frames: Mapping[str, pd.DataFrame],
     keys: Sequence[KeyResult] | None = None,
-    scratch: Path | None = None,
+    _scratch: Path | None = None,
 ) -> list[FKPreservationFinding]:
     """One finding per declared edge. Without `keys` the facts are counted here, over the edges
     whose tables are all in `output_frames`: a table the caller left out has nothing to check.
-    The count spills into `scratch`, a directory the caller owns; without one it opens a stage
-    arena of its own."""
+    The count spills into `_scratch`, a child of a stage arena the internal caller holds; without
+    one it opens a stage arena of its own, so a public caller's spill is always sweepable."""
     rels = [
         parse_relationship_config(raw, prefix=f"relationship {n} is invalid")
         for n, raw in enumerate(config.get("relationships") or ())
     ]
     present = None
     if keys is None:
-        keys, present = _frame_keys(rels, source_frames, output_frames, scratch), output_frames
+        keys, present = _frame_keys(rels, source_frames, output_frames, _scratch), output_frames
     by_end = {(k.table, k.columns): k for k in keys if k.kind == "foreign"}
     return [
         _finding(rel, child, by_end.get((child.table, tuple(child.columns))))

@@ -88,7 +88,7 @@ def run_post_mask(
     keys: Sequence[KeyResult] | None = None,
     distribution: DistributionInput | None = None,
     writes: Mapping[str, TableWrites] | None = None,
-    scratch: Path | None = None,
+    _scratch: Path | None = None,
 ) -> dict[str, Any]:
     """Run all three post-mask check categories + assemble the report.
 
@@ -114,8 +114,10 @@ def run_post_mask(
             report has no `distribution` section.
         writes: the run's writer query (`written_columns_by_table`). None computes it from the
             config, the output field names and the default registry (`standalone_writes`).
-        scratch: a directory the caller owns, for the column suite. None opens this call's own
-            stage arena, with one child for the column suite and one for the key count.
+        _scratch: internal. A child of the caller's stage arena for the column suite; a public
+            caller never names a directory, so its spill is always in a sweepable arena. None
+            opens this call's own stage arena, with a child for the column suite and one for
+            the key count.
 
     Returns:
         A post-scan-integrity/v3 report dict. JSON-serializable (every
@@ -139,6 +141,7 @@ def run_post_mask(
 
     with ExitStack() as stack:
         key_scratch: Path | None = None
+        scratch = _scratch
         if scratch is None:
             stage = stack.enter_context(fileaccess.stage_scratch())
             scratch = fileaccess.stage_child(stage, "columns")
@@ -147,7 +150,7 @@ def run_post_mask(
         return _assemble(
             config,
             lambda: _frame_tables(source_frames, output_frames, declared_sentinels(config)),
-            lambda: fk_findings(config, source_frames, output_frames, keys, scratch=key_scratch),
+            lambda: fk_findings(config, source_frames, output_frames, keys, _scratch=key_scratch),
             scratch=scratch,
             memory_limit=MEMORY_LIMIT,
             tables_checked=tuple(str(name) for name in output_frames),

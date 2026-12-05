@@ -124,7 +124,7 @@ STAGE_PENDING = {
 }
 STAGE_OWN_ARENA = (".ScratchArena.fresh",)
 STAGE_PLAIN_DIR = (".protected_scratch_dir",)
-STAGE_UNDER_ROOT = (".open_protected_dir", ".mkdir")
+STAGE_UNDER_ROOT = (".open_protected_dir", ".mkdir", ".makedirs")
 
 
 def _mentions_scratch_root(nodes: list[ast.AST], scope: Scope, index: ProjectIndex) -> bool:
@@ -346,6 +346,10 @@ _STAGE_SEEDS = {
     "open_protected_under_root": (
         "from decoy_engine.fileaccess import open_protected_dir, scratch_root\n\n\n"
         "def stage():\n    return open_protected_dir(scratch_root() / 'x', create=True)\n"
+    ),
+    "makedirs_under_root": (
+        "import os\nfrom decoy_engine.fileaccess import scratch_root\n\n\n"
+        "def stage():\n    os.makedirs(scratch_root() / 'x')\n"
     ),
     "mkdir_under_root": (
         "from decoy_engine.fileaccess import scratch_root\n\n\n"

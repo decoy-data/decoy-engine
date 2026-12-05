@@ -442,7 +442,7 @@ class PostScanGate:
             keys=keys,
             distribution=self._distribution_input(masked, sources, raw_sources),
             writes=self._writes,
-            scratch=self._child("columns"),
+            _scratch=self._child("columns"),
         )
 
     def _distribution_input(

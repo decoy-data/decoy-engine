@@ -276,15 +276,17 @@ def run_staged(
     Two arenas would each get the whole budget. The route never reclaims a handed arena; this
     opener does, on every exit.
     """
-    from decoy_engine.fileaccess import stage_scratch
+    from decoy_engine.fileaccess import FileAccessUnavailable, stage_scratch
+    from decoy_engine.fileaccess._scratch import Win32Scratch
 
     run = call["cast_run"]
     plan, sources = call.pop("plan"), call.pop("sources")
     call.pop("_staged", None)
     call.pop("_arena", None)  # the route's own default; a second value would be a duplicate
     with stage_scratch(under=call.get("temp_dir")) as stage:
-        # The arena on POSIX; the win32 stand-in gets its file operations in G6-3.
-        arena: ScratchArena = stage  # type: ignore[assignment]
+        if isinstance(stage, Win32Scratch):  # the stand-in has no file operations until G6-3
+            raise FileAccessUnavailable("the scratch arena needs a POSIX host in this release")
+        arena: ScratchArena = stage
         batch_rows = call.get("batch_rows") or default_batch_rows
         # Before the first write: a direct caller passes no cap, and staging checks every batch.
         if call.get("temp_disk_budget_bytes") is None:

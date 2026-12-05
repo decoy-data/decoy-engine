@@ -149,3 +149,16 @@ def test_fallback_child_is_owner_only_under_scratch_root(
         assert nested.parent == child
         assert child.stat().st_mode & 0o777 == 0o700 == nested.stat().st_mode & 0o777
     assert not child.exists()
+
+
+@pytest.mark.parametrize("name", ["a\\b", "C:x", "C:\\x", "..", "/x", "x:y", ".", ""])
+def test_fallback_refuses_any_name_that_is_not_one_plain_component(
+    name: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    monkeypatch.setattr(_scratch, "_arena_supported", lambda: False)
+    with fileaccess.stage_scratch() as stage:
+        with pytest.raises(fileaccess.FileAccessDenied):
+            stage.create_dir(name)
+        with pytest.raises(fileaccess.FileAccessDenied):
+            stage.local_path(name)

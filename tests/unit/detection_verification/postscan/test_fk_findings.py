@@ -357,3 +357,14 @@ def test_an_infinite_or_out_of_range_float_key_is_not_integral(
 
 def test_the_largest_float64_below_the_int64_limit_is_integral() -> None:
     assert fk_preservation._integral(floats([2.0**63 - 1024], "float64")) is True
+
+
+def test_public_post_mask_takes_no_caller_directory() -> None:
+    """A caller path would leave spill data no sweep finds, so the public signatures have none."""
+    import inspect
+
+    from decoy_engine.verification.postmask import run_post_mask
+    from decoy_engine.verification.postmask.fk_preservation import fk_findings
+
+    assert "scratch" not in inspect.signature(run_post_mask).parameters
+    assert "scratch" not in inspect.signature(fk_findings).parameters

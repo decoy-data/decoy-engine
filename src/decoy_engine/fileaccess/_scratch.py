@@ -541,6 +541,14 @@ def scratch_native_iter(batches: Iterable[T]) -> Iterator[T]:
     return guarded_iter(_DISPLAY, True, batches)
 
 
+def _plain(component: str) -> None:
+    """Refuse any name that is not one plain component on a Windows host, where `\\` and a drive
+    prefix also separate or re-root a path and an absolute name drops the root it is joined to."""
+    validate_component(component, _DISPLAY)
+    if "\\" in component or ":" in component:
+        raise deny(_DISPLAY)
+
+
 class Win32Scratch:
     """The win32 stand-in for the stage arena, until S1w removes it: one owner-only protected
     directory under the scratch root whose children are protected directories too. It offers what
@@ -551,13 +559,13 @@ class Win32Scratch:
         self._root = root
 
     def create_dir(self, component: str) -> Win32Scratch:
-        validate_component(component, _DISPLAY)
+        _plain(component)
         return Win32Scratch(open_protected_dir(self._root / component, create=True))
 
     def local_path(self, component: str | None = None) -> str:
         if component is None:
             return str(self._root)
-        validate_component(component, _DISPLAY)
+        _plain(component)
         return str(self._root / component)
 
 
