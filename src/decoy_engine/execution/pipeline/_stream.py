@@ -36,7 +36,13 @@ if TYPE_CHECKING:
     from decoy_engine.execution._pipeline_multi_table import MultiTableSplit
     from decoy_engine.relationships import RelationshipGraph
 
-__all__ = ["StreamVerdict", "admit_stream_request", "decide_stream_route", "with_stream_tables"]
+__all__ = [
+    "StreamVerdict",
+    "admit_stream_request",
+    "decide_stream_route",
+    "relationships_within",
+    "with_stream_tables",
+]
 
 
 @dataclass(frozen=True)
@@ -96,6 +102,18 @@ def admit_stream_request(
             )
     if stream_required and (declined := stream_precheck(config)) is not None:
         raise _refusal(f"the output stays resident ({declined})")
+
+
+def relationships_within(rels: list[Any], tables: frozenset[str] | None) -> list[Any]:
+    """The relationships a narrowed run can check: a parent outside `stream_tables` drops the
+    relationship, and a child outside it drops that child. `None` keeps every one."""
+    if tables is None:
+        return rels
+    return [
+        rel.model_copy(update={"children": [c for c in rel.children if c.table in tables]})
+        for rel in rels
+        if rel.parent.table in tables and any(c.table in tables for c in rel.children)
+    ]
 
 
 def with_stream_tables(

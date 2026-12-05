@@ -347,10 +347,10 @@ def test_a_listed_table_without_a_source_is_still_refused(tmp_path: Path) -> Non
 
 
 def test_a_targeted_fk_child_streams_without_its_targetless_parent(tmp_path: Path) -> None:
-    # A caller's own sink class defers the key check, as the CLI's does; the engine's own sink
-    # class reads its staged files back and blocks a key column whose table was not written.
+    # The engine's own sink class reads its staged files back at commit, so the key check must
+    # skip a relationship whose parent is outside `stream_tables`.
     cfg, lazy, tables = rs.fk_job(tmp_path)
-    sink, target = rs.real_sink(tmp_path)
+    sink, target = rs.engine_sink(tmp_path)
     outcome = _run(
         cfg,
         {"orders": lazy["orders"]},
