@@ -18,14 +18,6 @@
    "reason": "AE4 inventory of engine exception-text copies (F31 audit census); existing site, shrink-only via its max",
    "max": 1
   },
-  "audit::connectors/sftp.py::_wrap_sftp_error::f{exc}::return": {
-   "reason": "AE4 inventory of engine exception-text copies (F31 audit census); existing site, shrink-only via its max",
-   "max": 4
-  },
-  "audit::connectors/sftp.py::_wrap_sftp_error::str(exc)::other": {
-   "reason": "AE4 inventory of engine exception-text copies (F31 audit census); existing site, shrink-only via its max",
-   "max": 1
-  },
   "audit::detection/_model_status.py::ModelUnavailableError.__init__::f{exc}::assign": {
    "reason": "AE4 inventory of engine exception-text copies (F31 audit census); existing site, shrink-only via its max",
    "max": 1
@@ -131,10 +123,6 @@
    "max": 1
   },
   "extra::_config_text/_read.py::_yaml_mark::getattr(exc.problem_mark)::return": {
-   "reason": "AE4 inventory of engine exception-text copies (F31 audit census); existing site, shrink-only via its max",
-   "max": 1
-  },
-  "extra::connectors/sftp.py::_parse_private_key::f{exc}::raise": {
    "reason": "AE4 inventory of engine exception-text copies (F31 audit census); existing site, shrink-only via its max",
    "max": 1
   },

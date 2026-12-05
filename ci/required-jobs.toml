@@ -10,6 +10,7 @@ jobs = [
   "ml-gate",
   "base-install",
   "ner-gate",
+  "sftp-gate",
   "dp-certified-gate",
   "determinism",
   "pg-gate",

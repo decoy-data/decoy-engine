@@ -1,14 +1,17 @@
 """Text that came from a string written in source (F31 AE1).
 
-``SafeText.const`` and ``SafeText.literal_template`` take a ``LiteralString``. Python cannot prove
-at run time that an argument was written as a literal, so the proof is static: the AST sentry
+``SafeName.identifier`` and ``SafePath.local_display`` mint a table or column name and a local path,
+but only when the calling function is listed in ``_mint`` (plan rev 2.1 "Mints"); the path rules are
+in ``_path`` and the name rule in ``_name``. ``SafeText.const`` and ``SafeText.literal_template``
+take a ``LiteralString``. Python cannot prove at run time that an argument was written as a
+literal, so the proof is static: the AST sentry
 ``tests/sentry/safe_output/test_safe_text_literals.py`` fails the build for any call under ``src/``
 whose first argument is not a string constant. It reads the same on every interpreter. At run time
 the leaf refuses what it can see: a value that is not an exact ``str``, a malformed template and a
 direct ``SafeText(...)`` call. A refusal never keeps the argument: under the strict switch (tests
 only) it raises ``TypeError`` naming the call site; otherwise it returns ``WITHHELD`` and logs one
-value-free warning per call site. This leaf imports nothing from ``decoy_engine`` so any layer can
-use it.
+value-free warning per call site. This leaf imports nothing from ``decoy_engine`` outside this
+package, so any layer can use it.
 
 The strict fixture in ``tests/conftest.py`` is function-scoped, so session- and module-scoped
 fixtures and subprocesses run non-strict (they withhold and log instead of raising).
@@ -20,13 +23,19 @@ import inspect
 import logging
 import os
 import string
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any, Final
 
+from decoy_engine._safe_text import _mint
+from decoy_engine._safe_text._name import approve_name
+from decoy_engine._safe_text._path import local_display_text
+
 if TYPE_CHECKING:
+    from types import FrameType
+
     from typing_extensions import LiteralString
 
-__all__ = ["WITHHELD", "SafeText"]
+__all__ = ["WITHHELD", "SafeName", "SafePath", "SafeText", "register_mint_callers"]
 
 _LOG = logging.getLogger(__name__)
 _SLOT_WITHHELD: Final = "<withheld>"
@@ -75,20 +84,31 @@ def _strict_active() -> bool:
     return _strict and _strict_pid == os.getpid()
 
 
-def _caller_site() -> _Site:
-    """Module, function and line of the first frame outside this module and mutmut.
+def _caller_frame() -> FrameType | None:
+    """The first frame outside this module and mutmut; the caller must ``del`` it.
 
-    Frames are skipped by module name only, never by function name. Any error gives an unknown
-    site: the location is a log aid, not a proof.
+    Frames are skipped by module name only, never by function name.
     """
-    frame = None
+    frame = inspect.currentframe()
     try:
-        frame = inspect.currentframe()
         while frame is not None:
             module = str(frame.f_globals.get("__name__", ""))
             if module != __name__ and not module.startswith(_MUTMUT_PREFIX):
-                return module, frame.f_code.co_name, frame.f_lineno
+                return frame
             frame = frame.f_back
+        return None
+    finally:
+        del frame
+
+
+def _caller_site() -> _Site:
+    """Module, function and line of the caller. Any error gives an unknown site: the location is
+    a log aid, not a proof."""
+    frame = None
+    try:
+        frame = _caller_frame()
+        if frame is not None:
+            return str(frame.f_globals.get("__name__", "")), frame.f_code.co_name, frame.f_lineno
     except Exception:  # a log aid must not raise
         pass
     finally:
@@ -96,35 +116,105 @@ def _caller_site() -> _Site:
     return "unknown", "unknown", 0
 
 
+def _caller_is_listed() -> bool:
+    frame = _caller_frame()
+    try:
+        return frame is not None and _mint.is_listed(frame)
+    finally:
+        del frame
+
+
 def _is_text(text: object) -> bool:
     # Exact ``str`` only: a subclass's __len__ or a dead weakref proxy must not run or raise here.
     return type(text) is str
 
 
-def _refuse(site: _Site) -> _Withheld:
+def _refuse(site: _Site, need: str = "SafeText needs a string literal") -> _Withheld:
     where = f"{site[0]}:{site[1]}:{site[2]}"
     if _strict_active():
-        raise TypeError(f"SafeText needs a string literal at {where}")
+        raise TypeError(f"{need} at {where}")
     if site not in _warned:
         _warned.add(site)
         _LOG.warning("SafeText withheld a refused value at %s", where)
     return WITHHELD
 
 
-class SafeText:
-    """Text proven to be a source literal. Build it with ``const`` or ``literal_template``."""
+class _Minted:
+    """Immutable text with a provenance. Only the module's own builders pass the key."""
 
     __slots__ = ("_text",)
     _text: str
 
-    # Any, not ``SafeText | _Withheld``: a union would force every caller to narrow a direct
-    # ``SafeText(...)`` call, which is refused anyway. Public builders return the union.
+    # Any, not a union: a direct ``SafeText(...)`` call is refused anyway, and a union would
+    # force every caller to narrow it. The public builders return the union.
     def __new__(cls, text: str = "", *, _key: object = None) -> Any:
-        if _key is not _KEY:  # a direct SafeText(...) has no provenance
+        if _key is not _KEY:  # a direct construction has no provenance
             return _refuse(_caller_site())
         self = object.__new__(cls)
         object.__setattr__(self, "_text", text)
         return self
+
+    def __str__(self) -> str:
+        return self._text
+
+    def __repr__(self) -> str:
+        return f"{type(self).__name__}(<text>)"  # a repr must not print the text into a log
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, _Minted) or type(other) is not type(self):
+            return NotImplemented
+        return other._text == self._text
+
+    def __setattr__(self, name: str, value: object) -> None:
+        raise AttributeError(f"{type(self).__name__} is immutable")
+
+    def __delattr__(self, name: str) -> None:
+        raise AttributeError(f"{type(self).__name__} is immutable")
+
+    def __hash__(self) -> int:
+        return hash(self._text)
+
+    def __reduce__(self) -> tuple[Any, tuple[type, str]]:
+        # A pool worker round trip; provenance is not re-checked (a crafted pickle is out of scope).
+        return _rebuild, (type(self), self._text)
+
+
+def _rebuild(cls: type[_Minted], text: str) -> _Minted:
+    return cls(text, _key=_KEY)
+
+
+class SafeName(_Minted):
+    """A table or column name that passed the name rule, minted by a listed function."""
+
+    __slots__ = ()
+
+    @classmethod
+    def identifier(cls, name: str) -> SafeName | _Withheld:
+        site = _caller_site()
+        # The exact-str test comes first: ``approve_name`` must not run a subclass's methods.
+        if _is_text(name) and approve_name(name) is not None and _caller_is_listed():
+            return cls(name, _key=_KEY)
+        return _refuse(site, "SafeName needs an approved name from a listed function")
+
+
+class SafePath(_Minted):
+    """A local path for display, minted by a listed function. Never mint a path read from data."""
+
+    __slots__ = ()
+
+    @classmethod
+    def local_display(cls, path: str | os.PathLike[str]) -> SafePath | _Withheld:
+        site = _caller_site()
+        text = local_display_text(path)
+        if text is not None and _caller_is_listed():
+            return cls(text, _key=_KEY)
+        return _refuse(site, "SafePath needs a local path from a listed function")
+
+
+class SafeText(_Minted):
+    """Text proven to be a source literal. Build it with ``const`` or ``literal_template``."""
+
+    __slots__ = ()
 
     @classmethod
     def const(cls, text: LiteralString) -> SafeText | _Withheld:
@@ -141,8 +231,8 @@ class SafeText:
         names: Mapping[str, Any] | None = None,
         paths: Mapping[str, Any] | None = None,
     ) -> SafeText | _Withheld:
-        """A literal format string. AE1a1 has no safe slot type, so every slot is withheld."""
-        # ``names`` and ``paths`` are reserved for AE1a2 (safe slot types); unused here.
+        """A literal format string. A slot takes a ``SafeName`` from ``names`` or a ``SafePath``
+        from ``paths``; any other value, or an unknown slot, is withheld."""
         site = _caller_site()
         if not _is_text(fmt):
             return _refuse(site)
@@ -152,43 +242,42 @@ class SafeText:
             )
         except ValueError:
             parts = None
-        if parts is None:  # refuse outside the handler so the parser error is not chained
-            return _refuse(site)
+        # A conversion, a format spec or an unnamed, dotted or indexed field is not a plain slot.
+        if parts is None or any(
+            field is not None and not (field.isidentifier() and not spec and conv is None)
+            for _lit, field, spec, conv in parts
+        ):
+            return _refuse(site)  # refuse outside the handler so the parser error is not chained
         out: list[str] = []
         for literal, field, _spec, _conv in parts:
             out.append(literal or "")
             if field is not None:
-                if _strict_active():
-                    raise TypeError(
-                        f"SafeText slot needs a safe value at {site[0]}:{site[1]}:{site[2]}"
-                    )
-                out.append(_SLOT_WITHHELD)
+                out.append(_slot_text(field, names, paths, site))
         return cls("".join(out), _key=_KEY)
 
-    def __str__(self) -> str:
-        return self._text
 
-    def __repr__(self) -> str:
-        return "SafeText(<text>)"  # a repr must not print the text into a log by accident
-
-    def __eq__(self, other: object) -> bool:
-        if not isinstance(other, SafeText):
-            return NotImplemented
-        return other._text == self._text
-
-    def __setattr__(self, name: str, value: object) -> None:
-        raise AttributeError("SafeText is immutable")
-
-    def __delattr__(self, name: str) -> None:
-        raise AttributeError("SafeText is immutable")
-
-    def __hash__(self) -> int:
-        return hash(self._text)
-
-    def __reduce__(self) -> tuple[Any, tuple[str]]:
-        # A pool worker round trip; provenance is not re-checked (a crafted pickle is out of scope).
-        return _rebuild, (self._text,)
+def _slot_text(
+    field: str, names: Mapping[str, Any] | None, paths: Mapping[str, Any] | None, site: _Site
+) -> str:
+    """The text of one slot, or the marker (strict: a refusal) when it holds no minted value."""
+    hits = [
+        (mapping, wanted)
+        for mapping, wanted in ((names, SafeName), (paths, SafePath))
+        if mapping is not None and field in mapping
+    ]
+    if len(hits) == 1:  # a slot named in both mappings is ambiguous and withheld
+        mapping, wanted = hits[0]
+        if type(mapping[field]) is wanted:
+            return str(mapping[field])
+    _refuse(site, "SafeText slot needs a minted value")
+    return _SLOT_WITHHELD
 
 
-def _rebuild(text: str) -> SafeText:
-    return SafeText(text, _key=_KEY)
+def register_mint_callers(keys: Iterable[str]) -> None:
+    """Called once by the CLI registrar module at import. See ``_mint.register``."""
+    frame = _caller_frame()
+    try:
+        module = None if frame is None else frame.f_globals.get("__name__")
+    finally:
+        del frame
+    _mint.register(keys, module)

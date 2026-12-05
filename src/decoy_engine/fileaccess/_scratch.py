@@ -16,13 +16,14 @@ Named limits: a crash inside `open` leaves an empty pending directory (L4); same
 from __future__ import annotations
 
 import errno
+import functools
 import os
 import secrets
 import stat
 import sys
 import weakref
 from collections.abc import Callable, Iterable, Iterator
-from contextlib import AbstractContextManager, contextmanager, suppress
+from contextlib import AbstractContextManager, ExitStack, contextmanager, suppress
 from pathlib import Path
 from typing import Any, Literal, TypeVar, overload
 
@@ -552,6 +553,11 @@ def stage_scratch(
         raise FileAccessUnavailable("the scratch arena needs a POSIX host in this release")
 
 
+def lazy_stage_scratch(scope: ExitStack) -> Callable[[], ScratchArena]:
+    """An opener that makes one `stage_scratch()` arena on `scope` at its first call, then reuses it."""
+    return functools.cache(lambda: scope.enter_context(stage_scratch()))
+
+
 def scratch_native(fn: Callable[..., T], /, *args: Any, **kwargs: Any) -> T:
     """Run one native call (DuckDB, pyarrow) on scratch, under every policy, value-free.
 
@@ -585,6 +591,7 @@ __all__ = [
     "ScratchAccess",
     "ScratchArena",
     "StageScratch",
+    "lazy_stage_scratch",
     "require_arena_host",
     "scratch_native",
     "scratch_native_iter",

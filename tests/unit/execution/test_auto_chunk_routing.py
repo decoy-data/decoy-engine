@@ -1131,8 +1131,13 @@ class TestRoutedResultSurface:
     ):
         """On B1's native route the timing keys equal the forced full-frame run's and
         `boundary_conversion_ms` is exactly 0.0 (nothing goes through pandas)."""
+        from decoy_engine.execution import _unified_slice
+
         cfg, sources = _single_column_job(tmp_path, "redact")
-        auto, forced = _run_pair(cfg, sources, monkeypatch, unified_slice_enabled=False)
+        # `unified_slice_enabled=False` now also turns native off on the lane (RUN-STREAM E7),
+        # so the unified slice is declined at its entry to leave the native lane in reach.
+        monkeypatch.setattr(_unified_slice, "maybe_run_unified_slice", lambda *a, **k: None)
+        auto, forced = _run_pair(cfg, sources, monkeypatch)
         assert auto.quality_metrics["auto_chunk"]["lane"] == "dispatcher"
         assert auto.quality_metrics["chunked_route"]["native_admitted"] is True
         assert auto.boundary_conversion_ms == 0.0

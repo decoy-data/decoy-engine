@@ -32,7 +32,7 @@
   },
   "src/decoy_engine/connectors/sftp.py": {
    "reason": "best-effort cleanup after the primary error is already raised or recorded",
-   "max": 7
+   "max": 5
   },
   "src/decoy_engine/context.py": {
    "reason": "observation boundary: a telemetry or logger failure must not fail the run",
