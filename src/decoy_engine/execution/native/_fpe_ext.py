@@ -26,7 +26,6 @@ from typing import Any, Literal
 import pyarrow as pa
 
 from decoy_engine import reasons
-from decoy_engine.determinism import DeterminismError
 from decoy_engine.transforms.fpe import (
     FF1_TWEAK_SCOPE_COLUMN,
     FF1_TWEAK_SCOPE_JOIN_GROUP,
@@ -35,6 +34,7 @@ from decoy_engine.transforms.fpe import (
 
 from ._crypto_ext import (
     _EXPECTED_ABI_VERSION,
+    _FAMILY_FPE,
     FPE_CHECKSUM_KAT,
     FPE_KAT,
     CryptoExtensionUnavailableError,
@@ -43,6 +43,7 @@ from ._crypto_ext import (
     FpeKatVector,
     FpeKernel,
     _require_mask_key,
+    _translate_compiled_kernel_error,
 )
 from ._crypto_reference import _row_error
 from ._operator_config_rejections import fpe_checksum_rejection
@@ -59,13 +60,10 @@ def _translate_compiled_fpe_error(exc: ValueError) -> Exception:
     """Map one of the compiled FPE kernel's coded `ValueError`s onto the exception type the
     reference/strategy raises for the same input, so a caller catching the reference's types
     behaves identically against the compiled kernel. `mask_key_required` never reaches here:
-    `_run` checks it up front via `_require_mask_key`, matching the reference's pre-loop guard."""
-    code, _, detail = str(exc).partition(": ")
-    if code in ("seed_wrong_length", "namespace_empty"):
-        return DeterminismError(code=code, message=detail)
-    # An unrecognized code means the compiled kernel raised something this wrapper was not built
-    # to translate (a wiring error: a non-string array, a bad thread budget); surface it as-is.
-    return exc
+    `_run` checks it up front via `_require_mask_key`, matching the reference's pre-loop guard.
+    The code table is the shared translator's; an unrecognized code (a wiring error: a non-string
+    array, a bad thread budget) comes back as-is."""
+    return _translate_compiled_kernel_error(exc, _FAMILY_FPE)
 
 
 class _CompiledFpeKernel:
