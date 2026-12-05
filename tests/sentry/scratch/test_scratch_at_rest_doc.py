@@ -2,13 +2,14 @@
 
 `docs/security/file-access-policy.md` records, per producer, where its scratch goes and how it is
 protected at rest (criterion d: shown per path, or recorded as not covered). The table is only
-honest while it is complete, so this walks the engine's real call graph, with the resolver the
-other scratch sentries use (aliases, re-exports, `getattr`), and fails on a module that makes
-scratch and has no row. A row that names no module under `src/decoy_engine` fails too.
+honest while it is complete, so this walks every engine module's syntax tree by name and fails on a
+module that makes scratch and has no row. A row that names no module under `src/decoy_engine`
+fails too.
 
-A producer is a module that calls `stage_scratch`, `lazy_stage_scratch`, `ScratchArena.fresh`,
-`protected_scratch_dir` or `allocate_protected_dir`. `fileaccess/_scratch.py` and
-`fileaccess/_protected_dir.py` define them and are not producers.
+Fail closed: a module that mentions `stage_scratch`, `lazy_stage_scratch`, `ScratchArena.fresh`,
+`protected_scratch_dir` or `allocate_protected_dir` in any way (call, alias assignment, attribute,
+import, re-export, string) needs a row, whether or not it calls the name. Only the two defining
+modules and the two package `__init__` re-export modules are exempt.
 """
 
 from __future__ import annotations
@@ -19,10 +20,6 @@ from pathlib import Path
 
 import pytest
 
-from tests.sentry.fa.resolve import resolve
-from tests.sentry.fa.rules import indexed_modules, scoped_nodes
-from tests.sentry.fa.scan import scan_tree
-
 ROOT = Path(__file__).resolve().parents[3]
 SRC = ROOT / "src"
 DOC = ROOT / "docs" / "security" / "file-access-policy.md"
@@ -31,29 +28,52 @@ HEADING = "## Scratch at rest"
 DEFINERS = frozenset(
     {"decoy_engine/fileaccess/_scratch.py", "decoy_engine/fileaccess/_protected_dir.py"}
 )
-MAKERS = (
-    ".stage_scratch",
-    ".lazy_stage_scratch",
-    ".ScratchArena.fresh",
-    ".protected_scratch_dir",
-    ".allocate_protected_dir",
+# The package's public re-exports only forward the names; the modules that use them have rows.
+RE_EXPORTS = frozenset({"decoy_engine/__init__.py", "decoy_engine/fileaccess/__init__.py"})
+WATCHED = frozenset(
+    {
+        "stage_scratch",
+        "lazy_stage_scratch",
+        "ScratchArena.fresh",
+        "protected_scratch_dir",
+        "allocate_protected_dir",
+    }
 )
 ROW = re.compile(r"^\|\s*`([^`]+)`\s*\|")
 
 
+def _names(node: ast.AST) -> set[str]:
+    """The watched names `node` mentions: a bare name, an attribute, an import (aliased or not),
+    a string such as `__all__` entries or a `getattr` name, or `ScratchArena.fresh`."""
+    found: set[str] = set()
+    if isinstance(node, ast.Name):
+        found.add(node.id)
+    elif isinstance(node, ast.Attribute):
+        found.add(node.attr)
+        owner = node.value
+        owner_name = getattr(owner, "id", getattr(owner, "attr", ""))
+        if node.attr == "fresh" and owner_name == "ScratchArena":
+            found.add("ScratchArena.fresh")
+    elif isinstance(node, ast.alias):
+        found.add(node.name.rsplit(".", 1)[-1])
+    elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+        found.add(node.value)
+    return found & WATCHED
+
+
 def producers(src: Path) -> dict[str, str]:
-    """Each producer module (path under `src`) with the first call that makes it one."""
-    _, index = scan_tree(src)
+    """Each module (path under `src`) that mentions a watched name in any way, with the first
+    mention. A call, an alias assignment, an attribute load, an import and a re-export all count,
+    so a module cannot make scratch through a spelling that only a call-target walk would miss."""
     found: dict[str, str] = {}
-    for rel, name, tree, pkg in indexed_modules(index):
-        if rel in DEFINERS:
+    for file in sorted((src / PACKAGE).rglob("*.py")):
+        rel = file.relative_to(src).as_posix()
+        if rel in DEFINERS or rel in RE_EXPORTS:
             continue
-        for qual, node, scope in scoped_nodes(tree, name, pkg):
-            if not isinstance(node, ast.Call):
-                continue
-            called = resolve(node.func, scope, index) or ""
-            if called.endswith(MAKERS):
-                found.setdefault(rel, f"{rel}:{getattr(node, 'lineno', 0)} {qual}: {called}")
+        for node in ast.walk(ast.parse(file.read_text(encoding="utf-8"))):
+            if names := _names(node):
+                found[rel] = f"{rel}:{getattr(node, 'lineno', 0)}: {sorted(names)[0]}"
+                break
     return found
 
 
@@ -112,6 +132,14 @@ _SEEDS = {
     "lazy": (
         "from decoy_engine.fileaccess import lazy_stage_scratch\n\n\n"
         "def run(scope):\n    return lazy_stage_scratch(scope)\n"
+    ),
+    "assign_alias": (
+        "from decoy_engine import fileaccess\n\n\n"
+        "def run():\n    open_stage = fileaccess.stage_scratch\n"
+        "    with open_stage():\n        pass\n"
+    ),
+    "reexport": (
+        "from decoy_engine.fileaccess import stage_scratch\n\n__all__ = ['stage_scratch']\n"
     ),
     "arena_fresh": (
         "from decoy_engine.fileaccess import ScratchArena\n\n\n"

@@ -288,8 +288,17 @@ The out-of-core disk cap measures the same directory, so the cap and the spill c
   when a table's hold-back first spills. If the free space cannot be read, no cap is set. A hold-back spill that passes the cap stops with
   `runtime.hold_back_spill_unavailable`, which names `TMPDIR`. The hold-back counts the Arrow size
   of each chunk, so the files on disk can differ from the cap by the encoding.
-- A caller-named `temp_dir` or `staging_dir` replaces the root for that call. It needs the
-  ambient policy (see "Routes a strict policy does not serve").
+- A caller-named directory moves only the scratch that the call hands to it. It needs the
+  ambient policy (see "Routes a strict policy does not serve"). Per call:
+  - `temp_dir` of the out-of-core route and of the declared-source copy: the stage arena is made
+    under it, so the spill, the typed copy and the DuckDB blocks go there.
+  - `staging_dir` of the isolated route: only the job directory (payload, staged sources and, with
+    no `output_dir`, the staged output) goes there. The child's Parquet hold-back arena is opened
+    without a parent, so it goes under the one scratch root (`TMPDIR`), whatever `staging_dir`
+    says.
+  - `spill_dir` of the profiling scan: its DuckDB spill directory goes there.
+  - Every other producer in the table has no such argument and uses the one scratch root.
+  A caller who needs all scratch on one disk must set `TMPDIR` as well.
 
 A stage opens one arena under the root with `fileaccess.stage_scratch()` and hands private child
 directories to its producers. A killed run leaves one arena, and `sweep_scratch` can prove and
@@ -315,7 +324,8 @@ with roadmap row 74b.
   cannot return a completed result there, because the worker's peak memory read fails.
 - Scratch is not encrypted. Anyone who can read the disk below the file system, or the same
   user, can read it while it exists. Full-disk encryption is the user's control.
-- Scratch is removed when its stage ends. After a kill, `sweep_scratch` removes a dead arena that
+- Scratch is removed when its stage ends. Removal can fail with an `OSError`, and then the arena
+  stays on disk with the disposition `RETAINED`, for the next sweep. After a kill, `sweep_scratch` removes a dead arena that
   sits directly under the scratch root, on POSIX. It does not see the job directories of the
   profiling scan and the isolated route (`decoy-scan-integrity-*`, `decoy-isolated-run-*`), an
   arena under a caller-named parent, or anything on Windows. Those stay on disk until someone
