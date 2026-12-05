@@ -14,8 +14,6 @@ Public API (the contract CLI and platform code depend on):
                       the plan-to-data execution boundary; the pandas adapter is
                       the parity oracle (native kernels are route-chosen). The caller runs
                       `select_execution_adapter().run(plan, source) -> ExecutionResult`.
-    generate_tables   (decoy_engine.generation.synthesize) table-from-schema
-                      synthesis for generate-mode configs.
     generated_table_to_pandas  (decoy_engine.generation) Arrow table to pandas,
                       nullable integers stay integer (a CSV prints `1`, not `1.0`).
     read_fixed_width  (decoy_engine.profile._fixed_width_reader) parse a fixed-width
@@ -26,10 +24,10 @@ Public API (the contract CLI and platform code depend on):
                       reader: a file read under its declared dialect (header or
                       `column_names`, delimiter), with a fail-closed width scan
                       for headerless files. `resolve_csv_dialect(descriptor)` gives `CsvDialect`.
-    RELEASE_PHASE / ReleasePhase / is_pre_ga:
-                      (decoy_engine.release) the single pre-GA/GA switch the rule
-                      inversions and CI gates read. Pre-GA: hard-delete is allowed
-                      and the compatibility contract is advisory. The platform reads RELEASE_PHASE in process and keeps no copy.
+    Release phase: `decoy_engine.release` (RELEASE_PHASE, ReleasePhase, is_pre_ga) is the
+                      single pre-GA/GA switch the rule inversions and CI gates read. Pre-GA:
+                      hard-delete is allowed and the compatibility contract is advisory.
+                      Import it from `decoy_engine.release`, not from this module.
 
 Consumed types (24zj W0a): the config, plan, profile, file-access, reason and run-result types
     that callers receive or catch are also exported here, each the same object as in its
@@ -68,9 +66,6 @@ from decoy_engine.context import (
     ExecutionContext,
     Logger,
     StructuredEvents,
-    emit_lineage,
-    emit_step,
-    emit_throughput_sample,
     make_key_resolver,
 )
 from decoy_engine.data_discovery import (
@@ -88,23 +83,15 @@ from decoy_engine.detection import (
 from decoy_engine.detection.types import ModelRef
 from decoy_engine.determinism import (
     SEED_PROTOCOL_VERSION,
-    DeterminismError,
-    Domain,
-    IdentityDomain,
-    derive,
-    derive_index,
-    derive_value,
 )
 from decoy_engine.errors import (
     ConfigError,
-    ConfigRuleError,
     ConnectorAuthError,
     ConnectorError,
     DecoyError,
     FixedWidthParseError,
     FixedWidthWriteError,
     PipelineValidationError,
-    ValidationError,
 )
 from decoy_engine.execution import (
     CapacityEstimate,
@@ -146,10 +133,8 @@ from decoy_engine.fileaccess import (
 )
 from decoy_engine.generation import generated_table_to_pandas
 from decoy_engine.generation.composite import (
-    CompositeAdapter,
     CompositeCustom,
     CompositeError,
-    CompositeGenerator,
     CompositePerson,
     CompositeProvider,
     composite_address,
@@ -159,25 +144,17 @@ from decoy_engine.generation.composite import (
     composite_provider,
 )
 from decoy_engine.generation.pool import (
-    CardinalityMode,
     GenerationError,
-    PoolAdapter,
-    PoolBuilder,
     PoolCapacityError,
-    PoolSampler,
     QualityWarning,
     ValuePool,
-    get_default_pool_cache,
 )
-from decoy_engine.generation.synthesize import generate_tables
 from decoy_engine.keyprovider import (
     KeyedStrategyRequiresSecret,
     KeyProvider,
     MaskSecretError,
     MissingMaskSecret,
     SecretKeyProvider,
-    SeedKeyProvider,
-    WeakMaskSecret,
 )
 from decoy_engine.plan import (
     ColumnSeed,
@@ -194,21 +171,13 @@ from decoy_engine.plan import (
     pipeline_config_hash,
     run_config_only_checks,
 )
-from decoy_engine.plan.validate import (
-    PlanCheckError,
-    PlanValidationResult,
-    validate_plan,
-)
 from decoy_engine.profile import LazySource, Profile
 from decoy_engine.profile._csv_reader import CsvDialect, read_csv_source, resolve_csv_dialect
 from decoy_engine.profile._declared_columns import (
     DeclarationRequest,
     PreparedDeclaredSources,
     ScanDeclaration,
-    check_columns_declared,
-    declared_columns,
     prepare_declared_sources,
-    source_columns,
 )
 from decoy_engine.profile._fixed_width_reader import read_fixed_width
 from decoy_engine.profile._fixed_width_writer import write_fixed_width
@@ -221,17 +190,14 @@ from decoy_engine.profiling import (
     SentinelFlag,
     TableScan,
     distribution_snapshot_document,
-    is_value_sensitive,
     profile_columns,
     profile_document,
-    redact_profile_dict,
     scan_set_to_dict,
     scan_sources,
     snapshot_joint_warnings,
 )
 from decoy_engine.profiling.model_pack import classifier_status, load_detectors
 from decoy_engine.progress import (
-    CallbackSink,
     CheckpointEvent,
     CheckpointInfo,
     PhaseEvent,
@@ -241,30 +207,22 @@ from decoy_engine.progress import (
     RetryEvent,
     RetryInfo,
     RouteEvent,
-    StructuredEventsSink,
     TerminalEvent,
     WarningEvent,
-    event_to_dict,
 )
 from decoy_engine.providers import (
     atomic_swap_db_providers,
     list_generate_faker_providers,
-    load_custom_providers,
-    register_faker_list_provider,
-    register_faker_provider,
-    unregister_faker_provider,
 )
 from decoy_engine.providers_v2 import (
-    AdapterError,
     BackendAdapter,
     CapabilityMatrix,
     ProviderError,
     ProviderRegistry,
     ProviderSpec,
     get_default_registry,
-    register_faker_provider_v2,
 )
-from decoy_engine.reason_adapter import reason_from_exception, reasons_from_report
+from decoy_engine.reason_adapter import reason_from_exception
 from decoy_engine.reasons import PublicationState, ReasonContext, ReasonRecord
 from decoy_engine.records import DecodedRecord, OpaqueRecord, RecordError, RecordNeedsNewer
 from decoy_engine.relationships import (
@@ -278,7 +236,6 @@ from decoy_engine.relationships import (
     build_relationship_graph,
     check_orphan_fk_policy_completeness,
 )
-from decoy_engine.release import RELEASE_PHASE, ReleasePhase, is_pre_ga
 from decoy_engine.release import __version__ as __version__
 from decoy_engine.run_result import (
     RUN_RESULT_SCHEMA,
@@ -298,27 +255,10 @@ from decoy_engine.sdk import (
     TransientError,
 )
 from decoy_engine.secret_providers import (
-    KeyedColumn,
-    SecretCachePolicy,
-    SecretDescriptor,
-    SecretProvider,
-    SecretProviderError,
-    SecretProviderRegistry,
-    SecretRef,
-    keyed_columns_for_config,
     register_secret_provider,
 )
 from decoy_engine.transforms.code_set import code_set_catalog
 from decoy_engine.unmask import UnmaskColumnReport, UnmaskResult, unmask_pipeline
-from decoy_engine.validation import validate_config
-from decoy_engine.validation.post import (
-    CompositeCoherenceReport,
-    DistinctCount,
-    FkValidityReport,
-    NullCount,
-    PostValidationRunner,
-    QualitySummary,
-)
 from decoy_engine.validation_result import ValidationMessage, ValidationResult
 from decoy_engine.vault import VaultError, VaultWriter, load_vault, vault_writer_for_config
 from decoy_engine.verification.postmask._blocked import PostScanBlockedError
@@ -326,31 +266,23 @@ from decoy_engine.verification.postmask._route_guard import PostScanRouteError
 
 __all__ = [
     "FILE_SOURCE_PATH_FIELDS",
-    "RELEASE_PHASE",
     "RUN_RESULT_SCHEMA",
     "SEED_PROTOCOL_VERSION",
-    "AdapterError",
     "BackendAdapter",
-    "CallbackSink",
     "CapabilityMatrix",
     "CapacityEstimate",
     "CapacityVerdict",
-    "CardinalityMode",
     "CheckpointEvent",
     "CheckpointInfo",
     "ColumnProfile",
     "ColumnSeed",
-    "CompositeAdapter",
-    "CompositeCoherenceReport",
     "CompositeCustom",
     "CompositeError",
-    "CompositeGenerator",
     "CompositePerson",
     "CompositeProvider",
     "ConfigError",
     "ConfigProblem",
     "ConfigRef",
-    "ConfigRuleError",
     "ConnectorAuthError",
     "ConnectorError",
     "CsvDialect",
@@ -359,12 +291,9 @@ __all__ = [
     "DecodedRecord",
     "DecoyError",
     "DetectorMatch",
-    "DeterminismError",
     "DiscoveryResult",
     "DiscoverySqlError",
     "Dismissal",
-    "DistinctCount",
-    "Domain",
     "DpVerification",
     "ExecutionAdapter",
     "ExecutionContext",
@@ -380,14 +309,11 @@ __all__ = [
     "FixedWidthLayout",
     "FixedWidthParseError",
     "FixedWidthWriteError",
-    "FkValidityReport",
     "GenerateColumnConfig",
     "GenerationError",
     "GenerationPlan",
-    "IdentityDomain",
     "JobEstimate",
     "KeyProvider",
-    "KeyedColumn",
     "KeyedStrategyRequiresSecret",
     "LazySource",
     "Links",
@@ -403,7 +329,6 @@ __all__ = [
     "NamespaceRegistry",
     "NativeCompanionStatus",
     "NativeRoute",
-    "NullCount",
     "OpaqueRecord",
     "OrphanPolicy",
     "OutputDir",
@@ -417,17 +342,11 @@ __all__ = [
     "PipelineConfigError",
     "PipelineValidationError",
     "Plan",
-    "PlanCheckError",
     "PlanCompileError",
     "PlanCompileResult",
-    "PlanValidationResult",
-    "PoolAdapter",
-    "PoolBuilder",
     "PoolCapacityError",
-    "PoolSampler",
     "PostScanBlockedError",
     "PostScanRouteError",
-    "PostValidationRunner",
     "PreScanConfig",
     "PreparedDeclaredSources",
     "Profile",
@@ -437,7 +356,6 @@ __all__ = [
     "ProviderSpec",
     "PublicationInfo",
     "PublicationState",
-    "QualitySummary",
     "QualityWarning",
     "RateSample",
     "ReasonContext",
@@ -446,7 +364,6 @@ __all__ = [
     "RecordNeedsNewer",
     "RelationshipEdge",
     "RelationshipGraph",
-    "ReleasePhase",
     "RetryEvent",
     "RetryInfo",
     "RouteEvent",
@@ -455,21 +372,13 @@ __all__ = [
     "ScanDeclaration",
     "ScanSet",
     "ScanSetCore",
-    "SecretCachePolicy",
-    "SecretDescriptor",
     "SecretKeyProvider",
-    "SecretProvider",
-    "SecretProviderError",
-    "SecretProviderRegistry",
-    "SecretRef",
     "SeedEnvelope",
-    "SeedKeyProvider",
     "SentinelFlag",
     "StrategyError",
     "StrategyInfo",
     "StrategyOption",
     "StructuredEvents",
-    "StructuredEventsSink",
     "TableDelivery",
     "TableScan",
     "TerminalEvent",
@@ -477,14 +386,12 @@ __all__ = [
     "TransientError",
     "UnmaskColumnReport",
     "UnmaskResult",
-    "ValidationError",
     "ValidationMessage",
     "ValidationResult",
     "ValuePool",
     "VaultError",
     "VaultWriter",
     "WarningEvent",
-    "WeakMaskSecret",
     "apply_table_transforms",
     "arrow_to_frame",
     "arrow_to_frame_pair",
@@ -492,7 +399,6 @@ __all__ = [
     "atomic_swap_db_providers",
     "build_namespace_registry",
     "build_relationship_graph",
-    "check_columns_declared",
     "check_orphan_fk_policy_completeness",
     "classifier_status",
     "classify_table_kinds",
@@ -503,30 +409,16 @@ __all__ = [
     "composite_name_email",
     "composite_person",
     "composite_provider",
-    "declared_columns",
-    "derive",
-    "derive_index",
     "derive_outcome",
-    "derive_value",
     "detect_usable_cpus",
     "distribution_snapshot_document",
-    "emit_lineage",
-    "emit_step",
-    "emit_throughput_sample",
     "estimate_job",
     "estimate_job_capacity",
-    "event_to_dict",
-    "generate_tables",
     "generated_table_to_pandas",
-    "get_default_pool_cache",
     "get_default_registry",
-    "is_pre_ga",
     "is_valid_pipeline_name",
-    "is_value_sensitive",
     "job_seed_for_config",
-    "keyed_columns_for_config",
     "list_generate_faker_providers",
-    "load_custom_providers",
     "load_detectors",
     "load_vault",
     "make_key_resolver",
@@ -544,11 +436,6 @@ __all__ = [
     "read_csv_source",
     "read_fixed_width",
     "reason_from_exception",
-    "reasons_from_report",
-    "redact_profile_dict",
-    "register_faker_list_provider",
-    "register_faker_provider",
-    "register_faker_provider_v2",
     "register_secret_provider",
     "resolve_conservative_ooc_budget_bytes",
     "resolve_csv_dialect",
@@ -562,12 +449,8 @@ __all__ = [
     "scan_sources",
     "select_execution_adapter",
     "snapshot_joint_warnings",
-    "source_columns",
     "strategy_catalog",
     "unmask_pipeline",
-    "unregister_faker_provider",
-    "validate_config",
-    "validate_plan",
     "vault_writer_for_config",
     "widened_columns",
     "write_fixed_width",

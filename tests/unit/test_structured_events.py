@@ -17,12 +17,8 @@ import logging
 
 import pytest
 
-from decoy_engine import (
-    StructuredEvents,
-    emit_lineage,
-    emit_step,
-    emit_throughput_sample,
-)
+from decoy_engine import StructuredEvents
+from decoy_engine.context import emit_lineage, emit_step, emit_throughput_sample
 
 
 class CapturingStructured:

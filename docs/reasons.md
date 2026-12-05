@@ -110,7 +110,7 @@ A publication failure after a successful verification stays a publication failur
 ## Getting a reason
 
 ```python
-from decoy_engine import reason_from_exception, reasons_from_report
+from decoy_engine.reason_adapter import reason_from_exception, reasons_from_report
 
 try:
     run_pipeline(config, sources, engine_version="1.0")
