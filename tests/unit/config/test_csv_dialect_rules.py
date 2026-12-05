@@ -230,7 +230,8 @@ def _pipeline_with_delimiter(delimiter: str) -> dict[str, Any]:
 
 def test_public_loader_route_carries_no_submitted_delimiter() -> None:
     """`validate_config` is the public config-error boundary: only value-free text leaves it."""
-    from decoy_engine import PipelineValidationError, validate_config
+    from decoy_engine import PipelineValidationError
+    from decoy_engine.validation import validate_config
 
     with pytest.raises(PipelineValidationError) as info:
         validate_config(_pipeline_with_delimiter(SECRET))

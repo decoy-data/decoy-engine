@@ -10,7 +10,7 @@ gates that branch on it are wired ahead of time so the flip is the last step,
 not a scramble.
 
 This module is the engine-owned source of truth. The platform reads it across
-the in-process boundary (ADR-0001): `from decoy_engine import RELEASE_PHASE`.
+the in-process boundary (ADR-0001): `from decoy_engine.release import RELEASE_PHASE`.
 There is no separate platform constant to keep in sync.
 """
 
