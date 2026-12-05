@@ -192,6 +192,7 @@ def classify_job(
     source_tables: Mapping[str, pa.Table | LazySource] | None = None,
     auto_chunk_threshold_rows: int = AUTO_CHUNK_THRESHOLD_ROWS_DEFAULT,
     source_facts: Mapping[str, _ci.SourceFacts] | None = None,
+    ignore_size_threshold: bool = False,
     stream_required: bool = False,
     dispatcher_lane: bool = True,
 ) -> ExecutionPlan:
@@ -217,9 +218,8 @@ def classify_job(
     contributes only Arrow metadata (row/null counts, schema types); a `LazySource`
     contributes its footer facts (the `source_facts` snapshot, else one footer read).
 
-    `stream_required` (a run that requires streaming) drops the row-count gate, so a table of any
-    size, empty included, may take the lane, and the two auto-route preferences base `--chunked`
-    leaves to its caller: `fpe_join_group` and a frame-scoped `when`. Every other gate applies.
+    `ignore_size_threshold` drops the row-count gate. `stream_required` (a run that requires
+    streaming) also drops it, plus the auto-route `fpe_join_group` and frame-scoped `when` vetoes.
 
     `dispatcher_lane` is False when the run's chunked lane is the legacy oracle (kill switch
     `chunked_dispatcher_enabled=False`). That lane converts every column to pandas, so a carried
@@ -254,6 +254,7 @@ def classify_job(
         auto_chunk_threshold_rows=auto_chunk_threshold_rows,
         registry=registry,
         source_facts=facts,
+        ignore_size_threshold=ignore_size_threshold or stream_required,
         stream_required=stream_required,
         carry_exempt=not has_fk and dispatcher_lane,
         plan=plan,
@@ -270,7 +271,7 @@ def classify_job(
             reason += (
                 f" source holds {rows} rows, with chunk-stable dtypes; the run requires "
                 "streaming, so the auto-chunk size threshold does not apply."
-                if stream_required
+                if ignore_size_threshold or stream_required
                 else f" source holds {rows} rows, at or above the auto-chunk "
                 f"threshold ({auto_chunk_threshold_rows}), with chunk-stable dtypes."
             )
@@ -308,6 +309,7 @@ def _chunked_rejection(
     carry_exempt: bool = False,
     plan: Plan | None = None,
     stream_required: bool = False,
+    ignore_size_threshold: bool = False,
 ) -> str | None:
     """None when the job is admissible for chunked streaming; else why not.
 
@@ -403,7 +405,7 @@ def _chunked_rejection(
                     ordered_work=ordered_work,
                     source_facts=source_facts,
                     declared=chunk_stability(config, table),
-                    ignore_size_threshold=stream_required,
+                    ignore_size_threshold=ignore_size_threshold,
                     carry_inputs=(config, registry) if carry_exempt else None,
                     typed_dates=typed_date_columns(plan, table=table) if plan else frozenset(),
                 )

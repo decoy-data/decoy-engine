@@ -414,3 +414,13 @@ def test_an_empty_stream_tables_names_no_table_to_stream(tmp_path: Path) -> None
     assert kind == "refused"
     assert error.code == reasons.runtime.STREAMING_UNAVAILABLE
     assert sink.calls == [] and not target.exists()
+
+
+def test_classify_job_keeps_its_size_only_keyword() -> None:
+    """`classify_job` is exported: `ignore_size_threshold` still means the size gate alone."""
+    import inspect
+
+    from decoy_engine.execution import classify_job
+
+    params = inspect.signature(classify_job).parameters
+    assert {"ignore_size_threshold", "stream_required"} <= set(params)
