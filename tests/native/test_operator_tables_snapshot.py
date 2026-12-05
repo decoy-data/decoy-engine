@@ -174,7 +174,7 @@ def test_admitted_resident_types_has_nine_keys_and_no_group_key() -> None:
         "fpe": frozenset({pa.string()}),
         "categorical": frozenset({pa.string()}),
         "bucket_perturb": frozenset({pa.string()}),
-        "date_shift": frozenset({pa.string()}),
+        "date_shift": frozenset({pa.string(), pa.date32()}),
         "faker": frozenset({pa.string()}),
         "text_redact": frozenset({pa.string()}),
         "text_mask": frozenset({pa.string()}),

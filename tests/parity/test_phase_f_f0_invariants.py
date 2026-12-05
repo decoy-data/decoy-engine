@@ -81,6 +81,11 @@ def _city(name: str = "c", **extra: Any) -> dict[str, Any]:
     return {"name": name, "type": "faker", "faker_type": "city", **extra}
 
 
+def _mail(name: str = "c", **extra: Any) -> dict[str, Any]:
+    """An ordinary email column: its type keeps the row minimum the admission tests patch."""
+    return {"name": name, "type": "faker", "faker_type": "email", **extra}
+
+
 def _column(cfg_tables: list[dict[str, Any]], table: str, column: str, **kw: Any) -> list[Any]:
     out = fx.run_generate_tables(fx.config(cfg_tables), **kw)
     return out[table].column(column).to_pylist()
@@ -100,7 +105,7 @@ _ADMISSION_TABLES = {"small_a": 80, "small_b": 80, "big": 150}  # job-wide sum 3
 def _admission_config(*, pooled: bool | None) -> dict[str, Any]:
     extra: dict[str, Any] = {} if pooled is None else {"pooled": pooled}
     return fx.config(
-        [fx.table(name, rows, [_city("c", **extra)]) for name, rows in _ADMISSION_TABLES.items()]
+        [fx.table(name, rows, [_mail("c", **extra)]) for name, rows in _ADMISSION_TABLES.items()]
     )
 
 
@@ -166,9 +171,11 @@ def test_per_batch_admission_is_caught(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_admission_threshold_edges_use_the_table_total() -> None:
     assert _faker_pool.N_THRESHOLD == 50_000
-    assert not _faker_pool.pool_eligible("city", None, 49_999, opted_out=False)
-    assert _faker_pool.pool_eligible("city", None, 50_000, opted_out=False)
-    assert not _faker_pool.pool_eligible("city", None, 50_000, opted_out=True)
+    assert not _faker_pool.pool_eligible("email", None, 49_999, opted_out=False)
+    assert _faker_pool.pool_eligible("email", None, 50_000, opted_out=False)
+    assert not _faker_pool.pool_eligible("email", None, 50_000, opted_out=True)
+    # The legacy ten have no row minimum (S1b-C), so a small city table pools.
+    assert _faker_pool.pool_eligible("city", None, 1, opted_out=False)
     # An ineligible type never pools however large the table is.
     assert not _faker_pool.pool_eligible("ssn", None, 10**7, opted_out=False)
     # A certified (type, locale) pair pools only in its certified locale.
@@ -649,8 +656,10 @@ def test_restarted_selection_stream_is_caught_through_the_seam(
 
     real_init = _faker_pool.PooledSelector.__init__
 
-    def init(self: _faker_pool.PooledSelector, values: Any, selection_seed: bytes) -> None:
-        real_init(self, values, selection_seed)
+    def init(
+        self: _faker_pool.PooledSelector, values: Any, selection_seed: bytes, **kw: Any
+    ) -> None:
+        real_init(self, values, selection_seed, **kw)
         self._seed_int = int.from_bytes(selection_seed, "big")
 
     monkeypatch.setattr(_faker_pool.PooledSelector, "__init__", init)
