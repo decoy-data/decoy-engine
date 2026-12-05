@@ -308,23 +308,23 @@ def test_at_c6b_a_refused_subset_job_leaves_no_scratch(
     from decoy_engine.subset import sample_request
 
     roots: list[Path] = []
-    real = _subset_stage.engine_scratch_root
+    real = _subset_stage.stage_scratch
 
-    def spy(base: Any) -> Any:
-        scope = real(base)
+    def spy(**kw: Any) -> Any:
+        scope = real(**kw)
 
         class _Spy:
             def __enter__(self) -> Any:
-                root = scope.__enter__()
-                roots.append(Path(root))
-                return root
+                arena = scope.__enter__()
+                roots.append(Path(arena.local_path()))
+                return arena
 
             def __exit__(self, *exc: Any) -> Any:
                 return scope.__exit__(*exc)
 
         return _Spy()
 
-    monkeypatch.setattr(_subset_stage, "engine_scratch_root", spy)
+    monkeypatch.setattr(_subset_stage, "stage_scratch", spy)
     monkeypatch.setenv("SUB_STOP_TEST_SECRET", "ab" * 32)
     table = _table()
     cfg = _cfg(table)

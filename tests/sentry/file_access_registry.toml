@@ -1523,7 +1523,7 @@ function = "stage_typed_sources"
 sink = "pyarrow.parquet.ParquetWriter"
 ordinal = 0
 disposition = "private"
-rule = "path under the per-run root `engine_scratch_root` created by `protected_scratch_dir`, named by an opaque per-run counter (s0000), never by a table, column or edge name"
+rule = "path under the subset stage's child of its `stage_scratch` arena, named by an opaque per-run counter (s0000), never by a table, column or edge name"
 owner = "cam"
 reason = "F06 typed staging copy of a declared out-of-core source; engine-owned scratch, read back only through `scratch_access_for`"
 
@@ -1533,7 +1533,7 @@ function = "stage_typed_sources"
 sink = "pyarrow.parquet.ParquetWriter"
 ordinal = 1
 disposition = "private"
-rule = "path under the per-run root `engine_scratch_root` created by `protected_scratch_dir`, named by an opaque per-run counter (s0000), never by a table, column or edge name"
+rule = "path under the subset stage's child of its `stage_scratch` arena, named by an opaque per-run counter (s0000), never by a table, column or edge name"
 owner = "cam"
 reason = "F06 typed staging copy of a declared out-of-core source; engine-owned scratch, read back only through `scratch_access_for`"
 
@@ -1543,7 +1543,7 @@ function = "open_private"
 sink = "os.open"
 ordinal = 0
 disposition = "private"
-rule = "a path under the out-of-core run's scratch arena (`ScratchArena.local_path`) or the subset stage's `engine_scratch_root`, named by an opaque per-run id, never by a table, column or edge name; O_NOFOLLOW, mode set to 0600 on the descriptor"
+rule = "a path under the out-of-core run's scratch arena (`ScratchArena.local_path`) or the subset stage's `stage_scratch` child, named by an opaque per-run id, never by a table, column or edge name; O_NOFOLLOW, mode set to 0600 on the descriptor"
 owner = "cam"
 reason = "engine-owned staging and spill files hold source values, so they are created 0600 on their own descriptor whatever the umask"
 

@@ -23,8 +23,8 @@ from decoy_engine.execution._adapter import ExecutionResult
 from decoy_engine.execution._chunked_input import check_opened, source_facts
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.out_of_core import resolve_temp_disk_budget
-from decoy_engine.execution.out_of_core._scratch import engine_scratch_root
 from decoy_engine.execution.pipeline._sample import approximate_columns
+from decoy_engine.fileaccess import stage_child, stage_scratch
 from decoy_engine.profile import LazySource, Profile, TableProfile
 
 if TYPE_CHECKING:
@@ -146,7 +146,8 @@ class SubsetStageScope:
             finally:
                 opened.close()
 
-        root = self._stack.enter_context(engine_scratch_root(None))
+        stage = self._stack.enter_context(stage_scratch(win32_stand_in=True))
+        root = stage_child(stage, "subset")
         staged = stage_typed_sources(
             [*sorted(survivors), *sorted(head)],
             sources,
