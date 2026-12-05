@@ -447,6 +447,27 @@ jobs:
           tests/connectors/test_postgres_snapshot.py
           --tb=short -p no:cacheprovider
 
+  # sftp-gate: the SFTP connector tests need paramiko (the `sftp` extra), so the default lanes
+  # skip them. This job installs it and runs them against a real in-process paramiko server.
+  # junit_ran.py fails the job on any skip, so a lane that quietly stops running cannot pass.
+  sftp-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/lock-env
+        with:
+          extras: "dev sftp"
+      - name: SFTP connector suites
+        # The SFTP sink does not advertise multipart support.
+        run: >
+          pytest tests/connectors/test_sftp.py tests/connectors/test_sftp_stale_session.py
+          tests/connectors/test_sftp_real_server.py
+          --deselect tests/connectors/test_sftp.py::TestSFTPFileSinkContract::test_multipart_round_trip_when_advertised
+          --junitxml=sftp.xml --tb=short
+      - name: Guard -- the suites actually executed (passed>0, none skipped/errored/failed)
+        run: python scripts/dev/junit_ran.py sftp.xml
+
   # pg-gate: the pg_integration suites against a Postgres service container. The default marker
   # expression still selects them, but they skip without a server, so this job is their lane.
   # DECOY_REQUIRE_PG=1 turns a missing server or extension into a failure, and junit_ran.py fails
