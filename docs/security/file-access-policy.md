@@ -284,8 +284,8 @@ The out-of-core disk cap measures the same directory, so the cap and the spill c
   `FileAccessUnavailable` and the reason `runtime.scratch_root_unusable`. The message names the
   variable and nothing else. The engine does not move to another temp directory.
 - With none of the three set, the root is `tempfile.gettempdir()`.
-- The disk cap is 0.9 of the free bytes at the root, read when the run starts. If the free space
-  cannot be read, no cap is set. A hold-back spill that passes the cap stops with
+- The disk cap is 0.9 of the free bytes at the root, read when an out-of-core run starts and again
+  when a table's hold-back first spills. If the free space cannot be read, no cap is set. A hold-back spill that passes the cap stops with
   `runtime.hold_back_spill_unavailable`, which names `TMPDIR`. The hold-back counts the Arrow size
   of each chunk, so the files on disk can differ from the cap by the encoding.
 - A caller-named `temp_dir` or `staging_dir` replaces the root for that call. It needs the
@@ -293,7 +293,7 @@ The out-of-core disk cap measures the same directory, so the cap and the spill c
 
 A stage opens one arena under the root with `fileaccess.stage_scratch()` and hands private child
 directories to its producers. A killed run leaves one arena, and `sweep_scratch` can prove and
-remove it. The hold-back spill of a Parquet sink is such a child: it is engine scratch under the
+remove it (see the limits below). The hold-back spill of a Parquet sink is such a child: it is engine scratch under the
 root, not a stage that the policy issued beside the output. `_decoy_stage_` is not scratch. It is
 the publication stage that holds the fixed-width output while it is written. Its reclaim stays
 with roadmap row 74b.
@@ -311,7 +311,8 @@ with roadmap row 74b.
   call `stage_scratch` without that stand-in and refuse at the start. The profiling scan and the
   isolated route use a protected directory directly. The profiling scan still needs the
   out-of-core DuckDB helper, which uses the arena, and the isolated route refuses when it needs a
-  memory cap, because the resource limit is missing on Windows.
+  memory cap, because the resource limit is missing on Windows. An isolated job with no cap also
+  cannot return a completed result there, because the worker's peak memory read fails.
 - Scratch is not encrypted. Anyone who can read the disk below the file system, or the same
   user, can read it while it exists. Full-disk encryption is the user's control.
 - Scratch is removed when its stage ends. After a kill, `sweep_scratch` removes a dead arena that
