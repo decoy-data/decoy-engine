@@ -20,6 +20,12 @@ number: `f = score * 2` went from repeated text to multiplication. Its before an
 are in docs/records/2026-11-13-formula-typing-refreeze.md; `config_json` and `fingerprints` did not
 move.
 
+GEN-STREAM-ALL S1b-C re-pinned `all_basic_types.cells` once: `people.first` (a legacy-ten
+`first_name` column in a 300-row table) now pools at any row count, so its 300 values moved
+(column digest 43ceef133b -> 7c533b0243, from `a6cbb34f93` to the new table digest). Every other
+column, `config_json` and `fingerprints` are unchanged, and `pooled_and_opted_out` (50,000 rows)
+did not move.
+
 DUP-DEST E1 made `PipelineConfig` refuse two tables on one destination, so the corpus now gives
 each table its own path. Targets are data binding and never reach generation, so `digests()`
 puts the captured shared `o.csv` target back after validation; `config_json` keeps its old bytes
@@ -38,7 +44,7 @@ UNLISTED_FORMULA = "all_basic_types_unlisted_formula"
 
 PINNED = {
     "all_basic_types": {
-        "cells": "a6cbb34f9386440812a583166e698781007d426281cca2dc61c0281e55cbcc0f",
+        "cells": "1486aeef5e55498dcbbf61f744a2fd9891b5553c4b2e4c8bd7e4bf46563e7239",
         "config_json": "c82643e094caf6665bf2a292cda6561eb89766a1292e244a818c86ce2b45f074",
         "fingerprints": "d25f1cc532c7beae91e731d26bcb92d754e62641192ee872bd4097a74a458fdd",
     },

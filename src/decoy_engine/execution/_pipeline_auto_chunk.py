@@ -41,7 +41,7 @@ from decoy_engine.execution._errors import DeclaredCastRouteError, ExecutionErro
 from decoy_engine.execution._substrate import require_bool, require_positive_int
 from decoy_engine.execution.pipeline import native_thread_clamp
 from decoy_engine.execution.pipeline._validation_point import pair_chunks
-from decoy_engine.fileaccess import ScratchArena
+from decoy_engine.fileaccess import ScratchArena, stage_scratch
 from decoy_engine.profile._readers import LazySource
 
 if TYPE_CHECKING:
@@ -427,7 +427,7 @@ def _collector(collected: dict[str, pa.Table], scope: ExitStack) -> Transactiona
 
     def open_spill_scratch() -> ScratchArena:
         if not arenas:
-            arenas.append(scope.enter_context(ScratchArena.fresh()))
+            arenas.append(scope.enter_context(stage_scratch()))
         return arenas[0]
 
     return _transactional_sink._CallableSinkAdapter(

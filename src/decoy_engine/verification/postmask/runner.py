@@ -19,6 +19,7 @@ hook catches that + writes a JobPostScanIntegrityReport with
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import ExitStack
 from dataclasses import asdict, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -87,6 +88,7 @@ def run_post_mask(
     keys: Sequence[KeyResult] | None = None,
     distribution: DistributionInput | None = None,
     writes: Mapping[str, TableWrites] | None = None,
+    _scratch: Path | None = None,
 ) -> dict[str, Any]:
     """Run all three post-mask check categories + assemble the report.
 
@@ -112,6 +114,10 @@ def run_post_mask(
             report has no `distribution` section.
         writes: the run's writer query (`written_columns_by_table`). None computes it from the
             config, the output field names and the default registry (`standalone_writes`).
+        _scratch: internal. A child of the caller's stage arena for the column suite; a public
+            caller never names a directory, so its spill is always in a sweepable arena. None
+            opens this call's own stage arena, with a child for the column suite and one for
+            the key count.
 
     Returns:
         A post-scan-integrity/v3 report dict. JSON-serializable (every
@@ -133,11 +139,18 @@ def run_post_mask(
     if not isinstance(config, dict):
         raise TypeError(f"run_post_mask: config must be a dict, got {type(config).__name__}")
 
-    with fileaccess.protected_scratch_dir(prefix="decoy-post-scan-columns-") as scratch:
+    with ExitStack() as stack:
+        key_scratch: Path | None = None
+        scratch = _scratch
+        if scratch is None:
+            stage = stack.enter_context(fileaccess.stage_scratch(win32_stand_in=True))
+            scratch = fileaccess.stage_child(stage, "columns")
+            if keys is None:
+                key_scratch = fileaccess.stage_child(stage, "keys")
         return _assemble(
             config,
             lambda: _frame_tables(source_frames, output_frames, declared_sentinels(config)),
-            lambda: fk_findings(config, source_frames, output_frames, keys),
+            lambda: fk_findings(config, source_frames, output_frames, keys, _scratch=key_scratch),
             scratch=scratch,
             memory_limit=MEMORY_LIMIT,
             tables_checked=tuple(str(name) for name in output_frames),

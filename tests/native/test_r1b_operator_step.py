@@ -118,7 +118,6 @@ _PARSE_PARAMS: dict[str, OperatorParams] = {
         "month", _FMT, "ns", domain_for("bucket_perturb", {"bucket": "month", "date_format": _FMT})
     ),
     "date_shift": DateShiftParams(
-        _FMT,
         -365,
         365,
         "ns",

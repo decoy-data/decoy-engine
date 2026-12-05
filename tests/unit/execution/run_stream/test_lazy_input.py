@@ -1339,3 +1339,22 @@ def test_a_subset_run_reads_whole_only_the_rows_it_keeps(
     assert max(read_rows) <= 5 < full
     assert seen["sources"] is seen["facts_sources"]
     assert applied == [1]
+
+
+def test_a_collector_spill_without_an_arena_host_refuses_typed_and_leaves_nothing(
+    spill_job: tuple[dict[str, Any], Path],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """On a host with no arena (win32) the hold-back spill refuses as the arena did on main,
+    never with an `AttributeError` from the stand-in's missing file operations."""
+    from decoy_engine.fileaccess import FileAccessUnavailable, _scratch
+
+    cfg, path = spill_job
+    private = tmp_path / "tmp"
+    private.mkdir()
+    monkeypatch.setenv("TMPDIR", str(private))
+    monkeypatch.setattr(_scratch, "_arena_supported", lambda: False)
+    with pytest.raises(FileAccessUnavailable):
+        _spill_run(cfg, LazySource(path))
+    assert list(private.iterdir()) == []
