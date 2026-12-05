@@ -13,7 +13,6 @@ import pytest
 import decoy_engine
 from decoy_engine import (
     ConfigError,
-    ConnectorAuthError,
     ConnectorError,
     DecoyError,
     ExecutionContext,
@@ -127,9 +126,6 @@ class TestExceptions:
 
     def test_connector_error_subclasses_decoy_error(self):
         assert issubclass(ConnectorError, DecoyError)
-
-    def test_connector_auth_error_subclasses_connector_error(self):
-        assert issubclass(ConnectorAuthError, ConnectorError)
 
 
 class TestLoggerProtocol:
@@ -425,6 +421,8 @@ REMOVED_PUBLIC_NAMES = (
     "SecretProviderError",
     "KeyedColumn",
     "keyed_columns_for_config",
+    "register_secret_provider",
+    "ConnectorAuthError",
 )
 
 
@@ -436,7 +434,7 @@ def test_removed_names_are_gone_from_the_public_surface(name):
         getattr(decoy_engine, name)
 
 
-MOVED_PUBLIC_NAMES: tuple[tuple[str, str], ...] = (  # (name, home module); W7 adds none
+MOVED_PUBLIC_NAMES: tuple[tuple[str, str], ...] = (  # (name, home module)
     ("CAP_DRY_RUN", "decoy_engine.sdk"),
     ("CAP_INTROSPECTION", "decoy_engine.sdk"),
     ("CAP_MULTIPART", "decoy_engine.sdk"),
@@ -507,6 +505,7 @@ MOVED_PUBLIC_NAMES: tuple[tuple[str, str], ...] = (  # (name, home module); W7 a
     ("SecretProviderError", "decoy_engine.secret_providers"),
     ("KeyedColumn", "decoy_engine.secret_providers"),
     ("keyed_columns_for_config", "decoy_engine.secret_providers"),
+    ("register_secret_provider", "decoy_engine.secret_providers"),
 )
 
 
@@ -517,3 +516,38 @@ def test_moved_names_import_from_home():
     for name, home in MOVED_PUBLIC_NAMES:
         assert hasattr(importlib.import_module(home), name), f"{name} is gone from {home}"
         assert name in REMOVED_PUBLIC_NAMES, f"{name} is not in REMOVED_PUBLIC_NAMES"
+
+
+def test_deleted_objects_are_absent_from_home():
+    """ConnectorAuthError was never raised; it is deleted, not moved."""
+    import decoy_engine.errors
+
+    assert not hasattr(decoy_engine.errors, "ConnectorAuthError")
+    assert "ConnectorAuthError" not in decoy_engine.errors.__all__
+
+
+def test_root_import_of_removed_names_raises_import_error():
+    with pytest.raises(ImportError):
+        from decoy_engine import register_secret_provider  # noqa: F401
+    with pytest.raises(ImportError):
+        from decoy_engine import ConnectorAuthError  # noqa: F401
+
+
+def test_secret_provider_registered_through_home_resolves():
+    """Guard: the home function stays the way to add a provider to the default registry."""
+    from decoy_engine import secret_providers as sp
+    from decoy_engine.secret_providers import _registry
+
+    class _Stub:
+        api_version = sp.API_VERSION if hasattr(sp, "API_VERSION") else _registry.API_VERSION
+        scheme = "w7stub"
+
+    reg = _registry.SecretProviderRegistry()
+    saved = _registry._DEFAULT
+    _registry._DEFAULT = reg
+    try:
+        stub = _Stub()
+        sp.register_secret_provider(stub)  # type: ignore[arg-type]
+        assert _registry.default_registry().get("w7stub") is stub
+    finally:
+        _registry._DEFAULT = saved
