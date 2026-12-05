@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine.declared_casting._boundary import plan_native_date_shapes
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._operator_registry import OPERATORS
 from decoy_engine.execution.native import fpe_checksum_config_rejection
@@ -348,8 +349,7 @@ def execution_binding_for_slice_node(
     # row-local, non-global); a future strategy added to SLICE_STRATEGIES
     # without updating the shadow coordinator's "no prepasses" contract
     # (C1) must fail loudly here rather than bind silently. date_shift declares
-    # no prepass: plan compile requires its date_format, and the declared-casting column that
-    # may lack one is rejected by `date_shift_config_rejection`, so it returned above.
+    # no prepass: it carries its own format or reads a typed date.
     if (
         requirements.required_prepasses
     ):  # pragma: no cover - unreachable while SLICE_STRATEGIES stays prepass-free
@@ -428,9 +428,6 @@ def execution_binding_for_slice_node(
     elif strategy in ("bucket_perturb", "date_shift"):
         if caps.key_source is None or namespace is None:
             return _NOT_BOUND  # pragma: no cover - config gate guarantees both
-        date_format = cfg.get("date_format")
-        if not isinstance(date_format, str) or not date_format:
-            return _NOT_BOUND  # pragma: no cover - config gate guarantees an explicit format
     elif strategy == "group_key":
         # group_key keys on a SIBLING column, not the target; `group_key_config_rejection`
         # already proved group_by is present and `length` is a valid even int in range.
@@ -449,6 +446,7 @@ def execution_binding_for_slice_node(
             provider_config=cfg,
             namespace=namespace,
             prepared_categorical=prepared,
+            date_shape=plan_native_date_shapes(inputs.plan).get((table, column)),
         )
     resolved_config: dict[str, Any] = dict(cfg)
     input_schema_column = column

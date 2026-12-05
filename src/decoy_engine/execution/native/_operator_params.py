@@ -21,6 +21,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._operator_registry import OPERATORS
 from decoy_engine.execution._strategies import (
@@ -162,7 +163,6 @@ class GroupKeyParams:
 
 @dataclass(frozen=True)
 class DateShiftParams:
-    date_format: str
     min_days: int
     max_days: int
     namespace: str | None
@@ -251,6 +251,7 @@ def resolve_operator_params(
     provider_config: Mapping[str, Any],
     namespace: str | None,
     prepared_categorical: PreparedCategorical | None = None,
+    date_shape: ColumnShape | None = None,
 ) -> OperatorParams:
     """The resolved parameters of one admitted column.
 
@@ -258,6 +259,7 @@ def resolve_operator_params(
     `prepared_categorical` is the artifact the caller already holds for a categorical column:
     unified binding takes it from `prepare_categorical`, the chunked route from
     `prepared_categoricals`. Its absence is a wiring bug, never an input condition.
+    `date_shape` is the plan's native date shape of a date_shift column (`None` for text).
     """
     cfg = provider_config
     if strategy == "passthrough":
@@ -341,11 +343,10 @@ def resolve_operator_params(
     if strategy == "date_shift":
         min_days, max_days = shift_window(cfg)
         return DateShiftParams(
-            cfg["date_format"],
             min_days,
             max_days,
             namespace,
-            date_domain_from_config(cfg, strategy="date_shift"),
+            date_domain_from_config(cfg, strategy="date_shift", shape=date_shape),
         )
     if strategy == "bucketize":
         # Admission declined an oversized width and a declared integer output, so the settings
@@ -389,6 +390,7 @@ def resolve_params_by_column(
     *,
     excluded: frozenset[str],
     table: str | None = None,
+    date_shapes: Mapping[str, ColumnShape] | None = None,
 ) -> dict[str, OperatorParams]:
     """Parameters for every configured column of one table, resolved once for the whole run
     (defaults, coercions and namespaces never change between chunks).
@@ -413,5 +415,6 @@ def resolve_params_by_column(
             provider_config=provider_config_to_dict(seed.provider_config),
             namespace=seed.namespace,
             prepared_categorical=prepared_categoricals.get(name),
+            date_shape=(date_shapes or {}).get(name),
         )
     return params

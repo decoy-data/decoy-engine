@@ -57,6 +57,7 @@ PRODUCERS: dict[str, tuple[str, ...]] = {
         "bucket_perturb_config_rejection",
         "date_shift_config_rejection",
         "_date_shift_bound_rejection",
+        "date_shift_resident_decline",
         "group_key_config_rejection",
         "text_redact_config_rejection",
         "text_mask_config_rejection",
