@@ -1,4 +1,4 @@
-Status: plan (revision 5.2, 2026-12-05: S2 re-based in section 17, Dennis R1 and Codex R1 folded (17.14 overrides 17.3 to 17.9 where they differ); S1b-3 unchanged in 16.6)
+Status: plan (revision 5.3, 2026-12-05: S2 re-based in section 17, Dennis R1 and Codex R1/R2 folded (17.14 and 17.15 override 17.3 to 17.9 where they differ); S2 part NOT passed, needs one scoped confirm of 17.15; S1b-3 unchanged in 16.6)
 
 # RUN-STREAM (row 63a): what is left, re-planned on current code
 
@@ -757,3 +757,12 @@ Slices after this fold (replace the E7 and S2a rows of 17.9 where they differ):
 | S2a CHUNKED-ON-PIPELINE | CLI | as 17.9, plus C1, C6, C7, C8, C9 (CLI half), C10, and the V2-LOG 11 and 12 files | S1b-3, S2-0, an engine release with E7 and E8, CLI repin | Dennis, then Codex | yes |
 
 Technical choices taken (recommended option, no owner question): keep base behavior for every C row rather than declare new Breaking changes; put engine parity fixes in the engine, not as CLI workarounds.
+
+### 17.15 Codex R2 folds (revision 5.3; overrides C6 and C9 of 17.14)
+
+Codex R2 (scoped, review-low, head `c9ac3f68e`): NO-GO, output `/home/cam/scratch/rs-s2-plan/codex-r2.out`. Findings 1 to 5, 7, 8, 10, 11 and 12 ADDRESSED. Two NOT ADDRESSED and one new V1, all folded here. The two-round Codex cap is reached; this fold needs one scoped confirm (Codex, 17.15 only) before S2a starts. S2-0, E7 and the S1b-3 slice are not affected by these folds.
+
+- C6 replaced (R2 findings 6 and new V1). Narrowing the config breaks two cases: the engine checks every supplied source schema against the table list (`profile/_declared_columns.py:192`, `:342`), and an FK child needs its targetless parent's column declarations (`execution/_chunked_fk_edge_checks.py:66`, `:435`). New rule: S2a passes the full config; E8 adds one optional strict-stream parameter, `stream_tables: frozenset[str] | None`. Admission, declared-column checks and FK edge checks use the full config. Only the listed tables are read, masked and handed to the sink, as base does at `_execute.py:148`. The CLI passes the targeted set and supplies lazy sources for that set only. Pins in S2-0: the two-table late-bad-value case of 17.14, plus a targeted FK child with a targetless parent (digest equal to base). Technical choice taken (recommended): a named engine parameter, not a CLI config rewrite.
+- C9 amended (R2 finding 9). `check_before_read(chunked=True)` is too late: DuckDB acquisition reads rows at `cli/run/_prepare.py:426`, and `check_before_run` at `:449` can profile local sources. S2a calls `stream_precheck(config)` as the first step of the `--chunked` prepare path, before acquisition and before `check_before_run`. AT-S2g adds spies on DuckDB acquisition and the capacity profile; none is called.
+
+Slice change: E8 scope adds `stream_tables` (about 60 more lines, still Dennis then Codex, full suite). S2a scope adds the earlier precheck call site.
