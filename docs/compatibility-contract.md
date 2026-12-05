@@ -1715,8 +1715,9 @@ change in any release. The registry is `src/decoy_engine/contracts/stability.py`
   its object identity, so `SEED_PROTOCOL_VERSION` has one tier wherever it is exported. Only the paths that section
   3.4 names are a stability promise. Another path to a frozen object, such as `decoy_engine.execution.ExecutionResult`,
   is an internal import path to a frozen object: the object does not change incompatibly, but the path may move.
-  `decoy_engine.sdk.FileSource` is an experimental object, and the other `sdk` objects are the same; the root no longer
-  re-exports them (24zj W2). `sdk.ConfigError` and `sdk.ConnectorError` are the frozen `errors` objects.
+  `decoy_engine.sdk.FileSource` is an experimental object, and the other `sdk` objects are the same. Since 24zj W2
+  the root no longer re-exports the 13 connector classes and constants; `PermanentError` and `TransientError` stay
+  importable from the root. `sdk.ConfigError` and `sdk.ConnectorError` are the frozen `errors` objects.
 - Everything `sdk.py` defines is experimental: each class or function whose `__module__` is `decoy_engine.sdk`, and
   each constant assigned there, so a new `sdk` name starts experimental. The Faker provider registration functions
   live elsewhere and are listed in the registry by identity.
