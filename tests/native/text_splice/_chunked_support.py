@@ -19,8 +19,13 @@ import pytest
 from decoy_engine import _arrow_types
 from decoy_engine.execution.native import _kernels_scalar
 
-REAL_TEXT_REDACT = _kernels_scalar.native_text_redact
+REAL_SPLICE = _kernels_scalar.splice_text_redact
 REAL_TEXT_MASK = _kernels_scalar.native_text_mask
+
+
+def REAL_TEXT_REDACT(array: Any, **kwargs: Any) -> pa.Array | pa.ChunkedArray:
+    """The real helper's values, without its `ran` flag."""
+    return REAL_SPLICE(array, **kwargs)[0]
 
 
 def cut(values: pa.Array | pa.ChunkedArray, rows: int) -> pa.ChunkedArray:
@@ -39,9 +44,10 @@ class ChunkingHelper:
         self.rows = rows
         self.calls: list[int] = []
 
-    def __call__(self, array: Any, **kwargs: Any) -> pa.ChunkedArray:
+    def __call__(self, array: Any, **kwargs: Any) -> tuple[pa.ChunkedArray, bool]:
         self.calls.append(len(array))
-        return cut(REAL_TEXT_REDACT(array, **kwargs), self.rows)
+        values, ran = REAL_SPLICE(array, **kwargs)
+        return cut(values, self.rows), ran
 
 
 class ChunkingMaskHelper:
