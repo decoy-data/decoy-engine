@@ -374,6 +374,20 @@ REMOVED_PUBLIC_NAMES = (
     "emit_step",
     "emit_throughput_sample",
     "event_to_dict",
+    "AdapterError",
+    "CardinalityMode",
+    "PoolAdapter",
+    "PoolBuilder",
+    "PoolSampler",
+    "get_default_pool_cache",
+    "CompositeAdapter",
+    "CompositeGenerator",
+    "generate_tables",
+    "load_custom_providers",
+    "register_faker_list_provider",
+    "register_faker_provider",
+    "unregister_faker_provider",
+    "register_faker_provider_v2",
 )
 
 
@@ -385,7 +399,7 @@ def test_removed_names_are_gone_from_the_public_surface(name):
         getattr(decoy_engine, name)
 
 
-MOVED_PUBLIC_NAMES: tuple[tuple[str, str], ...] = (  # (name, home module); W4 to W7 add more
+MOVED_PUBLIC_NAMES: tuple[tuple[str, str], ...] = (  # (name, home module); W5 to W7 add more
     ("CAP_DRY_RUN", "decoy_engine.sdk"),
     ("CAP_INTROSPECTION", "decoy_engine.sdk"),
     ("CAP_MULTIPART", "decoy_engine.sdk"),
@@ -405,6 +419,20 @@ MOVED_PUBLIC_NAMES: tuple[tuple[str, str], ...] = (  # (name, home module); W4 t
     ("emit_step", "decoy_engine.context"),
     ("emit_throughput_sample", "decoy_engine.context"),
     ("event_to_dict", "decoy_engine.progress"),
+    ("AdapterError", "decoy_engine.providers_v2"),
+    ("CardinalityMode", "decoy_engine.generation.pool"),
+    ("PoolAdapter", "decoy_engine.generation.pool"),
+    ("PoolBuilder", "decoy_engine.generation.pool"),
+    ("PoolSampler", "decoy_engine.generation.pool"),
+    ("get_default_pool_cache", "decoy_engine.generation.pool"),
+    ("CompositeAdapter", "decoy_engine.generation.composite"),
+    ("CompositeGenerator", "decoy_engine.generation.composite"),
+    ("generate_tables", "decoy_engine.generation.synthesize"),
+    ("load_custom_providers", "decoy_engine.providers"),
+    ("register_faker_list_provider", "decoy_engine.providers"),
+    ("register_faker_provider", "decoy_engine.providers"),
+    ("unregister_faker_provider", "decoy_engine.providers"),
+    ("register_faker_provider_v2", "decoy_engine.providers_v2"),
 )
 
 

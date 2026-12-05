@@ -271,7 +271,8 @@ the new values under the same registry version until the next release recaptures
 froze `__init__.py` and `sdk.py` whole, so every name in `sdk.py` was frozen by default. Section 3.6 moves these names to
 experimental: the connector SDK objects defined in `decoy_engine.sdk` and their root re-exports (the root re-exports of
 all but `PermanentError` and `TransientError` were removed in 24zj W2), the `CAP_*` flags and
-`SDK_VERSION`, and the six provider registration functions. `ConfigError` and `ConnectorError` stay frozen because
+`SDK_VERSION`, and the six provider registration functions (the root re-exports of five of them were removed in 24zj W4; they stay in
+`decoy_engine.providers` and `decoy_engine.providers_v2`). `ConfigError` and `ConnectorError` stay frozen because
 `sdk` only re-exports them from `errors`. No name is removed or renamed. A public subpackage that section 3.4 does not
 name now defaults to documented internal. Later slices of the batch add their own lines here: the `FormulaStrategy`
 base removal, the public renames, and the `when:`, compressed-CSV and pass-through output changes.
@@ -1765,9 +1766,8 @@ atomic_swap_db_providers
 load_custom_providers
 register_faker_list_provider
 register_faker_provider
-register_faker_provider_v2
-widened_columns
 unregister_faker_provider
+widened_columns
 ```
 
 ## 4. The rules for adding a feature without breaking anyone

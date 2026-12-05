@@ -14,8 +14,6 @@ Public API (the contract CLI and platform code depend on):
                       the plan-to-data execution boundary; the pandas adapter is
                       the parity oracle (native kernels are route-chosen). The caller runs
                       `select_execution_adapter().run(plan, source) -> ExecutionResult`.
-    generate_tables   (decoy_engine.generation.synthesize) table-from-schema
-                      synthesis for generate-mode configs.
     generated_table_to_pandas  (decoy_engine.generation) Arrow table to pandas,
                       nullable integers stay integer (a CSV prints `1`, not `1.0`).
     read_fixed_width  (decoy_engine.profile._fixed_width_reader) parse a fixed-width
@@ -143,10 +141,8 @@ from decoy_engine.fileaccess import (
 )
 from decoy_engine.generation import generated_table_to_pandas
 from decoy_engine.generation.composite import (
-    CompositeAdapter,
     CompositeCustom,
     CompositeError,
-    CompositeGenerator,
     CompositePerson,
     CompositeProvider,
     composite_address,
@@ -156,17 +152,11 @@ from decoy_engine.generation.composite import (
     composite_provider,
 )
 from decoy_engine.generation.pool import (
-    CardinalityMode,
     GenerationError,
-    PoolAdapter,
-    PoolBuilder,
     PoolCapacityError,
-    PoolSampler,
     QualityWarning,
     ValuePool,
-    get_default_pool_cache,
 )
-from decoy_engine.generation.synthesize import generate_tables
 from decoy_engine.keyprovider import (
     KeyedStrategyRequiresSecret,
     KeyProvider,
@@ -243,20 +233,14 @@ from decoy_engine.progress import (
 from decoy_engine.providers import (
     atomic_swap_db_providers,
     list_generate_faker_providers,
-    load_custom_providers,
-    register_faker_list_provider,
-    register_faker_provider,
-    unregister_faker_provider,
 )
 from decoy_engine.providers_v2 import (
-    AdapterError,
     BackendAdapter,
     CapabilityMatrix,
     ProviderError,
     ProviderRegistry,
     ProviderSpec,
     get_default_registry,
-    register_faker_provider_v2,
 )
 from decoy_engine.reason_adapter import reason_from_exception, reasons_from_report
 from decoy_engine.reasons import PublicationState, ReasonContext, ReasonRecord
@@ -323,21 +307,17 @@ __all__ = [
     "RELEASE_PHASE",
     "RUN_RESULT_SCHEMA",
     "SEED_PROTOCOL_VERSION",
-    "AdapterError",
     "BackendAdapter",
     "CapabilityMatrix",
     "CapacityEstimate",
     "CapacityVerdict",
-    "CardinalityMode",
     "CheckpointEvent",
     "CheckpointInfo",
     "ColumnProfile",
     "ColumnSeed",
-    "CompositeAdapter",
     "CompositeCoherenceReport",
     "CompositeCustom",
     "CompositeError",
-    "CompositeGenerator",
     "CompositePerson",
     "CompositeProvider",
     "ConfigError",
@@ -414,10 +394,7 @@ __all__ = [
     "PlanCompileError",
     "PlanCompileResult",
     "PlanValidationResult",
-    "PoolAdapter",
-    "PoolBuilder",
     "PoolCapacityError",
-    "PoolSampler",
     "PostScanBlockedError",
     "PostScanRouteError",
     "PostValidationRunner",
@@ -504,9 +481,7 @@ __all__ = [
     "distribution_snapshot_document",
     "estimate_job",
     "estimate_job_capacity",
-    "generate_tables",
     "generated_table_to_pandas",
-    "get_default_pool_cache",
     "get_default_registry",
     "is_pre_ga",
     "is_valid_pipeline_name",
@@ -514,7 +489,6 @@ __all__ = [
     "job_seed_for_config",
     "keyed_columns_for_config",
     "list_generate_faker_providers",
-    "load_custom_providers",
     "load_detectors",
     "load_vault",
     "make_key_resolver",
@@ -534,9 +508,6 @@ __all__ = [
     "reason_from_exception",
     "reasons_from_report",
     "redact_profile_dict",
-    "register_faker_list_provider",
-    "register_faker_provider",
-    "register_faker_provider_v2",
     "register_secret_provider",
     "resolve_conservative_ooc_budget_bytes",
     "resolve_csv_dialect",
@@ -553,7 +524,6 @@ __all__ = [
     "source_columns",
     "strategy_catalog",
     "unmask_pipeline",
-    "unregister_faker_provider",
     "validate_config",
     "validate_plan",
     "vault_writer_for_config",
