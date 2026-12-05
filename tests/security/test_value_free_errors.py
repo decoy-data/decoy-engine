@@ -316,7 +316,7 @@ def test_discovery_strict_nested_typed_memory_is_raised_fresh(
 def test_discovery_ambient_nested_typed_memory_keeps_the_fixed_message(
     corpus: Path, monkeypatch: pytest.MonkeyPatch, stage: str
 ) -> None:
-    exc = duckdb.InvalidInputException(f"Invalid Input Error: '{SSN}'")
+    exc = duckdb.Error(f"Invalid Input Error: '{SSN}'")
     exc.__cause__ = MemoryError(f"out of memory near {SSN}")
     _inject(monkeypatch, stage, exc)
     with _mode("ambient", corpus), pytest.raises(DiscoverySqlError) as info:

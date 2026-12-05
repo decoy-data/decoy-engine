@@ -190,6 +190,24 @@ def _failure_message(exc: Exception) -> str:
     return SQL_FAILED
 
 
+def _strict_verdict(exc: Exception) -> tuple[bool, BaseException | None]:
+    """What a strict discovery handler does with a DuckDB error: `(True, None)` re-raise it
+    unchanged, `(False, fresh)` raise `fresh` after the handler closes, `(False, None)` raise
+    the stage's fixed error. One decision for every handler; ambient always gets the fixed
+    error (`keeps_class` and `classified_failure` are read only under a strict policy).
+
+    Direct typed memory, a full disk and the policy's own errors keep their identity. A text
+    match is never re-raised as it is: the library text can quote a cell next to the marker."""
+    if fileaccess.is_ambient():
+        return False, None
+    found = fileaccess.classified_failure(exc)
+    if found is not None and found.kind != "resource":
+        direct_typed = found.kind == "typed_memory" and fileaccess.typed_memory_member(exc) is exc
+        if not direct_typed:
+            return False, found.fresh
+    return fileaccess.keeps_class(exc), None
+
+
 @fileaccess.entry_point
 def run_discovery_sql(
     sql: str,
@@ -218,12 +236,17 @@ def run_discovery_sql(
     from decoy_engine.fileaccess.adapters.duckdb import statement_kinds, untrusted_session
 
     _validate_select_only(sql)
+    fresh: BaseException | None = None
     try:
         kinds: list[str] | None = statement_kinds(sql)
     except duckdb.Error as exc:
-        if fileaccess.keeps_class(exc):
+        reraise, fresh = _strict_verdict(exc)
+        if reraise:
             raise
         kinds = None
+    if fresh is not None:
+        # Raised after the handler exits so the library error is neither cause nor context.
+        raise fresh
     if kinds is None:
         raise DiscoverySqlError(SQL_NOT_EXECUTABLE)
     if kinds != ["SELECT"]:
@@ -254,9 +277,13 @@ def run_discovery_sql(
                 # everything in case the user wrote `SELECT * FROM huge`.
                 raw = rel.fetchmany(row_limit)
             except duckdb.Error as exc:
-                if fileaccess.keeps_class(exc):
+                reraise, fresh = _strict_verdict(exc)
+                if reraise:
                     raise
                 failure = exc
+            if fresh is not None:
+                failure = None
+                raise fresh
             if failure is not None:
                 # Raised after the handler exits so no library error is the cause or context.
                 message = _failure_message(failure)
