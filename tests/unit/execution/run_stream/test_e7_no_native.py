@@ -39,6 +39,10 @@ def _hashed_job(tmp_path: Path) -> tuple[dict[str, Any], Any, pa.Table]:
     return cfg, source, table
 
 
+def _resident_cfg(tmp_path: Path, table: pa.Table, columns: list[dict[str, Any]]) -> dict[str, Any]:
+    return support.make_cfg(columns, path=support.write_source(table, tmp_path / "s.parquet"))
+
+
 def _output(path: Path) -> pa.Table:
     return pq.read_table(path / "t.parquet")
 
@@ -69,9 +73,9 @@ def test_at_e7a_strict_stream_with_the_flag_off_runs_the_oracle(tmp_path: Path) 
 
 
 @support.NEEDS_COMPANION
-def test_at_e7b_plain_auto_chunk_with_the_flag_off_runs_the_oracle() -> None:
+def test_at_e7b_plain_auto_chunk_with_the_flag_off_runs_the_oracle(tmp_path: Path) -> None:
     table = rs.two_column_table(support.ROWS)
-    cfg = support.make_cfg([support.hash_col("r"), support.pass_col("p")])
+    cfg = _resident_cfg(tmp_path, table, [support.hash_col("r"), support.pass_col("p")])
 
     on: Any = support.run_default(cfg, table)
     assert route_summary(on.quality_metrics).compiled_kernel_ran is True
@@ -94,7 +98,7 @@ def test_the_decline_is_a_registered_value_free_route_reason() -> None:
 
 @pytest.mark.parametrize(("flag", "expected"), [(False, NativeOffPandasAdapter), (True, None)])
 def test_the_run_context_holds_the_adapter_the_flag_selects(
-    monkeypatch: pytest.MonkeyPatch, flag: bool, expected: type | None
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, flag: bool, expected: type | None
 ) -> None:
     seen: list[Any] = []
     real = _pipeline_context.decide_route
@@ -104,8 +108,9 @@ def test_the_run_context_holds_the_adapter_the_flag_selects(
         return real(ctx)
 
     monkeypatch.setattr(_pipeline_context, "decide_route", spy)
-    cfg = support.make_cfg([support.redact_col("r"), support.pass_col("p")])
-    support.run_full_frame(cfg, rs.two_column_table(4), unified_slice_enabled=flag)
+    table = rs.two_column_table(4)
+    cfg = _resident_cfg(tmp_path, table, [support.redact_col("r"), support.pass_col("p")])
+    support.run_full_frame(cfg, table, unified_slice_enabled=flag)
     assert seen == [expected or PandasExecutionAdapter]
 
 
@@ -148,8 +153,8 @@ def test_c4_stream_with_the_flag_off_refuses_the_value_free(tmp_path: Path) -> N
     assert not (target / "t.parquet").exists()
 
 
-def test_c4_plain_auto_chunk_with_the_flag_off_refuses_the_value_free() -> None:
-    cfg = support.make_cfg([support.redact_col("r"), support.pass_col("t")])
+def test_c4_plain_auto_chunk_with_the_flag_off_refuses_the_value_free(tmp_path: Path) -> None:
+    cfg = _resident_cfg(tmp_path, _T64, [support.redact_col("r"), support.pass_col("t")])
     default = support.run_default(cfg, _T64)  # the default lane carries the column and runs
     assert default.outputs[support.TABLE].column("t").equals(_T64.column("t"))
     with pytest.raises(ExecutionError) as caught:
