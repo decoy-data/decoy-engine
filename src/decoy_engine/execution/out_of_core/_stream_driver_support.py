@@ -23,7 +23,7 @@ from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.out_of_core._compat import _column_seed
 from decoy_engine.execution.out_of_core._mask import masked_output_type, table_seed
-from decoy_engine.execution.out_of_core._source import LazySource
+from decoy_engine.profile import LazySource
 from decoy_engine.relationships._graph import OrphanPolicy
 from decoy_engine.safe_output import attach_output_metadata
 from decoy_engine.transforms.code_set import (

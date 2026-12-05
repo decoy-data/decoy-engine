@@ -21,8 +21,8 @@ from decoy_engine.execution.out_of_core._join import _sql_string
 from decoy_engine.execution.out_of_core._key_width import SlimRowWidthTracker
 from decoy_engine.execution.out_of_core._mask import mask_column, masked_output_type
 from decoy_engine.execution.out_of_core._scratch import precreate_private, private_dir
-from decoy_engine.execution.out_of_core._source import LazySource
 from decoy_engine.kernel import hash_array
+from decoy_engine.profile import LazySource
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator

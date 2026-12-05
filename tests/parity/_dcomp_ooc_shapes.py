@@ -27,8 +27,8 @@ import pyarrow.parquet as pq
 from decoy_engine.execution import ParquetTransactionalSink
 from decoy_engine.execution.out_of_core import run_fk_out_of_core
 from decoy_engine.execution.out_of_core._batch_join import ChildFkBatchJoiner
-from decoy_engine.execution.out_of_core._source import LazySource
 from decoy_engine.execution.out_of_core._stream_join import StreamFkJoiner
+from decoy_engine.profile import LazySource
 from decoy_engine.relationships._graph import OrphanPolicy
 from tests.parity import _d2b_shapes as s
 from tests.parity import _strict_compare as sc

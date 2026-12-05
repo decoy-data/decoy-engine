@@ -41,7 +41,6 @@ from decoy_engine.execution.out_of_core._hash_run import OocHashRun, fk_child_sk
 from decoy_engine.execution.out_of_core._mask import aligned_pieces, masked_output_type, table_seed
 from decoy_engine.execution.out_of_core._memory_estimate import resolve_phase_memory_limits
 from decoy_engine.execution.out_of_core._relation import build_parent_key_relation_aligned
-from decoy_engine.execution.out_of_core._source import LazySource
 from decoy_engine.execution.out_of_core._stream_driver_support import (
     _code_set_records_and_evidence_for_table,
     open_joiner,
@@ -51,6 +50,7 @@ from decoy_engine.execution.out_of_core._stream_driver_support import (  # noqa:
 )
 from decoy_engine.execution.out_of_core._vault_collect import collect_batch_vault
 from decoy_engine.execution.pipeline._validation_point import open_pair_feed
+from decoy_engine.profile import LazySource
 from decoy_engine.progress import get_active_channel
 from decoy_engine.relationships._graph import OrphanPolicy
 from decoy_engine.safe_output import attach_output_metadata
