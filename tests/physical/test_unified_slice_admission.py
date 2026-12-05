@@ -1010,14 +1010,13 @@ def test_no_derived_operator_in_the_unified_slice(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("cells", [[1, 2, 3], [None, None, None]], ids=["values", "all_null"])
-def test_a_typed_date_shift_column_still_declines_the_unified_slice(
+def test_a_typed_date_shift_column_is_admitted_by_the_unified_slice(
     tmp_path: Path, cells: list[int | None]
 ) -> None:
-    """DATE-SHIFT-TYPED T2 control: only the sequential route admits a `date32` column yet.
-
-    The decline is the config gate's own refusal, which fires before the type gate.
-    Kills: adding `pa.date32()` to date_shift's `unified_resident_types` before the output type is
-    fixed. The output keeps type `date32`, an all-null column too."""
+    """DATE-SHIFT-TYPED T3a (plan 17.6): a `date32` column is no longer declined by the config
+    gate. The slice either runs it natively (companion present) or declines for another reason,
+    and the output keeps type `date32`, an all-null column too, equal to the lane-off run.
+    Kills: the registry still listing only `string` for date_shift."""
     from decoy_engine import run_pipeline
     from decoy_engine.execution._unified_slice import DECLINE_KEY
     from tests.native._chunked_entry_support import key_provider
@@ -1037,14 +1036,14 @@ def test_a_typed_date_shift_column_still_declines_the_unified_slice(
         for flag in (False, True)
     ]
     off, on = runs
-    assert on.quality_metrics[DECLINE_KEY]["code"] == "date_shift_requires_date_format"
-    assert on.quality_metrics[DECLINE_KEY]["column"] == "d"
+    assert on.quality_metrics.get(DECLINE_KEY, {}).get("code") != "date_shift_requires_date_format"
     assert on.outputs["t"].schema.field("d").type == pa.date32()
     assert on.outputs["t"].equals(off.outputs["t"])
 
 
-def test_date_shift_unified_domain_stays_string_only() -> None:
-    """DATE-SHIFT-TYPED T2: `date32` joins the unified slice with its output type fix, not before.
+def test_date_shift_unified_domain_is_string_and_date32() -> None:
+    """DATE-SHIFT-TYPED T3a (plan 17.4 row 1): `date32` joins the unified slice with its output
+    type fix.
 
-    Kills: adding `pa.date32()` to date_shift's `unified_resident_types`."""
-    assert OPERATORS["date_shift"].unified_resident_types == frozenset({pa.string()})
+    Kills: dropping `pa.date32()` from date_shift's `unified_resident_types`."""
+    assert OPERATORS["date_shift"].unified_resident_types == frozenset({pa.string(), pa.date32()})

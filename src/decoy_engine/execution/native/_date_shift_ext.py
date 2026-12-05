@@ -33,15 +33,15 @@ the positions mean afterwards:
   and keeps the positions chunk-local, because the oracle chunked leg reports
   `row_index` within its chunk and never adds the chunk's global offset.
 
-v1 scope: STRING source, EXPLICIT `date_format` (no `%z`/`%Z`), no `group_by`,
+v1 scope (text column): STRING source, EXPLICIT `date_format` (no `%z`/`%Z`), no `group_by`,
 integer `min_days`/`max_days` inside the pandas Timedelta range, on the full-frame
 route and, per chunk, on the chunked route. Every other shape declines to the
 oracle at admission (`date_shift_config_rejection`).
 
 A typed date (`partition.domain.kind == "date"`) takes the typed branch: the keys come from the
 partition's day numbers (`canonicalize_date_days`) and the days move in `shift_typed_days`, with
-no parse and no format. The sequential route admits a typed `date32` column; the unified slice and
-the chunked route still decline it.
+no parse and no format. The sequential route and the unified slice admit a typed `date32` column;
+the chunked route still declines it.
 """
 
 from __future__ import annotations
