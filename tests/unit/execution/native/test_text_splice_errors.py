@@ -24,10 +24,10 @@ CODES = (
 
 
 @pytest.mark.parametrize("code", CODES)
-def test_each_code_is_registered_unreleased_with_a_fixed_summary(code: str) -> None:
+def test_each_code_is_registered_in_catalog_1_40_with_a_fixed_summary(code: str) -> None:
     spec = reasons.find("runtime", code)
     assert spec is not None
-    assert spec.since == reasons.UNRELEASED
+    assert spec.since == "1.40.0"
     assert spec.summary
 
 
