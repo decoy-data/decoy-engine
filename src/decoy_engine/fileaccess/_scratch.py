@@ -22,7 +22,8 @@ import stat
 import sys
 import weakref
 from collections.abc import Callable, Iterable, Iterator
-from contextlib import suppress
+from contextlib import contextmanager, suppress
+from pathlib import Path
 from typing import Any, TypeVar
 
 from decoy_engine.fileaccess import _osflags
@@ -55,6 +56,8 @@ from decoy_engine.fileaccess._protected_dir import (
     _register,
     _unregister,
     _vet_live,
+    open_protected_dir,
+    protected_scratch_dir,
 )
 from decoy_engine.fileaccess._rooted import Root, RootedFileAccess, lexical_ok
 from decoy_engine.fileaccess._scratch_reports import CleanupReport, Disposition
@@ -70,6 +73,11 @@ _PENDING_PREFIX, _MARKER, _MAGIC = ARENA_PENDING_PREFIX, ARENA_MARKER, ARENA_MAG
 _DISPLAY = "engine.scratch"
 _ISSUER = object()
 T = TypeVar("T")
+
+
+def _arena_supported() -> bool:
+    """Whether this host can hold an arena (POSIX descriptors and `flock`)."""
+    return sys.platform != "win32"
 
 
 def _open(name: str, dir_fd: int | None = None, *, directory: bool = True) -> int:
@@ -291,7 +299,7 @@ class ScratchArena(StageWalk, StageClaim):
     @classmethod
     def fresh(cls, *, under: str | os.PathLike[str] | None = None) -> ScratchArena:
         """A fresh arena in the temp directory, or under `under` (ambient or a live issued root)."""
-        if sys.platform == "win32":
+        if not _arena_supported():
             raise FileAccessUnavailable("the scratch arena needs a POSIX host in this release")
         base = _parent_base(under)
         base_fd = _open_base(base)
@@ -500,6 +508,21 @@ def _make_dir(parent_fd: int, name: str) -> int:
     return fd
 
 
+@contextmanager
+def stage_scratch(*, under: str | os.PathLike[str] | None = None) -> Iterator[StageScratch]:
+    """The one scratch entry for a pipeline stage: an arena under `scratch_root()` (or `under`),
+    reclaimed when the block exits. A stage opens it once and hands `create_dir(name)` children
+    to its producers, so a killed stage leaves one arena for the sweep. Where the arena is
+    unavailable (win32) the yielded stand-in has the same `create_dir` and `local_path`, so no
+    producer branches on the platform."""
+    if _arena_supported():
+        with ScratchArena.fresh(under=under) as arena:
+            yield arena
+    else:
+        with protected_scratch_dir(under, prefix="decoy-stage-") as root:
+            yield Win32Scratch(root)
+
+
 def scratch_native(fn: Callable[..., T], /, *args: Any, **kwargs: Any) -> T:
     """Run one native call (DuckDB, pyarrow) on scratch, under every policy, value-free.
 
@@ -518,4 +541,43 @@ def scratch_native_iter(batches: Iterable[T]) -> Iterator[T]:
     return guarded_iter(_DISPLAY, True, batches)
 
 
-__all__ = ["ARENA_PREFIX", "ScratchAccess", "ScratchArena", "scratch_native", "scratch_native_iter"]
+class Win32Scratch:
+    """The win32 stand-in for the stage arena, until S1w removes it: one owner-only protected
+    directory under the scratch root whose children are protected directories too. It offers what
+    a stage hands its producers (`create_dir`, `local_path`); the protected directory's ledger
+    removes the whole tree when the stage ends."""
+
+    def __init__(self, root: Path) -> None:
+        self._root = root
+
+    def create_dir(self, component: str) -> Win32Scratch:
+        validate_component(component, _DISPLAY)
+        return Win32Scratch(open_protected_dir(self._root / component, create=True))
+
+    def local_path(self, component: str | None = None) -> str:
+        if component is None:
+            return str(self._root)
+        validate_component(component, _DISPLAY)
+        return str(self._root / component)
+
+
+StageScratch = ScratchArena | Win32Scratch
+
+
+def stage_child(stage: StageScratch, name: str) -> Path:
+    """A new private child directory of `stage`, as the path the producer's library takes.
+
+    The one place stage code gets a path, so `scratch_path_release` keeps one owner."""
+    return Path(stage.create_dir(name).local_path())
+
+
+__all__ = [
+    "ARENA_PREFIX",
+    "ScratchAccess",
+    "ScratchArena",
+    "StageScratch",
+    "scratch_native",
+    "scratch_native_iter",
+    "stage_child",
+    "stage_scratch",
+]

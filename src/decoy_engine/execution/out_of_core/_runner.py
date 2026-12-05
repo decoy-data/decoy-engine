@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import shutil
 from collections.abc import Mapping
+from contextlib import ExitStack
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -91,7 +92,7 @@ from decoy_engine.execution.out_of_core._stream_driver_support import (  # noqa:
     _code_set_records_and_evidence_for_table,
 )
 from decoy_engine.execution.pipeline._validation_point import judge_then_seal
-from decoy_engine.fileaccess import FileAccess, ScratchArena, entry_point
+from decoy_engine.fileaccess import FileAccess, ScratchArena, entry_point, stage_scratch
 from decoy_engine.progress import get_active_channel
 from decoy_engine.verification.postmask._route_guard import refuse_unchecked_route
 
@@ -247,10 +248,15 @@ def run_fk_out_of_core(
         raise
     # Opened only after the pool exists, so nothing that can fail sits between the arena being
     # made and the `try` whose `finally` reclaims it. A handed arena is its opener's to reclaim.
-    owned: ScratchArena | None = None
+    own_stage = ExitStack()
+    arena: ScratchArena
     if _arena is None:
-        _arena = owned = ScratchArena.fresh(under=temp_dir)
-    root = Path(_arena.local_path())
+        # The arena on POSIX; the win32 stand-in has the calls used below.
+        entered: Any = own_stage.enter_context(stage_scratch(under=temp_dir))
+        arena = entered
+    else:
+        arena = _arena
+    root = Path(arena.local_path())
     if temp_disk_budget_bytes is None:
         # A direct caller gets the same cap the route computes, measured on the arena itself.
         temp_disk_budget_bytes = resolve_temp_disk_budget(root)
@@ -269,7 +275,7 @@ def run_fk_out_of_core(
         # the first's. Same shape as the full-frame sink, so a multi-table
         # job's evidence list matches the pandas oracle's shape byte-for-byte.
         code_set_corpora: dict[tuple[str, str], dict[str, Any]] = {}
-        relations, joins = _arena.create_dir("relations"), _arena.create_dir("joins")
+        relations, joins = arena.create_dir("relations"), arena.create_dir("joins")
         # One width state per pass-through text column of each table, so a child's FK types see its parent's.
         run_widths: dict[str, dict[str, TextWidthState]] = {}
         for index, table_name in enumerate(_table_order(plan, relationship_graph, sources)):
@@ -387,8 +393,7 @@ def run_fk_out_of_core(
         shutil.rmtree(root / "relations", ignore_errors=True)
         shutil.rmtree(root / "joins", ignore_errors=True)
         shutil.rmtree(root / "staged", ignore_errors=True)
-        if owned is not None:
-            owned.reclaim()  # a failure reports RETAINED; the run's own outcome stands
+        own_stage.close()  # a failure reports RETAINED; the run's own outcome stands
         # Release the run's faker pools (in-memory numpy arrays) and reset the
         # reservation ledger; nothing survives the run.
         faker_pool.close()

@@ -204,23 +204,23 @@ def test_at_c6b_a_subset_job_refused_before_its_read_leaves_no_scratch(
     from decoy_engine.subset import sample_request
 
     roots: list[Path] = []
-    real = _subset_stage.engine_scratch_root
+    real = _subset_stage.stage_scratch
 
-    def spy(base: Any) -> Any:
-        scope = real(base)
+    def spy() -> Any:
+        scope = real()
 
         class _Spy:
             def __enter__(self) -> Any:
-                root = scope.__enter__()
-                roots.append(Path(root))
-                return root
+                arena = scope.__enter__()
+                roots.append(Path(arena.local_path()))
+                return arena
 
             def __exit__(self, *exc: Any) -> Any:
                 return scope.__exit__(*exc)
 
         return _Spy()
 
-    monkeypatch.setattr(_subset_stage, "engine_scratch_root", spy)
+    monkeypatch.setattr(_subset_stage, "stage_scratch", spy)
     monkeypatch.setenv("SUB_STOP_TEST_SECRET", "ab" * 32)
     cfg, lazy = _declared_job(tmp_path)
     _ceiling(monkeypatch, 1)

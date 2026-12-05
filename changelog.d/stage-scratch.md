@@ -1,0 +1,3 @@
+### Changed (stage scratch, F25 G6-2, 2026-12-05)
+
+The post-scan check and the subset stage now take their scratch from one arena per stage, opened by `fileaccess.stage_scratch()`, instead of one plain temp directory per producer. A run killed in either stage leaves one arena that the scratch sweep can prove and remove, not `decoy-post-scan-*` or `decoy-ooc-run-*` directories. `run_post_mask` and `fk_findings` take an optional `scratch` directory. The out-of-core runner and the no-sink collector open their arena through the same call. On win32, where the arena is unavailable, the call yields an owner-only directory under the scratch root.

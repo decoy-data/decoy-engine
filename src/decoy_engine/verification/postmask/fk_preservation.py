@@ -7,6 +7,8 @@ and counts, never a key value.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from contextlib import ExitStack
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -29,16 +31,19 @@ def fk_findings(
     source_frames: Mapping[str, pd.DataFrame],
     output_frames: Mapping[str, pd.DataFrame],
     keys: Sequence[KeyResult] | None = None,
+    scratch: Path | None = None,
 ) -> list[FKPreservationFinding]:
     """One finding per declared edge. Without `keys` the facts are counted here, over the edges
-    whose tables are all in `output_frames`: a table the caller left out has nothing to check."""
+    whose tables are all in `output_frames`: a table the caller left out has nothing to check.
+    The count spills into `scratch`, a directory the caller owns; without one it opens a stage
+    arena of its own."""
     rels = [
         parse_relationship_config(raw, prefix=f"relationship {n} is invalid")
         for n, raw in enumerate(config.get("relationships") or ())
     ]
     present = None
     if keys is None:
-        keys, present = _frame_keys(rels, source_frames, output_frames), output_frames
+        keys, present = _frame_keys(rels, source_frames, output_frames, scratch), output_frames
     by_end = {(k.table, k.columns): k for k in keys if k.kind == "foreign"}
     return [
         _finding(rel, child, by_end.get((child.table, tuple(child.columns))))
@@ -52,6 +57,7 @@ def _frame_keys(
     rels: Sequence[RelationshipConfig],
     source_frames: Mapping[str, pd.DataFrame],
     output_frames: Mapping[str, pd.DataFrame],
+    scratch: Path | None,
 ) -> tuple[KeyResult, ...]:
     if not rels:
         return ()
@@ -68,7 +74,10 @@ def _frame_keys(
                 )
         return out
 
-    with fileaccess.protected_scratch_dir(prefix="decoy-post-scan-keys-") as scratch:
+    with ExitStack() as stack:
+        if scratch is None:
+            stage = stack.enter_context(fileaccess.stage_scratch())
+            scratch = fileaccess.stage_child(stage, "keys")
         return check_keys(
             rels,
             tables(source_frames),
