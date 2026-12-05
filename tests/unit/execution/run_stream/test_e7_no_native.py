@@ -139,6 +139,8 @@ def _t64_table(rows: int) -> pa.Table:
     )
 
 
+# An early value fails in the profile; a late chunk fails in the pandas conversion.
+_REFUSALS = {"source_column_unrepresentable", "full_frame_value_unrepresentable"}
 _MARKERS = ("987654321", "out of range", "nanoseconds", "-1000000")
 
 
@@ -164,7 +166,7 @@ def test_c4_stream_with_the_flag_off_refuses_in_a_late_chunk_value_free(tmp_path
         rs.run_stream(
             cfg, {support.TABLE: source}, sink, chunk_size_rows=2, unified_slice_enabled=False
         )
-    assert caught.value.code == "source_column_unrepresentable"
+    assert caught.value.code in _REFUSALS
     for marker in _MARKERS:
         assert marker not in str(caught.value)
     assert not (target / "t.parquet").exists()
@@ -178,7 +180,6 @@ def test_c4_plain_auto_chunk_with_the_flag_off_refuses_in_a_late_chunk(tmp_path:
     assert default.outputs[support.TABLE].column("t").equals(table.column("t"))
     with pytest.raises(ExecutionError) as caught:
         support.run_default(cfg, table, unified_slice_enabled=False)
-    # A late chunk fails in the pandas conversion, which names its own coded refusal.
-    assert caught.value.code in {"source_column_unrepresentable", "full_frame_value_unrepresentable"}
+    assert caught.value.code in _REFUSALS
     for marker in _MARKERS:
         assert marker not in str(caught.value)
