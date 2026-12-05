@@ -124,7 +124,7 @@ The full public surface is `decoy_engine.__all__`. These are the entry points mo
 | `run_pipeline(config, sources, engine_version=...)` | Run a whole pipeline (validate, profile, compile, execute). Returns an `ExecutionResult` with `.outputs[table]`. |
 | `run_mask_chunked(config, chunks, table=..., engine_version=...)` | Mask one table chunk by chunk, for input that does not fit in memory. |
 | `compile_plan(config, profile, decoy_engine_version=...)` | Compile a validated config and a profile into a frozen `Plan`. This is the lower-level path. |
-| `generate_tables(...)` | Build tables from a schema, for `mode: generate` configs. |
+| `generate_tables(...)` (from `decoy_engine.generation.synthesize`) | Build tables from a schema, for `mode: generate` configs. |
 | `profile_columns(...)` | Profile source columns: distributions, PII detectors, sentinels. |
 | `validate_config(...)` | Return a `ValidationResult` without raising. |
 
