@@ -61,6 +61,7 @@ CI_NAMES = [
     "ml-gate",
     "base-install",
     "ner-gate",
+    "sftp-gate",
     "dp-certified-gate",
     "determinism",
     "pg-gate",
@@ -272,7 +273,7 @@ def test_contexts_prints_the_merge_tier_as_json(
     out = capsys.readouterr().out
     got = json.loads(out)
     assert sorted(got) == sorted(n for names in MERGE.values() for n in names)
-    assert len(got) == len(set(got)) == 30
+    assert len(got) == len(set(got)) == 31
 
 
 # --- AT-21: verify --tier merge -------------------------------------------------------------

@@ -24,11 +24,15 @@ from typing import ClassVar
 
 from pydantic import Field, SecretStr, model_validator
 
+from decoy_engine.connectors import _sftp_client
+from decoy_engine.connectors._clients import _call
+from decoy_engine.connectors._sftp_client import iter_sftp_file, sftp_error
 from decoy_engine.sdk import (
     CAP_INTROSPECTION,
     CAP_STREAMING,
     CheckResult,
     ConnectorConfig,
+    ConnectorError,
     FileMeta,
     FileSink,
     FileSource,
@@ -38,53 +42,6 @@ from decoy_engine.sdk import (
 )
 
 __all__ = ["SFTPConfig", "SFTPFileSink", "SFTPFileSource"]
-
-
-# Streaming read/write chunk size. Matches the S3 connector for
-# consistency; SFTP throughput is rarely chunk-size bound below this
-# value, so larger chunks would not buy much.
-_DEFAULT_CHUNK_BYTES = 1 * 1024 * 1024
-
-
-def _wrap_sftp_error(exc: Exception) -> Exception:
-    """Translate paramiko / OSError exceptions into typed SDK errors.
-
-    paramiko maps remote SFTP status codes to plain `IOError`/`OSError`
-    instances. `errno.ENOENT` is the no-such-file code we treat as
-    permanent (404-like); auth and protocol errors are also permanent.
-    Network-layer failures during an established session are transient
-    so the engine retries.
-    """
-    import paramiko
-
-    # QA-7 F4 (2026-06-01): the more-specific permanent classes must
-    # match BEFORE the generic SSHException check (BadHostKeyException
-    # is a subclass of SSHException). Pre-fix BadHostKey (MITM
-    # indicator) and BadAuthenticationType (permanent auth failure)
-    # were mapped to TransientError because the SSHException base
-    # caught them first. The engine then retried -- amplifying MITM
-    # exposure time + burning the retry budget on guaranteed-to-fail
-    # auth attempts.
-    if isinstance(exc, paramiko.BadHostKeyException):
-        return PermanentError(f"SFTP host key mismatch (possible MITM): {type(exc).__name__}")
-    if isinstance(exc, paramiko.BadAuthenticationType):
-        return PermanentError(f"SFTP auth method rejected by server: {type(exc).__name__}")
-    if isinstance(exc, paramiko.AuthenticationException):
-        return PermanentError(f"SFTP auth failed: {type(exc).__name__}")
-    if isinstance(exc, paramiko.SSHException):
-        # SSHException covers connection-level failures (kex,
-        # disconnect, channel-level transient). Treat as transient so
-        # the engine retries; the permanent-fail subclasses are
-        # already handled above.
-        return TransientError(f"SFTP protocol error: {type(exc).__name__}")
-    if isinstance(exc, FileNotFoundError) or "No such file" in str(exc):
-        return PermanentError(f"SFTP path not found: {exc}")
-    if isinstance(exc, PermissionError):
-        return PermanentError(f"SFTP permission denied: {exc}")
-    if isinstance(exc, OSError):
-        # Anything else that surfaced as an OSError: transient (network blip).
-        return TransientError(f"SFTP transient error: {exc}")
-    return PermanentError(f"Unexpected SFTP error: {exc}")
 
 
 class SFTPConfig(ConnectorConfig):
@@ -117,12 +74,13 @@ def _open_sftp(config: SFTPConfig):
     """Build a paramiko SSH client + SFTP subchannel for `config`.
 
     Caller is responsible for closing the returned (client, sftp) pair.
-    Wraps any paramiko-side exception as a typed SDK error.
+    A failure leaves as a typed SDK error with fixed text (`sftp_error`).
     """
-    import paramiko
-
+    err: ConnectorError | None = None
     try:
         import os
+
+        import paramiko
 
         client = paramiko.SSHClient()
         # QA 2026-05-31 session2 F5 (MEDIUM) closure: strict host-key
@@ -160,9 +118,14 @@ def _open_sftp(config: SFTPConfig):
 
         client.connect(**connect_kwargs)
         sftp = client.open_sftp()
-        return client, sftp
+        # The TCP connect timeout above bounds only the connect. This bounds each blocking
+        # channel wait after it, so a black-holed server cannot stop a read for ever.
+        sftp.get_channel().settimeout(_sftp_client.SFTP_REQUEST_TIMEOUT_S)
     except Exception as exc:
-        raise _wrap_sftp_error(exc) from exc
+        err = sftp_error(exc)
+    if err is not None:
+        raise err
+    return client, sftp
 
 
 def _parse_private_key(pem_text: str):
@@ -174,7 +137,6 @@ def _parse_private_key(pem_text: str):
     """
     import paramiko
 
-    last_exc = None
     for key_cls in (
         paramiko.Ed25519Key,
         paramiko.ECDSAKey,
@@ -183,10 +145,10 @@ def _parse_private_key(pem_text: str):
     ):
         try:
             return key_cls.from_private_key(io.StringIO(pem_text))
-        except (paramiko.SSHException, ValueError) as exc:
-            last_exc = exc
+        except (paramiko.SSHException, ValueError):
             continue
-    raise PermanentError(f"Unable to parse private key as RSA/Ed25519/ECDSA/DSS: {last_exc}")
+    # Fixed text: the parse errors can quote the key.
+    raise PermanentError("Unable to parse private key as RSA/Ed25519/ECDSA/DSS", kind="credentials")
 
 
 def _join_path(base_path: str, path: str) -> str:
@@ -279,34 +241,28 @@ class SFTPFileSource(_SFTPMixin, FileSource[SFTPConfig]):
     def list(self, prefix: str | None = None) -> Iterator[FileMeta]:
         sftp = self._connect()
         target_dir = _join_path(self.config.base_path, prefix or "")
-        try:
-            for entry in sftp.listdir_attr(target_dir or "."):
-                # Skip subdirectories: list() returns files, not folders.
-                if entry.st_mode is not None and stat_lib.S_ISDIR(entry.st_mode):
-                    continue
-                full_path = (
-                    f"{target_dir.rstrip('/')}/{entry.filename}" if target_dir else entry.filename
-                )
-                yield FileMeta(
-                    path=full_path,
-                    size=entry.st_size,
-                    content_type=None,  # SFTP does not surface content type.
-                    modified=(
-                        datetime.fromtimestamp(entry.st_mtime, tz=timezone.utc).isoformat()
-                        if entry.st_mtime is not None
-                        else None
-                    ),
-                )
-        except Exception as exc:
-            raise _wrap_sftp_error(exc) from exc
+        for entry in _call(sftp_error, sftp.listdir_attr, target_dir or "."):
+            # Skip subdirectories: list() returns files, not folders.
+            if entry.st_mode is not None and stat_lib.S_ISDIR(entry.st_mode):
+                continue
+            full_path = (
+                f"{target_dir.rstrip('/')}/{entry.filename}" if target_dir else entry.filename
+            )
+            yield FileMeta(
+                path=full_path,
+                size=entry.st_size,
+                content_type=None,  # SFTP does not surface content type.
+                modified=(
+                    datetime.fromtimestamp(entry.st_mtime, tz=timezone.utc).isoformat()
+                    if entry.st_mtime is not None
+                    else None
+                ),
+            )
 
     def head(self, path: str) -> FileMeta:
         sftp = self._connect()
         full_path = _join_path(self.config.base_path, path)
-        try:
-            attrs = sftp.stat(full_path)
-        except Exception as exc:
-            raise _wrap_sftp_error(exc) from exc
+        attrs = _call(sftp_error, sftp.stat, full_path)
         return FileMeta(
             path=full_path,
             size=attrs.st_size,
@@ -320,23 +276,7 @@ class SFTPFileSource(_SFTPMixin, FileSource[SFTPConfig]):
 
     def open(self, path: str) -> Iterator[bytes]:
         sftp = self._connect()
-        full_path = _join_path(self.config.base_path, path)
-        try:
-            remote_fp = sftp.open(full_path, "rb")
-        except Exception as exc:
-            raise _wrap_sftp_error(exc) from exc
-
-        try:
-            while True:
-                chunk = remote_fp.read(_DEFAULT_CHUNK_BYTES)
-                if not chunk:
-                    return
-                yield chunk
-        finally:
-            try:
-                remote_fp.close()
-            except Exception:
-                pass
+        yield from iter_sftp_file(sftp, _join_path(self.config.base_path, path))
 
 
 class SFTPFileSink(_SFTPMixin, FileSink[SFTPConfig]):
@@ -362,11 +302,8 @@ class SFTPFileSink(_SFTPMixin, FileSink[SFTPConfig]):
         # paramiko SFTPFile supports streaming writes. Open in wb (truncate
         # + binary), pipe chunks through, count bytes for the WriteResult.
         bytes_written = 0
-        try:
-            remote_fp = sftp.open(full_path, "wb")
-        except Exception as exc:
-            raise _wrap_sftp_error(exc) from exc
-
+        remote_fp = _call(sftp_error, sftp.file, full_path, "wb")
+        err: ConnectorError | None = None
         try:
             for chunk in chunks:
                 if not chunk:
@@ -374,15 +311,12 @@ class SFTPFileSink(_SFTPMixin, FileSink[SFTPConfig]):
                 remote_fp.write(chunk)
                 bytes_written += len(chunk)
         except Exception as exc:
-            try:
-                remote_fp.close()
-            except Exception:
-                pass
-            raise _wrap_sftp_error(exc) from exc
-        else:
-            try:
-                remote_fp.close()
-            except Exception as exc:
-                raise _wrap_sftp_error(exc) from exc
+            err = sftp_error(exc)
+        try:
+            remote_fp.close()
+        except Exception as exc:
+            err = err or sftp_error(exc)
+        if err is not None:
+            raise err
 
         return WriteResult(path=full_path, bytes_written=bytes_written)
