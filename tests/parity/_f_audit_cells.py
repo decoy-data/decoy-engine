@@ -731,15 +731,16 @@ def _cells(unmarked_windowed: Callable[..., list[Any]]) -> tuple[Cell, ...]:
         ref_cell("reference-sequential", "sequential"),
         ref_cell("reference-random", "random"),
         ref_cell("reference-weighted", "weighted"),
-        faker_cell("faker-pooled", "city", threshold=POOL_THRESHOLD),
-        faker_cell("faker-below-threshold", "city"),
+        # Rows above the pool size keep the pick indexed, so the NumPy expectation holds (S1b-C).
+        faker_cell("faker-pooled", "city", cfg={"rows": 10_001}),
+        # Ordinary en_US email keeps a real row minimum; city no longer has one.
+        faker_cell("faker-below-threshold", "email"),
         faker_cell("faker-opt-out", "city", threshold=POOL_THRESHOLD, cfg={"pooled": False}),
         faker_cell("faker-uncertified", "ssn", threshold=POOL_THRESHOLD),
         faker_cell(
             "faker-certified-locale-pair",
             mx.LOCALE_PAIR[0],
-            threshold=POOL_THRESHOLD,
-            cfg={"locale": mx.LOCALE_PAIR[1]},
+            cfg={"locale": mx.LOCALE_PAIR[1], "rows": 10_001},
         ),
         faker_cell(
             "faker-uncertified-locale",

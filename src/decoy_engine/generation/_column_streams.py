@@ -50,7 +50,6 @@ from decoy_engine.generation.kinds import (
     replay_ok,
 )
 from decoy_engine.generation.pool import (
-    DEFAULT_POOL_SIZE,
     faker_pool_resident_bytes,
     int_from_index,
 )
@@ -546,6 +545,8 @@ def _pooled_faker_stream(
     provider_snapshot: Mapping[str, Callable[[Faker], Any]] | None,
     pool: _PoolAdmission,
 ) -> PooledFakerStream | None:
+    if pool.rows < 1:
+        return None  # no rows to draw, so no pool is built or charged
     faker_type = col.get("faker_type", _faker_pool.DEFAULT_FAKER_TYPE)
     requested = requested_locale(col.get("locale"), instance_default_locale)
     # Pool admission is the TABLE row count, fixed for the column before the first batch.
@@ -557,7 +558,8 @@ def _pooled_faker_stream(
     reservation = pool.ledger.reserve(
         f"faker_pool_build:{pool.label}",
         faker_pool_resident_bytes(
-            DEFAULT_POOL_SIZE, pool.faker_payload if pool.faker_payload is not None else 0
+            _faker_pool.pool_size_for(pool.rows),
+            pool.faker_payload if pool.faker_payload is not None else 0,
         ),
     )
     selector = _faker_pool.open_pooled_selector(
@@ -565,6 +567,8 @@ def _pooled_faker_stream(
         faker_kwargs=raw_kwargs if isinstance(raw_kwargs, dict) else {},
         gen_ctx=ctx,
         effective_locale=requested,
+        pool_size=_faker_pool.pool_size_for(pool.rows),
+        build_order=_faker_pool.pool_in_build_order(pool.rows),
         provider_snapshot=provider_snapshot,
     )
     if selector is None:

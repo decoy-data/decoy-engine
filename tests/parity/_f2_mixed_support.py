@@ -245,8 +245,10 @@ def tables_in_order(result: ExecutionResult) -> Iterator[str]:
 # F-audit seam fixture: witnessed generated payload and explicit VALID + ORPHAN child keys
 # --------------------------------------------------------------------------------------------
 
-SEAM_PARENT_ROWS = 60
-SEAM_POOL_THRESHOLD = 40  # lowered so the 60-row parent's `city` pools (numpy selection)
+# Above the 10,000 value pool, so the parent's `city` draws indexed picks (numpy selection). A
+# smaller legacy-ten column is the pool in build order and has no pick to witness (S1b-C).
+SEAM_PARENT_ROWS = 10_001
+SEAM_POOL_THRESHOLD = 40
 SEAM_CHILD_ROWS = 40
 SEAM_ORPHAN_EVERY = 4  # child rows i with i % 4 == 3 carry a key the parent never generates
 
@@ -262,7 +264,9 @@ def seam_parent_columns() -> list[dict[str, Any]]:
 
 def seam_child_keys() -> list[str]:
     return [
-        f"ORPHAN-{i}" if i % SEAM_ORPHAN_EVERY == SEAM_ORPHAN_EVERY - 1 else f"P{(i * 7) % 60}"
+        f"ORPHAN-{i}"
+        if i % SEAM_ORPHAN_EVERY == SEAM_ORPHAN_EVERY - 1
+        else f"P{(i * 7) % 60}"  # always inside the first 60 parent keys
         for i in range(SEAM_CHILD_ROWS)
     ]
 

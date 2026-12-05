@@ -140,7 +140,7 @@ def _pool_gate(mode: str) -> bool:
     """The real `pool_eligible` verdict for the probe's faker mode (representative inputs)."""
     n = _faker_pool.N_THRESHOLD
     if mode == "below_threshold":
-        return _faker_pool.pool_eligible("city", None, n - 1, opted_out=False)
+        return _faker_pool.pool_eligible("email", None, n - 1, opted_out=False)
     if mode == "opt_out":
         return _faker_pool.pool_eligible("city", None, n, opted_out=True)
     if mode == "uncertified":

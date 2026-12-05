@@ -23,7 +23,8 @@ from tests.parity._fr0_support import fingerprints, partition_from_cuts, run_res
 from tests.parity.support.pick_spy import picked_values
 
 _THRESHOLD = 90
-_ROWS = 100
+# Above the 10,000 value pool, so the pooled columns draw indexed picks (S1b-C).
+_ROWS = 10_001
 
 
 def _core_config() -> dict[str, Any]:
