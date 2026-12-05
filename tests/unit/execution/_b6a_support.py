@@ -93,10 +93,11 @@ class RecordingSink:
         return pa.Table.from_batches(self.batches[name], schema=self.schemas[name])
 
     def __getattr__(self, name: str) -> Any:
-        """Offer `spill_parent` only when the wrapped sink has it, so a bare recording sink
+        """Offer `open_spill_scratch` only when the wrapped sink has it, so a bare recording sink
         stays a streaming sink with no place to spill."""
-        if name == "spill_parent" and self.__dict__.get("inner") is not None:
-            return self.__dict__["inner"].spill_parent
+        inner = self.__dict__.get("inner")
+        if name == "open_spill_scratch" and inner is not None and hasattr(inner, name):
+            return getattr(inner, name)
         raise AttributeError(name)
 
     def count(self, call: str) -> int:
@@ -134,9 +135,7 @@ def assert_streamed_equals(sink: RecordingSink, expected: pa.Table, table: str =
 def leftovers(parent: Path) -> list[str]:
     """Staging and spill directories under `parent` (the sink's parent or the patched tempdir)."""
     return sorted(
-        p.name
-        for p in parent.iterdir()
-        if p.name.startswith(("._decoy_publication_pending_", "_decoy_hold_"))
+        p.name for p in parent.iterdir() if p.name.startswith("._decoy_publication_pending_")
     )
 
 

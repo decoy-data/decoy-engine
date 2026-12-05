@@ -12,6 +12,7 @@ Consumers (CLI, platform) read the published manifest instead of keeping a secon
 
 from __future__ import annotations
 
+from decoy_engine._safe_text._name import MAX_NAME_LEN, approve_name
 from decoy_engine.reasons import (
     config,
     connector,
@@ -44,14 +45,12 @@ from decoy_engine.reasons._location import REMOTE_LOCATION, is_remote, local_for
 from decoy_engine.reasons._record import (
     COUNT_KEYS,
     MAX_COUNTS,
-    MAX_NAME_LEN,
     REGISTRY_VERSION_RE,
     CleanupState,
     Operation,
     PublicationState,
     ReasonContext,
     ReasonRecord,
-    approve_name,
     approve_ref,
 )
 from decoy_engine.reasons._record import _is_count as is_count
