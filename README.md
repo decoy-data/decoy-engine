@@ -126,7 +126,7 @@ The full public surface is `decoy_engine.__all__`. These are the entry points mo
 | `compile_plan(config, profile, decoy_engine_version=...)` | Compile a validated config and a profile into a frozen `Plan`. This is the lower-level path. |
 | `generate_tables(...)` (from `decoy_engine.generation.synthesize`) | Build tables from a schema, for `mode: generate` configs. |
 | `profile_columns(...)` | Profile source columns: distributions, PII detectors, sentinels. |
-| `validate_config(...)` | Return a `ValidationResult` without raising. |
+| `validate_config(...)` (from `decoy_engine.validation`) | Return a `ValidationResult` without raising. |
 
 Anything not in `__all__`, and anything under `decoy_engine.internal`, is private and can change
 without a version bump. `decoy_engine.sdk` is the public connector SDK (`FileSource`, `FileSink`).

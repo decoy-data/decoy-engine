@@ -3,4 +3,4 @@ Breaking: `CompositeCoherenceReport`, `ConfigRuleError`, `DistinctCount`, `FkVal
 ### Removed (scan, plan, validation and error root re-exports, PROP-SURFACE-W6, 2026-12-05)
 
 The 18 names above leave the `decoy_engine` root. The objects and behavior are unchanged at their home modules. The CLI
-and platform do not import them from the root. `PipelineValidationError`, `ConfigProblem` and `profile_document` stay at the root.
+and platform repins retarget their root imports (the platform tests import `validate_config` from the root). `PipelineValidationError`, `ConfigProblem` and `profile_document` stay at the root.
