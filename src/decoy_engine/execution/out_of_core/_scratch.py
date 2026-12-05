@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO
 
-from decoy_engine.fileaccess import ScratchArena, open_protected_dir
+from decoy_engine.fileaccess import ScratchArena, open_protected_dir, require_arena_host
 
 if TYPE_CHECKING:
     from decoy_engine.fileaccess._scratch import ScratchAccess
@@ -22,6 +22,7 @@ def open_private(path: Path) -> BinaryIO:
     the descriptor rather than left to ``open(2)``'s umask-masked creation mode. The caller owns
     the returned object and closes it; a pyarrow writer handed it never does.
     """
+    require_arena_host()
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
     try:
         os.fchmod(fd, 0o600)

@@ -76,6 +76,7 @@ from decoy_engine.fileaccess._reclaim import reclaim_stages, sweep_scratch
 from decoy_engine.fileaccess._rooted import Root, RootedFileAccess
 from decoy_engine.fileaccess._scratch import (
     ScratchArena,
+    require_arena_host,
     scratch_native,
     scratch_native_iter,
     stage_child,
@@ -258,6 +259,7 @@ __all__ = [
     "reclaim_stages",
     "redact_locators",
     "require_ambient",
+    "require_arena_host",
     "reset_for_tests",
     "run_in_context",
     "scope",

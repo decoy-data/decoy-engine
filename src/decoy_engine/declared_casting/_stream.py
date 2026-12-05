@@ -282,8 +282,7 @@ def run_staged(
     plan, sources = call.pop("plan"), call.pop("sources")
     call.pop("_staged", None)
     call.pop("_arena", None)  # the route's own default; a second value would be a duplicate
-    with stage_scratch(under=call.get("temp_dir")) as stage:
-        arena: ScratchArena = stage  # type: ignore[assignment]  # the default entry never yields the stand-in
+    with stage_scratch(under=call.get("temp_dir")) as arena:
         batch_rows = call.get("batch_rows") or default_batch_rows
         # Before the first write: a direct caller passes no cap, and staging checks every batch.
         if call.get("temp_disk_budget_bytes") is None:

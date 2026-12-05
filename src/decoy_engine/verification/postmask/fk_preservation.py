@@ -77,7 +77,7 @@ def _frame_keys(
 
     with ExitStack() as stack:
         if scratch is None:
-            stage = stack.enter_context(fileaccess.stage_scratch())
+            stage = stack.enter_context(fileaccess.stage_scratch(win32_stand_in=True))
             scratch = fileaccess.stage_child(stage, "keys")
         return check_keys(
             rels,

@@ -22,9 +22,9 @@ import stat
 import sys
 import weakref
 from collections.abc import Callable, Iterable, Iterator
-from contextlib import contextmanager, suppress
+from contextlib import AbstractContextManager, contextmanager, suppress
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any, Literal, TypeVar, overload
 
 from decoy_engine.fileaccess import _osflags
 from decoy_engine.fileaccess._component import validate_component
@@ -78,6 +78,14 @@ T = TypeVar("T")
 def _arena_supported() -> bool:
     """Whether this host can hold an arena (POSIX descriptors and `flock`)."""
     return sys.platform != "win32"
+
+
+def require_arena_host() -> None:
+    """Refuse, typed and before any disk touch, on a host that cannot hold an arena. Every entry
+    that needs an arena operation calls it first, so a stage that opted into the stand-in still
+    refuses the moment a producer reaches one."""
+    if not _arena_supported():
+        raise FileAccessUnavailable("the scratch arena needs a POSIX host in this release")
 
 
 def _open(name: str, dir_fd: int | None = None, *, directory: bool = True) -> int:
@@ -299,8 +307,7 @@ class ScratchArena(StageWalk, StageClaim):
     @classmethod
     def fresh(cls, *, under: str | os.PathLike[str] | None = None) -> ScratchArena:
         """A fresh arena in the temp directory, or under `under` (ambient or a live issued root)."""
-        if not _arena_supported():
-            raise FileAccessUnavailable("the scratch arena needs a POSIX host in this release")
+        require_arena_host()
         base = _parent_base(under)
         base_fd = _open_base(base)
         fd, pending, ours = -1, "", False
@@ -332,6 +339,7 @@ class ScratchArena(StageWalk, StageClaim):
         existing leaf must already be owner-only, checked and never chmodded. A path at or below a
         live issued root is taken under every policy (`open_protected_dir`'s rule); any other
         path needs the ambient policy."""
+        require_arena_host()
         target = os.path.abspath(os.fspath(path))
         live = _live_root(path_key(target))
         if live is None:
@@ -508,19 +516,32 @@ def _make_dir(parent_fd: int, name: str) -> int:
     return fd
 
 
+@overload
+def stage_scratch(
+    *, under: str | os.PathLike[str] | None = ..., win32_stand_in: Literal[False] = ...
+) -> AbstractContextManager[ScratchArena]: ...
+
+
+@overload
+def stage_scratch(
+    *, under: str | os.PathLike[str] | None = ..., win32_stand_in: Literal[True]
+) -> AbstractContextManager[StageScratch]: ...
+
+
 @contextmanager
 def stage_scratch(
     *, under: str | os.PathLike[str] | None = None, win32_stand_in: bool = False
-) -> Iterator[StageScratch]:
+) -> Iterator[Any]:  # the overloads above say which: an arena unless the stand-in is asked for
     """The one scratch entry for a pipeline stage: an arena under `scratch_root()` (or `under`),
     reclaimed when the block exits. A stage opens it once and hands `stage_child` directories to
     its producers, so a killed stage leaves one arena for the sweep.
 
     Where the arena is unavailable (win32) the call refuses with `FileAccessUnavailable`, as
     `ScratchArena.fresh` does, before it yields or makes anything. `win32_stand_in=True` is the
-    opt-in for a stage whose producers use only `create_dir`, `local_path` and plain file I/O,
-    never an arena operation (a key stager, a scratch reader, `ScratchArena._adopt`, a DuckDB
-    spill); it then yields the owner-only stand-in. `tests/sentry/scratch` fixes the sites."""
+    opt-in for a stage that only passes the stage to `stage_child`, so it can run the work that
+    needs no arena (frame-only checks, an all-resident subset). The stand-in has nothing else;
+    any arena operation a producer then reaches (`ScratchArena.fresh`, `_adopt`, `open_private`)
+    refuses typed through `require_arena_host`. `tests/sentry/scratch` fixes the sites."""
     if _arena_supported():
         with ScratchArena.fresh(under=under) as arena:
             yield arena
@@ -592,6 +613,7 @@ __all__ = [
     "ScratchAccess",
     "ScratchArena",
     "StageScratch",
+    "require_arena_host",
     "scratch_native",
     "scratch_native_iter",
     "stage_child",

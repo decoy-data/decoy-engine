@@ -252,8 +252,7 @@ def run_fk_out_of_core(
     arena: ScratchArena
     if _arena is None:
         # The default entry: an arena, or a typed refusal where there is none.
-        entered: Any = own_stage.enter_context(stage_scratch(under=temp_dir))
-        arena = entered
+        arena = own_stage.enter_context(stage_scratch(under=temp_dir))
     else:
         arena = _arena
     root = Path(arena.local_path())

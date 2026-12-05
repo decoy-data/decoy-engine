@@ -256,7 +256,7 @@ class PostScanGate:
         """A private directory for one producer, under the stage's arena. The arena is opened on
         the first call and closed with the gate, so a run that never needs scratch makes none."""
         if self._stage is None:
-            self._stage = self._scratch.enter_context(fileaccess.stage_scratch())
+            self._stage = self._scratch.enter_context(fileaccess.stage_scratch(win32_stand_in=True))
         self._children += 1
         return fileaccess.stage_child(self._stage, f"{name}-{self._children:04d}")
 

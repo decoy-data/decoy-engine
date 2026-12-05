@@ -146,7 +146,7 @@ class SubsetStageScope:
             finally:
                 opened.close()
 
-        stage = self._stack.enter_context(stage_scratch())
+        stage = self._stack.enter_context(stage_scratch(win32_stand_in=True))
         root = stage_child(stage, "subset")
         staged = stage_typed_sources(
             [*sorted(survivors), *sorted(head)],

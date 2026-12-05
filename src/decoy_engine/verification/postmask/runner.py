@@ -143,7 +143,7 @@ def run_post_mask(
         key_scratch: Path | None = None
         scratch = _scratch
         if scratch is None:
-            stage = stack.enter_context(fileaccess.stage_scratch())
+            stage = stack.enter_context(fileaccess.stage_scratch(win32_stand_in=True))
             scratch = fileaccess.stage_child(stage, "columns")
             if keys is None:
                 key_scratch = fileaccess.stage_child(stage, "keys")
