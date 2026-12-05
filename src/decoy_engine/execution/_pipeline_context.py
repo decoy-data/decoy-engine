@@ -225,6 +225,7 @@ def build_run_context(
     """
     from decoy_engine.declared_casting._eligibility import preflight_declared_casting
     from decoy_engine.execution._output_projection import resolve_unconfigured_column_policy
+    from decoy_engine.execution._pandas_adapter import NativeOffPandasAdapter
     from decoy_engine.execution._substrate import (
         SUBSTRATE,
         require_bool,
@@ -275,6 +276,10 @@ def build_run_context(
     )
     use_probe_routing = use_probe_routing and _pipeline_routing.USE_PROBE_ROUTING
     require_bool("unified_slice_enabled", unified_slice_enabled)
+    if not unified_slice_enabled:
+        # The flag also turns native off for the chunked lane: the marked adapter is the one
+        # signal its native preflight and its carry selection both read.
+        adapter = NativeOffPandasAdapter(fpe_chunk_count=fpe_chunk_count)
     # A1 post-validation knobs share the substrate knobs' fail-early contract.
     require_bool("post_validation", post_validation)
     require_bool("post_validation_enforce", post_validation_enforce)
