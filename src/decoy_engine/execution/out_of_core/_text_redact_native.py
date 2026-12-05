@@ -30,7 +30,7 @@ from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._operator_registry import PYTHON_SCALAR, RUST_COMPANION
 from decoy_engine.execution._strategies._text_redact import _DEFAULT_TOKEN
-from decoy_engine.execution.native._chunked_evidence import executed_backend
+from decoy_engine.execution.native import executed_backend
 from decoy_engine.execution.native._kernels_scalar import splice_text_redact
 from decoy_engine.execution.native._operator_config_rejections import (
     text_redact_config_rejection,

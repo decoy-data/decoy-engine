@@ -24,7 +24,7 @@ from decoy_engine.execution._sequential_native_ops import (
     TEXT_MASK,
     TEXT_REDACT,
 )
-from decoy_engine.execution.native._chunked_evidence import executed_backend
+from decoy_engine.execution.native import executed_backend
 
 PATH_SCALAR = "scalar"
 PATH_REMAP = "fk_remap"
