@@ -197,3 +197,19 @@ def test_no_relation_file_outlives_the_run(
     assert sorted(p.relative_to(work).as_posix() for p in work.rglob("*.parquet")) == []
     assert not (work / "relations").exists()
     ScratchArena.reclaim(kept[0])
+
+
+def test_a_sink_run_without_an_arena_host_refuses_typed_and_leaves_nothing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The runner's key stager adopts the arena's directories, so on a host with no arena (win32)
+    the run refuses as the arena did on main, before any scratch exists."""
+    from decoy_engine.fileaccess import FileAccessUnavailable, _scratch
+
+    private = tmp_path / "tmp"
+    private.mkdir()
+    monkeypatch.setenv("TMPDIR", str(private))
+    monkeypatch.setattr(_scratch, "_arena_supported", lambda: False)
+    with pytest.raises(FileAccessUnavailable):
+        _run(tmp_path, "sibling_after", "out_of_core", sink=True)
+    assert list(private.iterdir()) == []

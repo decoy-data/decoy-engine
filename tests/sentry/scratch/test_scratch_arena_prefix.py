@@ -122,6 +122,10 @@ def choke_point_findings(src: Path) -> list[str]:
 STAGE_PENDING = {
     "decoy_engine/profiling/_scan_integrity.py": "protected_scratch_dir",  # 4c slice S2a-1c-iii
 }
+# The call sites that may pass `stage_scratch(win32_stand_in=True)`: stages whose producers use only
+# `create_dir`, `local_path` and plain file I/O. Empty: every stage here reaches an arena operation
+# (key stager, scratch reader, `_adopt`, a DuckDB spill), so each refuses on win32 as main did.
+STAGE_STAND_IN_SITES: frozenset[str] = frozenset()
 STAGE_OWN_ARENA = (".ScratchArena.fresh",)
 STAGE_PLAIN_DIR = (".protected_scratch_dir",)
 STAGE_UNDER_ROOT = (".open_protected_dir", ".mkdir", ".makedirs")
@@ -153,6 +157,9 @@ def stage_scratch_findings(src: Path) -> list[str]:
             operands: list[ast.AST] = [*node.args, *(k.value for k in node.keywords)]
             if isinstance(node.func, ast.Attribute):
                 operands.append(node.func.value)
+            if called.endswith(".stage_scratch") and rel not in STAGE_STAND_IN_SITES:
+                if any(k.arg == "win32_stand_in" for k in node.keywords):
+                    out.append(f"{rel}:{getattr(node, 'lineno', 0)} {qual}: win32 stand-in opt-in")
             own = called.endswith(STAGE_OWN_ARENA + STAGE_PLAIN_DIR)
             if own and STAGE_PENDING.get(rel) and called.endswith(STAGE_PENDING[rel]):
                 continue
@@ -346,6 +353,10 @@ _STAGE_SEEDS = {
     "open_protected_under_root": (
         "from decoy_engine.fileaccess import open_protected_dir, scratch_root\n\n\n"
         "def stage():\n    return open_protected_dir(scratch_root() / 'x', create=True)\n"
+    ),
+    "stand_in_opt_in": (
+        "from decoy_engine.fileaccess import stage_scratch\n\n\n"
+        "def stage():\n    return stage_scratch(win32_stand_in=True)\n"
     ),
     "makedirs_under_root": (
         "import os\nfrom decoy_engine.fileaccess import scratch_root\n\n\n"

@@ -251,7 +251,7 @@ def run_fk_out_of_core(
     own_stage = ExitStack()
     arena: ScratchArena
     if _arena is None:
-        # The arena on POSIX; the win32 stand-in has the calls used below.
+        # The default entry: an arena, or a typed refusal where there is none.
         entered: Any = own_stage.enter_context(stage_scratch(under=temp_dir))
         arena = entered
     else:

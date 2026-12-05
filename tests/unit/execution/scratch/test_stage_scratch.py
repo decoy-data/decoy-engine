@@ -126,15 +126,30 @@ def test_kill_leaves_only_arenas(stage: str, tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("stage", STAGES)
-def test_stage_scratch_win32_fallback(
+def test_stage_without_an_arena_host_refuses_typed_and_leaves_nothing(
     stage: str, seen: _Seen, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    """On a host with no arena (win32) every stage here refuses as the arena did on main: its
+    producers reach arena operations (a key stager, a scratch reader, a DuckDB spill adopt) the
+    stand-in lacks."""
     monkeypatch.setattr(_scratch, "_arena_supported", lambda: False)
     work = tmp_path / "work"
     work.mkdir()
-    run_stage(stage, work)
+    with pytest.raises(fileaccess.FileAccessUnavailable):
+        run_stage(stage, work)
     assert seen.arenas == 0
     assert os.listdir(tmp_path / "tmp") == []
+
+
+def test_the_default_entry_refuses_without_an_arena_host(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    monkeypatch.setattr(_scratch, "_arena_supported", lambda: False)
+    with pytest.raises(fileaccess.FileAccessUnavailable):
+        with fileaccess.stage_scratch():
+            raise AssertionError("yielded")
+    assert os.listdir(tmp_path) == []
 
 
 def test_fallback_child_is_owner_only_under_scratch_root(
@@ -142,7 +157,7 @@ def test_fallback_child_is_owner_only_under_scratch_root(
 ) -> None:
     monkeypatch.setenv("TMPDIR", str(tmp_path))
     monkeypatch.setattr(_scratch, "_arena_supported", lambda: False)
-    with fileaccess.stage_scratch() as stage:
+    with fileaccess.stage_scratch(win32_stand_in=True) as stage:
         first = stage.create_dir("a")
         child, nested = Path(first.local_path()), Path(first.create_dir("b").local_path())
         assert child.parent.parent == fileaccess.scratch_root()
@@ -157,7 +172,7 @@ def test_fallback_refuses_any_name_that_is_not_one_plain_component(
 ) -> None:
     monkeypatch.setenv("TMPDIR", str(tmp_path))
     monkeypatch.setattr(_scratch, "_arena_supported", lambda: False)
-    with fileaccess.stage_scratch() as stage:
+    with fileaccess.stage_scratch(win32_stand_in=True) as stage:
         with pytest.raises(fileaccess.FileAccessDenied):
             stage.create_dir(name)
         with pytest.raises(fileaccess.FileAccessDenied):

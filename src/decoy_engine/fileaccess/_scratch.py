@@ -510,25 +510,25 @@ def _make_dir(parent_fd: int, name: str) -> int:
 
 @contextmanager
 def stage_scratch(
-    *, under: str | os.PathLike[str] | None = None, files: bool = False
+    *, under: str | os.PathLike[str] | None = None, win32_stand_in: bool = False
 ) -> Iterator[StageScratch]:
     """The one scratch entry for a pipeline stage: an arena under `scratch_root()` (or `under`),
-    reclaimed when the block exits. A stage opens it once and hands `create_dir(name)` children
-    to its producers, so a killed stage leaves one arena for the sweep. Where the arena is
-    unavailable (win32) the yielded stand-in has the same `create_dir` and `local_path`, so no
-    producer branches on the platform.
+    reclaimed when the block exits. A stage opens it once and hands `stage_child` directories to
+    its producers, so a killed stage leaves one arena for the sweep.
 
-    `files=True` is for a stage that creates and reads files in its children through the arena's
-    file operations, which the stand-in lacks until G6-3: there the call refuses with
-    `FileAccessUnavailable`, as the arena did, before anything is made."""
-    if files and not _arena_supported():
-        raise FileAccessUnavailable("the scratch arena needs a POSIX host in this release")
+    Where the arena is unavailable (win32) the call refuses with `FileAccessUnavailable`, as
+    `ScratchArena.fresh` does, before it yields or makes anything. `win32_stand_in=True` is the
+    opt-in for a stage whose producers use only `create_dir`, `local_path` and plain file I/O,
+    never an arena operation (a key stager, a scratch reader, `ScratchArena._adopt`, a DuckDB
+    spill); it then yields the owner-only stand-in. `tests/sentry/scratch` fixes the sites."""
     if _arena_supported():
         with ScratchArena.fresh(under=under) as arena:
             yield arena
-    else:
+    elif win32_stand_in:
         with protected_scratch_dir(under, prefix="decoy-stage-") as root:
             yield Win32Scratch(root)
+    else:
+        raise FileAccessUnavailable("the scratch arena needs a POSIX host in this release")
 
 
 def scratch_native(fn: Callable[..., T], /, *args: Any, **kwargs: Any) -> T:
