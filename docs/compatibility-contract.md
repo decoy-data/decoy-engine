@@ -269,7 +269,8 @@ the new values under the same registry version until the next release recaptures
 
 **Pre-GA corrections taken with the freeze batch (X0, 2026-11-18).** The engine gets a third tier. Section 3.4
 froze `__init__.py` and `sdk.py` whole, so every name in `sdk.py` was frozen by default. Section 3.6 moves these names to
-experimental: the connector SDK objects defined in `decoy_engine.sdk` and their root re-exports, the `CAP_*` flags and
+experimental: the connector SDK objects defined in `decoy_engine.sdk` and their root re-exports (the root re-exports of
+all but `PermanentError` and `TransientError` were removed in 24zj W2), the `CAP_*` flags and
 `SDK_VERSION`, and the six provider registration functions. `ConfigError` and `ConnectorError` stay frozen because
 `sdk` only re-exports them from `errors`. No name is removed or renamed. A public subpackage that section 3.4 does not
 name now defaults to documented internal. Later slices of the batch add their own lines here: the `FormulaStrategy`
@@ -396,6 +397,8 @@ recommended declaration changes typed output: `bucketize` under `lower` writes i
 `column_shape_required` (plan and runtime) ships in 0.28.4 (registry 1.34.0).
 
 **Pre-GA correction (TYPE-ROUNDTRIP S1, 2026-12-03).** `shuffle` writes the source column's Arrow type and exact values on every pandas route (full frame, sequential and the physical shadow that delegates to them). A null or NaN stays in its row, and `large_string` leaves as `string` as every carried text column does. Before, a column with a null became `double` and values above 2**53 were rounded, a null-free `uint64` above 2**63 failed the job with an uncoded error, nanoseconds were lost, and decimal, `date64` and timestamp unit types were re-inferred. The same output type rule is the ROUTE-OUTPUT-CONTRACT statement for `shuffle`. Exclusions keep the earlier output: a `when:`-gated or nested call, a column an earlier node wrote, a column whose type is not flat (list, struct, map, view, dictionary and extension types), a 32-bit-offset text column of 2 GB or more, and a column a later node names. The permutation does not change. No plan hash, seed protocol, route or reason code moves.
+
+**Pre-GA correction (TYPE-ROUNDTRIP S2, 2026-12-04).** `redact` with an `int` `redact_with` in the `int64` range, a `float` that is not NaN or a `bool` writes the literal's type into the working frame (`Int64`, `float64`, `boolean`), so the output is `int64`, `double` or `bool` with a nullable field, on every pandas route and in every chunk. This is the ROUTE-OUTPUT-CONTRACT rule for non-string `redact`, as the S1 paragraph is for `shuffle`. Later steps that read the column (`group_key`, `derived`, an FK child map) read the published value `0`, not `0.0`. Before, a column with a null or NaN became `double`, values derived from it used `0.0`, an all-null chunk was typed `null`, and a chunked job whose chunks differed in nulls failed with `chunked_schema_mismatch`. A `when:`-gated or nested call, an int outside `int64`, NaN, `None`, a non-scalar literal and a mixed-type column the kernel reads as a list keep the earlier behavior. A `when:` predicate still reads the original values. The out-of-core route already wrote the literal type and is unchanged.
 
 **Pre-GA correction (BUCKET-TOPCODE-NATIVE S1a, 2026-11-24).** Three byte changes in the `bucketize` handler, on every route that runs it. With an integer width, a finite value of magnitude 2**53 or more (B2) and either infinity (B3) now give one `format_error` row error with the reason `value is out of range under bucketize` and a null cell; before, the label was rounded or the cast failed with no code. A valid NaN stays ordinary missing. With quarantine on the row leaves the main output; with the fail policy the job fails before it publishes. With a float width, an integer source of any pandas dtype is converted to float64 with round-to-nearest before the division (B4), so `int64[pyarrow]` gives the labels NumPy `int64` and nullable `Int64` already gave and no longer raises with the value in the message: 9007199254740993 at width 2.5 gives lower `9007199254740992.0`. Values below 2**53 and float sources are unchanged. No plan hash, seed protocol, route or reason code moves.
 
@@ -1714,8 +1717,9 @@ change in any release. The registry is `src/decoy_engine/contracts/stability.py`
   its object identity, so `SEED_PROTOCOL_VERSION` has one tier wherever it is exported. Only the paths that section
   3.4 names are a stability promise. Another path to a frozen object, such as `decoy_engine.execution.ExecutionResult`,
   is an internal import path to a frozen object: the object does not change incompatibly, but the path may move.
-  `decoy_engine.FileSource` and `decoy_engine.sdk.FileSource` are one experimental object; `sdk.ConfigError` and
-  `sdk.ConnectorError` are the frozen `errors` objects.
+  `decoy_engine.sdk.FileSource` is an experimental object, and the other `sdk` objects are the same. Since 24zj W2
+  the root no longer re-exports the 13 connector classes and constants; `PermanentError` and `TransientError` stay
+  importable from the root. `sdk.ConfigError` and `sdk.ConnectorError` are the frozen `errors` objects.
 - Everything `sdk.py` defines is experimental: each class or function whose `__module__` is `decoy_engine.sdk`, and
   each constant assigned there, so a new `sdk` name starts experimental. The Faker provider registration functions
   live elsewhere and are listed in the registry by identity.

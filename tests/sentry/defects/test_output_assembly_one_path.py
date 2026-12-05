@@ -131,6 +131,9 @@ EXACT_ALLOWED: dict[tuple[str, str], str] = {
     ("execution/_unified_slice_evidence.py", "reconstruct_source_shaped_output"): (
         "rebuilds an output from already masked Arrow columns; it runs no strategy handler"
     ),
+    ("execution/pipeline/_mixed_columns.py", "assemble_mixed"): (
+        "assembles from already-masked native and python halves; no strategy handler"
+    ),
 }
 
 

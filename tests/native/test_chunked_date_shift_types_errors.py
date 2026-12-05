@@ -47,11 +47,21 @@ from tests.native._chunked_entry_support import (
     NEEDS_COMPANION,
     TABLE,
     force_oracle,
+    force_whole_oracle,
     forced_reason,
 )
 from tests.native.test_chunked_entry_values_schema import _full_frame
 from tests.unit.execution import _auto_chunk_support as support
 from tests.unit.execution import _b6a_support as b6a
+
+
+@pytest.fixture(autouse=True)
+def _whole_oracle(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The forced leg is the whole-table oracle. A Python-only column beside native ones now
+    runs mixed, which would leave `d` on the native kernel and stop the leg being the oracle
+    reference. The mixed route has its own tests in `test_mixed_chunked.py`."""
+    force_whole_oracle(monkeypatch)
+
 
 # ---------------------------------------------------------------------------
 # 1. Output type: pinned to `string` on both legs, companion-independent.

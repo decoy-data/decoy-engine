@@ -612,12 +612,12 @@ class TestStructure:
 
 
 class TestChunkedRouting:
-    """AT-2 and AT-4 (chunked routing): no native route admits a computed provider in this slice.
+    """AT-2 and AT-4 (chunked routing): non-string computed draws stay whole-frame.
 
-    A computed provider is outside the chunked faker allowlist, like any pool provider that is not
-    a first or last name. An auto-routed job therefore runs the whole frame and equals the forced
-    full-frame run; a forced chunked entry refuses before reading any chunk, with the same code it
-    gives a non-allowlisted pool provider."""
+    An exact-string computed draw runs chunked (see `test_gnd_s1b_chunked_computed.py`). A draw
+    with another output type is outside the chunked admission: an auto-routed job runs the whole
+    frame and equals the forced full-frame run, and a forced chunked entry refuses before reading
+    any chunk."""
 
     ROWS = 30
 
@@ -691,7 +691,7 @@ class TestChunkedRouting:
         assert auto.column("f").to_pylist() == whole.column("f").to_pylist()
         assert whole.column("f").to_pylist()[3] is None and whole.column("f")[0].is_valid
 
-    @pytest.mark.parametrize("provider", ["uuid", "random_int_range", "random_choice"])
+    @pytest.mark.parametrize("provider", ["random_int_range"])
     def test_the_native_admission_declines_a_computed_provider_by_name(self, provider) -> None:
         """Why auto routing falls through: the chunked faker allowlist has no computed provider.
 
@@ -717,19 +717,15 @@ class TestChunkedRouting:
                 RouteDeclineCode.FAKER_COMPUTED_OUTPUT_TYPE_UNSUPPORTED, TABLE, "f"
             )
             assert found.reason == "faker_computed_output_type_unsupported:f:random_int_range"
-            return
-        assert found.record == column_decline(
-            RouteDeclineCode.FAKER_PROVIDER_NOT_NATIVE, TABLE, "f"
-        )
-        assert found.reason == f"faker_provider_not_native:f:{provider}"
 
-    @pytest.mark.parametrize("provider", ["uuid", "random_int_range", "random_choice"])
+    @pytest.mark.parametrize("provider", ["random_int_range", "int_choice"])
     def test_a_forced_chunked_entry_refuses_before_any_chunk_runs(self, provider) -> None:
         from decoy_engine.plan import PlanCompileError
         from tests.native._b8_support import run_one
         from tests.native._chunked_entry_support import make_config, split
 
-        config = {"random_int_range": INT_KW, "random_choice": CHOICE_KW}.get(provider, {})
+        config = {"random_int_range": INT_KW, "int_choice": {"elements": [1, 2, 3]}}[provider]
+        provider = "random_choice" if provider == "int_choice" else provider
         columns = self._columns(provider, config, True)
         with pytest.raises(PlanCompileError) as exc:
             run_one(make_config(columns), split(self._table(), 7))

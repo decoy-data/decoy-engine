@@ -168,3 +168,34 @@ def declared_table_dropped(table: str) -> ConfigError:
 def _tagged(exc: ConfigError, reason: ReasonCode) -> ConfigError:
     tag_exception(exc, reason, phase=Phase.RESOLVE)
     return exc
+
+
+def text_splice_error(code: str) -> ExecutionError:
+    """The fixed engine error for one raw `text_splice_*` code; any other code is output_invalid.
+
+    The message is the registered summary alone, so nothing the extension said and nothing a cell
+    held reaches a log or a response."""
+    if code == "text_splice_unsupported_type":
+        return ExecutionError(
+            code=reasons.runtime.TEXT_SPLICE_UNSUPPORTED_TYPE,
+            message=reasons.get("runtime", "text_splice_unsupported_type").summary,
+        )
+    if code == "text_splice_catalog_mismatch":
+        return ExecutionError(
+            code=reasons.runtime.TEXT_SPLICE_CATALOG_MISMATCH,
+            message=reasons.get("runtime", "text_splice_catalog_mismatch").summary,
+        )
+    if code == "text_splice_contract_mismatch":
+        return ExecutionError(
+            code=reasons.runtime.TEXT_SPLICE_CONTRACT_MISMATCH,
+            message=reasons.get("runtime", "text_splice_contract_mismatch").summary,
+        )
+    if code == "text_splice_unknown_detector":
+        return ExecutionError(
+            code=reasons.runtime.TEXT_SPLICE_UNKNOWN_DETECTOR,
+            message=reasons.get("runtime", "text_splice_unknown_detector").summary,
+        )
+    return ExecutionError(
+        code=reasons.runtime.TEXT_SPLICE_OUTPUT_INVALID,
+        message=reasons.get("runtime", "text_splice_output_invalid").summary,
+    )

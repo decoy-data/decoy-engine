@@ -32,16 +32,6 @@ class Gather:
 
 
 @dataclass(frozen=True)
-class Given:
-    """A finished Arrow column. Declared so the assembler input is final; nothing records one yet."""
-
-    array: pa.Array
-
-
-ExactOutput = Gather | Given
-
-
-@dataclass(frozen=True)
 class ExactColumn:
     """What the assembler writes for one column: the source field and the exact array."""
 
@@ -101,7 +91,7 @@ class ExactOutputs:
     """Per run. Exact Arrow outputs recorded by handlers, keyed by (table, column)."""
 
     def __init__(self) -> None:
-        self._outputs: dict[tuple[str, str], ExactOutput] = {}
+        self._outputs: dict[tuple[str, str], Gather] = {}
         self._written: dict[str, set[str]] = {}
         self._all_written: set[str] = set()
         self._open: _Open | None = None
@@ -112,14 +102,12 @@ class ExactOutputs:
         for column in op.writes:
             self._outputs.pop((table, column), None)
         if op.reads_unknown:
-            self._drop_gathers(table)
+            self._drop_table(table)
         else:
             for column in op.named_reads:
-                if isinstance(self._outputs.get((table, column)), Gather):
-                    del self._outputs[(table, column)]
+                self._outputs.pop((table, column), None)
         if op.wildcard:
-            for key in [k for k in self._outputs if k[0] == table]:
-                del self._outputs[key]
+            self._drop_table(table)
             self._all_written.add(table)
         self._op = op
         self._open = (
@@ -151,7 +139,7 @@ class ExactOutputs:
         for key in [k for k in self._outputs if k[0] == table]:
             output = self._outputs.pop(key)
             column = key[1]
-            if not isinstance(output, Gather) or column not in source.schema.names:
+            if column not in source.schema.names:
                 continue
             data = source.column(column)
             if not _gatherable(data):
@@ -161,9 +149,17 @@ class ExactOutputs:
             )
         return resolved
 
-    def _drop_gathers(self, table: str) -> None:
-        for key in [k for k, v in self._outputs.items() if k[0] == table and isinstance(v, Gather)]:
+    def _drop_table(self, table: str) -> None:
+        for key in [k for k in self._outputs if k[0] == table]:
             del self._outputs[key]
+
+
+def writes_whole_column(ctx: object) -> bool:
+    """Whether `ctx` is a plain whole-column call. A gated copy covers only the selected rows,
+    and a nested child is not the outer column. A hand-built context with neither field is whole."""
+    return getattr(ctx, "gate_positions", None) is None and not getattr(
+        ctx, "nested_outer_column", ""
+    )
 
 
 def record_gather(ctx: object, column: str, indices: np.ndarray[Any, Any]) -> None:
@@ -172,11 +168,9 @@ def record_gather(ctx: object, column: str, indices: np.ndarray[Any, Any]) -> No
     A gated copy covers only the selected rows, and a nested child is not the outer column, so
     neither records. A hand-built context with no store does nothing."""
     store = getattr(ctx, "exact_outputs", None)
-    if store is None or getattr(ctx, "gate_positions", None) is not None:
-        return
-    if getattr(ctx, "nested_outer_column", ""):
+    if store is None or not writes_whole_column(ctx):
         return
     store.gather(getattr(ctx, "current_table", ""), column, indices)
 
 
-__all__ = ["ExactColumn", "ExactOutputs", "Gather", "Given", "record_gather"]
+__all__ = ["ExactColumn", "ExactOutputs", "Gather", "record_gather", "writes_whole_column"]

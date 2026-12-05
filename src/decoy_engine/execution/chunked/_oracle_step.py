@@ -44,6 +44,9 @@ class OracleChunkStep:
     table: str
     on_chunk: Callable[[Any, pa.Table], pa.Table] | None = None
     chunk_result_sink: list[Any] | None = None
+    # The full table plan when `plan` is a trimmed half: the adapter derives its lossless
+    # integer set from it, so the half converts columns exactly as the whole-oracle run does.
+    lossless_plan: Any = None
     # Types the table before the result is published, so the sink and the yield agree.
     output_pin: Callable[[pa.Table], pa.Table] | None = None
 
@@ -116,6 +119,7 @@ def oracle_chunk_step(
             key_provider=state.key_provider,
             row_offset=row_offset,
             code_set_records=state.code_set_records,
+            **({} if step.lossless_plan is None else {"lossless_plan": step.lossless_plan}),
         )
     except Exception as exc:
         if carry is not None:
@@ -125,7 +129,7 @@ def oracle_chunk_step(
                 table=table,
                 chunk_index=chunk_index,
                 fk_safe=lambda: adapter_fk_safe_columns(
-                    step.plan, state.registry, state.graph, table
+                    step.lossless_plan or step.plan, state.registry, state.graph, table
                 ),
             )
         raise

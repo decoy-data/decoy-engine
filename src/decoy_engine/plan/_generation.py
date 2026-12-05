@@ -44,6 +44,7 @@ from decoy_engine._config_text import (
     passthrough,
 )
 from decoy_engine._error_base import raise_bare
+from decoy_engine.config import generate_columns_of
 from decoy_engine.contracts.distribution_snapshot import ACCEPTED_SCHEMA_VERSIONS
 from decoy_engine.fileaccess import FileRole
 from decoy_engine.plan._checks_dp import verify_dp_snapshots
@@ -116,7 +117,7 @@ def _snapshot_columns(config: dict[str, Any]) -> dict[str, tuple[object, object]
     for table_entry in tables:
         if not isinstance(table_entry, dict):
             continue
-        for col_entry in table_entry.get("generate_columns", []) or []:
+        for col_entry in generate_columns_of(table_entry):
             if not isinstance(col_entry, dict) or not column_pins_snapshot(col_entry):
                 continue
             path = col_entry.get("snapshot_file")
@@ -431,7 +432,7 @@ def build_generation_plan(
         snapshot-pinning fields are specifically statistical-gated).
     """
     tables = config.get("tables", []) if isinstance(config.get("tables"), list) else []
-    has_generate_tables = any(isinstance(t, dict) and t.get("generate_columns") for t in tables)
+    has_generate_tables = any(isinstance(t, dict) and generate_columns_of(t) for t in tables)
     if not has_generate_tables:
         return None
 
@@ -484,7 +485,7 @@ def check_fitted_references(
         if not isinstance(table_entry, dict):
             continue
         table_name = table_entry.get("name", "?")
-        for col in table_entry.get("generate_columns", []) or []:
+        for col in generate_columns_of(table_entry):
             if not isinstance(col, dict) or col.get("type") != "reference":
                 continue
             if col.get("distribution") != "fitted":

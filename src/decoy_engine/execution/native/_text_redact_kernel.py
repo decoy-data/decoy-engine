@@ -35,8 +35,16 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
+import pyarrow as pa
+import pyarrow.compute as pc
+
+from decoy_engine._arrow_types import scatter_text
 from decoy_engine.detection.detectors import _SPAN_DETECTORS, Span
-from decoy_engine.execution.native._crypto_ext import _EXPECTED_ABI_VERSION
+from decoy_engine.execution._errors import text_splice_error
+from decoy_engine.execution.native._crypto_ext import (
+    _EXPECTED_ABI_VERSION,
+    translate_text_splice_error,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -72,6 +80,12 @@ CATALOG_VERSION = 2
 # `_splice` reads `Span.detector_id`), so the catalog's label column equals its id column. An
 # agreement test pins that the Rust-supported set, order, labels and version all match.
 CATALOG_LABELS: dict[str, str] = {det_id: det_id for det_id in SUPPORTED_IDS}
+
+
+# The longest cell, in UTF-8 bytes, the compiled detectors accept: their offsets are u32. A longer
+# cell goes to the Python oracle. The Rust predicate enforces the same bound on an S0 wheel; this
+# copy protects a wheel built before it, and a test lowers it to reach the guard on short text.
+DETECTOR_OFFSET_LIMIT = 2**32 - 1
 
 
 def is_ascii_safe(text: str) -> bool:
@@ -337,17 +351,15 @@ def load_text_span_splice() -> TextSpanSplice | None:
 def requested_rust_ids(detector_ids: list[str] | None) -> list[str]:
     """The Rust-supported subset of `detector_ids`, in the requested order (plan 2.3).
 
-    `None` means the oracle's "all built-in detectors", whose Rust-supported members are
-    `SUPPORTED_IDS` in catalog order. Duplicates and unknown ids are preserved/dropped exactly as
-    the merge replays them: a duplicate supported id re-emits the same spans (the overlap sweep
-    collapses them), so sending it once is byte-equivalent and the kernel receives each requested
-    occurrence filtered to the supported set.
+    `None` means the oracle's "all built-in detectors": `_SPAN_DETECTORS` in its insertion order,
+    which is the order the oracle's stable sort breaks an exact tie by, filtered to the Rust
+    catalog. An explicit list keeps first-seen order, drops unknown ids as the oracle does, and
+    sends a repeated id once: the merge replays each occurrence against that one scan, so a
+    repeated supported id re-emits the same spans and the overlap sweep collapses them. Candidate
+    indices still read the catalog order (`SUPPORTED_IDS`).
     """
     if detector_ids is None:
-        return list(SUPPORTED_IDS)
-    # Dedupe, preserving first-seen order: the kernel need only scan each detector once. The merge
-    # replays each requested occurrence against that one scan, so a repeated supported id still
-    # emits its spans once per occurrence, exactly as the oracle's repeated `finditer` pass does.
+        return [det_id for det_id in _SPAN_DETECTORS if det_id in _SUPPORTED_SET]
     seen: set[str] = set()
     ids: list[str] = []
     for det_id in detector_ids:
@@ -355,6 +367,99 @@ def requested_rust_ids(detector_ids: list[str] | None) -> list[str]:
             seen.add(det_id)
             ids.append(det_id)
     return ids
+
+
+def _checked_splice_output(source: pa.Array, values: object, mask: object) -> None:
+    """Refuse one piece of the additive entry's answer unless it matches its source rows.
+
+    The mask is a Boolean array of the source's length with no null element, true never on a
+    null input. The values are a string array of the same length, null exactly where the input is
+    null or the mask is true. Any other shape raises `text_splice_output_invalid`, before a
+    declined row is repaired, so a dropped or shifted row cannot hide behind the repair.
+    """
+    if (
+        not isinstance(mask, pa.Array)
+        or mask.type != pa.bool_()
+        or len(mask) != len(source)
+        or mask.null_count
+    ):
+        raise text_splice_error("")
+    source_null = pc.is_null(source)  # type: ignore[attr-defined, unused-ignore]
+    if pc.any(pc.and_(mask, source_null)).as_py():  # type: ignore[attr-defined, unused-ignore]
+        raise text_splice_error("")
+    if not isinstance(values, pa.Array) or values.type != pa.string() or len(values) != len(source):
+        raise text_splice_error("")
+    expected_null = pc.or_(source_null, mask)  # type: ignore[attr-defined, unused-ignore]
+    if not pc.is_null(values).equals(expected_null):  # type: ignore[attr-defined, unused-ignore]
+        raise text_splice_error("")
+
+
+def checked_splice_pieces(source: pa.Array, answer: object) -> list[tuple[pa.Array, pa.Array]]:
+    """The additive entry's `(values, mask)` pieces for `source`, each checked, covering it once.
+
+    The pieces are in source order. An empty piece on a nonempty source, a missing or extra row,
+    or a piece that fails `_checked_splice_output` raises `text_splice_output_invalid`.
+    """
+    if type(answer) is not list:
+        raise text_splice_error("")
+    pieces: list[tuple[pa.Array, pa.Array]] = []
+    cursor = 0
+    for pair in answer:
+        if type(pair) is not tuple or len(pair) != 2:
+            raise text_splice_error("")
+        values, mask = pair
+        rows = len(values) if isinstance(values, pa.Array) else 0
+        if rows == 0 or cursor + rows > len(source):
+            raise text_splice_error("")
+        _checked_splice_output(source.slice(cursor, rows), values, mask)
+        pieces.append((values, mask))
+        cursor += rows
+    if cursor != len(source):
+        raise text_splice_error("")
+    return pieces
+
+
+def splice_chunk(
+    entry: Callable[..., Any],
+    chunk: pa.Array,
+    rust_ids: list[str],
+    outs: list[str],
+    oracle: Callable[[str | None], str | None],
+    out: list[pa.Array | pa.ChunkedArray],
+) -> bool:
+    """Run the additive entry on one chunk, append its checked and repaired pieces to `out`.
+
+    A declined row is replaced by `oracle(text)`. Returns True when any row was spliced in Rust.
+    A failure of the call is translated to its fixed engine error and not retried.
+    """
+    if len(chunk) == 0:
+        return False
+    failure: Exception | None = None
+    answer: object = None
+    try:
+        answer = entry(chunk, detector_ids=rust_ids, outs=outs, gap_out=None, native_threads=None)
+    except Exception as exc:
+        failure = translate_text_splice_error(exc)
+    if failure is not None:  # raised here, outside the handler: no cause or context
+        raise failure
+    ran = False
+    cursor = 0
+    for values, mask in checked_splice_pieces(chunk, answer):
+        source = chunk.slice(cursor, len(values))
+        cursor += len(values)
+        ran = ran or len(values) - values.null_count > 0
+        if not pc.any(mask).as_py():  # type: ignore[attr-defined, unused-ignore]
+            out.append(values)
+            continue
+        fixed = [oracle(t) for t in source.filter(mask).to_pylist()]
+        joined = scatter_text(values, mask, pa.array(fixed, type=pa.string()))
+        final = pc.is_null(joined)  # type: ignore[attr-defined, unused-ignore]
+        if isinstance(final, pa.ChunkedArray):
+            final = final.combine_chunks()
+        if not final.equals(pc.is_null(source)):  # type: ignore[attr-defined, unused-ignore]
+            raise text_splice_error("")
+        out.append(joined)
+    return ran
 
 
 def merge_text_redact_spans(
@@ -428,15 +533,18 @@ def merge_text_redact_spans(
 __all__ = [
     "CATALOG_LABELS",
     "CATALOG_VERSION",
+    "DETECTOR_OFFSET_LIMIT",
     "SPLICE_CONTRACT_VERSION",
     "SUPPORTED_IDS",
     "CompanionCompat",
     "TextRedactKernel",
     "TextSpanSplice",
+    "checked_splice_pieces",
     "companion_compat",
     "is_ascii_safe",
     "load_text_redact_kernel",
     "load_text_span_splice",
     "merge_text_redact_spans",
     "requested_rust_ids",
+    "splice_chunk",
 ]

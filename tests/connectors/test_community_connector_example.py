@@ -239,14 +239,10 @@ class TestPublicSurfaceCompleteness:
         for name in required:
             assert hasattr(sdk, name), f"{name!r} missing from decoy_engine.sdk"
 
-    def test_top_level_alias_also_exposes_them(self):
-        # Customers can also `from decoy_engine import FileSource` rather
-        # than the submodule path. Both should resolve to the same class
-        # objects.
-        from decoy_engine import FileSink as TopSink
-        from decoy_engine import FileSource as TopSource
-        from decoy_engine.sdk import FileSink as SubSink
-        from decoy_engine.sdk import FileSource as SubSource
+    def test_root_no_longer_exposes_them(self):
+        # 24zj W2: `decoy_engine.sdk` is the only import path for the file
+        # source and sink protocols.
+        import decoy_engine
 
-        assert TopSource is SubSource
-        assert TopSink is SubSink
+        assert not hasattr(decoy_engine, "FileSource")
+        assert not hasattr(decoy_engine, "FileSink")

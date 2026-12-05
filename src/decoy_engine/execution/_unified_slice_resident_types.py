@@ -5,11 +5,11 @@ split out of `_unified_slice_admission.py` (pure move) to hold its size census.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
 
+from decoy_engine.execution._chunked_carry import frame_columns as frame_columns
 from decoy_engine.execution._operator_registry import OPERATORS
 from decoy_engine.execution.native._chunked_group_key_gate import order_dependence_code
 from decoy_engine.execution.native._route_decline_codes import RouteDeclineCode
@@ -115,21 +115,6 @@ def _group_key_sibling_decline(
     # other node masking it means the oracle would key on the mutated value.
     # The chunked lane reads the same decision, so both name the cause alike.
     return order_dependence_code(column, group_by, physical_table.nodes)
-
-
-def frame_columns(
-    config: Mapping[str, Any], table: str, names: Sequence[str], registry: Any
-) -> tuple[str, ...]:
-    """The columns the unified slice converts to pandas, in source order: every column a rule
-    changes or reads (a node's target, a `group_by` sibling, a `when:` or `derived` read, a
-    `joint_mask` `key_by`). The rest are passthrough columns nothing reads, so any Arrow type is
-    fine for them and they are written from the source. It is the complement of the chunked
-    lane's `carried_columns`, so both lanes agree on which columns pandas never sees; a node whose
-    reads cannot be named puts every column in the frame."""
-    from decoy_engine.execution._chunked_carry import carried_columns
-
-    carried = carried_columns(config, table=table, names=names, registry=registry)
-    return tuple(name for name in names if name not in carried)
 
 
 def designates_stored_index(schema: pa.Schema, n_rows: int) -> bool:

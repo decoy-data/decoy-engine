@@ -51,11 +51,13 @@ from typing import Any, Protocol, TypeAlias
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import ExecutionError
 from decoy_engine.determinism import DeterminismError
 from decoy_engine.errors import (
     DecoyError,
     MaskKeyRequiredError,
 )
+from decoy_engine.execution._errors import text_splice_error
 from decoy_engine.generation.pool import native_type_not_admitted_error
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.transforms.fpe import _CHARSETS
@@ -387,17 +389,32 @@ def _require_mask_key(mask_key: bytes | None, kernel: str) -> bytes:
 _EXPECTED_ABI_VERSION = "decoy-native-abi-4"
 
 
-def _translate_compiled_kernel_error(exc: ValueError) -> Exception:
+# The caller families of `_translate_compiled_kernel_error`. Each keeps its own answer to a code it
+# does not know: crypto and fpe hand the raw error back, the text splice never does.
+_FAMILY_CRYPTO = "crypto"
+_FAMILY_FPE = "fpe"
+_FAMILY_SPLICE = "splice"
+
+
+def _translate_compiled_kernel_error(exc: Exception, family: str = _FAMILY_CRYPTO) -> Exception:
     """Map one of the compiled kernel's coded `ValueError`s onto the exact exception
     type `_ReferenceKeyedDerivation.derive_batch` raises for the same input, so a
     caller catching the reference's types behaves identically against the compiled
     kernel (the CRYPTO_EXT_ABI drop-in contract). `mask_key_required` never reaches
     here: `_CompiledKeyedDerivationKernel.derive_batch` checks that up front via
-    `_require_mask_key`, matching the reference's own unconditional pre-loop guard."""
+    `_require_mask_key`, matching the reference's own unconditional pre-loop guard.
+
+    `family` picks the caller: the fpe loader shares the two determinism codes and keeps the
+    raw error for any other; the text splice reads only the code prefix against its registered
+    codes and maps everything else, including a non-ValueError, to `text_splice_output_invalid`."""
+    if family == _FAMILY_SPLICE and not isinstance(exc, ValueError):
+        return text_splice_error("")
     code, _, detail = str(exc).partition(": ")
+    if family == _FAMILY_SPLICE:
+        return text_splice_error(code)
     if code in ("seed_wrong_length", "namespace_empty"):
         return DeterminismError(code=code, message=detail)
-    if code == "mixed_object_not_native":
+    if family == _FAMILY_CRYPTO and code == "mixed_object_not_native":
         # The reference's canonicalizer raises GenerationError for every
         # unadmitted-type source value (float_canonicalization_unsupported,
         # timezone_naive_datetime, an unhandled object type, ...); the compiled
@@ -408,6 +425,12 @@ def _translate_compiled_kernel_error(exc: ValueError) -> Exception:
     # An unrecognized code means the compiled kernel raised something this wrapper
     # was not built to translate; surface it as-is rather than guess at a mapping.
     return exc
+
+
+def translate_text_splice_error(exc: Exception) -> ExecutionError:
+    """The fixed engine error for any failure of the compiled text splice call."""
+    translated = _translate_compiled_kernel_error(exc, _FAMILY_SPLICE)
+    return translated if isinstance(translated, ExecutionError) else text_splice_error("")
 
 
 class _CompiledKeyedDerivationKernel:

@@ -285,3 +285,12 @@ def test_the_adapter_identity_stamp_matches_the_oracle(tmp_path: Path) -> None:
     got = run(config, {CHILD: child}, fpe_chunk_count=2)
     assert got.quality_metrics["execution"]["execution_mode"] == "mixed"
     assert got.quality_metrics["execution_adapter"] == want.quality_metrics["execution_adapter"]
+
+
+def test_the_admitted_mixed_route_reports_the_generation_route(tmp_path: Path) -> None:
+    child = child_table(pa.array(STRING_KEYS, pa.string()))
+    got = run(mixed_config(tmp_path, child, coupled=False), {CHILD: child})
+    _assert_mixed_route(got)
+    block = got.quality_metrics["generation_route"]
+    assert block["route"] in {"resident", "legacy"}
+    assert set(block) == {"route", "declines"}

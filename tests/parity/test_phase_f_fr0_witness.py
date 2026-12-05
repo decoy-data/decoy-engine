@@ -283,6 +283,17 @@ def test_core_reference_discarded_result_trips(monkeypatch: pytest.MonkeyPatch) 
     )
 
 
+def test_core_reference_replay_that_does_not_draw_trips(monkeypatch: pytest.MonkeyPatch) -> None:
+    def no_draw(rng: Any, vals: list[Any], size: int) -> list[Any]:
+        return [vals[0]] * size
+
+    monkeypatch.setattr(_faker_pool, "N_THRESHOLD", _THRESHOLD)
+    with w.end_to_end(monkeypatch):
+        monkeypatch.setattr(_column_streams, "replay_choice", no_draw)
+        with pytest.raises(w.WitnessError, match="replayed reference draw"):
+            _run()
+
+
 def test_core_live_provider_discarded_result_trips(monkeypatch: pytest.MonkeyPatch) -> None:
     def discard(inner: Any) -> Any:
         def next_batch(self: Any, offset: int, size: int) -> list[Any]:

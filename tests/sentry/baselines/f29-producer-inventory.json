@@ -899,9 +899,6 @@
   "execution/native/_faker_positional_admission.py::reject_nondeterministic_faker_when::kw::WHEN_CODE": {
    "reason": "initial X0a inventory of tests/fixtures/f29/producer-inventory.json; existing entry, reviewed by its own sentry"
   },
-  "execution/native/_fpe_ext.py::_translate_compiled_fpe_error::kw::code": {
-   "reason": "initial X0a inventory of tests/fixtures/f29/producer-inventory.json; existing entry, reviewed by its own sentry"
-  },
   "execution/native/_fpe_ext.py::native_fpe::kw::'fpe_requires_namespace'": {
    "reason": "initial X0a inventory of tests/fixtures/f29/producer-inventory.json; existing entry, reviewed by its own sentry"
   },

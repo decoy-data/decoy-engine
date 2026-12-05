@@ -286,7 +286,7 @@ DATE_SHIFT_MAX_DAYS_OUT_OF_RANGE = _d(
 DATE_SHIFT_TYPED_TYPE_NOT_NATIVE = _d(
     "date_shift_typed_type_not_native",
     "The date_shift column is a typed date whose resident type is not date32.",
-    since=UNRELEASED,
+    since="1.39.0",
 )
 GROUP_KEY_REQUIRES_GROUP_BY = _d(
     "group_key_requires_group_by",

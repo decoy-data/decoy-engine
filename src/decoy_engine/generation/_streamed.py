@@ -34,6 +34,7 @@ from typing import TYPE_CHECKING, Any
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine.config import generate_columns_of
 from decoy_engine.generation._admission import PlanAdmission, classify_plan
 from decoy_engine.generation._bounds import (
     accumulator_bytes,
@@ -68,6 +69,11 @@ from decoy_engine.generation.relational import (
 from decoy_engine.generation.stream import check_width, table_batches
 from decoy_engine.generation.stream._inputs import ColumnInputs
 from decoy_engine.generation.stream._preflight import _bound_payload, _payloads, _preflight
+from decoy_engine.generation.stream._route_report import (
+    GenerationDecline,
+    GenerationRoute,
+    route_of,
+)
 from decoy_engine.progress import get_active_channel
 
 if TYPE_CHECKING:
@@ -98,8 +104,15 @@ class GenerationResult:
     tables: dict[str, pa.Table] | None
     peak_reserved_bytes: int
     declines: tuple[str, ...] = field(default=())
+    # The same declines as registered codes, for the run record (`_route_report`).
+    decline_records: tuple[GenerationDecline, ...] = field(default=())
     # F22: the streamed sink's `CommitReceipt` (typed loosely: `publication` is a tier above).
     publication_receipt: Any = None
+
+    @property
+    def route(self) -> GenerationRoute:
+        """The one place a result becomes its run-record route, for every entry point."""
+        return route_of(self.mode, self.reason, self.decline_records)
 
 
 def is_bounded_sink(sink: Any) -> bool:
@@ -164,9 +177,7 @@ def _make_layout(
 def _table_order(config: dict[str, Any]) -> list[dict[str, Any]]:
     from decoy_engine.generation.synthesize import generation_order
 
-    generate_by_name = {
-        t["name"]: t for t in config.get("tables") or [] if t.get("generate_columns")
-    }
+    generate_by_name = {t["name"]: t for t in config.get("tables") or [] if generate_columns_of(t)}
     return [generate_by_name[name] for name, _parents in generation_order(config)]
 
 
@@ -569,6 +580,15 @@ def _run_legacy(
                     check_width(out[t["name"]].column(c["name"]).combine_chunks(), bound, c["name"])
     counts = {name: tbl.num_rows for name, tbl in out.items()}
     declines = tuple(f"{c.table}.{c.column}:{c.reason}" for c in admission.declines)
+    records = tuple(
+        GenerationDecline(c.table, c.column, c.decline_code) for c in admission.declines
+    )
     return GenerationResult(
-        "resident", f"legacy:{admission.decline_code}", counts, out, ledger.peak_bytes, declines
+        "resident",
+        f"legacy:{admission.decline_code}",
+        counts,
+        out,
+        ledger.peak_bytes,
+        declines,
+        records,
     )

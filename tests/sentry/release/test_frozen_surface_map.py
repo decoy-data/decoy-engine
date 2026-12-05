@@ -37,6 +37,7 @@ OTHER_SURFACES = (
     "Disguise registry",
     "Reason registry",
     "Engine version literal",
+    "Environment variables",
 )
 
 

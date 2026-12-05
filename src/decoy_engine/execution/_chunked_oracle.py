@@ -78,6 +78,8 @@ class OraclePreflightState:
     hash_fk_key_columns: Any = None
     # `run_mask_chunked` only (revision 9): which passthrough columns never enter pandas.
     carry: Any = None
+    # The plan's work order, compiled once in preflight; the mixed route splits it per table.
+    work_order: Any = None
     # The admitted secret this stream owns; `close_secret` releases it when the stream ends.
     secret_owner: Any = None
 
@@ -311,8 +313,9 @@ def _oracle_preflight_admitted(
     # str() conversion or date parsing). The iterable's dtype can drift across
     # chunks, so the columns are resolved once, the first chunk is validated
     # here, and every later chunk is validated in the masking loop.
+    compiled_order: list[Any] = []
     text_mask_cols = text_mask_gate.text_mask_source_columns(
-        plan, resolved_registry, graph, table=table
+        plan, resolved_registry, graph, table=table, order_sink=compiled_order
     )
     text_mask_gate.reject_unsafe_text_mask_chunk_schema(first.schema, text_mask_cols, table=table)
     code_set_cols = code_set_gate.code_set_source_columns(
@@ -377,6 +380,7 @@ def _oracle_preflight_admitted(
         declared_fk_dtypes=declared_fk_dtypes,
         hash_fk_key_columns=hash_fk_key_columns,
         carry=carry,
+        work_order=compiled_order[0],
     )
 
 
@@ -394,6 +398,33 @@ def _group_key_columns(config: dict[str, Any], table: str) -> frozenset[str]:
             if isinstance(c, dict) and "name" in c
         }
     )
+
+
+def _computed_pinned_columns(
+    config: dict[str, Any], table: str, state: OraclePreflightState
+) -> frozenset[str]:
+    """The admitted computed faker columns, which leave every chunk as `string` like the whole
+    frame does, so an all-null chunk does not come out as Arrow `null`."""
+    from ._faker_degenerate_pin import deterministic_faker_pin_columns
+    from .native._provider_class import resolve_faker_variant
+
+    if state.first is None:
+        return frozenset()
+    table_cfg = next(
+        (t for t in config.get("tables") or [] if isinstance(t, dict) and t.get("name") == table),
+        {},
+    )
+    live = {
+        c["name"]
+        for c in table_cfg.get("columns") or []
+        if isinstance(c, dict)
+        and c.get("strategy") == "faker"
+        and resolve_faker_variant(c.get("provider"), c.get("provider_config"), state.registry).kind
+        == "computed"
+    }
+    return deterministic_faker_pin_columns(
+        config, table, state.first.schema, state.registry
+    ) & frozenset(live)
 
 
 def _oracle_masked(
@@ -422,6 +453,8 @@ def _oracle_masked(
     # oracle output is `null`; type it `string` as the normalized route does, so chunks agree.
     # The pin runs inside the step, before the result reaches the sink or the yield.
     key_columns = _group_key_columns(config, table) if on_chunk is None else frozenset()
+    if on_chunk is None:
+        key_columns |= _computed_pinned_columns(config, table, state)
     output_pin = None
     if key_columns:
         from ._faker_degenerate_pin import pin_degenerate_to_string

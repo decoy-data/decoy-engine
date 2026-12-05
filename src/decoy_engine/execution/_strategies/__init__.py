@@ -49,10 +49,10 @@ from decoy_engine.execution._strategies._grouped_series import GroupedSeriesStra
 from decoy_engine.execution._strategies._hash import HashStrategyHandler
 from decoy_engine.execution._strategies._joint_mask import JointMaskHandler
 from decoy_engine.execution._strategies._passthrough import PassthroughHandler
-from decoy_engine.execution._strategies._redact import RedactHandler
+from decoy_engine.execution._strategies._redact import RedactHandler, redact_output_type
 from decoy_engine.execution._strategies._shuffle import ShuffleStrategyHandler
 from decoy_engine.execution._strategies._text_mask import TextMaskHandler
-from decoy_engine.execution._strategies._text_redact import TextRedactHandler
+from decoy_engine.execution._strategies._text_redact import TextRedactHandler, redact_label
 from decoy_engine.execution._strategies._tokenize import TokenizeStrategyHandler
 from decoy_engine.execution._strategies._top_code import (
     TopCodeSettings,
@@ -223,6 +223,8 @@ __all__ = [
     "TruncateHandler",
     "WindowedDateStrategyHandler",
     "output_declaration",
+    "redact_label",
+    "redact_output_type",
     "render_exceptional_bucket_labels",
     "render_exceptional_top_code",
     "resolve_bucketize_settings",

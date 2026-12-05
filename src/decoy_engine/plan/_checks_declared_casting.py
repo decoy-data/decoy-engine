@@ -14,6 +14,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from decoy_engine import reasons
+from decoy_engine.config import generate_columns_of
 from decoy_engine.contracts import (
     declared_casting as C,  # noqa: N812 -- short alias for the contract namespace
 )
@@ -165,7 +166,7 @@ def compile_declared_casting_contract(config: Mapping[str, Any]) -> DeclaredCast
         if not isinstance(table, Mapping):
             continue
         tname = table.get("name", "?")
-        for gen in table.get("generate_columns") or ():
+        for gen in generate_columns_of(table):
             if isinstance(gen, Mapping) and any(gen.get(k) is not None for k in C.CONTRACT_FIELDS):
                 raise _fail(
                     _P.DECLARED_CAST_CONTRACT_INVALID,

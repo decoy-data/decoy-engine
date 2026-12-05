@@ -41,6 +41,7 @@ import pyarrow as pa
 
 from decoy_engine import fileaccess, reasons
 from decoy_engine._opaque import OpaqueBox
+from decoy_engine.config import generate_columns_of
 from decoy_engine.determinism import derive
 from decoy_engine.errors import FpeUnencryptableError
 from decoy_engine.execution._errors import ExecutionError
@@ -342,7 +343,7 @@ def unmask_pipeline(
             continue
         table = masked_sources[name]
 
-        if table_cfg.get("generate_columns"):
+        if generate_columns_of(table_cfg):
             reports.append(
                 UnmaskColumnReport(
                     table=name,

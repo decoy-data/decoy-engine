@@ -19,17 +19,16 @@ class TestPublicSurface:
     """Names that contributors and connector authors are guaranteed to find."""
 
     def test_top_level_imports_work(self):
-        # `from decoy_engine import FileSource, FileSink, ...` is the
-        # documented import shape; if these vanish, every connector breaks.
-        from decoy_engine import (
+        # `from decoy_engine import PermanentError, TransientError` stays at the
+        # root; the other SDK names import from `decoy_engine.sdk` (24zj W2).
+        from decoy_engine import PermanentError, TransientError
+        from decoy_engine.sdk import (
             SDK_VERSION,
             CheckResult,
             ConnectorConfig,
             FileMeta,
             FileSink,
             FileSource,
-            PermanentError,
-            TransientError,
             WriteResult,
         )
 
@@ -53,13 +52,16 @@ class TestPublicSurface:
 
         assert FileSource and FileSink and SDK_VERSION
 
-    def test_top_level_and_submodule_export_same_classes(self):
-        # FileSource imported either way must be the same class, else
-        # `isinstance(x, FileSource)` will silently miss valid connectors.
-        from decoy_engine import FileSource as Top
-        from decoy_engine.sdk import FileSource as Sub
+    def test_moved_sdk_names_are_gone_from_the_root(self):
+        # 24zj W2: the root keeps only the two SDK errors, so a second import
+        # path cannot drift from `decoy_engine.sdk`.
+        import decoy_engine
 
-        assert Top is Sub
+        for name in ("FileSource", "FileSink", "ConnectorConfig", "SDK_VERSION", "CAP_STREAMING"):
+            assert not hasattr(decoy_engine, name)
+            assert hasattr(sdk, name)
+        assert decoy_engine.PermanentError is sdk.PermanentError
+        assert decoy_engine.TransientError is sdk.TransientError
 
 
 class TestExceptionHierarchy:
