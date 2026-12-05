@@ -16,6 +16,7 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine.contracts.column_shape import NO_SOURCES
+from decoy_engine.execution._pandas_adapter import NativeOffPandasAdapter
 from decoy_engine.execution.native import _chunked_entry, _dispatch
 from decoy_engine.execution.native._chunked_entry import aggregate_chunked_route_evidence
 from decoy_engine.execution.native._crypto_ext import CryptoExtensionUnavailableError
@@ -115,6 +116,7 @@ def test_serialized_code_values_are_pinned() -> None:
         "NO_MASK_NODES": "no_mask_nodes",
         "NON_SCALAR_NODE": "non_scalar_node",
         "ADAPTER_REQUESTED": "adapter_requested",
+        "NATIVE_OFF_REQUESTED": "native_off_requested",
         "UNCOVERED_OR_MISSING_COLUMNS": "uncovered_or_missing_columns",
         "CRYPTO_EXT_UNAVAILABLE": "crypto_ext_unavailable",
         "FPE_EXT_UNAVAILABLE": "fpe_ext_unavailable",
@@ -406,6 +408,12 @@ def test_adapter_requested_is_table_wide() -> None:
     ev = _plan(make_config([redact("r")]), _strings(4, "r"), adapter=object())
     assert ev.reroute_reason == "adapter_requested"
     assert _recs(ev) == [(C.ADAPTER_REQUESTED, None, True)]
+
+
+def test_native_off_requested_is_table_wide() -> None:
+    ev = _plan(make_config([redact("r")]), _strings(4, "r"), adapter=NativeOffPandasAdapter())
+    assert ev.reroute_reason == "native_off_requested"
+    assert _recs(ev) == [(C.NATIVE_OFF_REQUESTED, None, True)]
 
 
 def test_uncovered_or_missing_columns_is_table_wide() -> None:
