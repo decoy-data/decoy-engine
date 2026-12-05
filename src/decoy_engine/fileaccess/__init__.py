@@ -74,7 +74,14 @@ from decoy_engine.fileaccess._protected_dir import (
 from decoy_engine.fileaccess._read import keeps_class, read_all, read_checked, read_text, shown
 from decoy_engine.fileaccess._reclaim import reclaim_stages, sweep_scratch
 from decoy_engine.fileaccess._rooted import Root, RootedFileAccess
-from decoy_engine.fileaccess._scratch import ScratchArena, scratch_native, scratch_native_iter
+from decoy_engine.fileaccess._scratch import (
+    ScratchArena,
+    require_arena_host,
+    scratch_native,
+    scratch_native_iter,
+    stage_child,
+    stage_scratch,
+)
 from decoy_engine.fileaccess._scratch_reports import (
     CleanupReport,
     QuotaReport,
@@ -252,6 +259,7 @@ __all__ = [
     "reclaim_stages",
     "redact_locators",
     "require_ambient",
+    "require_arena_host",
     "reset_for_tests",
     "run_in_context",
     "scope",
@@ -260,7 +268,9 @@ __all__ = [
     "scratch_root",
     "scrub",
     "shown",
+    "stage_child",
     "stage_entries",
+    "stage_scratch",
     "sweep_scratch",
     "typed_memory_member",
     "write_private",
