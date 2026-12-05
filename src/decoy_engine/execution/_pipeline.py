@@ -87,6 +87,7 @@ from decoy_engine.execution._planner import (
 from decoy_engine.execution._substrate import require_optional_nonempty_str
 from decoy_engine.execution._transforms_prepare import prepare_transform_sources
 from decoy_engine.execution.pipeline._native_notice import with_native_notice
+from decoy_engine.execution.pipeline._stream import admit_stream_request, with_stream_tables
 from decoy_engine.execution.pipeline._subset_stage import resolve_subset
 from decoy_engine.fileaccess import FileAccess, entry_point
 from decoy_engine.profile._readers import LazySource
@@ -157,6 +158,7 @@ def run_pipeline(
     base_dir: str | Path | None = None,
     subset_request: SubsetRequest | Literal["config", "skip"] = "config",
     resident_fallback: bool = False,
+    stream_tables: frozenset[str] | None = None,
 ) -> ExecutionResult:
     """Execute a mixed mask + generate config end-to-end.
 
@@ -278,6 +280,11 @@ def run_pipeline(
     this oracle call to the SAME registry snapshot as its own coordinator-side call. `None` (every
     real caller) resolves against the live registry.
     `resident_fallback`: a plain `auto` run reads whole each lazy source it cannot keep lazy.
+    `stream_tables` (only with `execution_mode="stream"`): a frozenset of mask table names. Admission
+    still reads the whole config; only the named tables are read, masked and handed to the sink, and
+    `sources` holds just those tables. The out-of-core route masks every table, so a narrowed run
+    that needs it is refused. `stream_precheck(config)` is the config-only refusal of a declared
+    casting job, called before any source is profiled.
     """
     _ctx.refuse_vault_with_sink(sink, vault_writer)  # B0, before any config read
     config, stage = resolve_subset(config, subset_request, source_loader)
@@ -285,6 +292,7 @@ def run_pipeline(
     stream_required = execution_mode == "stream"
     execution_mode = "auto" if stream_required else execution_mode
     require_optional_nonempty_str("quarantine_path", quarantine_path)
+    admit_stream_request(config, stream_required=stream_required, stream_tables=stream_tables)
     # MG-5: a `tokenize` job's token vault reaches only the full-frame adapter, so under `auto`
     # it forces full-frame and disables auto-chunk; an explicit execution_mode is left alone.
     if token_vault_writer is not None and execution_mode == "auto":
@@ -342,7 +350,9 @@ def run_pipeline(
                 subset_stage=stage,
                 resident_fallback=resident_fallback,
             )
-        ctx = _ctx.with_quarantine_path(ctx, quarantine_path, base_dir)
+        ctx = with_stream_tables(
+            _ctx.with_quarantine_path(ctx, quarantine_path, base_dir), stream_tables
+        )
         ctx = _dispatch.with_post_scan_detectors(ctx, detectors)
         with collect_refusals() as refusals:
             decision = _ctx.decide_route(ctx)
