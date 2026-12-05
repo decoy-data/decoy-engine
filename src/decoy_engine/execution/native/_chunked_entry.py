@@ -94,7 +94,7 @@ from decoy_engine.execution.native.chunked._mixed_route import (
 )
 from decoy_engine.execution.native.chunked._oracle_route import _oracle_route
 from decoy_engine.fileaccess import FileAccess, entry_point
-from decoy_engine.generation.pool import PoolCache, ValuePool
+from decoy_engine.generation.pool import PoolCache
 from decoy_engine.instrumentation.timing import StrategyTimingRecord
 from decoy_engine.profile import PreparedDeclaredSources
 
@@ -172,7 +172,7 @@ def _native_route(
     table: str,
     decision: NativeRouteEvidence,
     index_kernel: Any,
-    pool_by_column: dict[str, ValuePool],
+    pool_by_column: dict[str, Any],
     categorical_by_column: dict[str, PreparedCategorical],
     vault_writer: Any,
     chunk_result_sink: list[Any] | None,
@@ -475,9 +475,9 @@ def _route_chunked(
                 f"{sorted(preflight.unconfigured_passthrough)}",
                 table_decline(RouteDeclineCode.UNCONFIGURED_SET_MISMATCH, table),
             )
-    pools: dict[str, ValuePool] = {}
+    pools: dict[str, Any] = {}  # value pools and computed draw sources, by column
     if decision.native_admitted and any(n.strategy == "faker" for n in decision.node_routes):
-        decision, pools = resolve_admitted_pools(state, table=table, decision=decision)
+        decision, pools = resolve_admitted_pools(state, preflight, table=table)
     if mixed is not None:
         decision = mixed.with_python_routes(decision)
     if route_evidence_sink is not None:

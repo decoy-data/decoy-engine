@@ -239,7 +239,7 @@ def _execute_admitted(
             registry=registry,
             graph=graph,
             table_kinds=table_kinds,
-            caller_sources=caller_sources,
+            caller_sources={**caller_sources, candidate.table: candidate.execution_source},
             resolved_substrate=resolved_substrate,
             execution_mode=execution_mode,
             fidelity_report=fidelity_report,
@@ -263,13 +263,16 @@ def _execute_admitted(
 
         # Binding types are read from the table the plan compiled against; the
         # resident gate only proves parity if that is the exact table we mask.
-        if inputs.caller_sources.get(candidate.table) is not candidate.source:
+        if (
+            caller_sources.get(candidate.table) is not candidate.source
+            or inputs.caller_sources.get(candidate.table) is not candidate.execution_source
+        ):
             return table_decline(RouteDeclineCode.SLICE_SOURCE_IDENTITY_CHANGED, candidate.table)
 
         physical_table = _admission.resident_contract_admission(
             physical_plan,
             table=candidate.table,
-            source=candidate.source,
+            source=candidate.execution_source,
             plan=plan,
             registry=registry,
             graph=graph,
@@ -292,7 +295,7 @@ def _execute_admitted(
             native_threads=native_threads,
             validation_owner="unified_slice",
         )
-        snapshot = capture_shadow_snapshot({candidate.table: candidate.source})
+        snapshot = capture_shadow_snapshot({candidate.table: candidate.execution_source})
 
         try:
             when = compute_when_masks(candidate.source_frame, physical_table.nodes)

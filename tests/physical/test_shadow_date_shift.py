@@ -49,11 +49,10 @@ from decoy_engine.execution.native._companion_status import (
     KernelAvailability,
     native_companion_status,
 )
-from decoy_engine.execution.native._date_shift_ext import native_date_shift
+from decoy_engine.execution.native._date_shift_ext import native_date_shift, partition_of_source
 from decoy_engine.execution.native._dispatch import plan_native_route
 from decoy_engine.execution.native._index_ext import load_compiled_index_kernel
 from decoy_engine.execution.native._operator_params import DateShiftParams
-from decoy_engine.execution.native._operator_step import _partition_of
 from decoy_engine.execution.native._plan import native_route_eligibility
 from decoy_engine.execution.native._route_decline_codes import RouteDeclineRecord
 from decoy_engine.execution.physical import _shadow_batch_runner
@@ -171,7 +170,7 @@ def _partition(array: pa.Array | pa.ChunkedArray, min_days: int, max_days: int, 
     domain = domain_for(
         "date_shift", {"min_days": min_days, "max_days": max_days, "date_format": fmt}
     )
-    return _partition_of(domain, array, table="t", column="c")
+    return partition_of_source(domain, array, table="t", column="c")
 
 
 def _native(

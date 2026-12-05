@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._operator_registry import OPERATORS
@@ -30,13 +30,18 @@ from decoy_engine.execution._strategies import (
 from decoy_engine.execution._strategies._faker_positional import faker_selection_namespace
 from decoy_engine.execution._strategies._text_redact import _DEFAULT_TOKEN
 from decoy_engine.execution.native._categorical_prepared import PreparedCategorical
+from decoy_engine.generation.pool import ComputedDrawSpec
 from decoy_engine.transforms.date_preserve import DateDomain, date_domain_from_config
 from decoy_engine.transforms.date_shift import shift_window
+
+if TYPE_CHECKING:
+    from decoy_engine.execution.native._crypto_ext import KeyedDerivationKernel
 
 __all__ = [
     "BucketPerturbParams",
     "BucketizeParams",
     "CategoricalParams",
+    "ComputedDrawSource",
     "DateShiftParams",
     "FakerParams",
     "FpeParams",
@@ -115,6 +120,15 @@ class FakerParams:
     # selection namespace (the configured one, else the per-table default).
     positional: bool = False
     selection_namespace: str | None = None
+
+
+@dataclass(frozen=True)
+class ComputedDrawSource:
+    """What a computed faker column draws from, in the place of a `ValuePool`: the draw spec,
+    and the compiled hash kernel when the draw is a uuid (None for a choice)."""
+
+    spec: ComputedDrawSpec
+    hash_kernel: KeyedDerivationKernel | None
 
 
 @dataclass(frozen=True)

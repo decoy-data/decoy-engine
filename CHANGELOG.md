@@ -9,6 +9,14 @@ the exact engine it was tested with (`decoy-engine==X.Y.Z`).
 
 ## [Unreleased]
 
+### Removed (dead environment names, ENV-FREEZE E1, 2026-12-04)
+
+The `PKDuplicatesError` message no longer suggests `DECOY_PK_LENIENT=1`; no code read that variable. The comment naming `DECOY_FK_STRICT_DETERMINISM` is gone for the same reason.
+
+### Documentation (environment names frozen, ENV-FREEZE E1, 2026-12-04)
+
+`docs/frozen-surfaces.md` lists every `DECOY_*` environment variable the engine reads as public or internal, and a sentry fails when a read has no tier or a tier has no read.
+
 ## [0.28.10] - 2026-12-04
 
 ### Breaking for consumers
