@@ -47,6 +47,7 @@ from decoy_engine.execution.native._chunked_evidence import (
 )
 from decoy_engine.fileaccess import FileRequest, FileRole, OutputTxn, ScratchArena
 from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
+from decoy_engine.safe_output import output_schema
 
 if TYPE_CHECKING:
     from decoy_engine.execution._pipeline_multi_table import MultiTableSplit
@@ -60,6 +61,7 @@ __all__ = [
     "StreamStats",
     "decide_output_mode",
     "resident_block",
+    "stream_precheck",
     "stream_table",
 ]
 
@@ -74,6 +76,17 @@ REASON_ELIGIBLE = reasons.route.ELIGIBLE
 
 def resident_block(reason: str) -> dict[str, Any]:
     return {"mode": "resident", "reason": reason}
+
+
+def stream_precheck(config: dict[str, Any]) -> str | None:
+    """The reason the config alone keeps a run's output resident, or `None`. Reads no data, so a
+    caller can refuse a `stream` run before it profiles or reads a source.
+
+    Declared casting renders its rows after the whole run is known to have passed (F06), so it
+    cannot stream."""
+    if lexeme_columns_by_table(config):
+        return reasons.route.DECLARED_CASTING
+    return None
 
 
 def decide_output_mode(
@@ -103,10 +116,8 @@ def decide_output_mode(
             return "resident", reasons.route.SPLIT_FULL_FRAME_PRESENT
         if any(name not in split.dispatched for name in resident_names):
             return "resident", reasons.route.SPLIT_EXTRA_SOURCES_PRESENT
-    if lexeme_columns_by_table(config):
-        # F06: the rendered rows of a declared table are published after the whole run is known
-        # to have passed, and a quarantine seal must follow every other failure-capable step.
-        return "resident", reasons.route.DECLARED_CASTING
+    if (declined := stream_precheck(config)) is not None:
+        return "resident", declined
     if (config.get("quarantine") or {}).get("enabled"):
         return "resident", reasons.route.QUARANTINE_ENABLED
     if fidelity_report:
@@ -563,7 +574,7 @@ def stream_table(
         if resolver.names is None:
             if empty_schema is None:
                 raise _mismatch(table, "no chunks to join")
-            sink.write_batches(table, iter(()), schema=empty_schema.remove_metadata())
+            sink.write_batches(table, iter(()), schema=output_schema(empty_schema))
             return stats
         schema = resolver.schema()
         batches = _row_group_batches(

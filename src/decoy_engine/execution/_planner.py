@@ -192,7 +192,7 @@ def classify_job(
     source_tables: Mapping[str, pa.Table | LazySource] | None = None,
     auto_chunk_threshold_rows: int = AUTO_CHUNK_THRESHOLD_ROWS_DEFAULT,
     source_facts: Mapping[str, _ci.SourceFacts] | None = None,
-    ignore_size_threshold: bool = False,
+    stream_required: bool = False,
     dispatcher_lane: bool = True,
 ) -> ExecutionPlan:
     """Classify a job into exactly one execution mode, without executing.
@@ -217,8 +217,9 @@ def classify_job(
     contributes only Arrow metadata (row/null counts, schema types); a `LazySource`
     contributes its footer facts (the `source_facts` snapshot, else one footer read).
 
-    `ignore_size_threshold` drops the row-count gate, for a run that requires streaming: a
-    table of any size, empty included, may take the lane. Every other gate still applies.
+    `stream_required` (a run that requires streaming) drops the row-count gate, so a table of any
+    size, empty included, may take the lane, and the two auto-route preferences base `--chunked`
+    leaves to its caller: `fpe_join_group` and a frame-scoped `when`. Every other gate applies.
 
     `dispatcher_lane` is False when the run's chunked lane is the legacy oracle (kill switch
     `chunked_dispatcher_enabled=False`). That lane converts every column to pandas, so a carried
@@ -253,7 +254,7 @@ def classify_job(
         auto_chunk_threshold_rows=auto_chunk_threshold_rows,
         registry=registry,
         source_facts=facts,
-        ignore_size_threshold=ignore_size_threshold,
+        stream_required=stream_required,
         carry_exempt=not has_fk and dispatcher_lane,
         plan=plan,
     ) or declared_rejection("chunked", plan=plan)  # F06: declared casting is full-frame only
@@ -269,7 +270,7 @@ def classify_job(
             reason += (
                 f" source holds {rows} rows, with chunk-stable dtypes; the run requires "
                 "streaming, so the auto-chunk size threshold does not apply."
-                if ignore_size_threshold
+                if stream_required
                 else f" source holds {rows} rows, at or above the auto-chunk "
                 f"threshold ({auto_chunk_threshold_rows}), with chunk-stable dtypes."
             )
@@ -304,9 +305,9 @@ def _chunked_rejection(
     auto_chunk_threshold_rows: int,
     registry: ProviderRegistry,
     source_facts: dict[str, _ci.SourceFacts],
-    ignore_size_threshold: bool = False,
     carry_exempt: bool = False,
     plan: Plan | None = None,
+    stream_required: bool = False,
 ) -> str | None:
     """None when the job is admissible for chunked streaming; else why not.
 
@@ -374,17 +375,22 @@ def _chunked_rejection(
                 f"non-scalar (composite bundle) work on table {table!r}: "
                 f"{', '.join(non_scalar)}; bundle state is not value-keyed"
             )
-        join_group_cols = _fpe_join_group_columns(config, table=table)
+        join_group_cols = [] if stream_required else _fpe_join_group_columns(config, table=table)
         if join_group_cols:
             reasons.append(
                 f"fpe_join_group on column(s) {', '.join(join_group_cols)}: the "
                 "full-frame run emits the fpe_join_group_active QualityWarning, "
                 "which the chunked entrypoint cannot carry"
             )
-        from decoy_engine.execution.native._when_admission import planner_relaxed_when_columns
+        if not stream_required:
+            from decoy_engine.execution.native._when_admission import planner_relaxed_when_columns
 
-        relaxed = planner_relaxed_when_columns(config, registry, table, source_tables, source_facts)
-        reasons.extend(_whole_column_state_rejections(config, table=table, relaxed_when=relaxed))
+            relaxed = planner_relaxed_when_columns(
+                config, registry, table, source_tables, source_facts
+            )
+            reasons.extend(
+                _whole_column_state_rejections(config, table=table, relaxed_when=relaxed)
+            )
         if source_tables is not None and not transforms_reject:
             from decoy_engine.execution._chunked_bucket_perturb import typed_date_columns
 
@@ -397,7 +403,7 @@ def _chunked_rejection(
                     ordered_work=ordered_work,
                     source_facts=source_facts,
                     declared=chunk_stability(config, table),
-                    ignore_size_threshold=ignore_size_threshold,
+                    ignore_size_threshold=stream_required,
                     carry_inputs=(config, registry) if carry_exempt else None,
                     typed_dates=typed_date_columns(plan, table=table) if plan else frozenset(),
                 )

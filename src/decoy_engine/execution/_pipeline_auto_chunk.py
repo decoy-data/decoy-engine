@@ -394,13 +394,13 @@ def _run_streamed(
             native_threads=native_threads,
             sources=sources,
         )
-        wide_columns = large_text_names(rule.passthrough_types)
+        wide_columns = frozenset() if align_row_groups else large_text_names(rule.passthrough_types)
         arrived: dict[str, set[pa.DataType]] = {}
         stats = _output_sink.stream_table(
             sink,
             table,
-            # Every sink sees the source `large_string` field on each chunk: a writer fixes its
-            # schema before chunk one.
+            # A run that requires streaming writes base's width. Any other sink run sees the
+            # source `large_string` field on each chunk, as a writer fixes its schema first.
             widen_text_columns(paired(chunks), wide_columns, arrived),
             fixed_columns=rule.string_columns | frozenset(rule.passthrough_types),
             align_row_groups=align_row_groups,
@@ -470,7 +470,7 @@ def run_auto_chunk(
     (`NO_SOURCES` for a single table; the legacy lane compiles the table alone).
 
     `align_row_groups` (a run that requires streaming): the streamed output keeps one row group
-    per masked chunk instead of regrouping across chunks; see `_chunked_output_sink.stream_table`.
+    per masked chunk and base's text width (no re-widening); see `_chunked_output_sink.stream_table`.
 
     `preresolved` (the mixed route's coupled FK key, `_chunked_preresolved`) replaces one
     column's source values per chunk before the masker sees it. Dispatcher lane only.
