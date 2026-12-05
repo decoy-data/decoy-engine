@@ -427,7 +427,7 @@ def _collector(collected: dict[str, pa.Table], scope: ExitStack) -> Transactiona
 
     def open_spill_scratch() -> ScratchArena:
         if not arenas:
-            arenas.append(cast("ScratchArena", scope.enter_context(stage_scratch())))  # G6-3: win32
+            arenas.append(scope.enter_context(stage_scratch(files=True)))  # type: ignore[arg-type]
         return arenas[0]
 
     return _transactional_sink._CallableSinkAdapter(

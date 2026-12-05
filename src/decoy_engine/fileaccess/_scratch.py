@@ -509,12 +509,20 @@ def _make_dir(parent_fd: int, name: str) -> int:
 
 
 @contextmanager
-def stage_scratch(*, under: str | os.PathLike[str] | None = None) -> Iterator[StageScratch]:
+def stage_scratch(
+    *, under: str | os.PathLike[str] | None = None, files: bool = False
+) -> Iterator[StageScratch]:
     """The one scratch entry for a pipeline stage: an arena under `scratch_root()` (or `under`),
     reclaimed when the block exits. A stage opens it once and hands `create_dir(name)` children
     to its producers, so a killed stage leaves one arena for the sweep. Where the arena is
     unavailable (win32) the yielded stand-in has the same `create_dir` and `local_path`, so no
-    producer branches on the platform."""
+    producer branches on the platform.
+
+    `files=True` is for a stage that creates and reads files in its children through the arena's
+    file operations, which the stand-in lacks until G6-3: there the call refuses with
+    `FileAccessUnavailable`, as the arena did, before anything is made."""
+    if files and not _arena_supported():
+        raise FileAccessUnavailable("the scratch arena needs a POSIX host in this release")
     if _arena_supported():
         with ScratchArena.fresh(under=under) as arena:
             yield arena

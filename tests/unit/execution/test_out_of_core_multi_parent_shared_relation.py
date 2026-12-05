@@ -12,6 +12,8 @@ route and is checked row for row against the full-frame oracle. All values are m
 from __future__ import annotations
 
 import os
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Literal
 
@@ -162,19 +164,19 @@ def test_every_edge_of_a_shared_parent_relation_joins_after_a_multi_parent_merge
 def test_no_relation_file_outlives_the_run(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fail: bool
 ) -> None:
-    # The run's arena is held past the run (the test reclaims it; collection does if an assert
-    # fails first), so what the runner leaves inside its root is visible.
+    # The run's arena is held past the run (its stage scope never closes it; the test reclaims it,
+    # collection does if an assert fails first), so what the runner leaves inside its root is visible.
     kept: list[ScratchArena] = []
 
-    class _KeptArena(ScratchArena):
-        @classmethod
-        def fresh(cls, *, under: str | os.PathLike[str] | None = None) -> ScratchArena:
-            arena = ScratchArena.fresh(under=under)
-            monkeypatch.setattr(arena, "reclaim", lambda: None)
-            kept.append(arena)
-            return arena
+    @contextmanager
+    def _kept_stage(
+        *, under: str | os.PathLike[str] | None = None, files: bool = False
+    ) -> Iterator[ScratchArena]:
+        arena = ScratchArena.fresh(under=under)
+        kept.append(arena)
+        yield arena  # no exit: the test reclaims it below
 
-    monkeypatch.setattr(_runner, "ScratchArena", _KeptArena)
+    monkeypatch.setattr(_runner, "stage_scratch", _kept_stage)
     if fail:
         real_decide = _runner.decide_route
 

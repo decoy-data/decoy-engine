@@ -31,6 +31,7 @@ def fk_findings(
     source_frames: Mapping[str, pd.DataFrame],
     output_frames: Mapping[str, pd.DataFrame],
     keys: Sequence[KeyResult] | None = None,
+    *,
     _scratch: Path | None = None,
 ) -> list[FKPreservationFinding]:
     """One finding per declared edge. Without `keys` the facts are counted here, over the edges
