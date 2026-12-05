@@ -26,6 +26,7 @@ chunks.
 from __future__ import annotations
 
 import time
+from contextlib import ExitStack
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -169,10 +170,37 @@ def _typed(
     return typed
 
 
+def _pooled_window(
+    stream: ColumnStream, rows: int, window_end: int, name: str
+) -> Callable[[int, int, Mapping[str, list[Any]]], list[Any]]:
+    """Serve a pooled column from the whole column, drawn once.
+
+    A pooled value at row `i` depends on the draws before it, so it is not seekable. Below the
+    pool threshold the table is small, so the full column is drawn once and each chunk reads its
+    slice. A window past the table end has no defined value and is refused before any draw.
+    """
+    if window_end > rows:
+        raise GenerationWindowError(
+            code=CODE_WINDOW_INVALID,
+            message=f"column {name!r} is pooled: the window must end within the table row count",
+        )
+    whole: list[list[Any]] = []
+
+    def draw(off: int, n: int, _siblings: Mapping[str, list[Any]]) -> list[Any]:
+        if not whole:
+            whole.append(stream.next_batch(0, rows))
+        return whole[0][off : off + n]
+
+    return draw
+
+
 def _build_streams(
     cols: list[dict[str, Any]],
     *,
     table: str,
+    rows: int,
+    key_columns: frozenset[tuple[str, str]],
+    window_end: int,
     seed: int,
     derive_key: Any,
     instance_default_locale: str | None,
@@ -180,11 +208,15 @@ def _build_streams(
     specs: Mapping[tuple[str, str], Any],
 ) -> dict[str, Callable[[int, int, Mapping[str, list[Any]]], list[Any]]]:
     """One window-drawing callable per column, built once and reused for every chunk."""
+    from decoy_engine.generation._budget_ledger import GenerationBudgetLedger
     from decoy_engine.generation._column_streams import (
+        PooledFakerStream,
         SequenceStream,
         WindowedDateStream,
+        _PoolAdmission,
         faker_column_stream,
     )
+    from decoy_engine.generation._faker_pool import N_THRESHOLD
     from decoy_engine.generation.statistical import sample_column
     from decoy_engine.generators.derivation import GenDeriveContext, with_table
 
@@ -198,17 +230,34 @@ def _build_streams(
             ctx = GenDeriveContext.for_column(
                 derive_key=derive_key, column_config=col, fallback_seed=seed
             )
-            # No table row count here, so a window never pools; numeric typing is applied later.
-            draws[name] = _positional(
-                faker_column_stream(
-                    col,
-                    ctx,
-                    seed,
-                    instance_default_locale,
-                    provider_snapshot,
-                    numeric=False,
-                    pool=None,
+            # Below the threshold the full run pools this column, so build it the same way.
+            # From the threshold up the classifier already sent a pooled column to Class B.
+            # Numeric typing is applied later.
+            pool = (
+                _PoolAdmission(
+                    f"{table}.{name}",
+                    rows,
+                    key_columns,
+                    GenerationBudgetLedger(None),
+                    ExitStack(),
+                    None,
                 )
+                if 0 < rows < N_THRESHOLD
+                else None
+            )
+            stream = faker_column_stream(
+                col,
+                ctx,
+                seed,
+                instance_default_locale,
+                provider_snapshot,
+                numeric=False,
+                pool=pool,
+            )
+            draws[name] = (
+                _pooled_window(stream, rows, window_end, name)
+                if isinstance(stream, PooledFakerStream)
+                else _positional(stream)
             )
         elif kind == "statistical":
             spec = specs[(table, name)]
@@ -290,7 +339,10 @@ def generate_rows(
     `seed` is the job seed the full run would read from the plan's configuration; it is an
     explicit input here, not something the plan pins. The table must be Class A
     (`GenerationAdmissionError` otherwise, refusals before Class B). Offsets past the declared
-    `row_count` are served: Class A values do not depend on the table length.
+    `row_count` are served for Class A columns, whose values do not depend on the table length.
+    A pooled Faker column (a table under the pool threshold) is the exception: its window must end
+    within `row_count` (`CODE_WINDOW_INVALID` otherwise), because its values come from the whole
+    column of that length.
 
     `budget_bytes` caps the Arrow data bytes emitted (see `_row_bytes`): the read stops at the
     last whole row that fits and reports `capped=True`; the wire encoder remains the authority on
@@ -298,6 +350,7 @@ def generate_rows(
     chunks, raising `GenerationWindowTimeoutError`.
     """
     from decoy_engine.generation._plan_entry import _prepare
+    from decoy_engine.generation.pool import key_column_set
     from decoy_engine.plan._seed import _normalize_job_seed_int
 
     _validate_window(offset, count)
@@ -328,9 +381,13 @@ def generate_rows(
         )
 
     cols = next(t["generate_columns"] for t in prepared.config["tables"] if t.get("name") == table)
+    table_cfg = next(t for t in prepared.config["tables"] if t.get("name") == table)
     draws = _build_streams(
         cols,
         table=table,
+        rows=int(table_cfg.get("row_count") or 0),
+        key_columns=key_column_set(prepared.config.get("tables") or []).opt_out,
+        window_end=offset + count,
         seed=job_seed,
         derive_key=derive_key,
         instance_default_locale=instance_default_locale,
