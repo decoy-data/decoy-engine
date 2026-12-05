@@ -797,14 +797,14 @@ Line numbers that moved since the revision 5 base (`b62148be`). CLI #528 (`b01d7
 | Cited in section 17 | On `09156ece` |
 |---|---|
 | `_prepare.py:426` (DuckDB acquisition), `:449` (`check_before_run`) | unchanged |
-| `_prepare.py:493-508` (`_ChunkedReportFlagError`) | `:480-495` |
-| `_prepare.py:510` (vault refusal) | `:496-497` |
-| `_prepare.py:513-527` (`_ChunkedFixedWidthError` block) | `:499-514` |
+| `_prepare.py:493-508` (`_ChunkedReportFlagError`) | `:480-496` (the raise closes at `:496`) |
+| `_prepare.py:510` (vault refusal) | `:497-498` |
+| `_prepare.py:513-527` (`_ChunkedFixedWidthError` block) | `:500-514` |
 | `_prepare.py:581` (pre-scan) | `:568`; `check_before_read` is called at `:567` |
 | `_prepare.py` length 598 | 585. The cap is 600, so the 17.1 rule "must not grow" now has 15 lines of room. The rule stays: S2a is net negative in this file |
 | `_errors.py:407` (traceback print) | `:399`. `:108-135` is unchanged |
 | `exit_codes.py` | the file is `src/decoy/cli/exit_codes.py` |
-| `_execute.py` (every cite) | unchanged on main, 585 lines. S1b-3 edits this file, so S2a re-reads every `_execute.py` cite by function name after S1b-3 merges |
+| `_execute.py` (every cite) | unchanged on main, 585 lines. The S1b-3 branch diff does not touch this file today; S2a still re-reads every `_execute.py` cite by function name after S1b-3 merges, in case its review rounds change that |
 
 Changes that land with the open slices. The S2a builder checks each one on its own base before the first edit.
 
@@ -840,50 +840,107 @@ M1 changes no product code. It adds one benchmark driver and one record.
 Driver: `scripts/bench/run_stream_m1.py` (CLI; CODEMAP "Benchmark tooling", `CODEMAP.md:80`; it imports no private product module). Three verbs:
 
 - `prepare --rows N --dir D`: writes the `customers` Parquet fixture with `scripts/bench/fixtures.py` (`write_fixture`, the seeded chunked writer; no second fixture writer), then writes the same rows as `customers.csv` one row group at a time with `pyarrow.csv`, so `prepare` stays bounded in memory.
-- `cell --rows N --source parquet|csv --mode plain|chunked [--threads T] [--no-native] --dir D`: runs one `decoy run` in a fresh process and prints one JSON line. The run is launched as `python -m decoy run ... --json` through `/usr/bin/time` (`-v` on Linux, `-l` on macOS). Fields: `rows`, `source`, `mode`, `threads`, `exit`, `wall_s`, `peak_rss_bytes`, `route`, `sink`, `native_executed`, `rows_out`, `decoy_version`, `engine_version`, `host`, `platform`. `route`, `sink`, `native_executed` and `rows_out` are read from the run's `--json` document, not parsed from the summary card. The pipeline is one `.decoy` text in the driver, over the `customers` fixture: `hash` on `email`, `redact` on `ssn` and `street`, `keep` for every other column, Parquet target; the source is `parquet(...)` or `csv(..., header: true)`. This is the workload class of revision 6.5 (chunk-safe scalar strategies, no declared casting), so the same text runs plain and under `--chunked` on both source formats. The `MASK` scenario of `scripts/bench/scenarios.py` is not used: its `faker`, `date_shift` and `bucketize` rules need typed columns that a CSV source does not give, and the sweep must compare the same job across all four cells. First step of M1a, before the driver is written: run this pipeline by hand at 2,000 rows in all four cells on a test node and confirm exit 0.
-- `sweep --sizes 1M,4M,10M,16M --dir D --out FILE [--rounds 3]`: runs the cell matrix below, each cell `--rounds` times, and appends one JSON line per run to `FILE`.
+- `cell --rows N --source parquet|csv --mode plain|chunked --native-mode default|no_native [--threads T] --dir D`: runs one `decoy run` in a fresh process and prints one JSON line. The run is launched as `python -m decoy run ... --json` through `/usr/bin/time` (`-v` on Linux, `-l` on macOS). `--native-mode no_native` adds `--no-native` to the launch; `default` adds no native flag.
+- `sweep --sizes 1M,4M,10M,16M --dir D --out FILE --companion present|absent [--rounds 3]`: runs the cell matrix below, each cell `--rounds` times, and appends one JSON line per run to `FILE`.
 
-Cell matrix per host: sizes 1M, 4M, 10M and 16M; source Parquet and CSV; mode `plain` and `chunked`; three rounds each. Thread cells: Parquet, `plain`, 4M and 16M, `--threads 1` and `--threads 8`. The 10M Parquet `plain` cell is the owner's end-to-end 10M run. If the companion wheel is installed on the host, the sweep runs as is and one extra pass adds `--no-native`; if it is not installed, the record says so and AT-C2d stays with the release gate (section 14 note).
+Pipeline. One `.decoy` text in the driver, over the `customers` fixture:
+
+```
+decoy 1
+
+pipeline run_stream_m1 {
+  seed 42
+  secret ref("env:DECOY_BENCH_MASK_KEY")
+  mask customers from <source> to parquet("out/customers.parquet") {
+    email  : hash in customer_email
+    ssn    : redact
+    street : redact
+    keep customer_id, first_name, last_name, phone, city, postcode, birth_date, balance, status
+  }
+}
+```
+
+`<source>` is `parquet("<dir>/customers.parquet")` or `csv("<dir>/customers.csv", header: true)`. `hash` names its namespace (`in customer_email`); the engine refuses `hash` without one. The secret is a reference to the environment variable `scenarios.KEY_ENV` (`DECOY_BENCH_MASK_KEY`, `scripts/bench/scenarios.py:28`). `cell` makes the key itself: `secrets.token_hex(scenarios.KEY_BYTES)` per call, held in memory, passed to the child through that one variable only (the pattern of `scripts/bench/_attempt.py:360-361`). The key is never written to the JSON line, the output file or the record. This is the workload class of revision 6.5 (chunk-safe scalar strategies, no declared casting), so the same text runs plain and under `--chunked` on both source formats. The `MASK` scenario of `scripts/bench/scenarios.py` is not used: its `faker`, `date_shift` and `bucketize` rules need typed columns that a CSV source does not give, and the sweep must compare the same job across all four cells.
+
+Step 0 of M1a, before the driver is written: on a test node with the S1b-3 CLI head, run this pipeline by hand at 2,000 rows in the four cells (Parquet and CSV, plain and `--chunked`), with the key variable set and `--json`. All four must exit 0. Save the plain Parquet document and the `--chunked` Parquet document; they become the two golden files of AT-M1b. If a cell does not exit 0, the builder stops and reports; the pipeline is not changed to make it pass.
+
+The JSON line. Every field comes from the launch arguments, the child process or the run's `--json` document as the S1b-3 CLI writes it. Nothing is parsed from the summary card.
+
+| Field | Source | Rule |
+|---|---|---|
+| `rows`, `source`, `mode`, `threads`, `round` | launch arguments | `threads` is null when `--threads` was not passed |
+| `native_mode` | launch arguments | `default` or `no_native`: what the driver asked for |
+| `companion` | `sweep --companion` | `present` or `absent`: what the operator declared for the host; null on a bare `cell` call |
+| `exit` | child exit code | kept as is, also when the document is missing |
+| `wall_s`, `peak_rss_bytes` | `/usr/bin/time` | bytes on both platforms (`parse_peak_rss`) |
+| `route_mode` | `result.route.execution_mode` | string or null |
+| `sink` | `result.route.sink` | the string when the key is present; null when the key is absent. The S1b-3 CLI omits the key on every `--chunked` run and on a refusal before `execute` (`tests/e2e/run_stream/test_sink_surface.py`, the `"sink" not in` cells). After S2a a `--chunked` run carries it |
+| `route_label` | top-level `native_route.label` | the string as written; null when `native_route` is absent |
+| `native` | derived from `route_label` by one table | `native (compiled kernel)` and `chunked stream (native)` give `native`; `chunked stream (mixed)` gives `mixed`; `pandas (streamed lane)`, `pandas (legacy adapter)`, `chunked stream (pandas)` and `unified slice (no compiled kernel)` give `pandas`; any other label gives null. There is no `native_executed` boolean in the document, and `native_route.state` is null on every chunked run, so the label is the one fact that covers both modes |
+| `rows_out` | the Parquet footer of the delivered target | `pq.ParquetFile(target).metadata.num_rows`, the rule of `scripts/bench/_attempt.py:152-159`. The document's `tables[].rows_out` can be null and is not used |
+| `streamed` | derived | true only when `route_mode == "chunked"` and `sink == "used"` |
+| `usable` | derived | false when `exit` is not 0, or the document has no `result` object (the CLI can exit 0 after `run_result_build_failed`, `src/decoy/cli/run/_result.py:343-351`), or the `customers` table's `delivery.state` is not `delivered`, or the target is missing, or `rows_out` differs from `rows`. A line with `usable: false` is never a number in the record |
+| `decoy_version`, `engine_version` | `producer.cli_version`, `producer.engine_version` | null when the document is missing |
+| `host`, `platform` | this machine | |
+
+Companion rule. The CLI requires a healthy companion before it reads a row unless `--no-native` is passed (`_native_gate.require_companion`, `src/decoy/cli/run/_prepare.py:365-366`). So a default run on a host without the companion is refused, not slow. `sweep` therefore takes `--companion`, with no default:
+
+- `--companion absent`: every cell of the matrix runs with `--native-mode no_native`. There is one pass. Every line says `native_mode: "no_native"` and `companion: "absent"`. The record says the host has no companion and that its numbers are the Python path.
+- `--companion present`: two passes over the same matrix. Pass 1 is `native_mode: "default"`, pass 2 is `native_mode: "no_native"`. The two passes differ in the `native_mode` field, so a default run that fell back to pandas (`native: "pandas"`, `native_mode: "default"`) cannot be mistaken for the `--no-native` comparison.
+- Before the first measured cell, `sweep` runs one 2,000-row plain Parquet cell in the first pass's mode. If that line is not `usable`, `sweep` writes the line, measures nothing and exits 1. This catches a wrong `--companion` value in seconds, not after the 16M cells.
+
+AT-C2d (the installed companion wheel takes `--threads`) stays with the release gate (section 14 note).
+
+Cell matrix per host and per pass: sizes 1M, 4M, 10M and 16M; source Parquet and CSV; mode `plain` and `chunked`; three rounds each. Thread cells: Parquet, `plain`, 4M and 16M, `--threads 1` and `--threads 8`. The 10M Parquet `plain` cell is the owner's end-to-end 10M run.
 
 FK cells (engine, no new code): `scripts/fk_memory_probe.py --mode sequential` and `--mode out_of_core` with `--sweep 10000,100000,1000000 --json`, three rounds, on the Dell.
 
 Hosts: the Mac mini (macOS arm64, 16 GB) and the Dell (Linux, WSL2). One run at a time on each host, under the box-wide lock.
 
-Record: `docs/records/2026-12-xx-run-stream-m1.md` (CLI), `Status: record`. One table per host with the median and the min to max of wall time and peak RSS per cell, the route and sink of each cell, the commands, host, CPU count, memory, CLI head, engine version and companion state. A short "what this shows" list answers the three owner questions. It gives the earlier numbers of revision 6.5 section 1 beside the new ones where the cell is the same (16M Parquet and CSV, plain and `--chunked`).
+Record: `docs/records/2026-12-xx-run-stream-m1.md` (CLI), `Status: record`. One table per host and pass with the median and the min to max of wall time and peak RSS per cell, and each cell's `route_mode`, `sink`, `streamed`, `route_label`, `native` and `native_mode`; then the commands, host, CPU count, memory, CLI head, engine version and companion state. A short "what this shows" list answers the three owner questions. It gives the earlier numbers of revision 6.5 section 1 beside the new ones where the cell is the same (16M Parquet and CSV, plain and `--chunked`).
 
 #### Failure modes
 
 | Failure | Behavior |
 |---|---|
 | `/usr/bin/time` prints kilobytes on Linux and bytes on macOS | one parser, `parse_peak_rss(text, platform) -> int` bytes; AT-M1a |
-| A cell exits non-zero | the JSON line keeps `exit` and the last three stderr lines with no source value in them (the fixture values are synthetic; the driver still prints only the lines the CLI printed); `sweep` goes on and exits 1 at the end; the record lists the cell as failed, never as a number |
-| A cell that should stream ran resident | the record needs `route` and `sink` per cell; AT-M1c fails the record review when a `chunked` cell has no streamed route or a `plain` Parquet cell at 4M rows or more reports a sink other than `used` |
+| The key variable is not set for the child | cannot happen through the driver: `cell` builds the child environment and always sets `DECOY_BENCH_MASK_KEY`; AT-M1d asserts it on the launch |
+| The host has no companion | `--companion absent` runs every cell with `--no-native`; AT-M1e |
+| `--companion` is wrong for the host | the 2,000-row preflight line is not usable; `sweep` exits 1 before any measured cell; AT-M1e |
+| A cell exits non-zero | the line keeps `exit`, has `usable: false` and null document fields; `sweep` goes on and exits 1 at the end; the record lists the cell as failed |
+| A cell exits 0 but the document has no `result`, or the table was not delivered, or the footer row count is wrong | `exit` stays 0, `usable: false`; `sweep` goes on and exits 1 at the end; AT-M1b2 |
+| A cell that should stream ran resident with the sink passed | `sink` is `used` but `route_mode` is not `chunked`, so `streamed` is false. `sink: used` alone means only that the CLI passed the sink (`_sink_policy.py:90`); the engine can still take a resident route. AT-M1c fails the record review on such a cell |
 | The fixture does not fit on disk | `scripts/bench/fixtures.py` `check_disk` refuses before writing (`DiskShort`); the driver passes it through, exit 1 |
 | A noisy host | three rounds; the record gives min and max; a cell whose max is more than 1.5 times its min is marked high variance (the rule of `scenarios.HIGH_VARIANCE_RATIO`), not dropped |
 | The 16M CSV cells do not fit the Mac's 16 GB | the cell is recorded as failed with its exit code and peak; that is a finding, not a harness fault |
 
 #### Acceptance tests (red first)
 
-| AT | Slice | Test | Red before | Green after | Mutation |
-|---|---|---|---|---|---|
-| AT-M1a | M1a | `tests/unit/bench/test_run_stream_m1.py::test_peak_rss_is_bytes_on_both_platforms`: a saved `time -v` text and a saved `time -l` text give the same byte count for the same peak | the module does not exist | both parse to bytes | drop the Linux `* 1024` |
-| AT-M1b | M1a | `test_cell_line_reads_route_and_sink_from_json`: a stub launcher that prints a `--json` run document gives a cell line with `route`, `sink`, `native_executed` and `rows_out` equal to the document; a stub that exits 3 gives `exit: 3` and no `route` | the module does not exist | as stated | read the route from the summary card text |
-| AT-M1b2 | M1a | `test_sweep_goes_on_after_a_failed_cell_and_exits_1`: a stub launcher fails the second cell; every later cell still has a line; the exit code is 1 | the module does not exist | as stated | stop at the first failure |
-| AT-M1b3 | M1a | `test_csv_twin_has_the_same_rows`: `prepare --rows 2000` in a temp folder; the CSV row count and the first and last `customer_id` equal the Parquet file's | the module does not exist | as stated | write only the first row group |
-| AT-M1c | M1a (smoke), M1b (full) | evidence, checked by the record reviewer: M1a attaches the `sweep --sizes 1M --rounds 1` JSON lines from the Mac to its PR; M1b commits the record with every cell of the matrix from both hosts and the FK cells from the Dell. Each `chunked` cell reports a chunked stream route; each `plain` Parquet cell at 4M rows or more reports `sink: used`; no cell is a number without `exit: 0` | no record | the record holds every cell or names it failed | none (evidence only, no gate threshold) |
+All unit tests are in `tests/unit/bench/test_run_stream_m1.py`. Before M1a every one is red because the module does not exist.
 
-The unit tests run on a test node through the runbook (`/home/cam/obsidian-vault/10_Projects/decoy/TEST-RUNBOOK.md`), not on the devbox. The builder does not run T1.
+| AT | Slice | Test | Green after | Mutation |
+|---|---|---|---|---|
+| AT-M1a | M1a | `test_peak_rss_is_bytes_on_both_platforms`: a saved `time -v` text and a saved `time -l` text for the same peak | both parse to the same byte count | drop the Linux `* 1024` |
+| AT-M1b | M1a | `test_cell_line_matches_the_real_run_documents`: the two golden documents from step 0, `tests/unit/bench/golden/run_stream_m1_plain.json` and `run_stream_m1_chunked.json`, written by the real S1b-3 CLI and committed unedited except for paths made relative. The test feeds each to the line builder with a two-group Parquet target of 2,000 rows | plain: `route_mode` and `sink` equal `result.route.execution_mode` and `result.route.sink` of the file, `route_label` equals `native_route.label`, `native` follows the label table, `rows_out` is 2,000 from the footer, `usable` true. Chunked (pre-S2 form): the file has no `result.route.sink` key and the line has `sink: null`, `streamed: false`, `route_label` starting `chunked stream`, `native` from the label though `native_route.state` is null, `rows_out` 2,000 from the footer though `tables[].rows_out` may be null, `usable` true. A third case adds `"sink": "used"` and `"execution_mode": "chunked"` to a copy of the chunked file (the post-S2a form) and gets `streamed: true`. The test also asserts the golden files hold the keys it reads (`result`, `result.route.execution_mode`, `native_route.label`, `producer`), so a hand-made stub cannot stand in | read `rows_out` from the document; or map an unknown label to `pandas` |
+| AT-M1b1 | M1a | `test_every_known_route_label_maps_to_one_native_value`: the seven labels of the table, plus one unknown label | the seven map as the table says; the unknown gives null | map `chunked stream (mixed)` to `native` |
+| AT-M1b2 | M1a | `test_sweep_goes_on_after_unusable_cells_and_exits_1`: a stub launcher (process control only; it replays the golden documents) makes cell 2 exit 3 with no document, and cell 3 exit 0 with a document that has no `result` object | cell 2 has `exit: 3`, `usable: false`; cell 3 has `exit: 0`, `usable: false`; every later cell has a line; `sweep` returns 1 | stop at the first failure; or treat exit 0 as usable |
+| AT-M1b3 | M1a | `test_csv_twin_has_the_same_rows`: `prepare --rows 2000` with `row_group_rows=1000` in a temp folder; the test asserts the Parquet file has two row groups | the CSV row count is 2,000 and the first and last `customer_id` equal the Parquet file's | write only the first row group |
+| AT-M1d | M1a | `test_cell_launch_carries_the_key_and_the_namespace`: a recording launcher | the child environment holds `DECOY_BENCH_MASK_KEY` as 64 hex characters, two `cell` calls get different keys, the pipeline text holds `secret ref("env:DECOY_BENCH_MASK_KEY")` and `hash in customer_email`, and the key is in neither the JSON line nor the pipeline file | pass the key on the command line; or drop `in customer_email` |
+| AT-M1e | M1a | `test_native_mode_per_companion_state`: a recording launcher, `sweep` once with `--companion absent` and once with `--companion present` | absent: every launch has `--no-native`, every line has `native_mode: "no_native"` and `companion: "absent"`, one pass. Present: pass 1 launches have no native flag and `native_mode: "default"`, pass 2 launches have `--no-native` and `native_mode: "no_native"`. A preflight line with `usable: false` gives exit 1 and no measured launch. `sweep` without `--companion` is a usage error | run the default pass on an absent host; or drop `native_mode` from the line |
+| AT-M1c | M1a (smoke), M1b (full) | evidence, checked by the record reviewer against the JSON lines. M1a attaches to its PR the lines of `sweep --sizes 1M --rounds 1` from the Mac. M1b commits the record with every cell of the matrix from both hosts and the FK cells from the Dell | Rules on the lines. (1) Every number in the record comes from a line with `usable: true`. (2) M1b, each plain Parquet cell at 4M rows or more: `streamed: true`, that is `result.route.execution_mode == "chunked"` and `result.route.sink == "used"` in the run's document. `sink: used` with any other `execution_mode` fails the review. (3) M1b, each `chunked` cell, both formats: the same rule, `streamed: true` (S2a puts `--chunked` on the sink path). (4) M1a smoke, which runs before S2a: each `chunked` cell has `route_label` starting `chunked stream` and `sink: null`; rule 3 does not apply yet. (5) A plain CSV cell that is not `streamed` is reported as a finding with its `route_mode`; it does not fail the review. (6) Every line carries `native_mode`, and on a companion host both passes are present | none (evidence only, no time or memory threshold) |
+
+The unit tests run on a test node through the runbook (`/home/cam/obsidian-vault/10_Projects/decoy/TEST-RUNBOOK.md`), not on the devbox: `pytest -q tests/unit/bench/test_run_stream_m1.py`. The builder does not run T1. Done state for M1a: that file passes, the four step 0 cells exit 0, and the Mac 1M smoke lines are in the PR body with `native_mode` on every line and `usable: true` on every successful cell.
 
 #### Slices (replace the M1 row of section 14)
 
 | Slice | Repo | Contents | Files | Size | Waits on | Gate | Full suite |
 |---|---|---|---|---|---|---|---|
-| M1a MEASURE-DRIVER | CLI | `scripts/bench/run_stream_m1.py`, `tests/unit/bench/test_run_stream_m1.py`, AT-M1a to b3, the 1M smoke on the Mac in the PR body | 2 new | about 190 source, about 150 tests | S1b-3 merged (the `sink` field in `--json`). No wait on S2 | Codex | no (new files only); T1 plus the new test file |
+| M1a MEASURE-DRIVER | CLI | `scripts/bench/run_stream_m1.py`, `tests/unit/bench/test_run_stream_m1.py`, the two golden documents under `tests/unit/bench/golden/`, AT-M1a to M1e, step 0, the 1M smoke on the Mac in the PR body | 4 new | about 260 source, about 280 tests, plus the two captured documents | S1b-3 merged (the `sink` field in `--json`). No wait on S2 | Codex | no (new files only); T1 plus the new test file |
 | M1b MEASURE-RECORD | CLI | the full sweep on the Mac and the Dell on the S2b head or later, the FK cells on the Dell with the pinned engine, `docs/records/2026-12-xx-run-stream-m1.md`, the row 63a text in `docs/roadmap/groups/run.md` | 2 | about 180 | S2b merged and the CLI repinned to the engine release with E7 and E8 | Codex (record review, AT-M1c) | no (docs only) |
 
 Why two slices: the driver needs no S2 code, so it can be built and reviewed while S2a waits on the engine release. The numbers must come from the final run path, so the record waits for S2b. M1a must not run the full sweep; numbers taken before S2a do not go in the record.
 
-File overlap with open work: none for M1a (two new files; it edits no file under `scripts/bench/`, so PERF-GUIDE work in that folder is not touched). M1b edits `docs/roadmap/groups/run.md`, which every roadmap PR touches; it rebases at merge.
+File overlap with open work: none for M1a (four new files; it edits no file under `scripts/bench/`, so PERF-GUIDE work in that folder is not touched). M1b edits `docs/roadmap/groups/run.md`, which every roadmap PR touches; it rebases at merge.
 
 Reuse: fixture writer, disk check and the variance rule from `scripts/bench/`; `scripts/fk_memory_probe.py` in the engine. Not reused: `scripts.bench.run` itself. Its machine classes are the GCP shapes and the Mac (`scenarios.CLASSES`), it has no CSV source, no `--chunked` and no thread cells, and its records feed the public performance page. M1 evidence must not enter that record set. `tests/e2e/run_stream/_perf_driver.py` is a test helper that patches a private name; M1 does not use it.
 
@@ -895,4 +952,11 @@ Reuse: fixture writer, disk check and the variance rule from `scripts/bench/`; `
 
 ### 18.6 Review record
 
-Not yet reviewed. This section changes no S2 behavior, so S2a and S2b need no new plan gate. 18.4 is new plan text for an evidence slice (R1): one Codex review-low pass before M1a starts.
+- Codex R1 (2026-12-05, head `608845cb2`, output `/home/cam/scratch/prs/codex-rs-tail-plan.out`): 18.3 passes, every anchor resolves. 18.4 M1a NO-GO, 4 V1 and 2 V2-LOG. All six are folded in this revision (M1 rev 2):
+  1. V1, the hash workload had no namespace and no key: the pipeline text is now written out with `hash in customer_email` and `secret ref("env:DECOY_BENCH_MASK_KEY")`; `cell` makes a key per call and passes it by that one variable; AT-M1d.
+  2. V1, a host without the companion refuses the default matrix, and the line did not say which native mode was asked for: `sweep --companion present|absent` is required; absent runs every cell with `--no-native`; present runs a `default` pass and a `no_native` pass; `native_mode` and `companion` are fields on every line; a 2,000-row preflight catches a wrong value; AT-M1e.
+  3. V1, AT-M1b could pass on a stub the CLI never writes: it now reads two documents captured from the real S1b-3 CLI in step 0; the field table gives the absent-sink rule, the label-to-`native` mapping (no `native_executed`), `rows_out` from the Parquet footer, and `usable`; AT-M1b2 adds exit 0 with no `result` object.
+  4. V1, AT-M1c took `sink: used` as streaming evidence: a cell is `streamed` only when `result.route.execution_mode == "chunked"` and `result.route.sink == "used"`; a resident run with `sink: used` fails the review.
+  5. V2-LOG, anchors: the report refusal is `_prepare.py:480-496`, the vault refusal `:497-498`, the fixed-width block `:500-514`; the `_execute.py` row says the S1b-3 diff does not touch it today.
+  6. V2-LOG, the AT-M1b3 mutation survived: the test uses `row_group_rows=1000` and asserts two row groups.
+- This was round 2, the last under the cap. This section changes no S2 behavior, so S2a and S2b need no new plan gate.
