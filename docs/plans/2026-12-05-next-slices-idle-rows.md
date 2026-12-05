@@ -1,7 +1,7 @@
 # Next slices for three idle 1.0 rows (engine)
 
 Status: plan (re-anchor of three passed plans on engine main `cb8036513`, 2026-12-05; section 3
-S2b is revision 2)
+S2b is revision 3)
 
 Rows: 24zj PROP-SURFACE (W7), DATE-SHIFT-TYPED (T3b), PER-COLUMN-ROUTING (S2).
 Risk tier: R2 for each slice (W7: frozen public API; T3b and S2: which code masks a column).
@@ -205,7 +205,7 @@ native columns on the kernels and the rest on the oracle, with output equal to t
 | Plan text | Main today | Decision |
 |---|---|---|
 | `_unified_slice_admission.py` about 555 lines, S2 adds 25 | 599 lines. The goal is 600 and the file has no ceiling row | S2 adds no line to it. See 3.2 |
-| `_unified_slice.py` about 490, S2 adds 30 | 564 lines | The new work goes in a new module. `_unified_slice.py` gains at most 15 lines |
+| `_unified_slice.py` about 490, S2 adds 30 | 564 lines | The new work goes in a new module. `_unified_slice.py` gains at most 30 lines and stays under 595 |
 | admission declines on the first unbound node at `:470` | `if binding is None: return _node_decline(node, table)` at `:487-489` | Not edited |
 | P16 needs the ROUTE-LABEL-TRUTH carve-out from `unified_slice_unexpected_error` | That code is gone. Since #923 only the named Arrow and memory errors reroute (`_REROUTABLE`, `_unified_slice.py:99`). Every other error reaches the caller unchanged | P16 is a guard cell, green on the base. No source change for it |
 | S1 builds `partition_columns`, `group_drivers_into_python`, `plan_for_nodes`, `assemble_mixed` | All four are on main (`pipeline/_column_partition.py:91,115,150`, `pipeline/_mixed_columns.py:36`) | S2 calls them |
@@ -260,26 +260,62 @@ How each step uses it, in order, inside `_execute_admitted`:
    deferred_columns={table: split.deferred})`. The snapshot is the full source table. The runner
    sees no node for a Python column, so a bound driver that grouping moved to Python cannot run
    natively.
-4. **Native reconstruction.** `reconstruct_source_shaped_output` runs as today with `nodes` =
-   the native plan's nodes and `untouched` = today's passthrough columns plus `split.deferred`.
-   The result is a full source-shaped table. Its native columns are masked and typed by the
-   existing rule (an all-null typed date column is restored to `date32`). Its Python columns
-   still hold source values, and it is never returned.
-5. **Python half.** `run_python_half(split, source_table, ...)` calls the pandas adapter once:
-   plan `split.python_plan`, input `source_table.select(split.python_input)`,
-   `lossless_plan=plan`, `unconfigured_column_policy="warn"`, `row_offset=0`. The input is the
-   source Arrow table, not the frame the reconstruction wrote on, so a Python node that reads a
-   native column reads its source value. The half's projection warnings are dropped: every column
-   it calls undeclared is configured in the full plan. The slice admits only a table whose source
-   columns are all configured (cheap admission), so the caller's policy has nothing more to judge.
-6. **Assembly.** `assemble_mixed(source_table, split.partition, native_out, python_out,
-   registry=registry)`, with `native_out` from step 4. Its fail-closed rule raises if a target has
-   no supplier, so a Python column cannot leave with the source value step 4 left in it.
-7. **Row errors.** `finalize_quarantine` gets `(*shadow_result.row_errors, *python.row_errors)`
-   over the assembled table, and `ExecutionResult.row_errors` carries the same tuple. Warnings go
-   through `merge_half_warnings` in work order.
-8. **Evidence.** Native nodes get today's evidence from `split.native_plan`. Each node in
-   `split.partition.python` gets `executed_backend = pandas_oracle`. The block gains `mixed: true`.
+4. **Native half result.** `reconstruct_source_shaped_output` runs as today with `nodes` = the
+   native plan's nodes and `untouched` = today's passthrough columns plus `split.deferred`. With
+   today's evidence, timings, warnings and row errors this is the native half's full result. Its
+   table is source-shaped and typed by the existing oracle rule (an all-null typed date column is
+   `date32`; a masked string field is nullable). Its Python columns still hold source values, and
+   it is never returned.
+5. **Python half result.** `run_python_half(split, source_table, ...)` calls the pandas adapter
+   once: plan `split.python_plan`, input `source_table.select(split.python_input)`,
+   `lossless_plan=plan`, `unconfigured_column_policy="warn"`, `row_offset=0`. It returns the
+   adapter's whole `ExecutionResult`. The input is the source Arrow table, not the frame the
+   reconstruction wrote on, so a Python node that reads a native column reads its source value.
+6. **One merge (rev 3).** `merge_slice_result(split, source_table, native, python, registry)`
+   builds the mixed result from the two full results. It is the only place that knows the result
+   has two halves. See 3.2a.
+7. **Finalize.** `finalize_quarantine` runs once, on the merged table with the merged row errors.
+   The returned `ExecutionResult` is the merged one. Nothing after the merge reads a half.
+
+### 3.2a The merged result (rev 3)
+
+Rule: for every part of the result that `run_pipeline` returns, the mixed result is what the
+lane-off oracle returns for the same input. The only differences allowed are the route evidence
+keys listed at the end of this section. Rev 2 moved each part across by hand and missed two
+(field nullability, Python-half metrics). Rev 3 puts every part in one function and tests the
+whole result, so a part cannot be left out without a red test.
+
+`merge_slice_result` fills each part of `ExecutionResult`:
+
+| Part | Source | Why it equals the oracle |
+|---|---|---|
+| Table, native target columns: data and field | the native half's reconstructed table, field taken as it stands (type, nullability, field metadata) | reconstruction is the rule that makes today's all-native slice equal the oracle |
+| Table, Python target and created columns: data and field | the Python half's output table | it is the oracle's own output for those nodes |
+| Table, every other column | the source, through the one assembler | as today |
+| Schema metadata and column order | the one assembler (`table_from_pandas_keeping_source_types`) | as today |
+| `row_errors` | native then Python, each in its own order | the oracle reports per node in work order |
+| `warnings` | `merge_half_warnings` in work order; the Python half's projection warnings dropped | S1 rule |
+| `quality_metrics` | the native half's metrics, plus every key the Python half's result holds. A key both hold is joined when both values are lists; else the Python value is taken | the adapter returns `code_set_corpora` and `date_preserve` here (`_pandas_adapter.py:362`); S1 merges the same way (`_mixed_route.py:135`) |
+| slice evidence block | native nodes as today; each Python node with `executed_backend = pandas_oracle`; `mixed: true` | route evidence |
+| `timings`, `boundary_conversion_ms` | both halves, summed | as S1 |
+
+The carry of metrics is by key, not by name: the merge does not list `code_set_corpora` or
+`date_preserve`. A metric a handler adds later is carried with no edit here.
+
+The field rule needs one small edit outside the new module. `assemble_mixed` builds the native
+field with `_native_field` (`pipeline/_mixed_columns.py:26`), which takes the source field when
+the type is equal. That is right for the chunked lane, whose native table is raw kernel output.
+On the slice the native table is already oracle-shaped, and the source field would bring back
+`nullable=False`. `assemble_mixed` gains a keyword `native_fields: Mapping[str, pa.Field] | None =
+None`. The slice passes the reconstructed table's fields for the native targets; the chunked lane
+passes nothing and keeps its behaviour. `assemble_mixed` stays the one function that builds
+`ExactColumn` for a mixed table, so the output-assembly baseline does not grow.
+
+Route evidence keys that may differ from the oracle (a literal list in the test helper):
+the slice block (`QUALITY_METRICS_KEY`), `execution`, `execution_plan`, and the timing fields.
+`date_preserve` entries for native columns are in the slice block as `preserved_rows`, as they are
+for an all-native slice table today, so the P30 matrix keeps its preserving date column on the
+Python half.
 
 Added non-goal: a decline from the gate on the native half declines the whole table, as today.
 Moving that node to the Python half and trying again is not in S2. It is logged for 1.x.
@@ -301,6 +337,13 @@ read after the split.
 Guard: P26 below. Mutation: pass the original physical plan to the coordinator (P26 red with
 `SCHEMA_DIFF` on a valid job).
 
+Rule 3 (rev 3): every part of the mixed result is built in `merge_slice_result`.
+Enforced by construction: the mixed branch returns the merged `ExecutionResult`; it does not
+build a result field from a half itself.
+Guard: P30, the whole-result parity matrix. Mutations: drop the metric carry (P30 `code_set` and
+`date_preserve` cells red); do not pass `native_fields` (P30 non-nullable cell red); return only
+the native row errors (P27 and P30 row-error cell red).
+
 ### 3.4 Acceptance tests
 
 S2a keeps P18, P19 and P20 as written in the passed plan. S2b cells, all through `run_pipeline`
@@ -313,32 +356,52 @@ and each compared with a forced-oracle run for values, the full schema and schem
   work node (P5 and P5b fail with `AttributeError`).
 - **P16 typed Python error (guard).** A Python-half handler stub raises `ExecutionError(code=X)`.
   The run fails with code `X` and its exit code. Nothing is published.
-- **P27 Python row error fails closed (finding 1).** The malformed `top_code` fixture of
-  `tests/physical/test_shadow_full_frame.py:447` on the Python half, beside a native `hash`
-  column, with no quarantine configured. Behaviour: `RowErrorsFailedError`; no output is
-  published; the input literal is not in `str(exc)`. Failure mode: only the native half's records
-  reach `finalize_quarantine`, the run succeeds and the malformed source value is published. Red
-  first. Mutation: pass only `shadow_result.row_errors` (P27 red).
-- **P28 strict projection (finding 3).** `unconfigured_column_policy=error`, every column
-  configured, a Python `formula` column that reads a native `hash` column. Behaviour: the run
-  succeeds as mixed with no projection warning or error; the formula output equals the oracle's,
-  so it read the source value; an int64 column with nulls on the Python half converts as the
-  whole-table oracle does. Failure modes: the adapter reports the native column as undeclared and
-  the job fails; or the Python node reads the masked value. Red first. Mutations: run the half
-  under the caller's policy (P28 red); feed the half from the reconstructed frame (P28 red);
-  drop `lossless_plan` (the int64 cell red).
+- **P27 Python row error fails closed.** A Python-half handler stub (registered as P16's stub
+  is) writes its column, leaves one cell as the source value and returns one row-error record
+  without raising. A native `hash` column sits beside it. No quarantine is configured. The cited
+  `top_code` fixture is not used: its integer parser makes the pre-mask cast catch the malformed
+  cell before the mixed adapter runs. Behaviour: the test asserts the stub ran; the run raises
+  `RowErrorsFailedError`; no output is published; the input literal is not in `str(exc)`. Failure
+  mode: only the native half's records reach `finalize_quarantine`, the run succeeds and the
+  source value is published. Red first.
+- **P28 strict projection.** `unconfigured_column_policy=error`, every column configured. A
+  grouped `date_shift` that stays on Python (over a `date64` column, which has no native binding)
+  names a native `hash` column as its `group_by`, so it reads that column as a source anchor
+  (`plan/column_access/_declarations.py:192`). A masking `formula` is not used: it receives only
+  its own series. The test asserts from the evidence that the date column ran on `pandas_oracle`
+  and the hash column natively. Behaviour: the run succeeds as mixed with no projection warning
+  or error; the shifted dates equal the lane-off oracle's, so the group key was the source value;
+  an int64 column with nulls on the Python half converts as the whole-table oracle does. Failure
+  modes: the adapter reports the native column as undeclared and the job fails; or the Python
+  node groups on the masked value. Red first. Mutations: run the half under the caller's policy
+  (P28 red); feed the half from the reconstructed frame (P28 red); drop `lossless_plan` (the
+  int64 cell red).
 - **P26 a promoted bound driver runs on Python only (finding 4).** A bound native node that
   `group_drivers_into_python` moves to Python (the driver of a Python created column), beside an
   independent native column. Behaviour: the run succeeds; the driver's `executed_backend` is
   `pandas_oracle`, the independent column's is native; output equals the oracle. Failure mode: the
   coordinator gets the original plan, runs the driver natively, produces a deferred column and
   raises `SCHEMA_DIFF` on a valid job. Red first.
-- **P29 all-null typed date keeps its type (finding 5).** The all-null `date32` `date_shift` case
-  of `tests/parity/test_date_shift_typed_unified.py:151` with a Python `shuffle` column added.
-  Behaviour: the output field is `date32`, and the whole schema with metadata equals the forced
-  oracle. Failure mode: the coordinator's partial table goes straight to `assemble_mixed` and the
-  field leaves as Arrow `null`. Red first. Mutation: pass `shadow_result.outputs[table]` to
-  `assemble_mixed` (P29 red).
+- **P30 whole-result parity (rev 3; replaces P29).** One helper, `assert_same_result(mixed,
+  oracle)`, in `tests/physical/test_unified_slice_mixed.py`. `oracle` is the same input run with
+  `unified_slice_enabled=False`. It compares: the table values; every field's type, nullability
+  and field metadata; the schema metadata; the `row_errors` records; the `warnings`; and every
+  `quality_metrics` key and value except the route evidence keys listed in 3.2a. It also asserts
+  from the evidence that the mixed run used both backends, so a silent decline cannot pass. A
+  cell of its own shows the helper fails when the mixed result holds an extra key or lacks one.
+  The matrix, each cell with one native `hash` column beside the Python column named:
+
+  | Cell | Python column | What it catches |
+  |---|---|---|
+  | a | `shuffle`; the hashed source field is declared non-nullable | the source field's `nullable=False` returns on the native target |
+  | b | `code_set` | `code_set_corpora` missing from the result |
+  | c | a Python `date_shift` with preserved sentinel rows | `date_preserve` missing from the result |
+  | d | `shuffle`; the native column is an all-null `date32` under `date_shift` (the case at `tests/parity/test_date_shift_typed_unified.py:151`) | the field leaves as Arrow `null` |
+  | e | `shuffle`, zero rows | empty-table types and metadata |
+  | f | a Python column that emits a warning, beside a native column that emits one | warning order |
+
+  Every cell is red first: today each table declines the slice, so the both-backends assertion
+  fails. Mutations are in 3.3 rule 3.
 - **P23 the gate sees only the native half.** On the P5 table, a spy on
   `resident_contract_admission` shows a physical table and a source that hold the nine native
   columns and not the `shuffle` column. The table admits as mixed.
@@ -351,7 +414,7 @@ and each compared with a forced-oracle run for values, the full schema and schem
   backend and `pandas_oracle`. The CLI half is S3.
 - **P-bench.** As in the passed plan.
 
-Validators: the slice returns the assembled table and the caller's `_render_and_seal` judges it
+Validators: the slice returns the merged table and the caller's `_render_and_seal` judges it
 once, as today (`_pipeline_full_frame.py:40-60`). P27 covers the row-error side of that boundary,
 so rev 1's P22 is dropped.
 
@@ -378,7 +441,8 @@ imports before writing it; if `pipeline/` may not import the adapter, stop and r
 
 | File | Change | Lines |
 |---|---|---|
-| `execution/pipeline/_slice_mixed.py` | new, 3.2: `SliceSplit`, `split_for_slice`, `run_python_half` | about +170 |
+| `execution/pipeline/_slice_mixed.py` | new, 3.2 and 3.2a: `SliceSplit`, `split_for_slice`, `run_python_half`, `merge_slice_result` | about +190 |
+| `execution/pipeline/_mixed_columns.py` | `assemble_mixed` gains `native_fields` (3.2a); 86 lines today | about +6 |
 | `execution/_unified_slice.py` | 564 lines today. The mixed branch (steps 1 to 7 of 3.2) is one call into `_slice_mixed.py` per step; if the file would pass 595, move the branch body into `_slice_mixed.py` and stop at one call | at most +30 |
 | `execution/_unified_slice_evidence.py` | Python nodes get evidence with `executed_backend = pandas_oracle`; `mixed` flag | about +30 |
 | `physical/_shadow_batch_runner.py`, `_shadow_coordinator.py`, `_shadow_full_frame.py`, `_shadow_result.py` | `deferred_columns`, as in the passed plan | about +40 |
@@ -387,15 +451,15 @@ imports before writing it; if `pipeline/` may not import the adapter, stop and r
 | `docs/records/2026-12-xx-per-column-routing-bench.md` | the P-bench record | new |
 | `changelog.d/per-column-routing-s2.md` | `Breaking:` line B3 (`unified_slice_activation`), `### Changed` | +8 |
 
-About 270 source lines and 800 test lines. That is more than one builder slice, and the two parts
+About 300 source lines and 850 test lines over S2a and S2b. That is more than one builder slice, and the two parts
 carry different risk, so split:
 
 - **S2a** (first): the `deferred_columns` keyword through the four `physical/` files, with P18, P19
   and P20 called on `ShadowCoordinator.run` directly. No caller passes the keyword yet, so no route
   changes. About 45 source, 300 test.
 - **S2b** (after S2a): the new module, the `_unified_slice.py` call, evidence, docs and bench, with
-  P5, P5b, P16, P17 and P23 to P29. About 225 source, 500 test. If the build passes 300 source
-  lines, stop and report.
+  P5, P5b, P16, P17, P23 to P28 and P30. About 255 source, 550 test. If the build passes 300
+  source lines, stop and report.
 
 Gates: R2 with the owner's PCR-1 answer. A full suite on each merge head; mutations on the S2b
 final head.
@@ -501,8 +565,12 @@ or E8 edits `_unified_slice.py`, S2b rebases on it. S2a is not affected.
 - S2's trimmed gate hides a rule that needed the whole table (for example the null-bearing integer
   check reading a Python column). Guard: P23 and P28's int64 cell, and the reviewer reads each
   whole-table check in `resident_contract_admission` against the trimmed call.
-- A step reads the halves from somewhere other than `SliceSplit`. Guard: P26, P28, P29 each fail
-  for one such step.
+- A step reads the halves from somewhere other than `SliceSplit`. Guard: P26, P28 and P30 each
+  fail for one such step.
+- A result part is added to `ExecutionResult` later and the merge does not carry it. Guard: P30
+  compares every `quality_metrics` key and every result field, so the lane-off oracle shows the gap.
+- The `native_fields` keyword changes chunked output. Guard: the chunked lane does not pass it, and
+  `tests/unit/execution/pipeline/test_mixed_columns.py` stays green unedited.
 - S2 evidence says native for a column the oracle ran. Guard: P5 asserts each column's
   `executed_backend`.
 - S2a merges and S2b stalls, leaving a keyword no one passes. Guard: the row does not close
