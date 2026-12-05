@@ -165,7 +165,7 @@ def pool_eligible(faker_type: str, requested_locale: Any, n: int, *, opted_out: 
     frozenset of `(type, str)` tuples cannot hash against -- declines to the
     per-row path rather than raising.
     """
-    if opted_out or n < 1:
+    if opted_out:
         return False
     # The row minimum covers only the group A and B types S1b-B added. Legacy-ten and original
     # certified-pair columns pool at any row count, the pool being `pool_size_for(n)` long.
@@ -222,6 +222,8 @@ def try_pool(
             derive_key=derive_key, column_config=col, fallback_seed=seed
         )
         return ComputedDrawStream(spec, ctx).next_batch(0, n)
+    if n < 1:
+        return None  # an empty column draws nothing, so there is no pool to build
     requested = requested_locale(col.get("locale"), instance_default_locale)
     opted_out = pool_opted_out(col, table=col.get(TABLE_KEY, ""), key_columns=key_columns)
     if not pool_eligible(faker_type, requested, n, opted_out=opted_out):

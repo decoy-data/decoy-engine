@@ -6,6 +6,7 @@ the pool is the pool in build order. The group A and B types keep the 50,000 row
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import Any
 
@@ -13,7 +14,12 @@ import pytest
 
 from decoy_engine.generation import _faker_pool, _streamed
 from decoy_engine.generation._budget_ledger import GenerationBudgetExceeded, GenerationBudgetLedger
-from decoy_engine.generation.pool import DEFAULT_POOL_SIZE, faker_pool_resident_bytes
+from decoy_engine.generation.pool import (
+    DEFAULT_POOL_SIZE,
+    faker_pool_resident_bytes,
+    provider_init_bytes,
+    run_faker_footprint,
+)
 from decoy_engine.generation.stream import _preflight
 from decoy_engine.generation.synthesize import _generate_tables_from_config
 from tests.parity._fr0_support import prepared_config, run_resident, run_streamed
@@ -139,6 +145,37 @@ def test_a_nine_row_column_reserves_a_nine_value_pool(monkeypatch: pytest.Monkey
     recorded = [n for stage, n in ledger.events if stage.startswith("faker_pool_build")]
     assert recorded == [real(9, payload)]
     assert real(9, payload) < real(DEFAULT_POOL_SIZE, payload)
+
+
+def test_the_calibrated_preflight_boundary_prices_the_small_pool(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The real admission rule, with `_fits` unpatched: a resident run is admitted when
+    `need * (1 + band) < remaining`, so with C held for Faker's provider init and R the resident
+    peak, `C + floor(R * (1 + band)) + 1` completes and one byte less refuses before any pool
+    build. Pricing a 10,000 value pool for the nine-row column moves R and breaks this."""
+    needs: list[int] = []
+    real_fits = _streamed._fits
+
+    def recording(ledger: GenerationBudgetLedger, need: int) -> bool:
+        needs.append(need)
+        return real_fits(ledger, need)
+
+    monkeypatch.setattr(_streamed, "_fits", recording)
+    config = faker_config("city", 9)
+    init = provider_init_bytes(*run_faker_footprint(prepared_config(config), None))
+    _nine_city(GenerationBudgetLedger(1 << 40))
+    resident_peak = needs[-1]
+    assert resident_peak >= faker_pool_resident_bytes(9, 0)
+    # Priced at nine values: a 10,000 value pool alone would exceed the whole resident peak.
+    assert resident_peak < faker_pool_resident_bytes(DEFAULT_POOL_SIZE, 0)
+    ceiling = init + math.floor(resident_peak * (1 + _streamed._fit_band())) + 1
+    assert _nine_city(GenerationBudgetLedger(ceiling)).mode == "resident"
+    builds = _spy_builds(monkeypatch)
+    with pytest.raises(GenerationBudgetExceeded) as err:
+        _nine_city(GenerationBudgetLedger(ceiling - 1))
+    assert "resident generation needs" in str(err.value)
+    assert builds == []
 
 
 def test_a_ceiling_of_exactly_the_small_pool_reservations_completes(

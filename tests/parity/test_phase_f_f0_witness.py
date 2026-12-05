@@ -248,6 +248,12 @@ def test_live_columns_never_report_pool_construction(monkeypatch: pytest.MonkeyP
     cols = [
         {"name": "mail", "type": "faker", "faker_type": "email"},
         {"name": "ssn", "type": "faker", "faker_type": "ssn"},
+        {
+            "name": "num",
+            "type": "faker",
+            "faker_type": "pyint",
+            "faker_kwargs": {"min_value": 5, "max_value": 9},
+        },
         {"name": "opt_out", "type": "faker", "faker_type": "company", "pooled": False},
     ]
     cfg = fx.config([fx.table("live", 30, cols)])

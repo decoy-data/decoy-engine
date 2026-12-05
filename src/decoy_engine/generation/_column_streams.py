@@ -545,6 +545,8 @@ def _pooled_faker_stream(
     provider_snapshot: Mapping[str, Callable[[Faker], Any]] | None,
     pool: _PoolAdmission,
 ) -> PooledFakerStream | None:
+    if pool.rows < 1:
+        return None  # no rows to draw, so no pool is built or charged
     faker_type = col.get("faker_type", _faker_pool.DEFAULT_FAKER_TYPE)
     requested = requested_locale(col.get("locale"), instance_default_locale)
     # Pool admission is the TABLE row count, fixed for the column before the first batch.

@@ -248,6 +248,25 @@ def test_generate_rows_refuses_a_legacy_ten_column_at_100_rows() -> None:
     assert "v:pooled_faker" in str(err.value)
 
 
+def test_generate_rows_refuses_a_zero_row_legacy_ten_table() -> None:
+    """The window refusal holds at a declared row count of 0; an empty table is not Class A."""
+    plan = plan_of(_ordinary_cfg("city", 0))
+    with pytest.raises(GenerationAdmissionError) as err:
+        generate_rows(plan, table="t", offset=0, count=1, seed=1)
+    assert err.value.code == "generation_not_class_a"
+    assert "v:pooled_faker" in str(err.value)
+
+
+def test_an_empty_full_run_builds_no_pool(monkeypatch: pytest.MonkeyPatch) -> None:
+    built: list[int] = []
+    real = _faker_pool.build_pool_values
+    monkeypatch.setattr(
+        _faker_pool, "build_pool_values", lambda *a, **k: built.append(1) or real(*a, **k)
+    )
+    assert run_resident(_ordinary_cfg("city", 0))["t"].num_rows == 0
+    assert built == []
+
+
 # ---- A4: width bound ---------------------------------------------------------------------------
 
 

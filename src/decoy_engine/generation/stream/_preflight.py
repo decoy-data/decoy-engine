@@ -54,6 +54,7 @@ def _pooled_columns(
         c
         for c in table["generate_columns"]
         if c.get("type") == "faker"
+        and rows > 0  # an empty table builds no pool
         and pool_eligible(
             c.get("faker_type", DEFAULT_FAKER_TYPE),
             requested_locale(c.get("locale"), instance_default_locale),
@@ -84,6 +85,32 @@ class _Plan:
     def resident_peak(self) -> int:
         held = self.layouts + self.key_pools + self.inherit_indexes + self.fidelity
         return held + self.accumulators + self.stage_peak
+
+
+def legacy_pool_bytes(
+    tables: Sequence[dict[str, Any]],
+    bounds: Mapping[tuple[str, str], int | None],
+    instance_default_locale: str | None,
+) -> int:
+    """The pool footprint the whole-table (pandas) route can build, by the streamed route's rule.
+
+    The streamed preflight charges each table's pools at `pool_size_for(rows)`. The whole-table
+    route builds the same pools, so it reserves the largest table's share on top of the table.
+    """
+    opt_out = key_column_set(tables).opt_out
+    return max(
+        (
+            sum(
+                faker_pool_resident_bytes(
+                    pool_size_for(int(t.get("row_count") or 0)),
+                    bounds.get((t["name"], c["name"])) or 0,
+                )
+                for c in _pooled_columns(t, instance_default_locale, opt_out)
+            )
+            for t in tables
+        ),
+        default=0,
+    )
 
 
 def _preflight(

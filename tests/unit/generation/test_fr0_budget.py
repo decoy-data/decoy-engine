@@ -555,6 +555,32 @@ def test_legacy_whole_table_over_the_ceiling_raises_before_generating(
     assert called == [], "legacy generation ran past its ceiling check"
 
 
+def test_a_pool_the_whole_table_route_builds_is_charged_before_construction(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """S1b-C: a 1-row city column pools, and on the pandas route (a group_key forces it) that pool
+    is part of what the ceiling must cover. With 64 KiB left after Faker's provider init, the
+    pool's fixed charge does not fit, so the run refuses before any value is built."""
+    config = _formula_free_legacy()
+    config["tables"][0]["row_count"] = 1
+    config["tables"][0]["generate_columns"].append(
+        {"name": "c", "type": "faker", "faker_type": "city"}
+    )
+    init = provider_init_bytes(*run_faker_footprint(config, None))
+    built: list[int] = []
+    for name in ("build_pool_values", "_generate_tables_from_config"):
+        owner = _faker_pool if name == "build_pool_values" else synthesize
+        real = getattr(owner, name)
+        monkeypatch.setattr(owner, name, lambda *a, _r=real, **k: built.append(1) or _r(*a, **k))
+    with pytest.raises(GenerationBudgetExceeded) as err:
+        run_generation(config, ledger=GenerationBudgetLedger(init + 64 * 1024))
+    assert err.value.code == "generation_budget_exceeded"
+    assert built == [], "the pool was built before the ceiling check"
+    # A ceiling with room for the pool completes and builds it.
+    ok = run_generation(config, ledger=GenerationBudgetLedger(init + 256 * MIB))
+    assert ok.tables is not None and ok.tables["t"].num_rows == 1 and built
+
+
 def test_value_wider_than_its_declared_bound_aborts(monkeypatch: pytest.MonkeyPatch) -> None:
     """The faker cap is enforced per batch: a provider that exceeds it fails the run."""
     # Ordinary email stays per row below the group B row minimum; city would pool at 10 rows.
