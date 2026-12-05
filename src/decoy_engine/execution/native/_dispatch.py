@@ -409,8 +409,6 @@ def plan_native_route(
             PandasExecutionAdapter,
         )
 
-        # `run_pipeline(unified_slice_enabled=False)` hands the lane this marked adapter:
-        # the caller turned native off, so the table runs on the oracle.
         if isinstance(adapter, NativeOffPandasAdapter):
             decision = _downgrade_to_oracle(
                 decision,
