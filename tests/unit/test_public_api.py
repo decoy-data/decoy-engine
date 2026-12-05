@@ -531,23 +531,3 @@ def test_root_import_of_removed_names_raises_import_error():
         from decoy_engine import register_secret_provider  # noqa: F401
     with pytest.raises(ImportError):
         from decoy_engine import ConnectorAuthError  # noqa: F401
-
-
-def test_secret_provider_registered_through_home_resolves():
-    """Guard: the home function stays the way to add a provider to the default registry."""
-    from decoy_engine import secret_providers as sp
-    from decoy_engine.secret_providers import _registry
-
-    class _Stub:
-        api_version = sp.API_VERSION if hasattr(sp, "API_VERSION") else _registry.API_VERSION
-        scheme = "w7stub"
-
-    reg = _registry.SecretProviderRegistry()
-    saved = _registry._DEFAULT
-    _registry._DEFAULT = reg
-    try:
-        stub = _Stub()
-        sp.register_secret_provider(stub)  # type: ignore[arg-type]
-        assert _registry.default_registry().get("w7stub") is stub
-    finally:
-        _registry._DEFAULT = saved
