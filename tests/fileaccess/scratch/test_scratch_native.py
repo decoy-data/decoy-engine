@@ -218,7 +218,8 @@ def _marked_drain(arena: ScratchArena) -> Callable[[], object]:
     def drain() -> object:
         con = duckdb.connect()
         con.execute(f"CREATE TABLE t AS SELECT '{_MARKED_CELL}' AS ssn_col")
-        return con.execute("SELECT CAST(ssn_col AS INTEGER) FROM t").fetch_arrow_table()
+        rel = con.execute("SELECT CAST(ssn_col AS INTEGER) FROM t")
+        return rel.fetch_arrow_table()
 
     return drain
 

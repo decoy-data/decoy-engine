@@ -605,8 +605,7 @@ _MARKED_CELL = f"digital envelope routines {_CANARY}"
 
 
 def test_a_strict_reader_rebuilds_a_marked_cast_around_the_fixed_text() -> None:
-    from decoy_engine.execution._isolated_common import is_memory_failure
-    from decoy_engine.fileaccess import MEMORY_TEXT
+    from decoy_engine.fileaccess import MEMORY_TEXT, is_memory_failure
 
     def cast_marked() -> object:
         return pa.array([_MARKED_CELL]).cast(pa.int64())
@@ -623,7 +622,7 @@ def test_a_strict_reader_rebuilds_a_marked_cast_around_the_fixed_text() -> None:
 
 
 def test_the_same_cast_without_a_marker_is_the_ordinary_read_error() -> None:
-    from decoy_engine.execution._isolated_common import is_memory_failure
+    from decoy_engine.fileaccess import is_memory_failure
 
     def cast_plain() -> object:
         return pa.array([f"plain {_CANARY}"]).cast(pa.int64())

@@ -200,11 +200,11 @@ def _strict_verdict(exc: Exception) -> tuple[bool, BaseException | None]:
     match is never re-raised as it is: the library text can quote a cell next to the marker."""
     if fileaccess.is_ambient():
         return False, None
+    if fileaccess.passes_by_type(exc):
+        return True, None  # decided before any rebuild, which could itself fail
     found = fileaccess.classified_failure(exc)
-    if found is not None and found.kind != "resource":
-        direct_typed = found.kind == "typed_memory" and fileaccess.typed_memory_member(exc) is exc
-        if not direct_typed:
-            return False, found.fresh
+    if found is not None:
+        return False, found.fresh
     return fileaccess.keeps_class(exc), None
 
 

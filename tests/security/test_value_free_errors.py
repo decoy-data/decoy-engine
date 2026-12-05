@@ -22,7 +22,6 @@ import pytest
 
 from decoy_engine import fileaccess
 from decoy_engine.data_discovery import DiscoverySqlError, run_discovery_sql
-from decoy_engine.execution._isolated_common import is_memory_failure
 from decoy_engine.fileaccess.adapters import duckdb as duckdb_adapter
 from decoy_engine.generation.pool._canonicalize import _canonicalize_source
 from decoy_engine.generation.pool._errors import GenerationError
@@ -259,7 +258,7 @@ def _inject(monkeypatch: pytest.MonkeyPatch, stage: str, exc: Exception) -> None
 
 
 def _assert_fixed_memory_text(exc: BaseException) -> None:
-    assert is_memory_failure(exc)
+    assert fileaccess.is_memory_failure(exc)
     assert str(exc) == fileaccess.MEMORY_TEXT
     assert_value_free(exc)
     assert exc.__cause__ is None and exc.__context__ is None
@@ -504,3 +503,20 @@ def test_slice_argument_error_names_type_not_value(value: Any) -> None:
     )
     # The evaluator re-raises lark's unwrapped error with its chain; the text is what is fixed.
     assert_value_free(info.value, chained=True)
+
+
+@pytest.mark.parametrize("stage", list(_STAGE_FIXED_TEXT))
+def test_discovery_strict_direct_typed_memory_survives_a_failing_rebuild(
+    corpus: Path, monkeypatch: pytest.MonkeyPatch, stage: str
+) -> None:
+    from decoy_engine.fileaccess import _errors
+
+    def broken(exc: BaseException) -> BaseException | None:
+        raise MemoryError
+
+    monkeypatch.setattr(_errors, "_fixed_text_rebuild", broken)
+    exc = duckdb.OutOfMemoryException(f"oom near {SSN}")
+    _inject(monkeypatch, stage, exc)
+    with _mode("strict", corpus), pytest.raises(duckdb.OutOfMemoryException) as info:
+        run_discovery_sql("select 1", {"t": str(corpus / "t.parquet")})
+    assert info.value is exc
