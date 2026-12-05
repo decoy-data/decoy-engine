@@ -66,7 +66,8 @@ needs_companion = pytest.mark.skipif(_companion() is None, reason="needs the nat
 # --------------------------------------------------------------------------------------------
 
 _THRESHOLD = 150  # lowered so the pooled path runs on a 160-row table; the real one is below.
-_ROWS = 160
+# Above the 10,000 value pool, so pooled picks are indexed draws the witness can read back (S1b-C).
+_ROWS = 10_001
 
 
 def _witness_config() -> dict[str, Any]:
@@ -243,7 +244,14 @@ def test_the_witness_labels_a_list_consumer_pooled_column_numpy_selected(
 
 
 def test_live_columns_never_report_pool_construction(monkeypatch: pytest.MonkeyPatch) -> None:
-    reports = w.classify_columns(monkeypatch, lambda: fx.run_generate_tables(fx.cfg_live_faker()))
+    # City and name pool at any row count now (S1b-C), so the live control uses types that do not.
+    cols = [
+        {"name": "mail", "type": "faker", "faker_type": "email"},
+        {"name": "ssn", "type": "faker", "faker_type": "ssn"},
+        {"name": "opt_out", "type": "faker", "faker_type": "company", "pooled": False},
+    ]
+    cfg = fx.config([fx.table("live", 30, cols)])
+    reports = w.classify_columns(monkeypatch, lambda: fx.run_generate_tables(cfg))
     for report in reports.values():
         assert w.POOL_CONSTRUCTION not in report.subpaths
         assert report.selection == _LIVE

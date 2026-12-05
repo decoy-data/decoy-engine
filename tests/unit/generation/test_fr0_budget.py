@@ -557,8 +557,9 @@ def test_legacy_whole_table_over_the_ceiling_raises_before_generating(
 
 def test_value_wider_than_its_declared_bound_aborts(monkeypatch: pytest.MonkeyPatch) -> None:
     """The faker cap is enforced per batch: a provider that exceeds it fails the run."""
+    # Ordinary email stays per row below the group B row minimum; city would pool at 10 rows.
     config = prepared_config(
-        fx.config([fx.table("t", 10, [{"name": "c", "type": "faker", "faker_type": "city"}])])
+        fx.config([fx.table("t", 10, [{"name": "c", "type": "faker", "faker_type": "email"}])])
     )
     monkeypatch.setattr(
         _column_streams.PerRowFakerStream,

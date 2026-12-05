@@ -19,9 +19,9 @@ from decoy_engine.generation._faker_pool import (
     DEFAULT_FAKER_TYPE,
     pool_eligible,
     pool_opted_out,
+    pool_size_for,
 )
 from decoy_engine.generation.pool import (
-    DEFAULT_POOL_SIZE,
     faker_pool_resident_bytes,
     key_column_set,
 )
@@ -113,7 +113,7 @@ def _preflight(
                 key_total += key_pool_bytes(rows, bounds.get((t["name"], c["name"])) or 0)
         accumulators += accumulator_bytes(rows, payloads)
         pools = sum(
-            faker_pool_resident_bytes(DEFAULT_POOL_SIZE, bounds.get((t["name"], c["name"])) or 0)
+            faker_pool_resident_bytes(pool_size_for(rows), bounds.get((t["name"], c["name"])) or 0)
             for c in _pooled_columns(t, instance_default_locale, keys.opt_out)
         )
         stage_peak = max(stage_peak, batch_buffer_bytes(payloads, batch) + pools)

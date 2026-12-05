@@ -239,9 +239,13 @@ def test_generate_rows_serves_a_reference_target_email_at_60000_rows() -> None:
     assert generate_rows(plan, table=PARENT, offset=0, count=5, seed=1).rows_emitted == 5
 
 
-def test_generate_rows_serves_a_legacy_ten_column_at_100_rows() -> None:
+def test_generate_rows_refuses_a_legacy_ten_column_at_100_rows() -> None:
+    """S1b-C: a legacy-ten column pools at any row count, so the window read declines it."""
     plan = plan_of(_ordinary_cfg("first_name", 100))
-    assert generate_rows(plan, table="t", offset=0, count=5, seed=1).rows_emitted == 5
+    with pytest.raises(GenerationAdmissionError) as err:
+        generate_rows(plan, table="t", offset=0, count=5, seed=1)
+    assert err.value.code == "generation_not_class_a"
+    assert "v:pooled_faker" in str(err.value)
 
 
 # ---- A4: width bound ---------------------------------------------------------------------------

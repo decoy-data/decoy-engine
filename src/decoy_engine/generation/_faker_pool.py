@@ -105,6 +105,23 @@ N_THRESHOLD = 50_000
 # today, which is a SEED_PROTOCOL_VERSION-worthy break, not a casual rename.
 
 
+def pool_size_for(rows: int) -> int:
+    """Values the pool of a `rows`-row column holds: a small table never builds 10,000.
+
+    The one place the size is decided. The pool build, the budget reservation and the preflight
+    all read it, so the charge matches what is built.
+    """
+    return min(rows, DEFAULT_POOL_SIZE)
+
+
+def pool_in_build_order(rows: int) -> bool:
+    """Whether the column is the pool itself, in build order, rather than picks from it.
+
+    A table no longer than its pool needs no draws: every built value appears once.
+    """
+    return rows <= DEFAULT_POOL_SIZE
+
+
 def pool_opted_out(
     col: Mapping[str, Any], *, table: str, key_columns: frozenset[tuple[str, str]]
 ) -> bool:
@@ -148,7 +165,11 @@ def pool_eligible(faker_type: str, requested_locale: Any, n: int, *, opted_out: 
     frozenset of `(type, str)` tuples cannot hash against -- declines to the
     per-row path rather than raising.
     """
-    if opted_out or n < N_THRESHOLD:
+    if opted_out or n < 1:
+        return False
+    # The row minimum covers only the group A and B types S1b-B added. Legacy-ten and original
+    # certified-pair columns pool at any row count, the pool being `pool_size_for(n)` long.
+    if faker_type in KEY_OPT_OUT_TYPES and n < N_THRESHOLD:
         return False
     if faker_type in POOL_ELIGIBLE_FAKER_TYPES:
         return True
@@ -214,6 +235,8 @@ def try_pool(
         n=n,
         gen_ctx=gen_ctx,
         effective_locale=requested,
+        pool_size=pool_size_for(n),
+        build_order=pool_in_build_order(n),
         provider_snapshot=provider_snapshot,
     )
 
@@ -284,6 +307,7 @@ def _build_and_sample_returning_pool(
     selection_seed: bytes,
     effective_locale: str | None,
     pool_size: int,
+    build_order: bool = False,
     provider_snapshot: Mapping[str, Callable[[Faker], Any]] | None = None,
 ) -> tuple[list[Any] | None, list[Any] | None, bool, bool]:
     """Build the pool ONCE (`build_pool_values`) and sample from that exact
@@ -325,6 +349,13 @@ def _build_and_sample_returning_pool(
             distinct_count=len(set(values.tolist())),
             arrow=_arrow_form(raw_values),
         )
+        if build_order:
+            return (
+                values.tolist(),
+                values.tolist()[:n],
+                exact_name_available,
+                custom_override_present,
+            )
         sampled = PoolSampler().sample(
             pool, n, mode=CardinalityMode.REUSE, seed=selection_seed, deterministic=False
         )
@@ -349,9 +380,12 @@ class PooledSelector:
     # missing (`tests/unit/generation/pool/test_pick_methods.py`).
     PICK_METHODS: ClassVar[tuple[str, ...]] = ("select", "take")
 
-    def __init__(self, values: Any, selection_seed: bytes) -> None:
+    def __init__(self, values: Any, selection_seed: bytes, *, build_order: bool = False) -> None:
         try:
             self._values = values
+            # Build order serves the pool front to back, so no draw depends on a batch cut.
+            self._build_order = build_order
+            self._next = 0
             self._arrow = _arrow_form(values.tolist())
             self._rng = np.random.default_rng(seed_bytes_to_int(selection_seed))
         except BaseException:
@@ -364,6 +398,9 @@ class PooledSelector:
         return self._arrow is not None
 
     def _indices(self, size: int) -> np.ndarray[Any, Any]:
+        if self._build_order:
+            start, self._next = self._next, self._next + size
+            return np.arange(start, self._next)
         return self._rng.integers(0, len(self._values), size=size)
 
     def take(self, size: int) -> pa.Array[Any]:
@@ -388,6 +425,7 @@ def open_pooled_selector(
     gen_ctx: GenDeriveContext,
     effective_locale: str | None,
     pool_size: int = DEFAULT_POOL_SIZE,
+    build_order: bool = False,
     provider_snapshot: Mapping[str, Callable[[Faker], Any]] | None = None,
 ) -> PooledSelector | None:
     """Build the pool once and return its persistent selector, or `None` when the build
@@ -404,7 +442,9 @@ def open_pooled_selector(
     )
     if custom_override_present or not exact_name_available:
         return None
-    return PooledSelector(_freeze_array(np.array(raw_values, dtype=object)), selection_seed)
+    return PooledSelector(
+        _freeze_array(np.array(raw_values, dtype=object)), selection_seed, build_order=build_order
+    )
 
 
 def build_and_sample(
@@ -415,6 +455,7 @@ def build_and_sample(
     gen_ctx: GenDeriveContext,
     effective_locale: str | None,
     pool_size: int = DEFAULT_POOL_SIZE,
+    build_order: bool = False,
     provider_snapshot: Mapping[str, Callable[[Faker], Any]] | None = None,
 ) -> list[Any] | None:
     """Build a bounded value pool and REUSE-sample `n` values from it.
@@ -450,6 +491,7 @@ def build_and_sample(
             selection_seed=selection_seed,
             effective_locale=effective_locale,
             pool_size=pool_size,
+            build_order=build_order,
             provider_snapshot=provider_snapshot,
         )
     )
@@ -465,6 +507,8 @@ __all__ = [
     "build_pool_values",
     "open_pooled_selector",
     "pool_eligible",
+    "pool_in_build_order",
     "pool_opted_out",
+    "pool_size_for",
     "try_pool",
 ]
