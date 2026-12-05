@@ -295,6 +295,10 @@ def test_t3a_8_the_chunked_route_still_declines_a_typed_column(tmp_path: Path) -
             )
         )
     )
-    assert ev[0].native_admitted is False
-    assert ev[0].reroute_reason == "fallback_policy_not_native:d:python_only"
+    # Since the mixed chunked route, the table is admitted and only `d` is sent to the oracle.
+    route_d = next(n.route for n in ev[0].node_routes if n.column == "d")
+    assert route_d == "oracle"
+    assert [(r.code, r.column, r.table_wide) for r in ev[0].decline_records] == [
+        (Decline.DATE_SHIFT_TYPED_TYPE_NOT_NATIVE, "d", False)
+    ]
     assert out.schema.field("d").type == pa.date32()
