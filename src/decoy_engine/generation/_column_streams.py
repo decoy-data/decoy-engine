@@ -514,7 +514,7 @@ def faker_column_stream(
 
     A computed draw (uuid4, random_int, random_element) wins unless a custom provider claims the
     name. `pool` carries what pool admission and its byte reservation need; a caller with no
-    table row count (the window read) passes `None` and so never pools.
+    table row count passes `None` and so never pools (the window read does this at or above the pool threshold).
     """
     computed = open_faker_type_stream(
         col, ctx, numeric=numeric, provider_snapshot=provider_snapshot

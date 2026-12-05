@@ -69,7 +69,7 @@ def _class_a_plan(tmp_path: Any) -> Any:
         stat("amount"),
         stat("joined"),
         stat("note"),
-        {"name": "who", "type": "faker", "faker_type": "word"},
+        {"name": "who", "type": "faker", "faker_type": "first_name"},
         {
             "name": "seen",
             "type": "windowed_date",
@@ -135,7 +135,7 @@ def test_parity_on_the_streamed_core_route() -> None:
         {"name": "id", "type": "sequence", "start": 1},
         {"name": "dob", "type": "faker", "faker_type": "date_of_birth"},
         {"name": "ev", "type": "windowed_date", "anchor": "dob", "min_days": 1, "max_days": 30},
-        {"name": "city", "type": "faker", "faker_type": "word"},
+        {"name": "city", "type": "faker", "faker_type": "city"},
     ]
     cfg = {
         "global_settings": {"seed": 9},
@@ -499,8 +499,6 @@ def test_clock_faker_is_refused_not_reproducible() -> None:
     [
         ({"type": "categorical", "categories": ["a", "b"]}, 10, "family_class_b:categorical"),
         ({"type": "faker", "faker_type": "first_name"}, 60_000, "pooled_faker"),
-        # Legacy-ten columns pool at any row count, so a small table is Class B too.
-        ({"type": "faker", "faker_type": "first_name"}, 10, "pooled_faker"),
         ({"type": "sequence", "null_probability": 0.2}, 10, "null_injection"),
         (
             {"type": "reference", "reference_table": "p", "reference_column": "id"},
@@ -516,6 +514,83 @@ def test_non_class_a_families_classify_as_class_b(
     cfg = {"tables": [{"name": "t", "row_count": rows, "generate_columns": [{"name": "c", **col}]}]}
     verdict = classify_window_table(cfg, "t", statistical_specs={})
     assert verdict.klass == "B" and verdict.class_b_reasons == (("c", reason),)
+
+
+def test_small_pooled_faker_is_class_a_and_a_large_one_is_class_b() -> None:
+    col = {"name": "c", "type": "faker", "faker_type": "first_name"}
+
+    def verdict(rows: int) -> Any:
+        cfg = {"tables": [{"name": "t", "row_count": rows, "generate_columns": [col]}]}
+        return classify_window_table(cfg, "t", statistical_specs={})
+
+    assert verdict(10).is_class_a
+    assert verdict(60_000).class_b_reasons == (("c", "pooled_faker"),)
+
+
+def _faker_plan(rows: int, extra: dict[str, Any] | None = None) -> Any:
+    cols = [
+        {"name": "id", "type": "sequence", "start": 1},
+        {"name": "who", "type": "faker", "faker_type": "first_name", **(extra or {})},
+    ]
+    cfg = {
+        "global_settings": {"seed": 5},
+        "tables": [{"name": "t", "row_count": rows, "generate_columns": cols}],
+    }
+    return compile_plan(cfg, empty_profile(), decoy_engine_version="test", sources=NO_SOURCES)
+
+
+def test_ten_row_default_first_name_window_matches_the_full_run() -> None:
+    plan = _faker_plan(10)
+    full = generate_tables(plan)["t"]
+    win = generate_rows(plan, table="t", offset=3, count=5, seed=5)
+    assert win.table.equals(full.slice(3, 5))
+    again = generate_rows(plan, table="t", offset=3, count=5, seed=5)
+    assert again.table.equals(win.table)
+    one = generate_rows(plan, table="t", offset=0, count=10, seed=5, chunk_rows=1)
+    big = generate_rows(plan, table="t", offset=0, count=10, seed=5, chunk_rows=4096)
+    assert one.table.equals(big.table) and big.table.equals(full)
+
+
+@pytest.mark.serial
+def test_twenty_thousand_row_pooled_window_matches_the_full_run() -> None:
+    plan = _faker_plan(20_000)
+    full = generate_tables(plan)["t"]
+    win = generate_rows(plan, table="t", offset=12_345, count=50, seed=5)
+    assert win.table.equals(full.slice(12_345, 50))
+    small_chunks = generate_rows(plan, table="t", offset=12_345, count=50, seed=5, chunk_rows=7)
+    assert small_chunks.table.equals(win.table)
+
+
+def test_pooled_window_past_the_row_count_is_refused() -> None:
+    plan = _faker_plan(10)
+    with pytest.raises(GenerationWindowError) as exc:
+        generate_rows(plan, table="t", offset=8, count=5, seed=5)
+    assert exc.value.code == "generation_window_invalid"
+
+
+def test_unpooled_faker_and_empty_table_still_serve_per_row() -> None:
+    opted_out = _faker_plan(10, {"pooled": False})
+    full = generate_tables(opted_out)["t"]
+    win = generate_rows(opted_out, table="t", offset=2, count=6, seed=5)
+    assert win.table.equals(full.slice(2, 6))
+    # A per-row column has no table-length limit, so a window past the row count is served.
+    assert generate_rows(opted_out, table="t", offset=8, count=5, seed=5).rows_emitted == 5
+    empty = _faker_plan(0)
+    assert generate_rows(empty, table="t", offset=0, count=4, seed=5).rows_emitted == 4
+
+
+@pytest.mark.serial
+def test_pooled_column_respects_the_byte_budget_and_the_deadline() -> None:
+    plan = _faker_plan(10)
+    full = generate_rows(plan, table="t", offset=0, count=10, seed=5)
+    per_row = full.bytes_emitted // 10
+    capped = generate_rows(
+        plan, table="t", offset=0, count=10, seed=5, budget_bytes=per_row * 3, chunk_rows=2
+    )
+    assert capped.capped and 0 < capped.rows_emitted < 10
+    assert capped.table.equals(full.table.slice(0, capped.rows_emitted))
+    with pytest.raises(GenerationWindowTimeoutError):
+        generate_rows(plan, table="t", offset=0, count=5, seed=5, deadline_s=-1.0)
 
 
 def test_generate_rows_refuses_class_b_table() -> None:
@@ -555,11 +630,11 @@ def test_sequence_digit_width_at_window_end_is_capped() -> None:
     [
         {"type": "faker", "faker_type": "text", "faker_kwargs": {"max_nb_chars": 10**9}},
         {"type": "faker", "faker_type": "pystr"},
-        {"type": "faker", "faker_type": "word"},
+        {"type": "faker", "faker_type": "first_name"},
     ],
 )
 def test_unbounded_or_oversized_per_row_faker_is_refused(col: dict[str, Any]) -> None:
-    if col["faker_type"] == "word":
+    if col["faker_type"] == "first_name":
         with pytest.raises(GenerationAdmissionError):
             _verdict(col, max_cell_chars=10)  # bounded type, but wider than the cap
         return
