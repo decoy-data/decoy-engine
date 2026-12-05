@@ -465,9 +465,10 @@ def _bare_in(flow: NativeFlow, fd: FuncDef, member: bool, reads: bool) -> Iterat
     qual = fd.qualname[len(fd.module) + 1 :]
     for node in nodes:
         what = ""
-        if id(node) in wrapped:
+        drain = isinstance(node, ast.Call) and flow.target(node.func, fd) in NATIVE_DRAINS
+        if id(node) in wrapped and not drain:  # `scratch_native(fetch_scalar(c))` drains first
             continue
-        if isinstance(node, ast.Call) and flow.target(node.func, fd) in NATIVE_DRAINS:
+        if drain and isinstance(node, ast.Call):
             what = f"a bare native drain {flow.target(node.func, fd).rsplit('.', 1)[-1]}"
         elif (
             isinstance(node, ast.Call)

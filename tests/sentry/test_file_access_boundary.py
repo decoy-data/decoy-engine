@@ -611,6 +611,7 @@ _CHECKED_CELLS = [
     "drain_bare",
     "drain_aliased_bare",
     "drain_wrapped_passes",
+    "drain_called_inside_wrapper",
     "unrelated_same_named_drain",
     "helper_body_guarded",
     "helper_body_inner_connect_bare",
@@ -638,6 +639,8 @@ def test_checked_connect_helper_and_native_drain_are_scanned(  # type: ignore[no
         assert _flagged(fixture_bare, _DERIVED, "drain_aliased_bare", "bare native drain")
     elif cell == "drain_wrapped_passes":
         assert not _flagged(fixture_bare, _DERIVED, "drain_wrapped_passes")
+    elif cell == "drain_called_inside_wrapper":  # the drain runs before the wrapper is entered
+        assert _flagged(fixture_bare, _DERIVED, "drain_called_inside_wrapper", "bare native drain")
     elif cell == "unrelated_same_named_drain":
         assert not _flagged(fixture_bare, _UNRELATED, "drains_unrelated_helper")
     elif cell == "helper_body_guarded":

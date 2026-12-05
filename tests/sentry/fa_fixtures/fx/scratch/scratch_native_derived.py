@@ -151,6 +151,12 @@ def drain_wrapped_passes(arena):
     return wrap(fetch_scalar, cursor)
 
 
+def drain_called_inside_wrapper(arena):
+    conn = wrap(connect_duckdb, temp_dir=arena)
+    cursor = wrap(conn.execute, "SELECT 19")
+    return wrap(fetch_scalar(cursor))
+
+
 def iter_wrapped_passes(arena):
     conn = wrap(connect_duckdb, temp_dir=arena)
     result = wrap(conn.execute, "SELECT 13")
