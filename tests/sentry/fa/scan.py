@@ -585,6 +585,12 @@ def scan_tree(src_root: Path, package: str = "decoy_engine") -> tuple[list[Site]
 _FA = "decoy_engine.fileaccess"
 WRAPPERS = frozenset({f"{_FA}.scratch_native", f"{_FA}._scratch.scratch_native"})
 ITER_WRAPPERS = frozenset({f"{_FA}.scratch_native_iter", f"{_FA}._scratch.scratch_native_iter"})
+# The one connect helper whose body wraps its own native connect in `scratch_native`: a call
+# resolved to exactly this name is not a bare connect. Its body, its returned connection and every
+# other `*connect_duckdb` stay in the scan.
+CHECKED_CONNECT = "decoy_engine.execution.out_of_core._duckdb.connect_duckdb"
+# Calls that drain a DuckDB result by themselves, so a bare call is a bare native pull.
+NATIVE_DRAINS = frozenset({"decoy_engine._duckdb_read.fetch_scalar"})
 _READS = "parquet.read_metadata parquet.read_schema parquet.read_table parquet.ParquetFile"
 READ_FORMS = frozenset(f"pyarrow.{n}" for n in f"{_READS} ipc.open_stream ipc.open_file".split())
 READ_FORMS |= {"pyarrow.OSFile", "pyarrow.memory_map"}
