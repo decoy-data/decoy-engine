@@ -14,7 +14,8 @@ from pathlib import Path
 
 import pytest
 
-from decoy_engine import ConfigError, PipelineValidationError, validate_config
+from decoy_engine import ConfigError, PipelineValidationError
+from decoy_engine.validation import validate_config
 
 
 def _valid_v2_pipeline_config() -> dict:

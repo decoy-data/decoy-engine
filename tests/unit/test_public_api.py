@@ -388,6 +388,24 @@ REMOVED_PUBLIC_NAMES = (
     "register_faker_provider",
     "unregister_faker_provider",
     "register_faker_provider_v2",
+    "CompositeCoherenceReport",
+    "DistinctCount",
+    "FkValidityReport",
+    "NullCount",
+    "PostValidationRunner",
+    "QualitySummary",
+    "ConfigRuleError",
+    "ValidationError",
+    "PlanCheckError",
+    "PlanValidationResult",
+    "validate_plan",
+    "check_columns_declared",
+    "declared_columns",
+    "source_columns",
+    "is_value_sensitive",
+    "redact_profile_dict",
+    "reasons_from_report",
+    "validate_config",
 )
 
 
@@ -399,7 +417,7 @@ def test_removed_names_are_gone_from_the_public_surface(name):
         getattr(decoy_engine, name)
 
 
-MOVED_PUBLIC_NAMES: tuple[tuple[str, str], ...] = (  # (name, home module); W5 to W7 add more
+MOVED_PUBLIC_NAMES: tuple[tuple[str, str], ...] = (  # (name, home module); W5 and W7 add more
     ("CAP_DRY_RUN", "decoy_engine.sdk"),
     ("CAP_INTROSPECTION", "decoy_engine.sdk"),
     ("CAP_MULTIPART", "decoy_engine.sdk"),
@@ -433,6 +451,24 @@ MOVED_PUBLIC_NAMES: tuple[tuple[str, str], ...] = (  # (name, home module); W5 t
     ("register_faker_provider", "decoy_engine.providers"),
     ("unregister_faker_provider", "decoy_engine.providers"),
     ("register_faker_provider_v2", "decoy_engine.providers_v2"),
+    ("CompositeCoherenceReport", "decoy_engine.validation.post"),
+    ("DistinctCount", "decoy_engine.validation.post"),
+    ("FkValidityReport", "decoy_engine.validation.post"),
+    ("NullCount", "decoy_engine.validation.post"),
+    ("PostValidationRunner", "decoy_engine.validation.post"),
+    ("QualitySummary", "decoy_engine.validation.post"),
+    ("ConfigRuleError", "decoy_engine.errors"),
+    ("ValidationError", "decoy_engine.errors"),
+    ("PlanCheckError", "decoy_engine.plan.validate"),
+    ("PlanValidationResult", "decoy_engine.plan.validate"),
+    ("validate_plan", "decoy_engine.plan.validate"),
+    ("check_columns_declared", "decoy_engine.profile"),
+    ("declared_columns", "decoy_engine.profile"),
+    ("source_columns", "decoy_engine.profile"),
+    ("is_value_sensitive", "decoy_engine.profiling"),
+    ("redact_profile_dict", "decoy_engine.profiling"),
+    ("reasons_from_report", "decoy_engine.reason_adapter"),
+    ("validate_config", "decoy_engine.validation"),
 )
 
 

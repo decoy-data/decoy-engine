@@ -27,7 +27,7 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
-from decoy_engine import run_config_only_checks, run_mask_chunked, run_pipeline, validate_config
+from decoy_engine import run_config_only_checks, run_mask_chunked, run_pipeline
 from decoy_engine.config import PipelineConfig
 from decoy_engine.execution.capacity import estimate_job_capacity
 from decoy_engine.execution.native._chunked_schema_rule import SchemaRule, normalize_chunk
@@ -35,6 +35,7 @@ from decoy_engine.expressions._lark_parser import compile_expr
 from decoy_engine.profile._source import profile_source
 from decoy_engine.profiling.scan_set import scan_sources
 from decoy_engine.unmask import unmask_pipeline
+from decoy_engine.validation import validate_config
 from tests._f31_canary import (
     CANARY,
     EXC_MESSAGE_AND_ATTR_SURFACES,

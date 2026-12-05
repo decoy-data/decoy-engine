@@ -1079,7 +1079,7 @@ pinned version for every locale. The rules for a Faker bump in a 1.x release:
   `spill_dir`, and `RelationshipFacts` and `ChildFacts` (counts only, in `ScanSet.relationships`
   and the `relationships` member of `scan-set/v1`).
   It also includes `parse_pipeline_config`, `ConfigProblem` and `ConfigRuleError`
-  (VALUE-FREE-ERRORS, 2026-11): `parse_pipeline_config(raw)` raises
+  (VALUE-FREE-ERRORS, 2026-11; since 24zj W6 `ConfigRuleError` is imported from `decoy_engine.errors`, not the root): `parse_pipeline_config(raw)` raises
   `PipelineConfigError` whose `problems` are `ConfigProblem(code, location, text)`
   with config names kept and submitted values dropped. `PipelineConfigError` no
   longer sets `__cause__`; its `validation_error=` argument is removed. A

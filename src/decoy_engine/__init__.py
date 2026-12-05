@@ -92,14 +92,12 @@ from decoy_engine.determinism import (
 )
 from decoy_engine.errors import (
     ConfigError,
-    ConfigRuleError,
     ConnectorAuthError,
     ConnectorError,
     DecoyError,
     FixedWidthParseError,
     FixedWidthWriteError,
     PipelineValidationError,
-    ValidationError,
 )
 from decoy_engine.execution import (
     CapacityEstimate,
@@ -181,21 +179,13 @@ from decoy_engine.plan import (
     pipeline_config_hash,
     run_config_only_checks,
 )
-from decoy_engine.plan.validate import (
-    PlanCheckError,
-    PlanValidationResult,
-    validate_plan,
-)
 from decoy_engine.profile import LazySource, Profile
 from decoy_engine.profile._csv_reader import CsvDialect, read_csv_source, resolve_csv_dialect
 from decoy_engine.profile._declared_columns import (
     DeclarationRequest,
     PreparedDeclaredSources,
     ScanDeclaration,
-    check_columns_declared,
-    declared_columns,
     prepare_declared_sources,
-    source_columns,
 )
 from decoy_engine.profile._fixed_width_reader import read_fixed_width
 from decoy_engine.profile._fixed_width_writer import write_fixed_width
@@ -208,10 +198,8 @@ from decoy_engine.profiling import (
     SentinelFlag,
     TableScan,
     distribution_snapshot_document,
-    is_value_sensitive,
     profile_columns,
     profile_document,
-    redact_profile_dict,
     scan_set_to_dict,
     scan_sources,
     snapshot_joint_warnings,
@@ -242,7 +230,7 @@ from decoy_engine.providers_v2 import (
     ProviderSpec,
     get_default_registry,
 )
-from decoy_engine.reason_adapter import reason_from_exception, reasons_from_report
+from decoy_engine.reason_adapter import reason_from_exception
 from decoy_engine.reasons import PublicationState, ReasonContext, ReasonRecord
 from decoy_engine.records import DecodedRecord, OpaqueRecord, RecordError, RecordNeedsNewer
 from decoy_engine.relationships import (
@@ -288,15 +276,6 @@ from decoy_engine.secret_providers import (
 )
 from decoy_engine.transforms.code_set import code_set_catalog
 from decoy_engine.unmask import UnmaskColumnReport, UnmaskResult, unmask_pipeline
-from decoy_engine.validation import validate_config
-from decoy_engine.validation.post import (
-    CompositeCoherenceReport,
-    DistinctCount,
-    FkValidityReport,
-    NullCount,
-    PostValidationRunner,
-    QualitySummary,
-)
 from decoy_engine.validation_result import ValidationMessage, ValidationResult
 from decoy_engine.vault import VaultError, VaultWriter, load_vault, vault_writer_for_config
 from decoy_engine.verification.postmask._blocked import PostScanBlockedError
@@ -315,7 +294,6 @@ __all__ = [
     "CheckpointInfo",
     "ColumnProfile",
     "ColumnSeed",
-    "CompositeCoherenceReport",
     "CompositeCustom",
     "CompositeError",
     "CompositePerson",
@@ -323,7 +301,6 @@ __all__ = [
     "ConfigError",
     "ConfigProblem",
     "ConfigRef",
-    "ConfigRuleError",
     "ConnectorAuthError",
     "ConnectorError",
     "CsvDialect",
@@ -336,7 +313,6 @@ __all__ = [
     "DiscoveryResult",
     "DiscoverySqlError",
     "Dismissal",
-    "DistinctCount",
     "Domain",
     "DpVerification",
     "ExecutionAdapter",
@@ -353,7 +329,6 @@ __all__ = [
     "FixedWidthLayout",
     "FixedWidthParseError",
     "FixedWidthWriteError",
-    "FkValidityReport",
     "GenerateColumnConfig",
     "GenerationError",
     "GenerationPlan",
@@ -376,7 +351,6 @@ __all__ = [
     "NamespaceRegistry",
     "NativeCompanionStatus",
     "NativeRoute",
-    "NullCount",
     "OpaqueRecord",
     "OrphanPolicy",
     "OutputDir",
@@ -390,14 +364,11 @@ __all__ = [
     "PipelineConfigError",
     "PipelineValidationError",
     "Plan",
-    "PlanCheckError",
     "PlanCompileError",
     "PlanCompileResult",
-    "PlanValidationResult",
     "PoolCapacityError",
     "PostScanBlockedError",
     "PostScanRouteError",
-    "PostValidationRunner",
     "PreScanConfig",
     "PreparedDeclaredSources",
     "Profile",
@@ -407,7 +378,6 @@ __all__ = [
     "ProviderSpec",
     "PublicationInfo",
     "PublicationState",
-    "QualitySummary",
     "QualityWarning",
     "RateSample",
     "ReasonContext",
@@ -446,7 +416,6 @@ __all__ = [
     "TransientError",
     "UnmaskColumnReport",
     "UnmaskResult",
-    "ValidationError",
     "ValidationMessage",
     "ValidationResult",
     "ValuePool",
@@ -461,7 +430,6 @@ __all__ = [
     "atomic_swap_db_providers",
     "build_namespace_registry",
     "build_relationship_graph",
-    "check_columns_declared",
     "check_orphan_fk_policy_completeness",
     "classifier_status",
     "classify_table_kinds",
@@ -472,7 +440,6 @@ __all__ = [
     "composite_name_email",
     "composite_person",
     "composite_provider",
-    "declared_columns",
     "derive",
     "derive_index",
     "derive_outcome",
@@ -485,7 +452,6 @@ __all__ = [
     "get_default_registry",
     "is_pre_ga",
     "is_valid_pipeline_name",
-    "is_value_sensitive",
     "job_seed_for_config",
     "keyed_columns_for_config",
     "list_generate_faker_providers",
@@ -506,8 +472,6 @@ __all__ = [
     "read_csv_source",
     "read_fixed_width",
     "reason_from_exception",
-    "reasons_from_report",
-    "redact_profile_dict",
     "register_secret_provider",
     "resolve_conservative_ooc_budget_bytes",
     "resolve_csv_dialect",
@@ -521,11 +485,8 @@ __all__ = [
     "scan_sources",
     "select_execution_adapter",
     "snapshot_joint_warnings",
-    "source_columns",
     "strategy_catalog",
     "unmask_pipeline",
-    "validate_config",
-    "validate_plan",
     "vault_writer_for_config",
     "widened_columns",
     "write_fixed_width",
