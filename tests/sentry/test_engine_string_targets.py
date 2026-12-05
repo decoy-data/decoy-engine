@@ -38,6 +38,13 @@ EXEMPT = {
     ("tests/unit/test_v2_fixed_width_source.py", f"{ENGINE}.profile._fixed_width_reader.open"): (
         "raising-false"
     ),
+    # Made-up modules the mint test loads to check that only listed callers can mint.
+    ("tests/unit/test_safe_text_mint.py", f"{ENGINE}.fixture_mint"): "fixture",
+    ("tests/unit/test_safe_text_mint.py", f"{ENGINE}.other_fixture"): "fixture",
+    ("tests/unit/test_safe_text_mint.py", f"{ENGINE}.never_imports:f"): "fixture",
+    ("tests/unit/test_safe_text_mint.py", f"{ENGINE}.x.y:Klass.method"): "fixture",
+    ("tests/unit/test_safe_text_mint.py", f"{ENGINE}.never_imports"): "fixture",
+    ("tests/unit/test_safe_text_mint.py", f"{ENGINE}:f"): "fixture",
 }
 
 _module_cache: dict[str, str | None] = {}
