@@ -483,25 +483,25 @@ _d = _catalog.runtime("ExecutionError")
 TEXT_SPLICE_UNSUPPORTED_TYPE = _d(
     "text_splice_unsupported_type",
     "The text splice accepts only string and large_string columns.",
-    since=UNRELEASED,
+    since="1.40.0",
 )
 TEXT_SPLICE_CATALOG_MISMATCH = _d(
     "text_splice_catalog_mismatch",
     "The detector catalog of the native extension does not match this engine.",
-    since=UNRELEASED,
+    since="1.40.0",
 )
 TEXT_SPLICE_CONTRACT_MISMATCH = _d(
     "text_splice_contract_mismatch",
     "The splice contract of the native extension does not match this engine.",
-    since=UNRELEASED,
+    since="1.40.0",
 )
 TEXT_SPLICE_UNKNOWN_DETECTOR = _d(
     "text_splice_unknown_detector",
     "The text splice was asked for a detector the native extension does not know.",
-    since=UNRELEASED,
+    since="1.40.0",
 )
 TEXT_SPLICE_OUTPUT_INVALID = _d(
     "text_splice_output_invalid",
     "The text splice request or its result was not valid.",
-    since=UNRELEASED,
+    since="1.40.0",
 )

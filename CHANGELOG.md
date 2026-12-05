@@ -9,6 +9,58 @@ the exact engine it was tested with (`decoy-engine==X.Y.Z`).
 
 ## [Unreleased]
 
+## [0.28.11] - 2026-12-05
+
+### Breaking for consumers
+
+- a mixed chunked table reports `executed_backend` per column, so `pandas_oracle` can appear inside an admitted table and `chunked_route` carries a new `mixed` key; native columns keep their Arrow type (`large_string` against `string`) and warnings follow column work order with projection warnings last
+
+### Added (Error codes for the text_redact Arrow splice, TEXT-REDACT-RUST-SPLICE, 2026-12-04)
+
+The text_redact splice helper over the Arrow entry of the native extension raises a fixed engine
+error when that entry fails after its capability probe. No job route calls the helper yet, so no
+job behavior changes in this release.
+
+New codes: `runtime/text_splice_unsupported_type`, `runtime/text_splice_catalog_mismatch`,
+`runtime/text_splice_contract_mismatch`, `runtime/text_splice_unknown_detector` and
+`runtime/text_splice_output_invalid`.
+
+### Changed (chunked native computed draws, GEN-NONFAKER-DRAWS-S1b, 2026-12-04)
+
+A table with a uuid or string random_choice faker column over a string source can now run chunked.
+Output bytes are unchanged.
+
+### Changed (a targeted `large_string` column runs on the unified slice, LARGE-STRING-CAST S3a, 2026-12-04)
+
+A table under 100,000 rows with a masking rule on a `large_string` column (written by Polars, DuckDB and some Parquet writers) now runs on the unified slice, like the same table with a `string` column. Before, it went to the pandas oracle. The rule can be `redact`, `truncate`, `text_redact`, `text_mask`, `hash`, `faker`, `categorical`, `bucket_perturb`, `date_shift` or `fpe`. The output is the output of the oracle on the same table. If one array holds more than 2 GiB of text, nothing changes and the table stays on the oracle.
+
+Tables of 100,000 rows or more, and a targeted column with its own `when:`, keep the oracle. No reason code, `--json` shape or contract changes.
+
+### Changed (Mixed native and Python columns on the chunked lane, PER-COLUMN-ROUTING S1, 2026-12-02)
+
+A table with some columns the native kernels cannot run no longer sends every column to pandas. The chunked lane masks the columns that admit natively and runs the rest on the pandas oracle for the same chunk, then builds one output. A created column runs on the oracle together with the columns it reads. Tables in a relationship, and the legacy `run_native_or_oracle_chunked` entry, keep today's single route.
+
+The mixed route lives in `native/chunked/_mixed_route.py` (the plan called it `_mixed_loop.py`), and `frame_columns` moved from `_unified_slice_resident_types.py` into `_chunked_carry.py` beside `carried_columns`, still importable from its old place.
+
+### Added (generation route in the run record, GEN-STREAM-ALL S4b, 2026-12-04)
+
+A run that generates tables now records `quality_metrics["generation_route"]`. It holds the route
+(`streamed`, `resident` or `legacy`) and, for a `legacy` route, one entry per declining column with
+its table, column and registered `gen_legacy_*` code. It holds no value and no summary text.
+`generate_tables` takes an optional `on_route` callback that receives the same route.
+
+### Changed (faster weighted and sequential reference draws, GEN-VECTOR-STREAMS S3, 2026-12-04)
+
+Performance: a `weighted` reference column draws each batch of keys with one `choices` call, not one call per row. The cumulative weights are built once per batch, so a large parent pool no longer slows every row. A `sequential` reference column indexes the parent keys in one pass. Seeded output is unchanged.
+
+### Changed (reference random draws replayed in chunks, GEN-VECTOR-STREAMS S2-lite, 2026-12-04)
+
+Generating a `reference` column with `distribution: random` is faster. The engine now draws
+the key indices in chunks of up to 4096 and picks the keys from the parent list, instead of
+calling `choice` once per row. Output bytes and the generator state after each batch are the
+same as before. Weighted, sequential and empty-pool references, and all other column types,
+are unchanged.
+
 ### Removed (dead environment names, ENV-FREEZE E1, 2026-12-04)
 
 The `PKDuplicatesError` message no longer suggests `DECOY_PK_LENIENT=1`; no code read that variable. The comment naming `DECOY_FK_STRICT_DETERMINISM` is gone for the same reason.

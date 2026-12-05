@@ -32,6 +32,9 @@ _KEY_CHARS = 60
 
 # (release, the entry's first 60 normalized characters) -> why it is not a separate break.
 TRIAGED: dict[tuple[str, str], str] = {
+    ("0.28.11", "The text_redact splice helper over the Arrow entry of the na"): (
+        "no job route calls the splice helper yet, so no existing call changes; the new codes apply only to that helper"
+    ),
     ("0.28.10", "A fit can now count chosen calendar dates exactly. `distribu"): (
         "the refusal applies only to the new preserve_values_by_column option on a redacted fit; no existing call changes"
     ),
