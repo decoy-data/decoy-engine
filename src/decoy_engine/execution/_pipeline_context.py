@@ -225,7 +225,6 @@ def build_run_context(
     """
     from decoy_engine.declared_casting._eligibility import preflight_declared_casting
     from decoy_engine.execution._output_projection import resolve_unconfigured_column_policy
-    from decoy_engine.execution._pandas_adapter import NativeOffPandasAdapter
     from decoy_engine.execution._substrate import (
         SUBSTRATE,
         require_bool,
@@ -248,10 +247,10 @@ def build_run_context(
             quarantine_runtime=quarantine_runtime,
         )
 
-    # Adapter selection runs up front, so an invalid substrate or count knob fails at submit time
-    # with a typed error. Construction is cheap and side-effect free for both adapters.
     resolved_substrate = SUBSTRATE
-    adapter = select_execution_adapter(fpe_chunk_count=fpe_chunk_count)
+    adapter = select_execution_adapter(
+        fpe_chunk_count=fpe_chunk_count, native_enabled=unified_slice_enabled
+    )
     # Auto-chunk knobs share the substrate knobs' fail-early contract.
     require_bool("auto_chunk", auto_chunk)
     require_positive_int("chunk_size_rows", chunk_size_rows)
@@ -276,10 +275,6 @@ def build_run_context(
     )
     use_probe_routing = use_probe_routing and _pipeline_routing.USE_PROBE_ROUTING
     require_bool("unified_slice_enabled", unified_slice_enabled)
-    if not unified_slice_enabled:
-        # The flag also turns native off for the chunked lane: the marked adapter is the one
-        # signal its native preflight and its carry selection both read.
-        adapter = NativeOffPandasAdapter(fpe_chunk_count=fpe_chunk_count)
     # A1 post-validation knobs share the substrate knobs' fail-early contract.
     require_bool("post_validation", post_validation)
     require_bool("post_validation_enforce", post_validation_enforce)

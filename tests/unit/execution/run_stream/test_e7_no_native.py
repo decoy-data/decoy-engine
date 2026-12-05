@@ -43,6 +43,12 @@ def _resident_cfg(tmp_path: Path, table: pa.Table, columns: list[dict[str, Any]]
     return support.make_cfg(columns, path=support.write_source(table, tmp_path / "s.parquet"))
 
 
+def _oracle(cfg: dict[str, Any], table: pa.Table) -> pa.Table:
+    """The flag-off resident full-frame result: the oracle the lane must match."""
+    result = support.run_full_frame(cfg, table, unified_slice_enabled=False)
+    return result.outputs[support.TABLE]
+
+
 def _output(path: Path) -> pa.Table:
     return pq.read_table(path / "t.parquet")
 
@@ -69,7 +75,9 @@ def test_at_e7a_strict_stream_with_the_flag_off_runs_the_oracle(tmp_path: Path) 
     assert summary.native == f"declined: {CODE}"
     assert result.quality_metrics["chunked_route"]["reroute_reason"] == CODE
     got = _output(target)
-    assert got.equals(rs.reference(cfg, table).cast(got.schema))
+    expected = _oracle(cfg, table)
+    assert got.schema.equals(expected.schema)
+    assert got.equals(expected)
 
 
 @support.NEEDS_COMPANION
@@ -85,8 +93,9 @@ def test_at_e7b_plain_auto_chunk_with_the_flag_off_runs_the_oracle(tmp_path: Pat
     assert summary.route == "auto_chunk"
     assert summary.compiled_kernel_ran is False
     assert summary.native == f"declined: {CODE}"
-    reference = support.run_full_frame(cfg, table)
-    assert off.outputs[support.TABLE].equals(reference.outputs[support.TABLE])
+    expected = _oracle(cfg, table)
+    assert off.outputs[support.TABLE].schema.equals(expected.schema)
+    assert off.outputs[support.TABLE].equals(expected)
 
 
 def test_the_decline_is_a_registered_value_free_route_reason() -> None:
@@ -119,43 +128,51 @@ def test_the_native_off_adapter_selects_no_passthrough_carry() -> None:
     assert is_stock_adapter(NativeOffPandasAdapter()) is False
 
 
-_T64 = pa.table(
-    {
-        "t": pa.array([1, 2, 3, 3_600_000_000_000 + 987654321], pa.time64("ns")),
-        "r": pa.array(["a", "b", "c", "d"], pa.string()),
-    }
-)
+def _t64_table(rows: int) -> pa.Table:
+    """Only the last value is unrepresentable (a nanosecond part), so it sits in a late chunk."""
+    values = [1_000 * i for i in range(rows - 1)] + [3_600_000_000_000 + 987654321]
+    return pa.table(
+        {
+            "t": pa.array(values, pa.time64("ns")),
+            "r": pa.array([f"r{i}" for i in range(rows)], pa.string()),
+        }
+    )
+
+
 _MARKERS = ("987654321", "out of range", "nanoseconds", "-1000000")
 
 
-def _t64_job(tmp_path: Path) -> tuple[dict[str, Any], Any]:
-    path = support.write_source(_T64, tmp_path / "t.parquet")
+def _t64_job(tmp_path: Path, table: pa.Table) -> tuple[dict[str, Any], Any]:
+    path = support.write_source(table, tmp_path / "t.parquet")
     cfg = support.make_cfg([support.redact_col("r"), support.pass_col("t")], path=path)
     return cfg, LazySource(Path(path))
 
 
 def test_c4_the_default_stream_carries_an_unread_time64_value(tmp_path: Path) -> None:
     # The stock adapter lets the column bypass the oracle's conversion: the value publishes.
-    cfg, source = _t64_job(tmp_path)
+    table = _t64_table(4)
+    cfg, source = _t64_job(tmp_path, table)
     sink, target = rs.real_sink(tmp_path)
-    rs.run_stream(cfg, {support.TABLE: source}, sink)
-    assert _output(target).column("t").equals(_T64.column("t"))
+    rs.run_stream(cfg, {support.TABLE: source}, sink, chunk_size_rows=2)
+    assert _output(target).column("t").equals(table.column("t"))
 
 
-def test_c4_stream_with_the_flag_off_refuses_the_value_free(tmp_path: Path) -> None:
-    cfg, source = _t64_job(tmp_path)
+def test_c4_stream_with_the_flag_off_refuses_in_a_late_chunk_value_free(tmp_path: Path) -> None:
+    cfg, source = _t64_job(tmp_path, _t64_table(4))
     sink, target = rs.real_sink(tmp_path)
     with pytest.raises(ExecutionError) as caught:
-        rs.run_stream(cfg, {support.TABLE: source}, sink, unified_slice_enabled=False)
+        rs.run_stream(
+            cfg, {support.TABLE: source}, sink, chunk_size_rows=2, unified_slice_enabled=False
+        )
     assert caught.value.code == "source_column_unrepresentable"
     for marker in _MARKERS:
         assert marker not in str(caught.value)
     assert not (target / "t.parquet").exists()
 
 
-def test_c4_plain_auto_chunk_with_the_flag_off_refuses_the_value_free(tmp_path: Path) -> None:
-    # Above the test threshold, so the table takes the auto-chunk lane, not full frame.
-    table = pa.concat_tables([_T64] * 4)
+def test_c4_plain_auto_chunk_with_the_flag_off_refuses_in_a_late_chunk(tmp_path: Path) -> None:
+    # Three chunks of `support.CHUNK`, so the lane (not full frame) runs and the value is late.
+    table = _t64_table(support.CHUNK * 2 + 4)
     cfg = _resident_cfg(tmp_path, table, [support.redact_col("r"), support.pass_col("t")])
     default = support.run_default(cfg, table)  # the default lane carries the column and runs
     assert default.outputs[support.TABLE].column("t").equals(table.column("t"))

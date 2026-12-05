@@ -696,10 +696,4 @@ class PandasExecutionAdapter:
 
 
 class NativeOffPandasAdapter(PandasExecutionAdapter):
-    """The stock pandas adapter, marked as the caller's "native off" choice.
-
-    `run_pipeline(unified_slice_enabled=False)` hands this to the chunked lane. The lane reads
-    the type as one fact in two places: the native preflight sends the table to the oracle with
-    the coded decline `native_off_requested`, and carry selection treats it as a non-stock
-    adapter, so no column skips the oracle's conversion (the rule base `--chunked` applies).
-    """
+    """The stock adapter, marked: the run turned native off (see `select_execution_adapter`)."""

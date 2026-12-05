@@ -413,7 +413,9 @@ def plan_native_route(
         # the caller turned native off, so the table runs on the oracle.
         if isinstance(adapter, NativeOffPandasAdapter):
             decision = _downgrade_to_oracle(
-                decision, "native_off_requested", table_decline(Decline.NATIVE_OFF_REQUESTED, table)
+                decision,
+                Decline.NATIVE_OFF_REQUESTED.value,
+                table_decline(Decline.NATIVE_OFF_REQUESTED, table),
             )
         # The native route masks through Arrow kernels and never calls an
         # adapter, so a caller that asked for any adapter but the stock pandas
