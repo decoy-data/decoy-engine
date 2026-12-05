@@ -22,14 +22,14 @@ from pydantic_core import PydanticCustomError
 import decoy_engine
 from decoy_engine import (
     ConfigError,
-    ConfigRuleError,
     PipelineValidationError,
     parse_pipeline_config,
-    validate_config,
 )
 from decoy_engine import reasons as _reasons
 from decoy_engine.config import PipelineConfigError, override_sources
+from decoy_engine.errors import ConfigRuleError
 from decoy_engine.safe_output import validation_problems, yaml_error_text
+from decoy_engine.validation import validate_config
 
 VALUE = "ZZ_DATA_VALUE_91837"
 KEY = "zz_marker_key"
