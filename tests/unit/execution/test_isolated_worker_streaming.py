@@ -129,7 +129,7 @@ class TestLoadSourcesLazyScope:
         # LazySource: no column data has been touched.
         assert loaded["t"].num_rows == 3
 
-    def test_lazy_false_stays_eager(self, tmp_path: Path) -> None:
+    def test_lazy_false_stays_eager(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """A non-relationship job keeps the pre-TB-1 eager load. Without this
         scoping, the S3 auto-chunk classifier (`_planner.
         _runtime_source_rejections`) would see a `LazySource` for a job that
@@ -142,12 +142,23 @@ class TestLoadSourcesLazyScope:
         path = tmp_path / "t.parquet"
         pq.write_table(pa.table({"a": [1, 2, 3]}), path)
 
+        seen: list[str] = []
+        real = arrow_adapter.read_table
+
+        def spy(handle, **kwargs):  # type: ignore[no-untyped-def]
+            seen.append(handle.display)
+            return real(handle, **kwargs)
+
+        monkeypatch.setattr(arrow_adapter, "read_table", spy)
+
         loaded = _isolated_worker._load_sources(
             {"t": {"path": str(path), "format": "parquet"}}, lazy=False
         )
 
         assert isinstance(loaded["t"], pa.Table)
         assert loaded["t"].num_rows == 3
+        # The eager read goes through the capability and the Arrow adapter (F25 S3a-read).
+        assert seen == [str(path)]
 
 
 class TestIsolatedWorkerStreamsOutOfCore:
