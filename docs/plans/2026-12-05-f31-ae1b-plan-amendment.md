@@ -13,6 +13,11 @@ engine main stops at revision 3 and still describes the old class registry. Wher
 rev 2.2 disagree, this doc wins. Base: engine main `74786bb5d` (#963). Every line reference
 below is to that commit. Risk: R2 (privacy logic, cross-cutting).
 
+Revision 2 (Dennis R1 on `7d758ca5`: AE1b1 GO, AE1b2 GO after D1 to D3, AE1b3 NO-GO on V1-1).
+Folded in: V1-1 (the route for CLI-defined errors), D1 (two ref functions, no field argument), D2
+(the ref sentry reads positional arguments and splats), D3 (the summary sentry bans `declare` and
+`replace`), D4 (the pickle claim), L1 (the body hash). D5 and L2 are in V2-LOG.
+
 ## Why the plan changes
 
 The AE1b builder stopped on a gap. `render_failure` must return `SafeText`. Three of its parts are
@@ -50,7 +55,7 @@ by the catalog modules at import, as today. This slice adds no second registry.
 | B. A generated module of `SafeText.const` copies of the summaries | Rejected: a second copy of every summary (class 5), and one more file every reason change must regenerate |
 | C. List the `_render` helpers in `MINT_CALLERS` | Rejected: `SafeName` refuses most summaries (128 characters, no `/` or `:`), so a text mint is needed anyway, and the pinned list grows |
 | D. Prove a summary at run time by parsing the catalog source | Rejected: the engine ships inside a bundle that may hold no source files, and a miss turns every coded error into a bare label |
-| E. Closed sources: one new leaf entry that only three fixed functions can call. Each function reads its own closed set and takes no text from its caller | Chosen |
+| E. Closed sources: one new leaf entry that only four fixed functions can call. Each function reads its own closed set and takes no text from its caller | Chosen |
 
 No option gives labels or refs a literal. A label is a class name picked at run time from a closed
 set. A ref is a name set by the engine at its failure boundary. So some new entry is needed. E
@@ -66,10 +71,10 @@ pattern used here:
 | Source | Pattern | Use here |
 |---|---|---|
 | markupsafe `Markup.format` | a slot takes only a value that is already safe | the `texts` and `counts` slots |
-| Go `safehtml` and its `uncheckedconversions` package | the safe type is built from constants; the few other conversions sit in one small reviewed package and each call is audited | `CLOSED_SOURCES`: three functions in one module, pinned, with a sentry on every call |
+| Go `safehtml` and its `uncheckedconversions` package | the safe type is built from constants; the few other conversions sit in one small reviewed package and each call is audited | `CLOSED_SOURCES`: four functions in one module, pinned, with a sentry on every call |
 
 Custom code that remains: the gate on `from_closed_source` (about 15 lines on the existing
-code-object check) and three lookup functions.
+code-object check) and four lookup functions.
 
 ## Guarantee and non-goals
 
@@ -114,7 +119,8 @@ New leaf module `src/decoy_engine/_safe_text/_closed.py` (stdlib only):
 CLOSED_SOURCES: Final = frozenset({
     "decoy_engine.safe_output._closed_text:safe_reason_summary",
     "decoy_engine.safe_output._closed_text:safe_error_label",
-    "decoy_engine.safe_output._closed_text:reason_ref_text",
+    "decoy_engine.safe_output._closed_text:reason_object_ref",
+    "decoy_engine.safe_output._closed_text:reason_storage_ref",
 })
 ```
 
@@ -128,7 +134,7 @@ Anything else is refused like every other leaf refusal (`_refuse`, `:132`). `CLO
 not `MINT_CALLERS`. `register_mint_callers` cannot add to it, a closed source cannot mint a name,
 and a mint caller cannot call `from_closed_source`.
 
-New module `src/decoy_engine/safe_output/_closed_text.py` holds the three functions. Each is a
+New module `src/decoy_engine/safe_output/_closed_text.py` holds the four functions. Each is a
 module-level function with `# pragma: no mutate block` on its `def` line (rev 2.1 "Mints"), and
 each looks its text up itself:
 
@@ -136,20 +142,21 @@ each looks its text up itself:
 |---|---|---|
 | `safe_reason_summary(namespace, code) -> SafeText \| None` | `reasons.find(namespace, code)` (`reasons/_registry.py:119`) after an exact-`str` check on both | the summary; `None` for an unknown pair, a known code under the wrong namespace or a non-`str` argument |
 | `safe_error_label(exc) -> SafeText` | `safe_error_type(exc).value` (`safe_output/_exception.py:82`) | the label; `SafeText.const("Exception")` if the leaf refuses |
-| `reason_ref_text(record, field) -> SafeText \| None` | `record.context.object_ref` or `.storage_ref`, only when `type(record) is ReasonRecord`, checked again with `approve_ref` (`reasons/_record.py:73`) | the ref, or `None` |
+| `reason_object_ref(record) -> SafeText \| None` and `reason_storage_ref(record) -> SafeText \| None` | `record.context.object_ref`, or `.storage_ref`, written as a fixed attribute read, only when `type(record) is ReasonRecord`, checked again with `approve_ref` (`reasons/_record.py:73`) | the ref, or `None` |
 
-A caller can pass a reason identity, an exception or a record. It cannot pass text to print. A
+A caller can pass a reason identity, an exception or a record. It cannot pass text to print, and
+it cannot name an attribute to read: there is one function per ref and no `field` argument (D1). A
 cell value given as `code` finds no entry and prints nothing. The first two functions are the two
 public operations that AC0 guarantee 2 asks for, with the same names and results.
 
-Three sentries prove the three sets are closed. Each has a baseline and a row in
+Three sentries prove the three sets (summaries, labels, refs) are closed. Each has a baseline and a row in
 `scripts/dev/sentry_registry.toml`, added in the slice that adds the sentry.
 
 | Sentry (`tests/sentry/safe_output/`) | Rule | Baseline |
 |---|---|---|
-| `test_closed_sources.py` | `.from_closed_source` appears under `src/` only as a direct call inside a `CLOSED_SOURCES` function, never in a nested function, lambda or comprehension, and never saved. Each key names exactly one module-level function. The key in the baseline carries a hash of the function body, so an edit to a closed source is a new key and the ratchet asks for an owner row | `closed-sources.json`, 3 entries |
-| `test_reason_summary_literals.py` | Import the live registry. Every `spec.summary` (`reasons/_types.py:91`, from `_registry.specs()`, `reasons/_registry.py:146`) must equal a string constant in a file under `src/decoy_engine/reasons/`, be printable and fit 512 characters. An f-string is not a constant, so a built summary fails. Also: a call to `Declarer(...)` or `ReasonSpec(...)` outside `reasons/_registry.py` and `reasons/_catalog.py` is a finding | `reason-summary-literals.json`, empty |
-| `test_reason_ref_producers.py` | Every `object_ref=` or `storage_ref=` keyword under `src/` whose value is not a string constant is one baseline entry (path, function, keyword, expression hash). A new entry is red. A value the AE2 tagger marks VALUE or EXC is red even when listed (recurring defect 10) | `reason-ref-producers.json`, seeded from main (19 keyword sites, 5 of them constants) |
+| `test_closed_sources.py` | `.from_closed_source` appears under `src/` only as a direct call inside a `CLOSED_SOURCES` function, never in a nested function, lambda or comprehension, and never saved. Each key names exactly one module-level function. The key in the baseline carries a hash of `ast.dump` of the whole `FunctionDef` node, with its arguments, defaults, decorators and return annotation as well as its body (L1), so any edit to a closed source is a new key and the ratchet asks for an owner row | `closed-sources.json`, 4 entries |
+| `test_reason_summary_literals.py` | Import the live registry. Every `spec.summary` (`reasons/_types.py:91`, from `_registry.specs()`, `reasons/_registry.py:146`) must equal a string constant in a file under `src/decoy_engine/reasons/`, be printable and fit 512 characters. An f-string is not a constant, so a built summary fails. Also findings (D3): a call to `Declarer(...)` or `ReasonSpec(...)` outside `reasons/_registry.py` and `reasons/_catalog.py`; outside `src/decoy_engine/reasons/`, any call to `declare` reached through the registry module (`_registry.declare(...)`, `reasons._registry.declare(...)` or an import of `declare` from it; a bare name match is not used, because `profiling/_scan_integrity.py:156` has its own `declare`); and any `replace(...)` or `dataclasses.replace(...)` call whose first argument the walk cannot show is not a `ReasonSpec`, which in practice means every such call in a module that imports `ReasonSpec` or the registry | `reason-summary-literals.json`, empty |
+| `test_reason_ref_producers.py` | Every `object_ref=` or `storage_ref=` keyword under `src/` whose value is not a string constant is one baseline entry (path, function, keyword, expression hash). A new entry is red. The walk also reads every call to `ReasonContext(...)`, `ReasonContext.build(...)` and `replace(...)` on a context (D2): a positional argument in a ref position is treated like the keyword, and a `**` splat or `*` splat on any of these calls is a finding by itself, because the walk cannot see what it carries. This matters because the ref rule checks form only: `_SAFE_REF` (`reasons/_record.py:38`) accepts `123-45-6789`. A value the AE2 tagger marks VALUE or EXC is red even when listed (recurring defect 10) | `reason-ref-producers.json`, seeded from main (19 keyword sites, 5 of them constants; positional and splat sites counted by the slice) |
 
 The registry check is derived from the running registry, not from a name match on catalog calls,
 so a declaration form the walk does not model still fails closed (recurring defect 5). The refs
@@ -165,7 +172,7 @@ New module `src/decoy_engine/safe_output/_render.py`. It carries `_GENERIC_REASO
 - `_render_coded(exc)`: `record = reason_from_exception(exc)` (`reason_adapter.py:149`; read only).
   A generic reason (`decoy.UNEXPECTED_ERROR`, `decoy.UNREGISTERED_REASON`, `config.UNTAGGED`) gives
   `None`. Otherwise the text is `safe_reason_summary(record.namespace, record.code)` plus the refs
-  that exist, through one of four fixed templates: the summary alone,
+  that exist (`reason_object_ref(record)`, `reason_storage_ref(record)`), through one of four fixed templates: the summary alone,
   `"{summary} (object={object})"`, `"{summary} (storage={storage})"`,
   `"{summary} (object={object}, storage={storage})"`.
 - `_render_declared(exc)`: `safe_text_of(exc)`, nothing else.
@@ -177,8 +184,12 @@ New module `src/decoy_engine/safe_output/_render.py`. It carries `_GENERIC_REASO
   gives `SafeText.const("Operation failed.")`. It never raises and never returns `WITHHELD`.
 
 `DecoyError` (`_error_base.py:30`) gains an `__init__`. When the first argument is an exact
-`SafeText` it keeps it as `self._safe_text` and passes `str(text)` on, so `str(exc)`, `exc.args`
-and pickling stay as today. `safe_text_of(exc)` in `_error_base.py` returns that value when `exc`
+`SafeText` it keeps it as `self._safe_text` and passes `str(text)` on, so `str(exc)` and `exc.args`
+stay as today. Pickling keeps the stored text only for a class that uses the default exception
+pickle, which carries `__dict__`. A class with its own `__reduce__` rebuilds from the arguments it
+names, so its stored text is lost after a round trip and it renders as its label in the parent
+process (D4). That fails closed. AE1c lists those classes and fixes each when it migrates its
+raises. `safe_text_of(exc)` in `_error_base.py` returns that value when `exc`
 is a `DecoyError` and the stored object is an exact `SafeText`, else `None`. It reads
 `exc.__dict__` and runs no code of the exception. `_error_base` may import the leaf: it sits one
 tier above `_safe_text` (`.importlinter:25`, `:26`).
@@ -197,23 +208,48 @@ Producer fixes carried from `35bf22559`:
 
 `safe_output/__init__.py:27` adds `SafeText`, `SafeName`, `SafePath`, `SafeCount`, `WITHHELD`,
 `register_mint_callers`, `safe_reason_summary`, `safe_error_label`, `safe_text_of` and
-`render_failure`. `reason_ref_text` stays private to `safe_output`. `_safe_text/__init__.py:38`
+`render_failure`. `reason_object_ref` and `reason_storage_ref` stay private to `safe_output`. `_safe_text/__init__.py:38`
 adds `SafeCount`. The engine root `__all__` does not change.
+
+### 5. CLI-defined errors (V1-1)
+
+The engine renderer covers engine exceptions only. `safe_text_of` reads a `DecoyError` and nothing
+else, and `safe_error_type` labels a class outside its closed set `Exception`
+(`safe_output/_exception.py:82`). The CLI's own errors subclass plain `Exception`
+(`decoy/_atomic.py:147`, `_config_file.py:92`, `_resources.py:90`, `cli/gate/_run.py:49`,
+`cli/io/_layout_errors.py:23`), so `render_failure` on one of them gives `Exception` whatever
+text it was raised with.
+
+Route chosen: (b). The CLI reads its own stored `SafeText` before it calls the engine. This is the
+`message_of(exc)` and `label_of(exc)` pair the AC1 plan already defines in `decoy/_safe_messages.py`:
+
+1. a CLI-defined class keeps the `SafeText` it was raised with and answers `safe_label()` with a
+   `SafeText.const` of its own name;
+2. `message_of(exc)` returns that stored text for a CLI class, and `label_of(exc)` its label;
+3. only an exception that is not CLI-defined goes to `render_failure(exc)` or
+   `safe_error_label(exc)`.
+
+Route (a), rebasing the CLI errors on `DecoyError`, is rejected. It would make every CLI error an
+engine-family exception, so `reason_adapter` could classify it differently, and it would import
+the engine at CLI startup, which the AC1 startup contract forbids (AC1 AT-12).
+
+The engine side pins its half with case F10. The CLI side pins the other half with one AC1 case,
+named in "What AC1 consumes".
 
 ## Owner decision needed
 
 One item needs a recorded owner decision before AE1b2 starts:
 
-- **`CLOSED_SOURCES`, a new fixed list of three functions that may turn registry text into
+- **`CLOSED_SOURCES`, a new fixed list of four functions that may turn registry text into
   `SafeText`.** It is not `MINT_CALLERS`, and that pin stays at 0. It is still a new trust point
   of the same kind, so it gets the same treatment: an exact pin, a body hash per function and an
-  owner row for any change. If the ratchet asks for approval of the first three keys, the builder
+  owner row for any change. If the ratchet asks for approval of the first four keys, the builder
   stops and hands the keys to the orchestrator.
 
 Defaults taken, no sign-off asked:
 
-- Refs print through `reason_ref_text`. If the gate refuses that source, drop the third key, the
-  three ref templates and `test_reason_ref_producers.py`. Coded errors then print the summary
+- Refs print through `reason_object_ref` and `reason_storage_ref`. If the gate refuses that source,
+  drop those two keys, the three ref templates and `test_reason_ref_producers.py`. Coded errors then print the summary
   alone and nothing else changes.
 - `SafeCount` uses the existing gate. No engine function is listed.
 
@@ -236,11 +272,10 @@ registry. None reads a hand list.
   `SafeErrorType`, a ref on the reason record. Each closed source reads its fact where it is and
   no copy is made. The pain it avoids: a second table that must be kept in step by hand.
 - Principle applied: dependency direction. The leaf knows nothing of reasons or exceptions. It
-  holds only the names of the three functions allowed to call it, as `_mint.py:24` already holds
+  holds only the names of the four functions allowed to call it, as `_mint.py:24` already holds
   the name of the CLI registrar.
 - Pattern followed: Go `safehtml` `uncheckedconversions` (see "Established solutions").
-- No flag argument switches behavior. `reason_ref_text` takes the field name as data, and each
-  renderer helper is a separate function so a mutation can target it.
+- No flag argument switches behavior. Each ref has its own function, and each renderer helper is a separate function so a mutation can target it.
 - New structure: two modules in `safe_output/`, one in the leaf. No new package.
 
 ## Class table
@@ -252,7 +287,7 @@ registry. None reads a hand list.
 | 3 | Stale state | a summary that stops being a literal; a closed source edited later | the live-registry sentry; the body hash in `closed-sources.json` | R1, R2 | declare a reason with an f-string summary; edit a closed source body |
 | 4 | Route parity | `render_failure`, `safe_reason_summary` and `safe_error_label` showing different text for one input | the renderer calls the same two functions the facade exports | F1, F5 against S1, S2 | make `_render_label` build its own label |
 | 5 | Referential integrity | a summary copied or resolved by code alone | one lookup, `reasons.find(namespace, code)`; no copy | S1 wrong-namespace case; F1 varied summary | resolve with `lookup(code)`; hard-code a summary |
-| 6 | Untrusted producer | third-party exception text; a record-like object built by a caller | text is never read; `type(record) is ReasonRecord` | F5 `ArrowInvalid`, S3 forged record | accept any object with a `context` |
+| 6 | Untrusted producer | third-party exception text; a record-like object built by a caller; a CLI-defined class that stores its own text | text is never read; `type(record) is ReasonRecord`; `safe_text_of` reads a `DecoyError` only | F5 `ArrowInvalid`, S3 forged record, F10 | accept any object with a `context` |
 | 7 | Check then use (TOCTOU) | N/A: the renderer reads one exception object once and opens no file | none | none | none |
 | 8 | Weak tests and overclaimed evidence | a test that passes because the path never ran | each case asserts the exact text and the exact `SafeText` type before it asserts a canary is absent | F9, H | a case that asserts only absence |
 | 9 | Behavior-preserving refactor drift | `DecoyError.__init__` under every engine exception | `str`, `args` and pickle asserted equal for plain and `SafeText` first arguments | E1; full suite on the AE1b3 head | pass the `SafeText` object on in `args` |
@@ -265,7 +300,7 @@ registry. None reads a hand list.
 | Set | Members | Owner |
 |---|---|---|
 | Slot kinds | `names` (`SafeName`), `paths` (`SafePath`), `texts` (`SafeText`), `counts` (`SafeCount`) | `_slot_text`, `src/decoy_engine/_safe_text/__init__.py:259` |
-| Closed sources | `safe_reason_summary`, `safe_error_label`, `reason_ref_text` | `_safe_text/_closed.py` |
+| Closed sources | `safe_reason_summary`, `safe_error_label`, `reason_object_ref`, `reason_storage_ref` | `_safe_text/_closed.py` |
 | Renderer outcomes | coded; declared; coded cause; label; fixed fallback | `safe_output/_render.py` |
 | Coded templates | summary; with object; with storage; with both | `safe_output/_render.py` |
 
@@ -276,6 +311,7 @@ registry. None reads a hand list.
 | Engine in-process failure text | `render_failure(exc)`, which reads the reason through `src/decoy_engine/reason_adapter.py:149` |
 | A reason shown without an exception (CLI blocked-run branch) | `safe_reason_summary(namespace, code)` |
 | A label shown alone (CLI notify summary, sink-miss fallback) | `safe_error_label(exc)` |
+| A CLI-defined error | not an engine route: the CLI `message_of` and `label_of` read the class's own stored text first (section 5) |
 | Engine canary corpus | `tests/_f31_canary.py:122` picks `render_failure` up from the facade with no edit |
 
 ### Exit paths
@@ -285,6 +321,7 @@ registry. None reads a hand list.
 | Coded error | summary, plus refs when the captured record has them |
 | Generic reason on a `DecoyError` raised with `SafeText` | that text |
 | Uncoded error with a coded cause | label, `caused by:`, the cause's summary |
+| A CLI-defined or other non-`DecoyError` class, even one that stores a `SafeText` | label, which is `Exception` for a class outside the closed set |
 | Anything else | label |
 | A helper raises, or the leaf refuses a part | label |
 | The label fails | `Operation failed.` |
@@ -325,8 +362,9 @@ N/A: the slice handles text, not keys, and no FK shape is read or written.
   `test_root_surface.py`.
 - `MINT_CALLERS` pin: stays 0. `tests/unit/test_safe_text_mint.py:35` and `:383` are not edited.
 - `.importlinter` and the layer snapshot: no new top-level module, so no edit.
-- Exception pickling: a `DecoyError` raised with `SafeText` pickles to the same `args` plus the
-  stored text.
+- Exception pickling: a `DecoyError` raised with `SafeText` pickles to the same `args`. The stored
+  text survives only under the default exception pickle. A class with a custom `__reduce__`
+  loses it and renders as its label (D4).
 
 ## Acceptance tests
 
@@ -354,17 +392,17 @@ three sentries:
 | Id | Case |
 |---|---|
 | C1 (R) | `from_closed_source("CANARY")` from an unlisted function is refused and the canary is in no log line. Red on main: no such method |
-| C2 | each of the three listed functions gets its text |
+| C2 | each of the four listed functions gets its text |
 | C3 | a same-named function in another module, a nested function, a lambda and a function saved before `importlib.reload` are refused |
 | C4 | a key registered through `register_mint_callers` cannot call `from_closed_source`; a closed source cannot mint a `SafeName` |
-| C5 | `CLOSED_SOURCES` equals the three keys exactly; the `MINT_CALLERS` pin test is unchanged and green |
+| C5 | `CLOSED_SOURCES` equals the four keys exactly; the `MINT_CALLERS` pin test is unchanged and green |
 | C6 | a non-`str`, a `str` subclass, an empty string, 513 characters and a string with a newline are refused |
 | S1 (R) | a registered pair gives its exact summary as an exact `SafeText`; an unknown pair, a known code under the wrong namespace, non-`str` arguments and a canary as `code` give `None`; patch one spec's summary and the new text appears |
 | S2 (R) | `ValueError("bad 123-45-6789")` gives `ValueError`; an unlisted subclass with a canary name and message gives `Exception`; an exception whose `__str__` raises gives its label |
-| S3 (R) | a record with `object_ref` gives it; no ref gives `None`; a `SimpleNamespace` with a canary `context` gives `None`; a context forged past `__init__` with an unapproved ref gives `None` |
-| R1 (R) | summary sentry: a planted spec with a summary built at run time is a finding; a scratch module that calls `Declarer(...)` is a finding; main is clean |
-| R2 (R) | closed-source sentry: `.from_closed_source` in a scratch module, in a lambda inside a listed function and as a saved reference are findings; a key with no function is a finding; an edited body does not match the baseline |
-| R3 (R) | ref sentry: `object_ref=str(row["ssn"])` in a scratch module is a finding; every non-constant site on main is in the baseline |
+| S3 (R) | a record with `object_ref` gives it; no ref gives `None`; a `SimpleNamespace` with a canary `context` gives `None`; a context forged past `__init__` with an unapproved ref gives `None`; D1: neither function takes a second argument, so `reason_object_ref(record, "__module__")` is a `TypeError` and no attribute other than the one fixed ref is ever read |
+| R1 (R) | summary sentry: a planted spec with a summary built at run time is a finding; a scratch module that calls `Declarer(...)` is a finding; D3: scratch modules outside `reasons/` that call `_registry.declare(spec)` and `dataclasses.replace(spec, summary=text)` are each a finding; main is clean |
+| R2 (R) | closed-source sentry: `.from_closed_source` in a scratch module, in a lambda inside a listed function and as a saved reference are findings; a key with no function is a finding; an edited body does not match the baseline; L1: a changed default argument, an added decorator and an added parameter each change the key |
+| R3 (R) | ref sentry: `object_ref=str(row["ssn"])` in a scratch module is a finding; every non-constant site on main is in the baseline; D2: `ReasonContext(row["ssn"])`, `ReasonContext.build(row["ssn"])`, `ReasonContext(**fields)` and `replace(context, **fields)` in a scratch module are each a finding |
 
 AE1b3, `tests/unit/safe_output/test_render.py` (carried) and `tests/unit/test_error_base_safe_text.py`:
 
@@ -378,8 +416,9 @@ AE1b3, `tests/unit/safe_output/test_render.py` (carried) and `tests/unit/test_er
 | F6 | a raising `__str__`, a helper patched to raise and a label patched to raise: label, label, `Operation failed.` |
 | F7 | inside an open `failure_scope()`, rendering leaves `scope.first` unchanged and `_lookup_captured(exc)` (`reason_adapter.py:371`) as it was |
 | F8 | an uncoded error that classifies as `UNEXPECTED_ERROR` does not print that summary |
+| F10 | V1-1: a class that subclasses plain `Exception`, is outside the closed label set and stores a `SafeText` in `_safe_text` renders as `Exception`. The engine does not read it; the CLI route in section 5 does |
 | F9 | over the whole seed sweep the result is an exact `SafeText`, in both modes |
-| E1 (R) | `DecoyError(SafeText.const("x"))`: `str` is `x`, `args` is `("x",)`, `safe_text_of` returns the text; a plain `str` gives `None`; `WITHHELD` gives `None` and an empty `str`; a subclass with its own `__init__`; a `pickle` and a `ProcessPoolExecutor` round trip keep the text; a `str` planted in `__dict__["_safe_text"]` gives `None` |
+| E1 (R) | `DecoyError(SafeText.const("x"))`: `str` is `x`, `args` is `("x",)`, `safe_text_of` returns the text; a plain `str` gives `None`; `WITHHELD` gives `None` and an empty `str`; a subclass with its own `__init__`; a `pickle` and a `ProcessPoolExecutor` round trip keep the text for a class with the default pickle; D4: one production class with a custom `__reduce__` loses the stored text on the round trip, `safe_text_of` gives `None` and `render_failure` gives its label, never a canary; a `str` planted in `__dict__["_safe_text"]` gives `None` |
 | A4 (R) | `get_reason("postgresql://u:CANARY@h/db", "x")`: the rendered text, `str`, `args`, `__cause__` and `__context__` hold no canary |
 | A5 | the subset collision message names the source only |
 | H | production sweep of every seed above: no canary in the text, in `caplog` or in the one warning per site |
@@ -388,7 +427,7 @@ AE1b3, `tests/unit/safe_output/test_render.py` (carried) and `tests/unit/test_er
 ## Mutations
 
 Each must turn a named test red on the slice head, rerun after the last code change (recurring
-defect 9). The three closed sources are excluded from `mutmut` by their pragma, so these are
+defect 9). The four closed sources are excluded from `mutmut` by their pragma, so these are
 applied by hand and the PR body records each result.
 
 | Slice | Mutation | Red |
@@ -401,6 +440,10 @@ applied by hand and the PR body records each result.
 | AE1b2 | resolve the summary with `lookup(code)` | S1 |
 | AE1b2 | seal `type(exc).__name__` or `str(exc)` in `safe_error_label` | S2 |
 | AE1b2 | drop the `type(record) is ReasonRecord` check | S3 |
+| AE1b2 | read the ref with `getattr(record.context, field)` from a caller-given name | S3 (D1) |
+| AE1b2 | make the ref sentry read keyword arguments only | R3 (D2) |
+| AE1b2 | hash only the function body in the closed-source key | R2 (L1) |
+| AE1b3 | make `safe_text_of` read any exception's `_safe_text` | F10 |
 | AE1b2 | compare summaries against constants from all of `src/` instead of `reasons/` plus a planted match | R1 |
 | AE1b3 | make `_render_declared` read `str(exc)` | F2 |
 | AE1b3 | swap the coded and declared helpers | F3 |
@@ -417,6 +460,8 @@ applied by hand and the PR body records each result.
 | A fourth function wants `from_closed_source` | C5 pin and R2 ratchet | owner decision, then a new key and row |
 | A producer puts a value in `object_ref` | R3 sentry; the tagger | fix the producer; the ref is not printed until it is listed |
 | A closed source runs under a tool that swaps code objects | refused at run time; text falls to the label | keep the pragma; AE1b2 checks the exclusion in one mutation run |
+| A `DecoyError` subclass has a custom `__reduce__` | E1: the stored text is lost across a pool worker; label | AE1c lists these classes and carries the text in each `__reduce__` |
+| A CLI-defined error reaches `render_failure` | F10: `Exception` | the CLI calls `message_of` first (section 5) |
 | A `DecoyError` subclass does not call `super().__init__` | `safe_text_of` gives `None`; label | AE1c converts the class when it migrates its raises |
 
 ## Pre-mortem
@@ -453,8 +498,8 @@ Three slices, in order. Each is about one builder day.
 | Slice | Content | Needs | Tier | Size |
 |---|---|---|---|---|
 | AE1b1 | leaf: `texts` and `counts` slots, `SafeCount`, `clipped`; `test_mint_callers.py`. Tests T1 to T6, G | nothing; can start now | R2 | ~70 src, ~260 test |
-| AE1b2 | `_safe_text/_closed.py`, `from_closed_source`, `safe_output/_closed_text.py`, the three sentries with baselines and registry rows, facade exports except the renderer. Tests C1 to C6, S1 to S3, R1 to R3 | AE1b1; the owner decision on `CLOSED_SOURCES` | R2 | ~130 src, ~400 test |
-| AE1b3 | `DecoyError.__init__`, `safe_text_of`, `_render.py`, the two producer fixes, renderer exports. Tests F1 to F9, E1, A4, A5, H, K and the rev 2 seeds | AE1b2 | R2 | ~150 src, ~380 test |
+| AE1b2 | `_safe_text/_closed.py`, `from_closed_source`, `safe_output/_closed_text.py` (four functions), the three sentries with baselines and registry rows, facade exports except the renderer. Tests C1 to C6, S1 to S3, R1 to R3 | AE1b1; the owner decision on `CLOSED_SOURCES` | R2 | ~130 src, ~400 test |
+| AE1b3 | `DecoyError.__init__`, `safe_text_of`, `_render.py`, the two producer fixes, renderer exports. Tests F1 to F10, E1, A4, A5, H, K and the rev 2 seeds | AE1b2 | R2 | ~150 src, ~380 test |
 
 AE1b1 and AE1b2 add names only and change no existing text, so each may merge to main on its own.
 AE1b3 keeps rule L18 of rev 2.1: it merges in one stack with AE1c1 and AE1c2, and no engine
@@ -479,11 +524,17 @@ All from `decoy_engine.safe_output`, at the AC0 pin:
 | `SafeName.identifier`, `SafePath.local_display`, `register_mint_callers`, `WITHHELD` | AE1a2 (exported in AE1b2) | name and path slots; the CLI registrar |
 | `safe_reason_summary(namespace, code)` | AE1b2 | the blocked-run branch; `None` selects the CLI's local fallback |
 | `safe_error_label(exc)` | AE1b2 | `label_of` for a non-CLI exception; the notify summary |
-| `render_failure(exc)`, `safe_text_of(exc)` | AE1b3 | every message that quoted `str(exc)` of an engine error; `message_of` |
+| `render_failure(exc)`, `safe_text_of(exc)` | AE1b3 | every message that quoted `str(exc)` of an engine error. `safe_text_of` reads engine errors only |
+| nothing from the engine | AC1 itself | CLI-defined errors: `message_of(exc)` returns the `SafeText` the CLI class stored and `label_of(exc)` its `safe_label()`, both before any engine call (section 5) |
 | `strict_checks()`, `strict_checks_enabled()` | AC0 (not in this amendment) | the CLI strict fixture |
 
 AC0 guarantee 2 said it would add the two typed operations "if no AE slice does". AE1b2 now does,
-so AC0 only checks them on the wheel. The AC1 text "the registry summary and refs for a coded
+so AC0 only checks them on the wheel.
+
+One case is added to AC1 for V1-1, in `tests/unit/run/test_fail_safe_text.py` (AC1 AT-2): raise
+each of the five CLI classes named in section 5 with a `SafeText.const` message through `fail()`.
+The human line and the JSON `error` show that exact text, not `Exception`, and the notify summary
+shows the class's own label. Mutation: make `message_of` call `render_failure` first. The AC1 text "the registry summary and refs for a coded
 error" holds as written.
 
 ## Docs and changelog
@@ -493,7 +544,7 @@ error" holds as written.
   and `safe_text_of`; "Changed" for the `UnknownReasonError` text. No "Breaking for consumers"
   line: `str(exc)`, `args` and every reason code stay the same.
 - `docs/compatibility-contract.md`, beside the locator entry at `:1696`: the facade names, each
-  marked internal until 1.0, and the rule that only the three closed sources may call
+  marked internal until 1.0, and the rule that only the four closed sources may call
   `from_closed_source`.
 - `docs/frozen-surfaces.md`: no row. Nothing here is frozen.
 - `CODEMAP.md:28` (the leaf row) and `:286` (the safe output row): add the new modules and the
@@ -519,6 +570,12 @@ error" holds as written.
 
 - Summaries sealed where they are declared, so the renderer would hold no conversion at all
   (option A). Revisit if the catalog files are ever rewritten by a codemod for another reason.
+- D5: the `SafeCount` gate checks the caller, not the value. A listed CLI function could pass a
+  number read from data. The AC3 tagger over listed functions is the place to check it. Not
+  designed here.
+- L2: the ids E1, F and H here reuse letters from rev 2. Rename them if it is cheap when the
+  plan docs are merged.
+- The full list of `DecoyError` classes with a custom `__reduce__` (D4) goes to AE1c.
 - A `getattr(SafeText, "from_closed_source")` by string is not seen by the sentry. The run-time
   gate still refuses it.
 
