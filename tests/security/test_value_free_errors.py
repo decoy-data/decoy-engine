@@ -509,12 +509,10 @@ def test_slice_argument_error_names_type_not_value(value: Any) -> None:
 def test_discovery_strict_direct_typed_memory_survives_a_failing_rebuild(
     corpus: Path, monkeypatch: pytest.MonkeyPatch, stage: str
 ) -> None:
-    from decoy_engine.fileaccess import _errors
+    def broken(exc: BaseException) -> None:
+        raise MemoryError  # a rebuild that fails must not run for a direct typed error
 
-    def broken(exc: BaseException) -> BaseException | None:
-        raise MemoryError
-
-    monkeypatch.setattr(_errors, "_fixed_text_rebuild", broken)
+    monkeypatch.setattr(fileaccess, "classified_failure", broken)
     exc = duckdb.OutOfMemoryException(f"oom near {SSN}")
     _inject(monkeypatch, stage, exc)
     with _mode("strict", corpus), pytest.raises(duckdb.OutOfMemoryException) as info:

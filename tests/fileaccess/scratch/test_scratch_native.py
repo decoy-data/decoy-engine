@@ -215,13 +215,10 @@ def _marked_cast(arena: ScratchArena) -> Callable[[], object]:
 
 
 def _marked_drain(arena: ScratchArena) -> Callable[[], object]:
-    def drain() -> object:
-        con = duckdb.connect()
-        con.execute(f"CREATE TABLE t AS SELECT '{_MARKED_CELL}' AS ssn_col")
-        rel = con.execute("SELECT CAST(ssn_col AS INTEGER) FROM t")
-        return rel.fetch_arrow_table()
-
-    return drain
+    con = duckdb.connect()
+    con.execute(f"CREATE TABLE t AS SELECT '{_MARKED_CELL}' AS ssn_col")
+    rel = con.sql("SELECT CAST(ssn_col AS INTEGER) FROM t")  # lazy: only the fetch fails
+    return lambda: rel.fetch_arrow_table()
 
 
 @pytest.mark.usefixtures("scratch_env_clean")
