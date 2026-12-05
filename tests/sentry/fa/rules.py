@@ -13,8 +13,10 @@ from tests.sentry.fa.callgraph import FuncDef
 from tests.sentry.fa.resolve import ProjectIndex, Scope, build_import_map, module_name
 from tests.sentry.fa.scan import (
     CAPABILITY_ANNOTATIONS,
+    CHECKED_CONNECT,
     CONN,
     ITER_WRAPPERS,
+    NATIVE_DRAINS,
     READ_FORMS,
     READER,
     RESULT,
@@ -465,7 +467,14 @@ def _bare_in(flow: NativeFlow, fd: FuncDef, member: bool, reads: bool) -> Iterat
         what = ""
         if id(node) in wrapped:
             continue
-        if isinstance(node, ast.Call) and member and flow.connects(node.func, fd):
+        if isinstance(node, ast.Call) and flow.target(node.func, fd) in NATIVE_DRAINS:
+            what = f"a bare native drain {flow.target(node.func, fd).rsplit('.', 1)[-1]}"
+        elif (
+            isinstance(node, ast.Call)
+            and member
+            and flow.connects(node.func, fd)
+            and flow.target(node.func, fd) != CHECKED_CONNECT
+        ):
             what = f"connects bare through {flow.target(node.func, fd).rsplit('.', 1)[-1]}"
         elif isinstance(node, ast.Call) and flow.target(node.func, fd) == "getattr":
             what = "a bare getattr on a native object" if node.args and native(node.args[0]) else ""

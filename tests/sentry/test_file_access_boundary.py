@@ -569,17 +569,84 @@ _LAZY_CELLS = {
     "yield_from_reader": ("yield_from_reader", "pull"),
     "next_on_reader": ("next_on_reader", "pull"),
     "read_next_batch": ("read_next_batch", ".read_next_batch"),
-    "bare_connect_duckdb": ("bare_connect_duckdb", "bare through connect_duckdb"),
 }
 
 
-@pytest.mark.parametrize("cell", [*_LAZY_CELLS, "iter_wrapped_passes"])
+@pytest.mark.parametrize("cell", [*_LAZY_CELLS, "iter_wrapped_passes", "checked_connect_passes"])
 def test_lazy_native_reads_are_wrapped(cell: str, fixture_bare) -> None:  # type: ignore[no-untyped-def]
     """`scratch_native` for each call and `scratch_native_iter` for each pull (plan 4.1)."""
     if cell == "iter_wrapped_passes":
         assert not _flagged(fixture_bare, _DERIVED, "iter_wrapped_passes")
         return
+    if cell == "checked_connect_passes":  # the helper wraps its own native connect (ii-guard)
+        assert not _flagged(fixture_bare, _DERIVED, "bare_connect_duckdb"), fixture_bare[_DERIVED]
+        return
     assert _flagged(fixture_bare, _DERIVED, *_LAZY_CELLS[cell]), fixture_bare.get(_DERIVED)
+
+
+_UNRELATED = "fx/scratch/scratch_unrelated_connect.py"
+_HELPER = "decoy_engine/execution/out_of_core/_duckdb.py"
+_GUARDED_CONNECT = "scratch_native(duckdb_adapter.connect_internal, config)"
+
+
+def _helper_tree(tmp_path: Path, *, guarded: bool) -> Path:
+    """The real checked helper copied into a one-module package, optionally with its inner native
+    connect left bare (M-27, ii-guard)."""
+    text = (SRC / _HELPER).read_text(encoding="utf-8")
+    assert _GUARDED_CONNECT in text
+    if not guarded:
+        text = text.replace(_GUARDED_CONNECT, "duckdb_adapter.connect_internal(config)")
+    target = tmp_path / _HELPER
+    target.parent.mkdir(parents=True)
+    for folder in (target.parent, target.parent.parent, target.parent.parent.parent):
+        (folder / "__init__.py").write_text("", encoding="utf-8")
+    target.write_text(text, encoding="utf-8")
+    return tmp_path
+
+
+_CHECKED_CELLS = [
+    "alias_then_bare_execute",
+    "alias_wrapped_passes",
+    "unrelated_same_named_connect",
+    "drain_bare",
+    "drain_aliased_bare",
+    "drain_wrapped_passes",
+    "unrelated_same_named_drain",
+    "helper_body_guarded",
+    "helper_body_inner_connect_bare",
+    "engine_helper_is_clean",
+]
+
+
+@pytest.mark.parametrize("cell", _CHECKED_CELLS)
+def test_checked_connect_helper_and_native_drain_are_scanned(  # type: ignore[no-untyped-def]
+    cell: str, tmp_path: Path, engine_bare, fixture_bare
+) -> None:
+    """Only a call resolved to `connect_duckdb` skips the bare-connect finding, and its result,
+    its body and `fetch_scalar` stay in the scan (plan 3.1, ii-guard)."""
+    if cell == "alias_then_bare_execute":
+        assert _flagged(fixture_bare, _DERIVED, "checked_alias_bare_execute", "conn.execute")
+        assert not _flagged(fixture_bare, _DERIVED, "checked_alias_bare_execute", "connects bare")
+    elif cell == "alias_wrapped_passes":
+        assert not _flagged(fixture_bare, _DERIVED, "checked_alias_wrapped_passes")
+    elif cell == "unrelated_same_named_connect":
+        found = _flagged(fixture_bare, _UNRELATED, "opens_unrelated_connect", "connects bare")
+        assert found, fixture_bare.get(_UNRELATED)
+    elif cell == "drain_bare":
+        assert _flagged(fixture_bare, _DERIVED, "drain_bare", "bare native drain fetch_scalar")
+    elif cell == "drain_aliased_bare":
+        assert _flagged(fixture_bare, _DERIVED, "drain_aliased_bare", "bare native drain")
+    elif cell == "drain_wrapped_passes":
+        assert not _flagged(fixture_bare, _DERIVED, "drain_wrapped_passes")
+    elif cell == "unrelated_same_named_drain":
+        assert not _flagged(fixture_bare, _UNRELATED, "drains_unrelated_helper")
+    elif cell == "helper_body_guarded":
+        assert bare_native(_helper_tree(tmp_path, guarded=True), "decoy_engine") == {}
+    elif cell == "helper_body_inner_connect_bare":
+        bare = bare_native(_helper_tree(tmp_path, guarded=False), "decoy_engine")
+        assert _flagged(bare, _HELPER, "connect_duckdb", "connects bare through connect_internal")
+    else:
+        assert _HELPER not in engine_bare, engine_bare.get(_HELPER)
 
 
 _READ_CELLS = {

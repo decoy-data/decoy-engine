@@ -8,7 +8,10 @@ from typing import Any
 
 import pyarrow.parquet as pq
 
+from decoy_engine._duckdb_read import fetch_scalar
+from decoy_engine._duckdb_read import fetch_scalar as drain
 from decoy_engine.execution.out_of_core._duckdb import connect_duckdb
+from decoy_engine.execution.out_of_core._duckdb import connect_duckdb as open_checked
 from decoy_engine.fileaccess import scratch_native as wrap
 from decoy_engine.fileaccess import scratch_native_iter as wrap_iter
 from fx.scratch.scratch_read_evasions import _load
@@ -118,6 +121,34 @@ def read_next_batch(arena):
 
 def bare_connect_duckdb(arena):
     return connect_duckdb(temp_dir=arena)
+
+
+def checked_alias_bare_execute(arena):
+    conn = open_checked(temp_dir=arena)
+    return conn.execute("SELECT 14")
+
+
+def checked_alias_wrapped_passes(arena):
+    conn = open_checked(temp_dir=arena)
+    return wrap(conn.execute, "SELECT 15")
+
+
+def drain_bare(arena):
+    conn = wrap(connect_duckdb, temp_dir=arena)
+    cursor = wrap(conn.execute, "SELECT 16")
+    return fetch_scalar(cursor)
+
+
+def drain_aliased_bare(arena):
+    conn = wrap(connect_duckdb, temp_dir=arena)
+    cursor = wrap(conn.execute, "SELECT 17")
+    return drain(cursor)
+
+
+def drain_wrapped_passes(arena):
+    conn = wrap(connect_duckdb, temp_dir=arena)
+    cursor = wrap(conn.execute, "SELECT 18")
+    return wrap(fetch_scalar, cursor)
 
 
 def iter_wrapped_passes(arena):
