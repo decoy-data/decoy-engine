@@ -64,6 +64,10 @@ def test_pooled_fixture_sits_on_the_real_admission_threshold() -> None:
     assert _faker_pool.N_THRESHOLD == 50_000
     pooled = EXPECTED["pooled_faker"]["pooled"]
     assert pooled["rows"] == _faker_pool.N_THRESHOLD
+    # Every column of the fixture is eligible at that row count, so the frozen digests hold a
+    # real pooled draw (S1b-C moved the legacy-ten rule, not this fixture).
+    for ftype, locale in (("city", None), ("last_name", "de_DE"), ("street_name", "fr_FR")):
+        assert _faker_pool.pool_eligible(ftype, locale, pooled["rows"], opted_out=False)
 
 
 def test_oracle_is_reproducible_in_process() -> None:

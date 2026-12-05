@@ -52,9 +52,9 @@
     "keyed_derive": {
       "envelope_digest": "330b68378cdca5d88f7896cb2dd1bdec9d81adb2d551963037814f7362739907",
       "excluded_columns": [],
-      "status": "unchanged",
+      "status": "refrozen",
       "tables": {
-        "keyed": "804855ce5453a6123e93f42d1c394abd4824705604fa4204c8b88b0e029a4bf9"
+        "keyed": "78d3440ed13ddff8e85fab275dbc7c0574a87e405b8e20b725b5faa6a54df053"
       }
     },
     "live_faker": {
@@ -62,15 +62,15 @@
       "excluded_columns": [],
       "status": "refrozen",
       "tables": {
-        "live": "138be283ade86ae610b3be41dbd782f9ece18cc89c286257b3daf1f2790b9f91"
+        "live": "f539a5f8d9cabaaefc102e74cd823e30ecfea4d57c81d962d8852ef2fe2cf9ab"
       }
     },
     "live_faker_default_locale": {
       "envelope_digest": "2fa324e8778c13e31e78692ffaf55511aaf94b1d928b705b42045c8633de2d97",
       "excluded_columns": [],
-      "status": "unchanged",
+      "status": "refrozen",
       "tables": {
-        "live_loc": "e8f47e28ec52dad4cd488b3192634a844b344516e078d724fb887b163293dc6c"
+        "live_loc": "5f36791d15c35f979ecb8ee4291a1e61aa1284bb9bc0359ead43162dfef1420d"
       }
     },
     "nulls": {
@@ -79,7 +79,7 @@
       "status": "refrozen",
       "tables": {
         "empty": "ce940f92e39e5478efccdb62a91b30ed86cc61e167838bc2ceda3539859a3626",
-        "nulls": "b50fc72af868f3b4939885213bdabc243221ba63dda6df3b3be46e9e46edebc8"
+        "nulls": "d887188fcb101f275db48c85e74c7055af1a64c546e1b5826e97634c78720f55"
       }
     },
     "pooled_faker": {
@@ -132,7 +132,7 @@
       }
     }
   },
-  "re_frozen_on": "2026-11-13",
+  "re_frozen_on": "2026-12-05",
   "refrozen": {
     "formula": {
       "previous_tables": {
@@ -140,18 +140,30 @@
       },
       "reason": "2026-11-13: the `bad` column (`undefined_name + 1`, refused at compile) was removed from the fixture because an unevaluable formula now fails the run instead of writing nulls; every other column digest is unchanged"
     },
+    "keyed_derive": {
+      "previous_tables": {
+        "keyed": "804855ce5453a6123e93f42d1c394abd4824705604fa4204c8b88b0e029a4bf9"
+      },
+      "reason": "2026-12-05 (GEN-STREAM-ALL S1b-C): the legacy-ten `city` column now pools at any row count, so its values move; the categorical, formula and null columns are unchanged"
+    },
     "live_faker": {
       "previous_tables": {
-        "live": "8aba04ab3f97f3d163a41609c45e4cad07b93e724a9fddf4b5d199240a2e83b7"
+        "live": "138be283ade86ae610b3be41dbd782f9ece18cc89c286257b3daf1f2790b9f91"
       },
-      "reason": "schema only: unformatted sequence and numeric faker columns now declare int64 instead of string; every cell prints as the same text and every null stays at the same row; 2026-11-10: the `fallback` column (an unknown faker type, now refused at compile) was removed from the fixture"
+      "reason": "schema only: unformatted sequence and numeric faker columns now declare int64 instead of string; every cell prints as the same text and every null stays at the same row; 2026-11-10: the `fallback` column (an unknown faker type, now refused at compile) was removed from the fixture; 2026-12-05 (GEN-STREAM-ALL S1b-C): the legacy-ten `city` and `name` columns now pools at any row count, so its values move (the pool is `min(rows, 10,000)` values, in build order for a small table); other columns are unchanged"
+    },
+    "live_faker_default_locale": {
+      "previous_tables": {
+        "live_loc": "e8f47e28ec52dad4cd488b3192634a844b344516e078d724fb887b163293dc6c"
+      },
+      "reason": "2026-12-05 (GEN-STREAM-ALL S1b-C): the legacy-ten `city` columns now pool at any row count, so their values move (the pool is `min(rows, 10,000)` values, in build order for a small table); the schema and row count are unchanged"
     },
     "nulls": {
       "previous_tables": {
         "empty": "2445c1c0db89b65b0be8c6c6f88cf5befd76dd3251e7a8f9701fffe9db6872fd",
-        "nulls": "0049feb16d5d0bcbd64050769c50fe3fcaaad68a17414b7bd53ab054a06a311b"
+        "nulls": "b50fc72af868f3b4939885213bdabc243221ba63dda6df3b3be46e9e46edebc8"
       },
-      "reason": "schema only: unformatted sequence and numeric faker columns now declare int64 instead of string; every cell prints as the same text and every null stays at the same row (also the 2026-10-18 null-type change, see _f0_expected.py)"
+      "reason": "schema only: unformatted sequence and numeric faker columns now declare int64 instead of string; every cell prints as the same text and every null stays at the same row (also the 2026-10-18 null-type change, see _f0_expected.py); 2026-12-05 (GEN-STREAM-ALL S1b-C): the legacy-ten `first_name` column now pools at any row count, so its values move (the pool is `min(rows, 10,000)` values, in build order for a small table); other columns are unchanged"
     },
     "reference": {
       "previous_tables": {

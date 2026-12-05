@@ -94,10 +94,18 @@ class TestPoolEligibleCertifiedPairs:
             "first_name_female", None, _faker_pool.N_THRESHOLD, opted_out=False
         )
 
-    def test_below_threshold_certified_pair_not_eligible(self) -> None:
+    def test_below_threshold_group_b_pair_not_eligible(self) -> None:
         assert not _faker_pool.pool_eligible(
-            "first_name_female", "en_US", _faker_pool.N_THRESHOLD - 1, opted_out=False
+            "email", "en_US", _faker_pool.N_THRESHOLD - 1, opted_out=False
         )
+
+    def test_original_certified_pair_has_no_row_minimum(self) -> None:
+        for rows in (1, 9_999, 10_001, _faker_pool.N_THRESHOLD - 1):
+            assert _faker_pool.pool_eligible("first_name_female", "en_US", rows, opted_out=False)
+
+    def test_an_empty_table_stays_eligible_so_the_window_read_still_refuses_it(self) -> None:
+        """Admission does not depend on the row count; a build site skips an empty table."""
+        assert _faker_pool.pool_eligible("city", None, 0, opted_out=False)
 
     def test_opted_out_certified_pair_not_eligible(self) -> None:
         assert not _faker_pool.pool_eligible(
