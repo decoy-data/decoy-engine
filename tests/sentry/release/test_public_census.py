@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 import decoy_engine
+import decoy_engine.providers as providers_module
 import decoy_engine.sdk as sdk_module
 from decoy_engine.contracts import stability as st
 from tests.sentry.layout import section
@@ -40,9 +41,15 @@ def test_every_root_name_has_exactly_one_tier(walk) -> None:
     missing = [n for n in decoy_engine.__all__ if ("decoy_engine", n) not in tiers]
     assert not missing, f"root names without a tier: {missing}"
     for name in ("FileSource", "FileSink", "ConnectorConfig", "SDK_VERSION", "CAP_STREAMING"):
-        assert tiers[("decoy_engine", name)] == tiers[("decoy_engine.sdk", name)] == st.EXPERIMENTAL
+        assert ("decoy_engine", name) not in tiers
+        assert tiers[("decoy_engine.sdk", name)] == st.EXPERIMENTAL
+    # 24zj W3: the progress and context helpers are no longer root exports.
+    for name in ("CallbackSink", "StructuredEventsSink", "event_to_dict", "emit_step"):
+        assert ("decoy_engine", name) not in tiers
     assert tiers[("decoy_engine", "run_pipeline")] == st.FROZEN
-    assert tiers[("decoy_engine", "register_faker_provider")] == st.EXPERIMENTAL
+    # 24zj W4: the faker registration functions are experimental at `providers` only.
+    assert ("decoy_engine", "register_faker_provider") not in tiers
+    assert tiers[("decoy_engine.providers", "register_faker_provider")] == st.EXPERIMENTAL
 
 
 def test_errors_reached_through_sdk_stay_frozen(walk) -> None:
@@ -225,7 +232,7 @@ def test_static_all_fails_instead_of_returning_nothing(tmp_path, monkeypatch, ta
 def test_a_second_tier_for_one_object_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     """AT-X0a: seeded second row; the census must see the clash it exists to catch."""
     exports, _ = census.load(["decoy_engine.config"])
-    rows = (*st.TIER_EXCEPTIONS, ("decoy_engine", "FileSource", st.FROZEN))
+    rows = (*st.TIER_EXCEPTIONS, ("decoy_engine", "PermanentError", st.FROZEN))
     monkeypatch.setattr(st, "TIER_EXCEPTIONS", rows)
     with pytest.raises(AssertionError, match="one object, two tiers"):
         census.classify(exports)
@@ -259,7 +266,7 @@ def test_the_seam_predicate_decides_the_sdk_cases() -> None:
     assert st.is_experimental_export("FileSource", sdk_module.FileSource, census.seam_source)
     assert not st.is_experimental_export("ConfigError", sdk_module.ConfigError, census.seam_source)
     assert st.is_experimental_export(
-        "register_faker_provider", decoy_engine.register_faker_provider, census.seam_source
+        "register_faker_provider", providers_module.register_faker_provider, census.seam_source
     )
 
 
@@ -280,7 +287,7 @@ def test_the_tier_key_is_the_object_or_the_name_and_the_object() -> None:
     assert st.tier_key("A", 7) != st.tier_key("B", 7)
     assert st.tier_key("A", 7) == st.tier_key("A", 7)
     assert st.tier_key("FileSource", sdk_module.FileSource) == st.tier_key(
-        "FileSource", decoy_engine.FileSource
+        "Alias", sdk_module.FileSource
     )
 
 

@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from decoy_engine.execution.out_of_core._scratch import engine_scratch_root
+from decoy_engine.fileaccess import stage_scratch
 
 UMASKS = (0o000, 0o077, 0o777)
 
@@ -50,14 +50,13 @@ def _open_up(top: Path) -> None:
             _open_up(child)
 
 
-def test_engine_scratch_root_creates_missing_parent_under_any_umask(
-    tmp_path: Path, mask: int
-) -> None:
+def test_stage_scratch_creates_missing_parent_under_any_umask(tmp_path: Path, mask: int) -> None:
     parent = tmp_path / "a" / "b"
     assert not (tmp_path / "a").exists()  # non-vacuity: the engine creates both levels
     try:
         with _umask(mask):
-            with engine_scratch_root(parent) as root:
+            with stage_scratch(under=parent) as stage:
+                root = Path(stage.local_path())
                 root_mode = _mode(root)
                 created = {p: _mode(tmp_path / p) for p in ("a", "a/b")}
                 assert root.parent == parent

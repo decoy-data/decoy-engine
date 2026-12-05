@@ -11,7 +11,7 @@ Pre-GA there are no released artifacts, so the baseline is SYNTHETIC: it exists
 to prove the harness actually catches a reader regression (the test bites). At
 GA, capture real artifacts from each released `/vN` here and set synthetic=False;
 the test then becomes a blocking gate (see test_compat_corpus.py, which keys off
-decoy_engine.RELEASE_PHASE).
+decoy_engine.release.RELEASE_PHASE).
 
 The vault carries a random vault_id and stream header, so its bytes are not
 reproducible run to run. That is fine: the locked file is committed once and the

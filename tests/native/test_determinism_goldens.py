@@ -387,7 +387,8 @@ class TestNullProbabilityGolden:
 
 class TestFakerPerRowGolden:
     def test_provider_reproduces_shipped_faker_column(self) -> None:
-        col = {"name": "first", "type": "faker", "faker_type": "first_name"}
+        # `ssn` is outside both pool sets, so it stays on the per-row loop at any row count.
+        col = {"name": "first", "type": "faker", "faker_type": "ssn"}
         n = 25
         shipped = _faker(with_table(col, ""), n, _SEED_INT)
 
@@ -395,9 +396,7 @@ class TestFakerPerRowGolden:
         # seed_instance overrides any prior state, so reusing it is exact.
         faker_inst = _get_default_faker()
         ctx = _gen_ctx(col)
-        reproduced = provider_for("gen.faker_per_row").run(
-            faker_inst, faker_inst.first_name, ctx, n
-        )
+        reproduced = provider_for("gen.faker_per_row").run(faker_inst, faker_inst.ssn, ctx, n)
         assert reproduced == shipped
         _record("gen.faker_per_row")
 

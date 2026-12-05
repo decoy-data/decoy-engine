@@ -92,7 +92,7 @@ The [compatibility contract](docs/compatibility-contract.md) defines the frozen 
 - `scripts/check_compat_preflight.py` (Compat pre-flight workflow): a PR that touches a frozen-surface path must paste the contract's section-9 checklist into its description with every box ticked.
 - `scripts/prove_regression.py` (Prove regression workflow, opt-in via the `bugfix` label): a `@pytest.mark.regression` test must fail against the pre-fix baseline, proving it catches the bug.
 
-The cross-version compatibility corpus (`tests/integration/compat_corpus/`) locks artifacts written by an earlier engine version and asserts the current engine still reads them. Its behaviour keys off `decoy_engine.RELEASE_PHASE`.
+The cross-version compatibility corpus (`tests/integration/compat_corpus/`) locks artifacts written by an earlier engine version and asserts the current engine still reads them. Its behaviour keys off `decoy_engine.release.RELEASE_PHASE`.
 
 ## Code style
 

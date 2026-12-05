@@ -296,7 +296,7 @@ _SPECS = (
         planned_backend=RUST_COMPANION,
         required_kernel="index",
         positive_kernel_evidence=False,
-        unified_resident_types=_STRING_ONLY,
+        unified_resident_types=frozenset({pa.string(), pa.date32()}),
         full_frame_assembly="tokenizing",
         routed_diagnostics=frozenset({"reduce_row_error:format_error"}),
     ),

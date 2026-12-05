@@ -22,9 +22,8 @@ def test_currently_pre_ga() -> None:
     assert is_pre_ga() is True
 
 
-def test_exported_from_public_api() -> None:
-    # Platform reads this across the in-process boundary, so it must stay on the
-    # public surface (ADR-0001).
-    assert decoy_engine.RELEASE_PHASE == RELEASE_PHASE
-    assert "RELEASE_PHASE" in decoy_engine.__all__
-    assert "is_pre_ga" in decoy_engine.__all__
+def test_not_exported_from_the_root() -> None:
+    # 24zj W5: `decoy_engine.release` is the only import path for the release switch.
+    for name in ("RELEASE_PHASE", "ReleasePhase", "is_pre_ga"):
+        assert name not in decoy_engine.__all__
+        assert not hasattr(decoy_engine, name)
