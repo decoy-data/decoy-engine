@@ -20,7 +20,7 @@ Engine-specific rules to watch in V2 sprints:
 - Library code does not know its callers. CLI and platform helpers live in their own repos.
 - Modules aim for 600 LOC with a hard max of 700. Over 600 needs a census entry, a ceiling with up to 20 lines of headroom (`tests/sentry/test_module_size.py`); over-max legacy files stay an exact match and may only shrink.
 - Use established methodology (the rule above).
-- Pre-GA = hard delete (V2.1 framing). The switch is `decoy_engine.RELEASE_PHASE` (`release.py`); `is_pre_ga()` is what the CI gates branch on. Flipping it to `"ga"` at launch makes the [compatibility contract](docs/compatibility-contract.md) binding.
+- Pre-GA = hard delete (V2.1 framing). The switch is `decoy_engine.release.RELEASE_PHASE` (`release.py`); `is_pre_ga()` is what the CI gates branch on. Flipping it to `"ga"` at launch makes the [compatibility contract](docs/compatibility-contract.md) binding.
 
 ## Comments
 

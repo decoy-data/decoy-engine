@@ -53,7 +53,9 @@ NOT_APPLICABLE = {"estimate_job_capacity", "estimate_job"}
 
 def _public_callables() -> dict[str, Callable[..., object]]:
     found: dict[str, Callable[..., object]] = {}
-    for module in (decoy_engine, execution, native, plan):
+    # `validate_plan` left the root in 24zj W6; its home is `decoy_engine.plan.validate`.
+    plan_validate = importlib.import_module("decoy_engine.plan.validate")
+    for module in (decoy_engine, execution, native, plan, plan_validate):
         for name in getattr(module, "__all__", ()):
             obj = getattr(module, name, None)
             if callable(obj) and (name.startswith(PREFIXES) or name == "validate_plan"):
