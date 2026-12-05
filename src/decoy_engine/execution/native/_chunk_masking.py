@@ -35,6 +35,7 @@ from decoy_engine.execution.native._operator_params import (
     BucketizeParams,
     BucketPerturbParams,
     CategoricalParams,
+    ComputedDrawSource,
     FakerParams,
     FpeParams,
     GroupKeyParams,
@@ -67,7 +68,7 @@ def _mask_chunk_native(
     col_seed_by_name: dict[str, Any],
     mask_key: bytes | None,
     evidence: NativeRouteEvidence,
-    pool_by_column: dict[str, ValuePool],
+    pool_by_column: dict[str, ValuePool | ComputedDrawSource],
     native_threads: int | None = None,
     index_kernel: IndexDerivationKernel | None = None,
     column_elapsed_s: dict[str, float] | None = None,
@@ -283,7 +284,11 @@ def _mask_chunk_native(
                 out = pa.nulls(len(out))
             arrays[name] = out
             counted = True
-            if isinstance(params, FakerParams) and result.ran:
+            if (
+                isinstance(params, FakerParams)
+                and result.ran
+                and not isinstance(pool_by_column[name], ComputedDrawSource)
+            ):
                 evidence.pool_select_executed = True
                 evidence.pool_select_calls += 1
             elif result.ran:

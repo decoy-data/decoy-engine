@@ -400,6 +400,33 @@ def _group_key_columns(config: dict[str, Any], table: str) -> frozenset[str]:
     )
 
 
+def _computed_pinned_columns(
+    config: dict[str, Any], table: str, state: OraclePreflightState
+) -> frozenset[str]:
+    """The admitted computed faker columns, which leave every chunk as `string` like the whole
+    frame does, so an all-null chunk does not come out as Arrow `null`."""
+    from ._faker_degenerate_pin import deterministic_faker_pin_columns
+    from .native._provider_class import resolve_faker_variant
+
+    if state.first is None:
+        return frozenset()
+    table_cfg = next(
+        (t for t in config.get("tables") or [] if isinstance(t, dict) and t.get("name") == table),
+        {},
+    )
+    live = {
+        c["name"]
+        for c in table_cfg.get("columns") or []
+        if isinstance(c, dict)
+        and c.get("strategy") == "faker"
+        and resolve_faker_variant(c.get("provider"), c.get("provider_config"), state.registry).kind
+        == "computed"
+    }
+    return deterministic_faker_pin_columns(
+        config, table, state.first.schema, state.registry
+    ) & frozenset(live)
+
+
 def _oracle_masked(
     state: OraclePreflightState,
     *,
@@ -426,6 +453,8 @@ def _oracle_masked(
     # oracle output is `null`; type it `string` as the normalized route does, so chunks agree.
     # The pin runs inside the step, before the result reaches the sink or the yield.
     key_columns = _group_key_columns(config, table) if on_chunk is None else frozenset()
+    if on_chunk is None:
+        key_columns |= _computed_pinned_columns(config, table, state)
     output_pin = None
     if key_columns:
         from ._faker_degenerate_pin import pin_degenerate_to_string
