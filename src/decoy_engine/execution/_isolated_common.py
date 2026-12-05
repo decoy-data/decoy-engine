@@ -424,7 +424,8 @@ class StagingSink:
 
     The write half is `StagedParquetWriter` (owner-only files, replace on rewrite, stored-size
     evidence); there is no lock, descriptor or rename here. `commit` and `abort` do nothing:
-    the parent admits, measures, describes and binds the stage, or discards it (plan 5.7)."""
+    the parent admits, measures, describes and binds the stage, or discards it (plan 5.7). Both only
+    close the scratch arena a hold-back spilled into."""
 
     bounded_write_batches = True
 
@@ -437,11 +438,7 @@ class StagingSink:
         # The writer only creates, opens and removes stage files: the `StageDir` half.
         self._writer = StagedParquetWriter(lambda: self._stage)
         self.publication_evidence = self._writer.publication_evidence
-
-    @property
-    def spill_parent(self) -> Path:
-        """A streamed run's hold-back spills beside the stage, on the same filesystem."""
-        return self._dir.parent
+        self.open_spill_scratch = self._writer.open_spill_scratch
 
     def committed_table_path(self, table: str) -> Path:
         return self._dir / f"{table}.parquet"
@@ -468,7 +465,7 @@ class StagingSink:
         }
 
     def commit(self) -> None:
-        return None
+        self._writer.close_scratch()
 
     def abort(self) -> None:
-        return None
+        self._writer.close_scratch()
