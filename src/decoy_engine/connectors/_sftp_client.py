@@ -57,8 +57,10 @@ def _paramiko_classes(names: tuple[str, ...]) -> tuple[type, ...]:
 
 
 def _close_errors() -> tuple[type[BaseException], ...]:
-    """What a failed `close` of a handle can raise: an OS or protocol error, not a bug."""
-    return (OSError, EOFError, *_paramiko_classes(("SSHException",)))
+    """What a failed `close` of a handle can raise: an OS or protocol error, not a bug. It is
+    swallowed whether or not an error is already in flight, so a close failure never replaces the
+    typed error of a failed read."""
+    return (OSError, EOFError, *_paramiko_classes(("SSHException", "SFTPError")))
 
 
 def _kind(exc: BaseException) -> ConnectorErrorKind:

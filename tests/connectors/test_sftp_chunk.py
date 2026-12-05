@@ -22,6 +22,7 @@ def test_open_reads_one_mib(monkeypatch: pytest.MonkeyPatch) -> None:
     config = sftp_mod.SFTPConfig(host="h", username="u", password="p")
     chunks = list(sftp_mod.SFTPFileSource(config).open("f"))
 
+    assert [e for e in ssh.client.ledger if e[0] in ("file", "open")] == [("file", "f", "rb")]
     sizes = [e[1] for e in ssh.client.ledger if e[0] == "read"]
     assert b"".join(chunks) == data
     assert max(len(c) for c in chunks) == MiB

@@ -10,7 +10,7 @@ from _sftp_fakes import PATH, MiB, body
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
-from decoy_engine.sdk import PermanentError
+from decoy_engine.sdk import PermanentError, TransientError
 
 REGULAR_ONLY_REFUSED = [
     stat_lib.S_IFIFO | 0o600,
@@ -228,3 +228,22 @@ def test_handle_closed_once_after_a_mid_read_failure(env, point: str) -> None:
     with pytest.raises(Exception):
         read_all(env)
     assert [h.closed for h in env.client.handles] == [1]
+
+
+def test_close_failure_does_not_mask_an_in_flight_error(env) -> None:
+    """A timed-out read stays a TransientError even when the close then fails with a
+    paramiko protocol error."""
+    env.fs[PATH] = body(2 * MiB)
+    env.client.faults["read"] = (0, TimeoutError("timed out"))
+    env.client.close_raises = env.stub.SFTPError("Garbage packet received")
+    with pytest.raises(TransientError) as info:
+        read_all(env)
+    assert info.value.kind == "transient"
+    assert env.client.handles[0].closed == 1
+
+
+def test_sftp_protocol_error_on_close_after_a_full_read_is_swallowed(env) -> None:
+    data = body(MiB + 1)
+    env.fs[PATH] = data
+    env.client.close_raises = env.stub.SFTPError("Garbage packet received")
+    assert b"".join(read_all(env)) == data

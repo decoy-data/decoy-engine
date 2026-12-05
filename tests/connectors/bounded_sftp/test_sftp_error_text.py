@@ -152,7 +152,7 @@ def test_channel_timeout_is_read_at_call_time(env, monkeypatch) -> None:
 
 def test_private_key_parse_failure_is_fixed_text(monkeypatch) -> None:
     stub = stub_paramiko()
-    for name in ("Ed25519Key", "ECDSAKey", "RSAKey", "DSSKey"):
+    for name in ("Ed25519Key", "ECDSAKey", "RSAKey"):  # paramiko 5 has no DSSKey
 
         class _Key:
             @classmethod
@@ -166,3 +166,25 @@ def test_private_key_parse_failure_is_fixed_text(monkeypatch) -> None:
         _open_sftp(config)
     assert CANARY not in str(info.value)
     assert info.value.__cause__ is None and info.value.__context__ is None
+
+
+def test_a_key_loads_when_paramiko_has_no_dsskey(monkeypatch) -> None:
+    from decoy_engine.connectors.sftp import _parse_private_key
+
+    stub = stub_paramiko()
+    sentinel = object()
+
+    class _Wrong:
+        @classmethod
+        def from_private_key(cls, fp):
+            raise stub.SSHException("wrong type")
+
+    class _Right:
+        @classmethod
+        def from_private_key(cls, fp):
+            return sentinel
+
+    stub.Ed25519Key, stub.ECDSAKey, stub.RSAKey = _Wrong, _Wrong, _Right
+    assert not hasattr(stub, "DSSKey")
+    monkeypatch.setitem(sys.modules, "paramiko", stub)
+    assert _parse_private_key("PEM") is sentinel

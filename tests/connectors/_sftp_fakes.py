@@ -46,6 +46,8 @@ class FakeHandle:
         self.mode = mode
         self.reads = 0
         self.closed = 0
+        if mode not in ("r", "rb", "w", "wb"):
+            raise ValueError(f"unsupported mode: {mode}")  # r+b would write
         self.infinite = False
         self.total_read = 0
         if "r" in mode:

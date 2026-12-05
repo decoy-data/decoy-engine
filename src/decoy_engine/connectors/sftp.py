@@ -137,12 +137,9 @@ def _parse_private_key(pem_text: str):
     """
     import paramiko
 
-    for key_cls in (
-        paramiko.Ed25519Key,
-        paramiko.ECDSAKey,
-        paramiko.RSAKey,
-        paramiko.DSSKey,
-    ):
+    # paramiko 5 removed DSSKey, so each class is looked up by name and a missing one is skipped.
+    names = ("Ed25519Key", "ECDSAKey", "RSAKey", "DSSKey")
+    for key_cls in (getattr(paramiko, n) for n in names if hasattr(paramiko, n)):
         try:
             return key_cls.from_private_key(io.StringIO(pem_text))
         except (paramiko.SSHException, ValueError):

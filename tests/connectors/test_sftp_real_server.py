@@ -33,14 +33,18 @@ class _Server(paramiko.ServerInterface):
         ok = (username, password) == (USER, PASSWORD)
         return paramiko.AUTH_SUCCESSFUL if ok else paramiko.AUTH_FAILED
 
+    def check_auth_publickey(self, username: str, key) -> int:
+        ok = username == USER and key.get_base64() == STATE.authorized
+        return paramiko.AUTH_SUCCESSFUL if ok else paramiko.AUTH_FAILED
+
     def get_allowed_auths(self, username: str) -> str:
-        return "password"
+        return "password,publickey"
 
     def check_channel_request(self, kind: str, chanid: int) -> int:
         return paramiko.OPEN_SUCCEEDED
 
 
-STATE = SimpleNamespace(root="", opens=[], stall=None, entered=None)
+STATE = SimpleNamespace(root="", opens=[], stall=None, entered=None, authorized="")
 
 
 class _Handle(paramiko.SFTPHandle):
@@ -219,3 +223,48 @@ def test_stalled_request_times_out_as_transient(server, monkeypatch) -> None:
     err = result["err"]
     assert isinstance(err, TransientError) and err.kind == "transient"
     assert err.__cause__ is None and err.__context__ is None
+
+
+def _pem(key) -> str:
+    import io
+
+    out = io.StringIO()
+    key.write_private_key(out)
+    return out.getvalue()
+
+
+def _ed25519_pem() -> tuple[str, str]:
+    """An OpenSSH-format Ed25519 private key and its paramiko public blob."""
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    raw = (
+        Ed25519PrivateKey.generate()
+        .private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.OpenSSH,
+            serialization.NoEncryption(),
+        )
+        .decode()
+    )
+    import io
+
+    return raw, paramiko.Ed25519Key.from_private_key(io.StringIO(raw)).get_base64()
+
+
+@pytest.mark.parametrize("kind", ["rsa", "ed25519"])
+def test_a_private_key_authenticates_on_the_installed_paramiko(server, kind: str) -> None:
+    """paramiko 5 has no DSSKey: loading a valid key must not depend on it."""
+    if kind == "rsa":
+        key = paramiko.RSAKey.generate(2048)
+        pem, blob = _pem(key), key.get_base64()
+    else:
+        pem, blob = _ed25519_pem()
+    STATE.authorized = blob
+    (server.root / "f.bin").write_bytes(b"key-auth-ok")
+    config = SFTPConfig(host="127.0.0.1", port=server.port, username=USER, private_key=pem)
+    other = SFTPFileSource(config)
+    try:
+        assert b"".join(other.open("f.bin")) == b"key-auth-ok"
+    finally:
+        other.close()
