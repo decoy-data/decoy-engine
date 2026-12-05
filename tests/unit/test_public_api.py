@@ -355,6 +355,19 @@ REMOVED_PUBLIC_NAMES = (
     "FlagPauseSignal",
     "get_default_executor",
     "VALIDATION_CODES",
+    "CAP_DRY_RUN",
+    "CAP_INTROSPECTION",
+    "CAP_MULTIPART",
+    "CAP_RESUMABLE",
+    "CAP_SIGNED_URL",
+    "CAP_STREAMING",
+    "SDK_VERSION",
+    "CheckResult",
+    "ConnectorConfig",
+    "FileMeta",
+    "FileSink",
+    "FileSource",
+    "WriteResult",
 )
 
 
@@ -366,7 +379,21 @@ def test_removed_names_are_gone_from_the_public_surface(name):
         getattr(decoy_engine, name)
 
 
-MOVED_PUBLIC_NAMES: tuple[tuple[str, str], ...] = ()  # (name, home module); W2 to W7 fill it
+MOVED_PUBLIC_NAMES: tuple[tuple[str, str], ...] = (  # (name, home module); W3 to W7 add more
+    ("CAP_DRY_RUN", "decoy_engine.sdk"),
+    ("CAP_INTROSPECTION", "decoy_engine.sdk"),
+    ("CAP_MULTIPART", "decoy_engine.sdk"),
+    ("CAP_RESUMABLE", "decoy_engine.sdk"),
+    ("CAP_SIGNED_URL", "decoy_engine.sdk"),
+    ("CAP_STREAMING", "decoy_engine.sdk"),
+    ("SDK_VERSION", "decoy_engine.sdk"),
+    ("CheckResult", "decoy_engine.sdk"),
+    ("ConnectorConfig", "decoy_engine.sdk"),
+    ("FileMeta", "decoy_engine.sdk"),
+    ("FileSink", "decoy_engine.sdk"),
+    ("FileSource", "decoy_engine.sdk"),
+    ("WriteResult", "decoy_engine.sdk"),
+)
 
 
 def test_moved_names_import_from_home():
