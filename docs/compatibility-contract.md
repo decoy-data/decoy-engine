@@ -271,7 +271,8 @@ the new values under the same registry version until the next release recaptures
 froze `__init__.py` and `sdk.py` whole, so every name in `sdk.py` was frozen by default. Section 3.6 moves these names to
 experimental: the connector SDK objects defined in `decoy_engine.sdk` and their root re-exports (the root re-exports of
 all but `PermanentError` and `TransientError` were removed in 24zj W2), the `CAP_*` flags and
-`SDK_VERSION`, and the six provider registration functions. `ConfigError` and `ConnectorError` stay frozen because
+`SDK_VERSION`, and the six provider registration functions (the root re-exports of five of them were removed in 24zj W4; they stay in
+`decoy_engine.providers` and `decoy_engine.providers_v2`). `ConfigError` and `ConnectorError` stay frozen because
 `sdk` only re-exports them from `errors`. No name is removed or renamed. A public subpackage that section 3.4 does not
 name now defaults to documented internal. Later slices of the batch add their own lines here: the `FormulaStrategy`
 base removal, the public renames, and the `when:`, compressed-CSV and pass-through output changes.
@@ -1091,7 +1092,7 @@ pinned version for every locale. The rules for a Faker bump in a 1.x release:
   `spill_dir`, and `RelationshipFacts` and `ChildFacts` (counts only, in `ScanSet.relationships`
   and the `relationships` member of `scan-set/v1`).
   It also includes `parse_pipeline_config`, `ConfigProblem` and `ConfigRuleError`
-  (VALUE-FREE-ERRORS, 2026-11): `parse_pipeline_config(raw)` raises
+  (VALUE-FREE-ERRORS, 2026-11; since 24zj W6 `ConfigRuleError` is imported from `decoy_engine.errors`, not the root): `parse_pipeline_config(raw)` raises
   `PipelineConfigError` whose `problems` are `ConfigProblem(code, location, text)`
   with config names kept and submitted values dropped. `PipelineConfigError` no
   longer sets `__cause__`; its `validation_error=` argument is removed. A
@@ -1572,7 +1573,8 @@ compatibility derivation and no migration (hard cut); an old vault stays readabl
 only by the release that wrote it.
 
 `keyed_columns_for_config` and `KeyedColumn` joined the public API on 2026-11-08
-(init wizard part E3), additive under §4.1. `keyed_columns_for_config(config)`
+(init wizard part E3), additive under §4.1. Since 24zj W5 (2026-12-05) both are imported from
+`decoy_engine.secret_providers`, not the root; the objects and behavior are unchanged. `keyed_columns_for_config(config)`
 returns every column of a raw config mapping that needs the mask secret, in
 config order, as `KeyedColumn(table, column, strategy)`; each field is the name
 as written, or `None` when the config leaves it out. It reads names only, never
@@ -1779,9 +1781,8 @@ atomic_swap_db_providers
 load_custom_providers
 register_faker_list_provider
 register_faker_provider
-register_faker_provider_v2
-widened_columns
 unregister_faker_provider
+widened_columns
 ```
 
 ## 4. The rules for adding a feature without breaking anyone

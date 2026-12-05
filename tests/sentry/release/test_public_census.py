@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 import decoy_engine
+import decoy_engine.providers as providers_module
 import decoy_engine.sdk as sdk_module
 from decoy_engine.contracts import stability as st
 from tests.sentry.layout import section
@@ -42,8 +43,13 @@ def test_every_root_name_has_exactly_one_tier(walk) -> None:
     for name in ("FileSource", "FileSink", "ConnectorConfig", "SDK_VERSION", "CAP_STREAMING"):
         assert ("decoy_engine", name) not in tiers
         assert tiers[("decoy_engine.sdk", name)] == st.EXPERIMENTAL
+    # 24zj W3: the progress and context helpers are no longer root exports.
+    for name in ("CallbackSink", "StructuredEventsSink", "event_to_dict", "emit_step"):
+        assert ("decoy_engine", name) not in tiers
     assert tiers[("decoy_engine", "run_pipeline")] == st.FROZEN
-    assert tiers[("decoy_engine", "register_faker_provider")] == st.EXPERIMENTAL
+    # 24zj W4: the faker registration functions are experimental at `providers` only.
+    assert ("decoy_engine", "register_faker_provider") not in tiers
+    assert tiers[("decoy_engine.providers", "register_faker_provider")] == st.EXPERIMENTAL
 
 
 def test_errors_reached_through_sdk_stay_frozen(walk) -> None:
@@ -260,7 +266,7 @@ def test_the_seam_predicate_decides_the_sdk_cases() -> None:
     assert st.is_experimental_export("FileSource", sdk_module.FileSource, census.seam_source)
     assert not st.is_experimental_export("ConfigError", sdk_module.ConfigError, census.seam_source)
     assert st.is_experimental_export(
-        "register_faker_provider", decoy_engine.register_faker_provider, census.seam_source
+        "register_faker_provider", providers_module.register_faker_provider, census.seam_source
     )
 
 
