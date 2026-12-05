@@ -147,6 +147,7 @@ def test_a_nine_row_column_reserves_a_nine_value_pool(monkeypatch: pytest.Monkey
     assert real(9, payload) < real(DEFAULT_POOL_SIZE, payload)
 
 
+@pytest.mark.serial
 def test_the_calibrated_preflight_boundary_prices_the_small_pool(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

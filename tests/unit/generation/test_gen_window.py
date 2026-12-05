@@ -69,7 +69,7 @@ def _class_a_plan(tmp_path: Any) -> Any:
         stat("amount"),
         stat("joined"),
         stat("note"),
-        {"name": "who", "type": "faker", "faker_type": "first_name"},
+        {"name": "who", "type": "faker", "faker_type": "word"},
         {
             "name": "seen",
             "type": "windowed_date",
@@ -135,7 +135,7 @@ def test_parity_on_the_streamed_core_route() -> None:
         {"name": "id", "type": "sequence", "start": 1},
         {"name": "dob", "type": "faker", "faker_type": "date_of_birth"},
         {"name": "ev", "type": "windowed_date", "anchor": "dob", "min_days": 1, "max_days": 30},
-        {"name": "city", "type": "faker", "faker_type": "city"},
+        {"name": "city", "type": "faker", "faker_type": "word"},
     ]
     cfg = {
         "global_settings": {"seed": 9},
@@ -499,6 +499,8 @@ def test_clock_faker_is_refused_not_reproducible() -> None:
     [
         ({"type": "categorical", "categories": ["a", "b"]}, 10, "family_class_b:categorical"),
         ({"type": "faker", "faker_type": "first_name"}, 60_000, "pooled_faker"),
+        # Legacy-ten columns pool at any row count, so a small table is Class B too.
+        ({"type": "faker", "faker_type": "first_name"}, 10, "pooled_faker"),
         ({"type": "sequence", "null_probability": 0.2}, 10, "null_injection"),
         (
             {"type": "reference", "reference_table": "p", "reference_column": "id"},
@@ -553,11 +555,11 @@ def test_sequence_digit_width_at_window_end_is_capped() -> None:
     [
         {"type": "faker", "faker_type": "text", "faker_kwargs": {"max_nb_chars": 10**9}},
         {"type": "faker", "faker_type": "pystr"},
-        {"type": "faker", "faker_type": "first_name"},
+        {"type": "faker", "faker_type": "word"},
     ],
 )
 def test_unbounded_or_oversized_per_row_faker_is_refused(col: dict[str, Any]) -> None:
-    if col["faker_type"] == "first_name":
+    if col["faker_type"] == "word":
         with pytest.raises(GenerationAdmissionError):
             _verdict(col, max_cell_chars=10)  # bounded type, but wider than the cap
         return
