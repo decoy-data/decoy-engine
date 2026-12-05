@@ -38,7 +38,9 @@ from pathlib import Path
 from decoy_engine import reasons
 from decoy_engine.errors import DecoyError
 from decoy_engine.fileaccess import _osflags
+from decoy_engine.fileaccess._component import validate_component
 from decoy_engine.fileaccess._entry import require_ambient
+from decoy_engine.fileaccess._errors import deny
 from decoy_engine.fileaccess._fdtree import (
     _lstat,
     _owned,
@@ -317,6 +319,37 @@ def protected_scratch_dir(
     removed on every exit. While it is open, it and its children are the engine's own paths."""
     with CleanupLedger() as ledger:
         yield allocate_protected_dir(ledger, parent=parent, prefix=prefix)
+
+
+_STAND_IN_DISPLAY = "engine.scratch"
+
+
+def _plain(component: str) -> None:
+    """Refuse any name that is not one plain component on a Windows host, where `\\` and a drive
+    prefix also separate or re-root a path and an absolute name drops the root it is joined to."""
+    validate_component(component, _STAND_IN_DISPLAY)
+    if "\\" in component or ":" in component:
+        raise deny(_STAND_IN_DISPLAY)
+
+
+class Win32Scratch:
+    """The win32 stand-in for the stage arena, until S1w removes it: one owner-only protected
+    directory under the scratch root whose children are protected directories too. It offers what
+    a stage hands its producers (`create_dir`, `local_path`); the protected directory's ledger
+    removes the whole tree when the stage ends."""
+
+    def __init__(self, root: Path) -> None:
+        self._root = root
+
+    def create_dir(self, component: str) -> Win32Scratch:
+        _plain(component)
+        return Win32Scratch(open_protected_dir(self._root / component, create=True))
+
+    def local_path(self, component: str | None = None) -> str:
+        if component is None:
+            return str(self._root)
+        _plain(component)
+        return str(self._root / component)
 
 
 def scratch_root() -> Path:

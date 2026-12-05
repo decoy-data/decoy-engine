@@ -75,7 +75,7 @@ def _roots(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[Path]]:
     seen: list[Path] = []
     held: list[Any] = []
     real = stage_mod.stage_scratch
-    monkeypatch.setattr(stage_mod, "stage_scratch", lambda: _RootSpy(real(), seen, held))
+    monkeypatch.setattr(stage_mod, "stage_scratch", lambda **kw: _RootSpy(real(**kw), seen, held))
     yield seen
 
 

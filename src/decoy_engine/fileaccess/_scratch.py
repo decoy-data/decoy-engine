@@ -50,13 +50,13 @@ from decoy_engine.fileaccess._fdtree import (
 from decoy_engine.fileaccess._output import _call, create_private_at, make_stage_dir_at
 from decoy_engine.fileaccess._protected_dir import (
     ProtectedDirUnsafe,
+    Win32Scratch,
     _allocate,
     _live_root,
     _parent_base,
     _register,
     _unregister,
     _vet_live,
-    open_protected_dir,
     protected_scratch_dir,
 )
 from decoy_engine.fileaccess._rooted import Root, RootedFileAccess, lexical_ok
@@ -568,34 +568,6 @@ def scratch_native(fn: Callable[..., T], /, *args: Any, **kwargs: Any) -> T:
 def scratch_native_iter(batches: Iterable[T]) -> Iterator[T]:
     """Each pull of a native batch iterator under `scratch_native`'s mapping."""
     return guarded_iter(_DISPLAY, True, batches)
-
-
-def _plain(component: str) -> None:
-    """Refuse any name that is not one plain component on a Windows host, where `\\` and a drive
-    prefix also separate or re-root a path and an absolute name drops the root it is joined to."""
-    validate_component(component, _DISPLAY)
-    if "\\" in component or ":" in component:
-        raise deny(_DISPLAY)
-
-
-class Win32Scratch:
-    """The win32 stand-in for the stage arena, until S1w removes it: one owner-only protected
-    directory under the scratch root whose children are protected directories too. It offers what
-    a stage hands its producers (`create_dir`, `local_path`); the protected directory's ledger
-    removes the whole tree when the stage ends."""
-
-    def __init__(self, root: Path) -> None:
-        self._root = root
-
-    def create_dir(self, component: str) -> Win32Scratch:
-        _plain(component)
-        return Win32Scratch(open_protected_dir(self._root / component, create=True))
-
-    def local_path(self, component: str | None = None) -> str:
-        if component is None:
-            return str(self._root)
-        _plain(component)
-        return str(self._root / component)
 
 
 StageScratch = ScratchArena | Win32Scratch

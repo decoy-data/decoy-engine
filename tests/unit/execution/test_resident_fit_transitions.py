@@ -206,8 +206,8 @@ def test_at_c6b_a_subset_job_refused_before_its_read_leaves_no_scratch(
     roots: list[Path] = []
     real = _subset_stage.stage_scratch
 
-    def spy() -> Any:
-        scope = real()
+    def spy(**kw: Any) -> Any:
+        scope = real(**kw)
 
         class _Spy:
             def __enter__(self) -> Any:
