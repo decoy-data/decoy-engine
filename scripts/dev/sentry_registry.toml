@@ -104,6 +104,14 @@ baseline = "tests/sentry/baselines/physical-seam-connected.json"
 [[sentry]]
 id = "wave-b-string-target-exempt"
 baseline = "tests/sentry/baselines/wave-b-string-target-exempt.json"
+approved_growth = [
+  { key = "tests/unit/test_safe_text_mint.py::decoy_engine.fixture_mint", decision = "owner 2026-12-05 F31-AE1A2-EXEMPT: made-up module path the safe-text mint test loads, not engine code" },
+  { key = "tests/unit/test_safe_text_mint.py::decoy_engine.other_fixture", decision = "owner 2026-12-05 F31-AE1A2-EXEMPT: made-up module path the safe-text mint test loads, not engine code" },
+  { key = "tests/unit/test_safe_text_mint.py::decoy_engine.never_imports:f", decision = "owner 2026-12-05 F31-AE1A2-EXEMPT: made-up module path the safe-text mint test loads, not engine code" },
+  { key = "tests/unit/test_safe_text_mint.py::decoy_engine.x.y:Klass.method", decision = "owner 2026-12-05 F31-AE1A2-EXEMPT: made-up module path the safe-text mint test loads, not engine code" },
+  { key = "tests/unit/test_safe_text_mint.py::decoy_engine.never_imports", decision = "owner 2026-12-05 F31-AE1A2-EXEMPT-2: made-up module path the safe-text mint test loads, not engine code" },
+  { key = "tests/unit/test_safe_text_mint.py::decoy_engine:f", decision = "owner 2026-12-05 F31-AE1A2-EXEMPT-2: made-up module path the safe-text mint test loads, not engine code" },
+]
 
 [[sentry]]
 id = "wave-b-e0-test-files"
@@ -367,7 +375,7 @@ approved_growth = [
 id = "sentry-limits"
 baseline = "tests/sentry/baselines/sentry-limits.json"
 approved_growth = [
-  { key = "test_outbound_clients.py::WALK_FLOOR", decision = "owner 2026-11-29 floor 146 to 144, G7-3 deletes two files the walk saw (question G7-3--walk-floor, approve-144)" },
+  { key = "test_outbound_clients.py::WALK_FLOOR", decision = "owner 2026-12-05 floor 144 to 142, G7-2 rewrite removes two call sites (question 58--G7-2, approve-142)" },
 ]
 
 [[sentry]]
