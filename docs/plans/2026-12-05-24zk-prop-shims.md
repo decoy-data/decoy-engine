@@ -10,6 +10,9 @@ Parent: `docs/plans/2026-11-16-prop-batch.md` revision 7 on branch `docs/plans-p
 amendment replaces those three slice rows. It changes no other part of the parent.
 Risk: R1 for every slice (private import paths, no intended behavior change). Reviews: this
 amendment gets one plan review round; code gate Codex only.
+Revision 2 (2026-12-05) folds Codex round 1: the D7 source importers use the public
+`decoy_engine.profile` path; E-S2b1 gains the importer at `chunked/_oracle_step.py:26`; D9 is
+deleted in E-S2a2 and `_pipeline_routing.py` stays (both decided, section 12).
 Rules consulted: dev-rules `README.md`, `00-universal.md`, `risk-and-exceptions.md`,
 `development-loop.md`, `proportionality.md`, `testing.md`, `refactoring.md`; engine `CLAUDE.md`;
 vault `TEST-RUNBOOK.md` for where tests run.
@@ -32,7 +35,7 @@ item on the bases above:
 | D6 | Both halves merged (CLI #313, CLI #416) | done |
 | D7 | Open. The shim module and 24 old-path importers exist | this plan, E-S2a1 |
 | D8 | Open in four modules | this plan, E-S2b1 and E-S2b2 |
-| D9 | Open, but changed: the alias now warns and names "Removal: v0.30" (`src/decoy_engine/quality/dp_budget.py:499`), and a test pins the warning (`tests/unit/quality/test_dp_budget_deprecated_path.py:25`) | not this plan; see section 12 |
+| D9 | Open. The alias warns and names "Removal: v0.30" (`src/decoy_engine/quality/dp_budget.py:499`), and a test pins the warning (`tests/unit/quality/test_dp_budget_deprecated_path.py:25`) | this plan, E-S2a2 (decided: delete now) |
 | D10, D11 | Open. Both modules exist | this plan, E-S2a2 |
 | D12 | Done. `_dispatch_sink` calls a sink once and does not retry on `TypeError` (`src/decoy_engine/context.py:103`) | done with row 24zj |
 | D13 | Out of scope in the parent | none |
@@ -53,8 +56,8 @@ Non-goals:
   V2-LOG (section 15).
 - No test that pins the absence of a deleted module. Ruff (`F401`), the import check and the
   searches in section 7 are the evidence; a pin of an incidental fact is not added.
-- No change to `execution/_pipeline_routing.py`. See section 12, owner call 1.
-- D9 (`dp_budget.__getattr__`). See section 12, owner call 2.
+- No change to `execution/_pipeline_routing.py`. It stays as the routing patch surface
+  (decided, section 12).
 - No public name moves. `decoy_engine.profile.LazySource` and
   `decoy_engine.execution.out_of_core.LazySource` both stay.
 - No module-size ceiling is raised and no census row is added.
@@ -62,14 +65,13 @@ Non-goals:
 ## 3. Established solutions
 
 Search run: the parent plan's D rules, and how `execution/` imports `LazySource` today. Found:
-34 modules under `src/decoy_engine/execution/` already import it with
-`from decoy_engine.profile._readers import LazySource` (for example
-`src/decoy_engine/execution/_planner.py:82` and
-`src/decoy_engine/execution/out_of_core/_null_int_guard.py:38`). The shim does the same import
-(`src/decoy_engine/execution/out_of_core/_source.py:14`). So the source importers take that exact
-line: the import order at run time does not change, and no cycle can appear. This differs from
-the parent, which asked for the public `decoy_engine.profile` path in source too. Tests and the
-script use the public path, as the parent says.
+the public export `decoy_engine.profile.LazySource` (`src/decoy_engine/profile/__init__.py:45`) is
+the same class as `profile._readers.LazySource`, and `execution/` already imports from the public
+package at module scope (`src/decoy_engine/execution/pipeline/_subset_stage.py:28`). So every
+importer, source and test, takes the public line `from decoy_engine.profile import LazySource`,
+as the parent says. Nine new dependencies on the private `_readers` module are not added. The
+shim already runs the `decoy_engine.profile` package import (it imports a submodule of it), so
+the import order at run time does not change.
 
 The refactorings are from Fowler's catalog: Remove Middle Man (D7, D10, the D8 re-exports) and
 Inline Function (D11). No outside research applies beyond that.
@@ -81,6 +83,7 @@ Inline Function (D11). No outside research applies beyond that.
 | B1 | Any run on any route | Same output, same route labels, same errors as on the base |
 | B2 | `import decoy_engine.execution.out_of_core._source` | `ModuleNotFoundError` (after E-S2a1) |
 | B3 | `import decoy_engine.execution._fk_key_compat` or `._chunked_adapter_gate` | `ModuleNotFoundError` (after E-S2a2) |
+| B3a | `from decoy_engine.quality.dp_budget import OpenDpReleaseSession` | `ImportError` (after E-S2a2); the class is at `decoy_engine.quality.dp_session` |
 | B4 | `from decoy_engine.execution._chunked_fk import CHUNK_SAFE_STRATEGIES` (and the other pure re-exports in section 5) | `ImportError` (after E-S2b1, E-S2b2) |
 | B5 | A chunked run with a passthrough FK that would lose precision in pandas | Refused with the same code as today, for any adapter passed in |
 
@@ -90,7 +93,7 @@ Inline Function (D11). No outside research applies beyond that.
 
 Delete `src/decoy_engine/execution/out_of_core/_source.py` (16 lines).
 
-Source importers. Each changes one line to `from decoy_engine.profile._readers import LazySource`
+Source importers. Each changes one line to `from decoy_engine.profile import LazySource`
 and keeps its place (module level, inside a function, or under `TYPE_CHECKING`). All paths are
 under `src/decoy_engine/execution/`: `out_of_core/__init__.py:33`, `out_of_core/_preflight.py:28`,
 `out_of_core/_relation.py:24`, `out_of_core/_rewrite_pass.py:44`, `out_of_core/_route_policy.py:42`,
@@ -135,6 +138,15 @@ guard always applies. The subtraction at `:352` builds a new set, so `passthroug
 not mutated. In `tests/unit/execution/test_de10_chunked_fk_passthrough.py` the banner and the test
 at `:355-376` go (obsolete: they call the deleted predicate), and AT-2 is added in their place.
 
+D9. In `src/decoy_engine/quality/dp_budget.py` delete the module `__getattr__` (`:499-517`, to
+the end of the file). Delete `tests/unit/quality/test_dp_budget_deprecated_path.py` (39 lines):
+it tests the alias only. The docstring at `src/decoy_engine/quality/dp_session.py:15` already
+says the class is imported from `dp_session`; it stays. The slice adds a changelog fragment
+`changelog.d/prop-shims-d9.md` with a `Breaking:` line that names
+`decoy_engine.quality.dp_budget.OpenDpReleaseSession` and the new path. Codex found no old-path
+caller on CLI or platform `origin/main`; engine code imports from `quality.dp_session`
+(`src/decoy_engine/quality/dp.py:98`).
+
 ### D8 part 1, slice E-S2b1: `_chunked_fk.py` and `_mem_estimate.py`
 
 `src/decoy_engine/execution/_chunked_fk.py:22-34` re-exports eight names it does not use:
@@ -148,7 +160,10 @@ reports a name the module body does use, keep that one import without the `noqa`
 Known old-path importers. Each retargets the moved names to the owner module and keeps
 `gate_fk_child_edges`, `EDGE_CHECKS`, `FkEdge` and `_col_index_from_config` on `_chunked_fk`:
 `src/decoy_engine/execution/_chunked.py:191`, `src/decoy_engine/execution/_chunked_oracle.py:35`,
-`src/decoy_engine/execution/_chunked_fk_dtype.py:40`, `tests/native/test_native_dispatch.py:19`,
+`src/decoy_engine/execution/_chunked_fk_dtype.py:40`,
+`src/decoy_engine/execution/chunked/_oracle_step.py:26` (a module-level import of
+`reject_lossy_chunked_fk_passthrough`; it moves to `_chunked_fk_runtime`, or
+`decoy_engine.execution.chunked` fails to import), `tests/native/test_native_dispatch.py:19`,
 `tests/unit/execution/test_dgrn_windowed_date.py:37`,
 `tests/unit/execution/test_group_key_chunked.py:37`,
 `tests/unit/execution/test_text_mask_chunked.py:61`,
@@ -202,8 +217,10 @@ test proves, the builder stops and reports it.
 - F1: a missed importer. A module-level miss fails at import or at collection. A miss inside a
   function or under `TYPE_CHECKING` does not, so each slice ends with the searches in section 7
   (AT-3), which must print nothing.
-- F2: an import cycle from a new import line. Not possible in E-S2a1: the new line is the line
-  the shim ran. In E-S2b the owner modules (`_chunked_fk_runtime.py`, `_chunked_fk_vocab.py`,
+- F2: an import cycle from a new import line. Not expected in E-S2a1: the shim already imports
+  the `decoy_engine.profile` package, and `execution/pipeline/_subset_stage.py:28` uses the same
+  public line at module scope. If AT-4 still shows a cycle at one site, that site alone takes
+  `from decoy_engine.profile._readers import LazySource`, and the PR body names it. In E-S2b the owner modules (`_chunked_fk_runtime.py`, `_chunked_fk_vocab.py`,
   `_mem_estimate_dtypes.py`, `_sequential_order.py`, `_planner_columns.py`) are modules the old
   module already imports, so nothing new is loaded. AT-4 imports the package in a fresh process.
 - F3: D11 changes the guard set. The fold must keep `guard = passthrough_fk_columns`, then minus
@@ -238,7 +255,8 @@ tree where `_source.py` is already deleted, which is how the builder writes it f
   for E-S2a2 `_fk_key_compat|_chunked_adapter_gate`; for E-S2b1 and E-S2b2 the patterns come from
   the PR inventory.
 - AT-4 (every slice, on the test node): `python -c "import decoy_engine, decoy_engine.execution,
-  decoy_engine.execution.out_of_core, decoy_engine.execution.native"` exits 0 in a fresh
+  decoy_engine.execution.out_of_core, decoy_engine.execution.native,
+  decoy_engine.execution.chunked"` exits 0 in a fresh
   interpreter, `pytest --collect-only -q tests` reports no collection error, and `ruff check`
   and `mypy` pass with no new `noqa` or `type: ignore`.
 - Existing cover that stays green with no assertion change:
@@ -306,12 +324,12 @@ in section 5 change wording only.
 | 7 | TOCTOU / check-then-use | N/A: no path or file check | | | |
 | 8 | Weak test | Applies | AT-2 is marked pin; no absence pins are added; deleted tests are named and obsolete | Section 6 F4, review of the test diff | M-1 |
 | 9 | Refactor drift | Applies | One owner module per name; the old path is deleted, not kept | AT-3, AT-4, the PR inventory | N/A: a kept re-export fails ruff `F401` once its `noqa` is gone |
-| 10 | Frozen contract | Applies | No name in `docs/frozen-surfaces.md` or the root `__all__` moves | `tests/unit/test_public_api.py` and `tests/sentry/release/test_public_signatures.py` stay green | N/A: nothing frozen is edited |
+| 10 | Frozen contract | Applies | No name in `docs/frozen-surfaces.md` or the root `__all__` moves; D9 removes one deprecated module path with a `Breaking:` line | `tests/unit/test_public_api.py` and `tests/sentry/release/test_public_signatures.py` stay green | N/A: nothing frozen is edited |
 
 ## 11. Reuse inventory
 
-- `decoy_engine.profile._readers.LazySource` and its public export
-  (`src/decoy_engine/profile/__init__.py:45`): reused; no new reader.
+- `decoy_engine.profile.LazySource` (`src/decoy_engine/profile/__init__.py:45`): reused; no new
+  reader.
 - `decoy_engine.execution._fk_keys.fk_key_value`: reused; the wrapper is deleted.
 - Owner modules `_chunked_fk_runtime.py`, `_chunked_fk_vocab.py`, `_mem_estimate_dtypes.py`,
   `_sequential_order.py`, `_planner_columns.py`, `native/_chunk_masking.py`,
@@ -320,27 +338,21 @@ in section 5 change wording only.
 
 ## Frozen contracts
 
-None is touched. All moved names are private (an underscore module or an underscore name).
+One deprecated path goes: `decoy_engine.quality.dp_budget.OpenDpReleaseSession` (D9), with a
+`Breaking:` changelog line; the builder checks it is not listed in `docs/frozen-surfaces.md` and
+stops if it is. All other moved names are private (an underscore module or an underscore name).
 `decoy_engine.execution.out_of_core.LazySource` stays exported. A private import move needs no
-changelog fragment; if the PR gate asks for one, the slice adds a "Changed" fragment with no
-`Breaking:` line.
+changelog fragment.
 
-## 12. Owner calls
+## 12. Decisions (taken 2026-12-05, Codex round 1 agrees with both)
 
-1. `execution/_pipeline_routing.py`. The parent lists it under D8. On main it is the named call
-   surface for the routing seam: `run_pipeline` reads `_pipeline_routing.<name>` at call time so a
-   test can patch one value for every reader
+1. `execution/_pipeline_routing.py` stays. The parent lists it under D8, but on main it is the
+   named call surface for the routing seam: `run_pipeline` reads `_pipeline_routing.<name>` at
+   call time so a test can patch one value for every reader
    (`src/decoy_engine/execution/_pipeline_routing.py:21` and `:51`), and the names are in its
-   `__all__` (`:58`). Removing it means moving every test patch, which is a behavior risk with no
-   user gain. Recommended: leave it, record it in V2-LOG, and let row 24zk close without it. It
-   needs a yes from the owner because the parent plan says otherwise.
-2. D9. The alias at `src/decoy_engine/quality/dp_budget.py:499` now carries a deprecation warning
-   and "Removal: v0.30". The pre-GA hard-delete rule says delete now; the code says wait for
-   0.30. It is one function and one test file. Recommended: delete both in the E-S2a2 PR if the
-   owner confirms no platform caller needs the warning period. Otherwise leave it and close row
-   24zk with D9 listed as dated debt.
-
-Neither call blocks E-S2a1, E-S2a2, E-S2b1 or E-S2b2.
+   `__all__` (`:58`). Row 24zk closes without it; it is recorded in V2-LOG.
+2. D9 is deleted now, in E-S2a2, under the pre-GA hard-delete rule. The "Removal: v0.30" warning
+   period is not kept.
 
 ## 13. Slices
 
@@ -350,8 +362,8 @@ worktree with one writer. No slice is over 300 source lines.
 | Slice | Items | Source files | Source lines | Test files | Risk | Starts after |
 |---|---|---|---|---|---|---|
 | E-S2a1 | D7 | 9 `out_of_core/` importers, `scripts/build_floor_probe.py`, delete `out_of_core/_source.py` | about 10 changed, 16 deleted | 14 (13 one-line retargets, AT-1) | R1 | now |
-| E-S2a2 | D10, D11 | `_pandas_adapter.py`, `_chunked_oracle.py`, delete `_fk_key_compat.py` and `_chunked_adapter_gate.py` | about 8 changed, 52 deleted | 3 (`test_pandas_adapter_helper_kills.py`, `test_de10_chunked_fk_passthrough.py`, the comment in `tests/sentry/test_module_size.py`) | R1 | `train/engine-1205d` merges |
-| E-S2b1 | D8: `_chunked_fk.py`, `_mem_estimate.py` | `_chunked_fk.py`, `_chunked.py`, `_chunked_oracle.py`, `_chunked_fk_dtype.py`, `_chunked_fk_dtype_safety.py`, `config/_tables.py`, `_mem_estimate.py`, `_mem_estimate_schema.py`, `out_of_core/_spill_estimate.py` | about 30 changed, 20 deleted | 7 one-line retargets | R1 | E-S2a2 (same `_chunked_oracle.py`) |
+| E-S2a2 | D9, D10, D11 | `_pandas_adapter.py`, `_chunked_oracle.py`, `quality/dp_budget.py`, delete `_fk_key_compat.py` and `_chunked_adapter_gate.py`, new `changelog.d/prop-shims-d9.md` | about 8 changed, 71 deleted | 4 (`test_pandas_adapter_helper_kills.py`, `test_de10_chunked_fk_passthrough.py`, the comment in `tests/sentry/test_module_size.py`, delete `test_dp_budget_deprecated_path.py`) | R1 (D9 removes a deprecated import path; pre-GA) | `train/engine-1205d` merges |
+| E-S2b1 | D8: `_chunked_fk.py`, `_mem_estimate.py` | `_chunked_fk.py`, `_chunked.py`, `_chunked_oracle.py`, `_chunked_fk_dtype.py`, `_chunked_fk_dtype_safety.py`, `chunked/_oracle_step.py`, `config/_tables.py`, `_mem_estimate.py`, `_mem_estimate_schema.py`, `out_of_core/_spill_estimate.py` | about 30 changed, 20 deleted | 7 one-line retargets | R1 | E-S2a2 (same `_chunked_oracle.py`) |
 | E-S2b2 | D8: `native/_dispatch.py`, `_sequential` and `_planner` importers | `native/_dispatch.py`, `_mixed_static.py`, `_pipeline_route_exec.py` | about 6 changed, 6 deleted | 5 retargets | R1 | E-S2b1; `train/engine-1205d` and engine #978 merged |
 
 Overlap with open work, checked on 2026-12-05 against `gh pr list --state open` in both repos and
@@ -411,14 +423,15 @@ test-only re-exports from dispatch`.
 - A zero-baseline sentry for `# noqa: F401` re-exports in non-`__init__` engine modules. About 27
   lines are left after this plan in 14 modules (for example `native/_draw_site_providers.py`,
   `transforms/code_set.py`, `out_of_core/_runner.py`). It belongs with row RATCHET-BURNDOWN.
-- `execution/_pipeline_routing.py` as a patch surface (owner call 1).
+- `execution/_pipeline_routing.py` as a patch surface (decision 1).
 
 ## 16. Done when
 
-- [ ] `_source.py`, `_fk_key_compat.py` and `_chunked_adapter_gate.py` are gone.
+- [ ] `_source.py`, `_fk_key_compat.py`, `_chunked_adapter_gate.py` and the `dp_budget` alias are
+  gone.
 - [ ] AT-1 and AT-2 are green; M-1 turns AT-2 red.
 - [ ] AT-3 prints nothing for every old path; AT-4 passes on the test node.
 - [ ] No module-size ceiling moved; no baseline or allowlist file changed.
 - [ ] The stack-top full suite shows no new failing id against the main baseline.
 - [ ] Roadmap row 24zk: state updated to the merged slices, the stale "manifest half waits on a
-  plan amendment" text removed, and the row closed once the owner answers calls 1 and 2.
+  plan amendment" text removed, and the row closed when E-S2b2 merges.
