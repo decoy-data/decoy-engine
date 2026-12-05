@@ -1,4 +1,4 @@
-Status: plan
+Status: plan (revision 5, 2026-12-05: S2 re-based in section 17; S1b-3 unchanged in 16.6)
 
 # RUN-STREAM (row 63a): what is left, re-planned on current code
 
@@ -429,8 +429,8 @@ One PR per slice.
 |---|---|---|---|---:|---:|---|---|
 | E6 LAZY-GZ-AND-ROUTE-SINK | engine | new (round 2) | done: engine #827, in 0.28.6 | | | | |
 | S1 TARGET-SINK | CLI | old C1a and C1b | `io/delivery/_placers.py` (move), `io/delivery/_engine_sink.py`, `run/_sink_policy.py`, `spill_dir()` on the three placers and `DeliverySink`, sink in the plain branch, `_result.py` and summary, shape snapshot, AT-S1a to n and the unit sentry, choke-point sentry, CHANGELOG | 20 | 1980 (about 770 source incl. a 105-line move, about 1210 tests) | RS-Q8 (a) or its default | Dennis, then Codex; full suite (frozen `--json` shape) |
-| S2 STRICT-CHUNKED | CLI | old C2 | as round 2; re-based before start | 14 | 1000 (net negative source) | S1 merged; CLI #387 merged or closed; RS-Q9 answered or defaulted; S2 re-base reviewed | Dennis, then Codex; full suite |
-| M1 MEASURE | CLI evidence | old M1 | AT-M1 | 2 | 200 | S2 merged | Codex (record review) |
+| S2 STRICT-CHUNKED | CLI | old C2 | re-based in revision 5: now S2-0, S2a and S2b (section 17) | see 17.9 | see 17.9 | S1b-3 merged; RS-Q9 answered (2026-11-30) | see 17.9 |
+| M1 MEASURE | CLI evidence | old M1 | AT-M1 | 2 | 200 | S2b merged | Codex (record review) |
 
 ## 15. Pre-mortem
 
@@ -580,3 +580,141 @@ Repo: CLI. Full suite: yes (frozen `--json` shape). Gate: Codex; `gates.sh --ful
 - AT-S1b (RSS at 4M and 8M rows) uses the existing opt-in of `tests/e2e/run_stream/test_lazy_perf.py:28`: it runs only with `DECOY_RUN_STREAM_PERF=1`, carries the `serial` marker, and skips off Linux. The ordinary Linux gate skips it. The builder runs it on the Dell and records host, head and the four peaks in the PR body.
 - Target format checks: CLI prepare already checks target formats (`_execute.py:390`), and the chunked CSV writer checks the first schema and each later chunk (`_targets.py:744`). The sink path needs no new check.
 - S2 and M1 (sections 4.3, 12, 14) stay as written and start after S1b-3. RS-Q8 used its default. No allowlist, baseline or inventory grows: the choke-point sentry is a new rule with no baseline file.
+
+## 17. Revision 5 (2026-12-05): S2 re-based on CLI main
+
+Author: Opus planner, 2026-12-05. Bases: CLI `origin/main` `b62148be` (pin `decoy-engine==0.28.11`, `pyproject.toml:164`), engine tag `v0.28.11`. This section replaces section 4.3, the AT-S2 rows of section 7, the S2 rows of sections 8, 12 and 13 and the S2 row of section 14. Sections 1 to 3 (guarantees G3 and G4, non-goals, failure modes) stay the contract, with the changes in 17.2. S1b-3 (16.6) is not changed by this revision and is still the next slice.
+
+### 17.1 What changed on CLI main since round 2
+
+| Change | Effect on S2 |
+|---|---|
+| #452: `--chunked` delivers through `DeliverySink.write_chunked` and `publish_tables` (`_execute.py:88-176`) | S2a deletes `_run_chunked_mask` and its `ExitStack`; the chunked branch uses the S1 path (4.4) and `TargetSink`, which already stages through `DeliverySink.write_chunked` (`io/delivery/_engine_sink.py:85`). |
+| #481, #511, #514: S1a and S1b merged; `execute` has one `run_pipeline` call (`_execute.py:491-512`) | S2a adds the chunked kwargs to that call. No second call site. |
+| `_refuse_chunked_validators` (`_execute.py:301-311`) refuses `validators:` under `--chunked` with `UsageRefusal`, exit 1 | Base `--chunked` no longer runs `validators:` configs. RS-Q9 now covers declared casting only (17.2). |
+| #387 merged (2026-11-29) | Its nested-passthrough fixtures (`tests/e2e/test_run_chunked_parquet.py`) are in the S2-0 digest set. The wait on #387 is gone. |
+| The chunked route label comes from the engine's `route_evidence_sink` (`_execute.py:235`, `_native_gate.py:308-340`; mixed tables since engine 0.28.11) | `run_pipeline` takes no evidence sink. S2a reads the label from `route_summary(...).backend_mix` (17.4). |
+| `_sink_policy.sink_unused_reason` returns `run.sink_unused.large_text` for a lazy Parquet source with a `large_string` column (`_sink_policy.py:55-56`, `:65-87`) | Under `--chunked` that drops the sink and strict stream refuses the run. Base `--chunked` runs such a source. S2a skips that rule under `--chunked` (17.3). |
+| 30 test files hook `run_mask_chunked`, `_run_chunked_mask`, `_masked_chunks`, `iter_source_chunks` or `source_schema_and_chunks` (list in 17.7) | Round 2 budgeted 14 files. S2 is now three slices (17.9). |
+| `_execute.py` 585 lines, `_prepare.py` 598 lines (run package cap 600), `_native_gate.py` 445, `_sources.py` 581, `exit_codes.py` 392 | S2a is net negative in each. `_prepare.py` must not grow: the fixed-width refusal (-15) pays for the loader call. |
+
+Engine facts at `v0.28.11` that S2 relies on (checked):
+
+- Strict stream refuses with `runtime.streaming_unavailable` before any source row is read (`execution/pipeline/_stream.py:65-69`, `:170-190`): generate tables, no sink, a non-lazy non-empty source, a compatibility decline, and any reason `decide_output_mode` keeps resident (`execution/_chunked_output_sink.py:78-122`): declared casting (`lexeme_columns_by_table`), quarantine, `fidelity_report`, `post_validation`, post-scan models.
+- `validators:` no longer keeps a run resident (engine #855). The CLI refusal stays (17.2).
+- A relationship config with no integrity and no model check streams; the gate is deferred (`config/_post_scan.py:243-252`). AT-S2b holds.
+- `fixed_width` has a lazy backend (`profile/_lazy_build.py:105-114`), and compressed CSV has one since E6. With `--chunked`, every format base `--chunked` reads loads lazily.
+- `run_pipeline` keeps `chunked_dispatcher_enabled=True` when `unified_slice_enabled=False` (`execution/_pipeline.py:141`, `:151`), so `--no-native --chunked` still streams. AT-S2c proves no compiled kernel runs.
+
+### 17.2 Guarantee and non-goal changes
+
+- G3 holds. The CLI refusals that stay under `--chunked`: generate tables, `--vault`, quarantine, integrity, subset, post-scan models, `validators:` (CLI `UsageRefusal`, unchanged), `--fidelity`, `--post-validate`, `--post-validate-enforce`. Lifted: `fixed_width` sources and `--explain-plan`.
+- RS-Q9 (answered 2026-11-30, option a): `--chunked` with declared casting is refused with `runtime.streaming_unavailable`, exit 1, before any source row is read. This is the one declared Breaking change in values-or-refusals, beside the empty CSV change of G4. `validators:` is already refused on main, so it is not a change.
+- New, gained by the move (all visible, none changes a value): `--chunked` runs report progress events, a route summary, `/result/route/sink` and per-table `rows_out` in `--json`; a relationship run also reports the deferred post-scan block. `--threads` now applies to `--chunked` (base forced one native thread, `_execute.py:237`; output bytes do not depend on the thread count, engine `native/_chunked_entry.py:569`).
+- Non-goal, recorded as a follow-up: lifting the `validators:` refusal under `--chunked` now that the engine runs validators on streamed routes. It needs its own acceptance tests (a failing validator publishes nothing) and is not V1.
+
+### 17.3 Behavior (replaces 4.3)
+
+One branch in `execute`. `ctx.chunked` adds `execution_mode="stream"` and `chunk_size_rows=ctx.chunk_size or DEFAULT_CHUNK_SIZE` to the one `run_pipeline` call. Everything else in 4.4 runs unchanged on both kinds of run.
+
+Sink. `sink_unused_reason` under `--chunked` returns None or `VAULT`, `TARGET_FORMAT` or `CLOUD`, and all three are refused before `execute` (`_prepare.py:510`, `check_target_formats(chunked=True)`, `_require_local_io_endpoints`). The `POST_SCAN` and `LARGE_TEXT` checks apply to plain runs only. Why `LARGE_TEXT` does not apply: its job is to keep a plain sink run's Parquet schema equal to the no-sink run's. The reference for `--chunked` is base `--chunked`, which also writes each chunk's own type. AT-S2j pins this.
+
+Source loading. `check_before_read(..., chunked=True)` runs `_check_chunked_tables` and then returns `prepared_sources(...)` as the plain branch does, so the declared-source check runs once before any reader exists (G-ONE-DECLARED-READ). `_prepare.py` then calls a new `_load_chunked_sources(config_dict, base_dir, prepared)` in `_execute.py` (no flag argument on `_load_sources_from_config`). It returns `lazy_sources(...)` for every materialized source, and raises `UsageRefusal(text, code="chunked_source_not_lazy")` for the first materialized source that has no lazy candidate, before `read_source` is called for any table. Exit 1.
+
+Value-free reads. Base `--chunked` wraps its own reader with `_value_free` and `_value_free_failure(..., reading=True)` (`_execute.py:195-246`). Under S2 the engine reads the lazy sources. S2a step 0, before any code change: run `tests/e2e/chunked_route/test_chunked_read_failures.py` cases on CLI main as a plain run (no `--chunked`), on the companion node. If every value-free assertion holds on the plain run, the engine's own read errors are already coded, and S2a only re-points the capacity injection (AT-S2i). If a plain case leaks a value, that is a plain-run V1 leak: S2a fixes it at the one place a lazy source's exception leaves `run_pipeline` (the run handler's classification in `cli/run/_errors.py`, through `_value_free_failure`), not per format, and the builder reports it. `_value_free` and `_no_close` are deleted with their last caller; `is_out_of_memory` stays.
+
+Route label. `classify_route(chunked=True, ...)` reads `route_summary(quality_metrics).backend_mix`: `compiled` gives `chunked stream (native)`, `mixed` gives `chunked stream (mixed)`, and `arrow`, `python` or None give `chunked stream (pandas)`. The labels are unchanged strings. `_chunked_route_label`, `_table_state` and the `chunked_evidence` parameter are deleted. If a fixture in `tests/e2e/chunked_route/test_chunked_route_labels.py` gets a different label under this rule, the builder stops and reports; the rule is not tuned per fixture.
+
+Exit code. One code-keyed rule in `exit_code_for`: `getattr(exc, "code", None) == reasons.runtime.STREAMING_UNAVAILABLE` gives `EXIT_USAGE` (1). A row in `tests/unit/test_exit_code_for.py`.
+
+Refusal edits. `_ChunkedFixedWidthError`, its `_prepare.py:513-527` block and its two `exit_codes.py` rows are deleted. `_ChunkedReportFlagError` drops `--explain-plan` from its condition and message (`_prepare.py:493-508`). `_ChunkedGenerateError`, `_ChunkedQuarantineError`, `_ChunkedIntegrityError`, `_ChunkedVaultError`, `_refuse_chunked_subset`, `_refuse_chunked_validators`, `refuse_unchecked_chunked` and `_check_chunked_tables` (with its `check_chunked_compatibility` loop, which keeps today's refusal text and exit for a declined strategy) stay as they are.
+
+Deleted (pre-GA hard delete): `_run_chunked_mask`, `_pandas_only_adapter_type`, `_masked_chunks` (`_execute.py:88-246`), the chunked branch of `execute` (`:454-479`), `iter_source_chunks`, `source_schema_and_chunks`, `_all_string_schema` and `_parquet_chunks` (`cli/_sources.py:502-581`, `parquet_schema` at `:566` kept) and their `cli/io` exports. `parquet_schema` stays (`io/_source_facts.py:52`).
+
+Relationships without integrity under `--chunked`: as 4.3 of round 2. The sink is passed, the engine defers the gate, `_note_chunked_key_check_skipped` still warns, and `_deliver.py:179` still does not withhold.
+
+### 17.4 Failure modes (S2 rows; the section 1 table holds for the rest)
+
+| Failure | Behavior |
+|---|---|
+| A source format with no lazy backend under `--chunked` | `chunked_source_not_lazy`, exit 1, no source row read (AT-S2h) |
+| A config strict stream cannot take (declared casting, a strategy the chunked lane declines) | `runtime.streaming_unavailable`, exit 1, no source row read (AT-S2e, AT-S2g) |
+| A late bad byte or a corrupt block in a lazy source | coded read refusal, exit 3, no source value in `--json` or `--verbose` (AT-S2i) |
+| Out of memory at reader creation or iteration | capacity, exit 5 (AT-S2i) |
+| A fault in the second table after the first is staged | nothing published (S1 rule, AT-S1c covers the shared path; S2-0 digest cell for a two-table config) |
+| A `large_string` Parquet source | runs with the sink; schema and bytes equal base (AT-S2j) |
+| The engine dispatcher runs a compiled kernel under `--no-native` | AT-S2c red. Stop: it needs an engine change, not a CLI workaround |
+
+### 17.5 Acceptance tests (replaces the AT-S2 rows of section 7)
+
+S2-0 adds the digest pins on main. S2a must keep them green, with only the named exceptions.
+
+| AT | Slice | Test | Red before | Green after | Mutation |
+|---|---|---|---|---|---|
+| AT-S2a | S2-0 (pins), S2a (holds) | `tests/e2e/run_stream/test_chunked_unified.py::test_chunked_digests`: each config of the digest set runs `--chunked --chunk-size 2` (and 3 for the multi-chunk Parquet cases). Compare exit code, the set of published files, the sha256 of every target file and the Parquet schema (metadata included) with `tests/e2e/run_stream/chunked_digests.json`. Digest set: every config in `tests/e2e/test_run_chunked.py` and `tests/e2e/test_run_chunked_parquet.py` that exits 0 today (including #387's nested passthrough, nullable int and decimal), a `.csv.gz` source, a `fixed_width`-free two-table config, a relationship config with no integrity (FK shapes of 5.4), a `large_string` Parquet source, an empty CSV source and an empty Parquet source | S2-0 is green on main by construction; the builder records the digests on main with the module's `__main__` block (`python -m tests.e2e.run_stream.test_chunked_unified --record`, no environment variable) and commits them | S2a: every entry equal, except the one named exception: the empty CSV source entry moves from "no file" to a header-only CSV (G4), changed in the same S2a commit with a comment naming G4 | let the engine regroup rows into its own row-group size (drop `chunk_size_rows`): Parquet digests go red |
+| AT-S2b | S2a | `--chunked` with relationships, no integrity | n/a on main (sink not passed) | exit 0; `chunked_key_check_not_run` and the engine's deferred post-scan warning both reported | drop the CLI warning |
+| AT-S2c | S2a | `--no-native --chunked` with the companion installed | (spy on the run's route summary) | `compiled_kernel_ran` is False; digest equal to the S2-0 entry | drop `_native_gate.run_pipeline_kwargs` from the call |
+| AT-S2d | S2a | `--chunked` on a `fixed_width` source, and `--chunked --explain-plan` | exit 1 with `_ChunkedFixedWidthError` and `_ChunkedReportFlagError` | both exit 0; the explain-plan section renders | keep either refusal |
+| AT-S2e | S2a | `--chunked` on a config with a strategy the chunked lane declines and no other route | today: the CLI compatibility refusal fires first; the test seeds a decline the CLI check does not see (patch the engine's `_compat_failure` to return one fact) | exit 1, `runtime.streaming_unavailable`, reader spy shows no data row read | drop the `exit_code_for` rule (exit 3) |
+| AT-S2f | S2a | `--chunked` with each of `--fidelity`, `--post-validate`, `--post-validate-enforce` | n/a (unchanged refusal) | exit 1, `_ChunkedReportFlagError` naming the flag, no source opened | delete the class |
+| AT-S2g | S2a | `--chunked` on a declared-casting config | today it runs | exit 1, `runtime.streaming_unavailable`, the message names `declared_casting`, no source row read | let the CLI pass it through without stream mode |
+| AT-S2h | S2a | `--chunked` with a seam that makes `lazy_sources` omit one table | n/a | exit 1, `chunked_source_not_lazy`, `read_source` never called (spy) | fall back to `read_source` |
+| AT-S2i | S2a | `tests/e2e/chunked_route/test_chunked_read_failures.py`: every existing case parametrized over `route` in (`chunked`, `plain`); capacity injection moved from `decoy_engine.run_mask_chunked` to the lazy reader's creation and its batch iterator (the `LazySource` the engine is handed) | the plain cells per the 17.3 step 0 result | every existing assertion unchanged for both routes: no source value in JSON or verbose output, exit 3 with the coded refusal, exit 5 with the capacity kind for all three memory exceptions at both stages | translate a capacity error into the read refusal |
+| AT-S2j | S2a | the `large_string` Parquet entry of AT-S2a, plus a `run_pipeline` spy | today: base path, no sink | the spy sees `sink=TargetSink` and `execution_mode="stream"`; digest equal | apply `LARGE_TEXT` under `--chunked`: exit 1 |
+| AT-S2k | S2a | `tests/e2e/run_progress/test_run_progress_events.py::test_the_chunked_route_feeds_the_sink` unskipped; `test_the_chunked_engine_api_still_takes_no_sink` deleted | skipped | a `phase` event arrives on a `--chunked` run | drop the progress kwargs on the chunked call |
+| AT-S2l | S2a | `tests/e2e/chunked_route/test_chunked_route_labels.py` re-pointed to the route summary | n/a | every existing label unchanged | map `mixed` to `native` |
+
+### 17.6 Choke points (replaces the S2 rows of section 8)
+
+- One `run_pipeline` call site per run entry: as section 8 round 2 (`tests/sentry/run/test_one_run_pipeline.py`, allowed at `(src/decoy/cli/run/_execute.py, execute)` and `(..., execute_preview)`, `run_mask_chunked` banned under `src/decoy/` in all four import shapes). S2b adds it. If S1b-3's `tests/sentry/run/test_one_sink_choke_point.py` already pins the `execute` site, S2b extends that file instead of adding a second one.
+- The plain-twin guard for AT-S2i (`test_read_failure_cells_have_plain_twins`): as round 2, in the same sentry file.
+- `tests/sentry/io_policy/test_csv_writer_guards.py` today guards `_run_chunked_mask` and `_masked_chunks` (one stream factory, no `next()`, every target staged). Those functions go. S2a deletes that guard's chunked half; the rule it guarded (one writer, staged, publish after every table) is now held by S1's `TargetSink` tests and choke-point sentry. The CSV-writer half of the file stays.
+- `tests/sentry/io_policy/test_declared_read_choke_point.py` and `test_target_writes.py` list `(cli/run/_execute.py, _run_chunked_mask)` as an allowed site. S2a removes the entries (shrink only). `tests/sentry/allowlist-before.json` and `tests/sentry/baselines/output-placement-allow.json` lose their `_execute.py` chunked entry (shrink only). No baseline, allowlist or ceiling grows.
+
+### 17.7 Existing tests S2a moves in place
+
+Each move keeps its assertions. A hook on a deleted name moves to the seam that does the same job on the shared path. The builder lists any test that needed more than a re-point.
+
+| Files | Hook today | Moves to |
+|---|---|---|
+| `tests/e2e/delivery_sink/test_sink_chunked.py`, `tests/e2e/cli_fmt/test_csv_run_wide_preflight.py`, `tests/sentry/io_policy/run_outputs/test_run_output_inventory.py`, `tests/e2e/test_source_csv_dialect.py`, `tests/e2e/test_atomic_output.py`, `tests/e2e/project_layout/test_run_placement.py` | wrap or replace `decoy_engine.run_mask_chunked` to inject a fault or count calls | wrap `TargetSink.write_batches` (fault after the first batch) or `decoy_engine.run_pipeline` (call count). Assert the hook fired |
+| `tests/e2e/test_run_native.py`, `tests/e2e/test_run_validate_always.py`, `tests/e2e/test_run_missing_extras.py`, `tests/e2e/project_layout/test_layout_gate.py`, `tests/e2e/project_layout/test_run_surfaces.py`, `tests/e2e/integrity/test_run_models.py`, `tests/e2e/run_native/test_companion_required.py` | "must not be called" spies on `run_mask_chunked`, `_run_chunked_mask`, `iter_source_chunks`, `source_schema_and_chunks` | the same spy on `decoy_engine.run_pipeline` and `decoy.cli.io.lazy_sources` (not called on a refused run) |
+| `tests/e2e/test_run_chunked_parquet.py` (AT-C17 calls `_run_chunked_mask` directly), `tests/e2e/cli_fmt/test_run_chunked_csv_schema.py`, `tests/e2e/cli_fmt/test_chunked_null_text_chunk.py`, `tests/e2e/cli_fmt/test_target_format_dispatch.py`, `tests/e2e/dup_defects/test_dup_defects_e2e.py`, `tests/e2e/first_user/test_items_run.py`, `tests/e2e/test_run_chunked.py` | direct calls or name references | drive `decoy run --chunked` through the CLI runner; a direct call becomes a run on a two-row config |
+| `tests/unit/test_sources_dialect.py` (`iter_source_chunks` cases) | the deleted reader | delete the chunk-reader cases; the dialect cases for `read_source` stay |
+| `tests/e2e/chunked_route/test_chunked_read_failures.py`, `test_chunked_route_labels.py`, `tests/e2e/run_progress/test_run_progress_events.py` | as AT-S2i, AT-S2l, AT-S2k | as those ATs |
+| `tests/sentry/io_policy/test_csv_writer_guards.py`, `test_declared_read_choke_point.py`, `test_target_writes.py`, `tests/sentry/allowlist-before.json`, `tests/sentry/baselines/output-placement-allow.json` | the deleted functions | 17.6 |
+| `tests/e2e/test_explain_command.py` | asserts the `explain chunked` text names `run_mask_chunked` | S2b, with the text |
+
+### 17.8 Placement and design notes
+
+New files, all tests: `tests/e2e/run_stream/test_chunked_unified.py` and `tests/e2e/run_stream/chunked_digests.json` (beside the S1 run-stream e2e tests), `tests/sentry/run/test_one_run_pipeline.py` (beside S1b-3's sentry, or folded into it, 17.6). No new source module. `_load_chunked_sources` goes in `cli/run/_execute.py` beside `_load_sources_from_config`, because the refusal is a run refusal and `cli/io` must not import `decoy.cli.run` (section 8, H5).
+
+Design notes: no new structure. The change removes the second execution path, so one rule (strict stream plus the one sink) serves both kinds of run. `_load_chunked_sources` is a separate function, not a `lazy_only` flag on the shared loader (house style: no flag arguments). The route label reads the engine's `backend_mix`, the one fact the engine already computes for every route, instead of a CLI copy of per-table evidence rules.
+
+Established solutions: unchanged from round 2 (section 2). The digest pin in S2-0 is the characterization-test pattern (Feathers, *Working Effectively with Legacy Code*, ch. 13): record what the old path produces, then change the path under that record.
+
+### 17.9 Slices (replaces the S2 row of section 14)
+
+| Slice | Repo | Contents | Size | Waits on | Gate | Full suite |
+|---|---|---|---|---|---|---|
+| S2-0 CHUNKED-PINS | CLI | AT-S2a harness and digests recorded on CLI main; the two-table, relationship, `.csv.gz`, `large_string`, empty-CSV and empty-Parquet fixtures it needs. Tests only | 3 files, about 350 lines | none (may build beside S1b-3) | Codex | no (new tests only); T1 plus the new file |
+| S2a CHUNKED-ON-PIPELINE | CLI | 17.3 source changes in `_execute.py`, `_prepare.py`, `_native_gate.py`, `exit_codes.py`, `_sink_policy.py`, `cli/_sources.py`, `cli/io/__init__.py`, `run/_value_free.py`; the empty-CSV digest change; AT-S2b to S2l; the moves of 17.7 except the explain text; the sentry and baseline shrinks of 17.6; the `--json` shape snapshot if a chunked case is in it; CHANGELOG "Changed" and "Breaking" lines | source about +90 and -330; tests about +450 changed or added, about 30 files (most are re-points of 2 to 10 lines) | S1b-3 merged; S2-0 merged | Dennis, then Codex | yes: moves and deletes tests, edits baselines, frozen `--json` shape. One `gates.sh --full` on the S2b stack top |
+| S2b CHUNKED-SURFACE | CLI | the one-pipeline sentry and plain-twin guard (17.6); `decoy explain chunked` and `docs/cli-reference.md` text; `tests/e2e/test_explain_command.py`; `docs/` pages that say `--chunked` refuses `fixed_width` or `--explain-plan` | about 4 files, about 250 lines | stacked on S2a; merges right after it | Codex | the stack run above |
+
+S2a is above the 650-line guide on file count, not on added lines. The extra files are re-points that cannot leave S2a: each one breaks or turns vacuous the moment the chunked branch moves. If the S2a build passes 650 added lines, the builder splits the 17.7 "must not be called" spy row into a follow-up tests-only slice stacked on S2a (those spies pass vacuously, they do not go red) and reports it.
+
+### 17.10 Frozen contracts (S2 rows, replaces the S2 rows of section 13)
+
+- `decoy run --chunked`: fixed-width sources and `--explain-plan` now run; declared-casting configs exit 1 with `runtime.streaming_unavailable` (RS-Q9); an empty CSV source writes a header-only CSV. CHANGELOG "Breaking" names the last two.
+- `--json` of a `--chunked` run gains `/result/route/*` (route summary, `sink`), per-table `rows_out` and, on a relationship run, the deferred post-scan block. Additive. The shape snapshot moves only if it has a chunked case.
+- Exit codes: `runtime.streaming_unavailable` and `chunked_source_not_lazy` are 1. The `_ChunkedFixedWidthError` row leaves `exit_codes.py`.
+
+### 17.11 Owner and Tech lead questions
+
+None new. RS-Q9 was answered (a) on 2026-11-30; this revision narrows it to declared casting, because `validators:` is already refused on main. Tech choices taken on the recommended option, no reply needed: keep the CLI `validators:` refusal under `--chunked` (follow-up to lift it); `--threads` applies to `--chunked`; `LARGE_TEXT` applies to plain runs only.
+
+### 17.12 Pre-mortem (S2 additions)
+
+- The digests are tied to the pinned pyarrow. A pyarrow bump between S2-0 and S2a turns AT-S2a red with no behavior change. Guard: S2a re-records only if `uv.lock` changed pyarrow, on CLI main first, and says so in the PR.
+- A test move hides a lost assertion. Guard: 17.7 requires each moved test to assert its hook fired; the Dennis gate checks the moves file by file.
+- The plain run leaks a value on a late read error (17.3 step 0). Guard: AT-S2i plain cells; the fix goes in the one classification site.
