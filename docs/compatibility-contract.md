@@ -269,7 +269,8 @@ the new values under the same registry version until the next release recaptures
 
 **Pre-GA corrections taken with the freeze batch (X0, 2026-11-18).** The engine gets a third tier. Section 3.4
 froze `__init__.py` and `sdk.py` whole, so every name in `sdk.py` was frozen by default. Section 3.6 moves these names to
-experimental: the connector SDK objects defined in `decoy_engine.sdk` and their root re-exports, the `CAP_*` flags and
+experimental: the connector SDK objects defined in `decoy_engine.sdk` and their root re-exports (the root re-exports of
+all but `PermanentError` and `TransientError` were removed in 24zj W2), the `CAP_*` flags and
 `SDK_VERSION`, and the six provider registration functions. `ConfigError` and `ConnectorError` stay frozen because
 `sdk` only re-exports them from `errors`. No name is removed or renamed. A public subpackage that section 3.4 does not
 name now defaults to documented internal. Later slices of the batch add their own lines here: the `FormulaStrategy`
@@ -1714,8 +1715,9 @@ change in any release. The registry is `src/decoy_engine/contracts/stability.py`
   its object identity, so `SEED_PROTOCOL_VERSION` has one tier wherever it is exported. Only the paths that section
   3.4 names are a stability promise. Another path to a frozen object, such as `decoy_engine.execution.ExecutionResult`,
   is an internal import path to a frozen object: the object does not change incompatibly, but the path may move.
-  `decoy_engine.FileSource` and `decoy_engine.sdk.FileSource` are one experimental object; `sdk.ConfigError` and
-  `sdk.ConnectorError` are the frozen `errors` objects.
+  `decoy_engine.sdk.FileSource` is an experimental object, and the other `sdk` objects are the same. Since 24zj W2
+  the root no longer re-exports the 13 connector classes and constants; `PermanentError` and `TransientError` stay
+  importable from the root. `sdk.ConfigError` and `sdk.ConnectorError` are the frozen `errors` objects.
 - Everything `sdk.py` defines is experimental: each class or function whose `__module__` is `decoy_engine.sdk`, and
   each constant assigned there, so a new `sdk` name starts experimental. The Faker provider registration functions
   live elsewhere and are listed in the registry by identity.
