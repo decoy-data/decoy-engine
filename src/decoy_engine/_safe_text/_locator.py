@@ -30,6 +30,8 @@ _SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]+:")
 _HOST = re.compile(r"(?:\[[0-9A-Za-z:.%_~-]+\]|[A-Za-z0-9._~%!$&'()*+,;=-]*)(?::[0-9]*)?")
 # `name:secret@` inside one segment: an scp-style or `/tmp/a:b@c` shape (D6).
 _SEGMENT_BREAK = re.compile(r"[\s/\\]+")
+# Marks a printable table or column name must not hold (see `_name.approve_name`).
+NAME_FORBIDDEN = re.compile(r"[/\\;=@]|://")
 _SCHEME_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+.-")
 
 
@@ -205,17 +207,16 @@ class _Walk:
 
 
 def _has_scp_userinfo(text: str) -> bool:
-    """`name:secret@` inside one segment (D6), found with one scan per segment."""
+    """`name:secret@` inside one segment (D6): any colon before the segment's last `@`.
+
+    A colon at index 0 (`:p@h`) and a `::` run (`u::p@h`) count too: both still split a name from a
+    secret, and the text is only withheld, never rewritten, so the cost of a false hit is a hidden
+    publish form.
+    """
     for seg in _SEGMENT_BREAK.split(text):
         at = seg.rfind("@")
-        if at < 0:
-            continue
-        colon = seg.find(":", 1, at)
-        while colon >= 0:
-            # `::` is a chain separator, not a name:secret colon.
-            if seg[colon - 1] != ":" and seg[colon + 1] != ":":
-                return True
-            colon = seg.find(":", colon + 1, at)
+        if at >= 0 and seg.find(":", 0, at) >= 0:
+            return True
     return False
 
 
