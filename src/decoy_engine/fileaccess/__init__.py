@@ -76,6 +76,7 @@ from decoy_engine.fileaccess._reclaim import reclaim_stages, sweep_scratch
 from decoy_engine.fileaccess._rooted import Root, RootedFileAccess
 from decoy_engine.fileaccess._scratch import (
     ScratchArena,
+    lazy_stage_scratch,
     require_arena_host,
     scratch_native,
     scratch_native_iter,
@@ -245,6 +246,7 @@ __all__ = [
     "is_memory_failure",
     "is_valid_component",
     "keeps_class",
+    "lazy_stage_scratch",
     "map_in_context",
     "open_ambient_tree",
     "open_protected_dir",

@@ -175,10 +175,9 @@ def test_writing_the_same_table_twice_replaces_the_staged_file(tmp_path: Path) -
     assert pq.read_table(target / "t.parquet").equals(TABLE)
 
 
-def test_committed_table_path_and_spill_parent(tmp_path: Path) -> None:
+def test_committed_table_path_names_the_published_file(tmp_path: Path) -> None:
     sink = ParquetTransactionalSink(tmp_path / "out")
     assert sink.committed_table_path("orders") == tmp_path / "out" / "orders.parquet"
-    assert sink.spill_parent == tmp_path
 
 
 def test_stage_directory_is_a_sibling_with_the_documented_prefix(tmp_path: Path) -> None:

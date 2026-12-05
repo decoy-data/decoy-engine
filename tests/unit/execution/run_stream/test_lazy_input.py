@@ -967,7 +967,7 @@ class _ScratchSpy:
             self.writes += 1
             if self.writes == 1 and self.roots:
                 for entry in self.roots[-1][0].iterdir():
-                    if entry.name == "hold":
+                    if entry.name.startswith("hold-"):
                         self.holds.append((entry, stat.S_IMODE(entry.stat().st_mode)))
             if fail is not None:
                 raise fail
