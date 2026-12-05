@@ -267,6 +267,111 @@ exclusive lock. It is `removed`, or `failed` when any step raises; a kill at any
 residue the next sweep finishes. An empty arena name with a free lock is removed by plain `rmdir`.
 Every other verdict (`live`, `lock_unavailable`, `unproven`, `kept`) is counted and left as it was.
 
+## Scratch at rest
+
+Scratch is the engine's own temporary data: spill files, staged copies and key tables that live
+only while a run or a stage lasts. The file-access policy does not issue it. A strict policy that
+names only the output directory still lets the engine make scratch, and does not see it.
+
+### The one scratch root
+
+`fileaccess.scratch_root()` is the one directory under which every engine scratch root is made.
+The out-of-core disk cap measures the same directory, so the cap and the spill cannot disagree.
+
+- The first non-empty variable in the order `TMPDIR`, `TEMP`, `TMP` is the choice. Lower ones are
+  ignored, even when the first is the one that fails.
+- The engine makes and removes a private probe directory there. If that fails, the run stops with
+  `FileAccessUnavailable` and the reason `runtime.scratch_root_unusable`. The message names the
+  variable and nothing else. The engine does not move to another temp directory.
+- With none of the three set, the root is `tempfile.gettempdir()`.
+- The disk cap is 0.9 of the free bytes at the root, read when an out-of-core run starts and again
+  when a table's hold-back first spills. If the free space cannot be read, no cap is set. A hold-back spill that passes the cap stops with
+  `runtime.hold_back_spill_unavailable`, which names `TMPDIR`. The hold-back counts the Arrow size
+  of each chunk, so the files on disk can differ from the cap by the encoding.
+- A caller-named directory moves only the scratch that the call hands to it. It needs the
+  ambient policy (see "Routes a strict policy does not serve"). Per call:
+  - `temp_dir` of the out-of-core route and of the declared-source copy: the stage arena is made
+    under it, so the spill, the typed copy and the DuckDB blocks go there.
+  - `staging_dir` of the isolated route: only the job directory (payload, staged sources and, with
+    no `output_dir`, the staged output) goes there. The child's Parquet hold-back arena is opened
+    without a parent, so it goes under the one scratch root (`TMPDIR`), whatever `staging_dir`
+    says.
+  - `spill_dir` of the profiling scan: its DuckDB spill directory goes there.
+  - Every other producer in the table has no such argument and uses the one scratch root.
+  A caller who needs all scratch on one disk must also put the chosen scratch root (`TMPDIR`,
+  `TEMP`, `TMP` or the system default) on that disk.
+
+A stage opens one arena under the root with `fileaccess.stage_scratch()` and hands private child
+directories to its producers. A killed run leaves one arena, and `sweep_scratch` can prove and
+remove it (see the limits below). The hold-back spill of a Parquet sink is such a child: it is engine scratch under the
+root, not a stage that the policy issued beside the output. `_decoy_stage_` is not scratch. It is
+the publication stage that holds the fixed-width output while it is written. Its reclaim stays
+with roadmap row 74b.
+
+### What protects scratch at rest
+
+- POSIX: every scratch directory is 0700. The files the engine writes itself are 0600, created
+  with that mode, not narrowed after the fact. A file that DuckDB writes (its `duckdb_temp_*`
+  blocks) takes DuckDB's mode, and the 0700 directory around it is the control.
+- Windows: the arena is not available. The post-scan check, the post-mask checks and the subset
+  stage ask for an owner-only protected directory (owner-only DACL, which also lets the system
+  account in). It carries the work that needs no arena, such as frame-only checks and an
+  all-resident subset. Any step there that needs an arena operation refuses with
+  `FileAccessUnavailable`. The out-of-core route, the declared-source copy and the hold-back spill
+  call `stage_scratch` without that stand-in and refuse at the start. The profiling scan and the
+  isolated route use a protected directory directly. The profiling scan still needs the
+  out-of-core DuckDB helper, which uses the arena, and the isolated route refuses when it needs a
+  memory cap, because the resource limit is missing on Windows. An isolated job with no cap also
+  cannot return a completed result there, because the worker's peak memory read fails.
+- Scratch is not encrypted. Anyone who can read the disk below the file system, or the same
+  user, can read it while it exists. Full-disk encryption is the user's control.
+- Scratch is removed when its stage ends. Removal can fail with an `OSError`, and then the arena
+  stays on disk with the disposition `RETAINED`, for the next sweep. After a kill, `sweep_scratch` removes a dead arena that
+  sits directly under the scratch root, on POSIX. It does not see the job directories of the
+  profiling scan and the isolated route (`decoy-scan-integrity-*`, `decoy-isolated-run-*`), an
+  arena under a caller-named parent, or anything on Windows. Those stay on disk until someone
+  removes them, under the protections above.
+- The same user and root are not defended against. V1 covers accidental leaks to another user,
+  not a hostile process running as the same user.
+
+### Scratch by producer
+
+Every module other than the two defining modules (`fileaccess/_scratch.py` and
+`fileaccess/_protected_dir.py`, which implement the arena itself) that opens or names a scratch
+arena through `stage_scratch`, `lazy_stage_scratch`, `ScratchArena`, `protected_scratch_dir` or
+`allocate_protected_dir` has one row.
+`tests/sentry/scratch/test_scratch_at_rest_doc.py` fails when such a module has no row here.
+A module that only receives an arena as an argument, and never names these, writes under that
+arena's protection and is not listed. The Arrow adapter (`fileaccess/adapters/arrow.py`), which
+writes a file into the arena that `execution/out_of_core/_stage.py` hands it, is such a case.
+
+| Module | Made by | What it holds | File protection |
+|---|---|---|---|
+| `execution/out_of_core/_runner.py` | `stage_scratch(under=temp_dir)` | The out-of-core route: relation and join files, the masked key copy, DuckDB spill. | 0600 for engine-written files, DuckDB's mode for its own blocks, in 0700 directories. |
+| `declared_casting/_stream.py` | `stage_scratch(under=temp_dir)` | The typed copy of each declared source. It hands the arena on to the out-of-core route. | 0600 files in 0700 directories. |
+| `execution/pipeline/_subset_stage.py` | `stage_scratch(win32_stand_in=True)` | The typed copy of the source tables the subset stage reads again. | 0600 files in 0700 directories. Owner-only DACL on Windows. |
+| `execution/pipeline/post_scan/_gate.py` | `stage_scratch(win32_stand_in=True)` | The key and cast columns of each declared key table, as the route read them (source values, before masking), and a private directory per producer. | 0600 files in 0700 directories. Owner-only DACL on Windows. |
+| `verification/postmask/runner.py` | `stage_scratch(win32_stand_in=True)` | The post-mask column check and its key tables. DuckDB spill only. | DuckDB's mode, in 0700 directories. Owner-only DACL on Windows. |
+| `verification/postmask/fk_preservation.py` | `stage_scratch(win32_stand_in=True)` | The key tables of the foreign-key check. DuckDB spill only. | DuckDB's mode, in 0700 directories. Owner-only DACL on Windows. |
+| `execution/_transactional_sink.py` | `lazy_stage_scratch` | The schema hold-back of a Parquet sink, as Arrow IPC files in `hold-<id>` children, on the first spill only. The isolated child's staging sink reuses this writer. | 0600 files in 0700 directories. |
+| `execution/_pipeline_auto_chunk.py` | `lazy_stage_scratch` | The same hold-back for the no-sink collector, on the first spill only. | 0600 files in 0700 directories. |
+| `profiling/_scan_integrity.py` | `protected_scratch_dir` (4c slice S2a-1c-iii moves it to a stage) | DuckDB spill of the declared-relationship scan. It goes under `spill_dir` when the caller names one. | DuckDB's mode, in a 0700 directory. Owner-only DACL on Windows. |
+| `execution/_isolated_run.py` | `allocate_protected_dir` (4c slice S3a moves it) | The isolated route's job directory: the payload and the staged sources, and the staged output when the call has no `output_dir`. With an `output_dir` the child writes to the publication stage beside it, which is not scratch. The job directory goes under `staging_dir` when the caller names one. | The payload is 0600, in a 0700 directory. Owner-only DACL on Windows. |
+| `execution/_chunked_output_sink.py` | takes the sink's arena (`open_spill_scratch`) | The hold-back spill: one `hold-<id>` child per spill, removed when the spill closes. Makes no arena. | 0600 Arrow IPC files in a 0700 child. |
+| `execution/out_of_core/_scratch.py` | adopts a path as a non-owning `ScratchArena` | The helpers the out-of-core route uses under its arena: private files, private directories and the adopted arena a DuckDB connection spills into. Owns and removes nothing. | 0600 for files made here, 0700 for directories. |
+| `execution/out_of_core/_duckdb.py` | takes an arena child | The DuckDB connection of the out-of-core route spills into it. | DuckDB's mode, in the 0700 child. |
+| `execution/out_of_core/_stage.py` | takes an arena child | The masked key copy (`masked_keys.parquet`) of one table. | 0600 file in a 0700 child. |
+| `execution/out_of_core/_emit.py` | takes an arena | The key copy and the relation files of a table with outgoing edges. Makes no arena. | 0600 files in 0700 children. |
+| `execution/out_of_core/_rewrite_pass.py` | takes arena children | The joiners' edge directories and the relation files of one table. Makes no arena. | 0600 files and DuckDB's mode, in 0700 children. |
+
+Scratch that is not yet under the one root, and that this page makes no at-rest claim for:
+
+- The Postgres snapshot spill (`connectors/postgres_snapshot.py`, made in
+  `connectors/_postgres_session.py`): a `spill-<id>` directory under the caller's
+  `temp_directory`. The directory is a protected directory (0700 on POSIX). DuckDB's spill files
+  in it take DuckDB's mode. The sentry does not scan it. 4c slice S3b moves it.
+- The DuckDB `.tmp` default of a connection that names no `temp_directory`. 4c slice S3b.
+
 ## Operator requirements
 
 `RootedFileAccess` needs `openat2` and a mounted `/proc` (a handle's library path is
