@@ -40,7 +40,7 @@ pre-GA / GA switch (`RELEASE_PHASE`).
 | EVID-06 | Run the same job with and without a progress sink. | Byte-identical outputs. |
 | EVID-07 | Serialise every progress event and the whole `quality_metrics` of a run over data with marker values, then search for the markers. | None present. |
 | EVID-08 | A run that fails: read the terminal progress event. | It is an `error` event carrying the run's first causal reason. An `ok` event carries none. |
-| EVID-09 | Import every name in `decoy_engine.__all__`; then check the README's API table against it. | Every name imports. Every symbol the README shows exists (`profile_columns`, `validate_config`, `run_mask_chunked` and the rest). |
+| EVID-09 | Import every name in `decoy_engine.__all__`; then check the README's API table against it. | Every name imports. Every symbol the README shows exists at the root or at the home module the table names (`profile_columns`, `run_mask_chunked`, and `validate_config` from `decoy_engine.validation`). |
 | EVID-10 | Read `decoy_engine.release.RELEASE_PHASE` and `decoy_engine.release.is_pre_ga()`. | Consistent with each other and with what the release notes say about the current phase. |
 | EVID-11 | Build a `RunResult` for a succeeded, a failed and a findings-only run and derive the outcome. | `derive_outcome` gives the right status for each. The record validates against `decoy-run-result/v1` and holds no path outside the allowed relative form. |
 
