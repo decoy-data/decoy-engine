@@ -10,7 +10,7 @@ preserve exactly.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from decoy_engine.execution.native._dispatch import (
     NativeRouteEvidence,
@@ -22,6 +22,9 @@ from decoy_engine.execution.native._operator_config_rejections import (
     FpeChecksumContext,
     fpe_checksum_config_rejection,
 )
+
+if TYPE_CHECKING:
+    from decoy_engine.execution.native._chunked_evidence import executed_backend
 
 __all__ = [
     "MAX_NATIVE_THREADS",
