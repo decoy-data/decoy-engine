@@ -24,10 +24,10 @@ Public API (the contract CLI and platform code depend on):
                       reader: a file read under its declared dialect (header or
                       `column_names`, delimiter), with a fail-closed width scan
                       for headerless files. `resolve_csv_dialect(descriptor)` gives `CsvDialect`.
-    RELEASE_PHASE / ReleasePhase / is_pre_ga:
-                      (decoy_engine.release) the single pre-GA/GA switch the rule
-                      inversions and CI gates read. Pre-GA: hard-delete is allowed
-                      and the compatibility contract is advisory. The platform reads RELEASE_PHASE in process and keeps no copy.
+    Release phase: `decoy_engine.release` (RELEASE_PHASE, ReleasePhase, is_pre_ga) is the
+                      single pre-GA/GA switch the rule inversions and CI gates read. Pre-GA:
+                      hard-delete is allowed and the compatibility contract is advisory.
+                      Import it from `decoy_engine.release`, not from this module.
 
 Consumed types (24zj W0a): the config, plan, profile, file-access, reason and run-result types
     that callers receive or catch are also exported here, each the same object as in its
@@ -83,12 +83,6 @@ from decoy_engine.detection import (
 from decoy_engine.detection.types import ModelRef
 from decoy_engine.determinism import (
     SEED_PROTOCOL_VERSION,
-    DeterminismError,
-    Domain,
-    IdentityDomain,
-    derive,
-    derive_index,
-    derive_value,
 )
 from decoy_engine.errors import (
     ConfigError,
@@ -161,8 +155,6 @@ from decoy_engine.keyprovider import (
     MaskSecretError,
     MissingMaskSecret,
     SecretKeyProvider,
-    SeedKeyProvider,
-    WeakMaskSecret,
 )
 from decoy_engine.plan import (
     ColumnSeed,
@@ -244,7 +236,6 @@ from decoy_engine.relationships import (
     build_relationship_graph,
     check_orphan_fk_policy_completeness,
 )
-from decoy_engine.release import RELEASE_PHASE, ReleasePhase, is_pre_ga
 from decoy_engine.release import __version__ as __version__
 from decoy_engine.run_result import (
     RUN_RESULT_SCHEMA,
@@ -264,14 +255,6 @@ from decoy_engine.sdk import (
     TransientError,
 )
 from decoy_engine.secret_providers import (
-    KeyedColumn,
-    SecretCachePolicy,
-    SecretDescriptor,
-    SecretProvider,
-    SecretProviderError,
-    SecretProviderRegistry,
-    SecretRef,
-    keyed_columns_for_config,
     register_secret_provider,
 )
 from decoy_engine.transforms.code_set import code_set_catalog
@@ -283,7 +266,6 @@ from decoy_engine.verification.postmask._route_guard import PostScanRouteError
 
 __all__ = [
     "FILE_SOURCE_PATH_FIELDS",
-    "RELEASE_PHASE",
     "RUN_RESULT_SCHEMA",
     "SEED_PROTOCOL_VERSION",
     "BackendAdapter",
@@ -309,11 +291,9 @@ __all__ = [
     "DecodedRecord",
     "DecoyError",
     "DetectorMatch",
-    "DeterminismError",
     "DiscoveryResult",
     "DiscoverySqlError",
     "Dismissal",
-    "Domain",
     "DpVerification",
     "ExecutionAdapter",
     "ExecutionContext",
@@ -332,10 +312,8 @@ __all__ = [
     "GenerateColumnConfig",
     "GenerationError",
     "GenerationPlan",
-    "IdentityDomain",
     "JobEstimate",
     "KeyProvider",
-    "KeyedColumn",
     "KeyedStrategyRequiresSecret",
     "LazySource",
     "Links",
@@ -386,7 +364,6 @@ __all__ = [
     "RecordNeedsNewer",
     "RelationshipEdge",
     "RelationshipGraph",
-    "ReleasePhase",
     "RetryEvent",
     "RetryInfo",
     "RouteEvent",
@@ -395,15 +372,8 @@ __all__ = [
     "ScanDeclaration",
     "ScanSet",
     "ScanSetCore",
-    "SecretCachePolicy",
-    "SecretDescriptor",
     "SecretKeyProvider",
-    "SecretProvider",
-    "SecretProviderError",
-    "SecretProviderRegistry",
-    "SecretRef",
     "SeedEnvelope",
-    "SeedKeyProvider",
     "SentinelFlag",
     "StrategyError",
     "StrategyInfo",
@@ -422,7 +392,6 @@ __all__ = [
     "VaultError",
     "VaultWriter",
     "WarningEvent",
-    "WeakMaskSecret",
     "apply_table_transforms",
     "arrow_to_frame",
     "arrow_to_frame_pair",
@@ -440,20 +409,15 @@ __all__ = [
     "composite_name_email",
     "composite_person",
     "composite_provider",
-    "derive",
-    "derive_index",
     "derive_outcome",
-    "derive_value",
     "detect_usable_cpus",
     "distribution_snapshot_document",
     "estimate_job",
     "estimate_job_capacity",
     "generated_table_to_pandas",
     "get_default_registry",
-    "is_pre_ga",
     "is_valid_pipeline_name",
     "job_seed_for_config",
-    "keyed_columns_for_config",
     "list_generate_faker_providers",
     "load_detectors",
     "load_vault",

@@ -406,6 +406,25 @@ REMOVED_PUBLIC_NAMES = (
     "redact_profile_dict",
     "reasons_from_report",
     "validate_config",
+    "RELEASE_PHASE",
+    "ReleasePhase",
+    "is_pre_ga",
+    "DeterminismError",
+    "Domain",
+    "IdentityDomain",
+    "derive",
+    "derive_index",
+    "derive_value",
+    "SeedKeyProvider",
+    "WeakMaskSecret",
+    "SecretCachePolicy",
+    "SecretProviderRegistry",
+    "SecretProvider",
+    "SecretDescriptor",
+    "SecretRef",
+    "SecretProviderError",
+    "KeyedColumn",
+    "keyed_columns_for_config",
 )
 
 
@@ -417,7 +436,7 @@ def test_removed_names_are_gone_from_the_public_surface(name):
         getattr(decoy_engine, name)
 
 
-MOVED_PUBLIC_NAMES: tuple[tuple[str, str], ...] = (  # (name, home module); W5 and W7 add more
+MOVED_PUBLIC_NAMES: tuple[tuple[str, str], ...] = (  # (name, home module); W7 adds none
     ("CAP_DRY_RUN", "decoy_engine.sdk"),
     ("CAP_INTROSPECTION", "decoy_engine.sdk"),
     ("CAP_MULTIPART", "decoy_engine.sdk"),
@@ -469,6 +488,25 @@ MOVED_PUBLIC_NAMES: tuple[tuple[str, str], ...] = (  # (name, home module); W5 a
     ("redact_profile_dict", "decoy_engine.profiling"),
     ("reasons_from_report", "decoy_engine.reason_adapter"),
     ("validate_config", "decoy_engine.validation"),
+    ("RELEASE_PHASE", "decoy_engine.release"),
+    ("ReleasePhase", "decoy_engine.release"),
+    ("is_pre_ga", "decoy_engine.release"),
+    ("DeterminismError", "decoy_engine.determinism"),
+    ("Domain", "decoy_engine.determinism"),
+    ("IdentityDomain", "decoy_engine.determinism"),
+    ("derive", "decoy_engine.determinism"),
+    ("derive_index", "decoy_engine.determinism"),
+    ("derive_value", "decoy_engine.determinism"),
+    ("SeedKeyProvider", "decoy_engine.keyprovider"),
+    ("WeakMaskSecret", "decoy_engine.keyprovider"),
+    ("SecretCachePolicy", "decoy_engine.secret_providers"),
+    ("SecretProviderRegistry", "decoy_engine.secret_providers"),
+    ("SecretProvider", "decoy_engine.secret_providers"),
+    ("SecretDescriptor", "decoy_engine.secret_providers"),
+    ("SecretRef", "decoy_engine.secret_providers"),
+    ("SecretProviderError", "decoy_engine.secret_providers"),
+    ("KeyedColumn", "decoy_engine.secret_providers"),
+    ("keyed_columns_for_config", "decoy_engine.secret_providers"),
 )
 
 

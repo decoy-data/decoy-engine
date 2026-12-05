@@ -1559,7 +1559,8 @@ compatibility derivation and no migration (hard cut); an old vault stays readabl
 only by the release that wrote it.
 
 `keyed_columns_for_config` and `KeyedColumn` joined the public API on 2026-11-08
-(init wizard part E3), additive under §4.1. `keyed_columns_for_config(config)`
+(init wizard part E3), additive under §4.1. Since 24zj W5 (2026-12-05) both are imported from
+`decoy_engine.secret_providers`, not the root; the objects and behavior are unchanged. `keyed_columns_for_config(config)`
 returns every column of a raw config mapping that needs the mask secret, in
 config order, as `KeyedColumn(table, column, strategy)`; each field is the name
 as written, or `None` when the config leaves it out. It reads names only, never
