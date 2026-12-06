@@ -84,7 +84,7 @@ def test_backend_by_operator_id() -> None:
         "native_redact": "arrow_python",
         "native_truncate": "arrow_python",
         "native_text_redact": "rust_companion",
-        "native_text_mask": "arrow_python",
+        "native_text_mask": "rust_companion",
         "native_passthrough": "arrow_python",
     }
     assert isinstance(admission.BACKEND_BY_OPERATOR_ID, MappingProxyType)
@@ -221,6 +221,7 @@ def test_native_strategy_sets() -> None:
                 "date_shift",
                 "group_key",
                 "text_redact",
+                "text_mask",
             }
         )
         == _COMPANION_STRATEGIES

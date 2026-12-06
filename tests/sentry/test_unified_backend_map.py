@@ -38,6 +38,6 @@ def test_backend_map_pins_each_operator() -> None:
         "native_redact": ARROW_PYTHON,
         "native_truncate": ARROW_PYTHON,
         "native_text_redact": RUST_COMPANION,
-        "native_text_mask": ARROW_PYTHON,
+        "native_text_mask": RUST_COMPANION,
         "native_passthrough": ARROW_PYTHON,
     }

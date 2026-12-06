@@ -87,6 +87,10 @@ CATALOG_LABELS: dict[str, str] = {det_id: det_id for det_id in SUPPORTED_IDS}
 # copy protects a wheel built before it, and a test lowers it to reach the guard on short text.
 DETECTOR_OFFSET_LIMIT = 2**32 - 1
 
+# Cells per call of the additive entry and of the candidates kernel: bounds the rows one call, and
+# so its resident candidate lists and output pieces, holds regardless of column size.
+_TEXT_REDACT_KERNEL_BATCH = 65_536
+
 
 def is_ascii_safe(text: str) -> bool:
     """The routing predicate (plan 2.1): every code point is ASCII and none is in 0x1c-0x1f.
@@ -423,21 +427,39 @@ def splice_chunk(
     entry: Callable[..., Any],
     chunk: pa.Array,
     rust_ids: list[str],
-    outs: list[str],
+    outs: Sequence[str | None],
     oracle: Callable[[str | None], str | None],
     out: list[pa.Array | pa.ChunkedArray],
+    gap_out: str | None = None,
 ) -> bool:
     """Run the additive entry on one chunk, append its checked and repaired pieces to `out`.
 
-    A declined row is replaced by `oracle(text)`. Returns True when any row was spliced in Rust.
-    A failure of the call is translated to its fixed engine error and not retried.
+    The chunk goes to the entry in calls of at most `_TEXT_REDACT_KERNEL_BATCH` rows. A declined
+    row is replaced by `oracle(text)`. Returns True when any row was spliced in Rust. A failure of
+    a call is translated to its fixed engine error and not retried.
     """
-    if len(chunk) == 0:
-        return False
+    ran = False
+    for base in range(0, len(chunk), _TEXT_REDACT_KERNEL_BATCH):
+        piece = chunk.slice(base, _TEXT_REDACT_KERNEL_BATCH)
+        ran = _splice_slice(entry, piece, rust_ids, outs, oracle, out, gap_out) or ran
+    return ran
+
+
+def _splice_slice(
+    entry: Callable[..., Any],
+    chunk: pa.Array,
+    rust_ids: list[str],
+    outs: Sequence[str | None],
+    oracle: Callable[[str | None], str | None],
+    out: list[pa.Array | pa.ChunkedArray],
+    gap_out: str | None,
+) -> bool:
     failure: Exception | None = None
     answer: object = None
     try:
-        answer = entry(chunk, detector_ids=rust_ids, outs=outs, gap_out=None, native_threads=None)
+        answer = entry(
+            chunk, detector_ids=rust_ids, outs=outs, gap_out=gap_out, native_threads=None
+        )
     except MemoryError:
         raise  # not a splice fault: unified reroutes it to the oracle, other routes raise it as before
     except Exception as exc:

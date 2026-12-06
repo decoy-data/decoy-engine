@@ -17,9 +17,9 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine.execution._errors import ExecutionError, StrategyError
-from decoy_engine.execution._operator_registry import RUST_COMPANION
 from decoy_engine.execution.out_of_core import _text_mask_native
 from tests.native._c6b_i_support import CORPUS, SUB_FLOOR_TEXTS
+from tests.native._span_evidence import mask_backend
 from tests.parity import _strict_compare as sc
 from tests.parity._d1a_hash_data import chain_graph, chain_plan, chain_sources, run_chain
 from tests.parity._ooc_text_mask_data import (
@@ -102,7 +102,7 @@ def test_native_output_is_the_oracle_and_is_consumed(
     assert got.type == pa.string()
     _assert_strict_equal_to_oracle(run.tables, _oracle_tables(payload, seeds).outputs)
     disposition = {e["column"]: e for e in run.result.quality_metrics[KEY]}
-    assert disposition["a"]["executed_backend"] == RUST_COMPANION
+    assert disposition["a"]["executed_backend"] == mask_backend(CORPUS, **_CONFIGS[config_id])
     assert "reason" not in disposition["a"]
 
 
@@ -248,7 +248,7 @@ def test_a_native_result_of_the_wrong_row_count_fails_closed(
 ) -> None:
     # A kernel that returns fewer rows than the batch must abort, never silently truncate a column.
     def short(array: Any, **_: Any) -> Any:
-        return pa.array(["x"], pa.string()), {}
+        return pa.array(["x"], pa.string()), {}, False
 
     monkeypatch.setattr(_text_mask_native, "native_text_mask", short)
     with pytest.raises(ExecutionError) as caught:
