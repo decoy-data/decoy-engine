@@ -24,7 +24,6 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from decoy_engine._run_threads import run_native_threads_budget
 from decoy_engine.execution._sequential_native import PATH_REMAP
 from decoy_engine.execution.native._crypto_ext import (
     CryptoExtensionUnavailableError,
@@ -32,6 +31,7 @@ from decoy_engine.execution.native._crypto_ext import (
 )
 from decoy_engine.execution.native._fpe_ext import load_compiled_fpe_kernel
 from decoy_engine.execution.native._index_ext import load_compiled_index_kernel
+from decoy_engine.execution.pipeline import run_native_threads_budget
 from tests.parity import _gap9_jobs as jobs
 
 
