@@ -60,6 +60,7 @@ from decoy_engine.reasons._registry import (
     REGISTRY_VERSION,
     check_integrity,
     find,
+    freeze_catalog,
     get,
     is_registered,
     lookup,
@@ -142,3 +143,5 @@ __all__ = [
     "verification",
     "warning",
 ]
+
+freeze_catalog()  # after every catalog module above has declared its reasons

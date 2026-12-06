@@ -8,7 +8,8 @@ Entries are never removed: a retired code is kept as a tombstone with its replac
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
+from types import MappingProxyType
 
 from decoy_engine.reasons._types import (
     Kind,
@@ -30,6 +31,10 @@ PENDING_SUMMARY_EDITS: frozenset[tuple[str, str]] = frozenset()
 
 _SPECS: dict[tuple[str, str], ReasonSpec] = {}
 _BY_CODE: dict[str, list[ReasonSpec]] = {}
+# A read-only copy of ``_SPECS`` taken once, after the catalog modules have declared their
+# reasons. ``safe_reason_summary`` reads only this copy, so a reason declared later (by any
+# spelling) is registered for every other use but its summary can never be sealed as safe text.
+_SNAPSHOT: Mapping[tuple[str, str], ReasonSpec] | None = None
 
 
 def symbol_for(code: str) -> str:
@@ -45,6 +50,24 @@ def declare(spec: ReasonSpec) -> ReasonCode:
     _SPECS[spec.identity] = spec
     _BY_CODE.setdefault(spec.code, []).append(spec)
     return ReasonCode(spec.code, spec.namespace)
+
+
+def freeze_catalog() -> None:
+    """Take the catalog snapshot. ``reasons/__init__`` calls it once, last; a second call is a no-op."""
+    global _SNAPSHOT
+    if _SNAPSHOT is None:
+        _SNAPSHOT = MappingProxyType(dict(_SPECS))
+
+
+def catalog_snapshot() -> Mapping[tuple[str, str], ReasonSpec]:
+    """The snapshot (empty before it is taken). The summary sentry reads the same copy."""
+    return _SNAPSHOT if _SNAPSHOT is not None else MappingProxyType({})
+
+
+def catalog_spec(namespace: str, code: str) -> ReasonSpec | None:
+    """The snapshot entry for ``(namespace, code)``; ``None`` for a pair that was not declared
+    at import. It never reads ``_SPECS``."""
+    return catalog_snapshot().get((namespace, code))
 
 
 class Declarer:
