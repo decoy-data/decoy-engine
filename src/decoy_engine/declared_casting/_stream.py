@@ -196,8 +196,8 @@ def stage_typed_sources(
             check_temp_disk_budget(base, max_bytes=max_bytes)
         if reader is None:
             reader = arena.reader() if arena is not None else scratch_access_for(base)
-        # The directory's released path is absolute: its own reader strips its root prefix from it.
-        path = Path(arena.local_path(name)) if arena is not None else base / name
+        # A ScratchDir read-back is a relative component under the directory's own reader.
+        path = Path(name) if arena is not None else base / name
         out[table] = LazySource(path, access=reader, field_key="engine.scratch")
     return out
 

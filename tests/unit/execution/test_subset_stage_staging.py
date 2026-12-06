@@ -141,3 +141,59 @@ def test_lazy_subset_source_reads_back(
         assert out["t"].num_rows == rows
         if backend == "posix":
             assert target.created == ["s0000.subset.parquet"]
+
+
+class _RelativeOnlyReader:
+    """A reader that holds the `ScratchDir.reader()` contract: relative components only."""
+
+    def __init__(self, inner: Any) -> None:
+        self._inner = inner
+
+    def _check(self, req: Any) -> None:
+        if os.path.isabs(str(req.locator)):
+            raise AssertionError("an absolute locator reached a ScratchDir reader")
+
+    def open_read(self, req: Any) -> Any:
+        self._check(req)
+        return self._inner.open_read(req)
+
+    def stat(self, req: Any) -> Any:
+        self._check(req)
+        return self._inner.stat(req)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+
+class _StrictDir(_CountingDir):
+    def reader(self) -> Any:
+        return _RelativeOnlyReader(self._inner.reader())
+
+
+def test_a_strict_scratch_dir_reader_gets_a_relative_component(tmp_path: Path) -> None:
+    from decoy_engine.fileaccess import stage_scratch
+
+    src = _lazy(tmp_path, rows=30)
+    with stage_scratch(win32_stand_in=True) as stage:
+        out = _stage_through(_StrictDir(stage.create_dir("subset")), src)
+        assert not Path(out["t"].path).is_absolute()
+        assert out["t"].num_rows == 30
+        assert sum(b.num_rows for b in out["t"].iter_batches(10)) == 30
+
+
+def test_the_subset_scope_reads_staged_files_without_the_legacy_reader(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """M-16: the production caller hands the stage child, not `Path(child.local_path())`."""
+    from decoy_engine import run_pipeline
+    from decoy_engine.execution.out_of_core import _scratch
+    from tests.unit.execution import _subset_run_support as sup
+
+    def trapped(*_a: Any, **_k: Any) -> Any:
+        raise AssertionError("scratch_access_for reached from the subset stage")
+
+    monkeypatch.setenv(sup.VAR, "ab" * 32)
+    cfg, _, lazy = sup.job(tmp_path)
+    monkeypatch.setattr(_scratch, "scratch_access_for", trapped)
+    out = run_pipeline(cfg, lazy, engine_version="t")
+    assert out.outputs
