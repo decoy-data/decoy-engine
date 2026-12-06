@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from faker import Faker
 
     from decoy_engine.generation.kinds import BundleCache, LookupList
-    from decoy_engine.generation.pool._events import QualityWarning
+    from decoy_engine.generation.pool import QualityWarning
     from decoy_engine.generation.statistical import FanoutSpec, StatisticalSpec
 
 
