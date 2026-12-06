@@ -8,8 +8,9 @@ Usage: python3 -I sink_callers.py MODE SRC [SEED ...]
         checks     every `add_pass`, `add_warn` and `add_fail` call and the kind of its message
         findings   every `GateFinding(...)` call and the kind of its message
         raises     every `raise Class(...)` whose first argument is not a string literal
-  SEED  `path:name`, a function to count as a helper although it does not call `emit_error`
-        (it writes its own error line), for `helpers` only
+  SEED  `path:name`, a function to count as a helper although the walk does not find it: it
+        writes its own error line, or it forwards text made from a parameter (`str(exc)`) and
+        not the parameter itself. For `helpers` only
 
 Rows are tab separated and carry no source text: `path:line`, a name, a kind and a count.
 Kinds: literal, fstring, name, attr, call:<function>, other, absent, none.
@@ -205,6 +206,12 @@ def bound(call: ast.Call, target: Func):
             yield item.arg, item.value
 
 
+def _role(f: Func, sinks: set[int], seeded: set[int]) -> str:
+    if id(f) in seeded:
+        return "seed"
+    return "sink" if id(f) in sinks else "helper"
+
+
 def helpers(trees: dict[str, ast.Module], seeds: set[tuple[str, str]]):
     index = Index(trees)
     for f in index.funcs:
@@ -213,6 +220,7 @@ def helpers(trees: dict[str, ast.Module], seeds: set[tuple[str, str]]):
         elif (f.path, f.node.name) in seeds:
             f.protected = {p for p in [*f.params, *f.keyword_only] if p not in {"self", "state"}}
     sinks = {id(f) for f in index.funcs if f.protected}
+    seeded = {id(f) for f in index.funcs if (f.path, f.node.name) in seeds}
     changed = True
     while changed:
         changed = False
@@ -238,7 +246,7 @@ def helpers(trees: dict[str, ast.Module], seeds: set[tuple[str, str]]):
             inner = index.by_node.get(id(node), caller)
             stack.extend((child, inner) for child in ast.iter_child_nodes(node))
     return [
-        (f"{f.path}:{f.node.lineno}", f.node.name, "sink" if id(f) in sinks else "helper", f.calls)
+        (f"{f.path}:{f.node.lineno}", f.node.name, _role(f, sinks, seeded), f.calls)
         for f in sorted(index.funcs, key=lambda f: (f.path, f.node.lineno))
         if f.protected
     ]
