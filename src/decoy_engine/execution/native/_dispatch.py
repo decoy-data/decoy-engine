@@ -50,10 +50,6 @@ from decoy_engine.contracts.column_shape import NO_SOURCES, SourceFacts, table_s
 from decoy_engine.execution._guards import prepare_declared_execution_sources
 from decoy_engine.execution._operator_registry import OPERATORS
 from decoy_engine.execution._transforms_gate import reject_per_table_transforms
-from decoy_engine.execution.native._chunk_masking import (  # noqa: F401 -- re-exported for tests
-    _mask_chunk_native,
-    _resolve_faker_pools,
-)
 from decoy_engine.execution.native._chunk_schema import NativeChunkSchemaDriftError
 from decoy_engine.execution.native._chunked_group_key_gate import (
     sibling_resident_sources,
@@ -78,9 +74,6 @@ from decoy_engine.execution.native._group_key_ext import (
 from decoy_engine.execution.native._index_ext import (
     IndexDerivationKernel,
     load_compiled_index_kernel,
-)
-from decoy_engine.execution.native._operator_params import (  # noqa: F401 -- re-exported for tests
-    _resolve_truncate_keep,
 )
 from decoy_engine.execution.native._plan import compile_native_plan
 from decoy_engine.execution.native._real_type_admission import (

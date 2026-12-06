@@ -25,6 +25,7 @@ from decoy_engine.execution.native._dispatch import (
     plan_native_route,
     run_native_or_oracle_chunked,
 )
+from decoy_engine.execution.native._operator_params import _resolve_truncate_keep
 from decoy_engine.keyprovider import SecretKeyProvider, key_provider_from_ref
 from decoy_engine.profile import ColumnProfile, Profile, Relationship, TableProfile
 from decoy_engine.providers_v2 import get_default_registry
@@ -555,7 +556,7 @@ def _profile_for(table: str, *names: str) -> Profile:
     ],
 )
 def test_resolve_truncate_keep_matches_truncate_handler(cfg: dict, expected: str) -> None:
-    assert _dispatch._resolve_truncate_keep(cfg) == expected
+    assert _resolve_truncate_keep(cfg) == expected
 
 
 # ---------------------------------------------------------------------------

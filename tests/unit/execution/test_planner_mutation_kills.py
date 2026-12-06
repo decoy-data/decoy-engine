@@ -21,11 +21,13 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from decoy_engine.execution._planner import (
+    _runtime_source_rejections,
+    _whole_column_state_rejections,
+)
+from decoy_engine.execution._planner_columns import (
     _bucketize_columns,
     _fpe_join_group_columns,
-    _runtime_source_rejections,
     _table_column_entries,
-    _whole_column_state_rejections,
 )
 from decoy_engine.profile._readers import LazySource
 
