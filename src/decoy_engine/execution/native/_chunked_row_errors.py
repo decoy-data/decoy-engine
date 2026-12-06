@@ -18,7 +18,7 @@ from collections.abc import Mapping
 import pyarrow as pa
 
 from decoy_engine.execution._row_errors import RowErrorRecord, drain_row_errors
-from decoy_engine.execution.chunked._row_error_clear import clear_failed_cells
+from decoy_engine.execution.chunked import clear_failed_cells
 from decoy_engine.execution.native._date_shift_ext import format_error_row_errors
 
 # One column's row errors: the operator that produced them and the chunk-local positions. The
