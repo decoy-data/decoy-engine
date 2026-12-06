@@ -23,7 +23,7 @@ from decoy_engine.generation._bounds import (
     sink_buffer_bytes,
 )
 from decoy_engine.generation._column_streams import KeyPool, make_column_stream
-from decoy_engine.generation.stream import table_batches
+from decoy_engine.generation.stream import checked_width, table_batches
 from decoy_engine.generation.stream._column_plan import TableColumnPlan, plan_table_columns
 from decoy_engine.generation.stream._held_table import admitted_view, held_batches
 from decoy_engine.generation.stream._preflight import _payloads, held_stage_bytes
@@ -145,8 +145,8 @@ def consume_table(
     ]
     widths: dict[str, int] = {}
     for c in t["generate_columns"]:
-        width = ctx.bounds.get((name, c["name"]))
-        if ctx.enforce_widths and c.get("type") == "faker" and width is not None:
+        width = checked_width(c, ctx.bounds.get((name, c["name"])), ctx.enforce_widths)
+        if width is not None:
             widths[c["name"]] = width
     consume(
         name,
@@ -235,7 +235,8 @@ def generate(ctx: StageContext, consume: Consume) -> None:
                 if plan.held:
                     stage.callback(
                         ledger.reserve(
-                            f"held_stage:{name}", held_stage_bytes(t, plan, ctx.bounds)
+                            f"held_stage:{name}",
+                            held_stage_bytes(t, plan, ctx.bounds, ctx.batch_of[name]),
                         ).release
                     )
                 pg_started = pg.phase_start("generate", table=name, rows_in=rows)

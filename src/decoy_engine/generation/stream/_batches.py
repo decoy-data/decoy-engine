@@ -49,6 +49,16 @@ def check_width(arr: pa.Array, bound: int, column: str) -> None:
         )
 
 
+def checked_width(col: Mapping[str, Any], bound: int | None, enforce: bool) -> int | None:
+    """The declared-width bound to check a column against, or None when it is not checked.
+
+    One rule for every route: under a ceiling (`enforce`), a Faker column with a bound is checked.
+    """
+    if enforce and col.get("type") == "faker" and bound is not None:
+        return bound
+    return None
+
+
 def sibling_read_names(cols: Sequence[dict[str, Any]]) -> frozenset[str]:
     """The columns a later column of the batch reads as a sibling list (`sibling_input`)."""
     return frozenset(n for c in cols if (n := gen_stream.sibling_input(c)) is not None)

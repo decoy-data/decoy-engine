@@ -10,6 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import pyarrow as pa
 import pytest
 
 from decoy_engine import reasons
@@ -19,7 +20,12 @@ from decoy_engine.generation._admission import classify_plan
 from decoy_engine.generation._budget_ledger import GenerationBudgetExceeded, GenerationBudgetLedger
 from decoy_engine.generation.stream import _table_stage
 from decoy_engine.generation.stream._column_plan import plan_table_columns
-from decoy_engine.generation.stream._preflight import _payloads, _preflight, legacy_pool_bytes
+from decoy_engine.generation.stream._preflight import (
+    _payloads,
+    _preflight,
+    held_stage_bytes,
+    legacy_pool_bytes,
+)
 from tests.unit.generation.stream._held_support import (
     CONSTANT,
     FORMULA,
@@ -239,3 +245,35 @@ def test_the_same_plan_without_a_ceiling_runs(monkeypatch: pytest.MonkeyPatch) -
     result, tables = run(config)
     assert result.route.route == "resident"
     assert tables["t"].num_rows == 30
+
+
+# Retained batches ---------------------------------------------------------------------------------
+def test_the_held_stage_prices_the_arrow_allocation_of_many_small_batches(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A held column first, then 64 constants at one row per batch: every batch of every column
+    owns its own padded Arrow buffer, which a rows-times-width bound does not see."""
+    rows = 200
+    columns = [
+        _held(rows),
+        SEQ,
+        *({"name": f"k{i}", "type": "constant", "value": i} for i in range(64)),
+    ]
+    config = cfg([table("t", rows, columns)])
+    prepared, _ = parts(config)
+    t = _streamed._table_order(prepared)[0]
+    plan = plan_table_columns(t, classify_plan(prepared))
+    bounds = _bounds.compute_payload_bounds(prepared)
+    reserved = held_stage_bytes(t, plan, bounds, 1)
+    seen: list[int] = []
+    real = _table_stage.held_batches
+    base = pa.total_allocated_bytes()
+
+    def measure(*args: Any, **kwargs: Any) -> Any:
+        seen.append(pa.total_allocated_bytes() - base)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(_table_stage, "held_batches", measure)
+    run(config, batch_rows=1)
+    assert seen and seen[0] > 0, seen
+    assert seen[0] <= reserved

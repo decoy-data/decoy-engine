@@ -25,7 +25,7 @@ from decoy_engine.generation._numeric_typing import (
     reader_types,
 )
 from decoy_engine.generation._statistical_column import arrow_table
-from decoy_engine.generation.stream._batches import check_width
+from decoy_engine.generation.stream._batches import check_width, checked_width
 from decoy_engine.generation.stream._whole_column import table_column_values
 
 if TYPE_CHECKING:
@@ -170,11 +170,10 @@ def _typed_held(
             code=reasons.runtime.GENERATION_VALUE_TYPE_MISMATCH,
             message=reasons.get("runtime", reasons.runtime.GENERATION_VALUE_TYPE_MISMATCH).summary,
         )
-    if ctx.enforce_widths:
-        for c in plan.held:
-            width = ctx.bounds.get((name, c["name"]))
-            if c.get("type") == "faker" and width is not None:
-                check_width(_array_of(table.column(c["name"])), width, c["name"])
+    for c in plan.held:
+        width = checked_width(c, ctx.bounds.get((name, c["name"])), ctx.enforce_widths)
+        if width is not None:
+            check_width(_array_of(table.column(c["name"])), width, c["name"])
     return table.combine_chunks()
 
 

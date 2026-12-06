@@ -58,7 +58,7 @@ from decoy_engine.generation.relational import (
     inherit_index_pairs,
     reference_policies,
 )
-from decoy_engine.generation.stream import check_width
+from decoy_engine.generation.stream import check_width, checked_width
 from decoy_engine.generation.stream._column_plan import plan_needs_legacy, plan_table_columns
 from decoy_engine.generation.stream._inputs import ColumnInputs
 from decoy_engine.generation.stream._preflight import (
@@ -503,8 +503,8 @@ def _run_legacy(
     if ledger.bounded:
         for t in tables:
             for c in t["generate_columns"]:
-                bound = bounds.get((t["name"], c["name"]))
-                if c.get("type") == "faker" and bound is not None:
+                bound = checked_width(c, bounds.get((t["name"], c["name"])), True)
+                if bound is not None:
                     check_width(out[t["name"]].column(c["name"]).combine_chunks(), bound, c["name"])
     counts = {name: tbl.num_rows for name, tbl in out.items()}
     return GenerationResult(

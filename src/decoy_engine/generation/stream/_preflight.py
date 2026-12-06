@@ -42,16 +42,23 @@ def _payloads(table: dict[str, Any], bounds: Mapping[tuple[str, str], int | None
     return [bounds.get((table["name"], c["name"])) or 0 for c in table["generate_columns"]]
 
 
+_ARROW_COLUMN_BATCH_BYTES = 3 * 64
+_ARROW_BATCH_BYTES = 256
+
+
 def held_stage_bytes(
     table: dict[str, Any],
     plan: TableColumnPlan,
     bounds: Mapping[tuple[str, str], int | None],
+    batch_rows: int,
 ) -> int:
     """Upper bound of one table's held stage, 0 when the table holds no column.
 
     The stage keeps the table's streamed batches until its held columns are computed. It also
     holds the kept and held values as Python lists, the largest unique working set of one held
-    column, and the typed copy of the held columns.
+    column, and the typed copy of the held columns. Each retained batch also pays Arrow's own
+    allocation: a column array holds up to three buffers (validity, offsets, data), each padded
+    to 64 bytes, and the batch carries its metadata. That cost is per batch, not per row.
     """
     if not plan.held:
         return 0
@@ -61,8 +68,11 @@ def held_stage_bytes(
     streamed = [c for c in table["generate_columns"] if c["name"] not in held_names]
     listed = [c for c in table["generate_columns"] if c["name"] in held_names | kept_names]
     pay = _bound_payload(bounds, table["name"])
+    batches = -(-rows // max(batch_rows, 1))
+    batch_overhead = batches * (len(streamed) * _ARROW_COLUMN_BATCH_BYTES + _ARROW_BATCH_BYTES)
     return (
-        accumulator_bytes(rows, [pay(c) for c in streamed])
+        batch_overhead
+        + accumulator_bytes(rows, [pay(c) for c in streamed])
         + legacy_table_bytes(rows, [pay(c) for c in listed])
         + table_unique_peak(table, pay)
         + accumulator_bytes(rows, [pay(c) for c in plan.held])
@@ -177,7 +187,7 @@ def _preflight(
             faker_pool_resident_bytes(pool_size_for(rows), bounds.get((t["name"], c["name"])) or 0)
             for c in _pooled_columns(t, instance_default_locale, keys.opt_out)
         )
-        held = held_stage_bytes(t, column_plans[t["name"]], bounds) if column_plans else 0
+        held = held_stage_bytes(t, column_plans[t["name"]], bounds, batch) if column_plans else 0
         stage_peak = max(stage_peak, batch_buffer_bytes(payloads, batch) + pools + held)
         sink_peak = max(sink_peak, sink_buffer_bytes(payloads, batch))
     if any(c.get("type") == "statistical" for t in tables for c in t["generate_columns"]):
