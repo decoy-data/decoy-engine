@@ -1,4 +1,4 @@
-"""C6b-i acceptance: text_mask as an ARROW_PYTHON operator on the unified full-frame route.
+"""C6b-i acceptance: text_mask as an Arrow operator on the unified full-frame route.
 
 text_mask is KEYED and handler-rich, so parity is proven three ways: byte-identical value + Arrow
 type + warning multiset against the shipped `TextMaskHandler` (coordinator vs pandas oracle), the
@@ -24,7 +24,6 @@ from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._strategies._text_mask import TextMaskHandler
 from decoy_engine.execution._unified_slice import QUALITY_METRICS_KEY
 from decoy_engine.execution.native._chunked_evidence import (
-    ARROW_PYTHON,
     RUST_COMPANION,
     RUST_POOL_SELECT,
 )
@@ -46,7 +45,7 @@ from tests.native._c6b_i_support import (
     SUB_FLOOR_TEXTS,
     tm_col,
 )
-from tests.native._span_evidence import span_backend, span_compiled
+from tests.native._span_evidence import mask_backend, mask_splice_compiled
 from tests.physical import _shadow_helpers
 from tests.physical._shadow_helpers import (
     ENGINE_VERSION,
@@ -101,14 +100,14 @@ def _one(values: list[str | None]) -> pa.Table:
 
 
 def _assert_text_mask_evidence(
-    nodes: dict[str, dict[str, Any]], *, rows: int, calls: int = 1
+    nodes: dict[str, dict[str, Any]], *, values: list[str | None], calls: int = 1
 ) -> None:
     assert_exact_evidence(
         _evidence_for(nodes, OPERATOR),
         operator=OPERATOR,
-        compiled=span_compiled(rows),
-        planned=ARROW_PYTHON,
-        executed=span_backend(rows),
+        compiled=mask_splice_compiled(values),
+        planned=RUST_COMPANION,
+        executed=mask_backend(values),
         calls=calls,
         table="t",
         columns=["s"],
@@ -151,7 +150,7 @@ def test_native_route_taken(tmp_path: Path) -> None:
     assert node.execution.pool_binding is None
     (evidence,) = (e for nid, e in run.shadow.route_evidence.items())
     assert evidence.actual_operator == OPERATOR
-    assert evidence.compiled_kernel_executed is span_compiled(len(CORPUS))
+    assert evidence.compiled_kernel_executed is mask_splice_compiled(CORPUS)
     assert_shadow_matches_oracle(run)
 
 
@@ -175,7 +174,7 @@ def test_a_text_mask_only_table_runs_with_the_compiled_companion_absent(
         tmp_path, pa.table({"s": pa.array(CORPUS, pa.string())}), [tm_col("s")], monkeypatch
     )
     assert len(nodes) == 1
-    _assert_text_mask_evidence(nodes, rows=len(CORPUS))
+    _assert_text_mask_evidence(nodes, values=CORPUS)
 
 
 @NEEDS_COMPANION
@@ -191,12 +190,12 @@ def test_text_mask_beside_hash_and_faker_keeps_each_on_its_own_backend(
         }
     )
     nodes = lane_nodes(tmp_path, table, [_HASH, _FAKER, tm_col("s")], monkeypatch)
-    _assert_text_mask_evidence(nodes, rows=table.num_rows)
+    _assert_text_mask_evidence(nodes, values=CORPUS[:n])
     backends = {ev["operator"]: ev["executed_backend"] for ev in nodes.values()}
     assert backends == {
         "native_keyed_hash": RUST_COMPANION,
         "native_faker_select": RUST_POOL_SELECT,
-        OPERATOR: span_backend(table.num_rows),
+        OPERATOR: mask_backend(CORPUS[:n]),
     }
 
 
@@ -214,7 +213,7 @@ def test_text_mask_beside_redact_keeps_the_table_native(
         tmp_path, table, [{"name": "r", "strategy": "redact"}, tm_col("s")], monkeypatch
     )
     assert {ev["operator"] for ev in nodes.values()} == {"native_redact", OPERATOR}
-    _assert_text_mask_evidence(nodes, rows=table.num_rows)
+    _assert_text_mask_evidence(nodes, values=CORPUS[:n])
 
 
 # ---------------------------------------------------------------------------
