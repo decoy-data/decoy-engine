@@ -404,13 +404,22 @@ def plan_native_route(
     if when_decline is not None:
         decision = _downgrade_to_oracle(decision, when_decline.reason, when_decline.record)
     elif decision.native_admitted and adapter is not None:
-        from decoy_engine.execution._pandas_adapter import PandasExecutionAdapter
+        from decoy_engine.execution._pandas_adapter import (
+            NativeOffPandasAdapter,
+            PandasExecutionAdapter,
+        )
 
+        if isinstance(adapter, NativeOffPandasAdapter):
+            decision = _downgrade_to_oracle(
+                decision,
+                Decline.NATIVE_OFF_REQUESTED.value,
+                table_decline(Decline.NATIVE_OFF_REQUESTED, table),
+            )
         # The native route masks through Arrow kernels and never calls an
         # adapter, so a caller that asked for any adapter but the stock pandas
         # one gets the oracle route, which calls it. An exact type check: a
         # subclass may override `run`, and the native route would bypass that.
-        if type(adapter) is not PandasExecutionAdapter:
+        elif type(adapter) is not PandasExecutionAdapter:
             decision = _downgrade_to_oracle(
                 decision, "adapter_requested", table_decline(Decline.ADAPTER_REQUESTED, table)
             )

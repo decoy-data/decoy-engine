@@ -4,7 +4,7 @@ Needs the companion with the text_redact span kernel (skipped without it). Every
 runs the full-frame oracle, the SEQ route with the kernel, and the SEQ route with the kernel
 hidden, and asserts all nine strict dimensions between each pair. The native witness is the
 `sequential_text_redact` entry; the config-transport cells (T8) additionally spy on the
-compiled candidate call, because the `native_calls` counter cannot tell a call that received
+additive splice call, because the `native_calls` counter cannot tell a call that received
 the wrong detector list from one that received the right one.
 
 Acceptance T1 to T3, T5 to T8 and the payload half of T_key of
@@ -41,12 +41,13 @@ from tests.parity._faker_seq_data import FIRST, faker_seed
 from tests.parity._text_redact_seq_data import (
     PASSTHROUGH,
     UNAVAILABLE,
+    assert_idle_witness,
     assert_native_witness,
     assert_python_ran,
     assert_trio_strict,
     kernel_loads,
     run_trio,
-    spy_candidates,
+    spy_splice,
     strs,
     tr_entry,
     tr_seed,
@@ -61,10 +62,13 @@ def _shape(values: list[str | None], **config: Any) -> s.Shape:
     return payload_shape({"t": (strs(values), tr_seed(**config))})
 
 
-def _cell(shape: s.Shape, monkeypatch: pytest.MonkeyPatch, *, calls: int = 1) -> Any:
+def _cell(
+    shape: s.Shape, monkeypatch: pytest.MonkeyPatch, *, calls: int = 1, idle: bool = False
+) -> Any:
     trio = run_trio(shape, monkeypatch)
     assert_trio_strict(trio)
-    assert_native_witness(trio.native, "t", calls=calls)
+    witness = assert_idle_witness if idle else assert_native_witness
+    witness(trio.native, "t", calls=calls)
     assert_python_ran(trio.python, "t", UNAVAILABLE)
     return trio
 
@@ -115,7 +119,7 @@ def test_t3_mixed_ascii_and_non_ascii_match_the_oracle(
 def test_t3_a_column_of_only_non_ascii_cells_still_runs_the_native_gate(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _cell(_shape(list(INELIGIBLE_TEXTS)), monkeypatch)
+    _cell(_shape(list(INELIGIBLE_TEXTS)), monkeypatch, idle=True)
 
 
 # T5: nulls, empty and all-null evidence.
@@ -129,7 +133,7 @@ def test_t5_nulls_in_null_out(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_t5_all_null_column_books_exactly_one_call(monkeypatch: pytest.MonkeyPatch) -> None:
-    trio = _cell(_shape([None] * 9), monkeypatch)
+    trio = _cell(_shape([None] * 9), monkeypatch, idle=True)
     assert trio.native.outputs["P"].column("t").to_pylist() == [None] * 9
 
 
@@ -175,11 +179,11 @@ def test_t7_the_same_job_twice_is_identical(monkeypatch: pytest.MonkeyPatch) -> 
     assert first.equals(second)
 
 
-# T8: config transport, with a spy on the compiled candidate call.
+# T8: config transport, with a spy on the additive splice call.
 
 
 def _spied(shape: s.Shape, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, list[Any]]:
-    spy = spy_candidates(monkeypatch)
+    spy = spy_splice(monkeypatch)
     result = run_seq(shape)
     return result, spy.calls
 

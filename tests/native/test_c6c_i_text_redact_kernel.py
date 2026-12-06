@@ -19,7 +19,7 @@ import pytest
 
 from decoy_engine.detection import detectors as detection_detectors
 from decoy_engine.execution import _operator_registry
-from decoy_engine.execution._operator_registry import ARROW_PYTHON, OPERATORS
+from decoy_engine.execution._operator_registry import OPERATORS, RUST_COMPANION
 from decoy_engine.execution._runner import WorkNode
 from decoy_engine.execution._strategies import _text_redact
 from decoy_engine.execution.native import _kernels_scalar
@@ -47,9 +47,12 @@ DEFAULT_TOKEN = "[REDACTED]"
 
 
 def _kernel() -> Any:
-    from decoy_engine.execution.native._kernels_scalar import native_text_redact
+    from decoy_engine.execution.native._kernels_scalar import splice_text_redact
 
-    return native_text_redact
+    def values_only(array: Any, **kw: Any) -> Any:
+        return splice_text_redact(array, **kw)[0]
+
+    return values_only
 
 
 # ---------------------------------------------------------------------------
@@ -144,11 +147,12 @@ def test_the_public_empty_detector_list_redacts_the_same_hit_the_empty_tuple_lea
 def test_the_step_reports_ran_only_for_a_compiled_batch() -> None:
     params = TextRedactParams(detectors=None, token="T", label_token=False)
     source = pa.array([KNOWN_HIT], pa.string())
-    # ran is True only when the companion's span kernel took a batch; without one it stays None.
-    with _kernels_scalar.count_compiled_span_calls() as probe:
-        _kernels_scalar.native_text_redact(source, detectors=None, token="T", label_token=False)
+    # ran is True only when the additive entry spliced a real cell; otherwise it stays None.
+    _out, spliced = _kernels_scalar.splice_text_redact(
+        source, detectors=None, token="T", label_token=False
+    )
     result = run_kernel_step(params, source, mask_key=None, native_threads=None)
-    assert result.ran is (True if probe.batches else None)
+    assert result.ran is (True if spliced else None)
     assert result.out.to_pylist() == ["mail T now"]
 
 
@@ -201,12 +205,12 @@ def test_text_redact_params_are_frozen() -> None:
 
 
 def _kernel_module_tree() -> tuple[ast.Module, ast.FunctionDef]:
-    path = Path(inspect.getsourcefile(_kernel()) or "")
+    path = Path(inspect.getsourcefile(_kernels_scalar) or "")
     tree = ast.parse(path.read_text(encoding="utf-8"))
     fn = next(
         n
         for n in ast.walk(tree)
-        if isinstance(n, ast.FunctionDef) and n.name == "native_text_redact"
+        if isinstance(n, ast.FunctionDef) and n.name == "_candidates_or_oracle"
     )
     return tree, fn
 
@@ -243,7 +247,7 @@ def test_the_registry_entry_matches_the_plan() -> None:
     spec = OPERATORS["text_redact"]
     assert spec.operator_id == "native_text_redact"
     assert spec.shape == "kernel"
-    assert spec.planned_backend == ARROW_PYTHON
+    assert spec.planned_backend == RUST_COMPANION
     assert spec.required_kernel is None
     assert spec.positive_kernel_evidence is False
     assert spec.unified_resident_types == frozenset({pa.string()})

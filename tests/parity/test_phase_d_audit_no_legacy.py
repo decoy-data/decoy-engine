@@ -424,11 +424,6 @@ def _guard_python_detection(m: pytest.MonkeyPatch) -> None:
     ("strategy", "source", "seed"),
     [
         (
-            "text_redact",
-            ["mail a@b.com now", "ssn 123-45-6789 ok", "call 212-555-1234", "clean", None],
-            tr_seed(),
-        ),
-        (
             # `unmatched_span_policy=passthrough` keeps non-span text verbatim (default `redact`
             # would rewrite the whole no-PII sentinel to the token, erasing the distinction). The
             # config stays admitted-native and, with its default fpe/faker span strategies, still

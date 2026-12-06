@@ -223,7 +223,7 @@ def test_discovery_strict_memory_pressure_keeps_its_class(
 # and the policy's own decisions. Ambient handlers keep the fixed-message rebuild.
 _KEPT_CLASS = {
     "oom": lambda: duckdb.OutOfMemoryException(f"oom near {SSN}"),
-    "memory_text": lambda: duckdb.Error("Unknown error: Wrapping 0xdead failed"),
+    "memory_text": lambda: duckdb.Error(f"Unknown error: Wrapping {SSN} failed"),
     "denied": lambda: fileaccess.FileAccessDenied("discovery.tables.t"),
     "read_error": lambda: fileaccess.FileAccessReadError("discovery.tables.t"),
     "unavailable": lambda: fileaccess.FileAccessUnavailable("no policy"),
@@ -257,6 +257,72 @@ def _inject(monkeypatch: pytest.MonkeyPatch, stage: str, exc: Exception) -> None
     monkeypatch.setattr(duckdb_adapter, "untrusted_session", session)
 
 
+def _assert_fixed_memory_text(exc: BaseException) -> None:
+    assert fileaccess.is_memory_failure(exc)
+    assert str(exc) == fileaccess.MEMORY_TEXT
+    assert_value_free(exc)
+    assert exc.__cause__ is None and exc.__context__ is None
+
+
+# A conversion error that quotes a cell next to a memory marker, as DuckDB words one.
+_MARKED = f"Conversion Error: Could not convert string '{SSN}' digital envelope routines"
+
+
+class _Unrebuildable(duckdb.Error):
+    """A library error whose constructor refuses the fixed text."""
+
+    def __init__(self, text: str, extra: str) -> None:
+        super().__init__(text)
+
+
+@pytest.mark.parametrize("stage", list(_STAGE_FIXED_TEXT))
+def test_discovery_strict_text_memory_is_rebuilt_around_the_fixed_text(
+    corpus: Path, monkeypatch: pytest.MonkeyPatch, stage: str
+) -> None:
+    exc = duckdb.ConversionException(_MARKED)
+    _inject(monkeypatch, stage, exc)
+    with _mode("strict", corpus), pytest.raises(duckdb.ConversionException) as info:
+        run_discovery_sql("select 1", {"t": str(corpus / "t.parquet")})
+    assert info.value is not exc
+    _assert_fixed_memory_text(info.value)
+
+
+@pytest.mark.parametrize("stage", list(_STAGE_FIXED_TEXT))
+def test_discovery_strict_text_memory_that_cannot_be_rebuilt_gets_the_stage_text(
+    corpus: Path, monkeypatch: pytest.MonkeyPatch, stage: str
+) -> None:
+    _inject(monkeypatch, stage, _Unrebuildable(_MARKED, "x"))
+    with _mode("strict", corpus), pytest.raises(DiscoverySqlError) as info:
+        run_discovery_sql("select 1", {"t": str(corpus / "t.parquet")})
+    assert str(info.value) == _STAGE_FIXED_TEXT[stage]
+    assert_value_free(info.value)
+
+
+@pytest.mark.parametrize("stage", list(_STAGE_FIXED_TEXT))
+@pytest.mark.parametrize("link", ["__cause__", "__context__"])
+def test_discovery_strict_nested_typed_memory_is_raised_fresh(
+    corpus: Path, monkeypatch: pytest.MonkeyPatch, stage: str, link: str
+) -> None:
+    exc = duckdb.InvalidInputException(f"Invalid Input Error: '{SSN}'")
+    setattr(exc, link, MemoryError(f"out of memory near {SSN}"))
+    _inject(monkeypatch, stage, exc)
+    with _mode("strict", corpus), pytest.raises(MemoryError) as info:
+        run_discovery_sql("select 1", {"t": str(corpus / "t.parquet")})
+    _assert_fixed_memory_text(info.value)
+
+
+@pytest.mark.parametrize("stage", list(_STAGE_FIXED_TEXT))
+def test_discovery_ambient_nested_typed_memory_keeps_the_fixed_message(
+    corpus: Path, monkeypatch: pytest.MonkeyPatch, stage: str
+) -> None:
+    exc = duckdb.Error(f"Invalid Input Error: '{SSN}'")
+    exc.__cause__ = MemoryError(f"out of memory near {SSN}")
+    _inject(monkeypatch, stage, exc)
+    with _mode("ambient", corpus), pytest.raises(DiscoverySqlError) as info:
+        run_discovery_sql("select 1", {"t": str(corpus / "t.parquet")})
+    assert str(info.value) == _STAGE_FIXED_TEXT[stage]
+
+
 @pytest.mark.parametrize("stage", list(_STAGE_FIXED_TEXT))
 @pytest.mark.parametrize("kind", list(_KEPT_CLASS))
 def test_discovery_strict_keeps_memory_and_policy_class_at_every_stage(
@@ -266,6 +332,12 @@ def test_discovery_strict_keeps_memory_and_policy_class_at_every_stage(
     _inject(monkeypatch, stage, exc)
     with _mode("strict", corpus), pytest.raises(type(exc)) as info:
         run_discovery_sql("select 1", {"t": str(corpus / "t.parquet")})
+    if kind == "memory_text":
+        # Recognised by its text only: the library text can quote a cell, so a fresh error
+        # with the fixed text replaces it (S2a-0).
+        assert info.value is not exc
+        _assert_fixed_memory_text(info.value)
+        return
     assert info.value is exc
 
 
@@ -431,3 +503,18 @@ def test_slice_argument_error_names_type_not_value(value: Any) -> None:
     )
     # The evaluator re-raises lark's unwrapped error with its chain; the text is what is fixed.
     assert_value_free(info.value, chained=True)
+
+
+@pytest.mark.parametrize("stage", list(_STAGE_FIXED_TEXT))
+def test_discovery_strict_direct_typed_memory_survives_a_failing_rebuild(
+    corpus: Path, monkeypatch: pytest.MonkeyPatch, stage: str
+) -> None:
+    def broken(exc: BaseException) -> None:
+        raise MemoryError  # a rebuild that fails must not run for a direct typed error
+
+    monkeypatch.setattr(fileaccess, "classified_failure", broken)
+    exc = duckdb.OutOfMemoryException(f"oom near {SSN}")
+    _inject(monkeypatch, stage, exc)
+    with _mode("strict", corpus), pytest.raises(duckdb.OutOfMemoryException) as info:
+        run_discovery_sql("select 1", {"t": str(corpus / "t.parquet")})
+    assert info.value is exc

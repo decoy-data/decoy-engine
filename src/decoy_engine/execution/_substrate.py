@@ -57,8 +57,13 @@ def require_optional_nonempty_str(name: str, value: object) -> None:
         ) from None
 
 
-def select_execution_adapter(*, fpe_chunk_count: int = 4) -> ExecutionAdapter:
+def select_execution_adapter(
+    *, fpe_chunk_count: int = 4, native_enabled: bool = True
+) -> ExecutionAdapter:
     """Construct the pandas execution adapter.
+
+    `native_enabled=False` returns the marked variant the chunked lane reads as "native off"
+    (`run_pipeline(unified_slice_enabled=False)`); it masks exactly as the stock adapter does.
 
     Raises:
         ExecutionError: ``code='invalid_execution_knob'`` for a non-positive-int
@@ -66,9 +71,14 @@ def select_execution_adapter(*, fpe_chunk_count: int = 4) -> ExecutionAdapter:
             selection time, not mid-job.
     """
     require_positive_int("fpe_chunk_count", fpe_chunk_count)
-    from decoy_engine.execution._pandas_adapter import PandasExecutionAdapter
+    require_bool("native_enabled", native_enabled)
+    from decoy_engine.execution._pandas_adapter import (
+        NativeOffPandasAdapter,
+        PandasExecutionAdapter,
+    )
 
-    return PandasExecutionAdapter(fpe_chunk_count=fpe_chunk_count)
+    cls = PandasExecutionAdapter if native_enabled else NativeOffPandasAdapter
+    return cls(fpe_chunk_count=fpe_chunk_count)
 
 
 __all__ = [
