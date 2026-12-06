@@ -7,7 +7,7 @@ import contextlib
 import os
 from collections.abc import Iterator
 from pathlib import Path
-from typing import TYPE_CHECKING, BinaryIO, cast, overload
+from typing import TYPE_CHECKING, BinaryIO, overload
 from uuid import uuid4
 
 import pyarrow.parquet as pq
@@ -90,9 +90,10 @@ def duckdb_spill_child(temp_dir: ScratchDir | Path) -> Iterator[ScratchDir]:
     existing one, so a stale tree is never reused. A removal that fails reports RETAINED and is
     left for the reclaim of the arena the child sits in."""
     with contextlib.ExitStack() as stack:
-        parent = scratch_arena(temp_dir)  # validated on both arms before any child is made
-        if isinstance(temp_dir, Path):  # adopted by this scope: closed with it, never reclaimed
-            stack.enter_context(cast("ScratchArena", parent))
+        # Both arms are validated by `scratch_arena` before any child is made. A path is adopted by
+        # this scope: closed with it, never reclaimed.
+        adopted = scratch_arena(temp_dir) if isinstance(temp_dir, Path) else None
+        parent = scratch_arena(temp_dir) if adopted is None else stack.enter_context(adopted)
         name = f"duckdb-{uuid4().hex}"
         child = parent.create_dir(name)
         try:
