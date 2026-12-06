@@ -59,6 +59,7 @@ def array_columns(
     streams: Sequence[ColumnStream],
     declared: Mapping[str, Any],
     collectors: Mapping[str, KeyPool],
+    keep: Mapping[str, list[Any]] | None = None,
 ) -> list[bool]:
     """Per column, whether its batch may stay an Arrow array (no consumer needs Python values)."""
     read = sibling_read_names(cols)
@@ -67,6 +68,7 @@ def array_columns(
         and c["name"] not in declared
         and c["name"] not in collectors
         and c["name"] not in read
+        and (keep is None or c["name"] not in keep)
         for c, stream in zip(cols, streams, strict=True)
     ]
 
@@ -82,12 +84,18 @@ def table_batches(
     *,
     sample: FidelitySample | None = None,
     taps: Mapping[str, Sequence[list[Any]]] | None = None,
+    keep: dict[str, list[Any]] | None = None,
 ) -> Iterator[pa.RecordBatch]:
+    """Yield the table's batches.
+
+    `keep` names columns whose emitted values a later whole-table step reads: each one is also
+    appended to `keep[name]`, the values the legacy loop calls `generated`. `None` keeps nothing.
+    """
     offset = 0
     cols = table["generate_columns"]
     names = [c["name"] for c in cols]
     declared = output_types(cols)
-    array_ok = array_columns(cols, streams, declared, collectors)
+    array_ok = array_columns(cols, streams, declared, collectors, keep)
     for size in sizes:
         arrays = []
         # Columns emitted so far in THIS batch, post-null-mask (legacy `generated`): date anchors.
@@ -111,6 +119,8 @@ def table_batches(
                 # as int.
                 values = restore_declared(col, values, gen_type)
                 emitted[name] = values  # siblings read the generator's values, not the typed ones
+                if keep is not None and name in keep:
+                    keep[name].extend(values)
                 if sample is not None:
                     sample.add(name, values)  # pre-cast, as legacy scores
                 if name in declared:

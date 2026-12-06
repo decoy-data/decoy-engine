@@ -59,6 +59,7 @@ from decoy_engine.generation.relational import (
     reference_policies,
 )
 from decoy_engine.generation.stream import check_width
+from decoy_engine.generation.stream._column_plan import plan_needs_legacy, plan_table_columns
 from decoy_engine.generation.stream._inputs import ColumnInputs
 from decoy_engine.generation.stream._preflight import (
     _bound_payload,
@@ -313,7 +314,8 @@ def _run_admitted(
     bounds = compute_payload_bounds(config, provider_snapshot) if ledger.bounded else {}
     if ledger.bounded:
         _reject_unbounded(config, bounds)
-    if not admission.eligible:
+
+    def legacy() -> GenerationResult:
         return _run_legacy(
             config,
             admission,
@@ -326,6 +328,11 @@ def _run_admitted(
             legacy_kwargs or {},
             on_warning,
         )
+
+    if not admission.eligible and plan_needs_legacy(config, admission, provider_snapshot):
+        return legacy()
+    column_plans = {t["name"]: plan_table_columns(t, admission) for t in tables}
+    held_columns = any(p.held for p in column_plans.values())
 
     layout = {
         t["name"]: _make_layout(t["name"], int(t.get("row_count") or 0), resolved_batch, partition)
@@ -347,9 +354,13 @@ def _run_admitted(
         layout_bytes,
         scored_cell_bytes=scored_bytes,
         cells=cells,
+        column_plans=column_plans,
     )
     stream_it = is_bounded_sink(sink) and _fits(ledger, plan.streaming_peak())
     if not stream_it and not _fits(ledger, plan.resident_peak()):
+        if held_columns:
+            # The held stage does not fit; main's whole-table rule reserves or refuses.
+            return legacy()
         raise GenerationBudgetExceeded(
             code=reasons.runtime.GENERATION_BUDGET_EXCEEDED,
             message=(
@@ -412,7 +423,13 @@ def _run_admitted(
             generate(ctx, lambda n, s, b: sink.write_batches(n, _pg.count_rows(n, b), schema=s))
             receipt = publish.commit()
         return GenerationResult(
-            "streamed", reason, counts, None, ledger.peak_bytes, publication_receipt=receipt
+            "streamed",
+            reason,
+            counts,
+            None,
+            ledger.peak_bytes,
+            *_decline_fields(admission),
+            publication_receipt=receipt,
         )
 
     def accumulate(name: str, schema: pa.Schema, batches: Iterator[pa.RecordBatch]) -> None:
@@ -422,7 +439,19 @@ def _run_admitted(
         )
 
     generate(ctx, accumulate)
-    return GenerationResult("resident", reason, counts, out, ledger.peak_bytes)
+    return GenerationResult(
+        "resident", reason, counts, out, ledger.peak_bytes, *_decline_fields(admission)
+    )
+
+
+def _decline_fields(
+    admission: PlanAdmission,
+) -> tuple[tuple[str, ...], tuple[GenerationDecline, ...]]:
+    """The declined columns as the result's `declines` and `decline_records`."""
+    return (
+        tuple(f"{c.table}.{c.column}:{c.reason}" for c in admission.declines),
+        tuple(GenerationDecline(c.table, c.column, c.decline_code) for c in admission.declines),
+    )
 
 
 def _run_legacy(
@@ -478,16 +507,11 @@ def _run_legacy(
                 if c.get("type") == "faker" and bound is not None:
                     check_width(out[t["name"]].column(c["name"]).combine_chunks(), bound, c["name"])
     counts = {name: tbl.num_rows for name, tbl in out.items()}
-    declines = tuple(f"{c.table}.{c.column}:{c.reason}" for c in admission.declines)
-    records = tuple(
-        GenerationDecline(c.table, c.column, c.decline_code) for c in admission.declines
-    )
     return GenerationResult(
         "resident",
         f"legacy:{admission.decline_code}",
         counts,
         out,
         ledger.peak_bytes,
-        declines,
-        records,
+        *_decline_fields(admission),
     )

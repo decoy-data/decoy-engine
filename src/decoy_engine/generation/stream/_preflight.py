@@ -13,7 +13,9 @@ from decoy_engine.generation._bounds import (
     accumulator_bytes,
     batch_buffer_bytes,
     key_pool_bytes,
+    legacy_table_bytes,
     sink_buffer_bytes,
+    table_unique_peak,
 )
 from decoy_engine.generation._faker_pool import (
     DEFAULT_FAKER_TYPE,
@@ -33,9 +35,38 @@ if TYPE_CHECKING:
 
     import pyarrow as pa
 
+    from decoy_engine.generation.stream._column_plan import TableColumnPlan
+
 
 def _payloads(table: dict[str, Any], bounds: Mapping[tuple[str, str], int | None]) -> list[int]:
     return [bounds.get((table["name"], c["name"])) or 0 for c in table["generate_columns"]]
+
+
+def held_stage_bytes(
+    table: dict[str, Any],
+    plan: TableColumnPlan,
+    bounds: Mapping[tuple[str, str], int | None],
+) -> int:
+    """Upper bound of one table's held stage, 0 when the table holds no column.
+
+    The stage keeps the table's streamed batches until its held columns are computed. It also
+    holds the kept and held values as Python lists, the largest unique working set of one held
+    column, and the typed copy of the held columns.
+    """
+    if not plan.held:
+        return 0
+    rows = int(table.get("row_count") or 0)
+    held_names = {c["name"] for c in plan.held}
+    kept_names = {c["name"] for c in plan.kept}
+    streamed = [c for c in table["generate_columns"] if c["name"] not in held_names]
+    listed = [c for c in table["generate_columns"] if c["name"] in held_names | kept_names]
+    pay = _bound_payload(bounds, table["name"])
+    return (
+        accumulator_bytes(rows, [pay(c) for c in streamed])
+        + legacy_table_bytes(rows, [pay(c) for c in listed])
+        + table_unique_peak(table, pay)
+        + accumulator_bytes(rows, [pay(c) for c in plan.held])
+    )
 
 
 def _bound_payload(
@@ -122,11 +153,14 @@ def _preflight(
     *,
     scored_cell_bytes: Mapping[tuple[str, str], int] | None = None,
     cells: Mapping[tuple[str, str], tuple[pa.DataType, float]] | None = None,
+    column_plans: Mapping[str, TableColumnPlan] | None = None,
 ) -> _Plan:
     """Price a streamed run.
 
     `scored_cell_bytes`: bytes per retained fidelity-sample cell, by (table, column).
     `cells`: (Arrow type, payload bound) per admitted column, to price inherit parent indexes.
+    `column_plans`: per table, its held and kept columns. A table with held columns adds its held
+    stage to that table's stage term, so the run takes the largest table's stage, not the sum.
     """
     keys = key_column_set(tables)
     referenced = keys.reference_keys
@@ -143,7 +177,8 @@ def _preflight(
             faker_pool_resident_bytes(pool_size_for(rows), bounds.get((t["name"], c["name"])) or 0)
             for c in _pooled_columns(t, instance_default_locale, keys.opt_out)
         )
-        stage_peak = max(stage_peak, batch_buffer_bytes(payloads, batch) + pools)
+        held = held_stage_bytes(t, column_plans[t["name"]], bounds) if column_plans else 0
+        stage_peak = max(stage_peak, batch_buffer_bytes(payloads, batch) + pools + held)
         sink_peak = max(sink_peak, sink_buffer_bytes(payloads, batch))
     if any(c.get("type") == "statistical" for t in tables for c in t["generate_columns"]):
         # Lazy: the gate pulls in pandas and the quality package.
