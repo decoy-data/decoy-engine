@@ -47,6 +47,7 @@ from decoy_engine.execution._output_projection import (
     known_output_columns,
 )
 from decoy_engine.execution._row_error_summary import chunk_row_error_summary
+from decoy_engine.execution.chunked._row_error_clear import clear_failed_cells
 from decoy_engine.execution.native._categorical_prepared import PreparedCategorical
 from decoy_engine.execution.native._chunk_masking import _mask_chunk_native
 from decoy_engine.execution.native._chunk_schema import cast_null_columns
@@ -307,8 +308,12 @@ def _native_route(
                 # yielding the chunk would leave the raw value in the output. Record the failing
                 # chunk, then fail before the offset advances, the vault is written or it yields.
                 if chunk_result_sink is not None:
+                    # A failed cell still holds its source text: null it before the sink sees it.
+                    cleared = clear_failed_cells(
+                        diagnostics, {c: pos for c, (_op, pos) in format_errors.items()}
+                    )
                     chunk_result_sink.append(
-                        report(out=diagnostics, warnings=warnings, row_errors=row_errors)
+                        report(out=cleared, warnings=warnings, row_errors=row_errors)
                     )
                 raise RowErrorsFailedError(
                     row_errors,

@@ -26,8 +26,8 @@ from decoy_engine.execution._chunked_carry import adapter_fk_safe_columns
 from decoy_engine.execution._chunked_fk import reject_lossy_chunked_fk_passthrough
 from decoy_engine.execution._chunked_fk_dtype import reject_mismatched_chunked_fk_declared_dtype
 from decoy_engine.execution._guards import check_ingest_dates
-from decoy_engine.execution._row_error_clear import clear_failed_cells, failed_positions
 from decoy_engine.execution._row_error_summary import chunk_row_error_summary
+from decoy_engine.execution.chunked._row_error_clear import clear_failed_cells, failed_positions
 
 if TYPE_CHECKING:
     from decoy_engine.execution._chunked_oracle import OraclePreflightState

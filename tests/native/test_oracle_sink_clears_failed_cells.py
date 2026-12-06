@@ -10,8 +10,9 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine.errors import RowErrorsFailedError
-from decoy_engine.execution._row_error_clear import clear_failed_cells
+from decoy_engine.execution.chunked._row_error_clear import clear_failed_cells
 from tests._column_shapes import INT_DECL
+from tests.native._chunked_bucket_perturb_support import bp_col
 from tests.native._chunked_date_shift_support import (
     FORCE,
     ds_col,
@@ -21,7 +22,7 @@ from tests.native._chunked_date_shift_support import (
     source,
     with_force,
 )
-from tests.native._chunked_entry_support import force_oracle, force_whole_oracle
+from tests.native._chunked_entry_support import NEEDS_COMPANION, force_oracle, force_whole_oracle
 
 _SECRET = "PRIVATE-9071"
 
@@ -51,7 +52,7 @@ def test_date_shift_format_error_cell_is_null_in_the_sink() -> None:
 
 
 @pytest.mark.parametrize("policy", ["fail", "null"])
-def test_declared_integer_top_code_failed_cell_is_never_the_source_value(policy: str) -> None:
+def test_declared_integer_top_code_failed_cell_is_null_in_the_sink(policy: str) -> None:
     col = {
         "name": "v",
         "strategy": "top_code",
@@ -64,10 +65,39 @@ def test_declared_integer_top_code_failed_cell_is_never_the_source_value(policy:
         [col, force_oracle(FORCE)], global_settings={"unconfigured_column_policy": "warn"}
     )
     outcome = run_outcome(config, [with_force(chunk)])
-    for cell in _sink_cells(outcome.sink, "v"):
-        assert cell != _SECRET
-    for table in outcome.out:
-        assert _SECRET not in table.column("v").to_pylist()
+    assert isinstance(outcome.error, RowErrorsFailedError), outcome.error
+    assert outcome.ev[0].native_admitted is False
+    assert outcome.out == []
+    cells = _sink_cells(outcome.sink, "v")
+    assert len(cells) == 3
+    assert cells[1] is None
+    assert _SECRET not in cells
+
+
+def _native_leg(column: dict[str, Any], values: list[str | None]) -> Any:
+    chunk = pa.table(
+        {
+            "d": pa.array(values, pa.string()),
+            "p": pa.array(list(range(len(values))), pa.int64()),
+        }
+    )
+    outcome = run_outcome(make_config([column, passthrough("p")]), [chunk])
+    assert isinstance(outcome.error, RowErrorsFailedError), outcome.error
+    assert outcome.ev[0].native_admitted is True
+    assert outcome.out == []
+    return outcome
+
+
+@NEEDS_COMPANION
+@pytest.mark.parametrize("kind", ["date_shift", "bucket_perturb"])
+def test_native_failed_cell_is_null_in_the_sink(kind: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.undo()
+    column = ds_col() if kind == "date_shift" else bp_col()
+    outcome = _native_leg(column, ["2020-01-02", _SECRET, "2020-03-04"])
+    cells = _sink_cells(outcome.sink, "d")
+    assert len(cells) == 3
+    assert cells[1] is None
+    assert _SECRET not in cells
 
 
 def test_clear_failed_cells_nulls_only_the_listed_positions() -> None:
