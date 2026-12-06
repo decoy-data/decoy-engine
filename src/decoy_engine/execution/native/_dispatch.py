@@ -503,8 +503,7 @@ def plan_native_route(
                     break
 
         if decision.native_admitted:
-            # Admission rests on the first chunk's real Arrow types and each
-            # provider's output type, never the profile's coarse dtype labels.
+            # Admission rests on the first chunk's real Arrow types, not profile dtype labels.
             real = real_type_decline(
                 config,
                 decision.node_routes,
@@ -512,6 +511,7 @@ def plan_native_route(
                 table=table,
                 profile=profile,
                 registry=registry,
+                admission=c5c_ii_admission,
             )
             if real is not None:
                 decision = _downgrade_to_oracle(decision, real.reason, real.record)

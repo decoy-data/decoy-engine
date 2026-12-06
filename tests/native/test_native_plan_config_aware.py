@@ -330,6 +330,7 @@ def test_admitted_set_is_exactly_the_native_kernels_a_bare_config_accepts() -> N
     # production).
     assert accepted == {
         "passthrough",
+        "top_code",
         "redact",
         "truncate",
         "hash",
