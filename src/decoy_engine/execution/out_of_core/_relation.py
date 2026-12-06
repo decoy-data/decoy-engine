@@ -16,7 +16,7 @@ from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._fk_keys import NULL_FK_KEY, fk_join_key_tuple, fk_key_value
 from decoy_engine.execution.out_of_core._compat import _column_seed
 from decoy_engine.execution.out_of_core._duckdb import PRIVATE_COPY as _PRIVATE_COPY
-from decoy_engine.execution.out_of_core._duckdb import connect_duckdb, spill_file
+from decoy_engine.execution.out_of_core._duckdb import connect_duckdb
 from decoy_engine.execution.out_of_core._join import _sql_string
 from decoy_engine.execution.out_of_core._key_width import SlimRowWidthTracker
 from decoy_engine.execution.out_of_core._mask import mask_column, masked_output_type
@@ -24,6 +24,7 @@ from decoy_engine.execution.out_of_core._scratch import (
     duckdb_spill_child,
     precreate_private,
     private_dir,
+    scratch_arena,
 )
 from decoy_engine.execution.out_of_core._source import LazySource
 from decoy_engine.fileaccess import scratch_native
@@ -464,16 +465,15 @@ def _build_relation(
     private_dir(temp_dir)
     stem = _edge_stem(edge)
     out_path = temp_dir / f"{stem}_key_relation.parquet"
+    # Written beside the final name, renamed onto it on success: a failed rebuild keeps the old one.
+    part_path = temp_dir / f"{stem}_key_relation.part"
     try:
-        # The dedup staging copy: the registered RecordBatchReader is single-pass,
-        # but the last-write-wins dedup needs to read the keys TWICE (a GROUP BY to
-        # find each key's winning row, then a join back to recover that row's masked
-        # columns), so the stream is first landed to disk here. Both copies live in
-        # the build's own spill child beside DuckDB's spill, so `check_temp_disk_budget`
-        # bounds them and removing the child removes them.
+        # The registered reader is single-pass but the dedup reads the keys twice, so the stream
+        # lands in a staged copy first. Staged and winners files live in the build's own spill
+        # child, which `check_temp_disk_budget` bounds and whose removal removes them.
         with duckdb_spill_child(temp_dir) as spill:
-            staged_path = spill_file(spill, f"{stem}_key_staged.parquet")
-            winners_path = spill_file(spill, f"{stem}_key_winners.parquet")
+            staged_path = Path(spill.local_path(f"{stem}_key_staged.parquet"))
+            winners_path = Path(spill.local_path(f"{stem}_key_winners.parquet"))
             conn = connect_duckdb(temp_dir=spill, memory_limit=memory_limit)
             try:
                 # Last-write-wins dedup via STAGE -> max(row_nr) GROUP BY -> JOIN BACK,
@@ -539,7 +539,7 @@ def _build_relation(
                 )
                 winners_sql = f"read_parquet({_sql_string(str(winners_path))})"
                 masked_select = ", ".join(f"s.{col} AS {col}" for col in masked_columns)
-                out = precreate_private(out_path)
+                out = precreate_private(part_path)
                 scratch_native(
                     conn.execute,
                     f"""
@@ -555,10 +555,11 @@ def _build_relation(
                 )
             finally:
                 scratch_native(conn.close)
+        scratch_arena(temp_dir).rename(part_path.name, out_path.name)
     except BaseException:
-        # A mid-build failure may have left a partially written output
-        # parquet (COPY is not atomic); never publish a partial relation.
-        out_path.unlink(missing_ok=True)
+        # A mid-build failure may have left a partially written part file
+        # (COPY is not atomic); never publish a partial relation.
+        part_path.unlink(missing_ok=True)
         raise
     return ParentKeyRelation(
         path=out_path,

@@ -550,5 +550,6 @@ def test_seeded_controls_pass(seeded: dict[str, set[str]]) -> None:
     assert "pf/seeded_routed.py::routed_assign" not in seeded
     assert "pf/seeded_routed.py::routed_copy" not in seeded
     assert "pf/seeded_routed.py::routed_copy_wrapped" not in seeded
+    assert "pf/seeded_routed.py::routed_copy_wrapped_alias" not in seeded
     assert "pf/seeded_routed.py::routed_attr_target" not in seeded
     assert "pf/seeded_routed.py::routed_copy_triple" not in seeded

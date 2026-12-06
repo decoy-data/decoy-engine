@@ -527,3 +527,23 @@ def test_split_dedup_cleanup_is_fail_closed(tmp_path, monkeypatch) -> None:
         fk_join_key_tuple(("c1",)),
         fk_join_key_tuple(("c2",)),
     }
+
+
+def test_failed_rebuild_keeps_the_earlier_relation(tmp_path, monkeypatch) -> None:
+    """A retry that fails before it writes anything must not delete the relation a good build left
+    at the same path."""
+    plan = _plan()
+    edge = _edge()
+    parent = pa.table({"customer_id": ["c1", "c2", "c1"]})
+    first = build_parent_key_relation(plan=plan, parent=parent, edge=edge, temp_dir=tmp_path)
+    before = first.path.read_bytes()
+
+    def refuse(*, temp_dir, memory_limit=None):
+        raise OSError("injected: connection setup failed")
+
+    monkeypatch.setattr(relation_mod, "connect_duckdb", refuse)
+    with pytest.raises(OSError, match="injected"):
+        build_parent_key_relation(plan=plan, parent=parent, edge=edge, temp_dir=tmp_path)
+    assert first.path.read_bytes() == before
+    assert not list(tmp_path.glob("*.part"))
+    assert _scratch_left(tmp_path) == []

@@ -121,12 +121,6 @@ def connect_duckdb(*, temp_dir: ScratchArena | Path, memory_limit: str | None = 
     return conn
 
 
-def spill_file(spill: ScratchArena, name: str) -> Path:
-    """The path of a file a DuckDB `COPY` writes inside `spill`: the one path release of a
-    relation build, beside the connect helper's own."""
-    return Path(spill.local_path(name))
-
-
 def _memory_limit_bytes(memory_limit: str | None) -> int | None:
     megabytes = parse_megabytes(memory_limit)
     return None if megabytes is None else megabytes * 1024 * 1024
@@ -168,5 +162,4 @@ __all__ = [
     "bind_duckdb_run",
     "connect_duckdb",
     "current_duckdb_run",
-    "spill_file",
 ]

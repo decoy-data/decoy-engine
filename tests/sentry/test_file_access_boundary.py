@@ -526,9 +526,7 @@ def _tracker_gaps(root: Path, package: str) -> tuple[int, list[str]]:
     for site in sites:
         qual = f"{dotted[site.module]}.{site.function}"
         fd = flow.funcs.get(qual)
-        func = site.node.func
-        if isinstance(func, ast.Name) and func.id == "scratch_native":  # the wrapped method
-            func = site.node.args[0]
+        func = site.node.args[0] if site.wrapped else site.node.func
         recv = getattr(func, "value", None)
         if fd is None or recv is None or flow.kind(recv, fd, flow.names[qual]) != CONN:
             gaps.append(f"{site.module}:{site.line} {site.function}: {site.sink}")
@@ -544,20 +542,23 @@ _TRACKER_SEEDS = {
 }
 
 
-def test_scratch_native_execute_is_a_connection_site(tmp_path: Path) -> None:
-    """`scratch_native(conn.execute, sql)` registers as the connection call `conn.execute(sql)`."""
+@pytest.mark.parametrize("spelling", ["scratch_native", "native"])
+def test_scratch_native_execute_is_a_connection_site(tmp_path: Path, spelling: str) -> None:
+    """`scratch_native(conn.execute, sql)` registers as the connection call `conn.execute(sql)`,
+    under any import alias, and the site is marked wrapped for the scanners that read its args."""
+    alias = "" if spelling == "scratch_native" else " as native"
     pkg = tmp_path / "seed"
     pkg.mkdir()
     (pkg / "__init__.py").write_text("")
     (pkg / "mod.py").write_text(
-        "import duckdb\n\nfrom decoy_engine.fileaccess import scratch_native\n\n\n"
+        f"import duckdb\n\nfrom decoy_engine.fileaccess import scratch_native{alias}\n\n\n"
         "def f():\n    conn = duckdb.connect()\n"
-        "    scratch_native(conn.execute, \"COPY t TO 'x' (FORMAT PARQUET)\")\n"
+        f"    {spelling}(conn.execute, \"COPY t TO 'x' (FORMAT PARQUET)\")\n"
     )
     sites = scan_tree(tmp_path, package="seed")[0]
-    assert [(s.function, s.sink) for s in sites if s.sink.startswith("duckdb.connection.")] == [
-        ("f", "duckdb.connection.execute")
-    ]
+    assert [
+        (s.function, s.sink, s.wrapped) for s in sites if s.sink.startswith("duckdb.connection.")
+    ] == [("f", "duckdb.connection.execute", True)]
 
 
 @pytest.mark.parametrize("cell", ["engine", *_TRACKER_SEEDS])

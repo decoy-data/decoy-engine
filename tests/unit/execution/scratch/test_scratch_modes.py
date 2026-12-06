@@ -579,7 +579,7 @@ def test_relation_build_spills_into_a_child_that_is_gone_after(
     assert spill.name.startswith("duckdb-") and len(spill.name) == len("duckdb-") + 32
     staged, winners, out = spy.targets
     assert Path(staged).parent == spill and Path(winners).parent == spill, spy.targets
-    assert Path(out) == relation.path and relation.path.parent == relation_base
+    assert Path(out) == relation.path.with_suffix(".part") and relation.path.parent == relation_base
     assert not spill.exists(), "the build removes its spill child, staged and winners files with it"
     assert sorted(p.name for p in relation_base.iterdir()) == [relation.path.name]
 

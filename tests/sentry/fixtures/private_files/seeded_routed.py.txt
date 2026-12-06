@@ -7,6 +7,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from decoy_engine.fileaccess import scratch_native
+from decoy_engine.fileaccess import scratch_native as native
 
 from pf import storage
 from pf.duckdb_options import PRIVATE_COPY
@@ -35,6 +36,12 @@ def routed_copy_wrapped(path):
     conn = duckdb.connect()
     target = precreate_private(path)
     scratch_native(conn.execute, f"COPY (SELECT 1) TO ? ({PRIVATE_COPY})", [target])
+
+
+def routed_copy_wrapped_alias(path):
+    conn = duckdb.connect()
+    target = precreate_private(path)
+    native(conn.execute, f"COPY (SELECT 1) TO ? ({PRIVATE_COPY})", [target])
 
 
 def wrapped_copy_literal_target(path):

@@ -29,6 +29,7 @@ from pathlib import Path
 import pytest
 
 from tests.sentry.defects import _defect_scan as scan
+from tests.sentry.fa.scan import WRAPPERS
 
 ROOT = Path(__file__).resolve().parents[3]
 SRC = ROOT / "src"
@@ -50,9 +51,7 @@ QUALIFIED = frozenset(
 )
 ATTRIBUTE_WRITERS = frozenset({"to_parquet", "write_parquet", "sink_parquet"})
 SQL_CALLS = frozenset({"execute", "sql", "query", "from_query"})
-SCRATCH_NATIVE = frozenset(
-    {"decoy_engine.fileaccess.scratch_native", "decoy_engine.fileaccess._scratch.scratch_native"}
-)
+SCRATCH_NATIVE = WRAPPERS
 COPY_TO_PARQUET = re.compile(
     r"\bCOPY\b[\s\S]*?\bTO\b[\s\S]*?(\bFORMAT\s*['\"]?PARQUET\b|\.parquet\b)", re.IGNORECASE
 )
@@ -414,6 +413,11 @@ SEEDED: dict[str, tuple[str, str]] = {
     "copy_scratch_native": (
         "from decoy_engine.fileaccess import scratch_native\n"
         "def f(conn):\n    scratch_native(conn.execute, \"COPY t TO 'x' (FORMAT PARQUET)\")\n",
+        "sql:copy-to-parquet",
+    ),
+    "copy_scratch_native_alias": (
+        "from decoy_engine.fileaccess import scratch_native as native\n"
+        "def f(conn):\n    native(conn.execute, \"COPY t TO 'x' (FORMAT PARQUET)\")\n",
         "sql:copy-to-parquet",
     ),
     "copy_sql_call": (

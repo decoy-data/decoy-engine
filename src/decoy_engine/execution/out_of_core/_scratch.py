@@ -69,11 +69,9 @@ def duckdb_spill_child(temp_dir: ScratchArena | Path) -> Iterator[ScratchArena]:
     existing one, so a stale tree is never reused. A removal that fails reports RETAINED and is
     left for the reclaim of the arena the child sits in."""
     with contextlib.ExitStack() as stack:
-        parent = (
-            temp_dir
-            if isinstance(temp_dir, ScratchArena)
-            else stack.enter_context(ScratchArena._adopt(temp_dir))
-        )
+        parent = scratch_arena(temp_dir)
+        if parent is not temp_dir:  # adopted by this scope: closed with it, never reclaimed
+            stack.enter_context(parent)
         name = f"duckdb-{uuid4().hex}"
         child = parent.create_dir(name)
         try:

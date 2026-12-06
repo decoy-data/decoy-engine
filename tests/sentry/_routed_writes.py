@@ -235,8 +235,7 @@ def _routed_copy(site: Site, root: Path, names: RoutedNames) -> bool:
     located = _sink_statement(site)
     # `scratch_native(conn.execute, sql, params)` is the same call: its SQL and parameters follow
     # the method.
-    wrapped = (call.func.id if isinstance(call.func, ast.Name) else "") == "scratch_native"
-    args = call.args[1:] if wrapped else call.args
+    args = call.args[1:] if site.wrapped else call.args
     if located is None or len(args) != 2 or call.keywords:
         return False
     stmts, _owner, index = located
