@@ -95,10 +95,21 @@ def _live_root(key: str) -> str | None:
         return next((r for r in _ISSUED if key == r or key.startswith(r + os.sep)), None)
 
 
+def _is_link(found: os.stat_result) -> bool:
+    return bool(
+        stat.S_ISLNK(found.st_mode) or getattr(found, "st_file_attributes", 0) & _REPARSE_POINT
+    )
+
+
 def _vet_live(raw: str, path: str, root: str) -> None:
     """Refuse a ``..`` component, and any symlink or reparse point between the issued root and
     ``path``: containment is lexical, so a planted link would otherwise lead outside the root."""
     if has_parent_component(raw):
+        raise ProtectedDirUnsafe
+    top = _lstat(root)  # the issued root is part of the chain: a link there leads outside it too
+    if top is None:
+        return
+    if _is_link(top):
         raise ProtectedDirUnsafe
     current = path[: len(root)]
     for part in [p for p in path[len(root) :].split(os.sep) if p] or [""]:
@@ -106,7 +117,7 @@ def _vet_live(raw: str, path: str, root: str) -> None:
         found = _lstat(current)
         if found is None:
             return
-        if stat.S_ISLNK(found.st_mode) or getattr(found, "st_file_attributes", 0) & _REPARSE_POINT:
+        if _is_link(found):
             raise ProtectedDirUnsafe
 
 
