@@ -18,6 +18,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from decoy_engine.execution._errors import ExecutionError
+from decoy_engine.execution.out_of_core import _multi_parent as multi_parent_mod
 from decoy_engine.execution.out_of_core import build_parent_key_relation
 from decoy_engine.execution.out_of_core._multi_parent import (
     merge_parent_relations,
@@ -185,3 +186,148 @@ def test_resolve_incoming_with_no_multi_parent_group_builds_nothing(tmp_path: Pa
     assert resolve_incoming((e_b,), relations, temp_dir=tmp_path / "m", memory_limit=None) == (e_b,)
     assert relations == {e_b: b} and b.path.exists()
     assert not (tmp_path / "m").exists()
+
+
+# -- the merged relation is published only once it is built (S2a-1c-ii-b) --------------------
+
+
+def _merge_inputs(tmp_path: Path) -> tuple[tuple[ParentKeyRelation, ...], Path]:
+    members = (
+        _relation_tagged(tmp_path, "P1", ["a", "shared"]),
+        _relation_tagged(tmp_path, "P2", ["b", "shared"]),
+    )
+    return members, tmp_path / "m"
+
+
+def _left_over(group: Path) -> list[Path]:
+    return [*group.glob("*.part"), *group.glob("duckdb-*")]
+
+
+def test_failed_rebuild_keeps_the_earlier_merged_relation(tmp_path, monkeypatch) -> None:
+    """A retry that fails before it writes anything must not delete the merged relation a good
+    build left at the same path."""
+    members, group = _merge_inputs(tmp_path)
+    first = merge_parent_relations(members, temp_dir=group, memory_limit=None)
+    before = first.path.read_bytes()
+
+    def refuse(*, temp_dir, memory_limit=None):
+        raise OSError("injected: connection setup failed")
+
+    monkeypatch.setattr(multi_parent_mod, "connect_duckdb", refuse)
+    with pytest.raises(OSError, match="injected"):
+        merge_parent_relations(
+            (_relation_tagged(tmp_path, "P3", ["x"]), _relation_tagged(tmp_path, "P4", ["y"])),
+            temp_dir=group,
+            memory_limit=None,
+        )
+    assert first.path.read_bytes() == before
+    assert _left_over(group) == []
+
+
+def test_a_failed_copy_keeps_the_earlier_merged_relation(tmp_path, monkeypatch) -> None:
+    members, group = _merge_inputs(tmp_path)
+    first = merge_parent_relations(members, temp_dir=group, memory_limit=None)
+    before = first.path.read_bytes()
+    real_connect = multi_parent_mod.connect_duckdb
+
+    class _FailsAtTheLastCopy:
+        def __init__(self, conn: Any) -> None:
+            self._conn = conn
+            self.calls = 0
+
+        def execute(self, sql: str, params: Any = None) -> Any:
+            self.calls += 1
+            if self.calls == 3:  # the final COPY has already created its part file
+                raise OSError("injected: copy failed")
+            return self._conn.execute(sql, params)
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(self._conn, name)
+
+    monkeypatch.setattr(
+        multi_parent_mod,
+        "connect_duckdb",
+        lambda *, temp_dir, memory_limit=None: _FailsAtTheLastCopy(
+            real_connect(temp_dir=temp_dir, memory_limit=memory_limit)
+        ),
+    )
+    with pytest.raises(Exception):
+        merge_parent_relations(members, temp_dir=group, memory_limit=None)
+    assert first.path.read_bytes() == before
+    assert _left_over(group) == []
+
+
+def test_a_concurrent_merge_keeps_its_own_part_file(tmp_path, monkeypatch) -> None:
+    """Two merges into one directory: the second one's early failure removes only its own part
+    file, never the first one's."""
+    members, group = _merge_inputs(tmp_path)
+    real_connect = multi_parent_mod.connect_duckdb
+    seen: dict[str, Any] = {}
+
+    def refuse(*, temp_dir, memory_limit=None):
+        raise OSError("injected: connection setup failed")
+
+    class _PauseBeforeTheLastCopy:
+        def __init__(self, conn: Any) -> None:
+            self._conn = conn
+            self.calls = 0
+
+        def execute(self, sql: str, params: Any = None) -> Any:
+            self.calls += 1
+            if self.calls == 3 and "second" not in seen:
+                seen["first_parts"] = sorted(group.glob("*.part"))
+                monkeypatch.setattr(multi_parent_mod, "connect_duckdb", refuse)
+                with pytest.raises(OSError, match="injected"):
+                    merge_parent_relations(members, temp_dir=group, memory_limit=None)
+                seen["second"] = True
+                seen["after_second"] = sorted(group.glob("*.part"))
+            return self._conn.execute(sql, params)
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(self._conn, name)
+
+    monkeypatch.setattr(
+        multi_parent_mod,
+        "connect_duckdb",
+        lambda *, temp_dir, memory_limit=None: _PauseBeforeTheLastCopy(
+            real_connect(temp_dir=temp_dir, memory_limit=memory_limit)
+        ),
+    )
+    first = merge_parent_relations(members, temp_dir=group, memory_limit=None)
+    assert len(seen["first_parts"]) == 1
+    assert seen["after_second"] == seen["first_parts"], "the first merge's part file survives"
+    assert first.path.exists() and _left_over(group) == []
+
+
+def test_nothing_that_can_raise_follows_the_merge_publish(tmp_path, monkeypatch) -> None:
+    members, group = _merge_inputs(tmp_path)
+    first = merge_parent_relations(members, temp_dir=group, memory_limit=None)
+    before = first.path.read_bytes()
+    later = (_relation_tagged(tmp_path, "P3", ["x"]), _relation_tagged(tmp_path, "P4", ["y"]))
+
+    def boom(self: Any, **_: Any) -> None:
+        raise RuntimeError("injected")
+
+    monkeypatch.setattr(ParentKeyRelation, "__init__", boom)
+    with pytest.raises(RuntimeError, match="injected"):
+        merge_parent_relations(later, temp_dir=group, memory_limit=None)
+    assert first.path.read_bytes() == before
+    assert _left_over(group) == []
+
+
+def test_merge_part_file_is_removed_when_its_creation_fails(tmp_path, monkeypatch) -> None:
+    members, group = _merge_inputs(tmp_path)
+    group.mkdir(mode=0o700)  # adopting a missing directory closes descriptors of its own
+    real_close = multi_parent_mod.os.close
+    raised: list[bool] = []
+
+    def close_then_fail(fd: int) -> None:
+        real_close(fd)
+        if not raised:
+            raised.append(True)
+            raise OSError("injected: close failed")
+
+    monkeypatch.setattr(multi_parent_mod.os, "close", close_then_fail)
+    with pytest.raises(OSError, match="injected"):
+        merge_parent_relations(members, temp_dir=group, memory_limit=None)
+    assert raised and _left_over(group) == []

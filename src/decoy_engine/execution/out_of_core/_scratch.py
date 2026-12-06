@@ -10,7 +10,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO
 from uuid import uuid4
 
-from decoy_engine.fileaccess import ScratchArena, open_protected_dir, require_arena_host
+import pyarrow.parquet as pq
+
+from decoy_engine.fileaccess import (
+    ScratchArena,
+    open_protected_dir,
+    require_arena_host,
+    scratch_native,
+)
 
 if TYPE_CHECKING:
     from decoy_engine.fileaccess._scratch import ScratchAccess
@@ -78,6 +85,12 @@ def duckdb_spill_child(temp_dir: ScratchArena | Path) -> Iterator[ScratchArena]:
             yield child
         finally:
             parent.remove_tree(name)
+
+
+def read_footer(path: Path) -> pq.FileMetaData:
+    """The parquet footer of a file the engine wrote, read through the scratch boundary so a
+    failure leaves value-free."""
+    return scratch_native(pq.read_metadata, path)
 
 
 def private_dir(path: Path) -> Path:

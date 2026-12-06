@@ -145,10 +145,52 @@ def _site_relation_copy(base: Path, monkeypatch: pytest.MonkeyPatch) -> Callable
     )
 
 
+def _merge_members(base: Path) -> tuple[object, object]:
+    from decoy_engine.execution.out_of_core._relation import ParentKeyRelation
+
+    made = []
+    for i, keys in enumerate((["a", "shared"], ["b", "shared"])):
+        path = base / f"member{i}.parquet"
+        pq.write_table(
+            pa.table({"__decoy_fk_join_key": keys, "__decoy_masked_key": [k + "x" for k in keys]}),
+            path,
+        )
+        made.append(ParentKeyRelation(path=path))
+    return made[0], made[1]
+
+
+def _site_merged_copy(base: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[], object]:
+    from decoy_engine.execution.out_of_core import _multi_parent
+
+    class FailingCopy:
+        def __init__(self, conn: duckdb.DuckDBPyConnection) -> None:
+            self._conn = conn
+
+        def execute(self, sql: str, params: object = None) -> object:
+            raise duckdb.IOException(f"Cannot write {SECRET}/ssn_col 123-45-6789 for patients_tbl")
+
+        def __getattr__(self, name: str) -> object:
+            return getattr(self._conn, name)
+
+    real = _multi_parent.connect_duckdb
+    monkeypatch.setattr(
+        _multi_parent,
+        "connect_duckdb",
+        lambda *, temp_dir, memory_limit=None: FailingCopy(
+            real(temp_dir=temp_dir, memory_limit=memory_limit)
+        ),
+    )
+    members = _merge_members(base)
+    return lambda: _multi_parent.merge_parent_relations(
+        members, temp_dir=base / "patients_tbl", memory_limit=None
+    )
+
+
 # The module whose own `scratch_native` wraps the call, and the call failing inside it.
 SITES = {
     "connect": ("decoy_engine.execution.out_of_core._duckdb", _site_connect),
     "relation_copy": ("decoy_engine.execution.out_of_core._relation", _site_relation_copy),
+    "merged_copy": ("decoy_engine.execution.out_of_core._multi_parent", _site_merged_copy),
 }
 
 
@@ -286,3 +328,52 @@ def test_marker_free_cast_is_not_a_memory_failure(
             scratch_native(call)
     assert not is_memory_failure(info.value)
     _assert_value_free(info.value)
+
+
+# -- AT-3: footer reads go through `read_footer` and leave value-free (S2a-1c-ii-b) ------------
+
+
+def _footer_failure(*_: object, **__: object) -> object:
+    raise pa.ArrowInvalid(f"Could not open Parquet input source '{SECRET}/patients_tbl': ssn_col")
+
+
+def _footer_read(cell: str, path: Path) -> object:
+    from decoy_engine.execution.out_of_core import _multi_parent, _route_policy
+    from decoy_engine.execution.out_of_core._relation import ParentKeyRelation
+    from decoy_engine.execution.out_of_core._scratch import read_footer
+
+    relation = ParentKeyRelation(path=path)
+    return {
+        "read_footer": lambda: read_footer(path),
+        "route_policy": lambda: _route_policy._parent_key_count(relation),
+        "multi_parent": lambda: _multi_parent._masked_types(relation),
+    }[cell]()
+
+
+def test_footer_injection_carries_the_sentinel(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(pq, "read_metadata", _footer_failure)
+    raw = _raw(lambda: pq.read_metadata(tmp_path / "x.parquet"))
+    assert any(s in str(raw) for s in SENTINELS), repr(raw)
+
+
+@pytest.mark.parametrize("cell", ["read_footer", "route_policy", "multi_parent"])
+def test_footer_read_is_value_free(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    policy: AbstractContextManager[object],
+    cell: str,
+) -> None:
+    monkeypatch.setattr(pq, "read_metadata", _footer_failure)
+    with policy, pytest.raises(FileAccessReadError) as info:
+        _footer_read(cell, tmp_path / "x.parquet")
+    _assert_value_free(info.value)
+
+
+def test_read_footer_returns_the_metadata(tmp_path: Path) -> None:
+    from decoy_engine.execution.out_of_core._scratch import read_footer
+
+    path = tmp_path / "t.parquet"
+    pq.write_table(pa.table({"a": [1, 2, 3]}), path)
+    assert read_footer(path).num_rows == 3

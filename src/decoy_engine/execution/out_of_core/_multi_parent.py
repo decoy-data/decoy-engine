@@ -26,10 +26,11 @@ before any output exists; the job runs on the sequential route instead.
 
 from __future__ import annotations
 
+import os
 from collections.abc import Sequence
+from pathlib import Path
 from typing import TYPE_CHECKING
-
-import pyarrow.parquet as pq
+from uuid import uuid4
 
 from decoy_engine import reasons
 from decoy_engine.execution._errors import ExecutionError
@@ -38,11 +39,15 @@ from decoy_engine.execution.out_of_core._duckdb import PRIVATE_COPY as _PRIVATE_
 from decoy_engine.execution.out_of_core._duckdb import connect_duckdb
 from decoy_engine.execution.out_of_core._join import _sql_string
 from decoy_engine.execution.out_of_core._relation import ParentKeyRelation
-from decoy_engine.execution.out_of_core._scratch import precreate_private, private_dir
+from decoy_engine.execution.out_of_core._scratch import (
+    duckdb_spill_child,
+    precreate_private,
+    read_footer,
+    scratch_arena,
+)
+from decoy_engine.fileaccess import scratch_native
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from decoy_engine.relationships._graph import RelationshipEdge
 
 _RANK = "__decoy_edge_rank"
@@ -136,70 +141,76 @@ def merge_parent_relations(
                     "Run it with execution_mode='sequential'."
                 ),
             )
-    # Scratch lives under the same `duckdb/` subtree as the connection's spill, exactly as
-    # `_relation._build_relation` lays out its own staged and winners files.
-    duckdb_dir = temp_dir / "duckdb"
-    private_dir(duckdb_dir)
     out_path = temp_dir / "merged_key_relation.parquet"
-    staged_path = duckdb_dir / "merged_key_staged.parquet"
-    winners_path = duckdb_dir / "merged_key_winners.parquet"
     columns = ", ".join([first.join_key_column, *masked_columns])
     members_sql = " UNION ALL ".join(
         f"SELECT {rank} AS {_RANK}, {columns} FROM read_parquet({_sql_string(str(r.path))})"
         for rank, r in enumerate(relations)
     )
-    conn = connect_duckdb(temp_dir=duckdb_dir, memory_limit=memory_limit)
+    # Written to a part file of this build's own (made exclusively), renamed onto the final name
+    # once the whole relation is built: a failed or concurrent build never touches another's file.
+    arena = scratch_arena(temp_dir)
+    part_name = f"merged_key_relation.{uuid4().hex}.part"
+    part_path = temp_dir / part_name
+    fd = arena.create_file(part_name)  # refuses an existing name: then nothing of ours exists
     try:
-        staged = precreate_private(staged_path)
-        conn.execute(f"COPY ({members_sql}) TO ? ({_PRIVATE_COPY})", [staged])
-        staged_sql = f"read_parquet({_sql_string(str(staged_path))})"
-        winners = precreate_private(winners_path)
-        conn.execute(
-            f"""
-            COPY (
-                SELECT {first.join_key_column}, min({_RANK}) AS __decoy_win_rank
-                FROM {staged_sql}
-                GROUP BY {first.join_key_column}
-            ) TO ? ({_PRIVATE_COPY})
-            """,
-            [winners],
-        )
-        masked_select = ", ".join(f"s.{col} AS {col}" for col in masked_columns)
-        out = precreate_private(out_path)
-        conn.execute(
-            f"""
-            COPY (
-                SELECT s.{first.join_key_column}, {masked_select}
-                FROM {staged_sql} s
-                JOIN read_parquet({_sql_string(str(winners_path))}) w
-                  ON s.{first.join_key_column} = w.{first.join_key_column}
-                 AND s.{_RANK} = w.__decoy_win_rank
-            ) TO ? ({_PRIVATE_COPY})
-            """,
-            [out],
-        )
-    except BaseException:
-        # COPY is not atomic; never leave a partial relation behind.
-        out_path.unlink(missing_ok=True)
-        raise
-    finally:
-        try:
-            conn.close()
-        finally:
+        os.close(fd)
+        # Staged and winners files live in the build's own spill child, whose removal removes them.
+        with duckdb_spill_child(temp_dir) as spill:
+            staged_path = Path(spill.local_path("merged_key_staged.parquet"))
+            winners_path = Path(spill.local_path("merged_key_winners.parquet"))
+            conn = connect_duckdb(temp_dir=spill, memory_limit=memory_limit)
             try:
-                staged_path.unlink(missing_ok=True)
+                staged = precreate_private(staged_path)
+                scratch_native(
+                    conn.execute, f"COPY ({members_sql}) TO ? ({_PRIVATE_COPY})", [staged]
+                )
+                staged_sql = f"read_parquet({_sql_string(str(staged_path))})"
+                winners = precreate_private(winners_path)
+                scratch_native(
+                    conn.execute,
+                    f"""
+                    COPY (
+                        SELECT {first.join_key_column}, min({_RANK}) AS __decoy_win_rank
+                        FROM {staged_sql}
+                        GROUP BY {first.join_key_column}
+                    ) TO ? ({_PRIVATE_COPY})
+                    """,
+                    [winners],
+                )
+                masked_select = ", ".join(f"s.{col} AS {col}" for col in masked_columns)
+                out = precreate_private(part_path)
+                scratch_native(
+                    conn.execute,
+                    f"""
+                    COPY (
+                        SELECT s.{first.join_key_column}, {masked_select}
+                        FROM {staged_sql} s
+                        JOIN read_parquet({_sql_string(str(winners_path))}) w
+                          ON s.{first.join_key_column} = w.{first.join_key_column}
+                         AND s.{_RANK} = w.__decoy_win_rank
+                    ) TO ? ({_PRIVATE_COPY})
+                    """,
+                    [out],
+                )
             finally:
-                winners_path.unlink(missing_ok=True)
-    return ParentKeyRelation(
-        path=out_path,
-        join_key_column=first.join_key_column,
-        masked_key_columns=masked_columns,
-        max_sort_payload_row_bytes=max(r.max_sort_payload_row_bytes for r in relations),
-    )
+                scratch_native(conn.close)
+        merged = ParentKeyRelation(
+            path=out_path,
+            join_key_column=first.join_key_column,
+            masked_key_columns=masked_columns,
+            max_sort_payload_row_bytes=max(r.max_sort_payload_row_bytes for r in relations),
+        )
+        arena.rename(part_name, out_path.name)  # nothing that can raise follows the publish
+    except BaseException:
+        # COPY is not atomic: this build's own part file goes, an earlier relation stays.
+        part_path.unlink(missing_ok=True)
+        raise
+    return merged
 
 
 def _masked_types(relation: ParentKeyRelation) -> tuple[str, ...]:
-    schema = pq.read_metadata(relation.path).schema.to_arrow_schema()
+    schema = read_footer(relation.path).schema.to_arrow_schema()
     return tuple(str(schema.field(name).type) for name in relation.masked_key_columns)
 
 
