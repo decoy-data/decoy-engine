@@ -264,7 +264,7 @@ def test_the_held_stage_prices_the_arrow_allocation_of_many_small_batches(
     t = _streamed._table_order(prepared)[0]
     plan = plan_table_columns(t, classify_plan(prepared))
     bounds = _bounds.compute_payload_bounds(prepared)
-    reserved = held_stage_bytes(t, plan, bounds, 1)
+    reserved = held_stage_bytes(t, plan, bounds, rows)
     seen: list[int] = []
     real = _table_stage.held_batches
     base = pa.total_allocated_bytes()
@@ -277,3 +277,94 @@ def test_the_held_stage_prices_the_arrow_allocation_of_many_small_batches(
     run(config, batch_rows=1)
     assert seen and seen[0] > 0, seen
     assert seen[0] <= reserved
+
+
+# An irregular partition keeps far more batches than rows / max batch ---------------------------------
+IRREGULAR_ROWS = 2000
+IRREGULAR_BATCH = 100
+IRREGULAR_BATCHES = 1 + (IRREGULAR_ROWS - IRREGULAR_BATCH)  # [100] + [1] * 1900
+
+
+def _irregular_partition(name: str, rows: int) -> list[int]:
+    return [IRREGULAR_BATCH] + [1] * (rows - IRREGULAR_BATCH)
+
+
+def _irregular() -> tuple[dict[str, Any], dict[str, Any], Any, dict[Any, Any], Any]:
+    columns = [
+        _held(IRREGULAR_ROWS),
+        SEQ,
+        *({"name": f"k{i}", "type": "constant", "value": i} for i in range(64)),
+    ]
+    config = cfg([table("t", IRREGULAR_ROWS, columns)])
+    prepared, _ = parts(config)
+    t = _streamed._table_order(prepared)[0]
+    admission = classify_plan(prepared)
+    return (
+        config,
+        t,
+        plan_table_columns(t, admission),
+        _bounds.compute_payload_bounds(prepared),
+        admission,
+    )
+
+
+def test_the_live_reservation_counts_every_batch_of_an_irregular_partition(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config, t, plan, bounds, _ = _irregular()
+    expected = held_stage_bytes(t, plan, bounds, IRREGULAR_BATCHES)
+    seen: list[int] = []
+    real = _table_stage.held_batches
+    base = pa.total_allocated_bytes()
+
+    def measure(*args: Any, **kwargs: Any) -> Any:
+        seen.append(pa.total_allocated_bytes() - base)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(_table_stage, "held_batches", measure)
+    ledger = GenerationBudgetLedger(1 << 34)
+    run(
+        config,
+        batch_rows=IRREGULAR_BATCH,
+        partition=_irregular_partition,
+        ledger=ledger,
+    )
+    assert ("held_stage:t", expected) in ledger.events
+    assert seen and seen[0] <= expected
+
+
+def test_a_ceiling_between_the_regular_and_the_irregular_price_does_not_take_the_held_route(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config, t, plan, bounds, _ = _irregular()
+    prepared, _ = parts(config)
+    plans = {"t": plan}
+
+    def peak(batches: int) -> int:
+        return _preflight(
+            [t],
+            bounds,
+            lambda _t: IRREGULAR_BATCH,
+            None,
+            column_plans=plans,
+            batches_of=lambda _t: batches,
+        ).resident_peak()
+
+    regular = peak(-(-IRREGULAR_ROWS // IRREGULAR_BATCH))
+    irregular = peak(IRREGULAR_BATCHES)
+    assert regular < irregular
+    ceiling = int((regular + irregular) / 2 * BAND)
+    with legacy_calls(monkeypatch) as calls:
+        try:
+            result, _tables = run(
+                config,
+                batch_rows=IRREGULAR_BATCH,
+                partition=_irregular_partition,
+                ledger=GenerationBudgetLedger(ceiling),
+            )
+        except GenerationBudgetExceeded as exc:
+            # Refused by the whole-table rule, before any held stage was reserved.
+            assert "whole-table generation needs" in str(exc)
+        else:
+            assert result.route.route == "legacy"
+    assert len(calls) == 1

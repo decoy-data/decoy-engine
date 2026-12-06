@@ -50,7 +50,7 @@ def held_stage_bytes(
     table: dict[str, Any],
     plan: TableColumnPlan,
     bounds: Mapping[tuple[str, str], int | None],
-    batch_rows: int,
+    batches: int,
 ) -> int:
     """Upper bound of one table's held stage, 0 when the table holds no column.
 
@@ -68,7 +68,6 @@ def held_stage_bytes(
     streamed = [c for c in table["generate_columns"] if c["name"] not in held_names]
     listed = [c for c in table["generate_columns"] if c["name"] in held_names | kept_names]
     pay = _bound_payload(bounds, table["name"])
-    batches = -(-rows // max(batch_rows, 1))
     batch_overhead = batches * (len(streamed) * _ARROW_COLUMN_BATCH_BYTES + _ARROW_BATCH_BYTES)
     return (
         batch_overhead
@@ -164,6 +163,7 @@ def _preflight(
     scored_cell_bytes: Mapping[tuple[str, str], int] | None = None,
     cells: Mapping[tuple[str, str], tuple[pa.DataType, float]] | None = None,
     column_plans: Mapping[str, TableColumnPlan] | None = None,
+    batches_of: Callable[[dict[str, Any]], int] | None = None,
 ) -> _Plan:
     """Price a streamed run.
 
@@ -187,7 +187,10 @@ def _preflight(
             faker_pool_resident_bytes(pool_size_for(rows), bounds.get((t["name"], c["name"])) or 0)
             for c in _pooled_columns(t, instance_default_locale, keys.opt_out)
         )
-        held = held_stage_bytes(t, column_plans[t["name"]], bounds, batch) if column_plans else 0
+        n_batches = batches_of(t) if batches_of else -(-rows // max(batch, 1))
+        held = (
+            held_stage_bytes(t, column_plans[t["name"]], bounds, n_batches) if column_plans else 0
+        )
         stage_peak = max(stage_peak, batch_buffer_bytes(payloads, batch) + pools + held)
         sink_peak = max(sink_peak, sink_buffer_bytes(payloads, batch))
     if any(c.get("type") == "statistical" for t in tables for c in t["generate_columns"]):

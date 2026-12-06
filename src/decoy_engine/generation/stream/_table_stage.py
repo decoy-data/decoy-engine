@@ -236,7 +236,7 @@ def generate(ctx: StageContext, consume: Consume) -> None:
                     stage.callback(
                         ledger.reserve(
                             f"held_stage:{name}",
-                            held_stage_bytes(t, plan, ctx.bounds, ctx.batch_of[name]),
+                            held_stage_bytes(t, plan, ctx.bounds, ctx.layout[name].batches),
                         ).release
                     )
                 pg_started = pg.phase_start("generate", table=name, rows_in=rows)

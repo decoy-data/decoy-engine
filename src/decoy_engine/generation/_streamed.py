@@ -141,6 +141,13 @@ class _Layout:
     supplied: Sequence[int] | None = None
     bookkeeping_bytes: int = 0
 
+    @property
+    def batches(self) -> int:
+        """How many batches the layout yields; a zero-size entry counts."""
+        if self.supplied is not None:
+            return len(self.supplied)
+        return -(-self.rows // max(self.batch_rows, 1))
+
     def sizes(self) -> Iterator[int]:
         if self.supplied is not None:
             yield from self.supplied
@@ -355,6 +362,7 @@ def _run_admitted(
         scored_cell_bytes=scored_bytes,
         cells=cells,
         column_plans=column_plans,
+        batches_of=lambda t: layout[t["name"]].batches,
     )
     stream_it = is_bounded_sink(sink) and _fits(ledger, plan.streaming_peak())
     if not stream_it and not _fits(ledger, plan.resident_peak()):
