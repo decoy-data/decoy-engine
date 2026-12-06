@@ -33,7 +33,7 @@ from tests.native._c6c_i_support import tr_col
 from tests.native._chunked_entry_support import NEEDS_COMPANION, make_config, passthrough, split
 from tests.physical.test_unified_route_evidence import lane_nodes
 
-MASK_CONFIG = {
+MASK_CONFIG: dict[str, Any] = {
     "detectors": ["email"],
     "per_detector_strategy": {"email": "redact"},
     "unmatched_span_policy": "passthrough",
@@ -42,6 +42,18 @@ STRATEGIES = {"text_redact": tr_col, "text_mask": lambda: tm_col(**MASK_CONFIG)}
 # text_mask fails closed on a sub-floor span, so each strategy gets its own safe corpus.
 CORPORA = {"text_redact": REDACT_CORPUS, "text_mask": MASK_CORPUS}
 REAL_KERNEL = load_text_redact_kernel() is not None
+
+
+class EntryCounter:
+    """Wraps the real additive splice entry and counts its calls, so a `real` cell has a witness."""
+
+    def __init__(self, entry: Any) -> None:
+        self.entry = entry
+        self.batches: list[int] = []
+
+    def __call__(self, chunk: Any, **kwargs: Any) -> Any:
+        self.batches.append(len(chunk))
+        return self.entry(chunk, **kwargs)
 
 
 class SpanKernel:
@@ -55,13 +67,17 @@ class SpanKernel:
         return [None] * len(values)
 
 
-def install(monkeypatch: pytest.MonkeyPatch, mode: str, strategy: str) -> SpanKernel | None:
+def install(
+    monkeypatch: pytest.MonkeyPatch, mode: str, strategy: str
+) -> SpanKernel | EntryCounter | None:
     if mode == "real":
         if not REAL_KERNEL:
             pytest.skip("compiled decoy-engine-native companion unavailable")
         if load_text_span_splice() is None:
             pytest.skip("companion without text_span_splice")
-        return None
+        counter = EntryCounter(load_text_span_splice())
+        monkeypatch.setattr(_kernels_scalar, "load_text_span_splice", lambda: counter)
+        return counter
     kernel = SpanKernel() if mode == "active" else None
     monkeypatch.setattr(_kernels_scalar, "load_text_redact_kernel", lambda: kernel)
     # The stand-in has candidates only, so text_redact takes its legacy (idle) path.
@@ -144,8 +160,8 @@ def test_an_idle_chunk_never_hides_a_compiled_one(
     ]
     assert per_chunk == ["arrow_python" if ch.num_rows == 0 else "rust_companion" for ch in chunks]
     assert _col(run)["executed_backend"] == "rust_companion"
-    if kernel is not None:
-        assert len(kernel.batches) == sum(1 for ch in chunks if ch.num_rows)
+    assert kernel is not None  # the real entry is wrapped, so its calls are counted
+    assert len(kernel.batches) == sum(1 for ch in chunks if ch.num_rows)
 
 
 @pytest.mark.parametrize("strategy", sorted(STRATEGIES))
