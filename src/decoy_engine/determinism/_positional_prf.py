@@ -79,7 +79,11 @@ class PositionalPrfContext:
         blocks[:, 0] = code
         blocks[:, 1] = positions
         encryptor = Cipher(algorithms.AES(self._key), modes.ECB()).encryptor()  # noqa: S305
-        cipher = np.frombuffer(encryptor.update(blocks.tobytes()), dtype=">u8").reshape(-1, 2)
+        plain = blocks.tobytes()
+        # `update_into` writes the blocks in place; it needs room for one spare block.
+        out = bytearray(len(plain) + 15)
+        written = encryptor.update_into(plain, out)
+        cipher = np.frombuffer(bytes(out[:written]), dtype=">u8").reshape(-1, 2)
         return cipher[:, 0].astype(np.uint64) % np.uint64(pool_size)
 
 
@@ -100,7 +104,7 @@ def derive_positional_indices(
 
 
 def _site_code(site: str) -> int:
-    try:
-        return POSITIONAL_SITES[site]
-    except KeyError:
-        raise ValueError("unknown positional site") from None
+    code = POSITIONAL_SITES.get(site)
+    if code is None:
+        raise ValueError("unknown positional site")
+    return code
