@@ -94,6 +94,32 @@ def test_a_texts_slot_withholds_anything_but_a_safe_text(
     assert str(SafeText.literal_template("at {a}", texts={"a": value})) == "at <withheld>"
 
 
+class _SubText(SafeText):
+    """A SafeText subclass: the only kind of value that tells `type is` apart from isinstance."""
+
+    __slots__ = ()
+
+
+def _sub(text: str) -> SafeText:
+    made = _SubText.const(text)  # type: ignore[arg-type]
+    assert type(made) is _SubText
+    return made
+
+
+def test_a_texts_slot_withholds_a_safe_text_subclass(production: None) -> None:
+    made = SafeText.literal_template("at {a}", texts={"a": _sub("x")})
+    assert str(made) == "at <withheld>"
+
+
+def test_a_texts_slot_raises_under_strict_for_a_safe_text_subclass() -> None:
+    with pytest.raises(TypeError):
+        SafeText.literal_template("at {a}", texts={"a": _sub("x")})
+
+
+def test_clipping_a_subclass_keeps_the_subclass() -> None:
+    assert type(_sub("abcdef").clipped(3)) is _SubText
+
+
 def test_a_texts_slot_raises_under_strict_for_a_plain_str() -> None:
     with pytest.raises(TypeError):
         SafeText.literal_template("at {a}", texts={"a": _canary()})
