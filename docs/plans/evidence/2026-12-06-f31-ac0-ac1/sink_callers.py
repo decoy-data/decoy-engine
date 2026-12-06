@@ -4,20 +4,31 @@ Usage: python3 -I sink_callers.py MODE SRC [SEED ...]
   SRC   the CLI package folder, `<cli checkout>/src/decoy`
   MODE  helpers    every function that forwards one of its own parameters into `emit_error` or
                    into another such helper (fixpoint), with its call count
-        emit       every direct `emit_error` call and the kind of its message and hint
-        checks     every `add_pass`, `add_warn` and `add_fail` call and the kind of its message
-        findings   every `GateFinding(...)` call and the kind of its message
+        calls      every call of `emit_error` or of a helper, one row per protected parameter:
+                   where the call is, which function it reaches, the parameter, and where the
+                   argument comes from
+        emit       every direct `emit_error` call with the origin of its message and hint
+        checks     every `add_pass`, `add_warn` and `add_fail` call and the origin of its message
+        findings   every `GateFinding(...)` call and the origin of its message and hint
         raises     every `raise Class(...)` whose first argument is not a string literal
   SEED  `path:name`, a function to count as a helper although the walk does not find it: it
         writes its own error line, or it forwards text made from a parameter (`str(exc)`) and
-        not the parameter itself. For `helpers` only
+        not the parameter itself. For `helpers` and `calls`
 
-Rows are tab separated and carry no source text: `path:line`, a name, a kind and a count.
-Kinds: literal, fstring, name, attr, call:<function>, other, absent, none.
+Rows are tab separated and carry no source text: `path:line`, names, and an origin.
 
-Limits of a syntax walk. A call is matched by name: a plain name in the defining module or in a
-module that imports that name, and for a method or a nested function an attribute or name call in
-the same folder. `functools.partial`, a dict of callables and `getattr` by string are not seen.
+Origins: `literal`; `none`; `fstring`; `concat`; `safe:<producer>` for a call of a typed producer
+(see SAFE_PRODUCERS); `str(<origin>)`; `call:<function>`; `attr:<name>`; `param` for a protected
+parameter of the calling function, passed on; `name=<origins>` for a local name, with the origin
+of each value assigned to it in that function (`name=?` when none is found); `splat:<origin>` for
+a value that arrives through `**mapping`; `star` for `*args`; `absent` when the argument is not
+given; `ifexp(<a>|<b>)`; `other`.
+
+Limits of a syntax walk. A plain name resolves to a nested function of an enclosing function,
+then to the module, then to an import, followed through a package facade. An attribute call
+resolves to a function of an imported module or to the one method of that name in the same
+folder. `functools.partial`, a dict of callables and `getattr` by string are not seen. What a
+`**mapping` holds is not read: the row names the call that builds it.
 """
 
 from __future__ import annotations
@@ -29,6 +40,19 @@ from collections import Counter
 from pathlib import Path
 
 CHECK_ADDERS = frozenset({"add_pass", "add_warn", "add_fail"})
+SAFE_PRODUCERS = frozenset(
+    {
+        "const",
+        "literal_template",
+        "clipped",
+        "render_failure",
+        "message_of",
+        "label_of",
+        "class_label",
+        "safe_reason_summary",
+        "safe_error_label",
+    }
+)
 BUILTIN_ERRORS = frozenset(
     name
     for name, obj in vars(builtins).items()
@@ -45,20 +69,67 @@ def called_name(call: ast.Call) -> str | None:
     return None
 
 
-def kind(node: ast.expr | None) -> str:
+def origin(
+    node: ast.expr | None, scope: ast.AST | None = None, passed: frozenset[str] = frozenset()
+) -> str:
+    """Where an argument comes from. `scope` is the calling function, `passed` its protected
+    parameters."""
     if node is None:
         return "absent"
     if isinstance(node, ast.Constant):
         return "none" if node.value is None else "literal"
     if isinstance(node, ast.JoinedStr):
         return "fstring"
-    if isinstance(node, ast.Name):
-        return "name"
+    if isinstance(node, ast.BinOp):
+        return "concat"
+    if isinstance(node, ast.IfExp):
+        return f"ifexp({origin(node.body, scope, passed)}|{origin(node.orelse, scope, passed)})"
     if isinstance(node, ast.Attribute):
-        return "attr"
+        return f"attr:{node.attr}"
     if isinstance(node, ast.Call):
-        return f"call:{called_name(node) or '?'}"
+        name = called_name(node) or "?"
+        if name in SAFE_PRODUCERS:
+            return f"safe:{name}"
+        if name == "str" and node.args:
+            return f"str({origin(node.args[0], scope, passed)})"
+        return f"call:{name}"
+    if isinstance(node, ast.Name):
+        if node.id in passed:
+            return "param"
+        values = [
+            item.value
+            for item in (ast.walk(scope) if scope is not None else ())
+            if isinstance(item, (ast.Assign, ast.AnnAssign))
+            and item.value is not None
+            and any(
+                isinstance(t, ast.Name) and t.id == node.id
+                for t in (item.targets if isinstance(item, ast.Assign) else [item.target])
+            )
+        ]
+        found = sorted({origin(v) for v in values})
+        return "name=" + ("|".join(found) if found else "?")
     return "other"
+
+
+def argument(call: ast.Call, name: str, position: int | None) -> ast.expr | None | str:
+    """The argument node for `name`, or `splat:...`/`star` when it can only arrive that way."""
+    for item in call.keywords:
+        if item.arg == name:
+            return item.value
+    if position is not None and position < len(call.args):
+        if any(isinstance(a, ast.Starred) for a in call.args[: position + 1]):
+            return "star"
+        return call.args[position]
+    splats = [item.value for item in call.keywords if item.arg is None]
+    if splats:
+        return "splat:" + "|".join(origin(v) for v in splats)
+    return None
+
+
+def shown(
+    found: ast.expr | None | str, scope: ast.AST | None = None, passed: frozenset[str] = frozenset()
+) -> str:
+    return found if isinstance(found, str) else origin(found, scope, passed)
 
 
 def keyword(call: ast.Call, name: str) -> ast.expr | None:
@@ -212,7 +283,8 @@ def _role(f: Func, sinks: set[int], seeded: set[int]) -> str:
     return "sink" if id(f) in sinks else "helper"
 
 
-def helpers(trees: dict[str, ast.Module], seeds: set[tuple[str, str]]):
+def mark(trees: dict[str, ast.Module], seeds: set[tuple[str, str]]):
+    """The index with every sink and helper carrying its protected parameters."""
     index = Index(trees)
     for f in index.funcs:
         if (f.path, f.node.name) == ("ui/output.py", "emit_error"):
@@ -235,6 +307,11 @@ def helpers(trees: dict[str, ast.Module], seeds: set[tuple[str, str]]):
                     if param in target.protected and forwards and value.id not in f.protected:
                         f.protected.add(value.id)
                         changed = True
+    return index, sinks, seeded
+
+
+def reached(index: Index, trees: dict[str, ast.Module]):
+    """Yield (path, call, calling function or None, target) for each call of a sink or helper."""
     for path, tree in trees.items():
         stack: list[tuple[ast.AST, Func | None]] = [(tree, None)]
         while stack:
@@ -242,9 +319,15 @@ def helpers(trees: dict[str, ast.Module], seeds: set[tuple[str, str]]):
             if isinstance(node, ast.Call):
                 target = index.resolve(node, caller, path)
                 if target is not None and target.protected and target is not caller:
-                    target.calls += 1
+                    yield path, node, caller, target
             inner = index.by_node.get(id(node), caller)
             stack.extend((child, inner) for child in ast.iter_child_nodes(node))
+
+
+def helpers(trees: dict[str, ast.Module], seeds: set[tuple[str, str]]):
+    index, sinks, seeded = mark(trees, seeds)
+    for _path, _call, _caller, target in reached(index, trees):
+        target.calls += 1
     return [
         (f"{f.path}:{f.node.lineno}", f.node.name, _role(f, sinks, seeded), f.calls)
         for f in sorted(index.funcs, key=lambda f: (f.path, f.node.lineno))
@@ -252,20 +335,49 @@ def helpers(trees: dict[str, ast.Module], seeds: set[tuple[str, str]]):
     ]
 
 
-def call_rows(trees: dict[str, ast.Module], wanted: frozenset[str], position: int | None):
+def calls(trees: dict[str, ast.Module], seeds: set[tuple[str, str]], only: str | None = None):
+    index, _sinks, _seeded = mark(trees, seeds)
+    rows = []
+    for path, call, caller, target in reached(index, trees):
+        if only is not None and target.node.name != only:
+            continue
+        by_attribute = isinstance(call.func, ast.Attribute)
+        params = target.params[1:] if target.method and by_attribute else target.params
+        scope = caller.node if caller is not None else None
+        passed = frozenset(caller.protected) if caller is not None else frozenset()
+        for name in sorted(target.protected):
+            position = params.index(name) if name in params else None
+            rows.append(
+                (
+                    f"{path}:{call.lineno}",
+                    f"{target.path}:{target.node.lineno}",
+                    target.node.name,
+                    name,
+                    shown(argument(call, name, position), scope, passed),
+                )
+            )
+    return sorted(rows)
+
+
+def emit_rows(trees: dict[str, ast.Module]):
+    """One row per direct `emit_error` call: message origin, then hint origin."""
+    merged: dict[str, dict[str, str]] = {}
+    for where, _target, _name, param, found in calls(trees, set(), only="emit_error"):
+        merged.setdefault(where, {})[param] = found
+    return sorted((where, "emit_error", v["message"], v["hint"]) for where, v in merged.items())
+
+
+def call_rows(trees: dict[str, ast.Module], wanted: frozenset[str], position: int):
     rows = []
     for path, tree in trees.items():
         for node in ast.walk(tree):
             if isinstance(node, ast.Call) and called_name(node) in wanted:
-                message = keyword(node, "message")
-                if message is None and position is not None and len(node.args) > position:
-                    message = node.args[position]
                 rows.append(
                     (
                         f"{path}:{node.lineno}",
                         called_name(node),
-                        kind(message),
-                        kind(keyword(node, "hint")),
+                        shown(argument(node, "message", position)),
+                        shown(argument(node, "hint", None)),
                     )
                 )
     return sorted(rows)
@@ -306,21 +418,29 @@ def raise_rows(trees: dict[str, ast.Module]):
             if isinstance(first, ast.Constant) and isinstance(first.value, str):
                 continue
             rows.append(
-                (f"{path}:{node.lineno}", name, "cli" if name in owned else "foreign", kind(first))
+                (
+                    f"{path}:{node.lineno}",
+                    name,
+                    "cli" if name in owned else "foreign",
+                    origin(first),
+                )
             )
     return sorted(rows)
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) < 2 or argv[0] not in {"helpers", "emit", "checks", "findings", "raises"}:
+    modes = {"helpers", "calls", "emit", "checks", "findings", "raises"}
+    if len(argv) < 2 or argv[0] not in modes:
         print(__doc__, file=sys.stderr)
         return 2
     mode, trees = argv[0], load(Path(argv[1]))
+    seeds = {tuple(seed.rsplit(":", 1)) for seed in argv[2:]}
     if mode == "helpers":
-        seeds = {tuple(seed.rsplit(":", 1)) for seed in argv[2:]}
         rows = helpers(trees, seeds)  # type: ignore[arg-type]
+    elif mode == "calls":
+        rows = calls(trees, seeds)  # type: ignore[arg-type]
     elif mode == "emit":
-        rows = call_rows(trees, frozenset({"emit_error"}), 2)
+        rows = emit_rows(trees)
     elif mode == "checks":
         rows = call_rows(trees, CHECK_ADDERS, 1)
     elif mode == "findings":
@@ -329,7 +449,7 @@ def main(argv: list[str]) -> int:
         rows = raise_rows(trees)
     for row in rows:
         print("\t".join(str(cell) for cell in row))
-    tally = Counter(row[2] for row in rows)
+    tally = Counter(row[4] if mode == "calls" else row[2] for row in rows)
     print(
         f"# {len(rows)} rows; " + ", ".join(f"{k}={v}" for k, v in sorted(tally.items())),
         file=sys.stderr,
