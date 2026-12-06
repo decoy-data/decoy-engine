@@ -56,7 +56,7 @@ class ColumnDecision:
     native_calls: int = 0
     counts_preserved: bool = False
     preserved_rows: int = 0
-    # text_redact: some call spliced a real cell in Rust. A column that only ran idle calls
+    # text_redact and text_mask: some call spliced a real cell in Rust. A column that only ran idle calls
     # reports `arrow_python`, as the chunked and out-of-core routes do.
     spliced: bool = False
 
@@ -76,7 +76,7 @@ class ColumnDecision:
         )
         reason = self.reason or (None if ran else none_reason)
         backend = self.backend
-        if self.strategy == TEXT_REDACT and self.native:
+        if self.strategy in (TEXT_REDACT, TEXT_MASK) and self.native:
             backend = executed_backend(backend, native_admitted=True, kernel_idle=not self.spliced)
         entry: dict[str, Any] = {
             "table": self.table,

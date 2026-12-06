@@ -215,10 +215,75 @@ def _disable_arrow_splice() -> None:
     _kernels_scalar.load_text_span_splice = lambda: None
 
 
+def _mask_helper(array: pa.Array, detectors: tuple[str, ...] | None) -> tuple[object, bool]:
+    """`native_text_mask` with every span `redact` and unmatched text passthrough: the config the
+    Arrow entry takes. Returns `(values, ran)`."""
+    from decoy_engine.detection.detectors import _SPAN_DETECTORS
+    from decoy_engine.execution.native._kernels_scalar import native_text_mask
+
+    strategies = dict.fromkeys(detectors if detectors is not None else _SPAN_DETECTORS, "redact")
+    values, _notices, ran = native_text_mask(
+        array,
+        mask_key=bytes(32),
+        column="s",
+        detectors=detectors,
+        per_detector_strategy=strategies,
+        unmatched_span_policy="passthrough",
+        token=_TOKEN,
+        date_shift_bounds=(),
+        sub_floor_span_policy=None,
+    )
+    return values, ran
+
+
+def _run_mask_worker(path: str, rows: int, reps: int, seed: int) -> None:
+    """Time the text_mask Arrow splice. A positive `ran` is required, and a sample of the output
+    must equal the oracle path (no entry, no compiled kernel)."""
+    from decoy_engine.execution.native import _kernels_scalar
+
+    array, detectors = build_fixture(path, rows, seed)
+    if _kernels_scalar.load_text_span_splice() is None:
+        raise SystemExit("mask11 path requires a companion with text_span_splice")
+    _values, ran = _mask_helper(array, detectors)
+    if not ran:
+        raise SystemExit("mask11: no cell was spliced in Rust")
+    sample = array.slice(0, _EQUIV_SAMPLE_ROWS)
+    arrow = _mask_helper(sample, detectors)[0].to_pylist()  # type: ignore[attr-defined]
+    loaders = (_kernels_scalar.load_text_span_splice, _kernels_scalar.load_text_redact_kernel)
+    _kernels_scalar.load_text_span_splice = lambda: None
+    _kernels_scalar.load_text_redact_kernel = lambda: None
+    oracle = _mask_helper(sample, detectors)[0].to_pylist()  # type: ignore[attr-defined]
+    _kernels_scalar.load_text_span_splice, _kernels_scalar.load_text_redact_kernel = loaders
+    if arrow != oracle:
+        raise SystemExit("mask11: the Arrow splice differs from the mask oracle")
+    samples = []
+    for _ in range(reps + 1):  # the first pass is the warmup
+        t = time.perf_counter()
+        _mask_helper(array, detectors)
+        samples.append(time.perf_counter() - t)
+    samples = samples[1:]
+    print(
+        json.dumps(
+            {
+                "which": "mask11",
+                "path": path,
+                "median_s": statistics.median(samples),
+                "min_s": min(samples),
+                "max_s": max(samples),
+                "reps": reps,
+                "rss_kb": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+            }
+        )
+    )
+
+
 def run_worker(which: str, path: str, rows: int, reps: int, seed: int) -> None:
     from decoy_engine.execution.native import _kernels_scalar
     from decoy_engine.execution.native._text_redact_kernel import load_text_redact_kernel
 
+    if which == "mask11":
+        _run_mask_worker(path, rows, reps, seed)
+        return
     array, detectors = build_fixture(path, rows, seed)
     hit_rate = _ascii_hit_rate(array)
 
