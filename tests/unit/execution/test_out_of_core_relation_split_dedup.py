@@ -614,3 +614,24 @@ def test_nothing_that_can_raise_follows_the_publish(tmp_path, monkeypatch) -> No
         )
     assert first.path.read_bytes() == before
     assert not list(tmp_path.glob("*.part"))
+
+
+def test_part_file_is_removed_when_its_creation_fails(tmp_path, monkeypatch) -> None:
+    real_close = relation_mod.os.close
+    raised: list[bool] = []
+
+    def close_then_fail(fd: int) -> None:
+        real_close(fd)
+        if not raised:
+            raised.append(True)
+            raise OSError("injected: close failed")
+
+    monkeypatch.setattr(relation_mod.os, "close", close_then_fail)
+    with pytest.raises(OSError, match="injected"):
+        build_parent_key_relation(
+            plan=_plan(),
+            parent=pa.table({"customer_id": ["c1"]}),
+            edge=_edge(),
+            temp_dir=tmp_path,
+        )
+    assert raised and not list(tmp_path.glob("*.part"))

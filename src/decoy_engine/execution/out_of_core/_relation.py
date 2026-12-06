@@ -471,9 +471,10 @@ def _build_relation(
     # once the whole relation is built: a failed or concurrent build never touches another's file.
     arena = scratch_arena(temp_dir)
     part_name = f"{stem}_key_relation.{uuid4().hex}.part"
-    os.close(arena.create_file(part_name))
     part_path = temp_dir / part_name
+    fd = arena.create_file(part_name)  # refuses an existing name: then nothing of ours exists
     try:
+        os.close(fd)
         # The registered reader is single-pass but the dedup reads the keys twice, so the stream
         # lands in a staged copy first. Staged and winners files live in the build's own spill
         # child, which `check_temp_disk_budget` bounds and whose removal removes them.
