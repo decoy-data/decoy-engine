@@ -1,8 +1,8 @@
-Status: plan (revision 3, 2026-12-06; re-anchored on main after S1 merged; Dennis round 1 applied; Codex plan review not run yet)
+Status: plan (revision 4, 2026-12-06; re-anchored on main after S1 merged; Dennis round 1 on rev 2 and on rev 3 applied; Codex plan review not run yet)
 
 # NATIVE-THREADS-DEFAULT: native kernels use the usable cores by default; per-row keyed draws move to AES primitives
 
-Owner: Cam. Author: plan author (rev 3 re-anchor). Roadmap row: NATIVE-THREADS-DEFAULT (group mask engine, 1.0), from the V1 fast-path audit (vault `10_Projects/decoy/v1-fast-path-audit-2026-11-22.md`) and the owner direction of 2026-11-22: V1 is fast and reproducible, the faster and more robust design wins even when output bytes change, output stays deterministic per seed, and every byte change is named here and on the changelog `Breaking:` line.
+Owner: Cam. Author: plan author (rev 3 re-anchor, rev 4 fixes). Roadmap row: NATIVE-THREADS-DEFAULT (group mask engine, 1.0), from the V1 fast-path audit (vault `10_Projects/decoy/v1-fast-path-audit-2026-11-22.md`) and the owner direction of 2026-11-22: V1 is fast and reproducible, the faster and more robust design wins even when output bytes change, output stays deterministic per seed, and every byte change is named here and on the changelog `Breaking:` line.
 
 Anchors: paths are in this repository (decoy-engine) unless they start with `CLI:`. Read at engine `origin/main` `bc1fa1b51` (0.28.11), merged into this branch. Line numbers are at that head. `S` stands for `src/decoy_engine`.
 
@@ -17,12 +17,13 @@ Risk: S1b R2 (default concurrency of every native kernel). S2 R3 (replaces the k
 3. **New positional consumers.** Computed draws (uuid, bounded integer, element choice) were added after rev 2: `computed_mask_draw` in `S/execution/_strategies/_faker_positional.py` and `S/execution/native/draw/_computed_batch.py`. Their index draws share `positional_pool_indices` and `derive_pool_indices`, so they move with S2 and S3. Their uuid draws use the hash kernel and stay on HMAC.
 4. **Rev 2 had the wrong key for positional categorical.** The inventory entry `mask.categorical_nondeterministic` keys on `mask_key`, not `job_seed`. S2 keeps each site's current entropy root.
 5. **Each oracle twin computes the index its own way.** Date shift takes a digest and reduces it inline (`S/execution/_strategies/_date_shift.py:295-299`); bucket perturb does the same (`S/transforms/bucket_perturb.py:132`); categorical calls scalar `derive_index` (`S/execution/_strategies/_categorical.py:306`, `:310`); the out-of-core route has a third copy (`S/execution/out_of_core/_mask_group_b.py:397`, `:407`). S3 must move every twin of a moved site in the same PR, or a parent and child that take different routes stop joining. This is failure mode F1 of S3.
-6. **The companion checks itself against known answers at load** (`S/execution/native/_companion_status.py:36-38`, reasons at `:42`). A kernel whose output changes under an existing entry name is rejected as `kat-corrupt`. S2 and S3 therefore add new kernel entries and bump the ABI to `decoy-native-abi-5` (now abi-4, `decoy-engine-native/src/lib.rs:57`, `decoy-engine-native/scripts/parity_smoke.py:43`).
+6. **The companion checks itself against known answers at load** (`S/execution/native/_companion_status.py:36-38`, reasons at `:42`). A kernel whose output changes under an existing entry name is rejected as `kat-corrupt`. S2 and S3 therefore add new kernel entries, each with its own known-answer check, and bump the ABI (now abi-4, `decoy-engine-native/src/lib.rs:57`, `decoy-engine-native/scripts/parity_smoke.py:43`).
 7. **No `cargo deny` job exists** in `.github/workflows/`. Rev 2 relied on it for the `cmac` crate. Section 4 says what S3 does instead.
 8. **The `lock/v1` probe does not cover a moved draw.** `run_probe` (`S/support/_probe.py:128`) draws only the hash and FPE values (`:73`, `:90`). Its digest does not change in S2 or S3.
 9. **No local node has the companion installed.** #905 says so, and the Mac reported it as `absent` in the RUN-STREAM M1a smoke of 2026-12-06. Section 4 says how the S3 measurement gets it.
 10. **Dennis round 1.** The gate ledger records two findings: the S2 key-separation collision, and the request for S3 (AES-CMAC, R3, `/cso`). Rev 2 closed both (length-prefixed `info`, one salt per primitive, the S3 slice). Both were checked again against this revision and stay closed. No round-1 finding is open.
 11. **KAT files move** from `tests/native/` to `decoy-engine-native/vectors/`, beside `derive_index_kat.json` and its generator script, where the companion's other vectors are.
+12. **Rev 4 (Dennis round 1 on rev 3).** The index draws are method calls on an injected kernel object, so the guard A16 matches by attribute name. Each new kernel entry gets its own known-answer constant, loader stage, status stage and preflight probe. The existing HMAC `derive_index_batch` pair is not changed; each slice adds a method to the `IndexDerivationKernel` protocol. The provider anchors, the A12 route pairs and the S3-M knee run are corrected. S1b and S3-M were passed as they stood (S3-M with the knee run).
 
 ## 1. S1: what #905 shipped
 
@@ -54,7 +55,7 @@ None of the open items breaks a function or loses data. S1b is a speed slice.
 | S3-M ROW-CMAC measure | measurement on the Mac and the Dell; nothing merges | R1 | measure branch, about 120 throwaway lines | no |
 | S3 ROW-CMAC | source-keyed index draws move to AES-CMAC; built only if S3-M passes | R3 | about 100 Python new, 120 Rust new, about 14 call-site files; about 400 test lines; goldens regenerated | yes: every site of the section 4 table |
 
-Order: S3-M first (it is cheap and can stop S3). S2 and S1b do not depend on it or on each other. S2 and S3 each need abi-5; if both build, S3 rebases on S2 and they share abi-5 when they ship in one companion release. One writer per worktree.
+Order: S3-M first (it is cheap and can stop S3). S2 and S1b do not depend on it or on each other. If both S2 and S3 build, S3 rebases on S2; the ABI rule is in section 3, "Kernel entry wiring". One writer per worktree.
 
 ## 2a. Enumerations
 
@@ -70,9 +71,10 @@ Order: S3-M first (it is cheap and can stop S3). S2 and S1b do not depend on it 
 
 - Native resident and native chunked: the kernel calls of the section 3 and 4 tables.
 - Oracle (Python handlers): the twins of the same tables.
-- Out-of-core: `S/execution/out_of_core/_mask_group_b.py:397`, `:407` (categorical).
+- Out-of-core Python: `S/execution/out_of_core/_mask_group_b.py:397`, `:407` (categorical).
 - Python only: `windowed_date` (`S/transforms/windowed_date.py:296`) and the generation pool selection (`_sampler.py:374`, `:512`).
-- Draw-site provider references: `S/execution/native/protocol/providers_base.py:187`, `providers_mask.py:279`, `:356`.
+- Out-of-core native: `_faker_native.py:313`, `_categorical_native.py:231`, `_bucket_native.py:260` (kernel from `_hash_run.py:278`). Date shift has no out-of-core route; out-of-core categorical has no positional mode.
+- Draw-site provider references: the per-site primitive map (`S/execution/native/_draw_site_providers.py:194`) and `WindowedDateProvider` (`S/execution/native/protocol/providers_mask.py:318`).
 
 ### FK shapes
 
@@ -91,7 +93,7 @@ Order: S3-M first (it is cheap and can stop S3). S2 and S1b do not depend on it 
 - Masked bytes: S1b none; S2 and S3 as in Fields.
 - `native_thread_clamp`: after S1b, 4 becomes the host's usable cores.
 - Draw-site inventory: the family of each moved site changes; the pinned catalogue is updated.
-- Companion ABI string: abi-4 to abi-5.
+- Companion ABI string: abi-4 to abi-5 with S2; abi-6 if S3 ships in a later companion release.
 - `lock/v1` probe digest: unchanged (`S/support/_probe.py:73`, `:90` draw only hash and FPE).
 
 ## 3. S2 POSITIONAL-PRF
@@ -106,7 +108,7 @@ Order: S3-M first (it is cheap and can stop S3). S2 and S1b do not depend on it 
 | Site (inventory id) | `code` | `root` | Native call | Oracle twin |
 |---|---|---|---|---|
 | `mask.faker_nondeterministic` | 1 | `job_seed` | `sample_faker_array_positional`, `S/execution/native/_operator_step.py:145`, kernel call `:192` | `positional_pool_indices`, `S/execution/_strategies/_faker_positional.py:63-84` |
-| `mask.categorical_nondeterministic` | 2 | `mask_key` | `S/execution/native/_categorical_ext.py:180-187` | `S/execution/_strategies/_categorical.py`, the `run#2` branch of the inventory entry; an out-of-core copy in `S/execution/out_of_core/_mask_group_b.py` if it has a positional branch (the builder confirms with the A16 walk) |
+| `mask.categorical_nondeterministic` | 2 | `mask_key` | `S/execution/native/_categorical_ext.py:180-187` | `S/execution/_strategies/_categorical.py`, the `run#2` branch of the inventory entry. No out-of-core twin exists: out-of-core categorical refuses the positional mode (`S/execution/out_of_core/_mask_group_b.py:378-382`) |
 | `mask.faker_computed_position` | 3 | `job_seed` | `S/execution/native/draw/_computed_batch.py:152-163` (through `sample_faker_array_positional`) | `computed_mask_draw` in `_faker_positional.py` (through `positional_pool_indices`) |
 
 Stays on HMAC in S2: `mask.faker_computed_uuid_position` (`_computed_batch.py:164-171`, `_faker_positional.py:129-132`; its value is a hash-kernel token), every source-keyed site, vaults, tokens, FF1.
@@ -116,7 +118,7 @@ Security property: without `root`, the indices of a column are indistinguishable
 ### Failure modes (V1 blockers; each has a test)
 
 - **P1 route split.** A site moves on the native route and not on its oracle or out-of-core twin. The same column then gives different values by route, and by host when the companion is missing. Closed by: each row of the table moves in one PR; A9 compares the routes per site; A16 guards the call sites.
-- **P2 old companion.** An abi-4 companion is used with the new engine. Closed by: the positional PRF is a new kernel entry and the ABI is abi-5, so an abi-4 companion reports `abi-mismatch` (`_companion_status.py:326`, `:336`) and the run uses the Python reference, which gives the same bytes. A9 runs once with the companion disabled.
+- **P2 old companion.** An abi-4 companion is used with the new engine. Closed by: the positional PRF is a new kernel entry with its own known-answer check, and the ABI is abi-5 (see "Kernel entry wiring"). An abi-4 companion reports `abi-mismatch` (`_companion_status.py:326`, `:336`), the table downgrades to the oracle, and the Python reference gives the same bytes. A9 runs once with the companion disabled and once with a stub companion that lacks the new symbol.
 - **P3 key reuse across primitives or namespaces.** Closed by the distinct salt and the length-prefixed `info`; A8.
 - **P4 backend difference.** AES-NI, ARMv8 and the software path disagree. Closed by A7 on three backends.
 - **P5 position domain.** Gate positions or chunk offsets change the draw. Closed by keeping `row_positions` as the only source of positions; A9 compares offset 0 and 4,096 of 10,000 rows with the whole table, with and without a `when:` gate.
@@ -130,15 +132,42 @@ Security property: without `root`, the indices of a column are indistinguishable
 - **A10 speed.** Positional draw at 1 thread at most 40 ns/row in Rust and 60 ns/row in the Python reference, recorded per backend, with the key schedule built once per batch.
 - **A15 inventory and controls.** The three inventory entries carry a new family name for the PRF and the pinned catalogue test (`tests/native/test_draw_sites_catalogue_pinned.py`) is updated in the same PR. The goldens of every site not in the table are byte-identical, the computed uuid positional draw included.
 - **A16 call-site guard (S2 part).** See section 4; S2 adds the guard and the allowlist.
+- **A17 kernel entry wiring.** See "Kernel entry wiring" below; the four stages each have a test.
 
 ### Build notes
 
-- New: `S/determinism/_positional_prf.py` (about 110 lines: `POSITIONAL_SITES`, key derivation, ECB batch through `cryptography`), exported from `S/determinism/__init__.py`. `decoy-engine-native/src/positional.rs` (about 110 lines: `PositionalPrfContext`, block encryption in groups of 8). A new `#[pyfunction]` beside `derive_index_batch` (`decoy-engine-native/src/arrow_ffi.rs:369`), reusing the range split of `batch/index.rs`.
-- No flag on `derive_index_batch` or `derive_validated_indices`: the positional draw gets its own checked entry, which reuses the validation at `_sampler.py:96-115`.
+- New: `S/determinism/_positional_prf.py` (about 110 lines: `POSITIONAL_SITES`, key derivation, ECB batch through `cryptography`), exported from `S/determinism/__init__.py`. `decoy-engine-native/src/positional.rs` (about 110 lines: `PositionalPrfContext`, block encryption in groups of 8). A new `#[pyfunction]` `derive_position_index_batch` beside `derive_index_batch` (`decoy-engine-native/src/arrow_ffi.rs:369`), reusing the range split of `batch/index.rs`.
+- No flag on `derive_index_batch` or `derive_validated_indices`, and no change to either: the positional draw gets its own checked entry, which reuses the validation at `_sampler.py:96-115`. The kernel side is wired as "Kernel entry wiring" says.
 - `S/execution/native/_operator_step.py` is at 600 lines, the soft goal. Edits there are net zero, or the slice adds a census entry (`tests/sentry/test_module_size.py`).
 - Also updated in the PR: the draw-site provider references (`S/execution/native/protocol/providers_*.py`) and their goldens (`tests/native/test_draw_site_providers_golden.py`), `tests/native/test_determinism_goldens.py` and the chunked parity goldens for the three sites, the secret-material census (`tests/sentry/secret_material_census.json`), the ABI string in `lib.rs` and `parity_smoke.py`, a contract entry and a `Breaking:` fragment.
 - KAT: `decoy-engine-native/vectors/positional_prf_kat.json` with a generator script, read by `tests/native/test_positional_prf.py` through a strict model (hex of fixed length, ints not bools, tag `positional-prf/v1`, unknown tag refused).
 - Cross-repo: CLI tests that pin masked bytes of a moved site fail on the engine re-pin. The builder lists them with a search of the CLI repo before the PR and names them in the slice record; they are regenerated in the CLI re-pin PR. The same holds for S3.
+
+### Kernel entry wiring (S2 and S3; closes P2 and F2)
+
+The draws reach the kernel as method calls on an injected `IndexDerivationKernel` object. The existing pair is left as it is: `derive_index_batch` on the compiled wrapper (`S/execution/native/_index_ext.py:123`) and on the reference (`:282`) stays HMAC, with `INDEX_KAT` unchanged. Each slice adds one method to the protocol (`_index_ext.py:80`), implemented on both `_CompiledIndexKernel` (`:114`) and `_ReferenceIndexDerivation` (`:274`): `derive_position_index_batch` (S2) and `derive_row_index_batch` (S3). The reference method calls the new `S/determinism/` function.
+
+Each new entry gets the four parts the index kernel has today:
+
+1. A known-answer constant beside `INDEX_KAT` (`POSITION_INDEX_KAT`, `ROW_INDEX_KAT`), with values taken from the slice's KAT file.
+2. A loader stage in `load_compiled_index_kernel` (`_index_ext.py:163-187` and on): symbol detection with its own "companion too old" message, then the known-answer run. A companion that lacks the symbol or fails the vector fails this loader, so every table that needs the index kernel downgrades to the oracle (`_dispatch.py:546`), as it does today for an index-less companion.
+3. A stage in `native_companion_status` (`_companion_status.py:117-241`, probes; assembled at `:342` and `:421`): a `_probe_*_kat` function per entry, so the status is never `present-ok` when a new entry is missing or wrong.
+4. The chunked preflight probe: the chunked route gets its index kernel from the same loader before the first chunk (`S/execution/native/_chunk_masking.py:109-117`), so the new stage runs before any output.
+
+Injection points that receive the kernel object and so the new methods, each checked by A17 (a stub kernel without the new method must give a downgrade or the reference, never an `AttributeError` after output started):
+
+- `_sampler.py:57-78` (the cached compiled kernel and the reference kernel of `derive_validated_indices`).
+- `S/execution/native/_dispatch.py:546` (resident and chunked native route).
+- `S/execution/_sequential_native.py:147` (`BoundIndexKernel` for the sequential route).
+- `S/execution/physical/_shadow_batch_runner.py:163`.
+- `S/execution/out_of_core/_hash_run.py:278` (`BoundIndexKernel`, defined at `S/execution/out_of_core/_categorical_native.py:51`), which feeds `_faker_native.py:313`, `:329`, `_categorical_native.py:231` and `_bucket_native.py:260`.
+- `S/execution/native/draw/_kernels.py:52` (`BoundFakerKernel`, compiled or reference).
+
+A wrapper that forwards `derive_index_batch` by name (`BoundIndexKernel` and any other bound wrapper) gets the new methods too; A16 finds a wrapper that forwards only the old one.
+
+ABI: S2 bumps to `decoy-native-abi-5`. If S3 ships in the same companion release, it shares abi-5. If S3 ships in a later release, it bumps to abi-6. Symbol detection is there in both cases, so a companion with the right tag and a missing entry still downgrades.
+
+`_index_ext.py` is 336 lines; each slice adds about 110, so it stays under 600.
 
 ## 4. S3 ROW-CMAC
 
@@ -149,7 +178,7 @@ S3 changes masked values. It is built only if the measurement S3-M shows that th
 ### Failure modes (V1 blockers; each has a test)
 
 - **F1 route split breaks joins.** A site moves on the native route and one of its twins (oracle, out-of-core, scalar) stays on HMAC. A parent on the native route and a child on another route then get different masked keys in one run. This is plausible in real use: one excepted column sends a table to the oracle. Closed by: the site table below names every twin; A12 joins a parent and child across each route pair; A16 fails on a call site outside the table.
-- **F2 old companion.** As P2 of S2: new kernel entry, abi-5, `abi-mismatch` falls back to the Python reference with the same bytes. A12 runs once with the companion disabled.
+- **F2 old companion.** As P2 of S2: a new kernel entry with its own known-answer check, loader stage, status stage and preflight probe (section 3, "Kernel entry wiring"); abi-5 or abi-6 as stated there. A12 runs once with the companion disabled and once with a stub companion that lacks the new symbol.
 - **F3 a site outside the table moves.** `hash`, tokens, vault keys, subset and plan seeds, identifiers, FF1 keys or generation latents change by accident. Closed by: `derive` and `DeriveContext` (`S/determinism/_derive.py:260`, `:171`) are not edited; the CMAC draw is a separate function; A13 pins the controls.
 - **F4 backend difference.** Closed by A11 on three backends.
 - **F5 key reuse.** The CMAC key equals an HMAC or S2 key for some namespace. Closed by the salt `decoy-engine/row-cmac/v1` and the length-prefixed `info`; A8 holds the vectors.
@@ -160,18 +189,30 @@ S3 changes masked values. It is built only if the measurement S3-M shows that th
 ### Acceptance tests
 
 - **A11 CMAC known answers.** The RFC 4493 vectors pass in both implementations. Decoy KATs (mask key of 8 and 32 bytes, namespace, frames of source length 0, 1, 15, 16, 17 and 1,000 bytes, pool sizes 1, 7, 10,000) agree in Rust and Python on the three backends, as required jobs. Errors carry no exception context and no key or source value.
-- **A12 FK consistency across routes.** A parent and a child share a key column, once for each row of the site table. The pair is masked in one run with the parent and child on each pair of routes that the site has (native, oracle, out-of-core, chunked and resident), and once with the companion disabled. Every child key equals its parent's masked key. Fail-before: the test pins the CMAC KAT values. Mutation that must turn it red: move only the native side of date shift.
+- **A12 FK consistency across routes.** A parent and a child share a key column and are masked in one run on two different routes. Every child key equals its parent's masked key. Route pairs per site:
+
+  | Site | Routes it has | Pairs tested |
+  |---|---|---|
+  | `mask.faker` (deterministic), `mask.faker_computed_value` | native resident, native chunked, oracle, out-of-core native (`_faker_native.py:313`) | native resident with oracle; native chunked with oracle; native resident with out-of-core |
+  | `mask.categorical_deterministic` | native resident, native chunked, oracle, out-of-core native (`_categorical_native.py:231`), out-of-core Python (`_mask_group_b.py:397`) | native resident with oracle; native chunked with oracle; native resident with each out-of-core form |
+  | `mask.date_shift` | native resident, native chunked, oracle; no out-of-core route | native resident with oracle; native chunked with oracle |
+  | `mask.bucket_perturb` | native resident, native chunked, oracle, out-of-core (`_bucket_native.py:260`, and `_mask_group_c.py` through the shared transform) | native resident with oracle; native resident with out-of-core |
+  | generation pool selection by source value | generation; mask oracle | a generated column and a masked deterministic faker column with the same key, namespace and pool give the same values |
+
+  `mask.windowed_date` is keyed by row number and has no FK meaning; it is not in A12 and is covered by A11 and its golden. How one table is forced onto the oracle: the child gets one extra column whose strategy the native route does not admit, so the whole child table downgrades (`_downgrade_to_oracle`, `S/execution/native/_dispatch.py:182`); the test asserts from the route evidence that the parent ran natively and the child on the oracle, and fails if both took one route. The out-of-core side is forced through the out-of-core entry directly. One more run disables the companion, and one uses a stub companion without the new symbol. Fail-before: the test pins the CMAC KAT values. Mutation that must turn it red: move only the native side of date shift.
 - **A13 HMAC controls.** `hash` output, vault per-vault keys, `K_tok` and tokens, plan and subset seeds, FF1 keys, identifier draws (`derive_value`), group key, code set, joint mask, the text-mask date shift and the computed uuid draws are byte-identical to main. Mutation: route `hash` through CMAC.
 - **A14 measurement record.** The S3-M numbers for the Mac and the Dell, the wheel hashes, the companion status and the fallback count are in the slice record before the first code commit, and the gate result is stated.
-- **A16 call-site guard.** The choke point is the checked index draw: one function per primitive (HMAC, positional PRF, row CMAC), each in `S/determinism/` with one native kernel entry. The guard parses `src/decoy_engine/` and resolves imports. It fails on (a) any call of the HMAC index kernel entry or of scalar `derive_index` outside an allowlist of `(path, function)` with a reason each (after S2 and S3: code set and its provider reference); (b) any index reduction written inline from a digest (`int.from_bytes(<digest>[:8], "big") %`) outside `S/determinism/`; (c) an inventory entry whose family and call site disagree with the function it calls. The allowlist may shrink and does not grow without review. Mutation that must turn it red: add a `derive_index_batch` call in a native extension module. Before the guard is trusted, the builder seeds one bypass of each kind in a scratch copy and shows the count rises.
+- **A16 call-site guard.** The choke point is the checked index draw: one function per primitive (HMAC, positional PRF, row CMAC) in `S/determinism/`, and one kernel method per primitive on `IndexDerivationKernel`. The draws are method calls on injected kernel objects (`_operator_step.py:123`, `:192`, `_categorical_ext.py:73`, `:187`, `_date_shift_ext.py:131`, `_bucket_perturb_ext.py:174`, `_sampler.py:139`), so the guard parses `src/decoy_engine/` and matches calls by attribute name on any receiver: `derive_index_batch`, `derive_position_index_batch`, `derive_row_index_batch`, and scalar `derive_index` by name or attribute. It fails on (a) any call of the HMAC names `derive_index_batch` or `derive_index` outside an allowlist of `(path, function)` with a reason each. The allowlist holds only the protocol and reference definitions (`_index_ext.py`: the protocol, the compiled wrapper, the reference, the loader's known-answer run), the status probe (`_companion_status.py:153`), `S/determinism/_derive.py`, and the sites that stay on HMAC by decision (code set and the shared `derive_index` branch of the provider base). (b) Any index reduction written inline from a digest (`int.from_bytes(<digest>[:8], "big") %`) outside `S/determinism/`. (c) An inventory entry whose family disagrees with the method its call site uses. The allowlist may shrink and does not grow without review. Mutation that must turn it red: add an `obj.derive_index_batch(` call in a native extension module. Before the guard is trusted, the builder seeds one bypass of each kind in a scratch copy, `obj.derive_index_batch(` on an arbitrary receiver included, and shows the count rises.
+- **A17 kernel entry wiring.** As in section 3: known-answer constant, loader stage with symbol detection, status stage, preflight probe, and every injection point, for `derive_row_index_batch`.
 
 ### S3-M: what is measured
 
 - Workload: a 10M-row table with a deterministic pooled faker column, a deterministic categorical column and a date-shift column, Parquet to Parquet, through `run_pipeline`. Baseline and candidate read the same input file.
 - Per node: kernel ns/row at 1 thread (index kernel, pool 10,000), end-to-end wall time at 1 thread and at the default count, and peak RSS. One warm-up run, then 5 runs; the record gives the median, the minimum and the maximum. If the spread (max over min) is above 10%, run again; do not round toward the gate.
 - Correctness guard: the candidate's output has the same row count and schema, and its three masked columns pass the CMAC KAT spot check on the first 1,000 rows.
-- Gate value: Mac end-to-end median of the baseline divided by the candidate's, at the default count. Under 1.3 stops S3.
-- Expected, stated before measuring: on the Dell (no SHA-NI) the kernel drops from about 580 ns/row to about 40 to 80. On the Mac, SHA-256 has hardware support, so the kernel gain is likely 2x to 4x and the end-to-end gain is smaller, because reads, writes and the Arrow boundary take a large share. The Mac may fail the gate. While the knee is 4 (before S1b), the default count on both nodes is 4 threads; the record states which knee was in force.
+- Thread settings: every end-to-end pair runs twice, once at the default knee (4) and once with `DECOY_NATIVE_MASK_THREAD_KNEE` set to the node's usable cores (10 on the Mac, 26 on the Dell), which is the setting S1b makes the default.
+- Gate value: Mac end-to-end median of the baseline divided by the candidate's, at the default count. The gate must hold in both knee settings: under 1.3 in either one stops S3.
+- Expected, stated before measuring: on the Dell (no SHA-NI) the kernel drops from about 580 ns/row to about 40 to 80. On the Mac, SHA-256 has hardware support, so the kernel gain is likely 2x to 4x and the end-to-end gain is smaller, because reads, writes and the Arrow boundary take a large share. The Mac may fail the gate. With more threads the kernel takes a smaller share of the run, so the gain at the raised knee is likely the lower of the two.
 - The candidate is the branch `measure/row-cmac`: the CMAC kernel entry in the companion, and the native call sites of the table switched to it. The oracle twins are not switched, so the run is valid only with zero oracle fallbacks, and no parity test runs on it. The branch is never merged and is deleted after the record is written.
 
 ### How the Mac gets the companion
@@ -203,7 +244,9 @@ S3 moves the source-keyed index draw: the per-row value that is `u64_be(prf(fram
 
 The last row is new in rev 3. The mask and generation sides share `derive_pool_indices`. Splitting them needs a flag on the one checked index draw, and a generated column keyed on a source value would then stop matching a masked column of the same key, namespace and pool. Rev 3 moves the shared function as a whole and names the generation byte change. Owner question 1.
 
-The reference kernel (`S/execution/native/_index_ext.py:300-318`) and the draw-site provider references (`S/execution/native/protocol/providers_base.py:187`, `providers_mask.py:279`, `:356`) move for the sites above.
+The draw-site provider references move for the sites above, and only for them. `_SOURCE_KEYED_PRIMITIVE` (`S/execution/native/_draw_site_providers.py:194`) gives each single-primitive site its primitive; today `mask.date_shift` and `mask.bucket_perturb` say `derive`, and `mask.faker`, `mask.categorical_deterministic` and `gen.pool_deterministic` say `derive_index`. S3 sets these five to a new value `row_index`; S2 sets `mask.categorical_nondeterministic` to a new value `position_index`. The provider base gets one branch per new value beside the shared `derive_index` branch (`S/execution/native/protocol/providers_base.py:182-190`), which stays for the sites that keep it. `WindowedDateProvider` (`providers_mask.py:318`, its `derive_index` call at `:356`) moves in S3. `GroupedSeriesWalkProvider` (`providers_mask.py:264`, the digest at `:279`) stays on HMAC. Without the per-site values, date shift and bucket perturb would still be pinned as `derive` sites and the F3 controls would hold them on HMAC. The providers of the positional faker and computed sites move with their sites; the builder takes them from the provider registry, not from a search.
+
+The HMAC reference kernel method (`S/execution/native/_index_ext.py:282-318`) is not changed (section 3, "Kernel entry wiring").
 
 Stay on HMAC-SHA256: `mask.hash` (its output is the HMAC by contract), `mask.group_key`, `mask.code_set`, the joint-mask sites, `mask.tokenize` and `K_tok`, `mask.text_mask_date_shift`, the computed uuid draws, identifier draws through `derive_value`, composite latents, shuffle and per-group seeds, `mask.formula`, FF1 key derivation, vault keys, subset and plan seeds, the `lock/v1` probe.
 
@@ -211,7 +254,7 @@ Security property: AES-CMAC (NIST SP 800-38B, RFC 4493) is a PRF on the frame wi
 
 ### Build notes
 
-- New: `S/determinism/_row_cmac.py` (about 100 lines; `cryptography` CMAC; exported from the package `__init__`), `decoy-engine-native/src/row_cmac.rs` (about 120 lines, `RowCmacContext` holding the key schedule per batch), one new `#[pyfunction]`. `DeriveContext` in `derive.rs` (`:193`) is not edited.
+- New: `S/determinism/_row_cmac.py` (about 100 lines; `cryptography` CMAC; exported from the package `__init__`), `decoy-engine-native/src/row_cmac.rs` (about 120 lines, `RowCmacContext` holding the key schedule per batch), one new `#[pyfunction]` `derive_row_index_batch`, wired as section 3 "Kernel entry wiring" says. `DeriveContext` in `derive.rs` (`:193`) is not edited.
 - Crate: RustCrypto `cmac`, the exact release that builds against the `cipher` version of `aes` 0.9.3 (`decoy-engine-native/Cargo.toml:47`), pinned with `=` and locked; builds already use `--locked`. No `cargo deny` job exists, so the slice record carries the crate's license (MIT or Apache-2.0), its RustSec advisory lookup with the date, and the lockfile diff. Adding a `cargo deny` job is in the V2-LOG.
 - `S/transforms/windowed_date.py` is at 592 lines and `_operator_step.py` at 600: edits are net zero or carry a census entry.
 - Also updated in the PR: the inventory family of the moved sites and the pinned catalogue test, every golden of the moved sites (`tests/native/test_determinism_goldens.py`, the chunked parity goldens, the provider goldens), the secret-material census, the ABI string, a contract entry and a `Breaking:` fragment.
@@ -262,7 +305,7 @@ Placement:
 | 1 | Value-bearing output | PRF and CMAC errors; metrics | codes and counts only; errors raised after the `except` closes | A7, A11 | put the derived key in an error message |
 | 2 | Cleanup missing on an exit path | run budget; derived keys | budget set and reset in one `with`; keys in census-checked form | A4, census | set the budget without the reset |
 | 3 | State and concurrency | rayon ranges; executor workers | output written by row index; per-task context | A1, A4 | submit FF1 tasks with a bare `executor.map` |
-| 4 | Route parity and silent fallback | native, oracle, out-of-core and scalar twins; old companion | one checked draw per primitive; new kernel entries and abi-5; shared KATs | A9, A12, A16 | add a `derive_index_batch` call in a native extension module |
+| 4 | Route parity and silent fallback | native, oracle, out-of-core and scalar twins; old companion | one checked draw per primitive; new kernel entries and abi-5; shared KATs | A9, A12, A16, A17 | add an `obj.derive_index_batch(` call in a native extension module |
 | 5 | Referential integrity | S3 key columns across routes | all twins move in one PR and one release | A12 | move only the native side of date shift |
 | 6 | Untrusted producer | namespace text; knee env | length-prefixed `info`; strict env parse | A8 | drop the length prefix from `info` |
 | 7 | Check then use | host quota read; companion status | count resolved once per run; status read once per load | A3, A9 | read the quota again per batch |
@@ -280,7 +323,7 @@ Mutations run on the final head of each slice and the slice record names that he
 - S2 (`Breaking:`): masked values of positional faker, positional categorical and positional computed integer and choice columns change for every seed. Deterministic columns, uuid draws, vaults, tokens and FF1 do not change.
 - S3 (`Breaking:`): masked values of every site of the section 4 table change, the generation pool selection keyed on a source value included. A table masked before S3 does not join one masked after it on those columns; re-mask both. Vault keys and tokens do not change; a vault that recorded deterministic masked values from before S3 maps old values only (pre-GA, no vaults in the wild, `docs/compatibility-contract.md:786`).
 - Versioning: the HKDF salts version each draw on its own. `SEED_PROTOCOL_VERSION` stays 7 (`derive.rs:40`), because a bump re-keys every keyed column and vault (`docs/compatibility-contract.md:980`). The owner's "go with recommended" of 2026-11-22 covers this.
-- Companion: ABI `decoy-native-abi-5`; the companion version moves from 0.2.0. An abi-4 companion with the new engine falls back to the Python reference with identical output.
+- Companion: S2 moves the ABI to `decoy-native-abi-5`; S3 shares it in the same release or moves to abi-6 in a later one. The companion version moves from 0.2.0. An older companion, or one that lacks a new entry, downgrades to the Python reference with identical output.
 
 ## 8a. Pre-mortem
 
