@@ -24,6 +24,7 @@ from decoy_engine.execution._sequential_native_ops import (
     TEXT_MASK,
     TEXT_REDACT,
 )
+from decoy_engine.execution.native import executed_backend
 
 PATH_SCALAR = "scalar"
 PATH_REMAP = "fk_remap"
@@ -55,6 +56,13 @@ class ColumnDecision:
     native_calls: int = 0
     counts_preserved: bool = False
     preserved_rows: int = 0
+    # text_redact: some call spliced a real cell in Rust. A column that only ran idle calls
+    # reports `arrow_python`, as the chunked and out-of-core routes do.
+    spliced: bool = False
+
+    def record_splice_call(self, *, spliced: bool) -> None:
+        self.native_calls += 1
+        self.spliced = self.spliced or spliced
 
     @property
     def native(self) -> bool:
@@ -67,11 +75,14 @@ class ColumnDecision:
             _NO_CALLS_REASON.get(self.strategy, _REASON_NO_ROWS) if self.rows else _REASON_NO_ROWS
         )
         reason = self.reason or (None if ran else none_reason)
+        backend = self.backend
+        if self.strategy == TEXT_REDACT and self.native:
+            backend = executed_backend(backend, native_admitted=True, kernel_idle=not self.spliced)
         entry: dict[str, Any] = {
             "table": self.table,
             "column": self.column,
             "path": PATH_SCALAR,
-            "executed_backend": self.backend if ran else _NO_KERNEL_RAN,
+            "executed_backend": backend if ran else _NO_KERNEL_RAN,
         }
         if reason is not None:
             entry["reason"] = reason

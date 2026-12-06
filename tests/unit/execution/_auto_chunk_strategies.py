@@ -206,7 +206,7 @@ PLANNED_BACKEND: dict[str, str] = {
     "fpe": "rust_companion",
     "redact": "arrow_python",
     "truncate": "arrow_python",
-    "text_redact": "arrow_python",
+    "text_redact": "rust_companion",
     "text_mask": "arrow_python",
     "passthrough": "arrow_python",
     "faker:deterministic_native": "rust_pool_select",
@@ -218,13 +218,15 @@ PLANNED_BACKEND: dict[str, str] = {
     # because the provider has no native pool: planned `rust_pool_select`, executed on pandas.
     "faker:deterministic": "rust_pool_select",
 }
-# text_redact and text_mask plan `arrow_python` (no required kernel) but call the compiled span
-# kernel only when the companion loads, so with it they execute on the companion and without it
-# they stay `arrow_python` (E-EV, #936).
+# text_mask plans `arrow_python` (no required kernel) but calls the compiled span kernel only when
+# the companion loads, so with it it executes on the companion and without it stays `arrow_python`
+# (E-EV, #936). text_redact plans the companion and reports it only for a real Rust splice, so
+# without the companion it executes `arrow_python`.
 EXECUTED_BACKEND_OVERRIDE: dict[str, str] = {
     "text_redact": "rust_companion",
     "text_mask": "rust_companion",
 }
+EXECUTED_WITHOUT_COMPANION: dict[str, str] = {"text_redact": "arrow_python"}
 # B1's refusal reason (prefix) for the keys the native route does not run, as observed on main.
 REFUSAL: dict[str, str] = {
     "bucketize": "fallback_policy_not_native:val",
