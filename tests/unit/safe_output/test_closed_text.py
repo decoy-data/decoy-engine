@@ -6,7 +6,6 @@ the exception. Neither function prints text its caller hands it.
 
 from __future__ import annotations
 
-import dataclasses
 import pickle
 
 import pytest
@@ -41,7 +40,7 @@ def test_the_engine_reason_code_gives_the_same_summary() -> None:
 def test_every_declared_pair_in_the_snapshot_seals() -> None:
     for (namespace, code), spec in _registry.catalog_snapshot().items():
         made = safe_reason_summary(namespace, code)
-        assert made is not None and str(made) == spec.summary, (namespace, code)
+        assert made is not None and str(made) == spec, (namespace, code)
 
 
 class _StrSub(str):
@@ -90,7 +89,7 @@ def test_a_code_found_under_another_namespace_does_not_resolve_by_code_alone() -
 
 def test_a_patched_snapshot_summary_shows_the_new_text(monkeypatch: pytest.MonkeyPatch) -> None:
     patched = dict(_registry.catalog_snapshot())
-    patched[_SPEC.identity] = dataclasses.replace(_SPEC, summary="A patched summary.")
+    patched[_SPEC.identity] = "A patched summary."
     monkeypatch.setattr(_registry, "_SNAPSHOT", patched)
     assert str(safe_reason_summary("runtime", str(_CODE))) == "A patched summary."
 
@@ -109,7 +108,7 @@ def test_a_reason_declared_after_import_is_registered_but_not_sealable(
 def test_the_snapshot_is_read_only_and_taken_once() -> None:
     snapshot = _registry.catalog_snapshot()
     with pytest.raises(TypeError):
-        snapshot[("x", "y")] = _SPEC  # type: ignore[index]
+        snapshot[("x", "y")] = "text"  # type: ignore[index]
     _registry.freeze_catalog()  # a second call changes nothing
     assert _registry.catalog_snapshot() is snapshot
     assert set(snapshot) <= set(_registry._SPECS)
@@ -121,7 +120,7 @@ def test_a_refused_summary_text_gives_none_in_production(
     from decoy_engine import _safe_text
 
     patched = dict(_registry.catalog_snapshot())
-    patched[_SPEC.identity] = dataclasses.replace(_SPEC, summary="two\nlines")
+    patched[_SPEC.identity] = "two\nlines"
     monkeypatch.setattr(_registry, "_SNAPSHOT", patched)
     previous = _safe_text._set_strict(False)
     try:
@@ -162,3 +161,16 @@ def test_an_exception_whose_str_raises_still_gives_its_label() -> None:
 def test_the_two_results_pickle_as_safe_text() -> None:
     for made in (safe_error_label(KeyError("k")), safe_reason_summary("runtime", str(_CODE))):
         assert pickle.loads(pickle.dumps(made)) == made  # noqa: S301
+
+
+def test_changing_the_public_spec_does_not_change_the_sealed_summary() -> None:
+    """The snapshot holds its own copy of each summary, not the spec ``reasons.get`` returns."""
+    original = _SPEC.summary
+    try:
+        vars(_SPEC)["summary"] = "a changed summary"
+        assert reasons.get("runtime", str(_CODE)).summary == "a changed summary"
+        assert str(safe_reason_summary("runtime", str(_CODE))) == original
+        object.__setattr__(_SPEC, "summary", "set again")
+        assert str(safe_reason_summary("runtime", str(_CODE))) == original
+    finally:
+        object.__setattr__(_SPEC, "summary", original)

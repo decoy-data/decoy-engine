@@ -253,7 +253,7 @@ def reason_summary_findings() -> set[str]:
     from decoy_engine.reasons import _registry
     from tests.sentry.safe_output._closed_scan import string_constants, summary_findings
 
-    summaries = {f"{ns}.{c}": s.summary for (ns, c), s in _registry.catalog_snapshot().items()}
+    summaries = {f"{ns}.{c}": s for (ns, c), s in _registry.catalog_snapshot().items()}
     return set(summary_findings(summaries, string_constants(ROOT / "src/decoy_engine/reasons")))
 
 

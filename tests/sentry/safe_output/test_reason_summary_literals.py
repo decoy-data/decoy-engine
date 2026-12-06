@@ -9,7 +9,6 @@ is empty.
 
 from __future__ import annotations
 
-import dataclasses
 import json
 from pathlib import Path
 
@@ -25,7 +24,7 @@ BASELINE = _baseline_sources.baseline_path("reason-summary-literals")
 
 
 def snapshot_summaries() -> dict[str, object]:
-    return {f"{ns}.{code}": s.summary for (ns, code), s in _registry.catalog_snapshot().items()}
+    return {f"{ns}.{code}": s for (ns, code), s in _registry.catalog_snapshot().items()}
 
 
 def test_every_snapshot_summary_is_a_literal_in_reasons() -> None:
@@ -83,10 +82,9 @@ def test_a_reason_declared_after_import_is_not_in_the_snapshot(
 def test_a_planted_snapshot_entry_with_a_built_summary_is_a_finding(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    some = next(iter(_registry.catalog_snapshot().values()))
-    planted = dataclasses.replace(some, summary="".join(["built ", "text 7782"]))
+    identity = next(iter(_registry.catalog_snapshot()))
     patched = dict(_registry.catalog_snapshot())
-    patched[planted.identity] = planted
+    patched[identity] = "".join(["built ", "text 7782"])
     monkeypatch.setattr(_registry, "_SNAPSHOT", patched)
     found = scan.summary_findings(snapshot_summaries(), scan.string_constants(SRC / "reasons"))
-    assert found == [f"{planted.namespace}.{planted.code}"]
+    assert found == [f"{identity[0]}.{identity[1]}"]

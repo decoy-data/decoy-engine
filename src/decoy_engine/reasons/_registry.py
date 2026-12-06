@@ -31,10 +31,11 @@ PENDING_SUMMARY_EDITS: frozenset[tuple[str, str]] = frozenset()
 
 _SPECS: dict[tuple[str, str], ReasonSpec] = {}
 _BY_CODE: dict[str, list[ReasonSpec]] = {}
-# A read-only copy of ``_SPECS`` taken once, after the catalog modules have declared their
-# reasons. ``safe_reason_summary`` reads only this copy, so a reason declared later (by any
+# A read-only copy of each summary string, taken once after the catalog modules have declared
+# their reasons. It holds no ``ReasonSpec``, so changing a spec later cannot change it.
+# ``safe_reason_summary`` reads only this copy, so a reason declared later (by any
 # spelling) is registered for every other use but its summary can never be sealed as safe text.
-_SNAPSHOT: Mapping[tuple[str, str], ReasonSpec] | None = None
+_SNAPSHOT: Mapping[tuple[str, str], str] | None = None
 
 
 def symbol_for(code: str) -> str:
@@ -56,17 +57,17 @@ def freeze_catalog() -> None:
     """Take the catalog snapshot. ``reasons/__init__`` calls it once, last; a second call is a no-op."""
     global _SNAPSHOT
     if _SNAPSHOT is None:
-        _SNAPSHOT = MappingProxyType(dict(_SPECS))
+        _SNAPSHOT = MappingProxyType({k: str(v.summary) for k, v in _SPECS.items()})
 
 
-def catalog_snapshot() -> Mapping[tuple[str, str], ReasonSpec]:
+def catalog_snapshot() -> Mapping[tuple[str, str], str]:
     """The snapshot (empty before it is taken). The summary sentry reads the same copy."""
     return _SNAPSHOT if _SNAPSHOT is not None else MappingProxyType({})
 
 
-def catalog_spec(namespace: str, code: str) -> ReasonSpec | None:
-    """The snapshot entry for ``(namespace, code)``; ``None`` for a pair that was not declared
-    at import. It never reads ``_SPECS``."""
+def catalog_summary(namespace: str, code: str) -> str | None:
+    """The snapshot summary for ``(namespace, code)``; ``None`` for a pair that was not declared
+    at import. It never reads ``_SPECS`` or a ``ReasonSpec``."""
     return catalog_snapshot().get((namespace, code))
 
 

@@ -30,10 +30,10 @@ def safe_reason_summary(namespace: str, code: str) -> SafeText | None:  # pragma
     """
     if type(namespace) not in _KEY_TYPES or type(code) not in _KEY_TYPES:
         return None
-    spec = _registry.catalog_spec(str(namespace), str(code))
-    if spec is None:
+    summary = _registry.catalog_summary(str(namespace), str(code))
+    if summary is None:
         return None
-    text = SafeText.from_closed_source(spec.summary)
+    text = SafeText.from_closed_source(summary)
     return text if isinstance(text, SafeText) else None
 
 
