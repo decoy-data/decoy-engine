@@ -18,7 +18,8 @@ import pytest
 from decoy_engine import _safe_text
 from decoy_engine._safe_text import WITHHELD, SafeCount, SafeName, SafeText, _mint
 
-_MODULE = "decoy_engine.fixture_compose"
+# A made-up module the mint gate accepts; it is not an engine import path, so not `decoy_engine`.
+_MODULE = "decoy.fixture_compose"
 _SRC = textwrap.dedent(
     """
     from decoy_engine._safe_text import SafeCount, SafeName, SafeText
