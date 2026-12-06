@@ -20,14 +20,15 @@ import os
 import stat as stat_mod
 import sys
 import weakref
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from typing import BinaryIO, TextIO
 
 from decoy_engine.fileaccess import _openat2, _osflags
+from decoy_engine.fileaccess._component import plain_component
 from decoy_engine.fileaccess._durable import entries_at
 from decoy_engine.fileaccess._errors import deny
-from decoy_engine.fileaccess._protected_dir import ProtectedDirUnsafe, _plain, _vet_live
+from decoy_engine.fileaccess._protected_dir import ProtectedDirUnsafe, _vet_live
 from decoy_engine.fileaccess._types import (
     Access,
     DenialKind,
@@ -345,8 +346,8 @@ class LiveDirAccess:
     `local_path` released. Named limit: the vet, the open and the handle's own open are separate
     calls, and only the Windows lane (L0.1w) proves this branch on its own host."""
 
-    def __init__(self, live: str) -> None:
-        self._live = live
+    def __init__(self, live: str, is_live: Callable[[], bool]) -> None:
+        self._live, self._is_live = live, is_live
         self._prefix = os.path.normcase(live).rstrip(os.sep) + os.sep
 
     def allows_subprocess(self) -> bool:
@@ -356,8 +357,12 @@ class LiveDirAccess:
         """The path of the one regular file `req` names, with the stat of what was opened."""
         from decoy_engine.fileaccess._scratch import _open  # the one read-only open of scratch
 
-        if req.role is not FileRole.SOURCE or req.access not in ("read", "stat"):
-            raise deny(req.field_key)
+        if (
+            not self._is_live()
+            or req.role is not FileRole.SOURCE
+            or req.access not in ("read", "stat")
+        ):
+            raise deny(req.field_key)  # a reclaimed scope is closed even where a tree survives
         if not lexical_ok(req.locator):
             raise deny(req.field_key)
         canonical = os.path.normpath(req.locator)
@@ -366,7 +371,7 @@ class LiveDirAccess:
             rel = canonical[len(self._prefix) :]
         kind: DenialKind = "unreadable"
         try:
-            _plain(rel)
+            plain_component(rel, req.field_key)
             path = os.path.join(self._live, rel)
             _vet_live(rel, path, self._live)
             with FdHandle(_open(path, directory=False), req.field_key) as probe:

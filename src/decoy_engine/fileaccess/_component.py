@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 
 from decoy_engine.fileaccess._errors import deny
 
@@ -30,6 +31,19 @@ def validate_component(component: object, field_key: str) -> str:
     if not is_valid_component(component):
         raise deny(field_key)
     return str(component)
+
+
+_WIN_NAMES = re.compile(r"(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$", re.IGNORECASE)
+
+
+def plain_component(component: object, field_key: str) -> str:
+    """`validate_component` plus the names a Windows host reads as something else: separators, a
+    drive or stream colon, wildcards, a trailing dot or space (`spill.` names `spill`) and device
+    names. For the win32 stand-in, whose paths go through the Windows resolver."""
+    name = validate_component(component, field_key)
+    if any(ch in name for ch in '\\:*?"<>|') or name[-1] in ". " or _WIN_NAMES.match(name):
+        raise deny(field_key)
+    return name
 
 
 def validate_publication_leaf(leaf: str, field_key: str) -> None:

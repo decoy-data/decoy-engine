@@ -246,3 +246,55 @@ def test_the_creator_refuses_off_windows(
     monkeypatch.undo()
     with pytest.raises(FileAccessUnavailable):
         stand_in.create_file("f")
+
+
+ALIASES = ["spill.", "spill ", "NUL", "con.txt", "COM1", "a:b", "a*b", "a|b", "", "a\\b"]
+
+
+def test_remove_tree_without_a_name_keeps_every_sibling(stand_in: Win32Scratch) -> None:
+    root = Path(stand_in.local_path())
+    _plant(root / "one")
+    _plant(root / "two")
+    for bad in (None, ""):
+        with pytest.raises((FileAccessDenied, TypeError)):
+            stand_in.remove_tree(bad)  # type: ignore[arg-type]
+    assert (root / "one" / "top").is_file() and (root / "two" / "sub" / "leaf").is_file()
+
+
+@pytest.mark.parametrize("alias", ALIASES)
+def test_windows_aliases_are_refused_everywhere(stand_in: Win32Scratch, alias: str) -> None:
+    """`spill.` and `spill ` name `spill` on Windows; device names and stream names are not files."""
+    root = Path(stand_in.local_path())
+    _plant(root / "spill")
+    calls = [
+        lambda: stand_in.create_dir(alias),
+        lambda: stand_in.create_file(alias),
+        lambda: stand_in.local_path(alias),
+        lambda: stand_in.remove_tree(alias),
+        lambda: LazySource(Path(alias), access=stand_in.reader()).to_table(),
+    ]
+    for call in calls:
+        with pytest.raises(FileAccessDenied):
+            call()
+    assert (root / "spill" / "top").is_file()
+
+
+def test_a_retained_tree_refuses_every_earlier_handle(
+    stand_in: Win32Scratch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    child = stand_in.create_dir("c")
+    _write(child, "k.parquet")
+    reader = child.reader()
+    with _removal_fails(monkeypatch):
+        assert stand_in.reclaim().disposition is Disposition.RETAINED
+    with pytest.raises(FileAccessDenied):
+        LazySource(Path("k.parquet"), access=reader).to_table()
+    for use in (
+        lambda: child.create_file("again"),
+        lambda: child.create_dir("d"),
+        lambda: child.local_path("k.parquet"),
+        lambda: child.remove_tree("x"),
+        child.reader,
+    ):
+        with pytest.raises(FileAccessUnavailable):
+            use()
