@@ -440,11 +440,11 @@ class ScratchArena(StageWalk, StageClaim):
     def local_stage_path(self) -> str:
         raise FileAccessUnavailable("a scratch arena is not a sink stage")
 
-    def local_path(self, component: str | None = None) -> str:
-        """A path for a library that takes only a path; an `under=` arena needs the ambient policy."""
+    def local_path(self, component: str | None = None, *, engine: bool = False) -> str:
+        """A path-only library's path; `under=` needs ambient, or `engine=True` (own native call)."""
         names = (component,) if component is not None else ()
         self._check(*names)
-        if not self._root.releases:
+        if not (engine or self._root.releases):
             raise FileAccessUnavailable("an under= scratch arena releases paths only when ambient")
         return os.path.join(self._root.path, *self._rel, *names)
 

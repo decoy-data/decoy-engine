@@ -520,13 +520,27 @@ def test_scan_integrity_scope_is_gone_after_a_raised_load(
     assert stage_spy["gone"] == [True] and list(spill.iterdir()) == []
 
 
-def test_a_path_scratch_still_works(tmp_path: Path) -> None:
-    """The postmask callers pass a `Path`; it is wrapped as before."""
-    from decoy_engine.profiling._scan_integrity import KeyBatches
+@pytest.mark.skipif(sys.platform == "win32", reason="a stage under a root is the POSIX arena")
+def test_scan_under_an_issued_spill_root_with_a_rooted_policy(tmp_path: Path) -> None:
+    """A spill dir the engine issued stays usable under the caller's rooted policy, as before."""
+    with fileaccess.stage_scratch() as owner:
+        sources = _small(Path(owner.local_path()))
+        spill = Path(owner.create_dir("spill").local_path())
+        rel = _rel(("p", ["id"]), ("c", ["id"]))
+        facts = _facts(sources, rel, spill_dir=spill, file_access=owner.reader())
+        assert facts.status == "checked"
+        assert list(spill.iterdir()) == []
 
+
+def test_a_path_scratch_still_works(tmp_path: Path) -> None:
+    """The postmask callers pass a `Path`; it is wrapped as before (the win32 arena refuses it)."""
     table = pa.table({"k0": [1, 2, 2]})
-    keys = KeyBatches(table.schema, lambda: iter(table.to_batches()), bounded=True)
+    keys = _scan_integrity.KeyBatches(table.schema, lambda: iter(table.to_batches()), bounded=True)
     scratch = tmp_path / "s"
+    if sys.platform == "win32":
+        with pytest.raises(fileaccess.FileAccessUnavailable):
+            _scan_integrity.column_distinct(keys, scratch=scratch, memory_limit="1GB")
+        return
     assert _scan_integrity.column_distinct(keys, scratch=scratch, memory_limit="1GB") == 2
 
 
