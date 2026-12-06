@@ -13,7 +13,7 @@ from decoy_engine import reasons
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.out_of_core._scratch import scratch_arena
 from decoy_engine.execution.pipeline import detect_usable_cpus
-from decoy_engine.fileaccess import ScratchArena, scratch_native
+from decoy_engine.fileaccess import ScratchArena, ScratchDir, scratch_native
 from decoy_engine.internal.memory_limit import parse_megabytes
 
 # `_budget.py` (`resolve_budget` / `resolve_ooc_memory_limit`) is the only
@@ -82,9 +82,9 @@ def current_duckdb_run() -> DuckDBRunRecorder | None:
     return _RUN.get()
 
 
-def connect_duckdb(*, temp_dir: ScratchArena | Path, memory_limit: str | None = None):
-    """Open an in-memory DuckDB connection that spills into ``temp_dir``: an arena child, or a
-    path adopted as one (transition arm (c)). Building it goes through the native boundary."""
+def connect_duckdb(*, temp_dir: ScratchArena | ScratchDir | Path, memory_limit: str | None = None):
+    """Open an in-memory DuckDB connection that spills into ``temp_dir``: an arena child or any
+    other `ScratchDir`, or a path adopted as one (transition arm (c)). Building it goes through the native boundary."""
     try:
         from decoy_engine.fileaccess.adapters import duckdb as duckdb_adapter
     except ModuleNotFoundError as exc:  # pragma: no cover - covered in no-duckdb envs

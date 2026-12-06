@@ -7,7 +7,12 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO
 
-from decoy_engine.fileaccess import ScratchArena, open_protected_dir, require_arena_host
+from decoy_engine.fileaccess import (
+    ScratchArena,
+    ScratchDir,
+    open_protected_dir,
+    require_arena_host,
+)
 
 if TYPE_CHECKING:
     from decoy_engine.fileaccess._scratch import ScratchAccess
@@ -51,11 +56,16 @@ def precreate_private(path: Path) -> str:
     return str(path)
 
 
-def scratch_arena(where: ScratchArena | Path) -> ScratchArena:
-    """The arena a DuckDB connection spills into. A caller still on a path (transition arm (c))
-    has that directory adopted: missing levels made 0700, an existing one checked, nothing
-    owned, so its cleanup stays where it is."""
-    return where if isinstance(where, ScratchArena) else ScratchArena._adopt(where)
+def scratch_arena(where: ScratchDir | Path) -> ScratchDir:
+    """The scratch directory a DuckDB connection spills into. Any `ScratchDir` (an arena child, or
+    the win32 stand-in's) comes back unchanged. A caller still on a path (transition arm (c)) has
+    that directory adopted: missing levels made 0700, an existing one checked, nothing owned, so
+    its cleanup stays where it is. Anything else is a caller bug, refused before any disk touch."""
+    if isinstance(where, ScratchDir):
+        return where
+    if isinstance(where, Path):
+        return ScratchArena._adopt(where)
+    raise TypeError("a scratch location is a ScratchDir or a Path")
 
 
 def private_dir(path: Path) -> Path:

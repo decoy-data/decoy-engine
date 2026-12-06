@@ -27,10 +27,12 @@ from typing import BinaryIO, TextIO
 from decoy_engine.fileaccess import _openat2, _osflags
 from decoy_engine.fileaccess._durable import entries_at
 from decoy_engine.fileaccess._errors import deny
+from decoy_engine.fileaccess._protected_dir import ProtectedDirUnsafe, _plain, _vet_live
 from decoy_engine.fileaccess._types import (
     Access,
     DenialKind,
     EntryView,
+    FileAccessDenied,
     FileAccessUnavailable,
     FileHandle,
     FileRequest,
@@ -333,4 +335,69 @@ class RootedFileAccess:
         return RootedOutputDir(root.dir_fd, rel, req)
 
 
-__all__ = ["Access", "Root", "RootedFileAccess", "lexical_ok"]
+class LiveDirAccess:
+    """SOURCE read and stat of the plain files directly under one live directory, opened by path.
+
+    The win32 stand-in's reader: `ScratchAccess` confines through a directory descriptor, which
+    win32 does not have. Each read takes one plain component, vets the directory's chain for a
+    link or reparse point, opens without following a link and keeps only a regular file, then
+    hands back a path handle over that file. A locator is a component, or the absolute path
+    `local_path` released. Named limit: the vet, the open and the handle's own open are separate
+    calls, and only the Windows lane (L0.1w) proves this branch on its own host."""
+
+    def __init__(self, live: str) -> None:
+        self._live = live
+        self._prefix = os.path.normcase(live).rstrip(os.sep) + os.sep
+
+    def allows_subprocess(self) -> bool:
+        return False
+
+    def _checked(self, req: FileRequest) -> tuple[str, os.stat_result]:
+        """The path of the one regular file `req` names, with the stat of what was opened."""
+        from decoy_engine.fileaccess._scratch import _open  # the one read-only open of scratch
+
+        if req.role is not FileRole.SOURCE or req.access not in ("read", "stat"):
+            raise deny(req.field_key)
+        if not lexical_ok(req.locator):
+            raise deny(req.field_key)
+        canonical = os.path.normpath(req.locator)
+        rel = req.locator
+        if os.path.normcase(canonical).startswith(self._prefix):
+            rel = canonical[len(self._prefix) :]
+        kind: DenialKind = "unreadable"
+        try:
+            _plain(rel)
+            path = os.path.join(self._live, rel)
+            _vet_live(rel, path, self._live)
+            with FdHandle(_open(path, directory=False), req.field_key) as probe:
+                found = probe.stat()
+            if stat_mod.S_ISREG(found.st_mode):
+                return path, found
+            kind = "not_regular"
+        except FileNotFoundError:
+            kind = "absent"
+        except ProtectedDirUnsafe:
+            kind = "link"
+        except (OSError, FileAccessDenied):
+            pass
+        raise deny(req.field_key, kind=kind) from None
+
+    def open_read(self, req: FileRequest) -> FileHandle:
+        from decoy_engine.fileaccess._local import LocalHandle
+
+        path, _ = self._checked(req)
+        handle = LocalHandle(path)  # a path handle: win32 has no `/proc/self/fd` to name an fd by
+        handle.display, handle.strict = req.field_key, True  # errors name the key, never the path
+        return handle
+
+    def stat(self, req: FileRequest) -> os.stat_result:
+        return self._checked(req)[1]
+
+    def open_dir(self, req: FileRequest) -> FdDirHandle:
+        raise deny(req.field_key)
+
+    def output_dir(self, req: FileRequest) -> OutputDir:
+        raise deny(req.field_key)
+
+
+__all__ = ["Access", "LiveDirAccess", "Root", "RootedFileAccess", "lexical_ok"]

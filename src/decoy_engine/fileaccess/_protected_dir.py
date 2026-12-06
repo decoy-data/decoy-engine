@@ -48,8 +48,10 @@ from decoy_engine.fileaccess._fdtree import (
     has_parent_component,
     path_key,
     remove_tree,
+    remove_tree_report,
 )
-from decoy_engine.fileaccess._types import FileAccessUnavailable
+from decoy_engine.fileaccess._scratch_reports import CleanupReport
+from decoy_engine.fileaccess._types import FileAccess, FileAccessUnavailable
 from decoy_engine.fileaccess.cleanup import CleanupLedger
 
 _MODE = 0o700
@@ -332,24 +334,61 @@ def _plain(component: str) -> None:
         raise deny(_STAND_IN_DISPLAY)
 
 
+def _create_owner_only(path: str) -> int:
+    """A write descriptor for a new owner-only file. Only a Windows host has this creator, and
+    only a Windows stage is a stand-in (a POSIX stage is an arena)."""
+    if sys.platform == "win32":
+        return _win_create_file(path)
+    raise FileAccessUnavailable("the stand-in makes files on a Windows host only")
+
+
 class Win32Scratch:
     """The win32 stand-in for the stage arena, until S1w removes it: one owner-only protected
-    directory under the scratch root whose children are protected directories too. It offers what
-    a stage hands its producers (`create_dir`, `local_path`); the protected directory's ledger
-    removes the whole tree when the stage ends."""
+    directory under the scratch root whose children are protected directories too. It is a
+    `ScratchDir`; the stage's opener (`scope=True`) is also its `ScratchScope`. `reclaim` removes
+    the whole tree and reports; the protected directory's ledger then finds nothing left."""
 
-    def __init__(self, root: Path) -> None:
-        self._root = root
+    display = _STAND_IN_DISPLAY
+    strict = True
 
-    def create_dir(self, component: str) -> Win32Scratch:
-        _plain(component)
-        return Win32Scratch(open_protected_dir(self._root / component, create=True))
+    def __init__(self, root: Path, *, scope: bool = False) -> None:
+        self._root, self._scope = root, scope
+        self._report: CleanupReport | None = None
 
-    def local_path(self, component: str | None = None) -> str:
+    def _use(self, component: str | None) -> str:
+        """The path of `component` (the root for None), once the scope is live and the name plain."""
+        if self._report is not None:
+            raise FileAccessUnavailable("the scratch scope is reclaimed")
         if component is None:
             return str(self._root)
         _plain(component)
         return str(self._root / component)
+
+    def create_dir(self, component: str) -> Win32Scratch:
+        return Win32Scratch(open_protected_dir(self._use(component), create=True))
+
+    def create_file(self, component: str) -> int:
+        path = self._use(component)
+        _vet_live(component, path, str(self._root))
+        return _create_owner_only(path)
+
+    def local_path(self, component: str | None = None) -> str:
+        return self._use(component)
+
+    def remove_tree(self, component: str) -> CleanupReport:
+        return remove_tree_report(self._use(component))
+
+    def reader(self) -> FileAccess:
+        from decoy_engine.fileaccess._rooted import LiveDirAccess
+
+        return LiveDirAccess(self._use(None))
+
+    def reclaim(self) -> CleanupReport:
+        if not self._scope:
+            raise FileAccessUnavailable("only the stage's opener reclaims it")
+        if self._report is None:
+            self._report = remove_tree_report(str(self._root))
+        return self._report
 
 
 def scratch_root() -> Path:
