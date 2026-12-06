@@ -1,4 +1,4 @@
-### Changed (strict stream keeps base --chunked output, RUN-STREAM E8, 2026-12-05)
+### Changed (strict stream keeps base --chunked output, RUN-STREAM E8, 2026-12-06)
 
 #### Four parity fixes
 
@@ -13,4 +13,4 @@
 
 `run_pipeline(..., stream_tables=frozenset({...}))`, valid only with `execution_mode="stream"`, streams just the named mask tables. Admission, declared-column checks and FK edge checks still read the whole config. `sources` holds only the named tables. A run narrowed this way never takes the out-of-core route, because that route masks every table, and is refused with `streaming_unavailable` when it would need it. `stream_tables` is a keyword-only addition to the frozen `run_pipeline` signature (now 44 parameters); `None` changes nothing. A bad value, or `stream_tables` without `execution_mode="stream"`, raises `invalid_execution_knob`.
 
-`classify_job` renames its `ignore_size_threshold` keyword to `stream_required`, which now also drops the two preferences above.
+`classify_job` adds a `stream_required` keyword next to `ignore_size_threshold`; it also drops the two preferences above.
