@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import tempfile
 import traceback
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -335,3 +336,17 @@ def test_a_legacy_result_lists_every_decline(monkeypatch: pytest.MonkeyPatch) ->
     assert len(calls) == 1
     assert result.route.route == "legacy"
     assert [d.column for d in result.route.declines] == ["d", "h"]
+
+
+def test_a_streamed_column_keeps_its_output_cast_beside_a_held_formula(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    x = {"name": "x", "type": "constant", "value": 12.3, "output_type": "decimal(2)"}
+    config = cfg([table("t", 12, [SEQ, x, dict(FORMULA)])])
+    expected = oracle(config)["t"]
+    with legacy_calls(monkeypatch) as calls:
+        _, tables = run(config)
+    assert calls == []
+    assert shape(tables["t"]) == shape(expected)
+    assert cells(tables["t"])["x"] == cells(expected)["x"]
+    assert tables["t"].column("x").to_pylist()[0] == Decimal("12.30")
