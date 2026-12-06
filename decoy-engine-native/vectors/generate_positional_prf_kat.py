@@ -21,8 +21,8 @@ from decoy_engine.determinism import (
     derive_positional_indices,
     positional_prf_key,
 )
-from decoy_engine.determinism._positional_prf import POSITIONAL_PRF_TAG
 
+TAG = "positional-prf/v1"
 ROOT8 = bytes(range(8))
 ROOT32 = bytes(range(32))
 MULTIBYTE = "café.地区"
@@ -104,7 +104,7 @@ def _error_cases() -> list[dict[str, Any]]:
 
 def main() -> None:
     fixture = {
-        "tag": POSITIONAL_PRF_TAG,
+        "tag": TAG,
         "sites": dict(POSITIONAL_SITES),
         "key_cases": _key_cases(),
         "index_cases": _index_cases(),

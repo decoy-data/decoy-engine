@@ -193,6 +193,7 @@ DERIVATION_LABELS: Final[dict[str, str]] = {
     "joint_mask/keyed_row/v1": "transforms/joint_mask.py",
     "joint_mask/null_fallback/v1": "transforms/joint_mask.py",
     "name_email/v1": "generation/composite/_name_email.py",
+    "decoy-engine/positional-prf/v1": "determinism/_positional_prf.py",
     "pinned-plan-fingerprint/v1": "generation/_pinned_plan.py",
     "tokenize-key/v1": "execution/_strategies/_tokenize.py",
 }

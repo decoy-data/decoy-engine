@@ -32,7 +32,6 @@ from decoy_engine import reasons
 from decoy_engine.determinism._derive import DeterminismError, check_pool_size
 from decoy_engine.determinism._hkdf import hkdf_sha256
 
-POSITIONAL_PRF_TAG = "positional-prf/v1"
 _SALT = b"decoy-engine/positional-prf/v1"
 _ROOT_LENGTHS = (8, 32)
 
