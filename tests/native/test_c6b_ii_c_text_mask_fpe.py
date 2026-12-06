@@ -46,7 +46,7 @@ _COUNTING = [False]  # spies count only inside the native call, not the oracle r
 def _native(values: Sequence[str | None], **over: Any) -> tuple[list[Any], dict[str, int]]:
     _COUNTING[0] = True
     try:
-        arr, notices = native_text_mask(
+        arr, notices, _ran = native_text_mask(
             pa.array(list(values), pa.string()), mask_key=KEY, column="s", **_kw(over)
         )
     finally:

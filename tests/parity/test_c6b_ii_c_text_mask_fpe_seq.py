@@ -40,7 +40,7 @@ def test_seq_route_runs_native_ff1_and_matches_the_oracle(monkeypatch: pytest.Mo
     rows = _spy_kernel(monkeypatch)
     trio = run_trio(_shape(PHONES), monkeypatch)
     assert_trio_strict(trio)
-    _assert_native(trio.native)
+    _assert_native(trio.native, PHONES)
     assert sum(rows) > 0  # the SEQ op reached the compiled FF1
 
 
