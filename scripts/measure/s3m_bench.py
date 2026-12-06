@@ -109,7 +109,7 @@ def prepare(args: argparse.Namespace) -> int:
 def run(args: argparse.Namespace) -> int:
     import pyarrow.parquet as pq
 
-    from decoy_engine.execution import _isolated_worker, run_pipeline
+    from decoy_engine.execution import run_pipeline
     from decoy_engine.execution._transactional_sink import ParquetTransactionalSink
     from decoy_engine.execution.native import _index_ext
     from decoy_engine.execution.native._companion_status import native_companion_status
@@ -143,13 +143,13 @@ def run(args: argparse.Namespace) -> int:
         native_threads=args.threads,
         key_provider=SecretKeyProvider(secret=bytes.fromhex("a1b2c3d4e5f60718293a4b5c6d7e8f90" * 2), key_version="v1"),
     )
-    _isolated_worker._finalize_outputs(result, sink)
+    sink.commit()
     wall_s = time.perf_counter() - started
     route = result.quality_metrics.get("chunked_route") or {}
     cols = {c["column"]: c["executed_backend"] for c in route.get("columns", [])}
     keyed = {k: cols.get(k) for k in ("first", "cat", "d")}
     fallbacks = sum(1 for v in keyed.values() if v != "rust_companion")
-    out_path = staging / f"{TABLE}.parquet"
+    out_path = sink.committed_table_path(TABLE)
     out_rows = pq.ParquetFile(out_path).metadata.num_rows
     evidence = {
         "wall_s": wall_s,
