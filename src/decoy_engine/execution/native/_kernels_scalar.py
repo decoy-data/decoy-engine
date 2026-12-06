@@ -66,7 +66,6 @@ from decoy_engine.execution._strategies import (
     validated_truncate_params,
 )
 from decoy_engine.execution._strategies._text_redact import _splice
-from decoy_engine.execution.native import _text_redact_kernel
 from decoy_engine.execution.native._operator_params import BucketizeParams, TopCodeParams
 from decoy_engine.execution.native._text_mask_native_fpe import (
     encrypt_spans,
@@ -87,6 +86,7 @@ from decoy_engine.execution.native._text_redact_kernel import (
     load_text_redact_kernel,
     load_text_span_splice,
     merge_text_redact_spans,
+    oversized_mask,
     requested_rust_ids,
     splice_chunk,
 )
@@ -281,18 +281,15 @@ def _candidates_redact(
     The limit is read when called. A wheel older than the S0 guard would wrap that cell's u32
     offsets, so the cell never reaches the candidates kernel; it takes the oracle path.
     """
-    if not is_text(array.type):
+    mask = oversized_mask(array)
+    if mask is None:
         return _candidates_or_oracle(array, detectors=detectors, token=token, label_token=label)
-    limit = _text_redact_kernel.DETECTOR_OFFSET_LIMIT
-    big = pc.fill_null(pc.greater(pc.binary_length(array), limit), False)  # type: ignore[attr-defined, unused-ignore]
-    if not pc.any(big).as_py():  # type: ignore[attr-defined, unused-ignore]
-        return _candidates_or_oracle(array, detectors=detectors, token=token, label_token=label)
+    big = mask
     kept = pc.if_else(big, pa.scalar(None, array.type), array)  # type: ignore[attr-defined, unused-ignore]
     out = _candidates_or_oracle(kept, detectors=detectors, token=token, label_token=label)
     ids = list(detectors) if detectors is not None else None
     fixed = [_oracle_redact(t, ids, token, label) for t in array.filter(big).to_pylist()]
-    mask = big.combine_chunks() if isinstance(big, pa.ChunkedArray) else big
-    return scatter_text(out, mask, pa.array(fixed, type=pa.string()))
+    return scatter_text(out, big, pa.array(fixed, type=pa.string()))
 
 
 def splice_text_redact(
@@ -447,9 +444,12 @@ def native_text_mask(
                     array, entry=entry, plan=plan, fallback=lambda text: mask(text, None)
                 )
                 return values, sub_floor_notices, ran
+            # A cell over the detector limit is set aside for the oracle path, as in text_redact.
+            big = oversized_mask(array) if kernel is not None else None
+            source = array if big is None else pc.if_else(big, pa.scalar(None, array.type), array)
             texts = [
                 None if v is None else (v if isinstance(v, str) else str(v))
-                for v in array.to_pylist()
+                for v in source.to_pylist()
             ]
             if kernel is None:
                 out = [None if t is None else mask(t, None) for t in texts]
@@ -457,18 +457,6 @@ def native_text_mask(
                 from decoy_engine.execution.native._text_redact_kernel import CATALOG_VERSION
 
                 rust_ids = requested_rust_ids(detector_ids)
-                # A wheel older than the detector offset guard would wrap a huge cell's u32 offsets,
-                # so such a cell never reaches it and is masked whole by the oracle path below.
-                limit = _text_redact_kernel.DETECTOR_OFFSET_LIMIT
-                huge = {
-                    i: t
-                    for i, t in enumerate(texts)
-                    if t is not None
-                    and len(t) * 4 > limit
-                    and len(t.encode("utf-8", "surrogatepass")) > limit
-                }
-                for i in huge:
-                    texts[i] = None
                 fpe_detectors = plan_native_fpe(detector_ids, strategy_map)
                 # Fixed sub-batches bound the resident candidate lists, as in the text_redact fallback.
                 for base in range(0, len(texts), _TEXT_REDACT_KERNEL_BATCH):
@@ -529,8 +517,10 @@ def native_text_mask(
                             )
                         else:
                             out.append(mask(text, spans))
-                for i, text in huge.items():
-                    out[i] = mask(text, None)
+                if big is not None:
+                    positions = pc.indices_nonzero(big).to_pylist()  # type: ignore[attr-defined, unused-ignore]
+                    for i, text in zip(positions, array.filter(big).to_pylist(), strict=True):
+                        out[i] = mask(text, None)
         except PipelineValidationError as exc:
             if exc.code != reasons.config.MASK_TEXT_MASK_STRATEGY_UNSUPPORTED:
                 raise

@@ -60,10 +60,15 @@ def _entry(result: Any, column: str) -> dict[str, Any]:
 
 
 def _assert_native(
-    result: Any, values: list[str | None], column: str = "t", *, calls: int = 1, **config: Any
+    result: Any,
+    values: list[str | None],
+    column: str = "t",
+    *,
+    calls: int = 1,
+    redact_only: bool = False,
 ) -> None:
     entry = _entry(result, column)
-    assert entry["executed_backend"] == mask_backend(values, **config), entry
+    assert entry["executed_backend"] == mask_backend(values, redact_only=redact_only), entry
     assert "reason" not in entry, entry
     assert entry["native_calls"] == calls, entry
 
@@ -127,7 +132,7 @@ def test_a4_configs_match_the_oracle_on_the_seq_route(
 ) -> None:
     trio = run_trio(_shape(list(CORPUS), **config), monkeypatch)
     assert_trio_strict(trio)
-    _assert_native(trio.native, list(CORPUS), **config)
+    _assert_native(trio.native, list(CORPUS), redact_only=config.get("detectors") == ["email"])
 
 
 @pytest.mark.parametrize("config", [{}, {"detectors": None}, {"detectors": []}])
@@ -150,7 +155,7 @@ def test_a4_sub_floor_warning_comes_from_transported_counts_without_a_remask(
     assert_trio_strict(trio)  # includes warnings == oracle warnings, field for field
     codes = [w.code for w in trio.oracle.warnings]
     assert "text_mask_sub_floor_span_handled" in codes
-    _assert_native(trio.native, list(SUB_FLOOR_TEXTS), sub_floor_span="redact")
+    _assert_native(trio.native, list(SUB_FLOOR_TEXTS))
     calls = 0
     real = _sequential_native_text_mask.native_text_mask
 

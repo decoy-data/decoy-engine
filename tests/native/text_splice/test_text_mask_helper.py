@@ -172,3 +172,45 @@ def _oracle_value(text: str) -> str | None:
     with pytest.MonkeyPatch.context() as m:
         _without_companion(m)
         return _mask(pa.array([text], pa.string()))[0].to_pylist()[0]
+
+
+def _candidate_inputs(monkeypatch: pytest.MonkeyPatch) -> list[list[Any]]:
+    """Each batch the candidates kernel receives, with an oversized cell already set aside."""
+    sent: list[list[Any]] = []
+    cls = _text_redact_kernel._CompiledTextRedactKernel
+    real = cls.text_redact_candidates
+
+    def spy(self: Any, values: Any, ids: Any, version: int) -> Any:
+        sent.append(list(values))
+        return real(self, values, ids, version)
+
+    monkeypatch.setattr(cls, "text_redact_candidates", spy)
+    return sent
+
+
+def test_text_mask_and_text_redact_set_the_same_cells_aside(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One limit rule: a cell at the limit goes to the kernel, one byte over goes to the oracle,
+    counted in UTF-8 bytes, for both strategies."""
+    _without_entry(monkeypatch)
+    monkeypatch.setattr(ks, "load_splice_kernel", lambda: None)  # candidates path for both
+    monkeypatch.setattr(_text_redact_kernel, "DETECTOR_OFFSET_LIMIT", 64)
+    cells = ["x" * 64, "x" * 65, "é" * 32, "é" * 32 + "a", "x@y.org", None]
+    array = pa.array(cells, pa.string())
+    sent = _candidate_inputs(monkeypatch)
+    asked: list[int] = []
+    real_mask = ks.oversized_mask
+
+    def counting(arr: Any) -> Any:
+        asked.append(len(arr))
+        return real_mask(arr)
+
+    monkeypatch.setattr(ks, "oversized_mask", counting)  # the one shared helper
+    ks.splice_text_redact(array, detectors=("email",), token="<X>", label_token=False)
+    redact_sent, sent[:] = [c for b in sent for c in b], []
+    values, _, _ = _mask(array)
+    mask_sent = [c for b in sent for c in b]
+    assert len(asked) == 2  # one call per strategy, on the Arrow array
+    assert redact_sent == mask_sent == ["x" * 64, None, "é" * 32, None, "x@y.org", None]
+    assert values.to_pylist() == [None if c is None else _oracle_value(c) for c in cells]

@@ -84,7 +84,7 @@ def _assert_span_evidence(
     column: str = "s",
     *,
     table_compiled: bool | None = None,
-    **config: Any,
+    redact_only: bool = False,
 ) -> None:
     evidence = run.ev[0]
     assert evidence.native_admitted is True, evidence.reroute_reason
@@ -92,9 +92,9 @@ def _assert_span_evidence(
     assert {n.column: n.route for n in evidence.node_routes}[column] == "native_kernel"
     col = _columns(run)[column]
     assert col["planned_backend"] == "rust_companion"
-    assert col["executed_backend"] == mask_backend(values, **config)
+    assert col["executed_backend"] == mask_backend(values, redact_only=redact_only)
     if table_compiled is None:
-        table_compiled = mask_splice_compiled(values, **config)
+        table_compiled = mask_splice_compiled(values, redact_only=redact_only)
     assert evidence.compiled_kernel_executed is table_compiled
 
 
@@ -110,7 +110,7 @@ def test_native_chunked_equals_oracle_chunked(config: str, shape: str, size: int
     chunks = split(source(SHAPES[shape]), size) or [source([])]
     native, forced = run_pair([tm_col(**ADMITTED_CONFIGS[config]), passthrough("p")], chunks)
     assert_same_as_oracle(native, forced)
-    _assert_span_evidence(native, SHAPES[shape], **ADMITTED_CONFIGS[config])
+    _assert_span_evidence(native, SHAPES[shape])  # every admitted config keeps a fpe/faker default
     # Explicitly string-typed on every chunk, whatever the chunk holds.
     assert all(chunk.schema.field("s").type == pa.string() for chunk in native.out)
 
@@ -138,7 +138,7 @@ def test_a_multi_chunk_run_over_many_rows_is_identical_on_both_legs() -> None:
     )
     assert len(native.out) == 5
     assert_same_as_oracle(native, forced)
-    _assert_span_evidence(native, values, per_detector_strategy=strategies)
+    _assert_span_evidence(native, values)
 
 
 def test_two_text_mask_columns_with_different_configs_each_match_the_oracle() -> None:
@@ -156,11 +156,11 @@ def test_two_text_mask_columns_with_different_configs_each_match_the_oracle() ->
     ]
     native, forced = run_pair(columns, split(table, 9))
     assert_same_as_oracle(native, forced)
-    cfg_a = {"detectors": ["ssn"], "per_detector_strategy": {"ssn": "redact"}}
-    # One compiled column makes the table's flag true, whatever the other column ran.
-    table = mask_splice_compiled(CORPUS, **cfg_a) or mask_splice_compiled(CORPUS, token="<X>")
-    _assert_span_evidence(native, CORPUS, "a", table_compiled=table, **cfg_a)
-    _assert_span_evidence(native, CORPUS, "b", table_compiled=table, token="<X>")
+    # Column a is redact-only; b keeps the fpe defaults. One compiled column makes the table's
+    # flag true, whatever the other column ran.
+    table = mask_splice_compiled(CORPUS, redact_only=True)
+    _assert_span_evidence(native, CORPUS, "a", table_compiled=table, redact_only=True)
+    _assert_span_evidence(native, CORPUS, "b", table_compiled=table)
 
 
 def test_fpe_override_maps_repeated_values_consistently_across_chunks() -> None:

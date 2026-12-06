@@ -9,15 +9,11 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from decoy_engine.execution.native._text_mask_native_splice import (
-    load_splice_kernel,
-    plan_native_splice,
-)
+from decoy_engine.execution.native._text_mask_native_splice import load_splice_kernel
 from decoy_engine.execution.native._text_redact_kernel import (
     is_ascii_safe,
     load_text_span_splice,
 )
-from decoy_engine.execution.out_of_core._text_mask_native import _resolve_config
 
 
 def splice_compiled(values: Iterable[str | None]) -> bool:
@@ -34,22 +30,21 @@ def splice_backend(values: Iterable[str | None]) -> str:
     return "rust_companion" if splice_compiled(values) else "arrow_python"
 
 
-def mask_splice_compiled(values: Iterable[str | None], **provider_config: object) -> bool:
+def mask_splice_compiled(values: Iterable[str | None], *, redact_only: bool = False) -> bool:
     """Whether a text_mask column over `values` splices a real cell in Rust on this box.
 
-    It needs a config the splice reproduces (redact and passthrough spans), the additive entry or
-    the checked legacy splice, and at least one non-null cell the kernel accepts. Candidates alone
-    and the hybrid FF1 path earn nothing."""
-    cfg = _resolve_config(provider_config)
-    plan = plan_native_splice(cfg.detectors, cfg.per_detector, cfg.unmatched_span_policy, cfg.token)
-    if plan is None:
+    `redact_only` is the test's own statement that every requested span detector is `redact` or
+    `passthrough` and the unmatched policy is `redact` or `passthrough`. The expectation comes from
+    that statement and the environment (the additive entry or the checked legacy splice, and a
+    non-null cell the kernel accepts), never from the route's planner. Any other config needs the
+    Python splice and earns no credit."""
+    if not redact_only:
         return False
-    arrow = load_text_span_splice() is not None and plan.rust_ids is not None
-    if not arrow and load_splice_kernel() is None:
+    if load_text_span_splice() is None and load_splice_kernel() is None:
         return False
     return any(v is not None and is_ascii_safe(v) for v in values)
 
 
-def mask_backend(values: Iterable[str | None], **provider_config: object) -> str:
-    compiled = mask_splice_compiled(values, **provider_config)
+def mask_backend(values: Iterable[str | None], *, redact_only: bool = False) -> str:
+    compiled = mask_splice_compiled(values, redact_only=redact_only)
     return "rust_companion" if compiled else "arrow_python"

@@ -102,7 +102,9 @@ def test_native_output_is_the_oracle_and_is_consumed(
     assert got.type == pa.string()
     _assert_strict_equal_to_oracle(run.tables, _oracle_tables(payload, seeds).outputs)
     disposition = {e["column"]: e for e in run.result.quality_metrics[KEY]}
-    assert disposition["a"]["executed_backend"] == mask_backend(CORPUS, **_CONFIGS[config_id])
+    assert disposition["a"]["executed_backend"] == mask_backend(
+        CORPUS, redact_only=config_id == "detectors"
+    )
     assert "reason" not in disposition["a"]
 
 
