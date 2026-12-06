@@ -402,6 +402,88 @@ fn derive_index_batch(
     }
 }
 
+fn derive_row_index_batch_checked(
+    py: Python<'_>,
+    values: &Bound<'_, PyAny>,
+    mask_key: Option<&[u8]>,
+    namespace: &str,
+    pool_size: PoolSize,
+    native_threads: Option<i64>,
+) -> Result<Py<PyAny>, KernelError> {
+    if mask_key.map(|k| k.is_empty()).unwrap_or(true) {
+        return Err(KernelError::MaskKeyRequired);
+    }
+    let budget = crate::threads::NativeThreadBudget::resolve_on_host(native_threads)?;
+    let threads = budget.threads();
+
+    // Import + validate the Arrow array with the GIL HELD, then run the PyO3-free index kernel with
+    // the GIL RELEASED (Task 1.4), then reacquire to export. Same structure as `derive_batch`.
+    let array = import_array(values)?;
+    let result_array = py
+        .detach(|| {
+            if std::env::var_os("DECOY_ENGINE_NATIVE_FORCE_PANIC_IN_DETACH").is_some() {
+                panic!("test-only forced panic in the GIL-released region");
+            }
+            crate::batch::derive_row_index_array_typed(
+                array.as_ref(),
+                mask_key,
+                namespace,
+                pool_size,
+                threads,
+            )
+        })
+        .map_err(KernelError::from)?;
+
+    export_uint64_array(py, &result_array).map_err(|e| {
+        KernelError::ProtocolError(format!("failed to export the derived index array: {e}"))
+    })
+}
+
+/// `derive_row_index_batch(values, *, mask_key, namespace, pool_size, native_threads=None) -> pa.Array`
+///
+/// Deterministic Faker pool selection: one `uint64` index per row (null in -> null out), matching
+/// the frozen `derive_index` contract (docs/native/derive-index-contract.md). `pool_size` is a
+/// required Python int; a non-int raises `TypeError`, `pool_size < 1` raises `pool_size_invalid`,
+/// and `pool_size > 2**56` raises `pool_size_overflow`. `native_threads` is the per-job thread
+/// budget (Task 1.3); `None` runs one thread.
+#[pyfunction]
+#[pyo3(signature = (values, *, mask_key, namespace, pool_size, native_threads=None))]
+fn derive_row_index_batch(
+    py: Python<'_>,
+    values: &Bound<'_, PyAny>,
+    mask_key: Option<Vec<u8>>,
+    namespace: String,
+    pool_size: Bound<'_, PyAny>,
+    native_threads: Option<i64>,
+) -> PyResult<Py<PyAny>> {
+    // `_require_mask_key` is the reference's FIRST check, before pool_size is even inspected.
+    if mask_key.as_deref().map(|k| k.is_empty()).unwrap_or(true) {
+        return Err(to_py_err(KernelError::MaskKeyRequired));
+    }
+    // Does NOT raise on a non-int: a `PoolSize::NotAnInteger` is carried through and rejected in
+    // the pool-guard slot so canon(first non-null) and the all-null short-circuit outrank it.
+    let pool_size = extract_pool_size(&pool_size);
+    let outcome = catch_unwind(AssertUnwindSafe(|| {
+        derive_row_index_batch_checked(
+            py,
+            values,
+            mask_key.as_deref(),
+            &namespace,
+            pool_size,
+            native_threads,
+        )
+    }));
+    match outcome {
+        Ok(Ok(result)) => Ok(result),
+        Ok(Err(kernel_err)) => Err(to_py_err(kernel_err)),
+        Err(_panic) => Err(PyValueError::new_err(
+            "internal_panic: the native kernel hit an unexpected internal error and stopped \
+             before producing output"
+                .to_string(),
+        )),
+    }
+}
+
 fn derive_hex_raw_batch_checked(
     py: Python<'_>,
     values: &Bound<'_, PyAny>,
@@ -628,6 +710,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(resolve_native_threads, m)?)?;
     m.add_function(wrap_pyfunction!(derive_batch, m)?)?;
     m.add_function(wrap_pyfunction!(derive_index_batch, m)?)?;
+    m.add_function(wrap_pyfunction!(derive_row_index_batch, m)?)?;
     m.add_function(wrap_pyfunction!(derive_hex_raw_batch, m)?)?;
     m.add_function(wrap_pyfunction!(fpe_transform_batch, m)?)?;
     Ok(())

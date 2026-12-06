@@ -263,6 +263,12 @@ def load_compiled_index_kernel() -> IndexDerivationKernel:
             "does not reproduce the reference index derivation."
         )
 
+    # S3-M measurement prototype only: DECOY_S3M_CMAC=1 swaps every compiled index draw to the
+    # AES-CMAC entry. Never merged.
+    import os
+
+    if os.environ.get("DECOY_S3M_CMAC") == "1":
+        return _CompiledIndexKernel(_kernel.derive_row_index_batch)
     return _CompiledIndexKernel(derive_index_batch_fn)
 
 

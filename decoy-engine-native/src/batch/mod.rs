@@ -14,6 +14,6 @@ mod string;
 mod tests;
 
 pub use error::{BatchError, PoolSize};
-pub use index::{derive_index_array, derive_index_array_typed};
+pub use index::{derive_index_array, derive_index_array_typed, derive_row_index_array_typed};
 pub use raw::derive_hex_raw_array;
 pub use string::derive_array;

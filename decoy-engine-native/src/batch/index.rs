@@ -12,12 +12,15 @@ use super::ranges::{
 };
 use super::{BatchError, PoolSize};
 
-fn fill_index_range(
-    ctx: &DeriveContext,
+fn fill_index_range<F>(
+    draw: &F,
     array: &dyn Array,
     pool_size: u64,
     task: IndexRangeTask<'_>,
-) -> Result<(), (usize, BatchError)> {
+) -> Result<(), (usize, BatchError)>
+where
+    F: Fn(&[u8]) -> Result<u64, crate::derive::DeriveError>,
+{
     // Same worker-panic injection as `fill_range`: fires only on a Rayon pool worker.
     if task.row_hi > task.row_lo
         && std::env::var_os("DECOY_ENGINE_NATIVE_FORCE_PANIC_IN_WORKER").is_some()
@@ -31,16 +34,7 @@ fn fill_index_range(
             // Null row: leave the pre-zeroed slot; the output null buffer masks it.
             None => {}
             Some(canonical) => {
-                let digest = ctx
-                    .derive_row(&canonical)
-                    .map_err(|e| (i, BatchError::from(e)))?;
-                // First 8 bytes of the 32-byte digest as a big-endian u64, then mod pool_size:
-                // byte-identical to Python's `int.from_bytes(digest[:8], "big") % pool_size`.
-                let head = u64::from_be_bytes(
-                    digest[..8]
-                        .try_into()
-                        .expect("derive_row always returns 32 bytes"),
-                );
+                let head = draw(&canonical).map_err(|e| (i, BatchError::from(e)))?;
                 task.out[i - task.row_lo] = head % pool_size;
             }
         }
@@ -82,6 +76,41 @@ pub fn derive_index_array_typed(
     pool_size: PoolSize,
     threads: usize,
 ) -> Result<UInt64Array, BatchError> {
+    derive_index_core(array, mask_key, namespace, pool_size, threads, |k, ns| {
+        let ctx = DeriveContext::new(k, ns)?;
+        Ok(move |c: &[u8]| {
+            let d = ctx.derive_row(c)?;
+            Ok(u64::from_be_bytes(d[..8].try_into().expect("32 bytes")))
+        })
+    })
+}
+
+/// S3-M prototype: the same index kernel with the row PRF swapped to AES-CMAC.
+pub fn derive_row_index_array_typed(
+    array: &dyn Array,
+    mask_key: Option<&[u8]>,
+    namespace: &str,
+    pool_size: PoolSize,
+    threads: usize,
+) -> Result<UInt64Array, BatchError> {
+    derive_index_core(array, mask_key, namespace, pool_size, threads, |k, ns| {
+        let ctx = crate::row_cmac::RowCmacContext::new(k, ns)?;
+        Ok(move |c: &[u8]| ctx.draw_row(c))
+    })
+}
+
+fn derive_index_core<F, B>(
+    array: &dyn Array,
+    mask_key: Option<&[u8]>,
+    namespace: &str,
+    pool_size: PoolSize,
+    threads: usize,
+    build: B,
+) -> Result<UInt64Array, BatchError>
+where
+    F: Fn(&[u8]) -> Result<u64, crate::derive::DeriveError> + Sync,
+    B: FnOnce(&[u8], &str) -> Result<F, crate::derive::DeriveError>,
+{
     let mask_key = match mask_key {
         Some(k) if !k.is_empty() => k,
         _ => return Err(BatchError::MaskKeyRequired),
@@ -131,12 +160,14 @@ pub fn derive_index_array_typed(
         PoolSize::Int(n) => n as u64,
     };
 
-    let ctx = DeriveContext::new(mask_key, namespace)?;
+    let draw = build(mask_key, namespace)?;
 
     let mut values = vec![0u64; len];
     let tasks = partition_index_tasks(array, &mut values, threads, non_null);
 
-    let results = run_range_tasks(tasks, |task| fill_index_range(&ctx, array, pool_size, task))?;
+    let results = run_range_tasks(tasks, |task| {
+        fill_index_range(&draw, array, pool_size, task)
+    })?;
     if let Some(err) = first_error_by_row_index(results) {
         return Err(err);
     }
