@@ -12,7 +12,7 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine.execution.native import _kernels_scalar as ks
-from tests.native.text_splice._conversion_guard import ListConversions
+from tests.native.text_splice._conversion_guard import ListConversions, watch_list_arrays
 from tests.native.text_splice.test_text_mask_helper import _mask
 
 pytestmark = pytest.mark.skipif(
@@ -37,15 +37,8 @@ def test_at9_an_all_eligible_mask_call_makes_no_python_list_conversion(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     repaired = _repairs(monkeypatch)
-    built: list[int] = []
-    real_array = pa.array
-
-    def watching(obj: Any, *args: Any, **kwargs: Any) -> Any:
-        if isinstance(obj, list):
-            built.append(len(obj))
-        return real_array(obj, *args, **kwargs)
-
-    monkeypatch.setattr(pa, "array", watching)
+    real_array = pa.array  # the unwatched constructor, for building the input
+    built = watch_list_arrays(monkeypatch)
     source = real_array(["mail a@b.com now", None, "plain"] * 100, type=pa.string())
     with ListConversions() as conversions:
         got, notices, ran = _mask(source)

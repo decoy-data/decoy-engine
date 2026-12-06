@@ -18,7 +18,7 @@ import pytest
 
 from decoy_engine.execution.native._text_redact_kernel import load_text_span_splice
 from decoy_engine.execution.out_of_core import _text_mask_native, _text_redact_native
-from tests.native.text_splice._chunked_support import attempt, ceiling, chunks_of
+from tests.native.text_splice._chunked_support import attempt, ceiling, chunks_of, payload_bytes
 from tests.native.text_splice._ooc_fk_support import (
     expected_keys,
     expected_vault,
@@ -59,6 +59,7 @@ class PieceRecorder:
     def __init__(self, strategy: str, monkeypatch: pytest.MonkeyPatch) -> None:
         self.calls: list[int] = []
         self.pieces: list[list[int]] = []
+        self.sizes: list[list[int]] = []
         module, name = (
             (_text_redact_native, "splice_text_redact")
             if strategy == "text_redact"
@@ -71,6 +72,7 @@ class PieceRecorder:
         self.calls.append(len(array))
         result = self._real(array, **kwargs)
         self.pieces.append([len(c) for c in chunks_of(result[0])])
+        self.sizes.append([payload_bytes(c) for c in chunks_of(result[0])])
         return result
 
 
@@ -94,6 +96,8 @@ def test_the_reorder_driver_stores_and_stages_each_real_piece(
     assert recorder.calls == [4]  # counted once for the original batch
     (pieces,) = recorder.pieces
     assert len(pieces) > 1 and sum(pieces) == 4  # the real scatter made the split
+    assert pieces == [1, 1, 1, 1]  # the rows are 26, 27, 26, 26 bytes against a 30-byte ceiling
+    assert all(size <= CEILING for size in recorder.sizes[0])
     assert stored == pieces  # every piece reached the spill store
     assert [len(piece[0]) for piece in resolved] == pieces
     assert [k for piece in resolved for k in piece[0]] == expected_keys()  # FK order
@@ -116,7 +120,8 @@ def test_the_rewrite_pass_joins_and_vaults_each_real_piece(
     table, writer, joined = run
     assert recorder.calls == [4]
     (pieces,) = recorder.pieces
-    assert len(pieces) > 1 and sum(pieces) == 4
+    assert pieces == [1, 1, 1, 1]
+    assert all(size <= CEILING for size in recorder.sizes[0])
     assert joined == pieces
     assert table.equals(oracle)
     assert table.column("fk").to_pylist() == expected_keys()
@@ -137,5 +142,6 @@ def test_the_three_drivers_give_the_unsplit_tables_with_the_real_helper(
     )
     assert error is None
     assert recorder.calls and all(len(p) > 1 for p in recorder.pieces)
+    assert all(size <= CEILING for sizes in recorder.sizes for size in sizes)
     for name, table in plain.tables.items():
         assert split.tables[name].equals(table, check_metadata=True), name

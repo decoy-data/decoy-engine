@@ -5,6 +5,9 @@ from __future__ import annotations
 import sys
 from typing import Any
 
+import pyarrow as pa
+import pytest
+
 
 class ListConversions:
     """Counts `to_pylist` calls through the profile hook (pyarrow's classes cannot be patched)."""
@@ -22,3 +25,17 @@ class ListConversions:
     def _hook(self, _frame: Any, event: str, arg: Any) -> None:
         if event == "c_call" and getattr(arg, "__name__", "") == "to_pylist":
             self.calls += 1
+
+
+def watch_list_arrays(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """Record the length of every Python list handed to `pa.array` (a list-backed rebuild)."""
+    built: list[int] = []
+    real_array = pa.array
+
+    def watching(obj: Any, *args: Any, **kwargs: Any) -> Any:
+        if isinstance(obj, list):
+            built.append(len(obj))
+        return real_array(obj, *args, **kwargs)
+
+    monkeypatch.setattr(pa, "array", watching)
+    return built

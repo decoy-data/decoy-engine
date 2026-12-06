@@ -22,8 +22,6 @@ import pytest
 
 from tests.native.text_splice._detector_offset_support import (
     build_tooling_missing,
-    build_wheel_dir,
-    export_old_core_src,
     run_snippet,
 )
 
@@ -33,19 +31,6 @@ _NEEDS_BUILD = pytest.mark.skipif(
 )
 
 SRC = Path(__file__).resolve().parents[3] / "src"
-
-
-@pytest.fixture(scope="module")
-def release_wheel(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    return build_wheel_dir(tmp_path_factory.mktemp("release-wheel"), features=None)
-
-
-@pytest.fixture(scope="module")
-def old_core_src(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    src = export_old_core_src(tmp_path_factory.mktemp("old-core"))
-    if src is None:
-        pytest.skip("the pre-S0 commit is not in this checkout's history")
-    return src
 
 
 _OLD_CORE_LEGACY = """
@@ -153,15 +138,18 @@ assert ks.load_splice_kernel() is not None, "the legacy splice was not selected"
 
 cells = ["mail a@b.com now", "plain", None, "caf\\u00e9 a@b.com", ""]
 array = pa.array(cells, pa.string())
+before = dict(counts)  # the probes above are not job calls
 red, red_ran = ks.splice_text_redact(
     array, detectors=["email"], token="<X>", label_token=False
 )
+red_calls = {k: counts[k] - before[k] for k in counts}
+before = dict(counts)
 mask, _notices, mask_ran = ks.native_text_mask(
     array, mask_key=bytes(32), column="s", detectors=("email",),
     per_detector_strategy={"email": "redact"}, unmatched_span_policy="passthrough",
     token="<X>", date_shift_bounds=(), sub_floor_span_policy=None,
 )
-used = dict(counts)
+mask_calls = {k: counts[k] - before[k] for k in counts}
 ks.load_text_redact_kernel = lambda: None
 ks.load_splice_kernel = lambda: None
 red_oracle, _ = ks.splice_text_redact(
@@ -175,7 +163,7 @@ mask_oracle, _n, _r = ks.native_text_mask(
 print(json.dumps({
     "red": red.to_pylist(), "red_oracle": red_oracle.to_pylist(), "red_ran": red_ran,
     "mask": mask.to_pylist(), "mask_oracle": mask_oracle.to_pylist(), "mask_ran": mask_ran,
-    "used": used,
+    "red_calls": red_calls, "mask_calls": mask_calls,
 }))
 """
 
@@ -189,6 +177,7 @@ def test_a_new_core_on_a_companion_without_the_additive_entry_keeps_oracle_bytes
     assert got["mask"] == got["mask_oracle"]
     assert got["red_ran"] is False  # candidates plus the Python splice earn no splice credit
     assert got["mask_ran"] is True  # the checked legacy splice produced a cell
-    used = got["used"]
-    assert isinstance(used, dict)
-    assert used["candidates"] >= 1 and used["detect_splice"] >= 1
+    red_calls, mask_calls = got["red_calls"], got["mask_calls"]
+    assert isinstance(red_calls, dict) and isinstance(mask_calls, dict)
+    assert red_calls["candidates"] >= 1  # a silent all-Python route would make no job call
+    assert mask_calls["detect_splice"] >= 1
