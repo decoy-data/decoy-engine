@@ -201,7 +201,7 @@ class DeriveContext:
         one HKDF-SHA256 call (2x HMAC-SHA256 invocations).
         """
         try:
-            check_seed_and_namespace(seed, namespace)
+            check_seed_and_namespace(len(seed), namespace)
             return cls(
                 _hmac_key=hkdf_sha256(
                     ikm=seed, salt=_SALT, info=namespace.encode("utf-8"), length=32
@@ -280,7 +280,7 @@ def derive(seed: bytes, namespace: str, source: bytes) -> bytes:
     # `seed` is the mask key when called on a keyed surface; a traceback keeps this frame, so
     # every failure drops it first, and the derived HMAC key is never a local (`_opaque`).
     try:
-        check_seed_and_namespace(seed, namespace)
+        check_seed_and_namespace(len(seed), namespace)
         namespace_bytes = namespace.encode("utf-8")
         hmac_input = (
             bytes([SEED_PROTOCOL_VERSION])
@@ -324,24 +324,21 @@ def derive_index(seed: bytes, namespace: str, source: bytes, *, pool_size: int) 
         raise
 
 
-def check_seed_and_namespace(seed: bytes, namespace: str) -> None:
+def check_seed_and_namespace(seed_len: int, namespace: str) -> None:
     """Raise the coded error `derive` raises for a bad seed length or an empty namespace.
 
-    The length check runs first, so a bad seed wins over an empty namespace.
+    Takes the seed's length, not the seed, so no secret enters this frame. The length check runs
+    first, so a bad seed wins over an empty namespace.
     """
-    try:
-        if len(seed) not in _SEED_LENGTHS:
-            raise DeterminismError(
-                code=reasons.runtime.SEED_WRONG_LENGTH,
-                message=f"seed must be 8 (job_seed) or 32 (mask_key) bytes; got {len(seed)}",
-            )
-        if not namespace:
-            raise DeterminismError(
-                code=reasons.runtime.NAMESPACE_EMPTY, message="namespace must be non-empty"
-            )
-    except BaseException:
-        del seed
-        raise
+    if seed_len not in _SEED_LENGTHS:
+        raise DeterminismError(
+            code=reasons.runtime.SEED_WRONG_LENGTH,
+            message=f"seed must be 8 (job_seed) or 32 (mask_key) bytes; got {seed_len}",
+        )
+    if not namespace:
+        raise DeterminismError(
+            code=reasons.runtime.NAMESPACE_EMPTY, message="namespace must be non-empty"
+        )
 
 
 def check_pool_size(pool_size: int) -> None:

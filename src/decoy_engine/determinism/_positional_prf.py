@@ -46,7 +46,7 @@ POSITIONAL_SITES = MappingProxyType(
 def positional_prf_key(root: bytes, namespace: str) -> bytes:
     """The 32-byte AES key for one (root, namespace). Refuses what `derive` refuses."""
     try:
-        check_seed_and_namespace(root, namespace)
+        check_seed_and_namespace(len(root), namespace)
         ns = namespace.encode("utf-8")
         info = len(ns).to_bytes(4, "big") + ns
         return hkdf_sha256(ikm=root, salt=_SALT, info=info, length=32)
