@@ -30,6 +30,7 @@ from decoy_engine.execution.out_of_core._relation import (
     _staging_schema,
     build_parent_key_relation,
 )
+from decoy_engine.fileaccess import FileAccessReadError, ScratchArena
 from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge
 
 # Reuse the existing suite's fixtures rather than re-deriving them: `_plan`
@@ -126,15 +127,18 @@ def _operator_names(explain_json: str) -> list[str]:
     return names
 
 
-def _expected_paths(temp_dir: Path, edge: RelationshipEdge) -> tuple[Path, Path, Path]:
-    """The staged/winners/output paths `_build_relation` derives internally,
-    recomputed here (same formula) so tests can assert on them directly."""
-    stem = _edge_stem(edge)
-    duckdb_dir = temp_dir / "duckdb"
-    staged = duckdb_dir / f"{stem}_key_staged.parquet"
-    winners = duckdb_dir / f"{stem}_key_winners.parquet"
-    out = temp_dir / f"{stem}_key_relation.parquet"
-    return staged, winners, out
+def _output_path(temp_dir: Path, edge: RelationshipEdge) -> Path:
+    """The relation path `_build_relation` derives internally, recomputed here (same formula)."""
+    return temp_dir / f"{_edge_stem(edge)}_key_relation.parquet"
+
+
+def _scratch_left(temp_dir: Path) -> list[Path]:
+    """Every staged, winners or spill-child entry still under `temp_dir`."""
+    return [
+        *temp_dir.rglob("*_key_staged.parquet"),
+        *temp_dir.rglob("*_key_winners.parquet"),
+        *temp_dir.glob("duckdb-*"),
+    ]
 
 
 def _masked_columns_for(edge: RelationshipEdge) -> tuple[str, ...]:
@@ -455,8 +459,7 @@ def test_split_dedup_cleans_scratch(tmp_path) -> None:
     )
 
     assert relation.path.exists()
-    leftover = list(tmp_path.rglob("*_staged.parquet")) + list(tmp_path.rglob("*_winners.parquet"))
-    assert leftover == []
+    assert _scratch_left(tmp_path) == []
 
 
 # ---------------------------------------------------------------------------
@@ -474,65 +477,50 @@ def test_split_dedup_cleanup_is_fail_closed(tmp_path, monkeypatch) -> None:
             real_connect(temp_dir=temp_dir, memory_limit=memory_limit), fail_label
         )
 
-    # (i) the winners step raises: only the staged copy has landed by then;
-    # both scratch files (staged: really there; winners: never written) and
-    # any output must be gone afterward.
+    # (i) the winners step raises: only the staged copy has landed by then. The failure leaves the
+    # native boundary value-free (`FileAccessReadError`), and the spill child (staged copy
+    # included) and any output are gone afterward.
     work_i = tmp_path / "case_i"
-    staged_i, winners_i, out_i = _expected_paths(work_i, edge)
     monkeypatch.setattr(relation_mod, "connect_duckdb", _patched("winners"))
-    with pytest.raises(_InjectedFailureError):
+    with pytest.raises(FileAccessReadError):
         build_parent_key_relation(
             plan=plan,
             parent=pa.table({"customer_id": ["c1", "c2", "c1"]}),
             edge=edge,
             temp_dir=work_i,
         )
-    assert not staged_i.exists()
-    assert not winners_i.exists()
-    assert not out_i.exists()
+    assert _scratch_left(work_i) == []
+    assert not _output_path(work_i, edge).exists()
 
-    # (ii) the join-back step raises: staged AND winners both genuinely
-    # exist by then (steps 1 and 2 completed); both must still be cleaned.
+    # (ii) the join-back step raises: staged AND winners both genuinely exist by then (steps 1 and
+    # 2 completed); the one spill child removes both.
     work_ii = tmp_path / "case_ii"
-    staged_ii, winners_ii, out_ii = _expected_paths(work_ii, edge)
     monkeypatch.setattr(relation_mod, "connect_duckdb", _patched("join_back"))
-    with pytest.raises(_InjectedFailureError):
+    with pytest.raises(FileAccessReadError):
         build_parent_key_relation(
             plan=plan,
             parent=pa.table({"customer_id": ["c1", "c2", "c1"]}),
             edge=edge,
             temp_dir=work_ii,
         )
-    assert not staged_ii.exists()
-    assert not winners_ii.exists()
-    assert not out_ii.exists()
+    assert _scratch_left(work_ii) == []
+    assert not _output_path(work_ii, edge).exists()
 
-    # (iii) the build itself SUCCEEDS; only the FIRST scratch unlink (staged)
-    # is injected to raise. The other scratch (winners) must still be
-    # cleaned (independent guards), the injected-to-fail file is expected to
-    # remain (its own unlink was forced to fail), and the injected error must
-    # not mask the build's own outcome: the real, correct output stays on
-    # disk rather than being treated as if the build itself had failed.
+    # (iii) the build itself SUCCEEDS; only the child's removal is injected to report RETAINED.
+    # That report must not mask the build's own outcome: the real, correct output stays on disk
+    # and the retained child is left for the runner's reclaim.
     monkeypatch.setattr(relation_mod, "connect_duckdb", real_connect)
     work_iii = tmp_path / "case_iii"
-    staged_iii, winners_iii, out_iii = _expected_paths(work_iii, edge)
-    real_unlink = Path.unlink
+    out_iii = _output_path(work_iii, edge)
 
-    def failing_unlink(self: Path, *args: Any, **kwargs: Any) -> None:
-        if self == staged_iii:
-            raise OSError("injected: staged unlink failure")
-        return real_unlink(self, *args, **kwargs)
-
-    monkeypatch.setattr(Path, "unlink", failing_unlink)
-    with pytest.raises(OSError, match="injected"):
-        build_parent_key_relation(
-            plan=plan,
-            parent=pa.table({"customer_id": ["c1", "c2", "c1"]}),
-            edge=edge,
-            temp_dir=work_iii,
-        )
-    assert staged_iii.exists()  # its own unlink was forced to fail
-    assert not winners_iii.exists()  # the OTHER scratch is still cleaned
+    monkeypatch.setattr(ScratchArena, "remove_tree", lambda self, component: None)
+    build_parent_key_relation(
+        plan=plan,
+        parent=pa.table({"customer_id": ["c1", "c2", "c1"]}),
+        edge=edge,
+        temp_dir=work_iii,
+    )
+    assert len(list(work_iii.glob("duckdb-*"))) == 1  # its own removal was forced to fail
     assert out_iii.exists()  # the successful build's output is not masked
     result = pq.read_table(out_iii)
     assert set(result.column("__decoy_fk_join_key").to_pylist()) == {
