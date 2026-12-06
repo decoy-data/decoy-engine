@@ -133,16 +133,17 @@ def run(args: argparse.Namespace) -> int:
     workdir = Path(args.workdir)
     workdir.mkdir(parents=True, exist_ok=True)
     staging = workdir / "out"
+    sink = ParquetTransactionalSink(staging)
     started = time.perf_counter()
     result = run_pipeline(
         config,
         sources={TABLE: LazySource(Path(args.source))},
-        sink=ParquetTransactionalSink(staging),
+        sink=sink,
         engine_version="s3m",
         native_threads=args.threads,
         key_provider=SecretKeyProvider(secret=bytes.fromhex("a1b2c3d4e5f60718293a4b5c6d7e8f90" * 2), key_version="v1"),
     )
-    _isolated_worker._finalize_outputs(result, str(staging))
+    _isolated_worker._finalize_outputs(result, sink)
     wall_s = time.perf_counter() - started
     route = result.quality_metrics.get("chunked_route") or {}
     cols = {c["column"]: c["executed_backend"] for c in route.get("columns", [])}
