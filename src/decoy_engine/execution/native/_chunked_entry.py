@@ -327,8 +327,6 @@ def _native_route(
                         raw_chunk, masked, warnings, chunk_index=i, row_offset=row_offset
                     )
                 except RowErrorsFailedError as exc:
-                    # Known 1.x gap: the Python half's warnings (such as top_code_generalized) on a
-                    # failed mixed chunk are not carried here. Tracked in the V2 log.
                     warnings = mixed.failed_warnings(warnings)
                     if chunk_result_sink is not None:
                         chunk_result_sink.append(
