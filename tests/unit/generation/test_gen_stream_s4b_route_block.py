@@ -36,16 +36,17 @@ def _config(columns: list[dict[str, Any]]) -> dict[str, Any]:
 
 ID = {"name": "id", "type": "sequence", "start": 1, "step": 1}
 DERIVED = {"name": "c", "type": "derived", "expression": "id * 2"}
+DERIVED_ONLY = {"name": "f", "type": "formula", "formula": "1"}
 
 
 def _run(columns: list[dict[str, Any]]) -> dict[str, Any]:
     return run_pipeline(_config(columns), engine_version="gsa-s4b").quality_metrics
 
 
-def test_a_derived_column_reports_the_legacy_route_and_its_code() -> None:
+def test_a_derived_column_reports_the_held_column_and_its_code() -> None:
     block = _run([ID, DERIVED])["generation_route"]
     assert block == {
-        "route": "legacy",
+        "route": "resident",
         "declines": [{"table": "t", "column": "c", "code": "gen_legacy_derived"}],
     }
     assert ("route", block["declines"][0]["code"]) in reasons.REASONS
@@ -67,7 +68,7 @@ def test_an_eligible_plan_reports_a_resident_route_without_declines() -> None:
 def test_the_reader_accepts_what_the_run_wrote() -> None:
     block = _run([ID, DERIVED])["generation_route"]
     read = read_generation_route(block)
-    assert read.route == "legacy"
+    assert read.route == "resident"
     assert [(d.table, d.column, d.code) for d in read.declines] == [
         ("t", "c", "gen_legacy_derived")
     ]
@@ -105,11 +106,12 @@ def test_a_streamed_run_reports_the_streamed_route_without_declines(tmp_path: Pa
 
 
 def test_a_legacy_result_reports_its_declines_through_the_same_property() -> None:
-    plan = plan_of(cfg([table("t", 5, [ID, DERIVED])]))
+    # A table with only a declined column keeps the whole-table route.
+    plan = plan_of(cfg([table("t", 5, [DERIVED_ONLY])]))
     result = generate_tables_streamed(plan, sink=None)
     assert result.route.as_block() == {
         "route": "legacy",
-        "declines": [GOOD_DECLINE],
+        "declines": [{"table": "t", "column": "f", "code": "gen_legacy_formula"}],
     }
 
 
@@ -129,10 +131,13 @@ def test_the_reader_error_does_not_echo_a_rejected_value() -> None:
     "block",
     [
         {"route": "legacy", "declines": []},
-        {"route": "streamed", "declines": [GOOD_DECLINE]},
-        {"route": "resident", "declines": [GOOD_DECLINE]},
     ],
 )
 def test_the_reader_refuses_a_route_that_contradicts_its_declines(block: dict[str, Any]) -> None:
     with pytest.raises(ValidationError):
         read_generation_route(block)
+
+
+@pytest.mark.parametrize("route", ["streamed", "resident"])
+def test_the_reader_accepts_a_core_route_that_lists_held_columns(route: str) -> None:
+    assert read_generation_route({"route": route, "declines": [GOOD_DECLINE]}).route == route

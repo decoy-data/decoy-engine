@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine.generation._admission import admitted_types
 from decoy_engine.generation._numeric_typing import (
     numeric_plan,
     provider_text_columns,
@@ -28,7 +29,7 @@ from decoy_engine.generation.stream._batches import check_width
 from decoy_engine.generation.stream._whole_column import table_column_values
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Iterator, Mapping, Sequence
 
     from decoy_engine.generation.stream._column_plan import TableColumnPlan
     from decoy_engine.generation.stream._table_stage import StageContext
@@ -99,6 +100,7 @@ def held_batches(
     rows = int(table.get("row_count") or 0)
     held_names = frozenset(c["name"] for c in plan.held)
     data = PrefixData(columns, held_names, keep)
+    numeric = numeric_plan(ctx.config, provider_snapshot=ctx.provider_snapshot)
     table_column_values(
         table,
         list(plan.held),
@@ -110,7 +112,7 @@ def held_batches(
         {},
         ctx.instance_default_locale,
         types=reader_types(ctx.config, provider_snapshot=ctx.provider_snapshot),
-        numeric=numeric_plan(ctx.config, provider_snapshot=ctx.provider_snapshot),
+        numeric=numeric,
         policies=ctx.policies,
         key_columns=ctx.keys.opt_out,
         statistical_specs=dict(ctx.inputs.statistical_specs),
@@ -120,14 +122,18 @@ def held_batches(
         on_warning=ctx.on_warning,
         siblings=columns,
     )
-    typed = _typed_held(ctx, name, plan, {n: data[n] for n in held_names})
+    typed = _typed_held(ctx, name, plan, {n: data[n] for n in held_names}, numeric)
     data.clear()
     schema = _full_schema(ctx, name, columns, held_names, typed)
     return schema, _full_batches(schema, columns, held_names, typed, kept_batches, rows)
 
 
 def _typed_held(
-    ctx: StageContext, name: str, plan: TableColumnPlan, values: dict[str, list[Any]]
+    ctx: StageContext,
+    name: str,
+    plan: TableColumnPlan,
+    values: dict[str, list[Any]],
+    numeric: Mapping[tuple[str, str], pa.DataType],
 ) -> pa.Table:
     """The held values as an Arrow table, typed as the whole-table route types a declined column.
 
@@ -135,13 +141,22 @@ def _typed_held(
     `try`, only a flag leaves it, and the registered refusal is raised after the block closes, so
     the refusal holds no value and no exception context.
     """
+    # A declined column is absent from `admitted_types`, so this holds only what the whole-table
+    # route would give the table's other columns; the held values keep Arrow's inference.
+    declared = admitted_types(
+        ctx.config,
+        provider_snapshot=ctx.provider_snapshot,
+        lookup_lists=ctx.inputs.lookup_lists,
+        numeric=numeric,
+        statistical_specs=ctx.inputs.statistical_specs,
+    )
     mismatch = False
     try:
         table = arrow_table(
             {c["name"]: values[c["name"]] for c in plan.held},
             table_name=name,
             statistical_specs=ctx.inputs.statistical_specs,
-            declared_types={},
+            declared_types=declared.get(name, {}),
             columns=plan.held,
             parent_types={},
             text_columns=provider_text_columns(ctx.config).get(name, ()),
