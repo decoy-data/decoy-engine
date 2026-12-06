@@ -117,7 +117,11 @@ def test_output_contract_per_strategy(
     assert by_column["val"]["calls"] == chunk_count
     planned = strategies.PLANNED_BACKEND.get(key, "pandas_oracle")
     assert by_column["val"]["planned_backend"] == planned
-    executed = strategies.EXECUTED_BACKEND_OVERRIDE.get(key, planned) if present else planned
+    executed = (
+        strategies.EXECUTED_BACKEND_OVERRIDE.get(key, planned)
+        if present
+        else strategies.EXECUTED_WITHOUT_COMPANION.get(key, planned)
+    )
     assert by_column["val"]["executed_backend"] == (executed if native else "pandas_oracle")
 
     masked_names = {"val"} if key != "passthrough" else set()

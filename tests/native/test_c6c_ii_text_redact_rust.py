@@ -32,7 +32,7 @@ from decoy_engine.detection._validators import (
 )
 from decoy_engine.detection.detectors import Span, iter_spans
 from decoy_engine.execution.native import _kernels_scalar
-from decoy_engine.execution.native._kernels_scalar import native_text_redact
+from decoy_engine.execution.native._kernels_scalar import splice_text_redact
 from decoy_engine.execution.native._text_redact_kernel import (
     CATALOG_LABELS,
     CATALOG_VERSION,
@@ -69,7 +69,7 @@ def _kernel() -> Any:
 
 
 def _native(values: list[Any], *, typ: pa.DataType | None = None, **kw: Any) -> list[Any]:
-    return native_text_redact(pa.array(values, type=typ or pa.string()), **kw).to_pylist()
+    return splice_text_redact(pa.array(values, type=typ or pa.string()), **kw)[0].to_pylist()
 
 
 # ---------------------------------------------------------------------------
@@ -681,17 +681,18 @@ def test_representative_workload_uses_the_rust_path_not_a_silent_python_fallback
     arr = pa.array(cells, pa.string())
 
     def median(reps: int = 5) -> float:
-        native_text_redact(arr, detectors=None, token="[R]", label_token=False)  # warmup
+        splice_text_redact(arr, detectors=None, token="[R]", label_token=False)  # warmup
         samples = []
         for _ in range(reps):
             t = time.perf_counter()
-            native_text_redact(arr, detectors=None, token="[R]", label_token=False)
+            splice_text_redact(arr, detectors=None, token="[R]", label_token=False)
             samples.append(time.perf_counter() - t)
         return statistics.median(samples)
 
     new = median()
     with monkeypatch.context() as mp:
         mp.setattr(_kernels_scalar, "load_text_redact_kernel", lambda: None)
+        mp.setattr(_kernels_scalar, "load_text_span_splice", lambda: None)
         base = median()
     assert new <= 0.9 * base, (
         f"native text_redact path not materially faster ({new:.3f}s vs forced-Python {base:.3f}s); "

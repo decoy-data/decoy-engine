@@ -19,8 +19,9 @@ are separate from the substrate. Rust and Arrow kernels can run inside those rou
 
 ## Backends, in one line each
 
-- **compiled Rust kernel**: the native companion owns the compute. `text_redact` is Rust
-  span detection with the splice in Python. `text_mask` is Rust span detection, with native
+- **compiled Rust kernel**: the native companion owns the compute. `text_redact` runs
+  span detection and the splice in Rust over Arrow buffers; a cell the kernel declines is
+  repaired in Python. `text_mask` is Rust span detection, with native
   splice/FPE paths for admitted `text_mask` configurations and Python splice fallback.
 - **compiled index selection**: `faker` draws from a pool via the compiled index kernel.
 - **named-Arrow**: `redact` / `truncate` run as Arrow array kernels (`redact_array` /
@@ -192,11 +193,13 @@ FK-participating tables on either side reroute to the oracle
 (`fk_relationship_not_native_route`), so no FK cell runs here. Non-FK payload follows the
 operator registry: `hash`, `categorical`, `bucket_perturb`, `date_shift`, `fpe`,
 `group_key` on compiled Rust; `faker` as compiled index selection; `redact` / `truncate`
-as named-Arrow; `text_redact` / `text_mask` as the compiled span kernel behind an
-`arrow_python` operator; `passthrough` as a no-op. For `text_redact` / `text_mask` the
-chunked-route tests prove the `arrow_python` routing and byte-parity with the oracle, not
-that the compiled span kernel is consumed; the compiled-span-consumption witness is the
-sequential route's.
+as named-Arrow; `text_redact` as the compiled span splice (plans `rust_companion`); `text_mask` as
+the compiled span kernel behind an `arrow_python` operator; `passthrough` as a no-op. A
+`text_redact` column reports `rust_companion` only when a batch spliced at least one cell in
+Rust. An admitted column whose cells are all null or all declined reports `arrow_python`. For
+`text_mask` the chunked-route tests prove the `arrow_python` routing and byte-parity with the
+oracle, not that the compiled span kernel is consumed; the compiled-span-consumption witness is
+the sequential route's.
 
 `code_set` (mask mode, conditions in `_chunked_code_set.py`), `bucketize`, `top_code` and
 `windowed_date` are admitted to the chunked lane but have no native operator

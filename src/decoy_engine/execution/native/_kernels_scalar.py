@@ -10,7 +10,7 @@ what makes native output byte-identical to the shipped handlers: there is one
 logic source, and this module is just its Arrow-native entry point.
 
 `text_redact` is the one exception to "calls `kernel/_scalar.py`": its per-cell span logic lives
-in the oracle handler and the pre-scan detectors, so `native_text_redact` calls `iter_spans` and
+in the oracle handler and the pre-scan detectors, so `splice_text_redact` calls `iter_spans` and
 `_splice` from there. It runs the same Python per cell as the oracle, so the column's own speed
 is unchanged; the gain is that its table stays native.
 
@@ -230,7 +230,7 @@ _ACTIVE_TALLY: ContextVar[SpanCallTally | None] = ContextVar("span_call_tally", 
 
 @contextmanager
 def count_compiled_span_calls() -> Iterator[SpanCallTally]:
-    """Count the batches `native_text_redact` and `native_text_mask` hand to the compiled kernel.
+    """Count the batches `native_text_mask` hand to the compiled kernel.
 
     A route that reports evidence reads the count after the call, so a zero-row array, a missing
     companion and a catalog skew (no kernel batch) never read as a compiled run."""
@@ -248,28 +248,23 @@ def _note_span_batch() -> None:
         tally.batches += 1
 
 
-def native_text_redact(
+def _candidates_or_oracle(
     array: pa.Array | pa.ChunkedArray,
     *,
     detectors: tuple[str, ...] | None,
     token: str,
     label_token: bool,
 ) -> pa.Array | pa.ChunkedArray:
-    """Replace PII spans in every non-null cell; nulls stay null.
+    """Replace PII spans in every non-null cell with the candidates kernel and the Python splice.
 
-    C6c-ii (plus the lookaround port) routes all eleven built-in detectors into the compiled
-    companion for cells in the ASCII-safe domain and keeps the Python path for every other cell
-    (`_text_redact_kernel`), so the spliced output is byte-identical to the oracle's `iter_spans` +
-    `_splice` always. With no companion (or an older/catalog-skewed one) the loader returns `None`
-    and the whole column runs the literal Python path, unchanged from C6c-i.
-
-    Splicing has one implementation (`_splice`) and the empty-means-all rule is the resolver's: an
-    empty tuple here runs zero detectors, as `iter_spans([])` does. Output is `pa.string()`; each
-    route's assembly decides the type of an empty or all-null column.
+    The route for E1 and E1b (no additive entry): eligible cells take the compiled candidates,
+    every other cell and every cell without a loadable companion runs the oracle's `iter_spans`,
+    so the output is byte-identical to the handler. An empty tuple runs zero detectors. Output is
+    `pa.string()`; each route's assembly decides the type of an empty or all-null column.
     """
     detector_ids = list(detectors) if detectors is not None else None
-    # C6c-i's stringification contract: a null stays null, every other cell is a string the kernel
-    # and the splice both read, so their offsets land in the same text.
+    # A null stays null, every other cell is a string the kernel and the splice both read, so
+    # their offsets land in the same text.
     texts: list[str | None] = [
         None if v is None else (v if isinstance(v, str) else str(v)) for v in array.to_pylist()
     ]
@@ -288,21 +283,16 @@ def native_text_redact(
     from decoy_engine.execution.native._text_redact_kernel import CATALOG_VERSION
 
     rust_ids = requested_rust_ids(detector_ids)
-    # Call the kernel in fixed sub-batches so only one batch of candidate lists is resident at
-    # once, not the whole column's. The full-frame route hands this the entire column (text_redact
-    # is admitted there, not only chunked), so an unbatched call grows peak RSS with row count and
-    # breaks the C6c-ii RSS budget on large text columns; per-cell results are unchanged.
+    # Fixed sub-batches keep one batch of candidate lists resident, not the whole column's.
     routed: list[str | None] = []
     for base in range(0, len(texts), _TEXT_REDACT_KERNEL_BATCH):
         batch = texts[base : base + _TEXT_REDACT_KERNEL_BATCH]
         per_cell = kernel.text_redact_candidates(batch, rust_ids, CATALOG_VERSION)
-        _note_span_batch()
         for text, cands in zip(batch, per_cell, strict=True):
             if text is None:
                 routed.append(None)
                 continue
             if cands is None:
-                # Ineligible cell: the full Python path, byte-identical to the oracle.
                 spans = iter_spans(text, detector_ids, extra_spans=None)
             else:
                 spans = merge_text_redact_spans(text, detector_ids, rust_candidates=cands)
@@ -322,19 +312,19 @@ def _oracle_redact(
 def _candidates_redact(
     array: pa.Array | pa.ChunkedArray, detectors: tuple[str, ...] | None, token: str, label: bool
 ) -> pa.Array | pa.ChunkedArray:
-    """`native_text_redact`, with a cell over the detector offset limit set aside for the oracle.
+    """The candidates fallback, with a cell over the detector offset limit set aside for the oracle.
 
     The limit is read when called. A wheel older than the S0 guard would wrap that cell's u32
     offsets, so the cell never reaches the candidates kernel; it takes the oracle path.
     """
     if not is_text(array.type):
-        return native_text_redact(array, detectors=detectors, token=token, label_token=label)
+        return _candidates_or_oracle(array, detectors=detectors, token=token, label_token=label)
     limit = _text_redact_kernel.DETECTOR_OFFSET_LIMIT
     big = pc.fill_null(pc.greater(pc.binary_length(array), limit), False)  # type: ignore[attr-defined, unused-ignore]
     if not pc.any(big).as_py():  # type: ignore[attr-defined, unused-ignore]
-        return native_text_redact(array, detectors=detectors, token=token, label_token=label)
+        return _candidates_or_oracle(array, detectors=detectors, token=token, label_token=label)
     kept = pc.if_else(big, pa.scalar(None, array.type), array)  # type: ignore[attr-defined, unused-ignore]
-    out = native_text_redact(kept, detectors=detectors, token=token, label_token=label)
+    out = _candidates_or_oracle(kept, detectors=detectors, token=token, label_token=label)
     ids = list(detectors) if detectors is not None else None
     fixed = [_oracle_redact(t, ids, token, label) for t in array.filter(big).to_pylist()]
     mask = big.combine_chunks() if isinstance(big, pa.ChunkedArray) else big
@@ -348,10 +338,9 @@ def splice_text_redact(
     token: str,
     label_token: bool,
 ) -> tuple[pa.Array | pa.ChunkedArray, bool]:
-    """`native_text_redact` over the additive Arrow entry: `(values, ran)`.
+    """Redact PII spans over the additive Arrow entry: `(values, ran)`. Every route calls this.
 
-    `ran` is True only when at least one real input cell was spliced in Rust. No route calls this
-    yet; routes still use `native_text_redact`. Eligible cells cross the boundary in Arrow buffers;
+    `ran` is True only when at least one real input cell was spliced in Rust. Eligible cells cross the boundary in Arrow buffers;
     only the cells the entry declines are repaired in Python (plan 5.3).
 
     Without the entry (E1, E1b), for non-string input, for the private empty selection, for a
@@ -409,7 +398,7 @@ def native_text_mask(
     """Mask PII spans in every non-null cell, reproducing `TextMaskHandler.run` per cell.
 
     Detection comes from the compiled span kernel (`merge_text_redact_spans`, the same seam
-    `native_text_redact` uses); the per-span splice is still the Python `mask_cell_with_spans`.
+    the text_redact fallback uses); the per-span splice is still the Python `mask_cell_with_spans`.
     Kernel absent or catalog skew runs `mask_cell` itself, and an ineligible cell takes
     `iter_spans`, so every fallback is the oracle's own path.
 
@@ -421,7 +410,7 @@ def native_text_mask(
     dict beside the output so the route transports the handler's one aggregate sub-floor warning
     (built OUTSIDE `mask_cell`); the warning never rides the output.
 
-    Output is `pa.string()` on every batch (nulls stay null), like `native_text_redact`; each
+    Output is `pa.string()` on every batch (nulls stay null), like `splice_text_redact`; each
     route's assembly decides an empty or all-null column's type. The source is string-only by
     admission, so the `str()` coercion is the handler's own null-safe identity for strings. `ner`
     declines to the oracle at admission (3c), so this reproduces only the non-NER handler path.
@@ -488,7 +477,7 @@ def native_text_mask(
                     else None
                 )
                 fpe_detectors = plan_native_fpe(detector_ids, strategy_map)
-                # Fixed sub-batches bound the resident candidate lists, as in `native_text_redact`.
+                # Fixed sub-batches bound the resident candidate lists, as in the text_redact fallback.
                 for base in range(0, len(texts), _TEXT_REDACT_KERNEL_BATCH):
                     batch = texts[base : base + _TEXT_REDACT_KERNEL_BATCH]
                     # Both branches below hand the batch to the compiled span kernel.
@@ -571,8 +560,8 @@ __all__ = [
     "native_passthrough",
     "native_redact",
     "native_text_mask",
-    "native_text_redact",
     "native_top_code",
     "native_truncate",
     "raw_nan_labels",
+    "splice_text_redact",
 ]

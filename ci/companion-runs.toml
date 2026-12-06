@@ -157,6 +157,10 @@ path = "tests/physical/test_unified_slice_input_formats.py"
 job = "native-companion.yml:core-companion-present"
 
 [[cover]]
+path = "tests/physical/test_unified_slice_large_string.py"
+job = "native-companion.yml:core-companion-present"
+
+[[cover]]
 path = "tests/physical/test_unified_slice_parity.py"
 job = "native-companion.yml:core-companion-present"
 

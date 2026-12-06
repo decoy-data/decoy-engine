@@ -39,9 +39,9 @@ from decoy_engine.execution.native._kernels_scalar import (
     native_passthrough,
     native_redact,
     native_text_mask,
-    native_text_redact,
     native_top_code,
     native_truncate,
+    splice_text_redact,
 )
 from decoy_engine.execution.native._operator_params import (
     BucketizeParams,
@@ -342,14 +342,14 @@ def run_kernel_step(
             )
             return StepResult(out, None)
         if isinstance(params, TextRedactParams):
-            with count_compiled_span_calls() as tally:
-                out = native_text_redact(
-                    source,
-                    detectors=params.detectors,
-                    token=params.token,
-                    label_token=params.label_token,
-                )
-            return StepResult(out, True if tally.batches else None)
+            out, spliced = splice_text_redact(
+                source,
+                detectors=params.detectors,
+                token=params.token,
+                label_token=params.label_token,
+            )
+            # None, not False, when idle: False means the masked step selected no row.
+            return StepResult(out, True if spliced else None)
         if isinstance(params, TextMaskParams):
             with count_compiled_span_calls() as tally:
                 out, notices = native_text_mask(

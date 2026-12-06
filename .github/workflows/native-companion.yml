@@ -365,7 +365,7 @@ jobs:
       # The D9 harness's own real-worker integration test (test_bench_compare_
       # harness.py) is companion-guarded the same way, so it belongs in this job too.
       - name: Physical shadow corpus + unified-slice hash equivalence (companion-present case)
-        run: pytest tests/physical/test_shadow_corpus.py tests/physical/test_shadow_chunked.py tests/physical/test_shadow_coordinator.py tests/physical/test_unified_slice_parity.py tests/physical/test_unified_slice_admission.py tests/physical/test_unified_slice_input_formats.py tests/physical/test_unified_slice_exception_boundary.py tests/physical/test_c8_ii_unified_when.py tests/physical/test_bench_unified_slice_harness_smoke.py tests/physical/test_bench_compare_harness.py -v --tb=short
+        run: pytest tests/physical/test_shadow_corpus.py tests/physical/test_shadow_chunked.py tests/physical/test_shadow_coordinator.py tests/physical/test_unified_slice_parity.py tests/physical/test_unified_slice_admission.py tests/physical/test_unified_slice_input_formats.py tests/physical/test_unified_slice_exception_boundary.py tests/physical/test_unified_slice_large_string.py tests/physical/test_c8_ii_unified_when.py tests/physical/test_bench_unified_slice_harness_smoke.py tests/physical/test_bench_compare_harness.py -v --tb=short
       # C6c-ii: the text_redact Rust span kernel. Every kernel-dependent case (routing-predicate
       # parity, the raw-candidate + merged differential, validator KATs, class-level ASCII
       # equivalence, the execution assertion that Rust actually ran, catalog agreement) skips
