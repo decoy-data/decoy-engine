@@ -85,9 +85,11 @@ class MarkingTextMask:
         self.calls.append(KernelCall(column, detectors, len(array)))
         if len(self.calls) == self.fail_on_call:
             raise RuntimeError("injected text_mask kernel fault")
-        out, notices = self.real(array, mask_key=mask_key, column=column, detectors=detectors, **kw)
+        out, notices, ran = self.real(
+            array, mask_key=mask_key, column=column, detectors=detectors, **kw
+        )
         self.results.append(out)
-        return out, notices
+        return out, notices, ran
 
 
 def install_marking(

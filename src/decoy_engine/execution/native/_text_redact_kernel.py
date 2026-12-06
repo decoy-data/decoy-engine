@@ -38,7 +38,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 import pyarrow as pa
 import pyarrow.compute as pc
 
-from decoy_engine._arrow_types import scatter_text
+from decoy_engine._arrow_types import is_text, scatter_text
 from decoy_engine.detection.detectors import _SPAN_DETECTORS, Span
 from decoy_engine.execution._errors import text_splice_error
 from decoy_engine.execution.native._crypto_ext import (
@@ -86,6 +86,25 @@ CATALOG_LABELS: dict[str, str] = {det_id: det_id for det_id in SUPPORTED_IDS}
 # cell goes to the Python oracle. The Rust predicate enforces the same bound on an S0 wheel; this
 # copy protects a wheel built before it, and a test lowers it to reach the guard on short text.
 DETECTOR_OFFSET_LIMIT = 2**32 - 1
+
+# Cells per call of the additive entry and of the candidates kernel: bounds the rows one call, and
+# so its resident candidate lists and output pieces, holds regardless of column size.
+_TEXT_REDACT_KERNEL_BATCH = 65_536
+
+
+def oversized_mask(array: pa.Array | pa.ChunkedArray) -> pa.Array | None:
+    """The cells over `DETECTOR_OFFSET_LIMIT` UTF-8 bytes as a Boolean array, or None when none are.
+
+    The one limit rule for every legacy path (text_redact candidates, text_mask candidates and
+    legacy splice). It measures byte lengths on the Arrow buffers and never decodes a cell. The
+    limit is read when called, so a test can lower it.
+    """
+    if not is_text(array.type):
+        return None
+    big = pc.fill_null(pc.greater(pc.binary_length(array), DETECTOR_OFFSET_LIMIT), False)  # type: ignore[attr-defined, unused-ignore]
+    if not pc.any(big).as_py():  # type: ignore[attr-defined, unused-ignore]
+        return None
+    return big.combine_chunks() if isinstance(big, pa.ChunkedArray) else big
 
 
 def is_ascii_safe(text: str) -> bool:
@@ -423,21 +442,39 @@ def splice_chunk(
     entry: Callable[..., Any],
     chunk: pa.Array,
     rust_ids: list[str],
-    outs: list[str],
+    outs: Sequence[str | None],
     oracle: Callable[[str | None], str | None],
     out: list[pa.Array | pa.ChunkedArray],
+    gap_out: str | None = None,
 ) -> bool:
     """Run the additive entry on one chunk, append its checked and repaired pieces to `out`.
 
-    A declined row is replaced by `oracle(text)`. Returns True when any row was spliced in Rust.
-    A failure of the call is translated to its fixed engine error and not retried.
+    The chunk goes to the entry in calls of at most `_TEXT_REDACT_KERNEL_BATCH` rows. A declined
+    row is replaced by `oracle(text)`. Returns True when any row was spliced in Rust. A failure of
+    a call is translated to its fixed engine error and not retried.
     """
-    if len(chunk) == 0:
-        return False
+    ran = False
+    for base in range(0, len(chunk), _TEXT_REDACT_KERNEL_BATCH):
+        piece = chunk.slice(base, _TEXT_REDACT_KERNEL_BATCH)
+        ran = _splice_slice(entry, piece, rust_ids, outs, oracle, out, gap_out) or ran
+    return ran
+
+
+def _splice_slice(
+    entry: Callable[..., Any],
+    chunk: pa.Array,
+    rust_ids: list[str],
+    outs: Sequence[str | None],
+    oracle: Callable[[str | None], str | None],
+    out: list[pa.Array | pa.ChunkedArray],
+    gap_out: str | None,
+) -> bool:
     failure: Exception | None = None
     answer: object = None
     try:
-        answer = entry(chunk, detector_ids=rust_ids, outs=outs, gap_out=None, native_threads=None)
+        answer = entry(
+            chunk, detector_ids=rust_ids, outs=outs, gap_out=gap_out, native_threads=None
+        )
     except MemoryError:
         raise  # not a splice fault: unified reroutes it to the oracle, other routes raise it as before
     except Exception as exc:
@@ -547,6 +584,7 @@ __all__ = [
     "load_text_redact_kernel",
     "load_text_span_splice",
     "merge_text_redact_spans",
+    "oversized_mask",
     "requested_rust_ids",
     "splice_chunk",
 ]

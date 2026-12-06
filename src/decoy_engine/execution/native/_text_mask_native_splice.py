@@ -30,14 +30,21 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+import pyarrow as pa
+import pyarrow.compute as pc
+
+from decoy_engine._arrow_types import array_chunks, join_text_parts
 from decoy_engine.contracts.label_text import is_utf8_text
 from decoy_engine.detection.detectors import _SPAN_DETECTORS, Span, iter_spans
 from decoy_engine.execution.native._text_redact_kernel import (
     CATALOG_VERSION,
     SUPPORTED_IDS,
     TextRedactKernel,
+    TextSpanSplice,
     companion_compat,
     merge_text_redact_spans,
+    requested_rust_ids,
+    splice_chunk,
 )
 from decoy_engine.transforms._text_mask_splice import warn_passthrough_unmatched
 from decoy_engine.transforms.text_mask import DETECTOR_DEFAULTS
@@ -130,11 +137,12 @@ def splice_batch(
     detector_ids: list[str] | None,
     rust_ids: list[str],
     fallback: Callable[[str, list[Span]], str],
-) -> list[str | None]:
-    """Mask one batch; a cell the kernel declines goes through `fallback` (slice a's splice).
+) -> tuple[list[str | None], bool]:
+    """Mask one batch as `(values, ran)`; a cell the kernel declines goes through `fallback`.
 
     `fallback(text, spans)` receives the resolved spans for that cell, built by the oracle's own
-    path, so a declined cell is byte-identical to the oracle.
+    path, so a declined cell is byte-identical to the oracle. `ran` is True when the kernel
+    spliced at least one cell itself, counted before the fallback fills the declined ones.
     """
     if plan.rust_ids is not None:
         results = splice.detect_splice(
@@ -165,6 +173,7 @@ def splice_batch(
         results = splice.splice_spans(batch, tuples, plan.token, plan.passthrough_unmatched)
 
     out: list[str | None] = []
+    ran = False
     for text, res, cell_spans in zip(batch, results, spans_for, strict=True):
         if text is None:
             out.append(None)
@@ -176,10 +185,59 @@ def splice_batch(
                 )
             )
         else:
+            ran = True
             if text and plan.passthrough_unmatched:
                 warn_passthrough_unmatched(_TEXT_MASK_LOG)
             out.append(res)
-    return out
+    return out, ran
 
 
-__all__ = ["SpliceKernel", "SplicePlan", "load_splice_kernel", "plan_native_splice", "splice_batch"]
+def splice_text_mask(
+    array: pa.Array | pa.ChunkedArray,
+    *,
+    entry: TextSpanSplice,
+    plan: SplicePlan,
+    fallback: Callable[[str], str],
+) -> tuple[pa.Array | pa.ChunkedArray, bool]:
+    """Mask a redact/passthrough config over the additive Arrow entry: `(values, ran)`.
+
+    One outcome per requested detector and an independent gap outcome: a `passthrough` span keeps
+    its text, a `redact` span becomes the token, and unmatched text follows the policy once per
+    nonempty gap. A cell the entry declines is masked whole by `fallback`, the oracle path, which
+    keeps its notices and warnings. Each cell the entry spliced emits the passthrough warning the
+    oracle emits, counted from Arrow without a Python list. `plan.rust_ids` must be set.
+    """
+    assert plan.rust_ids is not None  # noqa: S101 - the caller checked the plan for the entry
+    rust_ids = requested_rust_ids(list(plan.rust_ids))
+    outs = [None if plan.verbatim[i] else plan.token for i in rust_ids]
+    gap_out = None if plan.passthrough_unmatched else plan.token
+    declined = 0
+
+    def repair(text: str | None) -> str | None:
+        nonlocal declined
+        assert text is not None  # noqa: S101 - only a non-null cell is ever declined
+        declined += bool(text)
+        return fallback(text)
+
+    pieces: list[pa.Array | pa.ChunkedArray] = []
+    ran = False
+    for chunk in array_chunks(array):
+        ran = splice_chunk(entry, chunk, rust_ids, outs, repair, pieces, gap_out) or ran
+        if plan.passthrough_unmatched:
+            nonempty = pc.sum(pc.greater(pc.binary_length(chunk), 0)).as_py() or 0  # type: ignore[attr-defined, unused-ignore]
+            for _ in range(nonempty - declined):
+                warn_passthrough_unmatched(_TEXT_MASK_LOG)
+            declined = 0
+    if not pieces:
+        return pa.array([], type=pa.string()), False
+    return join_text_parts(pieces), ran
+
+
+__all__ = [
+    "SpliceKernel",
+    "SplicePlan",
+    "load_splice_kernel",
+    "plan_native_splice",
+    "splice_batch",
+    "splice_text_mask",
+]
