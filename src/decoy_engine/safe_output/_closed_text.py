@@ -14,8 +14,7 @@ from __future__ import annotations
 from typing import cast
 
 from decoy_engine._safe_text import SafeText
-from decoy_engine.reasons import _registry
-from decoy_engine.reasons._types import ReasonCode
+from decoy_engine.reasons import ReasonCode, catalog_summary
 from decoy_engine.safe_output._exception import safe_error_type
 
 _KEY_TYPES = (str, ReasonCode)
@@ -30,7 +29,7 @@ def safe_reason_summary(namespace: str, code: str) -> SafeText | None:  # pragma
     """
     if type(namespace) not in _KEY_TYPES or type(code) not in _KEY_TYPES:
         return None
-    summary = _registry.catalog_summary(str(namespace), str(code))
+    summary = catalog_summary(str(namespace), str(code))
     if summary is None:
         return None
     text = SafeText.from_closed_source(summary)

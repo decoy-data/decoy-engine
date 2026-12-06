@@ -73,7 +73,7 @@ def test_a_misplaced_use_is_a_finding(body: str) -> None:
 def test_a_direct_call_in_a_listed_function_is_clean() -> None:
     source = _HEAD + "def shown(t):\n    return SafeText.from_closed_source(t)\n"
     assert scan.call_findings(source, MODULE, LISTED) == []
-    assert scan.call_findings(source, "decoy_engine.elsewhere", LISTED) != []
+    assert scan.call_findings(source, "decoy.elsewhere_fixture", LISTED) != []
 
 
 def test_a_key_with_no_function_is_a_finding() -> None:

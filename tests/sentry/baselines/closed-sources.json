@@ -5,7 +5,7 @@
   "decoy_engine.safe_output._closed_text:safe_error_label::3dea467b3722b907": {
    "reason": "Closed text source (F31 AE1b2): one of the two functions that may call SafeText.from_closed_source; the key hash pins its body. Changing it needs an owner row."
   },
-  "decoy_engine.safe_output._closed_text:safe_reason_summary::23f5a6030b0a7a1d": {
+  "decoy_engine.safe_output._closed_text:safe_reason_summary::541985a144dada35": {
    "reason": "Closed text source (F31 AE1b2): one of the two functions that may call SafeText.from_closed_source; the key hash pins its body. Changing it needs an owner row."
   }
  }
