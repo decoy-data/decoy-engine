@@ -288,20 +288,38 @@ def rewrite(source: str, table: Table) -> str:
     return data.decode("utf-8")
 
 
-def _unwrap(tree: ast.Module) -> ast.Module:
-    class Unwrap(ast.NodeTransformer):
-        def visit_Call(self, node: ast.Call) -> ast.AST:
-            if _is_wrap(node):
-                return node.args[0]
-            return self.generic_visit(node)
-
-    return Unwrap().visit(tree)
+def _same(old: object, new: object) -> bool:
+    """Walk both trees together. A wrapper in `new` over a node that is not a wrapper in `old`
+    is an added wrapper: it is compared through to its literal. A wrapper that `old` had must
+    still be one in `new`, so a dropped wrapper shows as a difference."""
+    if (
+        isinstance(new, ast.AST)
+        and _is_wrap(new)
+        and not (isinstance(old, ast.AST) and _is_wrap(old))
+    ):
+        return _same(old, cast(ast.Call, new).args[0])
+    if isinstance(old, ast.AST):
+        return type(old) is type(new) and all(
+            _same(getattr(old, f, None), getattr(new, f, None)) for f in old._fields
+        )
+    if isinstance(old, list):
+        return (
+            isinstance(new, list)
+            and len(old) == len(new)
+            and all(_same(o, n) for o, n in zip(old, new, strict=True))
+        )
+    return type(old) is type(new) and old == new
 
 
 def proof(old: str, new: str) -> bool:
-    """True when `new` equals `old` once every `SafeText.const(<string literal>)` is replaced by
-    its literal and the added import line is dropped. Both trees get the same treatment."""
-    old_tree, new_tree = ast.parse(old), ast.parse(new)
+    """True when `new` equals `old` once the wrappers this rewrite added (each a
+    `SafeText.const(<string literal>)` over a node `old` did not wrap) and the added import line
+    are taken out. A pre-existing wrapper must survive. A `new` that does not parse is refused."""
+    try:
+        new_tree = ast.parse(new)
+    except SyntaxError:
+        return False
+    old_tree = ast.parse(old)
     wanted = ast.dump(ast.parse(IMPORT_LINE).body[0])
     extra = sum(ast.dump(n) == wanted for n in new_tree.body) - sum(
         ast.dump(n) == wanted for n in old_tree.body
@@ -311,7 +329,7 @@ def proof(old: str, new: str) -> bool:
     if extra:
         index = next(i for i, n in enumerate(new_tree.body) if ast.dump(n) == wanted)
         del new_tree.body[index]
-    return ast.dump(_unwrap(old_tree)) == ast.dump(_unwrap(new_tree))
+    return _same(old_tree, new_tree)
 
 
 def row_key(row: str) -> tuple[str, int, str]:

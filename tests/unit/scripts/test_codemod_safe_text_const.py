@@ -22,6 +22,10 @@ class DecoyError(Exception):
 
 class X(DecoyError):
     pass
+
+
+class ValidationError(DecoyError):
+    pass
 """
 
 
@@ -136,6 +140,25 @@ def test_at1_exact_text_paren_outside_raise_nested(tool: ModuleType, tmp_path: P
 def test_at1_unchanged(tool: ModuleType, tmp_path: Path, body: str) -> None:
     src = "import os\n" + body
     assert _rewrite(tool, tmp_path, src) == src
+
+
+def test_at1_foreign_class_of_the_same_name_is_not_a_site(tool: ModuleType, tmp_path: Path) -> None:
+    """The tree has an engine `ValidationError`; only the call that imports it from the engine
+    converts. The pydantic one stays as it is."""
+    foreign = 'from pydantic import ValidationError\nraise ValidationError("m")\n'
+    engine = 'from decoy_engine.errors import ValidationError\nraise ValidationError("m")\n'
+    root = _tree(tmp_path, {"foreign.py": foreign, "engine.py": engine})
+    table = tool.class_table(root)
+    assert tool.rewrite(foreign, table) == foreign
+    assert tool.rewrite(engine, table) == (
+        f"from decoy_engine.errors import ValidationError\n{IMPORT}"
+        'raise ValidationError(SafeText.const("m"))\n'
+    )
+    rows, _ = _classify(tool, root)
+    assert rows == [
+        "import src/decoy_engine/engine.py",
+        "convert src/decoy_engine/engine.py:2 ValidationError",
+    ]
 
 
 def test_at1_existing_wrapper_is_done_and_unchanged(tool: ModuleType, tmp_path: Path) -> None:
@@ -381,6 +404,42 @@ def test_at5_apply_writes_nothing_when_the_proof_fails(
     captured = capsys.readouterr()
     assert "m.py" in captured.err
     assert CANARY not in captured.out + captured.err
+
+
+def test_at5_proof_refuses_a_dropped_existing_wrapper(tool: ModuleType) -> None:
+    old = f'import os\n{IMPORT}a = X(SafeText.const("one"))\nb = X("two")\n'
+    new = f'import os\n{IMPORT}a = X("one")\nb = X(SafeText.const("two"))\n'
+    assert not tool.proof(old, new)
+    kept = f'import os\n{IMPORT}a = X(SafeText.const("one"))\nb = X(SafeText.const("two"))\n'
+    assert tool.proof(old, kept)
+
+
+def test_at5_apply_refuses_a_rewriter_that_drops_an_existing_wrapper(
+    tool: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    body = f'import os\n{IMPORT}a = X(SafeText.const("one"))\nb = X("two")\n'
+    root = _tree(tmp_path, {"m.py": body})
+    swapped = f'import os\n{IMPORT}a = X("one")\nb = X(SafeText.const("two"))\n'
+    monkeypatch.setattr(tool, "rewrite", lambda source, table: swapped)
+    assert tool.main(["apply"], src_root=root) == 2
+    assert (root / "m.py").read_text(encoding="utf-8") == body
+
+
+def test_at5_apply_refuses_a_rewrite_that_does_not_parse(
+    tool: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    body = f'import os\nraise X("{CANARY}")\n'
+    root = _tree(tmp_path, {"m.py": body})
+    broken = f'raise X(("{CANARY}"\n'
+    monkeypatch.setattr(
+        tool, "rewrite", lambda source, table: broken if CANARY in source else source
+    )
+    assert tool.main(["apply"], src_root=root) == 2
+    assert (root / "m.py").read_text(encoding="utf-8") == body
+    captured = capsys.readouterr()
+    assert "m.py" in captured.err
+    assert CANARY not in captured.out + captured.err
+    assert not tool.proof(body, "def (:\n")
 
 
 def test_at5_apply_refuses_a_wrapped_name(
