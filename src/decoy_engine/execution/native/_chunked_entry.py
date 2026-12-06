@@ -327,11 +327,9 @@ def _native_route(
                         raw_chunk, masked, warnings, chunk_index=i, row_offset=row_offset
                     )
                 except RowErrorsFailedError as exc:
-                    warnings = mixed.failed_warnings(warnings)
-                    if chunk_result_sink is not None:
-                        chunk_result_sink.append(
-                            report(out=diagnostics, warnings=warnings, row_errors=exc.records)
-                        )
+                    mixed.sink_failed_chunk(
+                        chunk_result_sink, report, diagnostics, warnings, exc.records
+                    )
                     raise
             out = (
                 masked

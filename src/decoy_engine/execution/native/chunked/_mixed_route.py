@@ -89,6 +89,19 @@ class MixedHalf:
         result = self.failed.pop()
         return merge_half_warnings(native_warnings, result.warnings, self.rank)
 
+    def sink_failed_chunk(
+        self,
+        sink: list[Any] | None,
+        report: Callable[..., Any],
+        out: Any,
+        native_warnings: tuple[Any, ...],
+        records: Any,
+    ) -> None:
+        """Report a failed chunk to the sink, if there is one, with both halves' warnings."""
+        warnings = self.failed_warnings(native_warnings)
+        if sink is not None:
+            sink.append(report(out=out, warnings=warnings, row_errors=records))
+
     def _keep(self, result: Any, _chunk: pa.Table) -> pa.Table:
         self.last.append(result)
         return result.outputs[self.partition.table]
