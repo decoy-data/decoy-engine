@@ -597,3 +597,37 @@ def test_a_native_duckdb_out_of_memory_error_is_memory_without_the_wrapper() -> 
     assert seen["KIND"] == "typed_memory" and seen["PREDICATE"] == "True"
     assert seen["FRESH"] == "OutOfMemoryException"
     assert seen["ADDED"] == "[]"
+
+
+# ---- S2a-0 (AT-0): a marked cell never reaches a strict reader's error text ----
+
+_MARKED_CELL = f"digital envelope routines {_CANARY}"
+
+
+def test_a_strict_reader_rebuilds_a_marked_cast_around_the_fixed_text() -> None:
+    from decoy_engine.fileaccess import MEMORY_TEXT, is_memory_failure
+
+    def cast_marked() -> object:
+        return pa.array([_MARKED_CELL]).cast(pa.int64())
+
+    with pytest.raises(pa.ArrowInvalid) as raw:
+        cast_marked()
+    assert _CANARY in str(raw.value) and is_memory_failure(raw.value), "non-vacuity"
+    with pytest.raises(pa.ArrowInvalid) as ei:
+        guarded("k", True, cast_marked)
+    assert str(ei.value) == MEMORY_TEXT and is_memory_failure(ei.value)
+    reachable = " ".join(_walk(ei.value))
+    assert _CANARY not in reachable and "digital envelope" not in reachable.replace(MEMORY_TEXT, "")
+    assert ei.value.__cause__ is None and ei.value.__context__ is None
+
+
+def test_the_same_cast_without_a_marker_is_the_ordinary_read_error() -> None:
+    from decoy_engine.fileaccess import is_memory_failure
+
+    def cast_plain() -> object:
+        return pa.array([f"plain {_CANARY}"]).cast(pa.int64())
+
+    with pytest.raises(FileAccessReadError) as ei:
+        guarded("k", True, cast_plain)
+    assert not is_memory_failure(ei.value)
+    assert _CANARY not in " ".join(_walk(ei.value))

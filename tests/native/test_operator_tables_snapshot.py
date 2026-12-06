@@ -83,8 +83,8 @@ def test_backend_by_operator_id() -> None:
         "native_faker_select": "rust_pool_select",
         "native_redact": "arrow_python",
         "native_truncate": "arrow_python",
-        "native_text_redact": "arrow_python",
-        "native_text_mask": "arrow_python",
+        "native_text_redact": "rust_companion",
+        "native_text_mask": "rust_companion",
         "native_passthrough": "arrow_python",
     }
     assert isinstance(admission.BACKEND_BY_OPERATOR_ID, MappingProxyType)
@@ -212,7 +212,18 @@ def test_native_strategy_sets() -> None:
         == _INDEX_KERNEL_STRATEGIES
     )
     assert (
-        frozenset({"hash", "fpe", "categorical", "bucket_perturb", "date_shift", "group_key"})
+        frozenset(
+            {
+                "hash",
+                "fpe",
+                "categorical",
+                "bucket_perturb",
+                "date_shift",
+                "group_key",
+                "text_redact",
+                "text_mask",
+            }
+        )
         == _COMPANION_STRATEGIES
     )
     assert type(_INDEX_KERNEL_STRATEGIES) is frozenset

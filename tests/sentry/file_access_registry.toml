@@ -5,7 +5,7 @@
 # `dir_category` (protected_root, protected_child, output_parent, published_output, non_row) and
 # `dir_test` (an existing pytest node id; every category but protected_root) mark directory
 # creators for tests/sentry/protected_dir (G-ONE-PROTECTED-DIR).
-# Count: 198 (asserted by the sentry).
+# Count: 195 (asserted by the sentry).
 
 [[entry]]
 module = "decoy_engine/connectors/sftp.py"
@@ -82,15 +82,6 @@ rule = "path derived from the caller's staging_dir, output_dir or temp_dir, or a
 owner = "cam"
 reason = "the subprocess and scratch route cannot carry a strict policy (D6 fail-closed fallback), so a strict policy never gets here"
 ambient_only = true
-
-[[entry]]
-module = "decoy_engine/execution/_isolated_worker.py"
-function = "_load_sources"
-sink = "pyarrow.parquet.read_table"
-ordinal = 0
-rule = "path handed over by the parent in the payload: an engine-created scratch file or stage directory"
-owner = "cam"
-reason = "the isolated child reads its payload and writes its staged output; the parent refused every policy but the ambient one before spawning it"
 
 [[entry]]
 module = "decoy_engine/execution/_isolated_worker.py"
@@ -475,24 +466,6 @@ module = "decoy_engine/execution/out_of_core/_relation.py"
 function = "_build_relation"
 sink = "Path.unlink"
 ordinal = 0
-rule = "path under the scratch root the out-of-core runner created by `protected_scratch_dir`, named by an opaque per-run id (t0000, e000000, s0000, a uuid), never by a table, column or edge name"
-owner = "cam"
-reason = "engine-owned spill and relation files; never a caller or config path"
-
-[[entry]]
-module = "decoy_engine/execution/out_of_core/_relation.py"
-function = "_build_relation"
-sink = "Path.unlink"
-ordinal = 1
-rule = "path under the scratch root the out-of-core runner created by `protected_scratch_dir`, named by an opaque per-run id (t0000, e000000, s0000, a uuid), never by a table, column or edge name"
-owner = "cam"
-reason = "engine-owned spill and relation files; never a caller or config path"
-
-[[entry]]
-module = "decoy_engine/execution/out_of_core/_relation.py"
-function = "_build_relation"
-sink = "Path.unlink"
-ordinal = 2
 rule = "path under the scratch root the out-of-core runner created by `protected_scratch_dir`, named by an opaque per-run id (t0000, e000000, s0000, a uuid), never by a table, column or edge name"
 owner = "cam"
 reason = "engine-owned spill and relation files; never a caller or config path"

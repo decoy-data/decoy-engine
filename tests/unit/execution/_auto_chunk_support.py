@@ -21,6 +21,7 @@ import pytest
 
 from decoy_engine.config import PipelineConfig
 from decoy_engine.execution import run_pipeline
+from decoy_engine.execution.native._text_redact_kernel import load_text_span_splice
 from tests._declared_schema import declare_rest
 
 ENGINE_VERSION = "b2-auto-chunk-test"
@@ -29,6 +30,8 @@ ROWS = 40
 CHUNK = 16
 THRESHOLD = 10
 COMPANION_PRESENT = importlib.util.find_spec("decoy_engine_native") is not None
+# An older wheel has the companion without the additive splice entry.
+SPLICE_PRESENT = load_text_span_splice() is not None
 NEEDS_COMPANION = pytest.mark.skipif(
     not COMPANION_PRESENT,
     reason="decoy-engine-native companion not installed; the companion-present CI job covers this",

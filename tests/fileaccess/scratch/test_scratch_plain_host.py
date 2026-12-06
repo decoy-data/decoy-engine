@@ -21,9 +21,9 @@ import pytest
 from decoy_engine.execution import ParquetTransactionalSink
 from decoy_engine.execution.out_of_core import _runner as runner_mod
 from decoy_engine.execution.out_of_core import run_fk_out_of_core
-from decoy_engine.execution.out_of_core._source import LazySource
 from decoy_engine.fileaccess import FileAccessReadError, ScratchArena, scratch_native
 from decoy_engine.fileaccess.adapters import arrow
+from decoy_engine.profile import LazySource
 from decoy_engine.providers_v2 import get_default_registry
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 from tests.fileaccess.test_x4_scratch_and_names import PLAIN, _jobs

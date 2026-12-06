@@ -1,9 +1,9 @@
 """Out-of-core text_redact native slice: fixtures, a marking wrapper and the consumed-output witness.
 
-`MarkingTextRedact` wraps the shared `native_text_redact` the route calls, records every
+`MarkingTextRedact` wraps the shared `splice_text_redact` the route calls, records every
 argument set and every result array, and can inject a fault or a bad result shape. The
 companion-presence gate is stubbed with `install_text_redact_gate`, so the routing suite runs on
-any box (without the companion `native_text_redact` runs its own literal Python path, which is
+any box (without the companion `splice_text_redact` runs its own literal Python path, which is
 the oracle's bytes); the real compiled kernel is exercised in `test_ooc_text_redact_native_real`.
 Nothing here is the code under test: `text_redact_array` is the Python reference the route is
 compared with, and the full-frame oracle is the pandas adapter.
@@ -103,13 +103,13 @@ class KernelCall:
 
 
 class MarkingTextRedact:
-    """Delegates to the real `native_text_redact` and keeps what it was given and returned.
+    """Delegates to the real `splice_text_redact` and keeps what it was given and returned.
 
     `fail_on_call` makes the Nth call raise, to model a mid-run kernel fault; `bad_result`
     replaces the returned array with a malformed one."""
 
     def __init__(self, fail_on_call: int | None = None, bad_result: Any = None) -> None:
-        self.real = _text_redact_native.native_text_redact
+        self.real = _text_redact_native.splice_text_redact
         self.fail_on_call = fail_on_call
         self.bad_result = bad_result
         self.calls: list[KernelCall] = []
@@ -123,14 +123,15 @@ class MarkingTextRedact:
         token: str,
         label_token: bool,
     ) -> Any:
+        """The helper's `(values, ran)`; `bad_result` replaces the values only."""
         self.calls.append(KernelCall(detectors, token, label_token, len(array)))
         if len(self.calls) == self.fail_on_call:
             raise RuntimeError("injected kernel fault")
         if self.bad_result is not None:
-            return self.bad_result(array)
-        out = self.real(array, detectors=detectors, token=token, label_token=label_token)
+            return self.bad_result(array), False
+        out, ran = self.real(array, detectors=detectors, token=token, label_token=label_token)
         self.results.append(out)
-        return out
+        return out, ran
 
 
 def install_marking(
@@ -144,7 +145,7 @@ def install_marking(
     marker = MarkingTextRedact(fail_on_call, bad_result)
     if gate:
         install_text_redact_gate(monkeypatch)
-    monkeypatch.setattr(_text_redact_native, "native_text_redact", marker)
+    monkeypatch.setattr(_text_redact_native, "splice_text_redact", marker)
     return marker
 
 
