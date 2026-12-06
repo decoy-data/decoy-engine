@@ -28,6 +28,7 @@ from decoy_engine.fileaccess import _openat2, _osflags
 from decoy_engine.fileaccess._component import plain_component
 from decoy_engine.fileaccess._durable import entries_at
 from decoy_engine.fileaccess._errors import deny
+from decoy_engine.fileaccess._local import LocalHandle
 from decoy_engine.fileaccess._protected_dir import ProtectedDirUnsafe, _vet_live
 from decoy_engine.fileaccess._types import (
     Access,
@@ -336,6 +337,29 @@ class RootedFileAccess:
         return RootedOutputDir(root.dir_fd, rel, req)
 
 
+class _LiveHandle(LocalHandle):
+    """A path handle (win32 has no `/proc/self/fd` to name an fd by) that ends with its scope.
+    Every deferred open and the path release read `_path`, so a handle issued before a reclaim
+    gives nothing afterwards, even where a file survives."""
+
+    strict = True
+
+    def __init__(self, path: str, field_key: str, is_live: Callable[[], bool]) -> None:
+        self._held, self._is_live = path, is_live
+        super().__init__(path)
+        self.display = field_key  # errors name the key, never the path
+
+    @property
+    def _path(self) -> str:
+        if not self._is_live():
+            raise deny(self.display)
+        return self._held
+
+    @_path.setter
+    def _path(self, value: str) -> None:
+        self._held = value
+
+
 class LiveDirAccess:
     """SOURCE read and stat of the plain files directly under one live directory, opened by path.
 
@@ -388,12 +412,7 @@ class LiveDirAccess:
         raise deny(req.field_key, kind=kind) from None
 
     def open_read(self, req: FileRequest) -> FileHandle:
-        from decoy_engine.fileaccess._local import LocalHandle
-
-        path, _ = self._checked(req)
-        handle = LocalHandle(path)  # a path handle: win32 has no `/proc/self/fd` to name an fd by
-        handle.display, handle.strict = req.field_key, True  # errors name the key, never the path
-        return handle
+        return _LiveHandle(self._checked(req)[0], req.field_key, self._is_live)
 
     def stat(self, req: FileRequest) -> os.stat_result:
         return self._checked(req)[1]

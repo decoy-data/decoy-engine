@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 
+from decoy_engine._safe_text._name import is_windows_device
 from decoy_engine.fileaccess._errors import deny
 
 MAX_COMPONENT_BYTES = 255
@@ -33,15 +34,18 @@ def validate_component(component: object, field_key: str) -> str:
     return str(component)
 
 
-_WIN_NAMES = re.compile(r"(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$", re.IGNORECASE)
+# One or more dot-separated parts of ASCII letters, digits, `_` and `-`, starting with a letter
+# or digit. An allowlist: every other spelling (a separator, a stream colon, a wildcard, a
+# trailing dot or space, a superscript digit, `$`) is refused without a list of what a Windows
+# host would read it as.
+_PLAIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*")
 
 
 def plain_component(component: object, field_key: str) -> str:
-    """`validate_component` plus the names a Windows host reads as something else: separators, a
-    drive or stream colon, wildcards, a trailing dot or space (`spill.` names `spill`) and device
-    names. For the win32 stand-in, whose paths go through the Windows resolver."""
+    """`validate_component` plus the stand-in's grammar, and never a Windows device name. For the
+    win32 stand-in, whose paths go through the Windows resolver (`spill.` names `spill` there)."""
     name = validate_component(component, field_key)
-    if any(ch in name for ch in '\\:*?"<>|') or name[-1] in ". " or _WIN_NAMES.match(name):
+    if _PLAIN.fullmatch(name) is None or is_windows_device(name):
         raise deny(field_key)
     return name
 

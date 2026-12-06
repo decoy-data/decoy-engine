@@ -20,6 +20,8 @@ import pytest
 from decoy_engine.fileaccess import (
     FileAccessDenied,
     FileAccessUnavailable,
+    FileRequest,
+    FileRole,
     ProtectedDirUnsafe,
     ScratchArena,
     ScratchDir,
@@ -249,6 +251,21 @@ def test_the_creator_refuses_off_windows(
 
 
 ALIASES = ["spill.", "spill ", "NUL", "con.txt", "COM1", "a:b", "a*b", "a|b", "", "a\\b"]
+# Outside the allowed grammar, so refused without a list of what Windows reads them as.
+ALIASES += [
+    "LPT\u00b2.txt",
+    "COM\u00b9",
+    "CONIN$",
+    "CONOUT$",
+    "a b",
+    ".a",
+    "a..b",
+    "\u00e9",
+    "a" * 256,
+]
+# Every name the engine gives the stand-in today, and the staged-file shape.
+ENGINE_NAMES = ["keys", "columns", "subset", "tee-0001", "s0001.orders.parquet", "COM0", "a_b-c.d"]
+ENGINE_NAMES.append("hold-0123456789abcdef0123456789abcdef")
 
 
 def test_remove_tree_without_a_name_keeps_every_sibling(stand_in: Win32Scratch) -> None:
@@ -277,6 +294,36 @@ def test_windows_aliases_are_refused_everywhere(stand_in: Win32Scratch, alias: s
         with pytest.raises(FileAccessDenied):
             call()
     assert (root / "spill" / "top").is_file()
+
+
+@pytest.mark.parametrize("name", ENGINE_NAMES)
+def test_engine_names_are_allowed(stand_in: Win32Scratch, name: str) -> None:
+    assert Path(stand_in.create_dir(name).local_path()).is_dir()
+    assert stand_in.remove_tree(name).disposition is Disposition.REMOVED
+
+
+def test_a_handle_issued_before_reclaim_refuses_a_retained_file(
+    stand_in: Win32Scratch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write(stand_in, "k.parquet")
+    request = FileRequest(FileRole.SOURCE, "read", "k.parquet", "engine.scratch")
+    handle = stand_in.reader().open_read(request)
+    assert handle.read_all(4) == b"PAR1"
+    with _removal_fails(monkeypatch):
+        assert stand_in.reclaim().disposition is Disposition.RETAINED
+    assert (stand_in._root / "k.parquet").is_file()  # the file the handle named survives
+    for use in (
+        handle.read_all,
+        handle.open_binary,
+        handle.open_text,
+        handle.library_path,
+        handle.stat,
+        handle.identity,
+        handle.fileno,
+    ):
+        with pytest.raises(FileAccessDenied):
+            use()
+    handle.close()
 
 
 def test_a_retained_tree_refuses_every_earlier_handle(
