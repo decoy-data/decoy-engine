@@ -148,7 +148,9 @@ def run(args: argparse.Namespace) -> int:
     route = result.quality_metrics.get("chunked_route") or {}
     cols = {c["column"]: c["executed_backend"] for c in route.get("columns", [])}
     keyed = {k: cols.get(k) for k in ("first", "cat", "d")}
-    fallbacks = sum(1 for v in keyed.values() if v != "rust_companion")
+    from decoy_engine.execution._operator_registry import COMPILED_BACKENDS
+
+    fallbacks = sum(1 for v in keyed.values() if v not in COMPILED_BACKENDS)
     out_path = sink.committed_table_path(TABLE)
     out_rows = pq.ParquetFile(out_path).metadata.num_rows
     evidence = {
