@@ -402,3 +402,38 @@ def test_accept_needs_the_write_step(tmp_path: Path) -> None:
     assert proc.returncode != 0
     assert gp.read_bytes() == before
     assert "--update-fingerprints" in proc.stdout
+
+
+def test_accept_leaves_other_jobs_combined_fingerprint_alone(tmp_path: Path) -> None:
+    old = _golden()
+    rows = _accept_rows("b")
+    for r in rows:
+        if r["job_name"] == "a":
+            r["fingerprint"] = "d" * 64  # a: schema-only change, data digest unchanged
+    expected = dict(old)
+    expected["b"] = "e" * 64
+    expected["b" + DATA_SUFFIX] = "9" * 64
+    proc, gp, _ = _run_cli(
+        tmp_path, old, rows, "--update-fingerprints", "--accept-data-change", "b"
+    )
+    assert proc.returncode == 0, proc.stdout[-1500:] + proc.stderr[-1500:]
+    assert json.loads(gp.read_text(encoding="utf-8")) == expected
+
+
+def test_accept_refuses_a_new_job(tmp_path: Path) -> None:
+    rows = _accept_rows("b")
+    rows.append({"job_name": "d", "passed": True, "fingerprint": "d" * 64, "data_digest": "c" * 64})
+    proc, gp, before = _run_cli(
+        tmp_path, _golden(), rows, "--update-fingerprints", "--accept-data-change", "b"
+    )
+    assert proc.returncode == 1
+    assert gp.read_bytes() == before
+    assert "d:" in proc.stdout
+
+
+def test_empty_job_with_the_write_step_is_refused(tmp_path: Path) -> None:
+    proc, gp, before = _run_cli(
+        tmp_path, _golden(), _rows(combined_shift="x"), "--job", "", "--update-fingerprints"
+    )
+    assert proc.returncode == 1
+    assert gp.read_bytes() == before
