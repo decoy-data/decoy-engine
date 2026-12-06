@@ -22,7 +22,7 @@ from decoy_engine.config import (
     iter_generate_input_refs,
 )
 from decoy_engine.generation._admission import faker_is_built_in
-from decoy_engine.generation.pool._key_columns import key_column_set
+from decoy_engine.generation.pool import key_column_set
 from decoy_engine.generation.stream._siblings import sibling_input
 
 if TYPE_CHECKING:
