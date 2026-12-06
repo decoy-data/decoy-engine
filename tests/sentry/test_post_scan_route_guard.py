@@ -52,6 +52,7 @@ EXEMPT: dict[str, str] = {
     "decoy_engine.execution._isolated_run.run_pipeline_isolated": "runs run_pipeline in a child",
     "decoy_engine.execution._governor.run_job_with_governor": "runs run_pipeline",
     "decoy_engine.execution._chunked.check_chunked_compatibility": "admission check, masks nothing",
+    "decoy_engine.execution._chunked_output_sink.stream_precheck": "admission check, masks nothing",
     "decoy_engine.execution._pipeline_context.classify_table_kinds": "reads config names only",
     "decoy_engine.execution._planner.classify_job": "route classification, masks nothing",
     "decoy_engine.execution._probe.probe_peak_bytes": "memory probe, publishes no output",
