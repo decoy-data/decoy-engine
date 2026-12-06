@@ -21,12 +21,12 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 from decoy_engine.determinism import (
     POSITIONAL_SITES,
+    DeriveContext,
     DeterminismError,
     PositionalPrfContext,
     derive_positional_indices,
     positional_prf_key,
 )
-from decoy_engine.determinism._derive import DeriveContext
 
 KAT_PATH = (
     Path(__file__).resolve().parents[3]
@@ -55,6 +55,12 @@ def _int(value: Any) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
         raise ValueError("expected an int")
     return value
+
+
+def _pos(value: Any) -> int:
+    if not isinstance(value, str) or not value.isdigit():
+        raise ValueError("position must be a decimal string")
+    return int(value)
 
 
 @dataclass(frozen=True)
@@ -99,7 +105,7 @@ def load_kat(raw: dict[str, Any]) -> tuple[list[KeyCase], list[IndexCase], list[
             c["namespace"],
             c["site"],
             _int(c["code"]),
-            [int(p) for p in c["positions"]],
+            [_pos(p) for p in c["positions"]],
             _int(c["pool_size"]),
             [_int(i) for i in c["expected_index"]],
         )
@@ -155,11 +161,24 @@ def test_kat_covers_the_plan_vectors() -> None:
     assert {1, 7, 10_000, 2**31} <= {c.pool_size for c in INDEX_CASES}
 
 
+def test_canonical_inventory_ids_resolve_to_their_codes() -> None:
+    pos = np.arange(3, dtype=np.uint64)
+    for inventory_id, code in (
+        ("mask.faker_nondeterministic", 1),
+        ("mask.categorical_nondeterministic", 2),
+        ("mask.faker_computed_position", 3),
+    ):
+        got = derive_positional_indices(
+            ROOT8, "n", site=inventory_id, positions=pos, pool_size=1000
+        )
+        assert got.tolist() == third_indices(ROOT8, "n", code, [0, 1, 2], 1000)
+
+
 def test_site_table_is_the_plan_table() -> None:
     assert dict(POSITIONAL_SITES) == {
-        "faker_nondeterministic": 1,
-        "categorical_nondeterministic": 2,
-        "faker_computed_position": 3,
+        "mask.faker_nondeterministic": 1,
+        "mask.categorical_nondeterministic": 2,
+        "mask.faker_computed_position": 3,
     }
     assert {c.site: c.code for c in INDEX_CASES} == dict(POSITIONAL_SITES)
 
@@ -190,17 +209,21 @@ def test_indices_match_kat_and_third_computation(case: IndexCase) -> None:
 def test_context_matches_the_function_and_is_reusable() -> None:
     ctx = PositionalPrfContext.for_namespace(ROOT32, "pool.city")
     pos = np.arange(50, dtype=np.uint64)
-    first = ctx.indices("categorical_nondeterministic", pos, pool_size=1000)
-    again = ctx.indices("categorical_nondeterministic", pos, pool_size=1000)
+    first = ctx.indices("mask.categorical_nondeterministic", pos, pool_size=1000)
+    again = ctx.indices("mask.categorical_nondeterministic", pos, pool_size=1000)
     direct = derive_positional_indices(
-        ROOT32, "pool.city", site="categorical_nondeterministic", positions=pos, pool_size=1000
+        ROOT32, "pool.city", site="mask.categorical_nondeterministic", positions=pos, pool_size=1000
     )
     assert first.tolist() == again.tolist() == direct.tolist()
 
 
 def test_empty_positions_give_an_empty_array() -> None:
     out = derive_positional_indices(
-        ROOT8, "n", site="faker_nondeterministic", positions=np.empty(0, np.uint64), pool_size=5
+        ROOT8,
+        "n",
+        site="mask.faker_nondeterministic",
+        positions=np.empty(0, np.uint64),
+        pool_size=5,
     )
     assert out.shape == (0,)
     assert out.dtype == np.uint64
@@ -209,11 +232,11 @@ def test_empty_positions_give_an_empty_array() -> None:
 def test_pool_size_one_is_all_zero_and_results_stay_in_range() -> None:
     pos = np.arange(1000, dtype=np.uint64)
     one = derive_positional_indices(
-        ROOT8, "n", site="faker_nondeterministic", positions=pos, pool_size=1
+        ROOT8, "n", site="mask.faker_nondeterministic", positions=pos, pool_size=1
     )
     assert not one.any()
     seven = derive_positional_indices(
-        ROOT8, "n", site="faker_nondeterministic", positions=pos, pool_size=7
+        ROOT8, "n", site="mask.faker_nondeterministic", positions=pos, pool_size=7
     )
     assert int(seven.max()) < 7
     assert set(seven.tolist()) == set(range(7))
@@ -225,11 +248,11 @@ def test_site_root_and_namespace_each_change_the_draw() -> None:
     def draw(root: bytes, ns: str, site: str) -> np.ndarray:
         return derive_positional_indices(root, ns, site=site, positions=pos, pool_size=2**40)
 
-    base = draw(ROOT8, "n", "faker_nondeterministic")
+    base = draw(ROOT8, "n", "mask.faker_nondeterministic")
     for other in (
-        draw(ROOT8, "n", "categorical_nondeterministic"),
-        draw(bytes(8), "n", "faker_nondeterministic"),
-        draw(ROOT8, "m", "faker_nondeterministic"),
+        draw(ROOT8, "n", "mask.categorical_nondeterministic"),
+        draw(bytes(8), "n", "mask.faker_nondeterministic"),
+        draw(ROOT8, "m", "mask.faker_nondeterministic"),
     ):
         assert float(np.mean(other != base)) > 0.99
 
@@ -263,7 +286,7 @@ def test_refusals_match_the_kat_codes(case: ErrorCase) -> None:
         derive_positional_indices(
             case.root,
             case.namespace,
-            site="faker_nondeterministic",
+            site="mask.faker_nondeterministic",
             positions=np.arange(3, dtype=np.uint64),
             pool_size=case.pool_size,
         )
@@ -275,7 +298,7 @@ def test_pool_size_is_checked_before_the_root() -> None:
         derive_positional_indices(
             bytes(16),
             "n",
-            site="faker_nondeterministic",
+            site="mask.faker_nondeterministic",
             positions=np.zeros(1, np.uint64),
             pool_size=0,
         )
@@ -289,7 +312,11 @@ def test_unknown_site_and_bad_positions_are_refused() -> None:
         )
     with pytest.raises(TypeError, match="uint64"):
         derive_positional_indices(
-            ROOT8, "n", site="faker_nondeterministic", positions=np.zeros(1, np.int64), pool_size=5
+            ROOT8,
+            "n",
+            site="mask.faker_nondeterministic",
+            positions=np.zeros(1, np.int64),
+            pool_size=5,
         )
 
 
@@ -300,7 +327,7 @@ def test_errors_carry_no_root_key_or_position() -> None:
         derive_positional_indices(
             root,
             "",
-            site="faker_nondeterministic",
+            site="mask.faker_nondeterministic",
             positions=np.array([987654321], dtype=np.uint64),
             pool_size=5,
         )
@@ -330,6 +357,10 @@ def test_strict_model_refuses_a_bad_file() -> None:
     bad_int["index_cases"][0]["pool_size"] = True
     with pytest.raises(ValueError, match="int"):
         load_kat(bad_int)
+    bad_pos = json.loads(json.dumps(RAW))
+    bad_pos["index_cases"][0]["positions"][0] = True
+    with pytest.raises(ValueError, match="position"):
+        load_kat(bad_pos)
 
 
 def test_kat_file_is_stable_text() -> None:

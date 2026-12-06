@@ -28,19 +28,17 @@ from types import MappingProxyType
 import numpy as np
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
-from decoy_engine import reasons
-from decoy_engine.determinism._derive import DeterminismError, check_pool_size
+from decoy_engine.determinism._derive import DeriveContext, check_pool_size
 from decoy_engine.determinism._hkdf import hkdf_sha256
 
 _SALT = b"decoy-engine/positional-prf/v1"
-_ROOT_LENGTHS = (8, 32)
 
 # Site codes are part of the draw: moving one changes every index of that site.
 POSITIONAL_SITES = MappingProxyType(
     {
-        "faker_nondeterministic": 1,
-        "categorical_nondeterministic": 2,
-        "faker_computed_position": 3,
+        "mask.faker_nondeterministic": 1,
+        "mask.categorical_nondeterministic": 2,
+        "mask.faker_computed_position": 3,
     }
 )
 
@@ -48,15 +46,8 @@ POSITIONAL_SITES = MappingProxyType(
 def positional_prf_key(root: bytes, namespace: str) -> bytes:
     """The 32-byte AES key for one (root, namespace). Refuses what `derive` refuses."""
     try:
-        if len(root) not in _ROOT_LENGTHS:
-            raise DeterminismError(
-                code=reasons.runtime.SEED_WRONG_LENGTH,
-                message="root must be 8 (job_seed) or 32 (mask_key) bytes",
-            )
-        if not namespace:
-            raise DeterminismError(
-                code=reasons.runtime.NAMESPACE_EMPTY, message="namespace must be non-empty"
-            )
+        # The HMAC context's validator, so the refusal codes and their order stay one rule.
+        DeriveContext.for_column(root, namespace)
         ns = namespace.encode("utf-8")
         info = len(ns).to_bytes(4, "big") + ns
         return hkdf_sha256(ikm=root, salt=_SALT, info=info, length=32)

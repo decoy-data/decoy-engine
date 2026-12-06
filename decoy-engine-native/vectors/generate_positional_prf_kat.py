@@ -52,7 +52,7 @@ def _index_cases() -> list[dict[str, Any]]:
                 )
                 out.append(
                     {
-                        "name": f"{site}_root{len(root)}_pool{pool_size}",
+                        "name": f"{site.removeprefix('mask.')}_root{len(root)}_pool{pool_size}",
                         "root_hex": root.hex(),
                         "namespace": MULTIBYTE,
                         "site": site,
@@ -82,7 +82,7 @@ def _error_cases() -> list[dict[str, Any]]:
             derive_positional_indices(
                 root,
                 namespace,
-                site="faker_nondeterministic",
+                site="mask.faker_nondeterministic",
                 positions=np.zeros(1, dtype=np.uint64),
                 pool_size=pool_size,
             )

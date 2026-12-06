@@ -1,9 +1,9 @@
 {
   "tag": "positional-prf/v1",
   "sites": {
-    "faker_nondeterministic": 1,
-    "categorical_nondeterministic": 2,
-    "faker_computed_position": 3
+    "mask.faker_nondeterministic": 1,
+    "mask.categorical_nondeterministic": 2,
+    "mask.faker_computed_position": 3
   },
   "key_cases": [
     {
@@ -52,7 +52,7 @@
       "name": "faker_nondeterministic_root8_pool1",
       "root_hex": "0001020304050607",
       "namespace": "caf\u00e9.\u5730\u533a",
-      "site": "faker_nondeterministic",
+      "site": "mask.faker_nondeterministic",
       "code": 1,
       "positions": [
         "0",
@@ -76,7 +76,7 @@
       "name": "faker_nondeterministic_root8_pool7",
       "root_hex": "0001020304050607",
       "namespace": "caf\u00e9.\u5730\u533a",
-      "site": "faker_nondeterministic",
+      "site": "mask.faker_nondeterministic",
       "code": 1,
       "positions": [
         "0",
@@ -100,7 +100,7 @@
       "name": "faker_nondeterministic_root8_pool10000",
       "root_hex": "0001020304050607",
       "namespace": "caf\u00e9.\u5730\u533a",
-      "site": "faker_nondeterministic",
+      "site": "mask.faker_nondeterministic",
       "code": 1,
       "positions": [
         "0",
@@ -124,7 +124,7 @@
       "name": "faker_nondeterministic_root8_pool2147483648",
       "root_hex": "0001020304050607",
       "namespace": "caf\u00e9.\u5730\u533a",
-      "site": "faker_nondeterministic",
+      "site": "mask.faker_nondeterministic",
       "code": 1,
       "positions": [
         "0",
@@ -148,7 +148,7 @@
       "name": "faker_nondeterministic_root8_pool72057594037927936",
       "root_hex": "0001020304050607",
       "namespace": "caf\u00e9.\u5730\u533a",
-      "site": "faker_nondeterministic",
+      "site": "mask.faker_nondeterministic",
       "code": 1,
       "positions": [
         "0",
@@ -172,7 +172,7 @@
       "name": "faker_nondeterministic_root32_pool1",
       "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
       "namespace": "caf\u00e9.\u5730\u533a",
-      "site": "faker_nondeterministic",
+      "site": "mask.faker_nondeterministic",
       "code": 1,
       "positions": [
         "0",
@@ -196,7 +196,7 @@
       "name": "faker_nondeterministic_root32_pool7",
       "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
       "namespace": "caf\u00e9.\u5730\u533a",
-      "site": "faker_nondeterministic",
+      "site": "mask.faker_nondeterministic",
       "code": 1,
       "positions": [
         "0",
@@ -220,7 +220,7 @@
       "name": "faker_nondeterministic_root32_pool10000",
       "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
       "namespace": "caf\u00e9.\u5730\u533a",
-      "site": "faker_nondeterministic",
+      "site": "mask.faker_nondeterministic",
       "code": 1,
       "positions": [
         "0",
@@ -244,7 +244,7 @@
       "name": "faker_nondeterministic_root32_pool2147483648",
       "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
       "namespace": "caf\u00e9.\u5730\u533a",
-      "site": "faker_nondeterministic",
+      "site": "mask.faker_nondeterministic",
       "code": 1,
       "positions": [
         "0",
@@ -268,7 +268,7 @@
       "name": "faker_nondeterministic_root32_pool72057594037927936",
       "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
       "namespace": "caf\u00e9.\u5730\u533a",
-      "site": "faker_nondeterministic",
+      "site": "mask.faker_nondeterministic",
       "code": 1,
       "positions": [
         "0",
@@ -292,7 +292,7 @@
       "name": "categorical_nondeterministic_root8_pool1",
       "root_hex": "0001020304050607",
       "namespace": "caf\u00e9.\u5730\u533a",
-      "site": "categorical_nondeterministic",
+      "site": "mask.categorical_nondeterministic",
       "code": 2,
       "positions": [
         "0",
@@ -316,7 +316,7 @@
       "name": "categorical_nondeterministic_root8_pool7",
       "root_hex": "0001020304050607",
       "namespace": "caf\u00e9.\u5730\u533a",
-      "site": "categorical_nondeterministic",
+      "site": "mask.categorical_nondeterministic",
       "code": 2,
       "positions": [
         "0",
@@ -340,7 +340,7 @@
       "name": "categorical_nondeterministic_root8_pool10000",
       "root_hex": "0001020304050607",
       "namespace": "caf\u00e9.\u5730\u533a",
-      "site": "categorical_nondeterministic",
+      "site": "mask.categorical_nondeterministic",
       "code": 2,
       "positions": [
         "0",
@@ -364,7 +364,7 @@
       "name": "categorical_nondeterministic_root8_pool2147483648",
       "root_hex": "0001020304050607",
       "namespace": "caf\u00e9.\u5730\u533a",
-      "site": "categorical_nondeterministic",
+      "site": "mask.categorical_nondeterministic",
       "code": 2,
       "positions": [
         "0",
@@ -388,7 +388,7 @@
       "name": "categorical_nondeterministic_root8_pool72057594037927936",
       "root_hex": "0001020304050607",
       "namespace": "caf\u00e9.\u5730\u533a",
-      "site": "categorical_nondeterministic",
+      "site": "mask.categorical_nondeterministic",
       "code": 2,
       "positions": [
         "0",
@@ -412,7 +412,7 @@
       "name": "categorical_nondeterministic_root32_pool1",
       "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
       "namespace": "caf\u00e9.\u5730\u533a",
-      "site": "categorical_nondeterministic",
+      "site": "mask.categorical_nondeterministic",
       "code": 2,
       "positions": [
         "0",
@@ -436,7 +436,7 @@
       "name": "categorical_nondeterministic_root32_pool7",
       "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
       "namespace": "caf\u00e9.\u5730\u533a",
-      "site": "categorical_nondeterministic",
+      "site": "mask.categorical_nondeterministic",
       "code": 2,
       "positions": [
         "0",
@@ -460,7 +460,7 @@
       "name": "categorical_nondeterministic_root32_pool10000",
       "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
       "namespace": "caf\u00e9.\u5730\u533a",
-      "site": "categorical_nondeterministic",
+      "site": "mask.categorical_nondeterministic",
       "code": 2,
       "positions": [
         "0",
@@ -484,7 +484,7 @@
       "name": "categorical_nondeterministic_root32_pool2147483648",
       "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
       "namespace": "caf\u00e9.\u5730\u533a",
-      "site": "categorical_nondeterministic",
+      "site": "mask.categorical_nondeterministic",
       "code": 2,
       "positions": [
         "0",
@@ -508,7 +508,7 @@
       "name": "categorical_nondeterministic_root32_pool72057594037927936",
       "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
       "namespace": "caf\u00e9.\u5730\u533a",
-      "site": "categorical_nondeterministic",
+      "site": "mask.categorical_nondeterministic",
       "code": 2,
       "positions": [
         "0",
@@ -532,7 +532,7 @@
       "name": "faker_computed_position_root8_pool1",
       "root_hex": "0001020304050607",
       "namespace": "caf\u00e9.\u5730\u533a",
-      "site": "faker_computed_position",
+      "site": "mask.faker_computed_position",
       "code": 3,
       "positions": [
         "0",
@@ -556,7 +556,7 @@
       "name": "faker_computed_position_root8_pool7",
       "root_hex": "0001020304050607",
       "namespace": "caf\u00e9.\u5730\u533a",
-      "site": "faker_computed_position",
+      "site": "mask.faker_computed_position",
       "code": 3,
       "positions": [
         "0",
@@ -580,7 +580,7 @@
       "name": "faker_computed_position_root8_pool10000",
       "root_hex": "0001020304050607",
       "namespace": "caf\u00e9.\u5730\u533a",
-      "site": "faker_computed_position",
+      "site": "mask.faker_computed_position",
       "code": 3,
       "positions": [
         "0",
@@ -604,7 +604,7 @@
       "name": "faker_computed_position_root8_pool2147483648",
       "root_hex": "0001020304050607",
       "namespace": "caf\u00e9.\u5730\u533a",
-      "site": "faker_computed_position",
+      "site": "mask.faker_computed_position",
       "code": 3,
       "positions": [
         "0",
@@ -628,7 +628,7 @@
       "name": "faker_computed_position_root8_pool72057594037927936",
       "root_hex": "0001020304050607",
       "namespace": "caf\u00e9.\u5730\u533a",
-      "site": "faker_computed_position",
+      "site": "mask.faker_computed_position",
       "code": 3,
       "positions": [
         "0",
@@ -652,7 +652,7 @@
       "name": "faker_computed_position_root32_pool1",
       "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
       "namespace": "caf\u00e9.\u5730\u533a",
-      "site": "faker_computed_position",
+      "site": "mask.faker_computed_position",
       "code": 3,
       "positions": [
         "0",
@@ -676,7 +676,7 @@
       "name": "faker_computed_position_root32_pool7",
       "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
       "namespace": "caf\u00e9.\u5730\u533a",
-      "site": "faker_computed_position",
+      "site": "mask.faker_computed_position",
       "code": 3,
       "positions": [
         "0",
@@ -700,7 +700,7 @@
       "name": "faker_computed_position_root32_pool10000",
       "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
       "namespace": "caf\u00e9.\u5730\u533a",
-      "site": "faker_computed_position",
+      "site": "mask.faker_computed_position",
       "code": 3,
       "positions": [
         "0",
@@ -724,7 +724,7 @@
       "name": "faker_computed_position_root32_pool2147483648",
       "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
       "namespace": "caf\u00e9.\u5730\u533a",
-      "site": "faker_computed_position",
+      "site": "mask.faker_computed_position",
       "code": 3,
       "positions": [
         "0",
@@ -748,7 +748,7 @@
       "name": "faker_computed_position_root32_pool72057594037927936",
       "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
       "namespace": "caf\u00e9.\u5730\u533a",
-      "site": "faker_computed_position",
+      "site": "mask.faker_computed_position",
       "code": 3,
       "positions": [
         "0",
