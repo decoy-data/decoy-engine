@@ -522,6 +522,7 @@ def seeded(tmp_path_factory: pytest.TempPathFactory) -> dict[str, set[str]]:
         ("pf/seeded_routed.py::inline_precreate_param", {"P2"}),
         ("pf/seeded_routed.py::inline_precreate_sql", {"P2"}),
         ("pf/seeded_routed.py::copy_literal_target", {"P2"}),
+        ("pf/seeded_routed.py::wrapped_copy_literal_target", {"P2"}),
         ("pf/seeded_routed.py::copy_reads_param_and_target", {"P2"}),
         ("pf/seeded_routed.py::two_copies_one_execute", {"P2"}),
         ("pf/seeded_routed.py::unlink_between", {"P2"}),
@@ -548,5 +549,6 @@ def test_seeded_controls_pass(seeded: dict[str, set[str]]) -> None:
     assert "pf/seeded_routed.py::routed_with" not in seeded
     assert "pf/seeded_routed.py::routed_assign" not in seeded
     assert "pf/seeded_routed.py::routed_copy" not in seeded
+    assert "pf/seeded_routed.py::routed_copy_wrapped" not in seeded
     assert "pf/seeded_routed.py::routed_attr_target" not in seeded
     assert "pf/seeded_routed.py::routed_copy_triple" not in seeded

@@ -431,11 +431,24 @@ class ModuleScanner:
             self._classify_named(node, target, scope, info)
         if isinstance(func, ast.Attribute):
             self._classify_method(node, func, scope, info)
+        self._classify_wrapped_connection_call(node, target, info)
         # `_call(os.open, ...)`: the wrapper's first argument is the real callee.
         if isinstance(func, ast.Name) and func.id == "_call" and node.args:
             wrapped = resolve(node.args[0], scope, self.index)
             if wrapped is not None and sinks.is_sink_name(wrapped):
                 self._record(info, wrapped, "sink", node)
+
+    def _classify_wrapped_connection_call(
+        self, node: ast.Call, target: str | None, info: FunctionInfo
+    ) -> None:
+        """`scratch_native(conn.execute, sql, ...)` is the connection call `conn.execute(sql, ...)`;
+        the site keeps the wrapper call as its node."""
+        if target not in WRAPPERS or not node.args or not isinstance(node.args[0], ast.Attribute):
+            return
+        method = node.args[0]
+        key = _name_key(method.value)
+        if method.attr in sinks.DUCKDB_CONNECTION_METHODS and key in info.conn_vars:
+            self._record(info, f"duckdb.connection.{method.attr}", "sink", node)
 
     def _classify_named(
         self, node: ast.Call, target: str, scope: Scope, info: FunctionInfo

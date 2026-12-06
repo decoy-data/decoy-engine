@@ -286,3 +286,19 @@ sink = "duckdb.connection.execute"
 ordinal = 0
 reason = "seeded routed-write case"
 disposition = "private"
+
+[[entry]]
+module = "pf/seeded_routed.py"
+function = "routed_copy_wrapped"
+sink = "duckdb.connection.execute"
+ordinal = 0
+reason = "seeded routed-write case"
+disposition = "private"
+
+[[entry]]
+module = "pf/seeded_routed.py"
+function = "wrapped_copy_literal_target"
+sink = "duckdb.connection.execute"
+ordinal = 0
+reason = "seeded routed-write case"
+disposition = "private"

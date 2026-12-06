@@ -50,6 +50,9 @@ QUALIFIED = frozenset(
 )
 ATTRIBUTE_WRITERS = frozenset({"to_parquet", "write_parquet", "sink_parquet"})
 SQL_CALLS = frozenset({"execute", "sql", "query", "from_query"})
+SCRATCH_NATIVE = frozenset(
+    {"decoy_engine.fileaccess.scratch_native", "decoy_engine.fileaccess._scratch.scratch_native"}
+)
 COPY_TO_PARQUET = re.compile(
     r"\bCOPY\b[\s\S]*?\bTO\b[\s\S]*?(\bFORMAT\s*['\"]?PARQUET\b|\.parquet\b)", re.IGNORECASE
 )
@@ -179,6 +182,21 @@ def _local_assignments(tree: ast.Module, owner: dict[int, str]) -> dict[str, dic
     return out
 
 
+def _sql_argument(call: ast.Call, imports: dict[str, str]) -> ast.expr | None:
+    """The SQL of `x.execute(sql, ...)`, or of `scratch_native(x.execute, sql, ...)`, which is the
+    same call routed through the scratch boundary."""
+    if isinstance(call.func, ast.Attribute) and call.func.attr in SQL_CALLS and call.args:
+        return call.args[0]
+    if (
+        _dotted(call.func, imports) in SCRATCH_NATIVE
+        and len(call.args) > 1
+        and isinstance(call.args[0], ast.Attribute)
+        and call.args[0].attr in SQL_CALLS
+    ):
+        return call.args[1]
+    return None
+
+
 def hits_in(source: str, rel: str, consts: dict[str, str]) -> list[Hit]:
     """Every Parquet-writing reference in one module, with its enclosing qualified function.
 
@@ -204,14 +222,11 @@ def hits_in(source: str, rel: str, consts: dict[str, str]) -> list[Hit]:
                 watch = target
             elif isinstance(node, ast.Attribute) and node.attr in ATTRIBUTE_WRITERS:
                 watch = f"attr:{node.attr}"
-        elif (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and node.func.attr in SQL_CALLS
-            and node.args
-        ):
+        elif isinstance(node, ast.Call) and _sql_argument(node, imports) is not None:
             local = locals_by_fn.get(function, {})
-            if COPY_TO_PARQUET.search(_text(node.args[0], mod, imports, consts, local)):
+            sql = _sql_argument(node, imports)
+            assert sql is not None
+            if COPY_TO_PARQUET.search(_text(sql, mod, imports, consts, local)):
                 watch = "sql:copy-to-parquet"
         if watch:
             found.append(Hit(rel, function, watch, node.lineno))
@@ -394,6 +409,11 @@ SEEDED: dict[str, tuple[str, str]] = {
     "pandas_to_parquet": ("def f(df, p):\n    df.to_parquet(p)\n", "attr:to_parquet"),
     "copy_plain_literal": (
         "def f(conn):\n    conn.execute(\"COPY t TO 'x' (FORMAT PARQUET)\")\n",
+        "sql:copy-to-parquet",
+    ),
+    "copy_scratch_native": (
+        "from decoy_engine.fileaccess import scratch_native\n"
+        "def f(conn):\n    scratch_native(conn.execute, \"COPY t TO 'x' (FORMAT PARQUET)\")\n",
         "sql:copy-to-parquet",
     ),
     "copy_sql_call": (

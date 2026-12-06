@@ -526,7 +526,10 @@ def _tracker_gaps(root: Path, package: str) -> tuple[int, list[str]]:
     for site in sites:
         qual = f"{dotted[site.module]}.{site.function}"
         fd = flow.funcs.get(qual)
-        recv = getattr(site.node.func, "value", None)
+        func = site.node.func
+        if isinstance(func, ast.Name) and func.id == "scratch_native":  # the wrapped method
+            func = site.node.args[0]
+        recv = getattr(func, "value", None)
         if fd is None or recv is None or flow.kind(recv, fd, flow.names[qual]) != CONN:
             gaps.append(f"{site.module}:{site.line} {site.function}: {site.sink}")
     return len(sites), gaps
@@ -539,6 +542,22 @@ _TRACKER_SEEDS = {
     "seeded_module_alias": "import duckdb\n\nopen_db = duckdb.connect\n\n\ndef f():\n"
     "    conn = open_db()\n    return conn.execute('SELECT 1')\n",
 }
+
+
+def test_scratch_native_execute_is_a_connection_site(tmp_path: Path) -> None:
+    """`scratch_native(conn.execute, sql)` registers as the connection call `conn.execute(sql)`."""
+    pkg = tmp_path / "seed"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text("")
+    (pkg / "mod.py").write_text(
+        "import duckdb\n\nfrom decoy_engine.fileaccess import scratch_native\n\n\n"
+        "def f():\n    conn = duckdb.connect()\n"
+        "    scratch_native(conn.execute, \"COPY t TO 'x' (FORMAT PARQUET)\")\n"
+    )
+    sites = scan_tree(tmp_path, package="seed")[0]
+    assert [(s.function, s.sink) for s in sites if s.sink.startswith("duckdb.connection.")] == [
+        ("f", "duckdb.connection.execute")
+    ]
 
 
 @pytest.mark.parametrize("cell", ["engine", *_TRACKER_SEEDS])

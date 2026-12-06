@@ -233,10 +233,14 @@ def _routed_copy(site: Site, root: Path, names: RoutedNames) -> bool:
     """Form C: `target = precreate_private(p)`, then `execute(f"COPY ... TO ? (opts)", [target])`."""
     call = site.node
     located = _sink_statement(site)
-    if located is None or len(call.args) != 2 or call.keywords:
+    # `scratch_native(conn.execute, sql, params)` is the same call: its SQL and parameters follow
+    # the method.
+    wrapped = (call.func.id if isinstance(call.func, ast.Name) else "") == "scratch_native"
+    args = call.args[1:] if wrapped else call.args
+    if located is None or len(args) != 2 or call.keywords:
         return False
     stmts, _owner, index = located
-    params = call.args[1]
+    params = args[1]
     if not (
         index > 0
         and isinstance(stmts[index], ast.Expr)
@@ -246,7 +250,7 @@ def _routed_copy(site: Site, root: Path, names: RoutedNames) -> bool:
     ):
         return False
     created = _assigned_helper(stmts[index - 1], names.precreate_private, site, root)
-    return created == params.elts[0].id and _copy_text(call.args[0], names, site, root)
+    return created == params.elts[0].id and _copy_text(args[0], names, site, root)
 
 
 def is_routed(site: Site, root: Path, names: RoutedNames) -> bool:
