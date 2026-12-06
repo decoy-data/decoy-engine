@@ -7,7 +7,7 @@ import contextlib
 import os
 from collections.abc import Iterator
 from pathlib import Path
-from typing import TYPE_CHECKING, BinaryIO
+from typing import TYPE_CHECKING, BinaryIO, overload
 from uuid import uuid4
 
 import pyarrow.parquet as pq
@@ -62,6 +62,14 @@ def precreate_private(path: Path) -> str:
     return str(path)
 
 
+@overload
+def scratch_arena(where: Path) -> ScratchArena: ...
+
+
+@overload
+def scratch_arena(where: ScratchDir) -> ScratchDir: ...
+
+
 def scratch_arena(where: ScratchDir | Path) -> ScratchDir:
     """The scratch directory a DuckDB connection spills into. Any `ScratchDir` (an arena child, or
     the win32 stand-in's) comes back unchanged. A caller still on a path (transition arm (c)) has
@@ -82,9 +90,10 @@ def duckdb_spill_child(temp_dir: ScratchDir | Path) -> Iterator[ScratchDir]:
     existing one, so a stale tree is never reused. A removal that fails reports RETAINED and is
     left for the reclaim of the arena the child sits in."""
     with contextlib.ExitStack() as stack:
-        parent = scratch_arena(temp_dir)
-        if parent is not temp_dir:  # adopted by this scope: closed with it, never reclaimed
-            stack.enter_context(parent)
+        if isinstance(temp_dir, Path):  # adopted by this scope: closed with it, never reclaimed
+            parent: ScratchDir = stack.enter_context(scratch_arena(temp_dir))
+        else:
+            parent = temp_dir
         name = f"duckdb-{uuid4().hex}"
         child = parent.create_dir(name)
         try:

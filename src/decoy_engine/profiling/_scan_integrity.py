@@ -41,6 +41,7 @@ import pyarrow as pa
 from decoy_engine import fileaccess, reasons
 from decoy_engine._duckdb_read import fetch_scalar
 from decoy_engine.config import PipelineConfigError, RelationshipConfig, parse_relationship_config
+from decoy_engine.fileaccess import ScratchDir, scratch_native
 from decoy_engine.profiling._key_loading import (
     JOIN_KEY_KIND,
     cast_batch,
@@ -240,10 +241,10 @@ def relationship_facts(
     if local:
         # Allocated before any key column is read: when the protection cannot be applied the
         # scan stops here, with nothing written.
-        with fileaccess.protected_scratch_dir(spill_dir, prefix="decoy-scan-integrity-") as scratch:
+        with fileaccess.stage_scratch(under=spill_dir, win32_stand_in=True) as stage:
             for rel in local:
                 results[rel.position] = _check(
-                    sources, rel, scratch / f"r{rel.position}", memory_limit or MEMORY_LIMIT
+                    sources, rel, stage.create_dir(f"r{rel.position}"), memory_limit or MEMORY_LIMIT
                 )
     return tuple(results[rel.position] for rel in declared)
 
@@ -409,29 +410,29 @@ def _load(
             for f, kind in zip(keys.schema, duck, strict=True)
         ]
     )
-    conn.register("incoming", pa.Table.from_batches([], schema=schema))
+    scratch_native(conn.register, "incoming", pa.Table.from_batches([], schema=schema))
     picks = ", ".join(
         f"{label}::{kind} AS {label}" if isinstance(kind, str) and kind != JOIN_KEY_KIND else label
         for label, kind in zip(_labels(len(duck)), duck, strict=True)
     )
-    conn.execute(f"CREATE TABLE {table} AS SELECT {picks} FROM incoming")
+    scratch_native(conn.execute, f"CREATE TABLE {table} AS SELECT {picks} FROM incoming")
     for batch in keys.batches():
         _check_widths(batch, keys, duck, table)
         loaded = cast_batch(batch, duck)
         if loaded is None:
             return False
-        conn.register("incoming", pa.Table.from_batches([loaded]))
-        conn.execute(f"INSERT INTO {table} SELECT * FROM incoming")
-    conn.unregister("incoming")
+        scratch_native(conn.register, "incoming", pa.Table.from_batches([loaded]))
+        scratch_native(conn.execute, f"INSERT INTO {table} SELECT * FROM incoming")
+    scratch_native(conn.unregister, "incoming")
     return True
 
 
 def _count(conn: Any, sql: str, *, probe: bool = False) -> int:
-    cursor = conn.execute(sql)
+    cursor = scratch_native(conn.execute, sql)
     if probe:
         _before_fetch(conn)
     # Drained read: a fetchone() here makes DuckDB 2.x reject the next conn.register().
-    return int(fetch_scalar(cursor))
+    return int(scratch_native(fetch_scalar, cursor))
 
 
 def _complete(alias: str, width: int) -> str:
@@ -442,11 +443,12 @@ def key_facts(
     parent: KeyBatches,
     children: Sequence[KeyBatches] = (),
     *,
-    scratch: Path,
+    scratch: ScratchDir | Path,
     memory_limit: str,
 ) -> KeyFacts:
     """Counts for `parent` and each of `children`, computed in a DuckDB connection that spills
-    under `scratch` (caller-owned) and is closed on every exit. Exceptions propagate."""
+    under `scratch` (caller-owned; a `Path` is adopted as it always was) and is closed on every
+    exit. Exceptions propagate."""
     return _key_facts(
         parent, children, scratch, memory_limit, parent.bounded and all(k.bounded for k in children)
     )
@@ -455,7 +457,7 @@ def key_facts(
 def _key_facts(
     parent: KeyBatches,
     children: Sequence[KeyBatches],
-    scratch: Path,
+    scratch: ScratchDir | Path,
     memory_limit: str,
     bounded: bool,
 ) -> KeyFacts:
@@ -483,9 +485,9 @@ def _key_facts(
             if not _load(conn, "child", keys, duck):
                 return mismatch
             counted.append(_child_facts(conn, width, on))
-            conn.execute("DROP TABLE child")
+            scratch_native(conn.execute, "DROP TABLE child")
     finally:
-        conn.close()
+        scratch_native(conn.close)
     return KeyFacts(
         "checked",
         parent_rows,
@@ -499,7 +501,7 @@ def _key_facts(
 def _check(
     sources: Mapping[str, Mapping[str, Any]],
     rel: DeclaredRelationship,
-    duck_dir: Path,
+    duck_dir: ScratchDir,
     memory_limit: str,
 ) -> RelationshipFacts:
     config, parent = rel.config, rel.config.parent
@@ -549,7 +551,7 @@ def _child_facts(conn: Any, width: int, on: str) -> ChildKeyFacts:
     return ChildKeyFacts(rows, rows - complete_rows, orphan_rows, orphan_keys)
 
 
-def column_distinct(keys: KeyBatches, *, scratch: Path, memory_limit: str) -> int:
+def column_distinct(keys: KeyBatches, *, scratch: ScratchDir | Path, memory_limit: str) -> int:
     """Exact count of distinct non-null values in the one column `keys` reads (labelled `k0`).
 
     A float NaN is not a value here, as in pandas; DuckDB would count it. The type decides, not
@@ -563,7 +565,11 @@ def column_distinct(keys: KeyBatches, *, scratch: Path, memory_limit: str) -> in
     skip_nan = " FILTER (WHERE NOT isnan(k0))" if pa.types.is_floating(keys.schema.types[0]) else ""
     conn = connect_duckdb(temp_dir=scratch, memory_limit=memory_limit)
     try:
-        conn.register("incoming", pa.RecordBatchReader.from_batches(keys.schema, keys.batches()))
+        scratch_native(
+            conn.register,
+            "incoming",
+            pa.RecordBatchReader.from_batches(keys.schema, keys.batches()),
+        )
         return _count(conn, f"SELECT count(DISTINCT k0){skip_nan} FROM incoming")
     finally:
-        conn.close()
+        scratch_native(conn.close)

@@ -6,6 +6,7 @@ import ast
 import json
 import os
 import stat
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +24,8 @@ from decoy_engine.profiling import (
     scan_set_to_dict,
     scan_sources,
 )
+from decoy_engine.profiling import column_distinct as profiling_column_distinct
+from decoy_engine.profiling import key_facts as profiling_key_facts
 from decoy_engine.profiling._scan_integrity import ChildFacts, RelationshipFacts
 from decoy_engine.reason_adapter import reason_from_exception
 
@@ -237,26 +240,26 @@ def test_spill_dir_is_used_and_removed_also_on_error(tmp_path: Path, monkeypatch
     assert list(spill.iterdir()) == []
 
 
-def test_default_spill_comes_from_the_protected_allocator(tmp_path: Path, monkeypatch: Any) -> None:
+def test_default_spill_comes_from_the_stage_scope(tmp_path: Path, monkeypatch: Any) -> None:
     issued: list[Path] = []
     modes: list[int] = []
-    real = fileaccess.protected_scratch_dir
+    real = fileaccess.stage_scratch
 
-    def spy(parent: Any = None, prefix: str = "decoy-") -> Any:
-        manager = real(parent, prefix=prefix)
+    def spy(**kw: Any) -> Any:
+        manager = real(**kw)
 
         class Wrap:
-            def __enter__(self) -> Path:
-                path = manager.__enter__()
-                issued.append(path)
-                return path
+            def __enter__(self) -> Any:
+                stage = manager.__enter__()
+                issued.append(Path(stage.local_path()))
+                return stage
 
             def __exit__(self, *exc: Any) -> Any:
                 return manager.__exit__(*exc)
 
         return Wrap()
 
-    monkeypatch.setattr(fileaccess, "protected_scratch_dir", spy)
+    monkeypatch.setattr(fileaccess, "stage_scratch", spy)
     monkeypatch.setattr(
         _scan_integrity,
         "_before_fetch",
@@ -274,7 +277,7 @@ def test_acl_failure_stops_before_any_key_read(tmp_path: Path, monkeypatch: Any)
     def refuse(*a: Any, **k: Any) -> Any:
         raise fileaccess._protected_dir.ProtectedDirAclFailed
 
-    monkeypatch.setattr(fileaccess, "protected_scratch_dir", refuse)
+    monkeypatch.setattr(fileaccess, "stage_scratch", refuse)
     monkeypatch.setattr(_scan_integrity, "_open_keys", lambda *a, **k: reads.append(1))
     spill = tmp_path / "spill"
     with pytest.raises(fileaccess._protected_dir.ProtectedDirAclFailed) as info:
@@ -288,7 +291,7 @@ def test_cloud_relationship_is_skipped_without_a_read(tmp_path: Path, monkeypatc
         _scan_integrity, "_open_keys", lambda *a, **k: pytest.fail("read a cloud table")
     )
     monkeypatch.setattr(
-        fileaccess, "protected_scratch_dir", lambda *a, **k: pytest.fail("allocated scratch")
+        fileaccess, "stage_scratch", lambda *a, **k: pytest.fail("allocated scratch")
     )
     src = {
         "p": {"type": "s3", "format": "csv", "bucket": "b", "key": "k"},
@@ -435,3 +438,111 @@ def test_every_relationship_status_round_trips_through_the_scan_set_core() -> No
         assert RelationshipFactsCore.model_validate({**base, "status": status}).status == status
     with pytest.raises(ValidationError):
         RelationshipFactsCore.model_validate({**base, "status": "not_a_status"})
+
+
+# -- S2a-1c-iii-a: scan integrity runs on one stage scope ------------------------------------
+
+
+@pytest.fixture
+def stage_spy(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """Records each `stage_scratch` call, the children it creates and what `connect_duckdb` got."""
+    seen: dict[str, Any] = {"opened": [], "children": [], "temp_dirs": [], "gone": []}
+    real_stage = fileaccess.stage_scratch
+
+    def spy(**kw: Any) -> Any:
+        manager = real_stage(**kw)
+        seen["opened"].append(kw)
+
+        class Wrap:
+            def __enter__(self) -> Any:
+                stage = manager.__enter__()
+                seen["root"] = Path(stage.local_path())
+                real_create = stage.create_dir
+
+                def create(name: str) -> Any:
+                    seen["children"].append(name)
+                    return real_create(name)
+
+                stage.create_dir = create
+                return stage
+
+            def __exit__(self, *exc: Any) -> Any:
+                result = manager.__exit__(*exc)
+                seen["gone"].append(not seen["root"].exists())
+                return result
+
+        return Wrap()
+
+    from decoy_engine.execution.out_of_core import _duckdb
+
+    real_connect = _duckdb.connect_duckdb
+
+    def connect(*, temp_dir: Any, memory_limit: str | None = None) -> Any:
+        seen["temp_dirs"].append(temp_dir)
+        return real_connect(temp_dir=temp_dir, memory_limit=memory_limit)
+
+    monkeypatch.setattr(fileaccess, "stage_scratch", spy)
+    monkeypatch.setattr(_duckdb, "connect_duckdb", connect)
+    return seen
+
+
+@pytest.mark.parametrize("platform", ["posix", "win32"])
+def test_scan_integrity_on_stage_scratch(
+    platform: str, tmp_path: Path, stage_spy: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One stage scope per scan, under `spill_dir`, an `r<position>` child per relation."""
+    if platform == "win32" and sys.platform != "win32":
+        pytest.skip("runs unpatched on the Windows lane (~/bin/win-run)")
+    from decoy_engine.fileaccess import ScratchDir
+
+    spill = tmp_path / "spill"
+    rel = _rel(("p", ["id"]), ("c", ["id"]))
+    facts = _facts(_small(tmp_path), rel, spill_dir=spill)
+    assert facts.status == "checked"
+    assert len(stage_spy["opened"]) == 1
+    assert stage_spy["opened"][0]["under"] == spill
+    assert stage_spy["opened"][0].get("win32_stand_in") is True
+    assert stage_spy["children"] == ["r1"]
+    assert stage_spy["temp_dirs"] and all(isinstance(t, ScratchDir) for t in stage_spy["temp_dirs"])
+    assert stage_spy["gone"] == [True] and list(spill.iterdir()) == []
+
+
+def test_scan_integrity_scope_is_gone_after_a_raised_load(
+    tmp_path: Path, stage_spy: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def boom(*a: Any, **k: Any) -> Any:
+        raise RuntimeError(CANARY)
+
+    monkeypatch.setattr(_scan_integrity, "_load", boom)
+    spill = tmp_path / "spill"
+    with pytest.raises(Exception):  # the scan wraps the raised error
+        _facts(_small(tmp_path), _rel(("p", ["id"]), ("c", ["id"])), spill_dir=spill)
+    assert stage_spy["gone"] == [True] and list(spill.iterdir()) == []
+
+
+def test_a_path_scratch_still_works(tmp_path: Path) -> None:
+    """The postmask callers pass a `Path`; it is wrapped as before."""
+    from decoy_engine.profiling._scan_integrity import KeyBatches
+
+    table = pa.table({"k0": [1, 2, 2]})
+    keys = KeyBatches(table.schema, lambda: iter(table.to_batches()), bounded=True)
+    scratch = tmp_path / "s"
+    assert _scan_integrity.column_distinct(keys, scratch=scratch, memory_limit="1GB") == 2
+
+
+@pytest.mark.parametrize("name", ["connect_duckdb", "key_facts", "column_distinct"])
+def test_public_scratch_annotations(name: str) -> None:
+    """Each public entry point's scratch parameter names `ScratchDir`."""
+    import typing
+
+    from decoy_engine import execution
+    from decoy_engine.fileaccess import ScratchDir
+
+    fn = {
+        "connect_duckdb": execution.connect_duckdb,
+        "key_facts": profiling_key_facts,
+        "column_distinct": profiling_column_distinct,
+    }[name]
+    param = "temp_dir" if name == "connect_duckdb" else "scratch"
+    hint = typing.get_type_hints(fn)[param]
+    assert ScratchDir in typing.get_args(hint)
