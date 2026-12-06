@@ -346,8 +346,17 @@ class Win32Scratch:
     display = _STAND_IN_DISPLAY
     strict = True
 
-    def __init__(self, root: Path, *, scope: bool = False, state: list[Any] | None = None) -> None:
+    def __init__(
+        self,
+        root: Path,
+        *,
+        scope: bool = False,
+        state: list[Any] | None = None,
+        top: str | None = None,
+    ) -> None:
         self._root, self._scope = root, scope
+        # The issued directory every child chain is vetted from, so a swapped middle level is seen.
+        self._top = os.path.abspath(root) if top is None else top
         self._state: list[Any] = [None] if state is None else state  # [the final report]
 
     def _live(self) -> bool:
@@ -362,11 +371,11 @@ class Win32Scratch:
 
     def create_dir(self, component: str) -> Win32Scratch:
         made = open_protected_dir(self._use(component), create=True)
-        return Win32Scratch(made, state=self._state)
+        return Win32Scratch(made, state=self._state, top=self._top)
 
     def create_file(self, component: str) -> int:
         path = self._use(component)
-        _vet_live(component, path, str(self._root))
+        _vet_live(component, path, self._top)
         return _create_owner_only(path)
 
     def local_path(self, component: str | None = None) -> str:
@@ -375,13 +384,16 @@ class Win32Scratch:
         return self._use(component)
 
     def remove_tree(self, component: str) -> CleanupReport:
-        return remove_tree_report(self._use(component))
+        path = self._use(component)
+        # The directory chain only: a link at the leaf is removed as a leaf and reports RETAINED.
+        _vet_live("", str(self._root), self._top)
+        return remove_tree_report(path)
 
     def rename(self, src: str, dst: str) -> None:
         # Containment is lexical, so each name's chain from the root is vetted for a link first.
         paths = (self._use(src), self._use(dst))
         for raw, path in zip((src, dst), paths, strict=True):
-            _vet_live(raw, path, str(self._root))
+            _vet_live(raw, path, self._top)
         _rename_child(*paths)
 
     def reader(self) -> FileAccess:

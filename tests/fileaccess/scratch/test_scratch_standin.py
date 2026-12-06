@@ -173,6 +173,29 @@ def test_rename_refuses_a_child_swapped_for_a_link(stand_in: Win32Scratch, tmp_p
     assert child is not None
 
 
+def test_a_child_refuses_every_write_once_it_is_swapped_for_a_link(
+    stand_in: Win32Scratch, tmp_path: Path
+) -> None:
+    child = stand_in.create_dir("kid")
+    outside = tmp_path / "outside"
+    (outside / "x").mkdir(parents=True)
+    (outside / "a").write_text("src")
+    (outside / "b").write_text("dst")
+    (outside / "x" / "keep").write_text("keep")
+    shutil.rmtree(stand_in.local_path("kid"))
+    _symlink(outside, Path(stand_in.local_path("kid")))
+    with pytest.raises(protected_dir.ProtectedDirUnsafe):
+        child.rename("a", "b")
+    with pytest.raises(protected_dir.ProtectedDirUnsafe):
+        child.create_file("new")
+    with pytest.raises(protected_dir.ProtectedDirUnsafe):
+        child.remove_tree("x")
+    assert (outside / "a").read_text() == "src"
+    assert (outside / "b").read_text() == "dst"
+    assert not (outside / "new").exists()
+    assert (outside / "x" / "keep").exists()
+
+
 def test_reader_is_refused_after_reclaim(stand_in: Win32Scratch) -> None:
     _write(stand_in, "k.parquet")
     reader = stand_in.reader()
