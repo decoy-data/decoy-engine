@@ -80,6 +80,12 @@ def _job(tmp_path: Path) -> tuple[dict[str, Any], dict[str, pa.Table]]:
 
 
 def _patch_pool(monkeypatch: pytest.MonkeyPatch, rec: _Recorder) -> None:
+    """Serve the pool draws from `rec`, and keep the run on the Python sequential route.
+
+    With the companion present the sequential route binds its own kernels, each carrying the
+    run's count, and the faker column never reaches `_sampler`. Hiding the companion keeps the
+    legacy pool sampler, the draw these tests watch, in play with or without a build."""
+    monkeypatch.setitem(sys.modules, "decoy_engine_native", None)
     monkeypatch.setattr(_sampler, "compiled_index_kernel", lambda: rec)
 
 
