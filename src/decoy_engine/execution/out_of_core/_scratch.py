@@ -14,6 +14,7 @@ import pyarrow.parquet as pq
 
 from decoy_engine.fileaccess import (
     ScratchArena,
+    ScratchDir,
     open_protected_dir,
     require_arena_host,
     scratch_native,
@@ -61,15 +62,20 @@ def precreate_private(path: Path) -> str:
     return str(path)
 
 
-def scratch_arena(where: ScratchArena | Path) -> ScratchArena:
-    """The arena a DuckDB connection spills into. A caller still on a path (transition arm (c))
-    has that directory adopted: missing levels made 0700, an existing one checked, nothing
-    owned, so its cleanup stays where it is."""
-    return where if isinstance(where, ScratchArena) else ScratchArena._adopt(where)
+def scratch_arena(where: ScratchDir | Path) -> ScratchDir:
+    """The scratch directory a DuckDB connection spills into. Any `ScratchDir` (an arena child, or
+    the win32 stand-in's) comes back unchanged. A caller still on a path (transition arm (c)) has
+    that directory adopted: missing levels made 0700, an existing one checked, nothing owned, so
+    its cleanup stays where it is. Anything else is a caller bug, refused before any disk touch."""
+    if isinstance(where, ScratchDir):
+        return where
+    if isinstance(where, Path):
+        return ScratchArena._adopt(where)
+    raise TypeError("a scratch location is a ScratchDir or a Path")
 
 
 @contextlib.contextmanager
-def duckdb_spill_child(temp_dir: ScratchArena | Path) -> Iterator[ScratchArena]:
+def duckdb_spill_child(temp_dir: ScratchDir | Path) -> Iterator[ScratchDir]:
     """A new child of `temp_dir` for one DuckDB build to spill into, removed on every exit.
 
     The name is opaque and fresh, never built from a table or column, and `create_dir` refuses an

@@ -9,6 +9,22 @@ from __future__ import annotations
 from decoy_engine._safe_text._locator import NAME_FORBIDDEN
 
 MAX_NAME_LEN = 128
+# Windows reserves these with any extension and in any case; COM0 and LPT0 are not reserved.
+_WINDOWS_DEVICES = frozenset(
+    {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}
+    | {f"COM{n}" for n in range(1, 10)}
+    | {f"LPT{n}" for n in range(1, 10)}
+)
+
+
+def is_windows_device(name: str) -> bool:
+    """Whether ``name`` (a file or folder name) is a Windows device, the one list of them.
+
+    For a name the caller already holds to an ASCII grammar with no space: the superscript
+    forms (COM\u00b9, LPT\u00b2) and a stem padded with spaces fail that grammar, so the list
+    does not spell them.
+    """
+    return name.split(".", 1)[0].upper() in _WINDOWS_DEVICES
 
 
 def approve_name(value: object) -> str | None:

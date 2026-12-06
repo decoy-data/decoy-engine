@@ -27,7 +27,7 @@ from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any, Final
 
 from decoy_engine._safe_text import _mint
-from decoy_engine._safe_text._name import approve_name
+from decoy_engine._safe_text._name import approve_name, is_windows_device
 from decoy_engine._safe_text._path import local_display_text
 
 if TYPE_CHECKING:
@@ -35,7 +35,15 @@ if TYPE_CHECKING:
 
     from typing_extensions import LiteralString
 
-__all__ = ["WITHHELD", "SafeCount", "SafeName", "SafePath", "SafeText", "register_mint_callers"]
+__all__ = [
+    "WITHHELD",
+    "SafeCount",
+    "SafeName",
+    "SafePath",
+    "SafeText",
+    "is_windows_device",
+    "register_mint_callers",
+]
 
 _LOG = logging.getLogger(__name__)
 _SLOT_WITHHELD: Final = "<withheld>"
