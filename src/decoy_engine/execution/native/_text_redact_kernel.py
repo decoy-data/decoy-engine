@@ -438,6 +438,8 @@ def splice_chunk(
     answer: object = None
     try:
         answer = entry(chunk, detector_ids=rust_ids, outs=outs, gap_out=None, native_threads=None)
+    except MemoryError:
+        raise  # not a splice fault: unified reroutes it to the oracle, other routes raise it as before
     except Exception as exc:
         failure = translate_text_splice_error(exc)
     if failure is not None:  # raised here, outside the handler: no cause or context
