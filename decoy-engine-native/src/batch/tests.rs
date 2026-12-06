@@ -644,3 +644,25 @@ fn derive_index_thread_invariance_for_non_string_types() {
         derive_index_array(&boolean, Some(&key), "ns", 64, 1).unwrap(),
     );
 }
+
+/// The floor decides only how many ranges a batch splits into, never which rows are covered:
+/// below the floor the batch is one range, above it the ranges grow to the thread count, and
+/// every row lands in exactly one range either way.
+#[test]
+fn row_floor_limits_range_count_without_dropping_rows() {
+    use super::ranges::balanced_row_ranges_with_floor;
+    for (rows, threads, floor, expected) in [
+        (16_383usize, 8usize, 16_384usize, 1usize),
+        (16_385, 8, 16_384, 2),
+        (100_000, 4, 16_384, 4),
+        (100_000, 26, 16_384, 7),
+        (10, 8, 1, 8),
+    ] {
+        let array = StringArray::from(vec![Some("x"); rows]);
+        let ranges = balanced_row_ranges_with_floor(&array, threads, rows, floor);
+        assert_eq!(ranges.len(), expected, "rows={rows} threads={threads}");
+        assert_eq!(ranges.first().unwrap().0, 0);
+        assert_eq!(ranges.last().unwrap().1, rows);
+        assert!(ranges.windows(2).all(|w| w[0].1 == w[1].0));
+    }
+}

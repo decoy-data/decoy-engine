@@ -1515,8 +1515,9 @@ pinned version for every locale. The rules for a Faker bump in a 1.x release:
   Parquet sources with Arrow threads and record `native_thread_clamp` under `auto_chunk`. Every
   run records `quality_metrics["execution"]["native_threads"] = {"count": int, "source": str}`,
   where `source` is one of `explicit`, `auto` or `auto_fallback` (a closed set). `count` is the
-  requested value; the native kernels apply at most their own knee (4 threads), which
-  `auto_chunk["native_thread_clamp"]` reports. `run_pipeline_isolated` with a `mem_cap_bytes`
+  requested value; the native kernels apply at most the host's usable cores (and
+  `DECOY_NATIVE_MASK_THREAD_KNEE` when it is set), which `auto_chunk["native_thread_clamp"]`
+  reports. `run_pipeline_isolated` with a `mem_cap_bytes`
   and no `native_threads` forwards `native_threads=1`, because the Rust shared pool is sized to
   the host's cores and its thread stacks count against RLIMIT_DATA. `run_job_with_governor` with
   no `native_threads` also forwards 1, because a governed job shares the host with other slots.
@@ -1531,6 +1532,14 @@ pinned version for every locale. The rules for a Faker bump in a 1.x release:
   validated as before (`invalid_native_threads`). Output bytes do not depend on the thread
   count; a caller that needs one thread passes `native_threads=1`. The internal chunked
   helpers keep their own `native_threads` defaults and take the value the public entry resolved.
+
+  Pre-GA default change (NATIVE-THREADS-DEFAULT S1b, 2026-12-06).
+  The default knee of 4 is removed: a native kernel call runs on `min(requested, host cores)`
+  threads, lower only when `DECOY_NATIVE_MASK_THREAD_KNEE` is set, and `native_thread_clamp`
+  `applied` reports that value. A batch splits into one range per 16,384 non-null rows at most.
+  Inside `run_pipeline` the run's count also reaches the index draws (faker, pool, windowed_date)
+  and the FF1 worker pool, which sized itself from `os.cpu_count()` before. Output bytes do not
+  depend on the thread count.
 
 `run_pipeline` gained `token_vault_writer` on 2026-10-26 (B-6 tokenization
 write-seam). It is keyword-only, defaults to `None`, and is additive under §4.1:

@@ -20,9 +20,12 @@ resolve under `fs_root` so tests can drive the whole probe from a fake tree.
 
 from __future__ import annotations
 
+import contextvars
 import functools
 import math
 import os
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -44,6 +47,8 @@ __all__ = [
     "detect_usable_cpus",
     "native_thread_clamp",
     "native_threads_for_run",
+    "run_native_threads",
+    "run_native_threads_budget",
 ]
 
 
@@ -191,6 +196,29 @@ def native_threads_for_run(requested: int | None) -> RunThreads:
             raise
         return RunThreads(1, "auto_fallback")
     return RunThreads(min(usable, MAX_NATIVE_THREADS), "auto")
+
+
+# The count the current run resolved, for kernel calls that are not handed one (the index draws
+# behind the faker, pool and windowed_date paths) and for the FF1 pool. A ContextVar so two runs in
+# one process each see their own value, and `map_in_context` carries it into worker threads.
+_RUN_BUDGET: contextvars.ContextVar[int | None] = contextvars.ContextVar(
+    "decoy_run_native_threads", default=None
+)
+
+
+@contextmanager
+def run_native_threads(count: int) -> Iterator[None]:
+    """Make `count` the run's thread budget for the body, and always clear it on exit."""
+    token = _RUN_BUDGET.set(count)
+    try:
+        yield
+    finally:
+        _RUN_BUDGET.reset(token)
+
+
+def run_native_threads_budget() -> int | None:
+    """The enclosing run's thread count, or None outside a run."""
+    return _RUN_BUDGET.get()
 
 
 def _affinity_cpus() -> int:

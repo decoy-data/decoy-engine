@@ -136,8 +136,14 @@ def derive_validated_indices(
     try:
         check_pool_size(pool_size)
         chosen = kernel or compiled_index_kernel() or reference_index_kernel()
+        # Imported here: the pipeline package imports the execution layer, which imports this one.
+        from decoy_engine.execution.pipeline import run_native_threads_budget
+
+        # Only a run that resolved a count passes one; other callers keep the kernel's default.
+        budget = run_native_threads_budget()
+        extra = {} if budget is None else {"native_threads": budget}
         idx = chosen.derive_index_batch(
-            values, mask_key=mask_key, namespace=namespace, pool_size=pool_size
+            values, mask_key=mask_key, namespace=namespace, pool_size=pool_size, **extra
         )
         return validated_index_array(idx, expected_len=len(values), pool_size=pool_size)
     except BaseException:

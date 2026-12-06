@@ -9,6 +9,12 @@ use crate::threads::shared_native_pool;
 
 use super::BatchError;
 
+/// Fewest non-null rows a parallel range is worth. Start value for the A6 sweep. The crate's own
+/// unit tests use a floor of 1 so their small arrays still split into several ranges and keep
+/// exercising the arbitration and partition code; the floor itself is tested through
+/// `balanced_row_ranges_with_floor`.
+pub(super) const MIN_ROWS_PER_RANGE: usize = if cfg!(test) { 1 } else { 16_384 };
+
 /// One contiguous row range and the disjoint output-byte slice it fills. `split_at_mut` carves the
 /// single values buffer into these non-overlapping `&mut [u8]` windows (one per range), so workers
 /// never alias each other's memory and no `unsafe` or per-worker builder is needed (Task 1.5).
@@ -94,8 +100,20 @@ pub(super) fn balanced_row_ranges(
     threads: usize,
     non_null: usize,
 ) -> Vec<(usize, usize)> {
+    balanced_row_ranges_with_floor(array, threads, non_null, MIN_ROWS_PER_RANGE)
+}
+
+pub(super) fn balanced_row_ranges_with_floor(
+    array: &dyn Array,
+    threads: usize,
+    non_null: usize,
+    min_rows_per_range: usize,
+) -> Vec<(usize, usize)> {
     let len = array.len();
-    let nranges = threads.clamp(1, non_null);
+    // A range below the floor costs more in spawn and join than its rows save, now that the
+    // default thread count is the host's cores. The count depends only on the row counts, so the
+    // output bytes do not change.
+    let nranges = threads.clamp(1, non_null.div_ceil(min_rows_per_range).max(1));
     let per_range = non_null.div_ceil(nranges);
     let mut ranges: Vec<(usize, usize)> = Vec::with_capacity(nranges);
     let mut row_lo = 0usize;

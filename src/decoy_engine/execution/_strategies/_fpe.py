@@ -400,7 +400,12 @@ class FpeStrategyHandler:
         # identical for any worker count (each value's encryption is independent
         # and deterministic), so this is wall-clock only; the byte-identical
         # parity gate is unaffected.
-        workers = min(self._chunk_count, os.cpu_count() or 1)
+        # Inside a run the count is the run's budget (usable cores under affinity and quota), not
+        # the machine-wide `os.cpu_count()`.
+        from decoy_engine.execution.pipeline import run_native_threads_budget
+
+        budget = run_native_threads_budget()
+        workers = min(self._chunk_count, budget if budget is not None else os.cpu_count() or 1)
         if workers <= 1 or len(values) < workers:
             return [encrypt_one(v) for v in values]
         chunks = [list(chunk) for chunk in np.array_split(np.array(values, dtype=object), workers)]
