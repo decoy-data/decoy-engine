@@ -113,6 +113,7 @@ def run(args: argparse.Namespace) -> int:
     from decoy_engine.execution._transactional_sink import ParquetTransactionalSink
     from decoy_engine.execution.native import _index_ext
     from decoy_engine.execution.native._companion_status import native_companion_status
+    from decoy_engine.keyprovider import SecretKeyProvider
     from decoy_engine.profile._readers import LazySource
 
     status = native_companion_status()
@@ -139,6 +140,7 @@ def run(args: argparse.Namespace) -> int:
         sink=ParquetTransactionalSink(staging),
         engine_version="s3m",
         native_threads=args.threads,
+        key_provider=SecretKeyProvider(secret=bytes.fromhex("a1b2c3d4e5f60718293a4b5c6d7e8f90" * 2), key_version="v1"),
     )
     _isolated_worker._finalize_outputs(result, str(staging))
     wall_s = time.perf_counter() - started
