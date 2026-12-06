@@ -201,15 +201,7 @@ class DeriveContext:
         one HKDF-SHA256 call (2x HMAC-SHA256 invocations).
         """
         try:
-            if len(seed) not in _SEED_LENGTHS:
-                raise DeterminismError(
-                    code=reasons.runtime.SEED_WRONG_LENGTH,
-                    message=f"seed must be 8 (job_seed) or 32 (mask_key) bytes; got {len(seed)}",
-                )
-            if not namespace:
-                raise DeterminismError(
-                    code=reasons.runtime.NAMESPACE_EMPTY, message="namespace must be non-empty"
-                )
+            check_seed_and_namespace(seed, namespace)
             return cls(
                 _hmac_key=hkdf_sha256(
                     ikm=seed, salt=_SALT, info=namespace.encode("utf-8"), length=32
@@ -288,15 +280,7 @@ def derive(seed: bytes, namespace: str, source: bytes) -> bytes:
     # `seed` is the mask key when called on a keyed surface; a traceback keeps this frame, so
     # every failure drops it first, and the derived HMAC key is never a local (`_opaque`).
     try:
-        if len(seed) not in _SEED_LENGTHS:
-            raise DeterminismError(
-                code=reasons.runtime.SEED_WRONG_LENGTH,
-                message=f"seed must be 8 (job_seed) or 32 (mask_key) bytes; got {len(seed)}",
-            )
-        if not namespace:
-            raise DeterminismError(
-                code=reasons.runtime.NAMESPACE_EMPTY, message="namespace must be non-empty"
-            )
+        check_seed_and_namespace(seed, namespace)
         namespace_bytes = namespace.encode("utf-8")
         hmac_input = (
             bytes([SEED_PROTOCOL_VERSION])
@@ -337,6 +321,26 @@ def derive_index(seed: bytes, namespace: str, source: bytes, *, pool_size: int) 
         return int.from_bytes(derive(seed, namespace, source)[:8], "big") % pool_size
     except BaseException:
         del seed  # a traceback keeps this frame: the key must not be among its locals
+        raise
+
+
+def check_seed_and_namespace(seed: bytes, namespace: str) -> None:
+    """Raise the coded error `derive` raises for a bad seed length or an empty namespace.
+
+    The length check runs first, so a bad seed wins over an empty namespace.
+    """
+    try:
+        if len(seed) not in _SEED_LENGTHS:
+            raise DeterminismError(
+                code=reasons.runtime.SEED_WRONG_LENGTH,
+                message=f"seed must be 8 (job_seed) or 32 (mask_key) bytes; got {len(seed)}",
+            )
+        if not namespace:
+            raise DeterminismError(
+                code=reasons.runtime.NAMESPACE_EMPTY, message="namespace must be non-empty"
+            )
+    except BaseException:
+        del seed
         raise
 
 

@@ -182,6 +182,7 @@ DERIVATION_LABELS: Final[dict[str, str]] = {
     "decoy-engine/determinism/v1": "determinism/_derive.py",
     "decoy-engine/formula-root/v1": "transforms/formula.py",
     "decoy-engine/keyprovider/v1": "keyprovider.py",
+    "decoy-engine/positional-prf/v1": "determinism/_positional_prf.py",
     "decoy-engine/protected-quarantine/v1": "declared_casting/_quarantine_local.py",
     "decoy-probe/v1": "support/_probe.py",
     "decoy-publication-result/v1": "publication/_descriptor.py",
@@ -193,7 +194,6 @@ DERIVATION_LABELS: Final[dict[str, str]] = {
     "joint_mask/keyed_row/v1": "transforms/joint_mask.py",
     "joint_mask/null_fallback/v1": "transforms/joint_mask.py",
     "name_email/v1": "generation/composite/_name_email.py",
-    "decoy-engine/positional-prf/v1": "determinism/_positional_prf.py",
     "pinned-plan-fingerprint/v1": "generation/_pinned_plan.py",
     "tokenize-key/v1": "execution/_strategies/_tokenize.py",
 }

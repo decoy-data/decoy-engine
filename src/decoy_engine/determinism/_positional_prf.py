@@ -28,7 +28,7 @@ from types import MappingProxyType
 import numpy as np
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
-from decoy_engine.determinism._derive import DeriveContext, check_pool_size
+from decoy_engine.determinism._derive import check_pool_size, check_seed_and_namespace
 from decoy_engine.determinism._hkdf import hkdf_sha256
 
 _SALT = b"decoy-engine/positional-prf/v1"
@@ -46,8 +46,7 @@ POSITIONAL_SITES = MappingProxyType(
 def positional_prf_key(root: bytes, namespace: str) -> bytes:
     """The 32-byte AES key for one (root, namespace). Refuses what `derive` refuses."""
     try:
-        # The HMAC context's validator, so the refusal codes and their order stay one rule.
-        DeriveContext.for_column(root, namespace)
+        check_seed_and_namespace(root, namespace)
         ns = namespace.encode("utf-8")
         info = len(ns).to_bytes(4, "big") + ns
         return hkdf_sha256(ikm=root, salt=_SALT, info=info, length=32)
