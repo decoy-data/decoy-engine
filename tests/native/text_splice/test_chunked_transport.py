@@ -70,7 +70,7 @@ def _masked(source: Any, mask: list[bool], params: TextRedactParams = PARAMS) ->
 
 def test_the_step_hands_back_the_helper_pieces(monkeypatch: pytest.MonkeyPatch) -> None:
     # Characterization: the step already passes the helper's result through untouched.
-    monkeypatch.setattr(_operator_step, "native_text_redact", ChunkingHelper(2))
+    monkeypatch.setattr(_operator_step, "splice_text_redact", ChunkingHelper(2))
     result = run_kernel_step(
         PARAMS, pa.array(SOURCE_VALUES, pa.string()), mask_key=None, native_threads=None
     )
@@ -84,7 +84,7 @@ def test_a_when_gate_scatters_pieces_over_aligned_source_chunks(
     monkeypatch: pytest.MonkeyPatch, piece_rows: int
 ) -> None:
     ceiling(monkeypatch, LIMIT)
-    monkeypatch.setattr(_operator_step, "native_text_redact", ChunkingHelper(piece_rows))
+    monkeypatch.setattr(_operator_step, "splice_text_redact", ChunkingHelper(piece_rows))
     result, error = _masked(_chunked(CHUNKS), MASK)
     assert error is None
     out = result.out
@@ -224,7 +224,7 @@ def test_admission_compares_both_logical_columns_without_combining_them(
 
 def test_the_sequential_result_carries_the_helper_pieces(monkeypatch: pytest.MonkeyPatch) -> None:
     # Characterization: the sequential seam reads the result with `.to_pylist()`, chunked or not.
-    monkeypatch.setattr(seq_ops, "native_text_redact", ChunkingHelper(2))
+    monkeypatch.setattr(seq_ops, "splice_text_redact", ChunkingHelper(2))
     values = pa.array(SOURCE_VALUES, pa.string())
     result = seq_ops._text_redact_apply(None, values, seq_ops.TextRedactCall(None, TOKEN, False))
     assert isinstance(result.values, pa.ChunkedArray)
