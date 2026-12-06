@@ -31,12 +31,12 @@ from . import _chunked_group_key as group_key
 from . import _chunked_text_mask as text_mask_gate
 from . import _guards
 from ._chunked_carry import plan_carry
-from ._chunked_fk import (
-    fk_hash_strategy_columns_for_table,
-    fk_passthrough_columns_for_table,
-)
 from ._chunked_fk_dtype import (
     fk_declared_dtypes_for_table,
+)
+from ._chunked_fk_runtime import (
+    fk_hash_strategy_columns_for_table,
+    fk_passthrough_columns_for_table,
 )
 from ._chunked_profile import profile_input
 from ._guards import reject_gated_hash_on_integer
