@@ -85,6 +85,17 @@ def _parse_args() -> argparse.Namespace:
             "correct (e.g. after an intentional fixture or engine change)."
         ),
     )
+    parser.add_argument(
+        "--accept-data-change",
+        metavar="JOB",
+        action="append",
+        default=[],
+        help=(
+            "With --update-fingerprints only: let a moved data-only digest of this "
+            "recorded job through. May be repeated. Every other job's data-only "
+            "digest must still match. For a deliberate value change."
+        ),
+    )
     return parser.parse_args()
 
 
@@ -104,6 +115,18 @@ def main() -> int:
             "Anti-vacuity teeth run under 'pytest testflight -m testflight'. "
             "Continuing with normal suite run."
         )
+
+    accepted: list[str] = sorted(set(args.accept_data_change))
+    if accepted and not args.update_fingerprints:
+        print("ERROR: --accept-data-change is valid only with --update-fingerprints.")
+        return 1
+    if args.job and args.update_fingerprints:
+        # The write step needs the full suite; a single-job run would write nothing.
+        print(
+            "ERROR: --job cannot be combined with --update-fingerprints: "
+            "a re-record needs the full suite."
+        )
+        return 1
 
     single_job_mode = bool(args.job)
     if single_job_mode:
@@ -161,7 +184,18 @@ def main() -> int:
             if not all_passed:
                 refusals.append("the suite did not pass, so nothing was fingerprinted fully.")
             refusals += coverage_problems(golden, golden_data, current, current_data)
-            refusals += check_data_digests(current_data, golden_data)
+            for job in accepted:
+                if job not in golden_data:
+                    refusals.append(
+                        f"{job}: --accept-data-change names a job with no data-only digest on record."
+                    )
+                elif current_data.get(job) == golden_data[job]:
+                    refusals.append(
+                        f"{job}: --accept-data-change names a job whose data-only digest did not move."
+                    )
+            refusals += check_data_digests(
+                {j: d for j, d in current_data.items() if j not in accepted}, golden_data
+            )
             # A first data digest has nothing to compare, so it may only be recorded
             # for a job whose combined digest still equals the stored one.
             refusals += [
@@ -177,6 +211,8 @@ def main() -> int:
                 return 1
             for job in missing_data_jobs(golden, golden_data, current):
                 print(f"FINGERPRINTS: first data-only digest recorded for {job} (no prior).")
+            for job in accepted:
+                print(f"FINGERPRINTS: data-only change accepted for {job} (--accept-data-change).")
             write_golden(current, current_data)
             print(
                 f"\nFINGERPRINTS: recorded {len(current)} job fingerprint(s) as the "

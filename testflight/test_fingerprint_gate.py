@@ -317,3 +317,88 @@ def test_first_data_recording_refused_when_combined_moved(tmp_path: Path) -> Non
     assert proc.returncode == 1
     assert gp.read_bytes() == before
     assert "b:" in proc.stdout
+
+
+def _accept_rows(*moved: str) -> list[dict[str, object]]:
+    """Rows where each named job has moved combined and data-only digests."""
+    rows = _rows()
+    for r in rows:
+        if r["job_name"] in moved:
+            r["fingerprint"] = "e" * 64
+            r["data_digest"] = "9" * 64
+    return rows
+
+
+def test_accepted_job_data_change_is_recorded(tmp_path: Path) -> None:
+    old = _golden()
+    expected = dict(old)
+    expected["b"] = "e" * 64
+    expected["b" + DATA_SUFFIX] = "9" * 64
+    proc, gp, _ = _run_cli(
+        tmp_path, old, _accept_rows("b"), "--update-fingerprints", "--accept-data-change", "b"
+    )
+    assert proc.returncode == 0, proc.stdout[-1500:] + proc.stderr[-1500:]
+    # Whole map: same keys and values, only the accepted job's two digests replaced.
+    assert json.loads(gp.read_text(encoding="utf-8")) == expected
+    assert "accepted" in proc.stdout and "b" in proc.stdout
+    assert "9" * 64 not in proc.stdout + proc.stderr
+    assert "e" * 64 not in proc.stdout + proc.stderr
+
+
+def test_single_job_run_with_the_write_step_is_refused(tmp_path: Path) -> None:
+    for extra in ((), ("--accept-data-change", "b")):
+        proc, gp, before = _run_cli(
+            tmp_path, _golden(), _accept_rows("b"), "--job", "b", "--update-fingerprints", *extra
+        )
+        assert proc.returncode != 0
+        assert "--job" in proc.stdout
+        assert gp.read_bytes() == before
+
+
+def test_other_job_data_change_still_refused(tmp_path: Path) -> None:
+    proc, gp, before = _run_cli(
+        tmp_path,
+        _golden(),
+        _accept_rows("a", "b"),
+        "--update-fingerprints",
+        "--accept-data-change",
+        "a",
+    )
+    assert proc.returncode != 0
+    assert gp.read_bytes() == before
+    assert "b:" in proc.stdout
+
+
+def test_unknown_accepted_job_is_refused(tmp_path: Path) -> None:
+    proc, gp, before = _run_cli(
+        tmp_path,
+        _golden(),
+        _accept_rows("b"),
+        "--update-fingerprints",
+        "--accept-data-change",
+        "typo",
+    )
+    assert proc.returncode != 0
+    assert gp.read_bytes() == before
+    assert "typo" in proc.stdout
+
+
+def test_accepted_job_without_a_change_is_refused(tmp_path: Path) -> None:
+    proc, gp, before = _run_cli(
+        tmp_path,
+        _golden(),
+        _accept_rows("b"),
+        "--update-fingerprints",
+        "--accept-data-change",
+        "c",
+    )
+    assert proc.returncode != 0
+    assert gp.read_bytes() == before
+    assert "c:" in proc.stdout
+
+
+def test_accept_needs_the_write_step(tmp_path: Path) -> None:
+    proc, gp, before = _run_cli(tmp_path, _golden(), _accept_rows("b"), "--accept-data-change", "b")
+    assert proc.returncode != 0
+    assert gp.read_bytes() == before
+    assert "--update-fingerprints" in proc.stdout
