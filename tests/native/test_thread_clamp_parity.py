@@ -54,22 +54,25 @@ def _usable_cpus() -> int:
     return os.cpu_count() or 1
 
 
+_NO_KNEE = 1024
+
+
 def _effective_knee() -> int:
     """The knee the Rust resolver will apply, mirroring `DECOY_NATIVE_MASK_THREAD_KNEE` semantics:
-    absent or invalid/out-of-range -> the default 4; otherwise the set value in 1..=1024. An
+    absent or invalid/out-of-range -> no knee (the 1024 ceiling); otherwise the set value in 1..=1024. An
     invalid override would make the kernel calls raise (fail-closed), not silently clamp, so for
     the skip decision we treat it as the default."""
     raw = os.environ.get("DECOY_NATIVE_MASK_THREAD_KNEE")
     if raw is None:
-        return 4
+        return _NO_KNEE
     trimmed = raw.strip()  # Rust trims surrounding whitespace before parsing
     if not _KNEE_GRAMMAR.fullmatch(trimmed):
         # A value Rust rejects (Unicode digits, sign, underscores, non-numeric) makes the resolver
         # fail closed rather than clamp; treat it as the default for the skip decision so the test
         # is never hidden by a would-be-invalid override.
-        return 4
+        return _NO_KNEE
     value = int(trimmed)
-    return value if 1 <= value <= 1024 else 4
+    return value if 1 <= value <= 1024 else _NO_KNEE
 
 
 # The test compares native_threads in {1, 4, 8}; it is only meaningful if at least one of {4, 8}
@@ -91,7 +94,7 @@ _VALUES = (
     + [None]
 )
 
-# On a >= 4-core host: 1 and 4 pass through; a request of 8 is clamped to the default knee (4). All
+# On a >= 4-core host: 1 and 4 pass through; a request of 8 is granted in full up to the host's cores. All
 # three must be byte-identical regardless (that is the invariance under test).
 _THREAD_COUNTS = (1, 4, 8)
 

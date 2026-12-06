@@ -35,14 +35,14 @@ use crate::derive::DeriveError;
 /// an effectively unbounded number of OS threads.
 const MAX_NATIVE_THREADS: i64 = 1024;
 
-/// Default native-mask thread knee: the measured throughput sweet spot on the 8-core class.
+/// Default native-mask thread knee: none. The ceiling is the absolute thread cap, so with the env
+/// override unset a request is limited only by the host's usable cores.
 ///
-/// The 2026-09-21 thread sweep found t4 beats t8 on the native mask path (the keyed-hash kernel
-/// measured t4=116.9s against t8=126s at 100M rows on an n2-standard-8), so a request above this
-/// knee spends more threads for less throughput. `resolve` therefore clamps every per-call budget
-/// to it. This is a static conservative cap calibrated to the 8-core class, not a per-host optimum;
-/// larger hosts should raise it via [`NATIVE_MASK_THREAD_KNEE_ENV`].
-const DEFAULT_NATIVE_MASK_THREAD_KNEE: usize = 4;
+/// The old default of 4 came from one 2026-09-21 sweep on an 8-core box (t4 beat t8 at 100M rows)
+/// and left every larger host at 4 threads; the Dell measured 150 ns/row at 4 threads against 64
+/// at 26. Small batches no longer pay for spawn cost because `balanced_row_ranges` keeps a floor of
+/// rows per range. [`NATIVE_MASK_THREAD_KNEE_ENV`] still caps a host where more threads lose.
+const DEFAULT_NATIVE_MASK_THREAD_KNEE: usize = MAX_NATIVE_THREADS as usize;
 
 /// Env var that overrides [`DEFAULT_NATIVE_MASK_THREAD_KNEE`] for other host classes.
 const NATIVE_MASK_THREAD_KNEE_ENV: &str = "DECOY_NATIVE_MASK_THREAD_KNEE";
@@ -126,7 +126,7 @@ impl NativeThreadBudget {
     /// - `Some(v)` with `v >= 1` and `v <= MAX_NATIVE_THREADS` is the validated request.
     ///
     /// The validated request is then clamped down (never up) to the smaller of the real host
-    /// parallelism and the measured [thread knee](DEFAULT_NATIVE_MASK_THREAD_KNEE):
+    /// parallelism and the [thread knee](DEFAULT_NATIVE_MASK_THREAD_KNEE) (none unless the env sets one):
     /// `effective = min(requested_or_default, host_available, knee)`. This is the ONE engine-side
     /// enforcement point so no caller can exceed the knee, and it is shared by `derive_batch`
     /// (hash) and `derive_index_batch` (faker/index) alike. Because a native masking job derives
@@ -337,7 +337,8 @@ mod tests {
     // The clamp-arithmetic tests below use `resolve_with_knee` with an explicit knee so they are
     // hermetic against a set `DECOY_NATIVE_MASK_THREAD_KNEE`; the real `resolve` -> env -> OnceLock
     // path is owned by the parse tests + `knee_env_*` + `resolve_wires_the_env_knee_end_to_end`.
-    const TEST_KNEE: usize = DEFAULT_NATIVE_MASK_THREAD_KNEE;
+    // A fixed knee of 4 so the clamp arithmetic stays pinned whatever the production default is.
+    const TEST_KNEE: usize = 4;
 
     #[test]
     fn none_resolves_to_deterministic_default_of_one() {
@@ -365,7 +366,7 @@ mod tests {
 
     #[test]
     fn resolve_clamps_a_request_above_the_knee_down_to_the_knee() {
-        // The measured knee is the default 4; a request of 8 on an 8-core host is granted 4.
+        // With a knee of 4, a request of 8 on an 8-core host is granted 4.
         let budget = NativeThreadBudget::resolve_with_knee(Some(8), 8, TEST_KNEE)
             .expect("8 is a valid request");
         assert_eq!(budget.threads(), TEST_KNEE);
@@ -394,22 +395,22 @@ mod tests {
     #[test]
     fn resolve_wires_the_env_knee_end_to_end() {
         // The one test that drives the real `resolve` -> env -> OnceLock path. No test sets the
-        // env var, so the process knee is the default (4): a request of 8 on an 8-core host is
-        // clamped to 4, proving `resolve` actually consults the resolved knee.
+        // env var, so there is no knee: a request of 8 on an 8-core host is granted all 8, and a
+        // request above the host is still cut to the host.
         let budget = NativeThreadBudget::resolve(Some(8), 8).expect("8 is a valid request");
-        assert_eq!(budget.threads(), DEFAULT_NATIVE_MASK_THREAD_KNEE);
+        assert_eq!(budget.threads(), 8);
+        let budget = NativeThreadBudget::resolve(Some(64), 26).expect("64 is a valid request");
+        assert_eq!(budget.threads(), 26);
     }
 
     #[test]
     fn resolve_with_knee_lets_an_override_move_the_cap() {
-        // A raised knee (8) grants a request of 8 that the default knee (4) would clamp to 4,
-        // proving the env override changes the effective cap. Host must be >= 8 to see it.
+        // A raised knee (8) grants a request of 8 that a knee of 4 would clamp to 4,
+        // proving a knee changes the effective cap. Host must be >= 8 to see it.
         let raised = NativeThreadBudget::resolve_with_knee(Some(8), 8, 8).expect("valid");
         assert_eq!(raised.threads(), 8);
-        let defaulted =
-            NativeThreadBudget::resolve_with_knee(Some(8), 8, DEFAULT_NATIVE_MASK_THREAD_KNEE)
-                .expect("valid");
-        assert_eq!(defaulted.threads(), DEFAULT_NATIVE_MASK_THREAD_KNEE);
+        let defaulted = NativeThreadBudget::resolve_with_knee(Some(8), 8, 4).expect("valid");
+        assert_eq!(defaulted.threads(), 4);
         // The knee only lowers: a raised knee never grants above the request or the host.
         assert_eq!(
             NativeThreadBudget::resolve_with_knee(Some(2), 8, 8)
