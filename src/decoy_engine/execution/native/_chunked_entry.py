@@ -64,6 +64,7 @@ from decoy_engine.execution.native._chunked_preflight_wiring import wire_nonempt
 from decoy_engine.execution.native._chunked_row_errors import (
     AttributedPositions,
     format_error_records,
+    null_failed,
 )
 from decoy_engine.execution.native._chunked_schema_rule import (
     SchemaRule,
@@ -298,10 +299,9 @@ def _native_route(
                 preserved_rows=preserved_rows,
                 decision=decision,
             )
-            # A mixed table's Python columns still hold their source values until the Python half
-            # has run, so a failing chunk is reported with its schema and no data. A zero-length
-            # slice would keep the source buffers and dictionaries; an empty table owns none.
-            diagnostics = masked if mixed is None else diagnostic_chunk(masked)
+            # A failing chunk reaches the sink without source values: a mixed table's Python columns
+            # still hold theirs, so it goes out empty; otherwise each failed cell is nulled.
+            diagnostics = diagnostic_chunk(masked) if mixed else null_failed(masked, format_errors)
             if row_errors:
                 # The oracle leg's rule: a per-row error cannot be routed on the chunked path, and
                 # yielding the chunk would leave the raw value in the output. Record the failing
