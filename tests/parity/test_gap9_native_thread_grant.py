@@ -24,6 +24,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine._run_threads import run_native_threads_budget
 from decoy_engine.execution._sequential_native import PATH_REMAP
 from decoy_engine.execution.native._crypto_ext import (
     CryptoExtensionUnavailableError,
@@ -245,6 +246,7 @@ def test_t2_sequential_fpe_row_errors_are_identical_across_thread_counts(tmp_pat
     sources["parent"] = _bad_fpe_value(config, sources["parent"])
     with jobs.spy_kernels() as calls:
         one = _failure(lambda: jobs.run_seq(config, sources, native_threads=1))
+    assert run_native_threads_budget() is None  # a failed run leaves no budget behind
     many = _failure(lambda: jobs.run_seq(config, sources, native_threads=jobs.THREADS))
     assert "fpe" in calls.kinds()  # the native kernel produced the error, not the Python path
     assert one == many
