@@ -45,7 +45,6 @@ STAGE_PREFIX: dict[str, str] = {
     "quarantine": "_decoy_quarantine_stage_",
     "quarantine_direct": "_decoy_quarantine_stage_",
     "isolated": "_decoy_isolated_stage_",
-    "hold": "_decoy_hold_",
     "subset": "_decoy_subset_stage_",
     "vault": "_decoy_vault_stage_",
     "pack": "_decoy_pack_stage_",

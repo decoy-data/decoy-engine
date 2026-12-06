@@ -247,10 +247,10 @@ def build_run_context(
             quarantine_runtime=quarantine_runtime,
         )
 
-    # Adapter selection runs up front, so an invalid substrate or count knob fails at submit time
-    # with a typed error. Construction is cheap and side-effect free for both adapters.
     resolved_substrate = SUBSTRATE
-    adapter = select_execution_adapter(fpe_chunk_count=fpe_chunk_count)
+    adapter = select_execution_adapter(
+        fpe_chunk_count=fpe_chunk_count, native_enabled=unified_slice_enabled is not False
+    )
     # Auto-chunk knobs share the substrate knobs' fail-early contract.
     require_bool("auto_chunk", auto_chunk)
     require_positive_int("chunk_size_rows", chunk_size_rows)

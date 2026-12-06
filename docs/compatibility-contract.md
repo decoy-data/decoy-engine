@@ -1231,7 +1231,9 @@ pinned version for every locale. The rules for a Faker bump in a 1.x release:
   over Arrow values, so values equal the oracle byte for byte. The column's own speed is
   unchanged; what changes is that it no longer sends the rest of its table to pandas. Evidence
   reports `rust_companion` for a column whose span kernel saw at least one batch, and `arrow_python`
-  when it saw none (no companion, or zero rows). Its chunked output type is pinned to `string`
+  when it saw none (no companion, or zero rows). Since the text_redact Rust splice, a `text_redact`
+  column plans `rust_companion` and reports it only when a batch spliced at least one cell in Rust;
+  an admitted column of nulls, or of cells the kernel declines, reports `arrow_python` on every route. Its chunked output type is pinned to `string`
   on both chunked legs, with or without the companion. Under ROUTE-OUTPUT-CONTRACT the unified
   full-frame route still resolves an empty or all-null column to `null`, while the chunked route
   yields `string`; values are unchanged. `ner`, a non-string `token` and a `detectors` value that
@@ -1412,14 +1414,15 @@ pinned version for every locale. The rules for a Faker bump in a 1.x release:
   `lazy_source_changed` (the opened file's footer facts differ from the routing snapshot, raised
   before the first chunk), `lazy_source_row_count_mismatch` (the stream's row total differs from
   the footer's, raised before commit) and `hold_back_spill_unavailable` (a streamed run's schema
-  hold-back must spill and the sink has no `spill_parent`). `LazySource` gains `footer_facts()`
+  hold-back must spill and the sink has no `open_spill_scratch`). `LazySource` gains `footer_facts()`
   (one open handle) and `open_batches(batch_rows, *, pre_buffer=None, buffer_size=0,
   use_threads=True)`, which now returns an `OpenedLazyBatches` owner (`schema`, `num_rows`,
   row-group facts, `batches`, an idempotent `close()`) instead of a `(schema, iterator)` pair.
-  `ParquetTransactionalSink.spill_parent` is a read-only property (the target's parent, where the
-  hold-back spills); it is not part of the `TransactionalSink` protocol. A caller's own sink may
-  provide three optional members the engine reads by name (RUN-STREAM E6): `spill_parent`, a
-  directory on the output's filesystem for a schema hold-back (without it the run fails with
+  `ParquetTransactionalSink.spill_parent` was removed pre-GA (F25 G6-3): the hold-back now spills
+  into a scratch arena the sink opens through `open_spill_scratch`, under the one scratch root. A
+  caller's own sink may
+  provide three optional members the engine reads by name (RUN-STREAM E6): `open_spill_scratch`, a
+  callable that returns a `ScratchArena` for a schema hold-back (without it the run fails with
   `hold_back_spill_unavailable`); `committed_table_path(table)`, the path the table is published
   to, which the quarantine alias guard compares against the sidecar path; and
   `bounded_write_batches = True`, the marker that `write_batches` appends one batch at a time and

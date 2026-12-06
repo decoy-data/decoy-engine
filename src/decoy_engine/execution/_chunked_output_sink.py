@@ -26,8 +26,8 @@ at most one row group's cap plus one chunk, plus the copy of the group being wri
 from __future__ import annotations
 
 import dataclasses
+import uuid
 from collections.abc import Iterable, Iterator
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
@@ -45,7 +45,8 @@ from decoy_engine.execution.native._chunked_evidence import (
     finalize_route_evidence,
     merge_executed_backend,
 )
-from decoy_engine.fileaccess import FileRequest, FileRole, OutputTxn, ScratchArena
+from decoy_engine.execution.out_of_core import resolve_temp_disk_budget
+from decoy_engine.fileaccess import ScratchArena
 from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
 from decoy_engine.safe_output import output_schema
 
@@ -433,19 +434,22 @@ def _cast(chunk: pa.Table, schema: pa.Schema) -> pa.Table:
 
 
 class _Spill:
-    """Held-back chunks beyond one row group, one Arrow IPC file each in a private scratch
-    stage beside the sink's own staging directory. The stage is a policy-issued output
-    transaction, so a strict policy decides where spilled rows may land (`TMPDIR` only for the
-    no-sink collector's scratch). Read back through the stage, not a memory map, so pages do
-    not stay resident. A sink with `open_spill_scratch` (no-sink collector) gets a child of the
-    arena it opens on first spill."""
+    """Held-back chunks beyond one row group, one Arrow IPC file each in a private child of the
+    sink's scratch arena (`open_spill_scratch`, under the one scratch root). The sink owns the
+    arena until commit or abort; each spill owns its child and removes it on close. Read back
+    through the stage, not a memory map. A sink without the hook, or a spill past the scratch disk
+    budget, refuses with `hold_back_spill_unavailable`."""
 
     def __init__(self, stats: StreamStats, sink: Any, table: str) -> None:
         self.stats = stats
         self.sink = sink
         self.table = table
-        self.txn: OutputTxn | ScratchArena | None = None
+        self.txn: ScratchArena | None = None
+        self.parent: ScratchArena | None = None
+        self.child = ""
         self.names: list[str] = []
+        self.budget: int | None = None
+        self.spilled_bytes = 0
 
     @property
     def active(self) -> bool:
@@ -454,32 +458,27 @@ class _Spill:
     def add(self, chunk: pa.Table) -> None:
         if self.txn is None:
             self.txn = self._make_stage()
+        self.spilled_bytes += chunk.nbytes
+        if self.budget is not None and self.spilled_bytes > self.budget:
+            raise self._unavailable("would pass the scratch disk budget; set TMPDIR elsewhere")
         name = f"{len(self.names):08d}.arrow"
         with arrow_adapter.ipc_new_file(self.txn, name, chunk.schema) as writer:
             writer.write_table(chunk)
         self.names.append(name)
         self.stats.spilled_chunks += 1
 
-    def _make_stage(self) -> OutputTxn | ScratchArena:
-        """Create the private spill stage: under the sink's scratch capability when it has one,
-        else beside the sink's own staging directory, on the output's filesystem."""
-        if (opener := getattr(self.sink, "open_spill_scratch", None)) is not None:
-            return opener().create_dir("hold")
-        parent = getattr(self.sink, "spill_parent", None)
-        if parent is None:
-            raise ExecutionError(
-                code=reasons.runtime.HOLD_BACK_SPILL_UNAVAILABLE,
-                message=(
-                    f"table {self.table!r} holds back more chunks than fit in one row group, "
-                    "so they must spill to disk, but the sink names no `spill_parent`."
-                ),
-            )
-        out = fileaccess.current().output_dir(
-            FileRequest(
-                FileRole.TARGET_OUTPUT, "write", str(Path(parent) / "_hold"), "targets.spill"
-            )
+    def _unavailable(self, why: str) -> ExecutionError:
+        return ExecutionError(
+            code=reasons.runtime.HOLD_BACK_SPILL_UNAVAILABLE,
+            message=f"table {self.table!r} holds back more than one row group; the spill {why}.",
         )
-        return out.begin("dir", "exclusive", label="hold")
+
+    def _make_stage(self) -> ScratchArena:
+        if (opener := getattr(self.sink, "open_spill_scratch", None)) is None:
+            raise self._unavailable("needs a sink that names `open_spill_scratch`")
+        self.budget = resolve_temp_disk_budget(fileaccess.scratch_root())
+        self.parent, self.child = opener(), f"hold-{uuid.uuid4().hex}"
+        return self.parent.create_dir(self.child)
 
     def replay(self) -> Iterator[pa.Table]:
         for name in self.names:
@@ -491,8 +490,8 @@ class _Spill:
 
     def close(self) -> None:
         txn, self.txn = self.txn, None
-        if txn is not None and not isinstance(txn, ScratchArena):  # that one dies with its arena
-            txn.abort()
+        if txn is not None and self.parent is not None:
+            self.parent.remove_tree(self.child)
 
 
 def _hold_back(

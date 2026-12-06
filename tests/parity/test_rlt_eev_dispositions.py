@@ -44,7 +44,14 @@ def _open_gate(monkeypatch: pytest.MonkeyPatch) -> SpanKernel:
     monkeypatch.setattr(_hash_run, "load_text_redact_kernel", lambda: object())
     monkeypatch.setattr(_kernels_scalar, "load_text_redact_kernel", lambda: kernel)
     monkeypatch.setattr(_kernels_scalar, "load_splice_kernel", lambda: None)
+    # Candidates only: the stand-in has no additive entry, so text_redact takes its legacy path.
+    monkeypatch.setattr(_kernels_scalar, "load_text_span_splice", lambda: None)
     return kernel
+
+
+# An admitted text_redact column whose cells were all declined ran Python on Arrow: it is idle.
+# text_mask still reports the compiled span kernel for any batch it saw.
+CALLED_BACKEND = {"text_redact": "arrow_python", "text_mask": "rust_companion"}
 
 
 STRATEGIES = {
@@ -79,10 +86,11 @@ def test_a_non_empty_ooc_table_books_the_calls_it_made(
     run = run_chain(payload, (("a", seed),), batch_rows=5)
     (entry,) = run.result.quality_metrics[key]
     assert kernel.batches, "the stand-in kernel was never called"
-    assert entry["executed_backend"] == "rust_companion"
+    assert entry["executed_backend"] == CALLED_BACKEND[strategy]
     # The chain also carries FK key columns; read the strategy's own entries.
     summary = route_summary({key: run.result.quality_metrics[key]})
-    assert (summary.compiled_kernel_ran, summary.backend_mix) == (True, "compiled")
+    expected = (True, "compiled") if strategy == "text_mask" else (False, "arrow")
+    assert (summary.compiled_kernel_ran, summary.backend_mix) == expected
 
 
 @pytest.mark.parametrize("strategy", sorted(STRATEGIES))
@@ -93,10 +101,15 @@ def test_a_native_decision_whose_kernel_vanished_books_nothing(
     key, seed, source = STRATEGIES[strategy]
     monkeypatch.setattr(_hash_run, "load_text_redact_kernel", lambda: object())
     monkeypatch.setattr(_kernels_scalar, "load_text_redact_kernel", lambda: None)
+    monkeypatch.setattr(_kernels_scalar, "load_text_span_splice", lambda: None)
     payload = pa.table({"a": pa.array(source, pa.string())})
     run = run_chain(payload, (("a", seed),), batch_rows=5)
     (entry,) = run.result.quality_metrics[key]
-    assert entry["executed_backend"] == "none"
+    # text_redact books each helper call, so Python's work reads as `arrow_python`; text_mask
+    # books only batches the kernel saw.
+    assert (
+        entry["executed_backend"] == {"text_redact": "arrow_python", "text_mask": "none"}[strategy]
+    )
     assert route_summary({key: run.result.quality_metrics[key]}).compiled_kernel_ran is False
 
 
@@ -149,7 +162,7 @@ def test_an_empty_batch_through_the_wrapper_books_no_call(
     # One real batch after the empty one books exactly that batch.
     run(native, pa.array(["a@b.com", None], pa.string()))
     assert decision.native_calls == len(kernel.batches) == 1
-    assert decision.entry()["executed_backend"] == "rust_companion"
+    assert decision.entry()["executed_backend"] == CALLED_BACKEND[strategy]
 
 
 def _raw_hex_loads() -> bool:

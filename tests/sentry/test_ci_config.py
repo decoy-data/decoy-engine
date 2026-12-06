@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import copy
 import fnmatch
 import re
 import sys
 from pathlib import Path
 
 import yaml
-from scripts.dev import gate_tree_proof
+from scripts.dev import gate_tree_proof, junit_ran
 from scripts.dev.required_checks import workflow_events
+
+from tests.sentry import _ci_lock_scan as scan
 
 if sys.version_info >= (3, 11):
     import tomllib
@@ -380,3 +383,64 @@ def test_native_changes_job_calls_script_with_full_history() -> None:
     agg = wf["jobs"]["companion-wheel-macos-ok"]
     assert agg["needs"] == ["native-changes", "companion-wheel-macos"]
     assert agg["if"] == "always()"
+
+
+SFTP_DESELECT = "tests/connectors/test_sftp.py::TestSFTPFileSinkContract::test_multipart_round_trip_when_advertised"
+SFTP_FILES = [
+    "tests/connectors/test_sftp.py",
+    "tests/connectors/test_sftp_stale_session.py",
+    "tests/connectors/test_sftp_real_server.py",
+]
+
+
+def _sftp_job_findings(job: dict) -> list[str]:
+    steps = job["steps"]
+    runs = [i for i, st in enumerate(steps) if "pytest" in st.get("run", "")]
+    out = [] if len(runs) == 1 else ["the job must run pytest in exactly one step"]
+    if runs:
+        words = steps[runs[0]]["run"].split()
+        if any(f not in words for f in SFTP_FILES):
+            out.append("the job must run the three SFTP test files")
+        if [w for w in words if w.startswith("--deselect")] != ["--deselect"] or (
+            words[words.index("--deselect") + 1] != SFTP_DESELECT
+        ):
+            out.append("the job must deselect exactly the multipart contract test")
+    out += scan.hiding_findings(job, runs[0] if len(runs) == 1 else None, "SFTP lane", "a red lane")
+    if not any("junit_ran.py sftp.xml" in st.get("run", "") for st in steps):
+        out.append("the job must end with junit_ran.py on its JUnit report")
+    return out
+
+
+def test_sftp_gate_runs_three_files_with_one_deselect_and_hides_nothing() -> None:
+    wf = _workflow()["jobs"]
+    assert _sftp_job_findings(wf["sftp-gate"]) == []
+    assert wf["sftp-gate"]["timeout-minutes"] == 10
+    assert "dev sftp" in str(wf["sftp-gate"]["steps"][1]["with"]["extras"])
+
+
+def test_sftp_gate_is_a_merge_job() -> None:
+    required = tomllib.loads((ROOT / "ci" / "required-jobs.toml").read_text())
+    merge = next(m for m in required["merge"] if m["workflow"] == "ci.yml")
+    assert "sftp-gate" in merge["jobs"]
+
+
+def test_sftp_gate_hiding_forms_are_caught() -> None:
+    job = copy.deepcopy(_workflow()["jobs"]["sftp-gate"])
+    job["continue-on-error"] = True
+    assert _sftp_job_findings(job)
+    job = copy.deepcopy(_workflow()["jobs"]["sftp-gate"])
+    job["steps"][2]["run"] += " || true"
+    assert _sftp_job_findings(job)
+    job = copy.deepcopy(_workflow()["jobs"]["sftp-gate"])
+    job["steps"][2]["run"] += " --deselect tests/connectors/test_sftp.py::Other"
+    assert _sftp_job_findings(job)
+
+
+def test_a_pass_with_a_skip_fails_the_junit_guard(tmp_path: Path) -> None:
+    xml = tmp_path / "r.xml"
+    xml.write_text(
+        '<testsuite tests="2" skipped="1" errors="0" failures="0">'
+        '<testcase classname="a" name="ok"/>'
+        '<testcase classname="a" name="s"><skipped/></testcase></testsuite>'
+    )
+    assert junit_ran.main([str(xml)]) == 1

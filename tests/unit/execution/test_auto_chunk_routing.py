@@ -1021,7 +1021,7 @@ class TestRoutedResultSurface:
         monkeypatch.delenv("DECOY_SUBSTRATE", raising=False)
         # Today's lane: a native hash column never calls the pandas adapter, so the
         # injection only reaches the legacy lane (the dispatcher-lane sibling below
-        # covers a table B1 sends to its oracle route).
+        # covers a table whose non-native column runs on the adapter).
         auto = run_pipeline(
             cfg,
             sources=sources,
@@ -1043,13 +1043,14 @@ class TestRoutedResultSurface:
     def test_dispatcher_lane_surfaces_chunk_warnings_union_order_stable(
         self, tmp_path, monkeypatch
     ):
-        """The same union on the dispatcher lane, on a table B1 sends to its oracle
-        route (a non-native categorical beside the hash column), where the pandas adapter
-        runs once per chunk."""
+        """The same union on the dispatcher lane, on a table with a non-native categorical
+        beside the hash column. That column runs on the pandas adapter once per chunk: the
+        table runs mixed when the companion is present, else wholly on the oracle route."""
         import dataclasses
 
         from decoy_engine.execution._pandas_adapter import PandasExecutionAdapter
         from decoy_engine.generation.pool._events import QualityWarning
+        from tests.unit.execution._auto_chunk_support import COMPANION_PRESENT
 
         df = pd.DataFrame(
             {
@@ -1088,10 +1089,13 @@ class TestRoutedResultSurface:
             chunk_size_rows=_CHUNK,
         )
         assert auto.quality_metrics["auto_chunk"]["lane"] == "dispatcher"
-        assert auto.quality_metrics["chunked_route"]["native_admitted"] is False
-        assert forced_reason("tier") in (
-            auto.quality_metrics["chunked_route"]["reroute_reason"] or ""
-        )
+        route = auto.quality_metrics["chunked_route"]
+        assert route["native_admitted"] is COMPANION_PRESENT
+        assert route.get("mixed", False) is COMPANION_PRESENT
+        backends = {c["column"]: c["executed_backend"] for c in route["columns"]}
+        assert backends["tier"] == "pandas_oracle"
+        if not COMPANION_PRESENT:
+            assert forced_reason("tier") in (route["reroute_reason"] or "")
         codes = [(w.code, w.detail.get("chunk")) for w in auto.warnings]
         assert codes == [
             ("test_constant", None),
@@ -1131,8 +1135,13 @@ class TestRoutedResultSurface:
     ):
         """On B1's native route the timing keys equal the forced full-frame run's and
         `boundary_conversion_ms` is exactly 0.0 (nothing goes through pandas)."""
+        from decoy_engine.execution import _unified_slice
+
         cfg, sources = _single_column_job(tmp_path, "redact")
-        auto, forced = _run_pair(cfg, sources, monkeypatch, unified_slice_enabled=False)
+        # `unified_slice_enabled=False` now also turns native off on the lane (RUN-STREAM E7),
+        # so the unified slice is declined at its entry to leave the native lane in reach.
+        monkeypatch.setattr(_unified_slice, "maybe_run_unified_slice", lambda *a, **k: None)
+        auto, forced = _run_pair(cfg, sources, monkeypatch)
         assert auto.quality_metrics["auto_chunk"]["lane"] == "dispatcher"
         assert auto.quality_metrics["chunked_route"]["native_admitted"] is True
         assert auto.boundary_conversion_ms == 0.0

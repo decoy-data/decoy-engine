@@ -54,7 +54,6 @@ StageLabel = Literal[
     "quarantine",
     "quarantine_direct",
     "isolated",
-    "hold",
     "subset",
     "vault",
     "pack",

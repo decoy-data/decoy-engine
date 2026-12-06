@@ -5,7 +5,7 @@
 # `dir_category` (protected_root, protected_child, output_parent, published_output, non_row) and
 # `dir_test` (an existing pytest node id; every category but protected_root) mark directory
 # creators for tests/sentry/protected_dir (G-ONE-PROTECTED-DIR).
-# Count: 198 (asserted by the sentry).
+# Count: 197 (asserted by the sentry).
 
 [[entry]]
 module = "decoy_engine/connectors/sftp.py"
@@ -82,15 +82,6 @@ rule = "path derived from the caller's staging_dir, output_dir or temp_dir, or a
 owner = "cam"
 reason = "the subprocess and scratch route cannot carry a strict policy (D6 fail-closed fallback), so a strict policy never gets here"
 ambient_only = true
-
-[[entry]]
-module = "decoy_engine/execution/_isolated_worker.py"
-function = "_load_sources"
-sink = "pyarrow.parquet.read_table"
-ordinal = 0
-rule = "path handed over by the parent in the payload: an engine-created scratch file or stage directory"
-owner = "cam"
-reason = "the isolated child reads its payload and writes its staged output; the parent refused every policy but the ambient one before spawning it"
 
 [[entry]]
 module = "decoy_engine/execution/_isolated_worker.py"
@@ -702,7 +693,7 @@ function = "_LocalStageDir.create_dir"
 sink = "Path.mkdir"
 ordinal = 0
 dir_category = "published_output"
-dir_test = "tests/fileaccess/test_char_sink_publish.py::test_committed_table_path_and_spill_parent"
+dir_test = "tests/fileaccess/test_char_sink_publish.py::test_committed_table_path_names_the_published_file"
 rule = "the FileRequest.locator of a request served by LocalFileAccess (or a stage name generated beside it)"
 owner = "cam"
 reason = "ambient CLI semantics: the one policy that follows a caller path; never installed after forbid_ambient()"
