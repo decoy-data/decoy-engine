@@ -35,14 +35,17 @@ ships the real binding).
 
 from __future__ import annotations
 
-from decoy_engine.config._delivery import DeliveryConfig
+from decoy_engine.config._delivery import DeliveryConfig, refuse_unreleased_delivery
 from decoy_engine.config._errors import PipelineConfigError
 from decoy_engine.config._fixed_width import FixedWidthColumn, FixedWidthLayout
 from decoy_engine.config._generate_option_catalog import (
     GenerateTypeOptions,
     generate_option_catalog,
 )
-from decoy_engine.config._generate_options import refuse_unlisted_generate_families
+from decoy_engine.config._generate_options import (
+    refuse_unlisted_generate_families,
+    same_batch_option,
+)
 from decoy_engine.config._generate_relational import (
     GenerateInputRef,
     aggregate_problems,
@@ -86,7 +89,7 @@ from decoy_engine.config._parse import (
     parse_relationship_config,
     pre_scan_hash_input,
 )
-from decoy_engine.config._pipeline import PipelineConfig
+from decoy_engine.config._pipeline import CONFIG_ROOT_KEYS, PipelineConfig
 from decoy_engine.config._post_scan import (
     NO_SINK_KIND,
     Dismissal,
@@ -129,6 +132,7 @@ from decoy_engine.config._subset import (
 )
 from decoy_engine.config._tables import (
     ColumnConfig,
+    GenerateColumnConfig,
     TableConfig,
     classify_table_kinds,
     generate_columns_of,
@@ -141,6 +145,8 @@ from decoy_engine.config._targets import (
     duplicate_target_groups,
 )
 from decoy_engine.config._transforms import (
+    DERIVED_ORIGIN,
+    SOURCE_ORIGIN,
     DedupeOp,
     DeriveOp,
     DropColumnOp,
@@ -148,13 +154,18 @@ from decoy_engine.config._transforms import (
     LimitOp,
     SortOp,
     TransformOp,
+    final_bindings,
+    parse_ops,
 )
 
 __all__ = [
+    "CONFIG_ROOT_KEYS",
+    "DERIVED_ORIGIN",
     "FILE_SOURCE_PATH_FIELDS",
     "NAMESPACE_PLACEHOLDER_PREFIX",
     "NO_SINK_KIND",
     "SOURCE_LOCATOR_FIELDS",
+    "SOURCE_ORIGIN",
     "SOURCE_PATH_FIELDS",
     "UNIQUE_FAKER_ATTEMPTS",
     "ColumnConfig",
@@ -171,6 +182,7 @@ __all__ = [
     "FixedWidthLayout",
     "GCSSource",
     "GCSTarget",
+    "GenerateColumnConfig",
     "GenerateInputRef",
     "GenerateTypeOptions",
     "GlobalSettings",
@@ -205,6 +217,7 @@ __all__ = [
     "declares_unique",
     "distinct_categories",
     "duplicate_target_groups",
+    "final_bindings",
     "generate_columns_of",
     "generate_option_catalog",
     "generated_arrow_type",
@@ -217,6 +230,7 @@ __all__ = [
     "parent_key_problem",
     "parent_lookup_problems",
     "parse_delivery_config",
+    "parse_ops",
     "parse_output_type",
     "parse_pipeline_config",
     "parse_relationship_config",
@@ -237,7 +251,9 @@ __all__ = [
     "refuse_fixed_width_output_types",
     "refuse_namespace_placeholder",
     "refuse_unlisted_generate_families",
+    "refuse_unreleased_delivery",
     "relationship_shape_error",
+    "same_batch_option",
     "self_reference_problems",
     "value_key",
 ]

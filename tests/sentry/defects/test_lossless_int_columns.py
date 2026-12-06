@@ -27,9 +27,6 @@ FK = "_fk_keys.py"
 ALLOWED: dict[str, dict[tuple[str, str], str]] = {
     "fk_columns_for_table": {
         ("execution/_fk_keys.py", "lossless_int_columns"): "the one construction of the set",
-        ("execution/_pipeline_full_frame.py", "_raise_if_source_value_unrepresentable"): (
-            "diagnostic only: it has no plan or registry and retries one column to attribute a failure"
-        ),
     },
     "lossless_int_columns": {
         ("execution/_pandas_adapter.py", "PandasExecutionAdapter.run"): "whole-frame ingestion",
@@ -44,12 +41,11 @@ ALLOWED: dict[str, dict[tuple[str, str], str]] = {
         ),
     },
     "adapter_fk_safe_columns": {
-        ("execution/_chunked_oracle.py", "_oracle_masked._masked"): "diagnosis of a failed chunk",
-        ("execution/native/_when_mask.py", "plan_when_masks"): "the native when mask's set",
+        ("execution/chunked/_oracle_step.py", "oracle_chunk_step"): "diagnosis of a failed chunk",
         (
-            "execution/native/_faker_null_mask.py",
-            "plan_faker_null_masks",
-        ): "the Faker null mask's set",
+            "execution/native/_when_mask.py",
+            "plan_when_masks",
+        ): "the native set, for the when and Faker null masks",
     },
     "to_pandas_fk_safe": {
         ("execution/_pandas_adapter.py", "PandasExecutionAdapter.run"): "ingestion",
@@ -58,9 +54,6 @@ ALLOWED: dict[str, dict[tuple[str, str], str]] = {
         ("execution/native/_when_mask.py", "when_mask"): "converts the columns a predicate reads",
         ("execution/native/_faker_null_mask.py", "faker_missing_mask"): "converts one column",
         ("execution/_chunked_carry.py", "CarryPlan.diagnose_adapter"): "diagnosis: indirect caller",
-        ("execution/_pipeline_full_frame.py", "_raise_if_source_value_unrepresentable"): (
-            "diagnostic only, as above"
-        ),
         (
             "execution/_mixed_fk_bridge.py",
             "_write_back_fk_column",
@@ -123,20 +116,25 @@ def references(source: str, rel: str, helper: str) -> set[tuple[str, str]]:
     return found
 
 
-def _callers(helper: str) -> set[tuple[str, str]]:
+def _callers(helper: str, root: Path = ROOT) -> set[tuple[str, str]]:
     found: set[tuple[str, str]] = set()
-    for path in sorted(ROOT.rglob("*.py")):
+    for path in sorted(root.rglob("*.py")):
         found |= references(
-            path.read_text(encoding="utf-8"), path.relative_to(ROOT).as_posix(), helper
+            path.read_text(encoding="utf-8"), path.relative_to(root).as_posix(), helper
         )
     return found
 
 
+def assert_only_allowlisted(
+    helper: str, *, root: Path = ROOT, allowed: set[tuple[str, str]]
+) -> None:
+    got = _callers(helper, root)
+    assert got == allowed, {"unlisted": sorted(got - allowed), "stale": sorted(allowed - got)}
+
+
 @pytest.mark.parametrize("helper", sorted(ALLOWED))
 def test_only_allowlisted_functions_call_the_helper(helper: str) -> None:
-    got = _callers(helper)
-    allowed = set(ALLOWED[helper])
-    assert got == allowed, {"unlisted": sorted(got - allowed), "stale": sorted(allowed - got)}
+    assert_only_allowlisted(helper, allowed=set(ALLOWED[helper]))
 
 
 def test_every_allowlist_row_has_a_reason() -> None:
@@ -231,6 +229,8 @@ def test_imports_definitions_and_all_are_not_references() -> None:
         ("declared", "id == 5"),
         ("group_key", "id == 5"),
         ("group_key", "v == 5"),
+        ("top_code", "id == 5"),  # top_code names `v` even when no `when:` reads it
+        ("top_code", "v == 5"),
     ],
 )
 def test_the_unified_config_set_equals_the_plan_set(
@@ -275,6 +275,59 @@ def test_group_by_sibling_is_the_one_reader(
     config: dict[str, object] | None, want: str | None
 ) -> None:
     """An empty or non-string `group_by` is never a real column, on the plan and config routes."""
-    from decoy_engine.execution._runner import group_by_sibling
+    from decoy_engine.plan.column_access import group_by_sibling
 
     assert group_by_sibling(config) == want
+
+
+# -- the signed ceiling -------------------------------------------------------------------------
+
+LEDGER = (
+    Path(__file__).resolve().parents[3]
+    / "docs"
+    / "records"
+    / "2026-11-28-ratchet-burndown-ledger.md"
+)
+
+
+def _cells(line: str) -> list[str]:
+    return [c.strip() for c in line.strip().strip("|").split("|")]
+
+
+def _ledger_target() -> int:
+    """The `Target` cell of the `lossless-int-columns` row in the signed burndown ledger."""
+    lines = LEDGER.read_text(encoding="utf-8").splitlines()
+    for i, line in enumerate(lines):
+        if not line.startswith("|") or "Target" not in _cells(line):
+            continue
+        col = _cells(line).index("Target")
+        for row in lines[i + 2 :]:
+            if not row.startswith("|"):
+                break
+            cells = _cells(row)
+            if cells[0].strip("`") == "lossless-int-columns":
+                try:
+                    return int(cells[col])
+                except ValueError:
+                    pytest.fail(
+                        f"the Target cell of lossless-int-columns is not an integer: {LEDGER}"
+                    )
+    pytest.fail(f"no Target row for lossless-int-columns in {LEDGER}")
+
+
+def test_allowlist_is_within_the_signed_ceiling() -> None:
+    rows = {f"{h}::{p}::{c}" for h, sites in ALLOWED.items() for (p, c) in sites}
+    # The baseline file is matched to ALLOWED by test_baseline_registry (lossless-int-columns).
+    assert len(rows) <= _ledger_target(), (len(rows), _ledger_target())
+
+
+def test_a_seeded_unlisted_caller_fails_the_real_check(tmp_path: Path) -> None:
+    site = ("execution/_seeded.py", "f")
+    (tmp_path / "execution").mkdir()
+    (tmp_path / "execution" / "_seeded.py").write_text(
+        "def f(t):\n    return to_pandas_fk_safe(t, set())\n", encoding="utf-8"
+    )
+    with pytest.raises(AssertionError) as exc:
+        assert_only_allowlisted("to_pandas_fk_safe", root=tmp_path, allowed=set())
+    assert f"'unlisted': [{site!r}]" in str(exc.value)
+    assert_only_allowlisted("to_pandas_fk_safe", root=tmp_path, allowed={site})

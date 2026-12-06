@@ -28,11 +28,14 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.errors import ConfigError
 from decoy_engine.execution import ParquetTransactionalSink
 from decoy_engine.execution._pipeline import run_pipeline
 from decoy_engine.execution._pipeline_routing import _sequential_eligible
+from tests._column_shapes import INT_DECL
 from tests._declared_schema import declare_rest
+from tests._routing_overrides import override_routing
 
 _N = 20
 
@@ -100,7 +103,12 @@ def _fk_pure_mask_config(tmp_path: Path) -> dict[str, Any]:
                     "name": "parent",
                     "columns": [
                         _faker_col("id", "ns"),
-                        {"name": "age", "strategy": "bucketize", "provider_config": {"width": 10}},
+                        {
+                            "name": "age",
+                            "strategy": "bucketize",
+                            "provider_config": {"width": 10},
+                            **INT_DECL,
+                        },
                     ],
                 },
                 {"name": "child", "columns": [_faker_col("parent_id", "ns")]},
@@ -208,7 +216,6 @@ class TestSequentialEligiblePredicate:
         eligible, reason = _sequential_eligible(
             _FakeProfile(()),
             has_generate_table=False,
-            validators=[],
             fidelity_report=False,
             vault_writer=None,
         )
@@ -218,27 +225,25 @@ class TestSequentialEligiblePredicate:
         eligible, reason = _sequential_eligible(
             _FakeProfile((object(),)),
             has_generate_table=True,
-            validators=[],
             fidelity_report=False,
             vault_writer=None,
         )
         assert (eligible, reason) == (False, "generate_plus_mask")
 
-    def test_validators_disqualifies(self) -> None:
+    def test_validator_jobs_that_cannot_stream_disqualify_with_their_own_reason(self) -> None:
         eligible, reason = _sequential_eligible(
             _FakeProfile((object(),)),
             has_generate_table=False,
-            validators=[{"name": "luhn"}],
             fidelity_report=False,
             vault_writer=None,
+            post_scan_resident=reasons.route.VALIDATORS_NEED_TRANSACTIONAL_SINK,
         )
-        assert (eligible, reason) == (False, "validators_present")
+        assert (eligible, reason) == (False, "validators_need_transactional_sink")
 
     def test_fidelity_report_disqualifies(self) -> None:
         eligible, reason = _sequential_eligible(
             _FakeProfile((object(),)),
             has_generate_table=False,
-            validators=[],
             fidelity_report=True,
             vault_writer=None,
         )
@@ -248,7 +253,6 @@ class TestSequentialEligiblePredicate:
         eligible, reason = _sequential_eligible(
             _FakeProfile((object(),)),
             has_generate_table=False,
-            validators=[],
             fidelity_report=False,
             vault_writer=object(),
         )
@@ -258,7 +262,6 @@ class TestSequentialEligiblePredicate:
         eligible, reason = _sequential_eligible(
             _FakeProfile((object(),)),
             has_generate_table=False,
-            validators=[],
             fidelity_report=False,
             vault_writer=None,
         )
@@ -309,15 +312,14 @@ class TestSequentialVsFullFrameEquivalence:
             sunk = pq.read_table(tmp_path / "seq_out" / f"{table}.parquet")
             assert sunk.equals(full.outputs[table]), f"{table} sink output differs"
 
+    @override_routing(byte_estimate=False)
     def test_auto_mode_selects_sequential_for_eligible_fk_job(self, tmp_path: Path) -> None:
         # Rollback row-count path (TB-5 default byte-estimate routing would size
         # this tiny job as fitting full_frame; that default is covered in
         # test_byte_estimate_routing.py).
         config = _fk_pure_mask_config(tmp_path)
         sources = _fk_sources(config)
-        result = run_pipeline(
-            config, sources, engine_version="0.1.0", use_byte_estimate_routing=False
-        )  # execution_mode="auto"
+        result = run_pipeline(config, sources, engine_version="0.1.0")  # execution_mode="auto"
         assert result.quality_metrics["execution"]["execution_mode"] == "sequential"
         assert result.quality_metrics["execution"]["route_reason"] == "pure_mask_fk"
 
@@ -574,6 +576,7 @@ def _cycle_config(tmp_path: Path) -> dict[str, Any]:
 
 
 class TestCrossTableFkCycleRoutingGuard:
+    @override_routing(byte_estimate=False)
     def test_auto_falls_back_to_full_frame_for_cyclic_graph(self, tmp_path: Path) -> None:
         config = _cycle_config(tmp_path)
         sources = _fk_sources(config)
@@ -581,9 +584,7 @@ class TestCrossTableFkCycleRoutingGuard:
         # Rollback row-count path: pins the `cross_table_cycle` reason. Under
         # the TB-5 byte-estimate default this tiny cyclic job also routes
         # full_frame, but by the byte estimate (reason byte_estimate_full_frame_fits).
-        result = run_pipeline(
-            config, sources, engine_version="0.1.0", use_byte_estimate_routing=False
-        )  # execution_mode="auto"
+        result = run_pipeline(config, sources, engine_version="0.1.0")  # execution_mode="auto"
 
         assert result.quality_metrics["execution"]["execution_mode"] == "full_frame"
         assert result.quality_metrics["execution"]["route_reason"] == "cross_table_cycle"
@@ -606,6 +607,7 @@ class TestCrossTableFkCycleRoutingGuard:
         assert result.quality_metrics["execution"]["execution_mode"] == "full_frame"
         assert set(result.outputs) == {"a", "b"}
 
+    @override_routing(byte_estimate=False)
     def test_self_ref_config_unaffected_still_routes_sequential_under_auto(
         self, tmp_path: Path
     ) -> None:
@@ -649,9 +651,7 @@ class TestCrossTableFkCycleRoutingGuard:
 
         # Rollback row-count path: pins that a self-ref (non-cyclic) table routes
         # sequential under auto (the byte-estimate default is covered elsewhere).
-        result = run_pipeline(
-            config, sources, engine_version="0.1.0", use_byte_estimate_routing=False
-        )  # execution_mode="auto"
+        result = run_pipeline(config, sources, engine_version="0.1.0")  # execution_mode="auto"
 
         assert result.quality_metrics["execution"]["execution_mode"] == "sequential"
         assert result.quality_metrics["execution"]["route_reason"] == "pure_mask_fk"

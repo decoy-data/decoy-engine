@@ -17,34 +17,8 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
-
-class _FakeSFTP:
-    """Stand-in for paramiko's SFTP client. Tracks open/closed state +
-    raises on stat when ``alive`` is False (simulating a stale session)."""
-
-    def __init__(self, alive: bool = True):
-        self.alive = alive
-        self.closed = False
-        self.stat_calls = 0
-
-    def stat(self, path: str):
-        self.stat_calls += 1
-        if not self.alive:
-            raise OSError("simulated stale SFTP session")
-        return MagicMock(st_mode=0o100644, st_size=100)
-
-    def close(self):
-        self.closed = True
-
-
-class _FakeSSHClient:
-    """Stand-in for paramiko.SSHClient -- just records close()."""
-
-    def __init__(self):
-        self.closed = False
-
-    def close(self):
-        self.closed = True
+from _sftp_fakes import FakeClient as _FakeSFTP
+from _sftp_fakes import FakeSSHClient
 
 
 class TestSFTPStaleSessionDetection:
@@ -56,7 +30,7 @@ class TestSFTPStaleSessionDetection:
         from decoy_engine.connectors.sftp import _SFTPMixin
 
         mixin = _SFTPMixin.__new__(_SFTPMixin)
-        mixin._client = _FakeSSHClient()
+        mixin._client = FakeSSHClient()
         live = _FakeSFTP(alive=True)
         mixin._sftp = live
 
@@ -73,14 +47,14 @@ class TestSFTPStaleSessionDetection:
 
         mixin = _SFTPMixin.__new__(_SFTPMixin)
         mixin.config = MagicMock()
-        old_client = _FakeSSHClient()
+        old_client = FakeSSHClient()
         stale = _FakeSFTP(alive=False)
         mixin._client = old_client
         mixin._sftp = stale
 
         # Monkeypatch _open_sftp to return a fresh pair instead of doing
         # a real connect attempt.
-        new_client = _FakeSSHClient()
+        new_client = FakeSSHClient()
         new_sftp = _FakeSFTP(alive=True)
         monkeypatch.setattr(sftp_mod, "_open_sftp", lambda config: (new_client, new_sftp))
 
@@ -103,7 +77,7 @@ class TestSFTPStaleSessionDetection:
         mixin._client = None
         mixin._sftp = None
 
-        new_client = _FakeSSHClient()
+        new_client = FakeSSHClient()
         new_sftp = _FakeSFTP(alive=True)
         monkeypatch.setattr(sftp_mod, "_open_sftp", lambda config: (new_client, new_sftp))
 

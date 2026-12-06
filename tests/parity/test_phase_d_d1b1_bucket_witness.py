@@ -171,16 +171,10 @@ def test_an_idle_batch_does_not_overwrite_a_native_execution(
     assert witness.native_attempts == 1
 
 
-def _python_equal_output(
-    values: Any, *, mask_key: bytes, namespace: str, bucket: str, date_format: str
-) -> pa.Array:
+def _python_equal_output(values: Any, *, mask_key: bytes, namespace: str, domain: Any) -> pa.Array:
     """The reference output for a slice, computed without the compiled operator."""
     perturbed = apply_bucket_perturb(
-        values.to_pandas(),
-        bucket=bucket,
-        job_seed=mask_key,
-        namespace=namespace,
-        date_format=date_format,
+        partition=domain.partition(values.to_pandas()), job_seed=mask_key, namespace=namespace
     )
     return pa.array(perturbed, from_pandas=True)
 
@@ -208,8 +202,7 @@ def test_a_populated_parseable_python_batch_cannot_launder_as_idle(
                     col,
                     mask_key=kwargs["mask_key"],
                     namespace=kwargs["namespace"],
-                    bucket=kwargs["bucket"],
-                    date_format=kwargs["date_format"],
+                    domain=kwargs["domain"],
                 )
         return real_adapter(values, **kwargs)
 

@@ -9,33 +9,52 @@ config instead of from the plan.
 
 from __future__ import annotations
 
-import copy
 import dataclasses
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal
 
 from decoy_engine import fileaccess
-from decoy_engine.config import PipelineConfig, PipelineConfigError
+from decoy_engine._pandas_meta import arrow_columns
 from decoy_engine.fileaccess import FileAccess
+from decoy_engine.io.source_dates import bind_date_read, check_source_schema
 from decoy_engine.profile._csv_reader import (
-    CsvDialect,
     read_csv_source,
     resolve_csv_dialect,
     source_refusal,
 )
 from decoy_engine.profile._readers import build_declared_source
+from decoy_engine.profile._scan_declaration import ScanDeclaration, inline_names, scan_declaration
 from decoy_engine.validation_result import CODES
 
 if TYPE_CHECKING:
     import pyarrow as pa
 
 _TOKEN = object()
+_ADMISSION_ONLY = "admission"
 
 # The execution layer's rule for which declared columns the config creates itself: a table entry
 # and the source's columns in, the created column names out. `profile` cannot import `execution`,
 # so the policy crosses the boundary as this callable.
 CreatedTargets = Callable[[Mapping[str, Any], Sequence[str]], frozenset[str]]
+
+# Which columns of a table a date strategy reads (a raw table entry in), injected like the above.
+DateReads = Callable[[Mapping[str, Any]], frozenset[str]]
+
+
+def _admitted_columns(
+    schema: pa.Schema, *, table: str, date_read: frozenset[str] | None
+) -> tuple[str, ...]:
+    """Door 1: the one place this module names the columns of an Arrow schema. With a date-read
+    policy the source date schema rules run first; None means no judgement (profiling, scan)."""
+    if date_read is not None:
+        check_source_schema(schema, table=table, date_read=bind_date_read(schema, date_read))
+    return arrow_columns(schema)
+
+
+def _candidates(
+    policy: DateReads | None, config: Mapping[str, Any], table: str
+) -> frozenset[str] | None:
+    return None if policy is None else policy(_table_entry(config, table))
 
 
 def is_declared_column(entry: Mapping[str, Any]) -> bool:
@@ -72,19 +91,15 @@ def declared_columns(config: Mapping[str, Any], table: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(names))
 
 
-def arrow_columns(schema: pa.Schema) -> tuple[str, ...]:
-    """Column names of an Arrow schema, without a stored pandas index field."""
-    from decoy_engine.execution._transforms import stored_index_fields
-
-    index = stored_index_fields(schema)
-    return tuple(n for n in schema.names if n not in index)
-
-
-@fileaccess.entry_point
-def source_columns(
-    descriptor: Mapping[str, Any], *, table: str, file_access: FileAccess | None = None
+def _descriptor_columns(
+    descriptor: Mapping[str, Any],
+    *,
+    table: str,
+    file_access: FileAccess | None,
+    date_read: frozenset[str] | None,
 ) -> tuple[str, ...]:
-    """The ordered column names a source descriptor yields, from a header or footer only."""
+    """A CSV keeps its header path and is never judged: it holds no Arrow date type and no
+    pandas blob. Any other descriptor reads its footer schema only."""
     path = descriptor.get("path")
     is_csv = descriptor.get("type") == "file" and descriptor.get("format") == "csv"
     if is_csv and isinstance(path, str):
@@ -102,7 +117,15 @@ def source_columns(
         )
         return tuple(str(c) for c in frame.columns)
     schema = build_declared_source(table, dict(descriptor), file_access=file_access).schema()
-    return arrow_columns(schema)
+    return _admitted_columns(schema, table=table, date_read=date_read)
+
+
+@fileaccess.entry_point
+def source_columns(
+    descriptor: Mapping[str, Any], *, table: str, file_access: FileAccess | None = None
+) -> tuple[str, ...]:
+    """The ordered column names a source descriptor yields, from a header or footer only."""
+    return _descriptor_columns(descriptor, table=table, file_access=file_access, date_read=None)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -117,6 +140,9 @@ class DeclarationInput:
     # Declared columns the config creates itself on this table, so the source may lack them.
     # None turns the missing-column stage off: only the execution layer knows what is created.
     created: frozenset[str] | None = None
+    # A supplied or chunked catalog's schema. `prepare_declared_sources` names it once the
+    # date-read policy is known, because naming a schema can refuse it.
+    schema: pa.Schema | None = dataclasses.field(default=None, repr=False)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -231,7 +257,7 @@ def _config_sources(config: Mapping[str, Any]) -> tuple[tuple[str, Mapping[str, 
 
 def _supplied(schemas: Mapping[str, pa.Schema]) -> tuple[DeclarationInput, ...]:
     return tuple(
-        DeclarationInput(name, arrow_columns(schemas[name]), "supplied") for name in sorted(schemas)
+        DeclarationInput(name, None, "supplied", schema=schemas[name]) for name in sorted(schemas)
     )
 
 
@@ -249,103 +275,6 @@ def _run_schemas(
             raise ValueError("run_pipeline: a table has two different declared schemas.")
         merged[name] = schema
     return merged
-
-
-# Keys a sources-only scan file may carry; any other `PipelineConfig` field marks a full pipeline.
-_SCAN_KEYS = frozenset({"sources", "relationships", "version"})
-_PIPELINE_ONLY = frozenset(PipelineConfig.model_fields) - _SCAN_KEYS
-# What a resolved dialect writes back into a descriptor: its own fields and the names file.
-_DIALECT_KEYS = frozenset({*(f.name for f in dataclasses.fields(CsvDialect)), "column_names_file"})
-
-
-@dataclasses.dataclass(frozen=True)
-class ScanDeclaration:
-    """What `scan_sources` is given for a scan config. The mappings are read-only views of
-    copies, two levels deep (nested lists inside a descriptor are plain copies).
-    `unchecked_relationships` counts full-pipeline relationships set aside (a generate end has
-    no rows to count)."""
-
-    descriptors: Mapping[str, Mapping[str, Any]]
-    tables: tuple[str, ...]
-    relationships: tuple[Mapping[str, Any], ...]
-    # Each kept relationship's place in the user's file, for `scan_sources(relationship_positions=)`.
-    relationship_positions: tuple[int, ...] = ()
-    unchecked_relationships: int = 0
-    ignored_keys: tuple[str, ...] = ()
-
-
-def _frozen_descriptors(descriptors: Mapping[str, Mapping[str, Any]]) -> Mapping[str, Any]:
-    return MappingProxyType(
-        {n: MappingProxyType(copy.deepcopy(dict(d))) for n, d in descriptors.items()}
-    )
-
-
-def _scan_shape(config: Mapping[str, Any]) -> tuple[dict[str, Any], list[Mapping[str, Any]]]:
-    """The raw `sources` and `relationships`; a wrong shape is refused by name, never value."""
-    if not isinstance(config, Mapping):
-        raise PipelineConfigError("scan config must be a mapping")
-    version = config.get("version", 2)
-    if type(version) is not int or version != 2:
-        raise PipelineConfigError("scan config version must be the integer 2")
-    sources = config.get("sources")
-    if not isinstance(sources, Mapping) or not sources:
-        raise PipelineConfigError("scan config sources must be a non-empty mapping")
-    for name in (n for n, raw in sources.items() if not isinstance(raw, Mapping)):
-        raise PipelineConfigError(f"source for table {name!r} must be a mapping")
-    relationships = config.get("relationships", [])
-    if not isinstance(relationships, list):
-        raise PipelineConfigError("scan config relationships must be a list")
-    for position, raw in enumerate(relationships, 1):
-        if not isinstance(raw, Mapping):
-            raise PipelineConfigError(f"relationship {position} must be a mapping")
-    return dict(sources), list(relationships)
-
-
-def _scan_declaration(config: Mapping[str, Any], tables: Sequence[str] | None) -> ScanDeclaration:
-    # Imported here because the profiling package imports this one.
-    from decoy_engine.profiling.scan_set import validate_scan_inputs
-
-    sources, relationships = _scan_shape(config)
-    ignored = tuple(k for k in config if k in _PIPELINE_ONLY)
-    if not ignored:
-        unknown = next((k for k in config if k not in _SCAN_KEYS), None)
-        if unknown is not None:
-            raise PipelineConfigError(f"scan config has an unknown top-level key {unknown!r}")
-    checked = validate_scan_inputs(sources, tables, relationships, full_pipeline=bool(ignored))
-    positions = tuple(d.position for d in checked.declared)
-    return ScanDeclaration(
-        _frozen_descriptors(checked.descriptors),
-        tuple(checked.selected),
-        tuple(MappingProxyType(copy.deepcopy(dict(relationships[p - 1]))) for p in positions),
-        positions,
-        checked.unchecked,
-        ignored,
-    )
-
-
-def _csv_inline(name: str, descriptor: Mapping[str, Any], file_access: FileAccess | None) -> Any:
-    """A CSV descriptor rewritten from its resolved dialect: a `column_names_file` is read here
-    and its names written inline, the same dialect. Any other descriptor is returned as it is."""
-    if descriptor.get("type") != "file" or descriptor.get("format") != "csv":
-        return descriptor
-    dialect = resolve_csv_dialect(descriptor, table=name, file_access=file_access)
-    resolved = {k: v for k, v in dataclasses.asdict(dialect).items() if v is not None}
-    kept = {k: v for k, v in descriptor.items() if k not in _DIALECT_KEYS}
-    return (
-        kept
-        | resolved
-        | ({"column_names": list(dialect.column_names)} if dialect.column_names else {})
-    )
-
-
-def _inline_names(scan: ScanDeclaration, file_access: FileAccess | None) -> ScanDeclaration:
-    """`scan` with each CSV dialect resolved once under the bound file access; no data file is
-    opened, and the scan never reads a names file again."""
-    from decoy_engine.profiling.scan_set import validate_scan_inputs
-
-    sources = {n: _csv_inline(n, d, file_access) for n, d in scan.descriptors.items()}
-    descriptors = validate_scan_inputs(sources, scan.tables, ()).descriptors
-    return dataclasses.replace(scan, descriptors=_frozen_descriptors(descriptors))
 
 
 @dataclasses.dataclass(frozen=True)
@@ -385,7 +314,7 @@ class DeclarationRequest:
     ) -> DeclarationRequest:
         """A scan of a sources-only file or a full pipeline. It checks no columns: the scan
         finds them. Shape refusals are raised here, a names-file refusal by `prepare`."""
-        return cls(config, (), (), _scan=_scan_declaration(config, tables))
+        return cls(config, (), (), _scan=scan_declaration(config, tables))
 
     @classmethod
     def for_supplied(
@@ -402,7 +331,14 @@ class DeclarationRequest:
     ) -> DeclarationRequest:
         """`loader_schemas` declares the tables a source loader serves, checked before it runs."""
         merged = _run_schemas(schemas, loader_schemas or {})
-        return cls(config, _config_sources(config), _supplied(merged))
+        # `_run_schemas` keeps the loader's schema for a table both name (`equals` ignores
+        # metadata), but routing profiles the resident one: judge it too, for admission only.
+        shadowed = tuple(
+            DeclarationInput(name, None, _ADMISSION_ONLY, schema=schemas[name])
+            for name in sorted(schemas)
+            if name in (loader_schemas or {})
+        )
+        return cls(config, _config_sources(config), (*shadowed, *_supplied(merged)))
 
     @classmethod
     def for_chunks(
@@ -411,7 +347,7 @@ class DeclarationRequest:
         inputs = [DeclarationInput(name, None, "descriptor") for name, _ in _config_sources(config)]
         inputs.append(DeclarationInput(table, None, "chunk"))
         if source_schema is not None:
-            inputs.append(DeclarationInput(table, arrow_columns(source_schema), "chunk"))
+            inputs.append(DeclarationInput(table, None, "chunk", schema=source_schema))
         return cls(config, (), tuple(inputs))
 
 
@@ -429,11 +365,13 @@ class PreparedDeclaredSources:
         inputs: tuple[DeclarationInput, ...],
         created_targets: CreatedTargets | None = None,
         scan: ScanDeclaration | None = None,
+        date_reads: DateReads | None = None,
     ) -> None:
         if token is not _TOKEN:
             raise TypeError("PreparedDeclaredSources is built by prepare_declared_sources")
         self._config = config
         self._created_targets = created_targets
+        self._date_reads = date_reads
         self._scan = scan
         self._config_id = id(config)
         self.inputs = inputs
@@ -460,6 +398,17 @@ class PreparedDeclaredSources:
             return frozenset()
         return self._created_targets(_table_entry(self._config, table), tuple(columns))
 
+    def _admitted(self, table: str, schema: pa.Schema) -> tuple[str, ...]:
+        """The names of a schema met after the request, judged by the run's policy."""
+        date_read = _candidates(self._date_reads, self._config, table)
+        return _admitted_columns(schema, table=table, date_read=date_read)
+
+    def date_read(self, table: str, schema: pa.Schema) -> frozenset[str]:
+        """The date-strategy-read fields of `schema` for `table`, bound as Door 1 binds them.
+        Empty when the route carries no policy."""
+        candidates = _candidates(self._date_reads, self._config, table)
+        return bind_date_read(schema, candidates) if candidates is not None else frozenset()
+
     def _created_or_none(self, table: str, columns: tuple[str, ...]) -> frozenset[str] | None:
         return None if self._created_targets is None else self.created(table, columns)
 
@@ -482,10 +431,10 @@ class PreparedDeclaredSources:
     def checked_stream(self, table: str, first: pa.Table, rest: Iterable[Any]) -> Iterator[Any]:
         """`checked_chunks` for a stream whose first chunk is already pulled: its names come
         from the chunk's own schema, so a stored pandas index is never an undeclared column."""
-        return self.checked_chunks(table, arrow_columns(first.schema), rest)
+        return self.checked_chunks(table, self._admitted(table, first.schema), rest)
 
     def _checked_chunk(self, table: str, chunk: Any) -> Any:
-        self.check_names(table, arrow_columns(chunk.schema))
+        self.check_names(table, self._admitted(table, chunk.schema))
         return chunk
 
     def checked_loader(
@@ -494,9 +443,12 @@ class PreparedDeclaredSources:
         """`loader` wrapped so each table it returns is checked before the caller sees it.
 
         `served` names the tables with a declared schema; any other table is refused before the
-        loader runs, so an empty or partial schema map cannot let a loader read first.
+        loader runs, so an empty or partial schema map cannot let a loader read first. When it
+        is the schema map, the loaded field types must also equal the declared ones: routing
+        trusted the declaration, so a loader that returns other types is refused here.
         """
         declared_tables = frozenset(served)
+        declared_schemas = served if isinstance(served, Mapping) else {}
 
         def load(name: str) -> Any:
             if name not in declared_tables:
@@ -505,10 +457,28 @@ class PreparedDeclaredSources:
                     "source_loader_schemas."
                 )
             loaded = loader(name)
-            self.check_names(name, arrow_columns(loaded.schema))
+            self.check_names(name, self._admitted(name, loaded.schema))
+            declared = declared_schemas.get(name)
+            if declared is not None:
+                _check_declared_types(name, declared, loaded.schema)
             return loaded
 
         return load
+
+
+def _check_declared_types(table: str, declared: pa.Schema, loaded: pa.Schema) -> None:
+    """Refuse a loaded schema whose field types differ from the declaration, naming the count."""
+    differing = 0
+    for field in declared:
+        index = loaded.get_field_index(field.name)
+        if index >= 0 and not loaded.field(index).type.equals(field.type):
+            differing += 1
+    if differing:
+        raise source_refusal(
+            CODES.SOURCE_FILE_DECLARED_COLUMN_MISSING,
+            table,
+            f"loader returned {differing} field type(s) that differ from source_loader_schemas",
+        )
 
 
 def _with_created(
@@ -520,29 +490,47 @@ def _with_created(
     return dataclasses.replace(item, created=created)
 
 
+def _named(item: DeclarationInput, date_read: frozenset[str] | None) -> DeclarationInput:
+    """`item` with its columns named from its schema (judged first by the date-read policy)."""
+    if item.schema is None:
+        return item
+    names = _admitted_columns(item.schema, table=item.table, date_read=date_read)
+    return dataclasses.replace(item, columns=names, schema=None)
+
+
 @fileaccess.entry_point
 def prepare_declared_sources(
     request: DeclarationRequest,
     *,
     file_access: FileAccess | None = None,
     created_targets: CreatedTargets | None = None,
+    date_reads: DateReads | None = None,
 ) -> PreparedDeclaredSources:
     """Resolve the request into ordered inputs, check them once, and return the capability.
 
-    `created_targets` is the execution layer's policy for columns the config creates; an
-    execution route gets it through `prepare_declared_execution_sources`."""
-    scan = None if request._scan is None else _inline_names(request._scan, file_access)
+    `created_targets` and `date_reads` are the execution layer's policies; a route gets both
+    through `prepare_declared_execution_sources`."""
+    scan = None if request._scan is None else inline_names(request._scan, file_access)
+    cfg = request._config
     resolved = [
         DeclarationInput(
-            name, source_columns(descriptor, table=name, file_access=file_access), "descriptor"
+            name,
+            _descriptor_columns(
+                descriptor,
+                table=name,
+                file_access=file_access,
+                date_read=_candidates(date_reads, cfg, name),
+            ),
+            "descriptor",
         )
         for name, descriptor in request._descriptors
     ]
-    inputs = (*resolved, *request._inputs)
+    named = [_named(i, _candidates(date_reads, cfg, i.table)) for i in request._inputs]
+    inputs = (*resolved, *(i for i in named if i.origin != _ADMISSION_ONLY))
     if created_targets is not None:
-        inputs = tuple(_with_created(request._config, i, created_targets) for i in inputs)
-    check_columns_declared(request._config, inputs)
-    return PreparedDeclaredSources(_TOKEN, request._config, inputs, created_targets, scan)
+        inputs = tuple(_with_created(cfg, i, created_targets) for i in inputs)
+    check_columns_declared(cfg, inputs)
+    return PreparedDeclaredSources(_TOKEN, cfg, inputs, created_targets, scan, date_reads)
 
 
 __all__ = [

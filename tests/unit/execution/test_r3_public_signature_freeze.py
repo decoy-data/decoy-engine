@@ -55,7 +55,6 @@ FROZEN_PARAMETERS: tuple[tuple[str, str, str, str], ...] = (
     ("auto_chunk_threshold_rows", "KEYWORD_ONLY", "100000", "int"),
     ("native_threads", "KEYWORD_ONLY", "None", "int | None"),
     ("chunked_dispatcher_enabled", "KEYWORD_ONLY", "True", "bool"),
-    ("stream_chunked_output", "KEYWORD_ONLY", "True", "bool"),
     ("multi_table_dispatch_enabled", "KEYWORD_ONLY", "True", "bool"),
     ("out_of_core_threshold_rows", "KEYWORD_ONLY", "5000000", "int"),
     ("full_frame_reject_rows", "KEYWORD_ONLY", "7500000", "int"),
@@ -68,12 +67,7 @@ FROZEN_PARAMETERS: tuple[tuple[str, str, str, str], ...] = (
     ("out_of_core_reorder_threshold_rows", "KEYWORD_ONLY", "None", "int | None"),
     ("unified_slice_enabled", "KEYWORD_ONLY", "True", "bool"),
     ("progress", "KEYWORD_ONLY", "None", "ProgressSink | None"),
-    ("progress_interval_s", "KEYWORD_ONLY", "1.0", "float"),
     ("quarantine_runtime", "KEYWORD_ONLY", "None", "Any"),
-    # secret_registry / secret_cache_policy: additive keyword-only params for F13 secret-provider
-    # admission (the keyed job_seed fallback was removed); re-pinned under F13.
-    ("secret_registry", "KEYWORD_ONLY", "None", "SecretProviderRegistry | None"),
-    ("secret_cache_policy", "KEYWORD_ONLY", "None", "SecretCachePolicy | None"),
     ("_provider_snapshot", "KEYWORD_ONLY", "None", "Mapping[str, Callable[[Faker], Any]] | None"),
     # E1: the one additive keyword the file-access policy adds (compatibility contract section 9).
     ("file_access", "KEYWORD_ONLY", "None", "FileAccess | None"),
@@ -113,7 +107,7 @@ def test_run_pipeline_return_annotation_is_frozen() -> None:
 
 def test_the_frozen_table_covers_every_parameter_once() -> None:
     names = [row[0] for row in FROZEN_PARAMETERS]
-    assert len(names) == len(set(names)) == 47
+    assert len(names) == len(set(names)) == 43
     positional = [r[0] for r in FROZEN_PARAMETERS if r[1] == "POSITIONAL_OR_KEYWORD"]
     assert positional == ["config", "sources"]
 
@@ -154,3 +148,10 @@ def test_execution_result_fields_are_frozen() -> None:
             default = "<required>"
         observed.append((f.name, default, f.repr, f.compare))
     assert tuple(observed) == FROZEN_RESULT_FIELDS
+
+
+def test_the_removed_keywords_are_not_parameters() -> None:
+    """E-S1b and E-S1c (B7): no caller used these; the secret cache policy has no per-run setter."""
+    names = set(inspect.signature(run_pipeline).parameters)
+    removed = {"progress_interval_s", "secret_registry", "secret_cache_policy"}
+    assert not names & (removed | {"stream_chunked_output"})

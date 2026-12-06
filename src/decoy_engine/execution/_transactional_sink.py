@@ -28,6 +28,7 @@ import functools
 import os
 import uuid
 from collections.abc import Callable, Iterable, Mapping
+from contextlib import ExitStack
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol, cast, runtime_checkable
 
@@ -197,6 +198,11 @@ class StagedParquetWriter:
         self.publication_evidence = evidence if evidence is not None else PublicationEvidence()
         # Each table staged and its component: a publisher measures exactly these files.
         self.staged: dict[str, str] = {}
+        self._scratch = ExitStack()  # the hold-back's one arena, closed with the sink
+        self.open_spill_scratch = fileaccess.lazy_stage_scratch(self._scratch)
+
+    def close_scratch(self) -> None:
+        self._scratch.close()
 
     def write(self, table: str, data: pa.Table) -> None:
         """Stage one masked table as Parquet.
@@ -382,6 +388,7 @@ class ParquetTransactionalSink:
         self.receipt: CommitReceipt | None = None
         self.publication_evidence = PublicationEvidence()
         self._writer = StagedParquetWriter(self._stage, self.publication_evidence)
+        self.open_spill_scratch = self._writer.open_spill_scratch
         self._machine = SinkStateMachine(request.operation_id)
 
     @property
@@ -435,13 +442,6 @@ class ParquetTransactionalSink:
             table: functools.partial(txn.open_file, component)
             for table, component in self._writer.staged.items()
         }
-
-    @property
-    def spill_parent(self) -> Path:
-        """The directory a streamed run's schema hold-back may spill into: the target's
-        parent, the same filesystem as the publication stage. Not part of the
-        `TransactionalSink` protocol; a sink without it cannot take a spill."""
-        return self._target.parent
 
     def committed_table_path(self, table: str) -> Path:
         """Return the path `table` will be published to once commit() succeeds, so a caller
@@ -498,6 +498,7 @@ class ParquetTransactionalSink:
         self.receipt = receipt
         if receipt.outcome in _BOUND:
             self._txn = None  # renamed into the unit, or a bound result made it redundant
+            self._writer.close_scratch()
         else:
             self._cleanup_staging()
         self._leave(_EXIT[receipt.outcome], receipt)
@@ -538,27 +539,23 @@ class ParquetTransactionalSink:
 
     def _cleanup_staging(self) -> None:
         evidence = self.publication_evidence
+        self._writer.close_scratch()
         txn, self._txn = self._txn, None
         if txn is None:
             return
-        # Confirm by looking where there is a path to look at (the ambient policy). A strict
-        # stage has none and its discard swallows removal errors: the discard ran but cannot be
-        # confirmed, which is F29's `attempted`. Abort is a no-op on a finished stage.
+        # Confirm where there is a path to look at (the ambient policy), through the same owner
+        # operation the isolated route uses. A strict stage has none and its discard swallows
+        # removal errors: the discard ran but cannot be confirmed, which is F29's `attempted`.
+        slot = fileaccess.CleanupLedger().defer()
         try:
-            txn.abort()
+            confirmed = fileaccess.discard_publication_stage(txn, self._stage_dir, slot)
         except Exception:
             evidence.cleanup = CleanupState.FAILED
             return
         if self._stage_dir is None:
             evidence.cleanup = CleanupState.ATTEMPTED
         else:
-            try:
-                still_there = Path(self._stage_dir).exists()
-            except OSError:
-                # The check cannot confirm the removal; never let it hide the original error.
-                evidence.cleanup = CleanupState.FAILED
-                return
-            evidence.cleanup = CleanupState.FAILED if still_there else CleanupState.CONFIRMED
+            evidence.cleanup = CleanupState.CONFIRMED if confirmed else CleanupState.FAILED
 
 
 _BOUND = frozenset({"published", "already_committed", "commit_uncertain"})

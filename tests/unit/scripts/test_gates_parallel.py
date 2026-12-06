@@ -99,6 +99,34 @@ def test_workers_two_run_a_parallel_pass_then_a_serial_pass(tmp_path: Path) -> N
     assert re.search(r"\[tests\] PASS passed=4 failed=0", out), out  # 3 plain + 1 serial
 
 
+def test_serial_pass_runs_under_lock(tmp_path: Path) -> None:
+    clone = parallel_clone(tmp_path)
+    venv, _log = recording_venv(tmp_path)
+    probe = tmp_path / "probe.jsonl"
+    lock = tmp_path / "host.lock"
+    rc, out = run_gates(
+        clone, venv, *TESTS_ONLY, GATES_WORKERS="2", FAKE_TOTAL="3",
+        FAKE_LOCK_PROBE=str(probe), GATES_SERIAL_LOCK=str(lock),
+    )  # fmt: skip
+    assert rc == 0, out
+    seen = {(r["serial"], r["held"]) for r in map(json.loads, probe.read_text().splitlines())}
+    assert seen == {(False, False), (True, True)}, seen  # only the serial pass holds the lock
+
+
+def test_one_worker_run_holds_the_lock(tmp_path: Path) -> None:
+    # With one worker the serial tests run inside the single pass, so that pass takes the lock.
+    clone = parallel_clone(tmp_path)
+    venv, _log = recording_venv(tmp_path)
+    probe = tmp_path / "probe.jsonl"
+    rc, out = run_gates(
+        clone, venv, *TESTS_ONLY, GATES_WORKERS="1", FAKE_TOTAL="3",
+        FAKE_LOCK_PROBE=str(probe), GATES_SERIAL_LOCK=str(tmp_path / "host.lock"),
+    )  # fmt: skip
+    assert rc == 0, out
+    seen = {(r["serial"], r["held"]) for r in map(json.loads, probe.read_text().splitlines())}
+    assert seen == {(False, True)}, seen
+
+
 def test_an_empty_serial_pass_is_not_a_failure(tmp_path: Path) -> None:
     clone = parallel_clone(tmp_path)
     venv, _log = recording_venv(tmp_path)
@@ -244,6 +272,20 @@ def test_reporter_counts_are_identical_for_one_or_two_junit_files(tmp_path: Path
     assert gr.junit_failure_elements(one, "branch") == gr.junit_failure_elements(two, "branch") == 2
     assert gr.pytest_totals_failed(one, "branch") == gr.pytest_totals_failed(two, "branch") == 2
     assert gr.branch_only_steps(two) == gr.branch_only_steps(one) == ["tests"]
+
+
+def test_reporter_reads_the_serial_junit_of_a_sentry_step(tmp_path: Path) -> None:
+    """A serial-pass failure of any step with a `-serial.xml` shows in its counts and ids."""
+    gr = report_module()
+    out = tmp_path / "sentry"
+    out.mkdir()
+    (out / "branch.steps").write_text("sentry\t1\tpytest\n")
+    (out / "branch-sentry.xml").write_text(
+        _suite(_CASES.split('<testcase classname="tests.test_a" name="test_bad"')[0], 1, 0, 0)
+    )
+    (out / "branch-sentry-serial.xml").write_text(_suite(_SERIAL_CASES, 2, 1, 0))
+    assert gr.failing_ids(out, "branch") == ["tests/test_s.py::TestS::test_timing"]
+    assert gr._counts(out, "branch", "sentry").startswith("passed=2 failed=1")
 
 
 def test_reporter_refuses_a_serial_log_without_a_totals_line(tmp_path: Path) -> None:
@@ -428,3 +470,90 @@ def test_every_perf_item_carries_serial_at_collection() -> None:
     everything = collected_ids(expr, "tests/perf")
     assert perf and perf == everything
     assert collected_ids(f"({expr}) and not serial", "tests/perf") == set()
+
+
+# --- TEST-SPEED--threads: library thread caps on the parallel pass --------------------------
+
+KNOBS = (
+    "POLARS_MAX_THREADS",
+    "RAYON_NUM_THREADS",
+    "OMP_NUM_THREADS",
+    "OPENBLAS_NUM_THREADS",
+    "MKL_NUM_THREADS",
+)
+# A host with this many slots leaves one thread per pool on any machine, so the value is fixed.
+MANY_SLOTS = "1000"
+
+
+def env_calls(path: Path) -> list[dict[str, object]]:
+    """What each fake pytest call saw: whether it was the serial pass, and the five knob values."""
+    return [json.loads(ln) for ln in path.read_text().splitlines()]
+
+
+def test_parallel_pass_gets_thread_caps(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    for knob in KNOBS:  # the harness must strip these, or the nested gate reads the outer caps
+        monkeypatch.setenv(knob, "7")
+    clone = parallel_clone(tmp_path)
+    venv, _log = recording_venv(tmp_path)
+    seen = tmp_path / "env.jsonl"
+    rc, out = run_gates(
+        clone, venv, *TESTS_ONLY, GATES_WORKERS="2", GATES_HOST_SLOTS=MANY_SLOTS,
+        FAKE_ENV_LOG=str(seen), FAKE_TOTAL="3",
+    )  # fmt: skip
+    assert rc == 0, out
+    par, ser = env_calls(seen)
+    assert par["serial"] is False and ser["serial"] is True
+    assert par["env"] == dict.fromkeys(KNOBS, "1"), par
+    assert ser["env"] == dict.fromkeys(KNOBS), ser  # None: the serial pass runs alone, uncapped
+    assert re.search(r"^lib-threads: .*POLARS_MAX_THREADS=1", out, re.MULTILINE), out
+
+
+def test_one_worker_run_gets_no_caps(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    for knob in KNOBS:
+        monkeypatch.setenv(knob, "7")
+    clone = parallel_clone(tmp_path)
+    venv, _log = recording_venv(tmp_path)
+    seen = tmp_path / "env.jsonl"
+    rc, out = run_gates(
+        clone, venv, *TESTS_ONLY, GATES_WORKERS="1", GATES_HOST_SLOTS=MANY_SLOTS,
+        FAKE_ENV_LOG=str(seen),
+    )  # fmt: skip
+    assert rc == 0, out
+    (only,) = env_calls(seen)
+    assert only["env"] == dict.fromkeys(KNOBS), only
+    assert "lib-threads: none" in out, out
+
+
+def test_a_knob_the_caller_set_keeps_its_value_in_the_parallel_pass(tmp_path: Path) -> None:
+    clone = parallel_clone(tmp_path)
+    venv, _log = recording_venv(tmp_path)
+    seen = tmp_path / "env.jsonl"
+    rc, out = run_gates(
+        clone, venv, *TESTS_ONLY, GATES_WORKERS="2", GATES_HOST_SLOTS=MANY_SLOTS,
+        POLARS_MAX_THREADS="5", FAKE_ENV_LOG=str(seen), FAKE_TOTAL="3",
+    )  # fmt: skip
+    assert rc == 0, out
+    par, _ser = env_calls(seen)
+    assert par["env"] == dict.fromkeys(KNOBS, "1") | {"POLARS_MAX_THREADS": "5"}, par
+
+
+def test_a_multiline_caller_value_adds_no_other_variable(tmp_path: Path) -> None:
+    clone = parallel_clone(tmp_path)
+    venv, _log = recording_venv(tmp_path)
+    seen = tmp_path / "env.jsonl"
+    rc, out = run_gates(
+        clone, venv, *TESTS_ONLY, GATES_WORKERS="2", GATES_HOST_SLOTS=MANY_SLOTS,
+        POLARS_MAX_THREADS="5\nEVIL_INJECT=1", FAKE_ENV_LOG=str(seen), FAKE_TOTAL="3",
+    )  # fmt: skip
+    assert rc == 0, out
+    par, _ser = env_calls(seen)
+    assert par["extra"] is None, par
+
+
+@pytest.mark.parametrize("bad", ["0", ""])
+def test_a_bad_host_slots_value_is_a_usage_error(tmp_path: Path, bad: str) -> None:
+    clone = parallel_clone(tmp_path)
+    venv, log = recording_venv(tmp_path)
+    rc, out = run_gates(clone, venv, *TESTS_ONLY, GATES_WORKERS="2", GATES_HOST_SLOTS=bad)
+    assert rc == 2 and "GATES_HOST_SLOTS" in out, out
+    assert pytest_calls(log) == []

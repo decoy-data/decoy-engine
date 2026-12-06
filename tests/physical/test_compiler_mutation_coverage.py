@@ -35,6 +35,7 @@ from decoy_engine.execution.physical._compiler import (
 )
 from decoy_engine.execution.physical._inputs import OutOfCoreRoutingFacts
 from decoy_engine.execution.physical._plan import RejectedAlternative
+from tests._routing_overrides import override_routing
 
 # ---------------------------------------------------------------------------
 # _chunked_rejected_entry
@@ -145,6 +146,7 @@ def test_relationship_alternatives_byte_estimate_fit_shares_reason_on_both_entri
     )
 
 
+@override_routing(byte_estimate=False)
 def test_relationship_alternatives_not_preferred_uses_out_of_core_not_ready_reason(
     tmp_path: Path,
 ) -> None:
@@ -155,7 +157,6 @@ def test_relationship_alternatives_not_preferred_uses_out_of_core_not_ready_reas
         config,
         {"parent": parent, "child": child},
         engine_version="mutation-coverage",
-        use_byte_estimate_routing=False,
     )
     alts = _relationship_alternatives(inputs, "pure_mask_fk")
     assert alts == (
@@ -400,6 +401,7 @@ def test_select_driver_chunked_reason_detail_is_decision_reason(tmp_path: Path) 
 # ---------------------------------------------------------------------------
 
 
+@override_routing(byte_estimate=False)
 def test_select_driver_sequential_full_selection_equality(tmp_path: Path) -> None:
     parent = pa.table({"id": pa.array(["p1", "p2"], type=pa.string())})
     child = pa.table({"pid": pa.array(["p1", "p2"], type=pa.string())})
@@ -408,7 +410,6 @@ def test_select_driver_sequential_full_selection_equality(tmp_path: Path) -> Non
         config,
         {"parent": parent, "child": child},
         engine_version="mutation-coverage",
-        use_byte_estimate_routing=False,
     )
     selection = select_driver(inputs)
     assert selection == DriverSelection(
@@ -636,11 +637,11 @@ def test_plan_hash_covers_the_hazard_fact(tmp_path: Path) -> None:
     [
         (True, None, "out_of_core_fk_key_dtype_hazard"),
         (False, True, "out_of_core_fk_key_dtype_hazard"),
-        (False, None, "out_of_core_below_threshold:999"),
-        (None, False, "out_of_core_below_threshold:999"),
+        (False, None, "out_of_core_fk_key_dtype_hazard"),
+        (None, False, "out_of_core_fk_key_dtype_hazard"),
     ],
 )
-def test_out_of_core_not_ready_reason_names_the_hazard_only_for_a_fit_admission(
+def test_out_of_core_not_ready_reason_names_the_hazard_for_every_estimate_outcome(
     tmp_path: Path, fits: bool | None, probe: bool | None, expected: str
 ) -> None:
     from dataclasses import replace
@@ -657,7 +658,7 @@ def test_out_of_core_not_ready_reason_names_the_hazard_only_for_a_fit_admission(
     assert out_of_core_not_ready_reason(inputs) == expected
 
 
-def test_out_of_core_not_ready_reason_ignores_a_probe_fit_when_the_probe_is_off(
+def test_out_of_core_not_ready_reason_names_the_hazard_when_the_probe_is_off(
     tmp_path: Path,
 ) -> None:
     from dataclasses import replace
@@ -676,7 +677,7 @@ def test_out_of_core_not_ready_reason_ignores_a_probe_fit_when_the_probe_is_off(
         out_of_core_threshold_rows=1_000,
         use_probe_routing=False,
     )
-    assert out_of_core_not_ready_reason(inputs) == "out_of_core_below_threshold:999"
+    assert out_of_core_not_ready_reason(inputs) == "out_of_core_fk_key_dtype_hazard"
 
 
 def test_out_of_core_routing_facts_replace_smoke() -> None:

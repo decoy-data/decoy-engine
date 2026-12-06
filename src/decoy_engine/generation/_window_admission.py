@@ -3,7 +3,9 @@
 A windowed read computes row `i` directly from `(column seed, i)`, which is only sound for
 columns whose value at row `i` has no prefix state. That is Class A: statistical
 (numeric / categorical / datetime / freetext), sequence, per-row built-in Faker, and
-windowed_date over a Class A anchor. Everything else is Class B (pooled Faker, the ordinary
+windowed_date over a Class A anchor. A Faker column the full run pools is Class A below the
+pool threshold (the window draws the whole small column once) and Class B from it up, where the
+column is too large to draw whole. Everything else is Class B (large pooled Faker, the ordinary
 `categorical` pool, null injection, reference, derived, grouped) and is not served here.
 
 The classifier is fail-closed and runs BEFORE any value is drawn. Two outcomes besides Class A:
@@ -25,11 +27,15 @@ from typing import TYPE_CHECKING, Any, NoReturn
 import pandas as pd
 
 from decoy_engine import reasons as reason_codes
+from decoy_engine.config import generate_columns_of
 from decoy_engine.contracts.distribution_snapshot import (
     MAX_SAMPLED_YEAR,
-    MIN_YEAR,
+    WINDOW_YEARS_RULE,
+    names_year_beyond,
 )
 from decoy_engine.errors import DecoyError
+from decoy_engine.generation import stream as gen_stream
+from decoy_engine.internal.faker_locale import requested_locale
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -126,43 +132,36 @@ def _check_histogram(
 
 
 def _check_datetime(table: str, col: dict[str, Any], spec: StatisticalSpec) -> None:
-    buckets = spec.datetime_buckets
-    if buckets is None:  # `_refuse_degenerate` passed, so the stats name a year outside the range
-        _refuse(
-            table,
-            col,
-            CODE_UNBOUNDED,
-            "year_bins",
-            f"sampled years must lie in {MIN_YEAR}..{MAX_SAMPLED_YEAR}",
-        )
-    weights = [float(b.count) for b in buckets]
-    bad = sorted(
-        {
-            y
-            for b, w in zip(buckets, weights, strict=True)
-            if w > 0
-            for y in (b.start_year, b.end_year)
-            if not MIN_YEAR <= y <= MAX_SAMPLED_YEAR
-        }
+    from decoy_engine.generation.statistical._datetime_bounds import (
+        bound_problem,
+        has_closed_bucket,
+        parse_bound,
     )
-    if bad:
+    from decoy_engine.generation.statistical._degenerate import has_only_sentinels
+
+    buckets = spec.datetime_buckets
+    # `_refuse_degenerate` passed, so a missing decode means the stats name a year outside the range.
+    # A windowed column keeps the narrower rule it always had: a live bin in 9999 is refused here
+    # although plan compile and `sample_column` now hold it.
+    if buckets is None or names_year_beyond(buckets, MAX_SAMPLED_YEAR):
         _refuse(
             table,
             col,
             CODE_UNBOUNDED,
             "year_bins",
-            f"a sampled year is outside {MIN_YEAR}..{MAX_SAMPLED_YEAR}",
+            WINDOW_YEARS_RULE,
         )
+    if spec.stats.get("past_sampled_years") is True:
+        _refuse(table, col, CODE_UNBOUNDED, "year_bins", WINDOW_YEARS_RULE)
+    weights = [float(b.count) for b in buckets]
+    if has_only_sentinels(spec):
+        return  # no ordinary rows: the declared days need no range, bins or bounds
     parsed_bounds: dict[str, datetime] = {}
     for bound in ("min", "max"):
-        try:
-            parsed_bounds[bound] = datetime.fromisoformat(str(spec.stats[bound]))
-        except (KeyError, ValueError):
-            _refuse(
-                table, col, CODE_UNBOUNDED, bound, f"datetime {bound} is missing or unparseable"
-            )
-        if parsed_bounds[bound].tzinfo is not None:
-            _refuse(table, col, CODE_UNBOUNDED, bound, "timezone-aware datetime bound")
+        problem = bound_problem(spec.stats, bound)
+        if problem is not None:
+            _refuse(table, col, CODE_UNBOUNDED, bound, problem.text(bound))
+        parsed_bounds[bound] = parse_bound(spec.stats, bound)
     # A folded range has no per-year weights to check its edge against, so a bound may not fall
     # inside the outer range (the draw would pile up at the clamp). A bound outside it, as a
     # flagged column's year-around bound is, never moves a draw.
@@ -175,6 +174,15 @@ def _check_datetime(table: str, col: dict[str, Any], spec: StatisticalSpec) -> N
     last_instant = datetime(last.end_year, 12, 31, 23, 59, 59, 999999)
     if last.start_year != last.end_year and parsed_bounds["max"] < last_instant:
         _refuse(table, col, CODE_DEGENERATE, "max", "datetime max is inside its range")
+    declared_days = frozenset(e.day for e in spec.sentinels or ())
+    if has_closed_bucket(buckets, parsed_bounds["min"], parsed_bounds["max"], declared_days):
+        _refuse(
+            table,
+            col,
+            CODE_UNBOUNDED,
+            "preserve_values",
+            "a weighted year range has no drawable instant",
+        )
 
 
 def _check_categorical(
@@ -307,9 +315,25 @@ def _windowed_anchor_ok(
         return False
     lo_pad = timedelta(days=max(0, -int(col.get("min_days", 0))))
     hi_pad = timedelta(days=max(0, int(col.get("max_days", 0))))
-    lo = pd.Timestamp(str(spec.stats["min"]))
-    hi = pd.Timestamp(str(spec.stats["max"]))
-    if not (SUPPORTED_MIN + lo_pad <= lo and hi <= SUPPORTED_MAX - hi_pad):
+    # The anchor's ordinary range excludes its declared sentinels. A live one the derived column
+    # does not declare is shifted like any date, so its shifted day must stay inside the supported
+    # dates; a declared one is kept as written, and a zero-count one is never drawn.
+    declared = set(col.get("preserve_values") or ())
+    uncovered = any(
+        entry.count > 0
+        and entry.day.isoformat() not in declared
+        and not (
+            SUPPORTED_MIN + lo_pad <= pd.Timestamp(entry.day)
+            and pd.Timestamp(entry.day) <= SUPPORTED_MAX - hi_pad
+        )
+        for entry in spec.sentinels or ()
+    )
+    out_of_range = False
+    if spec.stats.get("min") is not None:
+        lo = pd.Timestamp(str(spec.stats["min"]))
+        hi = pd.Timestamp(str(spec.stats["max"]))
+        out_of_range = not (SUPPORTED_MIN + lo_pad <= lo and hi <= SUPPORTED_MAX - hi_pad)
+    if uncovered or out_of_range:
         _refuse(
             table,
             col,
@@ -331,15 +355,21 @@ def classify_window_table(
     provider_snapshot: Mapping[str, Callable[[Faker], Any]] | None = None,
 ) -> WindowAdmission:
     """Classify one generate table for a windowed read. Raises on any refusal, else A or B."""
-    from decoy_engine.generation._faker_pool import pool_eligible, pool_opted_out
+    from decoy_engine.generation._faker_pool import (
+        DEFAULT_FAKER_TYPE,
+        N_THRESHOLD,
+        pool_eligible,
+        pool_opted_out,
+    )
     from decoy_engine.generation._reproducibility import reproducibility_exclusions
+    from decoy_engine.generation.pool import key_column_set
     from decoy_engine.plan.checks import check_faker_default_locale
 
     spec_table = next(
         (
             t
             for t in config.get("tables") or []
-            if t.get("name") == table and t.get("generate_columns")
+            if t.get("name") == table and generate_columns_of(t)
         ),
         None,
     )
@@ -351,6 +381,7 @@ def classify_window_table(
         config, instance_default_locale, provider_snapshot=provider_snapshot, table=table
     )
     cols: list[dict[str, Any]] = spec_table["generate_columns"]
+    key_columns = key_column_set(config.get("tables") or []).opt_out
     rows = int(spec_table.get("row_count") or 0)
     exclusions = reproducibility_exclusions(config, provider_snapshot=provider_snapshot)
     names = [c["name"] for c in cols]
@@ -378,11 +409,14 @@ def classify_window_table(
             else:
                 _check_statistical(table, col, spec, max_cell_chars)
         elif kind == "faker":
-            locale = col.get("locale") or instance_default_locale
+            locale = requested_locale(col.get("locale"), instance_default_locale)
+            opted_out = pool_opted_out(col, table=table, key_columns=key_columns)
             pooled = pool_eligible(
-                col.get("faker_type", "word"), locale, rows, opted_out=pool_opted_out(col)
+                col.get("faker_type", DEFAULT_FAKER_TYPE), locale, rows, opted_out=opted_out
             )
-            if not pooled:
+            # A pooled column at the threshold or above is Class B and never drawn here, so only
+            # a column that will be drawn (per row, or whole under the threshold) is bounded.
+            if not (pooled and rows >= N_THRESHOLD):
                 _check_faker(table, col, max_cell_chars, provider_snapshot)
         elif kind == "sequence":
             _check_sequence(table, col, max_cell_chars, window_end)
@@ -402,6 +436,7 @@ def classify_window_table(
             instance_default_locale,
             pool_eligible,
             pair_members,
+            key_columns,
         )
     reasons = tuple((n, r) for n, r in verdicts.items() if r is not None)
     return WindowAdmission(table, "B" if reasons else "A", reasons)
@@ -417,8 +452,13 @@ def _class_b_reason(
     instance_default_locale: str | None,
     pool_eligible: Callable[..., bool],
     pair_members: frozenset[str] = frozenset(),
+    key_columns: frozenset[tuple[str, str]] = frozenset(),
 ) -> str | None:
-    from decoy_engine.generation._faker_pool import pool_opted_out
+    from decoy_engine.generation._faker_pool import (
+        DEFAULT_FAKER_TYPE,
+        N_THRESHOLD,
+        pool_opted_out,
+    )
 
     kind = col.get("type")
     # Unique draws read the whole column's history, so they cannot be seeked to a window. Checked
@@ -432,9 +472,10 @@ def _class_b_reason(
     if kind == "sequence":
         return None
     if kind == "faker":
-        locale = col.get("locale") or instance_default_locale
-        if pool_eligible(
-            col.get("faker_type", "word"), locale, rows, opted_out=pool_opted_out(col)
+        locale = requested_locale(col.get("locale"), instance_default_locale)
+        opted_out = pool_opted_out(col, table=table, key_columns=key_columns)
+        if rows >= N_THRESHOLD and pool_eligible(
+            col.get("faker_type", DEFAULT_FAKER_TYPE), locale, rows, opted_out=opted_out
         ):
             return "pooled_faker"
         return None
@@ -452,7 +493,8 @@ def _class_b_reason(
             )
         return "condition_parent_class_b" if verdicts.get(spec.condition_on) else None
     if kind == "windowed_date":
-        anchor = next((c for c in earlier if c["name"] == col.get("anchor")), None)
+        anchor_name = gen_stream.sibling_input(col)
+        anchor = next((c for c in earlier if c["name"] == anchor_name), None)
         if anchor is None:
             return "windowed_date_anchor_not_earlier"
         if verdicts.get(anchor["name"]):

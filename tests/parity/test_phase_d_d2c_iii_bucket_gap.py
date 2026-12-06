@@ -1,7 +1,7 @@
 """Phase D / D2c-iii gap closure: behaviors a mutation run showed no test pinned.
 
 1. A one-row and a zero-row native bucket column.
-2. The exact reach boundary of the native-range predicate, and that it honors `date_format`.
+2. The reach boundary of the domain and of the native invariant, and that both honor `date_format`.
 3. The thread budget reaching the index kernel.
 4. The extension-dtype branch of the range predicate.
 
@@ -20,6 +20,8 @@ from decoy_engine.execution import _sequential_native
 from decoy_engine.execution._adapter import StrategyContext
 from decoy_engine.execution._sequential_native import SeqNativeRun
 from decoy_engine.execution.native._bucket_perturb_ext import native_range_exceeded
+from decoy_engine.transforms.date_preserve import DateRangeError
+from tests._date_domain import bucket_partition, domain_for, widened_bucket_partition
 from tests.parity._d1a_hash_data import JOB_SEED, column_seed
 from tests.parity._d2b_shapes import run_full, run_seq, strs
 from tests.parity._d2c_bucket_data import (
@@ -36,15 +38,10 @@ from tests.parity._d2c_bucket_data import (
 NATIVE = "rust_companion"
 PYTHON = "python_scalar"
 DISPOSITION = "sequential_bucket_perturb"
-STAMP_US = "%Y-%m-%d %H:%M:%S.%f"
 
 
 def _entries(result: Any) -> list[dict[str, Any]]:
     return result.quality_metrics[DISPOSITION]
-
-
-def _values(*cells: str | None) -> pa.Array:
-    return pa.array(list(cells), pa.string())
 
 
 # One-row and zero-row frames.
@@ -87,9 +84,7 @@ def test_a_zero_row_frame_never_reaches_the_kernel(monkeypatch: pytest.MonkeyPat
         "x",
         namespace="n",
         mask_key=JOB_SEED,
-        bucket="month",
-        date_format=ISO,
-        preserve=None,
+        domain=domain_for("bucket_perturb", {"bucket": "month", "date_format": ISO}),
     )
     assert out is None
     assert kernel.calls == []
@@ -112,65 +107,65 @@ def test_an_empty_selection_through_the_route_records_the_skip_form(
     assert entry["executed_backend"] == "none" and entry["reason"] == "no_rows_hashed"
 
 
-# The reach boundary.
+# The reach boundary. The old nanosecond-exact predicate is a whole-day range now, stated once in
+# the domain: a date inside the reach of a pandas bound is refused before any route computes it,
+# and the native range check is an internal invariant on the partition.
 
 
 @pytest.mark.parametrize(
     ("cell", "expected"),
     [
-        # pandas min is 1677-09-21 00:12:43.145224193; a month reaches 32 days, so the lower
-        # threshold is exactly min + 32d = 1677-10-23 00:12:43.145224193. pandas parses the full
-        # 9-digit nanosecond fraction, so a cell can land exactly on the threshold.
-        ("1677-10-23 00:12:43.145224193", False),  # == threshold -> not exceeded (`<`, not `<=`)
-        ("1677-10-23 00:12:43.145224192", True),  # one ns toward min -> exceeded
-        # pandas max is 2262-04-11 23:47:16.854775807; max - 32d = 2262-03-10 23:47:16.854775807.
-        ("2262-03-10 23:47:16.854775807", False),  # == threshold -> not exceeded (`>`, not `>=`)
-        ("2262-03-10 23:47:16.854775808", True),  # one ns toward max -> exceeded
+        # pandas min is 1677-09-21 and a month reaches 32 days, so the lowest day the kernel may
+        # see is 1677-10-23; the max side mirrors it at 2262-03-10.
+        ("1677-10-22", True),
+        ("1677-10-23", False),
+        ("2262-03-10", False),
+        ("2262-03-11", True),
     ],
 )
-def test_the_month_reach_boundary_is_exact_to_the_nanosecond(cell: str, expected: bool) -> None:
-    """Pins the strict `<` / `>` (not `<=` / `>=`) at the exact reach threshold.
-
-    pandas parses the full 9-digit nanosecond fraction, so a cell can equal the threshold
-    exactly, and both thresholds (min + 32d, max - 32d) end in non-zero nanoseconds. At the
-    threshold the predicate must report not-exceeded (strict comparison); one nanosecond further
-    toward the pandas bound must report exceeded. The exact-equality case is the only one that
-    distinguishes `<` from `<=`; a microsecond-truncated cell never reaches it."""
-    assert native_range_exceeded(_values(cell), "month", STAMP_US) is expected
-
-
-def test_the_out_of_core_guard_admits_the_exact_threshold_and_aborts_one_ns_past() -> None:
-    """The out-of-core action pins the same strict boundary: a threshold value is admitted, one
-    nanosecond toward the pandas bound aborts. Covers the shared predicate's `<` / `>` through
-    the raising route, not only the sequential decline."""
-    from decoy_engine.execution._errors import ExecutionError
-    from decoy_engine.execution.out_of_core import _bucket_native
-
-    for admitted in ("1677-10-23 00:12:43.145224193", "2262-03-10 23:47:16.854775807"):
-        _bucket_native._guard_native_range(_values(admitted), "month", STAMP_US, "d")
-    for aborts in ("1677-10-23 00:12:43.145224192", "2262-03-10 23:47:16.854775808"):
-        with pytest.raises(ExecutionError):
-            _bucket_native._guard_native_range(_values(aborts), "month", STAMP_US, "d")
+def test_the_native_invariant_is_exact_to_the_day(cell: str, expected: bool) -> None:
+    """Strict `<` / `>` at the day of the threshold, on a partition widened past the text range."""
+    part = widened_bucket_partition(pd.Series([cell], dtype=object))
+    assert native_range_exceeded(part) is expected
 
 
 @pytest.mark.parametrize(
-    ("cell", "expected"),
-    [("1677-10-23", True), ("1677-10-24", False), ("2262-03-10", False), ("2262-03-11", True)],
+    ("cell", "refused"),
+    [
+        ("1677-10-23", True),
+        ("1677-10-24", False),
+        ("2262-03-09", False),
+        ("2262-03-10", True),
+    ],
 )
-def test_the_seam_declines_one_day_past_the_reach_and_runs_natively_at_it(
-    cell: str, expected: bool, monkeypatch: pytest.MonkeyPatch
+def test_the_domain_refuses_one_day_past_the_reach(cell: str, refused: bool) -> None:
+    """The text domain is the whole days inside the pandas range, less the month reach."""
+    series = pd.Series([cell], dtype=object)
+    if refused:
+        with pytest.raises(DateRangeError):
+            bucket_partition(series)
+    else:
+        assert bucket_partition(series).compute_rows.tolist() == [0]
+
+
+@pytest.mark.parametrize(
+    ("cell", "refused"),
+    [("1677-10-23", True), ("1677-10-24", False), ("2262-03-09", False), ("2262-03-10", True)],
+)
+def test_the_seam_refuses_one_day_past_the_reach_and_runs_natively_at_it(
+    cell: str, refused: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     kernel = install_bucket(monkeypatch, ReferenceBucketKernel())
     shape = bucket_payload_shape({"b": (strs([cell, "2024-03-05"]), bucket_seed("month"))})
+    if refused:
+        with pytest.raises(DateRangeError):
+            run_seq(shape)
+        assert kernel.calls == []
+        return
     result = run_seq(shape)
     [entry] = _entries(result)
-    if expected:
-        assert kernel.calls == []
-        assert entry["executed_backend"] == PYTHON
-        assert entry["reason"] == "sequential_bucket_perturb_date_out_of_native_range"
-    else:
-        assert kernel.calls
-        assert entry["executed_backend"] == NATIVE
+    assert kernel.calls
+    assert entry["executed_backend"] == NATIVE
     assert result.outputs["P"].equals(run_full(shape).outputs["P"])
 
 
@@ -178,38 +173,25 @@ def test_the_seam_declines_one_day_past_the_reach_and_runs_natively_at_it(
 
 # Day-first 10 April 2262 is inside the reach of the pandas max. Parsed without the format,
 # pandas reads it month-first (10 April -> October 4th, 2262), which is past the range, so it
-# is NaT and nothing is flagged.
+# would be NaT and nothing would be flagged.
 DMY_NEAR_MAX = "10/04/2262"
 
 
-def test_the_range_predicate_parses_with_the_configured_format() -> None:
-    """Kills the dropped-`date_format` mutants of `native_range_exceeded`."""
-    cells = _values(DMY_NEAR_MAX)
-    assert native_range_exceeded(cells, "month", DMY) is True
-    assert pd.isna(pd.to_datetime(cells.to_pandas(), errors="coerce").max())
+def test_the_domain_parses_with_the_configured_format() -> None:
+    series = pd.Series([DMY_NEAR_MAX], dtype=object)
+    with pytest.raises(DateRangeError):
+        bucket_partition(series, date_format=DMY)
+    assert pd.isna(pd.to_datetime(series, errors="coerce").max())
 
 
 def test_the_seam_range_check_uses_the_configured_format(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Kills the dropped-`date_format` mutant in the seam's call to the predicate."""
     kernel = install_bucket(monkeypatch, ReferenceBucketKernel())
     shape = bucket_payload_shape(
         {"b": (strs([DMY_NEAR_MAX, "25/12/2023"]), bucket_seed("month", DMY))}
     )
-    result = run_seq(shape)
-    [entry] = _entries(result)
+    with pytest.raises(DateRangeError):
+        run_seq(shape)
     assert kernel.calls == []
-    assert entry["executed_backend"] == PYTHON
-    assert entry["reason"] == "sequential_bucket_perturb_date_out_of_native_range"
-    assert result.outputs["P"].equals(run_full(shape).outputs["P"])
-
-
-def test_the_out_of_core_guard_uses_the_configured_format() -> None:
-    """Kills the dropped-`date_format` mutant in `_guard_native_range`."""
-    from decoy_engine.execution._errors import ExecutionError
-    from decoy_engine.execution.out_of_core import _bucket_native
-
-    with pytest.raises(ExecutionError):
-        _bucket_native._guard_native_range(_values(DMY_NEAR_MAX), "month", DMY, "d")
 
 
 # The thread budget.
@@ -243,35 +225,22 @@ def test_the_thread_budget_reaches_the_index_kernel_through_a_bucket_column(
         "x",
         namespace="n",
         mask_key=JOB_SEED,
-        bucket="month",
-        date_format=ISO,
-        preserve=None,
+        domain=domain_for("bucket_perturb", {"bucket": "month", "date_format": ISO}),
     )
     assert out is not None
     assert kernel.threads and set(kernel.threads) == {3}
 
 
-# The extension-dtype branch of the range predicate.
-
-
-class _ExtensionBacked:
-    """Quacks like the Arrow array the predicate reads: `to_pandas()` yields a nullable-string
-    extension series, the shape an Arrow-backed pandas conversion produces."""
-
-    def __init__(self, cells: list[str | None]) -> None:
-        self._cells = cells
-
-    def to_pandas(self) -> pd.Series:
-        return pd.Series(self._cells, dtype="string[python]")
+# The extension-dtype branch of the partition.
 
 
 @pytest.mark.parametrize(("cell", "expected"), [("2262-03-11", True), ("2024-03-05", False)])
-def test_the_range_predicate_agrees_across_object_and_extension_dtypes(
+def test_the_native_invariant_agrees_across_object_and_extension_dtypes(
     cell: str, expected: bool
 ) -> None:
-    """Kills the extension-dtype branch mutants: the `astype(object)` coercion must run for an
-    extension series and give the same verdict as the object-dtype path."""
-    backed = _ExtensionBacked([cell, None])
-    assert pd.api.types.is_extension_array_dtype(backed.to_pandas().dtype)
-    assert native_range_exceeded(backed, "month", ISO) is expected
-    assert native_range_exceeded(_values(cell, None), "month", ISO) is expected
+    """An extension series is coerced to object before the parse, so both dtypes agree."""
+    extension = pd.Series([cell, None], dtype="string[python]")
+    assert pd.api.types.is_extension_array_dtype(extension.dtype)
+    as_object = pd.Series([cell, None], dtype=object)
+    assert native_range_exceeded(widened_bucket_partition(extension)) is expected
+    assert native_range_exceeded(widened_bucket_partition(as_object)) is expected

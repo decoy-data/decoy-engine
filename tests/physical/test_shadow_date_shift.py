@@ -34,6 +34,8 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine.contracts.column_shape import NO_SOURCES, ColumnShape
+from decoy_engine.contracts.format_error_reasons import format_error_reason
 from decoy_engine.determinism import derive
 from decoy_engine.errors import RowErrorsFailedError
 from decoy_engine.execution import _unified_slice_admission as admission
@@ -47,14 +49,15 @@ from decoy_engine.execution.native._companion_status import (
     KernelAvailability,
     native_companion_status,
 )
-from decoy_engine.execution.native._date_shift_ext import FORMAT_ERROR_REASON, native_date_shift
+from decoy_engine.execution.native._date_shift_ext import native_date_shift, partition_of_source
 from decoy_engine.execution.native._dispatch import plan_native_route
 from decoy_engine.execution.native._index_ext import load_compiled_index_kernel
 from decoy_engine.execution.native._operator_params import DateShiftParams
 from decoy_engine.execution.native._plan import native_route_eligibility
+from decoy_engine.execution.native._route_decline_codes import RouteDeclineRecord
 from decoy_engine.execution.physical import _shadow_batch_runner
 from decoy_engine.execution.physical._compiler import compile_physical_plan
-from decoy_engine.execution.physical._plan import ExecutionBinding, KeyBinding
+from decoy_engine.execution.physical._plan import ExecutionBinding, KeyBinding, PhysicalTable
 from decoy_engine.execution.physical._shadow_context import ShadowContext
 from decoy_engine.execution.physical._shadow_coordinator import ShadowCoordinator
 from decoy_engine.execution.physical._shadow_diff_codes import (
@@ -76,6 +79,8 @@ from decoy_engine.keyprovider import SecretKeyProvider
 from decoy_engine.plan import PlanCompileError
 from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.providers_v2 import get_default_registry
+from decoy_engine.transforms.date_preserve import DateRangeError
+from tests._date_domain import domain_for
 from tests.physical import _shadow_helpers
 from tests.physical._shadow_helpers import (
     ENGINE_VERSION,
@@ -89,6 +94,7 @@ from tests.physical._shadow_helpers import (
 
 _MASK_KEY = bytes(range(32))
 _FMT = "%Y-%m-%d"
+FORMAT_ERROR_REASON = format_error_reason("date_shift")
 _KAT_PATH = Path(__file__).resolve().parents[1] / "vectors" / "date_shift_kat.json"
 
 _NEEDS_COMPANION = pytest.mark.skipif(
@@ -147,12 +153,24 @@ def _oracle_handler(
         provider_config=tuple(sorted(cfg.items())),
     )
     ctx = SimpleNamespace(
-        mask_key=_MASK_KEY, row_errors=[], group_anchor_snapshots={}, current_table="t"
+        mask_key=_MASK_KEY,
+        row_errors=[],
+        group_anchor_snapshots={},
+        current_table="t",
+        native_date_shape=lambda column: None,
     )
     df, _ = DateShiftStrategyHandler().run(
         pd.DataFrame({"c": pd.Series(values, dtype=object)}), "c", seed, ctx
     )
     return list(df["c"]), [(e.row_index, e.trigger, e.reason) for e in ctx.row_errors]
+
+
+def _partition(array: pa.Array | pa.ChunkedArray, min_days: int, max_days: int, fmt: str) -> Any:
+    """The batch partition the way production builds it: the column's domain over the cells."""
+    domain = domain_for(
+        "date_shift", {"min_days": min_days, "max_days": max_days, "date_format": fmt}
+    )
+    return partition_of_source(domain, array, table="t", column="c")
 
 
 def _native(
@@ -165,10 +183,7 @@ def _native(
     native_threads: int | None = None,
 ) -> tuple[list[Any], tuple[int, ...]]:
     out, errors = native_date_shift(
-        pa.array(values, type=pa.string()),
-        min_days=min_days,
-        max_days=max_days,
-        date_format=fmt,
+        partition=_partition(pa.array(values, type=pa.string()), min_days, max_days, fmt),
         mask_key=_MASK_KEY,
         namespace=namespace,
         index_kernel=load_compiled_index_kernel(),
@@ -223,10 +238,6 @@ def test_operator_parse_strictness_matches_oracle() -> None:
         "2024-00-10",
         "2024-01-00",
         "2024-02-30",
-        "0001-01-01",
-        "1677-09-21",
-        "2262-04-11",
-        "9999-12-31",
         "2024-01-01x",
         "not",
         "",
@@ -240,6 +251,17 @@ def test_operator_parse_strictness_matches_oracle() -> None:
     )
     assert native_out == oracle_out
     assert [i for i, _, _ in oracle_errors] == list(native_errors)
+
+
+@_NEEDS_COMPANION
+def test_operator_refuses_far_dates_like_the_oracle() -> None:
+    """The far dates that used to sit in the strictness corpus: since #882 the domain refuses
+    the whole batch, and the native route and the oracle handler refuse it the same way."""
+    corpus = ["2024-01-01", "0001-01-01", "1677-09-21", "2262-04-11", "9999-12-31", None]
+    with pytest.raises(DateRangeError, match=r"4 date\(s\)"):
+        _native(corpus, min_days=0, max_days=0)
+    with pytest.raises(DateRangeError, match=r"4 date\(s\)"):
+        _oracle_handler(corpus, {"date_format": _FMT, "min_days": 0, "max_days": 0})
 
 
 @_NEEDS_COMPANION
@@ -263,10 +285,7 @@ def test_operator_accepts_chunked_array() -> None:
     kernel = load_compiled_index_kernel()
     chunked = pa.chunked_array([["2024-01-01", None], ["bad", "2023-06-30"]], type=pa.string())
     out, errors = native_date_shift(
-        chunked,
-        min_days=-365,
-        max_days=365,
-        date_format=_FMT,
+        partition=_partition(chunked, -365, 365, _FMT),
         mask_key=_MASK_KEY,
         namespace="ns",
         index_kernel=kernel,
@@ -322,16 +341,38 @@ def test_kat_derive_index_batch_plus_min_days() -> None:
         assert [i + lo for i in idx.to_pylist()] == case["expected_offsets"]
 
 
+_KAT_REFUSED_INDEX = 5
+
+
 @_NEEDS_COMPANION
 def test_kat_native_output() -> None:
     kat = _kat()
     kernel = load_compiled_index_kernel()
-    for case in kat["cases"]:
+    for index, case in enumerate(kat["cases"]):
+        lo = -365 if case["min_days"] is None else case["min_days"]
+        hi = 365 if case["max_days"] is None else case["max_days"]
+        if index == _KAT_REFUSED_INDEX:
+            # The production domain refuses a source date outside the computable range for that
+            # window (since #882), so native and oracle both refuse this case.
+            with pytest.raises(DateRangeError):
+                _partition(pa.array(case["source"], type=pa.string()), lo, hi, case["date_format"])
+            with pytest.raises(DateRangeError):
+                _oracle_handler(
+                    case["source"],
+                    {"date_format": case["date_format"], "min_days": lo, "max_days": hi},
+                )
+            # The row that is valid for this window keeps its pinned vector, run alone.
+            valid = [i for i, v in enumerate(case["source"]) if v != "2262-04-11"]
+            assert valid == [1]
+            case = {
+                **case,
+                "source": [case["source"][i] for i in valid],
+                "expected_output": [case["expected_output"][i] for i in valid],
+            }
         out, errors = native_date_shift(
-            pa.array(case["source"], type=pa.string()),
-            min_days=-365 if case["min_days"] is None else case["min_days"],
-            max_days=365 if case["max_days"] is None else case["max_days"],
-            date_format=case["date_format"],
+            partition=_partition(
+                pa.array(case["source"], type=pa.string()), lo, hi, case["date_format"]
+            ),
             mask_key=bytes.fromhex(kat["mask_key_hex"]),
             namespace=kat["namespace"],
             index_kernel=kernel,
@@ -773,16 +814,16 @@ def test_diagnostic_gate_admits_only_date_shift_format_error(tmp_path: Path) -> 
     inputs, plan = _compiled(build_config(tmp_path, "t", path, [_ds_column()]), source)
     (node,) = plan.tables[0].nodes
     assert node.execution.diagnostic_obligations == ("reduce_row_error:format_error",)
-    assert _admit(inputs, plan, source) is not None
+    assert isinstance(_admit(inputs, plan, source), PhysicalTable)
     extra = _with_binding(
         plan,
         diagnostic_obligations=("reduce_row_error:format_error", "reduce_warning:x"),
     )
-    assert _admit(inputs, extra, source) is None
+    assert isinstance(_admit(inputs, extra, source), RouteDeclineRecord)
     other_trigger = _with_binding(plan, diagnostic_obligations=("reduce_row_error:mask_error",))
-    assert _admit(inputs, other_trigger, source) is None
+    assert isinstance(_admit(inputs, other_trigger, source), RouteDeclineRecord)
     prepass = _with_binding(plan, required_prepasses=("format_detect",))
-    assert _admit(inputs, prepass, source) is None
+    assert isinstance(_admit(inputs, prepass, source), RouteDeclineRecord)
 
 
 @_NEEDS_COMPANION
@@ -793,9 +834,9 @@ def test_diagnostic_gate_still_declines_other_operators(tmp_path: Path) -> None:
         tmp_path, "t", path, [{"name": "h", "strategy": "hash", "namespace": "hns"}]
     )
     inputs, plan = _compiled(config, source)
-    assert _admit(inputs, plan, source) is not None
+    assert isinstance(_admit(inputs, plan, source), PhysicalTable)
     carrying = _with_binding(plan, diagnostic_obligations=("reduce_row_error:format_error",))
-    assert _admit(inputs, carrying, source) is None
+    assert isinstance(_admit(inputs, carrying, source), RouteDeclineRecord)
 
 
 # ── Route / admission declines ───────────────────────────────────────
@@ -893,6 +934,7 @@ def _chunked_preflight(tmp_path: Path, source: pa.Table) -> Any:
         engine_version=ENGINE_VERSION,
         first_schema=source.schema,
         registry=get_default_registry(),
+        siblings=NO_SOURCES,
     )
 
 
@@ -967,7 +1009,12 @@ def test_quarantine_configured_job_takes_oracle(tmp_path: Path) -> None:
 # ── Runtime fail-closed guards at dispatch ───────────────────────────
 
 
-_FULL_PARAMS = DateShiftParams(_FMT, -365, 365, "ns")
+_FULL_PARAMS = DateShiftParams(
+    -365,
+    365,
+    "ns",
+    domain_for("date_shift", {"min_days": -365, "max_days": 365, "date_format": _FMT}),
+)
 
 
 def _binding(**overrides: Any) -> ExecutionBinding:
@@ -1005,10 +1052,13 @@ def test_date_shift_binding_needs_kernel_not_pool() -> None:
     binding = _binding()
     assert binding.needs_index_kernel is True
     assert binding.pool_binding is None
-    assert (
-        _binding(params=dataclasses.replace(_FULL_PARAMS, date_format=None)).needs_index_kernel
-        is False
+    typed = dataclasses.replace(
+        _FULL_PARAMS,
+        domain=domain_for(
+            "date_shift", {"min_days": -365, "max_days": 365}, shape=ColumnShape.DATE
+        ),
     )
+    assert _binding(params=typed).needs_index_kernel is True
 
 
 @_NEEDS_COMPANION
@@ -1132,19 +1182,14 @@ def test_invariant_codes_cover_every_index_kernel_consumer() -> None:
             "date_shift node reached run_operator with no KeyBinding",
         ),
         (
-            {"params": dataclasses.replace(_FULL_PARAMS, date_format=None)},
-            {},
-            "date_shift node reached run_operator with no resolved date_format/min_days/max_days",
-        ),
-        (
             {"params": dataclasses.replace(_FULL_PARAMS, min_days=None)},
             {},
-            "date_shift node reached run_operator with no resolved date_format/min_days/max_days",
+            "date_shift node reached run_operator with no resolved min_days/max_days",
         ),
         (
             {"params": dataclasses.replace(_FULL_PARAMS, max_days=None)},
             {},
-            "date_shift node reached run_operator with no resolved date_format/min_days/max_days",
+            "date_shift node reached run_operator with no resolved min_days/max_days",
         ),
         (
             {},
@@ -1157,7 +1202,7 @@ def test_invariant_codes_cover_every_index_kernel_consumer() -> None:
             "date_shift node reached run_operator with no target column",
         ),
     ],
-    ids=["key_binding", "date_format", "min_days", "max_days", "index_kernel", "column"],
+    ids=["key_binding", "min_days", "max_days", "index_kernel", "column"],
 )
 def test_run_operator_fails_closed_on_each_missing_binding_field(
     overrides: dict[str, Any], kwargs: dict[str, Any], message: str

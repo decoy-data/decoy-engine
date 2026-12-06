@@ -172,6 +172,14 @@ nitpick_ignore = [
     # or `tuple[int, ...]`); autoapi renders it as a class reference that no
     # intersphinx inventory ships.
     ("py:class", "Ellipsis"),
+    # Public names that `execution.work_order` signatures reference but whose own modules are not
+    # documented pages (`NodeKey` and `OpKind` are type aliases autoapi renders as bare classes).
+    ("py:class", "NodeKey"),
+    ("py:class", "OpKind"),
+    ("py:class", "decoy_engine.execution.work_order.operations.NodeKey"),
+    ("py:class", "decoy_engine.relationships.RelationshipGraph"),
+    ("py:class", "decoy_engine.relationships.RelationshipEdge"),
+    ("py:class", "decoy_engine.generation.pool.QualityWarning"),
     # Stdlib / third-party classes that the intersphinx inventories don't
     # expose under their canonical dotted path — listed individually rather
     # than relaxing nitpicky globally.
@@ -216,6 +224,16 @@ nitpick_ignore = [
     ("py:class", "decoy_engine.reasons.Phase"),
     ("py:class", "decoy_engine.reasons.ReasonCode"),
     ("py:class", "decoy_engine.profiling.model_pack.DetectorSet"),
+    # The post-scan runner and residual_pii take the writer query's answer, `TableWrites`, a
+    # union alias defined in the private `plan.column_access._writes` and re-exported by
+    # `decoy_engine.plan.column_access`. Same CI-E1 class as the entries above.
+    ("py:class", "decoy_engine.plan.column_access.TableWrites"),
+    # F31 AE5: `ProvenanceError`, `PlatformTriple` and `Provenance` moved to the private
+    # `quality.dp_record._record` and are re-exported by `quality.dp_record` and
+    # `quality.dp_provenance`. Same class as the entries above.
+    ("py:exc", "ProvenanceError"),
+    ("py:class", "decoy_engine.quality.dp_record.PlatformTriple"),
+    ("py:class", "decoy_engine.quality.dp_record.Provenance"),
     # Owner 2026-11-19: the experimental review functions import StarterConfig
     # from its public package; listed here for the same CI-E1 reason.
     ("py:class", "decoy_engine.profiling.StarterConfig"),
@@ -224,6 +242,12 @@ nitpick_ignore = [
     # `bound_baseline` imports from. Same class as the entries above.
     ("py:class", "decoy_engine.config.OnDrift"),
     ("py:class", "decoy_engine.config.ScanBaselineConfig"),
+    # F09 pre-scan E2: `Check` and `CheckCounts` are defined in the private
+    # `run_result._model` and re-exported by `decoy_engine.run_result`; `PreScanStatus`
+    # is a Literal alias autoapi renders as a bare class. Same class as the entries above.
+    ("py:class", "decoy_engine.run_result.Check"),
+    ("py:class", "decoy_engine.run_result.CheckCounts"),
+    ("py:class", "PreScanStatus"),
     # CI-E1: bare aliases and a Literal that autoapi renders as a class.
     ("py:class", "ReasonRecord"),
     ("py:class", "Phase"),

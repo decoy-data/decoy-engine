@@ -32,13 +32,15 @@ Two parity facts drive the design (both proven by the acceptance differential):
 Scope (docs/plans/2026-09-21-native-bucket-perturb.md, widened to the chunked
 route by docs/plans/2026-10-04-c2-chunked-bucket-perturb.md): STRING source,
 EXPLICIT date_format, full-frame AND chunked routes; every other shape declines
-to the oracle at admission. The runtime invariants below mirror `native_categorical`
+to the oracle at admission. The kernel takes a `DatePartition`, so it only ever sees rows the
+column's `DateDomain` cleared; a date near a pandas bound is refused before it gets here. The runtime invariants below mirror `native_categorical`
 so a malformed compiled kernel fails HERE, coded and fail-closed.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+import datetime
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
@@ -47,10 +49,12 @@ import pyarrow.compute as pc
 
 from decoy_engine import reasons
 from decoy_engine.generation.pool import GenerationError
-from decoy_engine.transforms.bucket_perturb import FORMAT_ERROR_REASON
+from decoy_engine.transforms.date_preserve import DatePartition
 
 if TYPE_CHECKING:
     from decoy_engine.execution.native._index_ext import IndexDerivationKernel
+
+_EPOCH = datetime.date(1970, 1, 1)
 
 # Bucket names accepted on the native route (admission enforces membership).
 _WEEK = "week"
@@ -82,30 +86,28 @@ def has_timezone_directive(date_format: str) -> bool:
     return False
 
 
-# The widest span a bucket can reach from a date, in days, plus the day `normalize()` can drop.
-# A date within this distance of a pandas Timestamp bound can step outside it during the native
-# bucket arithmetic, which pandas then wraps silently instead of raising.
-_BUCKET_REACH_DAYS = {_WEEK: 7 + 1, _MONTH: 31 + 1, _QUARTER: 92 + 1}
+def native_range_exceeded(partition: DatePartition) -> bool:
+    """Whether any row to compute lies within the strategy's reach of a pandas Timestamp bound.
 
-
-def native_range_exceeded(values: pa.Array, bucket: str, date_format: str) -> bool:
-    """Whether any parseable date lies within one bucket of the pandas Timestamp range.
-
-    The kernel does its bucket arithmetic on pandas Timestamps (1677-09-21 to 2262-04-11); near
-    either bound that arithmetic wraps to a wrong date with no exception, so a result computed
-    from such a column must never be consumed. A date outside the range parses to NaT on both
-    paths and passes through unchanged, so it needs no guard. This is a pure predicate: each
-    route owns what to do about a True (the out-of-core route aborts, the sequential route hands
-    the column to Python, whose `datetime.date` arithmetic covers the whole calendar)."""
-    series = values.to_pandas()
-    if pd.api.types.is_extension_array_dtype(series.dtype):
-        series = series.astype(object)
-    parsed = pd.to_datetime(series, format=date_format, errors="coerce")
-    earliest, latest = parsed.min(), parsed.max()
-    if pd.isna(earliest):
+    The kernels do their date arithmetic on pandas Timestamps (1677-09-21 to 2262-04-11); near
+    either bound that arithmetic wraps to a wrong date with no exception. The partition already
+    refused such rows, so this is the second line: an internal invariant that never fires on a
+    correct partition. A typed `date` does no Timestamp arithmetic and is not checked here; the
+    date_shift kernel checks its own result (`shift_typed_days`)."""
+    if partition.domain.kind == "date":
         return False
-    reach = pd.Timedelta(_BUCKET_REACH_DAYS[bucket], unit="D")
-    return bool(earliest < pd.Timestamp.min + reach or latest > pd.Timestamp.max - reach)
+    rows = partition.compute_rows
+    live = partition.valid[rows]
+    if not live.any():
+        return False
+    days = partition.days[rows][live]
+    down, up = partition.domain.reach
+    return bool(days.min() < _PANDAS_MIN_DAY + down or days.max() > _PANDAS_MAX_DAY - up)
+
+
+# The whole days holding the pandas Timestamp bounds (1677-09-21 00:12 and 2262-04-11 23:47).
+_PANDAS_MIN_DAY = (pd.Timestamp.min.date() - _EPOCH).days
+_PANDAS_MAX_DAY = (pd.Timestamp.max.date() - _EPOCH).days
 
 
 def _bucket_start_and_size(
@@ -211,38 +213,33 @@ def _grouped_offsets(
 
 
 def native_bucket_perturb(
-    array: pa.Array | pa.ChunkedArray,
     *,
-    bucket: str,
-    date_format: str,
+    partition: DatePartition,
     mask_key: bytes | None,
     namespace: str,
     index_kernel: IndexDerivationKernel,
     native_threads: int | None = None,
     derive_calls: list[int] | None = None,
-    preserved: np.ndarray[Any, Any] | None = None,
 ) -> tuple[pa.Array, tuple[int, ...]]:
     """Perturb a `pa.string()` date column onto the native lane (full-frame or one chunk).
 
-    Parses each value with pandas (the parse authority), snaps parseable rows to
-    a keyed within-bucket position via the compiled index kernel, and strftimes
-    back with pandas (the format authority). Null rows keep their null; an unparseable
-    non-null row keeps its original string (never re-formatted) and its position is
-    returned, so the caller must route it as a row error. Output is
-    pinned `pa.string()` per batch; the null-shape reconciliation to the oracle's
-    data-dependent type happens afterwards: at full-frame final assembly
-    (`_shadow_assembly.assemble_column`) and, per chunk, in the chunked masker
+    The `partition` is the batch the column's `DateDomain` cleared: it names the bucket and the
+    format, holds the parse, the sentinel rows and the Arrow cells (`partition.arrow`). Sentinel
+    rows are left out before anything is derived, so they never reach the kernel or the bucket
+    arithmetic, and their source text is put back untouched. An all-sentinel batch makes no
+    kernel call. Parses with pandas (the parse authority) in the partition, snaps parseable rows
+    to a keyed within-bucket position via the compiled index kernel, and strftimes back with
+    pandas (the format authority). Null rows keep their null; an unparseable non-null row keeps
+    its original string (never re-formatted) and its position is returned, so the caller must
+    route it as a row error. Output is pinned `pa.string()` per batch; the null-shape
+    reconciliation to the oracle's data-dependent type happens afterwards: at full-frame final
+    assembly (`_shadow_assembly.assemble_column`) and, per chunk, in the chunked masker
     (`_chunk_masking._mask_bucket_perturb`).
 
     `derive_calls`, when given, receives the number of compiled `derive_index_batch`
     calls this invocation made (zero for an empty, all-null or all-unparseable
     input). The chunked route reads it so its evidence only claims a compiled
     kernel when one ran.
-
-    `preserved`, when given, is a boolean mask over `array` of sentinel rows (D1c). Those rows are
-    filtered out before anything is parsed or derived, so they never reach the kernel or the
-    bucket arithmetic, and their source text is put back untouched. An all-preserved input makes
-    no kernel call.
     """
     try:
         if mask_key is None:  # pragma: no cover - require_mask_key never returns None
@@ -250,34 +247,19 @@ def native_bucket_perturb(
                 "bucket_perturb reached with mask_key=None; require_mask_key always "
                 "resolves a concrete key before the native route dispatches."
             )
-        col = array.combine_chunks() if isinstance(array, pa.ChunkedArray) else array
-        if preserved is not None and preserved.any():
-            rest = pa.array(~preserved)
-            computed, positions = native_bucket_perturb(
-                col.filter(rest),
-                bucket=bucket,
-                date_format=date_format,
-                mask_key=mask_key,
-                namespace=namespace,
-                index_kernel=index_kernel,
-                native_threads=native_threads,
-                derive_calls=derive_calls,
-            )
-            kept = np.flatnonzero(~preserved)
-            return (
-                pc.replace_with_mask(col.cast(pa.string()), rest, computed),  # type: ignore[attr-defined, unused-ignore]
-                tuple(int(kept[p]) for p in positions),
-            )
+        if native_range_exceeded(partition):  # pragma: no cover - the partition refuses these
+            raise AssertionError("a date within reach of the pandas range reached the kernel.")
+        domain = partition.domain
+        bucket, date_format = domain.bucket, domain.date_format
+        if bucket is None or date_format is None or partition.arrow is None:  # pragma: no cover
+            raise AssertionError("bucket_perturb reached the kernel with an incomplete partition.")
+        col: pa.Array = partition.arrow
+        rest = col if not partition.sentinel_count else col.filter(pa.array(~partition.sentinels))
 
-        # Reproduce the oracle's own series preparation (`apply_bucket_perturb`): an
-        # extension-dtype column is coerced to object first, then parsed with the
-        # SAME pd.to_datetime call. `to_pandas()` for a pa.string() column yields
-        # object dtype with None for nulls, matching the pandas adapter the oracle
-        # reads through.
-        series = col.to_pandas()
-        if pd.api.types.is_extension_array_dtype(series.dtype):
-            series = series.astype(object)
-        parsed = pd.to_datetime(series, format=date_format, errors="coerce")
+        # The partition holds the oracle's own series preparation: an extension-dtype column is
+        # coerced to object, then parsed with the SAME pd.to_datetime call.
+        series = partition.rest_source()
+        parsed = partition.rest_parsed()
 
         null_mask = series.isna().to_numpy()
         # A parse-fail is a coerced NaT that was NOT already source-null. Neither is
@@ -293,7 +275,7 @@ def native_bucket_perturb(
             parsed_valid = pd.DatetimeIndex(parsed[valid].to_numpy())
             start, size = _bucket_start_and_size(parsed_valid, bucket)
             offsets = _grouped_offsets(
-                col.filter(pa.array(valid)),
+                rest.filter(pa.array(valid)),
                 size,
                 mask_key=mask_key,
                 namespace=namespace,
@@ -310,15 +292,22 @@ def native_bucket_perturb(
         elif derive_calls is not None:
             derive_calls.append(0)
 
-        format_errors = tuple(int(i) for i in np.flatnonzero(parse_failed))
-        return pa.array(out, type=pa.string()), format_errors
+        format_errors = tuple(int(i) for i in partition.compute_rows[np.flatnonzero(parse_failed)])
+        computed = pa.array(out, type=pa.string())
+        if not partition.sentinel_count:
+            return computed, format_errors
+        return (
+            pc.replace_with_mask(  # type: ignore[attr-defined, unused-ignore]
+                col.cast(pa.string()), pa.array(~partition.sentinels), computed
+            ),
+            format_errors,
+        )
     except BaseException:
         del mask_key
         raise
 
 
 __all__ = [
-    "FORMAT_ERROR_REASON",
     "has_timezone_directive",
     "native_bucket_perturb",
     "native_range_exceeded",

@@ -19,7 +19,8 @@ from decoy_engine.execution import ExecutionError, _unified_slice, run_pipeline
 from decoy_engine.execution._chunked_output_sink import decide_output_mode
 from decoy_engine.execution._transactional_sink import ParquetTransactionalSink
 from decoy_engine.execution._transforms_gate import post_scan_resident_for
-from decoy_engine.execution.pipeline import _post_scan
+from decoy_engine.execution.pipeline import post_scan as _post_scan_pkg
+from decoy_engine.execution.pipeline.post_scan import _gate as _post_scan
 from decoy_engine.fileaccess import STAGE_MARKER
 from decoy_engine.verification.postmask import PostScanBlockedError
 from tests.security.test_f29_remediation import _decide
@@ -101,7 +102,6 @@ def test_the_route_decision_carries_the_new_code_for_a_model_ask() -> None:
 def test_the_output_mode_streams_for_regex_and_stays_resident_for_a_model_ask() -> None:
     def mode(config: dict[str, Any]) -> str:
         return decide_output_mode(
-            stream_chunked_output=True,
             sink=ParquetTransactionalSink(Path("unused")),
             dispatcher_enabled=True,
             config=config,
@@ -220,7 +220,7 @@ def test_the_unified_slice_takes_regex_integrity_and_runs_the_gate_on_its_return
         ran_before_settle.append(gate.ran)
         return real(gate, ctx, result)
 
-    monkeypatch.setattr(_post_scan, "settle", settle)
+    monkeypatch.setattr(_post_scan_pkg, "settle", settle)
     monkeypatch.delenv("DECOY_SUBSTRATE", raising=False)
     cfg, sources = _single_column_job(tmp_path, "hash")
     cfg["post_scan"] = {"integrity": True}
@@ -258,7 +258,7 @@ class _FakeCastRun:
 
     def post_mask(self, outputs: Any, errors: Any) -> tuple[Any, Any, Any]:
         self._order.append("post_mask")
-        return outputs, None, None
+        return outputs, errors, None
 
     def finish(self) -> tuple[dict[str, Any], Any]:
         self._order.append("finish")
@@ -284,6 +284,7 @@ def test_the_unified_slice_return_runs_the_gate_between_render_and_seal(
             result,
             sources={"t": outputs["t"]},
             table_kinds={"t": "mask"},
+            config={},
         )
     finally:
         _post_scan._ACTIVE.reset(token)
@@ -309,6 +310,7 @@ def test_a_blocking_gate_leaves_no_seal(monkeypatch: pytest.MonkeyPatch) -> None
                 ExecutionResult(outputs={}, warnings=()),
                 sources={},
                 table_kinds={},
+                config={},
             )
     finally:
         _post_scan._ACTIVE.reset(token)

@@ -25,12 +25,28 @@ def read_pins(pins: Path = DEV / "gate_pins.txt") -> list[str]:
     return sorted(ln for ln in lines if ln)
 
 
+def _lib_thread_knobs() -> tuple[str, ...]:
+    spec = importlib.util.spec_from_file_location("_gate_workers", DEV / "_gate_workers.py")
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return tuple(mod.LIB_THREAD_KNOBS)
+
+
 def run(
     argv: list[str], cwd: Path, check: bool = False, **extra: str
 ) -> subprocess.CompletedProcess[str]:
     # Point the scripts at the interpreter running this test so nothing is installed.
     # One worker unless a test asks for more: `auto` would depend on the host running the tests.
-    env = dict(os.environ, DECOY_VENV=sys.prefix, GATES_WORKERS="1") | extra
+    # A gate that runs inside a capped parallel gate would inherit its thread caps, so strip them;
+    # a case that tests the caller-wins rule passes a knob back in through `extra`.
+    # The outer gate's GATES_LOG_DIR would send the inner gate's logs out of the test's TMPDIR.
+    parent = {
+        k: v for k, v in os.environ.items() if k not in _lib_thread_knobs() and k != "GATES_LOG_DIR"
+    }
+    # A nested fake gate must not queue on the host's real serial lock: default to a private file.
+    lock = str(cwd.parent / "serial.lock")
+    env = dict(parent, DECOY_VENV=sys.prefix, GATES_WORKERS="1", GATES_SERIAL_LOCK=lock) | extra
     env.pop("VIRTUAL_ENV", None)
     return subprocess.run(  # noqa: S603 -- argv is test literals plus resolved tool paths
         argv, cwd=cwd, env=env, capture_output=True, text=True, timeout=600, check=check
@@ -48,6 +64,9 @@ def _clone_with_current_scripts(tmp_path: Path) -> Path:
     # Test the scripts in this working tree, not whatever the clone's HEAD carries.
     shutil.rmtree(clone / "scripts" / "dev", ignore_errors=True)
     shutil.copytree(DEV, clone / "scripts" / "dev")
+    # The gate reads the skip registry from the checkout it runs in.
+    (clone / "ci").mkdir(exist_ok=True)
+    shutil.copy(REPO / "ci" / "companion-runs.toml", clone / "ci" / "companion-runs.toml")
     return clone
 
 
@@ -103,7 +122,25 @@ if "--collect-only" in argv:
     for i in range(int(os.environ.get("FAKE_COLLECT", "0"))):
         print(f"tests/_seeded/test_gone.py::test_{i}")
     sys.exit(0)
+env_log = os.environ.get("FAKE_ENV_LOG")
+if env_log:  # the thread caps this pass was started with (None when a knob is unset)
+    knobs = ("POLARS_MAX_THREADS", "RAYON_NUM_THREADS", "OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")
+    mark_arg = next((argv[i + 1] for i in reversed(range(len(argv) - 1)) if argv[i] == "-m"), "")
+    with open(env_log, "a") as fh:
+        fh.write(json.dumps({"serial": mark_arg.endswith(" and serial"), "env": {k: os.environ.get(k) for k in knobs}, "extra": os.environ.get("EVIL_INJECT")}) + "\\n")
 xml = next(a.split("=", 1)[1] for a in argv if a.startswith("--junitxml="))
+probe_log = os.environ.get("FAKE_LOCK_PROBE")
+if probe_log:  # is the host serial lock held by this process tree? (a second flock must fail)
+    import fcntl
+    with open(os.environ["GATES_SERIAL_LOCK"], "a+") as lf:
+        try:
+            fcntl.flock(lf, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            held = False
+        except OSError:
+            held = True
+    mk = next((argv[i + 1] for i in reversed(range(len(argv) - 1)) if argv[i] == "-m"), "")
+    with open(probe_log, "a") as fh:
+        fh.write(json.dumps({"serial": mk.endswith(" and serial"), "held": held}) + "\\n")
 order_log = os.environ.get("FAKE_ORDER_LOG")
 if order_log:  # what the suite would read as its collection order (parallel and serial pass alike)
     src = os.environ.get("DECOY_TEST_ORDER_FILE", "")
@@ -161,13 +198,33 @@ def failing_case(t):
 
 
 ok = (' file="tests/a.py" time="0.25"' if xunit1 else "")
-cases = "".join(
-    f'<testcase classname="tests.a" name="n{i}"{ok}/>' for i in range(total - len(failing))
-) + "".join(failing_case(t) for t in failing)
+n_skipped = min(int(os.environ.get("FAKE_SKIPPED", "0")), total - len(failing))
+
+
+def ok_case(i):  # the first n_skipped passing cases skip, so the report's counts reconcile
+    if i >= n_skipped:
+        return f'<testcase classname="tests.a" name="n{i}"{ok}/>'
+    return (
+        f'<testcase classname="tests.a" name="n{i}"{ok}>'
+        '<skipped type="pytest.skip" message="docker unavailable"/></testcase>'
+    )
+
+
+cases = "".join(ok_case(i) for i in range(total - len(failing))) + "".join(
+    failing_case(t) for t in failing
+)
+skip_reason = os.environ.get("FAKE_SKIP_REASON")
+if skip_reason:  # one extra skipped case, with this reason, in a file outside every cover path
+    cases += (
+        '<testcase classname="tests.u.test_skip" name="t_skip" file="tests/u/test_skip.py" time="0.1">'
+        f'<skipped type="pytest.skip" message="{skip_reason}"/></testcase>'
+    )
+    total += 1
+    n_skipped += 1
 if not os.environ.get("FAKE_NOJUNIT"):
     Path(xml).write_text(
         f'<testsuites><testsuite name="pytest" tests="{total}" failures="{len(failing)}" '
-        f'errors="0" skipped="{os.environ.get("FAKE_SKIPPED", "0")}">{cases}</testsuite></testsuites>'
+        f'errors="0" skipped="{n_skipped}">{cases}</testsuite></testsuites>'
     )
 for t in failing:
     print(f"FAILED {t} - AssertionError")

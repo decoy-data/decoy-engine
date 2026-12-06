@@ -14,7 +14,7 @@ or work on the engine itself.
 
 ## Status
 
-The engine is at version 0.28.3. Each CLI release pins one exact engine version
+The engine is at version 0.28.11. Each CLI release pins one exact engine version
 (`decoy-engine==X.Y.Z`). The CLI 1.0.0 release is targeted for the end of December 2026. When it
 ships, the surfaces listed in [docs/frozen-surfaces.md](docs/frozen-surfaces.md) are frozen under
 the rules in [docs/compatibility-contract.md](docs/compatibility-contract.md). Until then they can
@@ -104,7 +104,7 @@ config = PipelineConfig.model_validate(config_dict).model_dump()
 sources = {"people": pacsv.read_csv("people.csv")}
 
 # 3. Run the pipeline: profile, compile, wire relationships, execute.
-result = run_pipeline(config, sources, engine_version="0.28.3")
+result = run_pipeline(config, sources, engine_version="0.28.11")
 
 # result.outputs["people"] is the masked pyarrow.Table.
 masked = result.outputs["people"]
@@ -124,9 +124,9 @@ The full public surface is `decoy_engine.__all__`. These are the entry points mo
 | `run_pipeline(config, sources, engine_version=...)` | Run a whole pipeline (validate, profile, compile, execute). Returns an `ExecutionResult` with `.outputs[table]`. |
 | `run_mask_chunked(config, chunks, table=..., engine_version=...)` | Mask one table chunk by chunk, for input that does not fit in memory. |
 | `compile_plan(config, profile, decoy_engine_version=...)` | Compile a validated config and a profile into a frozen `Plan`. This is the lower-level path. |
-| `generate_tables(...)` | Build tables from a schema, for `mode: generate` configs. |
+| `generate_tables(...)` (from `decoy_engine.generation.synthesize`) | Build tables from a schema, for `mode: generate` configs. |
 | `profile_columns(...)` | Profile source columns: distributions, PII detectors, sentinels. |
-| `validate_config(...)` | Return a `ValidationResult` without raising. |
+| `validate_config(...)` (from `decoy_engine.validation`) | Return a `ValidationResult` without raising. |
 
 Anything not in `__all__`, and anything under `decoy_engine.internal`, is private and can change
 without a version bump. `decoy_engine.sdk` is the public connector SDK (`FileSource`, `FileSink`).

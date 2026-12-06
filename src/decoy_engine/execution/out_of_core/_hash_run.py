@@ -36,9 +36,9 @@ from decoy_engine.execution.native._crypto_ext import (
 from decoy_engine.execution.native._fpe_ext import load_compiled_fpe_kernel
 from decoy_engine.execution.native._index_ext import (
     load_compiled_index_kernel,
-    reference_index_derivation,
 )
 from decoy_engine.execution.native._text_redact_kernel import load_text_redact_kernel
+from decoy_engine.execution.native.draw import BoundFakerKernel
 from decoy_engine.execution.out_of_core._bucket_native import (
     NativeBucket,
     TableBucketPlan,
@@ -51,7 +51,6 @@ from decoy_engine.execution.out_of_core._categorical_native import (
     decide_table,
 )
 from decoy_engine.execution.out_of_core._faker_native import (
-    BoundFakerKernel,
     NativeFaker,
     TableFakerPlan,
 )
@@ -219,6 +218,13 @@ class TableHashPlan:
         return self._bound if decision.native else None
 
 
+def fk_child_skip_columns(incoming_edges: Iterable[RelationshipEdge]) -> frozenset[str]:
+    """The child columns of a table's incoming FK edges: their masked values come from the
+    parent, so no column strategy runs on them. The one derivation both drivers and the runner's
+    pre-scratch preparation share."""
+    return frozenset(col for edge in incoming_edges for col in edge.child_columns)
+
+
 class OocHashRun:
     """Run-scoped hash decisions, collected across every table of one run.
 
@@ -249,7 +255,11 @@ class OocHashRun:
         self._text_mask_loaded = False
         self._text_mask_bound: BoundTextMaskKernel | None = None
         self._plans: list[TableHashPlan] = []
+        # Keyed by table, and stored with the inputs the decision was made from: a table prepared
+        # again with a different schema or skip set is decided afresh, never served a stale plan.
+        self._faker_plans: dict[str, tuple[pa.Schema, frozenset[str], TableFakerPlan | None]] = {}
         self._remap: list[dict[str, Any]] = []
+        self._remap_python_rows: dict[tuple[str, str], int] = {}
 
     def _kernel(self) -> BoundHashKernel | None:
         if not self._loaded:
@@ -285,12 +295,10 @@ class OocHashRun:
         bound = self._faker_bound
         if bound is None:
             index = self._index_kernel()
-            bound = (
-                BoundFakerKernel(index.kernel, index.native_threads, compiled=True)
-                if index is not None
-                else BoundFakerKernel(
-                    reference_index_derivation(), self._native_threads, compiled=False
-                )
+            hashed = self._kernel()  # a `uuid` draw runs the hash kernel; None runs the reference
+            hash_kernel = hashed.kernel if hashed is not None else None
+            bound = BoundFakerKernel.bind(
+                index.kernel if index is not None else None, self._native_threads, hash_kernel
             )
             self._faker_bound = bound
         return bound
@@ -319,6 +327,48 @@ class OocHashRun:
             kernel = load_text_redact_kernel()
             self._text_mask_bound = None if kernel is None else BoundTextMaskKernel(kernel)
         return self._text_mask_bound
+
+    def _decide_faker(
+        self, plan: Plan, table_name: str, source_schema: pa.Schema, skip_columns: frozenset[str]
+    ) -> TableFakerPlan | None:
+        """The one faker decision for a table: None when it has no executable faker column.
+
+        Two paths reach it. The run-level path is `prepare_faker_tables`, called by
+        `out_of_core/_runner.py` for the whole job before any scratch exists, so an over-budget
+        job fails with nothing on disk; it stores each decision with its inputs. The standalone
+        path is `prepare_table` deciding on its own, used by the stream and rewrite drivers when
+        they run without the runner (and by the runner's own call when the stored inputs differ)."""
+        seed = table_seed(plan, table_name)
+        faker_seeds = {
+            column: column_seed
+            for column, column_seed in (seed.per_column if seed is not None else ())
+            if column_seed.strategy == "faker"
+            and column not in skip_columns
+            and source_schema.get_field_index(column) >= 0
+        }
+        if not faker_seeds:
+            return None
+        return decide_faker_table(
+            table_name, source_schema, faker_seeds, self._faker_kernel(), self._faker_pool
+        )
+
+    def prepare_faker_tables(
+        self,
+        plan: Plan,
+        tables: Mapping[str, tuple[pa.Schema, frozenset[str]]],
+    ) -> None:
+        """Decide every executable table's faker columns before any scratch exists.
+
+        `decide_faker_table` resolves each pool identity, deduplicates it and reserves it against
+        the pool budget, so an over-budget job fails here, before the arena is made. The plans
+        are stored with their schema and skip set, and `prepare_table` reuses a stored plan only
+        when its own schema and skip set match, so the decision runs once per table."""
+        for table_name, (source_schema, skip_columns) in tables.items():
+            self._faker_plans[table_name] = (
+                source_schema,
+                skip_columns,
+                self._decide_faker(plan, table_name, source_schema, skip_columns),
+            )
 
     def prepare_table(
         self,
@@ -433,23 +483,14 @@ class OocHashRun:
             if text_mask_seeds
             else None
         )
-        faker_seeds = {
-            column: column_seed
-            for column, column_seed in (seed.per_column if seed is not None else ())
-            if column_seed.strategy == "faker"
-            and column not in skip_columns
-            and source_schema.get_field_index(column) >= 0
-        }
+        # Already decided (and its pools reserved) before the scratch arena was made, when the
+        # runner prepared the whole job; a standalone driver, or a call whose schema or skip set
+        # differs from the stored one, decides here.
+        stored = self._faker_plans.get(table_name)
         faker = (
-            decide_faker_table(
-                table_name,
-                source_schema,
-                faker_seeds,
-                self._faker_kernel(),
-                self._faker_pool,
-            )
-            if faker_seeds
-            else None
+            stored[2]
+            if stored is not None and stored[0].equals(source_schema) and stored[1] == skip_columns
+            else self._decide_faker(plan, table_name, source_schema, skip_columns)
         )
         table_plan = TableHashPlan(
             decisions, self._bound, categorical, bucket, fpe, text_redact, text_mask, faker
@@ -458,10 +499,20 @@ class OocHashRun:
         self._remap.extend(_remap_entries(plan, table_name, incoming_edges, site))
         return table_plan
 
+    def note_remap_python_rows(self, rows: Mapping[tuple[str, str], int]) -> None:
+        """Rows the join hashed in Python to mint REMAP keys, per `(child table, column)`."""
+        self._remap_python_rows = dict(rows)
+
     def metrics(self) -> dict[str, Any]:
         """The `quality_metrics` fragment: empty when the run hashed and categorized nothing."""
         entries = [d.entry() for p in self._plans for d in p.decisions.values()]
-        entries.extend(self._remap)
+        # Each REMAP entry carries its column's Python mint count; no Python mint goes unreported.
+        minted, declared = self._remap_python_rows, {(r["table"], r["column"]) for r in self._remap}
+        for r in self._remap:
+            rows = minted.get((r["table"], r["column"]))
+            entries.append({**r, "python_rows": rows} if rows else r)
+        undeclared = sorted(k for k in minted if k not in declared)
+        entries.extend(_remap_entry(*k, "undeclared", minted[k]) for k in undeclared)
         categorical = [
             d.entry()
             for p in self._plans
@@ -517,19 +568,22 @@ def _remap_entries(
         parent_seed = table_seed(plan, edge.parent_table)
         parent_columns = dict(parent_seed.per_column if parent_seed is not None else ())
         for parent_col, child_col in zip(edge.parent_columns, edge.child_columns, strict=True):
-            seed = parent_columns.get(parent_col)
-            if seed is None or seed.strategy != "hash":
+            # Every parent strategy the route admits mints in Python, not just `hash`.
+            if parent_columns.get(parent_col) is None:
                 continue
-            entries.append(
-                {
-                    "table": table_name,
-                    "column": child_col,
-                    "path": "fk_remap",
-                    "executed_backend": PYTHON_SCALAR,
-                    "reason": f"{REMAP_DEFERRED}:{site}",
-                }
-            )
+            entries.append(_remap_entry(table_name, child_col, site))
     return entries
+
+
+def _remap_entry(table: str, column: str, site: str, rows: int | None = None) -> dict[str, Any]:
+    entry = {
+        "table": table,
+        "column": column,
+        "path": "fk_remap",
+        "executed_backend": PYTHON_SCALAR,
+    }
+    minted = {"python_rows": rows} if rows else {}
+    return {**entry, "reason": f"{REMAP_DEFERRED}:{site}", **minted}
 
 
 __all__ = [

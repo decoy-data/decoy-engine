@@ -9,7 +9,12 @@ from __future__ import annotations
 from decoy_engine.reasons import _catalog
 from decoy_engine.reasons._types import UNRELEASED as UNRELEASED
 
-__all__ = ["POST_SCAN_INTEGRITY_REQUESTED"]
+__all__ = [
+    "POST_SCAN_INTEGRITY_REQUESTED",
+    "STREAMING_DISABLED",
+    "VALIDATORS_PRESENT",
+    "WHEN_READS_MASKED_COLUMN",
+]
 
 # Regex-only integrity no longer keeps a run resident; only a model ask does.
 POST_SCAN_INTEGRITY_REQUESTED = _catalog.route("decoy_engine.execution._pipeline_routing")(
@@ -17,4 +22,28 @@ POST_SCAN_INTEGRITY_REQUESTED = _catalog.route("decoy_engine.execution._pipeline
     "The Post-scan integrity checks need the full frame resident.",
     deprecated_in="1.27.0",
     replaced_by=("route", "post_scan_models_resident"),
+)
+
+# A validators block no longer changes the route: the job takes the route it takes without it.
+VALIDATORS_PRESENT = _catalog.route("decoy_engine.execution.physical._reasons")(
+    "validators_present",
+    "Validators present.",
+    deprecated_in="1.36.0",
+    replaced_by=("route", "validators_need_transactional_sink"),
+)
+
+# A `when:` now reads original values on every route, so no table declines for reading a column an
+# earlier node masks (WHEN-READS-SOURCE). Retired with no successor: nothing replaces the decline.
+WHEN_READS_MASKED_COLUMN = _catalog.route("RouteDeclineCode")(
+    "when_reads_masked_column",
+    "When reads masked column.",
+    deprecated_in="1.36.0",
+)
+
+# `run_pipeline` lost its stream switch, so no run is resident for that reason.
+# Retired with no successor: a caller who wants resident outputs passes no sink.
+STREAMING_DISABLED = _catalog.route("decoy_engine.execution._chunked_output_sink")(
+    "streaming_disabled",
+    "Streamed chunked output is disabled for this run.",
+    deprecated_in="1.37.0",
 )

@@ -44,12 +44,12 @@ partitionable.
 
 ## Summary
 
-- 42 catalogued draw sites (plus 43 mirror call sites: the pandas substrate,
+- 47 catalogued draw sites (plus 45 mirror call sites: the pandas substrate,
   the out-of-core batched path, the delegation handlers, and the 9 identifier
   provider adapters).
-- 23 partitionable, 19 not.
-- Family breakdown: `source_keyed_hmac` 16, `numpy_pcg64` 10, `faker_seed_instance`
-  5, `python_mt19937` 7, `per_row_reseed` 2, `per_group_stream` 1,
+- 29 partitionable, 18 not.
+- Family breakdown: `source_keyed_hmac` 20, `numpy_pcg64` 11, `faker_seed_instance`
+  5, `python_mt19937` 6, `per_row_reseed` 3, `per_group_stream` 1,
   `gen_derive_context` 1.
 - GP2 (2026-09-17) added `gen.faker_pool_build` / `gen.faker_pool_selection`: a
   generation-local pool bridge for a closed allowlist of scalar `faker_type`
@@ -93,7 +93,7 @@ both named honestly in the catalog's `entropy_root` field.
 
 ---
 
-## Family: source_keyed_hmac (16 sites)
+## Family: source_keyed_hmac (20 sites)
 
 The HMAC/HKDF digest IS the pseudo-randomness. There is no RNG object and no
 stream position. Every site keys on the source value (or, for `code_set` in
@@ -198,6 +198,30 @@ value pool. The selection re-keys onto `mask_key`; the pool BUILD stays on `job_
 `mask.faker_nondeterministic`. Non-deterministic `unique`, `match_source_cardinality` and
 `scale_source_cardinality` still draw whole-column from `np.random.default_rng` off
 `job_seed` through `PoolSampler` (`gen.pool_nondeterministic`) and are not partitionable.
+
+### mask.faker_computed_value
+`execution/_strategies/_faker_positional.py::computed_mask_draw`. The masking `faker`
+strategy, deterministic mode, on `random_int_range` and `random_choice`. These providers
+have no pool: the value is a pure function of its key. Row value is
+`derive_index(mask_key, selection_namespace + '/computed:' + provider, canonical(source),
+pool_size=count)`, mapped to `lo + index * step` or `elements[index]`. A null source
+re-emits null and consumes no derivation. Partitionable by source value.
+
+### mask.faker_computed_position
+Same function, non-deterministic reuse mode on `random_int_range` and `random_choice`.
+Keyed on `job_seed` and `encode_int(row_offset + i)` with the same index mapping. The key
+is `job_seed`, not `mask_key`: the mode generates values and does not re-identify a source
+value. A null row keeps its row number. Partitionable by global row number.
+
+### mask.faker_computed_uuid_value
+Same function, deterministic mode on `uuid`. Takes 16 bytes of
+`derive(mask_key, selection_namespace + '/computed:uuid', canonical(source))` and sets the
+RFC 9562 version 4 and variant bits. Equal sources give equal uuids under one mask key.
+Partitionable by source value.
+
+### mask.faker_computed_uuid_position
+Same function, non-deterministic reuse mode on `uuid`. Keyed on `job_seed` and
+`encode_int(row_offset + i)`, same uuid formatting. Partitionable by global row number.
 
 ### mask.faker_nondeterministic
 `execution/_strategies/_faker.py:114`. Position-keyed on `job_seed`, for non-deterministic
@@ -313,6 +337,14 @@ whole-column draw as `gen.pool_nondeterministic`, but keyed from the column's OW
 with different config never collapse onto one selection stream. Seeded but
 stream-positional, so NOT partitionable. Mirror: `generation/pool/_sampler.py:136`.
 
+### gen.computed_draw
+`generation/stream/_computed_draw.py::ComputedDrawStream`. Generate-side `uuid4`, `random_int`,
+`random_element` and `provider: uuid`, `random_int_range`, `random_choice`. One
+`PCG64(GenDeriveContext.base_int("draw"))` per column; each value takes a fixed number of raw
+64-bit words (uuid two, the others one), so row `r` starts at word `r * words`. A batch restores
+the saved state, calls `advance(offset * words)` and reads `size * words` words. Index is
+`word % count`. Partitionable by global row number.
+
 ### gen.identifier_nondeterministic
 `providers_v2/identifiers/_ssn.py:165`. Every identifier adapter has two unseeded
 `np.random.default_rng()` draws: one in `generate()` (per row) and one in
@@ -346,7 +378,7 @@ the label `b"joint_mask/gen_row/v1"`. NOT partitionable (one positional stream p
 runs only on the whole-frame route: `joint_mask` is a cross-row strategy that the chunked and
 out-of-core routes decline.
 
-## Family: python_mt19937 (7 sites)
+## Family: python_mt19937 (6 sites)
 
 Draws from a stdlib `random.Random`. All three advance one stream across the
 column (whole-column `choices(k=n)` or a per-row `choice`/`choices` loop on a
@@ -369,7 +401,9 @@ path. NOT partitionable.
 `choice(ref_vals)` or `choices(..., k=1)`; the `sequential` distribution draws
 nothing (`ref_vals[i % len]`). Cardinality repair
 (`generators/columns.py:596-656`) adds `shuffle`/`choices` on the same stream.
-V1 mirror at `generators/columns.py:507`.
+V1 mirror at `generators/columns.py:507`. The chunked `ReferenceStream` draws `random`
+keys in bulk through `generation/kinds/_mt_replay.py::replay_randbelow`, which replays
+CPython's `_randbelow`: same bytes and same final `Random` state as the per-row `choice`.
 
 ### gen.categorical_unique
 `generation/_unique.py`. `random.Random(base_int("py")).sample(distinct, min(n, len))`:
@@ -384,22 +418,12 @@ past the distinct count.
 `generation/_unique.py`. `random.Random(base_int("unique_pair")).sample(range(P_a * P_b), n)`
 for a `unique_together` entry, decoded to one key from each parent.
 
-### mask.formula
-`transforms/formula.py:55`. One `random.Random(formula_seed)` where
-`formula_seed = int(sha256(f"{col_name}|{expr}").hexdigest()[:16], 16)`, exposed
-into the eval scope as `randint`/`choice`/`random` and shared across all rows
-via `column.apply`. Whether a row consumes a draw depends on the formula body,
-so the stream is order-dependent and NOT partitionable. Note the seed is
-self-derived from the formula text and column name, NOT the `mask_key` or
-namespace, so this site is independent of the run key by design
-(`entropy_root = none`).
-
 ---
 
-## Family: per_row_reseed (2 sites)
+## Family: per_row_reseed (3 sites)
 
 One `random.Random` reseeded every row from a stable per-row key. Cross-row
-order does not matter, so both are partitionable even though a row can draw a
+order does not matter, so all are partitionable even though a row can draw a
 variable number of values internally (the reseed contains it).
 
 ### gen.formula_per_row
@@ -415,6 +439,16 @@ legacy per-row idiom, not `GenDeriveContext`), then an inverse-CDF or weighted
 draw. Reseed-per-row makes any chunking byte-identical to a serial pass, the WS4
 chunk-safety contract. `freetext` draws a variable number of `randrange` calls
 within a row, but the per-row reseed contains it.
+The datetime branch lives in `generation/statistical/_datetime_draw.py::sample_datetime`
+(split out of `sample_column` for size): same reseed, same draw order.
+
+### mask.formula
+`transforms/formula.py::FormulaStrategy.apply`. One `random.Random` reseeded before every
+non-null row: `rng.seed(int.from_bytes(derive(mask_key, "formula/" + identity, r.to_bytes(8, "big")), "big"))`,
+exposed into the eval scope as `randint`/`choice`/`random`/`gauss`. `r` is the global row
+number and `identity` is the `<len>:<table>/<len>:<column>` identity of the outer column. Only
+a formula that names a draw function is keyed; one that does not reads no key. A nested child
+keys on its JSON leaf position. Partitionable (`entropy_root = mask_key`).
 
 ---
 
@@ -595,7 +629,7 @@ symbols. The remaining sites are proven at the seed-derivation level in
 `tests/native/test_determinism_protocol.py`: whole-column and per-group global
 sites (`mask.shuffle`, `mask.grouped_series_monotone_walk`, `gen.categorical`,
 `gen.reference`, `gen.null_probability`, `gen.distribution_snapshot`,
-`gen.pool_nondeterministic`, `gen.composite_build_pool`, `mask.formula`) refuse a
+`gen.pool_nondeterministic`, `gen.composite_build_pool`) refuse a
 partitioned request with `site_not_partitionable`; the remaining non-deterministic-by-contract
 site (`gen.identifier_nondeterministic`) refuses reproduction with
 `site_not_reproducible`. With the gate green, the protocol is FROZEN: each
@@ -606,8 +640,8 @@ The `unit_float_from_bits53(raw_u64)` primitive extracts the upper 53 bits of a
 FULL 64-bit value (`(raw_u64 >> 11) / 2**53`), matching NumPy's own `random()`
 construction and always `< 1.0` (the all-ones input maps to `(2**53 - 1) / 2**53`).
 
-Registry: exactly one provider per catalogued `draw_site_id` (42 sites; 23
-partitionable, 19 not). An import-time invariant fails if the registry drifts
+Registry: exactly one provider per catalogued `draw_site_id` (47 sites; 29
+partitionable, 18 not). An import-time invariant fails if the registry drifts
 from `DRAW_SITES`.
 
 | draw_site_id                      | family              | partitionable | provider_version |
@@ -618,6 +652,7 @@ from `DRAW_SITES`.
 | gen.pool_build_faker              | faker_seed_instance | yes           | seed_protocol_v7 (pool_seed via derive); Faker/provider adapter |
 | mask.text_mask_faker              | faker_seed_instance | yes           | Faker (seed_instance detaches a per-instance random.Random) |
 | gen.derive_context                | gen_derive_context  | yes           | seed_protocol_v7 |
+| gen.computed_draw                 | numpy_pcg64         | yes           | seed_protocol_v7 (GenDeriveContext); numpy NEP-19 PCG64 |
 | gen.composite_build_pool          | numpy_pcg64         | no            | seed_protocol_v7; numpy NEP-19 PCG64 |
 | gen.distribution                  | numpy_pcg64         | no            | seed_protocol_v7 (GenDeriveContext); numpy NEP-19 PCG64 |
 | gen.distribution_snapshot         | numpy_pcg64         | no            | seed_protocol_v7 (GenDeriveContext); numpy NEP-19 PCG64 |
@@ -637,7 +672,7 @@ from `DRAW_SITES`.
 | gen.categorical_unique            | python_mt19937      | no            | seed_protocol_v7 (GenDeriveContext); CPython Mersenne Twister |
 | gen.reference_unique              | python_mt19937      | no            | seed_protocol_v7 (GenDeriveContext); CPython Mersenne Twister |
 | gen.unique_pair                   | python_mt19937      | no            | seed_protocol_v7 (GenDeriveContext); CPython Mersenne Twister |
-| mask.formula                      | python_mt19937      | no            | CPython Mersenne Twister |
+| mask.formula                      | per_row_reseed      | yes           | seed_protocol_v7; formula per-row keyed seed (2026-12-03) |
 | gen.identifier_deterministic      | source_keyed_hmac   | yes           | seed_protocol_v7 |
 | gen.pool_deterministic            | source_keyed_hmac   | yes           | seed_protocol_v7 |
 | mask.bucket_perturb               | source_keyed_hmac   | yes           | seed_protocol_v7 |
@@ -647,6 +682,10 @@ from `DRAW_SITES`.
 | mask.date_shift                   | source_keyed_hmac   | yes           | seed_protocol_v7 |
 | mask.faker                        | source_keyed_hmac   | yes           | seed_protocol_v7 |
 | mask.faker_nondeterministic       | source_keyed_hmac   | yes           | seed_protocol_v7 |
+| mask.faker_computed_value         | source_keyed_hmac   | yes           | seed_protocol_v7 |
+| mask.faker_computed_position      | source_keyed_hmac   | yes           | seed_protocol_v7 |
+| mask.faker_computed_uuid_value    | source_keyed_hmac   | yes           | seed_protocol_v7 |
+| mask.faker_computed_uuid_position | source_keyed_hmac   | yes           | seed_protocol_v7 |
 | mask.fpe                          | source_keyed_hmac   | yes           | seed_protocol_v7 |
 | mask.group_key                    | source_keyed_hmac   | yes           | seed_protocol_v7 |
 | mask.hash                         | source_keyed_hmac   | yes           | seed_protocol_v7 |

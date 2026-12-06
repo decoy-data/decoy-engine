@@ -104,6 +104,9 @@ def _assert_outputs_cell_identical(off: ExecutionResult, on: ExecutionResult) ->
 def _assert_quality_metrics_parity(off: ExecutionResult, on: ExecutionResult) -> dict[str, Any]:
     assert QUALITY_METRICS_KEY not in off.quality_metrics
     assert QUALITY_METRICS_KEY in on.quality_metrics
+    # An admitted run records no decline, so the equality below still holds without it.
+    assert "unified_slice_decline" not in on.quality_metrics
+    assert "unified_slice_decline" not in off.quality_metrics
     on_leaf = on.quality_metrics[QUALITY_METRICS_KEY]
     on_without_leaf = {k: v for k, v in on.quality_metrics.items() if k != QUALITY_METRICS_KEY}
     assert on_without_leaf == off.quality_metrics
@@ -532,3 +535,22 @@ def test_admitted_case_matches_after_a_parquet_round_trip(tmp_path: Path) -> Non
     assert set(off_back.column_names) == set(on_back.column_names)
     for name in off_back.column_names:
         assert off_back.column(name).to_pylist() == on_back.column(name).to_pylist()
+
+
+def test_unread_pyarrow_string_column_keeps_the_oracle_pandas_metadata(tmp_path: Path) -> None:
+    """An untouched `string[pyarrow]` column nothing reads is never converted, so its pandas
+    dtype hint is built from the source's metadata at zero rows. It must equal the hint the
+    legacy route builds from the full column: `schema.equals(check_metadata=True)`."""
+    frame = pd.DataFrame(
+        {
+            "k": pd.array(["a", "b", "c"], dtype="string[pyarrow]"),
+            "r": pd.array(["x1", "x2", "x3"], dtype="object"),
+        }
+    )
+    source = pa.Table.from_pandas(frame, preserve_index=False)
+    columns = [
+        {"name": "k", "strategy": "passthrough"},
+        {"name": "r", "strategy": "redact"},
+    ]
+    off, on = _run_both(tmp_path, "t", source, columns)
+    _assert_full_parity(off, on)

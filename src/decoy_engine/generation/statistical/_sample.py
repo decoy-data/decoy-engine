@@ -26,7 +26,9 @@ Methodology:
   fitted length histogram via the same Devroye inverse-CDF as numeric,
   filled with deterministic lorem tokens cut to exactly that length.
   Shape-preserving filler for load-shaped test data; content is
-  deliberately meaningless and no source tokens are retained.
+  deliberately meaningless and no source tokens are retained. A column
+  fitted with `cell_format.char_class == "digits"` draws ASCII digits
+  instead of lorem words (the SDV id-with-digit-regex pattern).
 - Conditional: per-row draw from the joint contingency row for the
   parent's value, falling back to the marginal when the parent value
   has no joint cells -- sequential conditional sampling as in synthpop
@@ -43,19 +45,18 @@ from __future__ import annotations
 
 import random
 from bisect import bisect_right
-from collections.abc import Mapping, Sequence
-from datetime import datetime, timedelta
-from typing import Any, NamedTuple, TypeVar
+from collections.abc import Callable, Mapping, Sequence
+from typing import Any, Final, NamedTuple, TypeVar
 
 from decoy_engine import reasons
 from decoy_engine.generation.statistical._cell_format import (
     CellFormat,
     emits_int,
-    floor_datetime,
     format_numeric,
     is_integer_dtype,
 )
-from decoy_engine.generation.statistical._degenerate import check_degenerate
+from decoy_engine.generation.statistical._datetime_draw import sample_datetime
+from decoy_engine.generation.statistical._degenerate import check_degenerate, column_label
 from decoy_engine.generation.statistical._numeric_shape import (
     NumericShape,
     decode_numeric_shape,
@@ -154,6 +155,19 @@ def _lorem_text(rng: random.Random, length: int) -> str:
         joined_len += len(word) + (1 if parts else 0)
         parts.append(word)
     return " ".join(parts)[:length]
+
+
+_DIGIT_CHARS: Final = "0123456789"
+
+
+def _digit_text(rng: random.Random, length: int) -> str:
+    """Deterministic string of EXACTLY `length` ASCII digits; a leading zero is allowed."""
+    return "".join(_DIGIT_CHARS[rng.randrange(10)] for _ in range(length))
+
+
+# One registry: a fitted `cell_format.char_class` token to the draw for it. The guard test pins
+# its keys to `profiling.cell_format.CHAR_CLASSES`, so a new class cannot validate and then draw lorem.
+CHAR_CLASS_DRAWS: Final[dict[str, Callable[[random.Random, int], str]]] = {"digits": _digit_text}
 
 
 def _cumulative(counts: list[float]) -> list[float]:
@@ -335,24 +349,60 @@ def conditional_fallback_counts(
     return fallback_counts(_conditional_lookup(spec), parent_values, n)
 
 
+class FallbackTally:
+    """`fallback_counts` for a column that arrives in batches.
+
+    The distinct-key set persists across `add` calls, so batches fed in row order give the counts
+    of one whole-column call, including the cap.
+    """
+
+    def __init__(self) -> None:
+        self._rows = 0
+        self._rows_null = 0
+        self._capped = False
+        self._keys: set[str] = set()
+
+    def add(self, conditional: Mapping[str, Any], parent_values: Sequence[Any], n: int) -> None:
+        for i in range(n):
+            if select_table(conditional, ([], []), parent_values, i)[2]:
+                parent = parent_values[i] if i < len(parent_values) else None
+                self._rows += 1
+                self._rows_null += parent is None
+                if len(self._keys) < DISTINCT_PARENT_CAP:
+                    self._keys.add(str(parent))
+                else:
+                    self._capped = self._capped or str(parent) not in self._keys
+
+    def counts(self) -> FallbackCounts:
+        return FallbackCounts(self._rows, self._rows_null, len(self._keys), self._capped)
+
+
 def fallback_counts(
     conditional: Mapping[str, Any], parent_values: Sequence[Any], n: int
 ) -> FallbackCounts:
     """Count the rows of `n` whose parent key has no table in `conditional`. Selects through
     `select_table` and never draws."""
-    rows = rows_null = 0
-    capped = False
-    keys: set[str] = set()
-    for i in range(n):
-        if select_table(conditional, ([], []), parent_values, i)[2]:
-            parent = parent_values[i] if i < len(parent_values) else None
-            rows += 1
-            rows_null += parent is None
-            if len(keys) < DISTINCT_PARENT_CAP:
-                keys.add(str(parent))
-            else:
-                capped = capped or str(parent) not in keys
-    return FallbackCounts(rows, rows_null, len(keys), capped)
+    tally = FallbackTally()
+    tally.add(conditional, parent_values, n)
+    return tally.counts()
+
+
+def drawn_text_bytes(spec: StatisticalSpec) -> int:
+    """Bytes a Python `str` can hold for the longest text a draw of `spec` returns; 0 for no text.
+
+    A categorical label counts 4 bytes a character (a non-ASCII `str` stores up to 4), over the
+    marginal table and every child label of the joint table. A freetext draw is ASCII, so its
+    longest length in characters is its bytes.
+    """
+    if spec.kind == "freetext":
+        edges = spec.stats.get("length_bin_edges") or []
+        return int(float(edges[-1])) if edges else 0
+    if spec.kind != "categorical":
+        return 0
+    labels = [v for v in _categorical_tables(spec)[0] if isinstance(v, str)]
+    for kids, _weights in _conditional_tables(spec).values():
+        labels.extend(kids)
+    return 4 * max(map(len, labels), default=0)
 
 
 def _sample_shape(
@@ -425,7 +475,7 @@ def sample_column(
     null_rate = _null_rate(fmt)
 
     if spec.kind == "numeric":
-        shape = decode_numeric_shape(spec.column, spec.stats, spec.carrier)
+        shape = decode_numeric_shape(column_label(spec.column), spec.stats, spec.carrier)
         if shape is not None:
             return _sample_shape(spec, shape, n, rng, col_seed=col_seed, start=start)
         edges = [float(e) for e in spec.stats.get("bin_edges") or []]
@@ -467,27 +517,7 @@ def sample_column(
         return out
 
     if spec.kind == "datetime":
-        buckets = spec.datetime_buckets or ()
-        weights = [float(b.count) for b in buckets]
-        # Drop zero-weight bins before drawing: random.choices can round a draw up to the cumulative
-        # total and land on a trailing zero-weight range, so a range admission ignored (weight 0, e.g.
-        # 9999) could still be picked and crash datetime(year + 1). Non-empty since sum(weights) > 0.
-        kept = [(b, w) for b, w in zip(buckets, weights, strict=True) if w > 0]
-        ranges = [b for b, _ in kept]
-        weights = [w for _, w in kept]
-        lo = datetime.fromisoformat(str(spec.stats["min"]))
-        hi = datetime.fromisoformat(str(spec.stats["max"]))
-        out = []
-        for i in range(n):
-            rng.seed(col_seed + start + i)
-            chosen = rng.choices(ranges, weights=weights, k=1)[0]
-            year_start = datetime(chosen.start_year, 1, 1)
-            # Uniform over the whole range, so a multi-year bucket spreads across its years.
-            year_seconds = (datetime(chosen.end_year + 1, 1, 1) - year_start).total_seconds()
-            ts = min(max(year_start + timedelta(seconds=rng.random() * year_seconds), lo), hi)
-            value = floor_datetime(ts, fmt.resolution, lo) if fmt and fmt.resolution else ts
-            out.append(None if null_rate and rng.random() < null_rate else value)
-        return out
+        return sample_datetime(spec, n, rng, col_seed=col_seed, start=start, null_rate=null_rate)
 
     if spec.kind == "freetext":
         edges, _, length_cum = freetext_tables(spec)
@@ -503,7 +533,12 @@ def sample_column(
                 value = ""
             else:
                 target = int(min(max(round(_numeric_row(rng, edges, length_cum)), min_len), hi_len))
-                value = _lorem_text(rng, target)
+                draw = (
+                    CHAR_CLASS_DRAWS.get(fmt.char_class, _lorem_text)
+                    if fmt and fmt.char_class
+                    else _lorem_text
+                )
+                value = draw(rng, target)
             out.append(None if null_rate and rng.random() < null_rate else value)
         return out
 

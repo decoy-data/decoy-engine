@@ -21,7 +21,6 @@ report consume the edges and hold no option-key table of their own.
 
 from __future__ import annotations
 
-import ast
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
@@ -41,7 +40,7 @@ from decoy_engine.config._generate_type_checks import (
 )
 from decoy_engine.config._generate_unique import unique_flag
 from decoy_engine.errors import PipelineValidationError
-from decoy_engine.expressions import formula_is_evaluable
+from decoy_engine.expressions import parse_formula
 
 __all__ = [
     "COMMON_OPTIONS",
@@ -55,6 +54,7 @@ __all__ = [
     "parent_lookup_keys",
     "problem_details",
     "refuse_unlisted_generate_families",
+    "same_batch_option",
 ]
 
 _TYPE = str(reasons.config.GENERATE_OPTION_TYPE)
@@ -85,12 +85,14 @@ class OptionSpec:
     drawn, so a same-table input must be generated earlier) or ``post_fill`` (read after the
     source table is complete). The plan check refuses an input that is missing or not ready: a
     column read before it exists is a null, an empty aggregate or a single group.
+    ``same_batch`` marks the one option a streamed row reads from an earlier column's batch.
     """
 
     check: Check | None = None
     ref_kind: str | None = None
     ref_context_key: str | None = None
     ref_phase: str = "inline"
+    same_batch: bool = False
 
 
 @dataclass(frozen=True)
@@ -198,12 +200,9 @@ def _distribution(value: Any, _: Mapping[str, Any]) -> list[Problem]:
 def _formula(value: Any, _: Mapping[str, Any]) -> list[Problem]:
     if not isinstance(value, str):
         return [((), _TYPE)]
-    try:
-        tree = ast.parse(value.strip(), mode="eval")
-    except (SyntaxError, ValueError, RecursionError, MemoryError):
-        return [((), _FORMULA)]
-    # Syntax the runtime evaluator cannot run (lambda, walrus) would generate all nulls.
-    return _OK if formula_is_evaluable(tree) else [((), _FORMULA)]
+    # Unparsable text, and syntax the runtime evaluator cannot run (lambda, walrus), would
+    # generate all nulls.
+    return _OK if parse_formula(value) is not None else [((), _FORMULA)]
 
 
 def _categories(value: Any, _: Mapping[str, Any]) -> list[Problem]:
@@ -296,7 +295,7 @@ _BASE_OPTIONS: Mapping[str, TypeOptions] = {
             "categories": OptionSpec(_categories),
             "weights": OptionSpec(weights_list),
             # An earlier column whose value picks the `by` entry the row draws from.
-            "condition_on": OptionSpec(_str, ref_kind="column"),
+            "condition_on": OptionSpec(_str, ref_kind="column", same_batch=True),
             "by": OptionSpec(by_entries),
         },
         required=("categories",),
@@ -332,7 +331,9 @@ _BASE_OPTIONS: Mapping[str, TypeOptions] = {
             "high_cardinality": _B,
             "allow_real_categories": _B,
             "other_mode": _S,
-            "condition_on": OptionSpec(_str, ref_kind="column"),
+            "condition_on": OptionSpec(_str, ref_kind="column", same_batch=True),
+            # Calendar dates the fit counted exactly (`decoy fit --preserve-date`); S7.
+            "preserve_values": OptionSpec(_str_list),
         },
         required=("snapshot_file",),
     ),
@@ -369,13 +370,15 @@ _BASE_OPTIONS: Mapping[str, TypeOptions] = {
     "windowed_date": TypeOptions(
         {
             "anchor": OptionSpec(
-                _str, ref_kind="column_via_reference", ref_context_key="anchor_via"
+                _str, ref_kind="column_via_reference", ref_context_key="anchor_via", same_batch=True
             ),
             # An earlier `reference` column of this table: `anchor` is then its parent's column.
             "anchor_via": OptionSpec(_str, ref_kind="column"),
             "max_days": _I,
             "min_days": _I,
             "distribution": _S,
+            # Anchor dates that stay as they are in the derived cell (S3, Q2).
+            "preserve_values": OptionSpec(_str_list),
         },
         required=("anchor", "max_days"),
     ),
@@ -383,7 +386,7 @@ _BASE_OPTIONS: Mapping[str, TypeOptions] = {
     # table, points at (`generation/relational/_inherit.py`).
     "inherit": TypeOptions(
         {
-            "via": OptionSpec(_str, ref_kind="column"),
+            "via": OptionSpec(_str, ref_kind="column", same_batch=True),
             "column": OptionSpec(_str, ref_kind="column_via_reference", ref_context_key="via"),
         },
         required=("via", "column"),
@@ -540,6 +543,12 @@ def parent_lookup_keys(type_: Any) -> tuple[str, ...]:
         for o in options
         if o.ref_kind == "column_via_reference" and o.ref_context_key is not None
     )
+
+
+def same_batch_option(type_: Any) -> str | None:
+    """The option of generate type `type_` naming the earlier column a streamed row reads."""
+    spec = GENERATE_OPTIONS.get(type_) if isinstance(type_, str) else None
+    return next((k for k, o in (spec.keys.items() if spec else ()) if o.same_batch), None)
 
 
 def problem_details(

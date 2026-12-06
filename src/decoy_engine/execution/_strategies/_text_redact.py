@@ -195,6 +195,12 @@ class TextRedactHandler:
         return df, []
 
 
+def redact_label(detector_id: str) -> str:
+    """The replacement text of a span under `label_token`. The oracle splice and the native wire
+    literals both read this one format."""
+    return f"[REDACTED:{detector_id}]"
+
+
 def _splice(
     text: str,
     spans: list[Span],
@@ -213,7 +219,7 @@ def _splice(
         if s.start > cursor:
             parts.append(text[cursor : s.start])
         if label_token:
-            parts.append(f"[REDACTED:{s.detector_id}]")
+            parts.append(redact_label(s.detector_id))
         else:
             parts.append(token)
         cursor = s.end

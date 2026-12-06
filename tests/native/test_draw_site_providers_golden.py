@@ -181,8 +181,8 @@ _SCENARIOS: dict[str, Callable[[], Any]] = {
         provider_for("gen.derive_context").row_int(_ctx(), "py", 4),
     ),
     "mask.formula": lambda: (
-        provider_for("mask.formula").formula_seed("c", "value + 1"),
-        provider_for("mask.formula").rng("c", "value + 1").random(),
+        provider_for("mask.formula").row_seed(_MK * 4, "1:t/1:c", 5),
+        provider_for("mask.formula").partitioned_draw(_MK * 4, "1:t/1:c", 5),
     ),
     "gen.faker_pool_build": lambda: provider_for("gen.faker_pool_build").build_seed(_ctx()).hex(),
     "gen.faker_pool_selection": lambda: _np(
@@ -191,7 +191,24 @@ _SCENARIOS: dict[str, Callable[[], Any]] = {
     "mask.faker_nondeterministic": lambda: provider_for("mask.faker_nondeterministic").draw(
         _JOB, _NS, b"\x00\x02", pool_size=19
     ),
+    "mask.faker_computed_value": lambda: provider_for("mask.faker_computed_value").draw(
+        _MK, _NS + "/computed:random_int_range", b"alice", pool_size=19
+    ),
+    "mask.faker_computed_position": lambda: provider_for("mask.faker_computed_position").draw(
+        _JOB, _NS + "/computed:random_choice", b"\x00\x02", pool_size=23
+    ),
+    "mask.faker_computed_uuid_value": lambda: (
+        provider_for("mask.faker_computed_uuid_value")
+        .draw(_MK, _NS + "/computed:uuid", b"alice")
+        .hex()[:32]
+    ),
+    "mask.faker_computed_uuid_position": lambda: (
+        provider_for("mask.faker_computed_uuid_position")
+        .draw(_JOB, _NS + "/computed:uuid", b"\x00\x02")
+        .hex()[:32]
+    ),
     "mask.tokenize": lambda: provider_for("mask.tokenize").draw(_MK, _NS, b"alice").hex(),
+    "gen.computed_draw": lambda: provider_for("gen.computed_draw").partitioned_draw(_ctx(), 3, 4),
 }
 
 
@@ -237,6 +254,7 @@ _GOLDEN_OUTPUT: dict[str, str] = {
     "gen.faker_unique_retry": "8120cf533ae61ba59a34796b5c426152a987f73e197cff99377ccd35f59da88c",
     "gen.reference_unique": "91d4682e727cac0aea21c39e8e18839ce8337cbc9c5d8c9083417350b7ee5bd3",
     "gen.unique_pair": "12bb5d6bf1cb5f88bf02cc27f901d636257733275fb353619fded1fd5c50a559",
+    "gen.computed_draw": "f6cb0738ece76f0b667b2fee21a3b091766b29a1052a39162ed525bafd2b8d15",
     "gen.composite_build_pool": "e804c947fbca8cbce1e13b3f6c5860e7050f6434e2b1c37f4a0278d080f521ce",
     "gen.derive_context": "7846c03077346d8ac4b081666ff721c8a7a0c74cbfb6f92e5bf8e5cabd8249dc",
     "gen.distribution": "da8c203a890d906561c0bae8871bfe163b9936f95da4ef0634a02360384e5e6d",
@@ -259,8 +277,12 @@ _GOLDEN_OUTPUT: dict[str, str] = {
     "mask.code_set": "39a5ea421300c982f5be9f92e7d0116858035a23de91be98ac64d9ab5a45afd3",
     "mask.date_shift": "6d09a52becbc2be47b141fbaef6417e684f1d543def38adbb356d9d1af1d78dc",
     "mask.faker": "ef2d127de37b942baad06145e54b0c619a1f22327b2ebbcfbec78f5564afe39d",
+    "mask.faker_computed_uuid_position": "84326138897dcf80f97f13e60c4382a0da22bf12fec894ebd76979a8f4042a12",
+    "mask.faker_computed_uuid_value": "83ca85f4f5c3b39a1a6e16c30dddb7f159585053c3d2d4a1cb03fe18a8b8ee77",
+    "mask.faker_computed_position": "e629fa6598d732768f7c726b4b621285f9c3b85303900aa912017db7617d8bdb",
+    "mask.faker_computed_value": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
     "mask.faker_nondeterministic": "4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce",
-    "mask.formula": "8a2485547325a73e8b0837a111c526674f9fc24c8d416534b866d5d9c9513fc8",
+    "mask.formula": "c8418ce4845744efdda46f80193972be59b0b78f990f58cbdee47827c9bfc076",
     "mask.fpe": "aefa0682ed1d2c6c5805b325fa89461786fcbee38277f00d544a1b201fbd07e6",
     "mask.group_key": "91a8c3eee175ca44a828249240e4abde92559c0cddf6bec7c6773929406e7d65",
     "mask.grouped_series_monotone_walk": "fb2192725ef26f254b1124356a13d36ece77d43e3051d4bbf1b889e99b3555c1",
@@ -276,4 +298,7 @@ _GOLDEN_OUTPUT: dict[str, str] = {
 }
 
 # Re-captured for DUP-FREEZE E2: the two joint_mask stream providers join the registry.
-_GOLDEN_REGISTRY = "652033b853c8036c64a4cb96e081cc692f153ad7c7152616349b74c27c284317"
+# Re-captured for GEN-NONFAKER-DRAWS S1: the four computed-draw providers join the registry.
+# Re-captured for EXPR-ENGINE P1: mask.formula joins the per-row keyed group (its provider overrides partitioned_draw).
+# Re-captured for GEN-NONFAKER-DRAWS S3: the gen.computed_draw provider joins the registry.
+_GOLDEN_REGISTRY = "60dbe5d3ea2b52c18ca19bdd031ac357081c2f9fdde99d80d2c2178c220b1ed3"

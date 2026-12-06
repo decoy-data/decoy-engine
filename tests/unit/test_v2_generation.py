@@ -322,7 +322,8 @@ class TestFakerParityV1:
     to this class's bar."""
 
     def test_provider_no_kwargs(self):
-        col = {"name": "fn", "type": "faker", "faker_type": "first_name"}
+        # `ssn` is outside both pool sets, so it stays on the per-row loop at any row count.
+        col = {"name": "fn", "type": "faker", "faker_type": "ssn"}
         assert _v2_run(col, 10) == _v1_run(col, 10)
 
     def test_provider_with_kwargs(self):
@@ -423,10 +424,20 @@ class TestPooledFakerNoLongerV1Frozen:
         # not the near-total distinctness the per-row loop produces.
         assert len(set(out)) < n
 
-    def test_below_threshold_allowlisted_type_stays_v1_frozen(self):
+    def test_below_threshold_allowlisted_type_pools_in_build_order(self):
+        """S1b-C: a legacy-ten type has no row minimum, so a small table is its pool."""
         from decoy_engine.generation import _faker_pool
 
         col = {"name": "hometown", "type": "faker", "faker_type": "city"}
+        n = _faker_pool.N_THRESHOLD - 1
+        assert _v2_run(col, 9) != _v1_run(col, 9)
+        assert len(_v2_run(col, n)) == n
+
+    def test_below_threshold_group_b_type_stays_v1_frozen(self):
+        """The row minimum still covers the group A and B types S1b-B added."""
+        from decoy_engine.generation import _faker_pool
+
+        col = {"name": "mail", "type": "faker", "faker_type": "email"}
         n = _faker_pool.N_THRESHOLD - 1
         assert _v2_run(col, n) == _v1_run(col, n)
 
@@ -488,7 +499,8 @@ class TestNewlyCertifiedPairNoLongerV1Frozen:
         assert all(isinstance(v, str) for v in out)
         assert len(set(out)) < n
 
-    def test_certified_pair_below_threshold_stays_v1_frozen(self):
+    def test_certified_pair_below_threshold_pools_in_build_order(self):
+        """S1b-C: an original certified pair has no row minimum either."""
         from decoy_engine.generation import _faker_pool
 
         col = {
@@ -498,7 +510,8 @@ class TestNewlyCertifiedPairNoLongerV1Frozen:
             "locale": "en_US",
         }
         n = _faker_pool.N_THRESHOLD - 1
-        assert _v2_run(col, n) == _v1_run(col, n)
+        assert _v2_run(col, 9) != _v1_run(col, 9)
+        assert len(_v2_run(col, n)) == n
 
     def test_uncertified_locale_stays_v1_frozen_even_above_threshold(self):
         from decoy_engine.generation import _faker_pool
@@ -516,21 +529,17 @@ class TestNewlyCertifiedPairNoLongerV1Frozen:
         n = _faker_pool.N_THRESHOLD + 50
         assert _v2_run(col, n) == _v1_run(col, n)
 
-    def test_list_locale_new_type_declines_to_per_row_above_threshold(self):
-        import pytest
+    def test_list_locale_new_type_declines_to_per_row_above_threshold(self, monkeypatch):
+        """A locale LIST is not a certified (type, str-locale) pair, so pooling declines and the
+        column runs per row.
 
+        This used to rely on Faker's multi-locale proxy raising NotImplementedError as the proof
+        that pooling did not engage. That limitation is gone since GEN-STREAM-ALL S1a, so the
+        proof is direct: the gate declines, no pooled instance is built, and the per-row run
+        still completes with string values that repeat for a repeated seed.
+        """
         from decoy_engine.generation import _faker_pool
 
-        # A locale LIST is not a certified (type, str-locale) pair (the pooled
-        # pairs are keyed on single string locales), so pool_eligible declines
-        # and the column takes the UNCHANGED per-row path end-to-end. For a
-        # multi-locale Faker column that path hits Faker's own multi-locale
-        # limitation, exactly as it did pre-slice. The raise is the proof that
-        # pooling did NOT engage: the pooled path builds one seeded instance and
-        # would neither call the provider per row nor raise here. (A direct
-        # _v1_run==_v2_run comparison is not the right check for THIS edge -- the
-        # V1 ColumnGenerator and v2 compile_and_generate entry points already
-        # diverge on multi-locale independent of pooling.)
         col = {
             "name": "fn",
             "type": "faker",
@@ -538,8 +547,31 @@ class TestNewlyCertifiedPairNoLongerV1Frozen:
             "locale": ["en_US", "de_DE"],
         }
         n = _faker_pool.N_THRESHOLD + 50
-        with pytest.raises(NotImplementedError):
-            _v2_run(col, n)
+        assert (
+            _faker_pool.pool_eligible("first_name_female", col["locale"], n, opted_out=False)
+            is False
+        )
+
+        built: list[str] = []
+        real_open = _faker_pool.open_pooled_selector
+        real_init = _faker_pool.PooledSelector.__init__
+
+        def open_spy(**kwargs):
+            built.append("open")
+            return real_open(**kwargs)
+
+        def init_spy(self, *args, **kwargs):
+            built.append("init")
+            real_init(self, *args, **kwargs)
+
+        monkeypatch.setattr(_faker_pool, "open_pooled_selector", open_spy)
+        monkeypatch.setattr(_faker_pool.PooledSelector, "__init__", init_spy)
+
+        first = _v2_run(col, n)
+        assert built == []
+        assert len(first) == n
+        assert all(isinstance(v, str) for v in first)
+        assert _v2_run(col, n) == first
 
     def test_opted_out_certified_pair_stays_v1_frozen_above_threshold(self):
         from decoy_engine.generation import _faker_pool
@@ -1401,7 +1433,8 @@ class TestDeriveKeyParity:
     ``ColumnGenerator(derive_key=...)`` semantics)."""
 
     def test_keyed_faker_parity(self):
-        col = {"name": "fn", "type": "faker", "faker_type": "first_name"}
+        # `ssn` stays per row at any row count, the path V1 parity describes.
+        col = {"name": "fn", "type": "faker", "faker_type": "ssn"}
         assert _v2_run(col, 10, derive_key=_fake_key) == _v1_run(col, 10, derive_key=_fake_key)
 
     def test_keyed_sequence_unchanged(self):
@@ -1476,7 +1509,7 @@ class TestInstanceDefaultLocale:
     affects the shared Faker instance (V1 ``ColumnGenerator`` lines 68-72)."""
 
     def test_default_locale_threaded_to_faker(self):
-        col = {"name": "city", "type": "faker", "faker_type": "city"}
+        col = {"name": "city", "type": "faker", "faker_type": "phone_number"}
         assert _v2_run(col, 10, instance_default_locale="en_GB") == _v1_run(
             col, 10, instance_default_locale="en_GB"
         )
@@ -1487,7 +1520,7 @@ class TestInstanceDefaultLocale:
         col = {
             "name": "city",
             "type": "faker",
-            "faker_type": "city",
+            "faker_type": "phone_number",
             "locale": "de_DE",
         }
         with_instance = _v2_run(col, 5, instance_default_locale="en_GB")
@@ -1500,8 +1533,8 @@ class TestColumnIdentitySeed:
     and v2 agree on it."""
 
     def test_rename_shifts_output_and_matches_v1(self):
-        col_a = {"name": "alpha", "type": "faker", "faker_type": "first_name"}
-        col_b = {"name": "beta", "type": "faker", "faker_type": "first_name"}
+        col_a = {"name": "alpha", "type": "faker", "faker_type": "ssn"}
+        col_b = {"name": "beta", "type": "faker", "faker_type": "ssn"}
         assert _v2_run(col_a, 10) != _v2_run(col_b, 10)
         assert _v2_run(col_a, 10) == _v1_run(col_a, 10)
         assert _v2_run(col_b, 10) == _v1_run(col_b, 10)

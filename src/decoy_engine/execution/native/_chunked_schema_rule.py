@@ -21,12 +21,12 @@ by definition the rule pins one type per column for the whole call:
   companion, so both legs agree with or without it. The whole-frame route still resolves
   the type at assembly, so this is the same recorded route-dependent difference
   (docs/compatibility-contract.md, ROUTE-OUTPUT-CONTRACT).
-- a native-admissible group_key column (no `when:`, a sibling the first chunk carries in
-  `{string, int64, bool}` that no other node masks): `string`, by the same cast. Its output is
-  always a populated hex string, so pandas' empty -> float64 is the only inference artifact
-  (there is no all-null case). The decision keys on the SIBLING's type, never the target's,
-  because the key overwrites the target. The whole-frame route still resolves an empty column
-  to float64 at assembly, the same recorded route-dependent difference.
+- a group_key column with no `when:`: `string`, by the same cast, whatever its sibling is and
+  whether or not the native operator runs it. Its output is hex strings or nulls (a null
+  group value gets a null key), so a chunk of only null groups would otherwise be typed `null`
+  and a streamed writer would wait on a later chunk. The whole-frame route still resolves an
+  empty column to float64 and an all-null column to `null` at assembly, the same recorded
+  route-dependent difference.
 - a text_redact column whose config the native operator takes (no `ner`, a string `token`,
   list-or-null `detectors`, no `when:`): `string`, by the same cast. Its output is always
   strings or nulls, so pandas' empty -> float64 and all-null -> null are inference artifacts.
@@ -35,8 +35,7 @@ by definition the rule pins one type per column for the whole call:
   still masks but runs only on the oracle. Config only, so both legs agree.
   The whole-frame route still resolves an empty or all-null column to Arrow `null`, the same
   recorded route-dependent difference (docs/compatibility-contract.md, ROUTE-OUTPUT-CONTRACT).
-- a faker column the chunked route admits as a position-keyed draw (non-deterministic REUSE, an
-  explicit `pool_size`, a string-output provider, no `when:`): `string`, by the same cast. Its
+- a faker column the chunked route admits as a position-keyed draw (non-deterministic REUSE, a string-output provider, no `when:`): `string`, by the same cast. Its
   provider pool holds strings (a custom provider that returns anything else fails closed before
   any chunk), so pandas' empty -> float64 and all-null -> null are inference artifacts. Config
   only, so both legs agree. The whole-frame route still resolves an empty or all-null column to
@@ -68,10 +67,9 @@ import pyarrow.compute as pc
 
 from decoy_engine import reasons
 from decoy_engine._arrow_types import TextWidthState
-from decoy_engine.execution._column_access import handler_written_columns
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.execution._runner import group_by_sibling
 from decoy_engine.execution._strategies._redact import redact_with_is_string
+from decoy_engine.plan.column_access import handler_written_columns
 
 _STRING_OUTPUT_STRATEGIES = frozenset({"hash", "truncate", "redact"})
 
@@ -197,44 +195,18 @@ def date_shift_pinned_columns(
     return frozenset(pinned)
 
 
-def group_key_pinned_columns(
-    configured: dict[str, dict[str, Any]],
-    first_schema: pa.Schema,
-    *,
-    table: str,
-    written: frozenset[str] | None,
-) -> frozenset[str]:
+def group_key_pinned_columns(configured: dict[str, dict[str, Any]]) -> frozenset[str]:
     """The group_key columns whose output is pinned to `string`.
 
-    One classifier for both schema-rule construction sites, config plus the first chunk's real
-    SIBLING type, independent of whether the compiled companion is installed. The sibling must
-    reach group_key unmasked: not the column itself (a self-anchor), not a configured column
-    with any strategy but a plain `passthrough`, and not a column another handler writes
-    (`written`, the columns composites write beyond their own; `None` when unknown)."""
-    from decoy_engine.execution.native._operator_config_rejections import (
-        group_key_config_rejection,
-        group_key_sibling_type_admitted,
+    An unconditional group_key (no `when:`) emits string keys or nulls on every route, whatever
+    its sibling is and whether or not the compiled companion runs it. The pin is therefore
+    config-only: a chunk of only null groups still types as `string`, so a streamed writer never
+    waits on a later chunk to learn the column type."""
+    return frozenset(
+        name
+        for name, col in configured.items()
+        if col.get("strategy") == "group_key" and not _has_when(col)
     )
-
-    pinned: set[str] = set()
-    for name, col in configured.items():
-        if col.get("strategy") != "group_key" or _has_when(col) or written is None:
-            continue
-        group_by = group_by_sibling(col.get("provider_config"))
-        if group_by is None or group_by == name or group_by in written:
-            continue
-        sibling = configured.get(group_by)
-        if sibling is not None and (sibling.get("strategy") != "passthrough" or _has_when(sibling)):
-            continue
-        if group_by not in first_schema.names:
-            continue
-        if not group_key_sibling_type_admitted(first_schema.field(group_by).type):
-            continue
-        provider_config = col.get("provider_config")
-        cfg = provider_config if isinstance(provider_config, dict) else {}
-        if group_key_config_rejection(name, table, None, provider_config=cfg) is None:
-            pinned.add(name)
-    return frozenset(pinned)
 
 
 @dataclass(frozen=True)
@@ -265,8 +237,8 @@ def build_schema_rule(
     definition, so they join the string-pinned set on both routes. A categorical column
     the native operator cannot run is not listed and keeps the type its route produced.
 
-    A native-admissible date_shift column is added by `date_shift_pinned_columns`, a
-    native-admissible group_key column by `group_key_pinned_columns`, a native-admissible
+    A native-admissible date_shift column is added by `date_shift_pinned_columns`, an
+    unconditional group_key column by `group_key_pinned_columns`, a native-admissible
     text_redact column by `text_redact_pinned_columns`, a position-keyed faker column by
     `faker_positional_pinned_columns` and an admitted `when:` column by `when_pinned_columns`,
     so every caller gets the pins without passing anything.
@@ -295,10 +267,10 @@ def build_schema_rule(
     # C5c-ii: an admitted deterministic-Faker column over bool/int/uint pins its degenerate
     # output to `string` on both chunked legs, so the native leg (always `string`) and the
     # chunked oracle leg (pandas `null`/`double` for an all-null/empty chunk) agree.
-    strings |= deterministic_faker_pin_columns(config, table, first.schema)
+    strings |= deterministic_faker_pin_columns(config, table, first.schema, registry)
     strings |= date_shift_pinned_columns(configured, first.schema, table=table)
     strings |= when_pinned_columns(config, first.schema, table=table, registry=registry)
-    strings |= group_key_pinned_columns(configured, first.schema, table=table, written=written)
+    strings |= group_key_pinned_columns(configured)
     passthrough: dict[str, pa.DataType] = {}
     passthrough_fields: dict[str, pa.Field] = {}
     for field in first.schema:
@@ -316,15 +288,18 @@ def build_schema_rule(
 def _safe_cast(column: Any, target: pa.DataType, *, table: str, name: str, chunk_index: int) -> Any:
     try:
         return pc.cast(column, target, safe=True)
-    except (pa.ArrowInvalid, pa.ArrowNotImplementedError) as exc:
-        raise ExecutionError(
-            code=reasons.runtime.CHUNKED_SCHEMA_MISMATCH,
-            message=(
-                f"{table!r} chunk {chunk_index}: column {name!r} came back as "
-                f"{column.type} but every chunk of this call must be {target}, and the "
-                f"values cannot be converted without loss ({exc})"
-            ),
-        ) from exc
+    except (pa.ArrowInvalid, pa.ArrowNotImplementedError):
+        # Raised after the handler: pyarrow's text quotes the offending value, and a
+        # chained exception would carry it into any traceback.
+        pass
+    raise ExecutionError(
+        code=reasons.runtime.CHUNKED_SCHEMA_MISMATCH,
+        message=(
+            f"{table!r} chunk {chunk_index}: column {name!r} came back as "
+            f"{column.type} but every chunk of this call must be {target}, and the "
+            "values cannot be converted without loss"
+        ),
+    )
 
 
 def _narrow_passthrough(

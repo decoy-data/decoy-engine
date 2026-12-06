@@ -588,7 +588,7 @@ def test_fallback_companion_absent_runs_full_python() -> None:
 def test_fallback_symbol_absent_runs_full_python() -> None:
     # An older companion with the ABI but no span symbol: the loader must return None.
     with pytest.MonkeyPatch.context() as mp:
-        _install_fake_kernel(mp, abi_version=lambda: "decoy-native-abi-3")
+        _install_fake_kernel(mp, abi_version=lambda: "decoy-native-abi-4")
         assert load_text_redact_kernel() is None
         got = _native(list(ELIGIBLE_TEXTS), detectors=None, token="T", label_token=False)
     assert got == oracle_text_redact(list(ELIGIBLE_TEXTS), detectors=None, token="T")
@@ -645,7 +645,9 @@ def test_empty_selection_redacts_nothing_but_all_selection_redacts() -> None:
 
 
 def test_requested_rust_ids_filters_dedupes_and_expands_none() -> None:
-    assert requested_rust_ids(None) == list(SUPPORTED_IDS)
+    assert requested_rust_ids(None) == [
+        d for d in detection_detectors._SPAN_DETECTORS if d in SUPPORTED_IDS
+    ]
     # ssn/us_zip are supported now, so they survive the filter in requested order; only ids
     # outside the catalog (and duplicates) are dropped.
     assert requested_rust_ids(["ssn", "email", "us_zip", "ipv4"]) == [
@@ -918,3 +920,15 @@ def test_street_name_repetition_backtracks_like_the_oracle() -> None:
     # least one does not, per the oracle.
     assert any(o != c for o, c in zip(exp, cells, strict=True)), "no cell redacted; match untested"
     assert any(o == c for o, c in zip(exp, cells, strict=True)), "all redacted; exhaustion untested"
+
+
+@NEEDS_TR_KERNEL
+def test_npi_only_redaction_keeps_the_detector_rule_not_the_fpe_validation() -> None:
+    # 3234567899 passes the CMS check but not the NPPES leading 1 or 2 rule that FPE `npi`
+    # enforces. The detector must keep redacting it, so the shared arithmetic cannot pull in the
+    # stricter FPE validation.
+    got = _native(["id 3234567899 end"], detectors=("npi",), token="<X>", label_token=False)
+    assert got == ["id <X> end"]
+    assert got == oracle_text_redact(
+        ["id 3234567899 end"], detectors=("npi",), token="<X>", label_token=False
+    )

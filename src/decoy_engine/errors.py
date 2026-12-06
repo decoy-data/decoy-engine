@@ -7,11 +7,12 @@ without a version bump. Internal code may still raise generic ValueError / Runti
 
 from __future__ import annotations
 
-import types
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any
 
 from decoy_engine import reasons
+from decoy_engine._capacity.codes import _DISK as _DISK
+from decoy_engine._capacity.codes import CAPACITY_EXCLUSIONS, CAPACITY_REASON_CODES
 from decoy_engine._error_base import ConnectorErrorKind, DecoyError
 
 if TYPE_CHECKING:
@@ -177,11 +178,8 @@ class PKDuplicatesError(DecoyError):
     """Column declared ``primary_key: true`` produced duplicate values
     after generation. Strict-by-default since a non-unique PK breaks
     join semantics downstream (same key identifies multiple rows).
-
-    Set ``DECOY_PK_LENIENT=1`` to downgrade to a logged warning + a
-    manifest entry so a one-off scrub with a faker-based PK + small
-    row_count can still ship. Tier-1 audit (2026-05-20) flipped the
-    default from lenient to strict -- analytics pipelines should not
+    No setting turns it into a warning. Tier-1 audit (2026-05-20) flipped
+    the default from lenient to strict -- analytics pipelines should not
     silently ship duplicate primary keys.
 
     Maps to code ``pk.duplicates``. Carries the column name + counts
@@ -209,8 +207,7 @@ class PKDuplicatesError(DecoyError):
             message += (
                 f". The declared strategy ({strategy!r}) doesn't guarantee "
                 f"uniqueness at this row count. Switch to 'sequence' for a "
-                f"hard uniqueness guarantee, or set DECOY_PK_LENIENT=1 to "
-                f"downgrade this to a warning."
+                f"hard uniqueness guarantee."
             )
         super().__init__(message)
 
@@ -384,6 +381,22 @@ class ValidatorFailedError(DecoyError):
         )
 
 
+class ValidatorStateError(DecoyError):
+    """A job-level validator cannot hold the state its check needs.
+
+    Raised by the validation session when a keyed check would outgrow its key-state budget
+    (``validator_key_state_over_budget``) or when the source rows of a paired check do not line
+    up with the published rows (``validator_source_pairing_mismatch``), and at ``close`` when a
+    table was completed or deferred but never fed (``validator_table_not_observed``). The message
+    names the table and column only, never a cell value.
+    """
+
+    def __init__(self, *, code: str, message: str = "") -> None:
+        self.code = code
+        self.message = message
+        super().__init__(f"[{code}] {message}" if message else f"[{code}]")
+
+
 class RowErrorsFailedError(DecoyError):
     """Raised when per-row strategy errors exist and quarantine does not
     cover their trigger (Sprint 2 honesty pack, D8).
@@ -436,20 +449,17 @@ class FixedWidthParseError(DecoyError):
     """Raised when a fixed-width data file cannot be parsed against its
     `FixedWidthLayout` column-spec (S4, engine-finish-open-ended program).
 
-    Covers three fail-closed cases: a record shorter than a column's
-    `start + width` extent (row-width mismatch), a sliced value that
-    cannot cast to its column's declared type, and a line whose bytes are
-    not valid UTF-8. None of them truncates, coerces or replaces the bad
+    Covers three fail-closed cases: a record shorter than a column's `start + width` extent
+    (row-width mismatch), a sliced value that cannot cast to its column's declared type, and a
+    line whose bytes are not valid UTF-8. None of them truncates, coerces or replaces the bad
     input -- all raise here instead. Per the row-error framework's convention (see
-    `RowErrorsFailedError`), the message never embeds the offending
-    cell value -- only the file path, 1-based line number, and column
-    name -- since the file being parsed may itself carry the PII this
-    is a masking product for. Every raise in
-    `profile._fixed_width_reader` happens after its `except` block has
-    exited (the handler records only safe position data), so the caught
-    `ValueError`, `TypeError` or `UnicodeDecodeError` -- whose own text or
-    `.object` embeds the raw value -- is never attached as `__cause__` or
-    `__context__`, even if someone later inspects the raised exception.
+    `RowErrorsFailedError`), the message never embeds the offending cell value -- only the file
+    path, 1-based line number, and column name -- since the file being parsed may itself carry
+    the PII this is a masking product for. Every raise in `profile._fixed_width_reader` happens
+    after its `except` block has exited (the handler records only safe position data), so the
+    caught `ValueError`, `TypeError` or `UnicodeDecodeError` -- whose own text or `.object`
+    embeds the raw value -- is never attached as `__cause__` or `__context__`, even if someone
+    later inspects the raised exception.
     """
 
 
@@ -462,6 +472,12 @@ class FixedWidthRecordOverlongError(FixedWidthParseError):
     """
 
     code: str = reasons.runtime.FIXED_WIDTH_RECORD_OVERLONG
+
+
+class ParquetFixedListNullError(DecoyError):
+    """Parquet cannot round-trip a null fixed-size list cell."""
+
+    code: str = reasons.runtime.PARQUET_FIXED_LIST_NULL
 
 
 class FixedWidthWriteError(DecoyError):
@@ -488,63 +504,6 @@ class FixedWidthWriteError(DecoyError):
     """
 
 
-# The refusals a capacity check reports as an INSUFFICIENT verdict. One list so a caller does not
-# keep its own copy that drifts when an engine route adds a refusal.
-CAPACITY_REASON_CODES: frozenset[str] = frozenset(
-    {
-        reasons.runtime.GENERATION_BUDGET_EXCEEDED,
-        reasons.runtime.OUT_OF_CORE_INSUFFICIENT_MEMORY,
-        reasons.runtime.OUT_OF_CORE_FANIN_EXCEEDS_BUDGET,
-        reasons.runtime.OUT_OF_CORE_FAKER_POOL_BUDGET_EXCEEDED,
-        reasons.runtime.OUT_OF_CORE_REORDER_BUDGET_TOO_SMALL,
-        reasons.runtime.POOL_EXCEEDS_CACHE_BUDGET,
-        reasons.decoy.ISOLATED_WORKER_OUT_OF_MEMORY,
-        reasons.decoy.PROCESS_OUT_OF_MEMORY,
-    }
-)
-
-# Every other registered code whose name says memory, budget, capacity or OOM, with the reason it
-# is not a capacity verdict. A test walks the registry so a new such code must land in one set.
-_ROUTING = (
-    "a routing refusal decided before any row is read; the fix is the job's shape, not memory"
-)
-_SETTING = "a rejected budget setting; the value is invalid, the machine is not too small"
-_NOT_MEMORY = "a different resource or limit; more memory does not clear it"
-_NOT_SET = "a required budget or location was not set; the machine is not too small"
-_MALFORMED = "a malformed budget declaration; the setting is wrong, not the machine"
-_SHADOW = "a shadow-run comparison finding, not a refusal that stops a job"
-_DISK = "disk or quota, not memory"
-_POOL_SHORT = "a uniqueness shortfall in the value pool, not memory"
-_UNKNOWN = "the check could not read its input; no capacity verdict was reached"
-CAPACITY_EXCLUSIONS: Final[Mapping[str, str]] = types.MappingProxyType(
-    {
-        reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED: _ROUTING,
-        reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED_ESTIMATED: _ROUTING,
-        reasons.runtime.OUT_OF_CORE_BUDGET_INVALID: _SETTING,
-        reasons.runtime.OUT_OF_CORE_FAKER_POOL_BUDGET_INVALID: _SETTING,
-        reasons.runtime.OUT_OF_CORE_REORDER_DISK_BUDGET_INVALID: _SETTING,
-        reasons.runtime.OUT_OF_CORE_REORDER_UNBUDGETED: _NOT_SET,
-        reasons.runtime.OUT_OF_CORE_MEMORY_DETECTION_FAILED: _UNKNOWN,
-        reasons.runtime.CAPACITY_SOURCE_UNPROFILABLE: _UNKNOWN,
-        reasons.runtime.POOL_CAPACITY_UNVERIFIABLE_NO_PROFILE: _UNKNOWN,
-        reasons.plan.POOL_CAPACITY_PRE_FLIGHT_UNIQUE: _POOL_SHORT,
-        reasons.decoy.STORAGE_CAPACITY_EXHAUSTED: _DISK,
-        reasons.runtime.SPOOL_DISK_FULL: _DISK,
-        reasons.plan.DP_BUDGET_EXCEEDED: _NOT_MEMORY,
-        reasons.plan.DP_BUDGET_DECLARATION_MALFORMED: _MALFORMED,
-        reasons.quality.DP_BUDGET_INFEASIBLE: _NOT_MEMORY,
-        reasons.quality.DP_BUDGET_CATEGORICAL_PAIR_UNSCHEDULED: _NOT_MEMORY,
-        reasons.subset.SUBSET_BUDGET_EXCEEDED: _NOT_MEMORY,
-        reasons.runtime.OUT_OF_CORE_TEMP_DISK_EXCEEDED: _DISK,
-        reasons.runtime.OUT_OF_CORE_REORDER_DISK_BUDGET_TOO_SMALL: _DISK,
-        reasons.runtime.OUT_OF_CORE_PREDICTED_SPILL_BYTES_INVALID: _SETTING,
-        reasons.runtime.HOLD_BACK_SPILL_UNAVAILABLE: _NOT_SET,
-        reasons.verification.CANARY_RESOURCE_LIMIT: _NOT_MEMORY,
-        reasons.physical.RESOURCE_LIMIT_BREACH: _SHADOW,
-    }
-)
-
-
 __all__ = [
     "CAPACITY_EXCLUSIONS",
     "CAPACITY_REASON_CODES",
@@ -565,9 +524,11 @@ __all__ = [
     "MaskKeyDerivationError",
     "MaskKeyRequiredError",
     "PKDuplicatesError",
+    "ParquetFixedListNullError",
     "PipelineValidationError",
     "RowErrorsFailedError",
     "UnknownFKColumnError",
     "ValidationError",
     "ValidatorFailedError",
+    "ValidatorStateError",
 ]

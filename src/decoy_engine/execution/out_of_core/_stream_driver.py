@@ -15,10 +15,10 @@ batch boundary): the raw child is read exactly ONCE. Masking and FK-key
 staging fuse into that one pass; FK resolution runs later, from an artifact of
 that SAME read, never from the source again.
 
-1. Phase 1 -- the ONLY raw source pass. Per raw batch: stage every incoming
+1. Phase 1 -- the ONLY raw source pass. Per raw batch: mask the non-FK columns (`mask_batch`); then, per
+   masked piece (one batch unless a text column came back in several pieces), stage every incoming
    edge's `(row_nr, join_key, src)` keys into that edge's `SpillChildKeys`
-   Arrow-IPC file (`StreamFkJoiner.stage_batch`), mask the non-FK columns
-   (`mask_batch`), and append the masked batch to the **payload store**
+   Arrow-IPC file (`StreamFkJoiner.stage_batch`), and append the masked piece to the **payload store**
    (`ResidentPayloadStore` in memory when there is no sink, `SpillPayloadStore`
    when there is).
 2. Phase 2 -- one bounded-reorder join per edge, in edge order, so at most one
@@ -77,8 +77,8 @@ from decoy_engine.execution.out_of_core._emit import (
     empty_output_table,
     reconcile_batch,
 )
-from decoy_engine.execution.out_of_core._hash_run import OocHashRun
-from decoy_engine.execution.out_of_core._mask import mask_batch, table_seed
+from decoy_engine.execution.out_of_core._hash_run import OocHashRun, fk_child_skip_columns
+from decoy_engine.execution.out_of_core._mask import aligned_pieces, mask_batch, table_seed
 from decoy_engine.execution.out_of_core._memory_estimate import resolve_phase_memory_limits
 from decoy_engine.execution.out_of_core._payload_store import (
     PayloadStore,
@@ -104,8 +104,8 @@ from decoy_engine.execution.out_of_core._stream_join import (
     JoinRowCursor,
     StreamFkJoiner,
 )
-from decoy_engine.execution.out_of_core._validate_batch import collect_batch_validation
 from decoy_engine.execution.out_of_core._vault_collect import collect_batch_vault
+from decoy_engine.execution.pipeline._validation_point import open_pair_feed
 from decoy_engine.relationships._graph import OrphanPolicy
 
 if TYPE_CHECKING:
@@ -151,7 +151,6 @@ def stream_table(
     hash_run: OocHashRun | None = None,
     vault_writer: Any = None,
     vault_config: Mapping[str, Any] | None = None,
-    validators: Any = None,
     cast_run: Any = None,
     run_widths: dict[str, dict[str, TextWidthState]] | None = None,
 ) -> None:
@@ -191,7 +190,9 @@ def stream_table(
         if batch_rows is None:
             batch_rows = _join_ooc._JOIN_BATCH_ROWS
         source_schema = raw.schema
-        skip_columns = frozenset(col for edge in incoming_edges for col in edge.child_columns)
+        # The raw batch is the typed source masking reads (declared sources are staged typed).
+        paired = open_pair_feed(table_name, cast_run)
+        skip_columns = fk_child_skip_columns(incoming_edges)
         # Hash columns are decided once here, before any row is read (a column never changes backend).
         hash_plan = (hash_run or OocHashRun()).prepare_table(
             plan, table_name, source_schema, skip_columns, incoming_edges, site="stream_join"
@@ -329,8 +330,6 @@ def stream_table(
                 )
             )
             for raw_batch in _iter_source_batches(raw, batch_rows, fixed_schema=sink is not None):
-                for joiner in joiners:
-                    joiner.stage_batch(raw_batch)
                 if raw_parent_spill is not None and raw_batch.num_rows:
                     raw_parent_spill.append(
                         pa.record_batch(
@@ -369,19 +368,29 @@ def stream_table(
                     text_widths=text_widths,
                     fixed_schema=sink is not None,
                 )
-                # Aligned source/masked pair, before the reorder and the type reconcile.
-                collect_batch_vault(vault_config, table_name, raw_batch, masked_batch, vault_writer)
-                collect_batch_validation(validators, table_name, masked_batch)
-                for col in payload_masked_observed:
-                    idx = masked_batch.schema.get_field_index(col)
-                    if idx >= 0:
-                        payload_masked_observed[col].add(masked_batch.column(idx).type)
-                if sink is not None:
-                    # Resident path keeps the naturally-inferred per-batch types
-                    # (assemble_resident narrows from them); the spill path needs
-                    # one stable schema across every write to its Arrow IPC stream.
-                    masked_batch = reconcile_batch(masked_batch, payload_schema)
-                store.append(masked_batch)
+                for raw_piece, masked_piece in aligned_pieces(raw_batch, masked_batch):
+                    # Child keys stage per stored piece, so the spill's batch boundaries and the
+                    # payload store's stay the same (the lockstep cursor reads both by row count).
+                    for joiner in joiners:
+                        joiner.stage_batch(raw_piece)
+                    # Aligned source/masked pair, before the reorder and the type reconcile.
+                    collect_batch_vault(
+                        vault_config, table_name, raw_piece, masked_piece, vault_writer
+                    )
+                    for col in payload_masked_observed:
+                        idx = masked_piece.schema.get_field_index(col)
+                        if idx >= 0:
+                            payload_masked_observed[col].add(masked_piece.column(idx).type)
+                    if sink is not None:
+                        # Resident path keeps the naturally-inferred per-batch types
+                        # (assemble_resident narrows from them); the spill path needs
+                        # one stable schema across every write to its Arrow IPC stream.
+                        masked_piece = reconcile_batch(masked_piece, payload_schema)
+                    # The FK join rewrites only child-key columns, which a leak check never reads,
+                    # so this batch carries the published value of every column it compares.
+                    if paired is not None:
+                        paired.add(raw_piece, masked_piece)
+                    store.append(masked_piece)
             # Finalize the spill now: phase 1 is done reading `raw`, and the
             # outgoing-relation build (below, or in `emit_to_sink`) reads this
             # stream back via `raw_parent_source` -- it must carry its end-of-stream

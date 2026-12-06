@@ -27,6 +27,7 @@ from decoy_engine.generation.kinds import (
 )
 from decoy_engine.generation.pool import DetailValue, QualityWarning, emit_generation_warning
 from decoy_engine.generation.statistical import (
+    FallbackCounts,
     StatisticalSpec,
     conditional_fallback_counts,
     fallback_counts,
@@ -34,6 +35,12 @@ from decoy_engine.generation.statistical import (
 from decoy_engine.generators.derivation import GenDeriveContext
 
 _log = logging.getLogger(__name__)
+
+
+def statistical_content_digests(spec: StatisticalSpec) -> dict[tuple[str, str], str] | None:
+    """The pinned snapshot digest a column seed takes instead of reopening `snapshot_file`."""
+    digest = f"sha256:{spec.snapshot_digest}" if spec.snapshot_digest else None
+    return {("statistical", "snapshot_file"): digest} if digest else None
 
 
 def statistical_generate(
@@ -89,12 +96,11 @@ def statistical_generate(
             )
     # Reuse the Plan's already-pinned digest (guide section 4.7/4.8, defect
     # F4) instead of letting the fingerprint step reopen snapshot_file.
-    digest = f"sha256:{spec.snapshot_digest}" if spec.snapshot_digest else None
     col_seed = GenDeriveContext.for_column(
         derive_key=derive_key,
         column_config=col,
         fallback_seed=seed,
-        content_digests={("statistical", "snapshot_file"): digest} if digest else None,
+        content_digests=statistical_content_digests(spec),
     ).base_int("np")
     return sample_column(spec, n, col_seed=col_seed, parent_values=parent_values)
 
@@ -104,6 +110,7 @@ def arrow_table(
     *,
     table_name: str,
     statistical_specs: Mapping[tuple[str, str], StatisticalSpec],
+    declared_types: Mapping[str, pa.DataType],
     columns: Sequence[Mapping[str, Any]] | None = None,
     parent_types: Mapping[str, pa.DataType] | None = None,
     text_columns: Collection[str] = (),
@@ -112,6 +119,8 @@ def arrow_table(
 
     A column of `columns` that declares an `output_type` is cast to it here (the one whole-table
     cast site; `_streamed._table_batches` is the batch one) and typed by its compiled Arrow type.
+    A column of `declared_types` (the admitted columns of the table, from `admitted_types`) gets
+    the type the stream gives it, so no route infers a type from the drawn values.
     A column named in `parent_types` (an `inherit` copy) is built with its parent column's type.
 
     Inference over drawn values would give `null` to a fitted column whose rows are all None
@@ -130,6 +139,8 @@ def arrow_table(
         spec = statistical_specs.get((table_name, name))
         if name in declared:
             arrays[name] = pa.array(values, type=declared[name].arrow_type)
+        elif name in declared_types:
+            arrays[name] = pa.array(values, type=declared_types[name])
         elif parent_types and name in parent_types:
             arrays[name] = pa.array(values, type=parent_types[name])
         elif name in text_columns:
@@ -234,6 +245,21 @@ def warn_on_unseen_parents(
         counts = conditional_fallback_counts(spec, data.get(spec.condition_on) or [], n)
     else:
         return
+    emit_unseen_parents(provider, table_name, column, condition_on, counts, n, on_warning)
+
+
+def emit_unseen_parents(
+    provider: str,
+    table_name: str,
+    column: str,
+    condition_on: str,
+    counts: FallbackCounts,
+    n: int,
+    on_warning: Callable[[QualityWarning], None] | None,
+) -> None:
+    """The unseen-parent record and log line of one column; nothing when no row fell back.
+
+    The one owner of the record's text and detail, for the whole-table draw and the stream."""
     if counts.rows == 0:
         return
     detail: dict[str, DetailValue] = {

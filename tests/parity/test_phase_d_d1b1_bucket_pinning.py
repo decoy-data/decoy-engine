@@ -19,9 +19,11 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.execution._errors import ExecutionError, StrategyError
 from decoy_engine.execution._operator_registry import RUST_COMPANION
 from decoy_engine.execution.out_of_core import _mask_group_c
+from decoy_engine.transforms.date_preserve import DateRangeError
 from tests.parity._d1a_hash_data import run_chain
 from tests.parity._d1b1_bucket_data import (
     ISO,
@@ -52,7 +54,6 @@ _ROWS = pa.table(
 _SEEDS = (("a", bucket_seed("week")),)
 KEY = "out_of_core_bucket_perturb"
 _MODES = ["resident", "sink-batch", "sink-reorder"]
-RANGE_CODE = "out_of_core_bucket_perturb_date_out_of_native_range"
 
 
 def forbid_python_bucket(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -268,11 +269,11 @@ def test_a_date_near_the_pandas_range_bound_fails_closed(
     if mode != "resident":
         sink = RecordingSink(out_dir)
         kwargs = {"sink": sink, "out_dir": out_dir, "reorder": mode.endswith("reorder")}
-    with pytest.raises(ExecutionError) as caught:
+    with pytest.raises(DateRangeError) as caught:
         run_chain(
             pa.table({"b_boundary": boundary_column()}), seeds, batch_rows=batch_rows, **kwargs
         )
-    assert caught.value.code == RANGE_CODE
+    assert caught.value.code == reasons.runtime.DATE_OUTSIDE_STRATEGY_RANGE
     assert "b_boundary" in str(caught.value)
     if sink is not None:
         _assert_aborted(sink, out_dir)
@@ -281,14 +282,14 @@ def test_a_date_near_the_pandas_range_bound_fails_closed(
 def test_out_of_range_dates_are_not_near_the_bound_and_refuse(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """9999-12-31 and 2299-01-01 parse to NaT on both paths, so they need no range guard. They
-    are unparseable cells: the route has no row-error channel, so it refuses rather than keep them."""
+    """9999-12-31 and 2299-01-01 are far dates, outside the range the strategy can compute. They
+    are refused as a date range error, not as unparseable cells."""
     install_index_companion(monkeypatch)
     forbid_python_bucket(monkeypatch)
     values = ["9999-12-31", "2299-01-01", "2024-03-05"]
-    with pytest.raises(ExecutionError) as caught:
+    with pytest.raises(DateRangeError) as caught:
         run_chain(_dates(values), (("a", bucket_seed("quarter", ISO)),))
-    assert caught.value.code == "bucket_perturb_unparseable_no_row_channel"
+    assert caught.value.code == reasons.runtime.DATE_OUTSIDE_STRATEGY_RANGE
 
 
 # --- Validation ordering: native selection never hoists or replaces an existing check ---

@@ -108,8 +108,9 @@ _PARSE_GATED = {
     "all_parseable": True,
     "one_row": True,
 }
-# group_key stringifies its sibling (a null cell included), so only zero rows is idle.
-_GROUP_KEY = {**_PARSE_GATED, "all_null": True, "all_unparseable": True}
+# group_key keys every non-null cell (an unparseable one included) and sends nulls to no kernel
+# call, so zero rows and an all-null sibling are idle.
+_GROUP_KEY = {**_PARSE_GATED, "all_unparseable": True}
 
 _RAN: dict[str, dict[str, bool]] = {
     "bucket_perturb": _PARSE_GATED,

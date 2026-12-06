@@ -176,7 +176,6 @@ def _lane_decision(ctx: PipelineRunContext, mask_tables: list[str], fk: bool) ->
             first = split.full_frame[0]
             raise _refusal(f"table {first!r} cannot stream: {split.reasons[first]}")
     mode, why = decide_output_mode(
-        stream_chunked_output=ctx.publish.stream,
         sink=ctx.sink,
         dispatcher_enabled=ctx.chunked_dispatcher_enabled,
         config=ctx.config,
@@ -222,10 +221,16 @@ def _out_of_core_decision(
         table_kinds=ctx.table_kinds,
         has_mask_table=ctx.has_mask_table,
         config=ctx.config,
+        forced=True,  # the forced override below runs after this check, so it must scan too
     )
     if not ok:
         raise _refusal(f"{chunk_fact}; out-of-core is also unavailable ({code or 'unsupported'})")
-    if fk_out_of_core_dtype_hazard(ctx.plan, ctx.graph, caller_sources=ctx.caller_sources):
+    if fk_out_of_core_dtype_hazard(
+        ctx.plan,
+        ctx.graph,
+        caller_sources=ctx.caller_sources,
+        source_loader_schemas=ctx.source_loader_schemas,
+    ):
         raise _refusal(f"{chunk_fact}; out-of-core is unavailable (fk_out_of_core_dtype_hazard)")
     lazy = {t for t in mask_tables if isinstance(ctx.caller_sources.get(t), LazySource)}
     failure = _source_failure(ctx, mask_tables, lazy)

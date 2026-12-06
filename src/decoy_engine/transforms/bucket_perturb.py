@@ -38,29 +38,26 @@ import calendar
 import datetime
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from decoy_engine import reasons
 from decoy_engine._execution_error import ExecutionError
+from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.determinism import derive
 from decoy_engine.generation.pool._canonicalize import _canonicalize_source
-from decoy_engine.transforms.date_preserve import preserve_config_problem
-
-# The row error's reason, shared by the pandas handler and every native route so their
-# records compare equal. It never carries a cell value.
-FORMAT_ERROR_REASON = "value is not a parseable date under bucket_perturb"
+from decoy_engine.transforms.date_preserve import DatePartition, preserve_config_problem
+from decoy_engine.transforms.dates._format_rule import date_format_problem
 
 # Supported bucket names and their corresponding date-truncation strategies.
 _VALID_BUCKETS = frozenset({"week", "month", "quarter"})
 VALID_BUCKETS = _VALID_BUCKETS  # public alias for the strategy catalog
-
-# strftime directives by what they write back. bucket_perturb perturbs the
-# calendar date, so only DATE directives let a date survive the round trip; the
-# TIME/other ones are legal but write midnight, zero or nothing. Anything else is
-# unknown. `%C %h %e %D %F` are absent on purpose: pandas cannot parse them.
-_DATE_DIRECTIVES = frozenset("YyGmbBdjUWVaAuwxc")
-_OTHER_DIRECTIVES = frozenset("HIMSpfzZX")
-_FORMAT_ADVICE = "Use a concrete pattern such as %Y-%m-%d."
+# The refusal text for a config `validate_bucket_perturb_config` rejects. Fixed, so a re-raise
+# never copies the validator's message (which can quote a configured value).
+BUCKET_PERTURB_INVALID_CONFIG_TEXT = (
+    f"bucket_perturb: provider_config is invalid. bucket must be one of {sorted(_VALID_BUCKETS)}; "
+    "check date_format and preserve_values."
+)
 
 # Quarter start month by quarter index (0-based: 0=Q1, 1=Q2, 2=Q3, 3=Q4).
 _QUARTER_START_MONTH = [1, 4, 7, 10]
@@ -140,73 +137,102 @@ def _perturb_date(
         raise
 
 
+def require_date_format(date_format: Any) -> str:
+    """The text format, or a refusal: the strategy never detects a format from the cells.
+
+    Every caller that parses text dates goes through here, so a missing, blank or non-text
+    format is refused the same way on every route. The message holds no value.
+    """
+    if isinstance(date_format, str) and date_format.strip():
+        return date_format
+    raise ExecutionError(
+        code=reasons.runtime.BUCKET_PERTURB_REQUIRES_DATE_FORMAT,
+        message=(
+            "bucket_perturb needs provider_config.date_format, the strftime format of its dates."
+        ),
+    )
+
+
+def _report_failed(
+    failed: list[int],
+    format_errors: list[int] | None,
+    *,
+    typed: bool = False,
+) -> None:
+    """Record failed positions, or refuse when the caller has nowhere to report them.
+
+    ``typed`` picks which fixed phrase finishes the count in the refusal text.
+    """
+    cause = "are not dates" if typed else "do not parse under date_format"
+    if not failed:
+        return
+    if format_errors is None:
+        raise ExecutionError(
+            code=reasons.runtime.BUCKET_PERTURB_UNPARSEABLE_NO_ROW_CHANNEL,
+            message=(
+                f"bucket_perturb: {len(failed)} non-null value(s) {cause} "
+                "and this route has no row error channel."
+            ),
+        )
+    format_errors.extend(failed)
+
+
+def _scatter(partition: DatePartition, computed: pd.Series) -> pd.Series:
+    """``computed`` (one value per row to compute) on the whole batch, sentinel rows rendered."""
+    if not partition.sentinel_count:
+        return computed
+    result = partition.source.astype(object).copy()
+    result.iloc[partition.compute_rows] = computed.to_numpy(dtype=object)
+    result.iloc[np.flatnonzero(partition.sentinels)] = partition.render_sentinels()
+    return result
+
+
 def apply_bucket_perturb(
-    series: pd.Series,
-    bucket: str,
+    *,
+    partition: DatePartition,
     job_seed: bytes,
     namespace: str,
-    date_format: str | None,
     format_errors: list[int] | None = None,
 ) -> pd.Series:
-    """Apply bucket_perturb to a pandas Series of date strings.
+    """Apply bucket_perturb to the text dates a ``DatePartition`` cleared.
 
-    Each value is parsed, snapped to a deterministic position within its time bucket,
-    and reformatted. Nulls stay null. A non-null value that does not parse has its
-    position appended to ``format_errors``; it is never perturbed and never silently kept.
+    Each value is snapped to a deterministic position within its time bucket and reformatted.
+    Nulls stay null and sentinel rows come back as their rendered source. A non-null value that
+    does not parse has its position (within the partitioned batch) appended to ``format_errors``;
+    it is never perturbed and never silently kept. The bucket, the format and the parse come from
+    the partition, so no caller can compute a date the domain refused.
 
     Args:
-        series: Input pandas Series of date strings.
-        bucket: Time bucket name: ``"week"``, ``"month"``, or ``"quarter"``.
+        partition: The batch, split by ``DateDomain.partition``.
         job_seed: 32-byte job seed bytes (from the plan's SeedEnvelope).
         namespace: Column namespace for derive() isolation. Required.
-        date_format: strptime/strftime format string. Detected from data if None;
-            when detection finds none the call raises.
         format_errors: Receives the 0-based positions of non-null values that did not
             parse. When None and any value fails to parse, the call raises, so a route
             with no row-error channel cannot lose them.
 
     Returns:
-        A new pandas Series with perturbed dates (same format as input).
+        A new pandas Series, one value per row of the batch (same format as input).
 
     Raises:
-        ExecutionError: No format resolved (``bucket_perturb_requires_date_format``), or a
-            value failed to parse with nowhere to report it
-            (``bucket_perturb_unparseable_no_row_channel``). Neither message holds a value.
+        ExecutionError: the format is not a non-blank string
+            (``bucket_perturb_requires_date_format``), or a value failed to parse with nowhere
+            to report it (``bucket_perturb_unparseable_no_row_channel``). Neither message
+            holds a value.
     """
     try:
-        from decoy_engine.transforms.date_shift import _detect_format
-
-        if pd.api.types.is_extension_array_dtype(series.dtype):
-            series = series.astype(object)
-
-        fmt = date_format or _detect_format(series)
-        if fmt is None:
-            raise ExecutionError(
-                code=reasons.runtime.BUCKET_PERTURB_REQUIRES_DATE_FORMAT,
-                message=(
-                    "bucket_perturb could not detect a date format from the column; "
-                    "set provider_config.date_format to the strftime format of its dates."
-                ),
-            )
-
-        parsed = pd.to_datetime(series, format=fmt, errors="coerce")
+        domain = partition.domain
+        fmt = require_date_format(domain.date_format)
+        bucket = _bucket_of(partition)
+        series = partition.rest_source()
+        parsed = partition.rest_parsed()
         null_mask = series.isna()
         parse_failed = parsed.isna() & ~null_mask
 
         str_values = series.astype(str)
         result = series.astype(object).copy()
 
-        failed = [int(i) for i in parse_failed.to_numpy().nonzero()[0]]
-        if failed:
-            if format_errors is None:
-                raise ExecutionError(
-                    code=reasons.runtime.BUCKET_PERTURB_UNPARSEABLE_NO_ROW_CHANNEL,
-                    message=(
-                        f"bucket_perturb: {len(failed)} non-null value(s) do not parse under "
-                        "date_format and this route has no row error channel."
-                    ),
-                )
-            format_errors.extend(failed)
+        failed = [int(partition.compute_rows[i]) for i in parse_failed.to_numpy().nonzero()[0]]
+        _report_failed(failed, format_errors)
 
         for i in range(len(series)):
             if null_mask.iloc[i] or parse_failed.iloc[i]:
@@ -216,52 +242,68 @@ def apply_bucket_perturb(
             perturbed = _perturb_date(orig_date, bucket, job_seed, namespace, value_str)
             result.iloc[i] = perturbed.strftime(fmt)
 
-        return result
+        return _scatter(partition, result)
     except BaseException:
         del job_seed
         raise
 
 
-def bucket_perturb_date_format_problem(date_format: Any) -> str | None:
-    """Why ``date_format`` cannot write a perturbed date back, or None if it can.
+def _bucket_of(partition: DatePartition) -> str:
+    bucket = partition.domain.bucket
+    if bucket is None:  # pragma: no cover - a bucket_perturb domain always carries its bucket
+        raise AssertionError("a bucket_perturb partition carries no bucket")
+    return bucket
 
-    The same format both parses a value and writes the perturbed date back with
-    ``strftime``. With no date directive ``strftime`` returns the format text, so
-    every parsed date would be overwritten by it. None and "" mean autodetect and
-    are accepted here. The whole string is scanned with ``%%`` consumed as a
-    literal percent. The reason never carries a data value.
+
+def apply_bucket_perturb_dates(
+    *,
+    partition: DatePartition,
+    job_seed: bytes,
+    namespace: str,
+    format_errors: list[int] | None = None,
+) -> pd.Series:
+    """Apply bucket_perturb to a column the plan proves is already a date.
+
+    The cells are ``datetime.date`` values, so nothing is parsed and no format is read. A
+    perturbed date is a ``datetime.date`` again, so the column keeps its type. The digest input
+    is the date's ISO text, the same bytes a text column holding that ISO date gives. Nulls stay
+    null and sentinel rows come back as their rendered source. A non-null cell that is not a date
+    has its position appended to ``format_errors`` and keeps its source value. The partition
+    proved every date lies a bucket inside years 1 to 9999, so the arithmetic cannot leave them.
+
+    Raises:
+        ExecutionError: a cell failed with nowhere to report it
+            (``bucket_perturb_unparseable_no_row_channel``).
     """
-    if date_format is None or (isinstance(date_format, str) and date_format == ""):
-        return None
-    if not isinstance(date_format, str):
-        return f"date_format must be a string, got {type(date_format).__name__}. {_FORMAT_ADVICE}"
-    has_date = False
-    i = 0
-    while i < len(date_format):
-        if date_format[i] != "%":
-            i += 1
-            continue
-        if i + 1 == len(date_format):
-            return f"date_format ends with a bare '%' (write '%%' for a literal). {_FORMAT_ADVICE}"
-        directive = date_format[i + 1]
-        if directive in _DATE_DIRECTIVES:
-            has_date = True
-        elif directive != "%" and directive not in _OTHER_DIRECTIVES:
-            return f"date_format has the unsupported directive '%{directive}'. {_FORMAT_ADVICE}"
-        i += 2
-    if not has_date:
-        return (
-            "date_format has no date directive, so a perturbed date cannot be "
-            f"written back and the format text would replace every value. {_FORMAT_ADVICE}"
-        )
-    return None
+    try:
+        bucket = _bucket_of(partition)
+        series = partition.rest_source()
+        cells = list(series.astype(object))
+        null_mask = series.isna().to_numpy()
+        failed: list[int] = []
+        for i, cell in enumerate(cells):
+            if null_mask[i]:
+                continue
+            if isinstance(cell, datetime.datetime):
+                cell = cell.date()  # a naive timestamp has no ISO date text; its calendar date does
+            if not isinstance(cell, datetime.date):
+                failed.append(int(partition.compute_rows[i]))
+                continue
+            cells[i] = _perturb_date(cell, bucket, job_seed, namespace, cell.isoformat())
+        _report_failed(failed, format_errors, typed=True)
+        return _scatter(partition, pd.Series(cells, index=series.index, dtype=object))
+    except BaseException:
+        del job_seed
+        raise
 
 
-def validate_bucket_perturb_config(cfg: dict[str, Any]) -> None:
+def validate_bucket_perturb_config(cfg: dict[str, Any], shape: ColumnShape | None = None) -> None:
     """Validate bucket_perturb config dict; raise ValueError on any invalid field.
 
     Args:
         cfg: Raw config dict with keys ``bucket`` and optionally ``date_format``.
+        shape: The column's plan-proven shape, when the caller has it. A date column needs no
+            ``date_format`` for its ``preserve_values``.
 
     Raises:
         ValueError: ``bucket`` is missing or not a supported value,
@@ -278,9 +320,9 @@ def validate_bucket_perturb_config(cfg: dict[str, Any]) -> None:
             f"Supported values: {sorted(_VALID_BUCKETS)}."
         )
     if "date_format" in cfg:
-        problem = bucket_perturb_date_format_problem(cfg["date_format"])
+        problem = date_format_problem(cfg["date_format"])
         if problem is not None:
             raise ValueError(f"bucket_perturb: {problem}")
-    problem = preserve_config_problem(cfg)
+    problem = preserve_config_problem(cfg, shape)
     if problem is not None:
         raise ValueError(f"bucket_perturb: {problem}")

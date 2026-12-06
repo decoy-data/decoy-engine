@@ -11,6 +11,24 @@
   "tests/unit/test_public_api.py::decoy_engine.test": {
    "reason": "initial X0a inventory of test_engine_string_targets.py; existing entry, reviewed by its own sentry"
   },
+  "tests/unit/test_safe_text_mint.py::decoy_engine.fixture_mint": {
+   "reason": "F31 AE1a2: made-up module path the safe-text mint test loads; owner approved (F31-AE1A2-EXEMPT, F31-AE1A2-EXEMPT-2)"
+  },
+  "tests/unit/test_safe_text_mint.py::decoy_engine.never_imports": {
+   "reason": "F31 AE1a2: made-up module path the safe-text mint test loads; owner approved (F31-AE1A2-EXEMPT, F31-AE1A2-EXEMPT-2)"
+  },
+  "tests/unit/test_safe_text_mint.py::decoy_engine.never_imports:f": {
+   "reason": "F31 AE1a2: made-up module path the safe-text mint test loads; owner approved (F31-AE1A2-EXEMPT, F31-AE1A2-EXEMPT-2)"
+  },
+  "tests/unit/test_safe_text_mint.py::decoy_engine.other_fixture": {
+   "reason": "F31 AE1a2: made-up module path the safe-text mint test loads; owner approved (F31-AE1A2-EXEMPT, F31-AE1A2-EXEMPT-2)"
+  },
+  "tests/unit/test_safe_text_mint.py::decoy_engine.x.y:Klass.method": {
+   "reason": "F31 AE1a2: made-up module path the safe-text mint test loads; owner approved (F31-AE1A2-EXEMPT, F31-AE1A2-EXEMPT-2)"
+  },
+  "tests/unit/test_safe_text_mint.py::decoy_engine:f": {
+   "reason": "F31 AE1a2: made-up module path the safe-text mint test loads; owner approved (F31-AE1A2-EXEMPT, F31-AE1A2-EXEMPT-2)"
+  },
   "tests/unit/test_structured_events.py::decoy_engine.test": {
    "reason": "initial X0a inventory of test_engine_string_targets.py; existing entry, reviewed by its own sentry"
   },

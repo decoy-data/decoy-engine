@@ -19,6 +19,7 @@ from _gates_harness import (
     BASH,
     DEV,
     GIT,
+    REPO,
     at_main,
     git,
     pytest_calls,
@@ -288,7 +289,10 @@ def test_baseline_file_fails_without_a_completed_whole_suite_run(
     venv, _log = recording_venv(tmp_path)
     rc, out = _compare(clone, venv, _stored(tmp_path, _origin_main(clone)), *args, **env)
     assert rc != 0, out
-    assert "needs a completed whole-suite tests step" in out or "no step ran" in out, out
+    assert any(
+        text in out
+        for text in ("needs a completed whole-suite tests step", "no step ran", "MISSING-REPORT")
+    ), out
 
 
 def test_baseline_file_fails_when_the_branch_skips_more_than_the_baseline(tmp_path: Path) -> None:
@@ -738,6 +742,7 @@ _ALLOWED_PY_ARGS = (
     (
         "$ROOT/scripts/dev/_select_tests.py",
     ),  # picks test files from imports; never reads the baseline
+    ("$ROOT/scripts/dev/_serial_lock.py",),  # host lock around the serial pass; runs the pytest cmd
     ('${junit[@]+"${junit[@]}"}',),  # args for the `bash -c` wrapper, built by gates.sh itself
 )
 
@@ -785,6 +790,7 @@ def test_gates_sh_runs_python_only_through_allow_listed_programs() -> None:
         "PY=$BIN/python",
         'jq .main_sha "$BASEFILE"',
         "x=$(echo '{}' | jq -r .a)",
+        '"$BIN/python" "$tree/scripts/dev/_serial_lock.py" "$LOCK" --out x -- cmd',
     ],
 )
 def test_the_gates_sh_guard_refuses_each_seeded_reader(line: str) -> None:
@@ -872,3 +878,99 @@ def test_an_inherited_test_from_a_real_run_has_a_rerunnable_id(
         "tests/test_child.py::TestChild::test_inherited"
     ]
     assert set(mod.file_seconds(out, "branch")) == {"tests/test_child.py"}
+
+
+def test_lib_threads_line_does_not_change_run_mode(tmp_path: Path) -> None:
+    """A baseline never records the thread caps, so one written on another host still compares."""
+    clone = seeded_clone(tmp_path)
+    shutil.copy2(REPO / "tests" / "_xdist_safe_reports.py", clone / "tests")
+    git(clone, "add", "-A")
+    git(clone, "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-qm", "scrub")
+    main_sha = at_main(clone)
+    venv, _log = recording_venv(tmp_path)
+    stored = _stored(tmp_path, main_sha, workers=2, dist="loadfile", failing=[], collected=5)
+    assert not any("thread" in key for key in json.loads(stored.read_text()))
+    for slots in ("1", "1000"):  # two different caps, one stored mode
+        rc, out = _compare(
+            clone, venv, stored, GATES_WORKERS="2", GATES_HOST_SLOTS=slots, FAKE_TOTAL="5"
+        )
+        assert rc == 0, out
+        assert "run mode differs" not in out, out
+        assert re.search(r"^lib-threads: ", out, re.MULTILINE), out
+
+
+# --- G1-rule: a skipped test that no CI lane runs fails the gate in every mode ----------------
+
+LISTED = "listed reason for this test"
+UNLISTED = "some reason nobody listed"
+
+
+def _registry(clone: Path, text: str) -> None:
+    (clone / "ci" / "companion-runs.toml").write_text(text)
+
+
+def _own_registry(clone: Path) -> None:
+    _registry(
+        clone,
+        f'schema = 1\n\n[[skip]]\nreason = "{LISTED}"\nrunner = "never: test"\nskips_on = ["any"]\nkind = "extra"\n',
+    )
+
+
+def _mode_args(mode: str, tmp_path: Path, clone: Path) -> list[str]:
+    if mode == "selection":
+        return ["--steps", "tests"]
+    if mode == "full":
+        return [*WHOLE]
+    if mode == "baseline":
+        return ["--steps", "tests", "--baseline"]
+    return [*WHOLE, "--baseline-file", str(_stored(tmp_path, _origin_main(clone), skipped=1))]
+
+
+@pytest.mark.parametrize("mode", ["selection", "full", "baseline", "baseline-file"])
+def test_unrun_skip_fails_every_mode(tmp_path: Path, mode: str) -> None:
+    clone = seeded_clone(tmp_path)
+    _own_registry(clone)
+    venv, _log = recording_venv(tmp_path)
+    args = _mode_args(mode, tmp_path, clone)
+    rc, out = run_gates(clone, venv, *args, FAKE_SKIP_REASON=UNLISTED)
+    assert rc == 1, out
+    assert f"UNRUN-SKIP tests/u/test_skip.py::t_skip ({UNLISTED})" in out, out
+    assert "gates: FAIL: 1 skipped tests have no runner; see UNRUN SKIPS" in out, out
+    rc, out = run_gates(clone, venv, *args, FAKE_SKIP_REASON=LISTED)
+    assert rc == 0, out
+    assert "UNRUN-SKIP" not in out and "-- UNRUN SKIPS --" in out, out
+
+
+@pytest.mark.parametrize(
+    "registry",
+    [
+        None,
+        "this is = not toml [",
+        "schema = 2\n",
+        "schema = true\n",
+        "schema = 1\nbogus = 1\n",
+        'schema = 1\n[[skip]]\nreason = "x"\nrunner = "never: y"\nskips_on = ["any"]\nkind = "extra"\n'
+        '\n[[skip]]\nreason = "x"\nrunner = "never: y"\nskips_on = ["any"]\nkind = "extra"\n',
+    ],
+)
+def test_missing_registry_exits_3(tmp_path: Path, registry: str | None) -> None:
+    clone = seeded_clone(tmp_path)
+    if registry is None:
+        (clone / "ci" / "companion-runs.toml").unlink()
+    else:
+        _registry(clone, registry)
+    venv, _log = recording_venv(tmp_path)
+    rc, out = run_gates(clone, venv, "--steps", "tests", "--full", FAKE_SKIP_REASON=LISTED)
+    assert rc == 3, out
+    assert "no complete EVIDENCE block" in out, out
+    assert "-- UNRUN SKIPS --" not in out, out
+
+
+@pytest.mark.parametrize("mode", ["selection", "full", "baseline", "baseline-file"])
+def test_a_missing_junit_report_fails_every_mode(tmp_path: Path, mode: str) -> None:
+    clone = seeded_clone(tmp_path)
+    _own_registry(clone)
+    venv, _log = recording_venv(tmp_path)
+    rc, out = run_gates(clone, venv, *_mode_args(mode, tmp_path, clone), FAKE_NOJUNIT="1")
+    assert rc == 1, out
+    assert "MISSING-REPORT branch-tests.xml" in out, out

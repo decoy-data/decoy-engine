@@ -26,7 +26,9 @@ from decoy_engine.execution.native._crypto_ext import CryptoExtensionUnavailable
 from decoy_engine.execution.native._date_shift_ext import format_error_row_errors
 from decoy_engine.execution.native._faker_null_mask import faker_missing_mask
 from decoy_engine.execution.native._fpe_route import fpe_fail_closed_error
+from decoy_engine.execution.native._kernels_scalar import raw_nan_labels
 from decoy_engine.execution.native._operator_params import (
+    BucketizeParams,
     BucketPerturbParams,
     CategoricalParams,
     DateShiftParams,
@@ -39,6 +41,7 @@ from decoy_engine.execution.native._operator_params import (
     RedactParams,
     TextMaskParams,
     TextRedactParams,
+    TopCodeParams,
     TruncateParams,
 )
 from decoy_engine.execution.native._operator_step import run_kernel_step, run_kernel_step_masked
@@ -153,6 +156,15 @@ class OperatorCallEvidence:
     # D1c: sentinel rows a `preserve_values` node passed through, summed across its batches.
     # `None` for a node that did not opt in, so the published evidence gains no key for it.
     preserved_rows: int | None = None
+    # top_code's over and under counts, summed across the node's batches, so the coordinator
+    # builds ONE warning per column after the loop. Not published in the route-evidence dict.
+    top_code_over: int = 0
+    top_code_under: int = 0
+
+    def add_top_code_counts(self, counts: tuple[int, int]) -> None:
+        """Add one batch's (over, under) counts; the node's warning reads the sums."""
+        self.top_code_over += counts[0]
+        self.top_code_under += counts[1]
 
 
 # The two operators whose kernel loads a companion of its own inside the call; the loader's
@@ -274,13 +286,11 @@ def _bound_params(
                 raise AssertionError("date_shift node reached run_operator with no KeyBinding")
             if (
                 not isinstance(params, DateShiftParams)
-                or params.date_format is None
                 or params.min_days is None
                 or params.max_days is None
-            ):  # pragma: no cover - C0 binds all three together with the KeyBinding
+            ):  # pragma: no cover - C0 binds both together with the KeyBinding
                 raise AssertionError(
-                    "date_shift node reached run_operator with no resolved "
-                    "date_format/min_days/max_days"
+                    "date_shift node reached run_operator with no resolved min_days/max_days"
                 )
             if column is None:
                 # The records must name their column; a caller that cannot say which
@@ -311,7 +321,8 @@ def run_operator(
     row_offset: int = 0,
     when_mask: pa.Array | None = None,
     source_slice: pa.Table | None = None,
-) -> tuple[pa.Array, tuple[RowError, ...]]:
+    table: str = "",
+) -> tuple[pa.Array | pa.ChunkedArray, tuple[RowError, ...]]:
     """Dispatch one batch to `binding`'s bound operator, directly. Raises a
     coded `ShadowDifference(native_companion_unavailable)` -- never falls
     back to the oracle -- when the compiled hash companion is missing or
@@ -375,6 +386,8 @@ def run_operator(
                     if positional_faker and source_slice is not None and column is not None
                     else None
                 ),
+                table=table,
+                column=column or "",
             )
         else:
             result = run_kernel_step(
@@ -391,6 +404,15 @@ def run_operator(
                 missing_mask=(
                     faker_missing_mask(source_slice, column)
                     if positional_faker and source_slice is not None and column is not None
+                    else None
+                ),
+                table=table,
+                column=column or "",
+                nan_labels=(
+                    raw_nan_labels(source_slice, column, params)
+                    if isinstance(params, (BucketizeParams, TopCodeParams))
+                    and source_slice is not None
+                    and column is not None
                     else None
                 ),
             )
@@ -410,6 +432,8 @@ def run_operator(
         notices = evidence.text_mask_sub_floor_notices
         for detector_id, count in result.text_mask_notices.items():
             notices[detector_id] = notices.get(detector_id, 0) + count
+    if result.top_code_counts is not None:
+        evidence.add_top_code_counts(result.top_code_counts)
     if result.fpe_errors:
         # fpe fail-closed KILLS on the first per-row failure (C6a §3d). The raised StrategyError
         # propagates out of the coordinator; the unified slice's generic exception boundary

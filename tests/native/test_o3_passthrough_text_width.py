@@ -29,6 +29,7 @@ from decoy_engine.execution import _chunked_output_sink as sink_mod
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._pipeline_auto_chunk import join_dispatcher_chunks
 from decoy_engine.execution.native import _chunked_entry
+from decoy_engine.execution.native.chunked import _oracle_route
 from decoy_engine.execution.out_of_core import _mask
 from decoy_engine.execution.out_of_core._batch_join import _resolve_output_types
 from decoy_engine.execution.out_of_core._mask import masked_output_type
@@ -37,6 +38,7 @@ from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
 from decoy_engine.profile._readers import LazySource
 from decoy_engine.relationships._graph import OrphanPolicy
 from tests._declared_schema import chunked_entry_kwargs, declare_rest
+from tests._routing_overrides import override_routing
 from tests.native._chunked_categorical_support import cat_col, make_config, passthrough
 from tests.native._chunked_entry_support import (
     ENGINE_VERSION,
@@ -104,9 +106,12 @@ def small_limit(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_o3a_run_mask_chunked_writes_string(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls = _spy(monkeypatch, _chunked_entry, "normalize_chunk")
+    # run_mask_chunked normalizes on whichever route the table takes: the native leg in
+    # _chunked_entry, or the oracle leg in _oracle_route (no companion installed).
+    native_calls = _spy(monkeypatch, _chunked_entry, "normalize_chunk")
+    oracle_calls = _spy(monkeypatch, _oracle_route, "normalize_chunk")
     got = _run("run_mask_chunked", split(_source(KEEP), 2))
-    assert calls
+    assert native_calls or oracle_calls
     assert {t.schema.field("keep").type for t in got} == {pa.string()}
     assert column_values(got, "keep") == KEEP
 
@@ -117,6 +122,7 @@ def test_o3a_run_mask_pipeline_chunked_writes_string() -> None:
     assert column_values(got, "keep") == KEEP
 
 
+@override_routing(byte_estimate=False, probe=False)
 def _pipeline(tmp_path: Path, source: pa.Table, **kwargs: Any) -> Any:
     path = str(tmp_path / "source.parquet")
     pq.write_table(source, path)
@@ -130,8 +136,6 @@ def _pipeline(tmp_path: Path, source: pa.Table, **kwargs: Any) -> Any:
         engine_version=ENGINE_VERSION,
         auto_chunk=False,
         key_provider=key_provider(),
-        use_byte_estimate_routing=False,
-        use_probe_routing=False,
         **kwargs,
     )
 
@@ -162,26 +166,30 @@ def _no_large_text(outputs: dict[str, pa.Table]) -> None:
         assert all(not pa.types.is_large_string(f.type) for f in table.schema), name
 
 
-def test_o3a_unified_slice_declines_large_string_and_writes_string(tmp_path: Path) -> None:
-    """The slice admits `string` sources only, so a `large_string` source takes the pandas
-    fallback; the control run shows the slice is otherwise live for this shape."""
+def test_o3a_unified_slice_admits_large_string_and_writes_string(tmp_path: Path) -> None:
+    """LARGE-STRING-CAST S3a: targeted `large_string` columns are narrowed to `string` per chunk,
+    so the slice now admits this shape and writes the same bytes as the `string` control."""
     cfg, table = r3.single_table(tmp_path, hash_column=False)
     control = r3._go(cfg, {"t": table}, key_provider=r3.key_provider())
     assert "unified_slice_activation" in control.quality_metrics
     got = r3._go(cfg, {"t": _large_text(table)}, key_provider=r3.key_provider())
-    assert "unified_slice_activation" not in got.quality_metrics
+    assert "unified_slice_activation" in got.quality_metrics
     assert got.outputs["t"].schema.field("p").type == pa.string()
     assert got.outputs["t"].column("p").to_pylist() == table.column("p").to_pylist()
+    for name in ("r", "tr"):
+        assert got.outputs["t"].column(name).to_pylist() == (
+            control.outputs["t"].column(name).to_pylist()
+        )
 
 
+@r3._ROW_ROUTING
 def test_o3a_sequential_writes_string(tmp_path: Path) -> None:
     cfg, tables = r3.fk_job(tmp_path)
-    want = r3._go(cfg, tables, execution_mode="sequential", **r3._ROW_ROUTING)
+    want = r3._go(cfg, tables, execution_mode="sequential")
     got = r3._go(
         cfg,
         {n: _large_text(t) for n, t in tables.items()},
         execution_mode="sequential",
-        **r3._ROW_ROUTING,
     )
     assert got.quality_metrics["execution"]["execution_mode"] == "sequential"
     _no_large_text(got.outputs)
@@ -522,12 +530,10 @@ def test_o3e_pandas_routes_succeed_under_a_small_limit(small_limit: None, tmp_pa
     assert got.outputs[TABLE].schema.field("keep").type == pa.string()
     assert got.outputs[TABLE].column("keep").to_pylist() == values
     cfg, tables = r3.fk_job(tmp_path)
-    seq = r3._go(
-        cfg,
-        {n: _large_text(t) for n, t in tables.items()},
-        execution_mode="sequential",
-        **r3._ROW_ROUTING,
-    )
+    with override_routing(byte_estimate=False):
+        seq = r3._go(
+            cfg, {n: _large_text(t) for n, t in tables.items()}, execution_mode="sequential"
+        )
     _no_large_text(seq.outputs)
 
 

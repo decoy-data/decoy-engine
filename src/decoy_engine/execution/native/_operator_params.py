@@ -19,19 +19,30 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._operator_registry import OPERATORS
+from decoy_engine.execution._strategies import (
+    resolve_bucketize_settings,
+    resolve_top_code_settings,
+)
 from decoy_engine.execution._strategies._faker_positional import faker_selection_namespace
 from decoy_engine.execution._strategies._text_redact import _DEFAULT_TOKEN
 from decoy_engine.execution.native._categorical_prepared import PreparedCategorical
-from decoy_engine.transforms.date_preserve import PreserveSet, preserve_set_from_config
+from decoy_engine.generation.pool import ComputedDrawSpec
+from decoy_engine.transforms.date_preserve import DateDomain, date_domain_from_config
 from decoy_engine.transforms.date_shift import shift_window
+
+if TYPE_CHECKING:
+    from decoy_engine.execution.native._crypto_ext import KeyedDerivationKernel
 
 __all__ = [
     "BucketPerturbParams",
+    "BucketizeParams",
     "CategoricalParams",
+    "ComputedDrawSource",
     "DateShiftParams",
     "FakerParams",
     "FpeParams",
@@ -42,6 +53,7 @@ __all__ = [
     "RedactParams",
     "TextMaskParams",
     "TextRedactParams",
+    "TopCodeParams",
     "TruncateParams",
     "is_positional_faker_seed",
     "positional_faker_params",
@@ -112,6 +124,15 @@ class FakerParams:
 
 
 @dataclass(frozen=True)
+class ComputedDrawSource:
+    """What a computed faker column draws from, in the place of a `ValuePool`: the draw spec,
+    and the compiled hash kernel when the draw is a uuid (None for a choice)."""
+
+    spec: ComputedDrawSpec
+    hash_kernel: KeyedDerivationKernel | None
+
+
+@dataclass(frozen=True)
 class CategoricalParams:
     prepared: PreparedCategorical
     namespace: str | None
@@ -122,8 +143,13 @@ class BucketPerturbParams:
     bucket: str
     date_format: str
     namespace: str | None
-    # D1c sentinel dates emitted unchanged; None when the column does not opt in.
-    preserve: PreserveSet | None = None
+    # The column's range and its D1c sentinel dates (emitted unchanged), resolved once.
+    domain: DateDomain
+
+    @property
+    def preserve(self) -> DateDomain | None:
+        """The domain when the column declares sentinels, else None."""
+        return self.domain if self.domain.sentinels else None
 
 
 @dataclass(frozen=True)
@@ -137,11 +163,15 @@ class GroupKeyParams:
 
 @dataclass(frozen=True)
 class DateShiftParams:
-    date_format: str
     min_days: int
     max_days: int
     namespace: str | None
-    preserve: PreserveSet | None = None
+    domain: DateDomain
+
+    @property
+    def preserve(self) -> DateDomain | None:
+        """The domain when the column declares sentinels, else None."""
+        return self.domain if self.domain.sentinels else None
 
 
 @dataclass(frozen=True)
@@ -151,8 +181,8 @@ class FpeParams:
     namespace: str | None
     # The deployable-profile config, resolved exactly as `FpeConfig.from_mapping` / the handler:
     # a named preset or a literal charset, the separator / luhn flags, and the checksum / join
-    # group. A column with `checksum` set never reaches here (it declines to the oracle at
-    # admission, C6a plan §3g), but the field is carried so the resolver stays a pure copy.
+    # group. `checksum` is forwarded to the kernel unchanged; the one checksum decision
+    # (`fpe_checksum_rejection`) already decided at admission whether the column runs native.
     charset: str
     preserve_separators: bool
     validate_luhn: bool
@@ -161,6 +191,23 @@ class FpeParams:
     # The target column name, framed into the per-column FF1 tweak (the join group replaces it
     # when set, so grouped columns share ciphertext).
     tweak_column: str
+
+
+@dataclass(frozen=True)
+class BucketizeParams:
+    # Copied field for field from `BucketizeSettings`, the one object the handler reads.
+    width: int | float
+    fmt: str
+    declared_integer_output: bool
+
+
+@dataclass(frozen=True)
+class TopCodeParams:
+    # Copied field for field from `TopCodeSettings`, the one object the handler reads.
+    cap: int | float
+    over_label: str
+    floor: int | float | None
+    under_label: str | None
 
 
 OperatorParams = (
@@ -176,6 +223,8 @@ OperatorParams = (
     | BucketPerturbParams
     | GroupKeyParams
     | DateShiftParams
+    | BucketizeParams
+    | TopCodeParams
 )
 
 
@@ -202,6 +251,7 @@ def resolve_operator_params(
     provider_config: Mapping[str, Any],
     namespace: str | None,
     prepared_categorical: PreparedCategorical | None = None,
+    date_shape: ColumnShape | None = None,
 ) -> OperatorParams:
     """The resolved parameters of one admitted column.
 
@@ -209,6 +259,7 @@ def resolve_operator_params(
     `prepared_categorical` is the artifact the caller already holds for a categorical column:
     unified binding takes it from `prepare_categorical`, the chunked route from
     `prepared_categoricals`. Its absence is a wiring bug, never an input condition.
+    `date_shape` is the plan's native date shape of a date_shift column (`None` for text).
     """
     cfg = provider_config
     if strategy == "passthrough":
@@ -279,7 +330,7 @@ def resolve_operator_params(
             str(cfg.get("bucket", "month")),
             cfg["date_format"],
             namespace,
-            preserve_set_from_config(cfg),
+            date_domain_from_config(cfg, strategy="bucket_perturb"),
         )
     if strategy == "group_key":
         return GroupKeyParams(
@@ -292,11 +343,20 @@ def resolve_operator_params(
     if strategy == "date_shift":
         min_days, max_days = shift_window(cfg)
         return DateShiftParams(
-            cfg["date_format"],
             min_days,
             max_days,
             namespace,
-            preserve_set_from_config(cfg),
+            date_domain_from_config(cfg, strategy="date_shift", shape=date_shape),
+        )
+    if strategy == "bucketize":
+        # Admission declined an oversized width and a declared integer output, so the settings
+        # resolve here exactly as the handler resolves them.
+        bucketize = resolve_bucketize_settings(cfg, target)
+        return BucketizeParams(bucketize.width, bucketize.fmt, bucketize.declared_integer_output)
+    if strategy == "top_code":
+        top_code = resolve_top_code_settings(cfg, target)
+        return TopCodeParams(
+            top_code.cap, top_code.over_label, top_code.floor, top_code.under_label
         )
     raise AssertionError(f"no native operator parameters for strategy {strategy!r}")
 
@@ -330,6 +390,7 @@ def resolve_params_by_column(
     *,
     excluded: frozenset[str],
     table: str | None = None,
+    date_shapes: Mapping[str, ColumnShape] | None = None,
 ) -> dict[str, OperatorParams]:
     """Parameters for every configured column of one table, resolved once for the whole run
     (defaults, coercions and namespaces never change between chunks).
@@ -354,5 +415,6 @@ def resolve_params_by_column(
             provider_config=provider_config_to_dict(seed.provider_config),
             namespace=seed.namespace,
             prepared_categorical=prepared_categoricals.get(name),
+            date_shape=(date_shapes or {}).get(name),
         )
     return params

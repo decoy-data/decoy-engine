@@ -77,14 +77,23 @@ def unsafe_text_mask_source_columns(
 
 
 def text_mask_source_columns(
-    plan: Any, registry: Any, relationship_graph: Any, *, table: str
+    plan: Any,
+    registry: Any,
+    relationship_graph: Any,
+    *,
+    table: str,
+    order_sink: list[Any] | None = None,
 ) -> list[str]:
     """The text_mask column names on `table`, resolved once from the plan's work
     list, so the manual entry can validate every chunk's schema against them
-    without rebuilding the work list per chunk."""
-    from decoy_engine.execution._runner import build_work_list, order_work
+    without rebuilding the work list per chunk. The compiled work order is appended to
+    `order_sink` when one is given, so the caller keeps the one compile."""
+    from decoy_engine.execution.work_order import compile_plan_order
 
-    ordered_work = order_work(build_work_list(plan, registry), relationship_graph)
+    order = compile_plan_order(plan, registry, relationship_graph)
+    if order_sink is not None:
+        order_sink.append(order)
+    ordered_work = list(order.ordered)
     return _text_mask_node_columns(ordered_work, table)
 
 

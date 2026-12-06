@@ -20,7 +20,6 @@ from decoy_engine.execution._chunked import check_chunked_compatibility
 from decoy_engine.execution._chunked_oracle import _mask_pipeline_chunked
 from decoy_engine.execution._pandas_adapter import PandasExecutionAdapter
 from decoy_engine.execution.native._dispatch import NativeRouteEvidence
-from decoy_engine.execution.native.chunked._core import mask_chunked as _run_mask_chunked
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.vault import collect_vault_entries
 from tests._declared_schema import declared_schema
@@ -37,6 +36,7 @@ from tests.native._chunked_entry_support import (
     TABLE,
     faker_col,
     force_oracle,
+    force_whole_oracle,
     forced_reason,
     hash_col,
     is_forced,
@@ -49,8 +49,16 @@ from tests.native._chunked_entry_support import (
     truncate,
     vault_key,
 )
+from tests.native._chunked_entry_support import mask_chunked_in_job as _run_mask_chunked
 from tests.unit.execution.test_chunked_fk_gate_kills import _hash_config as _fk_config
 from tests.unit.vault._support import vault_writer
+
+
+@pytest.fixture(autouse=True)
+def _whole_oracle(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests pin the whole-table oracle route's admission and parity. The mixed route has
+    its own tests in `test_mixed_chunked.py`."""
+    force_whole_oracle(monkeypatch)
 
 
 def _forced_columns(config: dict[str, Any]) -> list[str]:
@@ -256,7 +264,7 @@ _REJECTIONS: dict[str, Callable[[], tuple[dict[str, Any], pa.Table, str]]] = {
     "conditions_unmet": lambda: (
         _with_extra(
             _ADMITTED,
-            {"name": "x", "strategy": "faker", "provider": "person_first_name", "namespace": "n"},
+            {"name": "x", "strategy": "faker", "provider": "person_dob", "namespace": "n"},
         ),
         _STR.append_column("x", pa.array(["a"] * 6)),
         TABLE,
@@ -627,15 +635,31 @@ class _UnconvertibleAdapter(PandasExecutionAdapter):
         return dataclasses.replace(result, outputs={TABLE: out})
 
 
+# A `%z` directive makes the native lane decline, so the table stays on the oracle leg that appends
+# the failing chunk unnormalized. (This used `date_format: ISO8601`, a pandas-only name that
+# date_shift now refuses at compile, so the oracle-only trigger moved to a timezone directive.) (`bucketize` over text needs an F06 declaration,
+# and a declared bad value is a hard error rather than a row error.)
+_ORACLE_ONLY_DATE_SHIFT: dict[str, Any] = {
+    "name": "age",
+    "strategy": "date_shift",
+    "namespace": "age_ns",
+    "provider_config": {"min_days": 30, "max_days": 60, "date_format": "%Y-%m-%d %z"},
+}
+
+
 def _row_error_setup() -> tuple[dict[str, Any], list[pa.Table]]:
-    config = make_config(
-        [redact("s"), {"name": "age", "strategy": "bucketize", "provider_config": {"width": 10}}]
-    )
+    config = make_config([redact("s"), _ORACLE_ONLY_DATE_SHIFT])
     good = pa.table(
-        {"s": pa.array(["a", "b"], pa.string()), "age": pa.array(["23", "47"], pa.string())}
+        {
+            "s": pa.array(["a", "b"], pa.string()),
+            "age": pa.array(["2020-01-01 +0000", "2020-01-03 +0000"], pa.string()),
+        }
     )
     bad = pa.table(
-        {"s": pa.array(["c", "d"], pa.string()), "age": pa.array(["12", "oops"], pa.string())}
+        {
+            "s": pa.array(["c", "d"], pa.string()),
+            "age": pa.array(["2020-01-01 +0000", "oops"], pa.string()),
+        }
     )
     return config, [good, bad]
 
@@ -665,11 +689,12 @@ def test_unconvertible_column_maps_to_chunked_schema_mismatch() -> None:
 
 
 def test_row_error_chunk_with_an_unconvertible_column_raises_row_errors_not_mismatch() -> None:
-    config = make_config(
-        [redact("s"), {"name": "age", "strategy": "bucketize", "provider_config": {"width": 10}}]
-    )
+    config = make_config([redact("s"), _ORACLE_ONLY_DATE_SHIFT])
     bad = pa.table(
-        {"s": pa.array(["c", "d"], pa.string()), "age": pa.array(["12", "oops"], pa.string())}
+        {
+            "s": pa.array(["c", "d"], pa.string()),
+            "age": pa.array(["2020-01-01 +0000", "oops"], pa.string()),
+        }
     )
     sink: list[Any] = []
     with pytest.raises(RowErrorsFailedError):

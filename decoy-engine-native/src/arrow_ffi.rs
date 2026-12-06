@@ -24,6 +24,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyCapsule, PyCapsuleMethods, PyInt, PyList, PyTuple};
 
 use crate::batch::PoolSize;
+use crate::checksum::Scheme;
 use crate::ffi_import::{import_ffi, KernelError};
 use crate::fpe::FpeKernelError;
 
@@ -51,7 +52,7 @@ fn to_py_err(err: KernelError) -> PyErr {
 /// Import a Python `pa.Array`-shaped object into an arrow-rs `ArrayRef`, over the Arrow
 /// C Data Interface. Never panics: an internal panic from arrow-rs's own FFI import path is
 /// caught and converted to a `KernelError`.
-fn import_array(obj: &Bound<'_, PyAny>) -> Result<ArrayRef, KernelError> {
+pub(crate) fn import_array(obj: &Bound<'_, PyAny>) -> Result<ArrayRef, KernelError> {
     let call = obj.call_method0("__arrow_c_array__").map_err(|e| {
         KernelError::ProtocolError(format!(
             "expected an object implementing __arrow_c_array__ (a pyarrow Array); {e}"
@@ -95,7 +96,10 @@ fn import_array(obj: &Bound<'_, PyAny>) -> Result<ArrayRef, KernelError> {
 
 /// Export arrow-rs array data back to Python as a `pa.Array`, over the same C Data Interface
 /// boundary, via `pa.Array._import_from_c_capsule`. Shared by the string and index kernels.
-fn export_array_data(py: Python<'_>, data: arrow_data::ArrayData) -> PyResult<Py<PyAny>> {
+pub(crate) fn export_array_data(
+    py: Python<'_>,
+    data: arrow_data::ArrayData,
+) -> PyResult<Py<PyAny>> {
     let (ffi_array, ffi_schema) = to_ffi(&data)
         .map_err(|e| PyValueError::new_err(format!("failed to export the derived column: {e}")))?;
     let schema_capsule = PyCapsule::new_with_value(py, ffi_schema, ARROW_SCHEMA_CAPSULE_NAME)?;
@@ -497,12 +501,22 @@ fn fpe_transform_batch_checked(
     charset: &[char],
     preserve_separators: bool,
     validate_luhn: bool,
+    checksum: Option<&str>,
     forward: bool,
     native_threads: Option<i64>,
 ) -> PyResult<Py<PyAny>> {
     if mask_key.map(|k| k.is_empty()).unwrap_or(true) {
         return Err(fpe_to_py_err(FpeKernelError::MaskKeyRequired));
     }
+    // An absent scheme is plain FF1; a present one must be a native scheme, else the whole call
+    // fails before any row (the engine's plan check catches an unknown name first).
+    let scheme = match checksum {
+        None => None,
+        Some(name) => Some(
+            Scheme::parse(name)
+                .ok_or_else(|| fpe_to_py_err(FpeKernelError::UnknownChecksumScheme))?,
+        ),
+    };
     let budget = crate::threads::NativeThreadBudget::resolve_on_host(native_threads)
         .map_err(|e| PyValueError::new_err(format!("{}: {}", e.code, e.detail)))?;
     let threads = budget.threads();
@@ -520,6 +534,7 @@ fn fpe_transform_batch_checked(
                 charset,
                 preserve_separators,
                 validate_luhn,
+                scheme,
                 forward,
                 threads,
             )
@@ -538,19 +553,21 @@ fn fpe_transform_batch_checked(
 }
 
 /// `fpe_transform_batch(values, *, mask_key, namespace, tweak, charset, preserve_separators,
-/// validate_luhn, forward, native_threads=None) -> (pa.Array, list[(row_index, code)])`
+/// validate_luhn, forward, native_threads=None, checksum=None)
+///   -> (pa.Array, list[(row_index, code)])`
 ///
 /// NIST SP 800-38G FF1 over AES-256 (C6a). `charset` is the resolved numeral alphabet (Python
 /// resolves and config-validates it first); `tweak` is the engine tweak framing built in Python by
 /// `transforms.fpe.build_ff1_tweak`. The FF1 key is derived from `(mask_key, namespace)` here.
 /// Returns the output `pa.string()` array (null in -> null out; empty "" preserved; a per-row
 /// failure -> null) and the ordered per-row `(row_index, code)` errors. A missing/empty `mask_key`
-/// raises `mask_key_required` before any row; checksum modes never reach here (declined to the
-/// oracle in Python, plan §3g).
+/// raises `mask_key_required` before any row. `checksum` is one of the six native scheme names
+/// (luhn, npi, ean13, gtin, isbn13, vin) or `None` for plain FF1; any other name raises
+/// `fpe_checksum_unknown_scheme` before any row.
 #[pyfunction]
 #[pyo3(signature = (
     values, *, mask_key, namespace, tweak, charset, preserve_separators, validate_luhn, forward,
-    native_threads=None
+    native_threads=None, checksum=None
 ))]
 #[allow(clippy::too_many_arguments)]
 fn fpe_transform_batch(
@@ -564,6 +581,7 @@ fn fpe_transform_batch(
     validate_luhn: bool,
     forward: bool,
     native_threads: Option<i64>,
+    checksum: Option<String>,
 ) -> PyResult<Py<PyAny>> {
     if mask_key.as_deref().map(|k| k.is_empty()).unwrap_or(true) {
         return Err(fpe_to_py_err(FpeKernelError::MaskKeyRequired));
@@ -579,6 +597,7 @@ fn fpe_transform_batch(
             &charset_chars,
             preserve_separators,
             validate_luhn,
+            checksum.as_deref(),
             forward,
             native_threads,
         )

@@ -3,7 +3,7 @@
 The native routes key a deterministic Faker column from the SOURCE value, canonicalized by
 `generation.pool._canonicalize._canonicalize_source` and run through the compiled (or
 reference) `derive_index` kernel. The oracle keys the SAME kernel from the pandas-materialized
-value (`PoolSampler._deterministic` -> `_derive_pool_indices`, which feeds the kernel a
+value (`PoolSampler._deterministic` -> `derive_pool_indices`, which feeds the kernel a
 `pa.Array.from_pandas(series)`). So the two routes agree on a column's draw key iff the
 pandas conversion reconstructs the SAME physical value the resident Arrow array holds.
 
@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Final
+from typing import Any, Final, Literal
 
 import pyarrow as pa
 
@@ -33,6 +33,7 @@ from decoy_engine._pandas_meta import COLUMN_INDEX_ENTRY, PLAIN_PAIRS
 from decoy_engine.execution._operator_registry import (
     DETERMINISTIC_FAKER_SOURCE_TYPES,
     OPERATORS,
+    POSITIONAL_FAKER_SOURCE_TYPES,
 )
 from decoy_engine.execution.native._route_decline_codes import CodedDecline, RouteDeclineCode, coded
 
@@ -49,6 +50,7 @@ __all__ = [
     "C5cIiAdmissionContext",
     "deterministic_faker_decline",
     "faker_provider_allowlisted",
+    "faker_source_decline",
     "is_effective_deterministic_faker",
     "is_effective_deterministic_faker_column",
     "metadata_shape_admits",
@@ -211,9 +213,21 @@ def _index_layout_ok(obj: dict[str, Any], *, num_fields: int) -> bool:
     return column_indexes == [_COLUMN_INDEX_SHAPE]
 
 
-def metadata_shape_admits(schema: pa.Schema, *, column: str, ordinal: int) -> bool:
-    """True iff ``schema`` matches the closed metadata-shape allowlist for the Faker target
-    ``column`` at position ``ordinal`` (section 10). Two shapes admit; everything else declines.
+def metadata_shape_admits(
+    schema: pa.Schema,
+    *,
+    column: str,
+    ordinal: int,
+    target_types: frozenset[pa.DataType] = DETERMINISTIC_FAKER_SOURCE_TYPES,
+    companion_types: frozenset[pa.DataType] | None = None,
+) -> bool:
+    """True iff ``schema`` matches the closed metadata-shape allowlist for the target
+    ``column`` at position ``ordinal`` (section 10). ``target_types`` is the physical family the
+    target must belong to: the Faker set by default, the numeric bucket set for bucketize and
+    top_code. ``companion_types``, when given, is an allowlist for every OTHER field's Arrow
+    type: any field outside it declines in both shapes, so a built-in extension type (json,
+    uuid) cannot pass as an ordinary companion. None keeps the Faker behaviour. Two shapes
+    admit; everything else declines.
 
     Shape 1 -- metadata absent: schema metadata empty, every field's metadata empty, no field
     an Arrow extension type. The target is a plain bool/int/uint field.
@@ -237,11 +251,15 @@ def metadata_shape_admits(schema: pa.Schema, *, column: str, ordinal: int) -> bo
         return False
     if any(_field_has_metadata(f) for f in schema):
         return False
+    if companion_types is not None and any(
+        f.type not in companion_types for i, f in enumerate(schema) if i != ordinal
+    ):
+        return False
 
     schema_meta = schema.metadata
     if schema_meta is None or len(schema_meta) == 0:
         # Shape 1: the target must be a plain admitted physical type.
-        return schema.field(ordinal).type in DETERMINISTIC_FAKER_SOURCE_TYPES
+        return schema.field(ordinal).type in target_types
 
     # Shape 2: exactly the b"pandas" key, nothing else.
     if set(schema_meta) != {b"pandas"}:
@@ -259,7 +277,30 @@ def metadata_shape_admits(schema: pa.Schema, *, column: str, ordinal: int) -> bo
             return False
     # The target itself must be an admitted physical family (the table also lists float/string
     # for companions, so the per-entry check above does not by itself bound the target).
-    return schema.field(ordinal).type in DETERMINISTIC_FAKER_SOURCE_TYPES
+    return schema.field(ordinal).type in target_types
+
+
+def faker_source_decline(
+    source_type: pa.DataType,
+    variant: Literal["pooled", "deterministic", "positional"],
+    *,
+    provider_allowlisted: bool = True,
+) -> RouteDeclineCode | None:
+    """The one decision on whether a faker column's source type is native, in both lanes.
+
+    A string source always passes. A deterministic faker over another type also needs an
+    allowlisted provider, because its pool must be string-output; a position-keyed one reads
+    only the null mask, so the provider does not matter here. Source type is judged before the
+    provider so a non-string source is named for what it is."""
+    if pa.types.is_string(source_type) or pa.types.is_large_string(source_type):
+        return None
+    if variant == "pooled":
+        admitted = False
+    elif variant == "positional":
+        admitted = source_type in POSITIONAL_FAKER_SOURCE_TYPES
+    else:
+        admitted = source_type in DETERMINISTIC_FAKER_SOURCE_TYPES and provider_allowlisted
+    return None if admitted else RouteDeclineCode.FAKER_SOURCE_NOT_STRING
 
 
 def deterministic_faker_decline(
@@ -280,7 +321,12 @@ def deterministic_faker_decline(
     an identity on the source value: a chunked stream guarantee, and the closed metadata-shape
     allowlist over the guaranteed schema. The string-output provider / pool check is the shared
     `resolve_admitted_pools` validator, not repeated here."""
-    if source_type not in DETERMINISTIC_FAKER_SOURCE_TYPES or not provider_allowlisted:
+    if (
+        faker_source_decline(
+            source_type, "deterministic", provider_allowlisted=provider_allowlisted
+        )
+        is not None
+    ):
         # float / temporal / decimal / ... and any non-allowlisted (non-string-output) provider
         # keep the existing non-string decline reason, so they run the oracle unchanged.
         return coded(

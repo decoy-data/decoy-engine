@@ -104,8 +104,8 @@ class TestFailClosed:
         with pytest.raises(ExecutionError) as exc:
             _run(cfg, df, tmp_path)
         assert exc.value.code == "fpe_unencryptable_value"
-        # P7: the message reports the value's length, never its content.
-        assert "5-character value" in exc.value.message
+        # P7: the message names the failure class, never the value or its length.
+        assert "outside the FPE domain" in exc.value.message
         assert "田中 太郎" not in exc.value.message
 
     def test_all_out_of_charset_orphan_key_fails_closed(self, tmp_path) -> None:
@@ -135,6 +135,19 @@ class TestFailClosed:
         with pytest.raises(ExecutionError) as exc:
             _run(cfg, df, tmp_path)
         assert exc.value.code == "fpe_checksum_unsupported"
+
+    def test_checksum_failure_text_is_the_one_shared_definition(self, tmp_path) -> None:
+        """The handler's checksum error text is the per-code text the native route also uses."""
+        from decoy_engine.execution._strategies._fpe import fpe_fail_closed_message
+
+        cfg = _config([_fpe_col("npi", "digits", checksum="npi")], tmp_path)
+        df = pd.DataFrame({"npi": ["1234567893", "12345"]})
+        with pytest.raises(ExecutionError) as exc:
+            _run(cfg, df, tmp_path)
+        assert exc.value.message.endswith(
+            fpe_fail_closed_message("npi", "fpe_checksum_unsupported")
+        )
+        assert "cannot carry the configured checksum" not in exc.value.message
 
     def test_sub_minimum_domain_fails_closed(self, tmp_path) -> None:
         """A column whose in-charset domain is below the FF1 minimum admissible

@@ -38,23 +38,34 @@ import pandas as pd
 from decoy_engine import reasons
 from decoy_engine.errors import ValidationError
 from decoy_engine.execution._errors import StrategyError
-from decoy_engine.execution._exact_int_sources import gated_context, selected_positions
+from decoy_engine.execution._exact_int_sources import (
+    gated_context,
+    release_written_output,
+    selected_positions,
+)
 from decoy_engine.execution._gated_string_guard import (
     reject_gated_string_on_numeric,
     require_same_rows,
     widen_numeric_target_for_strings,
 )
 from decoy_engine.execution._row_errors import RowError
+from decoy_engine.execution.work_order.commits import stitch_rows
+from decoy_engine.execution.work_order.rows import snapshot_rows
 from decoy_engine.expressions._when_parser import (
     Compare,
     InList,
     Not,
     Scalar,
     WhenExpr,
+    WhenRead,
+    alias_reads,
     parse_when,
     parse_when_cached,
+    render_leaf,
+    render_when,
     when_column_refs,
     when_literals_by_ref,
+    when_refusal_codes,
 )
 
 _log = logging.getLogger(__name__)
@@ -64,6 +75,7 @@ if TYPE_CHECKING:
         StrategyContext,
         StrategyHandler,
     )
+    from decoy_engine.execution.work_order.commits import Selection
     from decoy_engine.generation.pool._events import QualityWarning
     from decoy_engine.plan._types import ColumnSeed
 
@@ -76,7 +88,7 @@ def _remap_gated_row_errors(
     """Rewrite subset-relative RowError indices to full-table positions.
 
     BLOCKER B1 (dennis review 2026-07-04): the `when:` gate hands the
-    handler a SUBSET frame (`df.loc[mask]` / `frame.filter(mask)`), so the
+    handler a SUBSET frame (`df.iloc[positions]` / `frame.filter(mask)`), so the
     handler records ``RowError.row_index`` positional in that subset. The
     pipeline + quarantine machinery (`_pipeline.py` D8, `quarantine.py` D9)
     consume ``row_index`` as a FULL-TABLE position. Left unremapped, a gated
@@ -113,11 +125,25 @@ def _require_closed_grammar(expression: object, strategy: str, column: str | Non
         else:
             parse_when(expression)  # type: ignore[arg-type]
         return
-    except ValidationError:
-        pass
+    except ValidationError as exc:
+        refusal = exc
     # Raised outside the handler so `__context__` stays empty.
-    raise StrategyError(
-        code=reasons.runtime.WHEN_OUTSIDE_CLOSED_GRAMMAR,
+    raise _closed_grammar_error(refusal, strategy, column)
+
+
+def _closed_grammar_error(
+    refusal: ValidationError, strategy: str, column: str | None
+) -> StrategyError:
+    """The runtime error for a parser refusal; the code is the refusal's row in `WHEN_REFUSALS`."""
+    codes = when_refusal_codes(refusal)
+    if codes.masked:
+        return StrategyError(
+            code=codes.runtime,
+            strategy=strategy,
+            message=f"when expression on column {column!r} reads a `masked.` value; V1 reads originals",
+        )
+    return StrategyError(
+        code=codes.runtime,
         strategy=strategy,
         message=f"when expression on column {column!r} is outside the closed grammar",
     )
@@ -287,7 +313,7 @@ def _exact_int_mask(pdf: pd.DataFrame, ast: WhenExpr, strategy_leaf: Any) -> pd.
     None means "use the pandas evaluator on the whole predicate": no integer column is read, a
     column label repeats, or an integer column meets a string or bool literal.
     """
-    refs = when_column_refs(ast)
+    refs = [r.column for r in when_column_refs(ast)]
     ints = {
         c
         for c in refs
@@ -317,12 +343,15 @@ def _exact_int_mask(pdf: pd.DataFrame, ast: WhenExpr, strategy_leaf: Any) -> pd.
     return walk(ast)
 
 
-def _leaf_text(node: Compare | InList) -> str:
-    if isinstance(node, InList):
-        return f"{node.ref} {'not in' if node.negated else 'in'} {list(node.values)!r}"
-    if node.literal_first:
-        return f"{node.value!r} {node.op} {node.ref}"
-    return f"{node.ref} {node.op} {node.value!r}"
+def _aliased_frame(pdf: pd.DataFrame, aliases: Mapping[str, WhenRead]) -> pd.DataFrame:
+    """`pdf`'s read columns, relabelled to the positional aliases of `alias_reads`.
+
+    Only the read columns are kept. A label the frame does not hold stays absent, so pandas
+    raises its own undefined-name error for it, exactly as it did on the unaliased frame.
+    """
+    alias_of = {read.column: alias for alias, read in aliases.items()}
+    sub = pdf.iloc[:, pdf.columns.isin(list(alias_of))]
+    return sub.set_axis([alias_of[c] for c in sub.columns], axis=1)
 
 
 def _eval_predicate(
@@ -351,30 +380,30 @@ def _eval_predicate(
     _require_closed_grammar(expression, strategy, column)
     failed = False
     try:
-        # Audit L1 (2026-06-12): same fallback surfacing as
-        # execution/_transforms._eval_clamped -- pandas silently drops
-        # to the python engine on extension-array dtypes with only an
-        # unmonitored RuntimeWarning.
+        # Audit L1: surface pandas' silent python-engine fallback on extension dtypes, as
+        # execution/_transforms._eval_clamped does.
         with warnings.catch_warnings(record=True) as _caught:
             warnings.simplefilter("always", RuntimeWarning)
-            ast = parse_when_cached(expression)
-            source = pdf
+            # pandas eval cannot read `source.x` or a quoted name, so it runs on the aliased
+            # predicate over a frame built under the aliases (`alias_reads`).
+            ast, aliases = alias_reads(parse_when_cached(expression))
+            source = _aliased_frame(pdf, aliases)
             # A column that is not an integer is read by the pandas evaluator, one comparison at
             # a time, under the same empty scopes and the same closed grammar.
             mask = _exact_int_mask(
                 source,
                 ast,
-                lambda leaf: _pandas_eval(source, _leaf_text(leaf), "numexpr"),
+                lambda leaf: _pandas_eval(source, render_leaf(leaf), "numexpr"),
             )
             if mask is None:
-                pdf = when_eval_frame(source, when_column_refs(ast), when_literals_by_ref(ast))
+                pdf = when_eval_frame(source, list(aliases), when_literals_by_ref(ast))
                 # numexpr has no object arithmetic: exact integers use pandas' own Python engine.
                 exact = any(
                     pdf[c].dtype == object and pd.api.types.is_integer_dtype(source[c].dtype)
                     for c in pdf.columns
                     if c in source.columns and isinstance(pdf[c], pd.Series)
                 )
-                mask = _pandas_eval(pdf, expression, "python" if exact else "numexpr")
+                mask = _pandas_eval(pdf, render_when(ast), "python" if exact else "numexpr")
         for _w in _caught:
             if issubclass(_w.category, RuntimeWarning):
                 _log.warning(
@@ -412,11 +441,8 @@ def _eval_predicate(
             ),
         )
 
-    # QA-3 F4 (2026-05-31): accept pandas nullable BooleanDtype too.
-    # The pre-fix check `mask.dtype != bool` rejected `pd.BooleanDtype()`
-    # which arises naturally from Arrow-backed columns and from any
-    # boolean expression over a column with NaN. `is_bool_dtype` covers
-    # both numpy bool and pandas nullable BooleanDtype.
+    # QA-3 F4: accept pandas nullable BooleanDtype too (Arrow-backed columns, NaN in a column);
+    # `is_bool_dtype` covers numpy bool and the nullable dtype.
     if not isinstance(mask, pd.Series) or not pd.api.types.is_bool_dtype(mask.dtype):
         raise StrategyError(
             code=reasons.runtime.WHEN_EXPRESSION_NOT_BOOLEAN,
@@ -431,16 +457,62 @@ def _eval_predicate(
     return mask
 
 
+def when_source_frame(
+    df: pd.DataFrame, ctx: StrategyContext, table: str, expression: str, strategy: str
+) -> pd.DataFrame:
+    """`df` with every `when:`-read column that some node writes replaced by its pre-mask value.
+
+    A `when:` selects rows by the ORIGINAL values it names, whatever earlier nodes masked. The
+    pre-mask copies live in `ctx.group_anchor_snapshots` (built from
+    `sequential._when_reads.source_snapshot_columns`). A read no node writes still holds its original value in
+    `df`. No snapshot set, a missing copy or an unalignable copy fails closed.
+    """
+    snapshot_set = ctx.source_snapshot_columns
+    try:
+        reads = when_column_refs(parse_when_cached(expression))
+    except ValidationError:
+        return df  # `_eval_predicate` raises the coded grammar error
+    if snapshot_set is None or (snapshot_set and not table):
+        raise _snapshot_missing(strategy, table)  # no set, or no table to look the set up by
+    snapped = [r.column for r in reads if r.column in snapshot_set.get(table, ())]
+    snapped = [c for c in snapped if c in df.columns]
+    if not snapped:
+        return df
+    src = df.copy(deep=False)
+    for col in snapped:
+        # By position: `snapshot_rows` fails closed on a length mismatch and never aligns by label.
+        # `ctx.gate_positions` is None here (the predicate sees the whole frame).
+        snapshot = snapshot_rows(
+            ctx, table, col, len(df), lambda _msg: _snapshot_missing(strategy, table)
+        )
+        if snapshot is None:
+            raise _snapshot_missing(strategy, table)
+        src[col] = snapshot.array
+    return src
+
+
+def _snapshot_missing(strategy: str, table: str) -> StrategyError:
+    # Table only: a column name or a predicate can carry user data.
+    return StrategyError(
+        code=reasons.runtime.WHEN_SOURCE_SNAPSHOT_MISSING,
+        strategy=strategy,
+        message=f"when: on table {table!r} has no pre-mask snapshot for a column it reads",
+    )
+
+
 def run_with_when_gate(
     handler: StrategyHandler,
     df: pd.DataFrame,
     column: str,
     plan: ColumnSeed,
     ctx: StrategyContext,
+    outputs: tuple[str, ...] = (),
+    selection: Selection | None = None,
 ) -> tuple[pd.DataFrame, list[QualityWarning]]:
     """Invoke `handler.run(...)` directly when `plan.when` is None.
 
-    When `plan.when` is set, evaluate the predicate on `df`, run the
+    When `plan.when` is set, evaluate the predicate on the pre-mask frame from
+    `when_source_frame`, run the
     handler on the matching subset, and stitch the result back into
     `df` at those row positions. Rows that do not match are left
     untouched.
@@ -459,83 +531,53 @@ def run_with_when_gate(
         require_same_rows(rows, out, column=column, strategy=plan.strategy, table=table)
         return out, warnings
 
-    # Codex P2 FAIL-CLOSED VALIDATION BYPASSED BY A ZERO-MATCH `when` GATE
-    # remediation: a handler's own fail-closed preflight (e.g. CodeSetHandler
-    # loading/validating its corpus) normally runs inside `handler.run()`,
-    # which the `not mask.any()` short-circuit below never reaches. That let
-    # a column referencing a missing/invalid corpus succeed silently
-    # whenever its `when:` predicate happened to match zero rows. A handler
-    # that needs config/data validated regardless of match count exposes an
-    # optional `preflight(plan, ctx) -> None` method; call it unconditionally
-    # here, BEFORE the short-circuit, so it always runs while the handler's
-    # own `run()` (reached only on a non-empty match) still does the real
-    # per-row work and evidence stamping unchanged.
+    # A handler's fail-closed preflight (e.g. CodeSetHandler validating its corpus) would be
+    # skipped by the zero-match short-circuit below, so a missing corpus passed silently when the
+    # predicate matched no row. Call the optional `preflight(plan, ctx)` first, always.
     preflight = getattr(handler, "preflight", None)
     if preflight is not None:
         preflight(plan, ctx)
 
-    mask = _eval_predicate(df, plan.when, plan.strategy, column=column)
-
-    if not mask.any():
-        return df, []
+    source = when_source_frame(df, ctx, table, plan.when, plan.strategy)
+    mask = _eval_predicate(source, plan.when, plan.strategy, column=column)
 
     positions = selected_positions(mask)
-    sub_df = df.loc[mask].copy()
+    if selection is not None:
+        selection.positions = positions
+    if not positions.size:
+        return df, []
+
+    # Rows travel by position from here on: the handler sees `df.iloc[positions]` (labels kept
+    # for the row-count check), snapshots are read at the same positions (`snapshot_rows`) and the
+    # results are written back at them. A label lookup mis-selects rows on a repeated label.
+    sub_df = df.iloc[positions].copy()
     sub_rows = sub_df.index
     err_start = len(ctx.row_errors)
-    sub_df, warnings = handler.run(sub_df, column, plan, gated_context(ctx, column, positions))
-    # Before the index-aligned write-back below, which would turn a dropped row into a null.
+    sub_df, warnings = handler.run(
+        sub_df, column, plan, gated_context(ctx, column, positions, len(df))
+    )
+    # Before the write-back below, which would turn a dropped row into a null.
     require_same_rows(sub_rows, sub_df, column=column, strategy=plan.strategy, table=table)
-    # B1: remap subset-relative row-error indices to full-table positions
-    # BEFORE they leave the gate (see _remap_gated_row_errors). The k-th
-    # mask-True row's full-table position is positions[k], and the handler
-    # records positions 0..len(sub_df)-1 into the subset in the same order
-    # (our row-error producers preserve row order).
+    # B1: remap subset-relative row-error indices to full-table positions before they leave the
+    # gate: the k-th mask-True row sits at positions[k] and row errors keep row order.
     if len(ctx.row_errors) > err_start:
         # `.tolist()` (only on the rare error path) gives a plain Sequence.
         _remap_gated_row_errors(ctx, err_start, positions.tolist())
-    # Stitch every column the handler WROTE back into the full frame for the
-    # selected rows, not just the dispatch `column`. A multi-column handler
-    # (joint_mask writes its whole `columns` config in one pass) declares them
-    # via `gated_output_columns`; a single-column handler leaves `out_cols` as
-    # just the dispatch column, byte-identical to the prior single-column write.
-    # Copying only the dispatch column left the handler's OTHER outputs at their
-    # source value for the gated rows (a silent partial mask).
-    for out_col in _gated_output_columns(handler, plan, column):
+    # Stitch every column the handler WROTE back for the selected rows, not just the dispatch
+    # `column`: `outputs` is the node's resolved write set (a multi-column joint_mask writes its
+    # whole `columns` config). An output the handler did not return is skipped. A returned column
+    # the frame lacks (a creator such as group_key) is created, with a missing value on every
+    # row the gate did not select, as `df.loc[mask, col] = ...` always did.
+    for out_col in dict.fromkeys((column, *outputs)):
         if out_col not in sub_df.columns:
             continue
-        if out_col in df.columns:  # a handler may create a new column (e.g. group_key)
+        produced = sub_df[out_col]
+        if out_col in df.columns:
             reject_gated_string_on_numeric(
-                df[out_col],
-                sub_df[out_col],
-                mask,
-                table=table,
-                column=out_col,
-                strategy=plan.strategy,
+                df[out_col], produced, mask, table=table, column=out_col, strategy=plan.strategy
             )
-            widen_numeric_target_for_strings(df, out_col, sub_df[out_col])
-        # Index-aligned: sub_df carries the gated rows' source index labels, so
-        # each retained row writes back to its own row in the full frame.
-        df.loc[mask, out_col] = sub_df[out_col]
+            widen_numeric_target_for_strings(df, out_col, produced)
+        stitch_rows(df, out_col, produced, positions)
+        if out_col != column:
+            release_written_output(ctx, out_col)
     return df, warnings
-
-
-def _gated_output_columns(
-    handler: StrategyHandler, plan: ColumnSeed, column: str
-) -> tuple[str, ...]:
-    """The columns `run_with_when_gate` must stitch back for the gated rows.
-
-    The dispatch `column` plus any extra outputs a multi-column handler declares
-    through an optional `gated_output_columns(plan) -> tuple[str, ...]` method
-    (duck-typed like `preflight`). A handler without that method writes only its
-    dispatch column, so the result is `(column,)` -- the pre-fix behavior. The
-    dispatch column leads and duplicates are dropped while order is preserved, so
-    the single-column path stays byte-identical.
-    """
-    hook = getattr(handler, "gated_output_columns", None)
-    declared = tuple(hook(plan)) if hook is not None else ()
-    out: list[str] = []
-    for col in (column, *declared):
-        if col not in out:
-            out.append(col)
-    return tuple(out)

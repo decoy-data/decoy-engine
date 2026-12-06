@@ -15,10 +15,12 @@ from typing import TYPE_CHECKING
 
 import pyarrow as pa
 
+from decoy_engine._arrow_types import TextWidthState, array_chunks, is_text, join_text_parts
 from decoy_engine.execution._operator_registry import OPERATORS
 from decoy_engine.execution._row_errors import RowError, RowErrorRecord
+from decoy_engine.execution._strategies import top_code_warning
 from decoy_engine.execution.native._fpe_route import fpe_config_from_params, fpe_residual_warnings
-from decoy_engine.execution.native._operator_params import FpeParams, TextMaskParams
+from decoy_engine.execution.native._operator_params import FpeParams, TextMaskParams, TopCodeParams
 from decoy_engine.execution.native._text_mask_route import text_mask_sub_floor_warning
 
 if TYPE_CHECKING:
@@ -33,6 +35,7 @@ __all__ = [
     "per_node_warnings",
     "rebase_row_errors",
     "text_mask_node_warnings",
+    "top_code_node_warnings",
 ]
 
 # Tokenizing strategies build a fresh column: empty -> float64, all-null -> null,
@@ -50,7 +53,9 @@ _NULL_ON_EMPTY_STRATEGIES = frozenset(
 )
 
 
-def assemble_column(strategy: str, parts: list[pa.Array]) -> pa.Array:
+def assemble_column(
+    strategy: str, parts: list[pa.Array | pa.ChunkedArray]
+) -> pa.Array | pa.ChunkedArray:
     """Reconcile the concatenated native output onto the oracle's own
     pandas-round-trip schema for this slice's two degenerate shapes (C3): a
     zero-row column and an all-null (non-empty) column. `_batches` always
@@ -66,7 +71,17 @@ def assemble_column(strategy: str, parts: list[pa.Array]) -> pa.Array:
     reconciliation track the oracle's real behavior instead of the
     profiler's.
     """
-    combined = pa.concat_arrays(parts)
+    if strategy not in _TOKENIZING_STRATEGIES and strategy not in _NULL_ON_EMPTY_STRATEGIES:
+        # passthrough is value-identity: every pandas-built route writes the column as the source
+        # holds it (UF-DOMAIN S1, `table_from_pandas_keeping_source_types`), so the shadow output
+        # is the native column, with text narrowed by the O3 rule as the assembler does. Text
+        # keeps the chunks the narrowing made: one array over 2 GiB cannot hold 32-bit offsets.
+        if parts and is_text(parts[0].type):
+            chunks = [chunk for part in parts for chunk in array_chunks(part)]
+            return TextWidthState().observe_column(pa.chunked_array(chunks))
+        return join_text_parts(parts)
+    # A part can carry several text pieces; the total stays chunked when it would not fit 32-bit offsets.
+    combined = join_text_parts(parts)
     n = len(combined)
     if strategy in _TOKENIZING_STRATEGIES:
         # redact / truncate / hash emit strings the native kernel produced: an
@@ -75,25 +90,8 @@ def assemble_column(strategy: str, parts: list[pa.Array]) -> pa.Array:
         if n == 0:
             return pa.array([], type=pa.float64())
         return pa.nulls(n, type=pa.null()) if combined.null_count == n else combined
-    if strategy in _NULL_ON_EMPTY_STRATEGIES:  # empty + all-null -> null, else string
-        return pa.nulls(n, type=pa.null()) if combined.null_count == n else combined
-    # passthrough is value-identity, so its OUTPUT SCHEMA is exactly whatever
-    # the pandas full-frame oracle infers when the table round-trips
-    # `table.to_pandas()` -> `from_pandas(preserve_index=False)` (the oracle's
-    # own mechanism, `_pandas_adapter.py`). Reproduce THAT -- a TABLE-level
-    # round-trip, not an array-level `array.to_pandas()`: the two can diverge on
-    # metadata-carrying dtypes across pandas versions (Codex final-gate:
-    # nullable-int handling), while the single-column table round-trip matches
-    # the oracle's per-column inference by construction for every admitted type
-    # (large_string -> string, all-null bool/string -> null, int+null ->
-    # float64, big-int/uint, empty -> pandas' own inference). The output equals
-    # the ORACLE's output, not necessarily the source: passthrough itself never
-    # masks, but the oracle's float64 promotion of a null-bearing integer loses
-    # precision beyond 2**53 (e.g. 2**53+1 -> 2**53), and this reproduces that
-    # exactly. So it reconciles the shadow to the oracle, never to the raw
-    # source.
-    normalized = pa.Table.from_pandas(pa.table({"c": combined}).to_pandas(), preserve_index=False)
-    return normalized.column("c").combine_chunks()
+    # empty + all-null -> null, else string
+    return pa.nulls(n, type=pa.null()) if combined.null_count == n else combined
 
 
 def fpe_node_warnings(
@@ -129,6 +127,18 @@ def text_mask_node_warnings(
     ]
 
 
+def top_code_node_warnings(
+    binding: ExecutionBinding, column: str, evidence: OperatorCallEvidence
+) -> list[QualityWarning]:
+    """A top_code node's one aggregate warning, from the over and under counts accumulated across
+    this column's batches (the oracle's whole-column scope); `[]` for any other operator or when
+    nothing was generalized. The warning never rides the output."""
+    if not isinstance(binding.params, TopCodeParams):
+        return []
+    warning = top_code_warning(column, evidence.top_code_over, evidence.top_code_under)
+    return [] if warning is None else [warning]
+
+
 def per_node_warnings(
     binding: ExecutionBinding, source: pa.Table, column: str, evidence: OperatorCallEvidence
 ) -> list[QualityWarning]:
@@ -139,6 +149,7 @@ def per_node_warnings(
     return [
         *fpe_node_warnings(binding, source, column),
         *text_mask_node_warnings(binding, evidence.text_mask_sub_floor_notices, column),
+        *top_code_node_warnings(binding, column, evidence),
     ]
 
 

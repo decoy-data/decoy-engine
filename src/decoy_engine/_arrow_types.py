@@ -1,5 +1,5 @@
-"""Arrow type predicates and the exact key cast, shared across layers (bottom leaf; imports
-only pyarrow).
+"""Arrow type predicates, the type walker and the exact key cast, shared across layers (bottom
+leaf; imports only pyarrow).
 
 `string` and `large_string` are the same logical UTF-8 type with 32-bit or 64-bit offsets, and
 a parquet read keeps whichever the file declared, so every check for "text" must accept both.
@@ -13,9 +13,113 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Mapping
 from itertools import pairwise
+from typing import Any
 
 import numpy as np
 import pyarrow as pa
+import pyarrow.compute as pc
+
+# Calendar years 1 to 9999 as day counts since 1970-01-01 (the date32 value). The one definition:
+# the date contracts and the canary derive their ranges from these.
+CALENDAR_FIRST_DAY_NUMBER = -719_162
+CALENDAR_LAST_DAY_NUMBER = 2_932_896
+
+
+def is_variable_width(arrow_type: pa.DataType) -> bool:
+    """True for a type whose cells have no fixed bit width (text, binary, lists)."""
+    try:
+        arrow_type.bit_width  # noqa: B018 (variable-width types raise)
+    except ValueError:
+        return True
+    return False
+
+
+def is_date_leaf(t: pa.DataType) -> bool:
+    """True for `date32`, `date64` and `timestamp`: the types whose cells are calendar dates.
+
+    Not `pa.types.is_temporal`, which also takes `time64`, `duration` and the interval types."""
+    return pa.types.is_date32(t) or pa.types.is_date64(t) or pa.types.is_timestamp(t)
+
+
+def is_date_dictionary(t: pa.DataType) -> bool:
+    """True for a top-level dictionary whose entries are dates or timestamps."""
+    return pa.types.is_dictionary(t) and is_date_leaf(t.value_type)
+
+
+def is_admitted_date_shape(t: pa.DataType) -> bool:
+    """The only date shapes the checked source read reads: a plain date leaf, or a top-level
+    dictionary of one. The type gate and the later cell checks ask this one question."""
+    return is_date_leaf(t) or is_date_dictionary(t)
+
+
+def is_known_leaf(t: pa.DataType) -> bool:
+    """True for a leaf type known to hold no calendar date: numbers, text, bytes, booleans,
+    nulls, decimals, times of day, durations and intervals."""
+    types: Any = pa.types
+    predicates = (
+        "is_null", "is_boolean", "is_integer", "is_floating", "is_decimal", "is_string",
+        "is_large_string", "is_binary", "is_large_binary", "is_fixed_size_binary", "is_time",
+        "is_duration", "is_interval", "is_string_view", "is_binary_view",
+    )  # fmt: skip
+    return any(
+        (predicate := getattr(types, name, None)) is not None and predicate(t)
+        for name in predicates
+    )
+
+
+def is_unclassified(t: pa.DataType) -> bool:
+    """True for a type this module cannot place: not a date, not a known date-free leaf and not
+    a nested kind `type_kind` names. A layout added by a later pyarrow lands here, so the source
+    read refuses it instead of passing it as date-free."""
+    return type_kind(t) == "other" and not is_date_leaf(t) and not is_known_leaf(t)
+
+
+def type_children(t: pa.DataType) -> list[pa.DataType]:
+    """The types directly inside `t`: the one place the type checks learn Arrow's nesting rules."""
+    if isinstance(t, pa.BaseExtensionType):
+        return [t.storage_type]
+    if pa.types.is_dictionary(t):
+        return [t.value_type]
+    if pa.types.is_map(t):
+        return [t.field(0).type]  # the entries struct, whose fields are key and item
+    if pa.types.is_struct(t) or pa.types.is_union(t):
+        return [t.field(i).type for i in range(t.num_fields)]
+    if hasattr(t, "value_type"):  # list, large list, fixed-size list and the list views
+        return [t.value_type]
+    return [t.field(i).type for i in range(getattr(t, "num_fields", 0))]  # any other layout
+
+
+def type_kind(t: pa.DataType) -> str:
+    """The kind of `t`'s outermost type, from a closed set the source-date refusal reports.
+
+    Optional predicates (list views arrive in pyarrow 16) are read with `getattr`, so the floor
+    pyarrow imports and answers this."""
+    types: Any = pa.types
+    if isinstance(t, pa.BaseExtensionType):
+        return "extension"
+    for kind, name in (
+        ("dictionary", "is_dictionary"),
+        ("map", "is_map"),
+        ("list_view", "is_list_view"),
+        ("large_list_view", "is_large_list_view"),
+        ("list", "is_list"),
+        ("large_list", "is_large_list"),
+        ("fixed_size_list", "is_fixed_size_list"),
+        ("struct", "is_struct"),
+        ("union", "is_union"),
+        ("run_end_encoded", "is_run_end_encoded"),
+    ):
+        predicate = getattr(types, name, None)
+        if predicate is not None and predicate(t):
+            return kind
+    return "other"
+
+
+def type_nodes(t: pa.DataType) -> Iterator[pa.DataType]:
+    """`t` and every type nested inside it, at any depth."""
+    yield t
+    for child in type_children(t):
+        yield from type_nodes(child)
 
 
 def is_text(t: pa.DataType) -> bool:
@@ -129,13 +233,95 @@ class TextWidthState:
         A promotion partway through leaves the earlier `string` parts behind, so they are
         cast to `large_string` once the state is wide. A non-text column passes through.
         """
-        chunks = column.chunks if isinstance(column, pa.ChunkedArray) else [column]
+        chunks = array_chunks(column)
         if not is_text(column.type):
             return pa.chunked_array(chunks, type=column.type)
         parts = [part for chunk in chunks for part in self.observe(chunk)]
         if self.wide:
             parts = [p.cast(pa.large_string()) if pa.types.is_string(p.type) else p for p in parts]
         return pa.chunked_array(parts, type=self.arrow_type)
+
+
+def array_chunks(column: pa.Array | pa.ChunkedArray) -> list[pa.Array]:
+    """The arrays that hold `column`'s rows, in order (an array is its own one chunk)."""
+    return list(column.chunks) if isinstance(column, pa.ChunkedArray) else [column]
+
+
+def columns_equal(left: pa.Array | pa.ChunkedArray, right: pa.Array | pa.ChunkedArray) -> bool:
+    """Same type and same logical values. Chunk boundaries do not matter and nothing is combined."""
+    return bool(left.type == right.type and left.equals(right))
+
+
+def _byte_lengths(column: pa.Array | pa.ChunkedArray) -> np.ndarray[Any, Any]:
+    """UTF-8 bytes of each row of a text column, null rows as zero."""
+    lengths = pc.fill_null(pc.binary_length(column), 0)  # type: ignore[attr-defined, unused-ignore]
+    return np.asarray(lengths.to_numpy(zero_copy_only=False), dtype=np.int64)
+
+
+def _span_bytes(chunk: pa.Array) -> int:
+    """Bytes a 32-bit text array holds between its first and last offset.
+
+    A null row can sit over a nonempty span, and a concatenation copies the span."""
+    if len(chunk) == 0:
+        return 0
+    offsets = np.frombuffer(chunk.buffers()[1], dtype=np.int32, count=chunk.offset + len(chunk) + 1)
+    return int(offsets[chunk.offset + len(chunk)] - offsets[chunk.offset])
+
+
+def join_text_parts(parts: Iterable[pa.Array | pa.ChunkedArray]) -> pa.Array | pa.ChunkedArray:
+    """`parts` as one column: one array when its text fits 32-bit offsets, else the chunks.
+
+    Never concatenates 32-bit text past `_OFFSET_LIMIT`, which Arrow would refuse."""
+    parts = list(parts)
+    chunks = [chunk for part in parts for chunk in array_chunks(part)]
+    if not chunks:  # zero-chunk columns still have a type
+        return pa.array([], parts[0].type)
+    if pa.types.is_string(chunks[0].type):
+        if sum(_span_bytes(chunk) for chunk in chunks) > _OFFSET_LIMIT:
+            return pa.chunked_array(chunks, type=chunks[0].type)
+    return pa.concat_arrays(chunks)
+
+
+def combine_text(column: pa.Array | pa.ChunkedArray) -> pa.Array | pa.ChunkedArray:
+    """`column` as one array when its text fits 32-bit offsets (as `combine_chunks` gives), else as is."""
+    if isinstance(column, pa.Array):
+        return column
+    return join_text_parts([column])
+
+
+def scatter_text(
+    source: pa.Array | pa.ChunkedArray,
+    mask: pa.Array,
+    replacement: pa.Array | pa.ChunkedArray,
+) -> pa.Array | pa.ChunkedArray:
+    """`source` with the rows `mask` selects replaced, in order, by the rows of `replacement`.
+
+    The result is cut where a source chunk ends and wherever its bytes (replacements plus the
+    retained rows) would pass `_OFFSET_LIMIT`, so no step combines the source or the replacement
+    past what fits. A row that is larger than the limit by itself takes its own piece."""
+    chosen = np.asarray(mask.to_numpy(zero_copy_only=False), dtype=bool)
+    row_bytes = _byte_lengths(source)
+    row_bytes[chosen] = _byte_lengths(replacement)
+    before = np.concatenate(([0], np.cumsum(row_bytes)))
+    selected_before = np.concatenate(([0], np.cumsum(chosen)))
+    pieces: list[pa.Array] = []
+    first = 0
+    for chunk in array_chunks(source):
+        end = first + len(chunk)
+        start = first
+        while start < end:
+            reach = int(np.searchsorted(before, before[start] + _OFFSET_LIMIT, side="right")) - 1
+            stop = min(max(reach, start + 1), end)
+            rows = chunk.slice(start - first, stop - start)
+            count = int(selected_before[stop] - selected_before[start])
+            if count:
+                new = replacement.slice(int(selected_before[start]), count)
+                new = pa.concat_arrays(array_chunks(new))
+                rows = pc.replace_with_mask(rows, mask.slice(start, stop - start), new)  # type: ignore[attr-defined, unused-ignore]
+            pieces.append(rows)
+            start = stop
+        first = end
+    return join_text_parts(pieces) if pieces else source
 
 
 def narrow_passthrough(values: pa.Array, width: TextWidthState) -> pa.Array:
@@ -252,3 +438,16 @@ def arrow_column_bytes(arrow_type: pa.DataType, rows: int, width: float) -> int:
     except ValueError:  # variable-width types have no bit width
         return int(rows * (_OFFSET_BYTES + width))
     return (rows * bit_width + 7) // 8
+
+
+def pyarrow_error_classes() -> frozenset[type[BaseException]]:
+    """The exception classes ``pyarrow.lib`` defines: fixed library names, never user data."""
+    import pyarrow.lib as arrow_lib
+
+    return frozenset(
+        v
+        for v in vars(arrow_lib).values()
+        if isinstance(v, type)
+        and issubclass(v, BaseException)
+        and v.__module__ == arrow_lib.__name__
+    )

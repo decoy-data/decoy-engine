@@ -8,12 +8,6 @@
     "decoy_engine/_opaque.py::validate_after_init.init::open::1": {
       "reason": "vault OpaqueBox.open (decoy_engine._opaque), not a GCS Blob"
     },
-    "decoy_engine/connectors/sftp.py::SFTPFileSink.write::open::0": {
-      "reason": "paramiko SFTPClient.open, not a GCS Blob"
-    },
-    "decoy_engine/connectors/sftp.py::SFTPFileSource.open::open::0": {
-      "reason": "paramiko SFTPClient.open, not a GCS Blob"
-    },
     "decoy_engine/connectors/sftp.py::_open_sftp::exists::0": {
       "reason": "os.path.exists on a local path"
     },
@@ -80,9 +74,6 @@
     "decoy_engine/execution/_fk_keys.py::fk_columns_for_table::update::1": {
       "reason": "set.update on a local set of names"
     },
-    "decoy_engine/execution/_isolated_reason.py::commit_reason::exists::0": {
-      "reason": "pathlib Path.exists on a local path"
-    },
     "decoy_engine/execution/_output_projection.py::known_output_columns::update::0": {
       "reason": "set.update on a local set of names"
     },
@@ -92,17 +83,11 @@
     "decoy_engine/execution/_pipeline_finalize.py::_filter_sampled_values_source_equality::update::0": {
       "reason": "set.update on a set held in a dict of sets"
     },
-    "decoy_engine/execution/_pipeline_generate_mask.py::run_generate_and_mask_steps::open::0": {
-      "reason": "chunked OutputPublish.open, not a GCS Blob"
-    },
     "decoy_engine/execution/_pipeline_generate_mask.py::run_generate_and_mask_steps::update::0": {
       "reason": "dict.update on a plain dict"
     },
     "decoy_engine/execution/_pipeline_generate_mask.py::run_generate_and_mask_steps::update::1": {
       "reason": "dict.update on a plain dict"
-    },
-    "decoy_engine/execution/_pipeline_mixed_route.py::_run_admitted::open::0": {
-      "reason": "chunked OutputPublish.open, not a GCS Blob"
     },
     "decoy_engine/execution/_pipeline_mixed_route.py::_run_admitted::update::0": {
       "reason": "dict.update on a plain dict"
@@ -126,11 +111,8 @@
       "reason": "vault OpaqueBox.open (decoy_engine._opaque), not a GCS Blob"
     },
     "decoy_engine/execution/_strategies/nested/_handler.py::NestedStrategyHandler.run::update::0": {
-      "reason": "jsonpath_ng JSONPath.update on a parsed document",
+      "reason": "MatchPath.update on a parsed document",
       "moved_from": "decoy_engine/execution/_strategies/_nested.py::NestedStrategyHandler.run::update::0"
-    },
-    "decoy_engine/execution/_transactional_sink.py::ParquetTransactionalSink._cleanup_staging::exists::0": {
-      "reason": "pathlib Path.exists on a local path"
     },
     "decoy_engine/execution/_transforms.py::_structured_references::update::0": {
       "reason": "set.update on a local set of names"
@@ -216,8 +198,9 @@
     "decoy_engine/expressions/_safe_eval.py::safe_eval::update::0": {
       "reason": "dict.update on a plain dict"
     },
-    "decoy_engine/fileaccess/_fdtree.py::_prove_marker::open::0": {
-      "reason": "os.open on a local path, not a GCS Blob"
+    "decoy_engine/fileaccess/_fdtree.py::_open_leaf::open::0": {
+      "reason": "os.open on a local path, not a GCS Blob",
+      "moved_from": "decoy_engine/fileaccess/_fdtree.py::_prove_marker::open::0"
     },
     "decoy_engine/fileaccess/_fdtree.py::_rmtree_fd::open::0": {
       "reason": "os.open on a local path, not a GCS Blob",
@@ -261,9 +244,6 @@
     },
     "decoy_engine/fileaccess/_reclaim.py::_push_dir::open::0": {
       "reason": "os.open on a local path, not a GCS Blob"
-    },
-    "decoy_engine/generation/_streamed.py::run_generation::open::0": {
-      "reason": "chunked OutputPublish.open, not a GCS Blob"
     },
     "decoy_engine/generation/composite/_city_state_zip.py::load_locality_table::open::0": {
       "reason": "pathlib Path.open on a packaged CSV"

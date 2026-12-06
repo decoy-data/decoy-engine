@@ -21,8 +21,10 @@ from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._unified_slice_when import compute_when_masks, when_columns_admitted
 from decoy_engine.execution._when_gate import _eval_predicate, run_with_when_gate
 from decoy_engine.execution.native._dispatch import run_native_or_oracle_chunked
+from decoy_engine.execution.native._route_decline_codes import RouteDeclineCode
 from decoy_engine.execution.native._when_admission import when_native_rejection
 from decoy_engine.execution.native._when_mask import WhenSpec, when_mask, when_specs
+from decoy_engine.expressions._when_parser import WhenRead
 from decoy_engine.plan import compile_plan, plan_from_yaml, plan_to_yaml, run_config_only_checks
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.profile import profile_source
@@ -139,7 +141,9 @@ def test_native_admission_declines_with_the_outside_subset_code() -> None:
 
 def test_unified_admission_returns_false() -> None:
     source = pa.table({"s": ["a", "b"], "x": ["c", "d"]})
-    assert when_columns_admitted(_entries(BAD), source, get_default_registry(), table="t") is False
+    declined = when_columns_admitted(_entries(BAD), source, get_default_registry(), table="t")
+    assert declined is not None
+    assert declined.code is RouteDeclineCode.WHEN_OUTSIDE_SUBSET
 
 
 def test_when_specs_raises_the_typed_grammar_error() -> None:
@@ -175,7 +179,7 @@ def test_unified_slice_mask_raises_the_grammar_code(rows: int) -> None:
 
 @pytest.mark.parametrize("rows", [3, 0], ids=["non_empty", "zero_rows"])
 def test_native_mask_raises_the_grammar_code(rows: int) -> None:
-    spec = WhenSpec("s", "redact", BAD, ("x",))
+    spec = WhenSpec("s", "redact", BAD, (WhenRead("x"),))
     table = pa.table({"x": pa.array(list(range(rows)), pa.int64())})
     with pytest.raises(StrategyError) as info:
         when_mask(spec, table, set())
@@ -256,7 +260,7 @@ def test_expression_error_through_the_gate_carries_no_predicate_text() -> None:
             _datetime_frame(),
             "s",
             seed,
-            SimpleNamespace(row_errors=[]),  # type: ignore[arg-type]
+            SimpleNamespace(row_errors=[], source_snapshot_columns={}),  # type: ignore[arg-type]
         )
     )
     assert isinstance(exc, StrategyError) and exc.code == "when_expression_error"
@@ -412,7 +416,7 @@ def test_no_raising_boundary_renders_the_predicate(boundary: str, tmp_path: Path
 
             validate_config(_validated_config_with_when(LEAKY))
         else:
-            when_mask(WhenSpec("s", "redact", LEAKY, ("x",)), _chunks()[0], set())
+            when_mask(WhenSpec("s", "redact", LEAKY, (WhenRead("x"),)), _chunks()[0], set())
 
     del sources
     exc = _raise_from(call)

@@ -15,18 +15,21 @@ import numpy as np
 import pyarrow as pa
 from pandas.core.computation.parsing import clean_column_name
 
-from decoy_engine.execution._column_access import has_when
 from decoy_engine.execution._when_gate import _eval_predicate
-from decoy_engine.execution.native._when_admission import (
-    parsed_when,
-    when_native_rejection,
+from decoy_engine.execution.native._route_decline_codes import (
+    RouteDeclineCode as Decline,
 )
+from decoy_engine.execution.native._route_decline_codes import column_decline, table_decline
+from decoy_engine.execution.native._when_admission import parsed_when, when_column_decline
 from decoy_engine.expressions._when_parser import when_column_refs
+from decoy_engine.plan.column_access import has_when
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
 
     import pandas as pd
+
+    from decoy_engine.execution.native._route_decline_codes import RouteDeclineRecord
 
 __all__ = ["WhenMasks", "compute_when_masks", "when_columns_admitted"]
 
@@ -46,8 +49,8 @@ class WhenMasks:
 
 def when_columns_admitted(
     entries: Sequence[Mapping[str, Any]], source: pa.Table, registry: Any, *, table: str
-) -> bool:
-    """Whether every `when:` column of the table can run on the unified route.
+) -> RouteDeclineRecord | None:
+    """The first reason a `when:` column of the table cannot run on the unified route, or None.
 
     A table without a `when:` column is admitted here unconditionally. Otherwise each
     `when:` column must pass the chunked route's verdict, read only columns the source has,
@@ -56,18 +59,19 @@ def when_columns_admitted(
     """
     when_entries = [e for e in entries if has_when(e)]
     if not when_entries:
-        return True
+        return None
     names = [str(e.get("name")) for e in entries]
     if len({clean_column_name(n) for n in names}) != len(names):
-        return False
+        return table_decline(Decline.SLICE_WHEN_NAME_COLLISION, table)
     for entry in when_entries:
         column = str(entry["name"])
-        if when_native_rejection(column, entries, registry, table=table, schema=source.schema):
-            return False
+        verdict = when_column_decline(column, entries, registry, table=table, schema=source.schema)
+        if verdict is not None:
+            return verdict.record
         ast = parsed_when(entry)
-        if ast is None or not set(when_column_refs(ast)) <= set(source.column_names):
-            return False
-    return True
+        if ast is None or not {r.column for r in when_column_refs(ast)} <= set(source.column_names):
+            return column_decline(Decline.SLICE_WHEN_REFERENCE_MISSING, table, column)
+    return None
 
 
 def compute_when_masks(frame: pd.DataFrame, nodes: Iterable[Any]) -> WhenMasks:
@@ -75,8 +79,9 @@ def compute_when_masks(frame: pd.DataFrame, nodes: Iterable[Any]) -> WhenMasks:
     here because this module stays clear of the physical seam's import sentry.
 
     The predicate runs through the oracle's `_eval_predicate` on the FULL frame, so pandas
-    resolves names exactly as the oracle does. Any failure propagates to the caller, which
-    declines the table before a node runs so the oracle reports the first error itself.
+    resolves names exactly as the oracle does. A predicate failure raises `StrategyError`, and the
+    caller declines the table before a node runs so the oracle reports the first error itself.
+    Any other exception propagates.
     """
     from decoy_engine.execution._unified_slice import UnifiedSliceInvariantError
 

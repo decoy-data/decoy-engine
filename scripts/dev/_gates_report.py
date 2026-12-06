@@ -4,7 +4,7 @@ gates.sh writes, per run label (`branch`, `baseline`): `<label>.steps` with one
 tab-separated `name rc cmd` line per step, `<label>-<name>.log`, and for pytest
 steps `<label>-<name>.xml` (JUnit, family xunit1 so testcases carry `file`). A parallel run
 (GATES_WORKERS > 1) adds a second `tests` pass for the `serial` marker, `<label>-tests-serial.xml`
-and `.log`; every `tests` count, id and totals check reads both files as one run (`_xmls`).
+and `.log`; every count, id and totals check of a step with a serial pass reads both files as one run (`_xmls`).
 Counts and failing ids both come from the JUnit files; log text is never parsed for ids. Only
 pytest's final totals line is read from each log, to cross-check the JUnit.
 It also owns the stored failing-id baseline (`--write-baseline`, the compare against a
@@ -66,10 +66,8 @@ def _steps(out: Path, label: str) -> list[tuple[str, int, str]]:
 
 
 def _xmls(out: Path, label: str, name: str) -> list[Path]:
-    """JUnit files of a step: the `tests` step has a second file after a parallel run."""
-    files = [out / f"{label}-{name}.xml"]
-    if name == "tests":
-        files.append(out / f"{label}-tests-serial.xml")
+    """JUnit files of a step: a step that ran a parallel pass has a second, serial file."""
+    files = [out / f"{label}-{name}.xml", out / f"{label}-{name}-serial.xml"]
     return [f for f in files if f.exists()]
 
 
@@ -230,8 +228,9 @@ def failing_ids(out: Path, label: str, only: str | None = None) -> list[str]:
 _PASSING = (0, -1, -2)
 # On the branch side a step that did not run (-2) proved nothing, so it is never a pass.
 _BRANCH_PASSING = (0, -1)
-# Every step here exits 1 when it ran to completion and found problems (pytest, ruff, mypy, the
-# ratchet check). Any other non-zero code is a crash, a kill or a timeout (124, 137, 139, pytest 2-5).
+# Every step here exits 1 when it ran to completion and found problems (pytest, ruff, mypy).
+# Any other non-zero code is a crash, a kill or a timeout (124, 137, 139, pytest 2-5), or 97:
+# the sentry step's ratchet checker failed. No comparison with main can clear any of them.
 _NORMAL_FAILURE_RC = 1
 _RUFF = re.compile(r"^(\S+?):\d+:\d+: ([A-Z]+\d+) (?:\[\*\] )?(.+)$")
 _MYPY = re.compile(r"^(\S+?):\d+(?::\d+)?: error: (.+?)(?:  \[([\w-]+)\])?$")
@@ -399,7 +398,60 @@ def write_baseline(
     )
 
 
-def main(out: Path, whole: bool = False) -> int:
+def _expected_reports(out: Path, label: str) -> list[Path] | None:
+    """The report paths gates.sh recorded for the pytest passes it launched; None if no manifest."""
+    manifest = out / f"{label}.junit-expected"
+    if not manifest.exists():
+        return None
+    return [Path(line) for line in manifest.read_text().splitlines() if line.strip()]
+
+
+def _counts_reconcile(root: ET.Element) -> bool:
+    """Each suite's declared `skipped` count equals the skipped outcomes it holds.
+
+    Only skips are reconciled: pytest counts a teardown skip of a passing test twice in `tests`
+    but writes one `<testcase>`, so the `tests` count can exceed the cases on a good report."""
+    for suite in _suites_of([root]):
+        skipped = sum(1 for c in suite.iter("testcase") for _ in c.iter("skipped"))
+        if int(suite.get("skipped", skipped)) != skipped:
+            return False
+    return True
+
+
+def _skip_audit(out: Path, registry: Path) -> None:
+    """Print UNRUN SKIPS for every pytest pass that ran; findings also go to `unrun-skips`.
+
+    A bad registry raises, so the reporter exits non-zero and the gate has no EVIDENCE (exit 3).
+    A pass whose report is missing or unreadable is a finding, never zero cases."""
+    from _gates_skips import load_registry, unrun_skips
+
+    loaded = load_registry(registry)
+    expected = _expected_reports(out, "branch")
+    roots: list[ET.Element] = []
+    problems: list[str] = []
+    if expected is None:
+        problems.append("MISSING-REPORT branch.junit-expected (no manifest of the pytest passes)")
+    for path in expected or []:
+        try:
+            root = ET.parse(path).getroot()  # noqa: S314 -- pytest JUnit output this run wrote
+            if not _counts_reconcile(root):
+                problems.append(f"BAD-REPORT {path.name} (declared counts differ from its cases)")
+                continue
+            roots.append(root)
+        except OSError:
+            problems.append(f"MISSING-REPORT {path.name}")
+        except ET.ParseError:
+            problems.append(f"BAD-REPORT {path.name}")
+    audit = unrun_skips(roots, loaded)
+    audit.findings[:0] = problems
+    print("-- UNRUN SKIPS --")
+    for line in audit.findings:
+        print(f"  {line}")
+    print(f"  pending: {audit.pending_cases} cases in {len(audit.pending_files)} files")
+    (out / "unrun-skips").write_text("".join(f"{line}\n" for line in audit.findings))
+
+
+def main(out: Path, whole: bool = False, skip_audit: Path | None = None) -> int:
     meta = (out / "meta").read_text()
     labels = ["branch"] + (["baseline"] if (out / "baseline.steps").exists() else [])
     stored = (out / "stored-baseline.json").exists()
@@ -429,6 +481,8 @@ def main(out: Path, whole: bool = False) -> int:
         print(f"  {', '.join(steps) if steps else '(none)'}")
     if stored:
         _stored_diff(out, whole)
+    if skip_audit is not None:
+        _skip_audit(out, skip_audit)
     print("=" * 70)
     return 0
 
@@ -467,6 +521,11 @@ if __name__ == "__main__":
         import _gate_workers  # beside this script, stdlib only
 
         sys.exit(_gate_workers.main())
+    if sys.argv[1:2] == ["--lib-env"]:
+        # --lib-env WORKERS: KEY=VALUE thread caps plus a `reason:` line for the parallel pass.
+        import _gate_workers
+
+        sys.exit(_gate_workers.lib_env_main(sys.argv[2]))
     if sys.argv[1:2] == ["--order-map"]:
         # --order-map DEST SRC KEY: write the collection-order map gates.sh hands to the suite.
         try:
@@ -502,9 +561,10 @@ if __name__ == "__main__":
     ap.add_argument("--main-sha", default="")
     ap.add_argument("--head-sha", default="")
     ap.add_argument("--workers", type=int, default=1)
+    ap.add_argument("--skip-audit", type=Path)
     ap.add_argument("--order-file", type=Path, default=Path("/nonexistent-order-map"))
     args = ap.parse_args()
-    rc = main(args.out, args.whole_suite)
+    rc = main(args.out, args.whole_suite, args.skip_audit)
     ran_tests = (args.out / "branch-tests.xml").exists()
     if ran_tests and (args.write_baseline or (args.out / "stored-baseline.json").exists()):
         action = "store" if args.write_baseline else "compare against"

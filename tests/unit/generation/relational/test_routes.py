@@ -175,7 +175,9 @@ _SHARED_DIGESTS = {
     "zero_bounds": "86951a60b699c7dcec996f48b6c375433fc0e9984e1f575c1c6093a867b3344c",
 }
 _EMPTY_RESIDENT = "29cdb3b43cf3472793abc4b520b94a6ca547c2183292ad70308cf3d8b1e4039f"
-_EMPTY_PINNED = "b6245c130dedb96c741a505e093e13e490517f01e24998230e5c6cbb119eb5d9"
+# GSA-TYPE-FIX: the all-null column of an empty parent was `null` here and has its declared type
+# now (section 1A case 2), so the pinned digest equals the resident one.
+_EMPTY_PINNED = _EMPTY_RESIDENT
 _EMPTY = ("empty_parent_no_relationship", "empty_parent_preserve", "empty_parent_remap")
 EXPECTED_DIGESTS: dict[str, dict[str, str]] = {
     "resident": {**_SHARED_DIGESTS, **dict.fromkeys(_EMPTY, _EMPTY_RESIDENT)},
@@ -865,10 +867,9 @@ def test_at11c_a_parent_anchor_outside_the_supported_range_is_refused(
     value: str, tmp_path: Path
 ) -> None:
     exc = _date_refusal(_one_parent(_birth(value), min_days=0, max_days=0), tmp_path)
-    assert exc.code == reasons.runtime.WINDOWED_DATE_ANCHOR_OUT_OF_RANGE
+    assert exc.code == reasons.runtime.DATE_OUTSIDE_STRATEGY_RANGE
     assert str(exc) == (
-        "[windowed_date_anchor_out_of_range] "
-        f"{_summary('runtime', 'windowed_date_anchor_out_of_range')}"
+        f"[date_outside_strategy_range] {_summary('runtime', 'date_outside_strategy_range')}"
     )
 
 
@@ -977,7 +978,7 @@ def test_at14_a_windowed_date_error_is_a_classified_family() -> None:
     assert WindowedDateError in registered_families()
     by_code = {
         "windowed_date_anchor_invalid": WindowedDateError,
-        "windowed_date_anchor_out_of_range": wd.WindowedDateAnchorRangeError,
+        "date_outside_strategy_range": wd.WindowedDateAnchorRangeError,
         "windowed_date_offset_out_of_range": wd.WindowedDateOffsetRangeError,
         "windowed_date_parent_anchor_null": wd.WindowedDateParentAnchorNullError,
     }

@@ -45,6 +45,7 @@
 #                 --write-baseline (a stored baseline is a whole-suite result). --baseline
 #                 still works: main reruns the same shard.
 #   --full        run the whole `tests` directory (same as passing `tests`)
+# GATES_LOG_DIR=DIR (default $TMPDIR, else /tmp) is where the gates.XXXXXX log dir is made.
 # GATES_WORKERS=N|auto (default auto) sets the pytest-xdist worker count of the tests step.
 #   N > 1 runs two passes that partition the selection: a parallel pass (-n N --dist loadfile,
 #   tests marked `serial` deselected), then a plain serial pass of the `serial` tests, which
@@ -53,6 +54,9 @@
 #   min(cpus, 4), at most 2 on a host under 14 GB (1 when under 4 GB is free). The workers: line
 #   of the EVIDENCE header names the choice. A stored baseline records it and refuses a run with
 #   another count (exit 2); pin GATES_WORKERS for any baseline write or compare.
+# A skipped test that no CI lane runs fails the gate (exit 1) in every mode. The reporter reads
+#   ci/companion-runs.toml: a skip is accepted under a path a companion-present job runs, or with a
+#   reason listed there. The rest print under UNRUN SKIPS. A missing or bad registry exits 3.
 #   test paths    default: tests touching files changed against origin/main, plus the always-on
 #                 output pins listed in scripts/dev/gate_pins.txt (route baselines, golden and
 #                 digest pins, the H-1 owner test). That is a SELECTION, not the full suite; the
@@ -164,7 +168,21 @@ if [ $WORKERS_RC != 0 ]; then
 fi
 WORKERS=${WORKERS_LINE%% *}
 WORKERS_WHY=${WORKERS_LINE#* }
-OUT=$(mktemp -d "${TMPDIR:-/tmp}/gates.XXXXXX")
+# Thread-pool caps for the parallel pass only (the reporter owns the knob list and the rule). The
+# serial pass and a one-worker run get none: they run alone. Same exit codes as the workers line.
+LIB_RC=0
+LIB_LINES=$("$BIN/python" "$ROOT/scripts/dev/_gates_report.py" --lib-env "$WORKERS") || LIB_RC=$?
+if [ $LIB_RC != 0 ]; then
+  if [ $LIB_RC = 64 ]; then exit 2; fi
+  echo "gates: FAIL: no complete EVIDENCE block (the reporter failed before the run)" >&2; exit 3
+fi
+LIB_ENV=(); LIB_WHY=
+while IFS= read -r l; do
+  case $l in reason:\ *) LIB_WHY=${l#reason: } ;; *=*) LIB_ENV+=("$l") ;; esac
+done <<<"$LIB_LINES"
+# GATES_LOG_DIR puts the gate logs outside the tests' TMPDIR, so a test sweep cannot delete them.
+case "${GATES_LOG_DIR-/}" in /*) ;; *) echo "gates: GATES_LOG_DIR must be an absolute path" >&2; exit 2 ;; esac
+OUT=$(mktemp -d "${GATES_LOG_DIR:-${TMPDIR:-/tmp}}/gates.XXXXXX") || { echo "gates: cannot make the log dir" >&2; exit 2; }
 [ -n "$OUT" ] && [ -d "$OUT" ] || { echo "gates: FAIL: cannot create a temp dir" >&2; exit 3; }
 WT=$OUT/baseline-tree
 MBT=$OUT/merge-base-tree
@@ -326,9 +344,20 @@ if [ -n "$SHARD" ]; then
   if [ -n "$BASEFILE$WRITEBASE" ]; then
     echo "gates: --shard cannot combine with --baseline-file or --write-baseline" >&2; exit 2
   fi
+  # Drops only the tests step; exits 0 only once it is certain no other requested step remains.
+  drop_tests_step() {
+    local rest
+    rest=$(printf ',%s,' "$STEPS" | sed 's/,tests,/,/; s/^,//; s/,$//') || { echo "gates: could not drop the tests step" >&2; exit 2; }
+    STEPS=$rest
+    if [ -z "$STEPS" ]; then [ -n "${1:-}" ] && echo "$1"; exit 0; fi
+  }
   if [ ${#PATHS[@]} -eq 0 ]; then
     # Nothing selected: shard 1 keeps the normal verdict (not applicable, or a required-test failure).
-    if [ "$SHARD_I" -gt 1 ]; then echo "gates: shard $SHARD: no tests selected; shard 1 reports it"; exit 0; fi
+    # Only the tests step is dropped: the other requested steps (a missing ratchet checker exits 97) still run.
+    if [ "$SHARD_I" -gt 1 ]; then
+      echo "gates: shard $SHARD: no tests selected; shard 1 reports it"
+      drop_tests_step
+    fi
   else
     # A git failure is a failed gate (exit 2); only grep's "no match" (exit 1) is tolerated.
     RAW=$(shard_expand | drop_layer_test; exit "${PIPESTATUS[0]}") || { echo "gates: --shard could not list the test files (git ls-files failed)" >&2; exit 2; }
@@ -349,8 +378,7 @@ EOT
     SELECTION="$SELECTION; shard $SHARD (${#PATHS[@]} of $n file(s))"
     if [ ${#PATHS[@]} -eq 0 ]; then
       # An empty slice is not a missing selection: drop the tests step instead of failing it.
-      STEPS=$(echo ",$STEPS," | sed 's/,tests,/,/' | sed 's/^,//; s/,$//')
-      if [ -z "$STEPS" ]; then echo "gates: shard $SHARD has no test files"; exit 0; fi
+      drop_tests_step "gates: shard $SHARD has no test files"
     fi
   fi
 fi
@@ -437,6 +465,30 @@ combine_rc() {  # $1 parallel-pass rc, $2 serial-pass rc
   if [ "$a" = 1 ] || [ "$b" = 1 ]; then echo 1; else echo 0; fi
 }
 
+# The one place that builds a pytest step's command(s): the worker rule, the serial fallback, the
+# `not serial` / `serial` split and the junit and basetemp names. Callers set PRE_PAR (command up
+# to the pytest arguments of the main pass), PRE_SER (the same for the serial pass) and
+# SPLIT_PATHS; this sets cmd, cmd2 (the serial pass, empty when the run is not parallel) and note.
+# $1 step name. Reads tree, label, OUT, TMP_ROOT, WORKERS, jbase, junit, tmpargs, LAYER_IGNORE.
+split_pytest_cmds() {
+  local name=$1 w=$WORKERS
+  note=''
+  cmd2=()
+  lock_main=0
+  # A tree without the xdist report scrubber (origin/main before it lands) would abort a
+  # parallel run on the first lone surrogate in a captured log, so that tree runs serial.
+  if [ "$w" -gt 1 ] && [ ! -f "$tree/tests/_xdist_safe_reports.py" ]; then
+    w=1; note=" (serial: this tree has no tests/_xdist_safe_reports.py)"
+  fi
+  if [ "$w" -gt 1 ]; then
+    cmd=(env ${LIB_ENV[@]+"${LIB_ENV[@]}"} ${PRE_PAR[@]+"${PRE_PAR[@]}"} ${jbase[@]+"${jbase[@]}"} -m "($PYTEST_MARK) and not serial" -n "$w" --dist loadfile ${LAYER_IGNORE[@]+"${LAYER_IGNORE[@]}"} ${SPLIT_PATHS[@]+"${SPLIT_PATHS[@]}"})
+    cmd2=(${PRE_SER[@]+"${PRE_SER[@]}"} -p no:cacheprovider -q -rfE -o junit_family=xunit1 "--junitxml=$OUT/$label-$name-serial.xml" "--basetemp=$TMP_ROOT/$label-$name-serial" ${tmpargs[@]+"${tmpargs[@]}"} -m "($PYTEST_MARK) and serial" ${LAYER_IGNORE[@]+"${LAYER_IGNORE[@]}"} ${SPLIT_PATHS[@]+"${SPLIT_PATHS[@]}"})
+  else
+    lock_main=1  # one pass runs the serial tests too, so that pass takes the host lock
+    cmd=(${PRE_PAR[@]+"${PRE_PAR[@]}"} ${junit[@]+"${junit[@]}"} ${LAYER_IGNORE[@]+"${LAYER_IGNORE[@]}"} ${SPLIT_PATHS[@]+"${SPLIT_PATHS[@]}"})
+  fi
+}
+
 # The layers step: run only the layer test in the venv synced above (pytest args in $@).
 layer_step() {
   [ "$LAYER_SYNCED" = ok ] || { echo "gates: could not sync $LAYER_VENV"; return 2; }
@@ -448,11 +500,21 @@ branch_step_ok() {
   awk -F'\t' -v n="$1" '$1 == n { found = 1; if ($2 == 0 || $2 == -1) ok = 1 } END { exit !(found && ok) }' "$OUT/branch.steps"
 }
 
+# Every pytest pass this run launches lists its report path here, so the skip audit reads the
+# reports of the passes that ran and a missing one is an error, never zero cases. $1 label, rest = argv.
+expect_junit() {
+  local label=$1 arg; shift
+  for arg in "$@"; do
+    case $arg in --junitxml=*) printf '%s\n' "${arg#--junitxml=}" >>"$OUT/$label.junit-expected" ;; esac
+  done
+}
+
 run_steps() {  # $1 label, $2 tree
   local label=$1 tree=$2 name rc rc2 stop=0 p cmd cmd2 shown tests=() lic=() pyt w note tpaths=()
   : >"$OUT/$label.steps"
+  : >"$OUT/$label.junit-expected"
   for name in ${STEPS//,/ }; do
-    plain=0 cmd2=() note=
+    plain=0 cmd2=() note= lock_main=0
     # tmp_path_retention_policy=failed: a passing test's tmp_path is deleted at its teardown.
     local tmpargs=(-o tmp_path_retention_policy=failed)
     local jbase=(-p no:cacheprovider -q -rfE -o junit_family=xunit1 "--junitxml=$OUT/$label-$name.xml" "--basetemp=$TMP_ROOT/$label-$name" ${tmpargs[@]+"${tmpargs[@]}"})
@@ -462,10 +524,19 @@ run_steps() {  # $1 label, $2 tree
       ruff) cmd=("$BIN/ruff" check --output-format concise ${RUFF_PATHS[@]+"${RUFF_PATHS[@]}"}) ;;
       format) cmd=("$BIN/ruff" format --check ${RUFF_PATHS[@]+"${RUFF_PATHS[@]}"}) ;;
       mypy) cmd=("$BIN/mypy" ${MYPY_ARGS[@]+"${MYPY_ARGS[@]}"}) ;;
-      # ratchet_check first (baselines never grow); skipped in trees that predate it (the baseline worktree)
+      # ratchet_check first (baselines never grow), with the base copy of the checker on the branch.
+      # Only the baseline label may lack the checker, and only when the tree listing proves it
+      # absent. Inherited waiver input is dropped: the checker sets its own for the base run.
       sentry)
-        # strict: the gate venv is the certified profile, so a registry entry that cannot be verified is a failure
-        cmd=(env DECOY_GATE_VENV_STRICT=1 bash -c 'if [ -f scripts/dev/ratchet_check.py ]; then "$0" scripts/dev/ratchet_check.py || exit 1; fi; exec "$0" -m pytest "$@"' "$BIN/python" ${junit[@]+"${junit[@]}"} ${LAYER_IGNORE[@]+"${LAYER_IGNORE[@]}"} ${SENTRY_PATHS[@]+"${SENTRY_PATHS[@]}"}) ;;
+        # strict: the gate venv is the certified profile, so a registry entry that cannot be
+        # verified is a failure. ratchet_check runs first, serial, inside the main pass. Its failure
+        # exits 97, which combine_rc passes through and the verdict treats as branch-only: no
+        # failure shared with main, in either pass, can clear it.
+        sentry_pre='c=scripts/dev/ratchet_check.py; if [ -f "$c" ]; then f=--with-base; [ "$GATE_LABEL" = baseline ] && f=; "$0" "$c" $f || exit 97; elif [ "$GATE_LABEL" = baseline ] && l=$(git ls-tree -z HEAD -- "$c") && [ -z "$l" ]; then :; else echo "ratchet checker missing" >&2; exit 97; fi; exec "$0" "$@"'
+        PRE_PAR=(env -u RATCHET_SCHEMA_WAIVER DECOY_GATE_VENV_STRICT=1 "GATE_LABEL=$label" bash -c "$sentry_pre" "$BIN/python" -m pytest)
+        PRE_SER=(env DECOY_GATE_VENV_STRICT=1 "$BIN/python" -m pytest)
+        SPLIT_PATHS=(${SENTRY_PATHS[@]+"${SENTRY_PATHS[@]}"})
+        split_pytest_cmds sentry ;;
       layers) cmd=(layer_step ${junit[@]+"${junit[@]}"}) ;;
       # strict: a venv that drifted from uv.lock fails instead of skipping the metadata check
       licenses)
@@ -482,19 +553,9 @@ run_steps() {  # $1 label, $2 tree
         if [ -n "$WRITEBASE$BASEFILE" ]; then
           pyt=(env -u PYTEST_ADDOPTS -u PYTEST_PLUGINS -u DECOY_TEST_ORDER_FILE PY_COLORS=0 NO_COLOR=1 ${ORDER_MAP:+"DECOY_TEST_ORDER_FILE=$ORDER_MAP"} "$BIN/python" -m pytest -o addopts= --color=no)
         fi
-        # A tree without the xdist report scrubber (origin/main before it lands) would abort a
-        # parallel run on the first lone surrogate in a captured log, so that tree runs serial.
-        w=$WORKERS
-        note=''
-        if [ "$w" -gt 1 ] && [ ! -f "$tree/tests/_xdist_safe_reports.py" ]; then
-          w=1; note=" (serial: this tree has no tests/_xdist_safe_reports.py)"
-        fi
-        if [ "$w" -gt 1 ]; then
-          cmd=(${pyt[@]+"${pyt[@]}"} ${jbase[@]+"${jbase[@]}"} -m "($PYTEST_MARK) and not serial" -n "$w" --dist loadfile ${LAYER_IGNORE[@]+"${LAYER_IGNORE[@]}"} ${tests[@]+"${tests[@]}"})
-          cmd2=(${pyt[@]+"${pyt[@]}"} -p no:cacheprovider -q -rfE -o junit_family=xunit1 "--junitxml=$OUT/$label-tests-serial.xml" "--basetemp=$TMP_ROOT/$label-tests-serial" ${tmpargs[@]+"${tmpargs[@]}"} -m "($PYTEST_MARK) and serial" ${LAYER_IGNORE[@]+"${LAYER_IGNORE[@]}"} ${tests[@]+"${tests[@]}"})
-        else
-          cmd=(${pyt[@]+"${pyt[@]}"} ${junit[@]+"${junit[@]}"} ${LAYER_IGNORE[@]+"${LAYER_IGNORE[@]}"} ${tests[@]+"${tests[@]}"})
-        fi ;;
+        PRE_PAR=(${pyt[@]+"${pyt[@]}"}) PRE_SER=(${pyt[@]+"${pyt[@]}"})
+        SPLIT_PATHS=(${tests[@]+"${tests[@]}"})
+        split_pytest_cmds tests ;;
       *) echo "gates: unknown step $name" >&2; exit 2 ;;
     esac
     if [ "$label" = baseline ] && branch_step_ok "$name"; then rc=-1; cmd=("(passed on the branch; not rerun)")
@@ -511,12 +572,23 @@ run_steps() {  # $1 label, $2 tree
     elif [ "$name" = env ] && [ "$label" = baseline ]; then rc=-1; cmd=("(same venv as branch)")
     else
       echo "gates: [$label] $name ..." >&2
-      (cd "$tree" && PYTHONPATH=$(pypath "$tree") ${cmd[@]+"${cmd[@]}"}) >"$OUT/$label-$name.log" 2>&1
+      expect_junit "$label" ${cmd[@]+"${cmd[@]}"}
+      if [ "$lock_main" = 1 ]; then
+        (cd "$tree" && PYTHONPATH=$(pypath "$tree") "$BIN/python" "$ROOT/scripts/dev/_serial_lock.py" "${GATES_SERIAL_LOCK:-$HOME/.cache/decoy-serial.lock}" --out "$OUT/$label-$name.log" -- ${cmd[@]+"${cmd[@]}"})
+      else
+        (cd "$tree" && PYTHONPATH=$(pypath "$tree") ${cmd[@]+"${cmd[@]}"}) >"$OUT/$label-$name.log" 2>&1
+      fi
       rc=$?
+      if [ "$name" = sentry ]; then
+        # Decision, waiver and moved-key lines go to the gate's stderr even when the step passes.
+        grep -E '^ratchet: (decision |.*waived by checker_change|[a-z0-9-]+: moved [^ ]+ -> [^ ]+ \()' "$OUT/$label-$name.log" | sed "s/^/  $label sentry| /" >&2 || true
+      fi
       if [ ${#cmd2[@]} -gt 0 ]; then
         # Unconditional: the serial pass must run (and be read) even when the parallel pass failed.
         echo "gates: [$label] $name (serial pass) ..." >&2
-        (cd "$tree" && PYTHONPATH=$(pypath "$tree") ${cmd2[@]+"${cmd2[@]}"}) >"$OUT/$label-$name-serial.log" 2>&1
+        expect_junit "$label" ${cmd2[@]+"${cmd2[@]}"}
+        # The helper comes from $ROOT (never $tree) so a --baseline rerun of an older tree finds it.
+        (cd "$tree" && PYTHONPATH=$(pypath "$tree") "$BIN/python" "$ROOT/scripts/dev/_serial_lock.py" "${GATES_SERIAL_LOCK:-$HOME/.cache/decoy-serial.lock}" --out "$OUT/$label-$name-serial.log" -- ${cmd2[@]+"${cmd2[@]}"})
         rc2=$?
         if [ $rc2 != 0 ] && [ $rc2 != 5 ]; then tail -n 15 "$OUT/$label-$name-serial.log" | sed "s/^/  $label $name serial| /" >&2; fi
         rc=$(combine_rc "$rc" "$rc2")
@@ -533,6 +605,8 @@ run_steps() {  # $1 label, $2 tree
   done
 }
 
+lib_shown="${LIB_ENV[*]+${LIB_ENV[*]}}"
+lib_shown="${lib_shown:-none}"
 ver() { local v; v=$("$@" 2>/dev/null | head -n 1); echo "${v:-not installed}"; }
 {
   echo "repo:       $REPO_NAME @ $(git -C "$ROOT" rev-parse HEAD) ($(git -C "$ROOT" branch --show-current))"
@@ -545,6 +619,8 @@ ver() { local v; v=$("$@" 2>/dev/null | head -n 1); echo "${v:-not installed}"; 
   echo "pytest:     $(ver "$BIN/python" -m pytest --version)"
   echo "steps:      $STEPS (keep-going=$KEEP)"
   echo "workers:    $WORKERS ($WORKERS_WHY)"
+  # Not part of the run mode: a stored baseline compares across hosts with different caps.
+  echo "lib-threads: $lib_shown ($LIB_WHY)"
   echo "test paths: $SELECTION"
 } >"$OUT/meta"
 
@@ -581,7 +657,7 @@ elif [ $BASELINE = 1 ]; then
 fi
 echo "logs:       $OUT" >>"$OUT/meta"
 
-REPORT_ARGS=(--workers "$WORKERS")
+REPORT_ARGS=(--workers "$WORKERS" --skip-audit "$ROOT/ci/companion-runs.toml")
 [ -n "$ORDERFROM" ] && REPORT_ARGS+=(--order-file "$ORDER_MAP")
 [ $WHOLE_SUITE = 1 ] && REPORT_ARGS+=(--whole-suite)
 # A whole-suite result is only trustworthy if the tests step ran the whole suite,
@@ -629,6 +705,10 @@ if [ "$report_rc" != 0 ] || ! grep -qx '=* EVIDENCE =*' "$OUT/evidence" || ! tai
   echo "gates: FAIL: no complete EVIDENCE block (reporter exit $report_rc; logs in $OUT)" >&2; exit 3
 fi
 [ "${WRITE_REFUSED:-0}" = 1 ] && exit 1
+# A skipped test that no CI lane runs fails every mode (see ci/companion-runs.toml).
+if [ -s "$OUT/unrun-skips" ]; then
+  echo "gates: FAIL: $(wc -l < "$OUT/unrun-skips" | tr -d ' ') skipped tests have no runner; see UNRUN SKIPS" >&2; exit 1
+fi
 if [ -n "$BASEFILE" ]; then
   [ $SUITE_OK = 1 ] || { echo "gates: FAIL: baseline comparison needs a completed whole-suite tests step with a JUnit file and collected > 0 (tests rc ${tests_rc:-none})" >&2; exit 1; }
   # A smaller suite is green only when the branch itself deleted those tests; a collection error

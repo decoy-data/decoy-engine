@@ -41,7 +41,7 @@ from decoy_engine.execution.physical._shadow_coordinator import ShadowCoordinato
 from decoy_engine.execution.physical._shadow_diff_codes import CELL_VALUE_DIFF, ShadowDifference
 from decoy_engine.generation.pool import PoolBuilder, PoolCache
 from decoy_engine.generation.pool._errors import PoolCapacityError
-from decoy_engine.generation.pool._value_pool import estimate_pool_bytes
+from decoy_engine.generation.pool._value_pool import measured_pool_bytes
 from decoy_engine.keyprovider import SecretKeyProvider
 from decoy_engine.providers_v2 import CapabilityMatrix, ProviderRegistry, get_default_registry
 from decoy_engine.providers_v2._errors import ProviderError
@@ -554,35 +554,49 @@ _DECLINE_CASES: dict[str, tuple[pa.Table, list[dict[str, Any]], Callable[..., No
         [faker_column(cardinality_mode="match_source_cardinality")],
         None,
     ),
-    "missing_pool_size": (
-        string_source(),
-        [
-            {
-                "name": "c",
-                "strategy": "faker",
-                "provider": "person_first_name",
-                "deterministic": True,
-                "namespace": "ns_faker",
-            }
-        ],
-        None,
-    ),
     "provider_outside_allowlist": (
         string_source(),
-        [faker_column(provider="person_email")],
+        [faker_column(provider="person_dob")],
         None,
     ),
     "when_set": (string_source(), [faker_column()], _when),
     "vault_set": (string_source(), [faker_column(vault=True)], None),
-    "large_string_source": (
-        pa.table({"c": pa.array([f"src_{i % 7}" for i in range(40)], type=pa.large_string())}),
-        [faker_column()],
-        None,
-    ),
     # C5c-ii: a deterministic Faker over int/uint/bool now ADMITS on the unified route (see
     # test_c5c_i_unified_positional). Float is covered there too (it declines by raising the same
     # float-canonicalization error on both lanes, so it is not a clean-decline matrix case).
 }
+
+
+def _without_pool_size(**extra: Any) -> dict[str, Any]:
+    column = faker_column(**extra)
+    del column["pool_size"]
+    return column
+
+
+@NEEDS_COMPANION
+@pytest.mark.parametrize("deterministic", [True, False], ids=["deterministic", "positional"])
+def test_10_missing_pool_size_runs_native_like_the_declared_default(
+    tmp_path: Path, deterministic: bool
+) -> None:
+    """No `pool_size` takes the default of 10000 on the lane: the lane runs (the oracle is
+    poisoned), equals the oracle, and equals the same column declaring `pool_size: 10000`."""
+    source = string_source(40)
+    extra: dict[str, Any] = {} if deterministic else {"deterministic": False}
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    omitted = Case(tmp_path / "a", source, [_without_pool_size(**extra)])
+    declared = Case(tmp_path / "b", source, [faker_column(pool_size=10_000, **extra)])
+    leaf = assert_lane_parity(omitted)
+    assert [e["operator"] for e in evidence_by_operator(leaf)] == [FAKER_OP]
+    assert lane_run(omitted).outputs["t"].equals(lane_run(declared).outputs["t"])
+
+
+@NEEDS_COMPANION
+def test_10_large_string_source_runs_the_lane_and_equals_the_oracle(tmp_path: Path) -> None:
+    # LARGE-STRING-CAST S3a: the targeted column is narrowed to string before admission.
+    source = pa.table({"c": pa.array([f"src_{i % 7}" for i in range(40)], type=pa.large_string())})
+    leaf = assert_lane_parity(Case(tmp_path, source, [faker_column()]))
+    assert [e["operator"] for e in evidence_by_operator(leaf)] == [FAKER_OP]
 
 
 @pytest.mark.parametrize("name", sorted(_DECLINE_CASES))
@@ -729,6 +743,7 @@ def test_11_rebound_non_string_provider_reroutes_with_one_build(
     assert any(m.startswith("unified_slice_faker_non_string_pool_reroute") for m in messages)
     assert not any(m.startswith("unified_slice_unexpected_exception_reroute") for m in messages)
     assert QUALITY_METRICS_KEY not in on.quality_metrics
+    assert on.quality_metrics["unified_slice_decline"]["code"] == "faker_provider_output_not_string"
     assert on.outputs["t"].equals(off.outputs["t"], check_metadata=True)
 
 
@@ -892,7 +907,7 @@ def test_12b_lru_state_matches_the_oracle_for_a_b_a_c(
         config={},
         namespace="probe",
     )
-    budget = int(estimate_pool_bytes(probe) * 2.5)
+    budget = int(measured_pool_bytes(probe) * 2.5)
 
     oracle_cache = _CacheRecorder(monkeypatch, budget)
     case.run(lane=False)

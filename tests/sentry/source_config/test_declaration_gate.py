@@ -75,16 +75,16 @@ READERS: dict[tuple[str, str, str], str] = {
     ("execution/_guards.py", "refuse_duplicate_run_sources", "build_declared_source"): (
         "header or footer only, and after the gate in build_routing_facts"
     ),
-    ("profile/_declared_columns.py", "source_columns", "read_csv_source"): (
+    ("profile/_declared_columns.py", "_descriptor_columns", "read_csv_source"): (
         "the gate itself: a header read with nrows=0"
     ),
-    ("profile/_declared_columns.py", "source_columns", "build_declared_source"): (
+    ("profile/_declared_columns.py", "_descriptor_columns", "build_declared_source"): (
         "the gate itself: schema discovery for non-csv sources"
     ),
-    ("profile/_declared_columns.py", "source_columns", "resolve_csv_dialect"): (
+    ("profile/_declared_columns.py", "_descriptor_columns", "resolve_csv_dialect"): (
         "the gate itself: the dialect and any `column_names_file` for the header read"
     ),
-    ("profile/_declared_columns.py", "_csv_inline", "resolve_csv_dialect"): (
+    ("profile/_scan_declaration.py", "_csv_inline", "resolve_csv_dialect"): (
         "a scan request reads a column_names_file once; no data row is opened"
     ),
     ("profile/_lazy_build.py", "_resident_csv", "resolve_csv_dialect"): (

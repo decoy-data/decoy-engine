@@ -33,15 +33,20 @@ the positions mean afterwards:
   and keeps the positions chunk-local, because the oracle chunked leg reports
   `row_index` within its chunk and never adds the chunk's global offset.
 
-v1 scope: STRING source, EXPLICIT `date_format` (no `%z`/`%Z`), no `group_by`,
+v1 scope (text column): STRING source, EXPLICIT `date_format` (no `%z`/`%Z`), no `group_by`,
 integer `min_days`/`max_days` inside the pandas Timedelta range, on the full-frame
 route and, per chunk, on the chunked route. Every other shape declines to the
 oracle at admission (`date_shift_config_rejection`).
+
+A typed date (`partition.domain.kind == "date"`) takes the typed branch: the keys come from the
+partition's day numbers (`canonicalize_date_days`) and the days move in `shift_typed_days`, with
+no parse and no format. The sequential route and the unified slice admit a typed `date32` column;
+the chunked route still declines it.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -50,26 +55,42 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import source_column_unrepresentable
+from decoy_engine.contracts.format_error_reasons import format_error_reason as _leaf_reason
 from decoy_engine.execution._operator_registry import OPERATORS
 from decoy_engine.execution._row_errors import RowError
-from decoy_engine.generation.pool import GenerationError
-from decoy_engine.transforms.bucket_perturb import FORMAT_ERROR_REASON as _BUCKET_REASON
-from decoy_engine.transforms.date_shift import order_window
+from decoy_engine.execution.native._bucket_perturb_ext import native_range_exceeded
+from decoy_engine.generation.pool import GenerationError, canonicalize_date_days
+from decoy_engine.internal.pandas_compat import arrow_to_series
+from decoy_engine.transforms.date_preserve import DatePartition
+from decoy_engine.transforms.date_shift import order_window, shift_typed_days
 
 if TYPE_CHECKING:
     from decoy_engine.execution.native._index_ext import IndexDerivationKernel
+    from decoy_engine.transforms.date_preserve import DateDomain
 
-# The oracle's `reason` string for a parse failure, reproduced verbatim so the
-# native and oracle `RowError` records compare equal.
-FORMAT_ERROR_REASON = "value is not a parseable date under date_shift"
+# What a failed Arrow conversion raises. A caller reads none of their text, which quotes the cell.
+CONVERSION_ERRORS = (pa.ArrowInvalid, pa.ArrowTypeError, pa.ArrowNotImplementedError)
 
 BUCKET_PERTURB_OPERATOR_ID = OPERATORS["bucket_perturb"].operator_id
 DATE_SHIFT_OPERATOR_ID = OPERATORS["date_shift"].operator_id
 
 
+def partition_of_source(
+    domain: DateDomain, source: pa.Array | pa.ChunkedArray, *, table: str, column: str
+) -> DatePartition:
+    """The batch's rows split by the column's domain: sentinels, rows to compute, or a refusal."""
+    array = source.combine_chunks() if isinstance(source, pa.ChunkedArray) else source
+    series = arrow_to_series(array, on_unrepresentable=source_column_unrepresentable())
+    return domain.partition(series, table=table, column=column, arrow=array)
+
+
 def format_error_reason(operator_id: str) -> str:
-    """The one choice of `format_error` reason text: bucket_perturb's, else date_shift's."""
-    return _BUCKET_REASON if operator_id == BUCKET_PERTURB_OPERATOR_ID else FORMAT_ERROR_REASON
+    """The `format_error` reason text of the operator `operator_id`, owned by the leaf."""
+    for spec in OPERATORS.values():
+        if spec.operator_id == operator_id:
+            return _leaf_reason(spec.strategy)
+    raise LookupError(f"no operator is registered under id {operator_id!r}")
 
 
 def format_error_row_errors(
@@ -145,36 +166,31 @@ def _derive_offsets(
 
 
 def native_date_shift(
-    array: pa.Array | pa.ChunkedArray,
     *,
-    min_days: int,
-    max_days: int,
-    date_format: str,
+    partition: DatePartition,
     mask_key: bytes | None,
     namespace: str,
     index_kernel: IndexDerivationKernel,
     native_threads: int | None = None,
     derive_calls: list[int] | None = None,
-    preserved: np.ndarray[Any, Any] | None = None,
 ) -> tuple[pa.Array, tuple[int, ...]]:
     """Shift a `pa.string()` date column on the native lane (full-frame or one chunk).
 
-    Returns `(out, format_error_positions)`: `out` is pinned `pa.string()` (the
-    whole-column null-shape reconciliation to the oracle's data-dependent type
-    happens at final assembly, `_shadow_assembly.assemble_column`), and
-    `format_error_positions` are the 0-based positions WITHIN `array` of the
-    non-null values that failed to parse. Null and unparseable rows keep their
-    original value, as in the oracle.
+    The `partition` is the batch the column's `DateDomain` cleared: it names the shift window and
+    the format, holds the parse, the sentinel rows and the Arrow cells (`partition.arrow`).
+    Returns `(out, format_error_positions)`: `out` is pinned `pa.string()` (the whole-column
+    null-shape reconciliation to the oracle's data-dependent type happens at final assembly,
+    `_shadow_assembly.assemble_column`), and `format_error_positions` are the 0-based positions
+    WITHIN the batch of the non-null values that failed to parse. Null and unparseable rows keep
+    their original value, as in the oracle.
 
     `derive_calls`, when given, receives the number of compiled `derive_index_batch`
     calls this invocation made: one when any row parsed, zero for an empty, all-null or
     all-unparseable input. The chunked route reads it so its evidence only claims a
     compiled kernel when one ran.
 
-    `preserved`, when given, is a boolean mask over `array` of sentinel rows (D1c). They are
-    filtered out before parsing, so they never reach the kernel, the date arithmetic or the
-    whole-column strftime, are never format errors, and keep their source text. The returned
-    positions are rebased to `array`.
+    Sentinel rows (D1c) are left out before parsing, so they never reach the kernel, the date
+    arithmetic or the whole-column strftime, are never format errors, and keep their source text.
     """
     try:
         if mask_key is None:  # pragma: no cover - require_mask_key never returns None
@@ -182,34 +198,50 @@ def native_date_shift(
                 "date_shift reached with mask_key=None; require_mask_key always "
                 "resolves a concrete key before the native route dispatches."
             )
-        min_days, range_size = resolve_shift_range(min_days, max_days)
-        col = array.combine_chunks() if isinstance(array, pa.ChunkedArray) else array
-        if preserved is not None and preserved.any():
-            rest = pa.array(~preserved)
-            computed, positions = native_date_shift(
-                col.filter(rest),
-                min_days=min_days,
-                max_days=max_days,
-                date_format=date_format,
-                mask_key=mask_key,
-                namespace=namespace,
-                index_kernel=index_kernel,
-                native_threads=native_threads,
-                derive_calls=derive_calls,
-            )
-            kept = np.flatnonzero(~preserved)
-            return (
-                pc.replace_with_mask(col.cast(pa.string()), rest, computed),  # type: ignore[attr-defined, unused-ignore]
-                tuple(int(kept[p]) for p in positions),
-            )
+        if native_range_exceeded(partition):  # pragma: no cover - the partition refuses these
+            raise AssertionError("a date within reach of the pandas range reached the kernel.")
+        domain = partition.domain
+        if domain.kind == "date":
+            # The typed branch: keyed offsets from the day numbers, then the one arithmetic. A
+            # null is not a live row and a sentinel row is not in `compute_rows`, so both keep
+            # their source value. A non-null cell that is not a date (an object column can hold
+            # one) is a format error, as in the oracle. The array holds null there, because a
+            # `date32` array cannot carry the source cell: the caller puts it back.
+            if domain.window is None:  # pragma: no cover - a date_shift domain carries its window
+                raise AssertionError("a date_shift partition carries no shift window")
+            typed_min, typed_range = resolve_shift_range(*domain.window)
+            rows = partition.compute_rows
+            live = partition.valid[rows]
+            typed_offsets = np.zeros(len(rows), dtype=np.int64)
+            if live.any():
+                typed_offsets[live] = (
+                    _derive_offsets(
+                        canonicalize_date_days(partition.days[rows[live]]),
+                        range_size=typed_range,
+                        mask_key=mask_key,
+                        namespace=namespace,
+                        index_kernel=index_kernel,
+                        native_threads=native_threads,
+                    ).astype(np.int64)
+                    + typed_min
+                )
+            if derive_calls is not None:
+                derive_calls.append(int(live.any()))
+            source_null = partition.source.isna().to_numpy()[rows]
+            typed_errors = tuple(int(i) for i in rows[~live & ~source_null])
+            return shift_typed_days(partition=partition, offsets=typed_offsets), typed_errors
+        date_format = domain.date_format
+        if (
+            domain.window is None or date_format is None or partition.arrow is None
+        ):  # pragma: no cover
+            raise AssertionError("date_shift reached the kernel with an incomplete partition.")
+        min_days, range_size = resolve_shift_range(*domain.window)
+        col: pa.Array = partition.arrow
+        rest = col if not partition.sentinel_count else col.filter(pa.array(~partition.sentinels))
 
-        # The oracle's own series preparation: an extension dtype is coerced to
-        # object before parsing. `to_pandas()` of a pa.string() column is object
-        # dtype with None for nulls, matching the frame the oracle reads.
-        series = col.to_pandas()
-        if pd.api.types.is_extension_array_dtype(series.dtype):
-            series = series.astype(object)
-        parsed = pd.to_datetime(series, format=date_format, errors="coerce")
+        # The oracle's own series preparation, done once in the partition.
+        series = partition.rest_source()
+        parsed = partition.rest_parsed()
         unusable = parsed.isna().to_numpy()
         source_null = series.isna().to_numpy()
 
@@ -219,7 +251,7 @@ def native_date_shift(
         usable = ~unusable
         if usable.any():
             offsets = _derive_offsets(
-                col.filter(pa.array(usable)),
+                rest.filter(pa.array(usable)),
                 range_size=range_size,
                 mask_key=mask_key,
                 namespace=namespace,
@@ -237,19 +269,83 @@ def native_date_shift(
         if usable.any():
             out[usable] = np.asarray(formatted.to_numpy()[usable], dtype=object)
 
-        format_errors = tuple(int(i) for i in np.flatnonzero(unusable & ~source_null))
-        return pa.array(out, type=pa.string()), format_errors
+        format_errors = tuple(
+            int(i) for i in partition.compute_rows[np.flatnonzero(unusable & ~source_null)]
+        )
+        computed = pa.array(out, type=pa.string())
+        if not partition.sentinel_count:
+            return computed, format_errors
+        return (
+            pc.replace_with_mask(  # type: ignore[attr-defined, unused-ignore]
+                col.cast(pa.string()), pa.array(~partition.sentinels), computed
+            ),
+            format_errors,
+        )
     except BaseException:
         del mask_key
         raise
 
 
+def date_shift_input(
+    series: pd.Series[Any],
+    decision: Any,
+    domain: DateDomain,
+    pin: Callable[[pd.Series[Any], Any], pa.Array],
+) -> pa.Array | None:
+    """The Arrow input of a date_shift column, or None when the partition reads the cells itself.
+
+    A text domain takes the pinned conversion unchanged. A typed domain converts only a column
+    that is already date-typed: PyArrow reads the integer 10957 as 2000-01-01, so converting an
+    object column would shift a cell that is not a date. With no array the partition checks every
+    cell with its per-cell date test, so a non-date cell stays a row error. The conversion error is
+    dropped unread because its text quotes the offending cell."""
+    if domain.kind != "date":
+        return pin(series, decision)
+    dtype = series.dtype
+    if not (
+        pd.api.types.is_datetime64_any_dtype(dtype)
+        or (isinstance(dtype, pd.ArrowDtype) and pa.types.is_date(dtype.pyarrow_dtype))
+    ):
+        return None
+    try:
+        return pa.array(series, type=pa.date32(), from_pandas=True)
+    except CONVERSION_ERRORS:
+        return None
+
+
+def restore_source_cells(
+    out: pa.Array, series: pd.Series[Any], positions: Iterable[int], partition: Any = None
+) -> list[Any]:
+    """The output cells, with every cell the kernel did not shift keeping its source value.
+
+    A `date32` array cannot hold a cell that is not a date, a null as `pd.NA`, or the time of
+    day on a sentinel `datetime`. A typed partition therefore starts from the source cells and
+    replaces only the valid, non-sentinel positions with the shifted dates, so the types match
+    the Python handler. A text partition holds the source text in `out`, so only the format-error
+    positions are put back."""
+    if partition is not None and partition.domain.kind == "date":
+        cells = series.astype(object).tolist()
+        rows = partition.compute_rows
+        moved = rows[partition.valid[rows]]
+        shifted = out.take(pa.array(moved, type=pa.int64())).to_pylist()
+        for pos, value in zip(moved.tolist(), shifted, strict=True):
+            cells[pos] = value
+        return cells
+    cells = out.to_pylist()
+    for pos in positions:
+        cells[pos] = series.iloc[pos]
+    return cells
+
+
 __all__ = [
     "BUCKET_PERTURB_OPERATOR_ID",
+    "CONVERSION_ERRORS",
     "DATE_SHIFT_OPERATOR_ID",
-    "FORMAT_ERROR_REASON",
+    "date_shift_input",
     "format_error_reason",
     "format_error_row_errors",
     "native_date_shift",
+    "partition_of_source",
     "resolve_shift_range",
+    "restore_source_cells",
 ]

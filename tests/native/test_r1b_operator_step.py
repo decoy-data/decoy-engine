@@ -27,6 +27,7 @@ from decoy_engine.execution.native._operator_params import (
     TruncateParams,
 )
 from decoy_engine.execution.native._operator_step import StepResult, run_kernel_step
+from tests._date_domain import domain_for
 from tests.native._r1b_support import (
     INDEX_KERNEL,
     MASK_KEY,
@@ -113,8 +114,15 @@ def test_the_step_does_not_catch_a_missing_companion(monkeypatch: pytest.MonkeyP
 
 
 _PARSE_PARAMS: dict[str, OperatorParams] = {
-    "bucket_perturb": BucketPerturbParams("month", _FMT, "ns"),
-    "date_shift": DateShiftParams(_FMT, -365, 365, "ns"),
+    "bucket_perturb": BucketPerturbParams(
+        "month", _FMT, "ns", domain_for("bucket_perturb", {"bucket": "month", "date_format": _FMT})
+    ),
+    "date_shift": DateShiftParams(
+        -365,
+        365,
+        "ns",
+        domain_for("date_shift", {"min_days": -365, "max_days": 365, "date_format": _FMT}),
+    ),
     "group_key": GroupKeyParams(SIBLING, 16, "", f"group_key/{TARGET}"),
 }
 

@@ -40,6 +40,7 @@ from decoy_engine.execution.native._requirements import (
 )
 from decoy_engine.generation.pool import GenerationError
 from decoy_engine.relationships._graph import OrphanPolicy
+from tests._routing_overrides import override_routing
 from tests.native._chunked_faker_support import oracle_pool_for
 from tests.parity import _d2b_shapes as s
 from tests.parity._d1a_hash_data import JOB_SEED, MASK_KEY
@@ -174,8 +175,8 @@ def test_f5a_whole_column_modes_decline(mode: str, monkeypatch: pytest.MonkeyPat
 def test_f5b_a_provider_outside_the_allowlist_declines(
     deterministic: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    seed = faker_seed(provider="person_email", deterministic=deterministic)
-    _declines(seed, cells(30), "faker_provider_not_native:f:person_email", monkeypatch)
+    seed = faker_seed(provider="person_dob", deterministic=deterministic)
+    _declines(seed, cells(30), "faker_provider_not_native:f:person_dob", monkeypatch)
 
 
 @pytest.mark.parametrize("deterministic", [True, False])
@@ -198,15 +199,15 @@ def test_f5d_no_companion_reports_the_unavailable_reason(monkeypatch: pytest.Mon
         assert result.outputs["P"].equals(run_full(shape).outputs["P"])
 
 
-def test_f5f_a_deterministic_faker_without_a_pool_size_declines(
+def test_f5f_a_deterministic_faker_without_a_pool_size_runs_native_with_the_default(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _declines(
-        faker_seed(pool_size=None),
-        cells(30),
-        "faker_not_deterministic_reuse_variant:f",
-        monkeypatch,
-    )
+    kernel = install_cat(monkeypatch, CatMarkingKernel())
+    seed = faker_seed(pool_size=None)
+    out = run_seq(payload_shape({"f": (strs(SRC), seed)}))
+    [call] = [c for c in kernel.calls if c.namespace == NS]
+    assert call.pool_size == 10_000
+    assert faker_entry(out, "f")["executed_backend"] == "rust_companion"
 
 
 def test_f5c_missing_namespace_is_the_oracles_error_not_a_fallback(
@@ -251,7 +252,7 @@ def test_the_seed_level_precondition_is_the_node_level_one() -> None:
     for seed in cases:
         node = SimpleNamespace(plan_slice=seed)
         assert faker_pool_precondition_met(node) is faker_pool_precondition_met_seed(seed)
-    expected = [True, False, False, False, False, False]
+    expected = [True, False, True, False, False, False]
     assert [faker_pool_precondition_met_seed(c) for c in cases] == expected
     # A group slice is never a ColumnSeed: the node wrapper keeps its guard.
     assert faker_pool_precondition_met(SimpleNamespace(plan_slice=object())) is False
@@ -263,8 +264,8 @@ def test_the_admit_reasons_are_coded_and_value_free() -> None:
     assert admit("c", string, faker_seed()) is None
     assert admit("c", string, positional_seed()) is None
     assert admit("c", string, positional_seed(None, pool_size=None)) is None
-    assert admit("c", string, faker_seed(provider="person_email")) == (
-        "faker_provider_not_native:c:person_email"
+    assert admit("c", string, faker_seed(provider="person_dob")) == (
+        "faker_provider_not_native:c:person_dob"
     )
     assert admit("c", string, replace(faker_seed(), provider=None)) == (
         "faker_provider_not_native:c:None"
@@ -419,7 +420,6 @@ def _route(shape: s.Shape, **kw: Any) -> tuple[str, str]:
         SimpleNamespace(relationships=(object(),), tables=()),
         has_generate_table=False,
         has_mask_table=True,
-        validators=[],
         fidelity_report=False,
         vault_writer=None,
         execution_mode=kw.pop("execution_mode", "auto"),
@@ -479,7 +479,7 @@ def test_byte_estimate_routing_for_a_faker_job(estimate: bool | None) -> None:
     ids=["below", "at", "far-above"],
 )
 def test_f7b_flag_off_row_threshold_routes_by_size(rows: int, expected: Any) -> None:
-    # `use_byte_estimate_routing=False` falls to the row-threshold path. The deterministic-REUSE
+    # Byte-estimate routing off falls to the row-threshold path. The deterministic-REUSE
     # faker job is out-of-core compatible (B4), so below the threshold it stays sequential and at
     # or above it diverts to the out-of-core route.
     assert (
@@ -592,14 +592,15 @@ def test_default_routing_runs_a_small_deterministic_faker_job_out_of_core(tmp_pa
 
 @pytest.mark.parametrize("deterministic", [True, False])
 @pytest.mark.parametrize(
-    "kw",
-    [{"use_byte_estimate_routing": False}, {"execution_mode": "sequential"}],
+    ("byte_estimate", "kw"),
+    [(False, {}), (None, {"execution_mode": "sequential"})],
     ids=["flag-off", "explicit-sequential"],
 )
 def test_sequential_route_reports_its_reason_and_its_faker_backend(
-    tmp_path: Path, kw: dict[str, Any], deterministic: bool
+    tmp_path: Path, byte_estimate: bool | None, kw: dict[str, Any], deterministic: bool
 ) -> None:
-    result = _run(tmp_path, deterministic, **kw)
+    with override_routing(byte_estimate=byte_estimate):
+        result = _run(tmp_path, deterministic, **kw)
     assert _visible(result) == _SEQUENTIAL
     [entry] = faker_entries(result)
     assert (entry["column"], entry["path"], entry["executed_backend"]) == (
@@ -611,6 +612,7 @@ def test_sequential_route_reports_its_reason_and_its_faker_backend(
 
 
 @pytest.mark.parametrize("threshold", [3, 4, 5], ids=["below", "at", "above"])
+@override_routing(byte_estimate=False)
 def test_f7b_flag_off_threshold_routes_a_faker_job_by_size_and_runs_it_native(
     tmp_path: Path, threshold: int
 ) -> None:
@@ -618,7 +620,7 @@ def test_f7b_flag_off_threshold_routes_a_faker_job_by_size_and_runs_it_native(
     # rows, so thresholds 3 and 4 sit at or below it (out-of-core) and 5 above it (sequential).
     # Either way the faker column runs native (B4 out-of-core, or the B-phase sequential seam),
     # never the oracle.
-    result = _run(tmp_path, use_byte_estimate_routing=False, out_of_core_threshold_rows=threshold)
+    result = _run(tmp_path, out_of_core_threshold_rows=threshold)
     if threshold <= 4:
         assert _visible(result) == _OUT_OF_CORE_LARGE
         [entry] = result.quality_metrics[_OOC_FAKER_KEY]

@@ -4,14 +4,20 @@ split out of `_unified_slice_admission.py` (pure move) to hold its size census.
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
 
+from decoy_engine.execution._chunked_carry import frame_columns as frame_columns
 from decoy_engine.execution._operator_registry import OPERATORS
+from decoy_engine.execution.native._chunked_group_key_gate import order_dependence_code
+from decoy_engine.execution.native._route_decline_codes import RouteDeclineCode
 
 if TYPE_CHECKING:
     from decoy_engine.execution.physical._plan import PhysicalTable
+
+_PANDAS = b"pandas"
 
 # The fixed, reviewed resident-type domain per slice strategy -- the actual
 # set the 4.4 shadow corpus characterizes, not the compiler's coarse profile
@@ -24,9 +30,9 @@ if TYPE_CHECKING:
 # checks the sibling column), so it has no entry. Reasons behind individual
 # domains: hash also requires null-freedom, enforced separately via the same
 # `reject_null_bearing_int` guard the legacy adapter runs; categorical,
-# bucket_perturb, date_shift and Pooled Faker key on a STRING source (the
-# compiled index kernel's admitted input; Faker's binder also accepts
-# large_string, the slice does not, like every sibling index operator).
+# bucket_perturb and Pooled Faker key on a STRING source (the compiled index
+# kernel's admitted input; Faker's binder also accepts large_string, the slice
+# does not, like every sibling index operator). date_shift also takes date32.
 _ADMITTED_RESIDENT_TYPES: dict[str, frozenset[pa.DataType]] = {
     spec.strategy: spec.unified_resident_types
     for spec in OPERATORS.values()
@@ -64,9 +70,9 @@ def deterministic_resident_types(strategy: str, params: Any) -> frozenset[pa.Dat
     return _DETERMINISTIC_RESIDENT_TYPES.get(strategy)
 
 
-def _group_key_sibling_admitted(
-    binding: Any, physical_table: PhysicalTable, source: pa.Table
-) -> bool:
+def _group_key_sibling_decline(
+    binding: Any, physical_table: PhysicalTable, source: pa.Table, column: str
+) -> RouteDeclineCode | None:
     """Whether a bound group_key node's `group_by` SIBLING column is admissible:
     resident, an admitted type (v1: `{string, int64, bool}` via
     `group_key_sibling_type_admitted`), matching the binding's input_schema, and
@@ -86,15 +92,16 @@ def _group_key_sibling_admitted(
     )
 
     group_by = binding.group_key_sibling
+    not_admitted = RouteDeclineCode.SLICE_RESIDENT_TYPE_NOT_ADMITTED
     if not isinstance(group_by, str) or not group_by:
-        return False
+        return not_admitted
     if group_by not in source.schema.names:
         # A non-resident sibling declines cleanly (never a raising KeyError).
-        return False
+        return not_admitted
     sibling_type = source.schema.field(group_by).type
     if not group_key_sibling_type_admitted(sibling_type):
         # float / decimal / dictionary (and any unlisted type) decline.
-        return False
+        return not_admitted
     # Track A Option 2 guard reconciliation: `execution_binding_for_slice_node`
     # now builds `input_schema` from this SAME resident sibling type (not a
     # profile re-read), so comparing the two types here would always be true --
@@ -103,10 +110,30 @@ def _group_key_sibling_admitted(
     # would be a compiler bug, not a resident-type question.
     input_schema = binding.input_schema
     if len(input_schema) != 1 or input_schema.names != [group_by]:
-        return False
+        return not_admitted
     # Order-dependence: the sibling must be an UNMASKED (passthrough) node. Any
     # other node masking it means the oracle would key on the mutated value.
-    for other in physical_table.nodes:
-        if group_by in other.columns and other.strategy != "passthrough":
-            return False
-    return True
+    # The chunked lane reads the same decision, so both name the cause alike.
+    return order_dependence_code(column, group_by, physical_table.nodes)
+
+
+def designates_stored_index(schema: pa.Schema, n_rows: int) -> bool:
+    """Whether the schema's `b"pandas"` metadata names an index other than the default
+    `RangeIndex(n_rows)`, or cannot be read. Such a table keeps the oracle: the oracle reads the
+    index out of the frame (a named range, or a column pulled out of it), and the lane decides
+    that from metadata alone because a column nothing reads is never converted to check it."""
+    raw = (schema.metadata or {}).get(_PANDAS)
+    if raw is None:
+        return False
+    try:
+        listed = json.loads(raw)["index_columns"]
+        for entry in listed:
+            if not isinstance(entry, dict) or entry.get("kind") != "range":
+                return True
+            if entry.get("name") is not None:
+                return True
+            if range(entry["start"], entry["stop"], entry["step"]) != range(n_rows):
+                return True
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return True
+    return False

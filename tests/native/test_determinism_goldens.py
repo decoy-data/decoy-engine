@@ -40,12 +40,14 @@ import pyarrow as pa
 
 from decoy_engine.determinism import derive
 from decoy_engine.execution._adapter import StrategyContext
+from decoy_engine.execution._positional_keys import column_draw_identity
 from decoy_engine.execution._strategies._categorical import (
     _WEIGHTED_CDF_RES,
     CategoricalStrategyHandler,
     _build_cdf,
 )
 from decoy_engine.execution._strategies._date_shift import DateShiftStrategyHandler
+from decoy_engine.execution._strategies._formula import FormulaStrategyHandler
 from decoy_engine.execution._strategies._fpe import FpeStrategyHandler
 from decoy_engine.execution._strategies._shuffle import ShuffleStrategyHandler
 from decoy_engine.execution.native._determinism_protocol import provider_for
@@ -97,6 +99,7 @@ from decoy_engine.transforms.windowed_date import (
     WindowedDateConfig,
     apply_windowed_date,
 )
+from tests._date_domain import bucket_partition
 
 _MASK_KEY = (0x77).to_bytes(8, "big")
 _SEED_INT = 42
@@ -291,6 +294,33 @@ class TestWindowedDateGolden:
         _record("mask.windowed_date")
 
 
+class TestMaskFormulaGolden:
+    def test_provider_reproduces_the_shipped_formula_handler(self) -> None:
+        key = bytes(range(32))
+        identity = column_draw_identity("t", "c")
+        p = provider_for("mask.formula")
+        for row_offset in (0, 1_000):
+            ctx = dataclasses.replace(_full_ctx(), mask_key=key, current_table="t")
+            object.__setattr__(ctx, "row_offset", row_offset)
+            seed = ColumnSeed(
+                namespace=None,
+                strategy="formula",
+                provider=None,
+                backend_type="decoy_native",
+                backend_version="1",
+                cardinality_mode="reuse",
+                deterministic=False,
+                provider_config=(("formula", "value + randint(0, 10**6)"),),
+            )
+            df = pd.DataFrame({"c": [0] * 6})
+            out, _ = FormulaStrategyHandler().run(df, "c", seed, ctx)
+            reproduced = [p.rng(key, identity, row_offset + i).randint(0, 10**6) for i in range(6)]
+            assert out["c"].tolist() == reproduced
+            first = [p.partitioned_draw(key, identity, row_offset + i) for i in range(6)]
+            assert first == [p.rng(key, identity, row_offset + i).random() for i in range(6)]
+        _record("mask.formula")
+
+
 # ---------------------------------------------------------------------------
 # Generation sites.
 # ---------------------------------------------------------------------------
@@ -357,7 +387,8 @@ class TestNullProbabilityGolden:
 
 class TestFakerPerRowGolden:
     def test_provider_reproduces_shipped_faker_column(self) -> None:
-        col = {"name": "first", "type": "faker", "faker_type": "first_name"}
+        # `ssn` is outside both pool sets, so it stays on the per-row loop at any row count.
+        col = {"name": "first", "type": "faker", "faker_type": "ssn"}
         n = 25
         shipped = _faker(with_table(col, ""), n, _SEED_INT)
 
@@ -365,9 +396,7 @@ class TestFakerPerRowGolden:
         # seed_instance overrides any prior state, so reusing it is exact.
         faker_inst = _get_default_faker()
         ctx = _gen_ctx(col)
-        reproduced = provider_for("gen.faker_per_row").run(
-            faker_inst, faker_inst.first_name, ctx, n
-        )
+        reproduced = provider_for("gen.faker_per_row").run(faker_inst, faker_inst.ssn, ctx, n)
         assert reproduced == shipped
         _record("gen.faker_per_row")
 
@@ -479,7 +508,9 @@ class TestBucketPerturbGolden:
         ns = "bucket/dob"
         dates = ["2020-03-15", "2019-07-01", "2021-11-30", "2018-01-05"]
         series = pd.Series(dates)
-        shipped = apply_bucket_perturb(series, "month", _MASK_KEY, ns, "%Y-%m-%d").tolist()
+        shipped = apply_bucket_perturb(
+            partition=bucket_partition(series), job_seed=_MASK_KEY, namespace=ns
+        ).tolist()
 
         p = provider_for("mask.bucket_perturb")
         reproduced = []
@@ -748,6 +779,7 @@ class TestGoldenGateCoverage:
             "mask.hash",
             "mask.grouped_series_monotone_walk",
             "mask.windowed_date",
+            "mask.formula",
             "gen.categorical",
             "gen.reference",
             "gen.null_probability",
@@ -768,12 +800,12 @@ class TestGoldenGateCoverage:
             "gen.faker_pool_selection",
         }
         assert set(_ROUTED) == expected_sites
-        # 22 distinct sites, each routed exactly once through the REAL shipped
-        # code. 21 reproduce the shipped OUTPUT byte-for-byte; mask.fpe is
+        # 23 distinct sites, each routed exactly once through the REAL shipped
+        # code. 22 reproduce the shipped OUTPUT byte-for-byte; mask.fpe is
         # keyed-material (the provider emits the FF1 key, and the ciphertext
         # is reproduced via the shipped fpe_encrypt_value driven by that key).
         _keyed_material_only = {"mask.fpe"}
         _reproduces_output = expected_sites - _keyed_material_only
-        assert len(_reproduces_output) == 21
-        assert len(_ROUTED) == 22
+        assert len(_reproduces_output) == 22
+        assert len(_ROUTED) == 23
         assert sorted(_ROUTED) == sorted(expected_sites)

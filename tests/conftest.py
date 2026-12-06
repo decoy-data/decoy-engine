@@ -13,8 +13,11 @@ from pathlib import Path
 
 import pytest
 
+from tests import _route_ledger
+from tests._copy_on_write import copy_on_write  # noqa: F401 - registers the fixture
 from tests._dp_cert import is_certified_dp_env, should_skip_dp
 from tests._lenient_checks import LENIENT_CHECK_TARGETS, lifted_check
+from tests._routing_overrides import routing_overrides  # noqa: F401 - registers the fixture
 
 # Registers the xdist-worker report scrubber (a lone surrogate in a captured log would otherwise
 # abort a parallel run with an INTERNALERROR). Inert outside an xdist worker.
@@ -65,6 +68,16 @@ def short_tmp_path() -> Iterator[Path]:
         shutil.rmtree(path, ignore_errors=True)
 
 
+def pytest_configure(config: pytest.Config) -> None:
+    """Install the route ledger when `DECOY_ROUTE_LEDGER` is set. Before collection, so a test
+    that binds a routing function at import sees the wrapper."""
+    _route_ledger.install()
+
+
+def pytest_unconfigure(config: pytest.Config) -> None:
+    _route_ledger.uninstall()
+
+
 @pytest.hookimpl(tryfirst=True)  # before the `-m` deselection, which reads the serial mark
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     """Mark SERIAL_DIRS items `serial`, order files by recorded seconds, skip off-stack DP items.
@@ -111,6 +124,17 @@ def _refuse_unstable_ids(items: list[pytest.Item]) -> None:
             "test ids must not contain a memory address; give these params an explicit id:\n"
             + "\n".join(bad)
         )
+
+
+@pytest.fixture(autouse=True)
+def _safe_text_strict():
+    """F31: a SafeText literal-check failure raises in tests; production withholds and logs."""
+    from decoy_engine import _safe_text
+
+    previous = _safe_text._set_strict(True)
+    _safe_text._warned.clear()
+    yield
+    _safe_text._set_strict(previous)
 
 
 @pytest.fixture(autouse=True)

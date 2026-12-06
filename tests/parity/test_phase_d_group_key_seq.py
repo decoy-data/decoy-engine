@@ -131,17 +131,22 @@ def test_non_default_length_and_prefix_match_the_oracle(length: int, prefix: str
     shape = _shape(_STRING_SIB, length=length, prefix=prefix)
     got = _col(run_seq(shape), "t", "g")
     assert got == _col(run_full(shape), "t", "g")
-    assert all(v.startswith(prefix) for v in got)
+    keyed = [v for v in got if v is not None]
+    assert len(keyed) == len(got) - 1  # the one null group_by cell
+    assert all(v.startswith(prefix) for v in keyed)
     # length is hex chars of the key, after the prefix.
-    assert all(len(v) == len(prefix) + length for v in got)
+    assert all(len(v) == len(prefix) + length for v in keyed)
 
 
 def test_repeated_sibling_values_share_one_key() -> None:
     got = _col(run_seq(_shape(_STRING_SIB)), "t", "g")
     assert got[0] == got[2]  # both "grp-a"
     assert got[1] == got[6]  # both "grp-b"
-    assert got[0] != got[1]  # group never emits a null; even "" and None get a key
-    assert all(v is not None for v in got)
+    assert got[0] != got[1]
+    # "" is a real group value and gets a key; a null group_by cell gets a null key.
+    assert got[3] is not None
+    assert got[5] is None
+    assert [i for i, v in enumerate(got) if v is None] == [5]
 
 
 # --- compiled consumption witness --------------------------------------------------------------
@@ -190,7 +195,9 @@ def test_the_kernel_result_is_consumed_not_recomputed(monkeypatch: pytest.Monkey
     kernel = _install_marking(monkeypatch)
     got = _col(run_seq(_shape(_STRING_SIB)), "t", "g")
     assert kernel.calls  # the raw-hex kernel ran
-    assert all(_GK_MARK in v for v in got)  # and its distinguishable output is what was emitted
+    assert all(
+        _GK_MARK in v for v in got if v is not None
+    )  # and its distinguishable output is what was emitted
 
 
 def test_disposition_records_the_native_backend(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -234,7 +241,7 @@ def test_unsupported_sibling_shapes_decline_to_python(
     shape = _shape(_STRING_SIB, **shape_kwargs)
     result = run_seq(shape)
     got = _col(result, "t", "g")
-    assert all(_GK_MARK not in v for v in got)  # the kernel result was not used
+    assert all(_GK_MARK not in v for v in got if v is not None)  # kernel result unused
     entries = {e["column"]: e for e in result.quality_metrics["sequential_group_key"]}
     assert entries["g"]["executed_backend"] == "python_scalar"
     assert reason_fragment in entries["g"]["reason"]

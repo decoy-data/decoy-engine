@@ -37,6 +37,7 @@ from decoy_engine.execution.physical._plan import ExecutionBinding
 from decoy_engine.execution.physical._shadow_operators import OperatorCallEvidence, run_operator
 from decoy_engine.execution.physical._snapshot import capture_physical_plan_inputs
 from decoy_engine.generation.pool import PoolCache
+from decoy_engine.transforms.date_preserve import DatePartition
 from tests.native._chunked_entry_support import MASK_KEY
 from tests.physical._shadow_helpers import build_config
 
@@ -82,13 +83,26 @@ def _normalize(value: Any, pool: Any = None) -> Any:
         return "<raw_hex_kernel>"
     if isinstance(value, list):
         return "<derive_calls>"
+    if isinstance(value, DatePartition):
+        # The kernels take one partition, which carries the format, window and bucket. Spelling
+        # those out keeps a default changed on both routes visible.
+        return {
+            "date_format": value.domain.date_format,
+            "window": value.domain.window,
+            "bucket": value.domain.bucket,
+            "sentinels": sorted(d.isoformat() for d in value.domain.sentinels),
+            "source": value.source.tolist(),
+        }
     if pool is not None and value is pool:
         return "<pool>"
     return value
 
 
 def _stub_result(kernel: str, args: tuple[Any, ...], kwargs: dict[str, Any]) -> Any:
-    source = args[0] if args else kwargs["source"]
+    if "partition" in kwargs:
+        source: Any = kwargs["partition"].source
+    else:
+        source = args[0] if args else kwargs["source"]
     rows = source.num_rows if isinstance(source, pa.Table) else len(source)
     out = pa.array(["x"] * rows, pa.string())
     derive_calls = kwargs.get("derive_calls")
@@ -232,7 +246,7 @@ def run_chunked(
 ) -> Any:
     table = compiled.table
     evidence = chunk_evidence()
-    format_errors: dict[str, tuple[int, ...]] = {}
+    format_errors: dict[str, tuple[str, tuple[int, ...]]] = {}
     kernel_idle: set[str] = set()
     out = _chunk_masking._mask_chunk_native(
         table.select([TARGET]),

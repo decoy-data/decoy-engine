@@ -286,11 +286,16 @@ def _quarantine_loader_run(tmp_path: Path, post_scan: dict[str, Any]) -> tuple[A
     """A loader run (deferred gate) whose `age` column quarantines one row."""
     from decoy_engine.execution import run_pipeline
 
-    ages = ["badX" if i == 3 else str(10 + i % 70) for i in range(ROWS)]
+    ages = ["badX" if i == 3 else f"2020-01-{1 + i % 28:02d}" for i in range(ROWS)]
     table = _source().append_column("age", pa.array(ages, type=pa.string()))
     qpath = tmp_path / "q.jsonl"
     quarantine = {"enabled": True, "output_path": str(qpath), "triggers": ["format_error"]}
-    age = {"name": "age", "strategy": "bucketize", "provider_config": {"width": 10}}
+    age = {
+        "name": "age",
+        "strategy": "date_shift",
+        "namespace": "age_ns",
+        "provider_config": {"date_format": "%Y-%m-%d"},
+    }
     cfg = _cfg(tmp_path, table, post_scan, extra_columns=(age,), quarantine=quarantine)
 
     def run() -> Any:
@@ -334,7 +339,7 @@ def test_only_a_deferred_ner_fail_holds_the_quarantine_write(
 ) -> None:
     """The hold is for the NER block alone: under `warn` a deferred check never blocks, so the
     file is written before the check runs, as on any other deferred run."""
-    from decoy_engine.execution.pipeline import _post_scan
+    from decoy_engine.execution.pipeline.post_scan import _gate as _post_scan
 
     run, qpath = _quarantine_loader_run(
         tmp_path, {"detectors": ["regex", "ner"], "ner_findings": ner_findings}
@@ -359,7 +364,7 @@ def test_a_regex_fail_alone_never_blocks(monkeypatch: pytest.MonkeyPatch) -> Non
     with the regex code alone, never `ner_blocked`."""
     import inspect
 
-    from decoy_engine.execution.pipeline._post_scan import PostScanGate
+    from decoy_engine.execution.pipeline.post_scan._gate import PostScanGate
 
     assert "detectors" in inspect.signature(PostScanGate).parameters, "no detectors are passed in"
     _fake_ner(monkeypatch, 0)

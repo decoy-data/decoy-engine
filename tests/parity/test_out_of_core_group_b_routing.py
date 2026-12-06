@@ -25,6 +25,7 @@ from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.execution._pipeline import run_pipeline
 from decoy_engine.execution._sequential import table_topo_order
 from tests._declared_schema import declare_rest
+from tests._routing_overrides import override_routing
 
 _N = 40
 
@@ -115,19 +116,19 @@ def _pydict(outputs: dict[str, pa.Table]) -> dict[str, dict[str, list[Any]]]:
     return {t: tbl.to_pydict() for t, tbl in outputs.items()}
 
 
+@override_routing(probe=False)
 def test_auto_route_fpe_payload_matches_full_frame_oracle(tmp_path: Path) -> None:
     config = _fpe_payload_fk_config(tmp_path)
     sources = _sources(config)
     oracle = run_pipeline(config, sources, engine_version="0.1.0", execution_mode="full_frame")
     # TB-5: byte-estimate routing (default-ON) routes by bytes-vs-budget; a
     # tight budget makes this OOC-eligible fixture route the bounded out_of_core
-    # path. use_probe_routing=False keeps the assertion off the probe subprocess.
+    # path. The probe override keeps the assertion off the probe subprocess.
     routed = run_pipeline(
         config,
         sources,
         engine_version="0.1.0",
         out_of_core_budget_bytes=64 * 1024 * 1024,
-        use_probe_routing=False,
     )
     assert routed.quality_metrics["execution"]["execution_mode"] == "out_of_core"
     assert _pydict(routed.outputs) == _pydict(oracle.outputs)

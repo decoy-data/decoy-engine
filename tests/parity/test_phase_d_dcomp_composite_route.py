@@ -30,6 +30,7 @@ from decoy_engine.execution.native._crypto_ext import (
     load_compiled_crypto_kernel,
 )
 from decoy_engine.relationships._graph import OrphanPolicy
+from tests._routing_overrides import override_routing
 from tests.parity import _d2b_shapes as s
 from tests.parity import _dcomp_shapes as d
 from tests.parity import _strict_compare as sc
@@ -76,7 +77,6 @@ def _route(shape: s.Shape, **kw: Any) -> tuple[str, str]:
         SimpleNamespace(relationships=(object(),), tables=()),
         has_generate_table=False,
         has_mask_table=True,
-        validators=[],
         fidelity_report=False,
         vault_writer=None,
         execution_mode=kw.pop("execution_mode", "auto"),
@@ -243,14 +243,15 @@ def test_default_routing_runs_a_small_composite_job_out_of_core(tmp_path: Path) 
 
 
 @pytest.mark.parametrize(
-    "kw",
-    [{"use_byte_estimate_routing": False}, {"execution_mode": "sequential"}],
+    ("byte_estimate", "kw"),
+    [(False, {}), (None, {"execution_mode": "sequential"})],
     ids=["flag-off", "explicit-sequential"],
 )
 def test_sequential_route_reports_its_reason_and_its_hash_backend(
-    tmp_path: Path, kw: dict[str, Any]
+    tmp_path: Path, byte_estimate: bool | None, kw: dict[str, Any]
 ) -> None:
-    result = _run(tmp_path, **kw)
+    with override_routing(byte_estimate=byte_estimate):
+        result = _run(tmp_path, **kw)
     assert _visible(result) == ("sequential", "pure_mask_fk")
     assert _hash_backends(result) == {
         ("P", "k", "scalar"): _SEQ_BACKEND,
@@ -260,11 +261,12 @@ def test_sequential_route_reports_its_reason_and_its_hash_backend(
     }
 
 
+@override_routing(byte_estimate=False)
 def test_flag_off_row_threshold_decides_sequential_versus_out_of_core(tmp_path: Path) -> None:
     # Three-row tables with the threshold moved to the row count, so the at/below boundary is
     # exercised end to end without 5M rows.
-    at = _run(tmp_path, use_byte_estimate_routing=False, out_of_core_threshold_rows=3)
-    below = _run(tmp_path, use_byte_estimate_routing=False, out_of_core_threshold_rows=4)
+    at = _run(tmp_path, out_of_core_threshold_rows=3)
+    below = _run(tmp_path, out_of_core_threshold_rows=4)
     assert _visible(at) == ("out_of_core", "out_of_core_large_fk")
     assert _visible(below) == ("sequential", "pure_mask_fk")
 

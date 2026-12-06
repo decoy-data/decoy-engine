@@ -66,6 +66,7 @@ from decoy_engine.transforms.fpe import FF1_KEY_LABEL as FF1_KEY_LABEL  # re-exp
 from decoy_engine.transforms.fpe import (
     FF1_TWEAK_SCOPE_COLUMN,
     FF1_TWEAK_SCOPE_JOIN_GROUP,
+    FPE_CHARSET_DUPLICATE_TEXT,
     build_ff1_tweak,
     check_charset_unique,
     fpe_encrypt_value,
@@ -102,6 +103,58 @@ def strategy_code_for_unencryptable(exc: FpeUnencryptableError) -> str:
 def strategy_code_for_checksum(exc: FpeChecksumError) -> str:
     """Map an `FpeChecksumError` onto its `StrategyError`/row-error code."""
     return _CHECKSUM_STRATEGY_CODE.get(exc.code, reasons.runtime.FPE_CHECKSUM_UNSUPPORTED_STRATEGY)
+
+
+# One definition of the per-code fail-closed text. The native route, the full-frame handler and
+# the out-of-core handler all build their `StrategyError` text from it, so the unified lane and
+# the oracle raise the same message.
+FPE_ROW_ERROR_MESSAGES = {
+    "fpe_unencryptable_value": (
+        "value cannot be format-preserving-encrypted without leaking cleartext or "
+        "producing non-invertible output; the engine fails closed."
+    ),
+    "fpe_unencryptable_domain": (
+        "value's in-charset domain is below the FF1 minimum admissible domain; "
+        "the engine fails closed rather than mask under an undefined-security domain."
+    ),
+    "fpe_unencryptable_length": (
+        "value or configuration violates the deployed FF1 profile's length/radix/"
+        "key bounds; the engine fails closed."
+    ),
+    "fpe_checksum_unsupported": (
+        "value has an invalid length for the configured checksum scheme; the engine fails closed."
+    ),
+    "fpe_checksum_invalid_source": (
+        "source value fails checksum validation for the configured scheme; the "
+        "engine fails closed rather than permute an already-invalid identifier."
+    ),
+}
+
+
+_UNENCRYPTABLE_CODES = frozenset(
+    {
+        reasons.runtime.FPE_UNENCRYPTABLE_VALUE,
+        reasons.runtime.FPE_UNENCRYPTABLE_DOMAIN,
+        reasons.runtime.FPE_UNENCRYPTABLE_LENGTH,
+    }
+)
+
+
+def fpe_fail_closed_message(column: str | None, code: str) -> str:
+    """The user-facing text of an fpe fail-closed `StrategyError` for `code` on `column`.
+
+    The oracle raises one text for every `FpeUnencryptableError` code, so the lane does too.
+    The text never carries the value or its length.
+    """
+    if code in _UNENCRYPTABLE_CODES:
+        return (
+            f"column {column!r}: a value is outside the FPE domain of its charset. "
+            "The engine fails closed rather than emit unmaskable or non-round-trip output."
+        )
+    return (
+        f"column {column!r}: {FPE_ROW_ERROR_MESSAGES[code]} "
+        "The engine fails closed rather than emit unmaskable or non-round-trip output."
+    )
 
 
 class FpeStrategyHandler:
@@ -141,7 +194,7 @@ class FpeStrategyHandler:
             raise StrategyError(
                 code=reasons.runtime.FPE_CHARSET_DUPLICATE_SYMBOLS,
                 strategy="fpe",
-                message=f"column {column!r}: {exc}",
+                message=f"column {column!r}: {FPE_CHARSET_DUPLICATE_TEXT}",
             ) from exc
         if len(charset) < 2:
             # Sprint 2 honesty pack (S6, GATE-1 Q4): fail closed instead of
@@ -152,7 +205,7 @@ class FpeStrategyHandler:
                 strategy="fpe",
                 message=(
                     f"column {column!r} uses fpe but its resolved charset "
-                    f"{charset_spec!r} -> {charset!r} has fewer than 2 distinct "
+                    "has fewer than 2 distinct "
                     "characters. A degenerate charset has nothing to permute over "
                     "and would leave the column unmasked."
                 ),
@@ -242,16 +295,13 @@ class FpeStrategyHandler:
             raise StrategyError(
                 code=strategy_code_for_unencryptable(exc),
                 strategy="fpe",
-                message=(
-                    f"column {column!r}: {exc}. The engine fails closed rather than "
-                    "emit unmaskable or non-round-trip output."
-                ),
+                message=fpe_fail_closed_message(column, strategy_code_for_unencryptable(exc)),
             ) from exc
         except FpeChecksumError as exc:
             raise StrategyError(
                 code=strategy_code_for_checksum(exc),
                 strategy="fpe",
-                message=f"column {column!r}: {exc}",
+                message=fpe_fail_closed_message(column, strategy_code_for_checksum(exc)),
             ) from exc
 
         out: list[object] = [None] * len(source)

@@ -340,7 +340,7 @@ class CODES:
     FK_PARALLEL_BRANCHES = reasons.config.FK_PARALLEL_BRANCHES  # validation, warning (advisory)
     FK_NONDETERMINISTIC_MASK = (
         reasons.config.FK_NONDETERMINISTIC_MASK
-    )  # validation, warning (advisory; error under DECOY_FK_STRICT_DETERMINISM=1)
+    )  # validation, warning (advisory)
     # Pre-V1 tier-1 audit fixes (2026-05-20):
     # Reject column_relationships entries whose child / junction node
     # can't carry the relationship at run time. source.* nodes are
@@ -364,7 +364,6 @@ class CODES:
     # node (a -> b, b -> a). Mask + non-generate kinds are inert (no
     # two-pass mechanism); FK_SELF_REF_INERT rejects those instead of
     # the engine silently ignoring the entry at run time.
-    FK_SELF_REFERENCE = reasons.config.FK_SELF_REFERENCE  # legacy: kept for back-compat (now a warning when child.column != parent.column; previously a hard error)
     FK_SELF_CYCLE = (
         reasons.config.FK_SELF_CYCLE  # validation, error (cycle within one node's column relationships)
     )

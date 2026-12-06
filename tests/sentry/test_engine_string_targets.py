@@ -28,8 +28,8 @@ _COLON = re.compile(rf"^({ENGINE}(?:\.{_IDENT})*):({_IDENT}(?:\.{_IDENT})*)$")
 MUTANT = ROOT / "tests" / "fixtures" / "h1" / "engine_string_target_mutant.py.txt"
 
 # Strings that look like engine paths and are not, measured on main. Categories open to
-# new entries: logger, filename, deleted (a negative test's list). ``raising-false`` is
-# closed at its one pair.
+# new entries: logger, filename, deleted (a negative test's list), fixture (a made-up module
+# path inside a throwaway repo a test builds). ``raising-false`` is closed at its one pair.
 EXEMPT = {
     ("tests/unit/test_structured_events.py", f"{ENGINE}.test"): "logger",
     ("tests/unit/test_public_api.py", f"{ENGINE}.test"): "logger",
@@ -38,6 +38,13 @@ EXEMPT = {
     ("tests/unit/test_v2_fixed_width_source.py", f"{ENGINE}.profile._fixed_width_reader.open"): (
         "raising-false"
     ),
+    # Made-up modules the mint test loads to check that only listed callers can mint.
+    ("tests/unit/test_safe_text_mint.py", f"{ENGINE}.fixture_mint"): "fixture",
+    ("tests/unit/test_safe_text_mint.py", f"{ENGINE}.other_fixture"): "fixture",
+    ("tests/unit/test_safe_text_mint.py", f"{ENGINE}.never_imports:f"): "fixture",
+    ("tests/unit/test_safe_text_mint.py", f"{ENGINE}.x.y:Klass.method"): "fixture",
+    ("tests/unit/test_safe_text_mint.py", f"{ENGINE}.never_imports"): "fixture",
+    ("tests/unit/test_safe_text_mint.py", f"{ENGINE}:f"): "fixture",
 }
 
 _module_cache: dict[str, str | None] = {}

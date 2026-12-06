@@ -28,10 +28,12 @@ from decoy_engine.generation.kinds._lookup import (
     lookup_values,
     parse_lookup_bytes,
 )
+from decoy_engine.generation.kinds._mt_replay import replay_choice, replay_ok, replay_randbelow
 from decoy_engine.generation.kinds._output_type import (
     OutputType,
     cast_output_columns,
     cast_output_values,
+    declared_output_types,
     output_arrow_type,
     output_payload_bound,
     output_type_of,
@@ -49,9 +51,11 @@ from decoy_engine.generation.kinds._provider import (
     provider_column_values,
     provider_generate,
 )
+from decoy_engine.generation.kinds._provider_group import BundleCache, group_of
 
 __all__ = [
     "MAX_LOOKUP_ENTRIES",
+    "BundleCache",
     "CategoricalTable",
     "ConstantStream",
     "LookupList",
@@ -65,7 +69,9 @@ __all__ = [
     "constant_arrow_type",
     "constant_payload_bound",
     "constant_values",
+    "declared_output_types",
     "draw_path",
+    "group_of",
     "lookup_digests",
     "lookup_file_format",
     "lookup_values",
@@ -79,5 +85,8 @@ __all__ = [
     "parse_lookup_bytes",
     "provider_column_values",
     "provider_generate",
+    "replay_choice",
+    "replay_ok",
+    "replay_randbelow",
     "to_lexeme",
 ]

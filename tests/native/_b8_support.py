@@ -2,8 +2,8 @@
 
 `run_pair` runs one table twice through `run_mask_chunked`: as configured (the route
 under test) and with the oracle route forced by a `force_oracle("cat_force")` column
-(a numeric-categories categorical the native route never admits), dropped before the two
-are compared.
+(a numeric-categories categorical the native route never admits) under the whole-table
+reference mode (no mixed split), dropped before the two are compared.
 `assert_same_as_oracle` is the comparison of acceptance test 2: values, Arrow types,
 field nullability and metadata, warnings, timing columns, vault entries, sink lengths
 and the route each side took.
@@ -22,20 +22,19 @@ from unittest import mock
 
 import pyarrow as pa
 
+from decoy_engine._pandas_meta import arrow_columns
 from decoy_engine.execution import _chunked
 from decoy_engine.execution._chunked import run_mask_pipeline_chunked
 from decoy_engine.execution._chunked_oracle import _mask_pipeline_chunked
-from decoy_engine.execution._column_access import created_columns
 from decoy_engine.execution.native import _chunked_entry, _dispatch
 from decoy_engine.execution.native._chunked_entry import run_mask_chunked
 from decoy_engine.execution.native._dispatch import run_native_or_oracle_chunked
-from decoy_engine.execution.native.chunked._core import mask_chunked as _run_mask_chunked
+from decoy_engine.plan.column_access import created_columns
 from decoy_engine.profile import (
     DeclarationRequest,
     PreparedDeclaredSources,
     prepare_declared_sources,
 )
-from decoy_engine.profile._declared_columns import arrow_columns
 from decoy_engine.providers_v2 import get_default_registry
 from tests.native._chunked_entry_support import (
     ENGINE_VERSION,
@@ -46,6 +45,7 @@ from tests.native._chunked_entry_support import (
     make_config,
     vault_key,
 )
+from tests.native._chunked_entry_support import mask_chunked_in_job as _run_mask_chunked
 from tests.unit.vault._support import vault_writer
 
 FORCE = "cat_force"
@@ -190,14 +190,21 @@ def run_pair(
     """(native-route run, forced-oracle run) of the same columns and chunks."""
     gs = policy_settings(policy)
     native = run_one(make_config(columns, global_settings=gs), chunks, vault=vault, **kw)
-    forced = run_one(
-        make_config([*columns, force_oracle(FORCE)], global_settings=gs),
-        [with_force(c) for c in chunks],
-        vault=vault,
-        **kw,
-    )
-    # run_pair always forces the oracle leg with a categorical column named FORCE, so by
-    # construction that leg must stay on the oracle with the exact column-qualified reason.
+    # The Python-only FORCE column alone now splits the table (it runs on the oracle, the rest
+    # stays native). The forced leg is the whole-table oracle reference, so the mixed split is
+    # switched off for it, the same reference mode `force_whole_oracle` gives the evidence tests.
+    with mock.patch.object(
+        _chunked_entry, "try_mixed", lambda preflight, *_a, **_k: (preflight, None)
+    ):
+        forced = run_one(
+            make_config([*columns, force_oracle(FORCE)], global_settings=gs),
+            [with_force(c) for c in chunks],
+            vault=vault,
+            **kw,
+        )
+    # run_pair forces the oracle leg with the whole-table reference mode and a categorical
+    # column named FORCE, so by construction that leg must stay on the oracle with the exact
+    # column-qualified reason.
     # Asserting it here protects every run_pair consumer (even ones that never call
     # assert_same_as_oracle) from silently degrading into a native-vs-native comparison.
     assert forced.ev[0].native_admitted is False, forced.ev[0]

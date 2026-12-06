@@ -639,7 +639,13 @@ class StreamFkJoiner:
         # from the raw src columns that rode through the join unchanged. Bounded
         # by the result batch size, never child cardinality.
         keys = [result.column(f"__decoy_src_{idx}") for idx in range(len(self._remap_seeds))]
-        return mint_remap_values(keys, self._remap_seeds, self._job_seed)
+        return mint_remap_values(
+            keys,
+            self._remap_seeds,
+            self._job_seed,
+            child_table=self._edge.child_table,
+            child_columns=self._edge.child_columns,
+        )
 
     def _with_positional_row_nr(self, result: pa.RecordBatch) -> pa.RecordBatch:
         columns = list(result.columns)

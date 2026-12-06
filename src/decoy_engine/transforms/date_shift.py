@@ -3,21 +3,27 @@ Date-format helpers shared by the date strategies.
 
 The date shift itself runs in ``execution/_strategies/_date_shift.py``: a keyed offset derived
 from the admitted mask secret. The V1 class that lived here, with an MD5 fallback offset that
-could be reversed by search, was deleted (roadmap row 24zb). What stays is format detection
-(``_detect_format``) and the common-format list (``_COMMON_FORMATS``), imported by
-``bucket_perturb`` and ``text_mask`` (date_shift no longer detects: its format is required), and the
-one shift-window resolver
+could be reversed by search, was deleted (roadmap row 24zb). What stays is the common-format list
+(``_COMMON_FORMATS``), imported by ``text_mask`` for date spans in free text (no column strategy
+detects a format: it is required), and the one shift-window resolver
 (``shift_window``, ``shift_window_problem``) that every date_shift route reads its bounds from.
+It also holds the one arithmetic of a typed date, ``shift_typed_days``.
 """
 
-from collections.abc import Mapping
-from datetime import datetime
-from typing import Any
+from __future__ import annotations
 
-import pandas as pd
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any
+
+import numpy as np
+import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._arrow_types import CALENDAR_FIRST_DAY_NUMBER, CALENDAR_LAST_DAY_NUMBER
 from decoy_engine.plan._errors import PlanCompileError
+
+if TYPE_CHECKING:  # `date_preserve` imports this module, so the import would be a cycle
+    from decoy_engine.transforms.date_preserve import DatePartition
 
 # The handler's defaults when a config names no bound.
 DEFAULT_MIN_DAYS = -365
@@ -130,40 +136,24 @@ _COMMON_FORMATS = [
 ]
 
 
-def _detect_format(series: pd.Series) -> str | None:
-    """Pick the date format that parses every value in the sample.
+def shift_typed_days(*, partition: DatePartition, offsets: np.ndarray[Any, Any]) -> pa.Array:
+    """The one arithmetic of a typed date: each computed row moves by its offset, in whole days.
 
-    F9 fix: bumped the sample from 20 -> 200 rows. 20 was demonstrably too
-    small for mixed-format columns coming out of legacy ETL pipelines: if
-    the first 20 happen to share one format but the rest are different,
-    the wrong format is locked in and downstream rows silently pass
-    through unshifted.
-
-    When more than one format parses the entire sample, we emit a warning
-    rather than tie-breaking silently. A wrong winner mis-parses some
-    rows, which the handler reports as row errors, not a crash.
+    ``offsets`` holds one entry per row in ``partition.compute_rows``. The result has one value per
+    partition row: the shifted day on a computed row that holds a date, the source day on a
+    sentinel row, null on a null or a cell that is not a date. The partition already refused every
+    date within the window's reach of year 1 or 9999, so the check below never fires on a correct
+    partition. It fails closed and names no day, because the message reaches job logs.
     """
-    sample = series.dropna().astype(str).head(min(200, len(series)))
-    candidates: list[str] = []
-    for fmt in _COMMON_FORMATS:
-        ok = True
-        for v in sample:
-            try:
-                datetime.strptime(v.strip(), fmt)
-            except ValueError:
-                ok = False
-                break
-        if ok:
-            candidates.append(fmt)
-    if not candidates:
-        return None
-    if len(candidates) > 1:
-        import warnings as _warnings
-
-        _warnings.warn(
-            "date_shift._detect_format: column matches multiple formats "
-            f"{candidates!r}; using the first ({candidates[0]!r}). Configure "
-            "date_format explicitly to remove ambiguity.",
-            stacklevel=2,
-        )
-    return candidates[0]
+    rows = partition.compute_rows
+    if len(offsets) != len(rows):  # pragma: no cover - callers build one offset per computed row
+        raise AssertionError("date_shift got a different number of offsets than rows to compute.")
+    days = partition.days.copy()
+    moved = rows[partition.valid[rows]]
+    days[moved] += offsets[partition.valid[rows]]
+    if moved.size and (
+        int(days[moved].min()) < CALENDAR_FIRST_DAY_NUMBER
+        or int(days[moved].max()) > CALENDAR_LAST_DAY_NUMBER
+    ):
+        raise AssertionError("a shifted date left years 1 to 9999.")
+    return pa.array(days.astype(np.int32), mask=~partition.valid, type=pa.int32()).cast(pa.date32())

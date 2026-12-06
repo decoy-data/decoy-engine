@@ -68,9 +68,11 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine.contracts.column_shape import ColumnShape
+from decoy_engine.contracts.format_error_reasons import format_error_reason
 from decoy_engine.contracts.strategy_requirements import requirement_missing
 from decoy_engine.determinism._derive import DeriveContext
 from decoy_engine.execution._adapter import (
@@ -81,24 +83,14 @@ from decoy_engine.execution._adapter import (
 )
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._row_errors import RowError
+from decoy_engine.execution.work_order.rows import snapshot_rows
+from decoy_engine.generation.pool import canonicalize_date_days
 from decoy_engine.generation.pool._canonicalize import _canonicalize_source
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.plan._types import ColumnSeed
-from decoy_engine.transforms.date_preserve import preserve_set_from_config
-from decoy_engine.transforms.date_shift import shift_window
-
-
-def _native_shape(column: str, ctx: StrategyContext) -> ColumnShape | None:
-    """The date or zoned-timestamp shape the plan lists for this top-level column, else None.
-
-    It keys on where the column sits in the plan (the table and column in
-    ``ctx.native_date_columns``, and not running as a nested child), never on the data, so a typed
-    column holding date objects and a text column are told apart by the plan alone. Such a column
-    keeps its source type on the way out; a declared date column keeps its legacy text output.
-    """
-    if ctx.nested_outer_column:
-        return None
-    return ctx.native_date_columns.get((ctx.current_table, column))
+from decoy_engine.transforms.date_preserve import DatePartition, date_domain_from_config
+from decoy_engine.transforms.date_shift import shift_typed_days, shift_window
+from decoy_engine.transforms.dates._format_rule import date_format_problem
 
 
 def _is_declared(column: str, ctx: StrategyContext) -> bool:
@@ -110,8 +102,9 @@ def _required_format(
 ) -> str | None:
     """The column's `date_format`, or None when the plan proves it a date and nothing needs parsing.
 
-    Plan compile refuses a missing format before any read, so this is the backstop for a caller
-    that reaches the handler without compile. A native date or zoned timestamp never uses a
+    Plan compile refuses a missing format and a format that cannot write a date back (`mixed`,
+    `ISO8601`, no date directive) before any read, so this is the backstop for a caller that
+    reaches the handler without compile. A native date or zoned timestamp never uses a
     `date_format`, even one set by hand: the strategy reads the typed value and writes the same
     type back. A declared date column takes its shape from its declared parse format. It does not
     detect a format from the cells.
@@ -120,6 +113,18 @@ def _required_format(
         return None
     fmt = cfg.get("date_format")
     if not requirement_missing(fmt):
+        if date_format_problem(fmt) is not None:
+            # Same rule as plan compile (`date_shift_date_format_unsupported`). It reuses the
+            # runtime "needs a usable date_format" code, so the registry gains no runtime row.
+            raise StrategyError(
+                code=reasons.runtime.DATE_SHIFT_REQUIRES_DATE_FORMAT,
+                strategy="date_shift",
+                message=(
+                    f"column {ctx.nested_outer_column or column!r} uses date_shift with a "
+                    "date_format that cannot write a shifted date back. "
+                    "Use a concrete pattern such as %Y-%m-%d."
+                ),
+            )
         return str(fmt)
     if _is_declared(column, ctx):
         return None
@@ -165,33 +170,22 @@ class DateShiftStrategyHandler:
                 message=f"column {column!r} uses date_shift but has no namespace.",
             )
         cfg = provider_config_to_dict(plan.provider_config)
-        min_days, max_days = shift_window(cfg)
-        range_size = max_days - min_days + 1
-        shape = _native_shape(column, ctx)
+        shape = ctx.native_date_shape(column)
+        shift_window(cfg)  # a bad window raises the registered plan error before anything else
         try:
-            preserve = preserve_set_from_config(cfg, shape=shape)
+            domain = date_domain_from_config(cfg, strategy="date_shift", shape=shape)
         except ValueError as exc:
             raise StrategyError(
                 code=reasons.runtime.DATE_SHIFT_INVALID_CONFIG,
                 strategy="date_shift",
-                message=f"date_shift column {column!r}: {exc}",
+                message=f"date_shift column {column!r}: provider_config.preserve_values is invalid.",
             ) from exc
-        if preserve is not None and cfg.get("group_by"):
-            raise StrategyError(
-                code=reasons.runtime.DATE_PRESERVE_VALUES_WITH_GROUP_BY_UNSUPPORTED,
-                strategy="date_shift",
-                message=(
-                    f"date_shift column {column!r} sets both preserve_values and group_by. "
-                    "The entity anchor must row-align with the frame being shifted, which "
-                    "excluding sentinel rows breaks. Remove one of the two."
-                ),
-            )
 
         col = df[column]
         source_dtype = col.dtype
         if pd.api.types.is_extension_array_dtype(col.dtype):
             col = col.astype(object)
-        fmt = _required_format(cfg, column, ctx, shape)
+        _required_format(cfg, column, ctx, shape)
 
         # HC-3(a): group_by anchors the digest input to a sibling entity
         # column read from the PRE-MASK snapshot in ctx, not the live frame
@@ -200,7 +194,22 @@ class DateShiftStrategyHandler:
         group_by = cfg.get("group_by")
         anchor_col: pd.Series | None = None
         if group_by:
-            snapshot = ctx.group_anchor_snapshots.get((ctx.current_table, group_by))
+            # The snapshot must line up ROW-FOR-ROW with the frame this handler sees:
+            # `snapshot_rows` reads it by position (a `when` gate and an FK-participating column
+            # are compile-rejected for group_by, so the frame is the whole table) and fails closed
+            # on a count mismatch instead of reindexing, so an execution route not yet supported
+            # for group_by is a loud error, never a silent mis-anchor.
+            snapshot = snapshot_rows(
+                ctx,
+                ctx.current_table,
+                group_by,
+                len(col),
+                lambda message: StrategyError(
+                    code=reasons.runtime.DATE_SHIFT_GROUP_ANCHOR_SNAPSHOT_MISALIGNED,
+                    strategy="date_shift",
+                    message=message,
+                ),
+            )
             if snapshot is None:
                 raise StrategyError(
                     code=reasons.runtime.DATE_SHIFT_GROUP_ANCHOR_SNAPSHOT_MISSING,
@@ -212,86 +221,42 @@ class DateShiftStrategyHandler:
                         "adapter wiring error, not a config error."
                     ),
                 )
-            # The snapshot must line up ROW-FOR-ROW with the frame this handler
-            # sees. On every SUPPORTED path a date_shift+group_by column gets the
-            # full table frame -- a `when` gate, an FK-participating column, and a
-            # nested child are ALL compile-rejected for group_by -- so the snapshot,
-            # built from that same pre-mask frame, has an identical index. Require
-            # that identity and FAIL CLOSED otherwise instead of silently
-            # reindexing: a future/unknown route that handed a filtered or
-            # reordered frame (a fresh RangeIndex) would otherwise mis-anchor
-            # UNDETECTABLY -- the exact wrong-output class this snapshot exists to
-            # prevent (Dennis R2 LOW-1). This backstops any execution route not yet
-            # accounted for at the handler, turning a silent-wrong-output into a
-            # loud fail-closed raise.
-            if not snapshot.index.equals(col.index):
-                raise StrategyError(
-                    code=reasons.runtime.DATE_SHIFT_GROUP_ANCHOR_SNAPSHOT_MISALIGNED,
-                    strategy="date_shift",
-                    message=(
-                        f"column {column!r} date_shift group_by {group_by!r}: the "
-                        "pre-mask anchor snapshot does not row-align with the frame "
-                        "being masked (indexes differ). Anchoring would be wrong, so "
-                        "the run fails closed. This indicates an execution route not "
-                        "yet supported for group_by, not a config error."
-                    ),
-                )
-            anchor_col = snapshot
+            # `snapshot_rows` is positional, so give it the frame's labels: the partition checks the
+            # companion row for row, labels included.
+            anchor_col = snapshot.set_axis(col.index)
             if pd.api.types.is_extension_array_dtype(anchor_col.dtype):
                 anchor_col = anchor_col.astype(object)
 
         # group_by is not native, but admission declines it, so the seam books the row and
         # returns None (reporting the honest python_scalar backend) rather than being gated out.
         seq = getattr(ctx, "seq_native", None)
-        # Admission declines a non-string source (`date_shift_source_not_string`), but a typed column
-        # must not even reach the seam: it has no format for the kernel and would be booked native.
-        if seq is not None and shape is None:
+        # A typed column reaches the seam too: its admission already read the plan shape.
+        if seq is not None:
             native_out = seq.date_shift_column(
                 ctx,
                 df,
                 column,
                 namespace=plan.namespace,
                 mask_key=ctx.mask_key,
-                min_days=min_days,
-                max_days=max_days,
-                date_format=fmt,
-                preserve=preserve,
+                domain=domain,
             )
             if native_out is not None:
                 df[column] = native_out
                 return df, []
 
-        preserved = preserve.mask(col) if preserve is not None else None
-        if preserve is None or preserved is None or not preserved.any():
-            out, error_rows = _shift_rows(
-                col, fmt, anchor_col, ctx, plan.namespace, min_days, range_size, shape
-            )
-        else:
-            # Sentinel rows never reach parsing, derivation or the whole-column strftime: the
-            # operator runs on the remainder alone and the sentinel text is scattered back.
-            rest = np.flatnonzero(~preserved)
-            cells: list[Any] = [None] * len(col)
-            error_rows = np.empty(0, dtype=np.intp)
-            if rest.size:
-                sub_out, sub_errors = _shift_rows(
-                    col.iloc[rest], fmt, None, ctx, plan.namespace, min_days, range_size, shape
-                )
-                for position, value in zip(rest, sub_out, strict=True):
-                    cells[position] = value
-                error_rows = rest[sub_errors]
-            for position, text in zip(
-                np.flatnonzero(preserved), preserve.render(col, preserved), strict=True
-            ):
-                cells[position] = text
-            out = cells
-            ctx.record_date_preserved(column, int(preserved.sum()))
+        partition = domain.partition(col, table=ctx.current_table, column=column)
+        out, error_rows = _shift_rows(
+            partition=partition, anchor_col=anchor_col, ctx=ctx, namespace=plan.namespace
+        )
+        if partition.sentinel_count:
+            ctx.record_date_preserved(column, partition.sentinel_count)
         for i in error_rows:
             ctx.row_errors.append(
                 RowError(
                     column=column,
                     row_index=int(i),
                     trigger="format_error",
-                    reason="value is not a parseable date under date_shift",
+                    reason=format_error_reason("date_shift"),
                 )
             )
         if shape is ColumnShape.TIMESTAMP_TZ and isinstance(source_dtype, pd.DatetimeTZDtype):
@@ -310,13 +275,36 @@ def _offsets(
     namespace: str,
     min_days: int,
     range_size: int,
+    *,
+    sources: list[bytes] | None = None,
 ) -> list[int]:
     """The keyed day offset of every row (0 for a row not in ``usable_idx``).
 
     The digest input is each usable row's own value, or its group anchor when ``group_by`` is set.
+    A caller that already holds the canonical bytes of the usable rows (the typed date keys) hands
+    them in ``sources`` and ``values`` only sets the row count.
     """
     # Canonical anchor bytes for usable rows only, in row order, so the
     # batched derivation sees the same sources the old per-row loop did.
+    if sources is None:
+        sources = _anchor_sources(values, usable_idx, anchor_col)
+    # One keyed context per column: the HKDF key and the HMAC prefix are
+    # constant across rows, so only the per-row finish remains.
+    shifts = [0] * len(values)
+    if sources:
+        digests = DeriveContext.for_column(ctx.mask_key, namespace).derive_sources(
+            namespace, sources
+        )
+        for i, d in zip(usable_idx, digests, strict=True):
+            shifts[i] = min_days + (int.from_bytes(d[:8], "big") % range_size)
+    return shifts
+
+
+def _anchor_sources(
+    values: list[Any], usable_idx: np.ndarray[Any, Any], anchor_col: pd.Series | None
+) -> list[bytes]:
+    """The canonical digest input of each usable row, in row order: its own value, or its group
+    anchor when ``group_by`` is set."""
     sources: list[bytes] = []
     for i in usable_idx:
         value = values[i]
@@ -342,17 +330,7 @@ def _offsets(
         else:
             anchor = value
         sources.append(_canonicalize_source(anchor))
-
-    # One keyed context per column: the HKDF key and the HMAC prefix are
-    # constant across rows, so only the per-row finish remains.
-    shifts = [0] * len(values)
-    if sources:
-        digests = DeriveContext.for_column(ctx.mask_key, namespace).derive_sources(
-            namespace, sources
-        )
-        for i, d in zip(usable_idx, digests, strict=True):
-            shifts[i] = min_days + (int.from_bytes(d[:8], "big") % range_size)
-    return shifts
+    return sources
 
 
 def _shift_zoned(parsed: pd.Series, shifts: list[int]) -> pd.Series:
@@ -377,61 +355,64 @@ def _shift_zoned(parsed: pd.Series, shifts: list[int]) -> pd.Series:
 
 
 def _shift_dates(
-    col: pd.Series,
+    *,
+    partition: DatePartition,
     anchor_col: pd.Series | None,
     ctx: StrategyContext,
     namespace: str,
-    min_days: int,
-    range_size: int,
 ) -> tuple[list[Any], np.ndarray[Any, Any]]:
-    """The typed-date path: ``datetime.date`` plus a timedelta, with no pandas nanosecond bounds.
+    """The typed-date path over the partition's rows to compute, through `shift_typed_days`.
 
-    A date near 0001 or 9999 shifts like any other. A cell that is not a date, or whose shifted
-    date leaves the supported years, is a row error and keeps its source value.
+    The partition proved every date lies inside the shifted window's reach of the calendar. A
+    cell that is not a date is a row error and keeps its value. Returns one cell per row in
+    ``partition.compute_rows``, in that order.
     """
+    min_days, range_size = _window_of(partition)
+    rows = partition.compute_rows
+    col = partition.rest_source()
     cells = list(col)
     source_null = col.isna().to_numpy()
-    values: list[Any] = [None] * len(cells)
-    usable = np.zeros(len(cells), dtype=bool)
-    for i, cell in enumerate(cells):
-        if source_null[i]:
-            continue
-        if isinstance(cell, datetime.datetime):
-            cell = cell.date()  # a naive timestamp has no digest; its calendar date does
-        if isinstance(cell, datetime.date):
-            values[i] = cell
-            usable[i] = True
+    usable = partition.valid[rows]
     usable_idx = np.flatnonzero(usable)
-    shifts = _offsets(values, usable_idx, anchor_col, ctx, namespace, min_days, range_size)
-    failed = ~usable & ~source_null
+    if anchor_col is None:
+        keys = canonicalize_date_days(partition.days[rows][usable])
+        keyed: list[bytes] | None = [key.encode("utf-8") for key in keys.to_pylist()]
+    else:
+        keyed = None
+    values: list[Any] = [None] * len(cells)
+    if keyed is None:
+        for i in usable_idx:
+            values[i] = cells[i].date() if isinstance(cells[i], datetime.datetime) else cells[i]
+    shifts = _offsets(
+        values, usable_idx, anchor_col, ctx, namespace, min_days, range_size, sources=keyed
+    )
+    moved = shift_typed_days(partition=partition, offsets=np.array(shifts, dtype=np.int64))
+    shifted = moved.take(pa.array(rows)).to_pylist()
     for i in usable_idx:
-        try:
-            cells[i] = values[i] + datetime.timedelta(days=shifts[i])
-        except OverflowError:
-            failed[i] = True
-    return cells, np.flatnonzero(failed)
+        cells[i] = shifted[i]
+    return cells, np.flatnonzero(~usable & ~source_null)
 
 
-def _shift_rows(
-    col: pd.Series,
-    fmt: str | None,
+def _window_of(partition: DatePartition) -> tuple[int, int]:
+    """``(min_days, range_size)`` of the window the partition was resolved with."""
+    window = partition.domain.window
+    if window is None:  # pragma: no cover - a date_shift domain always carries its window
+        raise AssertionError("a date_shift partition carries no shift window")
+    return window[0], window[1] - window[0] + 1
+
+
+def _shift_text(
+    *,
+    partition: DatePartition,
     anchor_col: pd.Series | None,
     ctx: StrategyContext,
     namespace: str,
-    min_days: int,
-    range_size: int,
-    shape: ColumnShape | None = None,
 ) -> tuple[list[Any], np.ndarray[Any, Any]]:
-    """Shift every parseable date of ``col``; return ``(cells, format_error_positions)``.
-
-    Positions are within ``col``, so a caller that passed a subset rebases them. A column whose
-    plan ``shape`` is native writes dates back as dates (a zoned timestamp as a timestamp), never
-    as text.
-    """
-    if shape is ColumnShape.DATE:
-        return _shift_dates(col, anchor_col, ctx, namespace, min_days, range_size)
-    parsed = pd.to_datetime(col, format=fmt, errors="coerce")
-    zoned = isinstance(parsed.dtype, pd.DatetimeTZDtype)
+    """The text or zoned path over the partition's rows to compute."""
+    domain = partition.domain
+    col = partition.rest_source()
+    min_days, range_size = _window_of(partition)
+    parsed = partition.rest_parsed()
     unusable = parsed.isna().to_numpy()  # null source OR unparseable date
     source_null = col.isna().to_numpy()
 
@@ -442,14 +423,23 @@ def _shift_rows(
         values, np.flatnonzero(~unusable), anchor_col, ctx, namespace, min_days, range_size
     )
 
-    if zoned:
-        shifted = _shift_zoned(parsed, shifts)
-    else:
-        shifted = parsed + pd.to_timedelta(shifts, unit="D")
-    if shape is ColumnShape.TIMESTAMP_TZ:
-        formatted = shifted
-    else:
-        formatted = shifted.dt.strftime(fmt) if fmt else shifted.astype(str)
+    fmt = domain.date_format
+    typed = domain.shape is ColumnShape.TIMESTAMP_TZ
+    # A zoned text cell keeps the UTC offset it was written with, so each offset shifts and
+    # formats as its own group and a cell's output never depends on its batch. A typed zoned
+    # timestamp keeps its named zone: one group, written back as timestamps.
+    groups = [(np.arange(len(parsed)), parsed)] if typed else partition.rest_offset_groups()
+    out: list[Any] = [None] * len(parsed)
+    for positions, part in groups:
+        group_shifts = [shifts[i] for i in positions]
+        if isinstance(part.dtype, pd.DatetimeTZDtype):
+            shifted = _shift_zoned(part, group_shifts)
+        else:
+            shifted = part + pd.to_timedelta(group_shifts, unit="D")
+        if not typed:
+            shifted = shifted.dt.strftime(fmt) if fmt else shifted.astype(str)
+        for position, cell in zip(positions, shifted.to_numpy(dtype=object).tolist(), strict=True):
+            out[position] = cell
 
     # Sprint 2 honesty pack (D7): split `unusable` into source-null (keep
     # original, no error -- unchanged behavior) vs non-null-unparseable
@@ -461,7 +451,49 @@ def _shift_rows(
     # exact scalar objects, so unusable cells must be the very objects
     # `col.iloc[i]` returns (a boxed or np.where'd source changes the
     # dtype of all-null float32/float16, None, NaT and NA-only columns).
-    out = formatted.to_numpy(dtype=object).tolist()
     for i in np.flatnonzero(unusable):
         out[i] = col.iloc[i]
-    return out, np.flatnonzero(unusable & ~source_null)
+    errors = np.flatnonzero(unusable & ~source_null)
+    return out, errors
+
+
+def _shift_rows(
+    *,
+    partition: DatePartition,
+    anchor_col: pd.Series | None,
+    ctx: StrategyContext,
+    namespace: str,
+) -> tuple[list[Any], np.ndarray[Any, Any]]:
+    """Shift every parseable date the partition clears; return ``(cells, format_error_positions)``.
+
+    ``cells`` covers the whole partitioned batch: a sentinel row holds its rendered source, every
+    other row its computed value. Positions are within the batch. A column whose plan shape is
+    native writes dates back as dates (a zoned timestamp as a timestamp), never as text.
+    """
+    if anchor_col is not None:
+        partition.check_companion(anchor_col)
+        anchor_col = anchor_col.iloc[partition.compute_rows]
+    domain = partition.domain
+    if domain.kind == "date":
+        out, errors = _shift_dates(
+            partition=partition, anchor_col=anchor_col, ctx=ctx, namespace=namespace
+        )
+    else:
+        col = partition.rest_source()
+        if len(col) == 0:  # every row is a sentinel: nothing to shift
+            out, errors = [], np.zeros(0, dtype=np.int64)
+        else:
+            out, errors = _shift_text(
+                partition=partition, anchor_col=anchor_col, ctx=ctx, namespace=namespace
+            )
+
+    if not partition.sentinel_count:
+        return out, errors
+    cells: list[Any] = [None] * partition.rows
+    for position, value in zip(partition.compute_rows, out, strict=True):
+        cells[position] = value
+    for position, text in zip(
+        np.flatnonzero(partition.sentinels), partition.render_sentinels(), strict=True
+    ):
+        cells[position] = text
+    return cells, partition.compute_rows[errors]

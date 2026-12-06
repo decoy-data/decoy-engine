@@ -57,9 +57,12 @@ class TextMaskCall:
 def _text_mask_admit(column: str, input_type: pa.DataType, seed: ColumnSeed) -> str | None:
     """Why a text_mask column stays on Python, or None: the route-neutral config predicate
     (ner), then the exact-`string` source."""
-    return text_mask_config_rejection(
-        column, provider_config_to_dict(seed.provider_config)
-    ) or string_source_type_rejection(TEXT_MASK, column, pa.schema([pa.field(column, input_type)]))
+    rejection = text_mask_config_rejection(column, provider_config_to_dict(seed.provider_config))
+    if rejection is not None:
+        return rejection.reason
+    return string_source_type_rejection(
+        TEXT_MASK, column, pa.schema([pa.field(column, input_type)])
+    )
 
 
 def _text_mask_apply(bound: Any, values: pa.Array, call: TextMaskCall) -> NativeResult:

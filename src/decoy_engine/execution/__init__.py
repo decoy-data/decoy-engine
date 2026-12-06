@@ -9,7 +9,6 @@ Public API:
         ExecutionAdapter,
         PandasExecutionAdapter,
         ExecutionResult,
-        ExecutionEvent,
         ExecutionError,
         StrategyError,
     )
@@ -69,6 +68,7 @@ from decoy_engine.execution._adapter import (
     ExecutionResult,
     StrategyContext,
     StrategyHandler,
+    TokenVaultWriter,
 )
 from decoy_engine.execution._chunked import (
     CHUNK_CONDITIONAL_STRATEGIES,
@@ -77,7 +77,6 @@ from decoy_engine.execution._chunked import (
     run_mask_pipeline_chunked,
 )
 from decoy_engine.execution._errors import ExecutionError, StrategyError
-from decoy_engine.execution._events import ExecutionEvent
 from decoy_engine.execution._governor import (
     GovernorResult,
     GovernorRoute,
@@ -136,7 +135,6 @@ __all__ = [
     "CapacityVerdict",
     "ExecutionAdapter",
     "ExecutionError",
-    "ExecutionEvent",
     "ExecutionPlan",
     "ExecutionResult",
     "GovernorResult",
@@ -158,6 +156,7 @@ __all__ = [
     "StrategyHandler",
     "StrategyInfo",
     "StrategyOption",
+    "TokenVaultWriter",
     "TransactionalSink",
     "WorkNode",
     "build_work_list",

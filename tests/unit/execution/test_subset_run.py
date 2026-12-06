@@ -27,6 +27,7 @@ from decoy_engine.subset import (
     subset_inputs_from_config,
     subset_request_from_config,
 )
+from tests._routing_overrides import override_routing
 from tests.unit.execution import _subset_run_support as sup
 from tests.unit.execution._auto_chunk_support import NEEDS_COMPANION, remove_companion
 
@@ -53,17 +54,17 @@ def _fk_closed(out: dict[str, pa.Table]) -> None:
 
 
 class _RootSpy:
-    """Records the scratch root; a plain class so nothing is cleaned up on garbage collection."""
+    """Records the stage arena's directory; a plain class so nothing is cleaned up on garbage collection."""
 
     def __init__(self, real: Any, seen: list[Path], held: list[Any]) -> None:
         self._real = real
         self._seen = seen
         held.append(real)
 
-    def __enter__(self) -> Path:
-        root: Path = self._real.__enter__()
-        self._seen.append(root)
-        return root
+    def __enter__(self) -> Any:
+        arena = self._real.__enter__()
+        self._seen.append(Path(arena.local_path()))
+        return arena
 
     def __exit__(self, *exc: Any) -> Any:
         return self._real.__exit__(*exc)
@@ -73,8 +74,8 @@ class _RootSpy:
 def _roots(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[Path]]:
     seen: list[Path] = []
     held: list[Any] = []
-    real = stage_mod.engine_scratch_root
-    monkeypatch.setattr(stage_mod, "engine_scratch_root", lambda p: _RootSpy(real(p), seen, held))
+    real = stage_mod.stage_scratch
+    monkeypatch.setattr(stage_mod, "stage_scratch", lambda **kw: _RootSpy(real(**kw), seen, held))
     yield seen
 
 
@@ -319,13 +320,14 @@ def test_at15_typed_integer_keys_and_a_null_survive_staging(tmp_path: Path) -> N
         assert lazy_out.outputs[name].equals(resident.outputs[name]), name
 
 
+@override_routing(byte_estimate=False)
 def test_at16_a_small_subset_of_a_large_source_takes_the_in_memory_route(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     cfg, data, lazy = sup.job(tmp_path)
     # The row-count rule decides here (the byte estimate sends any lazy FK job out of core).
     # Items hold 180 rows and the subset keeps fewer: only the full count passes the threshold.
-    routing = {"out_of_core_threshold_rows": 50, "use_byte_estimate_routing": False}
+    routing = {"out_of_core_threshold_rows": 50}
     kept = sup.kept(cfg, data)
     assert len(kept["items"]) < 50 < data["items"].num_rows
     with _decisions(monkeypatch) as seen:
@@ -407,7 +409,7 @@ def _break_route(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _small_budget(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(stage_mod, "resolve_temp_disk_budget", lambda: 1)
+    monkeypatch.setattr(stage_mod, "resolve_temp_disk_budget", lambda root: 1)
 
 
 def _io_failure(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -462,7 +464,7 @@ def test_at27_the_budget_is_checked_after_every_batch(
 
     monkeypatch.setattr(_budget, "check_temp_disk_budget", second_fails)
     monkeypatch.setattr(stage_mod, "_BATCH_ROWS", 10)
-    monkeypatch.setattr(stage_mod, "resolve_temp_disk_budget", lambda: 10**9)
+    monkeypatch.setattr(stage_mod, "resolve_temp_disk_budget", lambda root: 10**9)
     cfg, _, lazy = sup.job(tmp_path)
     with _roots(monkeypatch) as roots, pytest.raises(ExecutionError) as info:
         _run(cfg, lazy)

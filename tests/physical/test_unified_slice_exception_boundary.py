@@ -1,9 +1,10 @@
-"""Task 4.6 activation prerequisite: the widened `_execute_admitted` fail-
-closed boundary (FOLLOWUP-UNIFIED-EXCEPTION-BOUNDARY). An admitted job that
-hits an unexpected exception anywhere in the physical-plan / shadow-
-coordinator / finalize chain must reroute to the legacy route rather than
-leak a raw compiler/kernel exception -- see `_unified_slice.py`'s
-`_execute_admitted` docstring and the module-level `_REROUTE_LOG` code.
+"""The unified-slice exception boundary (PROP-FALLBACK A5, slice E-F2).
+
+Only `_REROUTABLE` (`pyarrow.ArrowInvalid`, `pyarrow.ArrowTypeError`, `MemoryError`)
+reroutes an admitted job to the legacy route. Every other exception raised anywhere in
+the physical-plan / shadow-coordinator / finalize chain reaches the caller unchanged,
+and no reroute record is logged for it -- see `_unified_slice.py`'s `_REROUTABLE`
+and the module-level `_REROUTE_LOG` code.
 
 Reuses the mixed passthrough/redact/truncate fixture shape from
 `test_unified_slice_parity.py` (`_run_both`'s own sibling cases) so every
@@ -23,8 +24,14 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import native_companion_status
 from decoy_engine.execution import run_pipeline
-from decoy_engine.execution._unified_slice import QUALITY_METRICS_KEY, UnifiedSliceInvariantError
+from decoy_engine.execution._unified_slice import (
+    DECLINE_KEY,
+    QUALITY_METRICS_KEY,
+    UnifiedSliceInvariantError,
+)
+from tests.native._c6b_i_support import tm_col
 from tests.physical._shadow_helpers import build_config, write_read_only_fixture
 from tests.physical.test_unified_slice_admission import _build, _cheap_ok, _profile_and_plan
 from tests.physical.test_unified_slice_parity import _assert_outputs_cell_identical, _key_provider
@@ -66,11 +73,17 @@ def _run(config: dict[str, Any], path: Path, *, flag: bool) -> Any:
     )
 
 
-def _raise_on_nth_call(monkeypatch: pytest.MonkeyPatch, module: Any, attr: str, *, n: int) -> None:
-    """Patch `module.attr` so its Nth call (1-indexed) raises a plain
-    `RuntimeError`; every other call delegates to the real implementation.
+_FAULT = "injected fault"
+# The fault each stage setup raises; the tests below set it before calling a setup.
+_fault_factory: dict[str, Any] = {"make": lambda attr: RuntimeError(f"{_FAULT}: {attr}")}
 
-    Several wrapped stages (`stamp_execution_metrics`, `finalize_validators_and_quarantine`, `execution_telemetry`)
+
+def _raise_on_nth_call(monkeypatch: pytest.MonkeyPatch, module: Any, attr: str, *, n: int) -> None:
+    """Patch `module.attr` so its Nth call (1-indexed) raises the current fault
+    (a plain `RuntimeError` unless a test swapped `_fault_factory`); every other call
+    delegates to the real implementation.
+
+    Several wrapped stages (`stamp_execution_metrics`, `finalize_quarantine`, `execution_telemetry`)
     are ALSO called by the legacy route this test expects the reroute to
     complete through -- a permanent patch would poison that very legacy
     run, failing the "reroute completes" assertion for the wrong reason.
@@ -82,7 +95,7 @@ def _raise_on_nth_call(monkeypatch: pytest.MonkeyPatch, module: Any, attr: str, 
     def _wrapper(*args: Any, **kwargs: Any) -> Any:
         calls["count"] += 1
         if calls["count"] == n:
-            raise RuntimeError(f"injected fault: {attr}")
+            raise _fault_factory["make"](attr)
         return original(*args, **kwargs)
 
     monkeypatch.setattr(module, attr, _wrapper)
@@ -134,7 +147,7 @@ def _stage_shadow_coordinator_run(monkeypatch: pytest.MonkeyPatch) -> None:
     from decoy_engine.execution.physical._shadow_coordinator import ShadowCoordinator
 
     def _wrapper(self: ShadowCoordinator, *args: Any, **kwargs: Any) -> Any:
-        raise RuntimeError("injected fault: ShadowCoordinator.run")
+        raise _fault_factory["make"]("ShadowCoordinator.run")
 
     monkeypatch.setattr(ShadowCoordinator, "run", _wrapper)
 
@@ -148,7 +161,7 @@ def _stage_source_shaped_assembly(monkeypatch: pytest.MonkeyPatch) -> None:
 
     class _RaisingFrame(pd.DataFrame):
         def __setitem__(self, key: Any, value: Any) -> None:
-            raise RuntimeError("injected fault: source-shaped assembly")
+            raise _fault_factory["make"]("source-shaped assembly")
 
     original = _unified_slice_admission.cheap_admission
 
@@ -161,6 +174,14 @@ def _stage_source_shaped_assembly(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_unified_slice_admission, "cheap_admission", _wrapper)
 
 
+def _stage_reconstruct_source_shaped_output(monkeypatch: pytest.MonkeyPatch) -> None:
+    from decoy_engine.execution import _unified_slice_evidence
+
+    _raise_on_nth_call(
+        monkeypatch, _unified_slice_evidence, "reconstruct_source_shaped_output", n=1
+    )
+
+
 def _stage_stamp_execution_metrics(monkeypatch: pytest.MonkeyPatch) -> None:
     from decoy_engine.execution import _pipeline_finalize
 
@@ -168,10 +189,10 @@ def _stage_stamp_execution_metrics(monkeypatch: pytest.MonkeyPatch) -> None:
     _raise_on_nth_call(monkeypatch, _pipeline_finalize, "stamp_execution_metrics", n=1)
 
 
-def _stage_finalize_validators_and_quarantine(monkeypatch: pytest.MonkeyPatch) -> None:
+def _stage_finalize_quarantine(monkeypatch: pytest.MonkeyPatch) -> None:
     from decoy_engine.execution import _pipeline_finalize
 
-    _raise_on_nth_call(monkeypatch, _pipeline_finalize, "finalize_validators_and_quarantine", n=1)
+    _raise_on_nth_call(monkeypatch, _pipeline_finalize, "finalize_quarantine", n=1)
 
 
 def _stage_execution_telemetry(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -201,25 +222,85 @@ _STAGES: list[tuple[str, Any]] = [
     ("capture_shadow_snapshot", _stage_capture_shadow_snapshot),
     ("shadow_coordinator_run", _stage_shadow_coordinator_run),
     ("source_shaped_assembly", _stage_source_shaped_assembly),
+    ("reconstruct_source_shaped_output", _stage_reconstruct_source_shaped_output),
     ("stamp_execution_metrics", _stage_stamp_execution_metrics),
-    ("finalize_validators_and_quarantine", _stage_finalize_validators_and_quarantine),
+    ("finalize_quarantine", _stage_finalize_quarantine),
     ("execution_telemetry", _stage_execution_telemetry),
     ("typed_warnings", _stage_typed_warnings),
     ("execution_result_construction", _stage_execution_result_construction),
 ]
 
 
+@pytest.fixture(autouse=True)
+def _reset_fault() -> Any:
+    saved = _fault_factory["make"]
+    yield
+    _fault_factory["make"] = saved
+
+
+def _reroute_records(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
+    return [r for r in caplog.records if _STABLE_CODE in r.getMessage()]
+
+
 @pytest.mark.parametrize("stage_id,setup", _STAGES, ids=[s[0] for s in _STAGES])
-def test_unexpected_exception_reroutes_to_legacy(
+def test_unexpected_exception_propagates_without_reroute(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
     stage_id: str,
     setup: Any,
 ) -> None:
+    """AT-A5. Fail-before: on base a `RuntimeError` at any stage reroutes and succeeds."""
+    config, path = _mixed_admitted_fixture(tmp_path)
+    setup(monkeypatch)
+    caplog.set_level(logging.WARNING, logger=_LOGGER_NAME)
+
+    with pytest.raises(RuntimeError, match=_FAULT):
+        _run(config, path, flag=True)
+
+    assert not _reroute_records(caplog), f"{stage_id}: a non-reroutable fault must not reroute"
+
+
+@pytest.mark.parametrize("plain_cls", [ValueError, TypeError, KeyError])
+def test_plain_builtin_errors_propagate(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    plain_cls: type[Exception],
+) -> None:
+    """AT-A5c, plain half. `ArrowInvalid` subclasses `ValueError` and `ArrowTypeError`
+    subclasses `TypeError`, so `_REROUTABLE` must name the Arrow classes exactly.
+    Fail-before: on base these reroute."""
+    config, path = _mixed_admitted_fixture(tmp_path)
+    _fault_factory["make"] = lambda attr: plain_cls(f"{_FAULT}: {attr}")
+    _stage_capture_shadow_snapshot(monkeypatch)
+    caplog.set_level(logging.WARNING, logger=_LOGGER_NAME)
+
+    with pytest.raises(plain_cls, match=_FAULT):
+        _run(config, path, flag=True)
+
+    assert not _reroute_records(caplog)
+
+
+@pytest.mark.parametrize(
+    "exc_cls",
+    [pa.ArrowInvalid, pa.ArrowTypeError, pa.ArrowCapacityError, MemoryError],
+    ids=lambda c: c.__name__,
+)
+@pytest.mark.parametrize("stage_id,setup", _STAGES, ids=[s[0] for s in _STAGES])
+def test_reroutable_exception_reroutes_to_legacy(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    stage_id: str,
+    setup: Any,
+    exc_cls: type[Exception],
+) -> None:
+    """AT-A5c, reroute half. A no-regression pin: these reroute today and keep rerouting."""
     config, path = _mixed_admitted_fixture(tmp_path)
     off = _run(config, path, flag=False)
 
+    _fault_factory["make"] = lambda attr: exc_cls(f"{_FAULT}: {attr}")
     setup(monkeypatch)
     caplog.set_level(logging.WARNING, logger=_LOGGER_NAME)
 
@@ -233,12 +314,23 @@ def test_unexpected_exception_reroutes_to_legacy(
     assert tuple(off.warnings) == tuple(on.warnings)
     assert off.table_kinds == on.table_kinds
     assert tuple(off.row_errors) == tuple(on.row_errors)
-    assert on.quality_metrics == off.quality_metrics
+    # The only allowed difference is the new decline leaf: the reroute is coded, the exit is not.
+    assert DECLINE_KEY not in off.quality_metrics
+    assert on.quality_metrics[DECLINE_KEY] == {
+        "code": "slice_runtime_reroute",
+        "table": "t",
+        "column": None,
+        "table_wide": True,
+        "strategy": None,
+    }
+    assert {k: v for k, v in on.quality_metrics.items() if k != DECLINE_KEY} == off.quality_metrics
 
-    reroute_records = [r for r in caplog.records if _STABLE_CODE in r.getMessage()]
-    assert reroute_records, f"{stage_id}: expected the stable reroute code to fire"
-    for record in reroute_records:
-        assert "injected fault" not in record.getMessage(), (
+    records = _reroute_records(caplog)
+    assert records, f"{stage_id}: expected the stable reroute code to fire"
+    for record in records:
+        # The log names the class and the table, never the exception's own text.
+        assert f"exc_type={exc_cls.__name__} " in record.getMessage()
+        assert _FAULT not in record.getMessage(), (
             f"{stage_id}: the injected exception's own message must never be logged"
         )
         assert record.exc_info is None, f"{stage_id}: no traceback should be attached"
@@ -277,7 +369,7 @@ def test_deliberate_invariant_error_still_propagates(
     """Forces the D7 evidence-mismatch guard (empty `route_evidence` after a
     real, successful coordinator run) rather than a `ShadowDifference` --
     the lane's OWN internal-consistency check, not a coded coordinator
-    divergence -- and confirms the new outer `except Exception` does not
+    divergence -- and confirms the reroute handler does not
     swallow it either."""
     from decoy_engine.execution.physical._shadow_coordinator import ShadowCoordinator
 
@@ -313,21 +405,10 @@ def test_base_exceptions_propagate_uncaught(
 
 # ---------------------------------------------------------------------------
 # Failure-mode 1's conditional proof (plan): cheap admission declines any
-# truthy validators/quarantine config, so finalize's quarantine-write branch
+# truthy quarantine config, so finalize's quarantine-write branch
 # is unreachable on the admitted path -- pinned here, not just asserted in
 # the plan prose.
 # ---------------------------------------------------------------------------
-
-
-def test_admission_declines_validators_so_finalize_write_branch_is_unreachable(
-    tmp_path: Path,
-) -> None:
-    source = pa.table({"c": pa.array(["a", "b", "c"], type=pa.string())})
-    config, source = _build(tmp_path, [{"name": "c", "strategy": "passthrough"}], source)
-    profile, _ = _profile_and_plan(config, source)
-    config = dict(config)
-    config["validators"] = [{"name": "x"}]
-    assert _cheap_ok(config, profile, source) is None
 
 
 def test_admission_declines_quarantine_so_finalize_write_branch_is_unreachable(
@@ -338,4 +419,91 @@ def test_admission_declines_quarantine_so_finalize_write_branch_is_unreachable(
     profile, _ = _profile_and_plan(config, source)
     config = dict(config)
     config["quarantine"] = {"enabled": True, "triggers": ["validation_fail"]}
-    assert _cheap_ok(config, profile, source) is None
+    declined = _cheap_ok(config, profile, source)
+    assert declined is not None
+    assert declined.code.value == "slice_quarantine_present"
+
+
+# ---------------------------------------------------------------------------
+# AT-A5b: error parity. With the catch gone, a user error the lane hits first
+# reaches the caller as the lane's own type. Each cell runs the same config with
+# the lane on and off and requires the same raw type, reason code, strategy and
+# text. A pin of the oracle boundary, not a fail-before test: every cell holds on
+# base too (the catch reroutes and the oracle raises); it goes red if a lane raise
+# site drifts from the oracle's constructor once the catch is gone.
+# ---------------------------------------------------------------------------
+
+_NEEDS_COMPANION = pytest.mark.skipif(
+    not native_companion_status().ok,
+    reason="compiled decoy-engine-native companion unavailable",
+)
+
+
+def _two_col_source() -> pa.Table:
+    return pa.table(
+        {
+            "c": pa.array([f"src_{i % 5}" for i in range(12)], pa.string()),
+            "s": pa.array(["x" if i % 3 == 0 else "y" for i in range(12)], pa.string()),
+        }
+    )
+
+
+def _cell_fpe_sub_floor(tmp_path: Path) -> tuple[dict[str, Any], Path]:
+    source = pa.table(
+        {
+            "s": pa.array(["home zip 12345 today", "123-45-6789"], pa.string()),
+            "p": pa.array([0, 1], pa.int64()),
+        }
+    )
+    path = write_read_only_fixture(tmp_path, source, "cell")
+    columns = [tm_col("s"), {"name": "p", "strategy": "passthrough"}]
+    return build_config(tmp_path, "t", path, columns), path
+
+
+def _cell_fpe_checksum_failure(tmp_path: Path) -> tuple[dict[str, Any], Path]:
+    # An invalid Luhn number: the checksum scheme cannot encrypt it.
+    source = pa.table({"c": pa.array(["4111111111111112", "4111111111111111"], pa.string())})
+    path = write_read_only_fixture(tmp_path, source, "cell")
+    column = {
+        "name": "c",
+        "strategy": "fpe",
+        "namespace": "cards.pan",
+        "provider_config": {"charset": "digits", "checksum": "luhn"},
+    }
+    return build_config(tmp_path, "t", path, [column]), path
+
+
+def _cell_when_expression_error(tmp_path: Path) -> tuple[dict[str, Any], Path]:
+    path = write_read_only_fixture(tmp_path, _two_col_source(), "cell")
+    columns = [
+        {"name": "c", "strategy": "redact", "when": "s < 1"},
+        {"name": "s", "strategy": "passthrough"},
+    ]
+    return build_config(tmp_path, "t", path, columns), path
+
+
+_PARITY_CELLS = [
+    pytest.param(_cell_fpe_sub_floor, id="fpe_sub_floor_no_policy"),
+    pytest.param(_cell_fpe_checksum_failure, id="fpe_checksum_failure", marks=_NEEDS_COMPANION),
+    pytest.param(_cell_when_expression_error, id="when_expression_error"),
+]
+
+
+@pytest.mark.parametrize("make_cell", _PARITY_CELLS)
+def test_lane_error_matches_oracle_error(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, make_cell: Any
+) -> None:
+    config, path = make_cell(tmp_path)
+    caplog.set_level(logging.WARNING, logger=_LOGGER_NAME)
+
+    with pytest.raises(Exception) as off_info:
+        _run(config, path, flag=False)
+    with pytest.raises(Exception) as on_info:
+        _run(config, path, flag=True)
+
+    off, on = off_info.value, on_info.value
+    assert type(on) is type(off)
+    assert getattr(on, "code", None) == getattr(off, "code", None)
+    assert getattr(on, "strategy", None) == getattr(off, "strategy", None)
+    assert str(on) == str(off)
+    assert not _reroute_records(caplog)

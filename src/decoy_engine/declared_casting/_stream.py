@@ -153,9 +153,6 @@ def stage_typed_sources(
         writer: Any = None
         offset = 0
         sink: Any = None
-        if arena is None:
-            with _scratch_write():
-                sink = open_private(base / name)
         batches: Any = None
         try:
             batches = open_fn(table, src) if open_fn is not None else src.iter_batches(batch_rows)
@@ -164,22 +161,22 @@ def stage_typed_sources(
                 offset += batch.num_rows
                 with _scratch_write():
                     if writer is None:
-                        writer = (
-                            pq.ParquetWriter(sink, cast.schema)
-                            if arena is None
-                            else parquet_writer(arena, name, cast.schema)
-                        )
+                        if arena is None:
+                            sink = open_private(base / name)
+                            writer = pq.ParquetWriter(sink, cast.schema)
+                        else:
+                            writer = parquet_writer(arena, name, cast.schema)
                     writer.write_table(cast)
                 if max_bytes is not None:
                     check_temp_disk_budget(base, max_bytes=max_bytes)
             if writer is None:  # a zero-row source still needs a typed, readable file
                 empty = empty_fn(table, src)
                 with _scratch_write():
-                    writer = (
-                        pq.ParquetWriter(sink, empty.schema)
-                        if arena is None
-                        else parquet_writer(arena, name, empty.schema)
-                    )
+                    if arena is None:
+                        sink = open_private(base / name)
+                        writer = pq.ParquetWriter(sink, empty.schema)
+                    else:
+                        writer = parquet_writer(arena, name, empty.schema)
                     writer.write_table(empty)
         finally:
             try:
@@ -262,7 +259,12 @@ def maybe_render_empty(run: DeclaredCastRun | None, table: str, out: pa.Table) -
     return run.rendered_schema(table, out.schema).empty_table()
 
 
-def run_staged(fn: Callable[..., Any], call: dict[str, Any], default_batch_rows: int) -> Any:
+def run_staged(
+    fn: Callable[..., Any],
+    call: dict[str, Any],
+    default_batch_rows: int,
+    resolve_cap: Callable[[Path], int | None],
+) -> Any:
     """Run ``fn(plan, sources, **rest)`` over typed copies of its declared sources.
 
     ``call`` is the caller's own keyword snapshot (``dict(locals())`` at its first line); the
@@ -274,16 +276,19 @@ def run_staged(fn: Callable[..., Any], call: dict[str, Any], default_batch_rows:
     Two arenas would each get the whole budget. The route never reclaims a handed arena; this
     opener does, on every exit.
     """
-    from decoy_engine.fileaccess import ScratchArena
+    from decoy_engine.fileaccess import stage_scratch
 
     run = call["cast_run"]
     plan, sources = call.pop("plan"), call.pop("sources")
     call.pop("_staged", None)
     call.pop("_arena", None)  # the route's own default; a second value would be a duplicate
-    with ScratchArena.fresh(under=call.get("temp_dir")) as arena:
+    with stage_scratch(under=call.get("temp_dir")) as arena:
         batch_rows = call.get("batch_rows") or default_batch_rows
+        # Before the first write: a direct caller passes no cap, and staging checks every batch.
+        if call.get("temp_disk_budget_bytes") is None:
+            call["temp_disk_budget_bytes"] = resolve_cap(Path(arena.local_path()))
         staged = stage_declared_sources(
-            run, sources, arena, batch_rows, call.get("temp_disk_budget_bytes")
+            run, sources, arena, batch_rows, call["temp_disk_budget_bytes"]
         )
         call["temp_dir"] = Path(arena.local_path())
         return fn(plan, staged, _staged=True, _arena=arena, **call)

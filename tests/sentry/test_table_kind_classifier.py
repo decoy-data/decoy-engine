@@ -3,8 +3,8 @@
 Part one: no function named `classify_table_kinds` or `_classify_table_kinds` is defined outside
 the owner (`config/_tables.py`); the re-export in `execution/_pipeline_context.py` is an import,
 not a definition. Part two: an AST ratchet over `.get("generate_columns")` calls used as a truth
-test, the inline spelling of the same classification. Counts per module may only go down, and
-`subset/_api.py` and `validators/_leak_check.py` stay at zero because they call the owner.
+test, the inline spelling of the same classification. Only the owner keeps one; every module in
+`MUST_BE_ZERO` calls `generate_columns_of` and stays at zero.
 
 Named limit: only the call spelling `x.get("generate_columns")` in an `if`, a conditional
 expression, a comprehension filter, a `not` or an `and`/`or` operand is counted. Subscript
@@ -19,37 +19,41 @@ from pathlib import Path
 SRC = Path(__file__).parents[2] / "src" / "decoy_engine"
 OWNER = "config/_tables.py"
 CLASSIFIER_NAMES = frozenset({"classify_table_kinds", "_classify_table_kinds"})
-MUST_BE_ZERO = ("subset/_api.py", "validators/_leak_check.py")
+MUST_BE_ZERO = (
+    "subset/_api.py",
+    "validators/_leak_check.py",
+    "config/_generate_type_checks.py",
+    "config/_generate_unique.py",
+    "execution/_chunked.py",
+    "execution/_transforms_gate.py",
+    "execution/_transforms_table.py",
+    "execution/native/_plan.py",
+    "generation/_admission.py",
+    "generation/_bounds.py",
+    "generation/_numeric_typing.py",
+    "generation/_plan_entry.py",
+    "generation/_reproducibility.py",
+    "generation/_streamed.py",
+    "generation/_window_admission.py",
+    "generation/synthesize.py",
+    "plan/_checks.py",
+    "plan/_checks_declared_casting.py",
+    "plan/_checks_derived_aggregate.py",
+    "plan/_checks_dp.py",
+    "plan/_checks_group_key.py",
+    "plan/_checks_grouped_series.py",
+    "plan/_checks_windowed_date.py",
+    "plan/_generation.py",
+    "plan/_serialize.py",
+    "plan/checks/_generate_columns.py",
+    "unmask.py",
+)
 
-# Inline truth tests of `.get("generate_columns")` per module on the slice that moved the
-# subset and validator copies to the owner. Modules at zero are absent.
+# Inline truth tests of `.get("generate_columns")` per module. Every other module reads the key
+# through `generate_columns_of`, so only the owner, which defines that helper, keeps one. Modules
+# at zero are absent.
 TRUTH_TEST_BASELINE: dict[str, int] = {
-    "config/_generate_type_checks.py": 1,
-    "config/_generate_unique.py": 1,
     "config/_tables.py": 1,
-    "execution/_chunked.py": 1,
-    "execution/_transforms_gate.py": 1,
-    "execution/_transforms_table.py": 1,
-    "execution/native/_plan.py": 1,
-    "generation/_admission.py": 1,
-    "generation/_bounds.py": 3,
-    "generation/_numeric_typing.py": 1,
-    "generation/_plan_entry.py": 2,
-    "generation/_reproducibility.py": 2,
-    "generation/_streamed.py": 1,
-    "generation/_window_admission.py": 1,
-    "generation/synthesize.py": 2,
-    "plan/_checks.py": 3,
-    "plan/_checks_declared_casting.py": 1,
-    "plan/_checks_derived_aggregate.py": 2,
-    "plan/_checks_dp.py": 2,
-    "plan/_checks_group_key.py": 2,
-    "plan/_checks_grouped_series.py": 2,
-    "plan/_checks_windowed_date.py": 2,
-    "plan/_generation.py": 3,
-    "plan/_serialize.py": 1,
-    "plan/checks/_generate_columns.py": 2,
-    "unmask.py": 1,
 }
 
 
@@ -120,6 +124,14 @@ def ratchet_findings(counts: dict[str, int], baseline: dict[str, int]) -> list[s
     return found
 
 
+def must_be_zero_findings(counts: dict[str, int]) -> list[str]:
+    return [
+        f"{m}: {counts[m]} inline truth test(s), must read via generate_columns_of"
+        for m in MUST_BE_ZERO
+        if m in counts
+    ]
+
+
 def test_one_classifier_definition() -> None:
     assert duplicate_definitions(_trees(SRC)) == []
 
@@ -132,7 +144,7 @@ def test_owner_defines_the_classifier() -> None:
 def test_inline_generate_truth_tests_only_go_down() -> None:
     counts = truth_test_counts(_trees(SRC))
     assert ratchet_findings(counts, TRUTH_TEST_BASELINE) == []
-    assert [m for m in MUST_BE_ZERO if m in counts] == []
+    assert must_be_zero_findings(counts) == []
     assert [m for m in MUST_BE_ZERO if m in TRUTH_TEST_BASELINE] == []
 
 
@@ -174,3 +186,25 @@ def test_a_new_module_or_higher_count_is_a_finding() -> None:
     ]
     assert ratchet_findings({"a.py": 3}, {"a.py": 2}) == ["a.py: 3 truth tests, baseline 2"]
     assert ratchet_findings({"a.py": 1}, {"a.py": 2}) == []
+
+
+def test_baseline_is_the_owner_alone() -> None:
+    assert TRUTH_TEST_BASELINE == {OWNER: 1}
+
+
+def test_a_new_inline_truth_test_in_a_zeroed_module_fails() -> None:
+    # One seeded spelling per counted position, in modules that were burned down to zero.
+    seeded = _parse(
+        plan___checks="def f(t):\n    return [c for c in t if c.get('generate_columns')]\n",
+        generation___bounds="def f(t):\n    return t.get('generate_columns') or []\n",
+        subset___api="def f(t):\n    if t.get('generate_columns'):\n        pass\n",
+    )
+    counts = truth_test_counts(seeded)
+    assert counts == {"plan/_checks.py": 1, "generation/_bounds.py": 1, "subset/_api.py": 1}
+    assert ratchet_findings(counts, TRUTH_TEST_BASELINE) != []
+    assert len(must_be_zero_findings(counts)) == 3
+
+
+def test_the_helper_spelling_is_not_a_truth_test() -> None:
+    src = "if generate_columns_of(t):\n    pass\nx = [c for c in generate_columns_of(t)]\n"
+    assert truth_test_counts({"plan/_checks.py": ast.parse(src)}) == {}

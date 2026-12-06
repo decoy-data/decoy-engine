@@ -116,9 +116,10 @@ GEN_DRAW_SITES: tuple[DrawSite, ...] = (
         call_site="generation/_synthesize_derived.py::_reference",
         entropy_root="job_seed",
         seed_derivation='random.Random(GenDeriveContext.for_column(...).base_int("py"))',
-        api_operation="random.Random(col_seed).choice / .choices per row",
+        api_operation="random.Random(col_seed).choice per row / .choices per batch",
         call_shape=(
-            "per row: rng.choice(ref_vals) | rng.choices(..., k=1)  # sequential stream; "
+            "weighted: rng.choices(..., k=batch); sequential: index; other: per-row rng.choice  "
+            "# sequential stream; "
             "fitted: rng.shuffle(slots) then rng.shuffle(stubs) on the same stream"
         ),
         consumes_variable_draws=True,
@@ -146,8 +147,13 @@ GEN_DRAW_SITES: tuple[DrawSite, ...] = (
         mirror_call_sites=(
             "generators/columns.py::ColumnGenerator._generate_reference_column",
             "generation/relational/_cardinality.py::apply_cardinality_bounds",
+            "generation/relational/_cardinality.py::draw_reference_keys",
             "generation/statistical/_fanout.py::fitted_reference_values",
             "generation/relational/_self_reference.py::self_reference",
+            # Bulk replay of CPython's Mersenne Twister `_randbelow`: ReferenceStream draws a
+            # chunk of `distribution: random` keys in one numpy pass. Same output bytes and
+            # same final Random state as the per-row `choice` above, so the same draw site.
+            "generation/kinds/_mt_replay.py::replay_randbelow",
         ),
     ),
     # -- Generation: per-row reseeded formula / faker scope ------------------
@@ -205,6 +211,11 @@ GEN_DRAW_SITES: tuple[DrawSite, ...] = (
             "col_seed + i (legacy per-row idiom, not GenDeriveContext). Reseed-per-row "
             "makes any chunking byte-identical to a serial pass. freetext draws a variable "
             "number of randrange calls within the row, but the per-row reseed contains it."
+        ),
+        mirror_call_sites=(
+            # The datetime branch of sample_column was split into its own file for size. Same
+            # col_seed + start + i reseed and same draw order, so the same draw site.
+            "generation/statistical/_datetime_draw.py::sample_datetime",
         ),
     ),
     # -- Generation: null-probability post-pass (whole-column numpy) ---------
@@ -280,7 +291,7 @@ GEN_DRAW_SITES: tuple[DrawSite, ...] = (
     DrawSite(
         draw_site_id="gen.pool_nondeterministic",
         family="numpy_pcg64",
-        call_site="generation/pool/_sampler.py::_derive_pool_indices#1",
+        call_site="generation/pool/_sampler.py::derive_pool_indices#1",
         entropy_root="job_seed",
         seed_derivation='np.random.default_rng(int.from_bytes(seed, "big"))',
         api_operation="numpy.random.default_rng(seed_int).integers / .permutation",

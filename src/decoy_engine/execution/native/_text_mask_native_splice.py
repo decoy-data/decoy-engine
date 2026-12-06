@@ -30,11 +30,13 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from decoy_engine.contracts.label_text import is_utf8_text
 from decoy_engine.detection.detectors import _SPAN_DETECTORS, Span, iter_spans
 from decoy_engine.execution.native._text_redact_kernel import (
     CATALOG_VERSION,
     SUPPORTED_IDS,
     TextRedactKernel,
+    companion_compat,
     merge_text_redact_spans,
 )
 from decoy_engine.transforms._text_mask_splice import warn_passthrough_unmatched
@@ -58,16 +60,14 @@ class SpliceKernel:
 
 
 def load_splice_kernel() -> SpliceKernel | None:
-    """The companion's splice symbols, or None (absent or an older build) to keep slice a."""
-    try:
-        from decoy_engine_native import _kernel
-    except Exception:
+    """The checked legacy splice pair, or None (absent, older build or failed check) for slice a.
+
+    Reads the one bound compatibility decision, so it never reopens the companion.
+    """
+    pair = companion_compat().legacy
+    if pair is None:
         return None
-    splice_spans = getattr(_kernel, "text_mask_splice_spans", None)
-    detect_splice = getattr(_kernel, "text_mask_detect_splice", None)
-    if splice_spans is None or detect_splice is None:
-        return None
-    return SpliceKernel(splice_spans, detect_splice)
+    return SpliceKernel(splice_spans=pair[0], detect_splice=pair[1])
 
 
 @dataclass(frozen=True)
@@ -94,13 +94,9 @@ def plan_native_splice(
     the COMPLETE set first. Ids that are not span detectors emit no spans and are ignored, as
     `iter_spans` ignores them.
     """
-    if unmatched_span_policy not in _NATIVE_POLICIES or not isinstance(token, str):
-        return None
-    try:
-        token.encode("utf-8")
-    except UnicodeEncodeError:
-        # A token with unpaired surrogates cannot cross to Rust; the oracle emits it verbatim,
-        # so decline and let the Python splice reproduce that.
+    # A token with unpaired surrogates cannot cross to Rust; the oracle emits it verbatim,
+    # so decline and let the Python splice reproduce that.
+    if unmatched_span_policy not in _NATIVE_POLICIES or not is_utf8_text(token):
         return None
     effective: dict[str, str] = dict(DETECTOR_DEFAULTS)
     if strategy_map:

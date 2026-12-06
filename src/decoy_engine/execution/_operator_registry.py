@@ -27,6 +27,7 @@ import pyarrow as pa
 
 __all__ = [
     "ARROW_PYTHON",
+    "COMPILED_BACKENDS",
     "DETERMINISTIC_FAKER_SOURCE_TYPES",
     "OPERATORS",
     "PANDAS_ORACLE",
@@ -61,6 +62,8 @@ class OperatorSpec:
     """The facts about one native slice operator that more than one module needs.
 
     `unified_resident_types` is the target-column type domain the unified slice admits;
+    for passthrough it applies only to a column in the unified frame (one a rule reads),
+    because a passthrough column outside the frame is written from the source in any type;
     `None` means "no target type gate", which is group_key (its admission checks the
     sibling column instead, so it has no entry in the derived table).
     `required_kernel` names the compiled kernel the operator loads, `None` for the
@@ -88,6 +91,9 @@ class OperatorSpec:
     # operator. A coordinator policy, not a capability fact: an operator whose
     # capabilities declare any diagnostic outside this set declines the unified slice.
     routed_diagnostics: frozenset[str] = frozenset()
+    # fpe only: the checksum schemes the compiled kernel runs. A scheme missing here declines to
+    # the oracle. Read only by `native._operator_config_rejections.fpe_checksum_rejection`.
+    checksum_schemes: frozenset[str] = frozenset()
 
 
 _STRING_ONLY = frozenset({pa.string()})
@@ -106,6 +112,23 @@ POSITIONAL_FAKER_SOURCE_TYPES: Final = frozenset(
         pa.uint64(),
         pa.bool_(),
         pa.float32(),
+        pa.float64(),
+    }
+)
+
+# The source families the numeric bucket admission accepts for `bucketize` and `top_code`. No
+# operator is registered for either, so both run on the oracle: signed ints to int64, unsigned ints
+# to uint32 (uint64 can exceed the exact-integer bound) and float64. Wider or narrower numeric
+# families, decimals and bool stay on the oracle, named by `route/source_type_not_numeric`.
+NUMERIC_BUCKET_SOURCE_TYPES: Final = frozenset(
+    {
+        pa.int8(),
+        pa.int16(),
+        pa.int32(),
+        pa.int64(),
+        pa.uint8(),
+        pa.uint16(),
+        pa.uint32(),
         pa.float64(),
     }
 )
@@ -208,10 +231,30 @@ _SPECS = (
         full_frame_assembly="tokenizing",
         positional_resident_types=_STRING_ONLY | POSITIONAL_FAKER_SOURCE_TYPES,
         deterministic_resident_types=_STRING_ONLY | DETERMINISTIC_FAKER_SOURCE_TYPES,
-        # The frozen C1 recipe's providers (FIRST=person_first_name, LAST/MAIDEN=
-        # person_last_name). Every other pool_native provider is out of scope and is
-        # rejected with a coded reason rather than silently admitted.
-        provider_allowlist=frozenset({"person_first_name", "person_last_name"}),
+        # The string-pool providers proven by tests/parity/test_faker_native_widen.py. Every
+        # other pool_native provider is rejected with a coded reason rather than silently
+        # admitted; tests/sentry/defects/test_faker_native_allowlist_total.py walks the live
+        # registry so a new pool_native provider must be listed here or excluded there.
+        provider_allowlist=frozenset(
+            {
+                "person_first_name",
+                "person_first_name_female",
+                "person_first_name_male",
+                "person_last_name",
+                "person_name",
+                "person_full_name",
+                "person_email",
+                "person_phone",
+                "address_street",
+                "address_city",
+                "address_state",
+                "address_zip",
+                "synthetic_account_number",
+                "synthetic_member_id",
+                "synthetic_plan_id",
+                "lorem_text",
+            }
+        ),
     ),
     OperatorSpec(
         strategy="categorical",
@@ -253,7 +296,7 @@ _SPECS = (
         planned_backend=RUST_COMPANION,
         required_kernel="index",
         positive_kernel_evidence=False,
-        unified_resident_types=_STRING_ONLY,
+        unified_resident_types=frozenset({pa.string(), pa.date32()}),
         full_frame_assembly="tokenizing",
         routed_diagnostics=frozenset({"reduce_row_error:format_error"}),
     ),
@@ -272,6 +315,7 @@ _SPECS = (
         # -- exactly the tokenizing reconciliation (C6a plan §3i). fpe stays OUT of the chunked
         # string-pinning set; its degenerate chunk types are reconciled in `_chunk_masking`.
         full_frame_assembly="tokenizing",
+        checksum_schemes=frozenset({"luhn", "npi", "ean13", "gtin", "isbn13", "vin"}),
         # fpe emits two residual-risk warnings (Python-computed, transported on
         # `ExecutionResult.warnings`, never on the output); the fail-closed kill is a
         # `StrategyError`, not a routed RowError, so it carries no row-error obligation.
@@ -287,6 +331,12 @@ _SPECS = (
 # Keyed by strategy. Read-only so a consumer cannot mutate the shared facts.
 OPERATORS: Final[Mapping[str, OperatorSpec]] = MappingProxyType(
     {spec.strategy: spec for spec in _SPECS}
+)
+
+
+# The backends a compiled kernel runs under: an operator that names a required kernel plans one.
+COMPILED_BACKENDS: Final = frozenset(
+    spec.planned_backend for spec in OPERATORS.values() if spec.required_kernel is not None
 )
 
 

@@ -441,7 +441,7 @@ def test_output_free_evidence_equals_the_resident_runs_evidence(
         [support.hash_col("h"), support.redact_col("r")],
         path=support.write_source(src, tmp_path / "s.parquet"),
     )
-    resident = b6a.run_streamed(cfg, src, None, **b6a.resident_kw())
+    resident = b6a.run_streamed(cfg, src, None)
     sink = b6a.RecordingSink()
     streamed = b6a.run_streamed(cfg, src, sink)
     assert sink.count("commit") == 1

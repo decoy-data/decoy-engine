@@ -27,6 +27,7 @@ __all__ = [
     "CSV_MALFORMED",
     "CSV_RECORD_EXCEEDS_MAX_ROW_BYTES",
     "CYCLIC_WORK_ORDERING",
+    "DATE_OUTSIDE_STRATEGY_RANGE",
     "DERIVED_EVALUATION_FAILED",
     "DERIVED_REF_MISSING",
     "FK_FULL_FRAME_OOM_RISK_REJECTED",
@@ -44,6 +45,9 @@ __all__ = [
     "INVALID_NATIVE_THREADS",
     "LAZY_SOURCE_CHANGED",
     "LAZY_SOURCE_ROW_COUNT_MISMATCH",
+    "MASK_FORMULA_EVALUATION_FAILED",
+    "MASK_FORMULA_INVALID",
+    "MASK_FORMULA_MISSING",
     "MIXED_KEY_PAYLOAD_MISALIGNED",
     "MULTI_TABLE_RESULT_HAS_NO_SINGLE_OUTPUT",
     "NAMESPACE_EMPTY",
@@ -67,8 +71,10 @@ __all__ = [
     "OUT_OF_CORE_CHILD_KEY_TYPES_MISMATCH",
     "OUT_OF_CORE_CODE_SET_ROW_ERROR_UNREACHABLE",
     "OUT_OF_CORE_CODE_SET_SHAPE_UNSUPPORTED",
+    "OUT_OF_CORE_CODE_SET_SOURCE_NOT_TEXT",
     "OUT_OF_CORE_CONCURRENCY_INVALID",
     "OUT_OF_CORE_FAKER_COLUMN_MISSING",
+    "OUT_OF_CORE_FAKER_COMPUTED_OUTPUT_TYPE_UNSUPPORTED",
     "OUT_OF_CORE_FAKER_INDEX_UNAVAILABLE",
     "OUT_OF_CORE_FAKER_POOL_BUDGET_EXCEEDED",
     "OUT_OF_CORE_FAKER_POOL_BUDGET_INVALID",
@@ -108,9 +114,18 @@ __all__ = [
     "OUT_OF_CORE_REORDER_HEAD_FIT_INVALID",
     "POOL_SIZE_INVALID",
     "POOL_SIZE_OVERFLOW",
+    "POSTMASK_COLUMN_NOT_INSPECTABLE",
+    "POSTMASK_SOURCE_LENGTH_MISMATCH",
+    "POST_SCAN_COLUMN_NOT_INSPECTABLE",
     "SEED_WRONG_LENGTH",
     "SITE_NOT_PARTITIONABLE",
     "SITE_NOT_REPRODUCIBLE",
+    "SOURCE_COLUMN_UNREPRESENTABLE",
+    "TEXT_SPLICE_CATALOG_MISMATCH",
+    "TEXT_SPLICE_CONTRACT_MISMATCH",
+    "TEXT_SPLICE_OUTPUT_INVALID",
+    "TEXT_SPLICE_UNKNOWN_DETECTOR",
+    "TEXT_SPLICE_UNSUPPORTED_TYPE",
     "VAULT_REQUIRES_RESIDENT_OUTPUT",
 ]
 
@@ -228,6 +243,21 @@ LAZY_SOURCE_CHANGED = _d("lazy_source_changed", "Lazy source changed.")
 LAZY_SOURCE_ROW_COUNT_MISMATCH = _d(
     "lazy_source_row_count_mismatch", "Lazy source row count mismatch."
 )
+MASK_FORMULA_EVALUATION_FAILED = _d(
+    "mask_formula_evaluation_failed",
+    "A mask formula failed on a row.",
+    since="1.38.0",
+)
+MASK_FORMULA_INVALID = _d(
+    "mask.formula_invalid",
+    "A mask formula does not parse or uses syntax the evaluator cannot run.",
+    since="1.38.0",
+)
+MASK_FORMULA_MISSING = _d(
+    "mask.formula_missing",
+    "A mask formula column has no formula text.",
+    since="1.38.0",
+)
 MIXED_KEY_PAYLOAD_MISALIGNED = _d("mixed_key_payload_misaligned", "Mixed key payload misaligned.")
 MULTI_TABLE_RESULT_HAS_NO_SINGLE_OUTPUT = _d(
     "multi_table_result_has_no_single_output", "Multi table result has no single output."
@@ -257,6 +287,8 @@ OUT_OF_CORE_BUCKET_PERTURB_COLUMN_MISSING = _d(
 OUT_OF_CORE_BUCKET_PERTURB_DATE_OUT_OF_NATIVE_RANGE = _d(
     "out_of_core_bucket_perturb_date_out_of_native_range",
     "Out of core bucket perturb date out of native range.",
+    deprecated_in="1.37.0",
+    replaced_by=("runtime", "date_outside_strategy_range"),
 )
 OUT_OF_CORE_BUCKET_PERTURB_SOURCE_TYPE_DRIFT = _d(
     "out_of_core_bucket_perturb_source_type_drift", "Out of core bucket perturb source type drift."
@@ -287,6 +319,12 @@ OUT_OF_CORE_CODE_SET_ROW_ERROR_UNREACHABLE = _d(
 OUT_OF_CORE_CODE_SET_SHAPE_UNSUPPORTED = _d(
     "out_of_core_code_set_shape_unsupported", "Out of core code set shape unsupported."
 )
+OUT_OF_CORE_CODE_SET_SOURCE_NOT_TEXT = _d(
+    "out_of_core_code_set_source_not_text",
+    "A code_set column is not text or a null-free integer, so out-of-core cannot key it as the "
+    "full-frame route does.",
+    since="1.37.0",
+)
 OUT_OF_CORE_CONCURRENCY_INVALID = _d(
     "out_of_core_concurrency_invalid", "Out of core concurrency invalid."
 )
@@ -304,6 +342,11 @@ OUT_OF_CORE_FAKER_POOL_BUDGET_INVALID = _d(
 )
 OUT_OF_CORE_FAKER_POOL_SIZE_INVALID = _d(
     "out_of_core_faker_pool_size_invalid", "Out of core Faker pool size invalid."
+)
+OUT_OF_CORE_FAKER_COMPUTED_OUTPUT_TYPE_UNSUPPORTED = _d(
+    "out_of_core_faker_computed_output_type_unsupported",
+    "Out of core Faker computed output type unsupported.",
+    since="1.36.0",
 )
 OUT_OF_CORE_FAKER_POOL_UNSUPPORTED = _d(
     "out_of_core_faker_pool_unsupported", "Out of core Faker pool unsupported."
@@ -401,4 +444,64 @@ OUT_OF_CORE_REORDER_FAN_IN_INVALID = _d(
 )
 OUT_OF_CORE_REORDER_HEAD_FIT_INVALID = _d(
     "out_of_core_reorder_head_fit_invalid", "Out of core reorder head fit invalid."
+)
+POSTMASK_COLUMN_NOT_INSPECTABLE = _d(
+    "postmask_column_not_inspectable",
+    "A column holds a value pandas cannot represent, so the post-mask check could not inspect it.",
+    since="1.36.0",
+)
+POSTMASK_SOURCE_LENGTH_MISMATCH = _d(
+    "postmask_source_length_mismatch",
+    "The source and output row streams differ in length, so the post-mask check could not "
+    "compare them row by row.",
+    since="1.36.0",
+)
+POST_SCAN_COLUMN_NOT_INSPECTABLE = _d(
+    "post_scan_column_not_inspectable",
+    "A column holds a value pandas cannot represent, so the post-scan check could not inspect it.",
+    since="1.36.0",
+)
+SOURCE_COLUMN_UNREPRESENTABLE = _d(
+    "source_column_unrepresentable",
+    "A source column holds a value pandas cannot represent.",
+    since="1.36.0",
+)
+
+_d = _catalog.runtime("DateRangeError")
+
+DATE_OUTSIDE_STRATEGY_RANGE = _d(
+    "date_outside_strategy_range",
+    "A date is outside the range its strategy can compute, and the column does not declare it.",
+    retry=RetryClass.NEVER,
+    since="1.37.0",
+)
+
+# The Arrow splice boundary of text_redact. The raw extension names the same five codes; the engine
+# maps each to its fixed text and never carries the extension's own message.
+_d = _catalog.runtime("ExecutionError")
+
+TEXT_SPLICE_UNSUPPORTED_TYPE = _d(
+    "text_splice_unsupported_type",
+    "The text splice accepts only string and large_string columns.",
+    since="1.40.0",
+)
+TEXT_SPLICE_CATALOG_MISMATCH = _d(
+    "text_splice_catalog_mismatch",
+    "The detector catalog of the native extension does not match this engine.",
+    since="1.40.0",
+)
+TEXT_SPLICE_CONTRACT_MISMATCH = _d(
+    "text_splice_contract_mismatch",
+    "The splice contract of the native extension does not match this engine.",
+    since="1.40.0",
+)
+TEXT_SPLICE_UNKNOWN_DETECTOR = _d(
+    "text_splice_unknown_detector",
+    "The text splice was asked for a detector the native extension does not know.",
+    since="1.40.0",
+)
+TEXT_SPLICE_OUTPUT_INVALID = _d(
+    "text_splice_output_invalid",
+    "The text splice request or its result was not valid.",
+    since="1.40.0",
 )

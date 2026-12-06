@@ -16,6 +16,7 @@ from decoy_engine import run_mask_chunked, run_mask_pipeline_chunked
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.execution._chunked_carry import plan_carry, read_set
 from decoy_engine.execution._errors import ExecutionError
+from decoy_engine.io import SourceDateUnrepresentableError
 from decoy_engine.plan import compile_plan
 from decoy_engine.providers_v2 import get_default_registry
 from tests._declared_schema import declared_schema
@@ -31,6 +32,7 @@ from tests.native._chunked_entry_support import (
     TABLE,
     faker_col,
     force_oracle,
+    force_whole_oracle,
     forced_reason,
     hash_col,
     key_provider,
@@ -44,6 +46,14 @@ from tests.native._rev9_support import (
     run_public_below_gate,
     same_column,
 )
+
+
+@pytest.fixture(autouse=True)
+def _whole_oracle(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests pin the whole-table oracle route's admission and parity. The mixed route has
+    its own tests in `test_mixed_chunked.py`."""
+    force_whole_oracle(monkeypatch)
+
 
 CODE = "chunked_passthrough_value_unrepresentable"
 _T64 = BY_NAME["time64ns_unaligned"]
@@ -249,7 +259,7 @@ def _sibling_case(kind: str) -> tuple[list[dict[str, Any]], str, Any, list[pa.Ta
 
 
 @pytest.mark.parametrize("forced", [False, True], ids=["plain", "companion_missing"])
-@pytest.mark.parametrize("kind", ["group_key", "date_shift", "windowed_date"])
+@pytest.mark.parametrize("kind", ["group_key", "date_shift"])
 def test_sibling_reading_strategy_keeps_its_listing_and_coded_error(
     kind: str, forced: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -287,6 +297,28 @@ def test_sibling_reading_strategy_keeps_its_listing_and_coded_error(
     assert repr(ref) in info.value.message and "chunk 1" in info.value.message
     assert len(sink) == 1
     assert sink[0].quality_metrics["chunked_route"]["pandas_read_passthrough"] == [ref]
+
+
+def test_a_windowed_date_anchor_outside_the_calendar_is_refused_at_the_source() -> None:
+    """The far `date32` anchor used to reach pandas and raise the coded conversion error. It is a
+    date no route can hold, so the source check refuses it first and names the table and column.
+    No date column is left that pandas refuses and the source admits, so the coded-error listing
+    above runs on the dictionary-anchored kinds only."""
+    columns, ref, shape, good = _sibling_case("windowed_date")
+    config = make_config([passthrough(ref), *columns], global_settings=_WARN)
+    index = good[0].schema.get_field_index(ref)
+    chunks = [good[0], good[0].set_column(index, ref, shape.bad)]
+    gen = run_mask_chunked(
+        config,
+        chunks,
+        table=TABLE,
+        engine_version=ENGINE_VERSION,
+        key_provider=key_provider(),
+    )
+    next(gen)
+    with pytest.raises(SourceDateUnrepresentableError) as info:
+        next(gen)
+    assert (info.value.table, info.value.column, info.value.count) == (TABLE, ref, 1)
 
 
 # ---------------------------------------------------------------------------

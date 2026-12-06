@@ -203,9 +203,9 @@ _MASK: dict[str, _Ortho] = {
         True,
         row_error_modes=("format_error",),
         notes=(
-            "Output is always a formatted date string (static type). The format "
-            "comes from provider_config.date_format, which plan compile requires; "
-            "no node needs a detect prepass."
+            "Output is a formatted date string, or `date32` for a typed date column "
+            "(`masked_output_type`). A text column's format comes from "
+            "provider_config.date_format; no node needs a detect prepass."
         ),
     ),
     "bucket_perturb": _Ortho(True, False, False, False, True, row_error_modes=("format_error",)),
@@ -328,11 +328,11 @@ _MASK: dict[str, _Ortho] = {
     ),
     "formula": _Ortho(
         False,
-        True,
-        True,
         False,
         False,
-        notes="One shared RNG across rows via column.apply; order-dependent, self-seeded (no key), arbitrary output type.",
+        True,
+        False,
+        notes="A drawing formula reseeds per row from the mask key and the global row number; arbitrary output type.",
     ),
     "grouped_series": _Ortho(
         False,

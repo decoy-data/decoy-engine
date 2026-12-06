@@ -22,6 +22,8 @@ from decoy_engine.generation._budget_ledger import (
     GenerationUnboundedError,
 )
 from decoy_engine.generation._streamed import run_generation
+from decoy_engine.generation.pool import provider_init_bytes, run_faker_footprint
+from decoy_engine.generation.stream._preflight import _preflight
 from tests.parity import _f0_fixtures as fx
 from tests.parity._fr0_support import fingerprints, prepared_config
 
@@ -385,8 +387,15 @@ def test_runtime_ledger_is_the_line_of_defense_when_the_admission_estimate_is_to
     monkeypatch.setattr(_streamed, "_fits", lambda ledger, need: True)
     spies = AllocationSpies(monkeypatch, None)
     config = _relational()
+    # Faker's provider charge comes first; with room for exactly that, the key pool is the
+    # first stage that does not fit.
+    init = provider_init_bytes(*run_faker_footprint(config, None))
     with pytest.raises(GenerationBudgetExceeded) as err:
         run_generation(config, ledger=GenerationBudgetLedger(1))
+    assert "faker_provider_init" in str(err.value)
+    assert spies.snapshot() == {"pool_build": 0, "batch": 0, "key_pool": 0, "sink_calls": 0}
+    with pytest.raises(GenerationBudgetExceeded) as err:
+        run_generation(config, ledger=GenerationBudgetLedger(init + 1))
     assert "parent_key_pool" in str(err.value)
     assert spies.snapshot() == {"pool_build": 0, "batch": 0, "key_pool": 0, "sink_calls": 0}
     # And a ceiling that fits every stage completes.
@@ -403,8 +412,15 @@ def test_ceiling_sweep_never_allocates_past_a_reservation(monkeypatch: pytest.Mo
     peak = GenerationBudgetLedger(None)
     run_generation(config, ledger=peak)
     refused_stages: set[str] = set()
-    for step in range(0, 41):
-        ceiling = peak.peak_bytes * step // 40
+    # The run charges Faker's provider init first, megabytes that dwarf the key pool and batch
+    # buffers, so those stages' refusals sit just past it: sweep the low range and the range just
+    # above the init charge in fine steps as well.
+    top = peak.peak_bytes
+    init = provider_init_bytes(*run_faker_footprint(config, None))
+    assert init > 0
+    fine = list(range(0, 64 * 1024, 1024))
+    ceilings = [top * step // 40 for step in range(0, 41)] + fine + [init + d for d in fine]
+    for ceiling in ceilings:
         ledger = GenerationBudgetLedger(ceiling)
         held_at_batch: list[int] = []
         real = _column_streams.SequenceStream.next_batch
@@ -460,7 +476,7 @@ def _formula_free_legacy() -> dict[str, Any]:
 @pytest.mark.parametrize(
     ("case", "expected_reason"),
     [
-        ("legacy_family", "legacy:t.gk:family_declined:group_key"),
+        ("legacy_family", "legacy:gen_legacy_group_key"),
         ("no_sink", "no_sink"),
         ("callable_sink", "sink_not_bounded"),
     ],
@@ -496,7 +512,7 @@ def test_budget_that_fits_resident_but_not_streaming_declines_with_the_sink_unto
     )
     tables = [t for t in config["tables"]]
     bounds = compute_payload_bounds(config)
-    plan = _streamed._preflight(tables, bounds, lambda t: 4096, None)
+    plan = _preflight(tables, bounds, lambda t: 4096, None)
     assert plan.resident_peak() < plan.streaming_peak()
     band = _streamed._fit_band()
     ceiling = int(plan.streaming_peak() * (1 + band))  # streaming does not fit, resident does
@@ -539,10 +555,37 @@ def test_legacy_whole_table_over_the_ceiling_raises_before_generating(
     assert called == [], "legacy generation ran past its ceiling check"
 
 
+def test_a_pool_the_whole_table_route_builds_is_charged_before_construction(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """S1b-C: a 1-row city column pools, and on the pandas route (a group_key forces it) that pool
+    is part of what the ceiling must cover. With 64 KiB left after Faker's provider init, the
+    pool's fixed charge does not fit, so the run refuses before any value is built."""
+    config = _formula_free_legacy()
+    config["tables"][0]["row_count"] = 1
+    config["tables"][0]["generate_columns"].append(
+        {"name": "c", "type": "faker", "faker_type": "city"}
+    )
+    init = provider_init_bytes(*run_faker_footprint(config, None))
+    built: list[int] = []
+    for name in ("build_pool_values", "_generate_tables_from_config"):
+        owner = _faker_pool if name == "build_pool_values" else synthesize
+        real = getattr(owner, name)
+        monkeypatch.setattr(owner, name, lambda *a, _r=real, **k: built.append(1) or _r(*a, **k))
+    with pytest.raises(GenerationBudgetExceeded) as err:
+        run_generation(config, ledger=GenerationBudgetLedger(init + 64 * 1024))
+    assert err.value.code == "generation_budget_exceeded"
+    assert built == [], "the pool was built before the ceiling check"
+    # A ceiling with room for the pool completes and builds it.
+    ok = run_generation(config, ledger=GenerationBudgetLedger(init + 256 * MIB))
+    assert ok.tables is not None and ok.tables["t"].num_rows == 1 and built
+
+
 def test_value_wider_than_its_declared_bound_aborts(monkeypatch: pytest.MonkeyPatch) -> None:
     """The faker cap is enforced per batch: a provider that exceeds it fails the run."""
+    # Ordinary email stays per row below the group B row minimum; city would pool at 10 rows.
     config = prepared_config(
-        fx.config([fx.table("t", 10, [{"name": "c", "type": "faker", "faker_type": "city"}])])
+        fx.config([fx.table("t", 10, [{"name": "c", "type": "faker", "faker_type": "email"}])])
     )
     monkeypatch.setattr(
         _column_streams.PerRowFakerStream,

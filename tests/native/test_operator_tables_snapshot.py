@@ -174,7 +174,7 @@ def test_admitted_resident_types_has_nine_keys_and_no_group_key() -> None:
         "fpe": frozenset({pa.string()}),
         "categorical": frozenset({pa.string()}),
         "bucket_perturb": frozenset({pa.string()}),
-        "date_shift": frozenset({pa.string()}),
+        "date_shift": frozenset({pa.string(), pa.date32()}),
         "faker": frozenset({pa.string()}),
         "text_redact": frozenset({pa.string()}),
         "text_mask": frozenset({pa.string()}),
@@ -246,5 +246,27 @@ def test_group_key_sibling_types_and_provider_allowlist() -> None:
         == rejections._NATIVE_GROUP_KEY_SIBLING_TYPES
     )
     assert type(rejections._NATIVE_GROUP_KEY_SIBLING_TYPES) is frozenset
-    assert frozenset({"person_first_name", "person_last_name"}) == C1_PROVIDER_ALLOWLIST
+    assert (
+        frozenset(
+            {
+                "person_first_name",
+                "person_first_name_female",
+                "person_first_name_male",
+                "person_last_name",
+                "person_name",
+                "person_full_name",
+                "person_email",
+                "person_phone",
+                "address_street",
+                "address_city",
+                "address_state",
+                "address_zip",
+                "synthetic_account_number",
+                "synthetic_member_id",
+                "synthetic_plan_id",
+                "lorem_text",
+            }
+        )
+        == C1_PROVIDER_ALLOWLIST
+    )
     assert type(C1_PROVIDER_ALLOWLIST) is frozenset

@@ -3,8 +3,18 @@
 # when keys are added. An entry may list `approved_growth` rows (exact key plus a dated owner
 # decision, `owner YYYY-MM-DD <text>`); only a listed key may be added without failing.
 # A new sentry adds its row here in the slice that introduces it.
-# Engine has no plan-format baseline yet; the F29 reason baseline is frozen by
-# tests/sentry/test_reason_baseline_frozen.py and stays outside this registry.
+# The F29 reason baseline is registered below and also frozen by
+# tests/sentry/test_reason_baseline_frozen.py.
+# A row takes only `id`, `baseline` and `approved_growth`; any other key fails the ratchet.
+# Removing a sentry or deleting a sentry test file needs a dated owner decision in the tables at
+# the end of this file (`[retired]` by id, `[retired_files]` by path). Builders never write them.
+# `sentry-limits` records the scalar caps (`max`) and floors (`min`) the sentries compare against.
+# Its keys are guards: dropping one needs an `approved_growth` row, and retiring the id needs a
+# `[retired]` decision plus one `[retired_growth]` row per old key (`"<id>" = [{ key, decision }]`).
+# An approval row counts once: it passes in the PR that adds it, then sits on the merge base. The
+# same key twice fails, and rewording a row that is on the base is not fresh. To approve a later
+# raise of the same key, first merge a PR that removes the spent row, then add the new row in the
+# PR that changes the bound.
 
 [[sentry]]
 id = "f29-reason-baseline"
@@ -17,6 +27,9 @@ baseline = "tests/sentry/baselines/f29-producer-inventory.json"
 [[sentry]]
 id = "f29-consumer-inventory"
 baseline = "tests/sentry/baselines/f29-consumer-inventory.json"
+approved_growth = [
+  { key = "generation/pool/_sampler.py::derive_pool_indices::exc.code", decision = "owner 2026-11-23 rename of an existing site (_derive_pool_indices promoted to a public pool export), no new consumer" },
+]
 
 [[sentry]]
 id = "secret-material-census"
@@ -27,9 +40,18 @@ approved_growth = [
   { key = "decoy_engine/signed_evidence/_signer.py::ResolvedSigner.sign_signing_input::signing_input", decision = "owner 2026-11-17 F33 census rows for sign_signing_input" },
   { key = "decoy_engine/generation/kinds/_provider.py::_draw::build_seed", decision = "owner 2026-11-20 GEN-PROVIDERS E1 named provider seeds" },
   { key = "decoy_engine/generation/kinds/_provider.py::_draw::selection_seed", decision = "owner 2026-11-20 GEN-PROVIDERS E1 named provider seeds" },
-  { key = "decoy_engine/generation/kinds/_provider.py::_draw_keyed::value_seed", decision = "owner 2026-11-20 GEN-PROVIDERS E1 named provider seeds" },
+  { key = "decoy_engine/generation/kinds/_provider.py::keyed_draw::value_seed", decision = "owner 2026-11-20 GEN-PROVIDERS E1 named provider seeds" },
   { key = "decoy_engine/generation/pool/_sampler.py::derive_validated_indices::mask_key", decision = "owner 2026-11-21 GEN-WINDOWED-BATCH S2 shared batch-draw helper replaces WindowedDateProvider.row_seed_int" },
   { key = "decoy_engine/transforms/windowed_date.py::_draw_offsets::seed", decision = "owner 2026-11-21 GEN-WINDOWED-BATCH S2 batched offset draw split from apply_windowed_date" },
+  { key = "decoy_engine/transforms/bucket_perturb.py::apply_bucket_perturb_dates::job_seed", decision = "owner 2026-11-22 standing go-with-recommended authority (orchestrator applied, pending owner confirmation): COLUMN-SHAPE-RULE E2 typed date path (plan 2026-11-21-column-shape-rule section 3.3); the seed is wiped on every exit" },
+  { key = "decoy_engine/execution/_strategies/_faker_positional.py::computed_mask_draw::seed", decision = "owner 2026-11-23 go-with-recommended (plan 2026-11-22-gen-nonfaker-draws section 5.2): the computed uuid, integer and choice draw takes the mask key or job seed and wipes it on every exit; owner confirmed 2026-11-23" },
+  { key = "decoy_engine/generation/stream/_provider.py::_open_pool::build_seed", decision = "owner 2026-12-01 GEN-STREAM-ALL S2b stream pool opener seeds, classed not-secret" },
+  { key = "decoy_engine/generation/stream/_provider.py::_open_pool::selection_seed", decision = "owner 2026-12-01 GEN-STREAM-ALL S2b stream pool opener seeds, classed not-secret" },
+  { key = "decoy_engine/execution/native/protocol/providers_mask.py::MaskFormulaProvider.partitioned_draw::mask_key", decision = "owner 2026-12-03 EXPR-ENGINE P1 keyed formula draws" },
+  { key = "decoy_engine/execution/native/protocol/providers_mask.py::MaskFormulaProvider.rng::mask_key", decision = "owner 2026-12-03 EXPR-ENGINE P1 keyed formula draws" },
+  { key = "decoy_engine/execution/native/protocol/providers_mask.py::MaskFormulaProvider.row_seed::mask_key", decision = "owner 2026-12-03 EXPR-ENGINE P1 keyed formula draws" },
+  { key = "decoy_engine/transforms/formula.py::FormulaStrategy.apply::draw_key", decision = "owner 2026-12-03 EXPR-ENGINE P1 keyed formula draws" },
+  { key = "decoy_engine/transforms/formula.py::row_seeds::draw_key", decision = "owner 2026-12-03 EXPR-ENGINE P1 keyed formula draws" },
 ]
 
 [[sentry]]
@@ -39,6 +61,9 @@ baseline = "tests/sentry/baselines/module-size.json"
 [[sentry]]
 id = "public-import-boundary"
 baseline = "tests/sentry/baselines/public-import-boundary.json"
+approved_growth = [
+  { key = "arrow_frames.py", decision = "owner 2026-11-24 arrow_frames.py public facade over internal.pandas_compat, same pattern as providers.py" },
+]
 
 [[sentry]]
 id = "exception-hierarchy"
@@ -79,6 +104,14 @@ baseline = "tests/sentry/baselines/physical-seam-connected.json"
 [[sentry]]
 id = "wave-b-string-target-exempt"
 baseline = "tests/sentry/baselines/wave-b-string-target-exempt.json"
+approved_growth = [
+  { key = "tests/unit/test_safe_text_mint.py::decoy_engine.fixture_mint", decision = "owner 2026-12-05 F31-AE1A2-EXEMPT: made-up module path the safe-text mint test loads, not engine code" },
+  { key = "tests/unit/test_safe_text_mint.py::decoy_engine.other_fixture", decision = "owner 2026-12-05 F31-AE1A2-EXEMPT: made-up module path the safe-text mint test loads, not engine code" },
+  { key = "tests/unit/test_safe_text_mint.py::decoy_engine.never_imports:f", decision = "owner 2026-12-05 F31-AE1A2-EXEMPT: made-up module path the safe-text mint test loads, not engine code" },
+  { key = "tests/unit/test_safe_text_mint.py::decoy_engine.x.y:Klass.method", decision = "owner 2026-12-05 F31-AE1A2-EXEMPT: made-up module path the safe-text mint test loads, not engine code" },
+  { key = "tests/unit/test_safe_text_mint.py::decoy_engine.never_imports", decision = "owner 2026-12-05 F31-AE1A2-EXEMPT-2: made-up module path the safe-text mint test loads, not engine code" },
+  { key = "tests/unit/test_safe_text_mint.py::decoy_engine:f", decision = "owner 2026-12-05 F31-AE1A2-EXEMPT-2: made-up module path the safe-text mint test loads, not engine code" },
+]
 
 [[sentry]]
 id = "wave-b-e0-test-files"
@@ -99,7 +132,7 @@ approved_growth = [
   { key = "decoy_engine/fileaccess/_reclaim.py::_judge::open::0", decision = "owner 2026-11-20 F26 publication stage modules" },
   { key = "decoy_engine/fileaccess/_reclaim.py::_open_scope::open::0", decision = "owner 2026-11-20 F26 publication stage modules" },
   { key = "decoy_engine/fileaccess/_reclaim.py::_push_dir::open::0", decision = "owner 2026-11-20 F26 publication stage modules" },
-  { key = "decoy_engine/fileaccess/_fdtree.py::_prove_marker::open::0", decision = "owner 2026-11-20 F26 publication stage modules" },
+  { key = "decoy_engine/fileaccess/_fdtree.py::_open_leaf::open::0", decision = "owner 2026-11-20 F26 publication stage modules" },
 ]
 
 [[sentry]]
@@ -119,6 +152,10 @@ id = "exception-context"
 baseline = "tests/sentry/baselines/exception-context.json"
 
 [[sentry]]
+id = "swallowed-broad-except"
+baseline = "tests/sentry/baselines/swallowed-broad-except.json"
+
+[[sentry]]
 id = "validation-name-messages"
 baseline = "tests/sentry/baselines/validation-name-messages.json"
 
@@ -130,7 +167,6 @@ baseline = "tests/sentry/baselines/package-fanout.json"
 id = "import-layers"
 baseline = "tests/sentry/baselines/import-layers.json"
 approved_growth = [
-  { key = "policy-direction::decoy_engine.plan._checks_bucketize -> decoy_engine.execution._strategies._bucketize", decision = "owner 2026-11-21 approved in session: lock the current policy-to-I/O edges so the count cannot grow; records/2026-11-21-engine-clean-architecture-review.md" },
   { key = "policy-direction::decoy_engine.plan._checks_correctness -> decoy_engine.execution._errors", decision = "owner 2026-11-21 approved in session: lock the current policy-to-I/O edges so the count cannot grow; records/2026-11-21-engine-clean-architecture-review.md" },
   { key = "policy-direction::decoy_engine.plan._checks_correctness -> decoy_engine.execution.out_of_core._mask", decision = "owner 2026-11-21 approved in session: lock the current policy-to-I/O edges so the count cannot grow; records/2026-11-21-engine-clean-architecture-review.md" },
   { key = "policy-direction::decoy_engine.plan._checks_top_code -> decoy_engine.execution._strategies._top_code", decision = "owner 2026-11-21 approved in session: lock the current policy-to-I/O edges so the count cannot grow; records/2026-11-21-engine-clean-architecture-review.md" },
@@ -196,7 +232,7 @@ id = "platform-census"
 baseline = "tests/sentry/baselines/platform-census.json"
 approved_growth = [
   { key = "decoy_engine/fileaccess/_reclaim.py", decision = "owner 2026-11-20 F26 publication stage modules" },
-  { key = "decoy_engine/fileaccess/_fdtree.py", decision = "owner 2026-11-20 F26 publication stage modules" },
+  { key = "decoy_engine/fileaccess/_fdtree.py", decision = "owner 2026-11-25 remove_tree needs one more platform call" },
 ]
 
 [[sentry]]
@@ -242,6 +278,10 @@ id = "metadata-carrier-allow"
 baseline = "tests/sentry/baselines/metadata-carrier-allow.json"
 
 [[sentry]]
+id = "declared-type-empty-mapping"
+baseline = "tests/sentry/baselines/declared-type-empty-mapping.json"
+
+[[sentry]]
 id = "date-shift-window-reader"
 baseline = "tests/sentry/baselines/date-shift-window-reader.json"
 
@@ -252,11 +292,121 @@ baseline = "tests/sentry/baselines/group-by-single-reader.json"
 [[sentry]]
 id = "lossless-int-columns"
 baseline = "tests/sentry/baselines/lossless-int-columns.json"
+approved_growth = [
+  { key = "adapter_fk_safe_columns::execution/chunked/_oracle_step.py::oracle_chunk_step", decision = "owner 2026-11-15 ratchet 1:1 re-home rule; count unchanged at 17, old key gone; plan section 5" },
+]
+
+[[sentry]]
+id = "compile-once"
+baseline = "tests/sentry/baselines/compile-once.json"
 
 [[sentry]]
 id = "column-shape-classifier"
 baseline = "tests/sentry/baselines/column-shape-classifier.json"
+approved_growth = [
+  { key = "observed_shape::profile/arrow/_walk_arrow.py", decision = "owner 2026-11-24 standing: re-home after the Arrow profiler move; same site" },
+  { key = "classify_column::profiling/scan_set.py", decision = "owner 2026-11-27 approved one new reviewed caller (plan names profiling/scan_set.py), question COLUMN-SHAPE-RULE--E5-ratchet" },
+]
+
+[[sentry]]
+id = "bucketize-width-contract"
+baseline = "tests/sentry/baselines/bucketize-width-contract.json"
 
 [[sentry]]
 id = "signature-exemptions"
 baseline = "tests/sentry/baselines/signature-exemptions.json"
+
+[[sentry]]
+id = "output-assembly-one-path"
+baseline = "tests/sentry/baselines/output-assembly-one-path.json"
+
+[[sentry]]
+id = "output-assembly-exact-path"
+baseline = "tests/sentry/baselines/output-assembly-exact-path.json"
+approved_growth = [
+  { key = "execution/pipeline/_mixed_columns.py::assemble_mixed", decision = "owner 2026-12-04 PCR-S1-AT11-EXEMPT assemble_mixed joins already-masked native and python halves (decision af8b73b3c21c8b55)" },
+]
+
+[[sentry]]
+id = "faker-pool-size-one-resolver"
+baseline = "tests/sentry/baselines/faker-pool-size-one-resolver.json"
+
+[[sentry]]
+id = "faker-native-allowlist-total"
+baseline = "tests/sentry/baselines/faker-native-allowlist-total.json"
+
+[[sentry]]
+id = "kernel-less-families"
+baseline = "tests/sentry/baselines/kernel-less-families.json"
+
+[[sentry]]
+id = "config-rejection-codes"
+baseline = "tests/sentry/baselines/config-rejection-codes.json"
+
+[[sentry]]
+id = "locator-grammar"
+baseline = "tests/sentry/baselines/locator-grammar.json"
+
+[[sentry]]
+id = "cell-text-names"
+baseline = "tests/sentry/baselines/cell-text-names.json"
+
+[[sentry]]
+id = "config-refusal-text"
+baseline = "tests/sentry/baselines/config-refusal-text.json"
+
+[[sentry]]
+id = "engine-exception-text-copies"
+baseline = "tests/sentry/baselines/engine-exception-text-copies.json"
+approved_growth = [
+  { key = "audit::fileaccess/_errors.py::is_memory_failure::str(exc)::assign", decision = "owner 2026-11-24 re-home of is_memory_failure after #792 moved it; same site, max 1" },
+  { key = "extra::_config_text/_read.py::_yaml_mark::getattr(exc.context_mark)::return", decision = "owner 2026-11-27 approved two moved keys (1:1 re-home of the old yaml_error_text keys, count unchanged), question F31-AUDIT--AE5-keys" },
+  { key = "extra::_config_text/_read.py::_yaml_mark::getattr(exc.problem_mark)::return", decision = "owner 2026-11-27 approved two moved keys (1:1 re-home of the old yaml_error_text keys, count unchanged), question F31-AUDIT--AE5-keys" },
+]
+
+[[sentry]]
+id = "source-read-boundary"
+baseline = "tests/sentry/baselines/source-read-boundary.json"
+approved_growth = [
+  { key = "internal/pandas_compat.py::_convert::to_pandas", decision = "owner 2026-12-02 DATE-SHIFT-TYPED S1b-2b moves the arrow_to_frame read into _convert (moved_from recorded)" },
+]
+
+[[sentry]]
+id = "sentry-limits"
+baseline = "tests/sentry/baselines/sentry-limits.json"
+approved_growth = [
+  { key = "test_outbound_clients.py::WALK_FLOOR", decision = "owner 2026-12-05 floor 144 to 142, G7-2 rewrite removes two call sites (question 58--G7-2, approve-142)" },
+]
+
+[[sentry]]
+id = "root-surface"
+baseline = "tests/sentry/baselines/root-surface.json"
+approved_growth = [
+  { key = "widened_columns", decision = "owner 2026-12-02 DATE-SHIFT-TYPED S1b-2b exports widened_columns, named in compatibility contract section 3.4" },
+  { key = "FileAccessDenied", decision = "owner 2026-12-01 24zj W0e export FileAccessDenied from the engine root; platform catches it in 28 files" },
+  { key = "FileAccessUnavailable", decision = "owner 2026-12-01 24zj W0e export FileAccessUnavailable from the engine root; platform catches it in 28 files" },
+]
+
+[[sentry]]
+id = "root-closure-exclusions"
+baseline = "tests/sentry/baselines/root-closure-exclusions.json"
+approved_growth = [
+  { key = "decoy_engine.execution.pipeline._route_summary.RouteDecline", decision = "owner 2026-12-01 ROUTE-LABEL-TRUTH 1b-ii-b adds RouteDecline, reachable from route_summary through RouteSummary.declines" },
+]
+
+[[sentry]]
+id = "date-arithmetic-exempt"
+baseline = "tests/sentry/baselines/date-arithmetic-exempt.json"
+
+[[sentry]]
+id = "type-roundtrip-drift"
+baseline = "tests/sentry/baselines/type-roundtrip-drift.json"
+
+# Owner decisions, each `"<id or path>" = "owner YYYY-MM-DD <reason of 15+ chars>"`. Printed by
+# `ratchet_check.py` as `decision` lines. A name already on the merge base does not count again.
+[retired]
+
+[retired_files]
+"tests/sentry/dependencies/test_faker_output_lock_providers.py" = "owner 2026-12-01 per-provider digest tables replaced by the route cells in test_faker_output_lock_route.py (FAKER-MIGRATE S1b plan)"
+
+[checker_change]

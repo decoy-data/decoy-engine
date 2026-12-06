@@ -12,6 +12,7 @@ Route decision order and rationale: docs/execution-backends.md, "Route decision 
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -48,7 +49,15 @@ if TYPE_CHECKING:
     from decoy_engine.providers_v2 import ProviderRegistry
     from decoy_engine.relationships import RelationshipGraph
 
+# The OOM-avoidance routing flags, both on in production. Readers take them through this module
+# at call time (never `from ... import`), so a test patches one value for every reader. Tests
+# steer them with `tests/_routing_overrides.py`.
+USE_BYTE_ESTIMATE_ROUTING = True
+USE_PROBE_ROUTING = True
+
 __all__ = [
+    "USE_BYTE_ESTIMATE_ROUTING",
+    "USE_PROBE_ROUTING",
     "BoundedAdmission",
     "auto_chunk_stamp",
     "bounded_admission",
@@ -98,7 +107,6 @@ def _sequential_eligible(
     profile: Any,
     *,
     has_generate_table: bool,
-    validators: list[Any],
     fidelity_report: bool,
     vault_writer: Any,
     post_validation: bool = False,
@@ -112,8 +120,7 @@ def _sequential_eligible(
 
     The sequential path streams/evicts table by table, so any run_pipeline
     post-mask step that needs every masked output resident at once
-    disqualifies it: job-level validators (compare positionally against all
-    sources), the fidelity report, the post-execution validation suite (it
+    disqualifies it: the fidelity report, the post-execution validation suite (it
     materializes whole columns to compare output against source), and the
     token-vault collection. Pure-generate and mixed generate+mask jobs are
     disqualified because generate tables are not masked table-by-table through
@@ -141,8 +148,6 @@ def _sequential_eligible(
         return False, reasons.route.NO_RELATIONSHIPS
     if has_generate_table:
         return False, reasons.route.GENERATE_PLUS_MASK
-    if validators:
-        return False, reasons.route.VALIDATORS_PRESENT
     if fidelity_report:
         return False, reasons.route.FIDELITY_REPORT_REQUESTED
     if post_validation:
@@ -186,11 +191,12 @@ def bounded_admission(
     table_kinds: dict[str, str],
     has_generate_table: bool,
     has_mask_table: bool,
-    validators: list[Any],
     fidelity_report: bool,
     post_validation: bool,
     vault_writer: Any,
     resolved_substrate: str = "pandas",
+    sink: object | None = None,
+    source_loader_schemas: Mapping[str, pa.Schema] | None = None,
 ) -> BoundedAdmission:
     """The bounded-route admission for one job: sequential eligibility, the cross-table cycle
     test, out-of-core admission with the transform decline, and the FK dtype hazard, each from
@@ -203,12 +209,11 @@ def bounded_admission(
     eligible, _reason = _sequential_eligible(
         profile,
         has_generate_table=has_generate_table,
-        validators=validators,
         fidelity_report=fidelity_report,
         vault_writer=vault_writer,
         post_validation=post_validation,
         resolved_substrate=resolved_substrate,
-        post_scan_resident=post_scan_resident_for(config),
+        post_scan_resident=post_scan_resident_for(config, sink),
     )
     cyclic = _has_cross_table_fk_cycle(graph)
     if not (getattr(profile, "relationships", None) and has_mask_table):
@@ -223,7 +228,9 @@ def bounded_admission(
         has_mask_table=has_mask_table,
         config=config,
     )
-    hazard = compatible and fk_out_of_core_dtype_hazard(plan, graph, caller_sources=caller_sources)
+    hazard = compatible and fk_out_of_core_dtype_hazard(
+        plan, graph, caller_sources=caller_sources, source_loader_schemas=source_loader_schemas
+    )
     return BoundedAdmission(eligible, cyclic, compatible, code, hazard)
 
 
@@ -271,12 +278,18 @@ def lazy_transform_route(eligible: bool, route_reason: str, cyclic: bool) -> tup
     )
 
 
+def out_of_core_allowed(*, out_of_core_compatible: bool, fk_ooc_dtype_hazard: bool) -> bool:
+    """The one admission decision for the out-of-core route: the compat gate admits the job
+    and no FK key type is one the route rejects at run time. Every router site and the
+    physical-plan explanation read this, so they cannot disagree."""
+    return out_of_core_compatible and not fk_ooc_dtype_hazard
+
+
 def decide_execution_route(
     profile: Any,
     *,
     has_generate_table: bool,
     has_mask_table: bool,
-    validators: list[Any],
     fidelity_report: bool,
     vault_writer: Any,
     execution_mode: str,
@@ -297,7 +310,6 @@ def decide_execution_route(
     lazy_transform_bearing: bool = False,
     fk_ooc_dtype_hazard: bool = False,
     vault_ooc_safe: bool = False,
-    validators_ooc_safe: bool = False,
     mixed_admitted: bool = False,
 ) -> tuple[str, str]:
     """Decide `(route, route_reason)` -- `"out_of_core"`, `"sequential"`, `"mixed"`, or
@@ -308,7 +320,6 @@ def decide_execution_route(
     eligible, route_reason = _sequential_eligible(
         profile,
         has_generate_table=has_generate_table,
-        validators=validators,
         fidelity_report=fidelity_report,
         vault_writer=vault_writer,
         post_validation=post_validation,
@@ -316,39 +327,21 @@ def decide_execution_route(
         post_scan_resident=post_scan_resident,
     )
     cyclic = _has_cross_table_fk_cycle(graph)
+    ooc_allowed = out_of_core_allowed(
+        out_of_core_compatible=out_of_core_compatible, fk_ooc_dtype_hazard=fk_ooc_dtype_hazard
+    )
     # D3b: the vault is the ONLY disqualifier lifted, and only onto out-of-core.
     vault_ooc_ready = (
         vault_ooc_safe
         and vault_writer is not None
         and not cyclic
         and has_mask_table
-        and out_of_core_compatible
-        and not fk_ooc_dtype_hazard
+        and ooc_allowed
         and _sequential_eligible(
             profile,
             has_generate_table=has_generate_table,
-            validators=validators,
             fidelity_report=fidelity_report,
             vault_writer=None,
-            post_validation=post_validation,
-            resolved_substrate=resolved_substrate,
-            post_scan_resident=post_scan_resident,
-        )[0]
-    )
-    # D3a: validators are the only disqualifier lifted here, and only onto out-of-core.
-    validators_ooc_ready = (
-        validators_ooc_safe
-        and bool(validators)
-        and not cyclic
-        and has_mask_table
-        and out_of_core_compatible
-        and not fk_ooc_dtype_hazard
-        and _sequential_eligible(
-            profile,
-            has_generate_table=has_generate_table,
-            validators=[],
-            fidelity_report=fidelity_report,
-            vault_writer=vault_writer,
             post_validation=post_validation,
             resolved_substrate=resolved_substrate,
             post_scan_resident=post_scan_resident,
@@ -369,7 +362,7 @@ def decide_execution_route(
         eligible
         and not cyclic
         and has_mask_table
-        and out_of_core_compatible
+        and ooc_allowed
         and largest_table_rows is not None
         and rows >= out_of_core_threshold_rows
     )
@@ -429,8 +422,8 @@ def decide_execution_route(
         and not has_generate_table
     )
     if byte_estimate_in_scope:
-        if (vault_ooc_ready or validators_ooc_ready) and full_frame_fits_estimate is True:
-            # A vault (or per-cell validator) job that FITS takes the lower-memory OOC route (GAP6).
+        if vault_ooc_ready and full_frame_fits_estimate is True:
+            # A vault job that FITS takes the lower-memory OOC route (GAP6).
             # The vault accumulates O(distinct triples) in PYTHON memory, OUTSIDE the OOC spill
             # budget, so a NON-fitting or UNPRICEABLE vault job is NOT admitted here: it falls
             # through to the full-frame-fit check (which also fails) and is rejected, exactly as a
@@ -461,14 +454,12 @@ def decide_execution_route(
         # Only a bounded-eligible job gets past the two returns above with a fit, and it
         # falls through to a bounded route (the oracle is far slower per row). Out-of-core
         # rejects some key types the oracle and sequential both complete, so such a job
-        # takes sequential instead.
-        if (full_frame_fits_estimate is True or probe_fits) and fk_ooc_dtype_hazard:
-            return "sequential", route_reason
+        # (`not ooc_allowed`) takes sequential below, on a fit and on a non-fit alike.
         # Does not fit (or UNPRICEABLE): route bounded by ELIGIBILITY alone,
         # never by an estimate of out_of_core/sequential peak -- their k's
         # are unmeasured placeholders (§13), and out_of_core's own runtime
         # budget (Sprint 1b) caps it regardless of how this job got routed there.
-        if eligible and not cyclic and out_of_core_compatible:
+        if eligible and not cyclic and ooc_allowed:
             return "out_of_core", reasons.route.BYTE_ESTIMATE_BOUNDED_OUT_OF_CORE
         if eligible and not cyclic:
             return "sequential", route_reason

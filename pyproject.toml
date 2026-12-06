@@ -7,7 +7,7 @@ build-backend = "hatchling.build"
 # `decoy-engine`. The CLI dist renamed to `decoy-cli`; the engine
 # library dist did not.
 name = "decoy-engine"
-version = "0.28.3"
+version = "0.28.11"
 description = "Data masking and synthetic generation engine. Validates pipeline configs, compiles execution plans, runs masking + generate jobs on a pandas substrate. Used by the decoy-cli CLI and the decoy-platform commercial product."
 readme = "README.md"
 requires-python = ">=3.10,<3.13"
@@ -58,20 +58,17 @@ dependencies = [
     # under pandas 2.3.3 / Python 3.10), a determinism hazard caught by a
     # cross-process gold-suite re-run. Re-widen only alongside a golden
     # re-capture + a reviewed pandas-3 compatibility pass.
-    "pandas>=1.5.0,<3",
+    # Floor 2.0: widening a far date needs datetime64[ms], first held by pandas 2.0.
+    "pandas>=2.0,<3",
     "pyyaml>=6.0",
     # Pinned exactly: Faker's name/data pools are not semver-stable, so the
     # version is part of the determinism guarantee (compatibility-contract
-    # section 3.3) and the proof manifest. Bump only as a reviewed, golden-and-
-    # manifest-regenerating change. Was an unpinned floor (>=13.0.0), which let
-    # the proof-manifest drift across environments.
-    # Held at 40.23.0: the dependabot bump to 40.31.0 (#47) skipped the
-    # manifest-regen + review this pin requires, and 40.31.0 silently drops
-    # five person providers (name/first/last/full/email) from the registry and
-    # shifts the name pools the proof manifest is generated against. Migrating
-    # to a newer Faker is a dedicated, provider-regression-fixing task on the
-    # roadmap, not a chore bump.
-    "faker==40.23.0",
+    # section 3.3) and the proof manifest. The pin moves only together with
+    # scripts/faker-determinism/output_lock.json and the DP certified rows,
+    # each by its own tool. The 2026-07-23 "drop" of five person providers was
+    # a rebinding by the mimesis provider, not Faker; 40.54.0 keeps them. After
+    # 1.0, see compatibility-contract section 3.3 before any bump.
+    "faker==40.54.0",
     "psutil>=5.9.0",
     "pyarrow>=14.0.0",
     # Used by decoy_engine.disguises.schema for the Disguise model.
@@ -85,25 +82,21 @@ dependencies = [
     # expression surface evolves; the execution-substrate path is validated
     # against the 1.x I/O API, so cap below 2.0 until a 2.x validation pass.
     "polars>=1.0,<2.0",
-    "duckdb>=0.10.0",
+    # Capped below 2.0 like polars: the Postgres snapshot loads the postgres
+    # extension offline and fails closed on a version mismatch, so a fresh
+    # install must not pull an untested DuckDB major. Lift after a 2.x pass.
+    "duckdb>=0.10.0,<2.0",
     # QA Q16 (2026-05-30): execution/_transforms.py pins df.eval to engine=numexpr
     # so the Python-engine fallback (which can expose @var-based builtin escapes
     # for user-supplied filter / derive expressions) cannot trip silently.
     # numexpr is a hard runtime dependency, not optional.
     "numexpr>=2.8",
-    # MG-3 / M2 (2026-05-31): the `nested` masking strategy walks each cell
-    # as JSON and applies a child strategy to leaf values located by
-    # JSONPath. jsonpath-ng (MIT) is the established, maintained
-    # implementation; matches our posture for numexpr / polars (do not roll
-    # our own parser). Required at import time of the nested strategy
-    # module; absent imports fall back to a typed runtime error.
-    "jsonpath-ng>=1.6",
     # SEC.1 / C1 (2026-06-03): user-supplied `formula` expressions evaluate
     # under simpleeval's restricted single-expression sandbox instead of
     # CPython eval() (which, even with empty __builtins__, was a known RCE via
     # ().__class__...__subclasses__). simpleeval (MIT) is the established,
     # maintained "safely evaluate one user expression" library; matches our
-    # posture for numexpr / jsonpath-ng (do not roll our own AST sandbox).
+    # posture for numexpr (do not roll our own AST sandbox).
     # Required at import time of decoy_engine.expressions. Floor at the
     # release that fixes GHSA-44vg-5wv2-h2hg / CVE-2026-32640 (patched in
     # 1.0.5); tests/sentry/dependencies/test_dependency_floors.py keeps lock >= floor.
@@ -796,7 +789,6 @@ module = [
     "decoy_engine.execution",
     "decoy_engine.execution._adapter",
     "decoy_engine.execution._errors",
-    "decoy_engine.execution._events",
     "decoy_engine.execution._pandas_adapter",
     "decoy_engine.execution._runner",
     "decoy_engine.execution._strategies",
@@ -917,9 +909,6 @@ module = [
     # simpleeval (MIT) ships no stubs / py.typed; imported by
     # decoy_engine.expressions for the formula sandbox.
     "simpleeval",
-    # jsonpath-ng ships no stubs; imported by the nested masking strategy.
-    "jsonpath_ng",
-    "jsonpath_ng.*",
     # Cloud SDKs ship no usable stubs for our call surface; imported
     # function-locally in decoy_engine.profile._source.
     "boto3",

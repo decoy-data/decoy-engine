@@ -285,7 +285,6 @@ def worker_route_decision(config: dict[str, Any], *, budget_bytes: int | None) -
         sources,
         engine_version="tb3",
         execution_mode="auto",
-        use_byte_estimate_routing=True,
         out_of_core_budget_bytes=budget_bytes,
     )
     return {

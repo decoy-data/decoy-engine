@@ -1,0 +1,12 @@
+{
+ "sentry_id": "config-rejection-codes",
+ "created_in": "ROUTE-LABEL-TRUTH 1b-i",
+ "entries": {
+  "fpe_checksum_config_rejection": {
+   "reason": "initial inventory of CHECKSUM_STRING_PRODUCERS in test_config_rejection_codes.py; may only shrink"
+  },
+  "fpe_checksum_rejection": {
+   "reason": "initial inventory of CHECKSUM_STRING_PRODUCERS in test_config_rejection_codes.py; may only shrink"
+  }
+ }
+}

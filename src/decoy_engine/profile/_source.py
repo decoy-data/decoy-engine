@@ -35,9 +35,13 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
+from decoy_engine import fileaccess, reason_adapter
+from decoy_engine._execution_error import source_column_unrepresentable
+from decoy_engine._field_names import DuplicateFieldNamesError
 from decoy_engine._lexeme import profile_descriptors
 from decoy_engine.contracts.column_shape import source_format_for
 from decoy_engine.fileaccess import FileAccess, entry_point
+from decoy_engine.internal.pandas_compat import arrow_to_frame
 from decoy_engine.profile._declared_columns import (
     DeclarationRequest,
     PreparedDeclaredSources,
@@ -54,8 +58,11 @@ from decoy_engine.profile._readers import (
 from decoy_engine.profile._readers_resident import ResidentTableSource
 from decoy_engine.profile._types import Profile, Relationship, TableProfile
 from decoy_engine.profile._walk import walk_dataframe
+from decoy_engine.profile.arrow import ArrowSampleSource
+from decoy_engine.safe_output import safe_error_type
 
 if TYPE_CHECKING:
+    import pandas as pd
     import pyarrow as pa
 
 
@@ -200,18 +207,37 @@ def profile_source(
 # ---------------------------------------------------------------------
 
 
+def _holds_arrow_table(reader: ProfileSource) -> bool:
+    """True for a source that can hold list, struct or map columns: a resident table or a
+    Parquet reader (local, S3 or GCS). One rule for both the Arrow schema and the closed-label
+    failure boundary, so a new Parquet reader gets both or neither."""
+    return isinstance(reader, (ResidentTableSource, ArrowSampleSource))
+
+
+def source_schema(reader: ProfileSource) -> pa.Schema | None:
+    """The Arrow schema of ``reader`` when it is cheap to read, else None.
+
+    Only Parquet and resident tables supply one (they can hold list, struct or map columns);
+    reading a CSV or fixed-width schema infers types from the file, which the bounded profile
+    avoids. The profile walk and the scan both read this one rule."""
+    return reader.schema() if _holds_arrow_table(reader) else None
+
+
 def _nested_capable_schema(reader: ProfileSource) -> pa.Schema | None:
-    """The Arrow schema, for a source that can hold list, struct or map columns.
+    """The Arrow schema of a source `_holds_arrow_table` accepts (see `source_schema`)."""
+    return source_schema(reader)
 
-    Only Parquet and resident tables can; reading a CSV or fixed-width schema infers types
-    from the file, which the bounded profile avoids."""
-    from decoy_engine.profile._cloud_readers import GcsParquetSource, S3ParquetSource
 
-    if isinstance(
-        reader, (ResidentTableSource, ParquetFileSource, S3ParquetSource, GcsParquetSource)
-    ):
-        return reader.schema()
-    return None
+def _passes_through(exc: Exception) -> bool:
+    """True when `exc` must reach the caller as it is: a file-access policy decision, an engine
+    failure that carries a registered code, or the duplicate-name refusal. An uncoded engine
+    error (a `ConfigError`, a connector `PermanentError`) can quote a cell, so it is stripped to a
+    closed label like every other failure of a bounded profile."""
+    return (
+        fileaccess.keeps_class(exc)
+        or reason_adapter.carries_registered_code(exc)
+        or isinstance(exc, DuplicateFieldNamesError)
+    )
 
 
 def _profile_one_source(
@@ -234,6 +260,11 @@ def _profile_one_source(
     total (exact for Parquet/fixed_width, estimated for CSV), while
     null/distinct come from the bounded sample and the columns are flagged
     `sampled`.
+
+    A bounded profile of a Parquet or resident source fails with
+    `bounded source profile failed (<label>)`: the producer's exception text can quote a cell,
+    so only its closed label (`safe_error_type`) is reported. A file-access decision, a memory
+    failure and a coded engine failure keep their own type.
     """
     if residency == "full":
         df = reader.to_frame()
@@ -245,7 +276,7 @@ def _profile_one_source(
             fk_specs=fk_specs,
             sample_rows=sample_rows,
             rng=rng,
-            arrow_schema=_nested_capable_schema(reader),
+            arrow_schema=source_schema(reader),
             source_format=source_format,
         )
 
@@ -265,37 +296,101 @@ def _profile_one_source(
     else:
         effective_sample_rows = sample_rows
 
+    # The producer's exception text can quote a cell, so a Parquet or resident source fails with
+    # its closed label only; other readers keep their own errors.
+    boundary = _holds_arrow_table(reader)
+    result: TableProfile | str = ""
+    fresh: BaseException | None = None
+    try:
+        result = _profile_bounded(
+            reader,
+            table_name=table_name,
+            declared_pk_cols=declared_pk_cols,
+            fk_specs=fk_specs,
+            sample_rows=effective_sample_rows,
+            rng=rng,
+            source_format=source_format,
+        )
+    except Exception as exc:
+        if not boundary:
+            raise
+        # A memory failure's text can quote a cell, so it is rebuilt from fixed text by the
+        # shared classifier instead of being forwarded. This runs before the pass-through
+        # test: a strict policy keeps a memory-shaped error as it is, cell text included.
+        classified = fileaccess.classified_failure(exc)
+        if classified is not None and classified.fresh is not None:
+            fresh = classified.fresh
+        elif _passes_through(exc):
+            raise
+        else:
+            result = safe_error_type(exc).value
+    # Raised after the handler ends, so the producer's exception is neither cause nor context.
+    if fresh is not None:
+        raise fresh from None
+    if isinstance(result, str):
+        raise ValueError(f"bounded source profile failed ({result})")
+    return result
+
+
+def _profile_bounded(
+    reader: ProfileSource,
+    *,
+    table_name: str,
+    declared_pk_cols: frozenset[str],
+    fk_specs: dict[str, tuple[str, str]],
+    sample_rows: int,
+    rng: random.Random,
+    source_format: str | None,
+) -> TableProfile:
+    """The bounded profile: the true row count, one `<= sample_rows` sample, the pandas walk.
+
+    A Parquet reader hands over the sample as a table and it is converted here with widening on,
+    so a far date or nanosecond time profiles like an in-range one. A column that cannot widen
+    raises the coded `source_column_unrepresentable` once the conversion's handler has closed."""
     row_count = reader.row_count()
     # The profiled frame is parsed from exactly the cap, so no later row can change a
     # column's inferred type. An estimated row count (CSV) can undershoot the sample, so
     # when the cap is filled a second read asks for one row more. That frame is only
     # counted, never profiled. An exact count already says the source is larger.
-    sample_df = reader.sample_frame(effective_sample_rows)
-    proven_total = len(sample_df)
+    if isinstance(reader, ArrowSampleSource):
+        table = reader.sample_table(sample_rows)
+        proven_total = table.num_rows
+        # Widened: a far date or nanosecond time profiles like its in-range twin.
+        sample_df = arrow_to_frame(
+            table, on_unrepresentable=source_column_unrepresentable(), widen=True
+        )
+    else:
+        sample_df = reader.sample_frame(sample_rows)
+        proven_total = len(sample_df)
     if (
         not row_count.exact
-        and proven_total == effective_sample_rows
-        and has_row_beyond(reader.sample_frame, effective_sample_rows)
+        and proven_total == sample_rows
+        and has_row_beyond(reader.sample_frame, sample_rows)
     ):
-        proven_total = effective_sample_rows + 1
+        proven_total = sample_rows + 1
     # Clamp the reported total to at least the rows actually sampled so a
     # coarse CSV estimate can never fall below the sample and break the
     # ColumnProfile `distinct_count <= row_count` invariant. Exact counts
     # (Parquet/fixed_width) already dominate the sample, so this is a no-op
     # for them.
     effective_total = max(row_count.value, proven_total)
-    table = walk_dataframe(
-        sample_df,
-        table_name=table_name,
-        declared_pk_cols=declared_pk_cols,
-        fk_specs=fk_specs,
-        sample_rows=effective_sample_rows,
-        rng=rng,
-        total_row_count=effective_total,
-        arrow_schema=_nested_capable_schema(reader),
-        source_format=source_format,
-    )
-    return replace(table, row_count_exact=row_count.exact)
+    shape_schema = _nested_capable_schema(reader)
+
+    def walk(frame: pd.DataFrame) -> TableProfile:
+        return walk_dataframe(
+            frame,
+            table_name=table_name,
+            declared_pk_cols=declared_pk_cols,
+            fk_specs=fk_specs,
+            sample_rows=sample_rows,
+            rng=rng,
+            total_row_count=effective_total,
+            arrow_schema=shape_schema,
+            source_format=source_format,
+        )
+
+    profile = walk(sample_df)
+    return replace(profile, row_count_exact=row_count.exact)
 
 
 # ---------------------------------------------------------------------

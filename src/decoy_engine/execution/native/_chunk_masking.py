@@ -21,23 +21,32 @@ import pyarrow as pa
 from decoy_engine import reasons
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._errors import ExecutionError
+from decoy_engine.execution._operator_registry import OPERATORS
 from decoy_engine.execution._runner import work_order_key
+from decoy_engine.execution._strategies import top_code_warning
+from decoy_engine.execution.native._chunked_row_errors import AttributedPositions
 from decoy_engine.execution.native._fpe_route import (
     fpe_config_from_params,
     fpe_fail_closed_error,
     fpe_residual_warnings,
 )
+from decoy_engine.execution.native._kernels_scalar import raw_nan_labels
 from decoy_engine.execution.native._operator_params import (
+    BucketizeParams,
     BucketPerturbParams,
     CategoricalParams,
+    ComputedDrawSource,
     FakerParams,
     FpeParams,
     GroupKeyParams,
     OperatorParams,
     TextMaskParams,
+    TextRedactParams,
+    TopCodeParams,
     is_positional_faker_seed,
 )
 from decoy_engine.execution.native._operator_step import run_kernel_step, run_kernel_step_masked
+from decoy_engine.execution.native._provider_class import resolve_faker_variant
 from decoy_engine.execution.native._text_mask_route import text_mask_sub_floor_warning
 from decoy_engine.generation.pool import PoolBuilder, PoolCache, ValuePool
 from decoy_engine.generation.pool._identity import resolve_faker_pool_identity
@@ -59,7 +68,7 @@ def _mask_chunk_native(
     col_seed_by_name: dict[str, Any],
     mask_key: bytes | None,
     evidence: NativeRouteEvidence,
-    pool_by_column: dict[str, ValuePool],
+    pool_by_column: dict[str, ValuePool | ComputedDrawSource],
     native_threads: int | None = None,
     index_kernel: IndexDerivationKernel | None = None,
     column_elapsed_s: dict[str, float] | None = None,
@@ -68,7 +77,7 @@ def _mask_chunk_native(
     params_by_column: dict[str, OperatorParams] | None = None,
     kernel_idle: set[str] | None = None,
     row_offset: int = 0,
-    format_errors: dict[str, tuple[int, ...]] | None = None,
+    format_errors: dict[str, AttributedPositions] | None = None,
     operator_warnings: list[Any] | None = None,
     raw_chunk: pa.Table | None = None,
     raw_hex_kernel: RawHexDerivationKernel | None = None,
@@ -109,8 +118,8 @@ def _mask_chunk_native(
     empty group_key chunk, or a zero-row chunk of the seeded categorical), so the chunk's route
     evidence does not credit the companion for work it did not do.
 
-    `format_errors`, when given, receives each date_shift column's chunk-local positions of
-    non-null values that did not parse. The oracle chunked leg records `row_index` within its
+    `format_errors`, when given, receives each row-erroring column's operator ID and chunk-local
+    positions: date_shift and bucket_perturb values that did not parse, bucketize range exits. The oracle chunked leg records `row_index` within its
     chunk and never adds the chunk's global offset, so these are not rebased either. A date_shift
     column that has such positions with no `format_errors` to carry them raises: dropping them
     would let the raw value reach the output with the job succeeding.
@@ -152,7 +161,7 @@ def _mask_chunk_native(
     `string`); an all-null non-empty one does run it.
     """
     try:
-        arrays: dict[str, pa.Array] = {}
+        arrays: dict[str, pa.Array | pa.ChunkedArray] = {}
         # Columns with no plan node carry unchanged (unconfigured) or drop (stored_index); neither
         # raises nor warns, so their visit order is immaterial and they stay out of the work loop.
         for name in chunk.schema.names:
@@ -188,6 +197,11 @@ def _mask_chunk_native(
                         "native route admitted a group_key column with no raw_hex_kernel; "
                         "preflight's raw-hex probe should have loaded one for any admitted node."
                     )
+            nan_labels = (
+                raw_nan_labels(chunk if raw_chunk is None else raw_chunk, name, params)
+                if isinstance(params, (BucketizeParams, TopCodeParams))
+                else None
+            )
             when_mask = (when_masks or {}).get(name)
             if when_mask is not None:
                 result = run_kernel_step_masked(
@@ -201,6 +215,8 @@ def _mask_chunk_native(
                     row_offset=row_offset,
                     job_seed=job_seed,
                     missing_mask=(faker_missing or {}).get(name),
+                    table=table,
+                    column=name,
                 )
             else:
                 result = run_kernel_step(
@@ -215,6 +231,9 @@ def _mask_chunk_native(
                     row_offset=row_offset,
                     job_seed=job_seed,
                     missing_mask=(faker_missing or {}).get(name),
+                    table=table,
+                    column=name,
+                    nan_labels=nan_labels,
                 )
             out = result.out
             if preserved_rows is not None and getattr(params, "preserve", None) is not None:
@@ -231,6 +250,11 @@ def _mask_chunk_native(
                             column=name,
                         )
                     )
+            if result.top_code_counts is not None and operator_warnings is not None:
+                # One warning per chunk, from the counts the kernel returned.
+                top_code = top_code_warning(name, *result.top_code_counts)
+                if top_code is not None:
+                    operator_warnings.append(top_code)
             if isinstance(params, FpeParams):
                 if result.fpe_errors:
                     # fpe fail-closed KILLS on the first bad value (unlike date_shift's survive), the
@@ -260,7 +284,11 @@ def _mask_chunk_native(
                 out = pa.nulls(len(out))
             arrays[name] = out
             counted = True
-            if isinstance(params, FakerParams) and result.ran:
+            if (
+                isinstance(params, FakerParams)
+                and result.ran
+                and not isinstance(pool_by_column[name], ComputedDrawSource)
+            ):
                 evidence.pool_select_executed = True
                 evidence.pool_select_calls += 1
             elif result.ran:
@@ -271,13 +299,19 @@ def _mask_chunk_native(
                 )
                 if kernel_idle is not None:
                     kernel_idle.add(name)
+            elif isinstance(params, (TextRedactParams, TextMaskParams)) and kernel_idle is not None:
+                # The span kernel saw no batch (no companion, or a zero-row chunk): Python ran it.
+                kernel_idle.add(name)
             if result.format_error_positions:
                 if format_errors is None:
                     raise AssertionError(
                         f"date_shift column {name!r} has unparseable values but the caller "
                         "gave no format_errors channel to carry them."
                     )
-                format_errors[name] = result.format_error_positions
+                format_errors[name] = (
+                    OPERATORS[strategy].operator_id,
+                    result.format_error_positions,
+                )
             elapsed = time.perf_counter() - t0
             if counted:
                 evidence.kernel_calls[strategy] = evidence.kernel_calls.get(strategy, 0) + 1
@@ -365,7 +399,7 @@ def reject_nonstring_deterministic_pools(state: Any, *, config: dict[str, Any], 
     """
     from decoy_engine.execution._faker_degenerate_pin import deterministic_faker_pin_columns
 
-    pin = deterministic_faker_pin_columns(config, table, state.first.schema)
+    pin = deterministic_faker_pin_columns(config, table, state.first.schema, state.registry)
     if not pin:
         return
     envelope = state.plan.seed_envelope
@@ -414,12 +448,16 @@ def _resolve_faker_pools(
             if col_seed.strategy != "faker":
                 continue
             provider = col_seed.provider
+            cfg = provider_config_to_dict(col_seed.provider_config)
+            if resolve_faker_variant(provider, cfg, registry).kind != "pool":
+                # A computed draw has no pool to build or type-check; its string schema pin
+                # stays with the caller.
+                continue
             if provider is None:  # pragma: no cover - admission requires a provider
                 raise AssertionError(
                     f"native route admitted faker column {name!r} with no provider; "
                     "admission should have excluded this."
                 )
-            cfg = provider_config_to_dict(col_seed.provider_config)
             pool_size, locale, build_config, identity = resolve_faker_pool_identity(
                 builder=builder,
                 provider=provider,

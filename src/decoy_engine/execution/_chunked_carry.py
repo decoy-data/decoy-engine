@@ -28,16 +28,17 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine._field_names import repeated_names
-from decoy_engine.execution._column_access import (
+from decoy_engine.execution._errors import ExecutionError
+from decoy_engine.plan.column_access import (
     handler_written_columns,
     has_when,
     touched_columns,
 )
-from decoy_engine.execution._errors import ExecutionError
 
 PASSTHROUGH_UNREPRESENTABLE_CODE = reasons.runtime.CHUNKED_PASSTHROUGH_VALUE_UNREPRESENTABLE
 
-# Exceptions a pandas conversion raises for a value it refuses. A built-in
+# Exceptions a pandas conversion raises for a value it refuses, or the coded `ExecutionError` the
+# source-read choke point turns them into (`arrow_to_frame`; the diagnosis matches it by text). A built-in
 # `TypeError` is eligible for the profile walk only (an unhashable nested value
 # fails `nunique`); `pa.ArrowTypeError` is eligible everywhere.
 _CONVERSION_ERRORS: tuple[type[BaseException], ...] = (pa.ArrowInvalid, pa.ArrowTypeError)
@@ -46,7 +47,7 @@ _CONVERSION_ERRORS: tuple[type[BaseException], ...] = (pa.ArrowInvalid, pa.Arrow
 def _conversion_errors() -> tuple[type[BaseException], ...]:
     from pandas.errors import OutOfBoundsDatetime
 
-    return (*_CONVERSION_ERRORS, ValueError, OverflowError, OutOfBoundsDatetime)
+    return (*_CONVERSION_ERRORS, ValueError, OverflowError, OutOfBoundsDatetime, ExecutionError)
 
 
 def is_stock_adapter(adapter: Any) -> bool:
@@ -67,7 +68,7 @@ def read_set(
     """The passthrough columns pandas code may read or write (rule R2).
 
     The union of every configured entry's `column_access` declaration (`when:` predicate
-    names, sibling-reference fields, composite outputs; see `_column_access`), the entry's
+    names, sibling-reference fields, composite outputs; see `plan.column_access`), the entry's
     own `name` excluded. A written column counts as read: carrying it would let
     `CarryPlan.reattach` overwrite the handler's output with the source value. If any
     declaration cannot be computed, every passthrough column is read."""
@@ -140,7 +141,7 @@ class CarryPlan:
             if name not in self.read:
                 continue
             try:
-                to_pandas_fk_safe(chunk.select([name]), {name} & safe)
+                to_pandas_fk_safe(chunk.select([name]), {name} & safe, table_name=table)
             except Exception as again:
                 if _same_failure(again, exc):
                     self._raise_if_read(name, exc, table=table, chunk_index=chunk_index)
@@ -162,7 +163,18 @@ class CarryPlan:
 
 
 def _same_failure(a: BaseException, b: BaseException) -> bool:
+    if isinstance(a, ExecutionError) and isinstance(b, ExecutionError) and a.column is not None:
+        return a.code == b.code and a.column == b.column
     return type(a) is type(b) and str(a) == str(b)
+
+
+def passthrough_leaves_input() -> bool:
+    """True when the registered passthrough handler declares its output is its input. The one
+    place that rule is read: `passthrough_columns` and `untouched_columns` both ask it, so a
+    handler that changes the column makes it touched on every route."""
+    from decoy_engine.execution._strategies import output_declaration
+
+    return output_declaration("passthrough", ()).is_input
 
 
 def passthrough_columns(
@@ -177,50 +189,50 @@ def passthrough_columns(
     if written is None:
         return []
     configured = {c["name"]: c for c in entries if isinstance(c.get("name"), str)}
+    leaves_input = passthrough_leaves_input()
     return [
         n
         for n in names
         if n not in written
         and (
             n not in configured
-            or (configured[n].get("strategy") == "passthrough" and not has_when(configured[n]))
+            or (
+                leaves_input
+                and configured[n].get("strategy") == "passthrough"
+                and not has_when(configured[n])
+            )
         )
     ]
 
 
-def untouched_columns(nodes: Iterable[Any], names: Sequence[str], registry: Any) -> frozenset[str]:
-    """The columns of a table no work node changes. The node-side twin of
-    `passthrough_columns` for the full-frame and sequential adapters, which hold work nodes
-    rather than the config: it asks the same `handler_written_columns` registry about an entry
-    rebuilt from each node's plan slice, so a column a handler writes beyond the node's own
-    (a composite's canonical outputs) is touched here as it is there. A passthrough node, `when:`
-    or not, leaves its column as the source held it; every other node masks its own columns."""
-    from decoy_engine.execution._adapter import provider_config_to_dict
-    from decoy_engine.plan._types import ColumnSeed
+def untouched_columns(
+    nodes: Iterable[Any],
+    names: Sequence[str],
+    registry: Any = None,
+    fk_edges: Iterable[Any] = (),
+    table: str | None = None,
+) -> frozenset[str]:
+    """The columns of a table no work node changes. The node-side twin of `passthrough_columns`
+    for the full-frame and sequential adapters, which hold work nodes rather than the config.
 
-    entries: list[dict[str, Any]] = []
-    masked: set[str] = set()
-    for node in nodes:
-        seed = node.plan_slice
-        if not isinstance(seed, ColumnSeed):  # a composite FK group: every column is masked
-            masked |= set(node.columns)
-            continue
-        entries.append(
-            {
-                "name": node.columns[0] if node.columns else None,
-                "strategy": seed.strategy,
-                "provider": seed.provider,
-                "provider_config": provider_config_to_dict(seed.provider_config),
-                "coherent_with": list(seed.coherent_with),
-                "when": seed.when,
-            }
-        )
-        if node.kind != "scalar" or node.strategy != "passthrough":
-            masked |= set(node.columns)
-    written = handler_written_columns(entries, registry)
-    if written is None:  # a handler writes columns no declaration can name: nothing is untouched
-        return frozenset()
-    return frozenset(names) - written - masked
+    What a node writes comes from its resolved operation (`work_order.operations`), the one write
+    authority ordering, snapshots and commits read too: a composite's canonical outputs, every
+    column a joint mask lists, an FK child's key (the cascade rewrites it to follow its masked
+    parent whatever its own strategy says). A passthrough node leaves its column as the source
+    held it. A parent key is only read, so it is untouched when its own rule leaves it alone.
+    `registry` is kept for the signature; the resolver reads the same declaration through it."""
+    from decoy_engine.execution.work_order import resolve_operations
+    from decoy_engine.relationships import RelationshipGraph
+
+    edges = tuple(fk_edges)
+    ops = resolve_operations(list(nodes), RelationshipGraph(edges=edges, ordering=()))
+    touched: set[str] = set()
+    for op in ops.values():
+        if op.wildcard:  # a handler writes columns no declaration can name: nothing is untouched
+            return frozenset()
+        touched |= op.writes
+    cascaded = {c for e in edges if e.child_table == table for c in e.child_columns}
+    return frozenset(names) - touched - cascaded
 
 
 def _table_columns(config: Mapping[str, Any], table: str) -> list[dict[str, Any]]:
@@ -270,11 +282,25 @@ def adapter_fk_safe_columns(plan: Any, registry: Any, graph: Any, table: str) ->
     return lossless_int_columns(plan, registry, graph).for_table(table)
 
 
+def frame_columns(
+    config: Mapping[str, Any], table: str, names: Sequence[str], registry: Any
+) -> tuple[str, ...]:
+    """The columns the unified slice converts to pandas, in source order: every column a rule
+    changes or reads (a node's target, a `group_by` sibling, a `when:` or `derived` read, a
+    `joint_mask` `key_by`). The rest are passthrough columns nothing reads, so any Arrow type is
+    fine for them and they are written from the source. It is the complement of the chunked
+    lane's `carried_columns`, so both lanes agree on which columns pandas never sees; a node whose
+    reads cannot be named puts every column in the frame."""
+    carried = carried_columns(config, table=table, names=names, registry=registry)
+    return tuple(name for name in names if name not in carried)
+
+
 __all__ = [
     "PASSTHROUGH_UNREPRESENTABLE_CODE",
     "CarryPlan",
     "adapter_fk_safe_columns",
     "carried_columns",
+    "frame_columns",
     "has_when",
     "is_stock_adapter",
     "passthrough_columns",

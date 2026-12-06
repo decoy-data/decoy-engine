@@ -13,8 +13,10 @@ from tests.sentry.fa.callgraph import FuncDef
 from tests.sentry.fa.resolve import ProjectIndex, Scope, build_import_map, module_name
 from tests.sentry.fa.scan import (
     CAPABILITY_ANNOTATIONS,
+    CHECKED_CONNECT,
     CONN,
     ITER_WRAPPERS,
+    NATIVE_DRAINS,
     READ_FORMS,
     READER,
     RESULT,
@@ -205,7 +207,15 @@ def _held_fd(expr: ast.AST, info: FunctionInfo, depth: int = 0, listed: bool = F
     if isinstance(expr, ast.Call):
         func = expr.func
         name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
-        if name in {"open", "dup", "openat2", "_confined_open", "_open_parent", "_call"}:
+        if name in {
+            "open",
+            "dup",
+            "openat2",
+            "_confined_open",
+            "_open_parent",
+            "_call",
+            "_open_leaf_at",
+        }:
             return True
         return _rooted_at_held(expr)
     return False
@@ -378,7 +388,6 @@ SCRATCH_NATIVE_PENDING = frozenset(
         "decoy_engine/execution/out_of_core/_payload_store.py",  # S2b-1
         "decoy_engine/execution/out_of_core/_external_sort.py",  # S2b-2
         "decoy_engine/execution/out_of_core/_external_sort_run.py",  # S2b-2
-        "decoy_engine/execution/_isolated_worker.py",  # S3a
         "decoy_engine/execution/native/_pool_quality.py",  # S4b-0
         "decoy_engine/profiling/_scan_integrity.py",  # S2a-1c-iii
     }
@@ -455,9 +464,17 @@ def _bare_in(flow: NativeFlow, fd: FuncDef, member: bool, reads: bool) -> Iterat
     qual = fd.qualname[len(fd.module) + 1 :]
     for node in nodes:
         what = ""
-        if id(node) in wrapped:
+        drain = isinstance(node, ast.Call) and flow.target(node.func, fd) in NATIVE_DRAINS
+        if id(node) in wrapped and not drain:  # `scratch_native(fetch_scalar(c))` drains first
             continue
-        if isinstance(node, ast.Call) and member and flow.connects(node.func, fd):
+        if drain and isinstance(node, ast.Call):
+            what = f"a bare native drain {flow.target(node.func, fd).rsplit('.', 1)[-1]}"
+        elif (
+            isinstance(node, ast.Call)
+            and member
+            and flow.connects(node.func, fd)
+            and flow.target(node.func, fd) != CHECKED_CONNECT
+        ):
             what = f"connects bare through {flow.target(node.func, fd).rsplit('.', 1)[-1]}"
         elif isinstance(node, ast.Call) and flow.target(node.func, fd) == "getattr":
             what = "a bare getattr on a native object" if node.args and native(node.args[0]) else ""

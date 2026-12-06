@@ -39,6 +39,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
 from decoy_engine.execution._transforms_gate import post_scan_resident_for
+from decoy_engine.execution.native._route_decline_codes import RouteDeclineCode
 from decoy_engine.execution.physical import _reasons
 from decoy_engine.execution.physical._plan import (
     PhysicalNode,
@@ -49,6 +50,8 @@ from decoy_engine.execution.physical._plan import (
 )
 from decoy_engine.execution.physical._shadow_bindings import execution_binding_for_slice_node
 from decoy_engine.execution.physical._types import DriverId
+from decoy_engine.execution.pipeline import require_resident_fit
+from decoy_engine.validators import judging_config
 
 if TYPE_CHECKING:
     from decoy_engine.execution._planner import ExecutionPlan
@@ -89,7 +92,6 @@ def layer1_route(inputs: PhysicalPlanInputs) -> tuple[str, str]:
         inputs.profile,
         has_generate_table=inputs.has_generate_table,
         has_mask_table=inputs.has_mask_table,
-        validators=list(inputs.validators),
         fidelity_report=inputs.fidelity_report,
         vault_writer=vault_writer_sentinel,
         post_scan_resident=_post_scan_resident(inputs),
@@ -142,6 +144,17 @@ def layer2_chunk_decision(inputs: PhysicalPlanInputs) -> tuple[ExecutionPlan | N
     return decision, route_chunked
 
 
+def _hazard_blocks_out_of_core(inputs: PhysicalPlanInputs) -> bool:
+    """The shared admission decision (`_pipeline_routing.out_of_core_allowed`) read for the
+    explanation: a compatible job that the FK dtype hazard keeps off out-of-core."""
+    from decoy_engine.execution._pipeline_routing import out_of_core_allowed
+
+    facts = inputs.out_of_core_facts
+    return facts.compatible and not out_of_core_allowed(
+        out_of_core_compatible=facts.compatible, fk_ooc_dtype_hazard=facts.fk_ooc_dtype_hazard
+    )
+
+
 def out_of_core_not_ready_reason(inputs: PhysicalPlanInputs) -> str:
     """Why `out_of_core` was not `out_of_core_ready` in `decide_execution_
     route`'s own terms, for a job that reached `sequential` or `full_frame`
@@ -168,11 +181,14 @@ def out_of_core_not_ready_reason(inputs: PhysicalPlanInputs) -> str:
         _sequential_eligible,
     )
 
+    # The hazard is the reason out-of-core can never take this job, whatever else (a vault
+    # writer, a size signal) also keeps it off; it is read before the live conjunction.
+    if _hazard_blocks_out_of_core(inputs):
+        return _reasons.OUT_OF_CORE_NOT_READY_FK_DTYPE_HAZARD
     vault_writer_sentinel = object() if inputs.vault_writer_present else None
     eligible, eligibility_reason = _sequential_eligible(
         inputs.profile,
         has_generate_table=inputs.has_generate_table,
-        validators=list(inputs.validators),
         fidelity_report=inputs.fidelity_report,
         vault_writer=vault_writer_sentinel,
         resolved_substrate=inputs.resolved_substrate,
@@ -187,9 +203,6 @@ def out_of_core_not_ready_reason(inputs: PhysicalPlanInputs) -> str:
     facts = inputs.out_of_core_facts
     if not facts.compatible:
         return facts.reject_code or _reasons.OUT_OF_CORE_NOT_READY_INCOMPATIBLE
-    probe_fits = inputs.use_probe_routing and facts.probe_recovers_full_frame is True
-    if facts.fk_ooc_dtype_hazard and (facts.full_frame_fits_estimate is True or probe_fits):
-        return _reasons.OUT_OF_CORE_NOT_READY_FK_DTYPE_HAZARD
     if facts.largest_table_rows is None:
         return _reasons.OUT_OF_CORE_NOT_READY_NO_SIZE_SIGNAL
     if facts.largest_table_rows < inputs.out_of_core_threshold_rows:
@@ -214,7 +227,10 @@ def _relationship_alternatives(
         _reasons.ROUTE_PROBE_RECOVERED_FULL_FRAME,
         _reasons.ROUTE_OVERRIDE_FULL_FRAME,
     )
-    if preferred_over_bounded:
+    out_of_core_reason: str
+    if _hazard_blocks_out_of_core(inputs) and route_reason != _reasons.ROUTE_OVERRIDE_FULL_FRAME:
+        out_of_core_reason = _reasons.OUT_OF_CORE_NOT_READY_FK_DTYPE_HAZARD
+    elif preferred_over_bounded:
         # full_frame won on a CONFIRMED fit (or an explicit operator
         # override), not because the bounded routes were ineligible --
         # both alternatives share the same reason token that explains why.
@@ -345,9 +361,10 @@ def _build_nodes(table: str, inputs: PhysicalPlanInputs) -> tuple[PhysicalNode, 
             else None
         )
         node_id = f"{table}:{'+'.join(work_node.columns)}:{work_node.kind}:{work_node.strategy}"
-        execution = execution_binding_for_slice_node(
+        bound = execution_binding_for_slice_node(
             work_node, table=table, inputs=inputs, requirements=requirements
         )
+        execution = None if isinstance(bound, RouteDeclineCode) else bound
         nodes.append(
             PhysicalNode(
                 node_id=node_id,
@@ -358,6 +375,7 @@ def _build_nodes(table: str, inputs: PhysicalPlanInputs) -> tuple[PhysicalNode, 
                 fallback_policy=policy,
                 provider_class=provider_class,
                 execution=execution,
+                decline_code=bound.value if isinstance(bound, RouteDeclineCode) else None,
             )
         )
     return tuple(nodes)
@@ -407,6 +425,9 @@ def compile_physical_plan(inputs: PhysicalPlanInputs) -> PhysicalPlan:
     # to, but the call must not be skipped, or a forced-mode failure a real
     # `run_pipeline` call would raise goes silently uncaught.
     selection = select_driver(inputs)
+    # The stored resident-fit verdict, never recomputed here: no host read, no probe.
+    if inputs.resident_fit is not None:
+        require_resident_fit(inputs.resident_fit)
 
     tables: list[PhysicalTable] = []
     if inputs.has_mask_table:
@@ -432,6 +453,7 @@ def compile_physical_plan(inputs: PhysicalPlanInputs) -> PhysicalPlan:
         plan_hash=inputs.plan_hash(),
         synthesis=synthesis,
         tables=tuple(tables),
+        validation_config=judging_config(inputs.config),
     )
 
 
@@ -440,7 +462,4 @@ def _post_scan_resident(inputs: Any) -> Any:
     snapshot holds (the same call every runtime and estimator site makes)."""
     from decoy_engine.execution.physical._inputs import thaw_config
 
-    try:
-        return post_scan_resident_for(thaw_config(inputs.config))
-    except Exception:
-        return None
+    return post_scan_resident_for(thaw_config(inputs.config)) or inputs.sink_resident

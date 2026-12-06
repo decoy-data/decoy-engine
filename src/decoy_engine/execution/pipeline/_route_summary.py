@@ -18,7 +18,11 @@ from dataclasses import dataclass
 from typing import Any
 
 from decoy_engine import reasons
-from decoy_engine.execution._operator_registry import OPERATORS
+from decoy_engine.execution._operator_registry import (
+    ARROW_PYTHON,
+    COMPILED_BACKENDS,
+    PANDAS_ORACLE,
+)
 
 ROUTE_UNKNOWN = "unknown"
 ROUTE_AUTO_CHUNK = "auto_chunk"
@@ -29,12 +33,39 @@ NATIVE_DECLINED_PREFIX = "declined: "
 # `<kernel>_extension_unavailable` / `<kernel>_ext_unavailable` (route namespace) and the
 # physical companion's own code. One rule, so a new kernel needs no second list.
 _NOT_INSTALLED_SUFFIXES = ("_extension_unavailable", "_ext_unavailable")
-# The backends a compiled kernel runs under, read from the operator registry: an operator that
-# names a required kernel plans one of these. Equality of planned and executed backend proves a
-# kernel ran only for a backend in this set; `arrow_python` equals itself without one.
-_COMPILED_BACKENDS = frozenset(
-    spec.planned_backend for spec in OPERATORS.values() if spec.required_kernel is not None
-)
+# The out-of-core and sequential routes publish one list of per-column disposition entries per
+# strategy, at the top level of `quality_metrics`, under a key each writer registers
+# (`out_of_core_<strategy>`, `sequential_<strategy>`). The prefix is the writers' shared naming
+# rule, so a strategy added to either route is read without an edit here; a guard test checks
+# every registered key against it.
+_DISPOSITION_PREFIXES = ("out_of_core_", "sequential_")
+# A REMAP entry that ran native and Python rows both (`_sequential_native_decisions.MIXED`).
+MIXED_DISPOSITION = "mixed"
+# Entries that say no backend ran: a column no kernel call touched, or a key copied from its
+# parent (`none`, `inherited`). They are neither compiled nor Python evidence.
+_NO_BACKEND_EVIDENCE = frozenset({"none", "inherited"})
+# Two writers record a `python_scalar` entry at table preparation from the schema alone: the
+# sequential route's declined FK key column and the out-of-core route's deferred REMAP. Neither
+# says a row ran, so neither is execution evidence. The out-of-core join adds `python_rows` to
+# its REMAP entries once it hashed child keys, which makes them evidence. A sequential REMAP
+# record (same path word) counts rows and is always evidence.
+DECLARED_KEY_PATH = "fk_key_declined"
+DECLARED_REMAP_PATH = "fk_remap"
+_OUT_OF_CORE_PREFIX = "out_of_core_"
+
+
+@dataclass(frozen=True)
+class RouteDecline:
+    """The first cause that kept one routed table off the native lane.
+
+    `column` and `strategy` are `None` for a table-wide cause. `code` is a registered `route`
+    reason and `summary` its fixed text; no value, expression or exception text is carried."""
+
+    table: str
+    column: str | None
+    strategy: str | None
+    code: str
+    summary: str
 
 
 @dataclass(frozen=True)
@@ -58,6 +89,19 @@ class RouteSummary:
     # compiled one. False: lane evidence exists but no compiled kernel ran (a decline, an idle
     # kernel, a Python-planned column). None: no lane evidence.
     native_executed: bool | None
+    # Per routed table, its first decline: the unified-slice block, else the first usable
+    # chunked `decline_records` entry. Empty when nothing declined.
+    declines: tuple[RouteDecline, ...] = ()
+    # Sorted distinct `executed_backend` over every lane column (unified-slice nodes and chunked
+    # columns). Empty when no lane evidence exists.
+    executed_backends: tuple[str, ...] = ()
+    # True when any writer (slice node, chunked column, out-of-core or sequential disposition
+    # entry) recorded a compiled call. Read this, not `native_executed`, to say a kernel ran.
+    compiled_kernel_ran: bool = False
+    # What the run's columns ran on: "compiled" (compiled, perhaps beside Arrow), "arrow" (Arrow
+    # in Python only), "mixed" (compiled or Arrow beside Python columns), "python", or None when
+    # no writer recorded a backend.
+    backend_mix: str | None = None
 
 
 def _block(metrics: Mapping[str, Any], key: str) -> Mapping[str, Any]:
@@ -101,9 +145,11 @@ def _units(metrics: Mapping[str, Any]) -> list[_Unit]:
     lane = _block(metrics, "auto_chunk")
     by_table = _block(metrics, "chunked_route_by_table")
     if by_table:
-        entries = [t for t in lane.get("tables", ()) if isinstance(t, Mapping)]
+        entries = _mappings(lane, "tables")
         return [
-            _Unit(t, _block(by_table, str(t.get("table")))) for t in entries if t.get("dispatched")
+            _Unit(t, _block(by_table, name))
+            for t in entries
+            if t.get("dispatched") and isinstance(name := t.get("table"), str)
         ]
     mixed = _block(_block(metrics, "mixed_route"), "mask_tables")
     if mixed:
@@ -146,10 +192,9 @@ def _native_executed(units: list[_Unit]) -> bool | None:
     return any(
         chunked.get("native_admitted") is True
         and any(
-            col.get("planned_backend") in _COMPILED_BACKENDS
+            _text_or_none(col.get("planned_backend")) in COMPILED_BACKENDS
             and col.get("executed_backend") == col.get("planned_backend")
-            for col in chunked.get("columns", ())
-            if isinstance(col, Mapping)
+            for col in _mappings(chunked, "columns")
         )
         for chunked in evidence
     )
@@ -168,6 +213,124 @@ def _native_applied(units: list[_Unit]) -> int | None:
 def _agreed_mode(units: list[_Unit], key: str) -> str | None:
     modes = {_mode(_block(u.lane, key)) for u in units}
     return modes.pop() if len(modes) == 1 else None
+
+
+def _slice_decline(metrics: Mapping[str, Any]) -> RouteDecline | None:
+    block = _block(metrics, "unified_slice_decline")
+    return _decline(block, _text_or_none(block.get("strategy")))
+
+
+def _decline(entry: Mapping[str, Any], strategy: str | None) -> RouteDecline | None:
+    """One decline from a record dict, or None when the entry is malformed or unregistered."""
+    code, table, column = entry.get("code"), entry.get("table"), entry.get("column")
+    if not isinstance(code, str) or not isinstance(table, str):
+        return None
+    if column is not None and not isinstance(column, str):
+        return None
+    spec = reasons.find("route", code)
+    if spec is None:
+        return None
+    return RouteDecline(table, column, strategy if column is not None else None, code, spec.summary)
+
+
+def _mappings(container: Mapping[str, Any], key: str) -> tuple[Mapping[str, Any], ...]:
+    """The mapping items of a list-valued evidence key; anything else reads as empty."""
+    value = container.get(key)
+    if not isinstance(value, (list, tuple)):
+        return ()
+    return tuple(v for v in value if isinstance(v, Mapping))
+
+
+def _chunked_decline(chunked: Mapping[str, Any]) -> RouteDecline | None:
+    strategies = {
+        c["column"]: _text_or_none(c.get("strategy"))
+        for c in _mappings(chunked, "columns")
+        if isinstance(c.get("column"), str)
+    }
+    for entry in _mappings(chunked, "decline_records"):
+        column = entry.get("column")
+        if column is not None and not isinstance(column, str):
+            continue
+        found = _decline(entry, strategies.get(column) if column is not None else None)
+        if found is not None:
+            return found
+    return None
+
+
+def _declines(metrics: Mapping[str, Any], units: list[_Unit]) -> tuple[RouteDecline, ...]:
+    chunked = [d for d in (_chunked_decline(u.chunked) for u in units) if d is not None]
+    # A table-wide slice block (for example "not a single mask table" on a split job) must not
+    # shadow a table's own chunked record, nor blame a table the chunked lane ran natively.
+    own = {d.table for d in chunked}
+    native = {
+        t
+        for u in units
+        if u.chunked.get("native_admitted") is True and isinstance(t := u.chunked.get("table"), str)
+    }
+    sliced = _slice_decline(metrics)
+    if sliced is not None and sliced.table not in own | native:
+        return (sliced, *chunked)
+    return tuple(chunked)
+
+
+def _split_ran_pandas(metrics: Mapping[str, Any]) -> bool:
+    """A split table that was not dispatched ran full frame on the pandas adapter.
+
+    `source_rows` of 0 means nothing ran; `None` (unknown) counts as not empty."""
+    return any(
+        t.get("dispatched") is False and t.get("source_rows") != 0
+        for t in _mappings(_block(metrics, "auto_chunk"), "tables")
+    )
+
+
+def _executed_backends(metrics: Mapping[str, Any], units: list[_Unit]) -> tuple[str, ...]:
+    nodes = _block(_block(metrics, "unified_slice_activation"), "nodes").values()
+    chunked = (c for u in units for c in _mappings(u.chunked, "columns"))
+    found = {
+        b
+        for c in (*nodes, *chunked)
+        if isinstance(c, Mapping) and isinstance(b := c.get("executed_backend"), str)
+    }
+    if _split_ran_pandas(metrics):
+        found.add(PANDAS_ORACLE)
+    return tuple(sorted(found))
+
+
+def _is_declaration(key: str, entry: Mapping[str, Any]) -> bool:
+    """Whether a disposition entry is a preparation-time declaration, not a record of rows run."""
+    path = entry.get("path")
+    if path == DECLARED_KEY_PATH:
+        return True
+    minted = entry.get("python_rows")
+    ran = isinstance(minted, int) and not isinstance(minted, bool) and minted > 0
+    return path == DECLARED_REMAP_PATH and key.startswith(_OUT_OF_CORE_PREFIX) and not ran
+
+
+def _disposition_backends(metrics: Mapping[str, Any]) -> set[str]:
+    """Every `executed_backend` the out-of-core and sequential disposition entries name."""
+    keys = [k for k in metrics if isinstance(k, str) and k.startswith(_DISPOSITION_PREFIXES)]
+    return {
+        b
+        for key in keys
+        for e in _mappings(metrics, key)
+        if not _is_declaration(key, e) and isinstance(b := e.get("executed_backend"), str)
+    }
+
+
+def _backend_mix(backends: set[str]) -> tuple[bool, str | None]:
+    """`(compiled_kernel_ran, backend_mix)` over every executed backend any writer named."""
+    compiled = bool(backends & COMPILED_BACKENDS) or MIXED_DISPOSITION in backends
+    arrow = ARROW_PYTHON in backends
+    python = MIXED_DISPOSITION in backends or bool(
+        backends - COMPILED_BACKENDS - _NO_BACKEND_EVIDENCE - {ARROW_PYTHON, MIXED_DISPOSITION}
+    )
+    if (compiled or arrow) and python:
+        return compiled, "mixed"
+    if compiled:
+        return True, "compiled"
+    if arrow:
+        return False, "arrow"
+    return False, "python" if python else None
 
 
 def route_summary(
@@ -192,13 +355,16 @@ def route_summary(
     )
     spec = reasons.find("route", reason_code)
 
-    applied = [p for p in ooc.get("applied", ()) if isinstance(p, Mapping)]
+    applied = _mappings(ooc, "applied")
     thread_cap = _int_or_none(ooc.get("thread_cap"))
     if thread_cap is None:
         requested = [_int_or_none(u.lane.get("native_threads")) for u in units]
         thread_cap = next((v for v in requested if v is not None), None)
     memory_cap = _int_or_none(ooc.get("memory_cap_bytes"))
     mixed_output = _mode(_block(_block(metrics, "mixed_route"), "output"))
+    kernel_ran, mix = _backend_mix(
+        {*_executed_backends(metrics, units), *_disposition_backends(metrics)}
+    )
 
     return RouteSummary(
         route=route,
@@ -217,4 +383,8 @@ def route_summary(
         ),
         native=_native_status(units),
         native_executed=_native_executed(units),
+        declines=_declines(metrics, units),
+        executed_backends=_executed_backends(metrics, units),
+        compiled_kernel_ran=kernel_ran,
+        backend_mix=mix,
     )

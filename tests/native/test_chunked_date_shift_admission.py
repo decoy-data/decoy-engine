@@ -18,6 +18,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from decoy_engine import run_pipeline
+from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.errors import RowErrorsFailedError
 from decoy_engine.execution._chunked import check_chunked_compatibility
 from decoy_engine.execution._chunked_output_sink import OutputEvidenceAccumulator
@@ -31,6 +32,7 @@ from decoy_engine.execution.native._requirements import CHUNKED_ROUTE_VETOED_STR
 from decoy_engine.execution.native._when_admission import when_native_rejection
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.providers_v2 import get_default_registry
+from tests._date_domain import shift_partition
 from tests.native._b8_support import FORCE_REASON, identical
 from tests.native._chunked_date_shift_support import (
     FORCE,
@@ -52,11 +54,19 @@ from tests.native._chunked_entry_support import (
     NEEDS_COMPANION,
     TABLE,
     force_oracle,
+    force_whole_oracle,
     forced_reason,
     key_provider,
     redact,
     split,
 )
+
+
+@pytest.fixture(autouse=True)
+def _whole_oracle(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests pin the whole-table oracle route's admission and parity. The mixed route has
+    its own tests in `test_mixed_chunked.py`."""
+    force_whole_oracle(monkeypatch)
 
 
 def _check(config: dict[str, Any], table: str = TABLE) -> None:
@@ -106,6 +116,7 @@ def test_static_route_decision_no_longer_emits_the_date_shift_veto() -> None:
         table=TABLE,
         engine_version=ENGINE_VERSION,
         registry=get_default_registry(),
+        siblings=NO_SOURCES,
     )
     assert "date_shift_not_native_chunked_route" not in (decision.reroute_reason or "")
     assert decision.native_admitted is True
@@ -122,6 +133,7 @@ def test_the_evidence_planner_plans_the_companion_for_date_shift() -> None:
         table=TABLE,
         engine_version=ENGINE_VERSION,
         registry=get_default_registry(),
+        siblings=NO_SOURCES,
     )
     assert {p.column: p.planned_backend for p in plans}["d"] == "rust_companion"
 
@@ -407,15 +419,21 @@ class _CountingKernel:
 def test_native_date_shift_keeps_its_two_tuple_return_and_reports_derive_calls_on_request() -> None:
     kernel = _CountingKernel(_dispatch.load_compiled_index_kernel())
     common: dict[str, Any] = {
-        "min_days": -3,
-        "max_days": 3,
-        "date_format": "%Y-%m-%d",
         "mask_key": bytes(range(32)),
         "namespace": "ns",
         "index_kernel": kernel,
     }
+
+    def part(values: pa.Array) -> Any:
+        return shift_partition(
+            values.to_pandas().astype(object),
+            min_days=-3,
+            max_days=3,
+            arrow=values,
+        )
+
     valued = pa.array([date_value(1), None, "junk"], pa.string())
-    result = native_date_shift(valued, **common)
+    result = native_date_shift(partition=part(valued), **common)
     assert isinstance(result, tuple) and len(result) == 2
     assert result[1] == (2,)
     assert kernel.calls == 1
@@ -428,7 +446,7 @@ def test_native_date_shift_keeps_its_two_tuple_return_and_reports_derive_calls_o
     ):
         calls: list[int] = []
         before = kernel.calls
-        native_date_shift(values, derive_calls=calls, **common)
+        native_date_shift(partition=part(values), derive_calls=calls, **common)
         assert sum(calls) == expected
         assert kernel.calls - before == expected
 
@@ -457,9 +475,9 @@ def test_the_branch_passes_exact_config_and_reuses_the_preflight_index_kernel(
         # The resolved caller key, not a constant: a hard-coded key would survive every
         # other assertion here.
         assert kwargs["mask_key"] == key_provider().mask_key()
-        assert kwargs["min_days"] == -5
-        assert kwargs["max_days"] == 9
-        assert kwargs["date_format"] == "%Y-%m-%d"
+        domain = kwargs["partition"].domain
+        assert domain.window == (-5, 9)
+        assert domain.date_format == "%Y-%m-%d"
         assert kwargs["namespace"] == "ns_d"
         assert kwargs["native_threads"] == threads
         assert kwargs["index_kernel"] is kernel
@@ -486,15 +504,21 @@ def test_a_formatted_date_shift_with_a_simple_when_is_admitted_natively() -> Non
 
 
 @NEEDS_COMPANION
-def test_a_when_predicate_keeps_a_table_off_native() -> None:
-    # `a` is masked before `d` runs, so the predicate would read a masked value on the
-    # oracle and must keep the whole table off the native route.
+def test_a_when_predicate_on_an_earlier_masked_column_is_admitted_natively() -> None:
+    # `a` is masked before `d` runs; the predicate reads the original `a` on every route, so
+    # the table is admitted and the native output equals the oracle's.
     config = make_config([ds_col(), {"name": "a", "strategy": "redact"}, passthrough("p")])
-    config["tables"][0]["columns"][0]["when"] = "a == 'REDACTED'"
-    table = pa.table({"d": _valued().column("d"), "a": ["k"] * 6, "p": list(range(6))})
+    config["tables"][0]["columns"][0]["when"] = "a == 'k'"
+    table = pa.table({"d": _valued().column("d"), "a": ["k", "j"] * 3, "p": list(range(6))})
     run = run_one(config, [table])
-    assert run.ev[0].native_admitted is False
-    assert "when_predicate_reads_masked_column" in (run.ev[0].reroute_reason or "")
+    assert run.ev[0].native_admitted is True, run.ev[0].reroute_reason
+    from tests.native._c8_i_support import run_public_oracle_below_gate
+
+    want = run_public_oracle_below_gate(config, [table])
+    for name in ("d", "a", "p"):
+        assert [v for t in run.out for v in t.column(name).to_pylist()] == [
+            v for t in want for v in t.column(name).to_pylist()
+        ], name
 
 
 def test_a_when_predicate_keeps_a_table_off_auto_chunk() -> None:
@@ -674,3 +698,29 @@ def test_a_real_date_shift_column_is_not_the_forcing_stand_in() -> None:
         "passthrough",
         "categorical",
     }
+
+
+def test_a_typed_date32_column_still_declines_the_chunked_route(tmp_path: Path) -> None:
+    """DATE-SHIFT-TYPED T2 control: the chunked route keeps its string-only gate until a later
+    slice. The reason is the one main gives today, and the output keeps `date32`."""
+    from decoy_engine import run_mask_chunked
+    from tests.unit.strategies.test_date_shift_typed import _cfg
+
+    days = pa.array([19_000, None, 19_002, 19_003], pa.int32()).cast(pa.date32())
+    table = pa.table({"d": days, "p": pa.array(range(4), pa.int64())})
+    ev: list[Any] = []
+    out = pa.concat_tables(
+        list(
+            run_mask_chunked(
+                _cfg(tmp_path, table),
+                split(table, 2),
+                table="t",
+                engine_version=ENGINE_VERSION,
+                key_provider=key_provider(),
+                route_evidence_sink=ev,
+            )
+        )
+    )
+    assert ev[0].native_admitted is False
+    assert ev[0].reroute_reason == "fallback_policy_not_native:d:python_only"
+    assert out.schema.field("d").type == pa.date32()

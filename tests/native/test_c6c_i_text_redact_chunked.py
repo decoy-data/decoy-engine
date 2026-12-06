@@ -16,6 +16,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from decoy_engine import run_pipeline
+from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.execution._planner import _whole_column_state_rejections
 from decoy_engine.execution.native._chunked_entry import aggregate_chunked_route_evidence
 from decoy_engine.execution.native._chunked_evidence import plan_column_backends
@@ -37,6 +38,7 @@ from tests.native._chunked_entry_support import (
     NEEDS_COMPANION,
     TABLE,
     faker_col,
+    force_whole_oracle,
     hash_col,
     key_provider,
     make_config,
@@ -45,6 +47,14 @@ from tests.native._chunked_entry_support import (
     split,
     truncate,
 )
+from tests.native._span_evidence import span_backend, span_compiled
+
+
+@pytest.fixture(autouse=True)
+def _whole_oracle(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests pin the whole-table oracle route's evidence and parity. The mixed route has
+    its own tests in `test_mixed_chunked.py`."""
+    force_whole_oracle(monkeypatch)
 
 
 def source(values: list[str | None], *, typ: pa.DataType | None = None) -> pa.Table:
@@ -60,15 +70,16 @@ def _columns(run: Run) -> dict[str, dict[str, Any]]:
     return {c["column"]: c for c in aggregate_chunked_route_evidence(run.sink)["columns"]}
 
 
-def _assert_native_arrow_python(run: Run, column: str = "s") -> None:
+def _assert_span_evidence(run: Run, column: str = "s") -> None:
     evidence = run.ev[0]
     assert evidence.native_admitted is True, evidence.reroute_reason
     assert evidence.reroute_reason is None
     assert {n.column: n.route for n in evidence.node_routes}[column] == "native_kernel"
     col = _columns(run)[column]
+    rows = sum(chunk.num_rows for chunk in run.out)
     assert col["planned_backend"] == "arrow_python"
-    assert col["executed_backend"] == "arrow_python"
-    assert evidence.compiled_kernel_executed is False
+    assert col["executed_backend"] == span_backend(rows)
+    assert evidence.compiled_kernel_executed is span_compiled(rows)
 
 
 # ---------------------------------------------------------------------------
@@ -83,7 +94,7 @@ def test_native_chunked_equals_oracle_chunked(config: str, shape: str, size: int
     chunks = split(source(SHAPES[shape]), size) or [source([])]
     native, forced = run_pair([tr_col(**ADMITTED_CONFIGS[config]), passthrough("p")], chunks)
     assert_same_as_oracle(native, forced)
-    _assert_native_arrow_python(native)
+    _assert_span_evidence(native)
     # Explicitly string-typed on every chunk, whatever the chunk holds.
     assert all(chunk.schema.field("s").type == pa.string() for chunk in native.out)
 
@@ -98,7 +109,7 @@ def test_empty_all_null_and_valued_chunks_interleaved_are_identical() -> None:
     ]
     native, forced = run_pair([tr_col(), passthrough("p")], chunks)
     assert_same_as_oracle(native, forced)
-    _assert_native_arrow_python(native)
+    _assert_span_evidence(native)
     assert {chunk.schema.field("s").type for chunk in native.out} == {pa.string()}
 
 
@@ -109,7 +120,7 @@ def test_a_multi_chunk_run_over_many_rows_is_identical_on_both_legs() -> None:
     )
     assert len(native.out) == 5
     assert_same_as_oracle(native, forced)
-    _assert_native_arrow_python(native)
+    _assert_span_evidence(native)
 
 
 def test_two_text_redact_columns_with_different_configs_each_match_the_oracle() -> None:
@@ -127,8 +138,8 @@ def test_two_text_redact_columns_with_different_configs_each_match_the_oracle() 
     ]
     native, forced = run_pair(columns, split(table, 9))
     assert_same_as_oracle(native, forced)
-    _assert_native_arrow_python(native, "a")
-    _assert_native_arrow_python(native, "b")
+    _assert_span_evidence(native, "a")
+    _assert_span_evidence(native, "b")
 
 
 # ---------------------------------------------------------------------------
@@ -155,7 +166,7 @@ def test_text_redact_beside_scalar_operators_keeps_the_table_native() -> None:
         "s": "native_kernel",
         "p": "native_kernel",
     }
-    assert {c: v["executed_backend"] for c, v in _columns(run).items()}["s"] == "arrow_python"
+    assert {c: v["executed_backend"] for c, v in _columns(run).items()}["s"] == span_backend(9)
 
 
 @NEEDS_COMPANION
@@ -173,7 +184,7 @@ def test_text_redact_beside_hash_and_faker_keeps_each_on_its_own_backend() -> No
     evidence = run.ev[0]
     assert evidence.native_admitted is True, evidence.reroute_reason
     backends = {c: v["executed_backend"] for c, v in _columns(run).items()}
-    assert backends == {"h": "rust_companion", "f": "rust_pool_select", "s": "arrow_python"}
+    assert backends == {"h": "rust_companion", "f": "rust_pool_select", "s": span_backend(n)}
     assert evidence.compiled_kernel_executed is True
 
 
@@ -188,6 +199,7 @@ def test_the_evidence_planner_plans_arrow_python_for_text_redact() -> None:
         table=TABLE,
         engine_version=ENGINE_VERSION,
         registry=get_default_registry(),
+        siblings=NO_SOURCES,
     )
     assert {p.column: p.planned_backend for p in plans}["s"] == "arrow_python"
 
@@ -325,7 +337,7 @@ def test_a_when_predicate_keeps_a_rejected_text_redact_config_off_the_native_rou
 # ---------------------------------------------------------------------------
 
 
-def test_evidence_matches_redact_and_claims_no_compiled_work() -> None:
+def test_evidence_matches_redact_and_books_only_the_calls_it_made() -> None:
     chunks = split(source(CORPUS), 9)
     run = run_one(
         make_config([tr_col(), redact("r0"), passthrough("p")]),
@@ -333,14 +345,16 @@ def test_evidence_matches_redact_and_claims_no_compiled_work() -> None:
     )
     evidence = run.ev[0]
     assert evidence.native_admitted is True
-    assert evidence.compiled_kernel_executed is False
+    assert evidence.compiled_kernel_executed is span_compiled(len(CORPUS))
     assert evidence.pool_select_executed is False
-    # One ordinary call per chunk per column: an operator call counter, not compiled work.
+    # One ordinary call per chunk per column: a branch counter, not a compiled-call count.
     assert evidence.kernel_calls["text_redact"] == len(chunks)
     assert evidence.kernel_calls["redact"] == len(chunks)
     cols = _columns(run)
+    assert cols["s"]["planned_backend"] == "arrow_python"
+    assert cols["s"]["executed_backend"] == span_backend(len(CORPUS))
+    assert cols["r0"]["planned_backend"] == cols["r0"]["executed_backend"] == "arrow_python"
     for name in ("s", "r0"):
-        assert cols[name]["planned_backend"] == cols[name]["executed_backend"] == "arrow_python"
         assert cols[name]["calls"] == len(chunks)
     agg = aggregate_chunked_route_evidence(run.sink)
     assert not any("kernel_idle" in c and c["kernel_idle"] for c in agg["columns"])

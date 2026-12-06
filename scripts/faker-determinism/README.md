@@ -92,7 +92,17 @@ reflected and `address` wrappers, `ProviderSpec.extra` into the V2 adapter, and 
 helpers. `argument_grid.py` derives the targets and their rows from the runtime callables and
 their signatures (a parameter name it cannot classify fails closed), stores the row list once as
 `argument_grid`, and the lock keeps one digest per locale and row. A sentry fails when a discovered
-parameter has no row. It holds digests and exception class names
+parameter has no row. Three surfaces cover the `type: provider` generate column and masking pools (`route_cells.py`).
+`route` has one cell per registry row (Faker or Mimesis backed) that generation draws from a pool
+or batch, at 1000 rows. `composite` has one cell per output of every composite row
+(`<composite>.<field>`), at 500 rows. `mask_pool` has one cell per allowlisted Faker provider that
+masks from a pool, digesting the whole default pool at the size production resolves. All three go
+through production code (`provider_generate`, `provider_table_values`, `resolve_faker_pool_identity`)
+in the five harness locales (`harness_locales.py`, the one place that tuple is written). Every other
+locale stores `{}` for each; its adapter cells cover the same Faker call. A cell must be a digest:
+the route sentry (`test_faker_output_lock_route.py`) derives the expected keys from the full
+registry and the live allowlist and fails on a missing or extra cell, so a new row or a wider
+locale needs no list edit. It holds digests and exception class names
 only, never a generated value or exception text. A cell is a 64-hex digest, `unstable` (processes
 disagree at one clock), or `raises:<Class>[/<Cause>]`. `calendar: true` marks a pair whose digest
 differs between the two frozen clocks (2026-10-16 and 2030-01-16, which crosses a month, a year and a decade): it is stable only because the
@@ -103,7 +113,7 @@ clock is frozen.
   removed, added, newly reproducible, newly unstable, newly calendar-dependent, no longer
   calendar-dependent. Commit the file in the same PR as the pin change.
 - Check it: `tests/sentry/dependencies/test_faker_output_lock*.py`. The cells marked
-  `faker_output_lock` (all in `test_faker_output_lock.py`; the schema and caller-argument
+  `faker_output_lock` (in `test_faker_output_lock.py` and `test_faker_output_lock_route.py`; the schema and caller-argument
   sentries are static) spawn nine workers: clock A at hash seeds 0 to 7, clock B at seed 0. Each
   takes about 55 CPU seconds, so a full capture is about 170 to 185 seconds on four CPUs. The
   cells run them as two batches, so no cell holds more than about half. The CI job runs

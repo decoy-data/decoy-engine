@@ -20,10 +20,15 @@ from functools import lru_cache, partial
 from typing import Any
 
 from decoy_engine import reasons
-from decoy_engine.config import is_exact_sequence_key
+from decoy_engine.config import generate_columns_of, is_exact_sequence_key
 from decoy_engine.errors import ValidationError
-from decoy_engine.expressions import formula_is_evaluable
-from decoy_engine.generators.derivation import DEFAULT_GENERATE_LOCALE
+from decoy_engine.expressions import parse_formula
+from decoy_engine.internal.faker_locale import (
+    effective_locale,
+    faker_keys,
+    is_single_factory,
+    locale_entries,
+)
 from decoy_engine.plan._checks import check_derived_column_refs
 from decoy_engine.plan._checks_derived_aggregate import check_derived_aggregate_refs
 from decoy_engine.plan._checks_group_key import check_group_key_refs
@@ -31,7 +36,10 @@ from decoy_engine.plan._checks_grouped_series import check_grouped_series_refs
 from decoy_engine.plan._checks_windowed_date import check_windowed_date_refs
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.plan.checks._formula_types import check_formula_text_use
-from decoy_engine.plan.checks._generate_providers import registry_provider_names
+from decoy_engine.plan.checks._generate_providers import (
+    check_provider_groups,
+    registry_provider_names,
+)
 from decoy_engine.plan.checks._relationship_keys import check_generated_parent_keys
 
 __all__ = ["DEFERRED", "check_faker_default_locale", "check_generate_columns"]
@@ -144,6 +152,7 @@ def check_generate_columns(
             types = reader_types(config, provider_snapshot=provider_snapshot)
         for index in range(len(cols)):
             _check_column(table_name, cols, index, by_name, fakers, default_locale, types or {})
+        check_provider_groups(table_name, cols)
     check_generated_parent_keys(config)
 
 
@@ -182,11 +191,7 @@ def _check_provider(
     """A deferred default leaves a locale-less column to `check_faker_default_locale`."""
     from decoy_engine.plan.checks._generate_providers import check_provider_column
 
-    known = (
-        None
-        if isinstance(default_locale, _Deferred)
-        else (default_locale or DEFAULT_GENERATE_LOCALE)
-    )
+    known = None if isinstance(default_locale, _Deferred) else effective_locale(default_locale)
     check_provider_column(table, col, default_locale=known)
 
 
@@ -205,6 +210,14 @@ def _builtin(entry: str | None) -> tuple[Any, frozenset[str]]:
     return fake, frozenset(get_faker_providers(fake, provider_snapshot={}))
 
 
+@lru_cache(maxsize=64)
+def _proxy_names(entries: tuple[str, ...]) -> frozenset[str]:
+    """Provider names the multi-locale Faker serves, which omits single-factory helpers."""
+    from decoy_engine.internal.faker_setup import get_faker_providers, make_faker
+
+    return frozenset(get_faker_providers(make_faker(list(entries)), provider_snapshot={}))
+
+
 class _FakerView:
     """Provider and kwargs lookups for one check pass, against the effective locale only."""
 
@@ -214,9 +227,12 @@ class _FakerView:
     @staticmethod
     def _locale(locale: Any) -> tuple[Any, frozenset[str]]:
         # One Faker per entry: a multi-locale Faker proxies attribute reads and some raise.
-        entries = locale if isinstance(locale, list) else [locale]
-        built = [_builtin(entry or None) for entry in entries]
-        return built[0][0], frozenset().union(*(names for _, names in built))
+        entries = locale_entries(locale)
+        first, names = _builtin(entries[0])
+        if not is_single_factory(locale):
+            # Generation draws through the multi-locale proxy, so only what it can serve counts.
+            names = _proxy_names(faker_keys(locale))
+        return first, names
 
     def check(
         self,
@@ -239,7 +255,11 @@ class _FakerView:
             raise _refusal(reasons.plan.GENERATE_LOCALE_UNKNOWN, table, name, "locale")
         if not locale and isinstance(default_locale, _Deferred):
             return
-        effective = locale or default_locale
+        effective = effective_locale(locale, default_locale)
+        # A locale-less column runs in the platform default, which make_faker would silently
+        # replace with en_US if it is unknown.
+        if not self._locales_known(effective):
+            raise _refusal(reasons.plan.GENERATE_LOCALE_UNKNOWN, table, name, "locale")
         fake, names = self._locale(effective)
         faker_type = col.get("faker_type", "word")
         if faker_type not in names and not has_custom_faker_override(faker_type, self._snapshot):
@@ -257,10 +277,8 @@ class _FakerView:
         from faker.config import AVAILABLE_LOCALES
 
         entries = locale if isinstance(locale, list) else [locale]
-        # Faker reads "en-US" as "en_US", so the check normalizes the same way.
-        return all(
-            not e or (isinstance(e, str) and e.replace("-", "_") in AVAILABLE_LOCALES)
-            for e in entries
+        return all(not e or isinstance(e, str) for e in entries) and all(
+            e in AVAILABLE_LOCALES for e in locale_entries(locale)
         )
 
     def _kwargs_known(self, fake: Any, faker_type: str, kwargs: dict[str, Any]) -> bool:
@@ -422,8 +440,13 @@ def _unbound_reads(text: str) -> set[str]:
     """
     import symtable
 
+    # Analyse the statement the runtime evaluates (the first, as `parse_formula` reads it), not
+    # the raw text: a trailing `;` or a second statement is no syntax error for the evaluator.
+    tree = parse_formula(text)
+    if tree is None:
+        return set()  # the config layer refuses an unparsable formula
     try:
-        root = symtable.symtable(text.strip(), "<formula>", "eval")
+        root = symtable.symtable(ast.unparse(tree.body), "<formula>", "eval")
     except (SyntaxError, ValueError, RecursionError, MemoryError):
         return set()  # the config layer refuses an unparsable formula
     reads: set[str] = set()
@@ -471,12 +494,9 @@ def _check_formula(
     text = col.get("formula")
     if not isinstance(text, str):
         return
-    try:
-        tree = ast.parse(text.strip(), mode="eval")
-    except (SyntaxError, ValueError, RecursionError, MemoryError):
-        return  # the config layer refuses an unparsable formula
     name = col["name"]
-    if not formula_is_evaluable(tree):
+    tree = parse_formula(text)
+    if tree is None:  # unparsable, or syntax the evaluator cannot run
         raise _refusal(reasons.config.GENERATE_FORMULA_INVALID, table, name, "formula")
     names = [c["name"] for c in cols]
     siblings = set(names)
@@ -526,7 +546,7 @@ def _check_reference_weights(
     rows = parent.get("row_count") if parent else None
     if parent is None or not isinstance(rows, int) or isinstance(rows, bool):
         return
-    for candidate in parent.get("generate_columns") or []:
+    for candidate in generate_columns_of(parent):
         if not isinstance(candidate, dict) or candidate.get("name") != col.get("reference_column"):
             continue
         if is_exact_sequence_key(candidate) and len(weights) != rows:
@@ -557,7 +577,7 @@ def check_faker_default_locale(
             continue
         if table is not None and entry["name"] != table:
             continue
-        for col in entry.get("generate_columns") or []:
+        for col in generate_columns_of(entry):
             if isinstance(col, dict) and isinstance(col.get("name"), str) and not col.get("locale"):
                 if col.get("type") == "faker":
                     view.check(entry["name"], col, instance_default_locale)

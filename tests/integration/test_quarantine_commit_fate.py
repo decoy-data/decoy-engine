@@ -12,9 +12,9 @@ published outside the commit protocol.
 
 Reproduces the exact FK shape from
 `tests/integration/test_fk_sequential_row_error_leak.py` (a parent/child pair,
-one uncoercible `bucketize` cell "badX" on the parent, `format_error` covered
+one uncoercible `date_shift` cell "badX" on the parent, `format_error` covered
 by an enabled quarantine trigger), routed through `run_pipeline`'s
-sequential path (pinned via `use_byte_estimate_routing=False`, the TB-5
+sequential path (pinned by the `_rollback_routing` fixture, the TB-5
 rollback route, so the tiny fixtures stay sequential rather than fitting
 full_frame under the default byte estimate), but wraps a real
 `ParquetTransactionalSink`
@@ -63,8 +63,15 @@ from decoy_engine import quarantine as _quarantine
 from decoy_engine.execution import ParquetTransactionalSink
 from decoy_engine.execution._pipeline import run_pipeline
 from tests._declared_schema import declare_rest
+from tests._routing_overrides import RoutingSetter
 
-_AGE = ["10", "20", "30", "40", "50", "badX"]
+
+@pytest.fixture(autouse=True)
+def _rollback_routing(routing_overrides: RoutingSetter) -> None:
+    routing_overrides(byte_estimate=False)
+
+
+_AGE = ["2020-01-10", "2020-01-20", "2020-01-30", "2020-02-10", "2020-02-20", "badX"]
 _IDS = ["p0", "p1", "p2", "p3", "p4", "p5"]
 
 
@@ -146,7 +153,12 @@ def _config(tmp_path: Path, qpath: str) -> dict[str, Any]:
                     "name": "parent",
                     "columns": [
                         _faker_col("id", "parent_ns"),
-                        {"name": "age", "strategy": "bucketize", "provider_config": {"width": 10}},
+                        {
+                            "name": "age",
+                            "strategy": "date_shift",
+                            "namespace": "age_ns",
+                            "provider_config": {"date_format": "%Y-%m-%d"},
+                        },
                     ],
                 },
                 {"name": "child", "columns": [_faker_col("parent_id", "parent_ns")]},
@@ -185,9 +197,7 @@ class TestQuarantinePublishedOnlyOnSinkCommit:
         sink = _CommitBoomSink(real)
 
         with pytest.raises(RuntimeError, match="commit boom"):
-            run_pipeline(
-                config, sources, engine_version="0.1.0", sink=sink, use_byte_estimate_routing=False
-            )
+            run_pipeline(config, sources, engine_version="0.1.0", sink=sink)
 
         # Table staging is discarded (abort() ran; nothing published)...
         assert not (tmp_path / "out").exists()
@@ -207,9 +217,7 @@ class TestQuarantinePublishedOnlyOnSinkCommit:
         sources = _sources(config)
         sink = ParquetTransactionalSink(tmp_path / "out")
 
-        result = run_pipeline(
-            config, sources, engine_version="0.1.0", sink=sink, use_byte_estimate_routing=False
-        )
+        result = run_pipeline(config, sources, engine_version="0.1.0", sink=sink)
         assert result.quality_metrics["execution"]["execution_mode"] == "sequential"
 
         out_age = pq.read_table(tmp_path / "out" / "parent.parquet").column("age").to_pylist()
@@ -269,9 +277,7 @@ class TestQuarantinePublishReplaceFailureAfterCommit:
         sink = ParquetTransactionalSink(tmp_path / "out")
 
         with pytest.raises(ValueError, match="refusing to publish quarantine"):
-            run_pipeline(
-                config, sources, engine_version="0.1.0", sink=sink, use_byte_estimate_routing=False
-            )
+            run_pipeline(config, sources, engine_version="0.1.0", sink=sink)
 
         # The sink's own commit already succeeded before the quarantine
         # publish step ran: the masked tables ARE legitimately published.
@@ -329,9 +335,7 @@ class TestNestedLayoutSinkAndQuarantineShareParentDirectory:
         sources = _sources(config)
         sink = ParquetTransactionalSink(target)
 
-        result = run_pipeline(
-            config, sources, engine_version="0.1.0", sink=sink, use_byte_estimate_routing=False
-        )
+        result = run_pipeline(config, sources, engine_version="0.1.0", sink=sink)
         assert result.quality_metrics["execution"]["execution_mode"] == "sequential"
 
         assert (target / "parent.parquet").exists()
@@ -373,9 +377,7 @@ class TestCallableSinkWithSpecialQuarantinePath:
         def sink(table: str, data: pa.Table) -> None:
             seen[table] = data
 
-        result = run_pipeline(
-            config, sources, engine_version="0.1.0", sink=sink, use_byte_estimate_routing=False
-        )
+        result = run_pipeline(config, sources, engine_version="0.1.0", sink=sink)
 
         assert set(seen) == {"parent", "child"}
         assert result.quality_metrics["quarantine"]["total_quarantined"] == 1
@@ -431,9 +433,7 @@ class TestAbortNotCalledAfterSuccessfulCommit:
         sink = _AbortTrackingSink(real)
 
         with pytest.raises(ValueError, match="refusing to publish quarantine"):
-            run_pipeline(
-                config, sources, engine_version="0.1.0", sink=sink, use_byte_estimate_routing=False
-            )
+            run_pipeline(config, sources, engine_version="0.1.0", sink=sink)
 
         assert sink.abort_called is False, (
             "abort() must not run after a successful commit -- a custom "
@@ -477,9 +477,7 @@ class TestQuarantineOutputPathAliasingCommittedTable:
         sink = ParquetTransactionalSink(target)
 
         with pytest.raises(ValueError, match="aliases the output artifact"):
-            run_pipeline(
-                config, sources, engine_version="0.1.0", sink=sink, use_byte_estimate_routing=False
-            )
+            run_pipeline(config, sources, engine_version="0.1.0", sink=sink)
 
         # The sink's own commit already succeeded (tables ARE legitimately
         # published) before the alias guard runs; the guard raises before any
@@ -509,9 +507,7 @@ class TestQuarantineOutputPathAliasingCommittedTable:
         sources = _sources(config)
         sink = ParquetTransactionalSink(target)
 
-        result = run_pipeline(
-            config, sources, engine_version="0.1.0", sink=sink, use_byte_estimate_routing=False
-        )
+        result = run_pipeline(config, sources, engine_version="0.1.0", sink=sink)
         assert result.quality_metrics["execution"]["execution_mode"] == "sequential"
         assert (target / "parent.parquet").exists()
         assert (target / "child.parquet").exists()
@@ -547,9 +543,7 @@ class TestSinkCommitFailureWritesNoQuarantineAnywhere:
         monkeypatch.setattr(quarantine_mod, "write_jsonl_staged", _tracking)
 
         with pytest.raises(RuntimeError, match="commit boom"):
-            run_pipeline(
-                config, sources, engine_version="0.1.0", sink=sink, use_byte_estimate_routing=False
-            )
+            run_pipeline(config, sources, engine_version="0.1.0", sink=sink)
 
         assert calls == [], (
             "write_jsonl_staged must not be called when the sink's own "
@@ -620,9 +614,7 @@ class TestDuckTypedSinkAliasingCommittedTable:
         assert not hasattr(sink, "committed_table_path")
 
         with pytest.raises(ValueError, match="refusing to publish quarantine"):
-            run_pipeline(
-                config, sources, engine_version="0.1.0", sink=sink, use_byte_estimate_routing=False
-            )
+            run_pipeline(config, sources, engine_version="0.1.0", sink=sink)
 
         # The sink's own commit already succeeded (tables ARE legitimately
         # published) before the exclusive-create publish runs; the masked
@@ -658,9 +650,7 @@ class TestQuarantineOutputPathPreExistingNonAliasingFile:
         sink = ParquetTransactionalSink(target)
 
         with pytest.raises(ValueError, match="refusing to publish quarantine"):
-            run_pipeline(
-                config, sources, engine_version="0.1.0", sink=sink, use_byte_estimate_routing=False
-            )
+            run_pipeline(config, sources, engine_version="0.1.0", sink=sink)
 
         # Untouched: still the original content, not raw quarantine JSONL.
         assert qpath_file.read_text() == "pre-existing content, not a quarantine record"
@@ -713,9 +703,7 @@ class TestPostLinkUnlinkFailureDoesNotFailTheRun:
         monkeypatch.setattr(_quarantine.os, "unlink", _flaky_unlink)
 
         with caplog.at_level(logging.WARNING, logger="decoy_engine.quarantine"):
-            result = run_pipeline(
-                config, sources, engine_version="0.1.0", sink=sink, use_byte_estimate_routing=False
-            )
+            result = run_pipeline(config, sources, engine_version="0.1.0", sink=sink)
 
         # Run succeeded and recorded the quarantine sidecar in its manifest.
         assert result.quality_metrics["execution"]["execution_mode"] == "sequential"
@@ -773,9 +761,7 @@ class TestHardlinkUnsupportedFilesystemDegradesGracefully:
         monkeypatch.setattr(_quarantine.os, "link", _no_hardlinks)
 
         with pytest.raises(RuntimeError, match="does not support hardlinks"):
-            run_pipeline(
-                config, sources, engine_version="0.1.0", sink=sink, use_byte_estimate_routing=False
-            )
+            run_pipeline(config, sources, engine_version="0.1.0", sink=sink)
 
         # The sink's own commit already succeeded -- masked tables published.
         assert (tmp_path / "out" / "parent.parquet").exists()
@@ -807,8 +793,6 @@ class TestHardlinkUnsupportedFilesystemDegradesGracefully:
         monkeypatch.setattr(_quarantine.os, "link", _disk_full)
 
         with pytest.raises(OSError) as exc:
-            run_pipeline(
-                config, sources, engine_version="0.1.0", sink=sink, use_byte_estimate_routing=False
-            )
+            run_pipeline(config, sources, engine_version="0.1.0", sink=sink)
         assert exc.value.errno == errno.ENOSPC
         assert not isinstance(exc.value, RuntimeError)

@@ -30,6 +30,8 @@ from typing import TYPE_CHECKING, Any
 
 from decoy_engine import reasons
 from decoy_engine._canonical import canonical_json_bytes
+from decoy_engine.config import generate_columns_of
+from decoy_engine.internal.faker_locale import requested_locale
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
@@ -103,7 +105,7 @@ def reproducibility_exclusions(
     """`{(table, column): reason}` for every reproducibility-excluded generate column."""
     from decoy_engine import config as config_api
 
-    tables = {t["name"]: t for t in (config.get("tables") or []) if t.get("generate_columns")}
+    tables = {t["name"]: t for t in (config.get("tables") or []) if generate_columns_of(t)}
     excluded: dict[tuple[str, str], str] = {}
     inputs: dict[tuple[str, str], set[tuple[str, str]]] = {}
     for tname, table in tables.items():
@@ -187,9 +189,11 @@ def build_envelope(
 
     locales: list[tuple[str, str, str]] = []
     for table in config.get("tables") or []:
-        for col in table.get("generate_columns") or []:
+        for col in generate_columns_of(table):
             if col.get("type") == "faker":
-                effective = col.get("locale") or instance_default_locale or "default"
+                effective = (
+                    requested_locale(col.get("locale"), instance_default_locale) or "default"
+                )
                 locales.append((table["name"], col["name"], str(effective)))
     return PinnedEnvelope(
         job_seed=_normalize_job_seed_int(config),

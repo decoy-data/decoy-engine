@@ -37,10 +37,12 @@ categorical, exactly when their deterministic value-keyed path is the
 one that runs and every whole-run input is declared in config rather
 than derived from the data:
 
-- faker: `deterministic: true` + `namespace` + an explicit `pool_size`
-  (top-level `ColumnConfig.pool_size` or `provider_config.pool_size` --
-  DE-11 resolves whichever one is set, rejecting the config at compile
-  if both disagree) + `cardinality_mode` absent or `reuse`. The
+- faker: `deterministic: true` + `namespace` + `cardinality_mode` absent or
+  `reuse`. The pool size is not a condition: DE-11 resolves a declared
+  `pool_size` (top-level `ColumnConfig.pool_size` or
+  `provider_config.pool_size`, rejecting the config at compile if both
+  disagree) and an absent one resolves to the default through
+  `effective_pool_size`. The
   deterministic sampler maps each value via
   `derive_index(job_seed, namespace, canonicalize(value), pool_size)`,
   independent of row position or chunk arrival, and the pool build is
@@ -50,7 +52,7 @@ than derived from the data:
   allowed, byte-identical to the full-frame run of the same rows
   (pool_size controls collision rate, not admission).
 - faker, non-deterministic REUSE: position-keyed on `job_seed` and the row's global offset, so
-  it runs chunked with an explicit `pool_size` and a C1-allowlist provider (the namespace is
+  it runs chunked with a C1-allowlist provider (the namespace is
   optional) and without `when:`. See `native/_faker_positional_admission.py`.
 - categorical: deterministic (`deterministic: true` or `allow_collisions: true`) +
   `namespace` + explicit `provider_config.categories`, and NOT `from_profile`
@@ -165,12 +167,15 @@ from typing import Any
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine.config import generate_columns_of
 from decoy_engine.declared_casting._eligibility import declared_route_guard
 from decoy_engine.execution._guards import (  # re-exported: the core's declaration-gate seam
     prepare_declared_execution_sources as prepare_declared_execution_sources,
 )
 from decoy_engine.fileaccess import FileAccess, entry_point
 from decoy_engine.plan._errors import PlanCompileError
+from decoy_engine.plan.column_access import composite_provider_offenders
+from decoy_engine.providers_v2 import faker_draw_contract
 from decoy_engine.verification.postmask._route_guard import refuse_unchecked_route
 
 from . import _chunked_bucket_perturb as bucket_perturb_gate
@@ -187,7 +192,6 @@ from ._chunked_fk import (
     CHUNK_SAFE_STRATEGIES,
     gate_fk_child_edges,
 )
-from ._column_access import composite_provider_offenders
 from ._errors import vault_requires_resident_output
 from ._transforms_gate import reject_per_table_transforms
 from .native import _faker_positional_admission as faker_gate
@@ -206,7 +210,7 @@ _CHUNK_ADMITTED_STRATEGIES: frozenset[str] = (
 )
 
 
-def _conditional_admission_failures(col_entry: dict[str, Any]) -> list[str]:
+def _conditional_admission_failures(col_entry: dict[str, Any], registry: Any = None) -> list[str]:
     """Unmet chunked-admission conditions for a faker/categorical column.
 
     Returns one human-readable string per unmet condition; an empty
@@ -231,22 +235,22 @@ def _conditional_admission_failures(col_entry: dict[str, Any]) -> list[str]:
         return categorical_gate.conditional_failures(col_entry)
     if faker_gate.is_positional_faker_entry(col_entry):
         # Non-deterministic REUSE is position-keyed, not deterministic: stage A is its whole veto.
-        return faker_gate.positional_faker_failures(col_entry)
-    cfg = col_entry.get("provider_config") or {}
+        return faker_gate.positional_faker_failures(col_entry, registry)
     failures: list[str] = []
     if not col_entry.get("deterministic"):
         failures.append("requires deterministic: true (whole-column draw; not chunk-safe)")
     if not col_entry.get("namespace"):
         failures.append("requires a namespace (the value-keyed mapping derives from it)")
     if strategy == "faker":
-        # DE-11: legal at either location; the compile resolver rejects a
-        # disagreeing pair, so this only checks at least one is present.
-        if col_entry.get("pool_size") is None and cfg.get("pool_size") is None:
+        if faker_draw_contract(
+            str(col_entry.get("provider"))
+        ) is not None and not faker_gate.computed_chunk_admissible(col_entry, registry):
+            # A computed draw has no pool, so the chunked pool pre-warm cannot build one. The
+            # position-keyed path already refuses it through the provider allowlist; this is
+            # the same refusal for the deterministic path.
             failures.append(
-                "requires an explicit pool_size (top-level or "
-                "provider_config.pool_size) as the chunked capacity "
-                "declaration (the non-chunked default of 10000 is not "
-                "applied silently here)"
+                f"provider {col_entry.get('provider')!r} is a computed draw "
+                "(uuid, random_int_range, random_choice); it runs whole-frame, not chunked"
             )
         if col_entry.get("cardinality_mode") not in (None, "reuse"):
             failures.append(
@@ -291,7 +295,7 @@ def check_chunked_compatibility(config: dict[str, Any], *, table: str, registry:
             path=f"tables.{table}",
             message=f"table {table!r} is not in the config (tables: {known}).",
         )
-    if table_cfg.get("generate_columns"):
+    if generate_columns_of(table_cfg):
         raise PlanCompileError(
             code=reasons.plan.CHUNKED_GENERATE_UNSUPPORTED,
             path=f"tables.{table}",
@@ -344,7 +348,13 @@ def check_chunked_compatibility(config: dict[str, Any], *, table: str, registry:
             if strategy == "categorical" and categorical_gate.rejects_nondeterministic(col_entry):
                 nondeterministic_categoricals.append(str(col_entry.get("name", "?")))
                 continue
-            failures = _conditional_admission_failures(col_entry)
+            failures = _conditional_admission_failures(col_entry, registry)
+            if failures and strategy == "bucket_perturb":
+                # The format is a condition of text only; a native date needs none.
+                text = bucket_perturb_gate.config_proves_text(
+                    config, table=table, column=str(col_entry.get("name", "?"))
+                )
+                failures = failures if text else []
             if failures:
                 conditions_unmet.append((str(col_entry.get("name", "?")), str(strategy), failures))
             continue
@@ -483,6 +493,7 @@ def _warm_faker_pools(
     it is set for every chunk-admitted faker column.
     """
     from decoy_engine.execution._adapter import provider_config_to_dict
+    from decoy_engine.execution.native._provider_class import resolve_faker_variant
     from decoy_engine.generation.pool import PoolBuilder
     from decoy_engine.generation.pool._identity import resolve_faker_pool_identity
 
@@ -490,19 +501,15 @@ def _warm_faker_pools(
     if table_seed is None:
         return
     builder = PoolBuilder(registry)
-    for col_name, col_seed in table_seed.per_column:
+    for _col_name, col_seed in table_seed.per_column:
         if col_seed.strategy != "faker" or col_seed.provider is None:
             continue
-        if col_seed.pool_size is None:
-            # Admission should have rejected this config already.
-            raise ValueError(
-                f"chunked faker column {table}.{col_name} reached pool pre-warm "
-                "with no resolved pool_size; admission should have rejected it."
-            )
+        cfg = provider_config_to_dict(col_seed.provider_config)
+        if resolve_faker_variant(col_seed.provider, cfg, registry).kind != "pool":
+            continue  # a computed draw has no pool to build
         # Task 3.1 HIGH 1: the pool_size/locale/build_config split lives in ONE
         # place shared with the oracle handler and the native route, so this
         # pre-warm cannot drift onto a different cache identity than they use.
-        cfg = provider_config_to_dict(col_seed.provider_config)
         pool_size, locale, build_config, identity = resolve_faker_pool_identity(
             builder=builder,
             provider=col_seed.provider,

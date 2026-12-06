@@ -11,11 +11,14 @@ analysis offline and from the CLI without depending on the platform.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 import pandas as pd
 
 from decoy_engine.context import ExecutionContext, emit_lineage, emit_step
+from decoy_engine.contracts.calendar_dates import holds_calendar_dates
+from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.detection.detectors import (
     _series_str,
     hits_custom_name_hint,
@@ -29,6 +32,7 @@ from decoy_engine.detection.types import (
     DetectorMatch,
 )
 from decoy_engine.fileaccess import FileAccess, entry_point
+from decoy_engine.internal.pandas_compat import widened_columns
 from decoy_engine.profiling._basis import read_basis
 from decoy_engine.profiling._classification import (
     _classify_alphabet,
@@ -192,17 +196,19 @@ def _profile_column(
     series: pd.Series,
     total_rows: int,
     custom_detectors: list[CustomDetectorSpec] | None = None,
+    shape: ColumnShape = ColumnShape.UNKNOWN,
 ) -> FieldStats:
     # One stringify + factorize per column, shared by the length stats, the
     # detectors and the sentinel scan.
     with prepared_scope(series):
-        return _profile_column_stats(series, total_rows, custom_detectors)
+        return _profile_column_stats(series, total_rows, custom_detectors, shape)
 
 
 def _profile_column_stats(
     series: pd.Series,
     total_rows: int,
     custom_detectors: list[CustomDetectorSpec] | None,
+    shape: ColumnShape,
 ) -> FieldStats:
     name = str(series.name)
     dtype_raw = str(series.dtype)
@@ -214,8 +220,10 @@ def _profile_column_stats(
     unique_rate = round(distinct_count / non_null_count, 4) if non_null_count > 0 else 0.0
     is_likely_unique = unique_rate > 0.9 and distinct_count > 1
 
-    # Inferred type - a friendlier label than the raw pandas dtype.
-    if pd.api.types.is_datetime64_any_dtype(series):
+    # Inferred type - a friendlier label than the raw pandas dtype. A column of plain
+    # `datetime.date` cells is a date column too, read by calendar day (year 9999 included).
+    calendar_dates = holds_calendar_dates(non_null)
+    if pd.api.types.is_datetime64_any_dtype(series) or calendar_dates:
         inferred = "date"
     elif pd.api.types.is_bool_dtype(series):
         inferred = "boolean"
@@ -239,6 +247,7 @@ def _profile_column_stats(
         unique_rate=unique_rate,
         is_likely_unique=is_likely_unique,
         top_values=_top_values(series, total_rows),
+        shape=shape,
     )
 
     # Numeric stats.
@@ -248,7 +257,10 @@ def _profile_column_stats(
         fs.mean_value = str(round(float(non_null.mean()), 4))
 
     # Native datetime stats.
-    if pd.api.types.is_datetime64_any_dtype(series) and non_null_count > 0:
+    if calendar_dates:
+        fs.date_min = f"{min(non_null.tolist()).isoformat()}T00:00:00"
+        fs.date_max = f"{max(non_null.tolist()).isoformat()}T00:00:00"
+    elif pd.api.types.is_datetime64_any_dtype(series) and non_null_count > 0:
         fs.date_min = non_null.min().isoformat()
         fs.date_max = non_null.max().isoformat()
 
@@ -315,8 +327,12 @@ def profile_columns(
     extra_name_hints: dict[str, list[str]] | None = None,
     ctx: ExecutionContext | None = None,
     file_access: FileAccess | None = None,
+    shapes: Mapping[str, ColumnShape] | None = None,
 ) -> ColumnProfile:
     """Scan a DataFrame and produce a ColumnProfile.
+
+    `shapes` maps a column name to what the source says it holds (`FieldStats.shape`); a column
+    with no entry reads `unknown`, so the starter fails closed.
 
     `basis` on the result is `whole` when the strategy is `full`, there is no cap, or the frame
     is shorter than the cap. Two edges are the caller's statement: a frame that is already a
@@ -389,6 +405,7 @@ def profile_columns(
             sample_row_cap=sample_row_cap,
             custom_detectors=custom_detectors,
             logger=logger,
+            shapes=shapes or {},
         )
 
 
@@ -400,6 +417,7 @@ def _profile_columns_inner(
     sample_row_cap: int | None,
     custom_detectors: list[CustomDetectorSpec] | None,
     logger: Any,
+    shapes: Mapping[str, ColumnShape],
 ) -> ColumnProfile:
     """The original profiling body. Split out so profile_columns() can wrap
     it in the name_hint_extras() context manager without indenting
@@ -418,8 +436,12 @@ def _profile_columns_inner(
         # Tally detector hits as columns are profiled so we can emit
         # a one-line summary of which detectors fired -- saves the
         # operator from manually counting in the field table.
+        widened = widened_columns(df)
         for col in df.columns:
-            f = _profile_column(df[col], total, custom_detectors)
+            f = _profile_column(
+                df[col], total, custom_detectors, shapes.get(str(col), ColumnShape.UNKNOWN)
+            )
+            f.source_arrow_type = widened.get(col)
             fields.append(f)
             for dm in f.detector_matches or []:
                 detector_hits[dm.detector_id] = detector_hits.get(dm.detector_id, 0) + 1

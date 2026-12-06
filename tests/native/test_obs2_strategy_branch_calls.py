@@ -31,6 +31,7 @@ from tests.native._chunked_entry_support import (
     NEEDS_COMPANION,
     faker_col,
     force_oracle,
+    force_whole_oracle,
     make_config,
     passthrough,
     redact,
@@ -111,7 +112,8 @@ def test_an_idle_group_key_chunk_is_still_a_branch_activation() -> None:
     assert "hash" not in resident["strategy_branch_calls"]
 
 
-def test_an_oracle_routed_table_reports_no_branch_calls() -> None:
+def test_an_oracle_routed_table_reports_no_branch_calls(monkeypatch: pytest.MonkeyPatch) -> None:
+    force_whole_oracle(monkeypatch)
     run = run_one(make_config([redact("r"), force_oracle("c")]), split(_strings(8, "r", "c"), 4))
     assert run.ev[0].native_admitted is False
     resident, streamed = _fold_both(run)
@@ -234,3 +236,36 @@ def test_the_table_stays_the_consistency_key() -> None:
     with pytest.raises(DecoyError) as exc:
         aggregate_chunked_route_evidence(results)
     assert exc.value.code == "chunked_route_evidence_mixed_tables"
+
+
+@NEEDS_COMPANION
+def test_a_mixed_table_folds_the_same_resident_and_streamed() -> None:
+    """Both folds end in one finalizer, so the `mixed` flag cannot differ between them."""
+    from decoy_engine import run_mask_chunked
+    from tests.native._chunked_entry_support import ENGINE_VERSION, TABLE, key_provider
+
+    sink: list[Any] = []
+    list(
+        run_mask_chunked(
+            make_config([truncate("t", 3), force_oracle("f")]),
+            split(
+                pa.table(
+                    {
+                        "t": pa.array([f"value{i}" for i in range(11)], pa.string()),
+                        "f": pa.array(["2020-03-15"] * 11, pa.string()),
+                    }
+                ),
+                4,
+            ),
+            table=TABLE,
+            engine_version=ENGINE_VERSION,
+            key_provider=key_provider(),
+            chunk_result_sink=sink,
+        )
+    )
+    acc = OutputEvidenceAccumulator()
+    for res in sink:
+        acc.append(res)
+    resident, streamed = aggregate_chunked_route_evidence(sink), acc.route_evidence()
+    assert resident["mixed"] is True
+    assert streamed == resident

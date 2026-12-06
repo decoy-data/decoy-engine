@@ -7,6 +7,8 @@ and counts, never a key value.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from contextlib import ExitStack
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -29,16 +31,20 @@ def fk_findings(
     source_frames: Mapping[str, pd.DataFrame],
     output_frames: Mapping[str, pd.DataFrame],
     keys: Sequence[KeyResult] | None = None,
+    *,
+    _scratch: Path | None = None,
 ) -> list[FKPreservationFinding]:
     """One finding per declared edge. Without `keys` the facts are counted here, over the edges
-    whose tables are all in `output_frames`: a table the caller left out has nothing to check."""
+    whose tables are all in `output_frames`: a table the caller left out has nothing to check.
+    The count spills into `_scratch`, a child of a stage arena the internal caller holds; without
+    one it opens a stage arena of its own, so a public caller's spill is always sweepable."""
     rels = [
         parse_relationship_config(raw, prefix=f"relationship {n} is invalid")
         for n, raw in enumerate(config.get("relationships") or ())
     ]
     present = None
     if keys is None:
-        keys, present = _frame_keys(rels, source_frames, output_frames), output_frames
+        keys, present = _frame_keys(rels, source_frames, output_frames, _scratch), output_frames
     by_end = {(k.table, k.columns): k for k in keys if k.kind == "foreign"}
     return [
         _finding(rel, child, by_end.get((child.table, tuple(child.columns))))
@@ -52,6 +58,7 @@ def _frame_keys(
     rels: Sequence[RelationshipConfig],
     source_frames: Mapping[str, pd.DataFrame],
     output_frames: Mapping[str, pd.DataFrame],
+    scratch: Path | None,
 ) -> tuple[KeyResult, ...]:
     if not rels:
         return ()
@@ -68,7 +75,10 @@ def _frame_keys(
                 )
         return out
 
-    with fileaccess.protected_scratch_dir(prefix="decoy-post-scan-keys-") as scratch:
+    with ExitStack() as stack:
+        if scratch is None:
+            stage = stack.enter_context(fileaccess.stage_scratch(win32_stand_in=True))
+            scratch = fileaccess.stage_child(stage, "keys")
         return check_keys(
             rels,
             tables(source_frames),
@@ -83,18 +93,34 @@ def _whole(key: pd.DataFrame) -> pd.DataFrame:
     """pandas reads a nullable integer column as float, so read a float key column (NumPy or
     nullable extension) with at least one non-null value, all of them whole and in the Int64
     range, as Int64. The whole column decides; every other column keeps its dtype."""
-    whole = {c: "Int64" for c, col in key.items() if is_float_dtype(col.dtype) and _integral(col)}
-    return key.astype(whole) if whole else key
+    out = key.copy()
+    for c, col in key.items():
+        if is_float_dtype(col.dtype) and _integral(col):
+            # The view _integral validated, so NaN and NA both become null, never -2**63.
+            out[c] = _float_view(col).astype("Int64")
+    return out
+
+
+def _float_view(column: pd.Series) -> pd.Series:
+    # One NumPy view for every float dtype: a nullable Float column casts to Int64 by truncating.
+    return pd.Series(column.to_numpy(dtype="float64", na_value=np.nan), index=column.index)
 
 
 def _integral(column: pd.Series) -> bool:
-    # One NumPy view for every float dtype; a null is NaN there and is left out.
-    values = column.to_numpy(dtype="float64", na_value=np.nan)
-    values = values[~np.isnan(values)]
+    values = _float_view(column).dropna()
     # An all-null column carries no evidence that it was an integer column.
-    return values.size > 0 and bool(
-        np.all((values == np.trunc(values)) & (values >= -(2.0**63)) & (values < 2.0**63))
-    )
+    if values.empty:
+        return False
+    # Some pandas releases cast 2**63 to Int64 without refusing it, so the range is checked here.
+    if not values.between(-(2.0**63), 2.0**63, inclusive="left").all():
+        return False
+    # pandas' safe cast refuses a fraction, which leaves only whole values in range.
+    try:
+        with np.errstate(invalid="ignore"):
+            values.astype("Int64")
+    except (TypeError, ValueError, OverflowError):
+        return False
+    return True
 
 
 def _finding(

@@ -1,13 +1,52 @@
+import ast
 import hashlib
-import logging
+import hmac
 import random
+from collections.abc import Iterator, Sequence
 from typing import Any
 
 import pandas as pd
 
-from decoy_engine.expressions import make_mask_globals, safe_eval
+from decoy_engine import reasons
+from decoy_engine._execution_error import ExecutionError
+from decoy_engine.determinism import DeriveContext
+from decoy_engine.expressions import formula_draws, make_mask_globals, parse_formula, safe_eval
+from decoy_engine.keyprovider import KEY_REQUIRED_GUIDANCE, KeyedStrategyRequiresSecret
+from decoy_engine.transforms.derived import failure_reason, failure_text
 
-_LOG = logging.getLogger(__name__)
+# A drawing formula needs the mask root (`MIN_SECRET_BYTES` or more), never the 8-byte job seed.
+_DRAW_KEY_BYTES = 32
+_ROOT_LABEL = b"decoy-engine/formula-root/v1"
+
+
+def row_seeds(draw_key: bytes, namespace: str, rows: Sequence[int]) -> Iterator[int]:
+    """One Random seed per row number: the HMAC digest of `r` (8 bytes, big-endian) as an int.
+
+    Counter-based keyed generation (Salmon et al., "Parallel random numbers: as easy as 1, 2,
+    3", SC'11): a row's draws depend on the key, the namespace and `r` only. The engine and the
+    native protocol provider both call this, so there is one per-row seed rule.
+    """
+    try:
+        if len(draw_key) < _DRAW_KEY_BYTES:
+            raise KeyedStrategyRequiresSecret(KEY_REQUIRED_GUIDANCE)
+        # A 32-byte root is used as it is; a longer one (a custom provider may return any length
+        # from 32) is reduced with HMAC-SHA256 keyed by it.
+        context = DeriveContext.for_column(
+            draw_key
+            if len(draw_key) == _DRAW_KEY_BYTES
+            else hmac.new(draw_key, _ROOT_LABEL, hashlib.sha256).digest(),
+            namespace,
+        )
+        return _digest_ints(context, namespace, rows)
+    except BaseException:
+        del draw_key
+        raise
+
+
+def _digest_ints(context: DeriveContext, namespace: str, rows: Sequence[int]) -> Iterator[int]:
+    sources = (int(r).to_bytes(8, "big") for r in rows)
+    for digest in context.derive_sources(namespace, sources):
+        yield int.from_bytes(digest, "big")
 
 
 class FormulaStrategy:
@@ -22,12 +61,11 @@ class FormulaStrategy:
       - ``value`` -- the current cell's original content.
       - ``re``, ``str``, ``int``, ``float``, ``bool``, ``len``, ``round``,
         ``abs``, ``min``, ``max`` -- common utilities.
-      - ``randint``, ``choice``, ``random`` -- bound to a per-formula
-        ``random.Random`` instance (QA-1 M21 closure, 2026-06-01). Two
-        formula strategies in the same mask job no longer share
-        module-global RNG state; column B's output is a pure function
-        of (formula text, the column's deterministic seed) and no
-        longer depends on column A's execution order.
+      - ``randint``, ``choice``, ``random``, ``gauss`` -- bound to one ``random.Random`` that is
+        reseeded before every non-null row from the mask key, the column's draw identity and the
+        row's global number. A row's draws depend on no other row, so nulls, a ``when:`` gate and
+        a split of the rows do not move them. A formula that names one of these needs a 32-byte
+        mask key (``draw_key``) and the identity namespace (``namespace``).
 
     Cross-column ``references: [...]`` is NOT supported on the mask side
     yet; that lands in the F1 tier of plans/2026-05-08-formula-expansion.md.
@@ -36,24 +74,110 @@ class FormulaStrategy:
 
     All eval() calls route through
     :func:`decoy_engine.expressions.safe_eval`.
+
+    A missing, blank or unusable formula raises before any row is read; the column is never
+    passed through. A failing row raises ``mask_formula_evaluation_failed`` naming the table,
+    column and global row number and a fixed reason word, never the cell or the formula text.
     """
 
-    def apply(self, column: pd.Series, rule: dict[str, Any]) -> pd.Series:
-        expr = rule.get("formula", "")
-        if not expr:
-            _LOG.warning(
-                f"formula strategy on '{rule.get('column', 'unnamed')}' "
-                f"missing 'formula' field; leaving column unchanged"
-            )
-            return column.copy()
-        # QA-1-followup M21 (2026-06-01): per-formula Random instance.
-        # Seed comes from the formula text + column name so the same
-        # formula on the same column produces byte-identical output
-        # across runs (deterministic), but two different formulas in
-        # the same job no longer share module-global RNG state.
+    @staticmethod
+    def prepare(rule: dict[str, Any]) -> tuple[str, ast.Expression]:
+        """The formula text and its parsed tree, or a refusal before any row is read.
+
+        The caller reads `formula_draws(tree)` to learn whether the formula needs a key.
+
+        ``apply`` and the handler's ``preflight`` both call this, so a missing or unusable
+        formula is refused whatever a ``when:`` gate selects.
+        """
         col_name = rule.get("column", "unnamed")
-        seed_material = f"{col_name}|{expr}".encode()
-        formula_seed = int(hashlib.sha256(seed_material).hexdigest()[:16], 16)
-        rng = random.Random(formula_seed)
-        scope = make_mask_globals(rng)
-        return column.apply(lambda v: v if pd.isna(v) else safe_eval(expr, scope, {"value": v}))
+        expr = rule.get("formula")
+        if not isinstance(expr, str) or not expr.strip():
+            raise ExecutionError(
+                code=reasons.runtime.MASK_FORMULA_MISSING,
+                message=f"mask column {col_name!r} has no formula; nothing was masked.",
+            )
+        tree = parse_formula(expr)
+        if tree is None:
+            raise ExecutionError(
+                code=reasons.runtime.MASK_FORMULA_INVALID,
+                message=(
+                    f"the formula of mask column {col_name!r} does not parse or uses syntax "
+                    "the evaluator cannot run; nothing was masked."
+                ),
+            )
+        return expr, tree
+
+    def apply(
+        self,
+        column: pd.Series,
+        rule: dict[str, Any],
+        *,
+        table: str | None = None,
+        row_numbers: Sequence[int] | None = None,
+        draw_key: bytes | None = None,
+        namespace: str | None = None,
+        prepared: tuple[str, ast.Expression] | None = None,
+    ) -> pd.Series:
+        """Run the rule's formula on each non-null cell.
+
+        ``row_numbers`` holds the full-table row number of each cell, in order. It names a
+        failing row and seeds a drawing formula; without it the position in *column* is used.
+        ``draw_key`` (the mask root, at least 32 bytes) and ``namespace`` are required only when the formula
+        names a draw function. ``prepared`` is the result of ``prepare(rule)`` when the caller has
+        it, so the formula is parsed once.
+        """
+        try:
+            col_name = rule.get("column", "unnamed")
+            expr, tree = prepared if prepared is not None else self.prepare(rule)
+            draws = formula_draws(tree)
+            if draws and (draw_key is None or namespace is None):
+                raise KeyedStrategyRequiresSecret(KEY_REQUIRED_GUIDANCE)
+            rng = random.Random()
+            scope = make_mask_globals(rng)
+            position = -1
+            seeds: Iterator[int] | None = None
+            cells: list[Any] | None = None
+            if draws and draw_key is not None and namespace is not None:
+                cells = column.tolist()
+                numbers = list(range(len(cells))) if row_numbers is None else row_numbers
+                live = [int(numbers[i]) for i, cell in enumerate(cells) if not pd.isna(cell)]
+                seeds = row_seeds(draw_key, namespace, live)
+
+            def run_cell(v: Any) -> Any:
+                nonlocal position
+                position += 1
+                if pd.isna(v):
+                    return v
+                if seeds is not None:
+                    rng.seed(next(seeds))
+                reason: str | None = None
+                try:
+                    return safe_eval(expr, scope, {"value": v}, previously_parsed=tree.body)
+                except Exception as exc:
+                    # The exception can carry the cell (`int("abc")`): keep only its fixed reason word.
+                    reason = failure_reason(exc)
+                # Raised after the `except` block closes, so nothing is chained.
+                row = position if row_numbers is None else int(row_numbers[position])
+                raise ExecutionError(
+                    code=reasons.runtime.MASK_FORMULA_EVALUATION_FAILED,
+                    message=failure_text(
+                        "mask formula", table=table, column=col_name, row_index=row, reason=reason
+                    ),
+                )
+
+            if cells is None:
+                return column.apply(run_cell)
+            # One evaluation per physical row, in order, on Python scalars: `Series.apply` runs once
+            # per category on a categorical, and NumPy scalars would wrap an int64 sum.
+            # Inference must never turn an integer into a float: a null or a float beside an int
+            # would make it float64, which rounds beyond 2**53 and writes `7` as `7.0`. Such a batch
+            # stays object, so a row gives the same value and text in any batch.
+            values = [run_cell(cell) for cell in cells]
+            out = pd.Series(values, index=column.index, dtype=object)
+            inferred = out.infer_objects()
+            if inferred.dtype.kind == "f" and any(type(v) is int for v in values):
+                return out
+            return inferred
+        except BaseException:
+            del draw_key
+            raise

@@ -54,19 +54,17 @@ handle them), never a wrong output:
   that the full-frame path removes via the D8 quarantine pass; the out-of-core
   route returns before that pass and has no row-error/quarantine channel (the
   same wall SC3's `bucketize`/`date_shift` hit).
-- bucket_perturb without an explicit `date_format`. `apply_bucket_perturb` falls
-  back to `date_shift._detect_format` over the WHOLE series, which does not chunk
-  (a batch could detect a different format than the full column). Requiring an
-  explicit format keeps the transform per-value and byte-parity-able.
+- bucket_perturb without an explicit `date_format`. `apply_bucket_perturb` refuses a
+  missing format and never detects one from the cells, so a column with no format
+  (a native date) has no text kernel and stays off this route.
 - geo_generalize. Its k-anonymity cascade (ZIP5/ZIP3/state or H3 resolutions)
   thresholds each row on the count of records sharing that generalization ACROSS
   THE WHOLE DATASET; a chunk sees only partial counts, so the cascade decision is
   route-dependent. Not batch-local by construction.
 - formula and derived. Both produce a value whose Arrow type is not analytically
   determinable from the plan (the expression can change the column's type), which
-  the out-of-core route's fixed-output-schema requirement cannot satisfy; formula
-  additionally carries an order-dependent RNG channel (randint/choice/random/gauss
-  re-seeded per batch) and derived additionally needs same-row sibling-column
+  the out-of-core route's fixed-output-schema requirement cannot satisfy; derived
+  additionally needs same-row sibling-column
   context the per-column mask kernel does not receive.
 - nested. Reuses the full pandas child-strategy dispatch (SCALAR_HANDLERS) plus a
   per-cell JSON round-trip; porting it requires running the pandas handler stack
@@ -76,18 +74,22 @@ handle them), never a wrong output:
 
 from __future__ import annotations
 
+import datetime
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import source_column_unrepresentable
+from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.detection.detectors import Span
 from decoy_engine.errors import FpeUnencryptableError, PipelineValidationError
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._errors import (
     ExecutionError,
     StrategyError,
+    text_mask_fail_closed_error,
     text_mask_unsupported_pair_error,
 )
 from decoy_engine.execution._strategies._code_set import _PER_VALUE_CODE_SET_ERRORS
@@ -96,19 +98,23 @@ from decoy_engine.execution._strategies._ner_config import (
     resolve_ner_config,
 )
 from decoy_engine.execution.out_of_core._bucket_native import native_bucket_perturb_array
+from decoy_engine.execution.out_of_core._null_int_guard import (
+    code_set_source_admitted,
+    code_set_source_error,
+)
 from decoy_engine.execution.out_of_core._text_mask_native import native_text_mask_array
+from decoy_engine.internal.pandas_compat import arrow_to_series
 from decoy_engine.kernel._code_set import code_set_map
 from decoy_engine.kernel._scalar import _array_to_pylist, _is_missing
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.transforms.bucket_perturb import (
+    BUCKET_PERTURB_INVALID_CONFIG_TEXT,
     apply_bucket_perturb,
+    apply_bucket_perturb_dates,
     validate_bucket_perturb_config,
 )
 from decoy_engine.transforms.code_set import CodeSetConfig, apply_code_set
-from decoy_engine.transforms.date_preserve import (
-    apply_excluding_preserved,
-    preserve_set_from_config,
-)
+from decoy_engine.transforms.date_preserve import date_domain_from_config
 from decoy_engine.transforms.text_mask import mask_cell
 
 if TYPE_CHECKING:
@@ -136,7 +142,8 @@ def group_c_array(
     sub_floor_notices: dict[str, int] | None = None,
     bucket_native: NativeBucket | None = None,
     text_mask_native: NativeTextMask | None = None,
-) -> pa.Array:
+    table: str = "",
+) -> pa.Array | pa.ChunkedArray:
     """Dispatch one admitted Group (c) strategy to its per-value kernel.
 
     `corpus_record` (Codex round-6 P2 MASKING/EVIDENCE VERSION DIVERGENCE
@@ -165,10 +172,18 @@ def group_c_array(
                 namespace=seed.namespace,
                 cfg=cfg,
                 corpus_record=corpus_record,
+                table=table,
+                column=column,
             )
         if seed.strategy == "bucket_perturb":
             return _bucket_perturb_array(
-                values, job_seed=job_seed, namespace=seed.namespace, cfg=cfg, native=bucket_native
+                values,
+                job_seed=job_seed,
+                namespace=seed.namespace,
+                cfg=cfg,
+                native=bucket_native,
+                table=table,
+                column=column,
             )
         raise ExecutionError(
             code=reasons.runtime.OUT_OF_CORE_STRATEGY_UNSUPPORTED,
@@ -193,7 +208,7 @@ def _text_mask_array(
     column: str | None = None,
     sub_floor_notices: dict[str, int] | None = None,
     text_mask_native: NativeTextMask | None = None,
-) -> pa.Array:
+) -> pa.Array | pa.ChunkedArray:
     """Span-level PII mask each non-null cell, byte-identical to the oracle.
 
     Mirrors `_strategies/_text_mask.TextMaskHandler.run` exactly: same config
@@ -284,17 +299,7 @@ def _text_mask_array(
                 raise
             unsupported = True
         except FpeUnencryptableError as exc:
-            # Matches the full-frame handler's fail-closed mapping
-            # (`_strategies/_text_mask.TextMaskHandler.run`) so a consumer keying
-            # on `StrategyError.code` sees an identical event on both routes.
-            raise StrategyError(
-                code=reasons.runtime.FPE_UNENCRYPTABLE_DOMAIN,
-                strategy="text_mask",
-                message=(
-                    f"column {column!r}: {exc}. The engine fails closed rather than "
-                    "silently choose a sub_floor_span fallback."
-                ),
-            ) from exc
+            raise text_mask_fail_closed_error(column) from exc
         if unsupported:
             # Raised after the catch closed, so no cause or context carries the span.
             raise text_mask_unsupported_pair_error(column)
@@ -334,8 +339,13 @@ def _code_set_array(
     namespace: str | None,
     cfg: dict[str, Any],
     corpus_record: _CorpusRecord | None = None,
+    table: str = "",
+    column: str | None = None,
 ) -> pa.Array:
     """Corpus-remap each non-null value, byte-identical to the oracle handler.
+
+    Backstop: a batch the source gate would not admit (see `_null_int_guard`) aborts the run
+    with `out_of_core_null_int_guard_not_text`, so a gate gap or a stale footer publishes nothing.
 
     Only mask mode without chapter_preserve is reachable out-of-core (the compat
     gate rejects gen mode and chapter_preserve). Under that shape `apply_code_set`
@@ -367,6 +377,8 @@ def _code_set_array(
                 message="out-of-core code_set requires mask mode without chapter_preserve "
                 "(gate should reject).",
             )
+        if not code_set_source_admitted(values.type, null_free=values.null_count == 0):
+            raise code_set_source_error(table, column, values.type, has_nulls=values.null_count > 0)
         code_cfg = CodeSetConfig.from_dict(cfg)
 
         def _select(code: str) -> str:
@@ -411,16 +423,20 @@ def _bucket_perturb_array(
     namespace: str | None,
     cfg: dict[str, Any],
     native: NativeBucket | None = None,
+    table: str = "",
+    column: str | None = None,
 ) -> pa.Array:
     """Snap each date to a deterministic in-bucket position, oracle-identical.
 
     Mirrors `_strategies/_bucket_perturb.BucketPerturbStrategyHandler.run`:
-    namespace-required, validate the bucket fail-closed, then reuse
-    `apply_bucket_perturb` on the batch's values as a pandas Series. The compat
-    gate requires an explicit `date_format`, so `apply_bucket_perturb` never runs
-    whole-column format detection and the per-batch result equals the whole-column
-    result for the same rows. Null / unparseable values pass through unchanged (no
-    quarantine channel needed).
+    namespace-required, validate the bucket fail-closed, split the batch by the column's
+    `DateDomain` (a date the strategy cannot compute refuses the batch), then reuse
+    `apply_bucket_perturb` on the batch's values as a pandas Series. A date32 or date64 source
+    takes the typed path, `apply_bucket_perturb_dates`, as the handler does for a native date,
+    and is written back as text with the format. The compat gate requires an explicit
+    `date_format`, so `apply_bucket_perturb` never runs whole-column format detection and the
+    per-batch result equals the whole-column result for the same rows. Null / unparseable values
+    pass through unchanged (no quarantine channel needed).
 
     `native`, when the table plan admitted the column, computes through the compiled index kernel
     instead. The namespace, bucket and format checks above run first either way, so a config that
@@ -440,7 +456,7 @@ def _bucket_perturb_array(
             raise StrategyError(
                 code=reasons.runtime.BUCKET_PERTURB_INVALID_CONFIG,
                 strategy="bucket_perturb",
-                message=str(exc),
+                message=BUCKET_PERTURB_INVALID_CONFIG_TEXT,
             ) from exc
         date_format: str | None = cfg.get("date_format") or None
         if date_format is None:
@@ -450,34 +466,31 @@ def _bucket_perturb_array(
                 "(gate should reject); whole-column format detection does not chunk.",
             )
 
-        preserve = preserve_set_from_config(cfg)
+        typed = pa.types.is_date(values.type)
+        domain = date_domain_from_config(
+            cfg,
+            strategy="bucket_perturb",
+            shape=ColumnShape.DATE if typed else None,
+            text_output=True,
+        )
         if native is not None and native.bound is not None:
             return native_bucket_perturb_array(
-                values,
-                native=native,
-                mask_key=job_seed,
-                namespace=namespace,
-                bucket=bucket,
-                date_format=date_format,
-                preserve=preserve,
+                values, native=native, mask_key=job_seed, namespace=namespace, domain=domain
             )
-        series = _to_series(values)
-
-        def perturb(batch: pd.Series) -> pd.Series:
-            return apply_bucket_perturb(
-                batch,
-                bucket=bucket,
-                job_seed=job_seed,
-                namespace=namespace,
-                date_format=date_format,
+        partition = domain.partition(_to_series(values), table=table, column=column or "")
+        if typed:
+            dated = apply_bucket_perturb_dates(
+                partition=partition, job_seed=job_seed, namespace=namespace
             )
-
-        if preserve is None:
-            perturbed = perturb(series)
+            perturbed = dated.map(
+                lambda cell: cell.strftime(date_format) if isinstance(cell, datetime.date) else cell
+            )
         else:
-            perturbed, preserved = apply_excluding_preserved(series, preserve, perturb)
-            if native is not None:
-                native.decision.preserved_rows += preserved
+            perturbed = apply_bucket_perturb(
+                partition=partition, job_seed=job_seed, namespace=namespace
+            )
+        if native is not None:
+            native.decision.preserved_rows += partition.sentinel_count
         return pa.array(perturbed, from_pandas=True)
     except BaseException:
         del job_seed
@@ -520,7 +533,7 @@ def group_c_output_type(seed: ColumnSeed, cfg: dict[str, Any]) -> pa.DataType:
             raise StrategyError(
                 code=reasons.runtime.BUCKET_PERTURB_INVALID_CONFIG,
                 strategy="bucket_perturb",
-                message=str(exc),
+                message=BUCKET_PERTURB_INVALID_CONFIG_TEXT,
             ) from exc
     return pa.string()
 
@@ -535,7 +548,7 @@ def _to_series(values: pa.Array | pa.ChunkedArray) -> pd.Series:
     """
     if isinstance(values, pa.ChunkedArray):
         values = values.combine_chunks()
-    return values.to_pandas()
+    return arrow_to_series(values, on_unrepresentable=source_column_unrepresentable())
 
 
 __all__ = [

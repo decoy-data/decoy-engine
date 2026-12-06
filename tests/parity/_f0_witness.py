@@ -16,7 +16,7 @@ label                      where it happens
 =========================  ================================================================
 numpy_selection            `PoolSampler.sample` non-deterministic REUSE: `np.random.default_rng`
                            (`pool/_sampler.py`), reached by pooled `faker` columns
-compiled_index_selection   `_sampler._derive_pool_indices` -> compiled `derive_index_batch`
+compiled_index_selection   `_sampler.derive_pool_indices` -> compiled `derive_index_batch`
                            (`pool/_sampler.py:49` loader), deterministic sampler calls only
 python_index_reference     the same function when the compiled kernel is absent or declines the
                            value class (`_sampler.py:135-157` reference fallback)
@@ -79,6 +79,7 @@ from decoy_engine.generation.pool import _sampler
 from decoy_engine.generation.pool._errors import GenerationError
 from decoy_engine.generation.pool._sampler import PoolSampler
 from decoy_engine.generators.columns import ColumnGenerator
+from tests.parity.support.pick_spy import install_pick_spy, picked_values
 
 NUMPY_SELECTION = "numpy_selection"
 COMPILED_INDEX = "compiled_index_selection"
@@ -89,6 +90,7 @@ LIVE_PROVIDER = "live_provider_generation"
 NO_SELECTION = "no_selection"
 FORMULA_EXPRESSION = "formula_expression"
 WINDOWED_DATE_SHIFT = "windowed_date_shift"
+STATISTICAL_SAMPLE = "statistical_sample"
 POOL_CONSTRUCTION = "pool_construction"
 NULL_MASK = "null_mask"
 
@@ -103,17 +105,20 @@ SELECTION_LABELS = frozenset(
         NO_SELECTION,
         FORMULA_EXPRESSION,
         WINDOWED_DATE_SHIFT,
+        STATISTICAL_SAMPLE,
     }
 )
 SUBPATH_LABELS = frozenset({POOL_CONSTRUCTION, NULL_MASK})
 REAL = "real"
 STAND_IN = "stand_in"
 
-_UNOBSERVED_KINDS = frozenset({"statistical", "grouped_series", "windowed_date", "group_key"})
+_UNOBSERVED_KINDS = frozenset({"grouped_series", "windowed_date", "group_key"})
 # constant draws nothing; distribution draws from its own numpy Generator, which is a parametric
-# draw and not a selection, so the witness has no event to hook for either (GEN-TYPES E1).
+# draw and not a selection, so the witness has no event to hook for either (GEN-TYPES E1). A keyed
+# `provider` column draws each row from its own row number (GEN-STREAM-ALL S2b), and an `inherit`
+# column copies a parent cell (S3b).
 _NO_EVENT_KINDS = frozenset(
-    {"sequence", "derived", "derived_aggregate", "constant", "distribution"}
+    {"sequence", "derived", "derived_aggregate", "constant", "distribution", "provider", "inherit"}
 )
 
 
@@ -216,6 +221,15 @@ class _Snapshot:
         self.last = list(values)
         return values
 
+    @property
+    def supports_array(self) -> bool:
+        return _column_streams.supports_array(self._inner)
+
+    def next_array(self, offset: int, size: int) -> pa.Array:
+        arr: pa.Array = self._inner.next_array(offset, size)
+        self.last = arr.to_pylist()
+        return arr
+
 
 class _ObservedStream:
     """A core column stream that attributes every event of a batch to its column."""
@@ -239,6 +253,27 @@ class _ObservedStream:
             values = _column_streams.draw_batch(self._inner, offset, size, siblings)
         finally:
             outer._current = None
+        self._keep(offset, values)
+        return values
+
+    @property
+    def supports_array(self) -> bool:
+        # Forwarded, or the assembler takes the list route for an Arrow-capable column and a
+        # broken Arrow output would pass unseen.
+        return _column_streams.supports_array(self._inner)
+
+    def next_array(self, offset: int, size: int) -> pa.Array:
+        outer = self._outer
+        outer._current = self._key
+        try:
+            arr: pa.Array = self._inner.next_array(offset, size)
+        finally:
+            outer._current = None
+        self._keep(offset, arr.to_pylist())
+        return arr
+
+    def _keep(self, offset: int, values: list[Any]) -> None:
+        outer = self._outer
         outer.final.setdefault(self._key, []).extend(values)
         if self._snapshot is not None:
             nulled = [
@@ -247,7 +282,6 @@ class _ObservedStream:
                 if after is None and before is not None
             ]
             outer._record(NULL_MASK, {"nulled": nulled}, self._key)
-        return values
 
 
 class EndToEndWitness:
@@ -342,6 +376,25 @@ class EndToEndWitness:
         mp.setattr(_streamed, "make_column_stream", make_stream)
         mp.setattr(_column_streams, "random", SimpleNamespace(Random=_RecordingRandom))
 
+        # A replayed `reference` `random` draw never calls `Random.choice`. Replay the draw on a
+        # clone of the stream's generator, record each `choice` it makes exactly as the recording
+        # class does, and require the stream's keys and its generator state to equal that
+        # reference. The output of the replay is never the source of the recorded event.
+        real_reference_batch = _column_streams.ReferenceStream.next_batch
+
+        def reference_batch(stream: Any, offset: int, size: int) -> list[Any]:
+            if not getattr(stream, "_replay", False):
+                return real_reference_batch(stream, offset, size)
+            reference = _RecordingRandom()
+            reference.setstate(stream._rng.getstate())
+            out = real_reference_batch(stream, offset, size)
+            expected = [reference.choice(stream._vals) for _ in range(size)]
+            if out != expected or stream._rng.getstate() != reference.getstate():
+                raise WitnessError("a replayed reference draw differs from per-row choice")
+            return out
+
+        mp.setattr(_column_streams.ReferenceStream, "next_batch", reference_batch)
+
         real_core_providers = _column_streams.get_faker_providers
 
         def core_providers(*a: Any, **kw: Any) -> dict[str, Callable[..., Any]]:
@@ -362,23 +415,20 @@ class EndToEndWitness:
         mp.setattr(
             _faker_pool, "np", _NpProxy(lambda label, payload: outer._record(label, payload))
         )
-        real_select = _faker_pool.PooledSelector.select
 
-        def select(selector: _faker_pool.PooledSelector, size: int) -> Any:
-            out = real_select(selector, size)
+        def picked(_method: str, selector: _faker_pool.PooledSelector, size: int, out: Any) -> None:
             outer._record(
                 NUMPY_SELECTION,
                 {
                     "stage": "sample",
-                    "result": list(out),
+                    "result": picked_values(out),
                     "pool_size": len(selector._values),
                     "n": size,
                     "deterministic": False,
                 },
             )
-            return out
 
-        mp.setattr(_faker_pool.PooledSelector, "select", select)
+        install_pick_spy(mp, picked)
 
         # Pool construction (kept apart from selection) and optional marking.
         real_build = _faker_pool.build_pool_values
@@ -829,13 +879,13 @@ class CompositeWitness:
         names = ("first", "last", "dob")[: len(self.SLICES)]
         arrays = tuple(marked(n) for n in names)
         mp.setattr(cls, pools_method, lambda self, spec: arrays)
-        real_indices = _sampler._derive_pool_indices
+        real_indices = _sampler.derive_pool_indices
 
         def spy_indices(*a: Any, **kw: Any) -> Any:
             outer.index_kernel_calls += 1
             return real_indices(*a, **kw)
 
-        mp.setattr(_sampler, "_derive_pool_indices", spy_indices)
+        mp.setattr(_sampler, "derive_pool_indices", spy_indices)
 
     def classify(
         self,

@@ -519,7 +519,7 @@ EXPECTED_OPTIONS: dict[str, tuple[tuple[Any, ...], ...]] = {
     ),
     "bucket_perturb": (
         ("bucket", "str", False, _PC, ("month", "quarter", "week"), "quarter"),
-        ("date_format", "str", False, _PC, None, "%Y-%m-%d"),
+        ("date_format", "str", True, _PC, None, "%Y-%m-%d"),
     ),
 }
 
@@ -540,7 +540,6 @@ def test_each_offered_row_equals_the_expected_table_exactly(info: StrategyInfo) 
 # Options whose effect the shared fixture cannot show; each reason is why, and where a probe
 # value can show it, a test below does.
 NOT_VISIBLE_ON_FIXTURE = {
-    ("bucket_perturb", "date_format"): "the fixture already uses the auto-detected format",
     ("fpe", "charset"): "digits is the default and the fixture holds only digits",
     ("fpe", "preserve_separators"): "the digit-only fixture has no separators to preserve",
     ("geo_generalize", "k_threshold"): "the example is the engine default; probed with 1 below",
@@ -627,3 +626,24 @@ def test_a_deterministic_faker_column_maps_equal_inputs_to_equal_outputs(tmp_pat
     again = _run(entry, values, tmp_path, seed=1)["val"].to_pylist()
     assert out == again
     assert all(out[i] == out[i % 7] for i in range(70))
+
+
+def test_shape_matches_requirement_table() -> None:
+    """`StrategyInfo.shape` is read from `SHAPE_REQUIREMENTS_BY_STRATEGY`, the one table."""
+    from decoy_engine.contracts.strategy_requirements import SHAPE_REQUIREMENTS_BY_STRATEGY
+
+    rows = {row.name: row for row in strategy_catalog()}
+    assert set(SHAPE_REQUIREMENTS_BY_STRATEGY) <= set(rows)
+    for name, row in rows.items():
+        table = SHAPE_REQUIREMENTS_BY_STRATEGY.get(name)
+        if table is None:
+            assert row.shape is None, name
+            continue
+        assert row.shape is not None, name
+        assert row.shape.family == table.family
+        assert row.shape.admitted == tuple(sorted(s.value for s in table.admitted))
+        want = ".".join(table.requirement.path) if table.requirement is not None else None
+        assert row.shape.declaration == want
+    assert rows["date_shift"].shape.declaration == "provider_config.date_format"  # type: ignore[union-attr]
+    assert rows["bucketize"].shape.declaration == "logical_type"  # type: ignore[union-attr]
+    assert rows["fpe"].shape.declaration is None  # type: ignore[union-attr]

@@ -24,7 +24,7 @@ import pytest
 from decoy_engine import fileaccess
 from decoy_engine.execution.out_of_core import _runner, run_fk_out_of_core
 from decoy_engine.fileaccess import ProtectedDirUnsafe, ScratchArena
-from decoy_engine.fileaccess._scratch import ARENA_PREFIX
+from decoy_engine.fileaccess._scratch import ARENA_PREFIX, ARENA_RECLAIM_PREFIX
 from decoy_engine.plan._types import TableSeed
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge, RelationshipGraph
@@ -146,7 +146,7 @@ def test_handed_arena_is_the_route_root(monkeypatch: pytest.MonkeyPatch) -> None
 
 class _Created:
     """Every directory `os.mkdir` makes and every file `os.open` creates, as absolute paths kept
-    current across `os.rename` (the arena is renamed from its pending name).
+    current across `os.rename` (the arena is renamed from its pending name, not to its reclaim name).
 
     Recorded, not judged at the call: a creator restores the mode on the new descriptor after
     the umask-masked call returns, so the mode is read on the tree while the run is live."""
@@ -174,6 +174,8 @@ class _Created:
 
         def rename(src: Any, dst: Any, **fds: int | None) -> None:
             real_rename(src, dst, **fds)
+            if os.fsdecode(dst).startswith(ARENA_RECLAIM_PREFIX):
+                return  # the run's own removal rename: the walks saw the tree under its live name
             old, new = at(src, fds.get("src_dir_fd")), at(dst, fds.get("dst_dir_fd"))
 
             def moved(p: str) -> str:
@@ -264,6 +266,7 @@ def _walk(root: Path) -> dict[str, os.stat_result]:
     return seen
 
 
+@pytest.mark.usefixtures("scratch_env_clean")
 @pytest.mark.parametrize("umask", [0o000, 0o077, 0o777], ids=lambda m: f"umask{m:04o}")
 @pytest.mark.parametrize("lane", ["batch", "reorder"])
 def test_ooc_scratch_modes(
@@ -351,6 +354,7 @@ def _key_edge() -> RelationshipEdge:
     "cell",
     ["reorder_spill", "relation_survives_gc", "relation_survives_gc_arena", "reclaim_refused"],
 )
+@pytest.mark.usefixtures("scratch_env_clean")
 def test_adopted_arena_is_non_owning(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, cell: str
 ) -> None:
@@ -446,6 +450,7 @@ def _relation_survives(root: ScratchArena, base: Path, cell: str) -> None:
 # -- connections on the arena (T05, arm (c); S2a-1c) -------------------------------------------
 
 
+@pytest.mark.usefixtures("scratch_env_clean")
 @pytest.mark.parametrize("arm", ["path", "arena"])
 def test_connect_duckdb_spills_into_its_directory(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, arm: str
@@ -473,6 +478,7 @@ def test_connect_duckdb_spills_into_its_directory(
         assert Path(setting) == spill and _mode(spill) == 0o700, (setting, oct(_mode(spill)))
 
 
+@pytest.mark.usefixtures("scratch_env_clean")
 def test_connect_duckdb_refuses_a_loose_spill_dir(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

@@ -21,7 +21,8 @@ from typing import Any
 
 import pyarrow as pa
 
-from decoy_engine.execution._runner import group_by_sibling
+from decoy_engine.execution.native._route_decline_codes import RouteDeclineCode
+from decoy_engine.plan.column_access import group_by_sibling
 
 
 def group_by_columns(config: dict[str, Any], table: str) -> dict[str, str]:
@@ -69,17 +70,25 @@ def sibling_resident_sources(
         return None
 
 
-def order_dependence_rejection(
+def order_dependence_code(
     column: str, group_by: str, table_nodes: Iterable[Any]
-) -> str | None:
-    """The coded reason a group_key column's sibling is not an unmasked passthrough, or None.
+) -> RouteDeclineCode | None:
+    """The one decision on whether a group_key's sibling reaches it unmasked: the typed refusal,
+    or None. Both lanes read it, so they cannot name the cause differently.
 
-    `table_nodes` are the compiled plan nodes of the table. Any node other than a passthrough
-    that covers the sibling masks it, and a self-anchor (`group_by` is the column itself) is
-    such a node by definition. Composite nodes count: they cover several columns."""
+    `table_nodes` are the compiled nodes of the table. Any node other than a passthrough that
+    covers the sibling masks it, and a self-anchor (`group_by` is the column itself) is such a
+    node by definition. Composite nodes count: they cover several columns."""
     if group_by == column:
-        return f"group_key_self_anchor_not_native_chunked_route:{column}"
+        return RouteDeclineCode.GROUP_KEY_SELF_ANCHOR
     for node in table_nodes:
         if group_by in node.columns and node.strategy != "passthrough":
-            return f"group_key_masked_sibling_not_native_chunked_route:{column}:{group_by}"
+            return RouteDeclineCode.GROUP_KEY_MASKED_SIBLING
     return None
+
+
+def order_dependence_reason(code: RouteDeclineCode, column: str, group_by: str) -> str:
+    """The pinned legacy text for one order-dependence code."""
+    if code is RouteDeclineCode.GROUP_KEY_SELF_ANCHOR:
+        return f"group_key_self_anchor_not_native_chunked_route:{column}"
+    return f"group_key_masked_sibling_not_native_chunked_route:{column}:{group_by}"

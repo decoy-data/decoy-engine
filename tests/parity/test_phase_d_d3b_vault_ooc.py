@@ -27,13 +27,13 @@ import pytest
 
 from decoy_engine.errors import ConfigError
 from decoy_engine.execution import ParquetTransactionalSink, run_pipeline
-from decoy_engine.execution import _pipeline_route_exec as route_exec
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._pipeline_routing import decide_execution_route
 from decoy_engine.execution.native._crypto_ext import (
     CryptoExtensionUnavailableError,
     load_compiled_crypto_kernel,
 )
+from decoy_engine.execution.out_of_core import _budget as route_exec
 from decoy_engine.execution.out_of_core import _runner
 from decoy_engine.execution.out_of_core._stream_join import StreamFkJoiner
 from decoy_engine.execution.out_of_core._vault_collect import vault_ooc_safe
@@ -43,6 +43,7 @@ from decoy_engine.unmask import unmask_pipeline
 from decoy_engine.vault import VaultWriter, load_vault, vault_writer_for_config
 from tests._declared_schema import declare_rest
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
+from tests._routing_overrides import override_routing
 from tests.parity import _strict_compare as sc
 from tests.unit.vault._support import prepared, vault_writer
 
@@ -318,7 +319,6 @@ def decide(**kw: Any) -> tuple[str, str]:
     base: dict[str, Any] = {
         "has_generate_table": False,
         "has_mask_table": True,
-        "validators": [],
         "fidelity_report": False,
         "vault_writer": object(),
         "execution_mode": "auto",
@@ -365,7 +365,6 @@ def test_unsafe_vault_job_that_is_too_big_is_still_rejected() -> None:
         ({"out_of_core_compatible": False}, True),  # SEQ-eligible but not OOC-compatible
         ({"fk_ooc_dtype_hazard": True}, True),
         ({"graph": _cyclic()}, True),
-        ({"validators": ["v"]}, True),
         ({"fidelity_report": True}, True),
         ({"post_validation": True}, True),
         ({"resolved_substrate": "polars"}, True),
@@ -376,7 +375,6 @@ def test_unsafe_vault_job_that_is_too_big_is_still_rejected() -> None:
         "ooc-incompatible",
         "fk-dtype-hazard",
         "cyclic",
-        "validators",
         "fidelity",
         "post-validation",
         "substrate",
@@ -696,7 +694,8 @@ def test_a_too_big_vault_job_rejects_and_a_fitting_one_runs_out_of_core(
 
 def test_the_rollback_flag_runs_an_admitted_job_full_frame(tmp_path: Path) -> None:
     cfg, tables = standard(tmp_path)
-    result, writer = run(cfg, tables, use_byte_estimate_routing=False)
+    with override_routing(byte_estimate=False):
+        result, writer = run(cfg, tables)
     assert mode(result)[0] == "full_frame"
     ooc, ooc_writer = run(cfg, tables)
     assert_same_vault(writer, ooc_writer, tmp_path)

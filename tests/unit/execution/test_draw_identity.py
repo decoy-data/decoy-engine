@@ -14,16 +14,16 @@ from types import SimpleNamespace
 
 import pytest
 
-from decoy_engine.execution._adapter import (
+from decoy_engine.execution._errors import StrategyError
+from decoy_engine.execution._positional_keys import (
     column_draw_identity,
     context_draw_identity,
     draw_column,
 )
-from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._strategies._faker_positional import faker_selection_namespace
 
 _SRC = Path(__file__).resolve().parents[3] / "src" / "decoy_engine"
-_OWNER = "execution/_adapter.py"
+_OWNER = "execution/_positional_keys.py"
 
 
 def _length_prefixed_fstrings(root: Path) -> list[str]:

@@ -2,7 +2,7 @@
 
 Plan: docs/plans/2026-10-02-b6a-incremental-output-sink.md (revision 2.1). The tests
 need the same few things: a recording sink that also forwards to a real
-`ParquetTransactionalSink`, the resident reference run (`stream_chunked_output=False`),
+`ParquetTransactionalSink`, the resident reference run (no sink),
 a spy on B1's chunk iterator, and failure injection that does not depend on the
 implementation under test.
 """
@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import gc
 import importlib
-import inspect
 import weakref
 from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
@@ -26,16 +25,6 @@ from decoy_engine.execution._transactional_sink import ParquetTransactionalSink
 from tests.unit.execution import _auto_chunk_support as support
 
 SINK_MODULE = "decoy_engine.execution._chunked_output_sink"
-
-
-def knob_supported() -> bool:
-    return "stream_chunked_output" in inspect.signature(run_pipeline).parameters
-
-
-def resident_kw() -> dict[str, Any]:
-    """Today's B2 / B7 behavior: the resident run. Before B6a exists the kwarg is
-    omitted so the reference still runs (and the streamed side fails on its own)."""
-    return {"stream_chunked_output": False} if knob_supported() else {}
 
 
 def sink_module() -> Any:
@@ -104,10 +93,11 @@ class RecordingSink:
         return pa.Table.from_batches(self.batches[name], schema=self.schemas[name])
 
     def __getattr__(self, name: str) -> Any:
-        """Offer `spill_parent` only when the wrapped sink has it, so a bare recording sink
+        """Offer `open_spill_scratch` only when the wrapped sink has it, so a bare recording sink
         stays a streaming sink with no place to spill."""
-        if name == "spill_parent" and self.__dict__.get("inner") is not None:
-            return self.__dict__["inner"].spill_parent
+        inner = self.__dict__.get("inner")
+        if name == "open_spill_scratch" and inner is not None and hasattr(inner, name):
+            return getattr(inner, name)
         raise AttributeError(name)
 
     def count(self, call: str) -> int:
@@ -119,10 +109,8 @@ def run_streamed(cfg: dict[str, Any], src: pa.Table, sink: Any, **extra: Any) ->
 
 
 def reference(cfg: dict[str, Any], src: pa.Table, **extra: Any) -> dict[str, pa.Table]:
-    """The resident outputs of the same call with streaming off."""
-    result = run_pipeline(
-        cfg, sources={support.TABLE: src}, **support.run_kwargs(**resident_kw(), **extra)
-    )
+    """The resident outputs of the same call with no sink."""
+    result = run_pipeline(cfg, sources={support.TABLE: src}, **support.run_kwargs(**extra))
     return dict(result.outputs)
 
 
@@ -147,9 +135,7 @@ def assert_streamed_equals(sink: RecordingSink, expected: pa.Table, table: str =
 def leftovers(parent: Path) -> list[str]:
     """Staging and spill directories under `parent` (the sink's parent or the patched tempdir)."""
     return sorted(
-        p.name
-        for p in parent.iterdir()
-        if p.name.startswith(("._decoy_publication_pending_", "_decoy_hold_"))
+        p.name for p in parent.iterdir() if p.name.startswith("._decoy_publication_pending_")
     )
 
 

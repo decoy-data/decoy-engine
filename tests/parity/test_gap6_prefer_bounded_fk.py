@@ -35,6 +35,7 @@ import pytest
 from decoy_engine.execution import _pipeline_routing_signals as signals
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._pipeline import run_pipeline
+from tests._column_shapes import INT_DECL
 from tests._declared_schema import declare_rest
 from tests.parity import _strict_compare as sc
 
@@ -164,7 +165,12 @@ _PARENT_PAYLOAD = [
         "deterministic": True,
         "provider_config": {"categories": ["north", "south", "east", "west"]},
     },
-    {"name": "age", "strategy": "bucketize", "provider_config": {"width": 10}},
+    {
+        "name": "age",
+        "strategy": "bucketize",
+        "provider_config": {"width": 10},
+        **INT_DECL,
+    },
     {"name": "note", "strategy": "redact"},
     {"name": "code", "strategy": "truncate", "provider_config": {"length": 4}},
     {
@@ -464,16 +470,6 @@ class TestT5cNoNewFailingJob:
         self, tmp_path: Path, name: str, parent_keys: pa.Array, child_keys: pa.Array
     ) -> None:
         config, sources = _key_job(tmp_path, parent_keys, child_keys)
-        if name == "dictionary":
-            # The byte estimator cannot price a dictionary column, so no fit is confirmed
-            # and the job takes the bounded route it always took (out-of-core, which
-            # rejects it). This is the existing behavior, not one the routing change
-            # introduces; the probe path below is where a dictionary job can fit. If the
-            # estimator learns to price dictionaries this branch should be removed.
-            with pytest.raises(ExecutionError) as exc:
-                _run(config, sources, out_of_core_budget_bytes=_GB)
-            assert exc.value.code == "out_of_core_fk_key_dtype_unsupported"
-            return
         oracle = _run(config, sources, execution_mode="full_frame")
         got = _run(config, sources, out_of_core_budget_bytes=_GB)
         assert _mode(got) == ("sequential", "pure_mask_fk")

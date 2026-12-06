@@ -47,6 +47,21 @@ def text_mask_unsupported_pair_error(column: str | None) -> StrategyError:
     )
 
 
+def text_mask_fail_closed_error(column: str | None) -> StrategyError:
+    """The value-free `StrategyError` a sub-floor fpe span with no `sub_floor_span` policy maps to.
+
+    The handler, the native routes and the out-of-core route all raise this one error, so a
+    consumer keying on the code or the text sees the same event on every route."""
+    return StrategyError(
+        code=reasons.runtime.FPE_UNENCRYPTABLE_DOMAIN,
+        strategy="text_mask",
+        message=(
+            f"column {column!r}: a text span is outside the FPE domain of its charset. "
+            "The engine fails closed rather than silently choose a sub_floor_span fallback."
+        ),
+    )
+
+
 def vault_requires_resident_output() -> ExecutionError:
     """B-6 D1 boundary rule B0: a file-vault writer where the engine does not hold every output row.
 
@@ -84,6 +99,41 @@ class QuarantineError(ExecutionError):
         super().__init__(code=code, message=message)
 
 
+def capacity_message(
+    code: ReasonCode, *, needed_bytes: int, kill_ceiling_bytes: int, remedy: str
+) -> str:
+    """The one text of a capacity refusal: the code's registered summary, the two figures, a remedy.
+
+    Numbers and a fixed remedy only: no table, column, path or value can reach it. The summary is
+    looked up in the code's own namespace, so a refusal cannot carry another reason's wording.
+    """
+    summary = reasons.get(code.namespace, code).summary
+    return (
+        f"{summary} The figure checked is {needed_bytes} bytes and the memory ceiling is "
+        f"{kill_ceiling_bytes} bytes. {remedy}"
+    )
+
+
+def nonfk_full_frame_capacity_error(
+    *, needed_bytes: int, kill_ceiling_bytes: int
+) -> ExecutionError:
+    """A job with no foreign keys would hold more than the kill ceiling on the full-frame route.
+
+    The one place the refusal is built, for every phase and the physical compiler. Numbers and
+    remedies only: no table, column, path or value reaches the text. Callers raise it outside any
+    `except`, so it has no `__cause__` or `__context__`.
+    """
+    return ExecutionError(
+        code=reasons.runtime.NONFK_FULL_FRAME_CAPACITY_EXCEEDED,
+        message=capacity_message(
+            reasons.runtime.NONFK_FULL_FRAME_CAPACITY_EXCEEDED,
+            needed_bytes=needed_bytes,
+            kill_ceiling_bytes=kill_ceiling_bytes,
+            remedy="Run on a machine with more memory, or reduce the table's rows or columns.",
+        ),
+    )
+
+
 def seq_ineligible(message: str) -> ConfigError:
     """An explicit ``execution_mode="sequential"`` for a job that is not eligible for it.
 
@@ -118,3 +168,34 @@ def declared_table_dropped(table: str) -> ConfigError:
 def _tagged(exc: ConfigError, reason: ReasonCode) -> ConfigError:
     tag_exception(exc, reason, phase=Phase.RESOLVE)
     return exc
+
+
+def text_splice_error(code: str) -> ExecutionError:
+    """The fixed engine error for one raw `text_splice_*` code; any other code is output_invalid.
+
+    The message is the registered summary alone, so nothing the extension said and nothing a cell
+    held reaches a log or a response."""
+    if code == "text_splice_unsupported_type":
+        return ExecutionError(
+            code=reasons.runtime.TEXT_SPLICE_UNSUPPORTED_TYPE,
+            message=reasons.get("runtime", "text_splice_unsupported_type").summary,
+        )
+    if code == "text_splice_catalog_mismatch":
+        return ExecutionError(
+            code=reasons.runtime.TEXT_SPLICE_CATALOG_MISMATCH,
+            message=reasons.get("runtime", "text_splice_catalog_mismatch").summary,
+        )
+    if code == "text_splice_contract_mismatch":
+        return ExecutionError(
+            code=reasons.runtime.TEXT_SPLICE_CONTRACT_MISMATCH,
+            message=reasons.get("runtime", "text_splice_contract_mismatch").summary,
+        )
+    if code == "text_splice_unknown_detector":
+        return ExecutionError(
+            code=reasons.runtime.TEXT_SPLICE_UNKNOWN_DETECTOR,
+            message=reasons.get("runtime", "text_splice_unknown_detector").summary,
+        )
+    return ExecutionError(
+        code=reasons.runtime.TEXT_SPLICE_OUTPUT_INVALID,
+        message=reasons.get("runtime", "text_splice_output_invalid").summary,
+    )

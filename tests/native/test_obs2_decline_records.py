@@ -15,6 +15,8 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from decoy_engine.contracts.column_shape import NO_SOURCES
+from decoy_engine.execution._pandas_adapter import NativeOffPandasAdapter
 from decoy_engine.execution.native import _chunked_entry, _dispatch
 from decoy_engine.execution.native._chunked_entry import aggregate_chunked_route_evidence
 from decoy_engine.execution.native._crypto_ext import CryptoExtensionUnavailableError
@@ -91,6 +93,7 @@ def _plan(config: dict[str, Any], source: pa.Table, **kw: Any) -> _dispatch.Nati
         first_schema=source.schema,
         registry=get_default_registry(),
         **kw,
+        siblings=NO_SOURCES,
     ).evidence
 
 
@@ -113,6 +116,7 @@ def test_serialized_code_values_are_pinned() -> None:
         "NO_MASK_NODES": "no_mask_nodes",
         "NON_SCALAR_NODE": "non_scalar_node",
         "ADAPTER_REQUESTED": "adapter_requested",
+        "NATIVE_OFF_REQUESTED": "native_off_requested",
         "UNCOVERED_OR_MISSING_COLUMNS": "uncovered_or_missing_columns",
         "CRYPTO_EXT_UNAVAILABLE": "crypto_ext_unavailable",
         "FPE_EXT_UNAVAILABLE": "fpe_ext_unavailable",
@@ -127,7 +131,6 @@ def test_serialized_code_values_are_pinned() -> None:
         "NO_NATIVE_KERNEL_OR_POOL": "no_native_kernel_or_pool",
         "WHEN_PREDICATE_NOT_NATIVE": "when_predicate_not_native",
         "WHEN_OUTSIDE_SUBSET": "when_outside_subset",
-        "WHEN_READS_MASKED_COLUMN": "when_reads_masked_column",
         "FAKER_SOURCE_NOT_STRING": "faker_source_not_string",
         "FAKER_SCHEMA_NOT_GUARANTEED": "faker_schema_not_guaranteed",
         "FAKER_METADATA_NOT_ALLOWLISTED": "faker_metadata_not_allowlisted",
@@ -135,9 +138,104 @@ def test_serialized_code_values_are_pinned() -> None:
         "HASH_CONFIG_REJECTED": "hash_config_rejected",
         "FAKER_PROVIDER_NOT_NATIVE": "faker_provider_not_native",
         "SOURCE_TYPE_NOT_STRING": "source_type_not_string",
+        "SOURCE_TYPE_NOT_NUMERIC": "source_type_not_numeric",
         "GROUP_KEY_SIBLING_MISSING": "group_key_sibling_missing",
         "GROUP_KEY_SIBLING_TYPE_NOT_NATIVE": "group_key_sibling_type_not_native",
         "FAKER_PROVIDER_OUTPUT_NOT_STRING": "faker_provider_output_not_string",
+        "FAKER_COMPUTED_OUTPUT_TYPE_UNSUPPORTED": "faker_computed_output_type_unsupported",
+        "KERNEL_LESS_WHOLE_COLUMN": "kernel_less_whole_column",
+        "KERNEL_LESS_EXPRESSION": "kernel_less_expression",
+        "KERNEL_LESS_MULTI_COLUMN": "kernel_less_multi_column",
+        "KERNEL_LESS_VAULT": "kernel_less_vault",
+        "KERNEL_LESS_PER_ROW_FAKER": "kernel_less_per_row_faker",
+        "NO_NATIVE_OPERATOR": "no_native_operator",
+        "CATEGORICAL_NOT_DETERMINISTIC": "categorical_not_deterministic",
+        "CATEGORICAL_REQUIRES_NAMESPACE": "categorical_requires_namespace",
+        "CATEGORICAL_CATEGORIES_NOT_NONEMPTY_LIST": "categorical_categories_not_nonempty_list",
+        "CATEGORICAL_CATEGORIES_NOT_ALL_STRING": "categorical_categories_not_all_string",
+        "CATEGORICAL_WEIGHTS_SHAPE": "categorical_weights_shape",
+        "CATEGORICAL_WEIGHTS_NOT_NUMERIC": "categorical_weights_not_numeric",
+        "CATEGORICAL_WEIGHTS_NEGATIVE": "categorical_weights_negative",
+        "CATEGORICAL_WEIGHTS_UNBUILDABLE_CDF": "categorical_weights_unbuildable_cdf",
+        "CATEGORICAL_FROM_PROFILE_NOT_CHUNK_SAFE": "categorical_from_profile_not_chunk_safe",
+        "BUCKET_PERTURB_REQUIRES_NAMESPACE": "bucket_perturb_requires_namespace",
+        "BUCKET_PERTURB_UNSUPPORTED_BUCKET": "bucket_perturb_unsupported_bucket",
+        "BUCKET_PERTURB_REQUIRES_DATE_FORMAT": "bucket_perturb_requires_date_format",
+        "BUCKET_PERTURB_TIMEZONE_DIRECTIVE": "bucket_perturb_timezone_directive",
+        "BUCKET_PERTURB_SPECIAL_DATE_FORMAT": "bucket_perturb_special_date_format",
+        "BUCKET_PERTURB_DATE_FORMAT_UNSUPPORTED": "bucket_perturb_date_format_unsupported",
+        "BUCKET_PERTURB_PRESERVE_VALUES_INVALID": "bucket_perturb_preserve_values_invalid",
+        "DATE_SHIFT_REQUIRES_NAMESPACE": "date_shift_requires_namespace",
+        "DATE_SHIFT_GROUP_BY_NOT_NATIVE": "date_shift_group_by_not_native",
+        "DATE_SHIFT_REQUIRES_DATE_FORMAT": "date_shift_requires_date_format",
+        "DATE_SHIFT_SPECIAL_DATE_FORMAT": "date_shift_special_date_format",
+        "DATE_SHIFT_TIMEZONE_DIRECTIVE": "date_shift_timezone_directive",
+        "DATE_SHIFT_PRESERVE_VALUES_INVALID": "date_shift_preserve_values_invalid",
+        "DATE_SHIFT_MIN_DAYS_NOT_INT": "date_shift_min_days_not_int",
+        "DATE_SHIFT_MAX_DAYS_NOT_INT": "date_shift_max_days_not_int",
+        "DATE_SHIFT_JITTER_DAYS_WITH_BOUNDS": "date_shift_jitter_days_with_bounds",
+        "DATE_SHIFT_JITTER_DAYS_INVALID": "date_shift_jitter_days_invalid",
+        "DATE_SHIFT_JITTER_DAYS_OUT_OF_RANGE": "date_shift_jitter_days_out_of_range",
+        "DATE_SHIFT_MIN_DAYS_INVALID": "date_shift_min_days_invalid",
+        "DATE_SHIFT_MAX_DAYS_INVALID": "date_shift_max_days_invalid",
+        "DATE_SHIFT_MIN_DAYS_OUT_OF_RANGE": "date_shift_min_days_out_of_range",
+        "DATE_SHIFT_MAX_DAYS_OUT_OF_RANGE": "date_shift_max_days_out_of_range",
+        "DATE_SHIFT_TYPED_TYPE_NOT_NATIVE": "date_shift_typed_type_not_native",
+        "GROUP_KEY_REQUIRES_GROUP_BY": "group_key_requires_group_by",
+        "GROUP_KEY_LENGTH_NOT_INT": "group_key_length_not_int",
+        "GROUP_KEY_LENGTH_OUT_OF_RANGE": "group_key_length_out_of_range",
+        "TEXT_REDACT_NER_NOT_NATIVE": "text_redact_ner_not_native",
+        "TEXT_REDACT_TOKEN_NOT_STRING": "text_redact_token_not_string",
+        "TEXT_REDACT_DETECTORS_MALFORMED": "text_redact_detectors_malformed",
+        "TEXT_MASK_NER_NOT_NATIVE": "text_mask_ner_not_native",
+        "BUCKETIZE_INTEGER_WIDTH_OUT_OF_RANGE": "bucketize_integer_width_out_of_range",
+        "BUCKETIZE_DECLARED_INTEGER_OUTPUT": "bucketize_declared_integer_output",
+        "TRUNCATE_LENGTH_INVALID": "truncate_length_invalid",
+        "TRUNCATE_KEEP_INVALID": "truncate_keep_invalid",
+        "TRUNCATE_MASK_CHAR_INVALID": "truncate_mask_char_invalid",
+        "REDACT_WITH_NOT_STRING": "redact_with_not_string",
+        "SLICE_SOURCE_LOADER_PRESENT": "slice_source_loader_present",
+        "SLICE_NOT_SINGLE_MASK_TABLE": "slice_not_single_mask_table",
+        "SLICE_SOURCE_NOT_ADMITTED_FILE": "slice_source_not_admitted_file",
+        "SLICE_RESIDENT_SOURCES_MISMATCH": "slice_resident_sources_mismatch",
+        "SLICE_SOURCE_NOT_RESIDENT": "slice_source_not_resident",
+        "SLICE_DUPLICATE_RESIDENT_FIELD": "slice_duplicate_resident_field",
+        "SLICE_TABLE_TRANSFORMS_PRESENT": "slice_table_transforms_present",
+        "SLICE_COLUMNS_MALFORMED": "slice_columns_malformed",
+        "SLICE_CONFIG_NAMES_MISMATCH": "slice_config_names_mismatch",
+        "SLICE_VAULT_COLUMN_PRESENT": "slice_vault_column_present",
+        "SLICE_WHEN_NAME_COLLISION": "slice_when_name_collision",
+        "SLICE_WHEN_REFERENCE_MISSING": "slice_when_reference_missing",
+        "SLICE_SOURCE_MALFORMED": "slice_source_malformed",
+        "SLICE_SOURCE_STORED_INDEX": "slice_source_stored_index",
+        "SLICE_SOURCE_NULL_TYPED_FIELD": "slice_source_null_typed_field",
+        "SLICE_FRAME_CONVERSION_FAILED": "slice_frame_conversion_failed",
+        "SLICE_FRAME_INDEX_MISMATCH": "slice_frame_index_mismatch",
+        "SLICE_FRAME_COLUMNS_MISMATCH": "slice_frame_columns_mismatch",
+        "SLICE_FRAME_ROUND_TRIP_FAILED": "slice_frame_round_trip_failed",
+        "SLICE_FRAME_ROUND_TRIP_MISMATCH": "slice_frame_round_trip_mismatch",
+        "SLICE_TABLE_NOT_FULL_FRAME": "slice_table_not_full_frame",
+        "SLICE_NODE_SET_INVALID": "slice_node_set_invalid",
+        "SLICE_NODE_NOT_SCALAR": "slice_node_not_scalar",
+        "SLICE_OPERATOR_OBLIGATION_NOT_ROUTED": "slice_operator_obligation_not_routed",
+        "SLICE_RESIDENT_TYPE_NOT_ADMITTED": "slice_resident_type_not_admitted",
+        "SLICE_NAMESPACE_NOT_UTF8": "slice_namespace_not_utf8",
+        "SLICE_KEY_BINDING_MISSING": "slice_key_binding_missing",
+        "SLICE_NODE_COVERAGE_MISMATCH": "slice_node_coverage_mismatch",
+        "SLICE_NULL_BEARING_INTEGER": "slice_null_bearing_integer",
+        "SLICE_STRATEGY_NOT_BOUND": "slice_strategy_not_bound",
+        "SLICE_OUTPUT_TYPE_INDETERMINATE": "slice_output_type_indeterminate",
+        "SLICE_SOURCE_IDENTITY_CHANGED": "slice_source_identity_changed",
+        "SLICE_RUNTIME_REROUTE": "slice_runtime_reroute",
+        "SLICE_QUARANTINE_PRESENT": "slice_quarantine_present",
+        "NON_PANDAS_SUBSTRATE_REQUESTED": "non_pandas_substrate_requested",
+        "FIDELITY_REPORT_REQUESTED": "fidelity_report_requested",
+        "POST_VALIDATION_REQUESTED": "post_validation_requested",
+        "VAULT_WRITER_REQUESTED": "vault_writer_requested",
+        "POST_SCAN_MODELS_RESIDENT": "post_scan_models_resident",
+        "DECLARED_CAST_ROUTE_UNSUPPORTED": "declared_cast_route_unsupported",
+        "DECLARED_CAST_INPUT_TYPE_INCOMPATIBLE": "declared_cast_input_type_incompatible",
+        "PROTECTED_QUARANTINE_UNAVAILABLE": "protected_quarantine_unavailable",
         "OTHER": "other",
     }
 
@@ -197,6 +295,7 @@ def test_no_mask_nodes_is_table_wide() -> None:
         table="ghost",
         engine_version=ENGINE_VERSION,
         registry=get_default_registry(),
+        siblings=NO_SOURCES,
     ).evidence
     assert ev.reroute_reason == "no_mask_nodes"
     assert ev.decline_records == (table_decline(C.NO_MASK_NODES, "ghost"),)
@@ -220,7 +319,7 @@ def test_composite_nodes_give_one_table_wide_record_beside_a_column_record() -> 
     ]
     ev = _plan(make_config(cols), _strings(4, "first_name", "last_name", "email", "c"))
     assert sorted(_recs(ev), key=lambda r: r[0].value) == [
-        (C.FALLBACK_POLICY_NOT_NATIVE, "c", False),
+        (C.CATEGORICAL_CATEGORIES_NOT_ALL_STRING, "c", False),
         (C.NON_SCALAR_NODE, None, True),
     ]
     assert sum(r.table_wide for r in ev.decline_records) == 1
@@ -229,7 +328,7 @@ def test_composite_nodes_give_one_table_wide_record_beside_a_column_record() -> 
 def test_fallback_policy_not_native_names_its_column() -> None:
     ev = _plan(make_config([redact("r"), force_oracle("c")]), _strings(4, "r", "c"))
     assert ev.reroute_reason == FORCE_REASON.replace(FORCE, "c")
-    assert _recs(ev) == [(C.FALLBACK_POLICY_NOT_NATIVE, "c", False)]
+    assert _recs(ev) == [(C.CATEGORICAL_CATEGORIES_NOT_ALL_STRING, "c", False)]
 
 
 def test_strategy_veto_and_missing_kernel_are_column_scoped(
@@ -279,24 +378,24 @@ def test_when_declines_map_to_their_three_codes() -> None:
     assert first([_when(redact("s"), "p.notnull()"), passthrough("p")]) == column_decline(
         C.WHEN_OUTSIDE_SUBSET, TABLE, "s"
     )
+    # A predicate that reads a column an earlier node masks is no longer a decline: it reads
+    # the original value on every route.
     reads = [_when(redact("z"), "a == 'REDACTED'"), redact("a"), passthrough("p")]
-    assert first(reads) == column_decline(C.WHEN_READS_MASKED_COLUMN, TABLE, "z")
-    assert _recs(_plan(make_config(reads), _strings(4, "z", "a", "p"))) == [
-        (C.WHEN_READS_MASKED_COLUMN, "z", False)
-    ]
+    assert first_when_decline(make_config(reads), reg, table=TABLE, schema=schema) is None
+    assert _recs(_plan(make_config(reads), _strings(4, "z", "a", "p"))) == []
 
 
 def test_when_override_keeps_earlier_records_and_the_legacy_reason() -> None:
     config = make_config(
-        [force_oracle("c"), _when(redact("z"), "a == 'REDACTED'"), redact("a"), passthrough("p")]
+        [force_oracle("c"), _when(passthrough("z"), "a == 'x'"), redact("a"), passthrough("p")]
     )
     ev = _plan(config, _strings(4, "c", "z", "a", "p"))
     # The `when:` reason replaces the composite string (existing behavior) but the earlier
     # static record survives, in decision order.
-    assert (ev.reroute_reason or "").startswith("when_predicate_reads_masked_column:z:a")
+    assert (ev.reroute_reason or "").startswith("when_predicate_not_native:z")
     assert _recs(ev) == [
-        (C.FALLBACK_POLICY_NOT_NATIVE, "c", False),
-        (C.WHEN_READS_MASKED_COLUMN, "z", False),
+        (C.CATEGORICAL_CATEGORIES_NOT_ALL_STRING, "c", False),
+        (C.WHEN_PREDICATE_NOT_NATIVE, "z", False),
     ]
 
 
@@ -309,6 +408,12 @@ def test_adapter_requested_is_table_wide() -> None:
     ev = _plan(make_config([redact("r")]), _strings(4, "r"), adapter=object())
     assert ev.reroute_reason == "adapter_requested"
     assert _recs(ev) == [(C.ADAPTER_REQUESTED, None, True)]
+
+
+def test_native_off_requested_is_table_wide() -> None:
+    ev = _plan(make_config([redact("r")]), _strings(4, "r"), adapter=NativeOffPandasAdapter())
+    assert ev.reroute_reason == "native_off_requested"
+    assert _recs(ev) == [(C.NATIVE_OFF_REQUESTED, None, True)]
 
 
 def test_uncovered_or_missing_columns_is_table_wide() -> None:
@@ -349,7 +454,7 @@ def test_real_type_declines_carry_the_node_column() -> None:
         "name": "c",
         "strategy": "fpe",
         "namespace": "n",
-        "provider_config": {"charset": "digits", "checksum": "luhn"},
+        "provider_config": {"charset": "0123456789-", "checksum": "luhn"},
     }
     schema = pa.schema([("c", pa.string())])
     assert decline(make_config([fpe]), node("c", "fpe"), schema) == column_decline(
@@ -489,7 +594,7 @@ def test_records_reach_the_public_payload_on_every_chunk_and_the_fold() -> None:
     config = make_config([redact("r"), force_oracle("c")])
     src = _strings(11, "r", "c")
     run = run_one(config, split(src, 4))
-    want = [column_decline(C.FALLBACK_POLICY_NOT_NATIVE, TABLE, "c").to_payload()]
+    want = [column_decline(C.CATEGORICAL_CATEGORIES_NOT_ALL_STRING, TABLE, "c").to_payload()]
     assert len(run.sink) == 3
     for res in run.sink:
         assert res.quality_metrics["chunked_route"]["decline_records"] == want

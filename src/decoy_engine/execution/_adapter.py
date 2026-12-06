@@ -24,7 +24,11 @@ import pandas as pd
 import pyarrow as pa
 
 from decoy_engine import reasons
-from decoy_engine.contracts.column_shape import ColumnShape
+from decoy_engine.contracts.column_shape import ColumnShape, native_date_shapes
+from decoy_engine.contracts.strategy_requirements import (
+    SHAPE_REQUIREMENTS_BY_STRATEGY,
+    shape_declaration_needed,
+)
 from decoy_engine.execution._errors import ExecutionError, StrategyError
 from decoy_engine.execution._row_errors import RowError, RowErrorRecord
 from decoy_engine.generation.pool._events import QualityWarning
@@ -33,6 +37,7 @@ from decoy_engine.instrumentation.timing import StrategyTimingRecord
 if TYPE_CHECKING:
     from decoy_engine.execution._output_projection import UnconfiguredColumnPolicy
     from decoy_engine.execution._sequential_native import SeqNativeRun
+    from decoy_engine.execution.work_order.exact_outputs import ExactOutputs
     from decoy_engine.generation.pool._cache import PoolCache
     from decoy_engine.keyprovider import KeyProvider
     from decoy_engine.plan._types import ColumnSeed, Plan
@@ -248,6 +253,13 @@ class StrategyContext:
     # mutate-in-place / default-empty pattern as the sinks above; a fresh dict
     # per job via default_factory.
     group_anchor_snapshots: dict[tuple[str, str], pd.Series] = field(default_factory=dict)
+    # WHEN-READS-SOURCE: per table, the columns snapshotted pre-mask into `group_anchor_snapshots`
+    # that the `when:` gate may read (`sequential._when_reads.source_snapshot_columns`). A route that builds no
+    # snapshot leaves it None and the gate fails closed (`when_source_snapshot_missing`).
+    source_snapshot_columns: Mapping[str, frozenset[str]] | None = None
+    # WHEN-READS-SOURCE: the compiled `ResolvedOperation` of the node in flight, stamped by the
+    # dispatcher beside `current_table`. A composite checks its generated keys against its writes.
+    current_operation: Any = None
     # Phase 4 slice 1 (DGRN -> windowed_date): the durable global row offset of
     # this call's FIRST row, i.e. the position the physical row 0 of `df`
     # occupies in the full, unchunked source. Full-frame and every other
@@ -262,17 +274,23 @@ class StrategyContext:
     # its date shape. It keeps the legacy text output. Set from the plan by the routes that build
     # a context; empty otherwise.
     declared_date_columns: frozenset[tuple[str, str]] = frozenset()
-    # (table, column) -> shape of every column the plan proves is a native date or zoned
-    # timestamp, so it needs no `provider_config.date_format`. Empty otherwise, which makes the
-    # date_shift handler refuse a missing format. Declared columns are not in it.
-    native_date_columns: Mapping[tuple[str, str], ColumnShape] = field(default_factory=dict)
+    # The plan's shape for each column under a shape-reading strategy, keyed (table, column). The
+    # handlers read it to refuse a column the plan does not list as typed when it has no
+    # declaration or format. Empty for a caller that skipped compile, which refuses.
+    column_shapes: Mapping[tuple[str, str], ColumnShape] = field(default_factory=dict)
     # Integer Faker sources that pandas widened to float64, as their original Arrow
     # columns keyed (table, column), so deterministic keying sees exact integers. The
     # adapter fills it per table or chunk and releases it with that frame.
     exact_int_sources: dict[tuple[str, str], pa.ChunkedArray] = field(default_factory=dict)
+    # Exact Arrow outputs the handlers record for the assembler (`shuffle`). None on a hand-built
+    # context and on every route that builds no store, which keeps the frame path.
+    exact_outputs: ExactOutputs | None = None
     # Positions, in the full frame, of the rows a `when:` gate handed to the handler.
     # None means every row in order. Set only on the per-call copy the gate makes.
     gate_positions: np.ndarray[Any, Any] | None = None
+    # Length of the full frame the gate ran on, set with `gate_positions` on the same per-call copy.
+    # `snapshot_rows` checks a snapshot against it before indexing by position.
+    source_row_count: int | None = None
     # D1c: rows a date operator emitted unchanged because they matched `preserve_values`,
     # summed per (table, column). A count only, never a value; empty unless a column opts in.
     date_preserved: dict[tuple[str, str], int] = field(default_factory=dict)
@@ -292,6 +310,13 @@ class StrategyContext:
         if not self.mask_key:
             object.__setattr__(self, "mask_key", self.job_seed)
 
+    @property
+    def native_date_columns(self) -> dict[tuple[str, str], ColumnShape]:
+        """The plan's native date and zoned-timestamp columns, derived from ``column_shapes``.
+
+        A declared date column keeps its legacy text output, so it is not in the view."""
+        return native_date_shapes(self.column_shapes, self.declared_date_columns)
+
     def code_set_corpora_metrics(self) -> dict[str, Any]:
         """HC-1 slice 1: the code_set corpus-provenance evidence block, or {}.
 
@@ -303,6 +328,17 @@ class StrategyContext:
         if not self.code_set_corpora:
             return {}
         return {"code_set_corpora": list(self.code_set_corpora.values())}
+
+    def native_date_shape(self, column: str) -> ColumnShape | None:
+        """The date or zoned-timestamp shape the plan lists for this top-level column, else None.
+
+        It keys on where the column sits in the plan (the table and column in
+        ``native_date_columns``, and not running as a nested child), never on the data, so a typed
+        column holding date objects and a text column are told apart by the plan alone.
+        """
+        if self.nested_outer_column:
+            return None
+        return self.native_date_columns.get((self.current_table, column))
 
     def record_date_preserved(self, column: str, count: int) -> None:
         """Add ``count`` sentinel rows a date operator passed through for ``column``."""
@@ -319,6 +355,26 @@ class StrategyContext:
                 for (table, column), count in sorted(self.date_preserved.items())
             ]
         }
+
+
+def require_shape_declared(strategy: str, column: str, ctx: StrategyContext) -> None:
+    """Refuse a column the plan does not list as typed or declared (a caller that skipped compile).
+
+    Plan compile refuses a text column with no F06 cast before any read. This keys on the shape
+    the plan recorded for the column, never on the pandas dtype, and reads the same table row.
+    """
+    shaped = SHAPE_REQUIREMENTS_BY_STRATEGY[strategy]
+    shape = ctx.column_shapes.get(
+        (ctx.current_table, ctx.nested_outer_column or column), ColumnShape.UNKNOWN
+    )
+    if shaped.requirement is not None and shape_declaration_needed(
+        shaped, shape, config_only=False
+    ):
+        raise StrategyError(
+            code=reasons.runtime.COLUMN_SHAPE_REQUIRED,
+            strategy=strategy,
+            message=f"column {column!r}: {shaped.requirement.message}",
+        )
 
 
 class StrategyHandler(Protocol):
@@ -377,6 +433,21 @@ class StrategyOption:
 
 
 @dataclass(frozen=True)
+class StrategyShape:
+    """The column shapes a strategy reads, read from `SHAPE_REQUIREMENTS_BY_STRATEGY`.
+
+    `family` groups strategies that read the same kind of value (`date`, `number`). `declaration`
+    is the column-entry field path that says how to read a text column (`provider_config.date_format`
+    or `logical_type`), or None for a strategy that needs none. `admitted` is every shape the
+    strategy can read, as sorted shape names; any other known shape is refused at compile.
+    """
+
+    family: str
+    declaration: str | None
+    admitted: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class StrategyInfo:
     """What the catalog knows about one strategy."""
 
@@ -389,6 +460,8 @@ class StrategyInfo:
     offer_in_wizard: bool  # listed at the wizard's `edit` prompt
     # Settings the plan check refuses a column for omitting; the one mapping lives in plan/checks.
     requirements: tuple[StrategyRequirement, ...]
+    # The shapes it reads; None for a strategy the shape table does not govern.
+    shape: StrategyShape | None = None
 
     @property
     def required_options(self) -> tuple[str, ...]:
@@ -499,38 +572,3 @@ def pandas_column_to_kernel_input(column: pd.Series) -> pa.Array | list[Any]:
     except pa.ArrowException:
         na_mask = column.isna().to_numpy()
         return [None if is_na else value for is_na, value in zip(na_mask, column, strict=True)]
-
-
-def column_draw_identity(table: str, column: str) -> str:
-    """`<len>:<table>/<len>:<column>`, the (table, column) identity a table-keyed draw binds.
-
-    Names are unrestricted strings, so a plain `table/column` join would let table `a/b` +
-    column `c` collide with table `a` + column `b/c`; the length prefixes rule that out."""
-    return f"{len(table)}:{table}/{len(column)}:{column}"
-
-
-def draw_column(ctx: Any, column: str) -> str:
-    """The column a draw is keyed on: the outer column when running as a nested child.
-
-    `getattr` because a handler may be given a minimal context that predates the field."""
-    return str(getattr(ctx, "nested_outer_column", "") or column)
-
-
-def context_draw_identity(ctx: Any, column: str, *, strategy: str) -> str:
-    """`column_draw_identity` of the context's table and `draw_column`, failing closed.
-
-    An unstamped table would key every same-named column of every table on one draw, so an
-    empty `current_table` raises instead. The code predates the second caller and keeps its
-    Faker-era name; `strategy` on the error says which handler hit it."""
-    table = getattr(ctx, "current_table", "")
-    if not table:
-        raise StrategyError(
-            code=reasons.runtime.FAKER_POSITIONAL_TABLE_UNKNOWN,
-            strategy=strategy,
-            message=(
-                f"column {column!r}: {strategy} keys its draw on the table and column, but the "
-                "strategy context carries no current table. Every dispatch path stamps it; a "
-                "caller that does not must set it."
-            ),
-        )
-    return column_draw_identity(table, draw_column(ctx, column))

@@ -16,9 +16,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import pyarrow as pa
 import pytest
 
 from decoy_engine.generation import _column_streams, _faker_pool, synthesize
+from decoy_engine.generation.statistical._stream import StatisticalStream
 from decoy_engine.generators.columns import ColumnGenerator
 from tests.parity import _f0_fixtures as fx
 from tests.parity import _f_audit_matrix as mx
@@ -222,6 +224,32 @@ def cfg_windowed() -> dict[str, Any]:
     return fx.config([_t("t", 60, cols)])
 
 
+NUMERIC_SNAPSHOT = (
+    Path(__file__).parent.parent / "fixtures" / "phase_f_f0" / "stat_numeric_snapshot.json"
+)
+
+
+def cfg_statistical_core() -> dict[str, Any]:
+    col = {"name": "amount", "type": "statistical", "snapshot_file": str(NUMERIC_SNAPSHOT)}
+    return fx.config([_t("stat", 60, [col])])
+
+
+CATEGORICAL_SNAPSHOT = (
+    Path(__file__).parent.parent / "fixtures" / "phase_f_f0" / "stat_categorical_snapshot.json"
+)
+
+
+def cfg_statistical_categorical() -> dict[str, Any]:
+    col = {
+        "name": "tier",
+        "type": "statistical",
+        "snapshot_file": str(CATEGORICAL_SNAPSHOT),
+        "source_column": "tier",
+        "allow_real_categories": True,
+    }
+    return fx.config([_t("stat", 60, [col, {**col, "name": "tier_m", "null_probability": 0.3}])])
+
+
 def cfg_windowed_declined() -> dict[str, Any]:
     cols: list[dict[str, Any]] = [
         {"name": "anchor", "type": "formula", "formula": "'2024-01-01'"},
@@ -263,8 +291,16 @@ def cfg_derived_aggregate() -> dict[str, Any]:
 
 
 def cfg_lookup() -> dict[str, Any]:
-    """A shipped code set: the column needs no file, so the cell stays self-contained."""
-    return fx.config([_t("t", 30, [{"name": "x", "type": "lookup", "codeset": "hcpcs"}])])
+    """A shipped code set, with and without a null mask: no file, so the cell is self-contained."""
+    plain = {"name": "x", "type": "lookup", "codeset": "hcpcs"}
+    masked = {"name": "x_m", "type": "lookup", "codeset": "hcpcs", "null_probability": 0.3}
+    return fx.config([_t("t", 40, [plain, masked])])
+
+
+def cfg_lookup_all_null() -> dict[str, Any]:
+    """The declined shape: every row nulled, so the resident type comes from the emitted rows."""
+    col = {"name": "x", "type": "lookup", "codeset": "hcpcs", "null_probability": 1.0}
+    return fx.config([_t("t", 30, [col])])
 
 
 def cfg_inherit() -> dict[str, Any]:
@@ -281,9 +317,18 @@ def cfg_inherit() -> dict[str, Any]:
 
 
 def cfg_provider() -> dict[str, Any]:
-    return fx.config(
-        [_t("t", 30, [{"name": "x", "type": "provider", "provider": "synthetic_npi"}])]
-    )
+    """A keyed identifier, with and without a null mask (a pooled provider has its own tests)."""
+    cols = [
+        {"name": "x", "type": "provider", "provider": "synthetic_npi"},
+        {"name": "x_m", "type": "provider", "provider": "synthetic_npi", "null_probability": 0.3},
+    ]
+    return fx.config([_t("t", 40, cols)])
+
+
+def cfg_provider_batch() -> dict[str, Any]:
+    """The declined shape: a seeded batch call cannot continue across calls."""
+    col = {"name": "x", "type": "provider", "provider": "address_full"}
+    return fx.config([_t("t", 30, [col])])
 
 
 def cfg_fresh() -> dict[str, Any]:
@@ -342,6 +387,22 @@ def _sub_sequence(inner: Any) -> Any:
     return next_batch
 
 
+def _sub_sequence_array(inner: Any) -> Any:
+    def next_array(self: Any, offset: int, size: int) -> pa.Array:
+        inner(self, offset, size)
+        return pa.array(_sub_sequence(lambda *a: None)(self, offset, size))
+
+    return next_array
+
+
+def _both(*installs: Callable[..., None]) -> Callable[..., None]:
+    def install(mp: pytest.MonkeyPatch) -> None:
+        for one in installs:
+            one(mp)
+
+    return install
+
+
 def _sub_reference_sequential(inner: Any) -> Any:
     def next_batch(self: Any, offset: int, size: int) -> list[Any]:
         inner(self, offset, size)
@@ -365,17 +426,43 @@ def _sub_reference_draw(inner: Any) -> Any:
 def _sub_categorical(inner: Any) -> Any:
     def next_batch(self: Any, offset: int, size: int) -> list[Any]:
         inner(self, offset, size)
-        return [self._cats[(i * 5 + 1) % len(self._cats)] for i in range(offset, offset + size)]
+        return [self._values[(i * 5 + 1) % len(self._values)] for i in range(offset, offset + size)]
 
     return next_batch
 
 
+def _recomputed_pick(selector: Any, size: int) -> list[Any]:
+    return [selector._values[(i * 7 + 1) % len(selector._values)] for i in range(size)]
+
+
 def _sub_pooled(inner: Any) -> Any:
+    def take(self: Any, size: int) -> pa.Array:
+        inner(self, size)
+        return pa.array(_recomputed_pick(self, size))
+
+    return take
+
+
+def _sub_pooled_list(inner: Any) -> Any:
     def select(self: Any, size: int) -> list[Any]:
         inner(self, size)
-        return [self._values[(i * 7 + 1) % len(self._values)] for i in range(size)]
+        return _recomputed_pick(self, size)
 
     return select
+
+
+# One substitute per pick entry point, each with that entry point's return type. A method added
+# to `PICK_METHODS` without an entry here fails the lookup, so a mutant cannot skip it silently.
+_PICK_SUBSTITUTES: dict[str, Callable[[Any], Any]] = {
+    "take": _sub_pooled,
+    "select": _sub_pooled_list,
+}
+
+
+def replace_picks(mp: pytest.MonkeyPatch, names: tuple[str, ...] | None = None) -> None:
+    """The audit's pick mutant: every entry in `PICK_METHODS` (or just `names`) is replaced."""
+    for name in names or _faker_pool.PooledSelector.PICK_METHODS:
+        _outer(_faker_pool.PooledSelector, name, _PICK_SUBSTITUTES[name])(mp)
 
 
 def _sub_live(inner: Any) -> Any:
@@ -398,6 +485,15 @@ def _sub_windowed(unmarked: Callable[..., list[Any]]) -> Callable[[Any], Any]:
         return next_batch_from
 
     return replace
+
+
+def _sub_statistical(inner: Any) -> Any:
+    def next_batch(self: Any, offset: int, size: int) -> list[Any]:
+        real = inner(self, offset, size)
+        # A constant of the cell's own type, so the column still builds and only the witness sees it.
+        return [None if v is None else ("zz" if isinstance(v, str) else 1.5) for v in real]
+
+    return next_batch
 
 
 def _sub_formula(inner: Any) -> Any:
@@ -453,7 +549,10 @@ def mutants_for(row_id: str, unmarked_windowed: Callable[..., list[Any]]) -> tup
         "sequence": (
             Mutant(
                 "recomputed-sequence",
-                _outer(cs.SequenceStream, "next_batch", _sub_sequence),
+                _both(
+                    _outer(cs.SequenceStream, "next_batch", _sub_sequence),
+                    _outer(cs.SequenceStream, "next_array", _sub_sequence_array),
+                ),
                 "sequence output is not what the column holds",
             ),
         ),
@@ -461,6 +560,13 @@ def mutants_for(row_id: str, unmarked_windowed: Callable[..., list[Any]]) -> tup
             Mutant(
                 "recomputed-categorical",
                 _outer(cs.CategoricalStream, "next_batch", _sub_categorical),
+                "python RNG selections",
+            ),
+        ),
+        "lookup": (
+            Mutant(
+                "recomputed-lookup",
+                _outer(cs.ChoiceStream, "next_batch", _sub_categorical),
                 "python RNG selections",
             ),
         ),
@@ -489,7 +595,7 @@ def mutants_for(row_id: str, unmarked_windowed: Callable[..., list[Any]]) -> tup
             fid: (
                 Mutant(
                     "recomputed-pool-index",
-                    _outer(_faker_pool.PooledSelector, "select", _sub_pooled),
+                    replace_picks,
                     "numpy-selected|sampler result",
                 ),
             )
@@ -523,6 +629,13 @@ def mutants_for(row_id: str, unmarked_windowed: Callable[..., list[Any]]) -> tup
                 "unmarked-recompute",
                 _outer(cs.WindowedDateStream, "next_batch_from", _sub_windowed(unmarked_windowed)),
                 "windowed_date output is not what the column holds",
+            ),
+        ),
+        "statistical": (
+            Mutant(
+                "recomputed-sample",
+                _outer(StatisticalStream, "next_batch", _sub_statistical),
+                "statistical output is not what the column holds",
             ),
         ),
         "formula-inline": (
@@ -601,6 +714,14 @@ def _cells(unmarked_windowed: Callable[..., list[Any]]) -> tuple[Cell, ...]:
             {("t", "cat"): "categorical", ("t", "cat_m"): "categorical"},
             mutants=m("categorical"),
         ),
+        Cell(
+            "lookup",
+            cfg_lookup,
+            {("t", "x"): "lookup", ("t", "x_m"): "lookup"},
+            mutants=m("lookup"),
+        ),
+        Cell("provider", cfg_provider, {("t", "x"): "provider", ("t", "x_m"): "provider"}),
+        Cell("inherit", cfg_inherit, {("kids", "copied"): "inherit"}),
         Cell("constant", cfg_constant, {("t", "k"): "constant", ("t", "k_m"): "constant"}),
         Cell(
             "distribution",
@@ -610,15 +731,16 @@ def _cells(unmarked_windowed: Callable[..., list[Any]]) -> tuple[Cell, ...]:
         ref_cell("reference-sequential", "sequential"),
         ref_cell("reference-random", "random"),
         ref_cell("reference-weighted", "weighted"),
-        faker_cell("faker-pooled", "city", threshold=POOL_THRESHOLD),
-        faker_cell("faker-below-threshold", "city"),
+        # Rows above the pool size keep the pick indexed, so the NumPy expectation holds (S1b-C).
+        faker_cell("faker-pooled", "city", cfg={"rows": 10_001}),
+        # Ordinary en_US email keeps a real row minimum; city no longer has one.
+        faker_cell("faker-below-threshold", "email"),
         faker_cell("faker-opt-out", "city", threshold=POOL_THRESHOLD, cfg={"pooled": False}),
-        faker_cell("faker-uncertified", "email", threshold=POOL_THRESHOLD),
+        faker_cell("faker-uncertified", "ssn", threshold=POOL_THRESHOLD),
         faker_cell(
             "faker-certified-locale-pair",
             mx.LOCALE_PAIR[0],
-            threshold=POOL_THRESHOLD,
-            cfg={"locale": mx.LOCALE_PAIR[1]},
+            cfg={"locale": mx.LOCALE_PAIR[1], "rows": 10_001},
         ),
         faker_cell(
             "faker-uncertified-locale",
@@ -628,6 +750,18 @@ def _cells(unmarked_windowed: Callable[..., list[Any]]) -> tuple[Cell, ...]:
         ),
         faker_cell(
             "faker-build-refused", "city", threshold=POOL_THRESHOLD, inject=refuse_pool_build
+        ),
+        Cell(
+            "statistical",
+            cfg_statistical_core,
+            {("stat", "amount"): "statistical"},
+            mutants=m("statistical"),
+        ),
+        Cell(
+            "statistical",
+            cfg_statistical_categorical,
+            {("stat", "tier"): "statistical", ("stat", "tier_m"): "statistical"},
+            mutants=m("statistical"),
         ),
         Cell(
             "windowed-date",
@@ -695,12 +829,10 @@ def legacy_cells(unmarked_windowed: Callable[..., list[Any]]) -> tuple[Cell, ...
             {("t", "agg"): "derived-aggregate"},
             mutants=m("derived-aggregate"),
         ),
-        Cell("statistical", fx.cfg_statistical, {}, admission_key=("stat", "amount")),
         Cell("grouped-series", fx.cfg_grouped_windowed, {}, admission_key=("gw", "cum")),
         Cell("group-key", fx.cfg_grouped_windowed, {}, admission_key=("gw", "gkey")),
-        Cell("lookup", cfg_lookup, {}, admission_key=("t", "x")),
-        Cell("inherit", cfg_inherit, {}, admission_key=("kids", "copied")),
-        Cell("provider", cfg_provider, {}, admission_key=("t", "x")),
+        Cell("lookup-all-null", cfg_lookup_all_null, {}, admission_key=("t", "x")),
+        Cell("provider-batch", cfg_provider_batch, {}, admission_key=("t", "x")),
         Cell(
             "determinism-fresh",
             cfg_fresh,

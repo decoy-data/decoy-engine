@@ -19,6 +19,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from decoy_engine.detection.detectors import _SPAN_DETECTORS
 from decoy_engine.execution._sequential_native_ops import (
     SEQ_FAKER_DISPOSITION_KEY,
     SEQ_HASH_DISPOSITION_KEY,
@@ -195,7 +196,7 @@ def test_t8_an_absent_null_or_empty_selection_masks_all_not_nothing(
     _cell(shape, monkeypatch)
     result, calls = _spied(shape, monkeypatch)
     # The kernel received every supported detector. `()` would send none and mask nothing.
-    assert calls == [(len(PII), tuple(SUPPORTED_IDS))]
+    assert calls == [(len(PII), tuple(d for d in _SPAN_DETECTORS if d in SUPPORTED_IDS))]
     out = result.outputs["P"].column("t").to_pylist()
     assert out[0] == "mail [REDACTED] now"
     assert out[1] == "ssn [REDACTED] ok"

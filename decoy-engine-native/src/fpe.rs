@@ -11,7 +11,7 @@
 //! This module ports the deployable-profile WRAPPER from `decoy_engine.transforms.fpe`
 //! (`_fpe_value` / `_fpe_pure_value` / `_permute` / `_luhn_check_digit`) and the per-row
 //! orchestration from `decoy_engine.execution.native._crypto_reference._ReferenceFpe._run`
-//! (the non-checksum path only: checksum modes decline to the Python oracle, C6a plan §3g).
+//! (both paths: plain FF1, and the six checksum schemes through `fpe_checksum.rs`).
 //! Config-level fail-closed cases (duplicate / degenerate charset, missing namespace, tweak
 //! construction) are raised in Python against the shipped handler before this kernel runs; this
 //! kernel reproduces only the three per-row UNENCRYPTABLE status codes, in the handler's pinned
@@ -28,7 +28,11 @@ use aes::Aes256;
 use arrow_array::{Array, StringArray};
 use fpe::ff1::{FlexibleNumeralString, FF1};
 
+use crate::checksum::{luhn_check_digit, Scheme};
 use crate::derive::{derive, DeriveError};
+use crate::fpe_checksum::{
+    checksum_value, length_ceiling, overlength_code, permutation_alphabet, ChecksumMode,
+};
 use crate::threads::shared_native_pool;
 
 /// The FF1 key-derivation label, pinned to `transforms.fpe.FF1_KEY_LABEL` (`b"ff1-key/v1"`).
@@ -81,6 +85,9 @@ pub enum FpeKernelError {
     KeyNotAes256,
     /// A thread-pool construction failure surfaced from the shared native pool.
     Pool(DeriveError),
+    /// The checksum scheme name is not one of the six native schemes. The plan check rejects an
+    /// unknown scheme at compile; this is the backstop for a raw call.
+    UnknownChecksumScheme,
 }
 
 impl From<DeriveError> for FpeKernelError {
@@ -97,6 +104,7 @@ impl FpeKernelError {
             FpeKernelError::InputNotString => "fpe_input_not_string",
             FpeKernelError::KeyNotAes256 => "fpe_key_not_aes256",
             FpeKernelError::Pool(e) => e.code,
+            FpeKernelError::UnknownChecksumScheme => "fpe_checksum_unknown_scheme",
         }
     }
 
@@ -115,6 +123,10 @@ impl FpeKernelError {
                 "derived FF1 key was not 32 bytes (AES-256)".to_string()
             }
             FpeKernelError::Pool(e) => e.detail.clone(),
+            FpeKernelError::UnknownChecksumScheme => {
+                "the fpe checksum scheme is not one of luhn, npi, ean13, gtin, isbn13, vin"
+                    .to_string()
+            }
         }
     }
 }
@@ -132,26 +144,8 @@ fn min_domain_length(radix: u32) -> usize {
     length
 }
 
-/// Luhn check digit for a digit string, reproducing `transforms.fpe._luhn_check_digit`. `body`
-/// is composed entirely of ASCII decimal digits (luhn mode is gated to an all-digit charset).
-fn luhn_check_digit(body: &str) -> char {
-    let mut total: u32 = 0;
-    for (i, ch) in body.chars().rev().enumerate() {
-        let mut n = ch.to_digit(10).expect("luhn body is all decimal digits");
-        if i % 2 == 0 {
-            n *= 2;
-            if n > 9 {
-                n -= 9;
-            }
-        }
-        total += n;
-    }
-    let digit = (10 - total % 10) % 10;
-    char::from_digit(digit, 10).expect("0..=9 is a valid decimal digit")
-}
-
 /// The resolved, per-batch FPE configuration shared by every row.
-struct ResolvedConfig<'a> {
+pub(crate) struct ResolvedConfig<'a> {
     /// Charset as code points (index -> symbol), the FF1 numeral alphabet.
     charset: &'a [char],
     /// Symbol -> numeral index.
@@ -169,9 +163,55 @@ struct ResolvedConfig<'a> {
     tweak_len: usize,
 }
 
+/// What every row of a batch shares: the config, the cipher, the optional checksum mode and the tweak.
+struct RowCtx<'a> {
+    cfg: &'a ResolvedConfig<'a>,
+    ff1: Option<&'a FF1<Aes256>>,
+    checksum: Option<&'a ChecksumMode<'a>>,
+    tweak: &'a [u8],
+}
+
+impl<'a> ResolvedConfig<'a> {
+    fn new(
+        charset: &'a [char],
+        preserve_separators: bool,
+        validate_luhn: bool,
+        tweak_len: usize,
+    ) -> Self {
+        let char_to_idx: HashMap<char, u16> = charset
+            .iter()
+            .enumerate()
+            .map(|(i, &ch)| (ch, i as u16))
+            .collect();
+        ResolvedConfig {
+            charset,
+            charset_has_duplicate: char_to_idx.len() != charset.len(),
+            charset_printable_ascii: charset
+                .iter()
+                .all(|ch| (PRINTABLE_ASCII_MIN..=PRINTABLE_ASCII_MAX).contains(&(*ch as u32))),
+            char_to_idx,
+            radix: charset.len() as u32,
+            preserve_separators,
+            validate_luhn,
+            tweak_len,
+        }
+    }
+}
+
+/// The one FF1 instance of a batch. `FF1::new` only fails for a radix outside [2, 2^16]; the
+/// deployed profile caps at 64, and a radix above that leaves the cipher unbuilt so the per-row
+/// path keeps the pinned validation order (plan 3d).
+pub(crate) fn build_ff1(key: &[u8], radix: u32) -> Option<FF1<Aes256>> {
+    if (FF1_MIN_RADIX..=FF1_MAX_RADIX).contains(&radix) {
+        FF1::<Aes256>::new(key, radix).ok()
+    } else {
+        None
+    }
+}
+
 /// FF1-permute (or invert) one in-charset string, reproducing `transforms.fpe._permute`'s pinned
 /// validation order 1-6, returning the output string or the row status code of the first violation.
-fn permute(
+pub(crate) fn permute(
     cfg: &ResolvedConfig<'_>,
     ff1: Option<&FF1<Aes256>>,
     tweak: &[u8],
@@ -243,15 +283,18 @@ fn permute(
 
 /// FF1-permute (or invert) a pure in-charset value, reproducing `_fpe_pure_value` (non-checksum):
 /// luhn mode permutes the body and appends the recomputed check digit; otherwise permutes whole.
-fn fpe_pure_value(
-    cfg: &ResolvedConfig<'_>,
-    ff1: Option<&FF1<Aes256>>,
-    tweak: &[u8],
-    s: &[char],
-    forward: bool,
-) -> Result<String, &'static str> {
+fn fpe_pure_value(ctx: &RowCtx<'_>, s: &[char], forward: bool) -> Result<String, &'static str> {
+    let RowCtx {
+        cfg,
+        ff1,
+        checksum,
+        tweak,
+    } = *ctx;
     if s.is_empty() {
         return Ok(String::new());
+    }
+    if let Some(mode) = checksum {
+        return checksum_value(mode, tweak, s, forward);
     }
     if cfg.validate_luhn && s.len() >= 2 {
         let body = permute(cfg, ff1, tweak, &s[..s.len() - 1], forward)?;
@@ -266,13 +309,17 @@ fn fpe_pure_value(
 /// FF1-transform one non-null, non-empty value, reproducing `transforms.fpe._fpe_value`
 /// (non-checksum): the preserve_separators branch reinserts out-of-charset characters verbatim;
 /// the non-preserve branch fails closed on any out-of-charset character.
-fn fpe_one(
-    cfg: &ResolvedConfig<'_>,
-    ff1: Option<&FF1<Aes256>>,
-    tweak: &[u8],
-    value: &str,
-    forward: bool,
-) -> Result<String, &'static str> {
+fn fpe_one(ctx: &RowCtx<'_>, value: &str, forward: bool) -> Result<String, &'static str> {
+    let cfg = ctx.cfg;
+    // A fixed-width scheme refuses an overlength cell without the row buffers below.
+    if let Some(limit) = ctx.checksum.and_then(|m| length_ceiling(m.scheme)) {
+        let in_charset = |ch: char| cfg.char_to_idx.contains_key(&ch);
+        if let Some(code) =
+            overlength_code(value.chars(), in_charset, cfg.preserve_separators, limit)
+        {
+            return Err(code);
+        }
+    }
     let chars: Vec<char> = value.chars().collect();
     if cfg.preserve_separators {
         let positions: Vec<usize> = chars
@@ -287,7 +334,7 @@ fn fpe_one(
             return Err(CODE_UNENCRYPTABLE_VALUE);
         }
         let body_in: Vec<char> = positions.iter().map(|&i| chars[i]).collect();
-        let body_out = fpe_pure_value(cfg, ff1, tweak, &body_in, forward)?;
+        let body_out = fpe_pure_value(ctx, &body_in, forward)?;
         let body_out_chars: Vec<char> = body_out.chars().collect();
         if body_out_chars.len() != positions.len() {
             // Length invariant (`_fpe_value`): unreachable for the non-checksum path, kept as the
@@ -304,7 +351,7 @@ fn fpe_one(
     if chars.iter().any(|ch| !cfg.char_to_idx.contains_key(ch)) {
         return Err(CODE_UNENCRYPTABLE_VALUE);
     }
-    fpe_pure_value(cfg, ff1, tweak, &chars, forward)
+    fpe_pure_value(ctx, &chars, forward)
 }
 
 /// Deterministic contiguous `(row_lo, row_hi)` ranges, `min(threads, len)` of them, balanced by
@@ -329,9 +376,7 @@ fn row_ranges(len: usize, threads: usize) -> Vec<(usize, usize)> {
 /// Process rows `lo..hi`: each row is null (-> None), empty (-> Some("")), a successful transform
 /// (-> Some(output)), or a per-row failure (-> None plus a recorded error), in row order.
 fn fill_range(
-    cfg: &ResolvedConfig<'_>,
-    ff1: Option<&FF1<Aes256>>,
-    tweak: &[u8],
+    ctx: &RowCtx<'_>,
     array: &StringArray,
     forward: bool,
     lo: usize,
@@ -350,7 +395,7 @@ fn fill_range(
             out.push(Some(String::new()));
             continue;
         }
-        match fpe_one(cfg, ff1, tweak, value, forward) {
+        match fpe_one(ctx, value, forward) {
             Ok(s) => out.push(Some(s)),
             Err(code) => {
                 out.push(None);
@@ -378,6 +423,7 @@ pub fn fpe_transform_array(
     charset: &[char],
     preserve_separators: bool,
     validate_luhn: bool,
+    checksum: Option<Scheme>,
     forward: bool,
     threads: usize,
 ) -> Result<FpeArrayResult, FpeKernelError> {
@@ -398,44 +444,38 @@ pub fn fpe_transform_array(
         return Err(FpeKernelError::KeyNotAes256);
     }
 
-    let radix = charset.len() as u32;
-    let char_to_idx: HashMap<char, u16> = charset
-        .iter()
-        .enumerate()
-        .map(|(i, &ch)| (ch, i as u16))
-        .collect();
-    let cfg = ResolvedConfig {
-        charset,
-        charset_has_duplicate: char_to_idx.len() != charset.len(),
-        charset_printable_ascii: charset
-            .iter()
-            .all(|ch| (PRINTABLE_ASCII_MIN..=PRINTABLE_ASCII_MAX).contains(&(*ch as u32))),
-        char_to_idx,
-        radix,
-        preserve_separators,
-        validate_luhn,
-        tweak_len: tweak.len(),
+    let cfg = ResolvedConfig::new(charset, preserve_separators, validate_luhn, tweak.len());
+    let ff1 = build_ff1(&key, cfg.radix);
+
+    // A checksum scheme permutes over its own alphabet; the configured charset still decides
+    // separator extraction and membership. Both ciphers are built once for the batch.
+    let alphabet = checksum.map(|scheme| permutation_alphabet(scheme, charset));
+    let perm_cfg = alphabet
+        .as_deref()
+        .map(|a| ResolvedConfig::new(a, preserve_separators, validate_luhn, tweak.len()));
+    let perm_ff1 = perm_cfg.as_ref().and_then(|c| build_ff1(&key, c.radix));
+    let mode = match (checksum, perm_cfg.as_ref()) {
+        (Some(scheme), Some(cfg)) => Some(ChecksumMode {
+            scheme,
+            cfg,
+            ff1: perm_ff1.as_ref(),
+        }),
+        _ => None,
     };
 
-    // The FF1 instance is reused across every row. `FF1::new` only fails for a radix outside
-    // [2, 2^16]; the deployed profile caps at 64 and Python rejects a degenerate (<2) charset, so
-    // a radix in range always constructs. A radix above 64 leaves the cipher unbuilt (`None`); the
-    // per-row path still runs `fpe_one` first (so an out-of-charset value fails with
-    // `fpe_unencryptable_value`, like `_fpe_value`), and only a value that reaches `_permute`'s
-    // radix guard gets `fpe_unencryptable_length` -- the pinned order, plan §3d.
-    let ff1 = if (FF1_MIN_RADIX..=FF1_MAX_RADIX).contains(&radix) {
-        FF1::<Aes256>::new(&key, radix).ok()
-    } else {
-        None
+    let ctx = RowCtx {
+        cfg: &cfg,
+        ff1: ff1.as_ref(),
+        checksum: mode.as_ref(),
+        tweak,
     };
-
     let len = string_array.len();
     let ranges = row_ranges(len, threads);
 
     let per_range: Vec<(Vec<Option<String>>, Vec<FpeRowError>)> = if ranges.len() <= 1 {
         ranges
             .into_iter()
-            .map(|(lo, hi)| fill_range(&cfg, ff1.as_ref(), tweak, string_array, forward, lo, hi))
+            .map(|(lo, hi)| fill_range(&ctx, string_array, forward, lo, hi))
             .collect()
     } else {
         use rayon::prelude::*;
@@ -443,9 +483,7 @@ pub fn fpe_transform_array(
         pool.install(|| {
             ranges
                 .into_par_iter()
-                .map(|(lo, hi)| {
-                    fill_range(&cfg, ff1.as_ref(), tweak, string_array, forward, lo, hi)
-                })
+                .map(|(lo, hi)| fill_range(&ctx, string_array, forward, lo, hi))
                 .collect()
         })
     };
@@ -463,220 +501,4 @@ pub fn fpe_transform_array(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn digits() -> Vec<char> {
-        "0123456789".chars().collect()
-    }
-
-    fn key32() -> Vec<u8> {
-        (0..32u8).collect()
-    }
-
-    #[test]
-    fn empty_mask_key_fails_closed() {
-        let array = StringArray::from(vec![Some("123456789")]);
-        let ds = digits();
-        let err = fpe_transform_array(&array, Some(&[]), "ns", b"", &ds, true, false, true, 1)
-            .unwrap_err();
-        assert!(matches!(err, FpeKernelError::MaskKeyRequired));
-    }
-
-    #[test]
-    fn null_and_empty_pass_through() {
-        let array = StringArray::from(vec![None, Some(""), Some("123456789")]);
-        let ds = digits();
-        let key = key32();
-        let r =
-            fpe_transform_array(&array, Some(&key), "ns", b"", &ds, true, false, true, 1).unwrap();
-        assert!(r.values.is_null(0));
-        assert_eq!(r.values.value(1), "");
-        assert_ne!(r.values.value(2), "123456789");
-        assert_eq!(r.errors.len(), 0);
-    }
-
-    #[test]
-    fn round_trips() {
-        let array = StringArray::from(vec![Some("123-45-6789"), Some("000111222")]);
-        let ds = digits();
-        let key = key32();
-        let tweak = b"\x01\x01\x00\x03ssn";
-        let enc = fpe_transform_array(&array, Some(&key), "ns", tweak, &ds, true, false, true, 1)
-            .unwrap();
-        let ct = StringArray::from(vec![
-            Some(enc.values.value(0).to_string()),
-            Some(enc.values.value(1).to_string()),
-        ]);
-        let dec =
-            fpe_transform_array(&ct, Some(&key), "ns", tweak, &ds, true, false, false, 1).unwrap();
-        assert_eq!(dec.values.value(0), "123-45-6789");
-        assert_eq!(dec.values.value(1), "000111222");
-    }
-
-    #[test]
-    fn preserve_separators_keeps_structure() {
-        let array = StringArray::from(vec![Some("123-45-6789")]);
-        let ds = digits();
-        let key = key32();
-        let out =
-            fpe_transform_array(&array, Some(&key), "ns", b"", &ds, true, false, true, 1).unwrap();
-        let v = out.values.value(0);
-        assert_eq!(v.len(), "123-45-6789".len());
-        assert_eq!(&v[3..4], "-");
-        assert_eq!(&v[6..7], "-");
-    }
-
-    #[test]
-    fn no_in_charset_is_unencryptable_value() {
-        let array = StringArray::from(vec![Some("----------")]);
-        let ds = digits();
-        let key = key32();
-        let out =
-            fpe_transform_array(&array, Some(&key), "ns", b"", &ds, true, false, true, 1).unwrap();
-        assert!(out.values.is_null(0));
-        assert_eq!(out.errors[0].code, CODE_UNENCRYPTABLE_VALUE);
-    }
-
-    #[test]
-    fn below_domain_is_unencryptable_domain() {
-        // digits min_domain_length == 6; a 5-digit value is below the floor.
-        let array = StringArray::from(vec![Some("12345")]);
-        let ds = digits();
-        let key = key32();
-        let out =
-            fpe_transform_array(&array, Some(&key), "ns", b"", &ds, true, false, true, 1).unwrap();
-        assert_eq!(out.errors[0].code, CODE_UNENCRYPTABLE_DOMAIN);
-    }
-
-    #[test]
-    fn non_preserve_out_of_charset_fails_closed() {
-        let array = StringArray::from(vec![Some("123-45-6789")]);
-        let ds = digits();
-        let key = key32();
-        let out =
-            fpe_transform_array(&array, Some(&key), "ns", b"", &ds, false, false, true, 1).unwrap();
-        assert!(out.values.is_null(0));
-        assert_eq!(out.errors[0].code, CODE_UNENCRYPTABLE_VALUE);
-    }
-
-    #[test]
-    fn oversized_charset_keeps_validation_order() {
-        // A 65-symbol printable-ASCII charset (radix 65 > FF1_MAX_RADIX 64) builds no cipher.
-        // The per-value charset check still runs first (plan §3d pinned order), so an
-        // out-of-charset value fails `fpe_unencryptable_value` while an in-charset value reaches
-        // `_permute`'s radix guard and fails `fpe_unencryptable_length` -- matching the oracle.
-        let big: Vec<char> = (33u8..98u8).map(|b| b as char).collect();
-        assert_eq!(big.len(), 65);
-        let key = key32();
-        // "☃" is not in the ASCII charset -> value; "!!!!!!" is all in-charset -> length.
-        let array = StringArray::from(vec![Some("☃"), Some("!!!!!!")]);
-        for preserve in [true, false] {
-            let out = fpe_transform_array(
-                &array,
-                Some(&key),
-                "ns",
-                b"",
-                &big,
-                preserve,
-                false,
-                true,
-                1,
-            )
-            .unwrap();
-            assert_eq!(out.errors.len(), 2, "preserve={preserve}");
-            assert_eq!(out.errors[0].row_index, 0);
-            assert_eq!(
-                out.errors[0].code, CODE_UNENCRYPTABLE_VALUE,
-                "preserve={preserve}"
-            );
-            assert_eq!(out.errors[1].row_index, 1);
-            assert_eq!(
-                out.errors[1].code, CODE_UNENCRYPTABLE_LENGTH,
-                "preserve={preserve}"
-            );
-        }
-    }
-
-    #[test]
-    fn thread_count_never_changes_output() {
-        let values: Vec<Option<String>> = (0..500)
-            .map(|i| match i % 7 {
-                0 => None,
-                1 => Some(String::new()),
-                _ => Some(format!("{:09}", i * 12345)),
-            })
-            .collect();
-        let array = StringArray::from(values);
-        let ds = digits();
-        let key = key32();
-        let tweak = b"\x01\x01\x00\x03ssn";
-        let baseline =
-            fpe_transform_array(&array, Some(&key), "ns", tweak, &ds, true, false, true, 1)
-                .unwrap();
-        for threads in [2usize, 3, 4, 8] {
-            let out = fpe_transform_array(
-                &array,
-                Some(&key),
-                "ns",
-                tweak,
-                &ds,
-                true,
-                false,
-                true,
-                threads,
-            )
-            .unwrap();
-            assert_eq!(out.values, baseline.values, "threads={threads}");
-            assert_eq!(out.errors, baseline.errors, "threads={threads}");
-        }
-    }
-
-    #[test]
-    fn luhn_appends_valid_check_digit() {
-        let array = StringArray::from(vec![Some("4111111111111111")]);
-        let ds = digits();
-        let key = key32();
-        let out =
-            fpe_transform_array(&array, Some(&key), "ns", b"", &ds, true, true, true, 1).unwrap();
-        let v = out.values.value(0);
-        assert_eq!(v.len(), 16);
-        // The appended check digit must be the Luhn digit of the first 15 characters.
-        let body = &v[..15];
-        assert_eq!(v.chars().last().unwrap(), luhn_check_digit(body));
-    }
-
-    /// Locks the whole native pipeline (FF1 key derivation + tweak + FF1 + charset) to the
-    /// Python-pinned `FPE_KAT` vectors in `decoy_engine.execution.native._crypto_ext`, so a drift
-    /// anywhere in the kernel (not just the raw FF1 the crate-parity gate covers) is caught here.
-    /// mask_key = bytes(range(32)); namespace = "people.ssn"; tweak = build_ff1_tweak(COLUMN, "ssn").
-    #[test]
-    fn matches_python_fpe_kat() {
-        let key: Vec<u8> = (0..32u8).collect();
-        let ns = "people.ssn";
-        let tweak_ssn: &[u8] = &[1, 1, 0, 3, b's', b's', b'n'];
-        let ds = digits();
-
-        let check = |pt: &str, expected: &str, luhn: bool| {
-            let array = StringArray::from(vec![Some(pt)]);
-            let out =
-                fpe_transform_array(&array, Some(&key), ns, tweak_ssn, &ds, true, luhn, true, 1)
-                    .unwrap();
-            assert_eq!(out.values.value(0), expected, "FPE_KAT pt={pt}");
-            assert!(out.errors.is_empty());
-        };
-        check("123456789", "566184649", false);
-        check("123-45-6789", "566-18-4649", false);
-        check("4111111111111111", "3663799520739755", true);
-    }
-
-    #[test]
-    fn min_domain_length_matches_reference_values() {
-        assert_eq!(min_domain_length(2), 20);
-        assert_eq!(min_domain_length(10), 6);
-        assert_eq!(min_domain_length(16), 5);
-        assert_eq!(min_domain_length(36), 4);
-        assert_eq!(min_domain_length(62), 4);
-        assert_eq!(min_domain_length(64), 4);
-    }
-}
+mod tests;

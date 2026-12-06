@@ -21,24 +21,26 @@ from typing import Any, Literal
 
 import pyarrow as pa
 
+from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.execution._adapter import provider_config_to_dict
-from decoy_engine.execution._column_access import SIBLING_REFERENCE_KEYS
 from decoy_engine.execution._operator_registry import OPERATORS
 from decoy_engine.execution._strategies._redact import redact_with_is_string
 from decoy_engine.execution.native._capabilities import (
     StrategyCapabilities,
     capabilities_for,
 )
+from decoy_engine.execution.native._route_decline_codes import (
+    TRUNCATE_PLAN_CODES,
+    ConfigRejection,
+    RouteDeclineCode,
+    node_rejection,
+)
 from decoy_engine.plan._checks_truncate import check_truncate_config
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.plan._types import ColumnSeed
+from decoy_engine.plan.column_access import SIBLING_REFERENCE_KEYS
 
 FallbackPolicy = Literal["native", "python_only", "reject_large"]
-
-# Strategies whose output preserves the input column type (no tokenization /
-# stringification). Every other static-output strategy emits a string surface
-# (a digest, a bucket label, a formatted date, a generalized code).
-_TYPE_PRESERVING = frozenset({"passthrough", "shuffle"})
 
 # Strategies that read a durable side table to run natively.
 _STATE_TABLE_BY_STRATEGY: dict[str, str] = {
@@ -197,7 +199,8 @@ def faker_pool_precondition_met(node: Any) -> bool:
     """Whether a `faker` node's resolved config is the ONE deterministic,
     partition-independent variant the chunked native route can select
     per-chunk (JC-5): `deterministic: true`, `cardinality_mode: reuse`, an
-    explicit `namespace`, and an explicit `pool_size`.
+    explicit `namespace`. The pool size is not part of admission: an absent `pool_size`
+    resolves to the default through `effective_pool_size`, the same as on the oracle.
 
     This is the minimal safety guard Task 3.1 needs so ITS OWN admission
     change cannot widen scope ahead of the chunked route's admission
@@ -222,9 +225,7 @@ def faker_pool_precondition_met_seed(seed: ColumnSeed) -> bool:
         return False
     if seed.cardinality_mode not in _PARTITION_INDEPENDENT_CARDINALITY_MODES:
         return False
-    if not seed.namespace:
-        return False
-    return seed.pool_size is not None
+    return bool(seed.namespace)
 
 
 def native_pool_rejection(node: Any, name: str, strategy: str) -> str | None:
@@ -261,6 +262,7 @@ class NodeRequirements:
     required_state_tables: tuple[str, ...]
     diagnostic_reducers: tuple[str, ...]
     fallback_policy: FallbackPolicy
+    rejection: RouteDeclineCode | None = None
 
 
 def _resolve_strategy_name(node: Any) -> str:
@@ -302,31 +304,6 @@ def _required_input_columns(node: Any, cfg: dict[str, Any]) -> tuple[str, ...]:
     return tuple(seen)
 
 
-def _output_arrow_schema(
-    node: Any,
-    caps: StrategyCapabilities,
-    profile: Any,
-    *,
-    resident_sources: Mapping[str, Any] | None = None,
-) -> pa.Schema | None:
-    if not caps.output_type_is_static:
-        return None
-    fields: list[pa.Field] = []
-    for col in node.columns:
-        if node.strategy in _TYPE_PRESERVING:
-            # passthrough's output type equals its input type, so this is the
-            # site that makes passthrough's OUTPUT schema resident-authoritative
-            # too (not only its input_schema): both come from the same call.
-            arrow_type = _input_arrow_type(
-                node.table, col, profile, resident_sources=resident_sources
-            )
-        else:
-            # A masked/tokenized/generalized surface is a string.
-            arrow_type = pa.string()
-        fields.append(pa.field(col, arrow_type))
-    return pa.schema(fields)
-
-
 def resolve_input_arrow_type(
     table: str,
     column: str,
@@ -351,7 +328,7 @@ def resolve_input_arrow_type(
     Without a usable resident source, falls back to the profile: `column`'s
     dtype label, mapped through `_DTYPE_TO_ARROW` / the tz-aware datetime
     pattern. None is the "unknowable" signal a caller must not paper over
-    with a default: `_input_arrow_type` below still defaults to `pa.string()`
+    with a default: `output_arrow_schema` still defaults to `pa.string()`
     for the type-preserving output-schema use (a determinate schema is
     required there and string is the safe universal fallback), but a caller
     deciding whether a value is admissible to the native hash kernel must
@@ -374,14 +351,6 @@ def resolve_input_arrow_type(
                 return pa.timestamp("ns", tz=tz_match.group("tz"))
             return None
     return None
-
-
-def _input_arrow_type(
-    table: str, column: str, profile: Any, *, resident_sources: Mapping[str, Any] | None = None
-) -> pa.DataType:
-    return resolve_input_arrow_type(table, column, profile, resident_sources=resident_sources) or (
-        pa.string()
-    )
 
 
 def _required_prepasses(
@@ -416,8 +385,8 @@ def hash_config_rejection(
     profile: Any | None,
     *,
     resident_sources: Mapping[str, Any] | None = None,
-) -> str | None:
-    """The coded reason a `hash` column's resolved input type cannot run on the
+) -> ConfigRejection | None:
+    """The rejection of a `hash` column whose resolved input type cannot run on the
     compiled hash kernel, or None when it can.
 
     `resident_sources`, when given, makes the resolved type authoritative from
@@ -446,14 +415,18 @@ def hash_config_rejection(
         return None
     resolved = resolve_input_arrow_type(table, name, profile, resident_sources=resident_sources)
     if resolved is None:
-        return f"mixed_object_not_native:{name}"
+        return ConfigRejection(
+            f"mixed_object_not_native:{name}", RouteDeclineCode.HASH_CONFIG_REJECTED
+        )
     if not is_admitted_native_hash_type(resolved):
-        return f"hash_input_type_not_native:{name}:{resolved!s}"
+        return ConfigRejection(
+            f"hash_input_type_not_native:{name}:{resolved!s}", RouteDeclineCode.HASH_CONFIG_REJECTED
+        )
     return None
 
 
-def truncate_config_rejection(name: str, provider_config: dict[str, Any]) -> str | None:
-    """The coded reason a `truncate` config would fail `TruncateHandler`'s
+def truncate_config_rejection(name: str, provider_config: dict[str, Any]) -> ConfigRejection | None:
+    """The rejection of a `truncate` config that would fail `TruncateHandler`'s
     fail-closed checks, or None when it would not.
 
     Runs the actual plan-compile check (`check_truncate_config`) over a
@@ -475,12 +448,13 @@ def truncate_config_rejection(name: str, provider_config: dict[str, Any]) -> str
     try:
         check_truncate_config(synthetic_config)
     except PlanCompileError as exc:
-        return f"{exc.code}:{name}"
+        code = TRUNCATE_PLAN_CODES.get(str(exc.code), RouteDeclineCode.OTHER)
+        return ConfigRejection(f"{exc.code}:{name}", code)
     return None
 
 
-def redact_config_rejection(name: str, provider_config: dict[str, Any]) -> str | None:
-    """The coded reason a `redact` config cannot run on the native kernel, or
+def redact_config_rejection(name: str, provider_config: dict[str, Any]) -> ConfigRejection | None:
+    """The rejection of a `redact` config that cannot run on the native kernel, or
     None when it can.
 
     The native contract is string-only (`native_redact` pins its output to
@@ -490,7 +464,9 @@ def redact_config_rejection(name: str, provider_config: dict[str, Any]) -> str |
     reach the native route.
     """
     if not redact_with_is_string(provider_config):
-        return f"redact_with_not_string:{name}"
+        return ConfigRejection(
+            f"redact_with_not_string:{name}", RouteDeclineCode.REDACT_WITH_NOT_STRING
+        )
     return None
 
 
@@ -501,11 +477,12 @@ def _config_gate_rejection(
     profile: Any,
     *,
     resident_sources: Mapping[str, Any] | None = None,
-) -> str | None:
+    shape: ColumnShape | None = None,
+) -> ConfigRejection | None:
     """Dispatch to the config/type gate for `strategy_name`, or None for a
     strategy that has none. Shared with `native_route_eligibility` via the
-    same three functions above, so the compiler and the eligibility query
-    can never reach a different verdict for the same column."""
+    same gate functions, so the compiler and the eligibility query can never
+    reach a different verdict for the same column."""
     if not node.columns:
         return None
     name = node.columns[0]
@@ -563,6 +540,7 @@ def _config_gate_rejection(
             namespace=getattr(node.plan_slice, "namespace", None),
             provider_config=cfg,
             resident_sources=resident_sources,
+            shape=shape,
         )
     return None
 
@@ -593,8 +571,9 @@ def requirements_for(
 ) -> NodeRequirements:
     """Resolve one WorkNode's native execution requirements.
 
-    ``plan`` is accepted for future resolution needs (namespace bindings,
-    relationship edges) and is not read for the scalar node kinds today.
+    ``plan`` supplies the native date shape of a date_shift column
+    (`plan_native_date_shapes`), the one answer to "text or typed"; no other
+    plan field is read for the scalar node kinds.
 
     ``resident_sources`` (Track A Option 2), when given, makes every physical
     type decision below resident-Arrow-authoritative rather than profile-
@@ -603,10 +582,18 @@ def requirements_for(
     still-unwired `native_route_eligibility`) omits it and keeps the
     pre-existing profile-only behavior.
     """
+    from decoy_engine.execution.native._operator_config_rejections import output_arrow_schema
+
     strategy_name = _resolve_strategy_name(node)
     caps = capabilities_for(strategy_name)
     cfg = _config_dict(node)
     column_name = node.columns[0] if node.columns else "?"
+    date_shape = None
+    if strategy_name == "date_shift":
+        # Lazy: the planning boundary keeps this module off the declared-casting import path.
+        from decoy_engine.declared_casting._boundary import plan_native_date_shapes
+
+        date_shape = plan_native_date_shapes(plan).get((node.table, column_name))
     # A pool strategy (faker) is admitted through `native_pool_rejection`
     # instead of the kernel-only check below, which additionally enforces the
     # JC-5 deterministic-reuse precondition -- a separate admitted set from
@@ -621,19 +608,27 @@ def requirements_for(
     else:
         kernel_reason = native_kernel_rejection(column_name, strategy_name)
     config_reason = _config_gate_rejection(
-        node, strategy_name, cfg, profile, resident_sources=resident_sources
+        node, strategy_name, cfg, profile, resident_sources=resident_sources, shape=date_shape
     )
     state_tables = tuple(t for t in (_STATE_TABLE_BY_STRATEGY.get(strategy_name),) if t is not None)
+    policy = _fallback_policy(caps, config_reason.reason if config_reason else None, kernel_reason)
     return NodeRequirements(
         required_input_columns=_required_input_columns(node, cfg),
-        output_arrow_schema=_output_arrow_schema(
-            node, caps, profile, resident_sources=resident_sources
+        output_arrow_schema=output_arrow_schema(
+            node, caps, profile, resident_sources=resident_sources, date_shape=date_shape
         ),
         lowering_id=f"{node.kind}:{strategy_name}",
         required_prepasses=_required_prepasses(node, caps, cfg),
         required_state_tables=state_tables,
         diagnostic_reducers=_diagnostic_reducers(caps),
-        fallback_policy=_fallback_policy(caps, config_reason, kernel_reason),
+        fallback_policy=policy,
+        rejection=node_rejection(
+            strategy_name,
+            native=policy == "native",
+            kernel_refused=kernel_reason is not None,
+            config=config_reason,
+            provider=getattr(node, "provider", None),
+        ),
     )
 
 

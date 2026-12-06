@@ -6,9 +6,10 @@ this module encrypts the eligible spans of a whole batch in the companion and le
 splice consume the results; every other span still runs `_mask_span` exactly as before.
 
 Which spans are native (per SPAN, so one cell can mix native and Python spans):
-- detector in `NATIVE_FPE_DETECTORS` (digits charset, no checksum scheme) with strategy `fpe`.
-  Checksum detectors (pan, npi) never reach the kernel: `fpe_transform_batch` has no checksum
-  contract, so the exclusion is enforced here by deriving eligibility from `_FPE_CONFIG`.
+- detector in `NATIVE_FPE_DETECTORS` with strategy `fpe`: the digits preset, an emitted detector,
+  and a checksum scheme (pan: luhn, npi: npi) that the shared decision `fpe_checksum_rejection`
+  admits. Eligibility is derived from `_FPE_CONFIG` and that decision, and `encrypt_spans` forwards
+  the scheme to the kernel, which validates the span and recomputes the check digit like the oracle.
 - the kernel accepted the value. A span it rejects (sub-floor domain such as a 5-digit ZIP, or
   any other per-row status) is DECLINED to `_mask_span`, which then raises or applies the
   `sub_floor_span` policy and counts the notice exactly once, in the oracle's order. The kernel
@@ -36,19 +37,30 @@ from typing import Any
 import pyarrow as pa
 
 from decoy_engine.detection.detectors import Span
+from decoy_engine.execution.native._operator_config_rejections import fpe_checksum_rejection
 from decoy_engine.transforms._text_mask_splice import splice_spans, warn_passthrough_unmatched
 from decoy_engine.transforms.fpe import FF1_TWEAK_SCOPE_TEXT_SPAN, build_ff1_tweak
 from decoy_engine.transforms.text_mask import _CHARSETS, _FPE_CONFIG, DETECTOR_DEFAULTS, _mask_span
 
 _TEXT_MASK_LOG = logging.getLogger("decoy_engine.transforms.text_mask")
 
-# Digits, no checksum scheme: the only `_FPE_CONFIG` shape the kernel reproduces. fax_number
-# satisfies this too but no built-in span detector emits it, so listing it would be dead weight.
-NATIVE_FPE_DETECTORS: frozenset[str] = frozenset(
-    d
-    for d, (charset, checksum) in _FPE_CONFIG.items()
-    if checksum is None and charset == "digits" and d != "fax_number"
-)
+
+def _kernel_eligible(detector_id: str) -> bool:
+    """Whether the kernel can mask this detector's spans: digits preset, emitted, scheme admitted."""
+    charset_name, scheme = _FPE_CONFIG[detector_id]
+    # fax_number satisfies the rest, but no built-in span detector emits it.
+    if charset_name != "digits" or detector_id == "fax_number":
+        return False
+    # The explicit branch is what the K6 sentry reads as the decision governing eligibility.
+    if (  # noqa: SIM103
+        fpe_checksum_rejection(detector_id, scheme, _CHARSETS[charset_name], context="payload")
+        is not None
+    ):
+        return False
+    return True
+
+
+NATIVE_FPE_DETECTORS: frozenset[str] = frozenset(d for d in _FPE_CONFIG if _kernel_eligible(d))
 
 FpeOutputs = Mapping[tuple[str, str], str]  # (detector_id, matched_text) -> encrypted text
 
@@ -113,7 +125,8 @@ def encrypt_spans(
         out: dict[tuple[str, str], str] = {}
         for det_id, texts_map in wanted.items():
             texts = list(texts_map)
-            charset = _CHARSETS[_FPE_CONFIG[det_id][0]]
+            charset_name, scheme = _FPE_CONFIG[det_id]
+            charset = _CHARSETS[charset_name]
             try:
                 enc, errors = fpe_fn(
                     pa.array(texts, type=pa.string()),
@@ -125,6 +138,7 @@ def encrypt_spans(
                     validate_luhn=False,
                     forward=True,
                     native_threads=None,
+                    checksum=scheme,
                 )
             except Exception:
                 # Any kernel failure -- a coded ValueError (bad seed length, ...) or an unexpected

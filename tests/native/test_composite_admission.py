@@ -18,15 +18,16 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine import run_mask_chunked, run_mask_pipeline_chunked
+from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.execution import _chunked
 from decoy_engine.execution._chunked import check_chunked_compatibility
 from decoy_engine.execution._chunked_carry import passthrough_columns, plan_carry
-from decoy_engine.execution._column_access import column_access, handler_written_columns
 from decoy_engine.execution._transforms import TransformError
 from decoy_engine.execution.native._chunked_schema_rule import build_schema_rule
 from decoy_engine.execution.native._dispatch import run_native_or_oracle_chunked
 from decoy_engine.generation.composite import CompositeAdapter, composite_capability
 from decoy_engine.plan._errors import PlanCompileError
+from decoy_engine.plan.column_access import column_access, handler_written_columns
 from decoy_engine.providers_v2 import get_default_registry
 from tests._declared_schema import chunked_entry_kwargs, declared_schema
 from tests.native._b8_support import (
@@ -425,7 +426,7 @@ def test_only_a_positive_reference_refuses_a_stored_index_field() -> None:
 
 
 def test_a_composite_entry_keeps_its_own_name_in_the_touched_set() -> None:
-    from decoy_engine.execution._column_access import touched_columns
+    from decoy_engine.plan.column_access import touched_columns
 
     lone = _entry("first_name", "composite_name_email", "redact")
     assert touched_columns([lone], REG) == {"first_name", "last_name", "email"}
@@ -488,10 +489,14 @@ def test_row_error_chunk_reports_generated_values_for_written_columns(
     _provider, columns, data, written = CASES[case]
     bad = {
         "name": "age",
-        "strategy": "bucketize",
-        "provider_config": {"width": 10},
+        "strategy": "date_shift",
+        "namespace": "age_ns",
+        "provider_config": {"min_days": 30, "max_days": 60, "date_format": "%Y-%m-%d"},
     }
-    data = {**data, "age": ["23", "x1", "47", "50", "51", "52"]}
+    data = {
+        **data,
+        "age": ["2020-01-01", "x1", "2020-01-03", "2020-01-04", "2020-01-05", "2020-01-06"],
+    }
     config = make_config([*columns, bad], global_settings=_WARN)
     _patch_out_composite_refusal(monkeypatch)
     sink = _row_error_run(config, [_source(data)])
@@ -519,8 +524,15 @@ def test_caller_only_composite_fails_closed_before_any_output(
     ]
     data = {c: [f"SECRET-{c}-{i}" for i in range(N)] for c in ("a", "b", "c")}
     if row_errors:
-        columns.append({"name": "age", "strategy": "bucketize", "provider_config": {"width": 10}})
-        data["age"] = ["23", "x1", "47", "50", "51", "52"]
+        columns.append(
+            {
+                "name": "age",
+                "strategy": "date_shift",
+                "namespace": "age_ns",
+                "provider_config": {"min_days": 30, "max_days": 60, "date_format": "%Y-%m-%d"},
+            }
+        )
+        data["age"] = ["2020-01-01", "x1", "2020-01-03", "2020-01-04", "2020-01-05", "2020-01-06"]
     config = make_config(columns, global_settings=_WARN)
     _patch_out_composite_refusal(monkeypatch)
     sink: list[Any] = []
@@ -644,8 +656,12 @@ def test_a_read_when_column_still_raises_for_an_unrepresentable_value() -> None:
     with pytest.raises(Exception) as ours:
         next(gen)
     assert getattr(ours.value, "code", None) == "chunked_passthrough_value_unrepresentable"
-    with pytest.raises(pa.ArrowInvalid):
+    # The public (oracle) leg converts the whole source to pandas and fails with its own coded,
+    # value-free error rather than pyarrow's raw one, which quotes the cell.
+    with pytest.raises(Exception) as oracle:
         run_public_below_gate(_when_config(_READ_T), chunks)
+    assert getattr(oracle.value, "code", None) == "full_frame_value_unrepresentable"
+    assert oracle.value.__cause__ is None
 
 
 def test_a_when_does_not_refuse_an_unrelated_stored_index() -> None:
@@ -721,7 +737,7 @@ def test_a_when_naming_an_unnamed_stored_index_is_rejected_at_compile() -> None:
 
 def test_registry_is_a_required_keyword() -> None:
     from decoy_engine.execution import _pipeline_auto_chunk
-    from decoy_engine.execution._column_access import composite_provider_offenders
+    from decoy_engine.plan.column_access import composite_provider_offenders
 
     config = {"tables": [{"name": TABLE, "columns": [redact("s")]}]}
     with pytest.raises(TypeError):
@@ -731,7 +747,7 @@ def test_registry_is_a_required_keyword() -> None:
     from decoy_engine.execution.native._chunked_evidence import plan_column_backends
 
     with pytest.raises(TypeError):
-        plan_column_backends({}, None, table=TABLE, engine_version="v")  # type: ignore[call-arg]
+        plan_column_backends({}, None, table=TABLE, engine_version="v", siblings=NO_SOURCES)  # type: ignore[call-arg]
     with pytest.raises(TypeError):
         _pipeline_auto_chunk._legacy_route_evidence(  # type: ignore[call-arg]
             config,
@@ -745,8 +761,7 @@ def test_registry_is_a_required_keyword() -> None:
 
 
 def test_no_internal_module_feeds_the_registry_from_the_default() -> None:
-    """Only the public entry points and the existing registry-owning modules resolve the
-    default registry; the declaration and admission helpers never do."""
+    """Only entry points and registry-owning modules resolve the default registry."""
     import pathlib
     import re
 
@@ -757,7 +772,6 @@ def test_no_internal_module_feeds_the_registry_from_the_default() -> None:
         if "physical" not in path.parts and re.search(r"get_default_registry\(\)", path.read_text())
     }
     helpers = {
-        "_column_access.py",
         "_chunked.py",
         "_chunked_carry.py",
         "native/_chunked_schema_rule.py",
@@ -767,6 +781,8 @@ def test_no_internal_module_feeds_the_registry_from_the_default() -> None:
         "_transforms.py",
     }
     assert not (offenders & helpers), sorted(offenders & helpers)
+    plan = pathlib.Path(column_access.__code__.co_filename).parent  # the declarations' package
+    assert not {p.name for p in plan.rglob("*.py") if "get_default_registry()" in p.read_text()}
 
 
 # ---------------------------------------------------------------------------
@@ -885,8 +901,15 @@ def test_a_composite_with_a_when_still_generates_every_output(
     columns: list[dict[str, Any]] = [entry]
     data = {c: [f"SECRET-{c}-{i}" for i in range(N)] for c in ("first_name", "last_name", "email")}
     if row_errors:
-        columns.append({"name": "age", "strategy": "bucketize", "provider_config": {"width": 10}})
-        data["age"] = ["23", "x1", "47", "50", "51", "52"]
+        columns.append(
+            {
+                "name": "age",
+                "strategy": "date_shift",
+                "namespace": "age_ns",
+                "provider_config": {"min_days": 30, "max_days": 60, "date_format": "%Y-%m-%d"},
+            }
+        )
+        data["age"] = ["2020-01-01", "x1", "2020-01-03", "2020-01-04", "2020-01-05", "2020-01-06"]
     config = make_config(columns, global_settings=_WARN)
     _patch_out_composite_refusal(monkeypatch)
     source = _source(data)

@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import shutil
 from collections.abc import Mapping
+from contextlib import ExitStack
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -49,7 +50,6 @@ import pyarrow as pa
 
 from decoy_engine._arrow_types import TextWidthState
 from decoy_engine.declared_casting import _stream as _declared
-from decoy_engine.declared_casting._boundary import seal_evidence
 from decoy_engine.declared_casting._eligibility import declared_route_guard
 from decoy_engine.execution._adapter import ExecutionResult
 from decoy_engine.execution._errors import vault_requires_resident_output
@@ -59,10 +59,17 @@ from decoy_engine.execution._output_projection import (
 from decoy_engine.execution._publication_observer import observed_abort, observed_commit
 from decoy_engine.execution._transactional_sink import TransactionalSink
 from decoy_engine.execution.out_of_core import _join as _join_ooc
-from decoy_engine.execution.out_of_core import _validate_batch
-from decoy_engine.execution.out_of_core._budget import check_temp_disk_budget
+from decoy_engine.execution.out_of_core._batch_join import (
+    RemapMintTally,
+    bind_remap_mint_tally,
+    unbind_remap_mint_tally,
+)
+from decoy_engine.execution.out_of_core._budget import (
+    check_temp_disk_budget,
+    resolve_temp_disk_budget,
+)
 from decoy_engine.execution.out_of_core._faker_pool import OocFakerPoolContext
-from decoy_engine.execution.out_of_core._hash_run import OocHashRun
+from decoy_engine.execution.out_of_core._hash_run import OocHashRun, fk_child_skip_columns
 from decoy_engine.execution.out_of_core._mask import mask_batch  # noqa: F401 -- patch seam
 from decoy_engine.execution.out_of_core._memory_estimate import (
     memory_limit_for,
@@ -84,7 +91,8 @@ from decoy_engine.execution.out_of_core._stream_driver import stream_table
 from decoy_engine.execution.out_of_core._stream_driver_support import (  # noqa: F401 -- one resolver
     _code_set_records_and_evidence_for_table,
 )
-from decoy_engine.fileaccess import FileAccess, ScratchArena, entry_point
+from decoy_engine.execution.pipeline._validation_point import judge_then_seal
+from decoy_engine.fileaccess import FileAccess, ScratchArena, entry_point, stage_scratch
 from decoy_engine.progress import get_active_channel
 from decoy_engine.verification.postmask._route_guard import refuse_unchecked_route
 
@@ -191,7 +199,12 @@ def run_fk_out_of_core(
     if cast_run is not None and not _staged and cast_run.tables() & set(sources):
         # F06: declared sources are cast once into typed sources (see `run_staged`), then this
         # function runs again over them.
-        return _declared.run_staged(run_fk_out_of_core, dict(locals()), _join_ooc._JOIN_BATCH_ROWS)
+        return _declared.run_staged(
+            run_fk_out_of_core,
+            dict(locals()),
+            _join_ooc._JOIN_BATCH_ROWS,
+            resolve_temp_disk_budget,
+        )
     pre = run_preflight(
         plan,
         sources,
@@ -205,9 +218,6 @@ def run_fk_out_of_core(
     )
     key_box, reorder_threshold_rows = pre.key_box, pre.reorder_threshold_rows
 
-    validators = _validate_batch.build_validator_collector(
-        config, plan, relationship_graph, sources
-    )
     committed = False
     # B4: the run-scoped faker pool lifecycle. Pools are Python/object memory
     # outside DuckDB's accounting, so bound them well inside the run budget and
@@ -220,14 +230,38 @@ def run_fk_out_of_core(
         job_seed=plan.seed_envelope.job_seed,
         max_pool_bytes=min(budget_bytes, _faker_pool_cap) if budget_bytes else _faker_pool_cap,
     )
+    hash_run = OocHashRun(native_threads=native_threads, faker_pool=faker_pool)
+    incoming, outgoing = _edge_indexes(relationship_graph)
+    # Every executable table's faker pools are decided and reserved here, before any scratch
+    # exists, so an over-budget job fails with nothing on disk. `prepare_table` reuses the plans.
+    try:
+        hash_run.prepare_faker_tables(
+            plan,
+            {
+                table: (sources[table].schema, fk_child_skip_columns(incoming[table]))
+                for table in _table_order(plan, relationship_graph, sources)
+                if table in sources
+            },
+        )
+    except BaseException:
+        faker_pool.close()
+        raise
     # Opened only after the pool exists, so nothing that can fail sits between the arena being
     # made and the `try` whose `finally` reclaims it. A handed arena is its opener's to reclaim.
-    owned: ScratchArena | None = None
+    own_stage = ExitStack()
+    arena: ScratchArena
     if _arena is None:
-        _arena = owned = ScratchArena.fresh(under=temp_dir)
-    root = Path(_arena.local_path())
+        # The default entry: an arena, or a typed refusal where there is none.
+        arena = own_stage.enter_context(stage_scratch(under=temp_dir))
+    else:
+        arena = _arena
+    root = Path(arena.local_path())
+    if temp_disk_budget_bytes is None:
+        # A direct caller gets the same cap the route computes, measured on the arena itself.
+        temp_disk_budget_bytes = resolve_temp_disk_budget(root)
+    remap_mints = RemapMintTally()
+    mint_token = bind_remap_mint_tally(remap_mints)
     try:
-        incoming, outgoing = _edge_indexes(relationship_graph)
         parent_relations: dict[RelationshipEdge, ParentKeyRelation] = {}
         outputs: dict[str, pa.Table] = {}
         warnings: list[QualityWarning] = []
@@ -240,8 +274,7 @@ def run_fk_out_of_core(
         # the first's. Same shape as the full-frame sink, so a multi-table
         # job's evidence list matches the pandas oracle's shape byte-for-byte.
         code_set_corpora: dict[tuple[str, str], dict[str, Any]] = {}
-        hash_run = OocHashRun(native_threads=native_threads, faker_pool=faker_pool)
-        relations, joins = _arena.create_dir("relations"), _arena.create_dir("joins")
+        relations, joins = arena.create_dir("relations"), arena.create_dir("joins")
         # One width state per pass-through text column of each table, so a child's FK types see its parent's.
         run_widths: dict[str, dict[str, TextWidthState]] = {}
         for index, table_name in enumerate(_table_order(plan, relationship_graph, sources)):
@@ -294,7 +327,6 @@ def run_fk_out_of_core(
                 "hash_run": hash_run,
                 "vault_writer": vault_writer,
                 "vault_config": config,
-                "validators": validators,
                 "cast_run": cast_run,
                 "run_widths": run_widths,
             }
@@ -326,13 +358,14 @@ def run_fk_out_of_core(
                 # footprint peaks with each table's relation/join staging, and
                 # a walk here costs a handful of stats, not a watcher thread.
                 check_temp_disk_budget(root, max_bytes=temp_disk_budget_bytes)
+        hash_run.note_remap_python_rows(remap_mints.rows)
         quality_metrics: dict[str, Any] = {
             **({"code_set_corpora": list(code_set_corpora.values())} if code_set_corpora else {}),
             **hash_run.metrics(),
         }
-        # Before the publish: a failed validation commits nothing.
-        _validate_batch.finish_validation(validators, quality_metrics)
-        seal = {"quarantine_access": seal_evidence(cast_run, quality_metrics)}  # last, pre-publish
+        # Last before the publish: a failing check leaves no sealed artifact.
+        token = judge_then_seal(cast_run, quality_metrics, sink=sink, outputs=outputs)
+        seal = {"quarantine_access": token}
         if sink is not None:
             receipt = observed_commit(sink)
             committed = True
@@ -351,6 +384,7 @@ def run_fk_out_of_core(
             observed_abort(sink, failure)
         raise
     finally:
+        unbind_remap_mint_tally(mint_token)
         # The relation/join staging subtrees hold (source_key, masked_key) pairs
         # on disk and the staged subtree holds output values (which can include
         # preserved raw orphan keys), so they go as soon as the run ends, even
@@ -358,8 +392,7 @@ def run_fk_out_of_core(
         shutil.rmtree(root / "relations", ignore_errors=True)
         shutil.rmtree(root / "joins", ignore_errors=True)
         shutil.rmtree(root / "staged", ignore_errors=True)
-        if owned is not None:
-            owned.reclaim()  # a failure reports RETAINED; the run's own outcome stands
+        own_stage.close()  # a failure reports RETAINED; the run's own outcome stands
         # Release the run's faker pools (in-memory numpy arrays) and reset the
         # reservation ledger; nothing survives the run.
         faker_pool.close()

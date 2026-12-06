@@ -21,7 +21,7 @@ import pyarrow as pa
 
 from decoy_engine.config import post_scan_sink_kind
 from decoy_engine.contracts.column_shape import build_source_facts
-from decoy_engine.execution import _pipeline_finalize
+from decoy_engine.execution import _pipeline_finalize, _pipeline_routing
 from decoy_engine.execution._planner import (
     AUTO_CHUNK_THRESHOLD_ROWS_DEFAULT,
     FULL_FRAME_REJECT_ROWS_DEFAULT,
@@ -33,6 +33,7 @@ from decoy_engine.execution.physical._inputs import (
     deep_freeze_config,
 )
 from decoy_engine.profile._readers import LazySource
+from decoy_engine.validators import resident_route_reason
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -130,6 +131,11 @@ def capture_physical_plan_inputs(
         require_positive_int("out_of_core_budget_bytes", out_of_core_budget_bytes)
     require_bool("use_byte_estimate_routing", use_byte_estimate_routing)
     require_bool("use_probe_routing", use_probe_routing)
+    # The same two constants `build_run_context` reads, so both sides see one value.
+    use_byte_estimate_routing = (
+        use_byte_estimate_routing and _pipeline_routing.USE_BYTE_ESTIMATE_ROUTING
+    )
+    use_probe_routing = use_probe_routing and _pipeline_routing.USE_PROBE_ROUTING
     resolved_reorder_threshold = resolve_reorder_threshold_rows(out_of_core_reorder_threshold_rows)
     if execution_mode == "out_of_core":
         # The same config-only refusal `run_pipeline` makes, before anything is profiled.
@@ -137,11 +143,9 @@ def capture_physical_plan_inputs(
 
     resolved_registry = registry if registry is not None else get_default_registry()
     caller_sources: dict[str, pa.Table | LazySource] = dict(sources) if sources else {}
-    # Validators are a config-only, route-affecting input (a truthy list disqualifies
-    # the bounded routes via _sequential_eligible -> "validators_present"). run_pipeline
-    # reads them only from config (`_pipeline.py`: validators=config.get("validators") or []),
-    # so the snapshot must too -- never from a caller kwarg, which could diverge.
-    config_validators = list(config.get("validators") or [])
+    # A validator job keeps resident for a plain callable sink; the routing replay needs that
+    # fact because the plan keeps only the sink's class token.
+    sink_resident = resident_route_reason(config, sink)
 
     # Frozen against post-capture mutation (Task 4.3 remediation H1): a plain
     # dict returned by `classify_table_kinds` is otherwise mutable in place,
@@ -188,12 +192,13 @@ def capture_physical_plan_inputs(
     prepared = prepare_transform_sources(
         config,
         caller_sources,
+        declared=declared,
         profile=profile,
         graph=graph,
         execution_mode=execution_mode,
         has_generate_table=any(kind == "generate" for kind in table_kinds.values()),
         has_mask_table=has_mask_table,
-        validators=config_validators,
+        sink=sink,
         fidelity_report=fidelity_report,
         vault_writer=vault_writer,
         post_validation=False,
@@ -215,6 +220,7 @@ def capture_physical_plan_inputs(
         table_kinds=table_kinds,
         has_mask_table=has_mask_table,
         config=config,
+        forced=execution_mode == "out_of_core",
     )
     full_frame_fits_estimate, probe_recovers_full_frame, lazy_transform_bearing = admission_signals(
         config,
@@ -247,7 +253,9 @@ def capture_physical_plan_inputs(
         merge_fan_in=_MERGE_FAN_IN_DEFAULT,
         lazy_transform_bearing=lazy_transform_bearing,
         fk_ooc_dtype_hazard=out_of_core_compatible
-        and fk_out_of_core_dtype_hazard(plan, graph, caller_sources=caller_sources),
+        and fk_out_of_core_dtype_hazard(
+            plan, graph, caller_sources=caller_sources, source_loader_schemas=source_loader_schemas
+        ),
     )
 
     return PhysicalPlanInputs(
@@ -269,7 +277,7 @@ def capture_physical_plan_inputs(
         execution_mode=execution_mode,
         fidelity_report=fidelity_report,
         vault_writer_present=vault_writer is not None,
-        validators=tuple(config_validators),
+        sink_resident=sink_resident,
         auto_chunk=auto_chunk,
         chunk_size_rows=chunk_size_rows,
         auto_chunk_threshold_rows=auto_chunk_threshold_rows,

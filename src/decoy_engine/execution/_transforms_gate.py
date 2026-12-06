@@ -12,9 +12,10 @@ from collections.abc import Mapping
 from typing import Any
 
 from decoy_engine import reasons
-from decoy_engine.config import post_scan_resident_reason
+from decoy_engine.config import generate_columns_of, post_scan_resident_reason
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.reasons import ReasonCode
+from decoy_engine.validators import resident_route_reason
 
 PER_TABLE_TRANSFORMS_PRESENT = reasons.plan.PER_TABLE_TRANSFORMS_PRESENT
 
@@ -38,7 +39,7 @@ def find_table_config(config: Mapping[str, Any], table: str) -> Mapping[str, Any
 def _is_transform_bearing_mask(entry: Mapping[str, Any]) -> bool:
     # Generate-kind tables never had transforms applied (generate-side
     # transforms are out of scope), so they are not treated as bearing any.
-    return bool(entry.get("transforms")) and not entry.get("generate_columns")
+    return bool(entry.get("transforms")) and not generate_columns_of(entry)
 
 
 def transform_bearing_mask_tables(config: Mapping[str, Any]) -> frozenset[str]:
@@ -77,7 +78,11 @@ def reject_any_per_table_transforms(config: Mapping[str, Any], *, route: str) ->
         reject_per_table_transforms(config, table=table, route=route)
 
 
-def post_scan_resident_for(config: Mapping[str, Any]) -> ReasonCode | None:
-    """The one place a routing site asks whether the post-scan gate keeps the job resident:
-    every runtime, compiler and estimator site calls this."""
-    return post_scan_resident_reason(config)
+def post_scan_resident_for(
+    config: Mapping[str, Any], sink: object | None = None
+) -> ReasonCode | None:
+    """The one place a routing site asks whether a job must stay resident for a consumer of the
+    whole output: the post-scan gate, or a validator job that cannot stream (quarantine on
+    `validation_fail`, a plain callable sink). Every runtime, compiler and estimator site calls
+    this; a site with no sink in hand (the capacity estimate) leaves it out."""
+    return post_scan_resident_reason(config) or resident_route_reason(config, sink)

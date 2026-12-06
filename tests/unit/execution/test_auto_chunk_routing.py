@@ -620,8 +620,9 @@ class TestFailClosed:
         cfg, sources = _single_column_job(tmp_path, "hash")
         result = run_pipeline(cfg, sources=sources, engine_version=_ENGINE_VERSION)
         # Route-agnostic: the job may take the unified (Rust) lane, which adds its
-        # own activation block, but never auto-chunk or adapter-selection metrics.
-        assert set(result.quality_metrics) - {"unified_slice_activation"} == {"execution"}
+        # own activation or decline block, but never auto-chunk or adapter-selection metrics.
+        unified_keys = {"unified_slice_activation", "unified_slice_decline"}
+        assert set(result.quality_metrics) - unified_keys == {"execution"}
         assert result.quality_metrics["execution"]["execution_mode"] == "full_frame"
         forced = run_pipeline(
             cfg, sources=sources, engine_version=_ENGINE_VERSION, auto_chunk=False
@@ -856,18 +857,17 @@ class TestChunkStateGates:
         auto, forced = _run_pair(cfg, sources, monkeypatch, explain_plan=True)
         _assert_full_frame_and_identical(auto, forced, "accounts", "bucketize")
 
-    def test_bucketize_non_numeric_source_stays_full_frame(self, tmp_path, monkeypatch):
-        """Non-numeric bucketize source coerces per chunk (parseable strings
-        become numbers, the rest fall through), so it fails closed."""
+    def test_bucketize_non_numeric_source_is_refused_at_compile(self, tmp_path, monkeypatch):
+        """A text source has no number to bucket: the plan refuses the undeclared column before
+        either route runs, with no cell value in the error."""
+        from decoy_engine.plan import PlanCompileError
+
         values = [f"abc{i}" for i in range(_ROWS)]
         cfg, sources = self._bucketize_job(tmp_path, values, {"width": 10})
-        # S1's honesty pack (landed after this fixture was authored) turns
-        # the non-numeric bucketize source's mask errors into row errors on
-        # the full-frame pass; both routes must decline to chunk this shape
-        # and fail identically (see the helper's docstring).
-        _assert_row_errors_fail_identically_both_routes(
-            cfg, sources, monkeypatch, explain_plan=True
-        )
+        with pytest.raises(PlanCompileError) as refused:
+            _run_pair(cfg, sources, monkeypatch, explain_plan=True)
+        assert refused.value.code == "column_shape_required"
+        assert "abc0" not in str(refused.value)
 
     def test_bucketize_null_free_float_still_routes(self, tmp_path, monkeypatch):
         cfg, sources = self._bucketize_job(tmp_path, [(-1) ** i * (i * 7.3) for i in range(_ROWS)])
@@ -1131,8 +1131,13 @@ class TestRoutedResultSurface:
     ):
         """On B1's native route the timing keys equal the forced full-frame run's and
         `boundary_conversion_ms` is exactly 0.0 (nothing goes through pandas)."""
+        from decoy_engine.execution import _unified_slice
+
         cfg, sources = _single_column_job(tmp_path, "redact")
-        auto, forced = _run_pair(cfg, sources, monkeypatch, unified_slice_enabled=False)
+        # `unified_slice_enabled=False` now also turns native off on the lane (RUN-STREAM E7),
+        # so the unified slice is declined at its entry to leave the native lane in reach.
+        monkeypatch.setattr(_unified_slice, "maybe_run_unified_slice", lambda *a, **k: None)
+        auto, forced = _run_pair(cfg, sources, monkeypatch)
         assert auto.quality_metrics["auto_chunk"]["lane"] == "dispatcher"
         assert auto.quality_metrics["chunked_route"]["native_admitted"] is True
         assert auto.boundary_conversion_ms == 0.0

@@ -1,7 +1,7 @@
 """S2 (engine "Finish Open-Ended Surfaces" program) THE blocker proof.
 
 `run_pipeline`'s ROLLBACK routing (`execution_mode="auto"` with
-`use_byte_estimate_routing=False`, which these tests pin) routes a
+byte-estimate routing overridden off, which these tests pin) routes a
 relationship-bearing pure-mask job through `run_sequential` (see `_pipeline.py`,
 `_sequential_eligible`); TB-5's default byte-estimate routing would size these
 tiny fixtures as fitting full_frame, so the pin is what keeps them on the
@@ -13,7 +13,7 @@ and `tests/integration/test_row_errors_e2e.py`, but with a two-table FK job
 routed via a `ParquetTransactionalSink`).
 
 Shape: a parent/child FK pair (`parent.id` -> `child.parent_id`, one edge, no
-orphans). The PARENT has a `bucketize` column with one uncoercible cell
+orphans). The PARENT has a `date_shift` column with one uncoercible cell
 ("badX"). Asserts:
   (a) leak closed: the raw "badX" is absent from the committed parquet output.
   (b) quarantine JSONL carries the real bad value.
@@ -42,8 +42,9 @@ from decoy_engine.errors import RowErrorsFailedError
 from decoy_engine.execution import ParquetTransactionalSink
 from decoy_engine.execution._pipeline import run_pipeline
 from tests._declared_schema import declare_rest
+from tests._routing_overrides import override_routing
 
-_AGE = ["10", "20", "30", "40", "50", "badX"]
+_AGE = ["2020-01-10", "2020-01-20", "2020-01-30", "2020-02-10", "2020-02-20", "badX"]
 _IDS = ["p0", "p1", "p2", "p3", "p4", "p5"]
 
 
@@ -70,7 +71,7 @@ def _parent_table(*, gated: bool) -> pa.Table:
     }
     if gated:
         # dennis's exact reproduction shape: keep=[0,0,0,1,1,1], the bad cell is
-        # the last GATED row; "30" is an innocent UNMATCHED (keep=0) row.
+        # the last GATED row; "2020-01-30" is an innocent UNMATCHED (keep=0) row.
         cols["keep"] = [0, 0, 0, 1, 1, 1]
     return pa.table(cols)
 
@@ -96,8 +97,9 @@ def _fk_config(
 
     age_col: dict[str, Any] = {
         "name": "age",
-        "strategy": "bucketize",
-        "provider_config": {"width": 10},
+        "strategy": "date_shift",
+        "namespace": "age_ns",
+        "provider_config": {"date_format": "%Y-%m-%d"},
     }
     parent_columns = [_faker_col("id", "parent_ns"), age_col]
     if gated:
@@ -148,6 +150,7 @@ def _sources(config: dict[str, Any]) -> dict[str, pa.Table]:
 class TestFkSequentialLeakClosure:
     """Ungated: `age` has no `when`, so every row is a mask candidate."""
 
+    @override_routing(byte_estimate=False)
     def test_leak_closed_and_innocent_row_preserved(self, tmp_path: Path) -> None:
         qpath = str(tmp_path / "quarantine.jsonl")
         config = _fk_config(
@@ -157,9 +160,7 @@ class TestFkSequentialLeakClosure:
         sources = _sources(config)
         sink = ParquetTransactionalSink(tmp_path / "out")
 
-        result = run_pipeline(
-            config, sources, engine_version="0.1.0", sink=sink, use_byte_estimate_routing=False
-        )
+        result = run_pipeline(config, sources, engine_version="0.1.0", sink=sink)
 
         # The sequential route was taken (auto-eligible FK pure-mask job):
         # result.outputs is empty because a sink was supplied.
@@ -172,8 +173,8 @@ class TestFkSequentialLeakClosure:
         out_age = out_parent.column("age").to_pylist()
         assert "badX" not in out_age
 
-        # (c) innocent row preserved; exactly one row removed.
-        assert "30" in out_age
+        # (c) innocent rows still emitted (as shifted dates); exactly one row removed.
+        assert all(len(v) == 10 for v in out_age)
         assert out_parent.num_rows == 5
 
         # (b) quarantine JSONL carries the real bad value.
@@ -182,6 +183,7 @@ class TestFkSequentialLeakClosure:
         assert records[0]["age"] == "badX"
         assert records[0]["_quarantine_trigger"] == "format_error"
 
+    @override_routing(byte_estimate=False)
     def test_no_quarantine_fails_loud_before_commit(self, tmp_path: Path) -> None:
         config = _fk_config(tmp_path)  # no quarantine block: format_error is uncovered
         sources = _sources(config)
@@ -189,9 +191,7 @@ class TestFkSequentialLeakClosure:
         sink = ParquetTransactionalSink(target)
 
         with pytest.raises(RowErrorsFailedError) as exc_info:
-            run_pipeline(
-                config, sources, engine_version="0.1.0", sink=sink, use_byte_estimate_routing=False
-            )
+            run_pipeline(config, sources, engine_version="0.1.0", sink=sink)
 
         # (d) fail-loud before commit: nothing published.
         assert not target.exists()
@@ -209,6 +209,7 @@ class TestFkSequentialLeakClosureWhenGated:
     subset-index remap (full-table row_index, not gated-subset-relative) also
     holds on the sequential path."""
 
+    @override_routing(byte_estimate=False)
     def test_leak_closed_and_innocent_row_preserved(self, tmp_path: Path) -> None:
         qpath = str(tmp_path / "quarantine.jsonl")
         config = _fk_config(
@@ -220,23 +221,22 @@ class TestFkSequentialLeakClosureWhenGated:
         sources = _sources(config)
         sink = ParquetTransactionalSink(tmp_path / "out")
 
-        result = run_pipeline(
-            config, sources, engine_version="0.1.0", sink=sink, use_byte_estimate_routing=False
-        )
+        result = run_pipeline(config, sources, engine_version="0.1.0", sink=sink)
         assert result.outputs == {}
 
         out_parent = pq.read_table(tmp_path / "out" / "parent.parquet")
         out_age = out_parent.column("age").to_pylist()
         assert "badX" not in out_age
-        # "30" is the innocent UNMATCHED (keep=0) row; must not be deleted by a
+        # "2020-01-30" is the innocent UNMATCHED (keep=0) row; must not be deleted by a
         # mis-indexed filter.
-        assert "30" in out_age
+        assert "2020-01-30" in out_age
         assert out_parent.num_rows == 5
 
         records = [json.loads(line) for line in Path(qpath).read_text().splitlines()]
         assert len(records) == 1
         assert records[0]["age"] == "badX"
 
+    @override_routing(byte_estimate=False)
     def test_no_quarantine_fails_loud_full_table_index(self, tmp_path: Path) -> None:
         config = _fk_config(tmp_path, gated=True, when="keep == 1")
         sources = _sources(config)
@@ -244,9 +244,7 @@ class TestFkSequentialLeakClosureWhenGated:
         sink = ParquetTransactionalSink(target)
 
         with pytest.raises(RowErrorsFailedError) as exc_info:
-            run_pipeline(
-                config, sources, engine_version="0.1.0", sink=sink, use_byte_estimate_routing=False
-            )
+            run_pipeline(config, sources, engine_version="0.1.0", sink=sink)
 
         assert not target.exists()
         recs = [r for r in exc_info.value.records if r.table == "parent"]
@@ -506,6 +504,7 @@ class TestSequentialMultiTableQuarantineJsonlNotClobbered:
     column) AND a child table with its own covered `format_error` (on a
     non-FK column) must BOTH appear in the single output file."""
 
+    @override_routing(byte_estimate=False)
     def test_both_tables_entries_present_in_one_jsonl(self, tmp_path: Path) -> None:
         parent = pa.table(
             {
@@ -518,7 +517,10 @@ class TestSequentialMultiTableQuarantineJsonlNotClobbered:
                 "id": pa.array([f"c{i}" for i in range(len(_IDS))], type=pa.string()),
                 "parent_id": pa.array(_IDS, type=pa.string()),
                 # A second, non-FK column with its own bad cell.
-                "note": pa.array(["1", "2", "3", "4", "5", "badY"], type=pa.string()),
+                "note": pa.array(
+                    ["2020-03-01", "2020-03-02", "2020-03-03", "2020-03-04", "2020-03-05", "badY"],
+                    type=pa.string(),
+                ),
             }
         )
         parent_src = _write_source(tmp_path, parent, "parent")
@@ -549,7 +551,12 @@ class TestSequentialMultiTableQuarantineJsonlNotClobbered:
                     "name": "parent",
                     "columns": [
                         _faker_col("id", "parent_ns"),
-                        {"name": "age", "strategy": "bucketize", "provider_config": {"width": 10}},
+                        {
+                            "name": "age",
+                            "strategy": "date_shift",
+                            "namespace": "age_ns",
+                            "provider_config": {"date_format": "%Y-%m-%d"},
+                        },
                     ],
                 },
                 {
@@ -558,8 +565,9 @@ class TestSequentialMultiTableQuarantineJsonlNotClobbered:
                         _faker_col("parent_id", "parent_ns"),
                         {
                             "name": "note",
-                            "strategy": "bucketize",
-                            "provider_config": {"width": 10},
+                            "strategy": "date_shift",
+                            "namespace": "note_ns",
+                            "provider_config": {"date_format": "%Y-%m-%d"},
                         },
                     ],
                 },
@@ -578,9 +586,7 @@ class TestSequentialMultiTableQuarantineJsonlNotClobbered:
         sources = _sources(config)
         sink = ParquetTransactionalSink(tmp_path / "out")
 
-        result = run_pipeline(
-            config, sources, engine_version="0.1.0", sink=sink, use_byte_estimate_routing=False
-        )
+        result = run_pipeline(config, sources, engine_version="0.1.0", sink=sink)
         assert result.quality_metrics["execution"]["execution_mode"] == "sequential"
 
         records = [json.loads(line) for line in Path(qpath).read_text().splitlines()]

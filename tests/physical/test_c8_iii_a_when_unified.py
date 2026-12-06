@@ -223,7 +223,9 @@ def test_4_the_config_gate_names_special_formats(fmt: str) -> None:
         namespace="ns_d",
         provider_config={"bucket": "month", "date_format": fmt},
     )
-    assert code == "bucket_perturb_special_date_format:v"
+    assert code is not None
+    assert code.reason == "bucket_perturb_special_date_format:v"
+    assert code.code.value == "bucket_perturb_special_date_format"
 
 
 def _assert_rejected_on_both_lanes(case: Case) -> None:

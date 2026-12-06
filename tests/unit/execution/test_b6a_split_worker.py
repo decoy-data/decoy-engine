@@ -44,7 +44,7 @@ def _run(cfg: dict[str, Any], sources: dict[str, pa.Table], sink: Any, **extra: 
 
 
 def _reference(cfg: dict[str, Any], sources: dict[str, pa.Table]) -> Any:
-    return run_pipeline(cfg, sources=sources, **mt.kw(**b6a.resident_kw()))
+    return run_pipeline(cfg, sources=sources, **mt.kw())
 
 
 # ---------------------------------------------------------------------------
@@ -177,10 +177,24 @@ def test_a_split_with_a_resident_group_or_extra_frame_stays_resident(
 
 
 def test_a_group_row_error_leaves_the_sink_untouched(tmp_path: Path) -> None:
-    # `bucketize` over a text column keeps the group resident (its source is not a null-free
-    # number) and records a format error for the cell that is not a number.
-    bad = pa.table({"d": pa.array(["12"] * (mt.BIG - 1) + ["not-a-number"])})
-    cols = [{"name": "d", "strategy": "bucketize", "provider_config": {"width": 10}}]
+    # `shuffle` keeps the group resident, and `date_shift` over the text column `e` records a
+    # format error for the cell that is not a date.
+    n = mt.BIG
+    bad = pa.table(
+        {
+            "d": pa.array([f"2020-01-{1 + i % 28:02d}" for i in range(n)]),
+            "e": pa.array(["2020-01-12"] * (n - 1) + ["not-a-date"]),
+        }
+    )
+    cols = [
+        {"name": "d", "strategy": "shuffle"},
+        {
+            "name": "e",
+            "strategy": "date_shift",
+            "namespace": "e_ns",
+            "provider_config": {"date_format": "%Y-%m-%d"},
+        },
+    ]
     cfg, sources = mt.build_job(
         tmp_path,
         {"a": (mt.std_columns("a_ns"), mt.string_table(mt.BIG, "a")), "c": (cols, bad)},
@@ -219,6 +233,11 @@ def test_no_dispatched_output_is_alive_when_the_next_table_starts(
 # ---------------------------------------------------------------------------
 
 _WORKER_ROWS = 200_000
+_WORKER_KWARGS: dict[str, Any] = {
+    "engine_version": "b6a-worker",
+    "auto_chunk_threshold_rows": 1_000,
+    "chunk_size_rows": 50_000,
+}
 
 
 def _worker_job(tmp_path: Path) -> tuple[dict[str, Any], pa.Table]:
@@ -238,13 +257,8 @@ def _worker_job(tmp_path: Path) -> tuple[dict[str, Any], pa.Table]:
 def _payload(cfg: dict[str, Any], tmp_path: Path, name: str, **kwargs: Any) -> dict[str, Any]:
     return {
         "config": cfg,
-        "sources": {"t": cfg["sources"]["t"]["path"]},
-        "kwargs": {
-            "engine_version": "b6a-worker",
-            "auto_chunk_threshold_rows": 1_000,
-            "chunk_size_rows": 50_000,
-            **kwargs,
-        },
+        "sources": {"t": {"format": "parquet", "path": cfg["sources"]["t"]["path"]}},
+        "kwargs": {**_WORKER_KWARGS, **kwargs},
         "mem_cap_bytes": None,
         "rlimit_kind": "data",
         "staging_output_dir": str(tmp_path / name),
@@ -254,39 +268,33 @@ def _payload(cfg: dict[str, Any], tmp_path: Path, name: str, **kwargs: Any) -> d
 def test_the_isolated_worker_streams_a_routed_job_and_matches_the_resident_bytes(
     tmp_path: Path,
 ) -> None:
-    cfg, _src = _worker_job(tmp_path)
+    cfg, src = _worker_job(tmp_path)
     streamed = _isolated_worker._run(_payload(cfg, tmp_path, "streamed"))
-    resident = _isolated_worker._run(_payload(cfg, tmp_path, "resident", **b6a.resident_kw()))
-    assert streamed["outcome"] == resident["outcome"] == "completed"
+    resident = run_pipeline(cfg, sources={"t": src}, **_WORKER_KWARGS)
+    assert streamed["outcome"] == "completed"
     assert streamed["quality_metrics"]["execution"]["outputs_streamed"] is True
-    assert resident["quality_metrics"]["execution"]["outputs_streamed"] is False
-    assert streamed["staged_tables"] == ["t"] == resident["staged_tables"]
-    assert (tmp_path / "streamed" / "t.parquet").read_bytes() == (
-        tmp_path / "resident" / "t.parquet"
-    ).read_bytes()
+    assert resident.quality_metrics["execution"]["outputs_streamed"] is False
+    assert streamed["staged_tables"] == ["t"]
+    assert (tmp_path / "streamed" / "t.parquet").read_bytes() == b6a.parquet_bytes(
+        resident.outputs["t"], tmp_path / "resident.parquet"
+    )
 
 
 def test_run_pipeline_isolated_returns_equal_outputs_and_publishes_the_same_bytes(
     tmp_path: Path,
 ) -> None:
     cfg, src = _worker_job(tmp_path)
-    kwargs = {
-        "engine_version": "b6a-worker",
-        "auto_chunk_threshold_rows": 1_000,
-        "chunk_size_rows": 50_000,
-    }
+    kwargs = _WORKER_KWARGS
     streamed = run_pipeline_isolated(
         cfg, {"t": src}, output_dir=tmp_path / "pub_streamed", **kwargs
     )
-    resident = run_pipeline_isolated(
-        cfg, {"t": src}, output_dir=tmp_path / "pub_resident", **b6a.resident_kw(), **kwargs
-    )
-    assert streamed.outcome == resident.outcome == "completed"
+    resident = run_pipeline(cfg, sources={"t": src}, **kwargs)
+    assert streamed.outcome == "completed"
     assert streamed.quality_metrics["execution"]["outputs_streamed"] is True
     assert streamed.outputs["t"].equals(resident.outputs["t"], check_metadata=True)
-    assert (tmp_path / "pub_streamed" / "t.parquet").read_bytes() == (
-        tmp_path / "pub_resident" / "t.parquet"
-    ).read_bytes()
+    assert (tmp_path / "pub_streamed" / "t.parquet").read_bytes() == b6a.parquet_bytes(
+        resident.outputs["t"], tmp_path / "resident.parquet"
+    )
     assert pq.read_table(tmp_path / "pub_streamed" / "t.parquet").num_rows == _WORKER_ROWS
 
 

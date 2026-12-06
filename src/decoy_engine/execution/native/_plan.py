@@ -40,12 +40,9 @@ from typing import Any
 
 import pyarrow as pa
 
+from decoy_engine.config import generate_columns_of
 from decoy_engine.contracts.column_shape import SourceFacts
-from decoy_engine.execution._runner import (
-    WorkNode,
-    build_work_list,
-    provider_is_composite,
-)
+from decoy_engine.execution._runner import WorkNode, build_work_list
 from decoy_engine.execution.native._capabilities import (
     StrategyCapabilities,
     capabilities_for,
@@ -66,8 +63,10 @@ from decoy_engine.execution.native._requirements import (
     requirements_for,
     truncate_config_rejection,
 )
+from decoy_engine.execution.native._route_decline_codes import ConfigRejection, RouteDeclineCode
 from decoy_engine.plan import compile_plan
 from decoy_engine.plan._seed_envelope import composite_fk_relationships
+from decoy_engine.plan.column_access import provider_is_composite
 from decoy_engine.providers_v2 import get_default_registry
 
 
@@ -91,6 +90,7 @@ class NativePlanNode:
     draw_family: str | None
     key_source: str | None
     fallback_policy: str
+    rejection: RouteDeclineCode | None = None
 
 
 @dataclass(frozen=True)
@@ -187,6 +187,7 @@ def compile_native_plan(
                 draw_family=caps.draw_family,
                 key_source=caps.key_source,
                 fallback_policy=req.fallback_policy,
+                rejection=req.rejection,
             )
         )
     return NativeExecutionPlan(
@@ -250,7 +251,7 @@ def native_route_eligibility(
     rejections: list[str] = []
 
     if table_cfg is not None:
-        if table_cfg.get("generate_columns"):
+        if generate_columns_of(table_cfg):
             rejections.append("generation_not_native_route:generate_columns")
         for col in table_cfg.get("columns", ()):
             reason = _column_rejection(col, registry, table=table, profile=profile)
@@ -305,14 +306,15 @@ def _column_rejection(
     kernel_reason = native_kernel_rejection(name, resolved)
     if kernel_reason is not None:
         return kernel_reason
-    return _config_rejection(name, resolved, col, table=table, profile=profile)
+    rejection = _config_rejection(name, resolved, col, table=table, profile=profile)
+    return None if rejection is None else rejection.reason
 
 
 def _config_rejection(
     name: str, strategy: str, col: dict[str, Any], *, table: str, profile: Any | None
-) -> str | None:
-    """The coded reason `name`'s resolved CONFIG or INPUT type is one the
-    native kernel for `strategy` cannot honor, or None. Only the admitted set's
+) -> ConfigRejection | None:
+    """The rejection (reason text and code) when `name`'s resolved CONFIG or INPUT type is one
+    the native kernel for `strategy` cannot honor, or None. Only the admitted set's
     strategies (hash/truncate/redact/text_redact/categorical/bucket_perturb/
     group_key/date_shift) get a
     gate here; every other strategy that passed the capability check above is

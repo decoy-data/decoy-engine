@@ -44,11 +44,29 @@ from decoy_engine.generation.pool._cache import (
     PoolCache,
     get_default_pool_cache,
 )
+from decoy_engine.generation.pool._canonicalize import canonicalize_date_days
 from decoy_engine.generation.pool._capacity import unique_capacity_ok
 from decoy_engine.generation.pool._cardinality import CardinalityMode
+from decoy_engine.generation.pool._computed_draw import (
+    COMPUTED_NAMESPACE_MARKER,
+    INT64_MAX,
+    INT64_MIN,
+    ComputedDrawSpec,
+    DrawRefusal,
+    choice_from_index,
+    computed_draw_spec,
+    computed_selection_namespace,
+    draw_kwargs,
+    int_from_index,
+    parse_computed_draw,
+    uuid_from_bits,
+    uuid_from_hex,
+)
+from decoy_engine.generation.pool._eligible import KEY_OPT_OUT_TYPES, POOL_ELIGIBLE_LOCALE_PAIRS
 from decoy_engine.generation.pool._errors import (
     GenerationError,
     PoolCapacityError,
+    native_type_not_admitted_error,
     raise_uniqueness_impossible,
 )
 from decoy_engine.generation.pool._events import (
@@ -57,30 +75,79 @@ from decoy_engine.generation.pool._events import (
     emit_generation_warning,
 )
 from decoy_engine.generation.pool._identity import effective_pool_size
+from decoy_engine.generation.pool._key_columns import KeyColumns, key_column_set
 from decoy_engine.generation.pool._pool_adapter import PoolAdapter
+from decoy_engine.generation.pool._resident import (
+    STR_OBJECT_OVERHEAD_BYTES,
+    PoolResidentParts,
+    faker_pool_resident_bytes,
+    faker_pool_resident_parts,
+    provider_init_bound,
+    provider_init_bytes,
+    run_faker_footprint,
+    text_cell_bytes,
+)
 from decoy_engine.generation.pool._runtime_pool_size import DEFAULT_POOL_SIZE
-from decoy_engine.generation.pool._sampler import PoolSampler, derive_validated_indices
+from decoy_engine.generation.pool._sampler import (
+    PoolSampler,
+    derive_pool_indices,
+    derive_validated_indices,
+)
 from decoy_engine.generation.pool._validate import check_pool_capacity_pre_flight
-from decoy_engine.generation.pool._value_pool import ValuePool
+from decoy_engine.generation.pool._value_pool import (
+    SelectableValues,
+    ValuePool,
+    pool_take,
+)
 
 __all__ = [
+    "COMPUTED_NAMESPACE_MARKER",
     "DEFAULT_POOL_SIZE",
+    "INT64_MAX",
+    "INT64_MIN",
+    "KEY_OPT_OUT_TYPES",
+    "POOL_ELIGIBLE_LOCALE_PAIRS",
+    "STR_OBJECT_OVERHEAD_BYTES",
     "CacheStats",
     "CardinalityMode",
+    "ComputedDrawSpec",
     "DetailValue",
+    "DrawRefusal",
     "GenerationError",
+    "KeyColumns",
     "PoolAdapter",
     "PoolBuilder",
     "PoolCache",
     "PoolCapacityError",
+    "PoolResidentParts",
     "PoolSampler",
     "QualityWarning",
+    "SelectableValues",
     "ValuePool",
+    "canonicalize_date_days",
     "check_pool_capacity_pre_flight",
+    "choice_from_index",
+    "computed_draw_spec",
+    "computed_selection_namespace",
+    "derive_pool_indices",
     "derive_validated_indices",
+    "draw_kwargs",
     "effective_pool_size",
     "emit_generation_warning",
+    "faker_pool_resident_bytes",
+    "faker_pool_resident_parts",
     "get_default_pool_cache",
+    "int_from_index",
+    "key_column_set",
+    "native_type_not_admitted_error",
+    "parse_computed_draw",
+    "pool_take",
+    "provider_init_bound",
+    "provider_init_bytes",
     "raise_uniqueness_impossible",
+    "run_faker_footprint",
+    "text_cell_bytes",
     "unique_capacity_ok",
+    "uuid_from_bits",
+    "uuid_from_hex",
 ]

@@ -899,9 +899,6 @@
   "execution/native/_faker_positional_admission.py::reject_nondeterministic_faker_when::kw::WHEN_CODE": {
    "reason": "initial X0a inventory of tests/fixtures/f29/producer-inventory.json; existing entry, reviewed by its own sentry"
   },
-  "execution/native/_fpe_ext.py::_translate_compiled_fpe_error::kw::code": {
-   "reason": "initial X0a inventory of tests/fixtures/f29/producer-inventory.json; existing entry, reviewed by its own sentry"
-  },
   "execution/native/_fpe_ext.py::native_fpe::kw::'fpe_requires_namespace'": {
    "reason": "initial X0a inventory of tests/fixtures/f29/producer-inventory.json; existing entry, reviewed by its own sentry"
   },
@@ -1046,9 +1043,6 @@
   "execution/native/_route_decline_codes.py::RouteDeclineCode::enum_member::'when_predicate_not_native'": {
    "reason": "initial X0a inventory of tests/fixtures/f29/producer-inventory.json; existing entry, reviewed by its own sentry"
   },
-  "execution/native/_route_decline_codes.py::RouteDeclineCode::enum_member::'when_reads_masked_column'": {
-   "reason": "initial X0a inventory of tests/fixtures/f29/producer-inventory.json; existing entry, reviewed by its own sentry"
-  },
   "execution/native/_route_decline_codes.py::RouteDeclineRecord.to_payload::dict_payload::self.code.value": {
    "reason": "initial X0a inventory of tests/fixtures/f29/producer-inventory.json; existing entry, reviewed by its own sentry"
   },
@@ -1059,9 +1053,6 @@
    "reason": "initial X0a inventory of tests/fixtures/f29/producer-inventory.json; existing entry, reviewed by its own sentry"
   },
   "execution/native/_when_admission.py::::module_const::'when_predicate_outside_native_subset'": {
-   "reason": "initial X0a inventory of tests/fixtures/f29/producer-inventory.json; existing entry, reviewed by its own sentry"
-  },
-  "execution/native/_when_admission.py::::module_const::'when_predicate_reads_masked_column'": {
    "reason": "initial X0a inventory of tests/fixtures/f29/producer-inventory.json; existing entry, reviewed by its own sentry"
   },
   "execution/out_of_core/_batch_join.py::ChildFkBatchJoiner.__init__::kw::'out_of_core_child_key_types_mismatch'": {
@@ -3390,9 +3381,6 @@
    "reason": "initial X0a inventory of tests/fixtures/f29/producer-inventory.json; existing entry, reviewed by its own sentry"
   },
   "validation_result.py::CODES::class_attr::'fk.self_ref_inert'": {
-   "reason": "initial X0a inventory of tests/fixtures/f29/producer-inventory.json; existing entry, reviewed by its own sentry"
-  },
-  "validation_result.py::CODES::class_attr::'fk.self_reference'": {
    "reason": "initial X0a inventory of tests/fixtures/f29/producer-inventory.json; existing entry, reviewed by its own sentry"
   },
   "validation_result.py::CODES::class_attr::'fk.sequential_bounds_conflict'": {

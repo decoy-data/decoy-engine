@@ -1,38 +1,35 @@
 """Native routing for payload masks on the sequential (SEQ) FK route.
 
 `run_sequential` masks one table at a time in pandas. This module is the dispatcher that lets a
-handler ask for a native result instead of computing it in Python, reusing the SAME keyed
-kernels the out-of-core route calls (no keyed derivation is re-implemented here); the handler
-keeps its pandas orchestration. The per-strategy parts (kernel load, admission, kernel call,
-error channel, warnings) are one `NativeOp` descriptor each in `_sequential_native_ops.py`,
-looked up by the column's strategy; a strategy with no descriptor runs in Python. Kernel state
-is kept per strategy. Two strategies keep their seam in a sibling module because their shape
-does not fit the per-value descriptor: `text_mask` (`_sequential_native_text_mask.py`) and
-`group_key` (`_sequential_native_group_key.py`, whose admission reads a sibling column).
+handler ask for a native result instead of computing it in Python, reusing the SAME keyed kernels
+the out-of-core route calls; the handler keeps its pandas orchestration. The per-strategy parts
+(kernel load, admission, kernel call, error channel, warnings) are one `NativeOp` descriptor each in
+`_sequential_native_ops.py`, looked up by the column's strategy; a strategy with no descriptor runs
+in Python. Two strategies keep their seam in a sibling module because their shape does not fit the
+per-value descriptor: `text_mask` (`_sequential_native_text_mask.py`) and `group_key`
+(`_sequential_native_group_key.py`, whose admission reads a sibling column).
 
 Only hash and fpe may be native FK keys on this route (`_KEY_STRATEGIES`): both are injective,
 deterministic per-value maps whose orphan REMAP minting re-runs the PARENT's handler through the
 same kernel. Any other native-capable strategy's column that is an FK parent or child key stays
 Python with a reporting-only decline (`REASON_KEY_NOT_INJECTIVE`), because its output is not a
-guaranteed unique key. The REMAP and inherited-child machinery serves the key strategies, each
-entry attributed to the parent's strategy. Three FK paths stay distinct, because only one calls
-the kernel at the scalar seam: (1) parent/payload derivation, masked at the handler and native
-when the input type was admitted at table prep; (2) a matched child, handed the parent's
-already-masked value by `resolve_fk_keys` (no kernel call, reported as inherited); (3) REMAP,
-which mints an orphan key by re-running the parent's handler (`make_remap_fn`), admitted on its
-own from the orphan keys' type and only when the parent's REMAP decision is native, so one
-column never mixes two Unicode normalizations. A column thus has up to two decisions (execution
-and REMAP); both come from the same pinned type and admission predicate.
+guaranteed unique key. The REMAP and inherited-child machinery serves the key strategies, each entry
+attributed to the parent's strategy. Three FK paths stay distinct, because only one calls the kernel
+at the scalar seam: (1) parent/payload derivation, masked at the handler and native when the input
+type was admitted at table prep; (2) a matched child, handed the parent's already-masked value by
+`resolve_fk_keys` (no kernel call, reported as inherited); (3) REMAP, which mints an orphan key by
+re-running the parent's handler (`make_remap_fn`), admitted on its own from the orphan keys' type
+and only when the parent's REMAP decision is native, so one column never mixes two Unicode
+normalizations. A column thus has up to two decisions (execution and REMAP); both come from the same
+pinned type and admission predicate.
 
 Boundary with pandas: the kernel is Arrow in, Arrow out, but the handler holds a pandas column.
-Input is rebuilt as an Arrow array of the column's PINNED source type (read from the Arrow
-source at table prep), never inferred from pandas (inference would turn `large_string` into
-`string` and an all-null column into `null`); output is a plain list assigned positionally, so a
-`when` selection with a gapped index lands on the right rows. There is no fallback: a kernel
-fault, or a column that stops converting, aborts the run, so no column is ever part native and
-part Python. Reason codes carry the strategy outcome, the column and the Arrow type only, never
-a cell, key or derived value.
-"""
+Input is rebuilt as an Arrow array of the column's PINNED source type (read from the Arrow source at
+table prep), never inferred from pandas (inference would turn `large_string` into `string` and an
+all-null column into `null`); output is a plain list assigned positionally, so a `when` selection
+with a gapped index lands on the right rows. There is no fallback: a kernel fault, or a column that
+stops converting, aborts the run, so no column is ever part native and part Python. Reason codes
+carry the strategy outcome, the column and the Arrow type only, never a cell, key or derived value."""
 
 from __future__ import annotations
 
@@ -92,6 +89,7 @@ from decoy_engine.execution._sequential_native_ops import (
     hash_op,
     integer_key_representation_lost,
     text_redact_op,
+    with_date_shape,
 )
 from decoy_engine.execution._sequential_native_text_mask import (
     TEXT_MASK,
@@ -100,18 +98,23 @@ from decoy_engine.execution._sequential_native_text_mask import (
 )
 from decoy_engine.execution._strategies import strategy_catalog
 from decoy_engine.execution._strategies._faker_positional import resolve_selection_namespace
-from decoy_engine.execution.native._bucket_perturb_ext import native_range_exceeded
 from decoy_engine.execution.native._chunk_masking import pool_values_are_strings
 from decoy_engine.execution.native._crypto_ext import (
     CryptoExtensionUnavailableError,
     load_compiled_crypto_kernel,
 )
-from decoy_engine.execution.native._date_shift_ext import native_date_shift
+from decoy_engine.execution.native._date_shift_ext import (
+    CONVERSION_ERRORS,
+    date_shift_input,
+    native_date_shift,
+    restore_source_cells,
+)
 from decoy_engine.execution.native._fpe_ext import load_compiled_fpe_kernel
 from decoy_engine.execution.native._index_ext import load_compiled_index_kernel
 from decoy_engine.execution.native._text_mask_route import text_mask_sub_floor_warning
 from decoy_engine.execution.out_of_core._categorical_native import BoundIndexKernel
-from decoy_engine.execution.out_of_core._hash_native import REASON_UNAVAILABLE, BoundHashKernel
+from decoy_engine.execution.out_of_core._hash_native import BoundHashKernel
+from decoy_engine.execution.sequential import bound_decline, load_faker_kernels
 
 if TYPE_CHECKING:
     from decoy_engine.execution._adapter import StrategyContext
@@ -119,7 +122,7 @@ if TYPE_CHECKING:
     from decoy_engine.generation.pool._events import QualityWarning
     from decoy_engine.plan._types import ColumnSeed, Plan
     from decoy_engine.relationships._graph import RelationshipGraph
-    from decoy_engine.transforms.date_preserve import PreserveSet
+    from decoy_engine.transforms.date_preserve import DateDomain
 
 PATH_INHERITED = "fk_inherited"
 INHERITED = "inherited"
@@ -129,11 +132,9 @@ REASON_KEY_NOT_INJECTIVE = reasons.route.SEQUENTIAL_FK_KEY_INJECTIVITY_NOT_GUARA
 # Injective per-value maps (the catalog's join_safe rows); the rest may collide, so not keys.
 _KEY_STRATEGIES = tuple(info.name for info in strategy_catalog() if info.join_safe)
 REASON_BUCKET_OUT_OF_RANGE = reasons.route.SEQUENTIAL_BUCKET_PERTURB_DATE_OUT_OF_NATIVE_RANGE
-_CONVERSION_ERRORS = (pa.ArrowInvalid, pa.ArrowTypeError, pa.ArrowNotImplementedError)
 
 
-# Loaders live here, not in the ops module, so each resolves through this module's globals at
-# call time (a test swaps the companion load by patching the name).
+# Loaders live here so each resolves through this module's globals (tests patch the name).
 def _load_hash(native_threads: int | None) -> BoundHashKernel:
     return BoundHashKernel(load_compiled_crypto_kernel(), native_threads)
 
@@ -152,7 +153,9 @@ _OPS: dict[str, NativeOp] = {
     CATEGORICAL: categorical_op(_load_index),
     BUCKET_PERTURB: bucket_perturb_op(_load_index),
     DATE_SHIFT: date_shift_op(_load_index),
-    FAKER: faker_op(_load_index),
+    FAKER: faker_op(
+        lambda n: load_faker_kernels(n, load_compiled_index_kernel, load_compiled_crypto_kernel)
+    ),
     TEXT_REDACT: text_redact_op(_load_text_redact),
     TEXT_MASK: text_mask_op(_load_text_redact),
     GROUP_KEY: group_key_op(load_raw_hex),
@@ -166,8 +169,8 @@ class SeqNativeRun:
     that needs a decision. The decisions outlive the table that made them: REMAP on a later
     child table reads its parent's decision after the parent frame has been evicted."""
 
-    def __init__(self, *, native_threads: int | None = None) -> None:
-        self._native_threads = native_threads
+    def __init__(self, *, native_threads: int | None = None, registry: Any = None) -> None:
+        self._native_threads, self._registry = native_threads, registry
         self._load_attempted: set[str] = set()
         self._bound: dict[str, Any] = {}
         self._decisions: dict[tuple[str, str], ColumnDecision] = {}
@@ -199,7 +202,7 @@ class SeqNativeRun:
     ) -> ColumnDecision:
         bound = self._kernel(op)
         admit = op.key_admit if is_key and op.key_admit is not None else op.admit
-        reason = admit(column, input_type, seed) if bound is not None else REASON_UNAVAILABLE
+        reason = bound_decline(self._registry, admit, bound, column, input_type, seed)
         native = bound is not None and reason is None
         return ColumnDecision(
             table,
@@ -226,6 +229,7 @@ class SeqNativeRun:
             op = _OPS.get(seed.strategy)
             if op is None or source_schema.get_field_index(column) < 0:
                 continue
+            op = with_date_shape(op, plan, table, column)
             is_child = column in fk_children
             input_type = source_schema.field(column).type
             if op.strategy not in _KEY_STRATEGIES:
@@ -376,37 +380,30 @@ class SeqNativeRun:
         *,
         namespace: str,
         mask_key: bytes,
-        bucket: str,
-        date_format: str | None,
-        preserve: PreserveSet | None,
+        domain: DateDomain,
     ) -> list[Any] | None:
         """The perturbed dates for `df[column]`, positionally, or None when Python runs.
 
-        Order matters: the sentinel mask comes from the original column first, the range check
-        sees only the rows the kernel will see, and the preserved count is recorded once, only
-        by the native path, so a declined column's count is left to the Python handler."""
+        Order matters: the domain partitions the original column first (sentinel rows, then the
+        range check on the rest, so a date the strategy cannot compute refuses here exactly as
+        it does on the Python path), and the preserved count is recorded once, only by the
+        native path, so a declined column's count is left to the Python handler."""
         try:
             gate = self.admitted(ctx, column, BUCKET_PERTURB, len(df))
             if gate is None:
                 return None
             decision, bound = gate
-            if date_format is None:  # pragma: no cover - admission requires an explicit format
-                raise AssertionError("bucket_perturb admitted without a date_format.")
-            preserved = preserve.mask(df[column]) if preserve is not None else None
             array = self._pinned_array(df[column], decision)
-            rest = array if preserved is None else array.filter(pa.array(~preserved))
-            if native_range_exceeded(rest, bucket, date_format):
-                # Python's date arithmetic covers the whole calendar; native does not. Declining
-                # keeps this route a superset of what the Python path accepts.
-                decision.backend, decision.reason = PYTHON_SCALAR, REASON_BUCKET_OUT_OF_RANGE
-                return None
-            call = BucketCall(namespace, mask_key, bucket, date_format, preserved, [])
+            partition = domain.partition(
+                df[column], table=ctx.current_table, column=column, arrow=array
+            )
+            call = BucketCall(namespace, mask_key, partition, [])
             result = _OPS[BUCKET_PERTURB].apply(bound, array, call)
             # Unparseable cells ride the row-error channel, as the Python handler records them.
             ctx.row_errors.extend(bucket_row_errors(column, result.errors))
             decision.native_calls += sum(call.derive_calls)
-            if preserved is not None:
-                count = int(preserved.sum())
+            if domain.sentinels:
+                count = partition.sentinel_count
                 decision.counts_preserved = True
                 decision.preserved_rows += count
                 ctx.record_date_preserved(column, count)
@@ -520,10 +517,7 @@ class SeqNativeRun:
         *,
         namespace: str,
         mask_key: bytes,
-        min_days: int,
-        max_days: int,
-        date_format: str | None,
-        preserve: PreserveSet | None,
+        domain: DateDomain,
     ) -> list[Any] | None:
         """The shifted dates for `df[column]`, positionally, or None when Python runs.
 
@@ -535,32 +529,28 @@ class SeqNativeRun:
             if gate is None:
                 return None
             decision, bound = gate
-            if date_format is None:  # pragma: no cover - admission requires an explicit format
-                raise AssertionError("date_shift admitted without a date_format.")
-            preserved = preserve.mask(df[column]) if preserve is not None else None
-            array = self._pinned_array(df[column], decision)
+            array = date_shift_input(df[column], decision, domain, self._pinned_array)
+            partition = domain.partition(
+                df[column], table=ctx.current_table, column=column, arrow=array
+            )
             derive_calls: list[int] = []
             out, positions = native_date_shift(
-                array,
-                min_days=min_days,
-                max_days=max_days,
-                date_format=date_format,
+                partition=partition,
                 mask_key=mask_key,
                 namespace=namespace,
                 index_kernel=bound.kernel,
                 native_threads=bound.native_threads,
                 derive_calls=derive_calls,
-                preserved=preserved,
             )
             decision.native_calls += sum(derive_calls)
             ctx.row_errors.extend(date_shift_row_errors(column, positions))
-            if preserved is not None:
-                count = int(preserved.sum())
+            if domain.sentinels:
+                count = partition.sentinel_count
                 decision.counts_preserved = True
                 decision.preserved_rows += count
                 if count:  # the Python handler records a count only when a sentinel matched
                     ctx.record_date_preserved(column, count)
-            return out.to_pylist()
+            return restore_source_cells(out, df[column], positions, partition)
         except BaseException:
             del mask_key
             raise
@@ -616,7 +606,7 @@ class SeqNativeRun:
         failed = False
         try:
             values = pa.array(series, type=decision.pinned_type, from_pandas=True)
-        except _CONVERSION_ERRORS:
+        except CONVERSION_ERRORS:
             failed = True
         # Raised outside the handler: pyarrow's own message quotes the offending cell.
         if failed:

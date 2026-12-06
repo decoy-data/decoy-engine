@@ -15,12 +15,16 @@ import pyarrow as pa
 from decoy_engine import reasons
 from decoy_engine.declared_casting._eligibility import declared_route_guard
 from decoy_engine.declared_casting._refusals import note_declined
-from decoy_engine.execution.native._real_type_admission import C1_PROVIDER_ALLOWLIST
+from decoy_engine.execution.native._real_type_admission import faker_provider_decline
 from decoy_engine.execution.native._requirements import faker_pool_precondition_met
+from decoy_engine.execution.native._route_decline_codes import RouteDeclineCode
+from decoy_engine.execution.out_of_core._null_int_guard import code_set_source_rejection
 
 if TYPE_CHECKING:
     from decoy_engine.execution._runner import WorkNode
+    from decoy_engine.execution.out_of_core._null_int_guard import CodeSetSourceFacts
     from decoy_engine.plan._types import ColumnSeed, Plan
+    from decoy_engine.providers_v2 import ProviderRegistry
     from decoy_engine.relationships import RelationshipGraph
     from decoy_engine.relationships._graph import RelationshipEdge
 
@@ -51,8 +55,8 @@ _GROUP_B_SUPPORTED_STRATEGIES = frozenset({"fpe", "text_redact", "categorical"})
 _GROUP_C_ALWAYS_SUPPORTED = frozenset({"text_mask"})
 _GROUP_C_CONDITIONAL = frozenset({"code_set", "bucket_perturb"})
 _GROUP_C_SUPPORTED_STRATEGIES = _GROUP_C_ALWAYS_SUPPORTED | _GROUP_C_CONDITIONAL
-# B4: `faker` is admitted only for the deterministic-REUSE person-name variant the
-# run-scoped pool context (B3) selects natively through the compiled index kernel
+# B4: `faker` is admitted only for the deterministic-REUSE variant, with an allowlisted string
+# provider, that the run-scoped pool context (B3) selects natively through the compiled index kernel
 # (`_faker_conditional_rejection` below; see `_faker_native.py`). Payload only; the
 # PARENT-KEY surface stays `_INITIAL_SUPPORTED_STRATEGIES`, so a faker FK key is a
 # fail-closed MISS. The exact-`string` source requirement is enforced later
@@ -96,8 +100,7 @@ _DEFERRED_GROUP_B: dict[str, tuple[str, str]] = {
 # DATASET counts, which a chunk cannot see. `formula` and `derived` emit a value
 # whose Arrow type is not analytically determinable from the plan (the expression
 # can change the column type), which the fixed-output-schema route cannot satisfy;
-# `formula` additionally carries an order-dependent RNG channel and `derived`
-# additionally needs same-row sibling-column context the per-column kernel does
+# `derived` additionally needs same-row sibling-column context the per-column kernel does
 # not receive. `nested` reuses the full pandas child-strategy dispatch plus a
 # per-cell JSON round-trip, an architectural port beyond dispatch-widening (like
 # SC3's faker). See docs/plans/2026-07-07-next-up-roadmap.md (SC4) + `_mask_group_c.py`.
@@ -111,9 +114,8 @@ _DEFERRED_GROUP_C: dict[str, tuple[str, str]] = {
     "formula": (
         "out_of_core_dynamic_output_type_unsupported",
         "formula emits a value whose Arrow type is not determinable from the plan "
-        "(the expression can change the column type) and carries an order-dependent "
-        "RNG channel; neither fits the fixed-schema streaming route. Falls back to "
-        "sequential/full-frame.",
+        "(the expression can change the column type), which does not fit the "
+        "fixed-schema streaming route. Falls back to sequential/full-frame.",
     ),
     "derived": (
         "out_of_core_dynamic_output_type_unsupported",
@@ -177,6 +179,8 @@ def check_out_of_core_compatibility(
     relationship_graph: RelationshipGraph,
     *,
     source_types: Mapping[tuple[str, str], pa.DataType] | None = None,
+    registry: ProviderRegistry | None = None,
+    code_set_facts: CodeSetSourceFacts | None = None,
 ) -> OutOfCoreCompatibility:
     """Return the current Option 4 compatibility decision.
 
@@ -331,14 +335,16 @@ def check_out_of_core_compatibility(
         elif node.strategy in _GROUP_C_CONDITIONAL:
             # code_set / bucket_perturb are ported only for the config shapes the
             # out-of-core kernel reproduces byte-for-byte; other shapes MISS.
-            conditional = _group_c_conditional_rejection(node)
+            conditional = _group_c_conditional_rejection(node) or code_set_source_rejection(
+                node, relationship_graph, source_types, code_set_facts
+            )
             if conditional is not None:
                 rejections.append(conditional)
         elif node.strategy in _FAKER_CONDITIONAL:
             # faker is ported only for the deterministic-REUSE allowlisted shape
             # with an exact-string source; other shapes and, when the schema is in
             # hand, non-string sources fall back to sequential/full-frame.
-            faker_rej = _faker_conditional_rejection(node, source_types)
+            faker_rej = _faker_conditional_rejection(node, source_types, registry)
             if faker_rej is not None:
                 rejections.append(faker_rej)
         elif node.strategy == "categorical" and not _is_deterministic(node.plan_slice):
@@ -365,31 +371,37 @@ def check_out_of_core_compatibility(
 
 
 def _faker_conditional_rejection(
-    node: WorkNode, source_types: Mapping[tuple[str, str], pa.DataType] | None
+    node: WorkNode,
+    source_types: Mapping[tuple[str, str], pa.DataType] | None,
+    registry: ProviderRegistry | None = None,
 ) -> OutOfCoreRejection | None:
-    """Reject a faker node whose plan shape is not the admitted deterministic-REUSE
-    person-name variant, or (when `source_types` is in hand) whose source is not an
-    exact `string`; None admits it.
+    """Reject a faker node outside the admitted deterministic-REUSE shape, or (when `source_types`
+    is in hand) with a non-`string` source; None admits it.
 
-    The admitted shape is the one `_faker_native` runs: a provider on the native
-    allowlist, `deterministic` with `cardinality_mode=reuse`, a namespace, and an
-    explicit pool_size. Non-deterministic/positional REUSE and UNIQUE/MATCH/SCALE
-    decline on the shape alone, so the job keeps the sequential/full-frame route.
-
-    The exact-`string` source gate is the no-regression fix: a non-string source
-    (int/bool/large_string/float/temporal) still produces a correct column on
-    full-frame/sequential, so it MUST reroute, not be admitted and then abort
-    mid-run (faker has no in-route Python reference). When `source_types` is known
-    (routing with resident/lazy sources; the runner preflight), a non-string
-    source declines here with a caller-visible code so the job reroutes. When it
-    is None, admission is shape-only and the per-table mask planner enforces the
-    source type fail-closed as a backstop.
+    The provider's variant comes from the live registry, and a rebound provider that resolves
+    differently from the stock binding declines. The exact-`string` source gate reroutes a
+    non-string source (a correct column on full-frame/sequential, no in-route Python reference
+    here) instead of admitting it and aborting mid-run; with `source_types` None the per-table
+    mask planner enforces it fail-closed.
     """
-    if node.provider not in C1_PROVIDER_ALLOWLIST or not faker_pool_precondition_met(node):
+    cfg = dict(getattr(node.plan_slice, "provider_config", ()) or ())
+    provider_decline = faker_provider_decline(
+        node.columns[0], node.provider, cfg, runs_computed=True, registry=registry, stock_only=True
+    )
+    if (
+        provider_decline is not None
+        and provider_decline[1] is RouteDeclineCode.FAKER_COMPUTED_OUTPUT_TYPE_UNSUPPORTED
+    ):
+        return OutOfCoreRejection(
+            reasons.runtime.OUT_OF_CORE_FAKER_COMPUTED_OUTPUT_TYPE_UNSUPPORTED,
+            f"{node.table}.{node.columns}: out-of-core faker carries exact-string computed draws "
+            "only; this draw's output is another type, so the job reroutes to sequential/full-frame.",
+        )
+    if provider_decline is not None or not faker_pool_precondition_met(node):
         return OutOfCoreRejection(
             "out_of_core_faker_pool_unsupported",
             f"{node.table}.{node.columns}: out-of-core faker admits only deterministic REUSE with "
-            "a person-name provider, a namespace, and an explicit pool_size; other shapes fall "
+            "an allowlisted poolable provider and a namespace; other shapes fall "
             "back to sequential/full-frame.",
         )
     if source_types is not None:

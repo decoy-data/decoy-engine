@@ -44,10 +44,11 @@ from typing import Any, Literal
 
 import pyarrow as pa
 
+from decoy_engine._pandas_meta import stored_index_fields
 from decoy_engine.config._subset_run import refuse_unapplied_subset
-from decoy_engine.contracts.column_shape import build_source_facts
+from decoy_engine.contracts.column_shape import NO_SOURCES, SourceFacts, table_source_facts
 from decoy_engine.execution._guards import prepare_declared_execution_sources
-from decoy_engine.execution._operator_registry import OPERATORS, POSITIONAL_FAKER_SOURCE_TYPES
+from decoy_engine.execution._operator_registry import OPERATORS
 from decoy_engine.execution._transforms_gate import reject_per_table_transforms
 from decoy_engine.execution.native._chunk_masking import (  # noqa: F401 -- re-exported for tests
     _mask_chunk_native,
@@ -55,8 +56,6 @@ from decoy_engine.execution.native._chunk_masking import (  # noqa: F401 -- re-e
 )
 from decoy_engine.execution.native._chunk_schema import NativeChunkSchemaDriftError
 from decoy_engine.execution.native._chunked_group_key_gate import (
-    group_by_columns,
-    order_dependence_rejection,
     sibling_resident_sources,
 )
 from decoy_engine.execution.native._crypto_ext import (
@@ -67,6 +66,7 @@ from decoy_engine.execution.native._faker_deterministic_admission import (
     C5cIiAdmissionContext,
     deterministic_faker_decline,
     faker_provider_allowlisted,
+    faker_source_decline,
     is_effective_deterministic_faker_column,
 )
 from decoy_engine.execution.native._faker_positional_admission import chunked_positional_column
@@ -83,7 +83,10 @@ from decoy_engine.execution.native._operator_params import (  # noqa: F401 -- re
     _resolve_truncate_keep,
 )
 from decoy_engine.execution.native._plan import compile_native_plan
-from decoy_engine.execution.native._real_type_admission import real_type_decline
+from decoy_engine.execution.native._real_type_admission import (
+    is_computed_faker_column,
+    real_type_decline,
+)
 from decoy_engine.execution.native._requirements import (
     CHUNKED_ROUTE_VETOED_STRATEGIES,
     NATIVE_KERNEL_STRATEGIES,
@@ -98,6 +101,7 @@ from decoy_engine.execution.native._route_decline_codes import (
     table_decline,
 )
 from decoy_engine.execution.native._when_admission import first_when_decline
+from decoy_engine.execution.native.chunked._route_scan import scan_table_nodes
 from decoy_engine.generation.pool import PoolCache
 from decoy_engine.profile import DeclarationRequest
 from decoy_engine.verification.postmask._route_guard import refuse_unchecked_route
@@ -237,6 +241,7 @@ def _static_route_decision(
     engine_version: str,
     registry: Any = None,
     first_schema: pa.Schema | None = None,
+    siblings: SourceFacts,
 ) -> NativeRouteEvidence:
     """Config/profile-only admission: no I/O, no compiled-extension probe.
 
@@ -269,7 +274,7 @@ def _static_route_decision(
         profile,
         engine_version=engine_version,
         registry=registry,
-        sources=build_source_facts(caller={table: first_schema}),
+        sources=table_source_facts(table, first_schema, siblings),
         resident_sources=sibling_resident_sources(config, table, first_schema),
     )
     table_nodes = [n for n in plan.nodes if n.table == table]
@@ -284,81 +289,30 @@ def _static_route_decision(
     # non-admitted table runs 100% on the oracle. Non-scalar nodes
     # (`<group>` / `<composite>`) have no single column to tag and stay out of
     # `node_routes`; their exclusion is recorded in `reroute_reason` instead.
-    reasons: list[str] = []
-    declines: list[RouteDeclineRecord] = []
-    scalar_columns: list[tuple[str, str]] = []
-    for node in table_nodes:
-        label = ",".join(node.columns) if node.columns else "?"
-        if node.kind != "scalar":
-            reasons.append(f"non_scalar_node:{node.kind}:{label}")
-            declines.append(table_decline(Decline.NON_SCALAR_NODE, table))
-            continue
-        column = node.columns[0]
-        scalar_columns.append((column, node.strategy))
-        if node.strategy in CHUNKED_ROUTE_VETOED_STRATEGIES:
-            # A strategy native on the full-frame route but vetoed on this chunked route
-            # would otherwise resolve fallback_policy == "native" and reach a missing chunk
-            # handler, so veto the whole table to the oracle here. The set is empty today;
-            # the reason carries the strategy so a future veto stays distinguishable.
-            reasons.append(f"{node.strategy}_not_native_chunked_route:{column}")
-            declines.append(column_decline(Decline.STRATEGY_VETOED_CHUNKED, table, column))
-            continue
-        if node.strategy == "group_key" and node.fallback_policy == "native":
-            # The sibling must reach group_key unmasked, or the native leg (which masks from
-            # the source chunk) would read a different value than the oracle.
-            group_by = group_by_columns(config, table).get(column)
-            order_reason = (
-                order_dependence_rejection(column, group_by, table_nodes) if group_by else None
-            )
-            if order_reason is not None:
-                reasons.append(order_reason)
-                self_anchor = group_by == column
-                declines.append(
-                    column_decline(
-                        Decline.GROUP_KEY_SELF_ANCHOR
-                        if self_anchor
-                        else Decline.GROUP_KEY_MASKED_SIBLING,
-                        table,
-                        column,
-                    )
-                )
-                continue
-        no_kernel = node.strategy not in NATIVE_KERNEL_STRATEGIES
-        no_pool_path = node.strategy not in NATIVE_POOL_STRATEGIES
-        # The seeded non-deterministic categorical and the non-deterministic REUSE faker resolve
-        # a non-native policy (the full-frame operators are source-keyed); this chunked-only
-        # route admits them, config only.
-        positional = chunked_positional_column(config, table, node.strategy, column)
-        if node.fallback_policy != "native" and not positional:
-            reasons.append(f"fallback_policy_not_native:{column}:{node.fallback_policy}")
-            declines.append(column_decline(Decline.FALLBACK_POLICY_NOT_NATIVE, table, column))
-        elif no_kernel and no_pool_path:
-            # Defense in depth (see module docstring): `fallback_policy` already
-            # encodes this via `_requirements.py`'s combined kernel-or-pool
-            # check, so this branch should be unreachable for an admitted
-            # node. Kept as a second, independent guard against the two
-            # allowlists drifting apart; a faker node satisfying JC-5 is in
-            # NATIVE_POOL_STRATEGIES, so it passes here alongside the
-            # compiled-kernel strategies.
-            reasons.append(f"no_native_kernel_or_pool:{column}:{node.strategy}")
-            declines.append(column_decline(Decline.NO_NATIVE_KERNEL_OR_POOL, table, column))
-
-    native_admitted = not reasons
+    scan = scan_table_nodes(
+        table_nodes,
+        config=config,
+        table=table,
+        vetoed_strategies=CHUNKED_ROUTE_VETOED_STRATEGIES,
+        kernel_strategies=NATIVE_KERNEL_STRATEGIES,
+        pool_strategies=NATIVE_POOL_STRATEGIES,
+    )
+    native_admitted = not scan.reasons
     node_routes = tuple(
         NodeRouteRecord(
             column=column,
             strategy=strategy,
             route=_route_tag_for(strategy) if native_admitted else "oracle",
         )
-        for column, strategy in scalar_columns
+        for column, strategy in scan.scalar_columns
     )
     return NativeRouteEvidence(
         table=table,
         native_admitted=native_admitted,
-        reroute_reason=None if native_admitted else "; ".join(reasons),
+        reroute_reason=None if native_admitted else "; ".join(scan.reasons),
         node_routes=node_routes,
         # Several composite nodes decline for the same table-wide cause; one record each is noise.
-        decline_records=tuple(dict.fromkeys(declines)),
+        decline_records=tuple(dict.fromkeys(scan.declines)),
     )
 
 
@@ -397,6 +351,7 @@ def plan_native_route(
     unconfigured_policy: Literal["warn", "error"] | None = None,
     registry: Any,
     c5c_ii_admission: C5cIiAdmissionContext | None = None,
+    siblings: SourceFacts,
 ) -> NativePreflight:
     """The full PREFLIGHT decision for `table`: config/profile admission, then
     (when `first_schema` is given) the actual first-chunk coverage + faker
@@ -440,6 +395,7 @@ def plan_native_route(
         engine_version=engine_version,
         registry=registry,
         first_schema=first_schema,
+        siblings=siblings,
     )
     # A declined `when:` column names the reroute reason even when another column would
     # have vetoed the table anyway: its meaning (leave unselected rows untouched)
@@ -448,13 +404,22 @@ def plan_native_route(
     if when_decline is not None:
         decision = _downgrade_to_oracle(decision, when_decline.reason, when_decline.record)
     elif decision.native_admitted and adapter is not None:
-        from decoy_engine.execution._pandas_adapter import PandasExecutionAdapter
+        from decoy_engine.execution._pandas_adapter import (
+            NativeOffPandasAdapter,
+            PandasExecutionAdapter,
+        )
 
+        if isinstance(adapter, NativeOffPandasAdapter):
+            decision = _downgrade_to_oracle(
+                decision,
+                Decline.NATIVE_OFF_REQUESTED.value,
+                table_decline(Decline.NATIVE_OFF_REQUESTED, table),
+            )
         # The native route masks through Arrow kernels and never calls an
         # adapter, so a caller that asked for any adapter but the stock pandas
         # one gets the oracle route, which calls it. An exact type check: a
         # subclass may override `run`, and the native route would bypass that.
-        if type(adapter) is not PandasExecutionAdapter:
+        elif type(adapter) is not PandasExecutionAdapter:
             decision = _downgrade_to_oracle(
                 decision, "adapter_requested", table_decline(Decline.ADAPTER_REQUESTED, table)
             )
@@ -465,7 +430,6 @@ def plan_native_route(
     if first_schema is not None:
         if decision.native_admitted:
             covered = {n.column for n in decision.node_routes}
-            from decoy_engine.execution._transforms import stored_index_fields
 
             # A stored pandas index field is consumed as the index on the oracle route and
             # never yielded, so it is neither covered nor unconfigured.
@@ -502,14 +466,15 @@ def plan_native_route(
                 if node.strategy != "faker":
                     continue
                 ftype = first_schema.field(node.column).type
-                admitted = pa.types.is_string(ftype) or pa.types.is_large_string(ftype)
-                if not admitted and chunked_positional_column(
-                    config, table, node.strategy, node.column
-                ):
-                    admitted = ftype in POSITIONAL_FAKER_SOURCE_TYPES
-                if not admitted and is_effective_deterministic_faker_column(
-                    config, table, node.column
-                ):
+                if pa.types.is_string(ftype) or pa.types.is_large_string(ftype):
+                    continue
+                if is_computed_faker_column(config, table, node.column, registry):
+                    # A computed draw reads the Arrow null mask only, so it needs an exact string
+                    # source; any other source keeps the oracle's own missingness.
+                    source_refusal: Decline | None = Decline.FAKER_SOURCE_NOT_STRING
+                elif chunked_positional_column(config, table, node.strategy, node.column):
+                    source_refusal = faker_source_decline(ftype, "positional")
+                elif is_effective_deterministic_faker_column(config, table, node.column):
                     # C5c-ii: deterministic Faker over bool/int/uint keys from the source value,
                     # so it admits only when the chunked stream guarantees the schema AND the
                     # schema's metadata is in the closed allowlist (so the oracle's pandas
@@ -521,18 +486,19 @@ def plan_native_route(
                         admission=c5c_ii_admission,
                         provider_allowlisted=faker_provider_allowlisted(config, table, node.column),
                     )
-                    if faker_decline is None:
-                        admitted = True
-                    else:
+                    if faker_decline is not None:
                         decision = _downgrade_to_oracle(
                             decision, faker_decline.reason, faker_decline.record
                         )
                         break
-                elif not admitted:
+                    continue
+                else:
+                    source_refusal = Decline.FAKER_SOURCE_NOT_STRING
+                if source_refusal is not None:
                     decision = _downgrade_to_oracle(
                         decision,
                         f"faker_source_type_not_string:{node.column}:{ftype}",
-                        column_decline(Decline.FAKER_SOURCE_NOT_STRING, table, node.column),
+                        column_decline(source_refusal, table, node.column),
                     )
                     break
 
@@ -540,7 +506,12 @@ def plan_native_route(
             # Admission rests on the first chunk's real Arrow types and each
             # provider's output type, never the profile's coarse dtype labels.
             real = real_type_decline(
-                config, decision.node_routes, first_schema, table=table, profile=profile
+                config,
+                decision.node_routes,
+                first_schema,
+                table=table,
+                profile=profile,
+                registry=registry,
             )
             if real is not None:
                 decision = _downgrade_to_oracle(decision, real.reason, real.record)
@@ -666,6 +637,7 @@ def run_native_or_oracle_chunked(
         route_evidence_sink=route_evidence_sink,
         pool_cache=pool_cache,
         enforce_schema_rule=False,
+        sources=NO_SOURCES,
     )
 
 

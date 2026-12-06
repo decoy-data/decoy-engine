@@ -63,6 +63,7 @@ from decoy_engine.execution.out_of_core._spill_estimate import (
 )
 from decoy_engine.profile._types import ColumnProfile, Profile, Relationship, TableProfile
 from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge, RelationshipGraph
+from tests._routing_overrides import override_routing
 
 _N = 20
 _GIB = 1024 * 1024 * 1024
@@ -787,6 +788,7 @@ class TestRunPipelineDiskPreflight:
         # what aborted the run at a table boundary -- NOT a preflight reject.
         assert excinfo.value.code == "out_of_core_temp_disk_exceeded"
 
+    @override_routing(byte_estimate=False)
     def test_auto_large_fk_job_also_gets_the_advisory(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
     ) -> None:
@@ -800,7 +802,6 @@ class TestRunPipelineDiskPreflight:
                     sources,
                     engine_version="0.1.0",
                     out_of_core_threshold_rows=10,
-                    use_byte_estimate_routing=False,
                 )
         assert any("out-of-core disk advisory" in r.message for r in caplog.records)
         assert excinfo.value.code == "out_of_core_temp_disk_exceeded"
@@ -829,30 +830,26 @@ class TestRunPipelineDiskPreflight:
 
 
 class TestOocIncompatibleJobUnaffected:
+    @override_routing(byte_estimate=False)
     def test_cyclic_fk_job_never_reaches_the_disk_preflight(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         config = _cyclic_fk_config(tmp_path)
         sources = _sources(config)
         _patch_free_disk(monkeypatch, 100)  # catastrophically short -- must not matter
-        result = run_pipeline(
-            config, sources, engine_version="0.1.0", use_byte_estimate_routing=False
-        )
+        result = run_pipeline(config, sources, engine_version="0.1.0")
         assert result.quality_metrics["execution"]["execution_mode"] == "full_frame"
         assert result.quality_metrics["execution"]["route_reason"] == "cross_table_cycle"
 
+    @override_routing(byte_estimate=False)
     def test_cyclic_fk_behavior_identical_with_and_without_hostile_disk(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         config = _cyclic_fk_config(tmp_path)
         sources = _sources(config)
-        baseline = run_pipeline(
-            config, sources, engine_version="0.1.0", use_byte_estimate_routing=False
-        )
+        baseline = run_pipeline(config, sources, engine_version="0.1.0")
         _patch_free_disk(monkeypatch, 100)
-        hostile = run_pipeline(
-            config, sources, engine_version="0.1.0", use_byte_estimate_routing=False
-        )
+        hostile = run_pipeline(config, sources, engine_version="0.1.0")
         assert baseline.quality_metrics["execution"] == hostile.quality_metrics["execution"]
         for table in ("a", "b"):
             assert baseline.outputs[table].equals(hostile.outputs[table])

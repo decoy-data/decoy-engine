@@ -18,23 +18,22 @@ table admits, and on the pandas oracle otherwise, behind one contract:
   both routes. The sink receives one `ExecutionResult` per chunk whose
   `quality_metrics["chunked_route"]` records each column's planned and executed
   backend (see `_chunked_evidence`).
-
-The public oracle `run_mask_pipeline_chunked` is unchanged. Wiring callers to
-this function is a separate step.
 """
 
 from __future__ import annotations
 
-import dataclasses
+import functools
 from collections.abc import Iterable, Iterator
 from typing import Any
 
 import pyarrow as pa
 
 from decoy_engine import reasons
-from decoy_engine.execution import _chunked, _chunked_oracle
+from decoy_engine._pandas_meta import stored_index_fields
+from decoy_engine.contracts.column_shape import NO_SOURCES, SourceFacts
 from decoy_engine.execution import _chunked_bucket_perturb as bucket_perturb_gate
 from decoy_engine.execution import _chunked_dgrn as dgrn
+from decoy_engine.execution import _chunked_oracle
 from decoy_engine.execution import _chunked_text_mask as text_mask_gate
 from decoy_engine.execution._adapter import ExecutionResult
 from decoy_engine.execution._chunked import _chain_first
@@ -48,13 +47,8 @@ from decoy_engine.execution._output_projection import (
     known_output_columns,
 )
 from decoy_engine.execution._row_error_summary import chunk_row_error_summary
-from decoy_engine.execution._transforms import stored_index_fields
-from decoy_engine.execution.native._categorical_prepared import (
-    PreparedCategorical,
-)
-from decoy_engine.execution.native._chunk_masking import (
-    _mask_chunk_native,
-)
+from decoy_engine.execution.native._categorical_prepared import PreparedCategorical
+from decoy_engine.execution.native._chunk_masking import _mask_chunk_native
 from decoy_engine.execution.native._chunk_schema import cast_null_columns
 from decoy_engine.execution.native._chunked_evidence import (
     ColumnPlan,
@@ -62,13 +56,15 @@ from decoy_engine.execution.native._chunked_evidence import (
     chunk_route_evidence,
     plan_column_backends,
 )
-from decoy_engine.execution.native._chunked_oracle_rows import _oracle_preserved_rows
 from decoy_engine.execution.native._chunked_pools import (
     prepared_categoricals,
     resolve_admitted_pools,
 )
 from decoy_engine.execution.native._chunked_preflight_wiring import wire_nonempty_preflight
-from decoy_engine.execution.native._chunked_row_errors import format_error_records
+from decoy_engine.execution.native._chunked_row_errors import (
+    AttributedPositions,
+    format_error_records,
+)
 from decoy_engine.execution.native._chunked_schema_rule import (
     SchemaRule,
     build_schema_rule,
@@ -82,7 +78,6 @@ from decoy_engine.execution.native._dispatch import (
 )
 from decoy_engine.execution.native._faker_null_mask import plan_faker_null_masks
 from decoy_engine.execution.native._operator_params import (
-    BucketPerturbParams,
     TextMaskParams,
     resolve_params_by_column,
 )
@@ -91,8 +86,15 @@ from decoy_engine.execution.native._route_decline_codes import (
     table_decline,
 )
 from decoy_engine.execution.native._when_mask import plan_when_masks
+from decoy_engine.execution.native.chunked._mixed_route import (
+    MixedHalf,
+    diagnostic_chunk,
+    merge_python_result,
+    try_mixed,
+)
+from decoy_engine.execution.native.chunked._oracle_route import _oracle_route
 from decoy_engine.fileaccess import FileAccess, entry_point
-from decoy_engine.generation.pool import PoolCache, ValuePool
+from decoy_engine.generation.pool import PoolCache
 from decoy_engine.instrumentation.timing import StrategyTimingRecord
 from decoy_engine.profile import PreparedDeclaredSources
 
@@ -114,72 +116,6 @@ def _validate_native_threads(native_threads: Any) -> None:
                 f"got {native_threads!r}."
             ),
         )
-
-
-def _oracle_route(
-    state: Any,
-    *,
-    config: dict[str, Any],
-    table: str,
-    vault_writer: Any,
-    chunk_result_sink: list[Any] | None,
-    base_row_offset: int,
-    rule: SchemaRule | None,
-    columns: tuple[ColumnPlan, ...],
-    decision: NativeRouteEvidence,
-    read_passthrough: tuple[str, ...],
-) -> Iterator[pa.Table]:
-    # Eager, like the oracle's own preflight: a provider failure surfaces now.
-    _chunked._warm_faker_pools(
-        state.plan, table=table, registry=state.registry, pool_cache=state.pool_cache
-    )
-    if rule is None:
-        return _chunked_oracle._oracle_masked(
-            state,
-            config=config,
-            table=table,
-            vault_writer=vault_writer,
-            chunk_result_sink=chunk_result_sink,
-            base_row_offset=base_row_offset,
-        )
-    produced = 0
-
-    def on_chunk(result: Any, chunk: pa.Table) -> pa.Table:
-        nonlocal produced
-        out = normalize_chunk(rule, result.outputs[table], chunk, table=table, chunk_index=produced)
-        produced += 1
-        if chunk_result_sink is not None:
-            elapsed: dict[str, float] = {}
-            for rec in result.timings:
-                elapsed[rec.column] = elapsed.get(rec.column, 0.0) + rec.elapsed_ms
-            evidence = chunk_route_evidence(
-                table=table,
-                native_admitted=False,
-                reroute_reason=decision.reroute_reason,
-                decline_records=decision.decline_records,
-                columns=columns,
-                elapsed_ms=elapsed,
-                pandas_read_passthrough=read_passthrough,
-                preserved_rows=_oracle_preserved_rows(result.quality_metrics),
-            )
-            chunk_result_sink.append(
-                dataclasses.replace(
-                    result,
-                    outputs={**result.outputs, table: out},
-                    quality_metrics={**result.quality_metrics, "chunked_route": evidence},
-                )
-            )
-        return out
-
-    return _chunked_oracle._oracle_masked(
-        state,
-        config=config,
-        table=table,
-        vault_writer=vault_writer,
-        chunk_result_sink=chunk_result_sink,
-        base_row_offset=base_row_offset,
-        on_chunk=on_chunk,
-    )
 
 
 def _native_chunk_result(
@@ -222,6 +158,7 @@ def _native_chunk_result(
                 pandas_read_passthrough=read_passthrough,
                 kernel_idle_columns=kernel_idle,
                 preserved_rows=preserved_rows,
+                oracle_columns=[r.column for r in decision.node_routes if r.route == "oracle"],
             )
         },
         row_errors=row_errors,
@@ -235,7 +172,7 @@ def _native_route(
     table: str,
     decision: NativeRouteEvidence,
     index_kernel: Any,
-    pool_by_column: dict[str, ValuePool],
+    pool_by_column: dict[str, Any],
     categorical_by_column: dict[str, PreparedCategorical],
     vault_writer: Any,
     chunk_result_sink: list[Any] | None,
@@ -247,6 +184,7 @@ def _native_route(
     unconfigured: tuple[str, ...] = (),
     stored_index: frozenset[str] = frozenset(),
     raw_hex_kernel: Any = None,
+    mixed: MixedHalf | None = None,
 ) -> Iterator[pa.Table]:
     """The one native chunk loop. Per chunk: row-offset domain check, mask, schema rule
     (when `rule` is given), the unconfigured-column warning, result for the sink (when
@@ -269,7 +207,8 @@ def _native_route(
         raise AssertionError(
             f"native route admitted {table!r} but the compiled plan has no seed envelope for it."
         )
-    col_seed_by_name = dict(table_seed.per_column)
+    python_columns = {r.column for r in decision.node_routes if r.route == "oracle"}
+    col_seed_by_name = {c: s for c, s in table_seed.per_column if c not in python_columns}
     unconfigured_set = frozenset(unconfigured)
     params_by_column = resolve_params_by_column(
         col_seed_by_name,
@@ -280,18 +219,16 @@ def _native_route(
 
     # The oracle's own predicate function decides each `when:` column's rows (see `_when_mask`).
     when = plan_when_masks(col_seed_by_name, state, table=table)
-    faker_nulls = plan_faker_null_masks(col_seed_by_name, state, table=table)
-    # The native text_mask columns, so the per-chunk source-dtype guard below matches the oracle
-    # leg's (`_chunked_oracle`): a later null-typed or non-string chunk is rejected, not cast
-    # (C6b-i 3d). A large_string/numeric first chunk already declined to the oracle at admission.
+    faker_nulls = plan_faker_null_masks(col_seed_by_name, when.protected, state.carry, table=table)
+    # The native text_mask columns, so the per-chunk dtype guard below matches the oracle leg's:
+    # a later null-typed or non-string chunk is rejected, not cast (C6b-i 3d).
     native_text_mask_cols = [
         n for n, p in params_by_column.items() if isinstance(p, TextMaskParams)
     ]
 
     def _guard(raw: pa.Table) -> pa.Table:
-        # The oracle route re-checks this on every chunk before masking; without it a
-        # later null-typed chunk would be cast to string here and masked, where the
-        # oracle route raises, so the two routes would disagree on that input.
+        # The oracle route re-checks this on every chunk; without it a later null-typed chunk
+        # would be cast and masked here where the oracle raises, so the routes would disagree.
         if state.bucket_perturb_cols:
             bucket_perturb_gate.reject_unsafe_bucket_perturb_chunk_schema(
                 raw.schema, state.bucket_perturb_cols, table=table
@@ -312,7 +249,7 @@ def _native_route(
             dgrn.validate_chunk_row_offset_range(row_offset, chunk.num_rows)
             elapsed_s: dict[str, float] = {}
             kernel_idle: set[str] = set()
-            format_errors: dict[str, tuple[int, ...]] = {}
+            format_errors: dict[str, AttributedPositions] = {}
             operator_warnings: list[Any] = []
             preserved_rows: dict[str, int] = {}
             masked = _mask_chunk_native(
@@ -349,34 +286,29 @@ def _native_route(
                     table, masked.column_names, plan, state.projection_policy
                 ),
             )
-            row_errors = format_error_records(
-                table,
-                format_errors,
-                {
-                    c
-                    for c in format_errors
-                    if isinstance(params_by_column.get(c), BucketPerturbParams)
-                },
+            row_errors = format_error_records(table, format_errors)
+            report = functools.partial(
+                _native_chunk_result,
+                table=table,
+                elapsed_s=elapsed_s,
+                col_seed_by_name=col_seed_by_name,
+                columns=columns,
+                read_passthrough=read_passthrough,
+                kernel_idle=kernel_idle,
+                preserved_rows=preserved_rows,
+                decision=decision,
             )
+            # A mixed table's Python columns still hold their source values until the Python half
+            # has run, so a failing chunk is reported with its schema and no data. A zero-length
+            # slice would keep the source buffers and dictionaries; an empty table owns none.
+            diagnostics = masked if mixed is None else diagnostic_chunk(masked)
             if row_errors:
                 # The oracle leg's rule: a per-row error cannot be routed on the chunked path, and
                 # yielding the chunk would leave the raw value in the output. Record the failing
                 # chunk, then fail before the offset advances, the vault is written or it yields.
                 if chunk_result_sink is not None:
                     chunk_result_sink.append(
-                        _native_chunk_result(
-                            table=table,
-                            out=masked,
-                            warnings=warnings,
-                            elapsed_s=elapsed_s,
-                            col_seed_by_name=col_seed_by_name,
-                            columns=columns,
-                            read_passthrough=read_passthrough,
-                            kernel_idle=kernel_idle,
-                            row_errors=row_errors,
-                            preserved_rows=preserved_rows,
-                            decision=decision,
-                        )
+                        report(out=diagnostics, warnings=warnings, row_errors=row_errors)
                     )
                 raise RowErrorsFailedError(
                     row_errors,
@@ -388,27 +320,26 @@ def _native_route(
                         chunk_row_offset=row_offset,
                     ),
                 )
+            python_result = None
+            if mixed is not None:
+                try:
+                    masked, warnings, python_result = mixed.assemble(
+                        raw_chunk, masked, warnings, chunk_index=i, row_offset=row_offset
+                    )
+                except RowErrorsFailedError as exc:
+                    if chunk_result_sink is not None:
+                        chunk_result_sink.append(
+                            report(out=diagnostics, warnings=warnings, row_errors=exc.records)
+                        )
+                    raise
             out = (
                 masked
                 if rule is None
                 else normalize_chunk(rule, masked, chunk, table=table, chunk_index=i)
             )
             if chunk_result_sink is not None:
-                chunk_result_sink.append(
-                    _native_chunk_result(
-                        table=table,
-                        out=out,
-                        warnings=warnings,
-                        elapsed_s=elapsed_s,
-                        col_seed_by_name=col_seed_by_name,
-                        columns=columns,
-                        read_passthrough=read_passthrough,
-                        kernel_idle=kernel_idle,
-                        row_errors=(),
-                        preserved_rows=preserved_rows,
-                        decision=decision,
-                    )
-                )
+                chunk_result = report(out=out, warnings=warnings, row_errors=())
+                chunk_result_sink.append(merge_python_result(chunk_result, python_result))
             row_offset = dgrn.advance_row_offset(row_offset, chunk)
             if vault_writer is not None:
                 from decoy_engine.vault import collect_vault_entries
@@ -436,14 +367,15 @@ def _run_chunked(
     route_evidence_sink: list[NativeRouteEvidence] | None = None,
     pool_cache: PoolCache | None = None,
     enforce_schema_rule: bool = True,
+    sources: SourceFacts,
 ) -> Iterator[pa.Table]:
     """Preflight, route choice and the two chunk loops behind both public entry
     points. `enforce_schema_rule=False` is the legacy `run_native_or_oracle_chunked`
     contract: each route yields what it produces, with no type normalization."""
     from decoy_engine.execution._chunked_input import _FixedSchemaChunks
 
-    # C5c-ii: capture the producer's guaranteed schema BEFORE preflight turns `chunks` into a
-    # wrapped iterator. An arbitrary iterable carries no guarantee and admits no C5c-ii column.
+    # C5c-ii: the producer's guaranteed schema, taken before preflight wraps `chunks`; an
+    # arbitrary iterable carries none and admits no C5c-ii column.
     captured_schema = chunks.source_schema if isinstance(chunks, _FixedSchemaChunks) else None
     state = _chunked_oracle._oracle_preflight(
         config,
@@ -460,6 +392,7 @@ def _run_chunked(
         warm_pools=False,
         carry_passthrough=enforce_schema_rule,
         source_schema=captured_schema,
+        sources=sources,
     )
     if state.first is None:
         state.close_secret()
@@ -480,6 +413,7 @@ def _run_chunked(
             route_evidence_sink=route_evidence_sink,
             enforce_schema_rule=enforce_schema_rule,
             captured_schema=captured_schema,
+            siblings=sources,
         )
     except BaseException:
         state.close_secret()
@@ -501,6 +435,7 @@ def _route_chunked(
     route_evidence_sink: list[NativeRouteEvidence] | None,
     enforce_schema_rule: bool,
     captured_schema: Any,
+    siblings: SourceFacts,
 ) -> Iterator[pa.Table]:
     """Everything after admission and preflight: route choice and the two chunk loops."""
 
@@ -517,12 +452,18 @@ def _route_chunked(
         unconfigured_policy=state.projection_policy if enforce_schema_rule else None,
         registry=state.registry,
         c5c_ii_admission=c5c_ii_admission,
+        siblings=siblings,
     )
+    mixed = None
+    if enforce_schema_rule:  # the legacy entry never mixes
+        preflight, mixed = try_mixed(
+            preflight, state, config, table, engine_version, siblings, c5c_ii_admission
+        )
     decision = preflight.evidence
-    if decision.native_admitted and enforce_schema_rule:
-        # The native masker passes through the columns it has no plan node for, while the
-        # warning (and, under `error`, the refusal) comes from `known_output_columns`. If
-        # the two ever disagree, a column could pass through unmasked with no warning.
+    if decision.native_admitted and enforce_schema_rule and mixed is None:
+        # The native masker passes through columns with no plan node, but the warning (and
+        # the `error` refusal) comes from `known_output_columns`: if they disagree, a column
+        # could pass through unmasked with no warning.
         stored_index = frozenset(stored_index_fields(state.first.schema))
         oracle_set = (
             set(state.first.schema.names) - known_output_columns(state.plan, table) - stored_index
@@ -534,9 +475,11 @@ def _route_chunked(
                 f"{sorted(preflight.unconfigured_passthrough)}",
                 table_decline(RouteDeclineCode.UNCONFIGURED_SET_MISMATCH, table),
             )
-    pools: dict[str, ValuePool] = {}
+    pools: dict[str, Any] = {}  # value pools and computed draw sources, by column
     if decision.native_admitted and any(n.strategy == "faker" for n in decision.node_routes):
-        decision, pools = resolve_admitted_pools(state, table=table, decision=decision)
+        decision, pools = resolve_admitted_pools(state, preflight, table=table)
+    if mixed is not None:
+        decision = mixed.with_python_routes(decision)
     if route_evidence_sink is not None:
         route_evidence_sink.append(decision)
     columns = (
@@ -547,6 +490,7 @@ def _route_chunked(
             engine_version=engine_version,
             registry=state.registry,
             first_schema=state.first.schema,
+            siblings=siblings,
         )
         if chunk_result_sink is not None
         else ()
@@ -595,6 +539,7 @@ def _route_chunked(
         unconfigured=preflight.unconfigured_passthrough,
         stored_index=frozenset(stored_index_fields(state.first.schema)),
         raw_hex_kernel=preflight.raw_hex_kernel,
+        mixed=mixed.half if mixed is not None else None,
     )
 
 
@@ -611,17 +556,23 @@ def run_mask_chunked(
     chunk_result_sink: list[Any] | None = None,
     key_provider: Any = None,
     base_row_offset: int = 0,
-    native_threads: int = 1,
+    native_threads: int | None = None,
     route_evidence_sink: list[NativeRouteEvidence] | None = None,
     pool_cache: PoolCache | None = None,
     file_access: FileAccess | None = None,
+    sources: SourceFacts | None = None,
 ) -> Iterator[pa.Table]:
     """Mask `table` chunk-by-chunk, natively when the whole table admits.
 
     Accepts everything `run_mask_pipeline_chunked` accepts, plus `native_threads`
-    (an int in 1..=1024, the thread budget of the compiled kernels; output bytes do not
-    depend on it), `route_evidence_sink` (receives one `NativeRouteEvidence`) and
+    (an int in 1..=1024, the thread budget of the compiled kernels; `None` uses the usable
+    cores as `run_pipeline` does; output bytes do not depend on it), `route_evidence_sink` (receives one `NativeRouteEvidence`) and
     `pool_cache` (one `PoolCache` shared by both routes and across calls).
+
+    `sources` (`SourceFacts`, experimental) carries the caller's Arrow schemas: the other
+    tables of the config, and the masked table's own schema when `chunks` yields none.
+    `None` means no facts, as before. A first chunk's own schema always outranks the
+    caller's schema for the masked table.
 
     The whole table runs on the oracle when any masked column is not natively
     capable, a `when:` column is outside what the native route admits (hash, redact,
@@ -683,6 +634,7 @@ def run_mask_chunked(
         route_evidence_sink=route_evidence_sink,
         pool_cache=pool_cache,
         file_access=file_access,
+        sources=NO_SOURCES if sources is None else sources,
     )
 
 

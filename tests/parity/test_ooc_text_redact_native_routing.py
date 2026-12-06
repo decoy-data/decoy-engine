@@ -28,6 +28,7 @@ from decoy_engine.execution.out_of_core import _mask
 from decoy_engine.execution.out_of_core._hash_run import OocHashRun
 from decoy_engine.execution.out_of_core._mask_group_b import text_redact_array
 from decoy_engine.plan._types import SeedEnvelope, TableSeed
+from tests._routing_overrides import override_routing
 from tests.parity._d1a_hash_data import (
     JOB_SEED,
     chain_plan,
@@ -573,8 +574,9 @@ _BAD_SHAPES = {
     "short": lambda arr: pa.array(["x"] * (len(arr) - 1), pa.string()),
     "long": lambda arr: pa.array(["x"] * (len(arr) + 1), pa.string()),
     "wrong_type": lambda arr: pa.array(["x"] * len(arr), pa.large_string()),
-    "chunked": lambda arr: pa.chunked_array([pa.array(["x"] * len(arr), pa.string())]),
 }
+# A ChunkedArray of the right type and length is a valid result since TRS S1t: the route stores
+# each piece (tests/native/text_splice/test_chunked_ooc.py).
 
 
 @pytest.mark.parametrize("shape", list(_BAD_SHAPES))
@@ -663,6 +665,7 @@ def _text_redact_payload_fk_config(tmp_path: Path) -> dict[str, Any]:
     }
 
 
+@override_routing(probe=False)
 def test_run_pipeline_routes_a_text_redact_payload_job_and_reports_the_backend(
     tmp_path: Path,
 ) -> None:
@@ -674,7 +677,6 @@ def test_run_pipeline_routes_a_text_redact_payload_job_and_reports_the_backend(
         sources,
         engine_version="0.1.0",
         out_of_core_budget_bytes=64 * 1024 * 1024,
-        use_probe_routing=False,
     )
     assert routed.quality_metrics["execution"]["execution_mode"] == "out_of_core"
     entries = {(e["table"], e["column"]): e for e in routed.quality_metrics[KEY]}

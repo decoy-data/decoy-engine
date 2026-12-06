@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.execution import (
     _chunked_input,
     _pipeline_auto_chunk,
@@ -31,6 +32,7 @@ from decoy_engine.execution import _chunked_output_sink as _output_sink
 from decoy_engine.execution import _pipeline_multi_table as _multi_table
 from decoy_engine.execution import _pipeline_route_exec as _route_exec
 from decoy_engine.execution._errors import ExecutionError
+from decoy_engine.generation.stream._route_report import GENERATION_ROUTE_KEY
 from decoy_engine.profile._readers import LazySource
 from decoy_engine.progress import get_active_channel
 
@@ -116,6 +118,7 @@ def run_generate_and_mask_steps(
     publish: _output_sink.OutputPublish,
     pregenerated: dict[str, pa.Table] | None = None,
     pregenerated_warnings: tuple[Any, ...] = (),
+    pregenerated_route: Any = None,
     cast_run: Any = None,
     stream: StreamVerdict | None = None,
 ) -> GenerateMaskStepResult:
@@ -131,6 +134,7 @@ def run_generate_and_mask_steps(
     # filters by `generate_columns` presence internally.
     generate_outputs: dict[str, pa.Table] = {}
     generate_warnings: list[Any] = list(pregenerated_warnings)
+    generation_routes: list[Any] = [] if pregenerated_route is None else [pregenerated_route]
     if has_generate_table:
         generate_outputs = (
             pregenerated
@@ -141,6 +145,7 @@ def run_generate_and_mask_steps(
                 instance_default_locale=instance_default_locale,
                 provider_snapshot=provider_snapshot,
                 on_warning=generate_warnings.append,
+                on_route=generation_routes.append,
             )
         )
 
@@ -182,7 +187,6 @@ def run_generate_and_mask_steps(
         out_mode, out_reason = ("resident", "")
         if split is not None or route_chunked:
             out_mode, out_reason = _output_sink.decide_output_mode(
-                stream_chunked_output=publish.stream,
                 sink=publish.sink,
                 dispatcher_enabled=chunked_dispatcher_enabled,
                 config=config,
@@ -192,7 +196,7 @@ def run_generate_and_mask_steps(
                 resident_names=tuple(merged_sources),
             )
             if out_mode == "streamed":
-                publish.open()
+                publish.start_streaming()
         if stream is not None and out_mode != "streamed":
             # The preflight admitted streaming; running resident now would break "must stream".
             raise ExecutionError(
@@ -279,6 +283,7 @@ def run_generate_and_mask_steps(
                     native_threads=native_threads,
                     dispatcher_enabled=chunked_dispatcher_enabled,
                     cast_run=cast_run,
+                    sources=NO_SOURCES,
                     **(
                         {
                             "sink": publish.active_sink,
@@ -367,6 +372,9 @@ def run_generate_and_mask_steps(
                 now_iso=now_iso,
             )
 
+    if generation_routes:
+        mask_quality_metrics[GENERATION_ROUTE_KEY] = generation_routes[0].as_block()
+
     return GenerateMaskStepResult(
         generate_outputs=generate_outputs,
         mask_outputs=mask_outputs,
@@ -398,7 +406,6 @@ def _reason_with_sink(
     from decoy_engine.execution._transactional_sink import _CallableSinkAdapter
 
     _mode, reason = _output_sink.decide_output_mode(
-        stream_chunked_output=True,
         sink=_CallableSinkAdapter(_never_written),
         dispatcher_enabled=True,
         config=config,

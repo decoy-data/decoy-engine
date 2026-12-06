@@ -248,18 +248,25 @@ def test_subclass_adapter_passthrough_refusal_propagates_raw(make: Any) -> None:
     next(gen)
     with pytest.raises(Exception) as entry:
         next(gen)
-    assert not isinstance(entry.value, ExecutionError)
+    # Not wrapped by the chunked route: the choke point's own coded error comes through.
+    assert isinstance(entry.value, ExecutionError)
+    assert entry.value.code == "full_frame_value_unrepresentable"
     assert type(entry.value) is type(oracle.value) and str(entry.value) == str(oracle.value)
 
 
 def test_row_errors_under_a_subclass_match_the_public_oracle() -> None:
     config = make_config(
         [
-            {"name": "age", "strategy": "bucketize", "provider_config": {"width": 10}},
+            {
+                "name": "age",
+                "strategy": "date_shift",
+                "namespace": "age_ns",
+                "provider_config": {"min_days": 30, "max_days": 60, "date_format": "%Y-%m-%d"},
+            },
             passthrough("x"),
         ]
     )
-    chunks = [pa.table({"age": pa.array(["23", "x1", "47"]), "x": _INTS})]
+    chunks = [pa.table({"age": pa.array(["2020-01-01", "x1", "2020-01-03"]), "x": _INTS})]
     with pytest.raises(RowErrorsFailedError) as oracle:
         run_public(config, chunks, adapter=_Recorder())
     with pytest.raises(RowErrorsFailedError) as entry:

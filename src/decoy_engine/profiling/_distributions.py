@@ -8,15 +8,20 @@ Self-contained; imported back into profiler.py via _build_distribution.
 from __future__ import annotations
 
 import math
+import statistics
+from collections.abc import Collection
 from decimal import Decimal
 from itertools import pairwise
-from typing import Final
+from typing import Any, Final
 
 import numpy as np
 import pandas as pd
 
+from decoy_engine.contracts.calendar_dates import day_parts, holds_calendar_dates
+from decoy_engine.contracts.distribution_snapshot import MAX_SAMPLED_YEAR
 from decoy_engine.detection.types import DetectorMatch
 from decoy_engine.internal.pandas_compat import histogram_for_range
+from decoy_engine.profiling._value_redaction import MIN_RELEASE_COUNT, Rule
 from decoy_engine.profiling.types import Distribution
 
 # Cardinality threshold for "categorical" object columns. Below this we group
@@ -100,8 +105,28 @@ def _distribution_numeric(non_null: pd.Series) -> Distribution | None:
     )
 
 
+def _iso_day(stamp: pd.Timestamp) -> str:
+    """`YYYY-MM-DD` from the fields, because `Timestamp.date()` stops at year 9999."""
+    return f"{stamp.year:04d}-{stamp.month:02d}-{stamp.day:02d}"
+
+
+def _distribution_calendar_dates(non_null: pd.Series) -> Distribution:
+    """Decade bins on `datetime.date` cells, read by calendar day so year 9999 is counted."""
+    decades, per_decade = np.unique((day_parts(non_null)[0] // 10) * 10, return_counts=True)
+    cells = non_null.tolist()
+    return Distribution(
+        kind="date",
+        data=[float(c) for c in per_decade],
+        labels=[f"{int(d)}s" for d in decades],
+        min=min(cells).isoformat(),
+        max=max(cells).isoformat(),
+    )
+
+
 def _distribution_date(non_null: pd.Series) -> Distribution | None:
     """Decade bins on parsed date values."""
+    if holds_calendar_dates(non_null):
+        return _distribution_calendar_dates(non_null)
     coerced = pd.to_datetime(non_null, errors="coerce").dropna()
     if len(coerced) == 0:
         return None
@@ -111,8 +136,8 @@ def _distribution_date(non_null: pd.Series) -> Distribution | None:
         kind="date",
         data=[float(c) for c in by_decade.values],
         labels=[f"{int(d)}s" for d in by_decade.index],
-        min=coerced.min().date().isoformat(),
-        max=coerced.max().date().isoformat(),
+        min=_iso_day(coerced.min()),
+        max=_iso_day(coerced.max()),
     )
 
 
@@ -199,3 +224,64 @@ def _build_distribution(
         return _distribution_freetext(non_null)
 
     return None
+
+
+def _k_tail_quantiles(quantiles: dict[str, float], finite_count: int) -> dict[str, float]:
+    """Keep `pNN` only when K rows lie on each side, so type 7 interpolation reads no tail cell."""
+    floor = 100 * MIN_RELEASE_COUNT
+    return {
+        key: value
+        for key, value in quantiles.items()
+        if int(key[1:]) * finite_count >= floor and (100 - int(key[1:])) * finite_count >= floor
+    }
+
+
+def _kept_year_edge(rule: Rule, stats: dict[str, Any]) -> str:
+    """The first or last instant of the folded ranges, so a draw is never clamped at a bound."""
+    ranges = stats["year_bins"]
+    if rule is Rule.KEPT_YEAR_START:
+        return f"{ranges[0]['start_year']:04d}-01-01T00:00:00"
+    return f"{ranges[-1]['end_year']:04d}-12-31T23:59:59.999999"
+
+
+# A string column whose median label has this many words reads as sentences, so it is free text.
+FREETEXT_MIN_WORDS: Final = 3
+
+
+def labels_read_as_sentences(labels: Collection[str]) -> bool:
+    """True when the median distinct label has `FREETEXT_MIN_WORDS` or more words.
+
+    The one free-text test: a short string column that passes it is written as free text, never
+    as categorical. `labels` are the distinct cells as strings.
+    """
+    return bool(labels) and (
+        statistics.median(len(label.split()) for label in labels) >= FREETEXT_MIN_WORDS
+    )
+
+
+FAR_YEAR_FLAG: Final = "past_sampled_years"
+
+
+def has_far_year(stats: dict[str, Any]) -> bool:
+    """True when a live one-year bin lies past the last year a window can sample (read before folding)."""
+    return any(b["year"] > MAX_SAMPLED_YEAR for b in stats.get("year_bins") or ())
+
+
+def mark_far_year(stats: dict[str, Any], far: bool) -> None:
+    """Fold and top coding hide a far year, so record only that one existed.
+
+    Window admission reads the flag, so redaction cannot turn a refusal into an admission.
+    """
+    if far:
+        stats[FAR_YEAR_FLAG] = True
+
+
+def _is_bool(non_null: pd.Series) -> bool:
+    """A bool dtype, or an object column of bools (what a CSV with blanks reads as)."""
+    if pd.api.types.is_bool_dtype(non_null):
+        return True
+    return bool(
+        non_null.dtype == object
+        and len(non_null) > 0
+        and non_null.map(lambda cell: isinstance(cell, (bool, np.bool_))).all()
+    )

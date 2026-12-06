@@ -11,6 +11,66 @@ the run (the one-bad-rule-does-not-abort contract carried from V1). Strategies
 marked "needs namespace" require a `namespace` on the column; that namespace is
 what keeps masked values stable and joinable.
 
+## Output rules
+
+This section is the written rule for what a mask strategy outputs. The rule defines
+correct output. Agreement with the pandas route is a parity metric: a route that
+differs from pandas is not wrong for that reason alone, and new native code must not copy
+a pandas quirk. Where a route and the rule disagree, the rule decides. If the pandas
+behavior is wrong and the fix is cheap, fix it. Otherwise record the difference in
+`tests/parity/SEMANTIC_DIFFERENCES.md`.
+
+**Output type.** `masked_output_type` (`src/decoy_engine/execution/out_of_core/_mask.py:214`)
+resolves a column's Arrow type for the strategies it covers: `fpe`, `text_redact`,
+`categorical`, `text_mask`, `code_set`, `bucket_perturb`, `hash`, `faker`, `truncate`,
+`redact` and `passthrough`. That is the resolver's type, not a promise about every emitted
+schema. `hash` and `truncate` resolve to `string`. `redact` takes the type of its replacement
+value. `passthrough` keeps the source type. `faker` resolves to `string` unless its computed
+draw states another type. For any other strategy the resolver raises
+`out_of_core_strategy_unsupported` (`_mask.py:251`), and those strategies keep the type their
+route gives today.
+
+Known exceptions in emitted schemas: the full-frame route emits `float64` for an empty
+tokenizing column and Arrow `null` for an all-null one (`_shadow_assembly.py:84`), and a
+streaming passthrough can narrow `large_string` to `string` (`_mask.py:178`). Cross-route
+agreement on degenerate types is planned under OS-D. An empty `group_key` column is `string`
+on the native chunked route (`tests/native/test_chunked_group_key_parity.py:509`) and `float64`
+on the full-frame route (`tests/physical/test_shadow_group_key.py:510`). `group_key` is outside
+the resolver's domain.
+
+**Null and NaN.** A null source cell stays null unless its section says otherwise.
+`derived` fills a null target from its inputs. `group_key` gives a null group value a key
+(today from its text form, see the owner decisions below). NaN handling differs by route
+today. A positional `faker` on the native path skips the draw for a NumPy-backed NaN and
+draws for a valid Arrow-extension NaN. `code_set` maps NaN to null
+(`src/decoy_engine/kernel/_code_set.py:35`). Planned for 1.x (OS-7b): a positional `faker`
+reads NaN as a value on every route.
+
+**Row count and order.** A mask keeps the row count and the row order. Job-level
+quarantine is separate (see the job-level config section on validators and quarantine).
+
+**Determinism.** Within one execution path, the same input, mask secret, namespace and config
+give the same output. Across paths the values match, except for the exception in section 3.3
+of the compatibility contract: Python and companion paths can normalize Unicode differently,
+so the same input can give different hash tokens.
+
+**Owner decisions, 2026-12-02.** Each rule below is the target. The current build differs
+where noted, until the named slice lands.
+
+- A null `group_by` value gets a null group key, not a key shared by all null rows. The
+  current build keys a null group value from its text form (see `group_key`). The change
+  lands with GROUP-KEY-NULL.
+- A multi-parent foreign-key job whose parent key types differ runs sequential, not
+  out-of-core, on every auto path: the full-frame estimate fits, does not fit or cannot be
+  priced, and the row-count rule with byte-estimate routing off. A forced
+  `execution_mode="out_of_core"` run is refused before anything is published.
+- A positional `faker` treats NaN as a value. The current build decides missingness from
+  the pandas dtype (`src/decoy_engine/execution/native/_faker_null_mask.py`). The change
+  lands with OS-7b.
+- `code_set` spells a non-string source with Python `str()`: integer `7` gives `"7"`,
+  float `1.0` gives `"1.0"`, and boolean `True` gives `"True"`. This is the spelling the
+  current build uses (`src/decoy_engine/kernel/_code_set.py:31`).
+
 ## Mask strategies
 
 List each column once per table and declare each table once. A repeated column name in a
@@ -58,6 +118,38 @@ reported, because its unmasked rows keep their source values.
 
 Use it for names, emails, phone numbers, addresses, and other fields where you
 want realistic-looking replacements rather than a redaction.
+
+Three providers draw their value from the key instead of a pool: `uuid`,
+`random_int_range` and `random_choice`. They build no pool, so `pool_size` has no
+effect on them, and they take only the `reuse` cardinality mode (`unique`,
+`match_source_cardinality` and `scale_source_cardinality` are refused at compile).
+Deterministic mode keys the draw on the source value and the namespace, so equal
+sources give equal outputs on both sides of a key. Non-deterministic mode keys it
+on the row number, never on the source value. In both modes a null source stays null.
+
+- `uuid` writes an RFC 9562 version 4 string. It takes no arguments.
+- `random_int_range` writes an integer from `provider_config` `min`, `max` and
+  `step` (defaults 0, 9999 and 1; whole numbers only, `max` not below `min`,
+  `step` at least 1, at most 2^56 values, all inside the signed 64-bit range).
+- `random_choice` writes one of `provider_config.elements`, a non-empty list of
+  strings, whole numbers, floats or booleans of one type (default `a`, `b`, `c`).
+  The output column has that type.
+
+A namespace may not contain `/computed:`; the engine adds that suffix to keep
+these draws apart from pool draws in the same namespace.
+
+A draw whose output is exact `string` (`uuid`, and `random_choice` over strings) also
+runs on the sequential route's kernels, and on the out-of-core route when it is
+deterministic and its source is a string. The values equal the whole-frame run.
+`random_int_range` and a `random_choice` over numbers or booleans do not take those
+routes, because their output is not a string: sequential masks them on the whole
+frame, auto routing falls through to the whole frame, and a forced out-of-core run
+refuses them before it writes anything
+(`out_of_core_faker_computed_output_type_unsupported`). The chunked and unified
+routes do not run computed draws; an auto-routed job runs the whole frame.
+
+`lorem_text` builds a pool of Faker paragraphs and runs like the other pool providers.
+`address_full` is still refused at compile.
 
 ### hash
 
@@ -211,15 +303,21 @@ output as it came in. Needs a namespace.
   refused (`date_shift_window_invalid`) if it is.
 - `date_format`: a strftime format. Required on a text column: a `date_shift` column of text
   without one is refused at plan compile (`date_shift_requires_date_format`), and nothing guesses
-  it from the cells. A source column that is already a date (Parquet, DuckDB, a database or an
+  it from the cells. It must be an explicit pattern with a date directive, such as `%Y-%m-%d`.
+  `mixed`, `ISO8601` and a pattern with no date directive (`foo`, `%H:%M:%S`) are refused at plan
+  compile (`date_shift_date_format_unsupported`), at the top level and in a `nested` child. On
+  earlier releases they wrote the format name over every date. `bucket_perturb` applies the same
+  rule. A source column that is already a date (Parquet, DuckDB, a database or an
   Arrow table) or a zoned timestamp needs none. The column's type comes from the source schema,
   and the output keeps it: a date stays a date (a `date64` source stays `date64`, and an all-null
   chunk keeps the source type), and a zoned timestamp keeps its unit and its zone. A zoned
   timestamp moves by whole calendar days in its own zone, so its wall-clock time holds across a
   DST change, as with PostgreSQL `timestamptz + interval '1 day'`. A local time that does not
-  exist moves forward, and one that occurs twice keeps the source row's DST flag. A typed date
-  shifts as a calendar date, so `0001` and `9999` dates shift like any other; a date that would
-  leave years 1 to 9999 is a row error. A `date_format` set on such a column is not used, and
+  exist moves forward, and one that occurs twice keeps the source row's DST flag. A zoned text cell (`%z` or `%Z`) keeps the UTC
+  offset it was written with, whatever the other cells hold, and the literals `now` and `today`
+  are format errors, not the current time. A typed date
+  shifts as a calendar date, so `0001` and `9999` dates shift like any other; a date within the
+  shift window of year 1 or year 9999 stops the run with `date_outside_strategy_range`. A `date_format` set on such a column is not used, and
   compile adds the warning `column_shape_format_unused`. A `date_format` that is not text is
   refused on every column. A timestamp with no time zone is refused
   at compile (`column_shape_mismatch`); cast it to a date or a zoned timestamp, or write it as
@@ -247,11 +345,16 @@ secret.
 - `bucket` (str, required): one of `week`, `month`, or `quarter`. An invalid
   or misspelled value raises `StrategyError(bucket_perturb_invalid_config)` at
   execution time, before any row is processed (fail-closed).
-- `date_format`: a strftime format; detected from the column if omitted, and the run
-  stops when none can be detected (set it explicitly, as detection is going away). It
-  must contain at least one date directive (`%Y`, `%m`, `%d`, ...) because the same
-  format writes each perturbed date back. `ISO8601`, `mixed`, a bare `%Q` or a
-  time-only format such as `%H:%M:%S` is rejected at compile time with
+- `date_format`: a strftime format. Required on a text column: a `bucket_perturb` column of text
+  without one is refused at plan compile (`column_shape_required`), and nothing guesses it from
+  the cells. A source column that is already a date (Parquet, DuckDB, a database or an Arrow
+  table) needs none. The column's type comes from the source schema, and the output keeps it: a
+  date stays a date. A `date_format` set on such a column is not used, and compile adds the
+  warning `column_shape_format_unused`. A timestamp (with or without a time zone), a number, a
+  boolean or a decimal column is refused at compile (`column_shape_mismatch`); cast it to a date,
+  or write it as text with a `date_format`. The format must contain at least one date directive
+  (`%Y`, `%m`, `%d`, ...) because the same format writes each perturbed date back. `ISO8601`,
+  `mixed`, a bare `%Q` or a time-only format such as `%H:%M:%S` is rejected at compile time with
   `bucket_perturb_date_format_unsupported`, and by the handler as
   `bucket_perturb_invalid_config`. Write a concrete pattern such as `%Y-%m-%d`.
   Time, fractional-second and timezone directives are allowed but write midnight,
@@ -278,12 +381,16 @@ and processes.
 Null values stay null. A non-null value that does not parse as a date is a
 `format_error` row error, as it is for `date_shift`: the run fails, or the row is
 quarantined when quarantine covers `format_error`. The source text is never written
-out as if it were masked. When no `date_format` is set and none can be detected from
-the data, the run stops with `bucket_perturb_requires_date_format`. The out-of-core
+out as if it were masked. A caller that reaches the strategy with no `date_format` on a
+column the plan does not list as a date (a run that skipped plan compile) stops with
+`bucket_perturb_requires_date_format`. The out-of-core
 route has no row-error channel, so on that route a value that does not parse stops
-the run with `bucket_perturb_unparseable_no_row_channel`. A date outside pandas' range (before 1677 or after 2262, such as 9999-12-31) is
-also a row error. To keep a known sentinel as it is, list it in `preserve_values`:
-it is kept unchanged even when it is out of that range.
+the run with `bucket_perturb_unparseable_no_row_channel`. A date the strategy cannot compute stops the run with
+`date_outside_strategy_range` unless the column lists it in `preserve_values` (see
+[Date range](#date-range-and-sentinels)). That is a text or zoned column date before
+1677-09-22 or after 2262-04-10, widened inward by one bucket, and on a date column a date
+within one bucket of year 1 or year 9999. It is not a row error and quarantine does not
+cover it.
 
 ```yaml
 columns:
@@ -309,12 +416,36 @@ derives from the Unicode NFC-normalized value, so a `date_format` with a literal
 suffix holding a codepoint newer than the running Python's Unicode version can pick
 a different day on the two paths; the companion result is canonical, and ordinary
 ASCII formats never differ. And the companion computes buckets on pandas Timestamps
-(1677-09-21 to 2262-04-11): a date that parses but sits within one bucket of either
-bound fails the job with `out_of_core_bucket_perturb_date_out_of_native_range`
-rather than risk a wrapped date. Dates outside the range entirely (such as
-`9999-12-31`) do not parse, so they are unparseable values (see above); list them in
-`preserve_values` to keep them. Run without the companion to perturb parseable dates
-near these bounds.
+(1677-09-21 to 2262-04-11). A date within one bucket of either bound stops the job with
+`date_outside_strategy_range` on both paths, before any row is computed, so the two paths
+agree. Declare such a date in `preserve_values` to keep it. The reason
+`out_of_core_bucket_perturb_date_out_of_native_range` is deprecated and no longer raised.
+
+(date-range-and-sentinels)=
+#### Date range
+
+Each `date_shift` or `bucket_perturb` column has one range of days it can compute, the same on
+every route, backend and key. A cell on a declared sentinel date is kept first. Any other
+date outside the range stops the run with `date_outside_strategy_range` before a row is
+computed, naming the table, column and strategy and counting the dates, never showing one.
+The error is not a row error, so quarantine does not absorb it. A null, or text that is not a
+date, is handled as before (the format error). Every format is an explicit pattern, and pandas
+alone says which kind a failed cell is: a token pandas rejects as out of bounds is a far date,
+and any other failure is a format error. `strptime` only reads the day of a far date so a
+declared sentinel can match it. A far date whose day it cannot read is refused.
+
+| Column | Range |
+| --- | --- |
+| Text, or a zoned timestamp | 1677-09-22 to 2262-04-10, less the reach below on each side |
+| Date column | 0001-01-01 to 9999-12-31, less the reach below on each side |
+
+The reach is how far the strategy can move a date. For `date_shift` it is the resolved window:
+the low edge gives up `max(0, -min_days)` days and the high edge `max(0, max_days)` days (a
+reversed pair is sorted first, and `jitter_days` or the default is a window both ways). A zoned
+timestamp gives up one more day on each side for its offset. For `bucket_perturb` it is 8 days
+for `week`, 32 for `month` and 93 for `quarter`, on both sides. This replaces the old row error
+for a shift past year 9999 and the out-of-core abort near the pandas bounds: a date that could
+leave the range now stops the run, even if one key would not have moved it out.
 
 (sentinel-dates-preserve-values)=
 #### Sentinel dates (preserve_values)
@@ -331,17 +462,17 @@ provider_config:
 ```
 
 - `date_format` is required when `preserve_values` is set on a text column; a typed date or
-  zoned timestamp column needs none, and its sentinel rows keep their source value and type.
+  zoned timestamp column (a date only, for `bucket_perturb`) needs none, and its sentinel rows keep their source value and type.
   The sentinel is matched by calendar date, so `01/01/2099` under `%d/%m/%Y` matches `2099-01-01` and a
   time of day is ignored. `%f`, `%Z`, `ISO8601` and `mixed` are rejected with it.
-- `9999-12-31` is matched explicitly. Without the option, pandas cannot represent
-  it, so `date_shift` leaves it unchanged and `bucket_perturb` reports a row error
-  for it. A date such as `2099-01-01` is in range, so without the option it is
-  perturbed.
+- `9999-12-31` is matched explicitly. Without the option the run stops with
+  `date_outside_strategy_range`. A date such as `2099-01-01` is in range, so without
+  the option it is perturbed.
 - A string source is emitted byte for byte. A typed date or timestamp source is
   rendered from its calendar date with `date_format`, so the output column stays
-  text. The exception is `date_shift` on a source column that is natively a date or a
-  zoned timestamp: its sentinel rows keep their source value and the column keeps its type.
+  text. The exception is `date_shift` or `bucket_perturb` on a source column that is natively a
+  date (or, for `date_shift`, a zoned timestamp): its sentinel rows keep their source value and
+  the column keeps its type.
 - It works on every route the operator runs on (pandas, native chunked, native
   full-frame, and out-of-core for `bucket_perturb`). Preserved rows never reach the
   keyed derivation, so a sentinel next to the 1677 or 2262 bounds is safe too.
@@ -349,12 +480,54 @@ provider_config:
   `quality_metrics["date_preserve"]` on the pandas routes, `preserved_rows` on the
   chunked-route and unified-slice column evidence, and on the out-of-core
   `out_of_core_bucket_perturb` entry.
-- Not supported, and rejected at compile time: `preserve_values` together with
-  `group_by` (`date_preserve_values_with_group_by_unsupported`), and on a key that
+- `preserve_values` works together with `group_by`. A preserved row keeps its value. Every other
+  row of a group shifts by the offset the group would have without the preserved rows, so a group
+  with a `9999-12-31` row keeps one offset for its other dates. This runs on the pandas routes
+  (full frame, auto and sequential); the native routes decline `group_by` as before.
+- A declared date can also be a real date. A genuine `1900-01-01` birth date in a column that
+  declares `1900-01-01` passes unmasked, because the engine cannot tell the two apart. The
+  post-mask check leaves declared sentinel rows out of its source comparison, so a column that is
+  mostly sentinels does not grade `fail` for them. A detector finding on such a column carries
+  `declared_sentinel_rows`, the number of rows left out, and its message says so, so the
+  exclusion is never silent. Any other row left unchanged still counts and still grades `fail`.
+  A column with no `preserve_values` has no such field. A column with a `when` gate is not
+  excluded, because a row the gate skipped is unmasked without being a declared sentinel.
+  A column with a `when` gate keeps every row comparable in the post-mask check. Its declared
+  sentinel rows are therefore not excluded, and its check can grade `fail`.
+- Not supported, and rejected at compile time: `preserve_values` on a key that
   is part of a composite key, a same-table relationship, a multi-hop chain or a
   shared child, or on the child side of a relationship
   (`date_preserve_values_unsupported_fk_shape`). Put it on the parent key of a
   single-column relationship between two tables; the child inherits it.
+
+#### Source dates the engine refuses at ingest
+
+The engine judges the pandas metadata and the `date64` ticks of the Arrow table it receives, before
+any pandas conversion, on every execution route and on every chunk. A `date_shift` or
+`bucket_perturb` target (or a `windowed_date` anchor) that holds a `date64` time of day, or whose
+stored pandas metadata would change the column, is refused with `runtime/source_date_type_unsupported`.
+A lazy Parquet source is judged from its footer first, then by a column-only scan of its date and
+timestamp fields.
+
+Known limit: a table that a caller builds from a folder of Parquet files carries the pandas metadata
+of one file. The engine judges that metadata, not the metadata of the other files.
+
+#### Dates outside the calendar
+
+A plain `date32`, `date64` or `timestamp` column holds cells that Arrow stores as integers, and some
+of those integers name a day pandas and Python cannot hold. The engine refuses such a source with
+`runtime/source_date_unrepresentable`. It names the table and the column, and the count stays on the
+error object. No date value appears in the message.
+
+- A cell is refused when its day is outside years 1 to 9999, when a `ns` cell is the int64 minimum
+  (pandas reads it as `NaT`), or when a zoned timestamp has an unknown zone or a local time outside
+  years 1 to 9999.
+- This applies to every date column of every source, on every route, not only to columns a strategy
+  reads. A passthrough column with year 10000 is refused as a read column is. Earlier, a passthrough
+  column carried such a value through unchanged. Values inside the calendar, such as `9999-12-31`,
+  still pass through exactly.
+- A dictionary-encoded date column is judged by its own rule: a column a date strategy reads is
+  refused by kind, and an unread one is left to the conversion as before.
 
 ### bucketize
 
@@ -449,12 +622,24 @@ the table and column names. Both draw from the mask key, so both are byte-stable
 Use it to break the row-to-value linkage while keeping the column's exact value
 distribution.
 
+On the pandas routes a flat column keeps the source Arrow type and its exact values: a null or
+NaN stays in its own row, an integer above 2**53 is not rounded, and decimal, date, time,
+timestamp, duration, text and binary types are not re-inferred. Text leaves as `string`. Other
+columns keep the older output, which pandas re-infers: list, struct, map, view, dictionary and
+extension types, a text column of 2 GB or more with 32-bit offsets, a `when:` gate, a column an
+earlier step wrote, and a column that a later step reads.
+
 ### redact
 
-Replaces every non-null value with a fixed string. Nulls are preserved. No
+Replaces every non-null value with a fixed value. Nulls are preserved. No
 keying, no namespace.
 
-- `redact_with`: the replacement string (default `REDACTED`).
+- `redact_with`: the replacement value (default `REDACTED`).
+
+A string gives a `string` column. On the pandas routes an `int` in the `int64` range, a `float`
+that is not NaN and a `bool` give `int64`, `double` and `bool` columns, in every chunk, with a
+nullable field. A `when:`-gated or nested call, an int outside `int64`, NaN and `None` keep the
+older output, which pandas re-infers.
 
 Use it when a column should simply be removed from view.
 
@@ -520,6 +705,9 @@ clinical notes or support tickets.
   unmatched policy and for per-span `redact` dispatch.
 - `min_days` / `max_days` (int, defaults -365 / 365): date-shift offset range
   for spans dispatched to `date_shift`.
+  A date span the shift would carry past year 1 or year 9999 (for example `9999-12-31`
+  with a positive offset) is replaced by `token`, as an unparseable date span is. The run
+  does not stop, and the output holds no part of the source date.
 - `sub_floor_span` (str, `"redact"` or `"synthetic"`, no default): required
   whenever the configured detectors can produce an `fpe`-dispatched span
   below FF1's minimum admissible domain (a bare 5-digit ZIP match is the
@@ -1056,9 +1244,22 @@ Use it for ZIP-to-3-digits generalization or "keep last 4" identifier masking.
 ### formula
 
 Applies a user-defined expression to each value through a safe-eval boundary.
-Deterministic by its expression; nulls pass through.
+Nulls pass through.
 
-- `formula`: the expression string.
+- `formula`: the expression string (required).
+
+A formula with no draw function is a pure function of the cell. `randint`, `choice`, `random`
+and `gauss` are keyed by the mask secret, the table and column, and the row number, so a formula
+that names one needs a mask secret. The noise is keyed by row position, not by the cell value:
+the same value in two rows gets different noise, and the same row number gets the same noise in
+two runs with the same secret. A `nested` child formula keys on the JSON leaf position, so its
+draws move when an earlier row's leaves change or when a `when:` gate selects different outer
+rows.
+
+A missing, empty or blank formula is refused at plan compile (`mask.formula_missing`), and so is
+one that does not parse or uses syntax the evaluator cannot run (`mask.formula_invalid`). The
+column is never written unchanged. A row that fails stops the job with
+`mask_formula_evaluation_failed`, which names the table, column and row number but never the value.
 
 Use it for derived transforms that none of the other strategies cover. Prefer a
 purpose-built strategy where one exists.
@@ -1250,8 +1451,8 @@ when the run has no mask secret.
 - `prefix`: constant text put before the key. Default none.
 
 Rows with the same `group_by` value get the same key on every run that uses the
-same mask secret. A null group value is not kept null: it is keyed from its text
-form, so all null rows share one key.
+same mask secret. A row whose group value is null gets a null key. No placeholder
+text is used, so a null never shares a key with a real "None", "<NA>" or "nan" value.
 
 Refusals at compile time: `group_key_group_by_missing`, `group_key_length_odd`,
 `group_key_length_out_of_range` and `group_key_missing_group_by_ref` (the
@@ -1294,6 +1495,20 @@ same row, for example a discharge date a few days after an admission date.
   not exceed `max_days`.
 - `distribution`: `uniform` (default), `early` (offsets near `min_days` are more
   likely) or `late` (offsets near `max_days` are more likely).
+- `preserve_values`: a list of ISO dates (`YYYY-MM-DD`) that are sentinels when they
+  appear in the anchor column, such as `9999-12-31` for "unknown admission". A row
+  whose anchor is a declared date gets that same date as its derived cell, so "unknown
+  admission" gives "unknown discharge". The derived column's own source value is never
+  used. The row is kept and draws no offset, and every other row keeps its position, so
+  it draws what it would without the sentinel rows. A declared date is not range-checked.
+  Matching is by calendar day, so a datetime anchor on a declared day also matches. No
+  `date_format` is needed. A declared day with a malformed clock (`9999-12-31T99:99`)
+  is not a sentinel and is refused as an invalid anchor. The kept rows are counted in
+  `quality_metrics["date_preserve"]`, as for `date_shift`.
+- A generated `windowed_date` column accepts `preserve_values` too. When its anchor is a
+  `statistical` column that declares a sentinel (see "Declared sentinel dates (statistical)" below), name the
+  same date here: window admission refuses a sentinel anchor outside 1700-01-01 to 2200-12-31
+  that this column does not declare, with `plan/generation_unbounded_column` on `anchor`.
 
 The output is text in `YYYY-MM-DD` form, from anchor plus `min_days` to anchor
 plus `max_days`, inclusive. The offset is drawn from a stream derived from the
@@ -1302,8 +1517,10 @@ table, so it depends on the position and not on the anchor value. A `when:` gate
 keeps each row's position in the whole table. A null anchor gives a null output.
 
 A non-null anchor must be an ISO date or datetime with no timezone, from
-1700-01-01 to 2200-12-31. Any other anchor, or a result outside that range,
-stops the run. The error names the row position and never the value. No row is
+1700-01-01 to 2200-12-31, unless it is a declared `preserve_values` date. Any other
+anchor, or a result outside that range, stops the run: a far anchor with
+`runtime.date_outside_strategy_range` (declare the date to keep it), a far result with
+`runtime.windowed_date_offset_out_of_range`. The error names the row position and never the value. No row is
 clamped. The column is refused when the run has no mask secret.
 
 Refusals at compile time: `windowed_date_anchor_missing`,
@@ -1354,6 +1571,11 @@ selection is the same, so this knob changes no output.
 Set `when:` on a column to mask only the rows a predicate selects. The other rows
 keep their source value. A blank `when:` means no condition.
 
+The predicate picks rows by the row's ORIGINAL values, from any column. "Mask `email` only on
+rows where the original `country` = 'US'" holds even when the job also masks `country`. Column
+order and names do not change which rows it selects. A column the job creates (`derived`,
+`group_key` and the other creating strategies) keeps reading the masked values of its drivers.
+
 ```yaml
 columns:
   - name: email
@@ -1377,6 +1599,15 @@ same error code and is never silently dropped. The accepted forms are:
 - Membership in a non-empty literal list: `status in ['a', 'b']`,
   `status not in ['x']`.
 - `and`, `or`, `not` and parentheses.
+- A column is a bare name or `source.<name>`: the two mean the same, the column's value
+  as the source held it. `masked.<name>` is parsed and refused with the error code
+  `when_masked_reference_unsupported` (planned for 1.x; V1 reads original values only).
+  A column name that holds a dot or another character outside ASCII letters, digits and `_`
+  is written in backticks, with or without the prefix: `` `a.b` == 'x' ``,
+  ``source.`first name` == 'x' ``. A quoted name holds no backtick, backslash or control
+  character, and the reserved-name rule below applies to it too. `source` and `masked` are
+  prefixes only before a dot: a column named `source` is still read as `source == 'web'`.
+  Spaces around the dot are accepted, as in pandas: `source . status == 'x'` reads `status`.
 - Literals are integers in the int64 range, finite floats, `True`, `False` and
   strings in single or double quotes. A string holds no backslash, no quote
   character and no control character.
@@ -1385,8 +1616,9 @@ Everything else is refused with the error code `when_outside_closed_grammar`. Er
 name the position and the construct, never the predicate text, because a predicate can embed
 data values. What is refused: arithmetic, function and method calls, attributes,
 subscripts, `@` references, comparing two columns, chained comparisons, `None`, empty
-lists, bare references, bytes and f-string literals, backtick-quoted names and
-names with characters other than ASCII letters, digits and `_`. There is no null
+lists, bare references, bytes and f-string literals, a dotted name with no quote and
+names with characters other than ASCII letters, digits and `_` unless they are quoted
+with backticks (see the next paragraph). There is no null
 check in the grammar. `x >= ''` (string) and `x < 0 or x >= 0` (numeric) select the
 non-null rows. Their negations select the null rows only on numpy-backed columns; on a
 pandas nullable dtype (`string`, `Float64`, including Parquet written by pandas)
@@ -1412,7 +1644,7 @@ A null cell equals no literal, so `==`, `in` and
 the ordering tests do not select it, while `!=`, `not in` and `not (...)` do. A
 nullable column can give a missing result for a test, and a missing result
 selects nothing. The native chunked route takes the selection from the same pandas
-call the chunked oracle makes for the same chunk, so the two agree at identical
+call the chunked pandas path makes for the same chunk, so the two agree at identical
 chunking. A whole-frame run can select differently for a numeric column whose
 representation depends on the rows present (an integer column with nulls is read as
 floating point, so values above 2**53 compare differently); that is why the planner
@@ -1427,11 +1659,11 @@ Both native routes run `when:` for `hash`, `redact`, `truncate`, deterministic
 string source: chunked execution and the unified full-frame route (a single-table
 whole-frame job). A non-deterministic (seeded) `categorical` and a non-deterministic REUSE
 `faker` under `when:` also run on both native routes, over a string source with string
-predicate references, with output byte-identical to the pandas oracle (each selected row
-keys on its full-table position). Two shapes still run on the oracle: a `windowed_date`
+predicate references, with output equal to the pandas route's (each selected row
+keys on its full-table position). Two shapes still run on the pandas route: a `windowed_date`
 column under `when:`, and a numeric-source faker under `when:`. On the unified route a
 numeric-source faker or a non-string predicate reference simply declines to the full-frame
-oracle (same output); on the chunked route a positional `categorical`/`faker` whose target
+pandas route (same output); on the chunked route a positional `categorical`/`faker` whose target
 or any reference is not a string is rejected with
 `chunked_categorical_nondeterministic_when_not_supported` /
 `chunked_faker_nondeterministic_when_not_supported`, because the per-chunk predicate
@@ -1458,7 +1690,7 @@ whole-frame route keeps the type pandas infers for a column that is empty or
 entirely null (Arrow `null`).
 
 Security boundary: validation restricts a config-supplied predicate to the
-grammar above. The pandas oracle still evaluates a validated predicate with
+grammar above. The pandas route still evaluates a validated predicate with
 `DataFrame.eval` (`engine="numexpr"`, empty `local_dict` and `global_dict`), and
 the native route takes its row mask from that same call. A config that skips
 validation (a raw dict handed to `run_pipeline`) keeps today's behavior and is
@@ -1508,11 +1740,11 @@ take it.
 | `categorical` | `categories` | `weights`, `condition_on`, `by`, `output_type` | |
 | `reference` | `reference_table`, `reference_column` | `distribution`, `weights`, `min_per_parent`, `max_per_parent`, `root_count`, `snapshot_file`, `source_column` | `weights` if `distribution: weighted` |
 | `formula` | `formula` | `references`, `output_type` | |
-| `statistical` | `snapshot_file` | `source_column`, `high_cardinality`, `allow_real_categories`, `other_mode`, `condition_on` | |
+| `statistical` | `snapshot_file` | `source_column`, `high_cardinality`, `allow_real_categories`, `other_mode`, `condition_on`, `preserve_values` | |
 | `derived` | `expression` | `bounds`, `null_propagation`, `output_type` | |
 | `derived_aggregate` | `op`, `column` (at plan compile) | `from_table`, `via`, `output_type` | |
 | `grouped_series` | `group_by`, `order_by` | `generator`, `step`, `max_step`, `start`, `output_type` | |
-| `windowed_date` | `anchor`, `max_days` | `anchor_via`, `min_days`, `distribution`, `output_type` | |
+| `windowed_date` | `anchor`, `max_days` | `anchor_via`, `min_days`, `distribution`, `preserve_values`, `output_type` | |
 | `group_key` | `group_by` | `length`, `prefix` | |
 | `constant` | `value` | `output_type` | |
 | `distribution` | `family` | `low`, `high`, `min`, `max`, `output_type` | `low`, `high` if `family: uniform` |
@@ -1830,7 +2062,7 @@ cell value, type name or row position.
 | Failure | Code |
 | --- | --- |
 | The anchor is not an ISO date or datetime without a timezone, is not a date type, or is not a real calendar date | `runtime.windowed_date_anchor_invalid` |
-| The anchor is outside 1700-01-01 to 2200-12-31 | `runtime.windowed_date_anchor_out_of_range` |
+| The anchor is outside 1700-01-01 to 2200-12-31 and not declared in `preserve_values` | `runtime.date_outside_strategy_range` (replaces `windowed_date_anchor_out_of_range`, deprecated) |
 | The anchor plus its offset is outside that range | `runtime.windowed_date_offset_out_of_range` |
 
 A column with `anchor_via` runs on the whole-table route: streaming admission declines it with
@@ -2160,6 +2392,57 @@ Draws numbers from a named family, with no source file. To shape a column like a
   only its own keys.
 - `min` / `max`: optional clip applied to each draw (`min` at most `max`).
 
+The fitted datetime sampler behind the SDK call `ColumnGenerator.generate_column` (type
+`distribution` with a `snapshot`) refuses a fitted bound outside the pandas nanosecond limits
+(1677-09-21 00:12 to 2262-04-11 23:47 UTC; an exact `pd.Timestamp.min` or `pd.Timestamp.max` is
+held), and a live year bin outside the snapshot's own min and max years, with
+`plan/generation_unbounded_column`.
+The refusal names the property (`min`, `max` or `year_bins`) and never a value. Year bins are read
+as UTC years. A snapshot whose max is before its min gives null cells only when both bounds lie
+inside the nanosecond range; a bound outside it is refused first.
+
+The statistical generator refuses a live datetime year bin outside years 1 to 9999 with the same
+code, on plan compile and on `sample_column`. A profile with a live 9999 bin (a `9999-12-31`
+sentinel) compiles and samples: the final year ends at its last instant. Window admission still
+refuses a live 9999 bin.
+
+A fitted datetime bound the sampler cannot hold is refused with the same code before any draw, on
+plan compile, on `sample_column` and on window admission: a bound with more than microsecond
+precision, and a bound with a UTC offset. The text is the same on every Python version.
+
+#### Declared sentinel dates (statistical)
+
+A fit can count chosen calendar dates exactly. `distribution_snapshot_document(df,
+include_values=True, preserve_values_by_column={"end": ["9999-12-31"]})` (and
+`compute_distribution_snapshot`) writes, for each named date column, `stats.sentinels`: one
+`{"date", "count"}` entry per declared day, a zero count included. The column's `min`, `max` and
+`year_bins` then leave those rows out, so an outlier no longer bends the fitted range. A column of
+plain `datetime.date` cells is read by calendar day, so a `9999-12-31` cell is counted once and
+not dropped by a nanosecond parse. The fit holds real dates, so it needs `include_values=True`; a
+redacted fit refuses the option before it writes anything.
+
+To generate from such a snapshot, name the same dates on the column:
+
+```yaml
+- name: end_date
+  type: statistical
+  snapshot_file: fit.json
+  preserve_values: ["9999-12-31"]
+```
+
+A declared day is drawn with probability `count / non-null count` and comes out as itself. Every
+other row takes the ordinary draw, which never lands on a declared day, so the observed rate is not
+raised by a second path. A column of only sentinels needs no ordinary range, and an all-null column
+draws nothing. Day-resolution columns give a `date`; others give midnight of that day.
+
+The loader refuses, value-free, a `preserve_values` that does not match the recorded days
+(`plan/statistical_snapshot_schema_mismatch`), a snapshot recorded with sentinels but no
+declaration, a declaration on a snapshot fitted without them (refit), a block that is malformed or
+whose counts do not add up to the column, and a block in a snapshot that is not a well-formed raw
+release (`plan/statistical_snapshot_values_redacted`). The legacy `distribution` strategy takes the
+whole fit as `snapshot_document` with `source_column` and `preserve_values` for the same behavior;
+a bare `snapshot` that holds a `stats.sentinels` block is refused.
+
 ### lookup
 
 Draws each row from a list in a file or in a shipped code set, optionally weighted.
@@ -2199,9 +2482,9 @@ the assembled output tables, not on individual columns mid-run.
 
 ### provider
 
-Draws each row from a scalar provider in the masking provider registry, by the same name and
-through the same adapter. Every value is text, including the providers that return a number or
-a date (`random_int_range`, `person_dob`), so a formula or derived column reads it as text.
+Draws each row from a provider in the masking provider registry, by the same name and through
+the same adapter. Every value is text, including the providers that return a number or a date
+(`random_int_range`, `person_dob`), so a formula or derived column reads it as text.
 
 ```yaml
 - name: npi
@@ -2211,9 +2494,8 @@ a date (`random_int_range`, `person_dob`), so a formula or derived column reads 
 ```
 
 - `provider`: a registry name. The nine synthetic identifiers keep their check digits. An unknown
-  name is refused at `decoy validate` with `generate_provider_unknown`; `composite_custom` and the
-  composite providers are refused (`generate_provider_unsupported`,
-  `generate_provider_field_required`) until a later release.
+  name is refused at `decoy validate` with `generate_provider_unknown`; `composite_custom` is
+  refused with `generate_provider_unsupported`.
 - `locale`: refused with `generate_provider_locale_unsupported` unless the provider declares it.
   With no `locale`, the instance default applies and is checked before any draw. SSN, EIN, NPI
   and NDC declare `en_US` only; CUSIP declares `en_CA` and `en_US`.
@@ -2224,6 +2506,37 @@ a date (`random_int_range`, `person_dob`), so a formula or derived column reads 
   `generate_faker_type_is_domain_provider`, which points here.
 - A failure inside a draw is reported as `generation_provider_failed` with the table and column
   only, never the provider text.
+
+#### Composite groups
+
+A composite provider writes several coherent columns from one draw per row. Each output is its
+own generate column. `field` names the output, and the columns of one table that share a
+`provider` and a `group` take their values from one draw, so the email on a row is built from
+that row's first and last name and the ZIP belongs to that row's state.
+
+```yaml
+- {name: first_name, type: provider, provider: composite_person, field: first_name}
+- {name: last_name,  type: provider, provider: composite_person, field: last_name}
+- {name: email,      type: provider, provider: composite_person, field: email}
+- {name: g_first,    type: provider, provider: composite_person, field: first_name, group: guardian}
+- {name: city,  type: provider, provider: composite_city_state_zip, field: city}
+- {name: zip,   type: provider, provider: composite_city_state_zip, field: zip}
+```
+
+- The composites are `composite_person` (`dob`, `email`, `first_name`, `last_name`),
+  `composite_name_email` (`email`, `first_name`, `last_name`), `composite_city_state_zip`
+  (`city`, `state`, `zip`), `composite_address` (`city`, `state`, `street_address`, `zip`) and
+  `composite_provider` (`npi`, `practice_address`, `provider_name`).
+- `field` is required and must be one of the composite's outputs: `generate_provider_field_required`
+  and `generate_provider_field_unknown`. Use a subset of the outputs if you like.
+- `group` defaults to the provider name. Give two groups to get two people in one table. A group
+  is the columns with the same provider and group in one table; two tables never share one.
+- Members of a group must declare the same `locale` (or all leave it out) and the same
+  `determinism`, or the run is refused with `generate_provider_group_mismatch`. A `field` may
+  appear once per group (`generate_provider_field_duplicate`).
+- The values of a group do not change when you reorder, rename or add columns. A group with
+  `determinism: fresh` on every member changes on each run and stays coherent within the run.
+- `null_probability` on a member nulls only that column.
 
 ### validators:
 
@@ -2309,7 +2622,19 @@ Built-in validators (11):
   FK-child columns, and `when:`-gated columns are excluded by construction.
   Requires the pre-mask source table for every table in scope (passed by
   `run_pipeline` automatically); a table in scope with no source raises rather
-  than silently skipping.
+  than silently skipping. Every column or table it does not check is recorded
+  in the entry's result (`ValidatorResult.skipped`) with a registered code
+  (`leak_check_skip_passthrough`, `_fk_child`, `_when`, `_exempt`,
+  `_missing_column`, `_below_min_rows`, `_table_not_produced`). When `columns:`
+  names a column and the check skips it, the run passes and adds one
+  `QualityWarning`, `leak_check_column_not_checked`, to
+  `quality_metrics["validation"]["warnings"]`. With the default scope a skip is
+  recorded and raises no warning.
+  One case raises no warning even when `columns:` names the column. If the run
+  produces no `customers` table and `columns:` names `customers.email`, the report
+  records one `leak_check_skip_table_not_produced` skip with `column=None`, and the
+  warning builder filters it out. Inspect `ValidatorResult.skipped` for missing
+  tables. Watching `warnings` alone misses this case.
 - `regex_match`: every non-null value in the named columns matches
   `params.pattern` via `re.fullmatch` (whole-cell; GE
   `expect_column_values_to_match_regex` semantics).
@@ -2342,6 +2667,14 @@ Parameters:
 Results are persisted to the evidence manifest under
 `quality_metrics["validation"]["validators"]` as a serialised `ValidationReport`
 (frozen dataclass with `passed`, `validators_run`, `findings`, `elapsed_ms`).
+
+On the resident routes a `validators:` block does not change the route. The unified slice, the mixed route and the
+physical drivers run a validator-bearing job as they run it without validators, and the run's one
+validation session judges the output they produce. The streamed and bounded routes (auto-chunk
+streamed to a sink, sequential foreign-key, out-of-core and the multi-table split) still keep such a
+job resident. Validators do not change what a plain callable `sink` receives. The out-of-core route
+writes each batch to its sink before the run's validation finishes, so use a `TransactionalSink` when
+a validator failure must leave nothing published.
 
 Fail-closed by default: any validator failure raises `ValidatorFailedError`
 (exported from `decoy_engine.errors`), which carries the `ValidationReport` for

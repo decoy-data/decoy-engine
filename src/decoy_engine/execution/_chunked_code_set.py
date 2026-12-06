@@ -69,6 +69,7 @@ import pyarrow as pa
 
 from decoy_engine import fileaccess, reasons
 from decoy_engine.execution._adapter import provider_config_to_dict
+from decoy_engine.execution.out_of_core import code_set_source_admitted
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.plan._types import ColumnSeed
 
@@ -85,7 +86,8 @@ if TYPE_CHECKING:
 # int-with-nulls column widens to float64 on a null-bearing chunk but stays
 # int64 on a null-free one, and the SAME value yields "1" vs "1.0" depending
 # purely on which other rows share its chunk.
-_SAFE_CODE_SET_SOURCE_CHECKS = (pa.types.is_string, pa.types.is_large_string)
+# The shared predicate (`out_of_core._null_int_guard`) judges the type; the chunked route never
+# has per-chunk null counts, so it passes `null_free=False` and admits text only.
 
 
 def code_set_conditional_failures(col_entry: dict[str, Any]) -> list[str]:
@@ -123,9 +125,7 @@ def _unsafe_cols_in_schema(code_set_cols: list[str], schema: pa.Schema) -> list[
     offending: list[str] = []
     for name in code_set_cols:
         idx = schema.get_field_index(name)
-        if idx < 0 or not any(
-            check(schema.field(idx).type) for check in _SAFE_CODE_SET_SOURCE_CHECKS
-        ):
+        if idx < 0 or not code_set_source_admitted(schema.field(idx).type, null_free=False):
             offending.append(name)
     return sorted(offending)
 
@@ -150,9 +150,9 @@ def code_set_source_columns(
     """The code_set column names on `table`, resolved once from the plan's
     work list, so the manual entry can validate every chunk's schema against
     them without rebuilding the work list per chunk."""
-    from decoy_engine.execution._runner import build_work_list, order_work
+    from decoy_engine.execution.work_order import compile_plan_order
 
-    ordered_work = order_work(build_work_list(plan, registry), relationship_graph)
+    ordered_work = list(compile_plan_order(plan, registry, relationship_graph).ordered)
     return _code_set_node_columns(ordered_work, table)
 
 
@@ -279,10 +279,10 @@ def resolve_pinned_code_set_records(
     which resolves the same corpus on its first (only) pass over the column
     regardless of row count.
     """
-    from decoy_engine.execution._runner import build_work_list, order_work
+    from decoy_engine.execution.work_order import compile_plan_order
     from decoy_engine.transforms.code_set import CodeSetConfig, resolve_corpus_record
 
-    ordered_work = order_work(build_work_list(plan, registry), relationship_graph)
+    ordered_work = list(compile_plan_order(plan, registry, relationship_graph).ordered)
     records: dict[tuple[str, str], Any] = {}
     for node in ordered_work:
         if node.table != table or node.kind != "scalar" or node.strategy != "code_set":

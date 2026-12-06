@@ -16,6 +16,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from decoy_engine.detection.detectors import _SPAN_DETECTORS
 from decoy_engine.execution._operator_registry import RUST_COMPANION
 from decoy_engine.execution.native._text_redact_kernel import SUPPORTED_IDS
 from decoy_engine.execution.out_of_core._mask_group_b import text_redact_array
@@ -68,7 +69,7 @@ def _assert_strict_equal_to_oracle(ooc: dict[str, pa.Table], oracle: dict[str, p
 def test_the_loaded_companion_is_abi_3() -> None:
     from decoy_engine_native import _kernel
 
-    assert _kernel.abi_version() == "decoy-native-abi-3"
+    assert _kernel.abi_version() == "decoy-native-abi-4"
 
 
 @pytest.mark.parametrize("mode", MODES)
@@ -221,7 +222,12 @@ def test_an_empty_or_absent_selection_sends_every_supported_detector_to_the_cand
 ) -> None:
     spy = spy_candidates(monkeypatch)
     run = run_chain(_payload(), (("a", tr_seed(**config)),), batch_rows=8)
-    assert [ids for _, ids in spy.calls] == [tuple(SUPPORTED_IDS)] * 2  # () would send none
+    # The oracle's detector registry order, filtered to the Rust catalog. The catalog order
+    # (`SUPPORTED_IDS`) differs once the lookaround detectors are supported, and the oracle's
+    # stable sort breaks exact ties by registry order, so the call must follow the registry.
+    expected = tuple(d for d in _SPAN_DETECTORS if d in SUPPORTED_IDS)
+    assert set(expected) == set(SUPPORTED_IDS)
+    assert [ids for _, ids in spy.calls] == [expected] * 2  # () would send none
     assert [n for n, _ in spy.calls] == [8, 8]
     got = run.tables["t"].column("a").to_pylist()
     assert all(g != s for g, s in zip(got, SOURCE, strict=True) if s not in CLEAN)

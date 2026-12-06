@@ -10,6 +10,7 @@ from __future__ import annotations
 import ast
 import enum
 import json
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -50,6 +51,11 @@ def _frame() -> pd.DataFrame:
             "status": ["open", "closed"] * (_N // 2),
             "notes": [f"free text number {i} with a long tail {i * 7919}" for i in range(_N)],
             "blank": [None] * _N,
+            # A year past the last sampled year sets the floored column's far-year flag.
+            "far": pd.Series(
+                [date(2020, 1, 1 + i % 28) for i in range(_N - 3)] + [date(9999, 12, 31)] * 3,
+                dtype=object,
+            ),
             "code": [f"c{i:03d}" for i in range(_N)],
         }
     )

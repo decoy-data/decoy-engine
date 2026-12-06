@@ -15,7 +15,8 @@ resource estimate, determinism binding, or diagnostic-obligation set here.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
 import pyarrow as pa
@@ -70,11 +71,12 @@ class PoolBinding:
     same way the native chunked route resolves them, so there is exactly one
     place that split lives. The pool namespace is the CONFIGURED one, read from the bound
     `FakerParams.namespace` (it can be None, and for a position-keyed Faker it differs from
-    `KeyBinding.namespace`, which names the selection namespace).
+    `KeyBinding.namespace`, which names the selection namespace). `plan_pool_size` is None when
+    the config omits `pool_size`; `resolve_faker_pool_identity` then applies the default.
     """
 
     provider: str
-    plan_pool_size: int
+    plan_pool_size: int | None
 
 
 @dataclass(frozen=True)
@@ -83,7 +85,7 @@ class ExecutionBinding:
     COMPILE time (Task 4.4 C0; design doc section 8.1's per-node field list,
     scoped to the five strategies the shadow coordinator admits -- passthrough,
     redact, truncate, keyed hash, and (Task 4.6 slice 1) deterministic faker
-    over the frozen C1 provider allowlist). Populated only when the node's
+    over the faker operator's provider allowlist). Populated only when the node's
     compiled config was admitted to the corresponding native kernel or pool
     route; every other node leaves `PhysicalNode.execution` unset.
 
@@ -139,7 +141,7 @@ class ExecutionBinding:
             self.pool_binding is not None
             or isinstance(params, CategoricalParams)
             or (isinstance(params, BucketPerturbParams) and params.bucket is not None)
-            or (isinstance(params, DateShiftParams) and params.date_format is not None)
+            or isinstance(params, DateShiftParams)
         )
 
     @property
@@ -190,6 +192,9 @@ class PhysicalNode:
     # and only when the node's resolved config was admitted to the matching
     # native kernel. `None` for every other node (out of scope for 4.4).
     execution: ExecutionBinding | None = None
+    # Why `execution` is None, as the value of a registered `RouteDeclineCode`. Decided where the
+    # node is compiled; admission reads it and never recomputes it. None when a binding exists.
+    decline_code: str | None = None
 
 
 @dataclass(frozen=True)
@@ -236,3 +241,7 @@ class PhysicalPlan:
     plan_hash: str
     synthesis: SynthesisStage | None
     tables: tuple[PhysicalTable, ...]
+    # What decides this plan's checks (entries, tables, relationships, quarantine), frozen with the
+    # captured inputs, so a run that executes the plan alone judges what was compiled. Judgement
+    # only: no route reads it, and it is not part of the plan's identity.
+    validation_config: Mapping[str, Any] | None = field(default=None, repr=False, compare=False)

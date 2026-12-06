@@ -102,14 +102,85 @@ class FakerNondeterministicProvider(SourceKeyedHmacProvider):
         super().__init__(site, primitive="derive_index")
 
 
+class FakerComputedValueProvider(SourceKeyedHmacProvider):
+    """``mask.faker_computed_value``: a computed draw keyed on the source value.
+
+    The index is `derive_index(mask_key, namespace + "/computed:" + provider, canonical(value),
+    count)` for `random_int_range` and `random_choice`.
+    """
+
+    draw_site_id = "mask.faker_computed_value"
+
+    def __init__(self, site: DrawSite) -> None:
+        super().__init__(site, primitive="derive_index")
+
+
+class FakerComputedUuidValueProvider(SourceKeyedHmacProvider):
+    """``mask.faker_computed_uuid_value``: 16 bytes of `derive` keyed on the source value."""
+
+    draw_site_id = "mask.faker_computed_uuid_value"
+
+    def __init__(self, site: DrawSite) -> None:
+        super().__init__(site, primitive="derive")
+
+
+class FakerComputedUuidPositionProvider(SourceKeyedHmacProvider):
+    """``mask.faker_computed_uuid_position``: 16 bytes of `derive` keyed on the row number."""
+
+    draw_site_id = "mask.faker_computed_uuid_position"
+
+    def __init__(self, site: DrawSite) -> None:
+        super().__init__(site, primitive="derive")
+
+
+class FakerComputedPositionProvider(SourceKeyedHmacProvider):
+    """``mask.faker_computed_position``: the same draw keyed on the row's full-table number."""
+
+    draw_site_id = "mask.faker_computed_position"
+
+    def __init__(self, site: DrawSite) -> None:
+        super().__init__(site, primitive="derive_index")
+
+
+class ComputedDrawProvider(DrawSiteProvider):
+    """``gen.computed_draw``: the raw words of a row range of one column's word stream.
+
+    One ``PCG64(base_int("draw"))`` per column; row ``r`` starts at word ``r * words_per_value``,
+    so the draw is partitionable by global row number.
+    """
+
+    draw_site_id = "gen.computed_draw"
+
+    def words(
+        self, gen_ctx: GenDeriveContext, offset: int, size: int, *, per_value: int = 1
+    ) -> list[int]:
+        bit_generator = np.random.PCG64(gen_ctx.base_int("draw"))
+        bit_generator.advance(offset * per_value)
+        return [int(w) for w in bit_generator.random_raw(size * per_value)]
+
+    def partitioned_draw(self, *args: Any, **kwargs: Any) -> Any:
+        self.assert_partitionable()
+        return self.words(*args, **kwargs)
+
+
 GEN_POOL_PROVIDER_CLASSES: tuple[type[DrawSiteProvider], ...] = (
     FakerPoolBuildLocalProvider,
     FakerPoolSelectionProvider,
     FakerNondeterministicProvider,
+    FakerComputedValueProvider,
+    FakerComputedPositionProvider,
+    FakerComputedUuidValueProvider,
+    FakerComputedUuidPositionProvider,
+    ComputedDrawProvider,
 )
 
 __all__ = [
     "GEN_POOL_PROVIDER_CLASSES",
+    "ComputedDrawProvider",
+    "FakerComputedPositionProvider",
+    "FakerComputedUuidPositionProvider",
+    "FakerComputedUuidValueProvider",
+    "FakerComputedValueProvider",
     "FakerNondeterministicProvider",
     "FakerPoolBuildLocalProvider",
     "FakerPoolSelectionProvider",

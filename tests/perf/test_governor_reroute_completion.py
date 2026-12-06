@@ -272,6 +272,15 @@ def _assert_fk_internal_consistency(outputs: dict[str, pa.Table]) -> None:
     )
 
 
+def _inconclusive(reason: str, detail: str) -> None:
+    """Skip with a reason that is the same on every host; the host's numbers go to stdout.
+
+    The gate matches a skip by its exact reason (ci/companion-runs.toml), so a reason that
+    embeds a measurement would read as a new, unlisted skip on every other host."""
+    print(f"inconclusive: {detail}")
+    pytest.skip(reason)
+
+
 def _skip_if_noisy_host(result: GovernorResult) -> None:
     """dennis+Codex HIGH fail-safe: SKIP (not assert-fail) when this run's
     OWN observed numbers show the reroute landed close enough to the kill
@@ -283,27 +292,25 @@ def _skip_if_noisy_host(result: GovernorResult) -> None:
     none of these branches ever fire there.
     """
     if not result.trips:
-        pytest.skip(
-            f"full_frame never tripped in this run (budget={_BUDGET_MB} MB, kill_line="
-            f"{_KILL_LINE_MB:.1f} MB) -- inconclusive on this host, not a proof failure; "
-            "the calibration window may be too loose for this environment's baseline "
-            "memory pressure"
+        _inconclusive(
+            "full_frame never tripped in this run: inconclusive on this host, not a proof failure",
+            f"budget={_BUDGET_MB} MB, kill_line={_KILL_LINE_MB:.1f} MB; the calibration window "
+            "may be too loose for this environment's baseline memory pressure",
         )
     if result.outcome != "completed":
         peaks = ", ".join(
             f"{trip.route}={trip.observed_peak_mb!r}MB({trip.trip_kind})" for trip in result.trips
         )
-        pytest.skip(
-            f"reroute ladder exhausted on this host (outcome={result.outcome}, kill_line="
-            f"{_KILL_LINE_MB:.1f} MB, observed: {peaks}) -- inconclusive, not a proof "
-            "failure; likely means this host's baseline memory pressure ate into the "
-            "calibrated margin"
+        _inconclusive(
+            "reroute ladder exhausted on this host: inconclusive, not a proof failure",
+            f"outcome={result.outcome}, kill_line={_KILL_LINE_MB:.1f} MB, observed: {peaks}; "
+            "likely this host's baseline memory pressure ate into the calibrated margin",
         )
     if result.final_route != "out_of_core":
-        pytest.skip(
-            f"rerouted past out_of_core to {result.final_route!r} on this host -- "
-            "out_of_core's own margin was apparently insufficient here; inconclusive, "
-            "not a proof failure"
+        _inconclusive(
+            "rerouted past out_of_core on this host: inconclusive, not a proof failure",
+            f"final route {result.final_route!r}; out_of_core's own margin was apparently "
+            "insufficient here",
         )
     out_of_core_peak = result.result.peak_rss_mb if result.result is not None else None
     if out_of_core_peak is None:
@@ -313,11 +320,11 @@ def _skip_if_noisy_host(result: GovernorResult) -> None:
         )
     margin_mb = _KILL_LINE_MB - out_of_core_peak
     if margin_mb < _SKIP_MARGIN_MB:
-        pytest.skip(
+        _inconclusive(
+            "out_of_core finished too close to the kill line: inconclusive, not a proof failure",
             f"out_of_core completed at {out_of_core_peak:.1f} MB, only {margin_mb:.1f} MB "
             f"below the {_KILL_LINE_MB:.1f} MB kill line (< {_SKIP_MARGIN_MB} MB fail-safe "
-            "threshold) -- too close to the edge to call this a clean read of the "
-            "calibration on this host; inconclusive, not a proof failure"
+            "threshold)",
         )
 
 
@@ -404,7 +411,7 @@ def test_auto_run_that_trips_full_frame_reroutes_to_a_completed_out_of_core_run(
     # dispatched through the out-of-core runner, not merely that out_of_core
     # was the label requested of it. This value crosses the real subprocess
     # boundary via the worker's JSON envelope (`_isolated_worker.py` ->
-    # `_isolated_run.py`'s `_result_from_envelope`), so it reflects what the
+    # `_isolated_commit.py`'s `result_from_envelope`), so it reflects what the
     # child computed, not something the driver fabricates post hoc.
     execution_metrics = result.result.quality_metrics.get("execution") or {}
     assert execution_metrics.get("execution_mode") == "out_of_core", (

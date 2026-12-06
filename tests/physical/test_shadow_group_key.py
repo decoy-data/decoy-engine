@@ -36,6 +36,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.determinism._derive import derive
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution._chunked_profile import first_chunk_profile
@@ -177,8 +178,8 @@ def test_operator_matches_oracle_byte_identical(label: str, length: int, prefix:
     oracle = _oracle_keys(gb, length=length, prefix=prefix)
     assert native.type == pa.string()
     assert native.to_pylist() == oracle
-    # group_key NEVER emits a null (a null cell keys on "None").
-    assert native.null_count == 0
+    # A null group_by cell gets a null key (no sentinel); every other cell is keyed.
+    assert native.null_count == gb.null_count
 
 
 @_NEEDS_COMPANION
@@ -351,6 +352,7 @@ def _chunked_preflight(tmp_path: Path, columns: list[dict]) -> Any:
         engine_version=ENGINE_VERSION,
         first_schema=source.schema,
         registry=get_default_registry(),
+        siblings=NO_SOURCES,
     )
 
 
@@ -509,15 +511,15 @@ def test_unified_slice_empty_column_is_float64_on_both_arms(tmp_path: Path) -> N
     assert ot.schema.equals(nt.schema, check_metadata=True)
 
 
-def test_unified_slice_all_null_sibling_yields_non_null_keys(tmp_path: Path) -> None:
-    """An all-null group_by sibling yields NON-null string keys (str(None) =
-    "None"), never a null column -- on both arms."""
+def test_unified_slice_all_null_sibling_yields_null_keys(tmp_path: Path) -> None:
+    """An all-null group_by sibling yields a null key on every row, on both arms."""
     source = _source(pa.array([None, None, None], type=pa.string()))
     off, on = _run_both(tmp_path, source, _gk_columns())
     ot, nt = off.outputs["t"], on.outputs["t"]
     assert ot.column(_TARGET).to_pylist() == nt.column(_TARGET).to_pylist()
-    assert all(v is not None for v in nt.column(_TARGET).to_pylist())
-    assert nt.schema.field(_TARGET).type == pa.string()
+    assert nt.column(_TARGET).to_pylist() == [None, None, None]
+    # An all-null object column has no string type to keep: both arms agree on the type.
+    assert nt.schema.field(_TARGET).type == ot.schema.field(_TARGET).type
     assert ot.schema.equals(nt.schema, check_metadata=True)
 
 
@@ -545,13 +547,10 @@ def test_unified_slice_nullable_extension_sibling_byte_identical(
 ) -> None:
     """A pandas-origin (Parquet) source whose group_by sibling is a NULLABLE
     extension dtype (`StringDtype`/`BooleanDtype`) with a null: the oracle
-    restores the extension dtype and stringifies the null as "<NA>", so the
-    native stringify must preserve the source's `b"pandas"` sidecar to match. The
-    metadata-free rebuild that this guards (Codex FINAL P0) stringified "None" and
-    diverged in VALUE while `schema.equals(check_metadata=True)` still passed --
-    the schema check alone never caught it, so value parity is asserted per
-    element AND the lane must actually ACTIVATE (not a decline agreeing with
-    itself)."""
+    restores the extension dtype; the null gets a null key on both arms. The
+    native stringify must preserve the source `b"pandas"` sidecar so the dtype
+    matches. Value parity is asserted per element AND the lane must actually
+    ACTIVATE (not a decline agreeing with itself)."""
     source = _pandas_origin_source(values, dtype)
     off, on = _run_both(tmp_path, source, _gk_columns())
     ot, nt = off.outputs["t"], on.outputs["t"]
@@ -571,12 +570,9 @@ def test_unified_slice_nullable_extension_sibling_byte_identical(
     [("string", ["a", None, "b"]), ("boolean", [True, None, False])],
     ids=["StringDtype", "BooleanDtype"],
 )
-def test_operator_nullable_extension_null_hashes_na_not_none(dtype: str, values: list[Any]) -> None:
-    """Operator-level pin (defends against a BOTH-arms regression the parity test
-    could not see): a nullable extension sibling's null hashes the extension
-    dtype's null string "<NA>", NOT object's "None". Pinned by matching a raw
-    derive over the exact "<NA>" bytes, so a future change that made native emit
-    "None" -- even if the oracle changed with it -- fails here."""
+def test_operator_nullable_extension_null_gets_null_key(dtype: str, values: list[Any]) -> None:
+    """Operator-level pin: a nullable extension sibling's null gets a null key on both
+    arms, and the other cells are keyed on their own text (no sentinel string)."""
     import pandas as pd
 
     df = pd.DataFrame({_GB: pd.array(values, dtype=dtype), _TARGET: ["s"] * len(values)})
@@ -584,8 +580,9 @@ def test_operator_nullable_extension_null_hashes_na_not_none(dtype: str, values:
     out = native_group_key(
         sibling, length=16, prefix="", mask_key=_MASK_KEY, namespace=f"group_key/{_TARGET}"
     ).to_pylist()
-    expected_na = derive(_MASK_KEY, f"group_key/{_TARGET}", b"<NA>")[:8].hex()
-    assert out[1] == expected_na, "null cell must hash the extension dtype's '<NA>', not 'None'"
+    ns = f"group_key/{_TARGET}"
+    want = [None if v is None else derive(_MASK_KEY, ns, str(v).encode())[:8].hex() for v in values]
+    assert out == want
 
 
 def test_unified_slice_masked_group_by_declines(tmp_path: Path) -> None:

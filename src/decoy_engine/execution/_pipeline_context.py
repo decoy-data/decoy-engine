@@ -1,30 +1,25 @@
 """The resolve and route phases of `run_pipeline`, as a typed carrier.
 
-`run_pipeline` used to hold every resolved value as a local and hand the whole bag to the
-unified-slice lane through `locals()`. The resolve phase now ends in one frozen
-`PipelineRunContext`, the route phase in one frozen `RouteDecision`, and every layer-1 route
-executor takes `(ctx, decision)`.
+The resolve phase ends in one frozen `PipelineRunContext`, the route phase in one frozen
+`RouteDecision`, and every layer-1 route executor takes `(ctx, decision)`.
 
 Phases (each frozen at its own phase boundary):
 
 1. `build_run_context` validates the knobs, selects the adapter, profiles, compiles the plan,
    resolves the keyed-mask secret, builds the relationship graph and prepares engine-owned
-   table transforms. It runs in exactly the order the inline code did, so a bad input raises
-   the same error before the same expensive step.
-2. `decide_route` calls the frozen routing helpers (`_pipeline_routing`) and the out-of-core
-   decline check, in the old order. It decides; it executes nothing.
+   table transforms, in the old inline order, so a bad input raises the same error first.
+2. `decide_route` calls the frozen routing helpers and the out-of-core decline check, in the
+   old order. It decides; it executes nothing.
 3. Executors build their own route-local state. `resident_sources` and the `PoolCache` are
    full_frame-only and are created inside the full_frame executor, never here, so a bounded
    route can still return or reject before any source is materialized.
 
 Freezing is shallow: field bindings cannot change, but the source mappings, sink, registry
-and caches keep whatever mutability the code relied on. Construction only reads its inputs.
-The context carries RESOLVED values under the plain names (`registry` and `key_provider` are
-the resolved ones; the raw arguments are not kept), so no executor can reach for the unresolved
-form by mistake.
+and caches keep whatever mutability the code relied on. The context carries RESOLVED values
+under the plain names (the raw arguments are not kept), so no executor can reach for the
+unresolved form by mistake.
 
-`classify_table_kinds` is owned by `decoy_engine.config`; it is re-exported here and by
-`_pipeline`, so its public import paths are unchanged.
+`classify_table_kinds` lives in `decoy_engine.config`; it is re-exported here and by `_pipeline`.
 """
 
 from __future__ import annotations
@@ -43,6 +38,7 @@ from decoy_engine.execution._transforms_admission import out_of_core_declined, r
 from decoy_engine.execution._transforms_gate import reject_any_per_table_transforms
 from decoy_engine.execution.pipeline._host import ThreadSource, native_threads_for_run
 from decoy_engine.execution.pipeline._lazy_input import read_resident_fallback
+from decoy_engine.execution.pipeline._resident_fit import store_resident_fit
 from decoy_engine.execution.pipeline._route_decision import decide_split
 from decoy_engine.execution.pipeline._routing_facts import RoutingFacts, build_routing_facts
 from decoy_engine.fileaccess import config_relative
@@ -60,18 +56,16 @@ if TYPE_CHECKING:
     from decoy_engine.execution._planner import ExecutionPlan
     from decoy_engine.execution._transactional_sink import TransactionalSink
     from decoy_engine.execution._transforms_prepare import PreparedSources
+    from decoy_engine.execution.pipeline._resident_fit import ResidentFit
     from decoy_engine.execution.pipeline._stream import StreamVerdict
     from decoy_engine.execution.pipeline._subset_stage import SubsetStageScope
     from decoy_engine.keyprovider import KeyProvider
     from decoy_engine.plan._types import Plan
+    from decoy_engine.plan.column_access import TableWrites
     from decoy_engine.profile._types import Profile
     from decoy_engine.providers_v2 import ProviderRegistry
     from decoy_engine.relationships import RelationshipGraph
-    from decoy_engine.secret_providers import (
-        AdmissionScope,
-        SecretCachePolicy,
-        SecretProviderRegistry,
-    )
+    from decoy_engine.secret_providers import AdmissionScope
 
 __all__ = [
     "PipelineRunContext",
@@ -92,6 +86,7 @@ class PipelineRunContext:
     plan: Plan
     profile: Profile
     graph: RelationshipGraph
+    writes: dict[str, TableWrites]  # the writer query over `graph` and `registry`
     namespace_registry: Any
     registry: ProviderRegistry
     key_provider: KeyProvider | None
@@ -108,9 +103,10 @@ class PipelineRunContext:
     # Caller handles.
     sink: TransactionalSink | None
     source_loader: Callable[[str], pa.Table] | None
+    # The declared schema of each `source_loader` table, which routing types FK keys from.
+    source_loader_schemas: Mapping[str, pa.Schema] | None
     vault_writer: Any
-    # MG-5: platform-injected token vault for the `tokenize` strategy. Threaded only to the
-    # full-frame adapter (run_pipeline forces full-frame for a tokenize job); else None.
+    # MG-5: platform-injected `tokenize` vault; threaded only to the full-frame adapter, else None.
     token_vault_writer: Any
     derive_key: Any
     instance_default_locale: str | None
@@ -165,6 +161,8 @@ class RouteDecision:
     # The B7 per-table split the full-frame executor runs, decided here so one decision serves
     # the executor and anything that prices the run; `None` leaves the job whole.
     split: MultiTableSplit | None = None
+    # Set only by `store_resident_fit` for a no-FK job the full-frame route holds whole.
+    resident_fit: ResidentFit | None = None
 
 
 def refuse_vault_with_sink(sink: Any, vault_writer: Any) -> None:
@@ -201,7 +199,6 @@ def build_run_context(
     auto_chunk_threshold_rows: int,
     native_threads: int | None,
     chunked_dispatcher_enabled: bool,
-    stream_chunked_output: bool,
     multi_table_dispatch_enabled: bool,
     out_of_core_threshold_rows: int,
     full_frame_reject_rows: int,
@@ -214,8 +211,6 @@ def build_run_context(
     provider_snapshot: Mapping[str, Callable[[Faker], Any]] | None,
     prepare_sources: Callable[..., PreparedSources],
     secret_scope: AdmissionScope,
-    secret_registry: SecretProviderRegistry | None = None,
-    secret_cache_policy: SecretCachePolicy | None = None,
     quarantine_runtime: Any = None,
     out_of_core_threads: int | None = None,
     base_dir: str | Path | None = None,
@@ -252,11 +247,10 @@ def build_run_context(
             quarantine_runtime=quarantine_runtime,
         )
 
-    # Adapter selection runs up front, before any profiling or plan compilation, so an invalid
-    # substrate or count knob fails at submit time with a typed error. Construction is cheap and
-    # side-effect free for both adapters, so pure-generate jobs (which never use it) lose nothing.
     resolved_substrate = SUBSTRATE
-    adapter = select_execution_adapter(fpe_chunk_count=fpe_chunk_count)
+    adapter = select_execution_adapter(
+        fpe_chunk_count=fpe_chunk_count, native_enabled=unified_slice_enabled is not False
+    )
     # Auto-chunk knobs share the substrate knobs' fail-early contract.
     require_bool("auto_chunk", auto_chunk)
     require_positive_int("chunk_size_rows", chunk_size_rows)
@@ -264,7 +258,7 @@ def build_run_context(
     lane_threads = 1 if native_threads is None else native_threads
     _pipeline_auto_chunk.require_lane_knobs(lane_threads, chunked_dispatcher_enabled)
     threads = native_threads_for_run(native_threads)
-    publish = OutputPublish(sink, stream_chunked_output, post_validation)  # B6a; validates the knob
+    publish = OutputPublish(sink, post_validation)  # B6a
     require_bool("multi_table_dispatch_enabled", multi_table_dispatch_enabled)
     # SC2 out-of-core routing thresholds share the same fail-early contract.
     require_positive_int("out_of_core_threshold_rows", out_of_core_threshold_rows)
@@ -275,6 +269,11 @@ def build_run_context(
         require_positive_int("out_of_core_threads", out_of_core_threads)
     require_bool("use_byte_estimate_routing", use_byte_estimate_routing)
     require_bool("use_probe_routing", use_probe_routing)
+    # A caller's `False` and a test override each turn a flag off; both default on.
+    use_byte_estimate_routing = (
+        use_byte_estimate_routing and _pipeline_routing.USE_BYTE_ESTIMATE_ROUTING
+    )
+    use_probe_routing = use_probe_routing and _pipeline_routing.USE_PROBE_ROUTING
     require_bool("unified_slice_enabled", unified_slice_enabled)
     # A1 post-validation knobs share the substrate knobs' fail-early contract.
     require_bool("post_validation", post_validation)
@@ -291,8 +290,8 @@ def build_run_context(
 
         require_derivation_scope(token_vault_writer)
 
-    # Required strategy settings (a namespace, a date_shift format) are config-only too: after the
-    # vault refusal and before the source is read, a missing one is refused as `compile_plan` does.
+    # Required strategy settings (a namespace, a date_shift format) are config-only too: a missing
+    # one is refused before the source is read, as `compile_plan` does.
     from decoy_engine.contracts.column_shape import source_facts_of as facts_of_tables
     from decoy_engine.plan.checks import check_required_strategy_settings
 
@@ -310,29 +309,19 @@ def build_run_context(
     has_mask_table = any(kind == "mask" for kind in table_kinds.values())
     has_generate_table = any(kind == "generate" for kind in table_kinds.values())
 
-    # DE-03: resolve the output-projection policy once; generate-kind tables ride
-    # through the mask adapter as echoed sources and are exempt (declared by their
-    # generate config, not the mask plan). Threaded into every emission route.
+    # DE-03: resolve the output-projection policy once; generate-kind tables ride the mask adapter
+    # as echoed sources, exempt (declared by their generate config).
     projection_policy = resolve_unconfigured_column_policy(config)
     generate_output_tables = frozenset(
         name for name, kind in table_kinds.items() if kind == "generate"
     )
 
-    # F13: admit the keyed-mask secret from configuration alone BEFORE any source is read, so a
-    # missing, inaccessible, expired or invalid secret fails closed while the source is untouched.
-    # A programmatic `key_provider` wins over `global_settings.mask_secret_ref`. There is no
-    # `job_seed` fallback for keyed work in any release phase. The owner (`secret_scope`) is
-    # closed by `run_pipeline` on every exit path.
+    # F13: admit the keyed-mask secret from config alone BEFORE any source is read, so a bad secret
+    # fails closed while the source is untouched. A programmatic `key_provider` wins over
+    # `global_settings.mask_secret_ref`; no `job_seed` fallback. `run_pipeline` closes `secret_scope`.
     from decoy_engine.keyprovider import mask_key_from_provider
 
-    admitted = secret_scope.adopt(
-        admit_mask_key(
-            config,
-            key_provider=key_provider,
-            registry=secret_registry,
-            cache_policy=secret_cache_policy,
-        )
-    )
+    admitted = secret_scope.adopt(admit_mask_key(config, key_provider=key_provider))
 
     if (source_loader is None) != (source_loader_schemas is None):
         raise ValueError("run_pipeline: source_loader and source_loader_schemas go together.")
@@ -365,6 +354,7 @@ def build_run_context(
             fidelity_report=fidelity_report,
             post_validation=post_validation,
             vault_writer=vault_writer,
+            sink=sink,
             registry=resolved_registry,
             source_loader_schemas=source_loader_schemas,
         )
@@ -372,7 +362,16 @@ def build_run_context(
     caller_sources = facts.caller_sources
     if source_loader is not None and source_loader_schemas is not None:
         source_loader = declared.checked_loader(source_loader, source_loader_schemas)
-    source_loader = _guards.refusing_source_loader(source_loader)
+    source_loader = _guards.refusing_source_loader(source_loader, plan, resolved_registry)
+    if declared_plan is not None and declared_plan.quarantine is not None:
+        # A sibling parse failure can remove the row containing an invalid source date.
+        # Check those tables before a route casts or stages them.
+        cast_tables = {column.table for column in declared_plan.columns}
+        _guards.check_ingest_dates(
+            plan,
+            {name: src for name, src in caller_sources.items() if name in cast_tables},
+            resolved_registry,
+        )
 
     _guards.refuse_dropped_declared_tables(
         table_kinds,
@@ -382,10 +381,8 @@ def build_run_context(
     # Late defense in depth: the compiled plan may not need more than admission covered.
     assert_plan_requirements_admitted(plan, admitted)
     resolved_key_provider = admitted.key_provider
-    # DE-02 (Codex BLOCKER 5 / item 6a): the token vault holds reversible plaintext
-    # PII and must be encrypted under the SAME resolved mask key as the masking
-    # run. Fail closed (shared guard) if a caller-supplied vault writer is keyed
-    # differently, or is not the standard VaultWriter contract.
+    # DE-02: the token vault holds reversible plaintext PII and must be encrypted under the SAME
+    # resolved mask key as the run. Fail closed if a caller's vault writer is keyed differently.
     if vault_writer is not None:
         from decoy_engine.vault import assert_vault_writer_keyed
 
@@ -396,17 +393,18 @@ def build_run_context(
 
     graph = facts.graph
 
-    # Resident transform-bearing tables are transformed once, here, so routing prices
-    # the data that will run; the raw tables are no longer referenced from `caller_sources`.
+    # Resident transform-bearing tables are transformed once here, after their raw dates are judged,
+    # so routing prices the data that will run.
     prepared = prepare_sources(
         config,
         caller_sources,
+        declared=declared,
         profile=profile,
         graph=graph,
         execution_mode=execution_mode,
         has_generate_table=has_generate_table,
         has_mask_table=has_mask_table,
-        validators=(config.get("validators") or []),
+        sink=sink,
         fidelity_report=fidelity_report,
         vault_writer=vault_writer,
         post_validation=post_validation,
@@ -418,6 +416,7 @@ def build_run_context(
         plan=plan,
         profile=profile,
         graph=graph,
+        writes=facts.writes(config, resolved_registry),
         namespace_registry=facts.namespace_registry,
         registry=resolved_registry,
         key_provider=resolved_key_provider,
@@ -432,6 +431,7 @@ def build_run_context(
         generate_output_tables=generate_output_tables,
         sink=sink,
         source_loader=source_loader,
+        source_loader_schemas=source_loader_schemas,
         vault_writer=vault_writer,
         token_vault_writer=token_vault_writer,
         derive_key=derive_key,
@@ -498,14 +498,13 @@ def decide_route(ctx: PipelineRunContext) -> RouteDecision:
 
     Layer 1: relationship-bearing pure-mask jobs take a bounded-memory route (out-of-core when
     large + compatible, else sequential); a large FK job no bounded route can take is rejected
-    before read. That is an early return / a fail-closed raise. The SC2 admission + size signals
-    are inert (False/None/None/True) off the relationship+mask shape, so non-FK jobs keep the
-    pre-SC2 routing. The size signal comes from the (SC7a bounded) profile metadata, so the
-    gates fire on the lazy `source_loader` path too (SC7b, closing the F2 reject-before-read hole).
+    before read. The SC2 admission + size signals are inert off the relationship+mask shape, so
+    non-FK jobs keep the pre-SC2 routing. The size signal comes from the (SC7a bounded) profile
+    metadata, so the gates fire on the lazy `source_loader` path too (SC7b).
 
     Layer 2 classification is computed before any layer-1 early return so `explain_plan`
-    surfaces it on every route, relationship jobs included. `keep_lazy` is the B6b footer
-    snapshot of lazy candidates; see `_pipeline_routing`.
+    surfaces it on every route. `keep_lazy` is the B6b footer snapshot of lazy candidates. A
+    no-FK job left on the full-frame route is priced last, by `store_resident_fit`.
     """
     if ctx.stream_required:
         from decoy_engine.execution.pipeline import _stream
@@ -521,7 +520,7 @@ def decide_route(ctx: PipelineRunContext) -> RouteDecision:
         table_kinds=ctx.table_kinds,
         has_mask_table=ctx.has_mask_table,
         has_generate_table=ctx.has_generate_table,
-        validators=(ctx.config.get("validators") or []),
+        sink=ctx.sink,
         fidelity_report=ctx.fidelity_report,
         post_validation=ctx.post_validation,
         vault_writer=ctx.vault_writer,
@@ -536,6 +535,7 @@ def decide_route(ctx: PipelineRunContext) -> RouteDecision:
         engine_version=ctx.engine_version,
         prepared_tables=ctx.prepared.prepared,
         mixed_admitted=mixed is not None,
+        source_loader_schemas=ctx.source_loader_schemas,
     )
     execution_plan_decision, route_chunked, keep_lazy = _pipeline_routing.decide_chunk_route(
         ctx.config,
@@ -561,7 +561,7 @@ def decide_route(ctx: PipelineRunContext) -> RouteDecision:
         table_kinds=ctx.table_kinds,
         execution_mode=ctx.execution_mode,
     )
-    return RouteDecision(
+    decision = RouteDecision(
         route=route,
         route_reason=route_reason,
         execution_plan_decision=execution_plan_decision,
@@ -571,6 +571,7 @@ def decide_route(ctx: PipelineRunContext) -> RouteDecision:
         mixed=mixed if route == "mixed" else None,
         split=decide_split(ctx, route, route_chunked, keep_lazy),
     )
+    return store_resident_fit(ctx, decision)
 
 
 def _mixed_static_plan(ctx: PipelineRunContext) -> MixedStaticPlan | None:
@@ -589,7 +590,6 @@ def _mixed_static_plan(ctx: PipelineRunContext) -> MixedStaticPlan | None:
         table_kinds=ctx.table_kinds,
         caller_sources=ctx.caller_sources,
         resolved_substrate=ctx.resolved_substrate,
-        validators=(ctx.config.get("validators") or []),
         fidelity_report=ctx.fidelity_report,
         post_validation=ctx.post_validation,
         vault_writer=ctx.vault_writer,

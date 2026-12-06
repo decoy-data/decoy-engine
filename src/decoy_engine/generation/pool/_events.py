@@ -45,7 +45,7 @@ class QualityWarning:
       (the effective size, `DEFAULT_POOL_SIZE` when none is declared); names and counts only.
     - `generation_fidelity_below_threshold` (statistical fidelity gate): a generated table's
       overall score, or one comparable column's score, is below `fidelity_warn_threshold`.
-      `detail` carries `table`, `snapshot_index`, `overall_score`, `threshold`, `trigger`,
+      `detail` carries `table`, `snapshot_index`, `rows_scored`, `overall_score`, `threshold`, `trigger`,
       `worst_columns` and `below_columns` (each `name=score` pairs joined with ", "); scores and names only, never a cell value.
     - `generation_condition_parent_unseen` (conditional statistical column, or a categorical
       column with `condition_on` and `by`; `provider` says which): some rows had a `condition_on`

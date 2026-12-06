@@ -31,6 +31,7 @@ from decoy_engine.secret_providers import (
 )
 from decoy_engine.secret_providers._requirements import (
     ALWAYS_KEYED_STRATEGIES,
+    CONDITIONALLY_KEYED_STRATEGIES,
     KNOWN_UNKEYED_STRATEGIES,
     MASK_ROOT,
     column_is_keyed,
@@ -75,11 +76,15 @@ def _compile(_unused, columns):
 
 def test_strategy_universe_is_fully_classified():
     universe = set(TECHNIQUE_CLASS_BY_STRATEGY) | {"from_parent"}
-    assert universe <= ALWAYS_KEYED_STRATEGIES | KNOWN_UNKEYED_STRATEGIES, (
+    sets = (ALWAYS_KEYED_STRATEGIES, KNOWN_UNKEYED_STRATEGIES, CONDITIONALLY_KEYED_STRATEGIES)
+    assert universe <= set().union(*sets), (
         "a strategy the registry knows is unclassified; the conservative default would force a "
-        "secret for it. Add it to ALWAYS_KEYED_STRATEGIES or KNOWN_UNKEYED_STRATEGIES."
+        "secret for it. Add it to ALWAYS_KEYED_STRATEGIES, KNOWN_UNKEYED_STRATEGIES or "
+        "CONDITIONALLY_KEYED_STRATEGIES."
     )
-    assert not ALWAYS_KEYED_STRATEGIES & KNOWN_UNKEYED_STRATEGIES
+    for i, first in enumerate(sets):
+        for second in sets[i + 1 :]:
+            assert not first & second
 
 
 def test_unrecognised_strategies_default_to_keyed():
@@ -226,6 +231,17 @@ def test_handlers_that_read_mask_key_are_classified_keyed():
             return column_is_keyed(name, deterministic=det, vault=vault, provider_config={})
 
         if keyed(False, False):
+            continue
+        if name in CONDITIONALLY_KEYED_STRATEGIES:
+            # Keyed for a literal drawing config, unkeyed for a literal non-drawing one.
+            drawing = {"formula": "value + randint(1, 2)"}
+            plain = {"formula": "value.upper()"}
+            if column_is_keyed(name, deterministic=False, vault=False, provider_config=drawing):
+                if not column_is_keyed(
+                    name, deterministic=False, vault=False, provider_config=plain
+                ):
+                    continue
+            bad.append(name)
             continue
         option_names = {o.name for o in SCALAR_HANDLERS[name].wizard_options}
         if not ("deterministic" in option_names and keyed(True, False) and keyed(False, True)):

@@ -27,7 +27,7 @@ Reason codes carry the strategy, the column name and the Arrow type only, never 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
@@ -37,9 +37,12 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 from decoy_engine import reasons
+from decoy_engine.contracts.column_shape import ColumnShape
+from decoy_engine.declared_casting._boundary import plan_native_date_shapes
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._operator_registry import PYTHON_SCALAR
+from decoy_engine.execution.native import FpeChecksumContext, fpe_checksum_config_rejection
 from decoy_engine.execution.native._bucket_perturb_ext import native_bucket_perturb
 from decoy_engine.execution.native._categorical_ext import native_categorical
 from decoy_engine.execution.native._crypto_ext import FpeConfig, FpeConfigError
@@ -58,11 +61,7 @@ from decoy_engine.execution.native._operator_step import (
     sample_faker_array,
     sample_faker_array_positional,
 )
-from decoy_engine.execution.native._real_type_admission import (
-    C1_PROVIDER_ALLOWLIST,
-    string_source_type_rejection,
-)
-from decoy_engine.execution.native._requirements import faker_pool_precondition_met_seed
+from decoy_engine.execution.native._real_type_admission import string_source_type_rejection
 from decoy_engine.execution.native._text_redact_kernel import load_text_redact_kernel
 from decoy_engine.execution.out_of_core._bucket_native import (
     decline_reason as bucket_decline_reason,
@@ -78,11 +77,13 @@ from decoy_engine.execution.out_of_core._hash_native import (
     decline_reason,
     native_hash_array,
 )
+from decoy_engine.execution.sequential import faker_admit
 
 if TYPE_CHECKING:
     from decoy_engine.generation.pool import ValuePool
     from decoy_engine.generation.pool._events import QualityWarning
     from decoy_engine.plan._types import ColumnSeed, Plan, TableSeed
+    from decoy_engine.transforms.date_preserve import DatePartition
 
 
 # The decline record and seed lookup `SeqNativeRun` writes per FK key column.
@@ -111,6 +112,7 @@ FPE = "fpe"
 CATEGORICAL = "categorical"
 BUCKET_PERTURB = "bucket_perturb"
 DATE_SHIFT = "date_shift"
+GROUP_KEY = "group_key"
 FAKER = "faker"
 TEXT_REDACT = "text_redact"
 TEXT_MASK = "text_mask"
@@ -130,7 +132,7 @@ FAKER_POSITIONAL = "positional"
 class NativeResult:
     """A kernel call's output and its per-row errors (empty for a kernel with no error channel)."""
 
-    values: pa.Array
+    values: pa.Array | pa.ChunkedArray
     errors: tuple[Any, ...] = ()
     # Per-detector counts a kernel tallies while masking (text_mask sub-floor spans), so the seam
     # can build the handler's aggregate warning without masking the column again.
@@ -184,15 +186,13 @@ class CategoricalCall:
 
 @dataclass(frozen=True)
 class BucketCall:
-    """One bucket_perturb column's call: the handler's resolved config, the sentinel mask the
-    seam computed before anything else, and an invocation-local `derive_calls` the kernel
-    appends to so the seam reports what actually ran."""
+    """One bucket_perturb column's call: the batch its domain cleared (bucket, format, sentinel
+    rows and cells), and an invocation-local `derive_calls` the kernel appends to so the seam
+    reports what actually ran."""
 
     namespace: str
     mask_key: bytes = field(repr=False)
-    bucket: str
-    date_format: str
-    preserved: np.ndarray[Any, Any] | None
+    partition: DatePartition
     derive_calls: list[int]
 
 
@@ -250,11 +250,12 @@ def _hash_apply(bound: BoundHashKernel, values: pa.Array, call: HashCall) -> Nat
     )
 
 
-def _fpe_config_reason(column: str, seed: ColumnSeed) -> str | None:
+def _fpe_config_reason(column: str, seed: ColumnSeed, *, context: FpeChecksumContext) -> str | None:
     # Gate order is part of the contract: checksum, namespace, config, then the source type.
     cfg = provider_config_to_dict(seed.provider_config)
-    if cfg.get("checksum"):
-        return f"fpe_checksum_not_native:{column}"
+    checksum_reason = fpe_checksum_config_rejection(column, cfg, context=context)
+    if checksum_reason is not None:
+        return checksum_reason
     if seed.namespace is None:
         return f"fpe_requires_namespace_stays_python:{column}"
     try:
@@ -267,11 +268,10 @@ def _fpe_config_reason(column: str, seed: ColumnSeed) -> str | None:
 def _fpe_admit(column: str, input_type: pa.DataType, seed: ColumnSeed) -> str | None:
     """Why an fpe column stays on Python, or None.
 
-    A truthy `checksum` is rejected before anything else, as the chunked admission does: the
-    compiled FF1 kernel has no checksum path. A config the handler would raise on (no namespace,
+    The checksum decision comes before anything else, as the chunked admission does. A config the handler would raise on (no namespace,
     a duplicate or degenerate charset) also stays Python so the handler raises it as before.
     The type check is exact `string`: `large_string` declines."""
-    reason = _fpe_config_reason(column, seed)
+    reason = _fpe_config_reason(column, seed, context="payload")
     if reason is None and input_type != pa.string():
         return f"fpe_source_type_not_string:{column}:{input_type}"
     return reason
@@ -283,7 +283,7 @@ def _fpe_key_admit(column: str, input_type: pa.DataType, seed: ColumnSeed) -> st
     Only a key qualifies: `to_pandas_fk_safe` keeps a key's integers exact, so the native cast
     and the Python handler's `str(v)` read the same value. An ordinary nullable integer payload
     is widened to float64 and stays on Python."""
-    reason = _fpe_config_reason(column, seed)
+    reason = _fpe_config_reason(column, seed, context="key")
     if reason is None and input_type != pa.string() and not pa.types.is_integer(input_type):
         return f"fpe_source_type_not_string:{column}:{input_type}"
     return reason
@@ -376,53 +376,47 @@ def _bucket_admit(column: str, input_type: pa.DataType, seed: ColumnSeed) -> str
 
 def _bucket_apply(bound: BoundIndexKernel, values: pa.Array, call: BucketCall) -> NativeResult:
     out, positions = native_bucket_perturb(
-        values,
-        bucket=call.bucket,
-        date_format=call.date_format,
+        partition=call.partition,
         mask_key=call.mask_key,
         namespace=call.namespace,
         index_kernel=bound.kernel,
         native_threads=bound.native_threads,
         derive_calls=call.derive_calls,
-        preserved=call.preserved,
     )
     return NativeResult(out, positions)
 
 
-def _date_shift_admit(column: str, input_type: pa.DataType, seed: ColumnSeed) -> str | None:
+def _date_shift_admit(
+    column: str, input_type: pa.DataType, seed: ColumnSeed, *, shape: ColumnShape | None = None
+) -> str | None:
     """Why a date_shift column stays on Python, or None.
 
     Adapts the route-neutral `date_shift_config_rejection` to the SEQ admit signature: a
     one-field empty table stands in for the resident source so the type gate resolves the
     pinned Arrow type, and a config the handler would raise on declines so the handler raises
-    its own coded error on Python."""
-    return date_shift_config_rejection(
+    its own coded error on Python. `shape` is the plan's date shape of the column."""
+    if shape is ColumnShape.DATE and seed.when:
+        # `when_native_rejection` takes a string target only, and a typed date is not one.
+        return f"{reasons.runtime.WHEN_PREDICATE_NOT_NATIVE}:{column}"
+    rejection = date_shift_config_rejection(
         column,
         column,
         None,
         namespace=seed.namespace,
         provider_config=provider_config_to_dict(seed.provider_config),
         resident_sources={column: pa.schema([pa.field(column, input_type)]).empty_table()},
+        shape=shape,
     )
+    return None if rejection is None else rejection.reason
 
 
-def _faker_admit(column: str, input_type: pa.DataType, seed: ColumnSeed) -> str | None:
-    """Why a faker column stays on Python, or None.
-
-    Composed from the predicates the chunked route already gates on: the provider allowlist,
-    the ColumnSeed-level deterministic-REUSE precondition, and the exact-`string` source. The
-    non-deterministic leg is the REUSE mode only; UNIQUE, MATCH and SCALE need whole-column
-    RNG state. A deterministic config the oracle rejects (no namespace) also declines, so the
-    handler raises its own coded error. The built pool's output type is a separate check, made
-    by the seam once the pool exists."""
-    if seed.provider not in C1_PROVIDER_ALLOWLIST:
-        return f"faker_provider_not_native:{column}:{seed.provider}"
-    if seed.deterministic:
-        if not faker_pool_precondition_met_seed(seed):
-            return f"faker_not_deterministic_reuse_variant:{column}"
-    elif seed.cardinality_mode != "reuse":
-        return f"faker_nondeterministic_mode_stays_python:{column}:{seed.cardinality_mode}"
-    return string_source_type_rejection(FAKER, column, pa.schema([pa.field(column, input_type)]))
+def with_date_shape(op: NativeOp, plan: Plan, table: str, column: str) -> NativeOp:
+    """`op` with the plan's date shape of `(table, column)` bound into its admission (date_shift
+    only). The shape view skips an F06-declared date column, so that column keeps the text gate."""
+    if op.strategy != DATE_SHIFT:
+        return op
+    shape = plan_native_date_shapes(plan).get((table, column))
+    return replace(op, admit=partial(_date_shift_admit, shape=shape))
 
 
 def _faker_apply(bound: BoundIndexKernel, values: pa.Array, call: FakerCall) -> NativeResult:
@@ -462,9 +456,10 @@ def _load_text_redact(native_threads: int | None) -> Any:
 def _text_redact_admit(column: str, input_type: pa.DataType, seed: ColumnSeed) -> str | None:
     """Why a text_redact column stays on Python, or None: the route-neutral config predicate
     (ner, non-string token, malformed detectors), then the exact-`string` source."""
-    return text_redact_config_rejection(
-        column, provider_config_to_dict(seed.provider_config)
-    ) or string_source_type_rejection(
+    rejection = text_redact_config_rejection(column, provider_config_to_dict(seed.provider_config))
+    if rejection is not None:
+        return rejection.reason
+    return string_source_type_rejection(
         TEXT_REDACT, column, pa.schema([pa.field(column, input_type)])
     )
 
@@ -515,7 +510,7 @@ def bucket_perturb_op(load_kernel: Callable[[int | None], Any]) -> NativeOp:
 
 
 def faker_op(load_kernel: Callable[[int | None], Any]) -> NativeOp:
-    return NativeOp(FAKER, SEQ_FAKER_DISPOSITION_KEY, load_kernel, _faker_admit, _faker_apply)
+    return NativeOp(FAKER, SEQ_FAKER_DISPOSITION_KEY, load_kernel, faker_admit, _faker_apply)
 
 
 def categorical_op(load_kernel: Callable[[int | None], Any]) -> NativeOp:
@@ -590,4 +585,5 @@ __all__ = [
     "fpe_op",
     "hash_op",
     "text_redact_op",
+    "with_date_shape",
 ]

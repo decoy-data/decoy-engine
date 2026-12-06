@@ -16,45 +16,77 @@ Named limits: a crash inside `open` leaves an empty pending directory (L4); same
 from __future__ import annotations
 
 import errno
+import functools
 import os
 import secrets
 import stat
 import sys
 import weakref
 from collections.abc import Callable, Iterable, Iterator
-from contextlib import suppress
-from typing import Any, TypeVar
+from contextlib import AbstractContextManager, ExitStack, contextmanager, suppress
+from pathlib import Path
+from typing import Any, Literal, TypeVar, overload
 
 from decoy_engine.fileaccess import _osflags
 from decoy_engine.fileaccess._component import validate_component
 from decoy_engine.fileaccess._entry import is_ambient, require_ambient
 from decoy_engine.fileaccess._errors import deny, guarded, guarded_iter
-from decoy_engine.fileaccess._fdtree import _close, _exact_stat, _rmtree_fd, _write_marker
+from decoy_engine.fileaccess._fdtree import (
+    _ARENA_NAME,
+    ARENA_HEX,
+    ARENA_MAGIC,
+    ARENA_MARKER,
+    ARENA_PENDING_PREFIX,
+    ARENA_PREFIX,
+    ARENA_RECLAIM_PREFIX,
+    _close,
+    _exact_stat,
+    _judge_arena,
+    _prove_marker,
+    _rmtree_fd,
+    _same_entry,
+    _write_marker,
+    path_key,
+)
 from decoy_engine.fileaccess._output import _call, create_private_at, make_stage_dir_at
 from decoy_engine.fileaccess._protected_dir import (
     ProtectedDirUnsafe,
+    Win32Scratch,
     _allocate,
-    _key,
     _live_root,
     _parent_base,
     _register,
     _unregister,
     _vet_live,
+    protected_scratch_dir,
 )
 from decoy_engine.fileaccess._rooted import Root, RootedFileAccess, lexical_ok
 from decoy_engine.fileaccess._scratch_reports import CleanupReport, Disposition
+from decoy_engine.fileaccess._stage_claim import StageClaim
+from decoy_engine.fileaccess._stage_walk import StageLife, StageWalk
 from decoy_engine.fileaccess._types import FileAccessUnavailable, FileRequest, FileRole
+from decoy_engine.fileaccess.cleanup import CleanupLedger
 
 if sys.platform != "win32":
     import fcntl
 
-ARENA_PREFIX = "decoy-arena-v1-"
-_PENDING_PREFIX = "decoy-arena-pending-"
-_MARKER = ".decoy-arena"
-_MAGIC = b"decoy-arena-v1:"
+_PENDING_PREFIX, _MARKER, _MAGIC = ARENA_PENDING_PREFIX, ARENA_MARKER, ARENA_MAGIC
 _DISPLAY = "engine.scratch"
 _ISSUER = object()
 T = TypeVar("T")
+
+
+def _arena_supported() -> bool:
+    """Whether this host can hold an arena (POSIX descriptors and `flock`)."""
+    return sys.platform != "win32"
+
+
+def require_arena_host() -> None:
+    """Refuse, typed and before any disk touch, on a host that cannot hold an arena. Every entry
+    that needs an arena operation calls it first, so a stage that opted into the stand-in still
+    refuses the moment a producer reaches one."""
+    if not _arena_supported():
+        raise FileAccessUnavailable("the scratch arena needs a POSIX host in this release")
 
 
 def _open(name: str, dir_fd: int | None = None, *, directory: bool = True) -> int:
@@ -88,6 +120,46 @@ def _rmdir(name: str, dir_fd: int) -> None:
     _call(os.rmdir, name, dir_fd=dir_fd)
 
 
+def _rmdir_empty_held(scope_fd: int, name: str, fd: int) -> str:
+    """The empty-only fallback: judge the arena `name` under `scope_fd`, held as `fd`, and `rmdir`
+    it when `_judge_arena` finds it `empty`.
+
+    Returns `removed` after the `rmdir`, `failed` when the `rmdir` raises, or the judge's verdict
+    when it keeps the directory (`dead` is for the caller's apply arm, never removed here). Nothing
+    inside is opened or listed beyond the judge's own emptiness test, so a directory with contents
+    is never traversed. The judge's exclusive lock stays on `fd` until the caller closes it."""
+    verdict = _judge_arena(scope_fd, name, fd)
+    if verdict != "empty":
+        return verdict
+    # No win32 guard: without `fcntl` the judge returns `lock_unavailable`, never `empty`.
+    try:
+        _rmdir(name, scope_fd)
+    except OSError:
+        return "failed"
+    return "removed"
+
+
+def _remove_tree_at(name: str, dir_fd: int) -> None:
+    """Clear a real directory by descriptor and `rmdir` it; unlink a link or file as a leaf.
+
+    One no-follow directory open replaces a stat then open, so nothing can be swapped in between."""
+    try:
+        child = _open(name, dir_fd)
+    except OSError as exc:
+        if exc.errno not in (errno.ELOOP, errno.ENOTDIR):
+            raise
+        _unlink(name, dir_fd)  # a link or a file: the target of a link is never touched
+        return
+    # V2-LOG: a same-user rename of the held child after open moves the directory, and the final
+    # `rmdir` acts on whatever now has the name (the L6 same-user interference limit).
+    try:
+        # No proof: the walker judges the target itself like every directory below it.
+        _rmtree_fd(child, dir_fd, None, name=name)
+        _rmdir(name, dir_fd)  # before the close: a judged target's lock covers its removal
+    finally:
+        _close(child)
+
+
 def _quietly(fn: Callable[..., object], *args: object) -> None:
     with suppress(OSError):
         fn(*args)
@@ -108,13 +180,43 @@ class _Fd:  # one descriptor, closed at most once by its arena's finalizer or th
             _close(fd)
 
 
-class _Root:  # what an arena tree shares, held apart from the arenas so collection can clean up
+class _Root(
+    StageLife
+):  # what an arena tree shares, held apart from the arenas so collection can clean up
     def __init__(self, fd: int, base_fd: int, name: str, path: str, *, owning: bool) -> None:
+        super().__init__()
         self.fd, self.base_fd = _Fd(fd), _Fd(base_fd)
         self.name, self.path, self.owning = name, path, owning
-        self.releases, self.finished = True, False
+        self.releases = True
         self.report: CleanupReport | None = None
         self.children: list[_Fd] = []
+
+
+def _require_same_dir(fd: int, base_fd: int, name: str) -> None:
+    """`EBUSY` unless `name` under `base_fd`, not followed, is the directory held as `fd`."""
+    if not _same_entry(base_fd, name, fd, exact=False):
+        raise OSError(errno.EBUSY, os.strerror(errno.EBUSY))
+
+
+def _apply_arena_reclaim(fd: int, base_fd: int, name: str) -> None:
+    """The one arm that removes an arena the caller holds as `fd`, named `name` under `base_fd`.
+
+    The caller holds the arena's lock (the owner its shared lock, a sweep the judge's exclusive
+    one) and keeps it until this returns and it has closed `fd`. Order: prove the marker against
+    the token in `name` (`EBUSY` when it does not); clear the tree except the root marker; rename
+    to the reclaim name, unless it already has it; unlink the marker; `rmdir` the reclaim name.
+    The rename waits for the walk, so a walk that stops never moves a path another process may use,
+    and a stop at any point leaves the final name with its marker, or the reclaim name with nothing
+    else, or an empty reclaim-named directory: each of which the next sweep finishes."""
+    found = _ARENA_NAME.fullmatch(name)
+    if found is None or _prove_marker(fd, _MARKER, _MAGIC, ARENA_HEX) != found.group(1):
+        raise OSError(errno.EBUSY, os.strerror(errno.EBUSY))
+    _rmtree_fd(fd, base_fd, _MARKER, keep_proof=True)
+    _require_same_dir(fd, base_fd, name)  # a moved arena must not make the rename hit another entry
+    if name.startswith(ARENA_PREFIX):
+        _rename(name, (name := ARENA_RECLAIM_PREFIX + found.group(1)), base_fd)
+    _unlink(_MARKER, fd)
+    _rmdir(name, base_fd)
 
 
 def _reclaim(root: _Root) -> CleanupReport:
@@ -123,9 +225,8 @@ def _reclaim(root: _Root) -> CleanupReport:
         _unregister(root.path)
         failed = False
         try:
-            _rmtree_fd(root.fd.fd)
-            _release(root, keep_base=True)  # closing the root fd releases the shared lock
-            _rmdir(root.name, root.base_fd.fd)
+            # The shared lock is held through the final rmdir, so a sweeper's fallback sees `live`.
+            _apply_arena_reclaim(root.fd.fd, root.base_fd.fd, root.name)
         except OSError:
             failed = True
         _release(root)
@@ -136,10 +237,10 @@ def _reclaim(root: _Root) -> CleanupReport:
     return root.report
 
 
-def _release(root: _Root, *, keep_base: bool = False) -> None:
+def _release(root: _Root) -> None:
     """Close every descriptor of the tree; an arena that owns nothing leaves the disk as is."""
-    root.finished = True
-    for held in (*root.children, root.fd, *(() if keep_base else (root.base_fd,))):
+    root.end()
+    for held in (*root.children, root.fd, root.base_fd):
         held.close()
 
 
@@ -176,7 +277,7 @@ def _mark_and_publish(fd: int, base_fd: int, pending: str) -> str:
         _close(marker)
 
 
-class ScratchArena:
+class ScratchArena(StageWalk, StageClaim):
     """An A-4 `StageDir` over private scratch. Children share the root's lock and finished state;
     only the opener's `reclaim()`, its `with` exit or collection of the owning root removes."""
 
@@ -193,7 +294,7 @@ class ScratchArena:
     ) -> None:
         if issuer is not _ISSUER:
             raise FileAccessUnavailable("a scratch arena is made by ScratchArena.fresh")
-        self._root = root
+        self._root = self._life = root
         self._fd = fd
         self._rel = rel
         # The opener's finalizer owns the whole tree, so a live child keeps it from collection.
@@ -207,27 +308,27 @@ class ScratchArena:
     @classmethod
     def fresh(cls, *, under: str | os.PathLike[str] | None = None) -> ScratchArena:
         """A fresh arena in the temp directory, or under `under` (ambient or a live issued root)."""
-        if sys.platform == "win32":
-            raise FileAccessUnavailable("the scratch arena needs a POSIX host in this release")
+        require_arena_host()
         base = _parent_base(under)
         base_fd = _open_base(base)
         fd, pending, ours = -1, "", False
-        try:
-            pending = os.path.basename(_allocate(base, _PENDING_PREFIX))
-            fd = _open_dir(pending, base_fd)
-            # Not what the allocator made: change nothing on disk.
-            if not _exact(fd, stat.S_IFDIR, 0o700):
-                raise ProtectedDirUnsafe
-            ours = True
-            final = _mark_and_publish(fd, base_fd, pending)
-        except BaseException:
-            if ours:
-                _quietly(_rmtree_fd, fd)
-                _quietly(_rmdir, pending, base_fd)
-            if fd >= 0:
-                _close(fd)
-            _close(base_fd)
-            raise
+        with CleanupLedger() as ledger:  # removes the pending name if every other cleanup missed it
+            try:
+                pending = os.path.basename(_allocate(base, _PENDING_PREFIX, ledger))
+                fd = _open_dir(pending, base_fd)
+                # Not what the allocator made: change nothing on disk.
+                if not _exact(fd, stat.S_IFDIR, 0o700):
+                    raise ProtectedDirUnsafe
+                ours = True
+                final = _mark_and_publish(fd, base_fd, pending)
+            except BaseException:
+                if ours:
+                    _quietly(_rmtree_fd, fd, base_fd, _MARKER)
+                    _quietly(_rmdir, pending, base_fd)
+                if fd >= 0:
+                    _close(fd)
+                _close(base_fd)
+                raise
         root = _Root(fd, base_fd, final, os.path.join(base, final), owning=True)
         _register(root.path)
         root.releases = under is None or is_ambient()  # the release rule is fixed at open
@@ -239,8 +340,9 @@ class ScratchArena:
         existing leaf must already be owner-only, checked and never chmodded. A path at or below a
         live issued root is taken under every policy (`open_protected_dir`'s rule); any other
         path needs the ambient policy."""
+        require_arena_host()
         target = os.path.abspath(os.fspath(path))
-        live = _live_root(_key(target))
+        live = _live_root(path_key(target))
         if live is None:
             require_ambient("a scratch directory named by path")
         else:
@@ -275,6 +377,9 @@ class ScratchArena:
         if writes and _MARKER in components:
             raise deny(_DISPLAY)  # the marker is the sweep's proof of ownership
 
+    def _check_write(self, *components: str) -> None:
+        self._check(*components, writes=True)
+
     def create_file(self, component: str) -> int:
         self._check(component, writes=True)
         fd = create_private_at(self._fd.fd, component)
@@ -295,6 +400,9 @@ class ScratchArena:
         opener = self._opener or self
         return ScratchArena(_ISSUER, self._root, child, (*self._rel, component), opener)
 
+    def _held_fd(self) -> int:
+        return self._fd.fd
+
     def remove(self, component: str) -> None:
         self._check(component, writes=True)
         try:
@@ -310,6 +418,20 @@ class ScratchArena:
         if not directory:
             raise failed
         _rmdir(component, self._fd.fd)
+
+    def remove_tree(self, component: str) -> CleanupReport:
+        """Remove a child and everything under it; never raises `OSError`, never follows a link.
+
+        A link or file at the name is unlinked as a leaf. A directory is cleared by descriptor and
+        then removed. Any `OSError` leaves what remains and reports RETAINED, with no sizes."""
+        self._check(component, writes=True)
+        try:
+            _remove_tree_at(component, self._fd.fd)
+        except OSError:
+            return CleanupReport(
+                disposition=Disposition.RETAINED, retained_bytes=None, retained_inodes=None
+            )
+        return CleanupReport(disposition=Disposition.REMOVED)
 
     def rename(self, src: str, dst: str) -> None:
         self._check(src, dst, writes=True)
@@ -395,6 +517,47 @@ def _make_dir(parent_fd: int, name: str) -> int:
     return fd
 
 
+@overload
+def stage_scratch(
+    *, under: str | os.PathLike[str] | None = ..., win32_stand_in: Literal[False] = ...
+) -> AbstractContextManager[ScratchArena]: ...
+
+
+@overload
+def stage_scratch(
+    *, under: str | os.PathLike[str] | None = ..., win32_stand_in: Literal[True]
+) -> AbstractContextManager[StageScratch]: ...
+
+
+@contextmanager
+def stage_scratch(
+    *, under: str | os.PathLike[str] | None = None, win32_stand_in: bool = False
+) -> Iterator[Any]:  # the overloads above say which: an arena unless the stand-in is asked for
+    """The one scratch entry for a pipeline stage: an arena under `scratch_root()` (or `under`),
+    reclaimed when the block exits. A stage opens it once and hands `stage_child` directories to
+    its producers, so a killed stage leaves one arena for the sweep.
+
+    Where the arena is unavailable (win32) the call refuses with `FileAccessUnavailable`, as
+    `ScratchArena.fresh` does, before it yields or makes anything. `win32_stand_in=True` is the
+    opt-in for a stage that only passes the stage to `stage_child`, so it can run the work that
+    needs no arena (frame-only checks, an all-resident subset). The stand-in has nothing else;
+    any arena operation a producer then reaches (`ScratchArena.fresh`, `_adopt`, `open_private`)
+    refuses typed through `require_arena_host`. `tests/sentry/scratch` fixes the sites."""
+    if _arena_supported():
+        with ScratchArena.fresh(under=under) as arena:
+            yield arena
+    elif win32_stand_in:
+        with protected_scratch_dir(under, prefix="decoy-stage-") as root:
+            yield Win32Scratch(root)
+    else:
+        raise FileAccessUnavailable("the scratch arena needs a POSIX host in this release")
+
+
+def lazy_stage_scratch(scope: ExitStack) -> Callable[[], ScratchArena]:
+    """An opener that makes one `stage_scratch()` arena on `scope` at its first call, then reuses it."""
+    return functools.cache(lambda: scope.enter_context(stage_scratch()))
+
+
 def scratch_native(fn: Callable[..., T], /, *args: Any, **kwargs: Any) -> T:
     """Run one native call (DuckDB, pyarrow) on scratch, under every policy, value-free.
 
@@ -413,4 +576,25 @@ def scratch_native_iter(batches: Iterable[T]) -> Iterator[T]:
     return guarded_iter(_DISPLAY, True, batches)
 
 
-__all__ = ["ARENA_PREFIX", "ScratchAccess", "ScratchArena", "scratch_native", "scratch_native_iter"]
+StageScratch = ScratchArena | Win32Scratch
+
+
+def stage_child(stage: StageScratch, name: str) -> Path:
+    """A new private child directory of `stage`, as the path the producer's library takes.
+
+    The one place stage code gets a path, so `scratch_path_release` keeps one owner."""
+    return Path(stage.create_dir(name).local_path())
+
+
+__all__ = [
+    "ARENA_PREFIX",
+    "ScratchAccess",
+    "ScratchArena",
+    "StageScratch",
+    "lazy_stage_scratch",
+    "require_arena_host",
+    "scratch_native",
+    "scratch_native_iter",
+    "stage_child",
+    "stage_scratch",
+]

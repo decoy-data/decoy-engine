@@ -191,7 +191,7 @@ def test_suffix_only_sequence_stays_text() -> None:
 
 
 def test_custom_provider_under_a_stock_numeric_name_stays_text() -> None:
-    from decoy_engine import register_faker_provider, unregister_faker_provider
+    from decoy_engine.providers import register_faker_provider, unregister_faker_provider
 
     register_faker_provider("pyint", lambda f: "007")
     try:

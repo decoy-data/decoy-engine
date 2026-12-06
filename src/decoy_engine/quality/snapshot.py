@@ -32,22 +32,32 @@ a raw extract of that column.
 
 from __future__ import annotations
 
-import math
 import numbers
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
+from datetime import date
 from typing import Any
 
 import numpy as np
 import pandas as pd
 
 from decoy_engine import reasons
+from decoy_engine.contracts.distribution_sentinels import SENTINELS_KEY, encode_sentinels
+from decoy_engine.contracts.distribution_snapshot import SCHEMA_VERSION_V2
+from decoy_engine.contracts.snapshot_columns import (
+    datetime_stats,
+    declared_days_by_column,
+    freetext_stats,
+    holds_dates,
+    one_year_ranges,
+)
+from decoy_engine.contracts.snapshot_columns import round_stat as _round
 from decoy_engine.errors import DecoyError
 from decoy_engine.internal.pandas_compat import (
     canonical_dtype_label,
     finite_numeric_cells,
     histogram_for_range,
     numeric_cells,
-    utc_naive_datetimes,
+    text_form,
 )
 
 # Single source of truth for the DP schema version is the pandas-free
@@ -81,12 +91,6 @@ class DistributionSnapshotError(DecoyError):
         self.message = message
         super().__init__(f"[{code}] {message}")
 
-
-# Determinism guard. Floating-point quantile / mean / std calculations can
-# vary in the last few bits across BLAS builds; rounding to 12 places
-# eliminates that without losing meaningful precision for downstream
-# fidelity scoring (which tolerates several percent drift).
-_FLOAT_PRECISION = 12
 
 # Fallback bin count; 10 matches the profiling/profiler histogram.
 DEFAULT_NUMERIC_BINS = 10
@@ -149,6 +153,7 @@ def compute_distribution_snapshot(
     high_cardinality_columns: Collection[str] = (),
     fanout_columns: Collection[str] = (),
     cell_format: bool = False,
+    preserve_values_by_column: Mapping[str, Sequence[str]] | None = None,
 ) -> dict[str, Any]:
     """Compute a deterministic, JSON-serializable distribution snapshot.
 
@@ -175,6 +180,10 @@ def compute_distribution_snapshot(
             byte-identical output. A bare string or unknown name raises.
         cell_format: Add a value-free `cell_format` block (decimal places, resolution,
             blank count) to each column. Default False means byte-identical output.
+        preserve_values_by_column: Column name to ISO dates (DATE-RANGE-SENTINEL S7). Each named
+            date column gets exact counts under `stats.sentinels`, a zero included, and its
+            ordinary range and bins leave those days out. The snapshot is then v2 with one-year
+            ranges. Real dates, so only a raw fit may persist it. Omitted means byte-identical.
 
     Returns:
         A dict matching schema `distribution-snapshot/v1` (module
@@ -197,6 +206,7 @@ def compute_distribution_snapshot(
             ),
         )
     high_cardinality_set = frozenset(str(c) for c in high_cardinality_columns)
+    declared = declared_days_by_column(preserve_values_by_column, df.columns)
     columns_block: dict[str, dict[str, Any]] = {}
     for col in df.columns:
         columns_block[str(col)] = _column_snapshot(
@@ -204,6 +214,7 @@ def compute_distribution_snapshot(
             numeric_bins=numeric_bins,
             categorical_top_k=categorical_top_k,
             high_cardinality=str(col) in high_cardinality_set,
+            declared_days=declared.get(str(col), ()),
         )
     if isinstance(fanout_columns, (str, bytes)) or len(fanout_columns) > 0:
         # Lazy: `generation` imports `quality`, so a top-level import would cycle.
@@ -229,9 +240,9 @@ def compute_distribution_snapshot(
             )
 
     return {
-        "schema_version": DISTRIBUTION_SNAPSHOT_SCHEMA_VERSION,
+        "schema_version": SCHEMA_VERSION_V2 if declared else DISTRIBUTION_SNAPSHOT_SCHEMA_VERSION,
         "row_count": len(df),
-        "columns": columns_block,
+        "columns": one_year_ranges(columns_block) if declared else columns_block,
         "joints": joints_block,
     }
 
@@ -245,6 +256,7 @@ def _column_snapshot(
     numeric_bins: int,
     categorical_top_k: int,
     high_cardinality: bool = False,
+    declared_days: Sequence[date] = (),
 ) -> dict[str, Any]:
     non_null = series.dropna()
     null_count = int(series.isna().sum())
@@ -258,12 +270,15 @@ def _column_snapshot(
     if non_null_count == 0:
         kind = "empty"
         stats: dict[str, Any] = {}
+        if declared_days:
+            stats[SENTINELS_KEY] = encode_sentinels(datetime_stats(non_null, declared_days)[1])
     else:
         kind, stats = _stats_for(
             non_null,
             numeric_bins=numeric_bins,
             top_k=categorical_top_k,
             high_cardinality=high_cardinality,
+            declared_days=declared_days,
         )
     out: dict[str, Any] = {
         "dtype": dtype,
@@ -282,23 +297,27 @@ def _stats_for(
     numeric_bins: int,
     top_k: int,
     high_cardinality: bool = False,
+    declared_days: Sequence[date] = (),
 ) -> tuple[str, dict[str, Any]]:
+    if declared_days and not holds_dates(non_null):
+        raise ValueError("preserve_values_by_column names a column that is not a date column")
     if high_cardinality:
         return "categorical", _high_cardinality_categorical_stats(non_null)
     if pd.api.types.is_bool_dtype(non_null):
-        stats = _categorical_stats(non_null.astype(str), top_k=top_k)
-        return "categorical", stats
+        return "categorical", _categorical_stats(non_null.astype(str), top_k=top_k)
     if pd.api.types.is_numeric_dtype(non_null):
-        stats = numeric_stats(non_null, bins=numeric_bins)
-        return "numeric", stats
-    if pd.api.types.is_datetime64_any_dtype(non_null):
-        return "datetime", _datetime_stats(non_null)
+        return "numeric", numeric_stats(non_null, bins=numeric_bins)
+    if holds_dates(non_null):
+        stats, counts = datetime_stats(non_null, declared_days)
+        if declared_days:
+            stats[SENTINELS_KEY] = encode_sentinels(counts)
+        return "datetime", stats
 
     distinct = non_null.nunique()
+    text = text_form(non_null)
     if distinct <= CATEGORICAL_DISTINCT_CAP:
-        stats = _categorical_stats(non_null.astype(str), top_k=top_k)
-        return "categorical", stats
-    return "freetext", freetext_stats(non_null.astype(str), bins=numeric_bins)
+        return "categorical", _categorical_stats(text, top_k=top_k)
+    return "freetext", freetext_stats(text, bins=numeric_bins)
 
 
 def _high_cardinality_categorical_stats(non_null: pd.Series) -> dict[str, Any]:
@@ -488,46 +507,6 @@ def _categorical_stats(non_null: pd.Series, *, top_k: int | None) -> dict[str, A
     }
 
 
-def _datetime_stats(non_null: pd.Series) -> dict[str, Any]:
-    coerced = utc_naive_datetimes(non_null)
-    if len(coerced) == 0:
-        return {}
-    by_year = coerced.dt.year.value_counts().sort_index()
-    year_bins = [{"year": int(year), "count": int(cnt)} for year, cnt in by_year.items()]
-    return {
-        "min": coerced.min().isoformat(),
-        "max": coerced.max().isoformat(),
-        "year_bins": year_bins,
-    }
-
-
-def freetext_stats(non_null: pd.Series, *, bins: int) -> dict[str, Any]:
-    lens = non_null.astype(str).str.len().to_numpy(dtype=int)
-    if lens.size == 0:
-        return {}
-    lo = int(lens.min())
-    hi = int(lens.max())
-    mean = float(lens.mean())
-    std = float(lens.std(ddof=1)) if lens.size > 1 else 0.0
-    if lo == hi:
-        bin_edges = [lo, hi]
-        bin_counts = [int(lens.size)]
-    else:
-        counts, edges = np.histogram(lens, bins=bins, range=(lo, hi))
-        bin_edges = [round(float(e)) for e in edges]
-        bin_counts = [int(c) for c in counts]
-    return {
-        "length": {
-            "min": lo,
-            "max": hi,
-            "mean": _round(mean),
-            "std": _round(std),
-        },
-        "length_bin_edges": bin_edges,
-        "length_bin_counts": bin_counts,
-    }
-
-
 # ── per-joint ────────────────────────────────────────────────────────────────
 
 
@@ -583,18 +562,3 @@ def _joint_snapshot(
         "cells": head,
         "other_count": other,
     }
-
-
-# ── helpers ──────────────────────────────────────────────────────────────────
-
-
-def _round(value: float) -> float:
-    """Round to the snapshot's float precision; return 0.0 for non-finite.
-
-    JSON does not encode NaN / +-Inf. Callers feed only finite values
-    here (the non-finite filter sits in numeric_stats) but the round
-    helper keeps the guard local to avoid future regressions.
-    """
-    if not math.isfinite(value):
-        return 0.0
-    return round(value, _FLOAT_PRECISION)

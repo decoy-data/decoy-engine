@@ -14,10 +14,12 @@ __all__ = [
     "CATEGORICAL_WEIGHTS_NONPOSITIVE",
     "CATEGORICAL_WEIGHTS_SHAPE",
     "CATEGORICAL_WEIGHT_BELOW_RESOLUTION",
+    "CELL_UNREADABLE",
     "CHECKSUM_INVALID",
     "CODE_SET_GEN_REQUIRES_NAMESPACE",
+    "COLUMN_SHAPE_REQUIRED",
+    "COMPUTED_DRAW_POSITION_OUT_OF_DOMAIN",
     "CONFIG_REFERENCES_STORED_INDEX",
-    "DATE_PRESERVE_VALUES_WITH_GROUP_BY_UNSUPPORTED",
     "DATE_SHIFT_GROUP_ANCHOR_SNAPSHOT_MISALIGNED",
     "DATE_SHIFT_GROUP_ANCHOR_SNAPSHOT_MISSING",
     "DATE_SHIFT_INVALID_CONFIG",
@@ -53,7 +55,11 @@ __all__ = [
     "NESTED_TARGET_MATCHED_NOTHING",
     "NESTED_TARGET_UNSET",
     "NESTED_TARGET_UNWRITABLE_CONTAINER",
+    "NONFK_FULL_FRAME_CAPACITY_EXCEEDED",
     "NUMEXPR_REQUIRED",
+    "OUTPUT_ASSEMBLY_COLUMNS_MISMATCH",
+    "OUTPUT_ASSEMBLY_ROWS_CHANGED",
+    "PARQUET_FIXED_LIST_NULL",
     "POST_SCAN_DISTRIBUTION_DEFERRED",
     "POST_SCAN_INTEGRITY_SINK_UNREADABLE",
     "POST_SCAN_INTEGRITY_TRANSFORMS_UNSUPPORTED",
@@ -62,11 +68,14 @@ __all__ = [
     "RECORD_KIND_RESERVED",
     "SCAN_SOURCE_FAILED",
     "SCRATCH_ACL_FAILED",
+    "SCRATCH_ROOT_UNUSABLE",
     "SCRATCH_UNSAFE",
     "SHUFFLE_REQUIRES_NAMESPACE",
     "SORT_ASCENDING_LENGTH_MISMATCH",
     "SORT_COLUMN_MISSING",
     "SORT_UNSUPPORTED_TYPE",
+    "SOURCE_DATE_TYPE_UNSUPPORTED",
+    "SOURCE_DATE_UNREPRESENTABLE",
     "SPOOL_DISK_FULL",
     "SUBSET_CLOSURE_INVARIANT_VIOLATED",
     "SUBSET_CLOSURE_NONTERMINATION",
@@ -87,6 +96,13 @@ __all__ = [
     "TRUNCATE_MASK_CHAR_INVALID",
     "UNIFIED_SLICE_INVARIANT_VIOLATION",
     "UNKNOWN_TRANSFORM_OP",
+    "VALIDATOR_COLUMN_MISSING",
+    "VALIDATOR_CONFIG_NOT_OWNED",
+    "VALIDATOR_KEY_STATE_OVER_BUDGET",
+    "VALIDATOR_SESSION_UNAVAILABLE",
+    "VALIDATOR_SOURCE_PAIRING_MISMATCH",
+    "VALIDATOR_SPAN_REPEATED",
+    "VALIDATOR_TABLE_NOT_OBSERVED",
     "VAULT_COMMIT_FAILED",
     "VAULT_CRYPTO_NOT_INSTALLED",
     "VAULT_ENTRY_TOO_LARGE",
@@ -100,10 +116,11 @@ __all__ = [
     "WEAK_MASK_SECRET",
     "WHEN_EXPRESSION_ERROR",
     "WHEN_EXPRESSION_NOT_BOOLEAN",
+    "WHEN_MASKED_REFERENCE_UNSUPPORTED",
     "WHEN_OUTSIDE_CLOSED_GRAMMAR",
     "WHEN_PREDICATE_NOT_NATIVE",
     "WHEN_PREDICATE_OUTSIDE_NATIVE_SUBSET",
-    "WHEN_PREDICATE_READS_MASKED_COLUMN",
+    "WHEN_SOURCE_SNAPSHOT_MISSING",
     "WINDOWED_DATE_POSITION_OUT_OF_DOMAIN",
     "WINDOWED_DATE_ROW_NUMBER_OUT_OF_RANGE",
 ]
@@ -127,9 +144,10 @@ CATEGORICAL_WEIGHTS_SHAPE = _d("categorical_weights_shape", "Categorical weights
 CODE_SET_GEN_REQUIRES_NAMESPACE = _d(
     "code_set_gen_requires_namespace", "Code set gen requires namespace."
 )
-DATE_PRESERVE_VALUES_WITH_GROUP_BY_UNSUPPORTED = _d(
-    "date_preserve_values_with_group_by_unsupported",
-    "Date preserve values with group by unsupported.",
+COLUMN_SHAPE_REQUIRED = _d(
+    "column_shape_required",
+    "A strategy reads numbers or dates from text and the plan lists no declaration for the column.",
+    since="1.34.0",
 )
 DATE_SHIFT_GROUP_ANCHOR_SNAPSHOT_MISALIGNED = _d(
     "date_shift_group_anchor_snapshot_misaligned", "Date shift group anchor snapshot misaligned."
@@ -221,7 +239,17 @@ TRUNCATE_LENGTH_INVALID = _d("truncate_length_invalid", "Truncate length invalid
 TRUNCATE_MASK_CHAR_INVALID = _d("truncate_mask_char_invalid", "Truncate mask char invalid.")
 WHEN_EXPRESSION_ERROR = _d("when_expression_error", "When expression error.")
 WHEN_EXPRESSION_NOT_BOOLEAN = _d("when_expression_not_boolean", "When expression not boolean.")
+WHEN_MASKED_REFERENCE_UNSUPPORTED = _d(
+    "when_masked_reference_unsupported",
+    "A masked. reference in when: is planned for 1.x; V1 reads original values only.",
+    since="1.34.0",
+)
 WHEN_OUTSIDE_CLOSED_GRAMMAR = _d("when_outside_closed_grammar", "When outside closed grammar.")
+WHEN_SOURCE_SNAPSHOT_MISSING = _d(
+    "when_source_snapshot_missing",
+    "A when: read needs a pre-mask snapshot that the route did not build.",
+    since="1.36.0",
+)
 
 _d = _catalog.runtime("SubsetInternalError")
 
@@ -351,6 +379,11 @@ CATEGORICAL_POSITION_OUT_OF_DOMAIN = _d(
 
 _d = _catalog.runtime("decoy_engine.execution._strategies._faker_positional")
 
+COMPUTED_DRAW_POSITION_OUT_OF_DOMAIN = _d(
+    "computed_draw_position_out_of_domain",
+    "Computed draw position out of domain.",
+    since="1.35.0",
+)
 FAKER_POSITION_OUT_OF_DOMAIN = _d("faker_position_out_of_domain", "Faker position out of domain.")
 
 _d = _catalog.runtime("decoy_engine.execution._strategies._fpe")
@@ -377,9 +410,6 @@ WHEN_PREDICATE_NOT_NATIVE = _d("when_predicate_not_native", "When predicate not 
 WHEN_PREDICATE_OUTSIDE_NATIVE_SUBSET = _d(
     "when_predicate_outside_native_subset", "When predicate outside native subset."
 )
-WHEN_PREDICATE_READS_MASKED_COLUMN = _d(
-    "when_predicate_reads_masked_column", "When predicate reads masked column."
-)
 
 _d = _catalog.runtime("decoy_engine.generation._window_admission")
 
@@ -398,6 +428,16 @@ _d = _catalog.runtime("ProtectedDirUnsafe")
 
 SCRATCH_UNSAFE = _d("scratch_unsafe", "Scratch unsafe.", since="1.7.0")
 
+_d = _catalog.runtime("ScratchRootUnusable")
+
+SCRATCH_ROOT_UNUSABLE = _d(
+    "scratch_root_unusable",
+    "The directory a temp variable names cannot hold scratch files.",
+    outcome=Outcome.CONFIGURATION,
+    retry=RetryClass.CONFIGURATION_REPAIR,
+    since="1.35.0",
+)
+
 _d = _catalog.runtime("RecordError")
 
 RECORD_CORRUPT = _d("record_corrupt", "Record corrupt.", since="1.20.0")
@@ -407,6 +447,11 @@ RECORD_KIND_RESERVED = _d("record_kind_reserved", "Record kind reserved.", since
 _d = _catalog.runtime("ScanSourceError")
 
 SCAN_SOURCE_FAILED = _d("scan_source_failed", "A table could not be scanned.", since="1.10.0")
+
+# A detector or post-scan check met bytes that are not UTF-8; the summary names no cell.
+_d = _catalog.runtime("UnreadableCellError")
+
+CELL_UNREADABLE = _d("cell_unreadable", "A cell could not be read as text.", since="1.36.0")
 
 # An explicit `post_scan.integrity: true` is never run unchecked: these refuse what it cannot judge.
 _d = _catalog.runtime("ExecutionError")
@@ -433,6 +478,26 @@ POST_SCAN_DISTRIBUTION_DEFERRED = _d(
     outcome=Outcome.CONFIGURATION,
     retry=RetryClass.CONFIGURATION_REPAIR,
     since="1.30.0",
+)
+# A non-FK table the full-frame route holds whole: refused when even the input plus one pandas
+# copy cannot fit the kill ceiling, or a measured peak clears it by the calibration band.
+NONFK_FULL_FRAME_CAPACITY_EXCEEDED = _d(
+    "nonfk_full_frame_capacity_exceeded",
+    "A job with no foreign keys would hold more memory than this machine can give it.",
+    retry=RetryClass.ENVIRONMENT_REPAIR,
+    since="1.34.0",
+)
+# Output assembly checks the masked frame against the source it was read from before it writes.
+# Both are engine invariants (no job input can cause them), so there is no retry class to repair.
+OUTPUT_ASSEMBLY_ROWS_CHANGED = _d(
+    "output_assembly_rows_changed",
+    "A masked frame no longer holds the rows of the source it was read from.",
+    since="1.34.0",
+)
+OUTPUT_ASSEMBLY_COLUMNS_MISMATCH = _d(
+    "output_assembly_columns_mismatch",
+    "A masked frame no longer holds the columns of the source it was read from, in order.",
+    since="1.34.0",
 )
 # A spool is input staging before any output exists, so `decoy.storage_capacity_exhausted`
 # (a publication outcome) would name the wrong stage.
@@ -461,4 +526,70 @@ GENERATION_PROVIDER_FAILED = _d(
     "generation_provider_failed",
     "A provider column could not be generated.",
     since="1.32.0",
+)
+
+_d = _catalog.runtime("ParquetFixedListNullError")
+PARQUET_FIXED_LIST_NULL = _d(
+    "parquet_fixed_list_null",
+    "Parquet cannot store a null fixed-size list cell.",
+    phases=(Phase.MASK, Phase.FINALIZE, Phase.PUBLISH, Phase.UNKNOWN),
+    retry=RetryClass.NEVER,
+    since="1.35.0",
+)
+
+_d = _catalog.runtime("ValidatorStateError")
+
+VALIDATOR_KEY_STATE_OVER_BUDGET = _d(
+    "validator_key_state_over_budget",
+    "A keyed validator would hold more state than its validation budget allows.",
+    since="1.35.0",
+)
+VALIDATOR_SOURCE_PAIRING_MISMATCH = _d(
+    "validator_source_pairing_mismatch",
+    "The source rows read for a leak check do not line up with the published rows.",
+    since="1.35.0",
+)
+VALIDATOR_TABLE_NOT_OBSERVED = _d(
+    "validator_table_not_observed",
+    "A table was marked complete or left to an owner, but no validator ever saw its rows.",
+    since="1.36.0",
+)
+VALIDATOR_COLUMN_MISSING = _d(
+    "validator_column_missing",
+    "A validator needs a parent key or window column that the parent table does not have.",
+    since="1.35.0",
+)
+VALIDATOR_CONFIG_NOT_OWNED = _d(
+    "validator_config_not_owned",
+    "The validation session bound to a run does not hold the validators the run is configured with.",
+    since="1.36.0",
+)
+VALIDATOR_SESSION_UNAVAILABLE = _d(
+    "validator_session_unavailable",
+    "A table was left to an owner, but no open validation session exists to judge it.",
+    since="1.36.0",
+)
+VALIDATOR_SPAN_REPEATED = _d(
+    "validator_span_repeated",
+    "A validator that can only read a table whole was given the table in several batches.",
+    since="1.35.0",
+)
+_d = _catalog.runtime("SourceDateUnrepresentableError")
+_SOURCE_READ: tuple[Phase, ...] = (Phase.RESOLVE, Phase.COMPILE, Phase.MASK)
+_SOURCE_READ += (Phase.GENERATE, Phase.FINALIZE, Phase.UNKNOWN)
+SOURCE_DATE_UNREPRESENTABLE = _d(
+    "source_date_unrepresentable",
+    "The source date column holds a date outside the supported calendar range, outside the "
+    "nanosecond range, or in an unknown time zone.",
+    phases=_SOURCE_READ,
+    retry=RetryClass.NEVER,
+    since="1.36.0",
+)
+_d = _catalog.runtime("SourceDateTypeUnsupportedError")
+SOURCE_DATE_TYPE_UNSUPPORTED = _d(
+    "source_date_type_unsupported",
+    "The source column holds dates in a type, encoding or pandas metadata the engine does not read.",
+    phases=_SOURCE_READ,
+    retry=RetryClass.NEVER,
+    since="1.36.0",
 )

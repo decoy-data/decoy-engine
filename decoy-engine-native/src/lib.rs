@@ -33,17 +33,20 @@ use pyo3::prelude::*;
 mod arrow_ffi;
 pub mod batch;
 pub mod canonicalize;
+pub mod checksum;
 pub mod derive;
 pub mod ffi_import;
 // C6a: the NIST SP 800-38G FF1 format-preserving-encryption kernel. Its pure core (the deployable
 // wrapper over the `fpe` crate's FF1 + AES-256) builds without PyO3 so cargo tests exercise it
 // directly; the `#[pyfunction]` boundary lives in `arrow_ffi` behind the extension-module feature.
 pub mod fpe;
+pub mod fpe_checksum;
 // C6c-ii: the text_redact span kernel. Its pure detector/validator/predicate core builds without
 // PyO3 (so cargo tests exercise it directly); only the `#[pyfunction]` wrappers and `register` are
 // gated behind the PyO3 boundary feature, like `arrow_ffi`.
 pub mod text_mask;
 pub mod text_redact;
+pub mod text_splice;
 pub mod threads;
 
 /// The ABI tag the core's loader checks on every load (`load_compiled_crypto_kernel`).
@@ -51,10 +54,13 @@ pub mod threads;
 /// A mismatch or absence is treated as an incompatible extension: the core reroutes to the
 /// pandas oracle rather than running against a stale binary.
 #[cfg(feature = "extension-module")]
+// abi-4 (was abi-3): `fpe_transform_batch` gains the keyword-only `checksum` argument. PyO3 rejects
+// an unknown keyword with a `TypeError`, so an abi-3 binary would fail on the first checksum batch
+// mid-run; the tag moves that failure to a clean load-time decline.
 // abi-3 (was abi-2): C6a adds the `fpe_transform_batch` FF1 entry point. A pre-C6a abi-2
 // binary lacks it, so the core's `load_compiled_fpe_kernel` must reject it at load by tag
 // rather than crash on the first fpe call. abi-2 added `native_threads` on `derive_batch`.
-const ABI_VERSION: &str = "decoy-native-abi-3";
+const ABI_VERSION: &str = "decoy-native-abi-4";
 
 #[cfg(feature = "extension-module")]
 #[pyfunction]
@@ -69,5 +75,6 @@ fn _kernel(m: &Bound<'_, PyModule>) -> PyResult<()> {
     arrow_ffi::register(m)?;
     text_redact::register(m)?;
     text_mask::register(m)?;
+    text_splice::register(m)?;
     Ok(())
 }

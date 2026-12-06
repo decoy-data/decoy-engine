@@ -133,7 +133,7 @@ def run_shadow_batches(
 
     for table in plan.tables:
         source = snapshot.tables[table.table]
-        columns: dict[str, pa.Array] = {}
+        columns: dict[str, pa.Array | pa.ChunkedArray] = {}
         for node in in_work_order(table.table, table.nodes):
             fk_resolution = resolve_admitted_fk_node(node, table.table, source, columns, fk)
             if fk_resolution is not None:
@@ -179,7 +179,7 @@ def run_shadow_batches(
                 # proved the sibling unmasked, so it equals what the oracle reads)
                 # and writes to `column`; every other operator reads `column`.
                 input_column = binding.group_key_sibling or column
-                parts: list[pa.Array] = []
+                parts: list[pa.Array | pa.ChunkedArray] = []
                 # `_batches` slices in order from 0, so the running row count is
                 # each batch's table-global start offset.
                 row_offset = 0
@@ -211,6 +211,7 @@ def run_shadow_batches(
                             index_kernel=index_kernel,
                             group_key_sibling=group_key_sibling,
                             column=column,
+                            table=table.table,
                             row_offset=row_offset,
                             when_mask=batch_when_mask(
                                 when_masks, node.node_id, row_offset, batch.num_rows

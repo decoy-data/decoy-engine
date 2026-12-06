@@ -18,7 +18,9 @@ from decoy_engine import reasons
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.execution import _unified_slice_admission
 from decoy_engine.execution._operator_registry import OPERATORS
+from decoy_engine.execution._unified_slice_admission import CheapCandidate
 from decoy_engine.execution.native._companion_status import native_companion_status
+from decoy_engine.execution.native._route_decline_codes import RouteDeclineRecord
 from decoy_engine.execution.physical._activation import build_unified_slice_activation
 from decoy_engine.execution.physical._compiler import compile_physical_plan
 from decoy_engine.execution.physical._live_inputs import build_live_physical_plan_inputs
@@ -69,7 +71,7 @@ def test_cheap_admission_admits_the_golden_shape(tmp_path: Path) -> None:
     config, source = _build(tmp_path, [{"name": "c", "strategy": "passthrough"}], source)
     profile, _ = _profile_and_plan(config, source)
     candidate = _cheap_ok(config, profile, source)
-    assert candidate is not None
+    assert isinstance(candidate, CheapCandidate)
     assert candidate.table == "t"
 
 
@@ -97,7 +99,10 @@ def test_cheap_admission_declines_non_pandas_substrate(tmp_path: Path) -> None:
     source = pa.table({"c": pa.array(["a", "b", "c"], type=pa.string())})
     config, source = _build(tmp_path, [{"name": "c", "strategy": "passthrough"}], source)
     profile, _ = _profile_and_plan(config, source)
-    assert _cheap_ok(config, profile, source, resolved_substrate="future_substrate") is None
+    assert isinstance(
+        _cheap_ok(config, profile, source, resolved_substrate="future_substrate"),
+        RouteDeclineRecord,
+    )
 
 
 def test_cheap_admission_admits_inert_sink_on_full_frame(tmp_path: Path) -> None:
@@ -111,7 +116,7 @@ def test_cheap_admission_admits_inert_sink_on_full_frame(tmp_path: Path) -> None
     config, source = _build(tmp_path, [{"name": "c", "strategy": "passthrough"}], source)
     profile, _ = _profile_and_plan(config, source)
     candidate = _cheap_ok(config, profile, source, sink=object())
-    assert candidate is not None
+    assert isinstance(candidate, CheapCandidate)
     assert candidate.table == "t"
 
 
@@ -130,30 +135,32 @@ def test_cheap_admission_declines_source_loader_present(tmp_path: Path) -> None:
     source = pa.table({"c": pa.array(["a", "b", "c"], type=pa.string())})
     config, source = _build(tmp_path, [{"name": "c", "strategy": "passthrough"}], source)
     profile, _ = _profile_and_plan(config, source)
-    assert _cheap_ok(config, profile, source, source_loader=lambda name: source) is None
+    assert isinstance(
+        _cheap_ok(config, profile, source, source_loader=lambda name: source), RouteDeclineRecord
+    )
 
 
 def test_cheap_admission_declines_fidelity_report(tmp_path: Path) -> None:
     source = pa.table({"c": pa.array(["a", "b", "c"], type=pa.string())})
     config, source = _build(tmp_path, [{"name": "c", "strategy": "passthrough"}], source)
     profile, _ = _profile_and_plan(config, source)
-    assert _cheap_ok(config, profile, source, fidelity_report=True) is None
+    assert isinstance(_cheap_ok(config, profile, source, fidelity_report=True), RouteDeclineRecord)
 
 
 def test_cheap_admission_declines_vault_writer(tmp_path: Path) -> None:
     source = pa.table({"c": pa.array(["a", "b", "c"], type=pa.string())})
     config, source = _build(tmp_path, [{"name": "c", "strategy": "passthrough"}], source)
     profile, _ = _profile_and_plan(config, source)
-    assert _cheap_ok(config, profile, source, vault_writer=object()) is None
+    assert isinstance(_cheap_ok(config, profile, source, vault_writer=object()), RouteDeclineRecord)
 
 
-def test_cheap_admission_declines_validators(tmp_path: Path) -> None:
+def test_cheap_admission_admits_validators(tmp_path: Path) -> None:
     source = pa.table({"c": pa.array(["a", "b", "c"], type=pa.string())})
     config, source = _build(tmp_path, [{"name": "c", "strategy": "passthrough"}], source)
     profile, _ = _profile_and_plan(config, source)
     config = dict(config)
     config["validators"] = [{"name": "x"}]
-    assert _cheap_ok(config, profile, source) is None
+    assert isinstance(_cheap_ok(config, profile, source), CheapCandidate)
 
 
 def test_cheap_admission_declines_relationships(tmp_path: Path) -> None:
@@ -164,21 +171,24 @@ def test_cheap_admission_declines_relationships(tmp_path: Path) -> None:
     class _FakeProfile:
         relationships = ({"fake": True},)
 
-    assert _cheap_ok(config, _FakeProfile(), source) is None
+    assert isinstance(_cheap_ok(config, _FakeProfile(), source), RouteDeclineRecord)
 
 
 def test_cheap_admission_declines_generate_table_present(tmp_path: Path) -> None:
     source = pa.table({"c": pa.array(["a", "b", "c"], type=pa.string())})
     config, source = _build(tmp_path, [{"name": "c", "strategy": "passthrough"}], source)
     profile, _ = _profile_and_plan(config, source)
-    assert _cheap_ok(config, profile, source, table_kinds={"t": "mask", "g": "generate"}) is None
+    assert isinstance(
+        _cheap_ok(config, profile, source, table_kinds={"t": "mask", "g": "generate"}),
+        RouteDeclineRecord,
+    )
 
 
 def test_cheap_admission_declines_non_resident_source(tmp_path: Path) -> None:
     source = pa.table({"c": pa.array(["a", "b", "c"], type=pa.string())})
     config, source = _build(tmp_path, [{"name": "c", "strategy": "passthrough"}], source)
     profile, _ = _profile_and_plan(config, source)
-    assert _cheap_ok(config, profile, source, caller_sources={}) is None
+    assert isinstance(_cheap_ok(config, profile, source, caller_sources={}), RouteDeclineRecord)
 
 
 def test_cheap_admission_declines_transforms_configured(tmp_path: Path) -> None:
@@ -187,7 +197,7 @@ def test_cheap_admission_declines_transforms_configured(tmp_path: Path) -> None:
     config = dict(config)
     config["tables"] = [dict(config["tables"][0], transforms=[{"op": "filter_rows"}])]
     profile, _ = _profile_and_plan(config, source)
-    assert _cheap_ok(config, profile, source) is None
+    assert isinstance(_cheap_ok(config, profile, source), RouteDeclineRecord)
 
 
 def test_cheap_admission_declines_undeclared_passthrough_column(tmp_path: Path) -> None:
@@ -205,7 +215,7 @@ def test_cheap_admission_declines_undeclared_passthrough_column(tmp_path: Path) 
     # The declaration gate refuses this config before any run, so the fixture drops the column
     # the builder declared and calls the admission check directly: the check stays a second guard.
     config["tables"][0]["columns"] = [{"name": "c", "strategy": "passthrough"}]
-    assert _cheap_ok(config, profile, source) is None
+    assert isinstance(_cheap_ok(config, profile, source), RouteDeclineRecord)
 
 
 def test_cheap_admission_declines_duplicate_column_declaration(tmp_path: Path) -> None:
@@ -235,7 +245,7 @@ def test_cheap_admission_declines_duplicate_column_declaration(tmp_path: Path) -
     # independent guard, not merely inherited from schema validation.
     config["tables"][0]["columns"] = columns
     profile, _ = _profile_and_plan(config, source)
-    assert _cheap_ok(config, profile, source) is None
+    assert isinstance(_cheap_ok(config, profile, source), RouteDeclineRecord)
 
 
 def test_cheap_admission_declines_vault_column(tmp_path: Path) -> None:
@@ -244,7 +254,7 @@ def test_cheap_admission_declines_vault_column(tmp_path: Path) -> None:
         tmp_path, [{"name": "c", "strategy": "hash", "namespace": "n", "vault": True}], source
     )
     profile, _ = _profile_and_plan(config, source)
-    assert _cheap_ok(config, profile, source) is None
+    assert isinstance(_cheap_ok(config, profile, source), RouteDeclineRecord)
 
 
 def test_cheap_admission_admits_a_when_gated_column_the_native_verdict_accepts(
@@ -268,7 +278,7 @@ def test_cheap_admission_admits_a_when_gated_column_the_native_verdict_accepts(
     config = dict(config)
     config["tables"][0]["columns"][0]["when"] = "flag == 1"
     profile, _ = _profile_and_plan(config, source)
-    assert _cheap_ok(config, profile, source) is not None
+    assert isinstance(_cheap_ok(config, profile, source), CheapCandidate)
 
 
 def test_cheap_admission_declines_a_when_gate_on_a_strategy_the_verdict_rejects(
@@ -290,7 +300,7 @@ def test_cheap_admission_declines_a_when_gate_on_a_strategy_the_verdict_rejects(
     config = dict(config)
     config["tables"][0]["columns"][0]["when"] = "flag == 1"
     profile, _ = _profile_and_plan(config, source)
-    assert _cheap_ok(config, profile, source) is None
+    assert isinstance(_cheap_ok(config, profile, source), RouteDeclineRecord)
 
 
 def test_cheap_admission_declines_blank_when_left_admitted(tmp_path: Path) -> None:
@@ -302,7 +312,7 @@ def test_cheap_admission_declines_blank_when_left_admitted(tmp_path: Path) -> No
     config = dict(config)
     config["tables"][0]["columns"][0]["when"] = "   "
     profile, _ = _profile_and_plan(config, source)
-    assert _cheap_ok(config, profile, source) is not None
+    assert isinstance(_cheap_ok(config, profile, source), CheapCandidate)
 
 
 def test_cheap_admission_declines_extra_caller_source(tmp_path: Path) -> None:
@@ -316,8 +326,11 @@ def test_cheap_admission_declines_extra_caller_source(tmp_path: Path) -> None:
     extra = pa.table({"x": pa.array([1, 2, 3], type=pa.int64())})
     config, source = _build(tmp_path, [{"name": "c", "strategy": "passthrough"}], source)
     profile, _ = _profile_and_plan(config, source)
-    assert _cheap_ok(config, profile, source) is not None
-    assert _cheap_ok(config, profile, source, caller_sources={"t": source, "extra": extra}) is None
+    assert isinstance(_cheap_ok(config, profile, source), CheapCandidate)
+    assert isinstance(
+        _cheap_ok(config, profile, source, caller_sources={"t": source, "extra": extra}),
+        RouteDeclineRecord,
+    )
 
 
 def test_cheap_admission_declines_quarantine_configured(tmp_path: Path) -> None:
@@ -326,7 +339,7 @@ def test_cheap_admission_declines_quarantine_configured(tmp_path: Path) -> None:
     config = dict(config)
     config["quarantine"] = {"enabled": True, "triggers": ["validation_fail"]}
     profile, _ = _profile_and_plan(config, source)
-    assert _cheap_ok(config, profile, source) is None
+    assert isinstance(_cheap_ok(config, profile, source), RouteDeclineRecord)
 
 
 def test_cheap_admission_admits_regex_integrity(tmp_path: Path) -> None:
@@ -336,7 +349,7 @@ def test_cheap_admission_admits_regex_integrity(tmp_path: Path) -> None:
     config = dict(config)
     config["post_scan"] = {"integrity": True}
     profile, _ = _profile_and_plan(config, source)
-    assert _cheap_ok(config, profile, source) is not None
+    assert isinstance(_cheap_ok(config, profile, source), CheapCandidate)
 
 
 def test_cheap_admission_declines_a_model_post_scan_ask(tmp_path: Path) -> None:
@@ -345,7 +358,7 @@ def test_cheap_admission_declines_a_model_post_scan_ask(tmp_path: Path) -> None:
     config = dict(config)
     config["post_scan"] = {"integrity": True, "detectors": ["regex", "ner"]}
     profile, _ = _profile_and_plan(config, source)
-    assert _cheap_ok(config, profile, source) is None
+    assert isinstance(_cheap_ok(config, profile, source), RouteDeclineRecord)
 
 
 # ---------------------------------------------------------------------------
@@ -370,7 +383,7 @@ def test_cheap_admission_declines_duplicate_resident_field_names(tmp_path: Path)
     source = pa.table([pa.array(["a", "b", "c"]), pa.array(["x", "y", "z"])], names=["c", "c"])
     table_cfg = {"name": "t", "columns": [{"name": "c", "strategy": "passthrough"}]}
     config = {"tables": [table_cfg]}
-    assert _cheap_ok(config, _FakeProfileNoRelationships(), source) is None
+    assert isinstance(_cheap_ok(config, _FakeProfileNoRelationships(), source), RouteDeclineRecord)
 
 
 def test_cheap_admission_declines_metadata_only_named_index(tmp_path: Path) -> None:
@@ -402,7 +415,7 @@ def test_cheap_admission_declines_metadata_only_named_index(tmp_path: Path) -> N
     source = base.cast(schema)
     config, source = _build(tmp_path, [{"name": "c", "strategy": "passthrough"}], source)
     profile, _ = _profile_and_plan(config, source)
-    assert _cheap_ok(config, profile, source) is None
+    assert isinstance(_cheap_ok(config, profile, source), RouteDeclineRecord)
 
 
 def test_cheap_admission_declines_physical_named_index(tmp_path: Path) -> None:
@@ -432,17 +445,17 @@ def test_cheap_admission_declines_physical_named_index(tmp_path: Path) -> None:
     source = base.cast(schema)
     config, source = _build(tmp_path, [{"name": "c", "strategy": "passthrough"}], source)
     profile, _ = _profile_and_plan(config, source)
-    assert _cheap_ok(config, profile, source) is None
+    assert isinstance(_cheap_ok(config, profile, source), RouteDeclineRecord)
 
 
 def test_cheap_admission_admits_a_default_range_index(tmp_path: Path) -> None:
     """The positive control for the two decline tests above: an ordinary
     resident table (no pandas index metadata at all) must still admit."""
     source = pa.table({"c": pa.array(["a", "b", "c"], type=pa.string())})
-    config, source = _build(tmp_path, [{"name": "c", "strategy": "passthrough"}], source)
+    config, source = _build(tmp_path, [{"name": "c", "strategy": "redact"}], source)
     profile, _ = _profile_and_plan(config, source)
     candidate = _cheap_ok(config, profile, source)
-    assert candidate is not None
+    assert isinstance(candidate, CheapCandidate)
     assert list(candidate.source_frame.columns) == ["c"]
     assert candidate.source_frame.index.equals(pd.RangeIndex(3))
     assert candidate.source_frame.index.name is None
@@ -467,7 +480,7 @@ def _compile(config: dict, profile, plan, source: pa.Table):
         execution_mode="auto",
         fidelity_report=False,
         vault_writer_present=False,
-        validators=(),
+        sink_resident=None,
         auto_chunk=True,
         chunk_size_rows=50_000,
         auto_chunk_threshold_rows=100_000,
@@ -490,7 +503,7 @@ def _resident_contract(
     *,
     registry: ProviderRegistry | None = None,
     table: str = "t",
-) -> PhysicalTable | None:
+) -> PhysicalTable | RouteDeclineRecord:
     return _unified_slice_admission.resident_contract_admission(
         physical_plan,
         table=table,
@@ -507,7 +520,7 @@ def test_resident_contract_admission_admits_the_golden_shape(tmp_path: Path) -> 
     profile, plan = _profile_and_plan(config, source)
     physical_plan, registry = _compile(config, profile, plan, source)
     admitted = _resident_contract(physical_plan, plan, source, registry=registry)
-    assert admitted is not None
+    assert isinstance(admitted, PhysicalTable)
     assert admitted.driver == DriverId.FULL_FRAME
     assert len(admitted.nodes) == 1
     assert admitted.nodes[0].execution is not None
@@ -524,7 +537,9 @@ def test_resident_contract_admission_declines_an_unsupported_strategy(tmp_path: 
     physical_plan, registry = _compile(config, profile, plan, source)
     assert "shuffle" not in OPERATORS
     assert all(n.execution is None for t in physical_plan.tables for n in t.nodes)
-    assert _resident_contract(physical_plan, plan, source, registry=registry) is None
+    assert isinstance(
+        _resident_contract(physical_plan, plan, source, registry=registry), RouteDeclineRecord
+    )
 
 
 def test_null_bearing_int_declines_admission(tmp_path: Path) -> None:
@@ -544,7 +559,9 @@ def test_null_bearing_int_declines_admission(tmp_path: Path) -> None:
     )
     profile, plan = _profile_and_plan(config, source)
     physical_plan, registry = _compile(config, profile, plan, source)
-    assert _resident_contract(physical_plan, plan, source, registry=registry) is None
+    assert isinstance(
+        _resident_contract(physical_plan, plan, source, registry=registry), RouteDeclineRecord
+    )
 
 
 def _admitted_column(
@@ -564,7 +581,7 @@ def _admission_with_mismatched_resident_source(
     live_source: pa.Table,
     *,
     provider_config: dict[str, Any] | None = None,
-) -> PhysicalTable | None:
+) -> PhysicalTable | RouteDeclineRecord:
     """Builds config/profile/plan from a NORMAL string-column fixture (so the
     profile-driven compiler binds the node's `input_schema` off a plain
     string label), then compiles the LIVE physical plan against
@@ -594,11 +611,11 @@ def test_profile_resident_mismatch_declines_for_every_strategy(
     which of the four strategies is bound -- not just hash (the prior
     guard's only check)."""
     live_source = pa.table({"c": pa.array(["a", "b", "a"], type=pa.string()).dictionary_encode()})
-    assert (
+    assert isinstance(
         _admission_with_mismatched_resident_source(
             tmp_path, strategy, live_source, provider_config=provider_config
-        )
-        is None
+        ),
+        RouteDeclineRecord,
     )
 
 
@@ -636,7 +653,10 @@ def test_reject_representative_exotic_types(tmp_path: Path, live_array: pa.Array
     none equals the compiled `input_schema` type (plain `pa.string()`)
     either."""
     live_source = pa.table({"c": live_array})
-    assert _admission_with_mismatched_resident_source(tmp_path, "passthrough", live_source) is None
+    assert isinstance(
+        _admission_with_mismatched_resident_source(tmp_path, "passthrough", live_source),
+        RouteDeclineRecord,
+    )
 
 
 @pytest.mark.parametrize(
@@ -674,7 +694,9 @@ def test_domain_matrix_declines_out_of_domain_agreement(
     config, source = _build(tmp_path, [_admitted_column(strategy, provider_config)], source)
     profile, plan = _profile_and_plan(config, source)
     physical_plan, registry = _compile(config, profile, plan, source)
-    assert _resident_contract(physical_plan, plan, source, registry=registry) is None
+    assert isinstance(
+        _resident_contract(physical_plan, plan, source, registry=registry), RouteDeclineRecord
+    )
 
 
 @pytest.mark.parametrize(
@@ -713,7 +735,9 @@ def test_encodable_hash_namespace_admits(tmp_path: Path) -> None:
     )
     profile, plan = _profile_and_plan(config, source)
     physical_plan, registry = _compile(config, profile, plan, source)
-    assert _resident_contract(physical_plan, plan, source, registry=registry) is not None
+    assert isinstance(
+        _resident_contract(physical_plan, plan, source, registry=registry), PhysicalTable
+    )
 
 
 def _faker_column(namespace: str = "ns_faker") -> dict[str, Any]:
@@ -747,7 +771,7 @@ def test_faker_string_source_admits(tmp_path: Path) -> None:
     profile, plan = _profile_and_plan(config, source)
     physical_plan, registry = _compile(config, profile, plan, source)
     admitted = _resident_contract(physical_plan, plan, source, registry=registry)
-    assert admitted is not None
+    assert isinstance(admitted, PhysicalTable)
     assert admitted.nodes[0].execution is not None
     assert admitted.nodes[0].execution.operator_id == "native_faker_select"
 
@@ -758,7 +782,9 @@ def test_faker_large_string_source_binds_but_declines_admission(tmp_path: Path) 
     profile, plan = _profile_and_plan(config, source)
     physical_plan, registry = _compile(config, profile, plan, source)
     assert physical_plan.tables[0].nodes[0].execution is not None
-    assert _resident_contract(physical_plan, plan, source, registry=registry) is None
+    assert isinstance(
+        _resident_contract(physical_plan, plan, source, registry=registry), RouteDeclineRecord
+    )
 
 
 def test_faker_unencodable_namespace_is_refused_before_admission(tmp_path: Path) -> None:
@@ -783,7 +809,9 @@ def test_faker_declines_when_the_index_kernel_is_missing(
         "native_kernel_availability",
         lambda: KernelAvailability(crypto=True, index=False, raw_hex=True, fpe=True),
     )
-    assert _resident_contract(physical_plan, plan, source, registry=registry) is None
+    assert isinstance(
+        _resident_contract(physical_plan, plan, source, registry=registry), RouteDeclineRecord
+    )
 
 
 def test_resolved_substrate_env_change_after_resolution_does_not_flip_admission(
@@ -858,14 +886,29 @@ def test_cheap_admission_declines_transplanted_lying_pandas_metadata(tmp_path: P
     # the native kernel hashes the physical integers, so identical schemas
     # produce different tokens. The physical-consistency guard must decline it.
     plain = pa.table({"c": pa.array([1, 2, 3], type=pa.int64())})
-    config, _ = _build(tmp_path, [{"name": "c", "strategy": "passthrough"}], plain)
+    config, _ = _build(tmp_path, [{"name": "c", "strategy": "redact"}], plain)
     profile, _ = _profile_and_plan(config, plain)
     lying = pa.table({"c": pa.array([1, 2, 3], type=pa.int64())}).replace_schema_metadata(
         _lying_metadata()
     )
     # Sanity: the metadata really does make to_pandas reinterpret the ints as strings.
     assert list(lying.to_pandas()["c"]) == ["1", "2", "3"]
-    assert _cheap_ok(config, profile, lying) is None
+    assert isinstance(_cheap_ok(config, profile, lying), RouteDeclineRecord)
+
+
+def test_cheap_admission_does_not_convert_a_passthrough_nothing_reads(tmp_path: Path) -> None:
+    """UF-DOMAIN S2: the frame holds the columns a rule changes or reads. A passthrough column
+    outside it is written from the source, so metadata that lies about it cannot change a mask,
+    and the round-trip guard has no pandas view of it to check."""
+    plain = pa.table({"c": pa.array([1, 2, 3], type=pa.int64())})
+    config, _ = _build(tmp_path, [{"name": "c", "strategy": "passthrough"}], plain)
+    profile, _ = _profile_and_plan(config, plain)
+    lying = plain.replace_schema_metadata(_lying_metadata())
+    candidate = _cheap_ok(config, profile, lying)
+    assert isinstance(candidate, CheapCandidate)
+    assert candidate.frame_columns == ()
+    assert len(candidate.source_frame) == 3
+    assert list(candidate.source_frame.columns) == []
 
 
 def test_cheap_admission_admits_parquet_csv_and_fixed_width_sources(tmp_path: Path) -> None:
@@ -886,17 +929,21 @@ def test_cheap_admission_admits_parquet_csv_and_fixed_width_sources(tmp_path: Pa
         cfg["sources"] = {t: {**config["sources"][t], **changes} for t in config["sources"]}
         return cfg
 
-    assert _cheap_ok(config, profile, source) is not None  # baseline: parquet admits
-    assert _cheap_ok(_with_source(format="csv"), profile, source) is not None
-    assert _cheap_ok(_with_source(format="fixed_width"), profile, source) is not None
+    assert isinstance(
+        _cheap_ok(config, profile, source), CheapCandidate
+    )  # baseline: parquet admits
+    assert isinstance(_cheap_ok(_with_source(format="csv"), profile, source), CheapCandidate)
+    assert isinstance(
+        _cheap_ok(_with_source(format="fixed_width"), profile, source), CheapCandidate
+    )
     # A non-file source (s3/gcs) is still out of scope.
-    assert _cheap_ok(_with_source(type="s3"), profile, source) is None
+    assert isinstance(_cheap_ok(_with_source(type="s3"), profile, source), RouteDeclineRecord)
     # An unrecognized format string still declines.
-    assert _cheap_ok(_with_source(format="tsv"), profile, source) is None
+    assert isinstance(_cheap_ok(_with_source(format="tsv"), profile, source), RouteDeclineRecord)
     # A missing source descriptor for the table also declines.
     cfg_no_src = dict(config)
     cfg_no_src["sources"] = {}
-    assert _cheap_ok(cfg_no_src, profile, source) is None
+    assert isinstance(_cheap_ok(cfg_no_src, profile, source), RouteDeclineRecord)
 
 
 def test_cheap_admission_declines_when_to_pandas_raises_on_invalid_metadata(
@@ -911,7 +958,7 @@ def test_cheap_admission_declines_when_to_pandas_raises_on_invalid_metadata(
     invalid = pa.table({"c": pa.array([1, 2, 3], type=pa.int64())}).replace_schema_metadata(
         {b"pandas": b"{invalid json"}
     )
-    assert _cheap_ok(config, profile, invalid) is None
+    assert isinstance(_cheap_ok(config, profile, invalid), RouteDeclineRecord)
 
 
 _UNIFIED_OPERATORS = [
@@ -944,7 +991,9 @@ def test_no_derived_operator_in_the_unified_slice(tmp_path: Path) -> None:
     config, source = _build(tmp_path, [{"name": "c", "strategy": "passthrough"}], source)
     profile, plan = _profile_and_plan(config, source)
     physical_plan, registry = _compile(config, profile, plan, source)
-    assert _resident_contract(physical_plan, plan, source, registry=registry) is not None
+    assert isinstance(
+        _resident_contract(physical_plan, plan, source, registry=registry), PhysicalTable
+    )
 
     table = next(t for t in physical_plan.tables if t.table == "t")
     node = table.nodes[0]
@@ -955,4 +1004,46 @@ def test_no_derived_operator_in_the_unified_slice(tmp_path: Path) -> None:
         physical_plan,
         tables=tuple(forged_table if t is table else t for t in physical_plan.tables),
     )
-    assert _resident_contract(forged, plan, source, registry=registry) is None
+    assert isinstance(
+        _resident_contract(forged, plan, source, registry=registry), RouteDeclineRecord
+    )
+
+
+@pytest.mark.parametrize("cells", [[1, 2, 3], [None, None, None]], ids=["values", "all_null"])
+def test_a_typed_date_shift_column_is_admitted_by_the_unified_slice(
+    tmp_path: Path, cells: list[int | None]
+) -> None:
+    """DATE-SHIFT-TYPED T3a (plan 17.6): a `date32` column is no longer declined by the config
+    gate. The slice either runs it natively (companion present) or declines for another reason,
+    and the output keeps type `date32`, an all-null column too, equal to the lane-off run.
+    Kills: the registry still listing only `string` for date_shift."""
+    from decoy_engine import run_pipeline
+    from decoy_engine.execution._unified_slice import DECLINE_KEY
+    from tests.native._chunked_entry_support import key_provider
+    from tests.unit.strategies.test_date_shift_typed import _cfg
+
+    days = pa.array([None if c is None else 19_000 + c for c in cells], pa.int32())
+    table = pa.table({"d": days.cast(pa.date32()), "p": pa.array(cells, pa.int64())})
+    cfg = _cfg(tmp_path, table)
+    runs = [
+        run_pipeline(
+            cfg,
+            {"t": table},
+            engine_version=ENGINE_VERSION,
+            key_provider=key_provider(),
+            unified_slice_enabled=flag,
+        )
+        for flag in (False, True)
+    ]
+    off, on = runs
+    assert on.quality_metrics.get(DECLINE_KEY, {}).get("code") != "date_shift_requires_date_format"
+    assert on.outputs["t"].schema.field("d").type == pa.date32()
+    assert on.outputs["t"].equals(off.outputs["t"])
+
+
+def test_date_shift_unified_domain_is_string_and_date32() -> None:
+    """DATE-SHIFT-TYPED T3a (plan 17.4 row 1): `date32` joins the unified slice with its output
+    type fix.
+
+    Kills: dropping `pa.date32()` from date_shift's `unified_resident_types`."""
+    assert OPERATORS["date_shift"].unified_resident_types == frozenset({pa.string(), pa.date32()})

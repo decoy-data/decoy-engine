@@ -243,11 +243,29 @@ class TestFormulaPerRowEmulation:
 
 
 class TestMaskFormulaEmulation:
-    def test_seed_is_sha256_of_column_and_formula(self) -> None:
+    # Hand derivation, written out so the provider cannot supply its own golden: the row number
+    # is 8 bytes big-endian, the digest feeds random.Random as one big int, and the first
+    # random() of that Random is the pinned value. The literal is computed once from this
+    # public scalar derivation, not from the provider.
+    _KEY = bytes(range(32))
+    _IDENTITY = "1:t/1:c"
+    _ROW = 1_000_003
+    _FIRST_RANDOM = 0.28076453108144195
+
+    def test_partitioned_draw_is_the_hand_derived_first_random(self) -> None:
+        digest = derive(self._KEY, "formula/" + self._IDENTITY, self._ROW.to_bytes(8, "big"))
+        by_hand = random.Random(int.from_bytes(digest, "big")).random()
         p = provider_for("mask.formula")
-        col, expr = "amount", "value * 2 + randint(0, 9)"
-        expected = int(hashlib.sha256(f"{col}|{expr}".encode()).hexdigest()[:16], 16)
-        assert p.formula_seed(col, expr) == expected
+        assert p.partitioned_draw(self._KEY, self._IDENTITY, self._ROW) == by_hand
+        assert by_hand == self._FIRST_RANDOM
+
+    def test_row_seed_is_the_big_endian_row_digest(self) -> None:
+        p = provider_for("mask.formula")
+        digest = derive(self._KEY, "formula/" + self._IDENTITY, (7).to_bytes(8, "big"))
+        assert p.row_seed(self._KEY, self._IDENTITY, 7) == int.from_bytes(digest, "big")
+        assert p.row_seed(self._KEY, self._IDENTITY, 7) != p.row_seed(
+            self._KEY, self._IDENTITY, 7 << 56
+        )
 
 
 class TestSourceKeyedEmulation:

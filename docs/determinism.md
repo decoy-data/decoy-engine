@@ -83,6 +83,8 @@ for the full model.
   documented list, and no `when:`). The `unique`, `match_source_cardinality`
   and `scale_source_cardinality` modes draw one seeded whole-column stream from the
   job seed instead.
+- A `when:` selects rows by the original source values of the columns it names, so output does
+  not depend on column order or names, whichever column the job masks first.
 - Non-deterministic `categorical`: seeded by the job seed and the row's position
   in the frame being masked, so the same seed and input give the same output. It
   is keyed by position, not by source value, so it does not preserve joins.
@@ -92,10 +94,21 @@ for the full model.
   and the same column in two tables gets two different permutations.
 - Strategies that are deterministic by construction: `bucketize` (same value,
   same bucket), `redact` and `text_redact` (pure function of input and config),
-  `truncate`, `formula` (deterministic by its expression).
+  `truncate`, and `formula` when it names no draw function (a pure function of the cell). A
+  `formula` that names `randint`, `choice`, `random` or `gauss` is keyed instead: each row
+  draws from the mask secret, the table and column, and the row number, so it needs a mask
+  secret. A `nested` child formula keys on the JSON leaf position.
 - Foreign-key remapping: a masked join is byte-stable across runs (see
   [relationships](relationships.md)).
 - Generation in seeded mode: same seed yields the same synthetic table.
+
+## The Faker output lock
+
+The deterministic `faker` strategy and the generator's `faker` types depend on the pinned Faker release, so its data is
+part of the guarantee. `scripts/faker-determinism/output_lock.json` records a digest of every provider's output for the
+pinned version in every locale, at two fixed clocks. The sentries in `tests/sentry/dependencies/` fail when the pin and
+the lock disagree. A Faker bump rewrites the lock with `scripts/faker-determinism/output_lock.py --write`, and the
+changelog names each changed pair. See [the compatibility contract](compatibility-contract.md), section 3.3.
 
 ## What is NOT deterministic
 

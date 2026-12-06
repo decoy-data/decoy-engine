@@ -351,8 +351,9 @@ def test_all_null_is_idle_for_bucket_perturb_and_date_shift(
     )
 
 
+@pytest.mark.serial
 @NEEDS_COMPANION
-def test_all_null_group_key_sibling_still_runs_the_compiled_kernel(
+def test_all_null_group_key_sibling_runs_no_compiled_kernel(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     columns = OPERATORS["native_group_key"][0]
@@ -366,9 +367,9 @@ def test_all_null_group_key_sibling_still_runs_the_compiled_kernel(
     assert_exact_evidence(
         _evidence_for(nodes, "native_group_key"),
         operator="native_group_key",
-        compiled=True,
+        compiled=False,
         planned=RUST_COMPANION,
-        executed=RUST_COMPANION,
+        executed=ARROW_PYTHON,
         calls=1,
         table="t",
         columns=["gk"],

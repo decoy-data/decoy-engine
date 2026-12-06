@@ -14,7 +14,7 @@ independently recomputed value therefore cannot reproduce the column even though
 value is deterministic and equal to the unmarked one. That is the same marking-kernel discipline
 the D-audit uses for the masking kernels.
 
-`DeterministicIndexSpy` observes the deterministic pool-index entry (`_sampler._derive_pool_indices`
+`DeterministicIndexSpy` observes the deterministic pool-index entry (`_sampler.derive_pool_indices`
 and `PoolSampler._deterministic`) with record-and-delegate wrappers, so a mutant that reaches it
 still runs the real body while the audit counts the call.
 """
@@ -27,19 +27,25 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 
+import pyarrow as pa
 import pytest
 
 from decoy_engine.generation import _column_streams, _plan_entry, _streamed, synthesize
 from decoy_engine.generation.pool import _sampler
 from decoy_engine.generation.pool._sampler import PoolSampler
+from decoy_engine.generation.statistical._stream import StatisticalStream
 from tests.parity import _f0_witness as w
 
 BOUNDARY_MARK = "⟦F⟧"
 WINDOW_MARK_DAYS = 3
 INT_MARK = 1_000_003
 
-CORE_BOUNDARY_KINDS = frozenset({"sequence", "windowed_date"})
+CORE_BOUNDARY_KINDS = frozenset({"sequence", "windowed_date", "statistical"})
 LEGACY_BOUNDARY_KINDS = frozenset({"derived", "derived_aggregate"})
+_BOUNDARY_LABELS = {
+    "windowed_date": w.WINDOWED_DATE_SHIFT,
+    "statistical": w.STATISTICAL_SAMPLE,
+}
 
 
 def mark_str(v: Any) -> Any:
@@ -48,6 +54,14 @@ def mark_str(v: Any) -> Any:
     if isinstance(v, int) and not isinstance(v, bool):
         return v + INT_MARK  # a numeric column keeps its type, so the mark is an offset
     return f"{BOUNDARY_MARK}{v}"
+
+
+def mark_number(v: Any) -> Any:
+    """A numeric statistical cell keeps its type, so the mark is an offset; a text cell gets the
+    text mark."""
+    if v is None:
+        return None
+    return f"{BOUNDARY_MARK}{v}" if isinstance(v, str) else v + INT_MARK
 
 
 def mark_date(v: Any) -> Any:
@@ -112,6 +126,16 @@ class AuditWitness(w.EndToEndWitness):
 
         mp.setattr(_column_streams.SequenceStream, "next_batch", seq)
 
+        real_seq_array = _column_streams.SequenceStream.next_array
+
+        def seq_array(self: Any, offset: int, size: int) -> pa.Array:
+            arr = real_seq_array(self, offset, size)
+            produced = [marker(v) for v in arr.to_pylist()]
+            outer._emit("sequence", produced)
+            return pa.array(produced, type=arr.type)
+
+        mp.setattr(_column_streams.SequenceStream, "next_array", seq_array)
+
         real_ref = _column_streams.ReferenceStream.next_batch
 
         def ref(self: Any, offset: int, size: int) -> list[Any]:
@@ -132,6 +156,16 @@ class AuditWitness(w.EndToEndWitness):
             return produced
 
         mp.setattr(_column_streams.WindowedDateStream, "next_batch_from", win)
+
+        number_marker = mark_number if self.boundary_marking else (lambda v: v)
+        real_stat = StatisticalStream.next_batch
+
+        def stat(self: Any, offset: int, size: int) -> list[Any]:
+            produced = [number_marker(v) for v in real_stat(self, offset, size)]
+            outer._emit("statistical", produced)
+            return produced
+
+        mp.setattr(StatisticalStream, "next_batch", stat)
 
         real_derived = synthesize._derived_generate
 
@@ -185,7 +219,7 @@ class AuditWitness(w.EndToEndWitness):
         if not all(w._same(final[i], produced[i]) for i in live):
             raise w.WitnessError(f"{key}: {boundary} output is not what the column holds")
         self._require_nonvacuous(key, final, live)
-        label = w.WINDOWED_DATE_SHIFT if boundary == "windowed_date" else w.NO_SELECTION
+        label = _BOUNDARY_LABELS.get(boundary, w.NO_SELECTION)
         return w.ColumnReport(
             key, self.kinds[key], frozenset({label}), frozenset(labels & w.SUBPATH_LABELS)
         )
@@ -229,7 +263,7 @@ class _CountingKernel:
 class DeterministicIndexSpy:
     """Counts entries to the deterministic pool-index derivation, never replacing its behavior.
 
-    `index_entries` counts `_derive_pool_indices` (the real lookup `_deterministic` calls) and
+    `index_entries` counts `derive_pool_indices` (the real lookup `_deterministic` calls) and
     `deterministic_calls` counts `PoolSampler._deterministic`; `compiled_calls` and
     `reference_calls` count which kernel then ran. Generation must leave all four at zero.
     """
@@ -250,7 +284,7 @@ class DeterministicIndexSpy:
 
     def install(self, mp: pytest.MonkeyPatch) -> DeterministicIndexSpy:
         spy = self
-        real_indices = _sampler._derive_pool_indices
+        real_indices = _sampler.derive_pool_indices
         real_det = PoolSampler._deterministic
         real_compiled = _sampler.compiled_index_kernel
         real_reference = _sampler.reference_index_kernel
@@ -282,7 +316,7 @@ class DeterministicIndexSpy:
 
             mp.setattr(_plan_entry, "run_generation", scoped_run)
 
-        mp.setattr(_sampler, "_derive_pool_indices", indices)
+        mp.setattr(_sampler, "derive_pool_indices", indices)
         mp.setattr(PoolSampler, "_deterministic", deterministic)
         mp.setattr(_sampler, "compiled_index_kernel", compiled)
         mp.setattr(_sampler, "reference_index_kernel", reference)

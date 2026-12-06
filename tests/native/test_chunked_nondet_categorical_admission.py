@@ -26,6 +26,7 @@ from decoy_engine.execution._chunked_profile import first_chunk_profile
 from decoy_engine.execution.native import _chunked_entry, _dispatch
 from decoy_engine.execution.native._categorical_prepared import (
     PreparedCategorical,
+    categorical_reason,
     prepare_categorical,
     prepare_chunked_categoricals,
 )
@@ -52,11 +53,20 @@ from tests.native._chunked_entry_support import (
     TABLE,
     column_values,
     force_oracle,
+    force_whole_oracle,
     forced_reason,
     hash_col,
     key_provider,
     split,
 )
+
+
+@pytest.fixture(autouse=True)
+def _whole_oracle(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests pin the whole-table oracle route's admission and parity. The mixed route has
+    its own tests in `test_mixed_chunked.py`."""
+    force_whole_oracle(monkeypatch)
+
 
 NONDET = "categorical_nondeterministic_not_chunk_safe"
 WHEN_CODE = "chunked_categorical_nondeterministic_when_not_supported"
@@ -238,12 +248,22 @@ def test_the_four_stage_a_consumers_return_the_identical_config_verdict(
         assert veto is False
         return
     static = _dispatch._static_route_decision(
-        config, profile, table=TABLE, engine_version=ENGINE_VERSION, registry=_REG
+        config,
+        profile,
+        table=TABLE,
+        engine_version=ENGINE_VERSION,
+        registry=_REG,
+        siblings=NO_SOURCES,
     )
     backends = {
         c.column: c.planned_backend
         for c in plan_column_backends(
-            config, profile, table=TABLE, engine_version=ENGINE_VERSION, registry=_REG
+            config,
+            profile,
+            table=TABLE,
+            engine_version=ENGINE_VERSION,
+            registry=_REG,
+            siblings=NO_SOURCES,
         )
     }
     prepared = prepare_chunked_categoricals(seeds, _first_chunk().schema)
@@ -376,7 +396,8 @@ def test_prepare_categorical_still_declines_non_deterministic() -> None:
     prepared, reason = prepare_categorical(
         "c", deterministic=False, namespace="ns", provider_config={"categories": ["A", "B"]}
     )
-    assert prepared is None and reason == "categorical_not_deterministic:c"
+    assert prepared is None and reason is not None
+    assert categorical_reason(reason, "c") == "categorical_not_deterministic:c"
 
 
 def test_the_config_only_native_eligibility_query_still_rejects_non_deterministic() -> None:

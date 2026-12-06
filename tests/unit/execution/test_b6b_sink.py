@@ -47,9 +47,18 @@ def _job(route: str, tmp_path: Path, rows: int) -> tuple[dict[str, Any], pa.Tabl
     return support.make_cfg(columns, path=support.write_source(src, tmp_path / "s.parquet")), src
 
 
-def _live_results() -> int:
+def _all_results() -> list[ExecutionResult]:
     gc.collect()
-    return sum(1 for o in gc.get_objects() if isinstance(o, ExecutionResult))
+    return [o for o in gc.get_objects() if isinstance(o, ExecutionResult)]
+
+
+def _live_results(before: set[int]) -> int:
+    """Count `ExecutionResult` objects alive now that were not alive before the run.
+
+    Earlier tests on the same xdist worker can leave results alive (a parametrized exception
+    keeps its traceback frames), so the absolute count is not a property of this run.
+    """
+    return sum(1 for o in _all_results() if id(o) not in before)
 
 
 def _run_sampling(
@@ -61,17 +70,21 @@ def _run_sampling(
         support.remove_companion(monkeypatch)
     cfg, src = _job(route, tmp_path, rows)
     chunks = -(-rows // chunk)
+    # Hold the earlier results so their ids cannot be reused by results the run creates.
+    earlier = _all_results()
+    before = {id(o) for o in earlier}
     samples: list[int] = []
     holder: dict[str, b6b.b6a.ChunkSpy] = {}
 
     def before_pull(_table: str, index: int) -> None:
         if index in (chunks // 10, chunks - 2):
-            samples.append(_live_results())
+            samples.append(_live_results(before))
 
     holder["spy"] = b6b.b6a.ChunkSpy(monkeypatch, before_pull=before_pull)
     sink = b6b.CountingSink()
     b6b.run(cfg, {b6b.TABLE: src}, sink, chunk_size_rows=chunk, auto_chunk_threshold_rows=1)
     accumulator = holder["spy"].result_lists[b6b.TABLE]
+    del earlier
     return accumulator.retained(), samples
 
 
@@ -102,7 +115,6 @@ def _chunk_results(route: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
         None,
         chunk_size_rows=16,
         auto_chunk_threshold_rows=1,
-        **b6b.b6a.resident_kw(),
     )
     return list(spy.result_lists[b6b.TABLE])
 
@@ -173,43 +185,18 @@ def test_the_accumulator_dedups_equal_warnings_and_keeps_first_emission_order() 
 
 
 # ---------------------------------------------------------------------------
-# Test 14: the spill directory comes from the sink.
+# Test 14: the hold-back spills into the sink's scratch arena.
 # ---------------------------------------------------------------------------
 
 
-def _readonly_tmp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    locked = tmp_path / "locked_tmp"
-    locked.mkdir()
-    locked.chmod(0o555)
-    monkeypatch.setattr(tempfile, "tempdir", str(locked))
-    monkeypatch.setenv("TMPDIR", str(locked))
-    return locked
-
-
-def _holds(spy_log: list[tuple[str | None, Any]]) -> list[Any]:
-    return [d for p, d in spy_log if p == "_decoy_hold_"]
-
-
-def _spy_mkdtemp(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str | None, Any]]:
-    log: list[tuple[str | None, Any]] = []
-    real = tempfile.mkdtemp
-
-    def spy(suffix: Any = None, prefix: Any = None, dir: Any = None) -> str:
-        log.append((prefix, dir))
-        return real(suffix, prefix, dir)
-
-    monkeypatch.setattr(tempfile, "mkdtemp", spy)
-    # The POSIX ambient arm makes stage directories through `make_stage_dir_at`, not `mkdtemp`.
-    from decoy_engine.fileaccess import _local
-
-    real_stage = _local._make_stage_dir
-
-    def stage_spy(parent: Path, prefix: str, **kwargs: Any) -> Path:
-        log.append((prefix, str(parent)))
-        return real_stage(parent, prefix, **kwargs)
-
-    monkeypatch.setattr(_local, "_make_stage_dir", stage_spy)
-    return log
+def _scratch_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    root = tmp_path / "scratch_root"
+    root.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", None)
+    for name in ("TEMP", "TMP"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("TMPDIR", str(root))
+    return root
 
 
 def _hold_back_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, Any]:
@@ -218,13 +205,12 @@ def _hold_back_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple
     return _late_typed_job(tmp_path)
 
 
-def test_a_nested_target_spills_under_its_own_spill_parent_not_tmpdir(
+def test_a_nested_target_spills_into_the_scratch_arena_not_beside_the_target(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     cfg, src = _hold_back_fixture(tmp_path, monkeypatch)
     expected = b6b.b6a.reference(cfg, src)[support.TABLE]
-    locked = _readonly_tmp(tmp_path, monkeypatch)
-    log = _spy_mkdtemp(monkeypatch)
+    root = _scratch_root(tmp_path, monkeypatch)
     target = tmp_path / "level_one" / "level_two" / "out"
     assert not target.parent.exists()
     inner = ParquetTransactionalSink(target)
@@ -232,24 +218,22 @@ def test_a_nested_target_spills_under_its_own_spill_parent_not_tmpdir(
     result = b6b.b6a.run_streamed(cfg, src, sink)
     block = result.quality_metrics["auto_chunk"]["output"]
     assert block["held_back_chunks"] == _LATE_NULL_CHUNKS and block["spilled_chunks"] > 0
-    assert inner.spill_parent == target.parent
-    holds = _holds(log)
-    assert holds and all(Path(d) == target.parent for d in holds), holds
-    assert not any(p.name.startswith("_decoy_hold_") for p in target.parent.iterdir())
+    assert not hasattr(inner, "spill_parent")
+    assert b6b.b6a.leftovers(target.parent) == []
     assert sorted(p.name for p in target.iterdir()) == [
         STAGE_MARKER,
         DESCRIPTOR_NAME,
         f"{support.TABLE}.parquet",
     ]
     b6b.b6a.assert_streamed_equals(sink, expected)
-    assert list(locked.iterdir()) == []
+    assert list(root.iterdir()) == []  # the arena was reclaimed on commit
 
 
-def test_an_injected_failure_leaves_no_hold_directory_under_the_spill_parent(
+def test_an_injected_failure_leaves_no_hold_directory_in_the_scratch_root(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     cfg, src = _hold_back_fixture(tmp_path, monkeypatch)
-    _readonly_tmp(tmp_path, monkeypatch)
+    root = _scratch_root(tmp_path, monkeypatch)
     b6b.b6a.ChunkSpy(monkeypatch, fail_at=_LATE_NULL_CHUNKS + 1)
     target = tmp_path / "deep" / "er" / "out"
     sink = b6b.b6a.RecordingSink(ParquetTransactionalSink(target))
@@ -257,40 +241,44 @@ def test_an_injected_failure_leaves_no_hold_directory_under_the_spill_parent(
         b6b.b6a.run_streamed(cfg, src, sink)
     assert sink.count("abort") == 1 and sink.count("commit") == 0
     assert not target.exists()
-    assert b6b.b6a.leftovers(target.parent) == []
+    assert list(root.iterdir()) == []
 
 
-def test_a_sink_without_a_spill_parent_fails_clearly_when_the_hold_back_must_spill(
+def test_a_sink_without_the_spill_hook_fails_clearly_when_the_hold_back_must_spill(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     cfg, src = _hold_back_fixture(tmp_path, monkeypatch)
-    log = _spy_mkdtemp(monkeypatch)
+    root = _scratch_root(tmp_path, monkeypatch)
     sink = b6b.b6a.RecordingSink()
-    assert not hasattr(sink, "spill_parent")
+    assert not hasattr(sink, "open_spill_scratch")
     with pytest.raises(ExecutionError) as err:
         b6b.b6a.run_streamed(cfg, src, sink)
     assert err.value.code == "hold_back_spill_unavailable"
     assert support.TABLE in str(err.value)
     assert sink.count("abort") == 1 and sink.count("commit") == 0
-    assert _holds(log) == []
+    assert list(root.iterdir()) == []
 
 
-def test_a_sink_without_a_spill_parent_streams_normally_when_nothing_spills(
+def test_a_sink_without_the_spill_hook_streams_normally_when_nothing_spills(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     cfg, src = _late_typed_job(tmp_path)
     expected = b6b.b6a.reference(cfg, src)[support.TABLE]
-    log = _spy_mkdtemp(monkeypatch)
+    root = _scratch_root(tmp_path, monkeypatch)
     sink = b6b.b6a.RecordingSink()
     result = b6b.b6a.run_streamed(cfg, src, sink)
     assert result.quality_metrics["auto_chunk"]["output"]["spilled_chunks"] == 0
     assert result.quality_metrics["auto_chunk"]["output"]["held_back_chunks"] == _LATE_NULL_CHUNKS
     assert sink.count("commit") == 1
-    assert _holds(log) == []
+    assert list(root.iterdir()) == []
     b6b.b6a.assert_streamed_equals(sink, expected)
 
 
-def test_spill_parent_is_the_parent_of_the_staging_target(tmp_path: Path) -> None:
+def test_a_sink_that_never_spills_makes_no_arena(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _scratch_root(tmp_path, monkeypatch)
     sink = ParquetTransactionalSink(tmp_path / "a" / "out")
-    assert sink.spill_parent == tmp_path / "a"
-    assert not (tmp_path / "a").exists()
+    sink.write("t", pa.table({"a": [1]}))
+    sink.commit()
+    assert list(root.iterdir()) == []

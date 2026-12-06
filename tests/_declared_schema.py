@@ -10,8 +10,8 @@ from typing import Any
 
 import pyarrow as pa
 
-from decoy_engine import declared_columns
-from decoy_engine.profile._declared_columns import arrow_columns
+from decoy_engine._pandas_meta import arrow_columns
+from decoy_engine.profile import declared_columns
 
 
 def declared_schema(config: Mapping[str, Any], table: str) -> pa.Schema:
@@ -38,8 +38,7 @@ def declare_rest(
     the `supplied` tables, anything with an Arrow `schema`), so a fixture says what the gate
     would otherwise refuse and nothing else. Returns `config`.
     """
-    from decoy_engine import source_columns
-    from decoy_engine.profile import declaration_findings
+    from decoy_engine.profile import declaration_findings, source_columns
     from decoy_engine.profile._declared_columns import DeclarationInput
 
     inputs = []
@@ -71,7 +70,7 @@ def file_schemas(config: dict[str, Any]) -> dict[str, pa.Schema]:
     """The Arrow schema of every file source in `config`, for `source_loader_schemas`."""
     import pyarrow.parquet as pq
 
-    from decoy_engine import source_columns
+    from decoy_engine.profile import source_columns
 
     return {
         name: (

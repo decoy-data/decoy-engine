@@ -31,8 +31,6 @@ import pytest
 from decoy_engine import (
     KeyedStrategyRequiresSecret,
     SecretKeyProvider,
-    SeedKeyProvider,
-    WeakMaskSecret,
     run_pipeline,
 )
 from decoy_engine.config import PipelineConfig
@@ -44,6 +42,8 @@ from decoy_engine.generation.pool._cache import PoolCache
 from decoy_engine.keyprovider import (
     MaskSecretError,
     MissingMaskSecret,
+    SeedKeyProvider,
+    WeakMaskSecret,
     key_provider_from_ref,
     mask_key_from_provider,
     plan_has_keyed_strategy,
@@ -110,7 +110,7 @@ _KEYED_COLUMNS = [
         "name": "hire_date",
         "strategy": "bucket_perturb",
         "namespace": "hire_ns",
-        "provider_config": {"bucket": "month"},
+        "provider_config": {"bucket": "month", "date_format": "%Y-%m-%d"},
     },
     {
         "name": "contact",

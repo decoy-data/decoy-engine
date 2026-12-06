@@ -7,7 +7,7 @@ table (guarantee 3 (c)), and spies on the split executor. They live here once.
 
 Row counts are tiny on purpose: `THRESHOLD` is 10 rows, `CHUNK` 16, so a `BIG` table of 40
 rows dispatches in three chunks (an uneven last one) and a `SMALL` table of 5 stays below
-the threshold. Date and time columns run with the default `use_byte_estimate_routing=True`
+the threshold. Date and time columns run with the default byte-estimate routing
 because the byte-estimate defect B2 recorded is fixed on main (PR #189).
 """
 

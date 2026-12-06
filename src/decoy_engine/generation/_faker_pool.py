@@ -33,23 +33,31 @@ fingerprints, and therefore their roots, differ).
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from typing import Any
+from typing import Any, ClassVar
 
 import numpy as np
+import pyarrow as pa
 from faker import VERSION as _FAKER_VERSION
 from faker import Faker
 
 from decoy_engine.determinism import seed_bytes_to_int
+from decoy_engine.generation.pool import (
+    DEFAULT_POOL_SIZE,
+    KEY_OPT_OUT_TYPES,
+    POOL_ELIGIBLE_LOCALE_PAIRS,
+    pool_take,
+)
 from decoy_engine.generation.pool._cardinality import CardinalityMode
-from decoy_engine.generation.pool._runtime_pool_size import DEFAULT_POOL_SIZE
 from decoy_engine.generation.pool._sampler import PoolSampler
 from decoy_engine.generation.pool._value_pool import ValuePool, _freeze_array
 from decoy_engine.generators.derivation import (  # noqa: F401  (the families are re-exported)
     POOL_BUILD_FAMILY,
     POOL_SELECTION_FAMILY,
+    TABLE_KEY,
     GenDeriveContext,
 )
 from decoy_engine.generators.derivation import pool_seeds as _pool_seeds
+from decoy_engine.internal.faker_locale import requested_locale
 from decoy_engine.internal.faker_setup import make_faker, resolve_pool_provider
 
 # Codex round-2 spec C, ROUND-3 confirmed: an IMMUTABLE closed allowlist, not
@@ -59,6 +67,9 @@ from decoy_engine.internal.faker_setup import make_faker, resolve_pool_provider
 # url/domain_name/hostname, street_address/postcode, ean/isbn/upc, ...) --
 # stays on the per-row path in `_faker`. A new type is NEVER added here by
 # inference; it needs its own gate round.
+# The type a faker column takes when it names none; every generation route reads this one value.
+DEFAULT_FAKER_TYPE = "word"
+
 POOL_ELIGIBLE_FAKER_TYPES: frozenset[str] = frozenset(
     {
         "first_name",
@@ -74,155 +85,9 @@ POOL_ELIGIBLE_FAKER_TYPES: frozenset[str] = frozenset(
     }
 )
 
-# Faker widening ADDITION slice (2026-09-18): a SEPARATE closed allowlist,
-# keyed on (faker_type, locale) rather than type alone. The harness
-# (scripts/faker-determinism) certified these 29 additional types as
-# deterministic and reuse-safe, but only in the 5 locales it actually ran --
-# unlike POOL_ELIGIBLE_FAKER_TYPES above (legacy, global across all locales),
-# admitting one of these types outside its certified locale would pool an
-# untested provider. Embedded verbatim from the harness's
-# `certified_pairs.json` (kwargs={}, legacy types filtered out); a new pair
-# is NEVER added by inference -- it needs its own harness certification +
-# gate round, matching POOL_ELIGIBLE_FAKER_TYPES's philosophy.
-POOL_ELIGIBLE_LOCALE_PAIRS: frozenset[tuple[str, str]] = frozenset(
-    {
-        ("administrative_unit", "de_DE"),
-        ("administrative_unit", "en_GB"),
-        ("administrative_unit", "en_US"),
-        ("administrative_unit", "es_ES"),
-        ("administrative_unit", "fr_FR"),
-        ("bs", "de_DE"),
-        ("bs", "en_GB"),
-        ("bs", "en_US"),
-        ("bs", "es_ES"),
-        ("bs", "fr_FR"),
-        ("catch_phrase", "de_DE"),
-        ("catch_phrase", "en_GB"),
-        ("catch_phrase", "en_US"),
-        ("catch_phrase", "es_ES"),
-        ("catch_phrase", "fr_FR"),
-        ("city_prefix", "en_GB"),
-        ("city_prefix", "en_US"),
-        ("city_prefix", "fr_FR"),
-        ("city_suffix", "de_DE"),
-        ("city_suffix", "en_GB"),
-        ("city_suffix", "en_US"),
-        ("city_suffix", "es_ES"),
-        ("city_suffix", "fr_FR"),
-        ("company_suffix", "de_DE"),
-        ("company_suffix", "en_GB"),
-        ("company_suffix", "en_US"),
-        ("company_suffix", "es_ES"),
-        ("company_suffix", "fr_FR"),
-        ("country_code", "de_DE"),
-        ("country_code", "en_GB"),
-        ("country_code", "en_US"),
-        ("country_code", "es_ES"),
-        ("country_code", "fr_FR"),
-        ("current_country", "de_DE"),
-        ("current_country", "en_GB"),
-        ("current_country", "en_US"),
-        ("current_country", "es_ES"),
-        ("current_country", "fr_FR"),
-        ("first_name_female", "de_DE"),
-        ("first_name_female", "en_GB"),
-        ("first_name_female", "en_US"),
-        ("first_name_female", "es_ES"),
-        ("first_name_female", "fr_FR"),
-        ("first_name_male", "de_DE"),
-        ("first_name_male", "en_GB"),
-        ("first_name_male", "en_US"),
-        ("first_name_male", "es_ES"),
-        ("first_name_male", "fr_FR"),
-        ("first_name_nonbinary", "de_DE"),
-        ("first_name_nonbinary", "en_GB"),
-        ("first_name_nonbinary", "en_US"),
-        ("first_name_nonbinary", "es_ES"),
-        ("first_name_nonbinary", "fr_FR"),
-        ("job_female", "de_DE"),
-        ("job_female", "en_GB"),
-        ("job_female", "en_US"),
-        ("job_female", "es_ES"),
-        ("job_female", "fr_FR"),
-        ("job_male", "de_DE"),
-        ("job_male", "en_GB"),
-        ("job_male", "en_US"),
-        ("job_male", "es_ES"),
-        ("job_male", "fr_FR"),
-        ("last_name_female", "de_DE"),
-        ("last_name_female", "en_GB"),
-        ("last_name_female", "en_US"),
-        ("last_name_female", "es_ES"),
-        ("last_name_female", "fr_FR"),
-        ("last_name_male", "de_DE"),
-        ("last_name_male", "en_GB"),
-        ("last_name_male", "en_US"),
-        ("last_name_male", "es_ES"),
-        ("last_name_male", "fr_FR"),
-        ("last_name_nonbinary", "de_DE"),
-        ("last_name_nonbinary", "en_GB"),
-        ("last_name_nonbinary", "en_US"),
-        ("last_name_nonbinary", "es_ES"),
-        ("last_name_nonbinary", "fr_FR"),
-        ("military_state", "en_US"),
-        ("name_female", "de_DE"),
-        ("name_female", "en_GB"),
-        ("name_female", "en_US"),
-        ("name_female", "es_ES"),
-        ("name_female", "fr_FR"),
-        ("name_male", "de_DE"),
-        ("name_male", "en_GB"),
-        ("name_male", "en_US"),
-        ("name_male", "es_ES"),
-        ("name_male", "fr_FR"),
-        ("name_nonbinary", "de_DE"),
-        ("name_nonbinary", "en_GB"),
-        ("name_nonbinary", "en_US"),
-        ("name_nonbinary", "es_ES"),
-        ("name_nonbinary", "fr_FR"),
-        ("prefix_female", "de_DE"),
-        ("prefix_female", "en_GB"),
-        ("prefix_female", "en_US"),
-        ("prefix_female", "es_ES"),
-        ("prefix_female", "fr_FR"),
-        ("prefix_male", "de_DE"),
-        ("prefix_male", "en_GB"),
-        ("prefix_male", "en_US"),
-        ("prefix_male", "es_ES"),
-        ("prefix_male", "fr_FR"),
-        ("prefix_nonbinary", "de_DE"),
-        ("prefix_nonbinary", "en_GB"),
-        ("prefix_nonbinary", "en_US"),
-        ("prefix_nonbinary", "es_ES"),
-        ("prefix_nonbinary", "fr_FR"),
-        ("state_abbr", "en_US"),
-        ("street_name", "de_DE"),
-        ("street_name", "en_GB"),
-        ("street_name", "en_US"),
-        ("street_name", "es_ES"),
-        ("street_name", "fr_FR"),
-        ("street_suffix", "de_DE"),
-        ("street_suffix", "en_GB"),
-        ("street_suffix", "en_US"),
-        ("street_suffix", "es_ES"),
-        ("street_suffix", "fr_FR"),
-        ("suffix_female", "de_DE"),
-        ("suffix_female", "en_GB"),
-        ("suffix_female", "en_US"),
-        ("suffix_female", "es_ES"),
-        ("suffix_female", "fr_FR"),
-        ("suffix_male", "de_DE"),
-        ("suffix_male", "en_GB"),
-        ("suffix_male", "en_US"),
-        ("suffix_male", "es_ES"),
-        ("suffix_male", "fr_FR"),
-        ("suffix_nonbinary", "de_DE"),
-        ("suffix_nonbinary", "en_GB"),
-        ("suffix_nonbinary", "en_US"),
-        ("suffix_nonbinary", "es_ES"),
-        ("suffix_nonbinary", "fr_FR"),
-    }
-)
+# The locale-pair allowlist (type certified only in the locales the harness ran) is generated
+# into `pool/_eligible.py` by `scripts/faker-determinism/write_eligible.py`; it is re-exported
+# here for the existing callers. A new pair is NEVER added by inference.
 
 # Plan correction (2026-09-17): the original 1000 came from the GP1 parallelism
 # spike's crossover, which is the wrong number here -- pool build cost is
@@ -240,15 +105,40 @@ N_THRESHOLD = 50_000
 # today, which is a SEED_PROTOCOL_VERSION-worthy break, not a casual rename.
 
 
-def pool_opted_out(col: Mapping[str, Any]) -> bool:
+def pool_size_for(rows: int) -> int:
+    """Values the pool of a `rows`-row column holds: a small table never builds 10,000.
+
+    The one place the size is decided. The pool build, the budget reservation and the preflight
+    all read it, so the charge matches what is built.
+    """
+    return min(rows, DEFAULT_POOL_SIZE)
+
+
+def pool_in_build_order(rows: int) -> bool:
+    """Whether the column is the pool itself, in build order, rather than picks from it.
+
+    A table no longer than its pool needs no draws: every built value appears once.
+    """
+    return rows <= DEFAULT_POOL_SIZE
+
+
+def pool_opted_out(
+    col: Mapping[str, Any], *, table: str, key_columns: frozenset[tuple[str, str]]
+) -> bool:
     """Whether a column opted out of pooling: the one reader of the column's `pooled` key.
 
     Only an explicit `pooled: false` opts out; absent, null and `true` leave admission to
     `pool_eligible`. `unique: true` also opts out: a pool holds about 10,000 values and draws
-    from them with replacement, so it cannot promise distinct values. Every admission site
-    passes this as `opted_out`, so a further opt-out reason is added here once.
+    from them with replacement, so it cannot promise distinct values. So does a column that
+    other columns join on (`key_columns`, from `key_column_set`) when its type is one of
+    `KEY_OPT_OUT_TYPES`: a pooled key repeats values, which a parent key must not. Legacy-ten and
+    original certified-pair types keep pooling as keys. Every admission site passes this as
+    `opted_out`, so a further opt-out reason is added here once.
     """
-    return col.get("pooled") is False or col.get("unique") is True
+    if col.get("pooled") is False or col.get("unique") is True:
+        return True
+    faker_type = col.get("faker_type", DEFAULT_FAKER_TYPE)
+    return (table, col.get("name")) in key_columns and faker_type in KEY_OPT_OUT_TYPES
 
 
 def pool_eligible(faker_type: str, requested_locale: Any, n: int, *, opted_out: bool) -> bool:
@@ -275,7 +165,11 @@ def pool_eligible(faker_type: str, requested_locale: Any, n: int, *, opted_out: 
     frozenset of `(type, str)` tuples cannot hash against -- declines to the
     per-row path rather than raising.
     """
-    if opted_out or n < N_THRESHOLD:
+    if opted_out:
+        return False
+    # The row minimum covers only the group A and B types S1b-B added. Legacy-ten and original
+    # certified-pair columns pool at any row count, the pool being `pool_size_for(n)` long.
+    if faker_type in KEY_OPT_OUT_TYPES and n < N_THRESHOLD:
         return False
     if faker_type in POOL_ELIGIBLE_FAKER_TYPES:
         return True
@@ -296,9 +190,13 @@ def try_pool(
     instance_default_locale: str | None,
     faker_kwargs: dict[str, Any],
     *,
+    key_columns: frozenset[tuple[str, str]],
     provider_snapshot: Mapping[str, Callable[[Faker], Any]] | None = None,
 ) -> list[Any] | None:
-    """`_faker`'s one-call entry point into the GP2 pool bridge.
+    """`_faker`'s one-call entry point into the GP2 pool bridge, and into the computed draws.
+
+    A `faker_type` on a computed draw (uuid4, random_int, random_element) returns its word-stream
+    text here, so the whole-table route equals the streamed one.
 
     Returns `None` when the column is ineligible (cheap gate) or the locked
     resolver forced a fallback (`build_and_sample`); either way `_faker` falls
@@ -312,9 +210,23 @@ def try_pool(
     `build_and_sample`'s own resolver call; `None` (the default) resolves
     against the live custom-provider registry exactly as before.
     """
-    faker_type = col.get("faker_type", "word")
-    requested_locale = col.get("locale") or instance_default_locale
-    if not pool_eligible(faker_type, requested_locale, n, opted_out=pool_opted_out(col)):
+    faker_type = col.get("faker_type", DEFAULT_FAKER_TYPE)
+    from decoy_engine.generation.stream._computed_draw import (
+        ComputedDrawStream,
+        faker_type_draw_spec,
+    )
+
+    spec = faker_type_draw_spec(col, numeric=False, provider_snapshot=provider_snapshot)
+    if spec is not None:
+        ctx = GenDeriveContext.for_column(
+            derive_key=derive_key, column_config=col, fallback_seed=seed
+        )
+        return ComputedDrawStream(spec, ctx).next_batch(0, n)
+    if n < 1:
+        return None  # an empty column draws nothing, so there is no pool to build
+    requested = requested_locale(col.get("locale"), instance_default_locale)
+    opted_out = pool_opted_out(col, table=col.get(TABLE_KEY, ""), key_columns=key_columns)
+    if not pool_eligible(faker_type, requested, n, opted_out=opted_out):
         return None
     gen_ctx = GenDeriveContext.for_column(
         derive_key=derive_key, column_config=col, fallback_seed=seed
@@ -324,7 +236,9 @@ def try_pool(
         faker_kwargs=faker_kwargs,
         n=n,
         gen_ctx=gen_ctx,
-        effective_locale=col.get("locale") or instance_default_locale,
+        effective_locale=requested,
+        pool_size=pool_size_for(n),
+        build_order=pool_in_build_order(n),
         provider_snapshot=provider_snapshot,
     )
 
@@ -375,6 +289,17 @@ def build_pool_values(
         raise
 
 
+def _arrow_form(raw_values: list[Any]) -> pa.Array[Any] | None:
+    """The pool's Arrow form, or `None` for values Arrow cannot hold as one array.
+
+    Without it the sampler gathers from the object array, which gives the same values.
+    """
+    try:
+        return pa.array(raw_values)
+    except pa.ArrowException:
+        return None
+
+
 def _build_and_sample_returning_pool(
     *,
     faker_type: str,
@@ -384,6 +309,7 @@ def _build_and_sample_returning_pool(
     selection_seed: bytes,
     effective_locale: str | None,
     pool_size: int,
+    build_order: bool = False,
     provider_snapshot: Mapping[str, Callable[[Faker], Any]] | None = None,
 ) -> tuple[list[Any] | None, list[Any] | None, bool, bool]:
     """Build the pool ONCE (`build_pool_values`) and sample from that exact
@@ -423,7 +349,15 @@ def _build_and_sample_returning_pool(
             backend_type="faker",
             backend_version=_FAKER_VERSION,
             distinct_count=len(set(values.tolist())),
+            arrow=_arrow_form(raw_values),
         )
+        if build_order:
+            return (
+                values.tolist(),
+                values.tolist()[:n],
+                exact_name_available,
+                custom_override_present,
+            )
         sampled = PoolSampler().sample(
             pool, n, mode=CardinalityMode.REUSE, seed=selection_seed, deterministic=False
         )
@@ -443,17 +377,47 @@ class PooledSelector:
     is built once, before the first batch.
     """
 
-    def __init__(self, values: Any, selection_seed: bytes) -> None:
+    # Every public method that draws indices. Observers and mutants of the pick read this list
+    # instead of naming a method, so a new entry point is one edit and a sentry fails if it is
+    # missing (`tests/unit/generation/pool/test_pick_methods.py`).
+    PICK_METHODS: ClassVar[tuple[str, ...]] = ("select", "take")
+
+    def __init__(self, values: Any, selection_seed: bytes, *, build_order: bool = False) -> None:
         try:
             self._values = values
+            # Build order serves the pool front to back, so no draw depends on a batch cut.
+            self._build_order = build_order
+            self._next = 0
+            self._arrow = _arrow_form(values.tolist())
             self._rng = np.random.default_rng(seed_bytes_to_int(selection_seed))
         except BaseException:
             del selection_seed
             raise
 
+    @property
+    def has_arrow(self) -> bool:
+        """True when the pool also has an Arrow form, so `take` can serve it."""
+        return self._arrow is not None
+
+    def _indices(self, size: int) -> np.ndarray[Any, Any]:
+        if self._build_order:
+            start, self._next = self._next, self._next + size
+            return np.arange(start, self._next)
+        return self._rng.integers(0, len(self._values), size=size)
+
+    def take(self, size: int) -> pa.Array[Any]:
+        """The next `size` picks as one Arrow array, with no Python list in between."""
+        if self._arrow is None:
+            raise ValueError("this pool has no Arrow form; read it with select")
+        return pool_take(self._arrow, self._indices(size))
+
     def select(self, size: int) -> list[Any]:
-        indices = self._rng.integers(0, len(self._values), size=size)
-        return list(self._values[indices].tolist())
+        """The same picks as Python values, gathered from the object array.
+
+        The draw is the one `take` makes. A list consumer gathers from the object array because
+        an Arrow take then `to_pylist` builds every str again (about 20x slower at 1M picks).
+        """
+        return list(self._values[self._indices(size)].tolist())
 
 
 def open_pooled_selector(
@@ -463,6 +427,7 @@ def open_pooled_selector(
     gen_ctx: GenDeriveContext,
     effective_locale: str | None,
     pool_size: int = DEFAULT_POOL_SIZE,
+    build_order: bool = False,
     provider_snapshot: Mapping[str, Callable[[Faker], Any]] | None = None,
 ) -> PooledSelector | None:
     """Build the pool once and return its persistent selector, or `None` when the build
@@ -479,7 +444,9 @@ def open_pooled_selector(
     )
     if custom_override_present or not exact_name_available:
         return None
-    return PooledSelector(_freeze_array(np.array(raw_values, dtype=object)), selection_seed)
+    return PooledSelector(
+        _freeze_array(np.array(raw_values, dtype=object)), selection_seed, build_order=build_order
+    )
 
 
 def build_and_sample(
@@ -490,6 +457,7 @@ def build_and_sample(
     gen_ctx: GenDeriveContext,
     effective_locale: str | None,
     pool_size: int = DEFAULT_POOL_SIZE,
+    build_order: bool = False,
     provider_snapshot: Mapping[str, Callable[[Faker], Any]] | None = None,
 ) -> list[Any] | None:
     """Build a bounded value pool and REUSE-sample `n` values from it.
@@ -525,6 +493,7 @@ def build_and_sample(
             selection_seed=selection_seed,
             effective_locale=effective_locale,
             pool_size=pool_size,
+            build_order=build_order,
             provider_snapshot=provider_snapshot,
         )
     )
@@ -540,6 +509,8 @@ __all__ = [
     "build_pool_values",
     "open_pooled_selector",
     "pool_eligible",
+    "pool_in_build_order",
     "pool_opted_out",
+    "pool_size_for",
     "try_pool",
 ]

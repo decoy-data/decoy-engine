@@ -36,8 +36,9 @@ import numpy as np
 import pyarrow as pa
 from faker import Faker
 
-from decoy_engine.config import is_self_reference
+from decoy_engine.config import generate_columns_of, is_self_reference
 from decoy_engine.generation import _faker_pool, relational
+from decoy_engine.generation._admission import admitted_types
 from decoy_engine.generation._numeric_typing import (
     numeric_plan,
     provider_text_columns,
@@ -52,22 +53,26 @@ from decoy_engine.generation._statistical_column import (
     warn_on_unseen_parents,
 )
 from decoy_engine.generation._synthesize_derived import _derived_generate, _formula, _reference
+from decoy_engine.generation._unique import pair_hooks as _pair_hooks
+from decoy_engine.generation._unique import unique_pair
 from decoy_engine.generation.kinds import (
+    BundleCache,
     LookupList,
     condition_values,
     conditional_tables,
     constant_values,
     parametric_values,
-    provider_column_values,
 )
 from decoy_engine.generation.kinds._lookup import lookup_column_values
+from decoy_engine.generation.kinds._provider import provider_table_values
+from decoy_engine.generation.pool import key_column_set
 from decoy_engine.generation.relational import reference_draw_extras, reference_policies
 from decoy_engine.generation.relational._aggregate import aggregate_values, with_aggregates
 from decoy_engine.generation.relational._self_reference import reference_parents, self_reference
 from decoy_engine.generation.statistical import FanoutSpec, StatisticalSpec, select_table
 from decoy_engine.generators.derivation import TABLE_KEY, GenDeriveContext, with_table
-from decoy_engine.internal.faker_setup import get_faker_providers, make_faker
-from decoy_engine.providers_v2 import get_default_registry
+from decoy_engine.internal.faker_locale import open_column_faker
+from decoy_engine.internal.faker_setup import get_faker_providers
 from decoy_engine.transforms.derived_aggregate import generate_derived_aggregate_column
 
 if TYPE_CHECKING:
@@ -137,21 +142,25 @@ def _generate_tables_from_config(
     statistical_specs = statistical_specs or {}
     snapshot_index_for_column = snapshot_index_for_column or {}
     snapshot_artifacts = snapshot_artifacts or []
-    # F5 (2026-06-26): use the single shared seed validator so a bool/float
-    # seed is rejected identically to the plan compiler + profile path
-    # (QA-7 F8 / QA-3 F1 lineage), instead of int(True) silently coercing
-    # `seed: true` to 1 on a direct generate call. Defaults absent seed to
-    # 0 (== _DEFAULT_SEED, pinned by test_v2_generation.py).
+    # F5: the shared validator rejects a bool/float seed; an absent seed is 0 (_DEFAULT_SEED).
     from decoy_engine.plan._seed import _normalize_job_seed_int
 
     seed = _normalize_job_seed_int(config)
     tables_list = config.get("tables") or []
     # Generate tables only (mask tables are skipped). Key by name + build the dep
     # graph so a `reference` column can read its already-generated parent's pool.
-    generate_by_name = {t["name"]: t for t in tables_list if t.get("generate_columns")}
+    generate_by_name = {t["name"]: t for t in tables_list if generate_columns_of(t)}
     # Parents-before-children, ties by declaration and first-reference order (never a `set`).
     ordered = [name for name, _parents in generation_order(config)]
     numeric = numeric_plan(config, provider_snapshot=provider_snapshot)
+    declared = admitted_types(
+        config,
+        provider_snapshot=provider_snapshot,
+        lookup_lists=lookup_lists,
+        numeric=numeric,
+        statistical_specs=statistical_specs,
+    )
+    key_columns = key_column_set(tables_list).opt_out
     policies = reference_policies(config)
     types = reader_types(config, provider_snapshot=provider_snapshot)
     pools: dict[str, pa.Table] = {}
@@ -163,21 +172,16 @@ def _generate_tables_from_config(
         # Declared order: a `statistical` column with `condition_on` reads its already-generated
         # sibling from `data` (WS3 sequential conditional sampling).
         data: dict[str, list[Any]] = {}
+        bundles: BundleCache = {}  # this table's composite groups; dropped with the table
         # GEN-UNIQUE pair hook: a `unique_together` entry is drawn at its first-declared member's
         # turn; the second member's values wait here until the loop reaches it.
-        pair_hooks: dict[str, Any] = {}
         pending: dict[str, list[Any]] = {}
-        if table.get("unique_together"):
-            from decoy_engine.generation._unique import pair_hooks as _pair_hooks
-
-            pair_hooks = _pair_hooks(table)
+        pair_hooks = _pair_hooks(table)
         for col in gcols:
             cname = col["name"]
             if cname in pending:
                 data[cname] = pending.pop(cname)
             elif cname in pair_hooks:
-                from decoy_engine.generation._unique import unique_pair
-
                 first, second = pair_hooks[cname]
                 data[cname], pending[second["name"]] = unique_pair(
                     first, second, n, seed, derive_key, pools, table_name=name
@@ -200,6 +204,8 @@ def _generate_tables_from_config(
                     reference_policy=policies.get((name, cname)),
                     on_warning=on_warning,
                     siblings=gcols,
+                    bundles=bundles,
+                    key_columns=key_columns,
                 )
                 warn_on_unseen_parents(
                     col,
@@ -218,6 +224,7 @@ def _generate_tables_from_config(
             data,
             table_name=name,
             statistical_specs=statistical_specs,
+            declared_types=declared.get(name, {}),
             columns=gcols,
             parent_types=relational.inherit_types(name, gcols, pools),
             text_columns=provider_text_columns(config).get(name, ()),
@@ -247,9 +254,7 @@ def generation_order(config: dict[str, Any]) -> tuple[tuple[str, tuple[str, ...]
     not a parent. Takes unvalidated dicts, so a `reference_table` that is not a
     generate table raises a typed `ValueError` here rather than a `KeyError` downstream.
     """
-    generate_by_name = {
-        t["name"]: t for t in config.get("tables") or [] if t.get("generate_columns")
-    }
+    generate_by_name = {t["name"]: t for t in config.get("tables") or [] if generate_columns_of(t)}
     deps = {
         name: reference_parents(name, t["generate_columns"], generate_by_name)
         for name, t in generate_by_name.items()
@@ -315,6 +320,8 @@ def _generate_column(
     reference_policy: str | None = None,
     on_warning: Callable[[QualityWarning], None] | None = None,
     siblings: Sequence[Mapping[str, Any]] = (),
+    bundles: BundleCache | None = None,
+    key_columns: frozenset[tuple[str, str]] = frozenset(),
 ) -> list[Any]:
     """Dispatch a generate column to its generator by ``type`` (mirrors V1
     ``ColumnGenerator.generators``), then apply the V1 ``null_probability``
@@ -330,7 +337,8 @@ def _generate_column(
     only. ``reference_date`` (pinned execution only) anchors ``windowed_date`` ``now``/``today``.
     ``reference_policy`` is the orphan policy of the relationship covering a ``reference`` column;
     with ``on_warning`` it decides what an empty parent does (see ``_reference``).
-    ``siblings`` are the table's column configs, for a column that reads its parent's row."""
+    ``siblings`` are the table's column configs, for a column that reads its parent's row.
+    ``bundles`` is the table's provider-group cache, shared by its `provider` columns."""
     col = with_table(col, table_name)
     kind = col.get("type")
     if kind == "sequence":
@@ -339,7 +347,13 @@ def _generate_column(
         values = _categorical(col, n, seed, derive_key, generated)
     elif kind == "faker":
         values = _faker(
-            col, n, seed, derive_key, instance_default_locale, provider_snapshot=provider_snapshot
+            col,
+            n,
+            seed,
+            derive_key,
+            instance_default_locale,
+            provider_snapshot=provider_snapshot,
+            key_columns=key_columns,
         )
     elif kind == "formula":
         values = _formula(col, n, seed, derive_key)
@@ -382,11 +396,8 @@ def _generate_column(
             col, n, seed, generated or {}, pools, siblings, reference_date=reference_date
         )
     elif kind == "provider":
-        ctx = GenDeriveContext.for_column(
-            derive_key=derive_key, column_config=col, fallback_seed=seed
-        )
-        values = provider_column_values(
-            col, n, ctx, get_default_registry(), instance_default_locale
+        values = provider_table_values(
+            col, n, seed, derive_key, instance_default_locale, bundles, siblings
         )
     else:
         # The Literal on GenerateColumnConfig.type rejects anything outside this set
@@ -460,6 +471,7 @@ def _faker(
     instance_default_locale: str | None = None,
     *,
     provider_snapshot: Mapping[str, Callable[[Faker], Any]] | None = None,
+    key_columns: frozenset[tuple[str, str]] = frozenset(),
 ) -> list[Any]:
     """Faker-driven values, parity-frozen vs V1 ``_generate_faker_column``
     (``columns.py:205-276``), except the GP2 pool path below.
@@ -475,15 +487,13 @@ def _faker(
     drop, ``columns.py:253-259``). GP2: an eligible pooled column dispatches to
     ``_faker_pool.try_pool`` first (see its docstring); else falls through unchanged.
 
-    ``provider_snapshot`` (5a-faker, additive): threaded to both the pooled
-    and per-row custom-provider resolution below. ``None`` (the default)
-    resolves against the live custom-provider registry exactly as before --
-    this parameter exists so a caller comparing two independent
-    `generate_tables` calls (the shadow-parity harness) can pin both to the
-    SAME captured registry state instead of two live reads that a
-    concurrent register/unregister could straddle.
+    ``provider_snapshot`` (5a-faker, additive): threaded to both the pooled and per-row
+    custom-provider resolution below. ``None`` resolves against the live registry exactly as
+    before; a caller comparing two independent `generate_tables` calls (the shadow-parity
+    harness) passes one captured state, so a concurrent register or unregister cannot straddle
+    them. ``key_columns`` is the plan's join keys (`key_column_set`), read by the pool opt-out.
     """
-    faker_type = col.get("faker_type", "word")
+    faker_type = col.get("faker_type", _faker_pool.DEFAULT_FAKER_TYPE)
     locale = col.get("locale")
     raw_kwargs = col.get("faker_kwargs") or {}
     faker_kwargs = raw_kwargs if isinstance(raw_kwargs, dict) else {}
@@ -494,6 +504,7 @@ def _faker(
         derive_key,
         instance_default_locale,
         faker_kwargs,
+        key_columns=key_columns,
         provider_snapshot=provider_snapshot,
     )
     if pooled is not None:
@@ -501,21 +512,9 @@ def _faker(
     gen_ctx = GenDeriveContext.for_column(
         derive_key=derive_key, column_config=col, fallback_seed=seed
     )
-    if locale:
-        faker_inst = make_faker(locale)
-        pre_seed: int | None = None
-    elif instance_default_locale:
-        # S6-ENG-4 M1: when no per-column locale, fall through to the platform's
-        # instance default locale (mirrors V1 `ColumnGenerator.__init__` lines
-        # 68-72 which uses `make_faker(instance_default_locale)` for `self.faker`).
-        faker_inst = make_faker(instance_default_locale)
-        pre_seed = seed
-    else:
-        # F-5 fix: cache the no-locale instance per thread. Per-row
-        # seed_instance below overrides the initial seed, so per-thread reuse
-        # is output-identical to a fresh instance.
-        faker_inst = _get_default_faker()
-        pre_seed = seed
+    faker_inst, pre_seed = open_column_faker(
+        locale, instance_default_locale, seed, _get_default_faker
+    )
     providers = get_faker_providers(faker_inst, provider_snapshot=provider_snapshot)
     provider_func = providers.get(faker_type) or providers["word"]
     out: list[Any] = []

@@ -531,7 +531,7 @@ class TestWindowedDateCodedFailures:
     """
 
     INVALID = "windowed_date_anchor_invalid"
-    ANCHOR_RANGE = "windowed_date_anchor_out_of_range"
+    ANCHOR_RANGE = "date_outside_strategy_range"
     OFFSET_RANGE = "windowed_date_offset_out_of_range"
 
     @staticmethod

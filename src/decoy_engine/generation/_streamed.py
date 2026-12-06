@@ -32,16 +32,15 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
-import pyarrow.compute as pc
 
 from decoy_engine import reasons
+from decoy_engine.config import generate_columns_of
 from decoy_engine.generation._admission import PlanAdmission, classify_plan
 from decoy_engine.generation._bounds import (
     accumulator_bytes,
     batch_buffer_bytes,
     compute_payload_bounds,
     detected_memory_bytes,
-    faker_pool_bytes,
     generation_floor_shortfall,
     key_pool_bytes,
     legacy_table_bytes,
@@ -54,20 +53,36 @@ from decoy_engine.generation._budget_ledger import (
     GenerationUnboundedError,
 )
 from decoy_engine.generation._column_streams import (
-    ColumnStream,
     KeyPool,
-    draw_batch,
     make_column_stream,
 )
-from decoy_engine.generation._faker_pool import pool_eligible, pool_opted_out
-from decoy_engine.generation._numeric_typing import restore_declared
-from decoy_engine.generation.kinds import cast_output_values, output_types
-from decoy_engine.generation.pool._runtime_pool_size import DEFAULT_POOL_SIZE
-from decoy_engine.generation.relational import reference_policies
+from decoy_engine.generation.pool import (
+    key_column_set,
+    provider_init_bytes,
+    run_faker_footprint,
+)
+from decoy_engine.generation.relational import (
+    ParentRowsRegistry,
+    inherit_index_pairs,
+    reference_policies,
+)
+from decoy_engine.generation.stream import check_width, table_batches
+from decoy_engine.generation.stream._inputs import ColumnInputs
+from decoy_engine.generation.stream._preflight import (
+    _bound_payload,
+    _payloads,
+    _preflight,
+    legacy_pool_bytes,
+)
+from decoy_engine.generation.stream._route_report import (
+    GenerationDecline,
+    GenerationRoute,
+    route_of,
+)
 from decoy_engine.progress import get_active_channel
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+    from collections.abc import Callable, Iterator, Mapping, Sequence
 
     from faker import Faker
 
@@ -94,8 +109,15 @@ class GenerationResult:
     tables: dict[str, pa.Table] | None
     peak_reserved_bytes: int
     declines: tuple[str, ...] = field(default=())
+    # The same declines as registered codes, for the run record (`_route_report`).
+    decline_records: tuple[GenerationDecline, ...] = field(default=())
     # F22: the streamed sink's `CommitReceipt` (typed loosely: `publication` is a tier above).
     publication_receipt: Any = None
+
+    @property
+    def route(self) -> GenerationRoute:
+        """The one place a result becomes its run-record route, for every entry point."""
+        return route_of(self.mode, self.reason, self.decline_records)
 
 
 def is_bounded_sink(sink: Any) -> bool:
@@ -160,89 +182,8 @@ def _make_layout(
 def _table_order(config: dict[str, Any]) -> list[dict[str, Any]]:
     from decoy_engine.generation.synthesize import generation_order
 
-    generate_by_name = {
-        t["name"]: t for t in config.get("tables") or [] if t.get("generate_columns")
-    }
+    generate_by_name = {t["name"]: t for t in config.get("tables") or [] if generate_columns_of(t)}
     return [generate_by_name[name] for name, _parents in generation_order(config)]
-
-
-def _payloads(table: dict[str, Any], bounds: Mapping[tuple[str, str], int | None]) -> list[int]:
-    return [bounds.get((table["name"], c["name"])) or 0 for c in table["generate_columns"]]
-
-
-def _bound_payload(
-    bounds: Mapping[tuple[str, str], int | None], table: str
-) -> Callable[[dict[str, Any]], int]:
-    return lambda col: bounds.get((table, col["name"])) or 0
-
-
-def _referenced_keys(tables: Sequence[dict[str, Any]]) -> set[tuple[str, str]]:
-    return {
-        (c["reference_table"], c["reference_column"])
-        for t in tables
-        for c in t["generate_columns"]
-        if c.get("type") == "reference"
-    }
-
-
-def _pooled_columns(
-    table: dict[str, Any], instance_default_locale: str | None
-) -> list[dict[str, Any]]:
-    rows = int(table.get("row_count") or 0)
-    return [
-        c
-        for c in table["generate_columns"]
-        if c.get("type") == "faker"
-        and pool_eligible(
-            c.get("faker_type", "word"),
-            c.get("locale") or instance_default_locale,
-            rows,
-            opted_out=pool_opted_out(c),
-        )
-    ]
-
-
-@dataclass
-class _Plan:
-    """Preflight figures for an eligible plan, all conservative upper bounds in bytes."""
-
-    key_pools: int
-    accumulators: int
-    stage_peak: int
-    sink_peak: int
-    layouts: int = 0
-
-    def streaming_peak(self) -> int:
-        return self.layouts + self.key_pools + self.stage_peak + self.sink_peak
-
-    def resident_peak(self) -> int:
-        return self.layouts + self.key_pools + self.accumulators + self.stage_peak
-
-
-def _preflight(
-    tables: Sequence[dict[str, Any]],
-    bounds: Mapping[tuple[str, str], int | None],
-    batch_rows_of: Callable[[dict[str, Any]], int],
-    instance_default_locale: str | None,
-    layouts: int = 0,
-) -> _Plan:
-    referenced = _referenced_keys(tables)
-    key_total = accumulators = stage_peak = sink_peak = 0
-    for t in tables:
-        rows = int(t.get("row_count") or 0)
-        payloads = _payloads(t, bounds)
-        batch = batch_rows_of(t)
-        for c in t["generate_columns"]:
-            if (t["name"], c["name"]) in referenced:
-                key_total += key_pool_bytes(rows, bounds.get((t["name"], c["name"])) or 0)
-        accumulators += accumulator_bytes(rows, payloads)
-        pools = sum(
-            faker_pool_bytes(DEFAULT_POOL_SIZE, bounds.get((t["name"], c["name"])) or 0)
-            for c in _pooled_columns(t, instance_default_locale)
-        )
-        stage_peak = max(stage_peak, batch_buffer_bytes(payloads, batch) + pools)
-        sink_peak = max(sink_peak, sink_buffer_bytes(payloads, batch))
-    return _Plan(key_total, accumulators, stage_peak, sink_peak, layouts)
 
 
 def _reject_unbounded(config: dict[str, Any], bounds: Mapping[tuple[str, str], int | None]) -> None:
@@ -268,55 +209,6 @@ def _fits(ledger: GenerationBudgetLedger, need: int) -> bool:
     if ledger.remaining_bytes is None:
         return True
     return need * (1 + _fit_band()) < ledger.remaining_bytes
-
-
-def _check_width(arr: pa.Array, bound: int, column: str) -> None:
-    if not (pa.types.is_string(arr.type) or pa.types.is_large_string(arr.type)):
-        return
-    longest = pc.max(pc.binary_length(arr)).as_py()  # type: ignore[attr-defined, unused-ignore]
-    if longest is not None and longest > bound:
-        raise GenerationBudgetExceeded(
-            code=reasons.runtime.VALUE_EXCEEDS_DECLARED_BOUND,
-            message=f"column {column!r} produced a value wider than its declared {bound}-byte bound.",
-        )
-
-
-def _table_batches(
-    table: dict[str, Any],
-    schema: pa.Schema,
-    sizes: Iterable[int],
-    streams: Sequence[ColumnStream],
-    widths: Mapping[str, int],
-    collectors: Mapping[str, KeyPool],
-    generated: Sequence[pa.DataType | None],
-) -> Iterator[pa.RecordBatch]:
-    offset = 0
-    cols = table["generate_columns"]
-    names = [c["name"] for c in cols]
-    declared = output_types(cols)
-    for size in sizes:
-        arrays = []
-        # Columns emitted so far in THIS batch, post-null-mask (legacy `generated`): date anchors.
-        emitted: dict[str, list[Any]] = {}
-        for col, name, stream, field_, gen_type in zip(
-            cols, names, streams, schema, generated, strict=True
-        ):
-            # Parse text cells to the GENERATED type; the output_type cast comes after, so the
-            # provider's text never reaches `int()` just because the column is emitted as int.
-            values = restore_declared(col, draw_batch(stream, offset, size, emitted), gen_type)
-            emitted[name] = values  # siblings read the generator's values, not the typed ones
-            if name in declared:
-                values = cast_output_values(
-                    values, declared[name], table=str(table["name"]), column=name
-                )
-            arr = pa.array(values, type=field_.type)
-            if name in widths:
-                _check_width(arr, widths[name], name)
-            if name in collectors:
-                collectors[name].add(values)
-            arrays.append(arr)
-        yield pa.RecordBatch.from_arrays(arrays, schema=schema)
-        offset += size
 
 
 def _refuse_if_over_memory(config: dict[str, Any], admission: PlanAdmission) -> None:
@@ -356,11 +248,8 @@ def run_generation(
     batch layout (used to prove route-independence over irregular partitions). ``on_warning``
     receives each ``QualityWarning`` a route raises; it never changes the generated tables.
     """
-    from decoy_engine.plan._seed import _normalize_job_seed_int
     from decoy_engine.plan.checks import check_faker_default_locale
 
-    # Before any pool or provider: a column without `locale` runs in the platform default.
-    check_faker_default_locale(config, instance_default_locale, provider_snapshot=provider_snapshot)
     resolved_batch = batch_rows
     if ledger is None:
         if budget_bytes is None:
@@ -371,8 +260,59 @@ def run_generation(
             resolved = resolve_budget(budget_bytes)
             ledger = GenerationBudgetLedger(resolved.budget_bytes)
             resolved_batch = resolved_batch or resolved.batch_rows
-    resolved_batch = resolved_batch or DEFAULT_BATCH_ROWS
-    admission = classify_plan(config, provider_snapshot=provider_snapshot)
+    with ExitStack() as run_scope:
+        # Faker builds a locale's providers the first time anything opens it, and the default-locale
+        # check below is the first to do so. So every locale of the run is charged first and held
+        # to the end; the pools charge only their values.
+        locales, instances = run_faker_footprint(config, instance_default_locale)
+        if locales:
+            run_scope.callback(
+                ledger.reserve(
+                    "faker_provider_init", provider_init_bytes(locales, instances)
+                ).release
+            )
+        # Before any pool or provider: a column without `locale` runs in the platform default.
+        check_faker_default_locale(
+            config, instance_default_locale, provider_snapshot=provider_snapshot
+        )
+        return _run_admitted(
+            config,
+            derive_key=derive_key,
+            instance_default_locale=instance_default_locale,
+            sink=sink,
+            batch_rows=resolved_batch,
+            partition=partition,
+            ledger=ledger,
+            provider_snapshot=provider_snapshot,
+            legacy_kwargs=legacy_kwargs,
+            on_warning=on_warning,
+        )
+
+
+def _run_admitted(
+    config: dict[str, Any],
+    *,
+    derive_key: Any,
+    instance_default_locale: str | None,
+    sink: Any,
+    batch_rows: int | None,
+    partition: Callable[[str, int], Sequence[int]] | None,
+    ledger: GenerationBudgetLedger,
+    provider_snapshot: Mapping[str, Callable[[Faker], Any]] | None,
+    legacy_kwargs: dict[str, Any] | None,
+    on_warning: Callable[[QualityWarning], None] | None,
+) -> GenerationResult:
+    """The run after the locale charge and the default-locale check."""
+    from decoy_engine.plan._seed import _normalize_job_seed_int
+
+    resolved_batch = batch_rows or DEFAULT_BATCH_ROWS
+    inputs = ColumnInputs.from_legacy_kwargs(legacy_kwargs or {})
+    admission = classify_plan(
+        config,
+        provider_snapshot=provider_snapshot,
+        lookup_lists=inputs.lookup_lists,
+        statistical_specs=inputs.statistical_specs,
+    )
     if not ledger.bounded and not (admission.eligible and is_bounded_sink(sink)):
         _refuse_if_over_memory(config, admission)
     tables = _table_order(config)
@@ -400,8 +340,20 @@ def run_generation(
     }
     batch_of = {name: lay.max_batch for name, lay in layout.items()}
     layout_bytes = sum(lay.bookkeeping_bytes for lay in layout.values())
+    cells = {
+        (c.table, c.column): (c.arrow_type, bounds.get((c.table, c.column)) or 0)
+        for c in admission.columns
+        if c.arrow_type is not None
+    }
+    scored_bytes = admission.scored_cell_bytes()
     plan = _preflight(
-        tables, bounds, lambda t: batch_of[t["name"]], instance_default_locale, layout_bytes
+        tables,
+        bounds,
+        lambda t: batch_of[t["name"]],
+        instance_default_locale,
+        layout_bytes,
+        scored_cell_bytes=scored_bytes,
+        cells=cells,
     )
     stream_it = is_bounded_sink(sink) and _fits(ledger, plan.streaming_peak())
     if not stream_it and not _fits(ledger, plan.resident_peak()):
@@ -423,8 +375,11 @@ def run_generation(
     out: dict[str, pa.Table] = {}
     counts: dict[str, int] = {}
     key_pools: dict[tuple[str, str], list[Any]] = {}
-    referenced = _referenced_keys(tables)
+    keys = key_column_set(tables)
+    referenced = keys.reference_keys
     policies = reference_policies(config)
+    parent_rows = ParentRowsRegistry(tables)
+    index_bytes = inherit_index_pairs(tables, cells)
 
     def _consume_table(
         t: dict[str, Any],
@@ -443,6 +398,21 @@ def run_generation(
         """
         name = t["name"]
         generated = admission.generated_types(name)
+        scored = [c["name"] for c in t["generate_columns"] if c.get("type") == "statistical"]
+        table_end = None
+        if scored:
+            # Lazy: the gate pulls in pandas and the quality package, which most plans never need.
+            from decoy_engine.generation import _fidelity_gate
+            from decoy_engine.generation.statistical._stream import StatisticalTableEnd
+
+            table_end = StatisticalTableEnd(scored, _fidelity_gate.FIDELITY_SAMPLE_ROWS)
+            # Held until the stage closes, which is after the table-end scoring.
+            stage.callback(
+                ledger.reserve(
+                    f"fidelity_sample:{name}",
+                    _fidelity_gate.fidelity_peak_bytes([t], scored_bytes),
+                ).release
+            )
         streams = [
             make_column_stream(
                 c,
@@ -453,12 +423,16 @@ def run_generation(
                 instance_default_locale=instance_default_locale,
                 provider_snapshot=provider_snapshot,
                 key_pools=key_pools,
+                key_columns=keys.opt_out,
                 ledger=ledger,
                 stage=stage,
                 faker_payload=bounds.get((name, c["name"])),
                 numeric=g is not None and pa.types.is_integer(g),
                 reference_policy=policies.get((name, c["name"])),
                 on_warning=on_warning,
+                inputs=inputs,
+                table_end=table_end,
+                parent_rows=parent_rows,
             )
             for c, g in zip(t["generate_columns"], generated, strict=True)
         ]
@@ -470,8 +444,20 @@ def run_generation(
         consume(
             name,
             schema,
-            _table_batches(t, schema, lay.sizes(), streams, widths, collectors, generated),
+            table_batches(
+                t,
+                schema,
+                lay.sizes(),
+                streams,
+                widths,
+                collectors,
+                generated,
+                sample=table_end.sample if table_end else None,
+                taps=parent_rows.taps(name),
+            ),
         )
+        if table_end is not None:
+            table_end.finish(config, t, inputs, int(t.get("row_count") or 0), on_warning)
 
     _pg = get_active_channel()
 
@@ -484,6 +470,12 @@ def run_generation(
                 payloads = _payloads(t, bounds)
                 schema = admission.schema(name)
                 collectors: dict[str, KeyPool] = {}
+                for (parent, key), size in index_bytes.items():
+                    if parent == name:
+                        # Held to the end of the run: every child table probes it.
+                        run_stack.callback(
+                            ledger.reserve(f"inherit_index:{parent}.{key}", size).release
+                        )
                 for c in t["generate_columns"]:
                     if (name, c["name"]) in referenced:
                         run_stack.callback(
@@ -522,8 +514,8 @@ def run_generation(
     if stream_it:
         from decoy_engine.execution._chunked_output_sink import OutputPublish
 
-        with OutputPublish(sink, True, False) as publish:
-            publish.open()
+        with OutputPublish(sink, False) as publish:
+            publish.start_streaming()
             generate(lambda n, s, b: sink.write_batches(n, _pg.count_rows(n, b), schema=s))
             receipt = publish.commit()
         return GenerationResult(
@@ -570,6 +562,7 @@ def _run_legacy(
             (table_unique_peak(t, _bound_payload(bounds, t["name"])) for t in tables),
             default=0,
         )
+        need += legacy_pool_bytes(tables, bounds, instance_default_locale)
         if not _fits(ledger, need):
             raise GenerationBudgetExceeded(
                 code=reasons.runtime.GENERATION_BUDGET_EXCEEDED,
@@ -590,11 +583,18 @@ def _run_legacy(
             for c in t["generate_columns"]:
                 bound = bounds.get((t["name"], c["name"]))
                 if c.get("type") == "faker" and bound is not None:
-                    _check_width(
-                        out[t["name"]].column(c["name"]).combine_chunks(), bound, c["name"]
-                    )
+                    check_width(out[t["name"]].column(c["name"]).combine_chunks(), bound, c["name"])
     counts = {name: tbl.num_rows for name, tbl in out.items()}
     declines = tuple(f"{c.table}.{c.column}:{c.reason}" for c in admission.declines)
+    records = tuple(
+        GenerationDecline(c.table, c.column, c.decline_code) for c in admission.declines
+    )
     return GenerationResult(
-        "resident", f"legacy:{admission.reason()}", counts, out, ledger.peak_bytes, declines
+        "resident",
+        f"legacy:{admission.decline_code}",
+        counts,
+        out,
+        ledger.peak_bytes,
+        declines,
+        records,
     )

@@ -14,10 +14,11 @@ import pandas
 import pyarrow as pa
 import pytest
 
-from decoy_engine import run_mask_chunked
+from decoy_engine import reasons, run_mask_chunked
 from decoy_engine.errors import RowErrorsFailedError
-from decoy_engine.execution import _pandas_adapter
+from decoy_engine.execution import ExecutionError, _pandas_adapter
 from decoy_engine.execution._pandas_adapter import PandasExecutionAdapter
+from decoy_engine.io import SourceDateUnrepresentableError
 from decoy_engine.profile import _walk
 from tests.native._b8_support import run_mask_chunked_below_gate
 from tests.native._chunked_entry_support import (
@@ -30,6 +31,8 @@ from tests.native._chunked_entry_support import (
 from tests.native._rev9_support import (
     BY_NAME,
     I64MIN,
+    REFUSED,
+    REFUSED_IDS,
     SHAPE_IDS,
     SHAPES,
     Shape,
@@ -107,30 +110,53 @@ def test_both_routes_yield_equal_tables(
 @pytest.mark.parametrize("pos", [0, 2])
 @pytest.mark.parametrize("shape", SHAPES, ids=SHAPE_IDS)
 def test_public_oracle_behavior_is_unchanged(shape: Shape, pos: int, configured: bool) -> None:
-    """The documented exception: what the public oracle still refuses or alters."""
+    """The documented exception: what the public oracle still refuses or alters. A refused shape
+    raises a coded error, which names the table and column and carries no value or
+    pandas text (it was the raw conversion error named by `shape.public`)."""
     config = config_for(configured=configured)
     chunks = stream(shape, pos)
     public = run_public if configured else run_public_below_gate
     if shape.public not in ("exact", "altered"):
-        with pytest.raises(Exception) as info:
+        with pytest.raises(ExecutionError) as info:
             public(config, chunks)
-        assert type(info.value).__name__ == shape.public, PINNED_UNDER
+        err = info.value
+        # A bad first chunk fails the oracle's profile read; a later one fails the full-frame
+        # conversion of the chunk. Both are coded and value-free.
+        # `dict_uint64_indices` is read by the profile whichever chunk is bad.
+        expected = (
+            reasons.runtime.SOURCE_COLUMN_UNREPRESENTABLE
+            if pos == 0 or shape.name == "dict_uint64_indices"
+            else reasons.runtime.FULL_FRAME_VALUE_UNREPRESENTABLE
+        )
+        assert err.code == expected, PINNED_UNDER
+        assert err.column == "x", PINNED_UNDER
+        assert err.message.startswith(f"table {TABLE!r} column 'x' holds a value pandas cannot"), (
+            PINNED_UNDER
+        )
+        # No cell, offset or Arrow/pandas wording: a message with a digit would quote a value.
+        assert not any(ch.isdigit() for ch in err.message), PINNED_UNDER
+        assert not any(w in str(err) for w in ("out of bounds", "Wrapping", "Invalid", "Casting"))
+        assert err.__cause__ is None and err.__context__ is None, PINNED_UNDER
         return
     out = public(config, chunks)
     for i, (got, src) in enumerate(zip(out, chunks, strict=True)):
         if shape.public == "exact" or i != pos:
             assert same_column(got.column("x"), src.column("x")), PINNED_UNDER
         else:
-            # `-2^63` is NaT to pandas: row 0 comes back null, nothing else changes.
-            assert got.column("x").is_null().to_pylist() == [True, True, False], PINNED_UNDER
+            # Rule 3 (A1): `-2^63` was NaT to pandas and came back null; an untouched column is now
+            # written from the source, so row 0 keeps its value and only the source null is null.
+            assert got.column("x").is_null().to_pylist() == [False, True, False], PINNED_UNDER
             assert got.column("x").type == src.column("x").type
             assert got.column("x")[2].as_py() == src.column("x")[2].as_py()
 
 
 @pytest.mark.parametrize("unit", ["s", "ms", "us", "ns"])
 @pytest.mark.parametrize("kind", ["timestamp", "duration"])
-def test_min_int64_is_yielded_itself_and_the_oracle_nulls_it(kind: str, unit: str) -> None:
-    shape = BY_NAME[f"{kind}_{unit}_min"]
+def test_min_int64_is_yielded_itself_and_the_oracle_keeps_it(kind: str, unit: str) -> None:
+    # A timestamp is held from its first admitted instant (INT64_MIN would be refused at the
+    # source); a duration still carries the raw int64 minimum.
+    shape = BY_NAME[f"{kind}_{unit}_" + ("first" if kind == "timestamp" else "min")]
+    expected = shape.bad.cast(pa.int64())[0].as_py()
     chunks = stream(shape, 1)
     for configured in (True, False):
         config = config_for(configured=configured)
@@ -138,12 +164,32 @@ def test_min_int64_is_yielded_itself_and_the_oracle_nulls_it(kind: str, unit: st
         public = run_public if configured else run_public_below_gate
         out, *_ = entry(config, chunks)
         stored = out[1].column("x").cast(pa.int64())
-        assert stored[0].as_py() == I64MIN
+        assert stored[0].as_py() == expected
+        assert (expected == I64MIN) is (kind == "duration")
+        # Rule 3 (A1): the public oracle no longer nulls it; only the source null is null.
         assert public(config, chunks)[1].column("x").is_null().to_pylist() == [
-            True,
+            False,
             True,
             False,
         ]
+
+
+@pytest.mark.parametrize("route", _ROUTES)
+@pytest.mark.parametrize("configured", [True, False], ids=["configured", "unconfigured"])
+@pytest.mark.parametrize("pos", [0, 2])
+@pytest.mark.parametrize("shape", REFUSED, ids=REFUSED_IDS)
+def test_a_carried_value_no_route_can_hold_is_refused_at_the_source(
+    shape: Shape, pos: int, configured: bool, route: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The original far, `INT64_MIN` and zone-edge values of the shapes above are refused with
+    the date code, naming table and column, with no value in the text and no chain."""
+    with pytest.raises(SourceDateUnrepresentableError) as info:
+        _entry(shape, pos, configured, route, monkeypatch)
+    err = info.value
+    assert (err.table, err.column, err.count) == (TABLE, "x", 1)
+    assert err.code == reasons.runtime.SOURCE_DATE_UNREPRESENTABLE
+    assert not any(ch.isdigit() for ch in str(err).split("table")[0]), PINNED_UNDER
+    assert err.__cause__ is None and err.__context__ is None
 
 
 # ---------------------------------------------------------------------------
@@ -180,9 +226,9 @@ class _Spy:
             spy.adapter_types.append({f.name: f.type for f in sources[TABLE].schema})
             return real_run(self, plan, sources, **kw)
 
-        def conv(table: pa.Table, fk: Any) -> Any:
+        def conv(table: pa.Table, fk: Any, **kw: Any) -> Any:
             spy.fk_safe_types.append({f.name: f.type for f in table.schema})
-            return real_conv(table, fk)
+            return real_conv(table, fk, **kw)
 
         def walk(df: Any, *a: Any, **kw: Any) -> Any:
             spy.walk_values.append({c: list(df[c]) for c in df.columns})
@@ -255,34 +301,27 @@ def test_public_oracle_under_the_same_spy_receives_real_columns(
 # Test 19: a row-error chunk keeps the real carried column in the sink.
 # ---------------------------------------------------------------------------
 
-_ROW_ERROR_SHAPES = ["time64ns_unaligned", "dict_uint64_indices", "list_int", "date32_far"]
+_ROW_ERROR_SHAPES = ["time64ns_unaligned", "dict_uint64_indices", "list_int", "date32_edge"]
 
 
 def _row_error_config(strategy: str, configured: bool) -> dict[str, Any]:
-    if strategy == "bucketize":
-        col: dict[str, Any] = {
-            "name": "age",
-            "strategy": "bucketize",
-            "provider_config": {"width": 10},
-        }
-    else:
-        col = {
-            "name": "age",
-            "strategy": "date_shift",
-            "namespace": "age_ns",
-            "provider_config": {"min_days": 30, "max_days": 60, "date_format": "%Y-%m-%d"},
-        }
+    col: dict[str, Any] = {
+        "name": "age",
+        "strategy": "date_shift",
+        "namespace": "age_ns",
+        "provider_config": {"min_days": 30, "max_days": 60, "date_format": "%Y-%m-%d"},
+    }
     return make_config([col] + ([passthrough("x")] if configured else []))
 
 
 @pytest.mark.parametrize("configured", [True, False], ids=["configured", "unconfigured"])
-@pytest.mark.parametrize("strategy", ["bucketize", "date_shift"])
+@pytest.mark.parametrize("strategy", ["date_shift"])
 @pytest.mark.parametrize("shape_name", _ROW_ERROR_SHAPES)
 def test_row_error_chunk_sink_result_carries_the_source_column(
     shape_name: str, strategy: str, configured: bool
 ) -> None:
     shape = BY_NAME[shape_name]
-    good, bad = ("23", "not-a-number") if strategy == "bucketize" else ("2020-01-01", "not-a-date")
+    good, bad = "2020-01-01", "not-a-date"
     chunks = [
         pa.table({"age": pa.array([good, good, good]), "x": shape.good}),
         pa.table({"age": pa.array([good, bad, good]), "x": shape.bad}),

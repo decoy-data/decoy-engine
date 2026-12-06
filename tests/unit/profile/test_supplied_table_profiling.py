@@ -1,7 +1,7 @@
 """A supplied table with no descriptor is profiled through the same readers as a declared one.
 
 A resident table is sampled by slicing before any pandas conversion, a supplied file handle is
-read by the Parquet reader, and a value pandas cannot hold does not fail the profile.
+read by the Parquet reader, and a value pandas cannot hold fails the profile with a coded error.
 """
 
 from __future__ import annotations
@@ -13,7 +13,9 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.config import PipelineConfig
+from decoy_engine.execution import ExecutionError
 from decoy_engine.profile import _readers_resident, _source, profile_source
 from decoy_engine.profile._readers import LazySource, ParquetFileSource
 from decoy_engine.profile._readers_resident import ResidentTableSource
@@ -102,12 +104,30 @@ def test_a_resident_table_goes_through_the_resident_reader(
     assert ResidentTableSource in readers
 
 
-def test_a_date_pandas_cannot_hold_does_not_fail_the_profile(tmp_path: Path) -> None:
+def test_a_date_pandas_cannot_hold_profiles_like_an_in_range_one(tmp_path: Path) -> None:
     far = pa.table({"d": pa.array([4_000_000, 4_000_001], pa.date32()), "n": [1, 2]})
     for residency in ("bounded", "full"):
         profile = profile_source(
             _config(tmp_path), seed=1, residency=residency, supplied_sources={"s": far}
         )
-        s = _table_of(profile, "s")
-        assert [c.name for c in s.columns] == ["d", "n"]
-        assert s.row_count == 2
+        column = next(c for t in profile.tables for c in t.columns if c.name == "d")
+        assert (column.dtype, column.distinct_count, column.null_count) == ("object", 2, 0)
+
+
+def test_invalid_utf8_in_a_supplied_string_column_fails_coded_and_value_free(
+    tmp_path: Path,
+) -> None:
+    data = b"ok\xff\xfesecret"
+    offsets = pa.array([0, 2, len(data)], pa.int32()).buffers()[1]
+    bad = pa.Array.from_buffers(pa.string(), 2, [None, offsets, pa.py_buffer(data)])
+    table = pa.table({"s": bad, "n": [1, 2]})
+    for residency in ("bounded", "full"):
+        with pytest.raises(ExecutionError) as exc:
+            profile_source(
+                _config(tmp_path), seed=1, residency=residency, supplied_sources={"s": table}
+            )
+        err = exc.value
+        assert err.code == reasons.runtime.SOURCE_COLUMN_UNREPRESENTABLE
+        assert err.column == "s"
+        assert "secret" not in str(err) + repr(err)
+        assert err.__cause__ is None and err.__context__ is None

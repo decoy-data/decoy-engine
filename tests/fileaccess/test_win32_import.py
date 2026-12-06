@@ -49,3 +49,17 @@ def test_win32_noop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_fdtree, "fcntl", None)
     assert reclaim_stages(tmp_path, apply=False, min_age_s=0) == ReclaimReport()
     assert snapshot(tmp_path) == before
+
+
+def test_sweep_noop_without_fcntl(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """AT-E14a: on win32 the scratch sweep returns an empty report and touches nothing."""
+    from decoy_engine.fileaccess import ReclaimReport, _fdtree, sweep_scratch
+    from tests.fileaccess.publication._reclaim_support import snapshot
+    from tests.fileaccess.scratch._arena_support import plant
+
+    plant(tmp_path)
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    before = snapshot(tmp_path)
+    monkeypatch.setattr(_fdtree, "fcntl", None)
+    assert sweep_scratch(apply=False) == ReclaimReport()
+    assert snapshot(tmp_path) == before

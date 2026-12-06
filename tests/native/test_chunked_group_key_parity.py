@@ -23,12 +23,12 @@ from decoy_engine.execution.native import _operator_step
 from decoy_engine.execution.native._chunked_schema_rule import build_schema_rule
 from decoy_engine.execution.native._group_key_kernel import native_group_key
 from decoy_engine.providers_v2 import get_default_registry
-from tests._declared_schema import declared_schema
 from tests.native._chunked_entry_support import (
     ENGINE_VERSION,
     NEEDS_COMPANION,
     TABLE,
     force_oracle,
+    force_whole_oracle,
     key_provider,
 )
 from tests.native._chunked_group_key_support import (
@@ -50,6 +50,14 @@ from tests.native._chunked_group_key_support import (
     with_force,
 )
 from tests.native.test_chunked_entry_values_schema import _full_frame
+
+
+@pytest.fixture(autouse=True)
+def _whole_oracle(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests pin the whole-table oracle route's admission and parity. The mixed route has
+    its own tests in `test_mixed_chunked.py`."""
+    force_whole_oracle(monkeypatch)
+
 
 _SIBLINGS: dict[str, tuple[pa.DataType, list[Any]]] = {
     "string_nulls": (pa.string(), ["h1", "h2", None, "h1", "h3", "h2", "h1", "h4", None, "h3"]),
@@ -185,8 +193,8 @@ _FALSE = "f8de89be6b051dcd"
 @pytest.mark.parametrize(
     ("typ", "values", "want"),
     [
-        (pa.string(), ["alice", "bob", None, "alice"], [_ALICE, _BOB, _NONE, _ALICE]),
-        (pa.int64(), [42, None, 42], [_FORTY_TWO, _NA, _FORTY_TWO]),
+        (pa.string(), ["alice", "bob", None, "alice"], [_ALICE, _BOB, None, _ALICE]),
+        (pa.int64(), [42, None, 42], [_FORTY_TWO, None, _FORTY_TWO]),
         (pa.bool_(), [True, False, True], [_TRUE, _FALSE, _TRUE]),
     ],
     ids=["string", "int64", "bool"],
@@ -327,15 +335,15 @@ def _null_sibling_chunk(n: int) -> pa.Table:
 
 @NEEDS_COMPANION
 @pytest.mark.parametrize("typ_values", [(pa.int64(), [1, 2, 1]), (pa.string(), ["a", "b", "a"])])
-def test_a_later_null_typed_sibling_chunk_stringifies_none_like_the_oracle(
+def test_a_later_null_typed_sibling_chunk_gets_null_keys_like_the_oracle(
     typ_values: tuple[pa.DataType, list[Any]],
 ) -> None:
     typ, values = typ_values
     chunks = [gk_source(values, typ), _null_sibling_chunk(3), gk_source(values[:2], typ)]
     native, forced = run_pair(columns(), [c for c in chunks])
     assert_native_equals_oracle(native, forced)
-    assert native.out[1].column(TARGET).to_pylist() == [_NONE] * 3, (
-        "a raw null column stringifies as 'None', never the cast table's '<NA>'"
+    assert native.out[1].column(TARGET).to_pylist() == [None] * 3, (
+        "a raw null column gets null keys, never a sentinel string"
     )
 
 
@@ -380,8 +388,8 @@ def test_a_metadata_bearing_sibling_survives_an_unrelated_null_typed_column(dtyp
     assert native.ev[0].native_admitted is True
     for got, want in zip(native.out, forced.out, strict=True):
         assert got.column(TARGET).to_pylist() == want.column(TARGET).to_pylist()
-    # The metadata-bearing null is "<NA>" on the oracle; a cast table (no metadata) would say "None".
-    assert native.out[1].column(TARGET).to_pylist()[1] == expected_key("<NA>")
+    # The null sibling cell gets a null key on both legs, whatever the pandas dtype sidecar says.
+    assert native.out[1].column(TARGET).to_pylist()[1] is None
 
 
 def _force_cols() -> list[dict[str, Any]]:
@@ -467,7 +475,7 @@ def test_the_pin_keys_on_the_sibling_type_not_the_target(
         "self_anchor",
     ],
 )
-def test_a_non_admissible_group_key_is_not_pinned(case: str) -> None:
+def test_every_unconditional_group_key_is_pinned_to_string(case: str) -> None:
     sibling = {
         "int32_sibling": pa.int32(),
         "uint64_sibling": pa.uint64(),
@@ -485,10 +493,12 @@ def test_a_non_admissible_group_key_is_not_pinned(case: str) -> None:
         cols = [redact(GB), gk_col(), passthrough("p")]
     elif case == "self_anchor":
         cols = [gk_col(group_by=TARGET), passthrough("p")]
-    assert TARGET not in _rule_strings(cols, table)
+    # The key is a string or a null whatever the sibling is, so an all-null chunk is still
+    # typed `string` and a streamed writer never waits for a later chunk to learn the type.
+    assert TARGET in _rule_strings(cols, table)
 
 
-def test_a_when_gated_or_missing_sibling_group_key_is_not_pinned() -> None:
+def test_a_when_gated_group_key_is_not_pinned() -> None:
     table = pa.table(
         {
             GB: pa.array([], pa.string()),
@@ -499,7 +509,6 @@ def test_a_when_gated_or_missing_sibling_group_key_is_not_pinned() -> None:
     gated = gk_col()
     gated["when"] = "p > 1"
     assert TARGET not in _rule_strings([passthrough(GB), gated, passthrough("p")], table)
-    assert TARGET not in _rule_strings(columns(gk_col(group_by="nope")), table)
 
 
 @NEEDS_COMPANION
@@ -517,21 +526,31 @@ def test_the_empty_chunk_type_diff_against_the_full_frame_route_is_the_recorded_
     assert full.schema.field(TARGET).type == pa.float64()
 
 
-def test_a_non_admissible_group_key_keeps_the_type_its_leg_produces() -> None:
-    from decoy_engine import run_mask_pipeline_chunked
-
+def test_a_non_admissible_group_key_is_still_typed_string_on_the_oracle_leg() -> None:
     cols = [redact(GB), gk_col(), passthrough("p")]
     table = gk_source([], pa.string())
     run = run_one(make_config(cols), [table])
     assert run.ev[0].native_admitted is False
-    want = list(
+    assert _types(run.out) == [pa.string()]
+
+
+def test_an_all_null_group_chunk_is_string_in_the_yield_and_in_the_result_sink() -> None:
+    from decoy_engine import run_mask_pipeline_chunked
+
+    first = gk_source([None], pa.large_string())
+    results: list[Any] = []
+    out = list(
         run_mask_pipeline_chunked(
-            make_config(cols),
-            [table],
+            make_config(columns()),
+            [first, gk_source(["x"], pa.large_string())],
             table=TABLE,
             engine_version=ENGINE_VERSION,
-            source_schema=declared_schema(make_config(cols), TABLE),
+            source_schema=first.schema,
             key_provider=key_provider(),
+            chunk_result_sink=results,
         )
     )
-    assert _types(run.out) == _types(want)
+    assert out[0].schema.field(TARGET).type == pa.string()
+    sunk = [r.outputs[TABLE] for r in results]
+    assert [t.schema.field(TARGET).type for t in sunk] == [pa.string(), pa.string()]
+    assert pa.concat_tables(sunk).num_rows == 2

@@ -461,6 +461,13 @@
      "out_of_core_relationship": "no FK relationship edges; relationship routes do not apply.",
      "sequential_relationship": "no FK relationship edges; relationship routes do not apply."
     }
+   },
+   "unified_slice_decline": {
+    "code": "crypto_ext_unavailable",
+    "column": null,
+    "strategy": null,
+    "table": "t",
+    "table_wide": true
    }
   },
   "row_errors": [],
@@ -1028,6 +1035,13 @@
       }
      ]
     }
+   },
+   "unified_slice_decline": {
+    "code": "fidelity_report_requested",
+    "column": null,
+    "strategy": null,
+    "table": "t",
+    "table_wide": true
    }
   },
   "row_errors": [],
@@ -1820,6 +1834,13 @@
      "codes": [],
      "warnings": []
     }
+   },
+   "unified_slice_decline": {
+    "code": "fidelity_report_requested",
+    "column": null,
+    "strategy": null,
+    "table": "parent",
+    "table_wide": true
    }
   },
   "row_errors": [],
@@ -2021,6 +2042,10 @@
     "outputs_streamed": false,
     "route_reason": "generate_plus_mask"
    },
+   "generation_route": {
+    "declines": [],
+    "route": "resident"
+   },
    "post_scan_integrity": {
     "keys": [
      {
@@ -2078,6 +2103,13 @@
      "codes": [],
      "warnings": []
     }
+   },
+   "unified_slice_decline": {
+    "code": "fk_relationship",
+    "column": null,
+    "strategy": null,
+    "table": "parent",
+    "table_wide": true
    }
   },
   "row_errors": [],
@@ -2495,6 +2527,13 @@
     "loaded_fully_in_memory": true,
     "outputs_streamed": false,
     "route_reason": "no_relationships"
+   },
+   "unified_slice_decline": {
+    "code": "slice_not_single_mask_table",
+    "column": null,
+    "strategy": null,
+    "table": "a",
+    "table_wide": true
    }
   },
   "row_errors": [],
@@ -2804,6 +2843,13 @@
     "loaded_fully_in_memory": true,
     "outputs_streamed": false,
     "route_reason": "no_relationships"
+   },
+   "unified_slice_decline": {
+    "code": "slice_not_single_mask_table",
+    "column": null,
+    "strategy": null,
+    "table": "a",
+    "table_wide": true
    }
   },
   "row_errors": [],
@@ -3078,6 +3124,13 @@
       "__volatile__": "float"
      }
     }
+   },
+   "unified_slice_decline": {
+    "code": "post_validation_requested",
+    "column": null,
+    "strategy": null,
+    "table": "t",
+    "table_wide": true
    }
   },
   "row_errors": [],
@@ -4198,6 +4251,13 @@
     "loaded_fully_in_memory": true,
     "outputs_streamed": false,
     "route_reason": "no_relationships"
+   },
+   "unified_slice_decline": {
+    "code": "slice_runtime_reroute",
+    "column": null,
+    "strategy": null,
+    "table": "t",
+    "table_wide": true
    }
   },
   "row_errors": [],
@@ -5961,6 +6021,7 @@
      "column": "parent_id",
      "executed_backend": "python_scalar",
      "path": "fk_remap",
+     "python_rows": 20,
      "reason": "fk_key_hash_remap_native_deferred:batch_join",
      "table": "child"
     }

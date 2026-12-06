@@ -30,7 +30,10 @@ from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._operator_registry import PYTHON_SCALAR, RUST_COMPANION
 from decoy_engine.execution._strategies._text_redact import _DEFAULT_TOKEN
-from decoy_engine.execution.native._kernels_scalar import native_text_redact
+from decoy_engine.execution.native._kernels_scalar import (
+    count_compiled_span_calls,
+    native_text_redact,
+)
 from decoy_engine.execution.native._operator_config_rejections import (
     text_redact_config_rejection,
 )
@@ -59,9 +62,10 @@ def decline_reason(
 ) -> tuple[TextRedactConfig | None, str | None]:
     """`(config, None)` when `column` can run on the compiled kernel, else `(None, reason)`."""
     cfg = provider_config_to_dict(seed.provider_config)
-    rejection = text_redact_config_rejection(column, cfg) or string_source_type_rejection(
-        "text_redact", column, schema
-    )
+    config_rejection = text_redact_config_rejection(column, cfg)
+    if config_rejection is not None:
+        return None, config_rejection.reason
+    rejection = string_source_type_rejection("text_redact", column, schema)
     if rejection is not None:
         return None, rejection
     ids, ok = _text_redact_detector_ids(cfg.get("detectors"))
@@ -93,7 +97,7 @@ class TextRedactColumnDecision:
     """The backend one text_redact column takes for the whole run, and what it executed.
 
     `pinned_type` is the source Arrow type a native column is held to. `native_calls` counts
-    the kernel invocations over the WHOLE column, so the disposition reports a native run only
+    the compiled kernel batches over the WHOLE column, so the disposition reports a native run only
     when the kernel was actually called."""
 
     table: str
@@ -207,7 +211,7 @@ def decide_table(
 
 def native_text_redact_array(
     values: pa.Array | pa.ChunkedArray, *, native: NativeTextRedact
-) -> pa.Array:
+) -> pa.Array | pa.ChunkedArray:
     """Redact one column slice with the compiled kernel.
 
     There is no fallback and no catch: a kernel fault propagates and aborts the run, because
@@ -220,14 +224,20 @@ def native_text_redact_array(
             code=reasons.runtime.OUT_OF_CORE_TEXT_REDACT_UNPREPARED,
             message="a native text_redact column reached the kernel without a resolved config.",
         )
-    native.decision.native_calls += 1
-    out = native_text_redact(
-        values,
-        detectors=config.detectors,
-        token=config.token,
-        label_token=config.label_token,
-    )
-    if not isinstance(out, pa.Array) or out.type != pa.string() or len(out) != len(values):
+    with count_compiled_span_calls() as tally:
+        out = native_text_redact(
+            values,
+            detectors=config.detectors,
+            token=config.token,
+            label_token=config.label_token,
+        )
+    # Only batches the compiled kernel saw count: an empty array or an absent kernel is no run.
+    native.decision.native_calls += tally.batches
+    if (
+        not isinstance(out, (pa.Array, pa.ChunkedArray))
+        or out.type != pa.string()
+        or len(out) != len(values)
+    ):
         raise ExecutionError(
             code=reasons.runtime.OUT_OF_CORE_TEXT_REDACT_NATIVE_RESULT_INVALID,
             message=(

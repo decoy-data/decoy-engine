@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from decoy_engine.generation import _faker_pool
+from decoy_engine.generation.pool import POOL_ELIGIBLE_LOCALE_PAIRS
 from decoy_engine.generators.derivation import GenDeriveContext, with_table
 
 ENGINE_ROOT = Path(__file__).resolve().parents[3]
@@ -93,10 +94,18 @@ class TestPoolEligibleCertifiedPairs:
             "first_name_female", None, _faker_pool.N_THRESHOLD, opted_out=False
         )
 
-    def test_below_threshold_certified_pair_not_eligible(self) -> None:
+    def test_below_threshold_group_b_pair_not_eligible(self) -> None:
         assert not _faker_pool.pool_eligible(
-            "first_name_female", "en_US", _faker_pool.N_THRESHOLD - 1, opted_out=False
+            "email", "en_US", _faker_pool.N_THRESHOLD - 1, opted_out=False
         )
+
+    def test_original_certified_pair_has_no_row_minimum(self) -> None:
+        for rows in (1, 9_999, 10_001, _faker_pool.N_THRESHOLD - 1):
+            assert _faker_pool.pool_eligible("first_name_female", "en_US", rows, opted_out=False)
+
+    def test_an_empty_table_stays_eligible_so_the_window_read_still_refuses_it(self) -> None:
+        """Admission does not depend on the row count; a build site skips an empty table."""
+        assert _faker_pool.pool_eligible("city", None, 0, opted_out=False)
 
     def test_opted_out_certified_pair_not_eligible(self) -> None:
         assert not _faker_pool.pool_eligible(
@@ -132,6 +141,28 @@ class TestPoolEligibleLegacyTypesUnaffected:
         assert _faker_pool.pool_eligible(faker_type, None, _faker_pool.N_THRESHOLD, opted_out=False)
 
 
+class TestEmptyRunDefaultStaysPerRow:
+    """An empty `instance_default_locale` is a string no certified pair names, so the column
+    draws per row. Reading it as "no locale" would pool it and change the seeded output."""
+
+    def test_the_requested_locale_keeps_the_raw_run_default(self) -> None:
+        from decoy_engine.internal.faker_locale import requested_locale
+
+        assert requested_locale(None, "") == ""
+        assert requested_locale("", None) is None
+        assert requested_locale("de_DE", "it_IT") == "de_DE"
+
+    def test_try_pool_declines_an_empty_run_default(self) -> None:
+        col = with_table({"name": "v", "type": "faker", "faker_type": "first_name_female"}, "t")
+        args = (col, _faker_pool.N_THRESHOLD, 7, None)
+        assert _faker_pool.try_pool(*args, "", {}, key_columns=frozenset()) is None  # type: ignore[arg-type]
+
+    def test_try_pool_still_pools_an_absent_run_default(self) -> None:
+        col = with_table({"name": "v", "type": "faker", "faker_type": "first_name_female"}, "t")
+        args = (col, _faker_pool.N_THRESHOLD, 7, None)
+        assert _faker_pool.try_pool(*args, None, {}, key_columns=frozenset()) is not None  # type: ignore[arg-type]
+
+
 def test_pool_eligible_locale_pairs_matches_harness_filtered_new_set() -> None:
     """Codex-3: the embedded literal must be EXACTLY the harness's certified
     pairs with `kwargs != {}` and the 10 legacy types filtered out -- not a
@@ -143,7 +174,7 @@ def test_pool_eligible_locale_pairs_matches_harness_filtered_new_set() -> None:
         for row in certified
         if row["kwargs"] == {} and row["faker_type"] not in _faker_pool.POOL_ELIGIBLE_FAKER_TYPES
     )
-    assert expected == _faker_pool.POOL_ELIGIBLE_LOCALE_PAIRS
+    assert expected == POOL_ELIGIBLE_LOCALE_PAIRS
 
 
 def test_none_and_en_us_build_the_same_pool_under_the_same_seeds() -> None:

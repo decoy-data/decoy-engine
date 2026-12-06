@@ -335,3 +335,36 @@ def test_an_all_null_float_key_of_any_float_dtype_stays_a_float_and_is_compared(
     (f,) = fk(data, data)
     assert seen and all(pa.types.is_floating(t) for t in seen)
     assert (f["severity"], f["orphan_count"], f["total_child_rows"]) == ("info", 0, 0)
+
+
+EDGES = [
+    (float("inf"), False),
+    (float("-inf"), False),
+    (2.0**63, False),
+    (-(2.0**63), True),
+    (1e20, False),
+]
+
+
+@pytest.mark.parametrize("dtype", [*FLOATS, "float64"])
+@pytest.mark.parametrize(("value", "integral"), EDGES)
+def test_an_infinite_or_out_of_range_float_key_is_not_integral(
+    dtype: str, value: float, integral: bool
+) -> None:
+    # The decision rests on pandas' safe Int64 cast; pin its edges so a pandas change shows here.
+    assert fk_preservation._integral(floats([1.0, value, None], dtype)) is integral
+
+
+def test_the_largest_float64_below_the_int64_limit_is_integral() -> None:
+    assert fk_preservation._integral(floats([2.0**63 - 1024], "float64")) is True
+
+
+def test_public_post_mask_takes_no_caller_directory() -> None:
+    """A caller path would leave spill data no sweep finds, so the public signatures have none."""
+    import inspect
+
+    from decoy_engine.verification.postmask import run_post_mask
+    from decoy_engine.verification.postmask.fk_preservation import fk_findings
+
+    assert "scratch" not in inspect.signature(run_post_mask).parameters
+    assert "scratch" not in inspect.signature(fk_findings).parameters

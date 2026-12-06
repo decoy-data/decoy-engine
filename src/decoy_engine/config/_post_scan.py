@@ -14,6 +14,7 @@ written (`_global_settings.py` precedent), so writing a default out does not mov
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Mapping
 from typing import Any, Literal
 
@@ -210,10 +211,27 @@ _READABLE_SINK_KINDS = frozenset(
 
 def post_scan_sink_kind(sink: object | None) -> str:
     """The class token of a sink (`"None"` for no sink): what readability is decided on."""
-    if sink is None:
+    real = _sink_behind_observers(sink)
+    if real is None:
         return NO_SINK_KIND
-    cls = type(sink)
+    cls = type(real)
     return f"{cls.__module__}.{cls.__qualname__}"
+
+
+def _sink_behind_observers(sink: object | None) -> object | None:
+    """The sink a validation observer wraps, or `sink` itself.
+
+    An observer says what it wraps with a read-only `inner_sink` property on its class. Reading
+    the class, never the instance, keeps a sink that answers every attribute from being
+    mistaken for one. A loop in the chain stops the walk."""
+    seen: set[int] = set()
+    while sink is not None and id(sink) not in seen:
+        seen.add(id(sink))
+        marker = inspect.getattr_static(type(sink), "inner_sink", None)
+        if not isinstance(marker, property):
+            break
+        sink = marker.fget(sink) if marker.fget is not None else None
+    return sink
 
 
 def post_scan_output_readable(sink_kind: str) -> bool:

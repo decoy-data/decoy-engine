@@ -15,7 +15,7 @@ and any name not explicitly placed in scope. We do not roll our own AST
 sandbox (the established-methodology rule): simpleeval is the ecosystem's
 standard "safely evaluate one user-supplied expression" library, the same way
 numexpr is the standard for vectorized expressions (used by derive/filter/when,
-see below) and jsonpath-ng is the standard for JSON paths.
+see below).
 
 Two scope presets:
 
@@ -39,6 +39,7 @@ from __future__ import annotations
 import ast
 import random as _random
 import re as _re
+import unicodedata
 from typing import Any
 
 from simpleeval import EvalWithCompoundTypes
@@ -104,6 +105,11 @@ MASK_GLOBALS: dict[str, Any] = {
 }
 
 
+# The names `make_mask_globals` binds to the row's Random. One tuple feeds the scope factory and
+# `formula_draws`, so the classifier and the handler cannot disagree on what draws.
+MASK_DRAW_NAMES: tuple[str, ...] = ("randint", "choice", "random", "gauss")
+
+
 def make_mask_globals(rng: _random.Random) -> dict[str, Any]:
     """QA-1 M21 (2026-06-01): construct a MASK_GLOBALS scope whose RNG bindings
     target the passed-in Random instance.
@@ -119,17 +125,34 @@ def make_mask_globals(rng: _random.Random) -> dict[str, Any]:
     normal-distribution draw can call `gauss(mu, sigma)` via this scope.
     """
     scope = dict(MASK_GLOBALS)
-    scope["randint"] = rng.randint
-    scope["choice"] = rng.choice
-    scope["random"] = rng.random
-    scope["gauss"] = rng.gauss
+    for name in MASK_DRAW_NAMES:
+        scope[name] = getattr(rng, name)
     return scope
+
+
+def formula_may_draw(text: str) -> bool:
+    """False when *text* cannot name a draw function, so a keyed-ness check can skip the parse.
+
+    An identifier is a substring of its source text; Python folds identifiers with NFKC, so the
+    text is folded the same way. True only says a name appears somewhere (a string, a comment);
+    `formula_draws` on the parsed tree decides."""
+    folded = unicodedata.normalize("NFKC", text)
+    return any(name in folded for name in MASK_DRAW_NAMES)
+
+
+def formula_draws(tree: ast.Expression) -> bool:
+    """True when the tree names a draw function (`MASK_DRAW_NAMES`).
+
+    Pass the tree `parse_formula` returns: it holds the one statement that runs."""
+    return any(isinstance(n, ast.Name) and n.id in MASK_DRAW_NAMES for n in ast.walk(tree))
 
 
 def safe_eval(
     expr: str,
     globals_: dict[str, Any],
     locals_: dict[str, Any],
+    *,
+    previously_parsed: ast.expr | None = None,
 ) -> Any:
     """Evaluate *expr* under the given scope in simpleeval's restricted sandbox.
 
@@ -147,11 +170,16 @@ def safe_eval(
     formula surface. A malformed expression still raises ``SyntaxError`` (via
     ``ast.parse``); a blocked or undefined name raises a simpleeval
     ``InvalidExpression`` subclass.
+
+    *previously_parsed* is the ``body`` of a ``parse_formula`` tree for the same *expr*; a caller
+    that runs one formula on many rows parses once and passes it, so no row parses again.
     """
     scope = {k: v for k, v in globals_.items() if k != "__builtins__"}
     scope.update(locals_)
     functions = {k: v for k, v in scope.items() if callable(v)}
-    return EvalWithCompoundTypes(names=scope, functions=functions).eval(expr)
+    return EvalWithCompoundTypes(names=scope, functions=functions).eval(
+        expr, previously_parsed=previously_parsed
+    )
 
 
 # ---- admissibility ------------------------------------------------------------------------------
@@ -200,3 +228,27 @@ def formula_is_evaluable(tree: ast.AST) -> bool:
         elif kind not in EVALUATED_NODE_TYPES and not isinstance(node, _STRUCTURAL):
             return False
     return True
+
+
+def parse_formula(text: str) -> ast.Expression | None:
+    """Parse *text* the way ``safe_eval`` always has; the tree, or None when it cannot run.
+
+    The one parser every formula check and the mask handler share. ``safe_eval`` hands simpleeval
+    the stripped text, which simpleeval parses as a module and evaluates by its first statement,
+    so a trailing ``;`` or a second statement behind one works today and must keep working. This
+    does the same and wraps that first statement as an ``ast.Expression`` that
+    ``formula_is_evaluable`` accepts only when the evaluator can run every node. It checks syntax
+    and evaluability only. Run it with ``safe_eval(..., previously_parsed=tree.body)``.
+    """
+    try:
+        module = ast.parse(text.strip())
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return None
+    if not module.body:
+        return None
+    first = module.body[0]
+    # simpleeval dispatches on the node type, so a first statement it can run (such as an
+    # assignment) rides in the Expression the same way a plain expression does.
+    body: Any = first.value if isinstance(first, ast.Expr) else first
+    tree = ast.Expression(body=body)
+    return tree if formula_is_evaluable(tree) else None

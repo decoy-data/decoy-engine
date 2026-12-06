@@ -50,9 +50,19 @@ class PoolCapacityError(DecoyError):
       AND on_pool_exhaustion=fail.
     """
 
-    def __init__(self, *, code: str, message: str = "") -> None:
+    def __init__(
+        self,
+        *,
+        code: str,
+        message: str = "",
+        pool_bytes: int | None = None,
+        max_bytes: int | None = None,
+    ) -> None:
         self.code = code
         self.message = message
+        # Structured only: never part of str(exc), so the text stays value-free.
+        self.pool_bytes = pool_bytes
+        self.max_bytes = max_bytes
         super().__init__(f"[{code}] {message}" if message else f"[{code}]")
 
 
@@ -104,3 +114,15 @@ def raise_uniqueness_impossible(
         message += f"; {verb} row {_count('row', row) + 1:,}"
     message += f". {_REMEDY.get(kind or '', _DEFAULT_REMEDY)}"
     raise GenerationError(code=reasons.runtime.UNIQUENESS_IMPOSSIBLE, message=message)
+
+
+def native_type_not_admitted_error() -> GenerationError:
+    """The one public error for an input column type the compiled kernels do not admit.
+
+    The native detail formats the Arrow type, which carries field names and metadata values
+    from the caller's data, so the message is fixed. Every compiled-kernel translator builds
+    this error here, so the policy has a single definition."""
+    return GenerationError(
+        code=reasons.runtime.NATIVE_TYPE_NOT_ADMITTED,
+        message="the native kernel does not admit the input column type",
+    )

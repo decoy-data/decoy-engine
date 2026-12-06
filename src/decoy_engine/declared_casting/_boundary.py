@@ -26,7 +26,7 @@ from decoy_engine import reasons
 from decoy_engine.contracts import (
     declared_casting as C,  # noqa: N812 -- short alias for the contract namespace
 )
-from decoy_engine.contracts.column_shape import TYPED_DATE_SHAPES, ColumnShape
+from decoy_engine.contracts.column_shape import ColumnShape, native_date_shapes
 from decoy_engine.contracts.declared_casting import date_shift_owns_declared_format
 from decoy_engine.declared_casting import _catalog
 from decoy_engine.declared_casting import (
@@ -140,14 +140,6 @@ def remap_row_errors(records: Any, kept: Mapping[str, list[int]]) -> tuple[Any, 
     return tuple(out)
 
 
-def seal_evidence(cast_run: DeclaredCastRun | None, metrics: dict[str, Any]) -> Any:
-    """Seal the run's quarantine LAST and put its counts into ``metrics``; returns the token."""
-    if cast_run is None:
-        return None
-    metrics["declared_casting"], token = cast_run.finish()
-    return token
-
-
 def declared_integer_columns(plan: Any) -> dict[str, set[str]]:
     """Declared integer columns per table.
 
@@ -182,18 +174,22 @@ def declared_date_shift_columns(plan: Any) -> frozenset[tuple[str, str]]:
     )
 
 
-def native_date_columns(plan: Any) -> Mapping[tuple[str, str], ColumnShape]:
-    """(table, column) -> shape of each column the plan lists as a native date or zoned timestamp.
+def plan_column_shapes(plan: Any) -> dict[tuple[str, str], ColumnShape]:
+    """(table, column) -> the shape the plan recorded for each column under a shape-reading strategy.
 
-    The one list the runtime backstop reads: a column the plan does not list is never typed
-    here, whatever its data looks like. Declared date columns are not in it (they keep text).
+    The one list the numeric handlers' backstop reads: a handler skips its declaration only when
+    the plan lists the column with a shape that needs none, never from the pandas dtype.
     """
-    declared = declared_date_shift_columns(plan)  # an F06 declaration also shapes as a date
-    return {
-        (s.table, s.column): s.shape
-        for s in getattr(plan, "column_shapes", None) or ()
-        if s.shape in TYPED_DATE_SHAPES and (s.table, s.column) not in declared
-    }
+    return {(c.table, c.column): c.shape for c in getattr(plan, "column_shapes", None) or ()}
+
+
+def plan_native_date_shapes(plan: Any) -> dict[tuple[str, str], ColumnShape]:
+    """(table, column) -> the shape of each column a date strategy reads as a native date.
+
+    The one view every route reads. An F06-declared date_shift column is left out, because it keeps
+    its legacy text output, so a caller that read `plan_column_shapes` directly would type it.
+    """
+    return native_date_shapes(plan_column_shapes(plan), declared_date_shift_columns(plan))
 
 
 @dataclass
@@ -382,12 +378,13 @@ class DeclaredCastRun:
 
     def render_table(
         self, table: str, out: pa.Table, records: Any = ()
-    ) -> tuple[pa.Table, tuple[Any, ...]]:
-        """``out`` rendered, and the row errors re-pointed at the rows that remain."""
+    ) -> tuple[pa.Table, tuple[Any, ...], list[int] | None]:
+        """``out`` rendered, the row errors re-pointed at the rows that remain, and the kept row
+        indices when the render quarantined any (None when every row stayed)."""
         if table not in self._tables:
-            return out, tuple(records)
+            return out, tuple(records), None
         rendered, _, kept = self.post_mask({table: out}, {})
-        return rendered[table], remap_row_errors(records, kept)
+        return rendered[table], remap_row_errors(records, kept), kept.get(table)
 
     def finish(self) -> tuple[dict[str, Any], P.OpaqueRetrievalToken | None]:
         """Seal LAST: callers invoke this after every failure-capable validation, and ``abort``

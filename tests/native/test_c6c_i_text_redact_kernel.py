@@ -141,12 +141,14 @@ def test_the_public_empty_detector_list_redacts_the_same_hit_the_empty_tuple_lea
     ]
 
 
-def test_the_step_returns_a_non_compiled_result() -> None:
+def test_the_step_reports_ran_only_for_a_compiled_batch() -> None:
     params = TextRedactParams(detectors=None, token="T", label_token=False)
-    result = run_kernel_step(
-        params, pa.array([KNOWN_HIT], pa.string()), mask_key=None, native_threads=None
-    )
-    assert result.ran is None
+    source = pa.array([KNOWN_HIT], pa.string())
+    # ran is True only when the companion's span kernel took a batch; without one it stays None.
+    with _kernels_scalar.count_compiled_span_calls() as probe:
+        _kernels_scalar.native_text_redact(source, detectors=None, token="T", label_token=False)
+    result = run_kernel_step(params, source, mask_key=None, native_threads=None)
+    assert result.ran is (True if probe.batches else None)
     assert result.out.to_pylist() == ["mail T now"]
 
 
@@ -283,7 +285,10 @@ def test_a_falsy_ner_value_is_not_an_ner_config(cfg: dict[str, Any]) -> None:
 @pytest.mark.parametrize("name", sorted(EXCLUDED_CONFIGS))
 def test_the_predicate_names_each_excluded_config(name: str) -> None:
     cfg, code = EXCLUDED_CONFIGS[name]
-    assert text_redact_config_rejection("col", cfg) == f"{code}:col"
+    rejection = text_redact_config_rejection("col", cfg)
+    assert rejection is not None
+    assert rejection.reason == f"{code}:col"
+    assert rejection.code.value == code
 
 
 @pytest.mark.parametrize("name", sorted(ADMITTED_CONFIGS))

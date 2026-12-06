@@ -153,6 +153,13 @@ def build_fixture(path: str, rows: int, seed: int) -> tuple[pa.Array, tuple[str,
         detectors = ("ssn", "us_zip", "street_address")
     elif path == "R-short-no-match":
         values = [_short_no_match(rng) for _ in range(rows)]
+    elif path == "R-zero-decline":
+        # AT-9 fixture: the first `rows` ASCII-safe strings of one `_representative` stream.
+        values = []
+        while len(values) < rows:
+            text = _representative(rng)
+            if text.isascii():
+                values.append(text)
     else:
         raise SystemExit(f"unknown matrix row {path!r}")
     return pa.array(values, type=pa.string()), detectors
@@ -187,13 +194,25 @@ def _install_shipped_eight_kernel() -> None:
     _kernels_scalar.load_text_redact_kernel = lambda: shipped_kernel
 
 
-def _redact(array: pa.Array, detectors: tuple[str, ...] | None) -> list[str | None]:
-    from decoy_engine.execution.native._kernels_scalar import native_text_redact
+_TOKEN = "[REDACTED]"  # noqa: S105 - redaction placeholder, not a credential
 
-    token = "[REDACTED]"  # noqa: S105 - redaction placeholder, not a credential
-    return native_text_redact(
-        array, detectors=detectors, token=token, label_token=False
-    ).to_pylist()
+
+def _helper(array: pa.Array, detectors: tuple[str, ...] | None) -> tuple[object, bool]:
+    from decoy_engine.execution.native._kernels_scalar import splice_text_redact
+
+    return splice_text_redact(array, detectors=detectors, token=_TOKEN, label_token=False)
+
+
+def _redact(array: pa.Array, detectors: tuple[str, ...] | None) -> list[str | None]:
+    values, _ran = _helper(array, detectors)
+    return values.to_pylist()  # type: ignore[attr-defined]
+
+
+def _disable_arrow_splice() -> None:
+    """Keep a worker on its candidates or oracle path: the helper finds no additive entry."""
+    from decoy_engine.execution.native import _kernels_scalar
+
+    _kernels_scalar.load_text_span_splice = lambda: None
 
 
 def run_worker(which: str, path: str, rows: int, reps: int, seed: int) -> None:
@@ -205,16 +224,27 @@ def run_worker(which: str, path: str, rows: int, reps: int, seed: int) -> None:
 
     if which == "python":
         _kernels_scalar.load_text_redact_kernel = lambda: None  # force the full Python path
+        _disable_arrow_splice()
     elif which == "baseline8":
         _install_shipped_eight_kernel()
+        _disable_arrow_splice()
     elif which == "new11":
         if load_text_redact_kernel() is None:
             raise SystemExit("new11 path requires the compiled companion; build it first")
+        _disable_arrow_splice()
+    elif which == "arrow11":
+        if _kernels_scalar.load_text_span_splice() is None:
+            raise SystemExit("arrow11 path requires a companion with text_span_splice")
     else:
         raise SystemExit(f"unknown worker {which!r}")
 
+    # Untimed call: the expected job entry ran (splice credit only on the Arrow path).
+    _values, ran = _helper(array, detectors)
+    if ran != (which == "arrow11"):
+        raise SystemExit(f"worker {which!r}: unexpected splice evidence {ran}")
+
     def once() -> None:
-        _redact(array, detectors)
+        _helper(array, detectors)  # the helper alone is timed; no list conversion
 
     once()  # warmup
     samples = []
@@ -259,9 +289,13 @@ def _equiv_hash(which: str, seed: int) -> str:
 
     if which == "python":
         _kernels_scalar.load_text_redact_kernel = lambda: None
+        _disable_arrow_splice()
     elif which == "baseline8":
         _install_shipped_eight_kernel()
-    # new11: leave the real loader in place.
+        _disable_arrow_splice()
+    elif which == "new11":
+        _disable_arrow_splice()
+    # arrow11: the real loaders stay in place.
 
     array, detectors = build_fixture("R-representative", _EQUIV_SAMPLE_ROWS, seed)
     array_lk, detectors_lk = build_fixture("R-python-only", _EQUIV_SAMPLE_ROWS, seed)
@@ -277,7 +311,7 @@ def _equivalence_check(seed: int) -> None:
     """Spawn baseline8/new11/python each in its own process (clean import state) and assert their
     output hashes agree, so the three measured paths are doing byte-identical work."""
     hashes = {}
-    for which in ("new11", "baseline8", "python"):
+    for which in ("arrow11", "new11", "baseline8", "python"):
         out = subprocess.run(  # noqa: S603 - fixed argv (self re-invocation), no shell
             [sys.executable, __file__, "--equiv-worker", which, str(seed)],
             capture_output=True,
@@ -287,13 +321,47 @@ def _equivalence_check(seed: int) -> None:
         hashes[which] = out.stdout.strip().splitlines()[-1]
     if len({*hashes.values()}) != 1:
         raise SystemExit(
-            f"EQUIVALENCE FAILURE: baseline8/new11/python do not redact identically {hashes} -- "
+            f"EQUIVALENCE FAILURE: arrow11/baseline8/new11/python differ {hashes} -- "
             "the baseline reproduction or the kernel diverged; the perf comparison would be invalid."
         )
     print(
-        f"equivalence OK: baseline8 == new11 == python ({hashes['new11'][:12]}...) on "
+        f"equivalence OK: arrow11 == baseline8 == new11 == python ({hashes['new11'][:12]}...) on "
         f"{_EQUIV_SAMPLE_ROWS} representative + {_EQUIV_SAMPLE_ROWS} lookaround-only cells"
     )
+
+
+ARROW_GATE_ROWS = 120_000
+ARROW_GATE_MAX_US_PER_ROW = 3.0
+
+
+def _arrow_gate(seed: int) -> int:
+    """AT-9: ten complete helper calls on the zero-decline fixture, one thread, all detectors,
+    literal token. Bytes and validity are compared with full Python outside the timer."""
+    from decoy_engine.execution.native import _kernels_scalar
+
+    array, detectors = build_fixture("R-zero-decline", ARROW_GATE_ROWS, seed)
+    if _kernels_scalar.load_text_span_splice() is None:
+        raise SystemExit("the Arrow gate needs a companion with text_span_splice")
+    values, ran = _helper(array, detectors)
+    if not ran:
+        raise SystemExit("the helper reported no splice credit")
+    samples = []
+    for _ in range(10):
+        t = time.perf_counter()
+        _helper(array, detectors)
+        samples.append(time.perf_counter() - t)
+    _kernels_scalar.load_text_redact_kernel = lambda: None
+    _disable_arrow_splice()
+    oracle, _ = _helper(array, detectors)
+    if not values.equals(oracle):  # type: ignore[attr-defined]
+        raise SystemExit("helper output differs from full Python")
+    per_row = statistics.median(samples) * 1_000_000 / ARROW_GATE_ROWS
+    print(
+        json.dumps(
+            {"rows": ARROW_GATE_ROWS, "seed": seed, "samples_s": samples, "us_per_row": per_row}
+        )
+    )
+    return 0 if per_row <= ARROW_GATE_MAX_US_PER_ROW else 1
 
 
 def _spawn(which: str, path: str, rows: int, reps: int, seed: int) -> dict:
@@ -313,6 +381,7 @@ def main() -> int:
     ap.add_argument("--worker", nargs=5, metavar=("WHICH", "PATH", "ROWS", "REPS", "SEED"))
     ap.add_argument("--equiv-worker", nargs=2, metavar=("WHICH", "SEED"))
     ap.add_argument("--equivalence-check", action="store_true")
+    ap.add_argument("--arrow-gate", action="store_true", help="AT-9: the helper floor on the Dell")
     args = ap.parse_args()
 
     seed = 20261009
@@ -330,6 +399,9 @@ def main() -> int:
     if args.equivalence_check:
         _equivalence_check(seed)
         return 0
+
+    if args.arrow_gate:
+        return _arrow_gate(seed)
 
     rows_list = (
         "R-representative",

@@ -1,4 +1,39 @@
 {
+  "address|de_DE|{}": {
+    "faker_type": "address",
+    "locale": "de_DE",
+    "kwargs": {},
+    "pool_digest": "f5abcdecf9f5c6f06389b70784cb7cca58cf6d960c5985e7c2f06f153ad2005b",
+    "output_digest": "aa8f2fd6dec39b6b2ccdaf62355a4a7f6cee49eb863df3bf56e2bb3f23c1276b"
+  },
+  "address|en_GB|{}": {
+    "faker_type": "address",
+    "locale": "en_GB",
+    "kwargs": {},
+    "pool_digest": "217346d7474f647ac542b2103742e90289398d9f3997798338212b040f65cbb1",
+    "output_digest": "780ed898c788fae77ff8d268be2cb5d1273395826a580d5ce59a41807aba0cc3"
+  },
+  "address|en_US|{}": {
+    "faker_type": "address",
+    "locale": "en_US",
+    "kwargs": {},
+    "pool_digest": "10de1534996ddb3a705b5590ff87512ea308f8f6fd153b68caf5cd1eed96b88f",
+    "output_digest": "c818499c63fff4f42e66fd45a1c4873a944f518c2b31d018cf2c96cb55461abc"
+  },
+  "address|es_ES|{}": {
+    "faker_type": "address",
+    "locale": "es_ES",
+    "kwargs": {},
+    "pool_digest": "50a746ba85059d8c9994b38a96fa8801b10a669caf2b72323d9bf740bee3d777",
+    "output_digest": "ba6810dfada158edcd17a31ddbab86e220c2308a793783611476e2aa1e00ed3f"
+  },
+  "address|fr_FR|{}": {
+    "faker_type": "address",
+    "locale": "fr_FR",
+    "kwargs": {},
+    "pool_digest": "3dc713c15299e4b5f26a9e85fd385186b7cde1d3f171ec764eab585c88b31f68",
+    "output_digest": "e590ffd9f0ee0c3dfc0eb592cc1e9861bdc537a9a060b5ecfee79f12ca601863"
+  },
   "administrative_unit|de_DE|{}": {
     "faker_type": "administrative_unit",
     "kwargs": {},
@@ -195,6 +230,41 @@
     "output_digest": "0f7d5533d8afae87d8fefa76a4b8067aa5631300d37a9fcef2afe151d4ebb8ec",
     "pool_digest": "1e60090ba943855be0b1eda33b4fe0b65d65be7a79b1c8bbe263cd9438b74678"
   },
+  "company_email|de_DE|{}": {
+    "faker_type": "company_email",
+    "locale": "de_DE",
+    "kwargs": {},
+    "pool_digest": "5c7d26c53e5a8138af1c0d1626d53f29ed98303c183ea78ef5034d97c20d174b",
+    "output_digest": "e23278867b247b79564ade2d9c5f16ffb718ab9ce0dc985d75ebed9f79932fef"
+  },
+  "company_email|en_GB|{}": {
+    "faker_type": "company_email",
+    "locale": "en_GB",
+    "kwargs": {},
+    "pool_digest": "9f9fa473978fe0724bbd37c772b78b217f1145c22cc3193c056312d505fff477",
+    "output_digest": "1cb6da663e78333941ebe72476e3df93af6e133b88ab79bbc6d19147dd9b2fab"
+  },
+  "company_email|en_US|{}": {
+    "faker_type": "company_email",
+    "locale": "en_US",
+    "kwargs": {},
+    "pool_digest": "455d8d4ae3a45d3097abfbd9591e3910d106e9d6d03a66043ecc48f967bfe650",
+    "output_digest": "6a8c42444d9122d560c76f63ba5741eae59c63915a7ef6344645d170912d0cba"
+  },
+  "company_email|es_ES|{}": {
+    "faker_type": "company_email",
+    "locale": "es_ES",
+    "kwargs": {},
+    "pool_digest": "60e4b577dc1f99cab0f84bf844222056ade0b2a969b4aceb89e8f792c68394a3",
+    "output_digest": "93ba9339f89974f82c17c115a732c87ed07a6335913ce5562d615a3c5fd37beb"
+  },
+  "company_email|fr_FR|{}": {
+    "faker_type": "company_email",
+    "locale": "fr_FR",
+    "kwargs": {},
+    "pool_digest": "f1ab216d20600d2472c1167481e9035a64882e8e3c1e0403e343da6960c900e6",
+    "output_digest": "29007d5ba0944f78503f73b5167313ec1816d7d5b7b9cc716eaaa7243b9a2a2d"
+  },
   "company_suffix|de_DE|{}": {
     "faker_type": "company_suffix",
     "kwargs": {},
@@ -370,6 +440,111 @@
     "output_digest": "1ab0f39862603884b669ba9f63efcd189ca1ea146a6b1e13fbb49a4e9fbf363b",
     "pool_digest": "f542db5067d6d31ce0543e17185bcd7ff2497fe2d1265f3039b099a834100029"
   },
+  "date_of_birth|de_DE|{}": {
+    "faker_type": "date_of_birth",
+    "locale": "de_DE",
+    "kwargs": {},
+    "pool_digest": "9865343b58f512271b4e51f1d47975b1f6ffde4692d352ac19073b2d3f1662c6",
+    "output_digest": "ad372695febc0e99a420db23f5d2cc23dbaf260b4c1833bb478bcebc98892a58"
+  },
+  "date_of_birth|en_GB|{}": {
+    "faker_type": "date_of_birth",
+    "locale": "en_GB",
+    "kwargs": {},
+    "pool_digest": "5a30c6b3d809f132c7e6a43b3ce0a2be2a9775f0b83425cda0e5cb958d7410dc",
+    "output_digest": "850e7105ae0597917c7f31e7285a1d867b42e177cc7c5ffbb4bac3f5f3184b32"
+  },
+  "date_of_birth|en_US|{}": {
+    "faker_type": "date_of_birth",
+    "locale": "en_US",
+    "kwargs": {},
+    "pool_digest": "60abd9b604a637a9164f97ff96e5d43e87d9487a21a96e5adad06c2c577ce150",
+    "output_digest": "23baaba36afa29ba921425c540998c05eddae2d6fd145fe26a80fe70cb06f439"
+  },
+  "date_of_birth|es_ES|{}": {
+    "faker_type": "date_of_birth",
+    "locale": "es_ES",
+    "kwargs": {},
+    "pool_digest": "ae637dcf7943666b51766ed110e8e74a71e38a230d5c46eff5b485976e434d1b",
+    "output_digest": "e30fdb6a35127724242d168a8f007dfb9e85f6a969840bc08843f90dfc2c2d74"
+  },
+  "date_of_birth|fr_FR|{}": {
+    "faker_type": "date_of_birth",
+    "locale": "fr_FR",
+    "kwargs": {},
+    "pool_digest": "f82ea768fa04100c4be5e8e2540a1afcc8560a3df171d1cd22a5920077445a3b",
+    "output_digest": "64a290b7782c2f482eccd89eeebb2c53e995a27ce4cef692492bb750baa8de74"
+  },
+  "domain_name|de_DE|{}": {
+    "faker_type": "domain_name",
+    "locale": "de_DE",
+    "kwargs": {},
+    "pool_digest": "dab1a1f54816c12984ae4afbc6c5239d9a680f2c8bc7ae1d13cdb16f9296636f",
+    "output_digest": "f9254c2e61db084315132e56f4f734f07f28bcc7f294e9ee46d102901ef586bc"
+  },
+  "domain_name|en_GB|{}": {
+    "faker_type": "domain_name",
+    "locale": "en_GB",
+    "kwargs": {},
+    "pool_digest": "1ba3eddad8ce405e4ff6bcb36831e91148c89ca841d6659f0153d497beb0a4b4",
+    "output_digest": "16157fd7af15984920f6500ba9c963fde105f4aa161d2a0e724227bfe48a7175"
+  },
+  "domain_name|en_US|{}": {
+    "faker_type": "domain_name",
+    "locale": "en_US",
+    "kwargs": {},
+    "pool_digest": "a7d95474db9aea992fec0c205071c16ed6d6a226a3f12bf8952ee7ab184a5995",
+    "output_digest": "85575a4e034a6bcb43bb321005c561388a3fd72f46f57f4990b587082c5fcf3d"
+  },
+  "domain_name|es_ES|{}": {
+    "faker_type": "domain_name",
+    "locale": "es_ES",
+    "kwargs": {},
+    "pool_digest": "067363da903cca69bb33cd9d4aa987f7c1629cd45105d3db42ea10e21920b1ca",
+    "output_digest": "ed00e8d34e90d1d294aee5e446b00d0000802d638c0c25ee1abbf960122af485"
+  },
+  "domain_name|fr_FR|{}": {
+    "faker_type": "domain_name",
+    "locale": "fr_FR",
+    "kwargs": {},
+    "pool_digest": "5df80958320f6402f9ddedc81bcc492e2f299f47bb61032a09fce784f36b375f",
+    "output_digest": "42e326cc442dccaee7af89c443859c61cf5691b6d3ca49c19511bf83fdbf2d3f"
+  },
+  "email|de_DE|{}": {
+    "faker_type": "email",
+    "locale": "de_DE",
+    "kwargs": {},
+    "pool_digest": "937a4e9bf1d887b1ceb4fc4767fdb8fe02e122f173e4e9dc6dd08e1a4c3e17e7",
+    "output_digest": "7c3eae0cecfbd80b59759e498aa6ec7544dc4e58c2aa100770aa7bd78ef1c4dc"
+  },
+  "email|en_GB|{}": {
+    "faker_type": "email",
+    "locale": "en_GB",
+    "kwargs": {},
+    "pool_digest": "adc86927dc717154ffbcb621a50510e1c39ab95f2d473375b4ee89fc85952483",
+    "output_digest": "8696ca6d8476bc543ed90340b55e3c7d987999482afca1443338084e94dac380"
+  },
+  "email|en_US|{}": {
+    "faker_type": "email",
+    "locale": "en_US",
+    "kwargs": {},
+    "pool_digest": "d91b2ec87d811d7155b03edf8b060b6666789ce6422a654c1792383c6fdb978d",
+    "output_digest": "913f985c75bc79167463d0966232702ff1feefbb9e7d11aacea93837db632d9d"
+  },
+  "email|es_ES|{}": {
+    "faker_type": "email",
+    "locale": "es_ES",
+    "kwargs": {},
+    "pool_digest": "54ed4fbaa4d77bf43530a00bc3cc224de2ef3e475fee3685ba05175d79d98da8",
+    "output_digest": "c42701a97d4b414223adf465bec398b60b1105c9641bd3c9f0377b0091445b80"
+  },
+  "email|fr_FR|{}": {
+    "faker_type": "email",
+    "locale": "fr_FR",
+    "kwargs": {},
+    "pool_digest": "145260a78d55b47071e939d1426398ad19622eed7d2a97cf9897a1303b14e736",
+    "output_digest": "52173b6e16513f67c009bece42191ca9454a7d105baa834fc4a2b138c07ab43e"
+  },
   "first_name_female|de_DE|{}": {
     "faker_type": "first_name_female",
     "kwargs": {},
@@ -509,6 +684,76 @@
     "locale": "fr_FR",
     "output_digest": "119d9efc8e7919469f7ecc895d2e0239c782b68c3404cbec450c803849d1b783",
     "pool_digest": "7ce9c13f175cdc4c8cecc3a75503bb000f3151f93d895accbd787804788a4f97"
+  },
+  "free_email|de_DE|{}": {
+    "faker_type": "free_email",
+    "locale": "de_DE",
+    "kwargs": {},
+    "pool_digest": "1fb10925e296e15ff7ac7f95e754d2fb119409f61e979b91df37f8e35386f6e0",
+    "output_digest": "2e088231fff6c7e885a411c658005fc0f0b53e96b80eedb2dc12da46894b030a"
+  },
+  "free_email|en_GB|{}": {
+    "faker_type": "free_email",
+    "locale": "en_GB",
+    "kwargs": {},
+    "pool_digest": "b904a02e38e347117832e13869d79640436e0d9e06295d5153d29f18dfbc4690",
+    "output_digest": "58b31637cbba0538ff4c53130c51fd749c1c5aa9a06dabb62b11dfb74cefa9fb"
+  },
+  "free_email|en_US|{}": {
+    "faker_type": "free_email",
+    "locale": "en_US",
+    "kwargs": {},
+    "pool_digest": "4d7a57f7e696ca2f5b31a26b11dddc12ad5fbf49d1abec468ba11432ffe5eaa4",
+    "output_digest": "37c5e1da2c941ea4451ce43a4dc055d8a1c9d198b44ff06d04e4a110a9aa5715"
+  },
+  "free_email|es_ES|{}": {
+    "faker_type": "free_email",
+    "locale": "es_ES",
+    "kwargs": {},
+    "pool_digest": "fe011534a8033489d36b4e33e0ac81e963ab4dfe42ad4c1d3dfda322de98f5e2",
+    "output_digest": "83ce6027953a37027fa9c1d756d6e13e61c2cbb19dfd8757cdb29940e9beefb9"
+  },
+  "free_email|fr_FR|{}": {
+    "faker_type": "free_email",
+    "locale": "fr_FR",
+    "kwargs": {},
+    "pool_digest": "4945f7ad74d74793fc43233712abc5da326dbe7b7ef8ed5ad94913c3a9a145b5",
+    "output_digest": "0fba34da0178bd6fee87035d614c2c31684de91d981b710b4a74e88953233949"
+  },
+  "ipv4|de_DE|{}": {
+    "faker_type": "ipv4",
+    "locale": "de_DE",
+    "kwargs": {},
+    "pool_digest": "a8d95be77cab1aad7a27ba80e87e24fb8542f9eaef0c7ca0fe85a1dc86615c42",
+    "output_digest": "636094d94eccd97114730aa63680aca98f9b9913fe93d0d272d00afc6aaff30f"
+  },
+  "ipv4|en_GB|{}": {
+    "faker_type": "ipv4",
+    "locale": "en_GB",
+    "kwargs": {},
+    "pool_digest": "8d21acc799b84e2e8300d70452679a0dc1d0f23400298e05b35aedaaec24ba1d",
+    "output_digest": "99d79be146f46773aa0f38f26dfa461ce641ecd96653b82e9a06f7441e5bd5dc"
+  },
+  "ipv4|en_US|{}": {
+    "faker_type": "ipv4",
+    "locale": "en_US",
+    "kwargs": {},
+    "pool_digest": "42ff236995b31b3da4d5d84cb330f10f3a8b1584d7c44505a12093effec47d3e",
+    "output_digest": "cc3513178b05eadea8cdb573cf956a0856ef0e2fb831ae3243d8901fd7f0efb8"
+  },
+  "ipv4|es_ES|{}": {
+    "faker_type": "ipv4",
+    "locale": "es_ES",
+    "kwargs": {},
+    "pool_digest": "e44c00fc46535071e78f3b70ec17993eb513939ffe46dacbbc58a3ab02e24a49",
+    "output_digest": "eaa615970b4b61e3744bac1a2e0a66c278e629f631c8299f767e771d0900b7f8"
+  },
+  "ipv4|fr_FR|{}": {
+    "faker_type": "ipv4",
+    "locale": "fr_FR",
+    "kwargs": {},
+    "pool_digest": "c265e1d569aeb07d12646628152b0a1a8cfc5dce1a97393989c03dc52d31b0c6",
+    "output_digest": "7b3051cfd7bcc64c9f8b484a7ea9bcc8b49817014295b4b39285990ad1c66354"
   },
   "job_female|de_DE|{}": {
     "faker_type": "job_female",
@@ -902,6 +1147,111 @@
     "output_digest": "48dad375b9c6d46450b483e521c74f5de244a963656395b9f28a965ce1e8ad4f",
     "pool_digest": "cc9c180b7fa9892bf83e7477e21f4f911021758f524be720f1f04cc628c08d6e"
   },
+  "paragraph|de_DE|{}": {
+    "faker_type": "paragraph",
+    "locale": "de_DE",
+    "kwargs": {},
+    "pool_digest": "581d987ba48ca2cd76aedf1f86a421e8004828510d7fa4bec86107543737a073",
+    "output_digest": "a4094741fcfee152755099ad0c0eabc4ba90d42de6ea814c84f7e14864a3fb63"
+  },
+  "paragraph|en_GB|{}": {
+    "faker_type": "paragraph",
+    "locale": "en_GB",
+    "kwargs": {},
+    "pool_digest": "8e53444b00d78eb9ffc0b0de0ea7b63c9081057ee56da41b03b223402df24b20",
+    "output_digest": "9a69b3edfeb627ef1e461398b167a04fa39542a1d6378f19fa41fec445fbcd5f"
+  },
+  "paragraph|en_US|{}": {
+    "faker_type": "paragraph",
+    "locale": "en_US",
+    "kwargs": {},
+    "pool_digest": "64fc95e6627aa9a14ae88ddfa496001695905bd03f0eebe4eb91908e896f8227",
+    "output_digest": "16d6b0fee205a17f6a65bb220ff02ac032d395c66e8453dfc7d568e62e6d14f6"
+  },
+  "paragraph|es_ES|{}": {
+    "faker_type": "paragraph",
+    "locale": "es_ES",
+    "kwargs": {},
+    "pool_digest": "8183b64b3a7dd3bc47882e4156fb8a223e7beba0a8cbb82338058122f1e58000",
+    "output_digest": "2235890a17d6a4097123cbe6fd3d60a223bc13eee3ed89542a13c5ceba81f4c9"
+  },
+  "paragraph|fr_FR|{}": {
+    "faker_type": "paragraph",
+    "locale": "fr_FR",
+    "kwargs": {},
+    "pool_digest": "f154ca9f73506998a55ad99c487983d513b459bc2f4286cfcda37d0e2d9c2578",
+    "output_digest": "f1caa83de734d6d4ce7b90e8f5a4618bebef3ee72d3fa78df404bfa89bd5ebb9"
+  },
+  "phone_number|de_DE|{}": {
+    "faker_type": "phone_number",
+    "locale": "de_DE",
+    "kwargs": {},
+    "pool_digest": "9da6e3d87458797bec63e1aa573ef38798b4acb97257bd2f775c485773bb897f",
+    "output_digest": "dfa06215ba49e40743c4fbe0c2142946363be434775ffbc0d21bf8bb23248382"
+  },
+  "phone_number|en_GB|{}": {
+    "faker_type": "phone_number",
+    "locale": "en_GB",
+    "kwargs": {},
+    "pool_digest": "dd134e30937ea0de01336a86d420d81dda38a883e902200852469af13a295185",
+    "output_digest": "c752829f1ac967ef578b3558de7c6ba1729e1ec6926e0c9b6ee5cd80b8fb87d3"
+  },
+  "phone_number|en_US|{}": {
+    "faker_type": "phone_number",
+    "locale": "en_US",
+    "kwargs": {},
+    "pool_digest": "48d623154c579e734d53a622c310ce92da6743a6cc354e16cf692107babb9f82",
+    "output_digest": "2572c80b751786f9fdd4b9f5b2bae91e889341f76bfe7eb3e3ca913ec824f082"
+  },
+  "phone_number|es_ES|{}": {
+    "faker_type": "phone_number",
+    "locale": "es_ES",
+    "kwargs": {},
+    "pool_digest": "75b7b5f008bc27e7fc0180f909f0b610c9ece2c10cde210ecc1bd18011b48561",
+    "output_digest": "2a66a6338241d744fea2d6751e9895909a49daa9a5037499d3d3b51b7597d35f"
+  },
+  "phone_number|fr_FR|{}": {
+    "faker_type": "phone_number",
+    "locale": "fr_FR",
+    "kwargs": {},
+    "pool_digest": "8d75a178f0be24fa21b90de8f56954d001b4e5773235805777aa3dcc72f0fe3f",
+    "output_digest": "b4620ace364297f5272051022e295b50eb2fae14fea959c0186ee7f962a849fa"
+  },
+  "postcode|de_DE|{}": {
+    "faker_type": "postcode",
+    "locale": "de_DE",
+    "kwargs": {},
+    "pool_digest": "397ee4dba2de5de2f4dbc19e4d399730b44767c27e20e096e2fa1448a820c46a",
+    "output_digest": "43b023cd7966f4bb0769fd84e2b2fa92749bc505e3710e8ec4319f5236808c20"
+  },
+  "postcode|en_GB|{}": {
+    "faker_type": "postcode",
+    "locale": "en_GB",
+    "kwargs": {},
+    "pool_digest": "2840655be330debbc7ea171a82cefe97721156835df8753340f7c30661e93467",
+    "output_digest": "696572f5f30e4904b243171142bc94c3e6d541f44caeb93b21d2696e8d96c37a"
+  },
+  "postcode|en_US|{}": {
+    "faker_type": "postcode",
+    "locale": "en_US",
+    "kwargs": {},
+    "pool_digest": "f9f052f3186499ec3653a83ea4f91cc3de404911aa4af89d64bef27ec7dda013",
+    "output_digest": "cb50f5f9b4dfb46752666aa25a2c27cbcba5ea7ddc35d16fa4e4e4da35fb540e"
+  },
+  "postcode|es_ES|{}": {
+    "faker_type": "postcode",
+    "locale": "es_ES",
+    "kwargs": {},
+    "pool_digest": "9de7158722dbbb4a292a04e632fe1643df97d9a69587d001627133df8c04a8cf",
+    "output_digest": "99c062e7da961650b965299fefb65f5f642b95097c33567be45761e4b37e3325"
+  },
+  "postcode|fr_FR|{}": {
+    "faker_type": "postcode",
+    "locale": "fr_FR",
+    "kwargs": {},
+    "pool_digest": "3e4e6cc25c61602c578325c3bf570470b582f7804472fc3d939c0f16bcfef80f",
+    "output_digest": "398d30324c3879abdf360b1db5521d99164c71253a5f91bd2d57bf1a85d2044d"
+  },
   "prefix_female|de_DE|{}": {
     "faker_type": "prefix_female",
     "kwargs": {},
@@ -1042,6 +1392,76 @@
     "output_digest": "91b86dd26c00384d54326dd0e507851fa5078645e81ec0cb9150648fff104392",
     "pool_digest": "48460729811c62107fc7ea023e8accd8bc589f751ea569078eb3cb41214a0197"
   },
+  "safe_email|de_DE|{}": {
+    "faker_type": "safe_email",
+    "locale": "de_DE",
+    "kwargs": {},
+    "pool_digest": "5549f1409390498f2975c5f136068918d1d8a8043256be3ae81b5715bfe8f5b7",
+    "output_digest": "d3c5e48466f41214eadd1d6c6ef4e7ceb02ee4777698e7417892b3f10f4ba97f"
+  },
+  "safe_email|en_GB|{}": {
+    "faker_type": "safe_email",
+    "locale": "en_GB",
+    "kwargs": {},
+    "pool_digest": "5bf131fa5feadf2bc68957a8392c9cf256f55f368a2408926fe5d010fd268ca1",
+    "output_digest": "fcfc560fbe6ece513084df30780fd6e7ac0663f75f1f0478257de1fb2ae95fe6"
+  },
+  "safe_email|en_US|{}": {
+    "faker_type": "safe_email",
+    "locale": "en_US",
+    "kwargs": {},
+    "pool_digest": "67b0e4ae37ad3af437a2858a062aaac57e0a034babd37bf11931597062ed5ce7",
+    "output_digest": "0d2563b222f4c0cd77514929817de74552266766924faea054e97ae815d163fc"
+  },
+  "safe_email|es_ES|{}": {
+    "faker_type": "safe_email",
+    "locale": "es_ES",
+    "kwargs": {},
+    "pool_digest": "35cdb02a2c50422c69f3a6500748e1dccf1c5c2cf0d534286c84f8ed68c46459",
+    "output_digest": "0de472f0762524b9e3322d822ad1f11503df362f6d0c707cbf576a59a45f17b8"
+  },
+  "safe_email|fr_FR|{}": {
+    "faker_type": "safe_email",
+    "locale": "fr_FR",
+    "kwargs": {},
+    "pool_digest": "0b2dae39f8b605fc43f5a5282dc8c40d191b3c9e2dfc3ae8a320a818051e3b27",
+    "output_digest": "80b0bc15a27b455a4a6da3df540904542525a94af643026f2035e70da2bf2ada"
+  },
+  "sentence|de_DE|{}": {
+    "faker_type": "sentence",
+    "locale": "de_DE",
+    "kwargs": {},
+    "pool_digest": "f84a88ebce551cfe0d7e70fab130237d83e97226321b536a40aa369aa4f29f45",
+    "output_digest": "6f59c5b1caff446037da372512980d558197076895797d284e77eb113b29d5f3"
+  },
+  "sentence|en_GB|{}": {
+    "faker_type": "sentence",
+    "locale": "en_GB",
+    "kwargs": {},
+    "pool_digest": "6f34d8fb17f97fd2258d05060105ab42fdc13d8c3430a62ec99ed09444658aae",
+    "output_digest": "da630f99cd4df4ae3b1d93c8dbb10f3357df2d2d2d02de4445ac5903e757f911"
+  },
+  "sentence|en_US|{}": {
+    "faker_type": "sentence",
+    "locale": "en_US",
+    "kwargs": {},
+    "pool_digest": "35e9c7e78e3e9616c39237ce2121b9adefa5235ff1d0aa1b99036e9ff4df504b",
+    "output_digest": "8bf808a40bf85b8329cbc6937f7dde53a79c82edda87d241dbc9362f18b32271"
+  },
+  "sentence|es_ES|{}": {
+    "faker_type": "sentence",
+    "locale": "es_ES",
+    "kwargs": {},
+    "pool_digest": "33a76460d98d52d0b794881093b40da09602e6527ab57c07576dfd225b4ea4af",
+    "output_digest": "761f9dcf2409a781ffef80b3f5c496de19623c93fc2e44f3798e5720287ae96e"
+  },
+  "sentence|fr_FR|{}": {
+    "faker_type": "sentence",
+    "locale": "fr_FR",
+    "kwargs": {},
+    "pool_digest": "1f76a19abd048fcfd4c37c8e59e0ff3b4c3ac423f171931c301ee32b070f479d",
+    "output_digest": "36f18dc9f39784258ccc6c40dc7be6cc0e312c49b6cb87e369ccc94b6b559f21"
+  },
   "state_abbr|en_US|{}": {
     "faker_type": "state_abbr",
     "kwargs": {},
@@ -1069,6 +1489,41 @@
     "locale": "es_ES",
     "output_digest": "654a4402e61305d1a882716658b400b5aa8f4c0ea8a4b36908e403c179693bc0",
     "pool_digest": "d4501881b575e53f385d6e8552e027229a585c7da20d51c511069275ea3e194e"
+  },
+  "street_address|de_DE|{}": {
+    "faker_type": "street_address",
+    "locale": "de_DE",
+    "kwargs": {},
+    "pool_digest": "8f24823793c9d0ad455567efb7edb5e4eb3c0f629081eb102ae941fc243c50c7",
+    "output_digest": "42b45a8fe3319c32b6664617a4c8b9fca673449253b24c9cf70f5c8a00072204"
+  },
+  "street_address|en_GB|{}": {
+    "faker_type": "street_address",
+    "locale": "en_GB",
+    "kwargs": {},
+    "pool_digest": "26bebc74f913be0db9b3a47c942e09ae75e0c689db6b17f73f7a048bc7b12abd",
+    "output_digest": "c7387da08f66d2c5870a19a0407e8c0dc94174585c4e148d7c5448a6128acd0a"
+  },
+  "street_address|en_US|{}": {
+    "faker_type": "street_address",
+    "locale": "en_US",
+    "kwargs": {},
+    "pool_digest": "758d52d478aa4d9e354c8acef9e3d8335a4171573576b12b0c24be616a3bd3b1",
+    "output_digest": "1bc4208a034172d97873319f601a52dfabf28d72e6dcf35c3caa83842806bde1"
+  },
+  "street_address|es_ES|{}": {
+    "faker_type": "street_address",
+    "locale": "es_ES",
+    "kwargs": {},
+    "pool_digest": "3052f40b703b959226b347efd64db9c32cad5a9f901f166e367b88fff36a3534",
+    "output_digest": "a0100179eb3f82fd817f7e428f8d1d7f90fb26e007df1338098003c065be4f54"
+  },
+  "street_address|fr_FR|{}": {
+    "faker_type": "street_address",
+    "locale": "fr_FR",
+    "kwargs": {},
+    "pool_digest": "c66b2eee8f2f80f7a4c72b453d05946b38254bba3b98c76b50998c6d1dcdc319",
+    "output_digest": "93054306c272b1ce6d9b2c1ac44ecd58d29736a7587d7ed9ccbb447605f7dec2"
   },
   "street_name|de_DE|{}": {
     "faker_type": "street_name",
@@ -1279,5 +1734,152 @@
     "locale": "fr_FR",
     "output_digest": "28202313010e798ff4874eb473dd23406f8ec788a651a6a4e4a529bf873e1155",
     "pool_digest": "bf9969ffb6adda326ed2451447476441627dcb5c3162822d7c7380ec29541d7a"
+  },
+  "text|de_DE|{}": {
+    "faker_type": "text",
+    "locale": "de_DE",
+    "kwargs": {},
+    "pool_digest": "f6ee9aef57ba671153576e6d8dd9b7e9db8d1a4a8e45b947dc81cc94cce7af58",
+    "output_digest": "39f81b0784d806cfb36e4891cd8c6fcc2442b1438a592de1fd9b9497d9c57543"
+  },
+  "text|en_GB|{}": {
+    "faker_type": "text",
+    "locale": "en_GB",
+    "kwargs": {},
+    "pool_digest": "878f00ccac716bcf97da7c37b2546755dac5ee41bb00dc4e8991cd533340fc26",
+    "output_digest": "5018a93e1aaec79ce7da110e86d8eda994c894ecaf3c059d424d45c82b6fd0b5"
+  },
+  "text|en_US|{}": {
+    "faker_type": "text",
+    "locale": "en_US",
+    "kwargs": {},
+    "pool_digest": "cda9c1a777ce7ddfef1e8214a6753386923ac53abb1d00835f6d067ca81fe721",
+    "output_digest": "d980ffe8ae6457ba44815770d76aecda95bc53e5ff24bbb1d5e0ae286fba4891"
+  },
+  "text|es_ES|{}": {
+    "faker_type": "text",
+    "locale": "es_ES",
+    "kwargs": {},
+    "pool_digest": "c732fd3cd8116524b2addd59e1438c63a42279237c1ef7e013632405c60d8159",
+    "output_digest": "945ffd324e36579bf7cc5d765eebfac6e61f1b645eefa02d98ba8b8346490188"
+  },
+  "text|fr_FR|{}": {
+    "faker_type": "text",
+    "locale": "fr_FR",
+    "kwargs": {},
+    "pool_digest": "b16855bb959ecfa3dc1a587473bc33f0465b40dcaf0393f5ce29c15a25326c35",
+    "output_digest": "41540da421c5c3b3fa2da7baa374e5061ba9ea38c7de43b1f79553e4598635ae"
+  },
+  "url|de_DE|{}": {
+    "faker_type": "url",
+    "locale": "de_DE",
+    "kwargs": {},
+    "pool_digest": "d8bc1d9a63fa0907f949e2ad1548cb45e05c5ed41d7f83a89ee1b2b8ff5a8e66",
+    "output_digest": "d587f8450eb49a71de20db861613daeda6e913a2a552fbdaef8c87a5944918fd"
+  },
+  "url|en_GB|{}": {
+    "faker_type": "url",
+    "locale": "en_GB",
+    "kwargs": {},
+    "pool_digest": "d3433d0d9b907b6d9ee0bd8868b88f380833f83615aa81e7fd7f783a02b65da4",
+    "output_digest": "b4d7ac6bba8cb5b5bb129e5ba8e5c969ab694f294e7eae52dfe771e100cf8a1c"
+  },
+  "url|en_US|{}": {
+    "faker_type": "url",
+    "locale": "en_US",
+    "kwargs": {},
+    "pool_digest": "dd2b98440079f7904a908817ee8f217cbc62e37d28e9546b7e8206c074106ee9",
+    "output_digest": "035aae7b6139517870b4a28628dcd1c72a8547a26aab9afbb95b8a9167eff049"
+  },
+  "url|es_ES|{}": {
+    "faker_type": "url",
+    "locale": "es_ES",
+    "kwargs": {},
+    "pool_digest": "fd35b797327c658869b5e2ef7733f79e5ff4ba6f96a884c95e1c4e07f84aecc6",
+    "output_digest": "d6832e3febe38e9882e2862d9e4c71b05147d1fbe2a3655efaca6fca6aec7519"
+  },
+  "url|fr_FR|{}": {
+    "faker_type": "url",
+    "locale": "fr_FR",
+    "kwargs": {},
+    "pool_digest": "9613ac61787e13fc5ad5091e5ccd646a0530f4ad444d98659237062e73d8a818",
+    "output_digest": "b31be845d3547b4376ff70a88b8d2db71167a960077382e98995bbe2bd3e9d07"
+  },
+  "user_name|de_DE|{}": {
+    "faker_type": "user_name",
+    "locale": "de_DE",
+    "kwargs": {},
+    "pool_digest": "d37a176b0d38b9f333a876d5f7c65ebfa1f66ea467814b13e7f5d9005b4848ef",
+    "output_digest": "b8656723890f2e418f547f529109a035ae112914b2fd0c9ded7ec76958f3aa6b"
+  },
+  "user_name|en_GB|{}": {
+    "faker_type": "user_name",
+    "locale": "en_GB",
+    "kwargs": {},
+    "pool_digest": "ea193dda2e9c0d8a07615f9a4c5e0f9f4bf74a147677894786f9896640699c43",
+    "output_digest": "a87d739dc952f7b7bc746989ee0336409c87322f1487f14d22749fa05ba5f1d2"
+  },
+  "user_name|en_US|{}": {
+    "faker_type": "user_name",
+    "locale": "en_US",
+    "kwargs": {},
+    "pool_digest": "2a8c889974aad15ba29402931d8f128dfd96f9c2bdada78fc203f9b1dfb544e9",
+    "output_digest": "bb6e6c61005bbe500291e638857e31e40b9ca12199a53b83026da23a1d3556df"
+  },
+  "user_name|es_ES|{}": {
+    "faker_type": "user_name",
+    "locale": "es_ES",
+    "kwargs": {},
+    "pool_digest": "9863c2870ecd9966df12f6205ae83b2398d40c50d983ea44062889273a2f4c5c",
+    "output_digest": "1cdcbe08e16e0d4659a7e3395c30d6c28dbded651c9a82359d36ae17569edf9b"
+  },
+  "user_name|fr_FR|{}": {
+    "faker_type": "user_name",
+    "locale": "fr_FR",
+    "kwargs": {},
+    "pool_digest": "13032b98d3f45db5c7e01a8aecae1eb8dfb7238c21007a4b853c7155f2e5e6a8",
+    "output_digest": "40b5bd4c65df96b03807e70d8874f707fb259233d2945832480d2100428f0cff"
+  },
+  "word|de_DE|{}": {
+    "faker_type": "word",
+    "locale": "de_DE",
+    "kwargs": {},
+    "pool_digest": "33bda7b816ab6d7820b31bb3edbe84cddd2562f2be3c7a693cd053058d272c62",
+    "output_digest": "e8c4c0db13f221b49cf94b1f673bfff48b6a71acad1eb3ea70395a39632f44ca"
+  },
+  "word|en_GB|{}": {
+    "faker_type": "word",
+    "locale": "en_GB",
+    "kwargs": {},
+    "pool_digest": "639bb91e207399a0749d6794c60e88fbbfb143b12e4d1891fd3230a43f04c83e",
+    "output_digest": "e2d42e485f90b875241ec127cea0fff94f97d23a94d6171067059c7c0b8a21e0"
+  },
+  "word|en_US|{}": {
+    "faker_type": "word",
+    "locale": "en_US",
+    "kwargs": {},
+    "pool_digest": "3d9c1ae1b0924d778ac7f623b08abea074af5df080269511209d0791934ef8c4",
+    "output_digest": "20f42556f7267cc9e01bf159e9f8342fb28764dd2f5a4a27a6769e12563e2763"
+  },
+  "word|es_ES|{}": {
+    "faker_type": "word",
+    "locale": "es_ES",
+    "kwargs": {},
+    "pool_digest": "dde34849026d542f672cd9a578aae304c78c1019895516f18a29562da0164cb6",
+    "output_digest": "f94ab995204a515c4fe456722056359a17ef8f095173e2e15af2a7b4f5b80bb3"
+  },
+  "word|fr_FR|{}": {
+    "faker_type": "word",
+    "locale": "fr_FR",
+    "kwargs": {},
+    "pool_digest": "cc8f5818b420f8f97a866668ddad93cc19f42424a18597585c5bb99b657b61d0",
+    "output_digest": "6d727c5772f379c4924ba26325340256e5fe68dcb1bb97ea5560988cd37bedf5"
+  },
+  "zipcode|en_US|{}": {
+    "faker_type": "zipcode",
+    "locale": "en_US",
+    "kwargs": {},
+    "pool_digest": "a5f954ef94757c8b73ae8882c14b66cf7d749eceeca8045c634ace1e879e8971",
+    "output_digest": "7f9ed9ec663046b9d8d1c1efede39f8dd4cb34147e435d21337f59e2c23b43e0"
   }
 }

@@ -26,6 +26,8 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
+from decoy_engine import reasons
+from decoy_engine._execution_error import ExecutionError
 from decoy_engine.execution import PandasExecutionAdapter
 from decoy_engine.plan._types import ColumnSeed, SeedEnvelope, TableSeed
 from decoy_engine.providers_v2 import get_default_registry
@@ -37,6 +39,7 @@ from decoy_engine.transforms.bucket_perturb import (
     apply_bucket_perturb,
     validate_bucket_perturb_config,
 )
+from tests._date_domain import bucket_partition
 
 _REG = get_default_registry()
 _GRAPH = RelationshipGraph(edges=(), ordering=())
@@ -380,7 +383,7 @@ class TestBucketPerturbIntegration:
             provider_config=(("bucket", "weekly_typo"), ("date_format", "%Y-%m-%d")),
         )
         plan = _plan("d", seed)
-        with pytest.raises(StrategyError, match="weekly_typo") as exc:
+        with pytest.raises(StrategyError, match="provider_config is invalid") as exc:
             PandasExecutionAdapter().run_single(
                 plan,
                 src,
@@ -487,22 +490,32 @@ class TestApplyBucketPerturbCore:
         Pins the exact output so a nulled `fmt`, an inverted `fmt is None` guard,
         or an `&`->`|` parse-mask flip (all of which pass the value through
         unchanged) are caught."""
-        out = apply_bucket_perturb(pd.Series(["2024-06-15"]), "month", _SEED, "dates", "%Y-%m-%d")
+        out = apply_bucket_perturb(
+            partition=bucket_partition(pd.Series(["2024-06-15"])), job_seed=_SEED, namespace="dates"
+        )
         assert list(out) == ["2024-06-12"]
 
     def test_extension_array_dtype_input_is_processed(self):
         """An extension-dtype (pandas `string`) column is materialized and bucketed;
         nulling the series or `astype(None)` in that branch would crash."""
         out = apply_bucket_perturb(
-            pd.Series(["2024-06-15"], dtype="string"), "month", _SEED, "dates", "%Y-%m-%d"
+            partition=bucket_partition(pd.Series(["2024-06-15"], dtype="string")),
+            job_seed=_SEED,
+            namespace="dates",
         )
         assert list(out) == ["2024-06-12"]
 
-    def test_autodetect_used_when_date_format_is_none(self):
-        """With date_format=None the format is detected from the data; passing None
-        into detection instead of the series would crash."""
-        out = apply_bucket_perturb(pd.Series(["2024-06-15"]), "month", _SEED, "dates", None)
-        assert list(out) == ["2024-06-12"]
+    def test_no_detection_when_date_format_is_none(self):
+        """COLUMN-SHAPE E2, plan 2026-11-21-column-shape-rule section 3.2 (detection removed,
+        text needs `date_format`): with date_format=None the transform refuses and never reads a
+        format from the data, even from clean ISO values that detection used to read."""
+        with pytest.raises(ExecutionError) as exc:
+            apply_bucket_perturb(
+                partition=bucket_partition(pd.Series(["2024-06-15"]), date_format=None),
+                job_seed=_SEED,
+                namespace="dates",
+            )
+        assert exc.value.code == reasons.runtime.BUCKET_PERTURB_REQUIRES_DATE_FORMAT
 
     def test_unparseable_value_is_reported_not_perturbed(self):
         """An unparseable cell is reported as a format error and left out of the bucketing,
@@ -510,12 +523,10 @@ class TestApplyBucketPerturbCore:
         and the `~null_mask` term (else the NaT cell is processed, not skipped)."""
         errors: list[int] = []
         out = apply_bucket_perturb(
-            pd.Series(["2024-06-15", "not-a-date", "2024-08-20"]),
-            "month",
-            _SEED,
-            "dates",
-            "%Y-%m-%d",
-            errors,
+            partition=bucket_partition(pd.Series(["2024-06-15", "not-a-date", "2024-08-20"])),
+            job_seed=_SEED,
+            namespace="dates",
+            format_errors=errors,
         )
         assert list(out) == ["2024-06-12", "not-a-date", "2024-08-11"]
         assert errors == [1]
@@ -524,11 +535,9 @@ class TestApplyBucketPerturbCore:
         """A null cell is skipped with `continue`, not `break`; the value after it
         must still be processed."""
         out = apply_bucket_perturb(
-            pd.Series(["2024-06-15", None, "2024-08-20"]),
-            "month",
-            _SEED,
-            "dates",
-            "%Y-%m-%d",
+            partition=bucket_partition(pd.Series(["2024-06-15", None, "2024-08-20"])),
+            job_seed=_SEED,
+            namespace="dates",
         )
         assert out.iloc[0] == "2024-06-12"
         assert out.iloc[1] is None

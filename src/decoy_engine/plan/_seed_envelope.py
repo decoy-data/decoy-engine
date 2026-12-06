@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import Any
 
 from decoy_engine import reasons
+from decoy_engine.contracts.declared_casting import declared_provider_config_items
 from decoy_engine.contracts.distribution_behavior import distribution_behavior_for
 from decoy_engine.execution._technique_class import technique_class_for
 from decoy_engine.plan._errors import PlanCompileError
@@ -70,7 +71,6 @@ def _build_seed_envelope(
     """
     # Deferred import: see module-level cycle comment.
     from decoy_engine.providers_v2 import get_default_registry
-    from decoy_engine.providers_v2._errors import ProviderError as _ProviderError
 
     registry = get_default_registry()
     warnings: list[str] = []
@@ -119,16 +119,8 @@ def _build_seed_envelope(
                 # scalar columns have no provider, so reg_caps stays None -> fallback
                 # stamp). User-supplied YAML fields are ignored for the stamp; if they
                 # contradict the registry, emit a warning.
-                reg_caps = None
-                if provider:
-                    try:
-                        reg_caps = registry.get_capabilities(provider)
-                    except _ProviderError:
-                        # check_unknown_provider should have caught this earlier
-                        # in compile_plan; defensively fall back to the legacy
-                        # behavior here so a bug in the check-runner doesn't
-                        # crash the planner.
-                        reg_caps = None
+                # check_unknown_provider runs first in compile_plan, so a provider here is known.
+                reg_caps = registry.get_capabilities(provider) if provider else None
                 if reg_caps is not None:
                     backend_type = reg_caps.backend_type
                     backend_version = reg_caps.backend_version
@@ -221,17 +213,11 @@ def _build_seed_envelope(
                     cardinality_mode = "reuse"
                     deterministic = True
                 provider_config_raw = col_entry.get("provider_config", {})
-                if isinstance(provider_config_raw, dict):
-                    provider_config = tuple(sorted(provider_config_raw.items()))
-                else:
+                if not isinstance(provider_config_raw, dict):
                     provider_config_raw = {}
-                    provider_config = tuple()
-                if strategy == "bucketize" and col_entry.get("logical_type") == "integer":
-                    # F06: a declared integer column keeps bucketize's integral result typed
-                    # (the legacy string rendering would force a second parse after masking).
-                    provider_config = tuple(
-                        sorted((*provider_config, ("declared_integer_output", True)))
-                    )
+                # F06: a declared integer bucketize keeps its integral result typed; the
+                # contract helper is the one place that projection is written.
+                provider_config = declared_provider_config_items(strategy, col_entry)
                 # pool_size is resolved once here so runtime consumers read a
                 # single typed source of truth; top-level wins, provider_config
                 # is the fallback, contradictions fail closed. The compile-time

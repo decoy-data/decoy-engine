@@ -18,10 +18,13 @@ from decoy_engine.generation import _column_streams, _faker_pool
 from tests.parity import _f0_fixtures as fx
 from tests.parity import _f0_witness as w
 from tests.parity._f0_canonical import table_fingerprint
+from tests.parity._f_audit_cells import replace_picks
 from tests.parity._fr0_support import fingerprints, partition_from_cuts, run_resident
+from tests.parity.support.pick_spy import picked_values
 
 _THRESHOLD = 90
-_ROWS = 100
+# Above the 10,000 value pool, so the pooled columns draw indexed picks (S1b-C).
+_ROWS = 10_001
 
 
 def _core_config() -> dict[str, Any]:
@@ -41,7 +44,7 @@ def _core_config() -> dict[str, Any]:
             "faker_type": "last_name",
             "null_probability": 0.2,
         },
-        {"name": "live", "type": "faker", "faker_type": "email"},
+        {"name": "live", "type": "faker", "faker_type": "ssn"},
         {"name": "live_optout", "type": "faker", "faker_type": "city", "pooled": False},
     ]
     child: list[dict[str, Any]] = [
@@ -158,25 +161,37 @@ def _trips(
     match: str,
     marking: bool = False,
     attribution: Any = None,
+    run: Any = None,
 ) -> None:
     monkeypatch.setattr(_faker_pool, "N_THRESHOLD", _THRESHOLD)
     with w.end_to_end(monkeypatch, marking=marking, attribution=attribution) as witness:
         mutate(monkeypatch)
-        tables = _run()
+        tables = (run or _run)()
     with pytest.raises(w.WitnessError, match=match):
         witness.classify(tables)
 
 
+def _like(out: Any, values: list[Any]) -> Any:
+    """`values` in the form the pick entry point returned: an Arrow array or a Python list."""
+    return pa.array(values) if isinstance(out, pa.Array) else values
+
+
+def _every_pick(mp: pytest.MonkeyPatch, replace: Any) -> None:
+    for name in _faker_pool.PooledSelector.PICK_METHODS:
+        _outer(mp, _faker_pool.PooledSelector, name, replace)
+
+
 def test_core_numpy_discarded_result_trips(monkeypatch: pytest.MonkeyPatch) -> None:
     def discard(inner: Any) -> Any:
-        def select(self: Any, size: int) -> list[Any]:
-            return [w.strip_mark(v) for v in inner(self, size)]
+        def pick(self: Any, size: int) -> Any:
+            out = inner(self, size)
+            return _like(out, [w.strip_mark(v) for v in picked_values(out)])
 
-        return select
+        return pick
 
     _trips(
         monkeypatch,
-        lambda mp: _outer(mp, _faker_pool.PooledSelector, "select", discard),
+        lambda mp: _every_pick(mp, discard),
         match="numpy-selected",
         marking=True,
     )
@@ -184,17 +199,59 @@ def test_core_numpy_discarded_result_trips(monkeypatch: pytest.MonkeyPatch) -> N
 
 def test_core_numpy_recompute_trips(monkeypatch: pytest.MonkeyPatch) -> None:
     def recompute(inner: Any) -> Any:
-        def select(self: Any, size: int) -> list[Any]:
-            picked = inner(self, size)
-            return [self._values[(i * 7) % len(self._values)] for i in range(len(picked))]
+        def pick(self: Any, size: int) -> Any:
+            out = inner(self, size)
+            return _like(out, [self._values[(i * 7) % len(self._values)] for i in range(size)])
 
-        return select
+        return pick
 
     _trips(
         monkeypatch,
-        lambda mp: _outer(mp, _faker_pool.PooledSelector, "select", recompute),
+        lambda mp: _every_pick(mp, recompute),
         match="numpy-selected",
         marking=True,
+    )
+
+
+def _list_route_config() -> dict[str, Any]:
+    """A pooled parent key column feeds a key collector, so its batches take the list route."""
+    parent = fx.table("lp", _ROWS, [{"name": "k", "type": "faker", "faker_type": "city"}])
+    child = fx.table(
+        "lc",
+        10,
+        [
+            {
+                "name": "pk",
+                "type": "reference",
+                "reference_table": "lp",
+                "reference_column": "k",
+            }
+        ],
+    )
+    return fx.config([parent, child])
+
+
+def test_a_list_route_column_is_not_reached_by_a_take_only_mutant(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Reach check: `take` never runs for this column, so replacing only `take` leaves the
+    witness green. That is why the mutants replace every entry in `PICK_METHODS`."""
+    monkeypatch.setattr(_faker_pool, "N_THRESHOLD", _THRESHOLD)
+    with w.end_to_end(monkeypatch, marking=True) as witness:
+        replace_picks(monkeypatch, ("take",))
+        tables = fx.run_generate_tables(_list_route_config())
+    witness.classify(tables)
+
+
+def test_a_list_route_column_is_reached_by_the_select_mutant(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _trips(
+        monkeypatch,
+        replace_picks,
+        match="numpy-selected",
+        marking=True,
+        run=lambda: fx.run_generate_tables(_list_route_config()),
     )
 
 
@@ -225,6 +282,17 @@ def test_core_reference_discarded_result_trips(monkeypatch: pytest.MonkeyPatch) 
         lambda mp: _outer(mp, _column_streams.ReferenceStream, "next_batch", discard),
         match="python RNG selections",
     )
+
+
+def test_core_reference_replay_that_does_not_draw_trips(monkeypatch: pytest.MonkeyPatch) -> None:
+    def no_draw(rng: Any, vals: list[Any], size: int) -> list[Any]:
+        return [vals[0]] * size
+
+    monkeypatch.setattr(_faker_pool, "N_THRESHOLD", _THRESHOLD)
+    with w.end_to_end(monkeypatch):
+        monkeypatch.setattr(_column_streams, "replay_choice", no_draw)
+        with pytest.raises(w.WitnessError, match="replayed reference draw"):
+            _run()
 
 
 def test_core_live_provider_discarded_result_trips(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -274,7 +342,11 @@ def test_a_selection_in_the_core_no_selection_column_is_flagged(
         def drawing(self: Any, offset: int, size: int) -> list[int]:
             return list(_column_streams.random.Random(3).choices([7, 8], k=size))
 
+        def drawing_array(self: Any, offset: int, size: int) -> Any:
+            return pa.array(drawing(self, offset, size), type=pa.int64())
+
         monkeypatch.setattr(_column_streams.SequenceStream, "next_batch", drawing)
+        monkeypatch.setattr(_column_streams.SequenceStream, "next_array", drawing_array)
         tables = _run()
     with pytest.raises(w.WitnessError, match="sequence must not select"):
         witness.classify(tables)

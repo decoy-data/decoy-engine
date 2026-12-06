@@ -60,6 +60,8 @@ def out_of_core_admission(
     registry: ProviderRegistry,
     graph: RelationshipGraph,
     source_types: Mapping[tuple[str, str], Any] | None = None,
+    sources: Mapping[str, Any] | None = None,
+    forced: bool = False,
 ) -> tuple[bool, str | None]:
     """Static out-of-core compatibility check: `(compatible, primary_code)`.
 
@@ -75,12 +77,25 @@ def out_of_core_admission(
     schema, lets the gate decline a faker column with a non-string source so the
     job reroutes instead of being admitted and aborting mid-run (B4). It is a
     cheap schema read, so it stays off the per-row path.
-    """
-    from decoy_engine.execution._runner import build_work_list, order_work
-    from decoy_engine.execution.out_of_core._compat import check_out_of_core_compatibility
 
-    work = order_work(build_work_list(plan, registry), graph)
-    compat = check_out_of_core_compatibility(plan, work, graph, source_types=source_types)
+    `sources` lets the code_set gate prove an integer column null-free; `forced` scans a footer
+    with no count and admits a column missing from `source_types` (the preflight judges it).
+    """
+    from decoy_engine.execution._runner import build_work_list
+    from decoy_engine.execution.out_of_core import CodeSetSourceFacts, null_free_int_columns
+    from decoy_engine.execution.out_of_core._compat import check_out_of_core_compatibility
+    from decoy_engine.execution.work_order import compile_work_order
+
+    work = list(compile_work_order(build_work_list(plan, registry), graph).ordered)
+    null_free = null_free_int_columns(work, sources or {}, graph, scan=forced)
+    compat = check_out_of_core_compatibility(
+        plan,
+        work,
+        graph,
+        source_types=source_types,
+        registry=registry,
+        code_set_facts=CodeSetSourceFacts(null_free, defer_unknown=forced),
+    )
     return compat.accepted, compat.primary_code
 
 
@@ -185,9 +200,8 @@ def _resolve_largest_mask_table_rows(
     """
     mask_tables = [t for t in profile.tables if table_kinds.get(t.name) == "mask"]
     if not mask_tables:
-        # No mask table in the profile: defensively fall back to any resident
-        # mask signal. Off the FK+mask shape this resolver is not consulted, so
-        # this branch is belt-and-suspenders rather than a live routing path.
+        # No mask table in the profile: defensively fall back to any resident mask signal.
+        # Off the FK+mask shape this resolver is not consulted, so this is belt-and-suspenders.
         return largest_mask_table_rows(caller_sources, table_kinds=table_kinds), True
 
     best_rows: int | None = None
@@ -246,6 +260,7 @@ def out_of_core_routing_signals(
     table_kinds: dict[str, str],
     has_mask_table: bool,
     config: dict[str, Any] | None = None,
+    forced: bool = False,
 ) -> tuple[bool, str | None, int | None, bool]:
     """The `(out_of_core_compatible, reject_code, largest_table_rows,
     largest_table_rows_exact)` tuple `decide_execution_route`'s SC2 gates
@@ -265,7 +280,12 @@ def out_of_core_routing_signals(
     if not (getattr(profile, "relationships", None) and has_mask_table):
         return False, None, None, True
     compatible, reject_code = out_of_core_admission(
-        plan, registry=registry, graph=graph, source_types=_source_arrow_types(caller_sources)
+        plan,
+        registry=registry,
+        graph=graph,
+        source_types=_source_arrow_types(caller_sources),
+        sources=caller_sources,
+        forced=forced,
     )
     if config is not None:
         compatible, reject_code = decline_out_of_core(config, compatible, reject_code)
@@ -449,10 +469,9 @@ def resolve_probe_recovery(
     specs = _mask_specs(mask_tables, caller_sources)
     raw = raw_data_bytes(specs)
     if raw.priceable_bytes * MIN_PLAUSIBLE_K_FULL_FRAME > budget.budget_bytes:
-        # Clearly busts even under the most favorable real full_frame k this
-        # repo has evidence for -- no measured k could bring this under
-        # budget, so the probe cost is not worth paying (§13's "skip the
-        # probe when the static estimate clearly busts").
+        # Busts even under the most favorable real full_frame k this repo has evidence for, so
+        # the probe cost is not worth paying (§13's "skip the probe when the static estimate
+        # clearly busts").
         return None
 
     largest = max(mask_tables, key=lambda t: t.row_count)
@@ -505,10 +524,10 @@ def resolve_execution_route(
     table_kinds: dict[str, str],
     has_mask_table: bool,
     has_generate_table: bool,
-    validators: list[Any],
     fidelity_report: bool,
     post_validation: bool = False,
     vault_writer: Any,
+    sink: object | None = None,
     execution_mode: str,
     resolved_substrate: str,
     out_of_core_threshold_rows: int,
@@ -520,6 +539,7 @@ def resolve_execution_route(
     engine_version: str,
     prepared_tables: frozenset[str] = frozenset(),
     mixed_admitted: bool = False,
+    source_loader_schemas: Mapping[str, pa.Schema] | None = None,
 ) -> tuple[str, str]:
     """`run_pipeline`'s single call site bundling every routing SIGNAL in this
     module (out-of-core admission + size, the B1b byte estimate, the B2
@@ -544,7 +564,6 @@ def resolve_execution_route(
     """
     from decoy_engine.execution._pipeline_routing import decide_execution_route
     from decoy_engine.execution._pipeline_routing_fk_dtype import fk_out_of_core_dtype_hazard
-    from decoy_engine.execution.out_of_core._validate_batch import validators_ooc_safe
     from decoy_engine.execution.out_of_core._vault_collect import vault_ooc_safe
 
     ooc_ok, ooc_code, rows, rows_exact = out_of_core_routing_signals(
@@ -556,6 +575,7 @@ def resolve_execution_route(
         table_kinds=table_kinds,
         has_mask_table=has_mask_table,
         config=config,
+        forced=execution_mode == "out_of_core",
     )
     fits, probe, lazy = admission_signals(
         config,
@@ -573,10 +593,9 @@ def resolve_execution_route(
         profile,
         has_generate_table=has_generate_table,
         has_mask_table=has_mask_table,
-        validators=validators,
         fidelity_report=fidelity_report,
         post_validation=post_validation,
-        post_scan_resident=post_scan_resident_for(config),
+        post_scan_resident=post_scan_resident_for(config, sink),
         vault_writer=vault_writer,
         execution_mode=execution_mode,
         graph=graph,
@@ -593,9 +612,10 @@ def resolve_execution_route(
         probe_recovers_full_frame=probe,
         lazy_transform_bearing=lazy,
         fk_ooc_dtype_hazard=ooc_ok
-        and fk_out_of_core_dtype_hazard(plan, graph, caller_sources=caller_sources),
+        and fk_out_of_core_dtype_hazard(
+            plan, graph, caller_sources=caller_sources, source_loader_schemas=source_loader_schemas
+        ),
         vault_ooc_safe=ooc_ok and vault_ooc_safe(config, plan, graph, caller_sources, vault_writer),
-        validators_ooc_safe=ooc_ok and validators_ooc_safe(config, plan, graph, caller_sources),
         mixed_admitted=mixed_admitted,
     )
     if route == "out_of_core":

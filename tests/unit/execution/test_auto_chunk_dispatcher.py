@@ -23,6 +23,7 @@ import pytest
 from decoy_engine.errors import RowErrorsFailedError
 from decoy_engine.execution import ExecutionError, run_pipeline
 from decoy_engine.execution._pandas_adapter import PandasExecutionAdapter
+from tests._routing_overrides import override_routing
 from tests.native._chunked_entry_support import force_oracle, forced_reason
 from tests.unit.execution import _auto_chunk_support as support
 from tests.unit.execution.test_auto_chunk_routing import (
@@ -111,9 +112,17 @@ def _non_routed_runs(tmp_path: Path) -> dict[str, tuple[dict[str, Any], dict[str
     return cases
 
 
-def _without_thread_record(result: Any) -> dict[str, Any]:
+def _without_thread_record(result: Any, *, plan_hashes: bool = True) -> dict[str, Any]:
     metrics = dict(result.quality_metrics)
     metrics["execution"] = {k: v for k, v in metrics["execution"].items() if k != "native_threads"}
+    if not plan_hashes and "unified_slice_activation" in metrics:
+        # The physical plan hash covers the kill switch (`chunked_dispatcher_off`, physical/_inputs.py),
+        # so it moves with that knob by design. Present only where the companion admits the table.
+        metrics["unified_slice_activation"] = {
+            k: v
+            for k, v in metrics["unified_slice_activation"].items()
+            if k not in ("plan_hash", "activation_hash")
+        }
     return metrics
 
 
@@ -130,8 +139,15 @@ def test_non_routed_jobs_have_equal_quality_metrics_for_any_valid_knobs(
             {"native_threads": 1024, "chunked_dispatcher_enabled": True},
         ):
             other = run_pipeline(cfg, sources=sources, **kwargs, **knobs)
-            # The thread record names the count the run used; it is the one field a knob moves.
-            assert _without_thread_record(other) == _without_thread_record(baseline), (name, knobs)
+            # The thread record names the count the run used, and the dispatcher kill switch is part of
+            # the physical plan hash by design. Those are the fields a knob moves; `hashed` leaves the
+            # hashes out of the comparison when the switch is off.
+            hashed = (
+                "chunked_dispatcher_enabled" not in knobs or knobs["chunked_dispatcher_enabled"]
+            )
+            assert _without_thread_record(other, plan_hashes=hashed) == _without_thread_record(
+                baseline, plan_hashes=hashed
+            ), (name, knobs)
             for table in baseline.outputs:
                 assert other.outputs[table].equals(baseline.outputs[table], check_metadata=True)
 
@@ -145,7 +161,8 @@ def test_the_all_default_small_run_stamps_nothing_chunk_specific(
     cfg, sources = _single_column_job(tmp_path, "hash")
     for extra in ({}, {"native_threads": 1, "chunked_dispatcher_enabled": True}):
         result = run_pipeline(cfg, sources=sources, engine_version=ROUTING_VERSION, **extra)
-        assert set(result.quality_metrics) - {"unified_slice_activation"} == {"execution"}
+        unified_keys = {"unified_slice_activation", "unified_slice_decline"}
+        assert set(result.quality_metrics) - unified_keys == {"execution"}
 
 
 # ---------------------------------------------------------------------------
@@ -816,7 +833,8 @@ def test_non_routed_jobs_never_enter_the_new_module(
             kwargs["auto_chunk_threshold_rows"] = 10**9
         else:
             kwargs["auto_chunk"] = False
-    result = run_pipeline(cfg, sources=sources, **kwargs)
+    with override_routing(byte_estimate=False if shape == "fk" else None):
+        result = run_pipeline(cfg, sources=sources, **kwargs)
     assert result.quality_metrics.get("auto_chunk", {}).get("mode") != "chunked"
     assert "chunked_route" not in result.quality_metrics
     assert spies["auto_chunk.run_auto_chunk"] == []

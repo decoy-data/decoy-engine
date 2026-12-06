@@ -37,10 +37,19 @@ from tests.native._chunked_entry_support import (
     TABLE,
     column_values,
     force_oracle,
+    force_whole_oracle,
     forced_reason,
     split,
 )
 from tests.native.test_chunked_entry_values_schema import _full_frame
+
+
+@pytest.fixture(autouse=True)
+def _whole_oracle(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The forced leg of each test here is the whole-table oracle route. A Python-only column
+    beside native ones now runs mixed, so the reference mode is set explicitly."""
+    force_whole_oracle(monkeypatch)
+
 
 _VALUED = [date_value(i) for i in range(23)]
 _RAGGED: list[str | None] = [None if i % 6 == 2 else v for i, v in enumerate(_VALUED)]

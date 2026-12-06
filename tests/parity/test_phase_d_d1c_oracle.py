@@ -22,6 +22,7 @@ from decoy_engine.execution._strategies._bucket_perturb import BucketPerturbStra
 from decoy_engine.execution._strategies._date_shift import DateShiftStrategyHandler
 from decoy_engine.generation.pool._canonicalize import _canonicalize_source
 from decoy_engine.transforms import bucket_perturb as bucket_module
+from decoy_engine.transforms.date_preserve import DateRangeError
 from tests.parity._d1c_data import (
     DMY,
     IN_RANGE,
@@ -41,8 +42,14 @@ from tests.parity._d1c_data import (
 _BOTH = pytest.mark.parametrize("strategy", sorted(OPERATORS))
 
 
-def _mixed() -> pa.Array:
+def _far() -> pa.Array:
+    """Every kind of cell, with an undeclared far date at position 4."""
     return strings(NORMAL[0], IN_RANGE, None, "not-a-date", OUT_OF_RANGE, NORMAL[1], IN_RANGE, "")
+
+
+def _mixed() -> pa.Array:
+    """`_far` with the far date swapped for an ordinary one: no cell the strategy refuses."""
+    return strings(NORMAL[0], IN_RANGE, None, "not-a-date", NORMAL[2], NORMAL[1], IN_RANGE, "")
 
 
 @_BOTH
@@ -77,12 +84,12 @@ def test_in_range_sentinel_is_perturbed_without_config_and_kept_with_it(strategy
 
 @_BOTH
 def test_out_of_range_sentinel_is_preserved_explicitly(strategy: str) -> None:
-    """9999-12-31 survives without config only by accident (it parses to NaT); with config the
-    preserved-row count proves the match was deliberate."""
+    """9999-12-31 is refused unless declared; declared, the preserved-row count proves the match
+    was deliberate and the other rows mask as they do with no far date in the column."""
     base = run_oracle(strategy, operator_config(strategy), _mixed())
-    assert base.values[4] == OUT_OF_RANGE
-    assert preserved_total(base.metrics) == 0
-    kept = run_oracle(strategy, operator_config(strategy, preserve_values=[OUT_OF_RANGE]), _mixed())
+    with pytest.raises(DateRangeError):
+        run_oracle(strategy, operator_config(strategy), _far())
+    kept = run_oracle(strategy, operator_config(strategy, preserve_values=[OUT_OF_RANGE]), _far())
     assert kept.values[4] == OUT_OF_RANGE
     assert preserved_total(kept.metrics) == 1
     assert kept.values[:4] == base.values[:4]
@@ -93,9 +100,9 @@ def test_date_shift_sentinel_is_not_a_format_error() -> None:
     kept = run_oracle(
         "date_shift",
         operator_config("date_shift", preserve_values=[OUT_OF_RANGE, IN_RANGE]),
-        _mixed(),
+        _far(),
     )
-    assert sorted(e.row_index for e in base.errors) == [3, 4, 7]
+    assert sorted(e.row_index for e in base.errors) == [3, 7]
     # The malformed and empty cells still report; the two sentinel kinds do not.
     assert sorted(e.row_index for e in kept.errors) == [3, 7]
 
@@ -106,7 +113,7 @@ def test_format_variant_sentinel_matches_by_date(strategy: str) -> None:
     config = operator_config(strategy, date_format=DMY, preserve_values=[IN_RANGE, OUT_OF_RANGE])
     got = run_oracle(strategy, config, column)
     assert got.values[0] == "01/01/2099" and got.values[2] == "31/12/9999"
-    base = run_oracle(strategy, operator_config(strategy, date_format=DMY), column)
+    base = run_oracle(strategy, operator_config(strategy, date_format=DMY), column.slice(0, 2))
     assert got.values[1] == base.values[1]
     assert preserved_total(got.metrics) == 2
 
@@ -217,7 +224,7 @@ def _frame_and_ctx() -> tuple[pd.DataFrame, StrategyContext]:
         job_seed=JOB_SEED,
         current_table="t",
     )
-    return pd.DataFrame({"d": pd.Series(list(_mixed().to_pylist()), dtype=object)}), ctx
+    return pd.DataFrame({"d": pd.Series(list(_far().to_pylist()), dtype=object)}), ctx
 
 
 def test_bucket_perturb_never_derives_or_computes_a_sentinel(
@@ -306,12 +313,17 @@ def test_preserve_values_without_a_date_format_is_a_coded_error(strategy: str) -
         run_oracle(strategy, config, strings(NORMAL[0]))
 
 
-def test_date_shift_group_by_with_preserve_values_fails_closed() -> None:
+def test_date_shift_group_by_with_preserve_values_runs_and_keeps_the_sentinel() -> None:
     frame, ctx = _frame_and_ctx()
-    config = operator_config("date_shift", preserve_values=[IN_RANGE], group_by="g")
-    with pytest.raises(StrategyError) as caught:
-        DateShiftStrategyHandler().run(frame, "d", seed_for("date_shift", config), ctx)
-    assert caught.value.code == "date_preserve_values_with_group_by_unsupported"
+    object.__setattr__(
+        ctx,
+        "group_anchor_snapshots",
+        {("t", "g"): pd.Series(["x"] * len(frame), index=frame.index)},
+    )
+    config = operator_config("date_shift", preserve_values=[IN_RANGE, OUT_OF_RANGE], group_by="g")
+    out, _ = DateShiftStrategyHandler().run(frame.copy(), "d", seed_for("date_shift", config), ctx)
+    kept = [i for i, v in enumerate(frame["d"]) if v in (IN_RANGE, OUT_OF_RANGE)]
+    assert kept and all(out["d"].iloc[i] == frame["d"].iloc[i] for i in kept)
 
 
 def test_the_default_format_constants_are_the_documented_ones() -> None:

@@ -31,9 +31,20 @@ contract (C6c-i) stays intact because every regex call for the lookaround/custom
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
+import pyarrow as pa
+import pyarrow.compute as pc
+
+from decoy_engine._arrow_types import scatter_text
 from decoy_engine.detection.detectors import _SPAN_DETECTORS, Span
+from decoy_engine.execution._errors import text_splice_error
+from decoy_engine.execution.native._crypto_ext import (
+    _EXPECTED_ABI_VERSION,
+    translate_text_splice_error,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -69,6 +80,12 @@ CATALOG_VERSION = 2
 # `_splice` reads `Span.detector_id`), so the catalog's label column equals its id column. An
 # agreement test pins that the Rust-supported set, order, labels and version all match.
 CATALOG_LABELS: dict[str, str] = {det_id: det_id for det_id in SUPPORTED_IDS}
+
+
+# The longest cell, in UTF-8 bytes, the compiled detectors accept: their offsets are u32. A longer
+# cell goes to the Python oracle. The Rust predicate enforces the same bound on an S0 wheel; this
+# copy protects a wheel built before it, and a test lowers it to reach the guard on short text.
+DETECTOR_OFFSET_LIMIT = 2**32 - 1
 
 
 def is_ascii_safe(text: str) -> bool:
@@ -107,54 +124,242 @@ class _CompiledTextRedactKernel:
         return self._candidates_fn(values, list(detector_ids), catalog_version)
 
 
-def load_text_redact_kernel() -> TextRedactKernel | None:
-    """Return the compiled span kernel, or `None` to run the full Python path.
+# The wire contract of the additive `text_span_splice` entry; the companion reports the same value
+# from `text_span_splice_contract_version()`. Bump both when its arguments or result change.
+SPLICE_CONTRACT_VERSION = 1
 
-    `None` (never an exception) is returned for each of the three fallback modes in plan 4.6:
-    the companion package is absent or fails to import; it is an older build without the
-    `text_redact_candidates` symbol (or its agreement helpers); or its catalog version / supported
-    set does not match this core's. Each case resolves to the literal C6c-i Python detection path,
-    so output is unchanged. A silent per-cell `None` from the kernel (ineligible cell) is a
-    different mechanism and is handled by the caller, not here.
+# The ABI tag this core runs against: the crypto loader's one pin, so an ABI change is one edit.
+_EXPECTED_ABI = _EXPECTED_ABI_VERSION
+
+# The known-answer cells every probe runs. Synthetic: one match, one non-ASCII decline, one null.
+_KAT_CELLS = ["a@b.com", "café", None]
+_KAT_TOKEN = "<X>"  # noqa: S105 - a replacement literal, not a credential
+
+
+class TextSpanSplice(Protocol):
+    """The additive Arrow splice entry as job code calls it."""
+
+    def __call__(
+        self,
+        values: Any,
+        *,
+        detector_ids: Sequence[str],
+        outs: Sequence[str | None],
+        gap_out: str | None,
+        native_threads: int | None = None,
+    ) -> list[tuple[Any, Any]]: ...
+
+
+@dataclass(frozen=True)
+class CompanionCompat:
+    """One compatibility decision for one imported companion, shared by every loader.
+
+    `candidates` is None when the base agreement or the candidates known-answer test failed (E1:
+    nothing else is usable either). `additive` is the checked `text_span_splice` entry, or None
+    (E1b). `legacy` is the checked `(text_mask_splice_spans, text_mask_detect_splice)` pair, or
+    None when either legacy check failed.
     """
+
+    candidates: Callable[..., Any] | None
+    additive: Callable[..., Any] | None
+    legacy: tuple[Callable[..., Any], Callable[..., Any]] | None
+
+
+_REJECTED = CompanionCompat(None, None, None)
+# The last decision, keyed by the companion module and the core catalog version it was made for. A
+# different module object (a reinstall, a test double) or core version rebinds; the same pair never
+# probes twice.
+_BOUND: tuple[object, int, CompanionCompat] | None = None
+
+
+def _is_exact_int(value: object, expected: int) -> bool:
+    return type(value) is int and value == expected
+
+
+def _candidates_kat_ok(candidates_fn: Callable[..., Any]) -> bool:
+    answer = candidates_fn(_KAT_CELLS, ["email"], CATALOG_VERSION)
+    if type(answer) is not list or len(answer) != 3:
+        return False
+    first = answer[0]
+    if type(first) is not list or len(first) != 1:
+        return False
+    triple = first[0]
+    if type(triple) is not tuple or len(triple) != 3:
+        return False
+    if not all(type(field) is int for field in triple):
+        return False
+    return triple == (0, 0, 7) and answer[1] is None and answer[2] is None
+
+
+def _bind_additive(entry: Callable[..., Any]) -> TextSpanSplice:
+    """The one callable the job paths receive. The probe runs through it, so a companion whose
+    entry cannot take what this wrapper sends (for example `native_threads`) fails the probe."""
+
+    def call(
+        values: Any,
+        *,
+        detector_ids: Sequence[str],
+        outs: Sequence[str | None],
+        gap_out: str | None,
+        native_threads: int | None = None,
+    ) -> list[tuple[Any, Any]]:
+        return entry(
+            values,
+            detector_ids=list(detector_ids),
+            outs=list(outs),
+            gap_out=gap_out,
+            catalog_version=CATALOG_VERSION,
+            splice_contract_version=SPLICE_CONTRACT_VERSION,
+            native_threads=native_threads,
+        )
+
+    return call
+
+
+def _additive_kat_ok(additive_fn: Callable[..., Any]) -> bool:
+    import pyarrow as pa
+
+    result = additive_fn(
+        pa.array(_KAT_CELLS, type=pa.string()),
+        detector_ids=["email"],
+        outs=[_KAT_TOKEN],
+        gap_out=None,
+        native_threads=None,
+    )
+    if type(result) is not list or len(result) != 1:
+        return False
+    pair = result[0]
+    if type(pair) is not tuple or len(pair) != 2:
+        return False
+    values, mask = pair
+    if not isinstance(values, pa.Array) or not isinstance(mask, pa.Array):
+        return False
+    if values.type != pa.string() or mask.type != pa.bool_():
+        return False
+    if len(values) != 3 or len(mask) != 3 or mask.null_count != 0:
+        return False
+    return values.to_pylist() == [_KAT_TOKEN, None, None] and mask.to_pylist() == [
+        False,
+        True,
+        False,
+    ]
+
+
+def _legacy_pair(kernel: Any) -> tuple[Callable[..., Any], Callable[..., Any]] | None:
+    splice_spans = getattr(kernel, "text_mask_splice_spans", None)
+    detect_splice = getattr(kernel, "text_mask_detect_splice", None)
+    if not callable(splice_spans) or not callable(detect_splice):
+        return None
+    expected = [_KAT_TOKEN, None, None]
+    spans = splice_spans(_KAT_CELLS, [[(0, 7, False)], [], []], _KAT_TOKEN, True)
+    detected = detect_splice(_KAT_CELLS, ["email"], [False], _KAT_TOKEN, True, CATALOG_VERSION)
+    if spans != expected or detected != expected:
+        return None
+    return splice_spans, detect_splice
+
+
+def _additive_entry(kernel: Any) -> Callable[..., Any] | None:
+    entry = getattr(kernel, "text_span_splice", None)
+    getter = getattr(kernel, "text_span_splice_contract_version", None)
+    if not callable(entry) or not callable(getter):
+        return None
+    if not _is_exact_int(getter(), SPLICE_CONTRACT_VERSION):
+        return None
+    bound = _bind_additive(entry)
+    return bound if _additive_kat_ok(bound) else None
+
+
+def _decide(kernel: Any) -> CompanionCompat:
+    abi_fn = getattr(kernel, "abi_version", None)
+    version_fn = getattr(kernel, "text_redact_catalog_version", None)
+    supported_fn = getattr(kernel, "text_redact_supported_ids", None)
+    candidates_fn = getattr(kernel, "text_redact_candidates", None)
+    if (
+        not callable(abi_fn)
+        or not callable(version_fn)
+        or not callable(supported_fn)
+        or not callable(candidates_fn)
+    ):
+        return _REJECTED
+    if abi_fn() != _EXPECTED_ABI:
+        return _REJECTED
+    if not _is_exact_int(version_fn(), CATALOG_VERSION):
+        return _REJECTED
+    if tuple(supported_fn()) != SUPPORTED_IDS:
+        return _REJECTED
+    if not _candidates_kat_ok(candidates_fn):
+        return _REJECTED
+    # Each capability past the base is checked on its own, so one failing leaves the others.
+    additive = _guarded(_additive_entry, kernel)
+    legacy = _guarded(_legacy_pair, kernel)
+    return CompanionCompat(candidates_fn, additive, legacy)
+
+
+def _guarded(check: Callable[[Any], Any], kernel: Any) -> Any:
+    try:
+        return check(kernel)
+    except Exception:
+        return None
+
+
+def companion_compat() -> CompanionCompat:
+    """The compatibility decision for the importable companion (all-None when absent or skewed).
+
+    Computed once per companion module object. The candidates loader, the legacy splice loader and
+    the additive probe all read this one result, so no job path can reach a data entry that a
+    check rejected.
+    """
+    global _BOUND
     try:
         from decoy_engine_native import _kernel
     except Exception:
         # Absent, or `sys.modules["decoy_engine_native"] = None` (the tests' companion-absent
         # simulation), or any import-time failure: run the full Python path.
-        return None
-
-    candidates_fn = getattr(_kernel, "text_redact_candidates", None)
-    version_fn = getattr(_kernel, "text_redact_catalog_version", None)
-    supported_fn = getattr(_kernel, "text_redact_supported_ids", None)
-    if candidates_fn is None or version_fn is None or supported_fn is None:
-        return None
-
+        return _REJECTED
+    if _BOUND is not None and _BOUND[0] is _kernel and _BOUND[1] == CATALOG_VERSION:
+        return _BOUND[2]
     try:
-        if int(version_fn()) != CATALOG_VERSION:
-            return None
-        if tuple(supported_fn()) != SUPPORTED_IDS:
-            return None
+        decision = _decide(_kernel)
     except Exception:
-        return None
+        decision = _REJECTED
+    _BOUND = (_kernel, CATALOG_VERSION, decision)
+    return decision
 
-    return _CompiledTextRedactKernel(candidates_fn)
+
+def load_text_redact_kernel() -> TextRedactKernel | None:
+    """Return the compiled span kernel, or `None` to run the full Python path.
+
+    `None` (never an exception) is returned when the companion is absent or fails to import, is an
+    older build without the `text_redact_candidates` symbol or its agreement helpers, reports the
+    wrong ABI tag, or its catalog version / supported set / known answer does not match this
+    core's. Each case resolves to the literal C6c-i Python detection path, so output is unchanged.
+    A silent per-cell `None` from the kernel (ineligible cell) is a different mechanism and is
+    handled by the caller, not here.
+    """
+    candidates = companion_compat().candidates
+    return None if candidates is None else _CompiledTextRedactKernel(candidates)
+
+
+def load_text_span_splice() -> TextSpanSplice | None:
+    """The checked additive Arrow splice entry, or `None` (E1/E1b) to keep the candidates path."""
+    entry = companion_compat().additive
+    if entry is None:
+        return None
+    return entry
 
 
 def requested_rust_ids(detector_ids: list[str] | None) -> list[str]:
     """The Rust-supported subset of `detector_ids`, in the requested order (plan 2.3).
 
-    `None` means the oracle's "all built-in detectors", whose Rust-supported members are
-    `SUPPORTED_IDS` in catalog order. Duplicates and unknown ids are preserved/dropped exactly as
-    the merge replays them: a duplicate supported id re-emits the same spans (the overlap sweep
-    collapses them), so sending it once is byte-equivalent and the kernel receives each requested
-    occurrence filtered to the supported set.
+    `None` means the oracle's "all built-in detectors": `_SPAN_DETECTORS` in its insertion order,
+    which is the order the oracle's stable sort breaks an exact tie by, filtered to the Rust
+    catalog. An explicit list keeps first-seen order, drops unknown ids as the oracle does, and
+    sends a repeated id once: the merge replays each occurrence against that one scan, so a
+    repeated supported id re-emits the same spans and the overlap sweep collapses them. Candidate
+    indices still read the catalog order (`SUPPORTED_IDS`).
     """
     if detector_ids is None:
-        return list(SUPPORTED_IDS)
-    # Dedupe, preserving first-seen order: the kernel need only scan each detector once. The merge
-    # replays each requested occurrence against that one scan, so a repeated supported id still
-    # emits its spans once per occurrence, exactly as the oracle's repeated `finditer` pass does.
+        return [det_id for det_id in _SPAN_DETECTORS if det_id in _SUPPORTED_SET]
     seen: set[str] = set()
     ids: list[str] = []
     for det_id in detector_ids:
@@ -162,6 +367,99 @@ def requested_rust_ids(detector_ids: list[str] | None) -> list[str]:
             seen.add(det_id)
             ids.append(det_id)
     return ids
+
+
+def _checked_splice_output(source: pa.Array, values: object, mask: object) -> None:
+    """Refuse one piece of the additive entry's answer unless it matches its source rows.
+
+    The mask is a Boolean array of the source's length with no null element, true never on a
+    null input. The values are a string array of the same length, null exactly where the input is
+    null or the mask is true. Any other shape raises `text_splice_output_invalid`, before a
+    declined row is repaired, so a dropped or shifted row cannot hide behind the repair.
+    """
+    if (
+        not isinstance(mask, pa.Array)
+        or mask.type != pa.bool_()
+        or len(mask) != len(source)
+        or mask.null_count
+    ):
+        raise text_splice_error("")
+    source_null = pc.is_null(source)  # type: ignore[attr-defined, unused-ignore]
+    if pc.any(pc.and_(mask, source_null)).as_py():  # type: ignore[attr-defined, unused-ignore]
+        raise text_splice_error("")
+    if not isinstance(values, pa.Array) or values.type != pa.string() or len(values) != len(source):
+        raise text_splice_error("")
+    expected_null = pc.or_(source_null, mask)  # type: ignore[attr-defined, unused-ignore]
+    if not pc.is_null(values).equals(expected_null):  # type: ignore[attr-defined, unused-ignore]
+        raise text_splice_error("")
+
+
+def checked_splice_pieces(source: pa.Array, answer: object) -> list[tuple[pa.Array, pa.Array]]:
+    """The additive entry's `(values, mask)` pieces for `source`, each checked, covering it once.
+
+    The pieces are in source order. An empty piece on a nonempty source, a missing or extra row,
+    or a piece that fails `_checked_splice_output` raises `text_splice_output_invalid`.
+    """
+    if type(answer) is not list:
+        raise text_splice_error("")
+    pieces: list[tuple[pa.Array, pa.Array]] = []
+    cursor = 0
+    for pair in answer:
+        if type(pair) is not tuple or len(pair) != 2:
+            raise text_splice_error("")
+        values, mask = pair
+        rows = len(values) if isinstance(values, pa.Array) else 0
+        if rows == 0 or cursor + rows > len(source):
+            raise text_splice_error("")
+        _checked_splice_output(source.slice(cursor, rows), values, mask)
+        pieces.append((values, mask))
+        cursor += rows
+    if cursor != len(source):
+        raise text_splice_error("")
+    return pieces
+
+
+def splice_chunk(
+    entry: Callable[..., Any],
+    chunk: pa.Array,
+    rust_ids: list[str],
+    outs: list[str],
+    oracle: Callable[[str | None], str | None],
+    out: list[pa.Array | pa.ChunkedArray],
+) -> bool:
+    """Run the additive entry on one chunk, append its checked and repaired pieces to `out`.
+
+    A declined row is replaced by `oracle(text)`. Returns True when any row was spliced in Rust.
+    A failure of the call is translated to its fixed engine error and not retried.
+    """
+    if len(chunk) == 0:
+        return False
+    failure: Exception | None = None
+    answer: object = None
+    try:
+        answer = entry(chunk, detector_ids=rust_ids, outs=outs, gap_out=None, native_threads=None)
+    except Exception as exc:
+        failure = translate_text_splice_error(exc)
+    if failure is not None:  # raised here, outside the handler: no cause or context
+        raise failure
+    ran = False
+    cursor = 0
+    for values, mask in checked_splice_pieces(chunk, answer):
+        source = chunk.slice(cursor, len(values))
+        cursor += len(values)
+        ran = ran or len(values) - values.null_count > 0
+        if not pc.any(mask).as_py():  # type: ignore[attr-defined, unused-ignore]
+            out.append(values)
+            continue
+        fixed = [oracle(t) for t in source.filter(mask).to_pylist()]
+        joined = scatter_text(values, mask, pa.array(fixed, type=pa.string()))
+        final = pc.is_null(joined)  # type: ignore[attr-defined, unused-ignore]
+        if isinstance(final, pa.ChunkedArray):
+            final = final.combine_chunks()
+        if not final.equals(pc.is_null(source)):  # type: ignore[attr-defined, unused-ignore]
+            raise text_splice_error("")
+        out.append(joined)
+    return ran
 
 
 def merge_text_redact_spans(
@@ -235,10 +533,18 @@ def merge_text_redact_spans(
 __all__ = [
     "CATALOG_LABELS",
     "CATALOG_VERSION",
+    "DETECTOR_OFFSET_LIMIT",
+    "SPLICE_CONTRACT_VERSION",
     "SUPPORTED_IDS",
+    "CompanionCompat",
     "TextRedactKernel",
+    "TextSpanSplice",
+    "checked_splice_pieces",
+    "companion_compat",
     "is_ascii_safe",
     "load_text_redact_kernel",
+    "load_text_span_splice",
     "merge_text_redact_spans",
     "requested_rust_ids",
+    "splice_chunk",
 ]

@@ -41,20 +41,23 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.determinism import derive
 from decoy_engine.errors import RowErrorsFailedError
 from decoy_engine.execution import _unified_slice_admission as admission
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution._chunked_profile import first_chunk_profile
+from decoy_engine.execution._strategies._bucket_perturb import BucketPerturbStrategyHandler
 from decoy_engine.execution._unified_slice import QUALITY_METRICS_KEY
 from decoy_engine.execution.native._bucket_perturb_ext import native_bucket_perturb
 from decoy_engine.execution.native._companion_status import native_companion_status
+from decoy_engine.execution.native._date_shift_ext import partition_of_source
 from decoy_engine.execution.native._dispatch import plan_native_route
 from decoy_engine.execution.native._index_ext import load_compiled_index_kernel
 from decoy_engine.execution.native._operator_params import BucketPerturbParams
 from decoy_engine.execution.native._plan import native_route_eligibility
 from decoy_engine.execution.physical._compiler import compile_physical_plan
-from decoy_engine.execution.physical._plan import ExecutionBinding, KeyBinding
+from decoy_engine.execution.physical._plan import ExecutionBinding, KeyBinding, PhysicalTable
 from decoy_engine.execution.physical._shadow_context import ShadowContext
 from decoy_engine.execution.physical._shadow_coordinator import ShadowCoordinator
 from decoy_engine.execution.physical._shadow_operators import OperatorCallEvidence, run_operator
@@ -62,8 +65,11 @@ from decoy_engine.execution.physical._shadow_snapshot import capture_shadow_snap
 from decoy_engine.execution.physical._snapshot import capture_physical_plan_inputs
 from decoy_engine.generation.pool._canonicalize import _canonicalize_source
 from decoy_engine.keyprovider import SecretKeyProvider
+from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.transforms.bucket_perturb import apply_bucket_perturb
+from decoy_engine.transforms.date_preserve import DateRangeError
+from tests._date_domain import domain_for
 from tests.physical._shadow_helpers import (
     ENGINE_VERSION,
     assert_every_node_bound,
@@ -162,6 +168,12 @@ def test_coordinator_matches_oracle_byte_identical(
     assert_route_evidence_matches_plan(run)
 
 
+def _partition(array: pa.Array, bucket: str, fmt: str) -> Any:
+    """The batch partition the way production builds it: the column's domain over the cells."""
+    domain = domain_for("bucket_perturb", {"bucket": bucket, "date_format": fmt})
+    return partition_of_source(domain, array, table="t", column="c")
+
+
 # ── Direct kernel differential vs the pandas oracle transform ────────
 # Covers group-by-size scatter correctness (a month column spanning 28/29/30/31,
 # a quarter spanning 90/91/92), parse strictness, and strftime across formats.
@@ -192,16 +204,17 @@ def test_native_kernel_matches_oracle_transform(bucket: str, fmt: str) -> None:
     values = [*base, base[0], None, "not-a-date", "", "café"]
     array = pa.array(values, type=pa.string())
     native, native_errors = native_bucket_perturb(
-        array,
-        bucket=bucket,
-        date_format=fmt,
+        partition=_partition(array, bucket, fmt),
         mask_key=_MASK_KEY,
         namespace="diff_ns",
         index_kernel=kernel,
     )
     oracle_errors: list[int] = []
     oracle = apply_bucket_perturb(
-        pd.Series(values, dtype=object), bucket, _MASK_KEY, "diff_ns", fmt, oracle_errors
+        partition=_partition(array, bucket, fmt),
+        job_seed=_MASK_KEY,
+        namespace="diff_ns",
+        format_errors=oracle_errors,
     )
     assert native.to_pylist() == list(oracle)
     assert list(native_errors) == oracle_errors  # the same cells are reported on both backends
@@ -222,8 +235,6 @@ def test_native_kernel_parse_strictness_matches_oracle() -> None:
         "2024-00-10",
         "2024-01-00",
         "2024-02-30",
-        "0001-01-01",
-        "9999-12-31",
         "2024-01-01x",
         "not",
         "",
@@ -233,24 +244,56 @@ def test_native_kernel_parse_strictness_matches_oracle() -> None:
     ]
     for bucket in _BUCKETS:
         native, native_errors = native_bucket_perturb(
-            pa.array(corpus, type=pa.string()),
-            bucket=bucket,
-            date_format="%Y-%m-%d",
+            partition=_partition(pa.array(corpus, type=pa.string()), bucket, "%Y-%m-%d"),
             mask_key=_MASK_KEY,
             namespace="strict_ns",
             index_kernel=kernel,
         )
         oracle_errors: list[int] = []
         oracle = apply_bucket_perturb(
-            pd.Series(corpus, dtype=object),
-            bucket,
-            _MASK_KEY,
-            "strict_ns",
-            "%Y-%m-%d",
-            oracle_errors,
+            partition=_partition(pa.array(corpus, type=pa.string()), bucket, "%Y-%m-%d"),
+            job_seed=_MASK_KEY,
+            namespace="strict_ns",
+            format_errors=oracle_errors,
         )
         assert native.to_pylist() == list(oracle), bucket
         assert list(native_errors) == oracle_errors, bucket
+
+
+@_NEEDS_COMPANION
+@pytest.mark.parametrize("bucket", _BUCKETS)
+def test_far_dates_are_refused_like_the_oracle(bucket: str) -> None:
+    """The far dates that used to sit in the strictness corpus: since #882 the domain refuses
+    the whole batch, and the native route and the oracle refuse it the same way."""
+    kernel = load_compiled_index_kernel()
+    corpus = ["2024-01-01", "0001-01-01", "9999-12-31", None]
+    with pytest.raises(DateRangeError, match=r"2 date\(s\)"):
+        native_bucket_perturb(
+            partition=_partition(pa.array(corpus, type=pa.string()), bucket, "%Y-%m-%d"),
+            mask_key=_MASK_KEY,
+            namespace="strict_ns",
+            index_kernel=kernel,
+        )
+    # The oracle handler gets the raw cells and builds its own partition.
+    seed = ColumnSeed(
+        namespace="strict_ns",
+        strategy="bucket_perturb",
+        provider=None,
+        backend_type="faker",
+        backend_version="v",
+        cardinality_mode="reuse",
+        provider_config=tuple(sorted({"bucket": bucket, "date_format": "%Y-%m-%d"}.items())),
+    )
+    ctx = SimpleNamespace(
+        mask_key=_MASK_KEY,
+        row_errors=[],
+        current_table="t",
+        native_date_shape=lambda column: None,
+    )
+    with pytest.raises(DateRangeError, match=r"2 date\(s\)"):
+        BucketPerturbStrategyHandler().run(
+            pd.DataFrame({"c": pd.Series(corpus, dtype=object)}), "c", seed, ctx
+        )
 
 
 # ── derive_index_batch(pool_size=size) == oracle offset differential ──
@@ -322,9 +365,7 @@ _KAT_EXPECTED = {
 def test_kat_vector(bucket: str) -> None:
     kernel = load_compiled_index_kernel()
     native, _ = native_bucket_perturb(
-        pa.array(_KAT_CORPUS, type=pa.string()),
-        bucket=bucket,
-        date_format="%Y-%m-%d",
+        partition=_partition(pa.array(_KAT_CORPUS, type=pa.string()), bucket, "%Y-%m-%d"),
         mask_key=_MASK_KEY,
         namespace="kat_ns",
         index_kernel=kernel,
@@ -364,6 +405,7 @@ def _chunked_preflight(tmp_path: Path, source: pa.Table):
         engine_version=ENGINE_VERSION,
         first_schema=source.schema,
         registry=get_default_registry(),
+        siblings=NO_SOURCES,
     )
 
 
@@ -475,22 +517,29 @@ def _compile_plan_for(config: dict, source: pa.Table):
     return compile_physical_plan(inputs)
 
 
-def test_no_date_format_leaves_node_unbound_on_full_frame(tmp_path: Path) -> None:
-    """Boundary 2: the compiled full-frame binding leaves a no-date_format node
-    UNBOUND (`execution is None`), so the coordinator declines it to the oracle."""
+def test_no_date_format_is_refused_at_compile(tmp_path: Path) -> None:
+    """COLUMN-SHAPE E2, plan 2026-11-21-column-shape-rule section 3.2 (`bucket_perturb` on text:
+    `date_format` required, else `column_shape_required`): a no-date_format node no longer
+    reaches binding, because plan compile refuses it before any physical plan exists."""
+    from decoy_engine.plan import PlanCompileError
+
     source = pa.table({"c": pa.array(["2024-01-01"], type=pa.string())})
     write_read_only_fixture(tmp_path, source, "x")
     config = build_config(tmp_path, "t", tmp_path / "x.parquet", [_bp_column(date_format=None)])
-    plan = _compile_plan_for(config, source)
-    nodes = [n for tbl in plan.tables for n in tbl.nodes if n.strategy == "bucket_perturb"]
-    assert nodes, "expected a bucket_perturb node in the compiled plan"
-    assert all(n.execution is None for n in nodes), "no-date_format bucket_perturb must NOT bind"
+    with pytest.raises(PlanCompileError) as caught:
+        _compile_plan_for(config, source)
+    assert caught.value.code == "column_shape_required"
 
 
 # ── Runtime fail-closed guards at dispatch ───────────────────────────
 
 
-_FULL_PARAMS = BucketPerturbParams("month", "%Y-%m-%d", "ns")
+_FULL_PARAMS = BucketPerturbParams(
+    "month",
+    "%Y-%m-%d",
+    "ns",
+    domain_for("bucket_perturb", {"bucket": "month", "date_format": "%Y-%m-%d"}),
+)
 
 
 def _binding(**overrides: Any) -> ExecutionBinding:
@@ -619,17 +668,17 @@ def test_unified_slice_parquet_round_trip(tmp_path: Path) -> None:
     assert off_back.column("c").to_pylist() == on_back.column("c").to_pylist()
 
 
-def test_non_string_source_declines_to_oracle(tmp_path: Path) -> None:
-    """A non-string bucket_perturb SOURCE is outside the native operator's
-    admitted resident type, so the arm takes the legacy route; ints that are not
-    dates under the format end in row errors."""
-    source = pa.table({"c": pa.array([20240101, 20231231, 20240229], type=pa.int64())})
-    # The ints are not dates under the default format, so each arm ends in row errors and
-    # neither writes the source numbers out as if they were masked.
-    from decoy_engine.errors import RowErrorsFailedError
+def test_integer_source_is_refused_at_compile(tmp_path: Path) -> None:
+    """A non-string bucket_perturb SOURCE is outside the native operator's admitted resident
+    type. COLUMN-SHAPE E2, plan 2026-11-21-column-shape-rule section 3.2 (`bucket_perturb` on an
+    integer column: refused `column_shape_mismatch`): plan compile refuses it before either arm
+    runs, so neither writes the source numbers out as if they were masked."""
+    from decoy_engine.plan import PlanCompileError
 
-    with pytest.raises(RowErrorsFailedError):
+    source = pa.table({"c": pa.array([20240101, 20231231, 20240229], type=pa.int64())})
+    with pytest.raises(PlanCompileError) as caught:
         _run_both(tmp_path, source, [_bp_column()])
+    assert caught.value.code == "column_shape_mismatch"
 
 
 @pytest.mark.parametrize("bucket", _BUCKETS)
@@ -685,7 +734,7 @@ def test_unified_admission_takes_a_bucket_perturb_node_and_its_row_errors_match(
         registry=inputs.registry,
         graph=inputs.graph,
     )
-    assert admitted is not None
+    assert isinstance(admitted, PhysicalTable)
 
     ctx = ShadowContext.from_key_provider(plan=inputs.plan, key_provider=_kp(), batch_size_rows=2)
     shadow = ShadowCoordinator(ctx=ctx, registry=inputs.registry).run(

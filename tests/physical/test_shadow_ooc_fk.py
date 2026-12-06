@@ -62,6 +62,7 @@ from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.keyprovider import SecretKeyProvider
 from decoy_engine.plan._types import Plan
 from decoy_engine.relationships import RelationshipGraph
+from tests._routing_overrides import RoutingSetter
 from tests.physical._shadow_helpers import (
     ENGINE_VERSION,
     assert_diagnostics_multisets_equal,
@@ -375,12 +376,18 @@ def _dtype_unsupported_config(tmp_path: Path, sources: dict[str, pa.Table]) -> d
     )
 
 
-# `use_byte_estimate_routing=False` + `out_of_core_threshold_rows=1` forces
+# Byte-estimate routing off (the autouse fixture below) + `out_of_core_threshold_rows=1` forces
 # OUT_OF_CORE on any nonempty, pure-mask, OOC-compatible, acyclic FK fixture
 # (Codex-confirmed; probe routing cannot override it) -- every fixture above
 # is a handful of rows, so this is what makes the corpus genuinely route
 # OOC instead of vacuously compiling FULL_FRAME/SEQUENTIAL.
-_FORCE_OOC: dict[str, Any] = {"out_of_core_threshold_rows": 1, "use_byte_estimate_routing": False}
+# A row threshold only (auto mode), not a forced execution mode.
+_FORCE_OOC: dict[str, Any] = {"out_of_core_threshold_rows": 1}
+
+
+@pytest.fixture(autouse=True)
+def _byte_estimate_off(routing_overrides: RoutingSetter) -> None:
+    routing_overrides(byte_estimate=False)
 
 
 def _assert_all_ooc(plan: PhysicalPlan) -> None:
@@ -508,8 +515,10 @@ def test_fail_closed_dtype_surfaces_the_same_code(tmp_path: Path) -> None:
     sources = _dtype_unsupported_sources()
     config = _dtype_unsupported_config(tmp_path, sources)
 
+    # An auto job with this dtype hazard now routes to sequential (FK-OOC-HAZARD-ROUTE), so
+    # the fail-closed code is only reached by forcing the route.
     with pytest.raises(ExecutionError) as excinfo:
-        run_shadow_and_oracle(config, sources=sources, **_FORCE_OOC)
+        run_shadow_and_oracle(config, sources=sources, execution_mode="out_of_core", **_FORCE_OOC)
     assert excinfo.value.code == "out_of_core_fk_key_dtype_unsupported"
 
 

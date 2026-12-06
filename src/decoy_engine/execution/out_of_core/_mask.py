@@ -18,15 +18,17 @@ up-front type resolution).
 
 from __future__ import annotations
 
-from collections.abc import Iterable
-from typing import TYPE_CHECKING, Any
+from collections.abc import Collection, Iterable, Mapping
+from typing import TYPE_CHECKING
 
 import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine._arrow_types import TextWidthState, narrow_passthrough
 from decoy_engine.execution._adapter import provider_config_to_dict
-from decoy_engine.execution._errors import ExecutionError, StrategyError
+from decoy_engine.execution._errors import ExecutionError
+from decoy_engine.execution._strategies import redact_output_type, truncate_params
+from decoy_engine.execution.native._provider_class import computed_mask_spec
 from decoy_engine.execution.out_of_core._categorical_native import native_categorical_array
 from decoy_engine.execution.out_of_core._faker_native import NativeFaker, native_faker_array
 from decoy_engine.execution.out_of_core._fpe_native import native_fpe_array
@@ -66,49 +68,6 @@ def table_seed(plan: Plan, table_name: str) -> TableSeed | None:
     return None
 
 
-def truncate_params(cfg: dict[str, Any]) -> tuple[int, str, str | None]:
-    """Validated truncate kernel params, or raise on an invalid config.
-
-    Fail-closed, matching the pandas oracle (`_strategies/_truncate.py`): an
-    invalid length/keep/mask_char raises `StrategyError` with the SAME codes the
-    oracle raises (`truncate_length_invalid`, `truncate_keep_invalid`,
-    `truncate_mask_char_invalid`), never a silent fallback. A masking primitive
-    must never publish the raw source value on a bad config; centralizing the
-    validation here keeps the mask dispatch and the batch join's output typing
-    agreeing on exactly when the config is rejected.
-    """
-    length = cfg.get("length")
-    if not isinstance(length, int) or length < 1:
-        raise StrategyError(
-            code=reasons.runtime.TRUNCATE_LENGTH_INVALID,
-            strategy="truncate",
-            message=(
-                f"truncate has invalid length {length!r} ({type(length).__name__}); "
-                "length must be an integer >= 1."
-            ),
-        )
-    keep = cfg.get("keep")
-    if keep is None:
-        keep = "tail" if bool(cfg.get("from_end", False)) else "head"
-    if keep not in ("head", "tail"):
-        raise StrategyError(
-            code=reasons.runtime.TRUNCATE_KEEP_INVALID,
-            strategy="truncate",
-            message=f"truncate has invalid keep {keep!r}.",
-        )
-    mask_char = cfg.get("mask_char")
-    if mask_char is not None and (not isinstance(mask_char, str) or len(mask_char) != 1):
-        raise StrategyError(
-            code=reasons.runtime.TRUNCATE_MASK_CHAR_INVALID,
-            strategy="truncate",
-            message=(
-                f"truncate has invalid mask_char {mask_char!r} ({type(mask_char).__name__}); "
-                "mask_char must be a single character."
-            ),
-        )
-    return length, keep, mask_char
-
-
 def mask_column(
     values: pa.Array | pa.ChunkedArray,
     seed: ColumnSeed,
@@ -125,7 +84,8 @@ def mask_column(
     text_mask_native: NativeTextMask | None = None,
     faker_native: NativeFaker | None = None,
     text_width: TextWidthState | None = None,
-) -> pa.Array:
+    table: str = "",
+) -> pa.Array | pa.ChunkedArray:
     """Apply one admitted strategy to one column (or column slice).
 
     `mask_key` is the DE-02 keyed-mask IKM fed at the one substituted slot: the
@@ -196,6 +156,7 @@ def mask_column(
                 sub_floor_notices=sub_floor_notices,
                 bucket_native=bucket_native,
                 text_mask_native=text_mask_native,
+                table=table,
             )
         if seed.strategy == "faker":
             # faker has no in-route Python reference (a pool must be built from the
@@ -269,19 +230,19 @@ def masked_output_type(seed: ColumnSeed, source_type: pa.DataType | None = None)
     if seed.strategy == "hash":
         return pa.string()
     if seed.strategy == "faker":
-        # The native allowlist is person-name providers, whose pools are string
+        # The native allowlist holds only providers whose pools are string
         # values, so the admitted faker payload always emits string (nulls
-        # preserved). A schema-less consumer can pin this before any batch.
-        return pa.string()
+        # preserved). A computed draw states its own output type in its spec, the one
+        # reader every route shares. A schema-less consumer can pin this before any batch.
+        spec = computed_mask_spec(seed.provider, cfg)
+        return pa.string() if spec is None else spec.output_type
     if seed.strategy == "truncate":
         # Validate fail-closed (raises on an invalid config, exactly as the
         # mask would); a valid truncate always emits string.
         truncate_params(cfg)
         return pa.string()
     if seed.strategy == "redact":
-        # from_pandas matches redact_array's own inference, which treats
-        # degenerate scalars (None, NaN) as nulls rather than typed values.
-        return pa.array([cfg.get("redact_with", "REDACTED")], from_pandas=True).type
+        return redact_output_type(cfg.get("redact_with", "REDACTED"))
     if seed.strategy == "passthrough":
         return _required_source_type(source_type, seed.strategy)
     raise ExecutionError(
@@ -363,6 +324,7 @@ def mask_table(
                 column=column,
                 corpus_record=records.get(column),
                 sub_floor_notices=notices,
+                table=table_name,
             )
             out = out.set_column(out.schema.get_field_index(column), column, masked)
         return out
@@ -371,27 +333,77 @@ def mask_table(
         raise
 
 
+def _single(column: pa.Array | pa.ChunkedArray) -> pa.Array | None:
+    """The one array behind `column`, or None when it holds several pieces."""
+    if isinstance(column, pa.Array):
+        return column
+    if column.num_chunks == 1:
+        return column.chunk(0)
+    return pa.array([], column.type) if column.num_chunks == 0 else None
+
+
+def _assemble(
+    arrays: list[pa.Array | pa.ChunkedArray],
+    fields: list[pa.Field],
+    source_meta: Mapping[bytes, bytes] | None,
+    carried: Collection[str],
+) -> pa.RecordBatch | pa.Table:
+    """One batch when every column is one array, else a table whose chunks are the pieces.
+
+    The output schema is built here, through the one metadata choke point."""
+    schema = attach_output_metadata(pa.schema(fields), source_meta, carried=carried)
+    singles = [_single(column) for column in arrays]
+    if all(single is not None for single in singles):
+        return pa.record_batch(singles, schema=schema)
+    return pa.Table.from_arrays(arrays, schema=schema)
+
+
+def _empty_piece(schema: pa.Schema) -> pa.RecordBatch:
+    """One zero-row batch on `schema`, an already-built output schema (all its fields carried)."""
+    out = attach_output_metadata(
+        pa.schema(list(schema)), schema.metadata, carried=[f.name for f in schema]
+    )
+    return pa.record_batch([pa.array([], f.type) for f in out], schema=out)
+
+
+def aligned_pieces(
+    raw: pa.RecordBatch, masked: pa.RecordBatch | pa.Table
+) -> list[tuple[pa.RecordBatch, pa.RecordBatch]]:
+    """Pair each masked piece with the raw rows at the same offset and length.
+
+    The FK staging, vault pairing and key joins read the raw child rows next to the masked ones,
+    so they take the pieces as separate batches. An empty input keeps one empty batch."""
+    if isinstance(masked, pa.RecordBatch):
+        return [(raw, masked)]
+    pieces = masked.to_batches() or [_empty_piece(masked.schema)]
+    pairs: list[tuple[pa.RecordBatch, pa.RecordBatch]] = []
+    start = 0
+    for piece in pieces:
+        pairs.append((raw.slice(start, piece.num_rows), piece))
+        start += piece.num_rows
+    return pairs
+
+
 def _narrow_unmasked(
     batch: pa.RecordBatch,
-    arrays: list[pa.Array],
+    arrays: list[pa.Array | pa.ChunkedArray],
     fields: list[pa.Field],
     touched: Iterable[str],
     widths: dict[str, TextWidthState],
     fixed_schema: bool = False,
-) -> pa.RecordBatch:
+) -> pa.RecordBatch | pa.Table:
     """Narrow the `large_string` columns the plan does not mask, then rebuild the batch."""
     skip = set(touched)
     for idx, field in enumerate(batch.schema):
         if field.name in skip or not pa.types.is_large_string(field.type):
             continue
         state = widths.setdefault(field.name, TextWidthState(fixed=fixed_schema))
-        arrays[idx] = narrow_passthrough(arrays[idx], state)
-        fields[idx] = field.with_type(arrays[idx].type)
+        # An untouched column is still the batch's own array.
+        narrowed = narrow_passthrough(batch.column(idx), state)
+        arrays[idx] = narrowed
+        fields[idx] = field.with_type(narrowed.type)
     carried = [f.name for f in batch.schema if f.name not in skip]
-    return pa.record_batch(
-        arrays,
-        schema=attach_output_metadata(pa.schema(fields), batch.schema.metadata, carried=carried),
-    )
+    return _assemble(arrays, fields, batch.schema.metadata, carried)
 
 
 def mask_batch(
@@ -406,8 +418,12 @@ def mask_batch(
     hash_plan: TableHashPlan | None = None,
     text_widths: dict[str, TextWidthState] | None = None,
     fixed_schema: bool = False,
-) -> pa.RecordBatch:
+) -> pa.RecordBatch | pa.Table:
     """Mask one RecordBatch's non-FK columns per the plan.
+
+    The result is a RecordBatch while every masked column is one array. A text column that came
+    back in several pieces gives a Table of the same rows, whose batches (`aligned_pieces`) are
+    the aligned pieces; no piece is combined into one 32-bit-offset array.
 
     Byte-identical to the corresponding row-slice of the whole-table mask (the
     kernels are per-value deterministic), with one exception: an all-null
@@ -453,7 +469,7 @@ def mask_batch(
         mask_key = mask_key if mask_key is not None else plan.seed_envelope.job_seed
         records = code_set_corpus_records or {}
         fields = list(batch.schema)
-        arrays = list(batch.columns)
+        arrays: list[pa.Array | pa.ChunkedArray] = list(batch.columns)
         for column, column_seed in seed.per_column:
             if column in skip_columns:
                 continue
@@ -519,6 +535,7 @@ def mask_batch(
                     if column_seed.strategy == "passthrough"
                     else None
                 ),
+                table=table_name,
             )
             arrays[idx] = masked
             # Same field semantics as Table.set_column with a bare name: the field
@@ -532,6 +549,7 @@ def mask_batch(
 
 
 __all__ = [
+    "aligned_pieces",
     "mask_batch",
     "mask_column",
     "mask_table",

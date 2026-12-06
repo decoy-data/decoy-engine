@@ -49,6 +49,7 @@ from decoy_engine.execution.physical._plan import PhysicalTable, RejectedAlterna
 from decoy_engine.execution.physical._reasons import FORCED_MODE_BRANCH_IDENTITIES
 from decoy_engine.profile._readers import LazySource
 from tests._declared_schema import declare_rest
+from tests._routing_overrides import override_routing
 
 
 class _DriverMarkerError(Exception):
@@ -201,7 +202,6 @@ def _live_route(inputs: Any) -> tuple[str, str]:
         inputs.profile,
         has_generate_table=inputs.has_generate_table,
         has_mask_table=inputs.has_mask_table,
-        validators=list(inputs.validators),
         fidelity_report=inputs.fidelity_report,
         vault_writer=vault_writer_sentinel,
         execution_mode=inputs.execution_mode,
@@ -239,7 +239,6 @@ def _expected_out_of_core_not_ready_reason(inputs: Any) -> str:
     eligible, eligibility_reason = _sequential_eligible(
         inputs.profile,
         has_generate_table=inputs.has_generate_table,
-        validators=list(inputs.validators),
         fidelity_report=inputs.fidelity_report,
         vault_writer=vault_writer_sentinel,
         resolved_substrate=inputs.resolved_substrate,
@@ -390,6 +389,7 @@ def test_full_frame_no_relationships(tmp_path: Path, monkeypatch: pytest.MonkeyP
     _assert_equivalent(monkeypatch, config, {"t": source})
 
 
+@override_routing(byte_estimate=False)
 def test_sequential_small_fk_byte_estimate_off(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -400,12 +400,11 @@ def test_sequential_small_fk_byte_estimate_off(
         monkeypatch,
         config,
         {"parent": parent, "child": child},
-        use_byte_estimate_routing=False,
     )
 
 
 def test_full_frame_fk_byte_estimate_fits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Default `use_byte_estimate_routing=True`: a tiny FK job confirms a
+    """Default byte-estimate routing: a tiny FK job confirms a
     full_frame fit and is routed there instead of sequential (§13)."""
     parent = pa.table({"id": pa.array(["p1", "p2"], type=pa.string())})
     child = pa.table({"pid": pa.array(["p1", "p2"], type=pa.string())})
@@ -413,28 +412,23 @@ def test_full_frame_fk_byte_estimate_fits(tmp_path: Path, monkeypatch: pytest.Mo
     _assert_equivalent(monkeypatch, config, {"parent": parent, "child": child})
 
 
-def test_validators_present_disqualifies_bounded_routes(
+@override_routing(byte_estimate=False)
+def test_validators_do_not_disqualify_bounded_routes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A config-level `validators:` list makes `_sequential_eligible` return
-    `validators_present`, disqualifying the bounded routes: an FK pure-mask
-    job that would otherwise route `sequential` (byte-estimate off) is pushed
-    to `full_frame`. Validators are a config-only, route-affecting input;
-    the snapshot must read them from config exactly as `run_pipeline` does,
-    or the compiler diverges from live dispatch on any validators-bearing job.
-    """
+    """A config-level `validators:` list does not change the route: an FK pure-mask job that
+    routes `sequential` (byte-estimate off) without validators routes there with them, and the
+    compiler agrees with live dispatch."""
     parent = pa.table({"id": pa.array(["p1", "p2"], type=pa.string())})
     child = pa.table({"pid": pa.array(["p1", "p2"], type=pa.string())})
     config = _fk_config(tmp_path, parent, child)
     config["validators"] = [{"name": "fk_intact"}]
-    # Sanity: the SAME job without validators routes sequential under these knobs
-    # (see test_sequential_small_fk_byte_estimate_off), so full_frame here is
-    # attributable to the validators input, not the job shape.
+    # The SAME job without validators routes sequential under these knobs
+    # (see test_sequential_small_fk_byte_estimate_off).
     _assert_equivalent(
         monkeypatch,
         config,
         {"parent": parent, "child": child},
-        use_byte_estimate_routing=False,
     )
 
 
@@ -549,6 +543,7 @@ def test_generate_and_mask_full_frame(tmp_path: Path, monkeypatch: pytest.Monkey
 # ---------------------------------------------------------------------------
 
 
+@override_routing(byte_estimate=False)
 def test_reject_before_read_large_fk_no_bounded_route(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -618,9 +613,7 @@ def test_reject_before_read_large_fk_no_bounded_route(
         )
     ).model_dump()
     sources = {"a": a, "b": b}
-    kwargs: dict[str, Any] = dict(
-        use_byte_estimate_routing=False, full_frame_reject_rows=5, out_of_core_threshold_rows=5
-    )
+    kwargs: dict[str, Any] = dict(full_frame_reject_rows=5, out_of_core_threshold_rows=5)
 
     inputs = capture_physical_plan_inputs(config, sources, engine_version="d4-corpus", **kwargs)
     with pytest.raises(ExecutionError) as compiler_exc:

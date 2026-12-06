@@ -19,7 +19,17 @@ import pytest
 from decoy_engine import run_mask_chunked, run_mask_pipeline_chunked, run_pipeline
 from decoy_engine.config import PipelineConfig
 from decoy_engine.errors import PipelineValidationError
-from decoy_engine.execution._column_access import (
+from decoy_engine.execution._guards import prepare_declared_execution_sources
+from decoy_engine.execution._isolated_run import run_pipeline_isolated
+from decoy_engine.execution._strategies import SCALAR_HANDLERS
+from decoy_engine.execution.physical import _shadow_batch_runner
+from decoy_engine.execution.physical._shadow_diff_codes import (
+    NATIVE_COMPANION_UNAVAILABLE,
+    SCHEMA_DIFF,
+    ShadowDifference,
+)
+from decoy_engine.plan._errors import PlanCompileError
+from decoy_engine.plan.column_access._declarations import (
     OWN_TARGET_CREATES,
     OWN_TARGET_SOURCE,
     SURFACE_DECLARATIONS,
@@ -27,18 +37,10 @@ from decoy_engine.execution._column_access import (
     _union,
     created_columns,
 )
-from decoy_engine.execution._guards import prepare_declared_execution_sources
-from decoy_engine.execution._isolated_run import run_pipeline_isolated
-from decoy_engine.execution._strategies import SCALAR_HANDLERS
-from decoy_engine.execution.physical import _shadow_batch_runner
-from decoy_engine.execution.physical._shadow_diff_codes import (
-    NATIVE_COMPANION_UNAVAILABLE,
-    ShadowDifference,
-)
-from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.profile import DeclarationRequest, profile_source
 from decoy_engine.providers_v2 import get_default_registry
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
+from tests.native._chunked_entry_support import force_whole_oracle
 from tests.native.test_column_access_surfaces import (
     test_g1_every_scalar_handler_has_a_declaration_and_no_more as inventory_test,
 )
@@ -219,6 +221,9 @@ def test_created_target_route_matrix(
     if (entry, route) == ("group_key", "native"):
         _native_group_key_selects_no_target(tmp_path, monkeypatch)
         return
+    if route == "native":
+        # This row pins the whole-table decline; the mixed route has its own tests.
+        force_whole_oracle(monkeypatch)
     config = _config(tmp_path, entry, fk=route == "out_of_core")
     evidence: list[Any] = []
     refusal = _expected_refusal(entry, route)
@@ -279,8 +284,14 @@ def _native_group_key_selects_no_target(tmp_path: Path, monkeypatch: pytest.Monk
         run = run_shadow_and_oracle(config, "t", source, key_provider=THROWAWAY_KEY_PROVIDER)
         assert_shadow_matches_oracle(run)
     except ShadowDifference as exc:
-        # Only a machine without the compiled companion may skip the comparison.
-        if exc.code != NATIVE_COMPANION_UNAVAILABLE:
+        # A machine without the compiled companion skips the comparison. With it, the batch loop
+        # runs to the end and the assembled set (`g`, `tgt`) differs from the source's (`g`): the
+        # bounded slice holds source columns only, and admission declines a created target
+        # (`_unified_slice_admission`: configured names must equal source names). This test calls the
+        # coordinator directly, so the coded diff is the expected end, and it must name the target.
+        if exc.code == SCHEMA_DIFF:
+            assert "tgt" in exc.detail
+        elif exc.code != NATIVE_COMPANION_UNAVAILABLE:
             raise
     assert selected, "the batch loop never ran"
     assert all("tgt" not in names for names in selected)

@@ -26,8 +26,8 @@ at most one row group's cap plus one chunk, plus the copy of the group being wri
 from __future__ import annotations
 
 import dataclasses
+import uuid
 from collections.abc import Iterable, Iterator
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
@@ -37,16 +37,16 @@ from decoy_engine._lexeme import lexeme_columns_by_table
 from decoy_engine.execution._adapter import ExecutionResult
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._publication_observer import observed_abort, observed_commit
-from decoy_engine.execution._substrate import require_bool
 from decoy_engine.execution._transactional_sink import TransactionalSink
 from decoy_engine.execution._transforms_gate import post_scan_resident_for
 from decoy_engine.execution.native._chunked_evidence import (
     check_decline_records_consistent,
-    copy_decline_records,
     copy_strategy_branch_calls,
+    finalize_route_evidence,
     merge_executed_backend,
 )
-from decoy_engine.fileaccess import FileRequest, FileRole, OutputTxn, ScratchArena
+from decoy_engine.execution.out_of_core import resolve_temp_disk_budget
+from decoy_engine.fileaccess import ScratchArena
 from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
 
 if TYPE_CHECKING:
@@ -79,7 +79,6 @@ def resident_block(reason: str) -> dict[str, Any]:
 
 def decide_output_mode(
     *,
-    stream_chunked_output: bool,
     sink: Any,
     dispatcher_enabled: bool,
     config: dict[str, Any],
@@ -91,11 +90,9 @@ def decide_output_mode(
     """`(mode, reason)`, decided once before the first chunk is masked.
 
     The first failing condition names the reason and the run stays resident. The
-    consumers declined last (validators, quarantine, fidelity, post-validation,
+    consumers declined last (quarantine, fidelity, post-validation,
     post_scan_integrity) read the whole output after the mask step, so a run that has one cannot
     stream."""
-    if not stream_chunked_output:
-        return "resident", reasons.route.STREAMING_DISABLED
     if sink is None:
         return "resident", reasons.route.NO_SINK
     if not isinstance(sink, TransactionalSink):
@@ -111,8 +108,6 @@ def decide_output_mode(
         # F06: the rendered rows of a declared table are published after the whole run is known
         # to have passed, and a quarantine seal must follow every other failure-capable step.
         return "resident", reasons.route.DECLARED_CASTING
-    if config.get("validators"):
-        return "resident", reasons.route.VALIDATORS_PRESENT
     if (config.get("quarantine") or {}).get("enabled"):
         return "resident", reasons.route.QUARANTINE_ENABLED
     if fidelity_report:
@@ -135,10 +130,8 @@ class OutputPublish:
     the run's last action and returns the sink's receipt (F22); its failure leaves the session
     uncommitted, so the same exit aborts it. Leaving normally uncommitted is a wiring bug."""
 
-    def __init__(self, sink: Any, stream: bool, post_validation: bool) -> None:
-        require_bool("stream_chunked_output", stream)
+    def __init__(self, sink: Any, post_validation: bool) -> None:
         self.sink = sink
-        self.stream = stream
         self.post_validation = post_validation
         self.is_open = False
         self._finished = False
@@ -148,7 +141,7 @@ class OutputPublish:
         """The sink when this run streams into it, else `None`."""
         return self.sink if self.is_open else None
 
-    def open(self) -> None:
+    def start_streaming(self) -> None:
         self.is_open = True
 
     def staged_components(self) -> list[str]:
@@ -248,6 +241,8 @@ def fold_route_evidence(state: _RouteFold, result: Any) -> None:
         else:
             acc["calls"] += col["calls"]
             acc["elapsed_ms"] += col["elapsed_ms"]
+            if "preserved_rows" in col:
+                acc["preserved_rows"] = acc.get("preserved_rows", 0) + col["preserved_rows"]
             merge_executed_backend(acc, col)
 
 
@@ -307,27 +302,8 @@ class OutputEvidenceAccumulator:
         return {"code_set_corpora": list(self._corpora.values())} if self._corpora else {}
 
     def route_evidence(self) -> dict[str, Any]:
-        head = self._route.head
-        if head is None:
-            return {
-                "table": None,
-                "native_admitted": False,
-                "reroute_reason": None,
-                "decline_records": [],
-                "strategy_branch_calls": {},
-                "pandas_read_passthrough": [],
-                "columns": [],
-            }
-        read_head = self._route.read_head
-        return {
-            "table": head["table"],
-            "native_admitted": head["native_admitted"],
-            "reroute_reason": head["reroute_reason"],
-            "decline_records": copy_decline_records(head),
-            "strategy_branch_calls": dict(self._route.branch_calls),
-            "pandas_read_passthrough": [] if read_head is None else list(read_head),
-            "columns": list(self._route.sums.values()),
-        }
+        route = self._route
+        return finalize_route_evidence(route.head, route.read_head, route.branch_calls, route.sums)
 
 
 @dataclasses.dataclass
@@ -447,19 +423,22 @@ def _cast(chunk: pa.Table, schema: pa.Schema) -> pa.Table:
 
 
 class _Spill:
-    """Held-back chunks beyond one row group, one Arrow IPC file each in a private scratch
-    stage beside the sink's own staging directory. The stage is a policy-issued output
-    transaction, so a strict policy decides where spilled rows may land (`TMPDIR` only for the
-    no-sink collector's scratch). Read back through the stage, not a memory map, so pages do
-    not stay resident. A sink with `open_spill_scratch` (no-sink collector) gets a child of the
-    arena it opens on first spill."""
+    """Held-back chunks beyond one row group, one Arrow IPC file each in a private child of the
+    sink's scratch arena (`open_spill_scratch`, under the one scratch root). The sink owns the
+    arena until commit or abort; each spill owns its child and removes it on close. Read back
+    through the stage, not a memory map. A sink without the hook, or a spill past the scratch disk
+    budget, refuses with `hold_back_spill_unavailable`."""
 
     def __init__(self, stats: StreamStats, sink: Any, table: str) -> None:
         self.stats = stats
         self.sink = sink
         self.table = table
-        self.txn: OutputTxn | ScratchArena | None = None
+        self.txn: ScratchArena | None = None
+        self.parent: ScratchArena | None = None
+        self.child = ""
         self.names: list[str] = []
+        self.budget: int | None = None
+        self.spilled_bytes = 0
 
     @property
     def active(self) -> bool:
@@ -468,32 +447,27 @@ class _Spill:
     def add(self, chunk: pa.Table) -> None:
         if self.txn is None:
             self.txn = self._make_stage()
+        self.spilled_bytes += chunk.nbytes
+        if self.budget is not None and self.spilled_bytes > self.budget:
+            raise self._unavailable("would pass the scratch disk budget; set TMPDIR elsewhere")
         name = f"{len(self.names):08d}.arrow"
         with arrow_adapter.ipc_new_file(self.txn, name, chunk.schema) as writer:
             writer.write_table(chunk)
         self.names.append(name)
         self.stats.spilled_chunks += 1
 
-    def _make_stage(self) -> OutputTxn | ScratchArena:
-        """Create the private spill stage: under the sink's scratch capability when it has one,
-        else beside the sink's own staging directory, on the output's filesystem."""
-        if (opener := getattr(self.sink, "open_spill_scratch", None)) is not None:
-            return opener().create_dir("hold")
-        parent = getattr(self.sink, "spill_parent", None)
-        if parent is None:
-            raise ExecutionError(
-                code=reasons.runtime.HOLD_BACK_SPILL_UNAVAILABLE,
-                message=(
-                    f"table {self.table!r} holds back more chunks than fit in one row group, "
-                    "so they must spill to disk, but the sink names no `spill_parent`."
-                ),
-            )
-        out = fileaccess.current().output_dir(
-            FileRequest(
-                FileRole.TARGET_OUTPUT, "write", str(Path(parent) / "_hold"), "targets.spill"
-            )
+    def _unavailable(self, why: str) -> ExecutionError:
+        return ExecutionError(
+            code=reasons.runtime.HOLD_BACK_SPILL_UNAVAILABLE,
+            message=f"table {self.table!r} holds back more than one row group; the spill {why}.",
         )
-        return out.begin("dir", "exclusive", label="hold")
+
+    def _make_stage(self) -> ScratchArena:
+        if (opener := getattr(self.sink, "open_spill_scratch", None)) is None:
+            raise self._unavailable("needs a sink that names `open_spill_scratch`")
+        self.budget = resolve_temp_disk_budget(fileaccess.scratch_root())
+        self.parent, self.child = opener(), f"hold-{uuid.uuid4().hex}"
+        return self.parent.create_dir(self.child)
 
     def replay(self) -> Iterator[pa.Table]:
         for name in self.names:
@@ -505,8 +479,8 @@ class _Spill:
 
     def close(self) -> None:
         txn, self.txn = self.txn, None
-        if txn is not None and not isinstance(txn, ScratchArena):  # that one dies with its arena
-            txn.abort()
+        if txn is not None and self.parent is not None:
+            self.parent.remove_tree(self.child)
 
 
 def _hold_back(

@@ -49,6 +49,7 @@ from decoy_engine.generation.pool._sampler import PoolSampler
 from tests.parity import _f0_fixtures as fx
 from tests.parity import _f0_witness as w
 from tests.parity._f0_canonical import table_fingerprint
+from tests.parity.support.pick_spy import count_picks
 
 
 def _companion() -> Any | None:
@@ -65,7 +66,8 @@ needs_companion = pytest.mark.skipif(_companion() is None, reason="needs the nat
 # --------------------------------------------------------------------------------------------
 
 _THRESHOLD = 150  # lowered so the pooled path runs on a 160-row table; the real one is below.
-_ROWS = 160
+# Above the 10,000 value pool, so pooled picks are indexed draws the witness can read back (S1b-C).
+_ROWS = 10_001
 
 
 def _witness_config() -> dict[str, Any]:
@@ -85,7 +87,7 @@ def _witness_config() -> dict[str, Any]:
             "faker_type": "last_name",
             "null_probability": 0.2,
         },
-        {"name": "live", "type": "faker", "faker_type": "email"},
+        {"name": "live", "type": "faker", "faker_type": "ssn"},
         {"name": "live_optout", "type": "faker", "faker_type": "city", "pooled": False},
         {"name": "fm", "type": "formula", "formula": "randint(1, 1000)"},
         {"name": "der", "type": "derived", "expression": "fm + 1"},
@@ -192,8 +194,70 @@ def test_real_threshold_pooled_fixture_is_numpy_selection(monkeypatch: pytest.Mo
     }
 
 
+def _pooled_picks(monkeypatch: pytest.MonkeyPatch, config: dict[str, Any]) -> list[str]:
+    """The pick entry point of each outer pick, with the witness installed around the run."""
+    monkeypatch.setattr(_faker_pool, "N_THRESHOLD", _THRESHOLD)
+    with w.end_to_end(monkeypatch) as witness:
+        picks = count_picks(monkeypatch)
+        tables = fx.run_generate_tables(config)
+    witness.classify(tables)
+    return picks
+
+
+def test_an_ordinary_pooled_column_is_picked_through_take_under_the_witness(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The witness wrapper hands the batch assembler the Arrow route, so a broken Arrow output
+    would reach the witness instead of silently taking the list route."""
+    table = fx.table("t", _ROWS, [{"name": "v", "type": "faker", "faker_type": "city"}])
+    assert _pooled_picks(monkeypatch, fx.config([table])) == ["take"]
+
+
+def test_a_collected_key_column_is_picked_through_select_under_the_witness(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    parent = fx.table("parent", _ROWS, [{"name": "k", "type": "faker", "faker_type": "city"}])
+    child_col = {
+        "name": "pk",
+        "type": "reference",
+        "reference_table": "parent",
+        "reference_column": "k",
+    }
+    config = fx.config([parent, fx.table("child", 10, [child_col])])
+    assert _pooled_picks(monkeypatch, config) == ["select"]
+
+
+def test_the_witness_labels_a_list_consumer_pooled_column_numpy_selected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(_faker_pool, "N_THRESHOLD", _THRESHOLD)
+    parent = fx.table("parent", _ROWS, [{"name": "k", "type": "faker", "faker_type": "city"}])
+    child_col = {
+        "name": "pk",
+        "type": "reference",
+        "reference_table": "parent",
+        "reference_column": "k",
+    }
+    config = fx.config([parent, fx.table("child", 10, [child_col])])
+    reports = w.classify_columns(monkeypatch, lambda: fx.run_generate_tables(config))
+    assert reports[("parent", "k")].selection == _NUMPY
+
+
 def test_live_columns_never_report_pool_construction(monkeypatch: pytest.MonkeyPatch) -> None:
-    reports = w.classify_columns(monkeypatch, lambda: fx.run_generate_tables(fx.cfg_live_faker()))
+    # City and name pool at any row count now (S1b-C), so the live control uses types that do not.
+    cols = [
+        {"name": "mail", "type": "faker", "faker_type": "email"},
+        {"name": "ssn", "type": "faker", "faker_type": "ssn"},
+        {
+            "name": "num",
+            "type": "faker",
+            "faker_type": "pyint",
+            "faker_kwargs": {"min_value": 5, "max_value": 9},
+        },
+        {"name": "opt_out", "type": "faker", "faker_type": "company", "pooled": False},
+    ]
+    cfg = fx.config([fx.table("live", 30, cols)])
+    reports = w.classify_columns(monkeypatch, lambda: fx.run_generate_tables(cfg))
     for report in reports.values():
         assert w.POOL_CONSTRUCTION not in report.subpaths
         assert report.selection == _LIVE
@@ -460,8 +524,8 @@ def _mutated_sampler_trip(
     monkeypatch: pytest.MonkeyPatch, replace: Any, *, compiled: Any, evidence: str
 ) -> None:
     witness = w.SamplerWitness(monkeypatch, compiled=compiled, compiled_evidence=evidence)
-    inner = _sampler._derive_pool_indices
-    monkeypatch.setattr(_sampler, "_derive_pool_indices", replace(inner))
+    inner = _sampler.derive_pool_indices
+    monkeypatch.setattr(_sampler, "derive_pool_indices", replace(inner))
     pool = w.marked_value_pool()
     out = witness.sample(pool, _int_source(), _NS, _SEED)
     with pytest.raises(w.WitnessError, match="marked result"):
@@ -587,7 +651,7 @@ def test_unwrapped_production_sampler_really_uses_the_compiled_kernel(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """No marking at all: a counting wrapper on the production loader shows the compiled kernel is
-    what `_derive_pool_indices` calls for an admitted source when the companion is installed."""
+    what `derive_pool_indices` calls for an admitted source when the companion is installed."""
     calls: list[str] = []
     real = _sampler.compiled_index_kernel()
     assert real is not None

@@ -168,10 +168,7 @@ def _write_fixed_width(
 
 
 def _run_both(
-    config: dict[str, Any],
-    sources: dict[str, pa.Table],
-    *,
-    use_byte_estimate_routing: bool = True,
+    config: dict[str, Any], sources: dict[str, pa.Table]
 ) -> tuple[ExecutionResult, ExecutionResult]:
     off = run_pipeline(
         config,
@@ -179,7 +176,6 @@ def _run_both(
         engine_version=ENGINE_VERSION,
         key_provider=_key_provider(),
         unified_slice_enabled=False,
-        use_byte_estimate_routing=use_byte_estimate_routing,
     )
     on = run_pipeline(
         config,
@@ -187,7 +183,6 @@ def _run_both(
         engine_version=ENGINE_VERSION,
         key_provider=_key_provider(),
         unified_slice_enabled=True,
-        use_byte_estimate_routing=use_byte_estimate_routing,
     )
     return off, on
 
@@ -207,6 +202,8 @@ def _assert_full_parity(off: ExecutionResult, on: ExecutionResult) -> dict[str, 
     assert tuple(off.row_errors) == tuple(on.row_errors)
     assert QUALITY_METRICS_KEY not in off.quality_metrics
     assert QUALITY_METRICS_KEY in on.quality_metrics, "the unified slice did not admit this job"
+    assert "unified_slice_decline" not in on.quality_metrics
+    assert "unified_slice_decline" not in off.quality_metrics
     leaf = on.quality_metrics[QUALITY_METRICS_KEY]
     on_without_leaf = {k: v for k, v in on.quality_metrics.items() if k != QUALITY_METRICS_KEY}
     assert on_without_leaf == off.quality_metrics
@@ -282,7 +279,8 @@ def test_hash_config_rejection_admits_via_resident_type_ignoring_stale_profile()
     # string, which resident-authoritative resolution now sees instead.
     profile = _fake_profile("t", "c", "timedelta64[ns]")
     resident = {"t": pa.table({"c": pa.array(["a", "b"], type=pa.string())})}
-    assert hash_config_rejection("c", "t", profile) == "mixed_object_not_native:c"
+    rejection = hash_config_rejection("c", "t", profile)
+    assert rejection is not None and rejection.reason == "mixed_object_not_native:c"
     assert hash_config_rejection("c", "t", profile, resident_sources=resident) is None
 
 
@@ -568,7 +566,7 @@ def test_passthrough_input_and_output_schema_are_resident_not_profile(tmp_path: 
         execution_mode="auto",
         fidelity_report=False,
         vault_writer_present=False,
-        validators=(),
+        sink_resident=None,
         auto_chunk=True,
         chunk_size_rows=50_000,
         auto_chunk_threshold_rows=100_000,

@@ -21,20 +21,24 @@ import pytest
 from decoy_engine import reasons, run_pipeline
 from decoy_engine._execution_error import ExecutionError
 from decoy_engine.config import PipelineConfig
+from decoy_engine.contracts.format_error_reasons import format_error_reason
 from decoy_engine.errors import RowErrorsFailedError
 from decoy_engine.execution import PandasExecutionAdapter
 from decoy_engine.execution.native._bucket_perturb_ext import native_bucket_perturb
 from decoy_engine.execution.native._companion_status import native_companion_status
 from decoy_engine.execution.native._index_ext import load_compiled_index_kernel
+from decoy_engine.plan import PlanCompileError
 from decoy_engine.plan._types import ColumnSeed, SeedEnvelope, TableSeed
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships._graph import RelationshipGraph
 from decoy_engine.relationships._namespace import NamespaceRegistry
-from decoy_engine.transforms.bucket_perturb import FORMAT_ERROR_REASON, apply_bucket_perturb
+from decoy_engine.transforms.bucket_perturb import apply_bucket_perturb
+from tests._date_domain import bucket_partition
 
 _SEED = b"\xb0\x0c\xfe\x00\x12\x34\x56\x78"
 _MARKER = "SECRETMARKER-4471"
 _FMT = "%Y-%m-%d"
+FORMAT_ERROR_REASON = format_error_reason("bucket_perturb")
 _NEEDS_COMPANION = pytest.mark.skipif(
     not native_companion_status().ok, reason="compiled decoy-engine-native companion unavailable"
 )
@@ -52,7 +56,9 @@ def _no_marker(text: str) -> None:
 def test_transform_refuses_when_format_resolves_to_none() -> None:
     series = pd.Series(_NEVER_A_DATE)
     with pytest.raises(ExecutionError) as caught:
-        apply_bucket_perturb(series, "month", _SEED, "dates", None)
+        apply_bucket_perturb(
+            partition=bucket_partition(series, date_format=None), job_seed=_SEED, namespace="dates"
+        )
     assert caught.value.code == reasons.runtime.BUCKET_PERTURB_REQUIRES_DATE_FORMAT
     _no_marker(str(caught.value))
     assert "date_format" in caught.value.message
@@ -61,7 +67,10 @@ def test_transform_refuses_when_format_resolves_to_none() -> None:
 def test_null_stays_null() -> None:
     errors: list[int] = []
     out = apply_bucket_perturb(
-        pd.Series(["2024-06-15", None, "2024-08-20"]), "month", _SEED, "d", _FMT, errors
+        partition=bucket_partition(pd.Series(["2024-06-15", None, "2024-08-20"]), date_format=_FMT),
+        job_seed=_SEED,
+        namespace="d",
+        format_errors=errors,
     )
     assert out.iloc[1] is None
     assert errors == []
@@ -69,7 +78,12 @@ def test_null_stays_null() -> None:
 
 def test_unparseable_cell_is_reported_by_the_transform() -> None:
     errors: list[int] = []
-    out = apply_bucket_perturb(pd.Series(_MIXED), "month", _SEED, "d", _FMT, errors)
+    out = apply_bucket_perturb(
+        partition=bucket_partition(pd.Series(_MIXED), date_format=_FMT),
+        job_seed=_SEED,
+        namespace="d",
+        format_errors=errors,
+    )
     assert errors == [2, 4]
     assert out.iloc[1] is None
     assert FORMAT_ERROR_REASON == "value is not a parseable date under bucket_perturb"
@@ -78,7 +92,11 @@ def test_unparseable_cell_is_reported_by_the_transform() -> None:
 
 def test_transform_without_a_row_channel_refuses_instead_of_passing_through() -> None:
     with pytest.raises(ExecutionError) as caught:
-        apply_bucket_perturb(pd.Series(_MIXED), "month", _SEED, "d", _FMT)
+        apply_bucket_perturb(
+            partition=bucket_partition(pd.Series(_MIXED), date_format=_FMT),
+            job_seed=_SEED,
+            namespace="d",
+        )
     assert caught.value.code == reasons.runtime.BUCKET_PERTURB_UNPARSEABLE_NO_ROW_CHANNEL
     _no_marker(str(caught.value))
     assert "2 non-null" in caught.value.message
@@ -159,7 +177,9 @@ _GOLDEN = {
 
 @pytest.mark.parametrize("bucket", ["month", "quarter"])
 def test_explicit_format_output_unchanged(bucket: str) -> None:
-    out = apply_bucket_perturb(pd.Series(_CLEAN), bucket, _SEED, "bp", _FMT)
+    out = apply_bucket_perturb(
+        partition=bucket_partition(pd.Series(_CLEAN), bucket, _FMT), job_seed=_SEED, namespace="bp"
+    )
     assert list(out) == _GOLDEN[bucket]
 
 
@@ -213,9 +233,12 @@ def _run(tmp_path: Path, values: list[Any], date_format: str | None, *, chunked:
 
 @pytest.mark.parametrize("chunked", [False, True], ids=["full-frame", "chunked"])
 def test_pipeline_refuses_when_format_resolves_to_none(tmp_path: Path, chunked: bool) -> None:
-    with pytest.raises(ExecutionError) as caught:
+    # COLUMN-SHAPE E2, plan 2026-11-21-column-shape-rule section 3.2 (`bucket_perturb` on text:
+    # `date_format` required, else `column_shape_required`): plan compile refuses before any row
+    # is read. The transform and handler refusals stay as the backstop, pinned above.
+    with pytest.raises(PlanCompileError) as caught:
         _run(tmp_path, _NEVER_A_DATE * 2, None, chunked=chunked)
-    assert caught.value.code == reasons.runtime.BUCKET_PERTURB_REQUIRES_DATE_FORMAT
+    assert caught.value.code == reasons.plan.COLUMN_SHAPE_REQUIRED
     _no_marker(str(caught.value))
 
 
@@ -238,33 +261,36 @@ def test_native_unparseable_cell_is_reported_like_the_oracle() -> None:
     kernel = load_compiled_index_kernel()
     array = pa.array(_MIXED, type=pa.string())
     out, positions = native_bucket_perturb(
-        array,
-        bucket="month",
-        date_format=_FMT,
+        partition=bucket_partition(pd.Series(_MIXED), date_format=_FMT, arrow=array),
         mask_key=_SEED,
         namespace="bp",
         index_kernel=kernel,
     )
     oracle_errors: list[int] = []
-    oracle = apply_bucket_perturb(pd.Series(_MIXED), "month", _SEED, "bp", _FMT, oracle_errors)
+    oracle = apply_bucket_perturb(
+        partition=bucket_partition(pd.Series(_MIXED), date_format=_FMT),
+        job_seed=_SEED,
+        namespace="bp",
+        format_errors=oracle_errors,
+    )
     assert list(positions) == oracle_errors == [2, 4]
     assert out.to_pylist() == list(oracle)
 
 
 @_NEEDS_COMPANION
 def test_native_positions_rebase_past_preserved_rows() -> None:
-    import numpy as np
-
     kernel = load_compiled_index_kernel()
-    values = ["2024-06-15", "KEEP", _MARKER, "2024-08-20"]
+    values = ["2024-06-15", "2099-01-01", _MARKER, "2024-08-20"]
     _, positions = native_bucket_perturb(
-        pa.array(values, type=pa.string()),
-        bucket="month",
-        date_format=_FMT,
+        partition=bucket_partition(
+            pd.Series(values),
+            date_format=_FMT,
+            preserve_values=["2099-01-01"],
+            arrow=pa.array(values, type=pa.string()),
+        ),
         mask_key=_SEED,
         namespace="bp",
         index_kernel=kernel,
-        preserved=np.array([False, True, False, False]),
     )
     assert positions == (2,)
 
@@ -273,9 +299,9 @@ def test_native_positions_rebase_past_preserved_rows() -> None:
 def test_native_explicit_format_output_unchanged() -> None:
     kernel = load_compiled_index_kernel()
     out, positions = native_bucket_perturb(
-        pa.array(_CLEAN, type=pa.string()),
-        bucket="quarter",
-        date_format=_FMT,
+        partition=bucket_partition(
+            pd.Series(_CLEAN), "quarter", _FMT, arrow=pa.array(_CLEAN, type=pa.string())
+        ),
         mask_key=_SEED,
         namespace="bp",
         index_kernel=kernel,
@@ -313,9 +339,7 @@ def test_one_builder_serves_both_operators_value_free(strategy: str, reason: str
         ("c", 3, "format_error", reason),
         ("c", 5, "format_error", reason),
     ]
-    records = format_error_records(
-        "t", {"c": (3, 5)}, bucket_columns={"c"} if strategy == "bucket_perturb" else ()
-    )
+    records = format_error_records("t", {"c": (operator_id, (3, 5))})
     assert [(r.table, r.column, r.row_index, r.reason) for r in records] == [
         ("t", "c", 3, reason),
         ("t", "c", 5, reason),
@@ -323,6 +347,7 @@ def test_one_builder_serves_both_operators_value_free(strategy: str, reason: str
 
 
 def test_sequential_bindings_and_a_mixed_records_call() -> None:
+    from decoy_engine.execution._operator_registry import OPERATORS
     from decoy_engine.execution._sequential_native_ops import (
         bucket_row_errors,
         date_shift_row_errors,
@@ -336,7 +361,13 @@ def test_sequential_bindings_and_a_mixed_records_call() -> None:
         (4, bucket),
     ]
     assert [(r.row_index, r.reason) for r in date_shift_row_errors("d", (2,))] == [(2, shift)]
-    records = format_error_records("t", {"b": (1,), "d": (2,)}, bucket_columns={"b"})
+    records = format_error_records(
+        "t",
+        {
+            "b": (OPERATORS["bucket_perturb"].operator_id, (1,)),
+            "d": (OPERATORS["date_shift"].operator_id, (2,)),
+        },
+    )
     assert [(r.column, r.row_index, r.reason) for r in records] == [
         ("b", 1, bucket),
         ("d", 2, shift),

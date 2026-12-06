@@ -68,13 +68,14 @@ class CellFormat:
     decimal_places: int | None = None
     resolution: str | None = None
     blank_count: int = 0
+    char_class: str | None = None
 
     @property
     def non_null_cells(self) -> int:
         return self.row_count - self.null_count
 
 
-def _invalid(column: object, member: str, why: str) -> NoReturn:
+def _invalid(column: str, member: str, why: str) -> NoReturn:
     # Lazy: `_spec` imports this module for `CellFormat`. The message names the member, never its value.
     from decoy_engine.generation.statistical._spec import StatisticalSpecError
 
@@ -84,14 +85,14 @@ def _invalid(column: object, member: str, why: str) -> NoReturn:
     )
 
 
-def _check_counts(column: object, null_count: object, row_count: object) -> None:
+def _check_counts(column: str, null_count: object, row_count: object) -> None:
     if type(null_count) is not int or type(row_count) is not int:
         _invalid(column, "null_count", "counts must be integers")
     if not 0 <= null_count <= row_count:
         _invalid(column, "null_count", "must lie between 0 and the row count")
 
 
-def _check_members(column: object, kind: str, members: Mapping[str, object]) -> None:
+def _check_members(column: str, kind: str, members: Mapping[str, object]) -> None:
     for member, value in members.items():
         if not cell_format_member_ok(kind, member, value):
             _invalid(
@@ -105,7 +106,11 @@ _ALL_MEMBERS: Final = frozenset(m for ms in CELL_FORMAT_MEMBERS.values() for m i
 
 
 def _check_blank_count(
-    column: object, blank_count: int, non_null_count: int, first_edge: object, first_bin: object
+    column: str,
+    blank_count: int,
+    non_null_count: int,
+    first_edge: object,
+    first_bin: object,
 ) -> None:
     if blank_count > non_null_count:
         _invalid(column, "blank_count", "exceeds the non-null cells")
@@ -116,7 +121,7 @@ def _check_blank_count(
 
 
 def decode_cell_format(
-    column: object,
+    column: str,
     kind: str,
     entry: Mapping[str, Any],
     *,
@@ -155,26 +160,40 @@ def decode_cell_format(
         # A hand-written datetime block without a resolution means "no flooring".
         resolution=block.get("resolution", "microsecond" if kind == "datetime" else None),
         blank_count=blank_count,
+        char_class=block.get("char_class"),
     )
 
 
 _FIELDS: Final = frozenset(CellFormat.__dataclass_fields__)
+# Absent from a pinned plan written before the member existed, and omitted again when unset.
+_OPTIONAL_FIELDS: Final = frozenset({"char_class"})
 
 
-def cell_format_from_dict(column: object, kind: str, data: object) -> CellFormat | None:
-    """Rebuild a `CellFormat` from its stored six-field form with the same rules as the snapshot reader."""
+def cell_format_from_dict(column: str, kind: str, data: object) -> CellFormat | None:
+    """Rebuild a `CellFormat` from its stored form: six required members plus an optional `char_class`.
+
+    Same rules as the snapshot reader.
+    """
     if data is None:
         return None
-    if not isinstance(data, Mapping) or set(data) != _FIELDS:
+    if not isinstance(data, Mapping) or not _FIELDS - _OPTIONAL_FIELDS <= set(data) <= _FIELDS:
         _invalid(column, "block", "must be an object with exactly the stored members")
     _check_counts(column, data["null_count"], data["row_count"])
     if type(data["apply_nulls"]) is not bool:
         _invalid(column, "apply_nulls", "must be a boolean")
     places, resolution, blanks = data["decimal_places"], data["resolution"], data["blank_count"]
-    stored = {"decimal_places": places, "resolution": resolution, "blank_count": blanks}
+    char_class = data.get("char_class")
+    stored = {
+        "decimal_places": places,
+        "resolution": resolution,
+        "blank_count": blanks,
+        "char_class": char_class,
+    }
     for member, value in stored.items():
         allowed = member in CELL_FORMAT_MEMBERS.get(kind, {})
-        unused = value is None if member != "blank_count" else value == 0
+        unused = value == 0 if member == "blank_count" else value is None
+        if member == "char_class" and unused:
+            continue  # unset is the stored form of "no class", on every kind
         if not (cell_format_member_ok(kind, member, value) if allowed else unused):
             _invalid(column, member, "unsupported member or type")
     if blanks > data["row_count"] - data["null_count"]:
@@ -186,6 +205,7 @@ def cell_format_from_dict(column: object, kind: str, data: object) -> CellFormat
         decimal_places=places,
         resolution=resolution,
         blank_count=blanks,
+        char_class=char_class,
     )
 
 

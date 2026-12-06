@@ -252,11 +252,14 @@ def test_g3_read_set_has_two_production_callers() -> None:
     ]
 
 
-def test_g3_carried_columns_has_exactly_two_production_callers() -> None:
-    """The planner's dtype gate and `plan_carry`: a third caller is a second place that can
-    disagree on which columns are carried."""
+def test_g3_carried_columns_has_exactly_three_production_callers() -> None:
+    """The planner's dtype gate, `plan_carry`, and `frame_columns` (UF-DOMAIN S2, which takes the
+    complement so the unified slice and the mixed route agree on the carried set; it lives beside
+    `carried_columns` so neither lane imports the other): a fourth caller is another place that
+    can disagree on which columns are carried."""
     assert _production_callers("carried_columns") == [
         "_chunked_carry.py:plan_carry",
+        "_chunked_carry.py:frame_columns",
         "_planner.py:_runtime_source_rejections",
     ]
 

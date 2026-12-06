@@ -23,10 +23,8 @@ from tests.unit.execution.test_b6a_publish import _resident_case
 
 # RUN-STREAM E5a: `no_sink` alone keeps the routed table lazy (see the no-sink cells below).
 RESIDENT_REASONS = [
-    "streaming_disabled",
     "sink_not_streaming",
     "legacy_lane",
-    "validators_present",
     "quarantine_enabled",
     "fidelity_report",
     "post_validation",
@@ -51,9 +49,7 @@ def test_a_routed_lazy_table_with_a_resident_output_is_materialized_once_before_
 
 
 # RUN-STREAM E5a: with no sink, the consumers that read the sources whole keep their resident input.
-@pytest.mark.parametrize(
-    "consumer", ["validators_present", "quarantine_enabled", "fidelity_report", "post_validation"]
-)
+@pytest.mark.parametrize("consumer", ["quarantine_enabled", "fidelity_report", "post_validation"])
 def test_no_sink_with_a_whole_source_consumer_is_still_materialized_once(
     consumer: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -105,7 +101,6 @@ def test_input_modes_keeps_only_the_routed_table_lazy_when_no_sink_is_the_only_r
     integrity = reasons.route.POST_SCAN_INTEGRITY
     assert modes(reason_with_sink=integrity)["t"] == ("lazy", REASON_LAZY)
     for whole in (
-        reasons.route.VALIDATORS_PRESENT,
         reasons.route.QUARANTINE_ENABLED,
         reasons.route.FIDELITY_REPORT,
         reasons.route.POST_VALIDATION,
@@ -113,7 +108,7 @@ def test_input_modes_keeps_only_the_routed_table_lazy_when_no_sink_is_the_only_r
         None,
     ):
         assert modes(reason_with_sink=whole)["t"] == ("resident", no_sink), whole
-    assert modes(out_reason=reasons.route.STREAMING_DISABLED)["t"][0] == "resident"
+    assert modes(out_reason=reasons.route.SINK_NOT_STREAMING)["t"][0] == "resident"
     assert modes(routed=None)["t"] == ("resident", "not_dispatched")
     # M-E5a3: a table dispatched through a split, with no routed table, never takes this path.
     from decoy_engine.execution._pipeline_multi_table import MultiTableSplit
@@ -397,7 +392,7 @@ def _worker_job(tmp_path: Path, rows: int, cols: int = 2) -> dict[str, Any]:
 def _payload(cfg: dict[str, Any], tmp_path: Path, name: str, **extra: Any) -> dict[str, Any]:
     return {
         "config": cfg,
-        "sources": {"t": cfg["sources"]["t"]["path"]},
+        "sources": {"t": {"format": "parquet", "path": cfg["sources"]["t"]["path"]}},
         "kwargs": {
             "engine_version": "b6b-worker",
             "auto_chunk_threshold_rows": 1_000,

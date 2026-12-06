@@ -16,7 +16,11 @@ from decoy_engine.generation.statistical._cell_format import (
     learn_cell_format,
     scrub_cell_format,
 )
-from decoy_engine.generation.statistical._degenerate import check_degenerate, degenerate_finding
+from decoy_engine.generation.statistical._degenerate import (
+    check_degenerate,
+    degenerate_finding,
+    names_far_year,
+)
 from decoy_engine.generation.statistical._fanout import (
     FanoutSpec,
     add_fanout,
@@ -27,7 +31,9 @@ from decoy_engine.generation.statistical._numeric_shape import add_numeric_shape
 from decoy_engine.generation.statistical._sample import (
     DISTINCT_PARENT_CAP,
     FallbackCounts,
+    FallbackTally,
     conditional_fallback_counts,
+    drawn_text_bytes,
     fallback_counts,
     sample_column,
     select_table,
@@ -40,11 +46,15 @@ from decoy_engine.generation.statistical._spec import (
     spec_from_dict,
     spec_to_dict,
 )
+from decoy_engine.generation.statistical._spec import (
+    _refuse as statistical_spec_error,
+)
 
 __all__ = [
     "DISTINCT_PARENT_CAP",
     "CellFormat",
     "FallbackCounts",
+    "FallbackTally",
     "FanoutSpec",
     "StatisticalSpec",
     "StatisticalSpecError",
@@ -56,15 +66,18 @@ __all__ = [
     "check_degenerate",
     "conditional_fallback_counts",
     "degenerate_finding",
+    "drawn_text_bytes",
     "fallback_counts",
     "fanout_spec_from_snapshot",
     "fitted_reference_values",
     "learn_cell_format",
     "load_spec",
+    "names_far_year",
     "parse_snapshot_json",
     "sample_column",
     "scrub_cell_format",
     "select_table",
     "spec_from_dict",
     "spec_to_dict",
+    "statistical_spec_error",
 ]

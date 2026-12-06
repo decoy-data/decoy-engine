@@ -26,6 +26,7 @@ from decoy_engine.execution.physical._compiler import (
     select_driver,
 )
 from tests._declared_schema import declare_rest
+from tests._routing_overrides import override_routing
 
 
 def _write(tmp_path: Path, table: pa.Table, name: str) -> Path:
@@ -118,6 +119,29 @@ def test_plan_hash_stable_for_identical_inputs(tmp_path: Path) -> None:
     inputs_a = _flat_inputs(tmp_path)
     inputs_b = _flat_inputs(tmp_path)
     assert inputs_a.plan_hash() == inputs_b.plan_hash()
+
+
+def test_plan_hash_keeps_the_resident_fit_and_the_sink_residency(
+    tmp_path: Path,
+) -> None:
+    """EXPECT-OFF-ROUTE: the resident-fit verdict and the reason a validator job keeps resident
+    for its sink are route inputs, so each changes the plan hash."""
+    import dataclasses
+
+    from decoy_engine import reasons
+    from decoy_engine.execution.pipeline import ResidentFit
+
+    inputs = _flat_inputs(tmp_path)
+    callable_sink = dataclasses.replace(
+        inputs, sink_resident=reasons.route.VALIDATORS_NEED_TRANSACTIONAL_SINK
+    )
+    assert callable_sink.plan_hash() != inputs.plan_hash()
+    fit = ResidentFit("FIT", "code", 1, 1, 1, 1, 1)
+    refused = ResidentFit("INSUFFICIENT", "code", 1, 1, 1, 1, 1)
+    assert (
+        dataclasses.replace(inputs, resident_fit=fit).plan_hash()
+        != dataclasses.replace(inputs, resident_fit=refused).plan_hash()
+    )
 
 
 def test_plan_hash_changes_with_execution_mode(tmp_path: Path) -> None:
@@ -393,7 +417,6 @@ def test_plan_hash_digest_construction_is_pinned(tmp_path: Path) -> None:
         inputs.execution_mode,
         inputs.fidelity_report,
         inputs.vault_writer_present,
-        len(inputs.validators),
         inputs.auto_chunk,
         inputs.chunk_size_rows,
         inputs.auto_chunk_threshold_rows,
@@ -438,6 +461,76 @@ def test_registry_fingerprint_changes_with_capability_matrix(tmp_path: Path) -> 
     inputs_b = replace(inputs, registry=registry_b)
     assert inputs_a.registry_fingerprint() != inputs_b.registry_fingerprint()
     assert inputs_a.plan_hash() != inputs_b.plan_hash()
+
+
+# `registry_fingerprint` of the shipped registry on main before `CapabilityMatrix.draw` existed.
+_FINGERPRINT_BEFORE_DRAW = "59125c9a0376ff4262b8064e9d2408256b0deb34d785b92690193d96e5450024"
+
+
+_ADDED_BY_24P_E3 = frozenset({"person_first_name_female", "person_first_name_male"})
+
+# Faker-backed entries carry `backend_version`, which is the installed Faker version. FAKER-MIGRATE
+# S2 moved the pin from 40.23.0 to 40.54.0, so that one field moved on every Faker entry.
+_FAKER_VERSION_BEFORE_MIGRATE = "40.23.0"
+
+# The four locale-wide identifier providers (iban, icd10, mrn, pan) list every locale Faker ships
+# (`ENGINE_LOCALES`). Faker 40.54.0 added these three.
+_LOCALES_ADDED_BY_FAKER_40_54 = frozenset({"mk_MK", "si_LK", "sr_BA"})
+
+
+def test_registry_fingerprint_moves_only_because_the_matrix_gained_draw(tmp_path: Path) -> None:
+    """The one-time move of `plan_hash` and `activation_hash` comes from five reviewed causes.
+
+    The `draw` key is new, and `lorem_text` became poolable (GEN-NONFAKER-DRAWS S2, plan
+    2026-11-22-gen-nonfaker-draws section 12, owner decision 2026-11-23). The registry also
+    gained `person_first_name_female` and `person_first_name_male` (GEN-PROVIDERS 24p E3, plan
+    section E3). The Faker pin moved to 40.54.0 (FAKER-MIGRATE S2), which changes
+    `backend_version` on every Faker-backed entry and adds three locales (`mk_MK`, `si_LK`,
+    `sr_BA`) to the providers that list every Faker locale. Rebuilding the fingerprint from the shipped registry without the two new names,
+    with `draw` dropped, `lorem_text` set back to not poolable and the Faker `backend_version`
+    set back to 40.23.0 and the three new locales removed, gives the digest main
+    produced before all three changes, so no other provider fact moved."""
+    import hashlib
+    from dataclasses import replace
+
+    from decoy_engine.providers_v2 import get_default_registry
+
+    registry = get_default_registry()
+    legacy_parts = tuple(
+        (
+            name,
+            tuple(
+                sorted(
+                    (k, v)
+                    for k, v in {
+                        **registry.get_capabilities(name).model_dump(),
+                        **({"poolable": False} if name == "lorem_text" else {}),
+                        "supported_locales": tuple(
+                            loc
+                            for loc in registry.get_capabilities(name).supported_locales
+                            if loc not in _LOCALES_ADDED_BY_FAKER_40_54
+                        ),
+                        **(
+                            {"backend_version": _FAKER_VERSION_BEFORE_MIGRATE}
+                            if registry.get_capabilities(name).backend_type == "faker"
+                            else {}
+                        ),
+                    }.items()
+                    if k != "draw"
+                )
+            ),
+        )
+        for name in sorted(registry.known_providers() - _ADDED_BY_24P_E3)
+    )
+    legacy = hashlib.sha256(repr(legacy_parts).encode("utf-8")).hexdigest()
+    assert legacy == _FINGERPRINT_BEFORE_DRAW
+
+    inputs = replace(_flat_inputs(tmp_path), registry=registry)
+    assert inputs.registry_fingerprint() != _FINGERPRINT_BEFORE_DRAW
+    assert {registry.get_capabilities(n).draw for n in registry.known_providers()} == {
+        "pool",
+        "computed",
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -546,27 +639,30 @@ def test_out_of_core_not_ready_reason_reports_incompatible_code_when_eligible(
     assert out_of_core_not_ready_reason(inputs) == (facts.reject_code or "out_of_core_incompatible")
 
 
+@override_routing(byte_estimate=False)
 def test_out_of_core_not_ready_reason_validators_disqualify_before_compat_check(
     tmp_path: Path,
 ) -> None:
-    """H2's exact counterexample: a validators-bearing FK job is disqualified
-    at the FIRST conjunction operand (`_sequential_eligible` ->
-    `validators_present`), so the reason must name THAT disqualifier, never
+    """H2's exact counterexample: a validator job that cannot stream (a plain callable sink)
+    is disqualified at the FIRST conjunction operand (`_sequential_eligible` ->
+    `validators_need_transactional_sink`), so the reason must name THAT disqualifier, never
     fall through to `compatible`/size/threshold (which the pre-fix compiler
     never even checked eligibility before consulting).
     """
     from dataclasses import replace
 
-    inputs = _fk_inputs(tmp_path, use_byte_estimate_routing=False)
+    inputs = _fk_inputs(tmp_path)
     # Sanity: the same job without validators is sequential-eligible (the D4
     # corpus's test_sequential_small_fk_byte_estimate_off routes it
-    # `sequential`), so `validators_present` below is attributable to the
-    # `validators` field, not the job shape.
-    assert out_of_core_not_ready_reason(inputs) != "validators_present"
-    inputs = replace(inputs, validators=({"name": "fk_intact"},))
-    assert out_of_core_not_ready_reason(inputs) == "validators_present"
+    # `sequential`), so the reason below is attributable to `sink_resident`, not the job shape.
+    from decoy_engine import reasons
+
+    assert out_of_core_not_ready_reason(inputs) != "validators_need_transactional_sink"
+    inputs = replace(inputs, sink_resident=reasons.route.VALIDATORS_NEED_TRANSACTIONAL_SINK)
+    assert out_of_core_not_ready_reason(inputs) == "validators_need_transactional_sink"
 
 
+@override_routing(byte_estimate=False)
 def test_out_of_core_not_ready_reason_fidelity_report_disqualifies(tmp_path: Path) -> None:
     """Kills mutants that drop `fidelity_report` from the forwarded
     `_sequential_eligible` call (`out_of_core_not_ready_reason` mutating it
@@ -574,30 +670,32 @@ def test_out_of_core_not_ready_reason_fidelity_report_disqualifies(tmp_path: Pat
     a fidelity-report job)."""
     from dataclasses import replace
 
-    inputs = _fk_inputs(tmp_path, use_byte_estimate_routing=False)
+    inputs = _fk_inputs(tmp_path)
     assert out_of_core_not_ready_reason(inputs) != "fidelity_report_requested"
     inputs = replace(inputs, fidelity_report=True)
     assert out_of_core_not_ready_reason(inputs) == "fidelity_report_requested"
 
 
+@override_routing(byte_estimate=False)
 def test_out_of_core_not_ready_reason_vault_writer_disqualifies(tmp_path: Path) -> None:
     """Kills mutants that force `vault_writer_sentinel`/`vault_writer` to
     `None` regardless of `inputs.vault_writer_present`."""
     from dataclasses import replace
 
-    inputs = _fk_inputs(tmp_path, use_byte_estimate_routing=False)
+    inputs = _fk_inputs(tmp_path)
     assert out_of_core_not_ready_reason(inputs) != "vault_writer_requested"
     inputs = replace(inputs, vault_writer_present=True)
     assert out_of_core_not_ready_reason(inputs) == "vault_writer_requested"
 
 
+@override_routing(byte_estimate=False)
 def test_out_of_core_not_ready_reason_generate_plus_mask_disqualifies(tmp_path: Path) -> None:
     """Kills mutants that drop `has_generate_table` from the forwarded call.
     `has_generate_table` is a property derived from `table_kinds`, so a
     generate-kind table is added to an otherwise-unchanged FK snapshot."""
     from dataclasses import replace
 
-    inputs = _fk_inputs(tmp_path, use_byte_estimate_routing=False)
+    inputs = _fk_inputs(tmp_path)
     assert out_of_core_not_ready_reason(inputs) != "generate_plus_mask"
     mutated_kinds = dict(inputs.table_kinds)
     mutated_kinds["extra_generated"] = "generate"
@@ -606,6 +704,7 @@ def test_out_of_core_not_ready_reason_generate_plus_mask_disqualifies(tmp_path: 
     assert out_of_core_not_ready_reason(inputs) == "generate_plus_mask"
 
 
+@override_routing(byte_estimate=False)
 def test_out_of_core_not_ready_reason_non_pandas_substrate_disqualifies(tmp_path: Path) -> None:
     """Kills mutants that drop `resolved_substrate` from the forwarded call
     (the compiler's own `resolved_substrate=inputs.resolved_substrate`
@@ -615,16 +714,15 @@ def test_out_of_core_not_ready_reason_non_pandas_substrate_disqualifies(tmp_path
     a synthetic non-pandas value."""
     from dataclasses import replace
 
-    inputs = _fk_inputs(tmp_path, use_byte_estimate_routing=False)
+    inputs = _fk_inputs(tmp_path)
     assert out_of_core_not_ready_reason(inputs) != "non_pandas_substrate_requested"
     inputs = replace(inputs, resolved_substrate="future_substrate")
     assert out_of_core_not_ready_reason(inputs) == "non_pandas_substrate_requested"
 
 
+@override_routing(byte_estimate=False)
 def test_out_of_core_not_ready_reason_reports_below_threshold(tmp_path: Path) -> None:
-    inputs = _fk_inputs(
-        tmp_path, use_byte_estimate_routing=False, out_of_core_threshold_rows=1_000_000
-    )
+    inputs = _fk_inputs(tmp_path, out_of_core_threshold_rows=1_000_000)
     facts = inputs.out_of_core_facts
     assert facts.compatible is True
     assert facts.largest_table_rows is not None
@@ -656,8 +754,9 @@ def test_select_driver_full_frame_records_attempted_chunked(
     assert DriverId.SEQUENTIAL not in by_driver
 
 
+@override_routing(byte_estimate=False)
 def test_select_driver_sequential_records_out_of_core_alternative(tmp_path: Path) -> None:
-    inputs = _fk_inputs(tmp_path, use_byte_estimate_routing=False)
+    inputs = _fk_inputs(tmp_path)
     selection = select_driver(inputs)
     assert selection.driver == DriverId.SEQUENTIAL
     assert len(selection.rejected_alternatives) == 1

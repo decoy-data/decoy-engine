@@ -32,6 +32,7 @@ from decoy_engine.execution._sequential_native_ops import (
 )
 from decoy_engine.execution.native import _text_redact_kernel
 from decoy_engine.relationships._graph import OrphanPolicy
+from tests._routing_overrides import override_routing
 from tests.parity import _d2b_shapes as s
 from tests.parity._d2b_shapes import make_plan, run_full, run_seq, table_seed
 from tests.parity._d2c_cat_data import payload_shape
@@ -252,7 +253,6 @@ def _route(shape: s.Shape, **kw: Any) -> tuple[str, str]:
         SimpleNamespace(relationships=(object(),), tables=()),
         has_generate_table=False,
         has_mask_table=True,
-        validators=[],
         fidelity_report=False,
         vault_writer=None,
         execution_mode=kw.pop("execution_mode", "auto"),
@@ -409,14 +409,15 @@ def test_default_routing_runs_a_small_text_redact_job_bounded(tmp_path: Path) ->
 
 
 @pytest.mark.parametrize(
-    "kw",
-    [{"use_byte_estimate_routing": False}, {"execution_mode": "sequential"}],
+    ("byte_estimate", "kw"),
+    [(False, {}), (None, {"execution_mode": "sequential"})],
     ids=["flag-off", "explicit-sequential"],
 )
 def test_t6_sequential_route_reports_its_text_redact_backend(
-    tmp_path: Path, kw: dict[str, Any]
+    tmp_path: Path, byte_estimate: bool | None, kw: dict[str, Any]
 ) -> None:
-    result = _run(tmp_path, **kw)
+    with override_routing(byte_estimate=byte_estimate):
+        result = _run(tmp_path, **kw)
     assert _visible(result) == _SEQUENTIAL
     [entry] = tr_entries(result)
     assert (entry["column"], entry["path"], entry["executed_backend"]) == (

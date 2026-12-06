@@ -72,9 +72,9 @@ class _Spies:
         for module in (_pandas_adapter, _sequential):
             real_convert = module.to_pandas_fk_safe
 
-            def convert(table: Any, cols: Any, _real: Any = real_convert) -> Any:
+            def convert(table: Any, cols: Any, _real: Any = real_convert, **kw: Any) -> Any:
                 self.conversions.append(table.num_rows)
-                return _real(table, cols)
+                return _real(table, cols, **kw)
 
             monkeypatch.setattr(module, "to_pandas_fk_safe", convert)
 
@@ -252,6 +252,12 @@ def test_chunked_entrypoints_reject_on_creation_with_no_chunk_masked(
             table=TABLE,
             engine_version=ENGINE_VERSION,
             key_provider=key_provider(),
+            # The schema the chunks were cut from; only `run_mask_pipeline_chunked` takes it (#750).
+            **(
+                {"source_schema": _CHUNK_PARTITIONS[partition][0].schema}
+                if fn is run_mask_pipeline_chunked
+                else {}
+            ),
         )
     assert exc.value.code == _CODE
     assert adapter_runs == [] and native_chunks == []

@@ -15,14 +15,14 @@ that need a first chunk run after it, and per-chunk checks stay in the loop.
 
 from __future__ import annotations
 
-import dataclasses
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
 
-from ..contracts.column_shape import build_source_facts, source_format_for
+from .._pandas_meta import arrow_columns
+from ..contracts.column_shape import NO_SOURCES, SourceFacts, source_format_for, table_source_facts
 from . import _chunked as _chunked_mod
 from . import _chunked_bucket_perturb as bucket_perturb_gate
 from . import _chunked_code_set as code_set_gate
@@ -31,20 +31,18 @@ from . import _chunked_group_key as group_key
 from . import _chunked_text_mask as text_mask_gate
 from . import _guards
 from ._chunked_adapter_gate import chunked_adapter_touches_pandas_ingestion
-from ._chunked_carry import adapter_fk_safe_columns, plan_carry
+from ._chunked_carry import plan_carry
 from ._chunked_fk import (
     fk_hash_strategy_columns_for_table,
     fk_passthrough_columns_for_table,
-    reject_lossy_chunked_fk_passthrough,
 )
 from ._chunked_fk_dtype import (
     fk_declared_dtypes_for_table,
-    reject_mismatched_chunked_fk_declared_dtype,
 )
 from ._chunked_profile import profile_input
 from ._guards import reject_gated_hash_on_integer
-from ._row_error_summary import chunk_row_error_summary
 from ._transforms import reject_config_references_stored_index
+from .chunked import OracleChunkStep, oracle_chunk_step
 
 if TYPE_CHECKING:
     from decoy_engine.fileaccess import FileAccess
@@ -80,6 +78,8 @@ class OraclePreflightState:
     hash_fk_key_columns: Any = None
     # `run_mask_chunked` only (revision 9): which passthrough columns never enter pandas.
     carry: Any = None
+    # The plan's work order, compiled once in preflight; the mixed route splits it per table.
+    work_order: Any = None
     # The admitted secret this stream owns; `close_secret` releases it when the stream ends.
     secret_owner: Any = None
 
@@ -103,9 +103,8 @@ def _oracle_preflight(
     pool_cache: Any = None,
     warm_pools: bool = True,
     carry_passthrough: bool = False,
-    secret_registry: Any = None,
-    secret_cache_policy: Any = None,
     source_schema: pa.Schema | None = None,
+    sources: SourceFacts,
 ) -> OraclePreflightState:
     """Admit the keyed-mask secret, THEN run the eager half of the oracle.
 
@@ -121,12 +120,7 @@ def _oracle_preflight(
     _chunked_mod.check_chunked_compatibility(
         config, table=table, registry=registry if registry is not None else _default_registry()
     )
-    admitted = admit_mask_key(
-        config,
-        key_provider=key_provider,
-        registry=secret_registry,
-        cache_policy=secret_cache_policy,
-    )
+    admitted = admit_mask_key(config, key_provider=key_provider)
     try:
         state = _oracle_preflight_admitted(
             config,
@@ -144,6 +138,7 @@ def _oracle_preflight(
             warm_pools=warm_pools,
             carry_passthrough=carry_passthrough,
             source_schema=source_schema,
+            sources=sources,
         )
     except BaseException:
         admitted.close()
@@ -184,6 +179,7 @@ def _oracle_preflight_admitted(
     warm_pools: bool,
     carry_passthrough: bool,
     source_schema: pa.Schema | None = None,
+    sources: SourceFacts,
 ) -> OraclePreflightState:
     """The eager half of the oracle: every check that runs before a chunk masks.
 
@@ -208,16 +204,13 @@ def _oracle_preflight_admitted(
     chunk_iter = iter(chunks)
     first = next(chunk_iter, None)
     if first is not None:
-        # Duplicate field names first: every check below looks fields up by name. On later
-        # chunks the declaration check (innermost wrap) runs before the duplicate-name refusal.
+        # Duplicate field names first: every check below looks fields up by name.
         _guards.refuse_duplicate_field_names(table, first.schema.names)
-        # Every column must be declared (CONFIG-EXPLICIT E2d): the first chunk now, each later
-        # chunk lazily before it masks. Nothing is profiled, compiled or masked before this.
+        # Every column must be declared (CONFIG-EXPLICIT E2d): the first chunk now, later ones lazily.
         chunk_iter = declared.checked_stream(table, first, chunk_iter)
         chunk_iter = _guards.refused_per_chunk(chunk_iter, table=table)
-        # Before the carry plan, the profile and the compile: pandas would consume the
-        # stored index field, so a config naming it could not resolve (or raise a raw
-        # KeyError) after the work above had started.
+        # Before the carry plan, profile and compile: pandas would consume the stored index
+        # field, so a config naming it could not resolve (or raise a raw KeyError) later.
         reject_config_references_stored_index(config, table, first.schema, resolved_registry)
         from decoy_engine.execution._chunked_when_guard import plan_positional_when_guard
         from decoy_engine.execution.native._chunk_schema import stored_index_guard
@@ -225,9 +218,8 @@ def _oracle_preflight_admitted(
         # A stored-index change after chunk 0 is schema drift on both public entries.
         chunk_iter = stored_index_guard(first, chunk_iter, table=table)
         # A positional draw under `when:` runs chunked only with string target and references;
-        # the config veto cannot see Arrow types, so the first chunk is checked here and every
-        # later chunk through the wrap (C8-iii-d-2). Shared by both entries: the native route
-        # wraps `validated_rest` outside this, so a positional drift still raises here first.
+        # the config veto cannot see Arrow types, so the first chunk is checked here and later
+        # ones through the wrap (C8-iii-d-2). Shared by both entries.
         when_guard = plan_positional_when_guard(config, table)
         if when_guard is not None:
             when_guard.check_schema(first.schema, table=table)
@@ -235,11 +227,17 @@ def _oracle_preflight_admitted(
     # A keyed job with zero rows and a bad mask secret must still fail the fail-closed gate, so
     # the profile/plan/gate sequence runs for an empty source too; its return comes after.
     carry = None
-    facts = build_source_facts(caller={table: first.schema if first is not None else source_schema})
+    facts = table_source_facts(table, first.schema if first is not None else source_schema, sources)
+    empty_schema = facts.schemas.get(table) if first is None else None
+    if empty_schema is not None:
+        # No chunk to check: the caller's schema for this table is the only catalog there is,
+        # so it meets the checks a first chunk would (the stored index is not a column).
+        _guards.refuse_duplicate_field_names(table, empty_schema.names)
+        declared.check_names(table, arrow_columns(empty_schema))
     fmt = source_format_for(config.get("sources"), table, resident=facts.resident)
     seen: dict[str, Any] = {"table": table, "engine_version": engine_version, "source_format": fmt}
     if first is None:
-        profile = empty_input_profile(config, source_schema=source_schema, **seen)
+        profile = empty_input_profile(config, source_schema=empty_schema, **seen)
     elif not carry_passthrough:
         profile = first_chunk_profile(first, **seen)
     else:
@@ -315,8 +313,9 @@ def _oracle_preflight_admitted(
     # str() conversion or date parsing). The iterable's dtype can drift across
     # chunks, so the columns are resolved once, the first chunk is validated
     # here, and every later chunk is validated in the masking loop.
+    compiled_order: list[Any] = []
     text_mask_cols = text_mask_gate.text_mask_source_columns(
-        plan, resolved_registry, graph, table=table
+        plan, resolved_registry, graph, table=table, order_sink=compiled_order
     )
     text_mask_gate.reject_unsafe_text_mask_chunk_schema(first.schema, text_mask_cols, table=table)
     code_set_cols = code_set_gate.code_set_source_columns(
@@ -381,7 +380,51 @@ def _oracle_preflight_admitted(
         declared_fk_dtypes=declared_fk_dtypes,
         hash_fk_key_columns=hash_fk_key_columns,
         carry=carry,
+        work_order=compiled_order[0],
     )
+
+
+def _group_key_columns(config: dict[str, Any], table: str) -> frozenset[str]:
+    from .native._chunked_schema_rule import group_key_pinned_columns
+
+    table_cfg = next(
+        (t for t in config.get("tables") or [] if isinstance(t, dict) and t.get("name") == table),
+        {},
+    )
+    return group_key_pinned_columns(
+        {
+            c["name"]: c
+            for c in table_cfg.get("columns") or []
+            if isinstance(c, dict) and "name" in c
+        }
+    )
+
+
+def _computed_pinned_columns(
+    config: dict[str, Any], table: str, state: OraclePreflightState
+) -> frozenset[str]:
+    """The admitted computed faker columns, which leave every chunk as `string` like the whole
+    frame does, so an all-null chunk does not come out as Arrow `null`."""
+    from ._faker_degenerate_pin import deterministic_faker_pin_columns
+    from .native._provider_class import resolve_faker_variant
+
+    if state.first is None:
+        return frozenset()
+    table_cfg = next(
+        (t for t in config.get("tables") or [] if isinstance(t, dict) and t.get("name") == table),
+        {},
+    )
+    live = {
+        c["name"]
+        for c in table_cfg.get("columns") or []
+        if isinstance(c, dict)
+        and c.get("strategy") == "faker"
+        and resolve_faker_variant(c.get("provider"), c.get("provider_config"), state.registry).kind
+        == "computed"
+    }
+    return deterministic_faker_pin_columns(
+        config, table, state.first.schema, state.registry
+    ) & frozenset(live)
 
 
 def _oracle_masked(
@@ -403,100 +446,41 @@ def _oracle_masked(
     yield and owns any enriched result for the sink; advance the row offset; add
     vault entries; yield.
     """
-    from decoy_engine.errors import RowErrorsFailedError
-
-    carry = state.carry
     first = state.first
     if first is None:  # pragma: no cover - callers return early for a zero-chunk state
         raise AssertionError("_oracle_masked called with a zero-chunk preflight state")
+    # A chunk of only null group values has no string cell to type the key column, so the raw
+    # oracle output is `null`; type it `string` as the normalized route does, so chunks agree.
+    # The pin runs inside the step, before the result reaches the sink or the yield.
+    key_columns = _group_key_columns(config, table) if on_chunk is None else frozenset()
+    if on_chunk is None:
+        key_columns |= _computed_pinned_columns(config, table, state)
+    output_pin = None
+    if key_columns:
+        from ._faker_degenerate_pin import pin_degenerate_to_string
+
+        def output_pin(out: pa.Table) -> pa.Table:
+            return pin_degenerate_to_string(out, key_columns)
+
+    step = OracleChunkStep(
+        plan=state.plan,
+        table=table,
+        on_chunk=on_chunk,
+        chunk_result_sink=chunk_result_sink,
+        output_pin=output_pin,
+    )
 
     def _masked() -> Iterator[pa.Table]:
         row_offset = base_row_offset  # DGRN counter; inert for value-keyed strategies.
         for chunk_index, chunk in enumerate(_chunked_mod._chain_first(first, state.chunk_iter)):
-            if state.guard_passthrough_fk_columns:
-                reject_lossy_chunked_fk_passthrough(
-                    chunk, table=table, passthrough_fk_columns=state.guard_passthrough_fk_columns
-                )
-            # `hash_fk_key_columns` triggers the guard independently of
-            # `declared_fk_dtypes`: `dtype` is optional in config, so a hash FK key
-            # with no declared dtype leaves `declared_fk_dtypes` empty yet still
-            # needs predicate 12's real-type check (else an unsafe real
-            # date64/decimal256 reaches the kernel unchecked).
-            if state.declared_fk_dtypes or state.hash_fk_key_columns:
-                reject_mismatched_chunked_fk_declared_dtype(
-                    chunk,
-                    table=table,
-                    declared_fk_dtypes=state.declared_fk_dtypes,
-                    hash_fk_key_columns=state.hash_fk_key_columns,
-                )
-            # These source columns must stay a chunk-stable string on every chunk,
-            # not just the first (the iterable's dtype can drift).
-            if state.text_mask_cols:
-                text_mask_gate.reject_unsafe_text_mask_chunk_schema(
-                    chunk.schema, state.text_mask_cols, table=table
-                )
-            if state.code_set_cols:
-                code_set_gate.reject_unsafe_code_set_chunk_schema(
-                    chunk.schema, state.code_set_cols, table=table
-                )
-            if state.bucket_perturb_cols:
-                bucket_perturb_gate.reject_unsafe_bucket_perturb_chunk_schema(
-                    chunk.schema, state.bucket_perturb_cols, table=table
-                )
-            # Per-chunk DGRN domain guard (no whole-stream row count); see `_chunked_dgrn.py`.
-            dgrn.validate_chunk_row_offset_range(row_offset, chunk.num_rows)
-            try:
-                result = state.adapter.run(
-                    state.plan,
-                    {table: chunk if carry is None else carry.adapter_input(chunk)},
-                    registry=state.registry,
-                    pool_cache=state.pool_cache,
-                    relationship_graph=state.graph,
-                    namespace_registry=state.ns_registry,
-                    unconfigured_column_policy=state.projection_policy,
-                    key_provider=state.key_provider,
-                    row_offset=row_offset,
-                    code_set_records=state.code_set_records,
-                )
-            except Exception as exc:
-                if carry is not None:
-                    carry.diagnose_adapter(
-                        exc,
-                        chunk,
-                        table=table,
-                        chunk_index=chunk_index,
-                        fk_safe=lambda: adapter_fk_safe_columns(
-                            state.plan, state.registry, state.graph, table
-                        ),
-                    )
-                raise
-            if carry is not None and carry.carried and result.row_errors:
-                # The failing chunk is reported with the real carried columns, never the
-                # placeholders the adapter saw.
-                result = dataclasses.replace(
-                    result,
-                    outputs={**result.outputs, table: carry.reattach(result.outputs[table], chunk)},
-                )
-            if chunk_result_sink is not None and (on_chunk is None or result.row_errors):
-                chunk_result_sink.append(result)
-            # The chunked path has no quarantine machinery, so a per-row strategy
-            # error (bucketize/date_shift format_error, code_set mask_error)
-            # cannot be routed anywhere. Discarding it would silently keep the raw
-            # source value in the streamed output, the leak the full-frame path
-            # closes. Fail closed the moment any chunk reports a row error; this
-            # applies to every caller, including a routed job in run_pipeline.
-            if result.row_errors:
-                raise RowErrorsFailedError(
-                    result.row_errors,
-                    summary=chunk_row_error_summary(
-                        result.row_errors,
-                        table=table,
-                        columns=chunk.schema.names,
-                        chunk_index=chunk_index,
-                        chunk_row_offset=row_offset,
-                    ),
-                )
-            masked = result.outputs[table] if on_chunk is None else on_chunk(result, chunk)
+            masked = oracle_chunk_step(
+                state,
+                step,
+                source_chunk=chunk,
+                adapter_chunk=chunk,
+                chunk_index=chunk_index,
+                row_offset=row_offset,
+            )
             row_offset = dgrn.advance_row_offset(row_offset, chunk)
             if vault_writer is not None:
                 from decoy_engine.vault import collect_vault_entries
@@ -583,6 +567,7 @@ def _mask_declared(
         base_row_offset=base_row_offset,
         pool_cache=None,
         source_schema=source_schema,
+        sources=NO_SOURCES,
     )
     if state.first is None:
         # Admission cleared (or the plan is unkeyed); there is genuinely nothing to mask.

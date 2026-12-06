@@ -41,23 +41,36 @@ from decoy_engine.expressions._lark_parser import (
 from decoy_engine.expressions._safe_eval import (
     BASE_GLOBALS,
     EVALUATED_NODE_TYPES,
+    MASK_DRAW_NAMES,
     MASK_GLOBALS,
     _SafeRe,
+    formula_draws,
     formula_is_evaluable,
+    formula_may_draw,
     make_mask_globals,
+    parse_formula,
     safe_eval,
 )
+
+# The closed `when:` grammar: the column-access declarations read a predicate's names from it.
+from decoy_engine.expressions._when_parser import parse_when, when_column_refs
 
 __all__ = [
     "BASE_GLOBALS",
     "EVALUATED_NODE_TYPES",
+    "MASK_DRAW_NAMES",
     "MASK_GLOBALS",
     "CompiledExpression",
     "_SafeRe",
     "column_refs",
     "compile_expr",
     "evaluate",
+    "formula_draws",
     "formula_is_evaluable",
+    "formula_may_draw",
     "make_mask_globals",
+    "parse_formula",
+    "parse_when",
     "safe_eval",
+    "when_column_refs",
 ]

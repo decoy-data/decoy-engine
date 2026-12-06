@@ -24,9 +24,10 @@ import pytest
 from decoy_engine.config import PipelineConfig
 from decoy_engine.execution import ExecutionResult, run_pipeline
 from decoy_engine.execution._pipeline_routing import _sequential_eligible, decide_execution_route
-from decoy_engine.execution.pipeline import _post_scan as post_scan_module
+from decoy_engine.execution.pipeline.post_scan import _gate as post_scan_module
 from decoy_engine.relationships import RelationshipGraph
 from tests._declared_schema import declare_rest
+from tests._routing_overrides import override_routing
 
 _ENGINE_VERSION = "a1-post-validation-test"
 
@@ -402,7 +403,6 @@ class TestRoutingDeclinesBoundedRoutes:
         eligible, reason = _sequential_eligible(
             _FakeProfile((object(),)),
             has_generate_table=False,
-            validators=[],
             fidelity_report=False,
             vault_writer=None,
             post_validation=True,
@@ -418,7 +418,6 @@ class TestRoutingDeclinesBoundedRoutes:
         common: dict[str, Any] = dict(
             has_generate_table=False,
             has_mask_table=True,
-            validators=[],
             fidelity_report=False,
             vault_writer=None,
             execution_mode="auto",
@@ -650,6 +649,7 @@ class TestDottedNameCollision:
 
 
 class TestLoaderBackedFullFrame:
+    @override_routing(byte_estimate=False)
     def test_source_loader_fk_job_post_validation_produces_real_outputs(
         self, tmp_path: Path
     ) -> None:
@@ -671,7 +671,7 @@ class TestLoaderBackedFullFrame:
             source_loader=loader,
             source_loader_schemas={n: t.schema for n, t in src.items()},
             post_validation=True,
-            use_byte_estimate_routing=False,  # rollback path: row-count routing
+            # rollback path: row-count routing
         )
         # Declined the bounded route -> full_frame, but with the REAL tables.
         assert r.quality_metrics["execution"]["execution_mode"] == "full_frame"

@@ -51,12 +51,14 @@ from typing import Any, Protocol, TypeAlias
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import ExecutionError
 from decoy_engine.determinism import DeterminismError
 from decoy_engine.errors import (
     DecoyError,
     MaskKeyRequiredError,
 )
-from decoy_engine.generation.pool._errors import GenerationError
+from decoy_engine.execution._errors import text_splice_error
+from decoy_engine.generation.pool import native_type_not_admitted_error
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.transforms.fpe import _CHARSETS
 
@@ -170,13 +172,13 @@ class FpeConfig:
         charset = _CHARSETS.get(self.charset, self.charset)
         if len(set(charset)) != len(charset):
             raise FpeConfigError(
-                f"fpe charset {self.charset!r} resolved to {charset!r} with duplicate "
+                "fpe charset resolved with duplicate "
                 "symbols; FF1 requires an ordered, duplicate-free alphabet (a "
                 "duplicate would make decode ambiguous)."
             )
         if len(charset) < 2:
             raise FpeConfigError(
-                f"fpe charset {self.charset!r} resolved to {charset!r} with fewer than "
+                "fpe charset resolved with fewer than "
                 "2 distinct characters; a degenerate charset has nothing to permute "
                 "over and would leave the column unmasked."
             )
@@ -289,6 +291,34 @@ FPE_KAT: tuple[FpeKatVector, ...] = (
     ),
 )
 
+# One forward vector per checksum scheme, each pinned to its row of the generated end-to-end
+# corpus (`decoy-engine-native/vectors/fpe_checksum_kat.json`, first row of the canonical plain
+# group; vin runs over ALPHANUM). The load probe runs them beside `FPE_KAT[0]`, so a companion
+# that does the plain FF1 path right but a checksum body wrong is refused at load.
+_CHECKSUM_KAT_NS = "people.identifier"
+_CHECKSUM_KAT_COLUMN = "identifier"
+
+
+def _checksum_kat(scheme: str, charset: str, plaintext: str, ciphertext: str) -> FpeKatVector:
+    return FpeKatVector(
+        _KAT_MASK_KEY,
+        _CHECKSUM_KAT_NS,
+        _CHECKSUM_KAT_COLUMN,
+        FpeConfig(charset=charset, preserve_separators=False, checksum=scheme),
+        plaintext,
+        ciphertext,
+    )
+
+
+FPE_CHECKSUM_KAT: tuple[FpeKatVector, ...] = (
+    _checksum_kat("luhn", "digits", "0642066", "4569612"),
+    _checksum_kat("npi", "digits", "1857697126", "1102421652"),
+    _checksum_kat("ean13", "digits", "6841684952490", "5006212394055"),
+    _checksum_kat("gtin", "digits", "36775026", "26053394"),
+    _checksum_kat("isbn13", "digits", "9782078047583", "9787283360120"),
+    _checksum_kat("vin", "ALPHANUM", "YSKMZ5B30WHVFLFB0", "WR2V4B1S53GFVLH7M"),
+)
+
 
 # ---------------------------------------------------------------------------
 # Kernel protocols.
@@ -356,30 +386,51 @@ def _require_mask_key(mask_key: bytes | None, kernel: str) -> bytes:
 # CryptoExtensionUnavailableError rather than run a binary whose framing this core
 # did not pin. Whether to fall back to the reference kernel is the caller's
 # preflight decision, not this loader's.
-_EXPECTED_ABI_VERSION = "decoy-native-abi-3"
+_EXPECTED_ABI_VERSION = "decoy-native-abi-4"
 
 
-def _translate_compiled_kernel_error(exc: ValueError) -> Exception:
+# The caller families of `_translate_compiled_kernel_error`. Each keeps its own answer to a code it
+# does not know: crypto and fpe hand the raw error back, the text splice never does.
+_FAMILY_CRYPTO = "crypto"
+_FAMILY_FPE = "fpe"
+_FAMILY_SPLICE = "splice"
+
+
+def _translate_compiled_kernel_error(exc: Exception, family: str = _FAMILY_CRYPTO) -> Exception:
     """Map one of the compiled kernel's coded `ValueError`s onto the exact exception
     type `_ReferenceKeyedDerivation.derive_batch` raises for the same input, so a
     caller catching the reference's types behaves identically against the compiled
     kernel (the CRYPTO_EXT_ABI drop-in contract). `mask_key_required` never reaches
     here: `_CompiledKeyedDerivationKernel.derive_batch` checks that up front via
-    `_require_mask_key`, matching the reference's own unconditional pre-loop guard."""
+    `_require_mask_key`, matching the reference's own unconditional pre-loop guard.
+
+    `family` picks the caller: the fpe loader shares the two determinism codes and keeps the
+    raw error for any other; the text splice reads only the code prefix against its registered
+    codes and maps everything else, including a non-ValueError, to `text_splice_output_invalid`."""
+    if family == _FAMILY_SPLICE and not isinstance(exc, ValueError):
+        return text_splice_error("")
     code, _, detail = str(exc).partition(": ")
+    if family == _FAMILY_SPLICE:
+        return text_splice_error(code)
     if code in ("seed_wrong_length", "namespace_empty"):
         return DeterminismError(code=code, message=detail)
-    if code == "mixed_object_not_native":
+    if family == _FAMILY_CRYPTO and code == "mixed_object_not_native":
         # The reference's canonicalizer raises GenerationError for every
         # unadmitted-type source value (float_canonicalization_unsupported,
         # timezone_naive_datetime, an unhandled object type, ...); the compiled
         # kernel folds all of these into one coded rejection at the array's Arrow
         # type, so the exception TYPE is what a caller can rely on matching, not a
         # specific one of the reference's finer-grained codes.
-        return GenerationError(code=reasons.runtime.NATIVE_TYPE_NOT_ADMITTED, message=detail)
+        return native_type_not_admitted_error()
     # An unrecognized code means the compiled kernel raised something this wrapper
     # was not built to translate; surface it as-is rather than guess at a mapping.
     return exc
+
+
+def translate_text_splice_error(exc: Exception) -> ExecutionError:
+    """The fixed engine error for any failure of the compiled text splice call."""
+    translated = _translate_compiled_kernel_error(exc, _FAMILY_SPLICE)
+    return translated if isinstance(translated, ExecutionError) else text_splice_error("")
 
 
 class _CompiledKeyedDerivationKernel:
@@ -422,7 +473,10 @@ class _CompiledKeyedDerivationKernel:
                     native_threads=native_threads,
                 )
             except ValueError as exc:
-                raise _translate_compiled_kernel_error(exc) from exc
+                translated = _translate_compiled_kernel_error(exc)
+            # Raised outside the handler: the native error formats the Arrow type (field names
+            # and metadata values), so it must be neither this error's cause nor its context.
+            raise translated
         except BaseException:
             del mask_key
             raise
@@ -521,6 +575,7 @@ def load_compiled_crypto_kernel() -> KeyedDerivationKernel:
 
 __all__ = [
     "CRYPTO_EXT_ABI",
+    "FPE_CHECKSUM_KAT",
     "FPE_KAT",
     "HASH_KAT",
     "CryptoExtensionUnavailableError",

@@ -55,17 +55,33 @@ from __future__ import annotations
 
 import hashlib
 import importlib.metadata
+import io
 import platform
 import sys
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from pathlib import Path
-from typing import NamedTuple
 
 from packaging.utils import canonicalize_name
 
 from decoy_engine import fileaccess, reasons
-from decoy_engine.errors import DecoyError
+from decoy_engine._config_text import (
+    Expected,
+    Name,
+    Problem,
+    config_position,
+    config_refusal,
+    read_config,
+)
+from decoy_engine._error_base import raise_bare
 from decoy_engine.fileaccess import FileRequest, FileRole
+from decoy_engine.quality.dp_certified_stacks import CERTIFIED_ROWS
+from decoy_engine.quality.dp_record import (
+    PlatformTriple,
+    Provenance,
+    ProvenanceError,
+    coerce_recorded,
+    refusal_error,
+)
 
 __all__ = [
     "CERTIFIED_PLATFORM",
@@ -81,46 +97,6 @@ __all__ = [
     "installed_distribution_set",
     "validate_recorded_provenance",
 ]
-
-
-class ProvenanceError(DecoyError):
-    """A proof-stack provenance violation the DP fit/generation must not run
-    through. Mirrors ``carriers.CarrierError`` / ``dp_budget.DpBudgetError``:
-    it carries a machine-readable ``code`` so callers branch on the failure
-    class rather than parsing prose. Fail-closed by construction -- every gate
-    below raises this BEFORE any private data is read."""
-
-    def __init__(self, *, code: str, message: str) -> None:
-        self.code = code
-        self.message = message
-        super().__init__(f"[{code}] {message}")
-
-
-class PlatformTriple(NamedTuple):
-    """The certified platform identity. ``NamedTuple`` so it is hashable (a
-    static-manifest key) and immutable. ``system`` is ``sys.platform``,
-    ``machine`` is ``platform.machine()``, ``implementation`` is
-    ``platform.python_implementation()``, ``libc`` is the libc family from
-    ``platform.libc_ver()`` (``"glibc"`` on manylinux; ``""``/``"unknown"`` on
-    musl, which is therefore NOT the certified platform)."""
-
-    system: str
-    machine: str
-    implementation: str
-    libc: str
-
-
-class Provenance(NamedTuple):
-    """The full boundary-independent proof-stack identity of an environment or
-    artifact: the platform, the full CPython version, and the lock fingerprint.
-    Boundary-independent because the fingerprint is over the installed lock and
-    so is identical for the direct-carrier and DataFrame-adapter boundaries in
-    one venv (section 3.8: the boundary distinction is enforced by the
-    import-isolation assertion, not by two different hashes)."""
-
-    platform: PlatformTriple
-    cpython: str
-    fingerprint: str
 
 
 # ---------------------------------------------------------------------------
@@ -142,14 +118,21 @@ def installed_distribution_set() -> tuple[tuple[str, str], ...]:
     for dist in importlib.metadata.distributions():
         raw_name = dist.metadata["Name"]
         if raw_name is None:
-            raise ProvenanceError(
-                code=reasons.quality.DP_PROVENANCE_DISTRIBUTION_UNNAMED,
-                message=(
-                    "an installed distribution reports no 'Name' metadata; the "
-                    "proof-stack fingerprint cannot be computed unambiguously"
-                ),
+            raise_bare(
+                refusal_error(
+                    reasons.quality.DP_PROVENANCE_DISTRIBUTION_UNNAMED,
+                    config_refusal(
+                        config_position("dp", "distributions"),
+                        Problem.MISSING,
+                        expected=Expected.NAME,
+                        hint=(
+                            "An installed distribution reports no 'Name' metadata; the "
+                            "proof-stack fingerprint cannot be computed unambiguously"
+                        ),
+                    ),
+                )
             )
-        name = str(canonicalize_name(raw_name))
+        name: str = canonicalize_name(raw_name)
         version = dist.version
         if name in seen:
             # A leftover same-version dist-info produces an identical
@@ -157,13 +140,18 @@ def installed_distribution_set() -> tuple[tuple[str, str], ...]:
             # it. Only DIFFERENT versions of one canonical name are a genuine
             # ambiguity the fingerprint cannot resolve; those fail closed.
             if seen[name] != version:
-                raise ProvenanceError(
-                    code=reasons.quality.DP_PROVENANCE_DUPLICATE_DISTRIBUTION,
-                    message=(
-                        f"distribution {name!r} is installed at two different "
-                        f"versions ({seen[name]!r} and {version!r}); the proof-stack "
-                        "fingerprint would be ambiguous"
-                    ),
+                raise_bare(
+                    refusal_error(
+                        reasons.quality.DP_PROVENANCE_DUPLICATE_DISTRIBUTION,
+                        config_refusal(
+                            config_position("dp", "distributions", Name(name)),
+                            Problem.DUPLICATE,
+                            hint=(
+                                "The distribution is installed at two different versions; "
+                                "the proof-stack fingerprint would be ambiguous"
+                            ),
+                        ),
+                    )
                 )
             continue
         seen[name] = version
@@ -263,65 +251,14 @@ CERTIFIED_PLATFORM = PlatformTriple(
 # reproducible locked profile tested on that interpreter: the engine's own
 # dev/CI lock, and the `decoy` CLI's pristine runtime profile (engine + CLI
 # runtime deps, no dev tooling), whose proof-critical library versions are pinned to EXACTLY the
-# certified ones (opendp/dp-accounting/numpy/scipy/pandas/pyarrow, per the
-# annotation below) so the DP behaviour is the tested behaviour; the CLI's extra
-# packages (typer/rich/...) are off the DP code path. Membership, not equality:
-# a distinct profile with the same proof-critical set earns its own row rather
-# than forcing an isolated fit environment (ROADMAP item 2 / phase 9, CLI host wiring).
+# certified ones (opendp/dp-accounting/numpy/scipy/pandas/pyarrow, per the annotation below) so the
+# DP behaviour is the tested behaviour; the CLI's extra packages (typer/rich/...) are off the DP
+# code path. Membership, not equality: a distinct profile with the same proof-critical set earns
+# its own row rather than forcing an isolated fit environment (ROADMAP item 2 / phase 9).
+# The row sets live in `dp_certified_stacks.py` (release prep appends to them every release). Rows
+# are never removed: a stamp moves only the engine version, so old snapshots stay admitted.
 _CERTIFIED_STACKS: dict[tuple[PlatformTriple, str], frozenset[str]] = {
-    (CERTIFIED_PLATFORM, "3.10.20.final"): frozenset(
-        {
-            # decoy-engine dev/CI profile (`uv sync --frozen --extra dev --extra lint --extra vault
-            # --extra cloud`, Python 3.10.20). Re-pin from a fresh sync (installed_distribution_set,
-            # compute_lock_fingerprint). A stamp moves only the engine version; old snapshots stay.
-            "bd14c8a5cc2d3896547f743150fdf35d340c1f2e95e923dcba6c00065bb53cfd",
-            "de716a40f24aec0d103467665b0a2cd4a9eaa4682e581c2907a7e732218363e2",
-            "376aa20958b1df452478752ec08a5634adfafc4b80fcaeef01c69869b1aad87d",
-            "8e4bb9802809c624b81bac40e84ecd660c6e54e39fb2b80a6920789128d89d6e",
-            "b2d12cff2b9b1cb32a7fdd14227befe5b7767a389de47a8d1b3ebd70822c9be1",
-            "0a373cf26022ec43eb0cb60f89026d9e5878471110b7263f5c28d4bde2fc4897",
-            "0e2e91aab6ea145c7531ff0068f05097068c8e56c0ba9a69cfcc1fd4a5d5e6bd",
-            "decae234fdd19a744ec2eea4da4b42c906359400b6eda07e475cfcc321a92f5c",
-            "9dba072fe68a9047392848f3a0eaac3dedcdf496beda7965c10059b868a9fc00",
-            "883833b50ebe1262aff8afcfb4c92a577b18541c03636185b903748ec83351b3",
-            "f921d069fb3cd5baebc6940de37076103ba6a663c977db346c81fd6cdcbfc326",
-            "044f8c7b26dfaac7e0bc3973ee3a355e64379ede67a596410aceed74acf6c366",
-            "bdec8dd8c27cfa533b9cea788c7254b66957977f9670c7004a4dc90028929224",
-            "e738e729ab9d2ad7710ab51cb774adb274ffa3256cf4c4ef4cea1fcbd1790b44",
-            "5253dc7923b3bbe72ca7866460aa3d556735851ffb304534834c7103fd665950",
-            "fcf186c32c5dd41eba586238760f12c481171e908082dbc31d3295b387be7cf0",
-            "4560f601e6f299e4c586ce9d795dbaea8e14ac5dc8b5d0e1310b57913e25eac9",
-            "176aff0bf8727f2fe64e0bddd4febb487aeaa05daa97547143ec6cc4230200cc",
-            "78af2b5a1bb11c826f1d3918f705dc7edada72a081804e74d55e37938d8300b6",
-            "7d1c1a2a2be450a59fa17d810663a7bfe5e825204cca99bfe039ba12b6226aed",
-            "b9b42047dc09ce89593e0be2dc6f7125a91af661bbb644b3a27342c84fd44ab0",
-            "31ecf94503eff107631191426072eee757af72a2229ab594d2fc2e8e6bfac7b1",
-            "5a76ea92769d62cb0124d89d24c2ec0e4116828e34e0611d80bf5e36edef1a23",
-            "502037cad62e1e645a666eb088b0bc9f69fec82d2ac980b0c2d52a2cc707a7f1",
-            "f9708482fe4f95139ce9a1272f0110b38b8de83e8d2a567cca5b5f7c1f1ad2bf",
-            # decoy-cli pristine RUNTIME profile: engine + CLI (typer/rich/duckdb) + the DP closure, no dev
-            # tooling, pinned in the CLI repo's requirements-certified.txt (reproduce: `--no-dev` install on
-            # 3.10.20, then cert_smoke.py). All stay, newest first; 0.28.0 lacks joserfc.
-            "228ed71e6f0a6ba9d62c25abeff6e668a53a8851d68e313a2f946367b33d631a",
-            "44aaa90fef509a80a7c3def099592c6c4326d47d8bbf79d9043171f8e3a61ba9",
-            "b61dcfd6431f18667d85921b8aa71a78ccc92ebff0dfd46c76b8e04c4bd17c02",
-            "00f45dee9db696a2951d0a66e4fb67e7918008682dfb00d966ef2faebc804d5c",
-            "e7b15fa4f275ef7f7d981a6a84298015423182848ca29bfb11995fdcae3fc092",
-            "c479d1def48ac303249d4917cc1baf49fa640adad05824d3512329d93be4420e",
-            "789b1eae03d7cd382f34e704aa510d1b9559178223f4d170fffd20f724de2e9f",
-            "dceac0cd1161a28d6c2c949cf88531d08ad5348c0d460f9bc44f83d02818dee3",
-            "c80550ef3c56387ba81dd1a9ff709cb24a7ee7b55d607a01a43613a8a550045a",
-            "620a48a5b979d483aa3522900590c4fe5a376aeb9cedbd16a415639522c1204b",
-            "73acf493827ce8dbd72c6da486eb4f30e72a66cf7abb90b0127cef3e14f75eec",
-            "1db3e3daf52c2b3944393f8a90e98d7519f50540191c6aefc9a987d097a2998f",
-            "d5898d1ff084203f455907d8648e59e0156e320d0e5a12ba1e22aeba8ad6675d",
-            "aa038ddd1d2e783042e34c75c313921f19b8e1dc580559cf8d5081ed19ea11e1",
-            "725f80a30807dee263ee9404c05829d4947870b2600ab0a165c0fa7951b91268",
-            "795732eb0808001d9c4591f3693637187637bb383a87b8caa95b8f2f269f9211",
-            "b643894ded2ab84c4a0a9d9032a1de3d2330db89161f231e509024428b7533f3",
-            "a7b40d54f68488ecbcc253c35a03517eefc456625a9b0240470e765e2bbc4476",
-        }
-    ),
+    (CERTIFIED_PLATFORM, cpython): rows for cpython, rows in CERTIFIED_ROWS.items()
 }
 
 # INFORMATIONAL annotation only (section 3.8: retained for auditability; the
@@ -354,28 +291,38 @@ def check_fit_environment() -> None:
     distribution set)."""
     plat = current_platform()
     if plat != CERTIFIED_PLATFORM:
-        raise ProvenanceError(
-            code=reasons.quality.DP_PLATFORM_UNCERTIFIED,
-            message=(
-                f"the DP fit is certified only on {CERTIFIED_PLATFORM!r}; this "
-                f"environment is {plat!r}. The (epsilon, delta) guarantee is not "
-                "honest on an untested platform, so the fit refuses rather than "
-                "over-certify."
-            ),
+        raise_bare(
+            refusal_error(
+                reasons.quality.DP_PLATFORM_UNCERTIFIED,
+                config_refusal(
+                    config_position("dp", "platform"),
+                    Problem.NOT_ALLOWED,
+                    hint=(
+                        "The DP fit is certified only on the certified platform. The "
+                        "(epsilon, delta) guarantee is not honest on an untested platform, "
+                        "so the fit refuses rather than over-certify"
+                    ),
+                ),
+            )
         )
     cpython = current_cpython()
     fingerprint = compute_lock_fingerprint(installed_distribution_set())
     certified = _CERTIFIED_STACKS.get((plat, cpython))
     if certified is None or fingerprint not in certified:
-        raise ProvenanceError(
-            code=reasons.quality.DP_STACK_UNCERTIFIED,
-            message=(
-                f"no certified proof-stack row for (cpython {cpython!r}, "
-                f"fingerprint {fingerprint!r}) on {plat!r}. The installed "
-                "distribution set does not match a tested lock, so the fit "
-                "refuses. A host with a different profile needs its own "
-                "certified row or an isolated fit environment."
-            ),
+        raise_bare(
+            refusal_error(
+                reasons.quality.DP_STACK_UNCERTIFIED,
+                config_refusal(
+                    config_position("dp", "proof_stack"),
+                    Problem.NOT_ALLOWED,
+                    hint=(
+                        "No certified proof-stack row matches this cpython, fingerprint and "
+                        "platform. The installed distribution set does not match a tested "
+                        "lock, so the fit refuses. A host with a different profile needs its "
+                        "own certified row or an isolated fit environment"
+                    ),
+                ),
+            )
         )
 
 
@@ -388,93 +335,33 @@ def validate_recorded_provenance(recorded: object) -> None:
     host); it checks the identity the artifact carries. Same coded fail-closed
     as the fit gate, plus ``dp_provenance_record_malformed`` when the record's
     shape is unusable."""
-    prov = _coerce_recorded(recorded)
+    prov = coerce_recorded(recorded)
     if prov.platform != CERTIFIED_PLATFORM:
-        raise ProvenanceError(
-            code=reasons.quality.DP_PLATFORM_UNCERTIFIED,
-            message=(
-                f"artifact records platform {prov.platform!r}, which is not the "
-                f"certified {CERTIFIED_PLATFORM!r}"
-            ),
+        raise_bare(
+            refusal_error(
+                reasons.quality.DP_PLATFORM_UNCERTIFIED,
+                config_refusal(
+                    config_position("dp", "recorded", "platform"),
+                    Problem.NOT_ALLOWED,
+                    hint="The artifact's recorded platform is not the certified platform",
+                ),
+            )
         )
     certified = _CERTIFIED_STACKS.get((prov.platform, prov.cpython))
     if certified is None or prov.fingerprint not in certified:
-        raise ProvenanceError(
-            code=reasons.quality.DP_STACK_UNCERTIFIED,
-            message=(
-                f"artifact's recorded proof stack (cpython {prov.cpython!r}, "
-                f"fingerprint {prov.fingerprint!r}) is not a certified row"
-            ),
-        )
-
-
-def _coerce_recorded(recorded: object) -> Provenance:
-    """Narrow a recorded provenance (a ``Provenance``, or a mapping with
-    ``platform`` / ``cpython`` / ``fingerprint`` keys where ``platform`` is a
-    ``PlatformTriple``, a 4-element sequence, or a mapping of its fields) to a
-    ``Provenance``. Anything else is a coded malformed record."""
-    if isinstance(recorded, Provenance):
-        return recorded
-    if not isinstance(recorded, Mapping):
-        raise ProvenanceError(
-            code=reasons.quality.DP_PROVENANCE_RECORD_MALFORMED,
-            message=f"recorded provenance must be a mapping, got {type(recorded).__name__}",
-        )
-    try:
-        plat = _coerce_platform(recorded["platform"])
-        cpython = recorded["cpython"]
-        fingerprint = recorded["fingerprint"]
-    except KeyError as exc:
-        raise ProvenanceError(
-            code=reasons.quality.DP_PROVENANCE_RECORD_MALFORMED,
-            message=f"recorded provenance missing required key {exc.args[0]!r}",
-        ) from exc
-    if not isinstance(cpython, str) or not isinstance(fingerprint, str):
-        raise ProvenanceError(
-            code=reasons.quality.DP_PROVENANCE_RECORD_MALFORMED,
-            message="recorded 'cpython' and 'fingerprint' must both be strings",
-        )
-    return Provenance(platform=plat, cpython=cpython, fingerprint=fingerprint)
-
-
-def _coerce_platform(value: object) -> PlatformTriple:
-    """Narrow a recorded platform to a ``PlatformTriple``."""
-    if isinstance(value, PlatformTriple):
-        return value
-    if isinstance(value, Mapping):
-        try:
-            fields = (
-                value["system"],
-                value["machine"],
-                value["implementation"],
-                value["libc"],
+        raise_bare(
+            refusal_error(
+                reasons.quality.DP_STACK_UNCERTIFIED,
+                config_refusal(
+                    config_position("dp", "recorded", "proof_stack"),
+                    Problem.NOT_ALLOWED,
+                    hint=(
+                        "The artifact's recorded proof stack (cpython, fingerprint) "
+                        "is not a certified row"
+                    ),
+                ),
             )
-        except KeyError as exc:
-            raise ProvenanceError(
-                code=reasons.quality.DP_PROVENANCE_RECORD_MALFORMED,
-                message=f"recorded platform missing required key {exc.args[0]!r}",
-            ) from exc
-    elif isinstance(value, (list, tuple)):
-        if len(value) != 4:
-            raise ProvenanceError(
-                code=reasons.quality.DP_PROVENANCE_RECORD_MALFORMED,
-                message=f"recorded platform sequence must have 4 fields, got {len(value)}",
-            )
-        fields = (value[0], value[1], value[2], value[3])
-    else:
-        raise ProvenanceError(
-            code=reasons.quality.DP_PROVENANCE_RECORD_MALFORMED,
-            message=(
-                "recorded platform must be a PlatformTriple, a mapping, or a "
-                f"4-element sequence, got {type(value).__name__}"
-            ),
         )
-    if not all(isinstance(field, str) for field in fields):
-        raise ProvenanceError(
-            code=reasons.quality.DP_PROVENANCE_RECORD_MALFORMED,
-            message="recorded platform fields must all be strings",
-        )
-    return PlatformTriple(*fields)
 
 
 # ---------------------------------------------------------------------------
@@ -485,6 +372,11 @@ def _coerce_platform(value: object) -> PlatformTriple:
 def _default_lock_path() -> Path:
     # dp_provenance.py -> quality -> decoy_engine -> src -> <repo root>.
     return Path(__file__).resolve().parents[3] / "uv.lock"
+
+
+def _read_lock_bytes(lock_file: fileaccess.FileHandle) -> bytes:
+    with lock_file.open_binary() as handle:
+        return handle.read()
 
 
 def assert_lock_matches_installed(lock_path: str | Path | None = None) -> None:
@@ -523,22 +415,28 @@ def assert_lock_matches_installed(lock_path: str | Path | None = None) -> None:
     lock_file = (
         fileaccess.engine_handle(path) if lock_path is None else fileaccess.capture().open_read(req)
     )
-    try:
-        with lock_file.open_binary() as handle:
-            lock = toml_reader.load(handle)
-    except (OSError, ValueError) as exc:
-        if fileaccess.keeps_class(exc):
-            raise
-        raise ProvenanceError(
-            code=reasons.quality.DP_LOCK_PARSE_ERROR,
-            message=f"could not read/parse lockfile {fileaccess.shown(str(path), 'dp.lock_path')!r}: {exc}",
-        ) from exc
+    at_lock = config_position("dp", "lock_path")
+
+    # The open, read and close all sit inside the protected read, so a failure at any of them is
+    # the coded refusal. The decode stays here (not in a helper) on this function's
+    # snapshot-parse-single-owner entry.
+    lock = read_config(
+        lambda: toml_reader.load(io.BytesIO(_read_lock_bytes(lock_file))),
+        at_lock,
+        lambda r: refusal_error(reasons.quality.DP_LOCK_PARSE_ERROR, r),
+    )
 
     packages = lock.get("package")
     if not isinstance(packages, list):
-        raise ProvenanceError(
-            code=reasons.quality.DP_LOCK_PARSE_ERROR,
-            message=f"lockfile {fileaccess.shown(str(path), 'dp.lock_path')!r} has no [[package]] array",
+        raise_bare(
+            refusal_error(
+                reasons.quality.DP_LOCK_PARSE_ERROR,
+                config_refusal(
+                    at_lock,
+                    Problem.MISSING,
+                    hint="The dp lockfile has no [[package]] array",
+                ),
+            )
         )
 
     # canonical name -> set of versions active in THIS environment.
@@ -557,18 +455,25 @@ def assert_lock_matches_installed(lock_path: str | Path | None = None) -> None:
     for name, version in installed_distribution_set():
         active_versions = lock_active.get(name)
         if active_versions is None:
-            strays.append(f"{name}=={version}")
+            strays.append(name)
         elif version not in active_versions:
-            drift.append(f"{name}=={version} (lock: {sorted(active_versions)})")
+            # Names only: a version string is read from the lockfile or the environment.
+            drift.append(name)
 
     if strays or drift:
-        raise ProvenanceError(
-            code=reasons.quality.DP_LOCK_INSTALLED_MISMATCH,
-            message=(
-                "installed distributions do not match the marker-selected lock. "
-                f"strays (installed, not in lock): {strays}; "
-                f"version drift: {drift}"
-            ),
+        raise_bare(
+            refusal_error(
+                reasons.quality.DP_LOCK_INSTALLED_MISMATCH,
+                config_refusal(
+                    at_lock,
+                    Problem.MISMATCH,
+                    names=tuple(Name(n) for n in sorted([*strays, *drift])),
+                    hint=(
+                        "Installed distributions do not match the marker-selected lock "
+                        "(strays or version drift)"
+                    ),
+                ),
+            )
         )
 
 

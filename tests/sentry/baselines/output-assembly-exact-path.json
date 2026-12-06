@@ -1,0 +1,12 @@
+{
+ "sentry_id": "output-assembly-exact-path",
+ "created_in": "TYPE-ROUNDTRIP-S1",
+ "entries": {
+  "execution/_unified_slice_evidence.py::reconstruct_source_shaped_output": {
+   "reason": "TYPE-ROUNDTRIP S1: rebuilds an output from already masked Arrow columns; it runs no strategy handler"
+  },
+  "execution/pipeline/_mixed_columns.py::assemble_mixed": {
+   "reason": "PER-COLUMN-ROUTING S1 (owner 2026-12-04, PCR-S1-AT11-EXEMPT): assembles from already-masked native and python halves; no strategy handler"
+  }
+ }
+}

@@ -19,6 +19,7 @@ import pytest
 
 import decoy_engine
 import decoy_engine.transforms as transforms_pkg
+from decoy_engine.execution import ExecutionError
 from decoy_engine.execution.native._draw_sites_mask import MASK_FORMULA_DRAW_SITE
 from decoy_engine.transforms.formula import FormulaStrategy
 
@@ -77,19 +78,26 @@ def test_secret_census_rows_resolve_to_live_apply() -> None:
         (sentry / "baselines" / "secret-material-census.json").read_text(encoding="utf-8")
     )
     keys = [k for k in json.dumps(baseline).split('"') if "FormulaStrategy.apply" in k]
-    assert keys == ["decoy_engine/transforms/formula.py::FormulaStrategy.apply::seed_material"]
+    # The old `seed_material` row is gone: the key is now a wiped parameter in the census.
+    assert keys == ["decoy_engine/transforms/formula.py::FormulaStrategy.apply::draw_key"]
+    assert {r["name"] for r in census} == {"draw_key"}
 
 
 def test_formula_golden_output_unchanged() -> None:
     s = FormulaStrategy()
     upper = s.apply(pd.Series(["ab", None, "cd"]), {"formula": "value.upper()+'!'", "column": "c"})
     assert upper.tolist() == ["AB!", None, "CD!"]
-    drawn = s.apply(pd.Series([1, 2, 3, 4, 5, 6]), {"formula": "randint(0,10**6)", "column": "c"})
-    assert drawn.tolist() == [481873, 840937, 688685, 736277, 548342, 184269]
-    assert s.apply(pd.Series([1, 2]), {"column": "c"}).tolist() == [1, 2]
+    drawn = s.apply(
+        pd.Series([1, 2, 3, 4, 5, 6]),
+        {"formula": "randint(0,10**6)", "column": "c"},
+        draw_key=bytes(range(32)),
+        namespace="formula/1:t/1:c",
+    )
+    assert drawn.tolist() == [136507, 674090, 218059, 330929, 750976, 479540]
 
 
-def test_missing_formula_warns_on_module_logger(caplog: pytest.LogCaptureFixture) -> None:
-    with caplog.at_level(logging.WARNING, logger="decoy_engine.transforms.formula"):
+def test_missing_formula_is_refused_and_logs_nothing(caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level(logging.DEBUG), pytest.raises(ExecutionError) as caught:
         FormulaStrategy().apply(pd.Series([1]), {"column": "c"})
-    assert [r.name for r in caplog.records] == ["decoy_engine.transforms.formula"]
+    assert caught.value.code == "mask.formula_missing"
+    assert caplog.records == []

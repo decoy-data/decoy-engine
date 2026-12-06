@@ -21,7 +21,8 @@ import pyarrow as pa
 
 from decoy_engine.execution._fk_keys import to_pandas_fk_safe
 from decoy_engine.execution._when_gate import _eval_predicate
-from decoy_engine.expressions._when_parser import parse_when, when_column_refs
+from decoy_engine.execution.native._operator_params import is_positional_faker_seed
+from decoy_engine.expressions._when_parser import WhenRead, parse_when, when_column_refs
 
 
 @dataclass(frozen=True)
@@ -31,7 +32,7 @@ class WhenSpec:
     column: str
     strategy: str
     expression: str
-    refs: tuple[str, ...]
+    refs: tuple[WhenRead, ...]
 
 
 def when_specs(col_seed_by_name: Mapping[str, Any]) -> dict[str, WhenSpec]:
@@ -47,15 +48,19 @@ def when_specs(col_seed_by_name: Mapping[str, Any]) -> dict[str, WhenSpec]:
     }
 
 
-def when_mask(spec: WhenSpec, raw_chunk: pa.Table, protected: Collection[str]) -> pa.Array:
+def when_mask(
+    spec: WhenSpec, raw_chunk: pa.Table, protected: Collection[str], *, table: str | None = None
+) -> pa.Array:
     """The rows of `raw_chunk` the predicate selects, as a non-null boolean array.
 
     `raw_chunk` is the chunk as the source produced it, before null-typed columns are cast:
     the oracle converts that table. A referenced column the chunk lacks is left out, and the
     oracle's own eval error for an undefined name is raised.
     """
-    present = [r for r in spec.refs if r in raw_chunk.column_names]
-    frame = to_pandas_fk_safe(raw_chunk.select(present), set(protected) & set(present))
+    present = [r.column for r in spec.refs if r.column in raw_chunk.column_names]
+    frame = to_pandas_fk_safe(
+        raw_chunk.select(present), set(protected) & set(present), table_name=table
+    )
     mask = _eval_predicate(frame, spec.expression, spec.strategy, column=spec.column)
     return pa.array(mask.to_numpy(dtype=bool, na_value=False), type=pa.bool_())
 
@@ -72,7 +77,10 @@ class WhenMasks:
     def for_chunk(self, raw_chunk: pa.Table, chunk_index: int) -> dict[str, pa.Array]:
         """Every `when:` column's mask for one chunk, inside the oracle leg's carry diagnosis."""
         try:
-            return {n: when_mask(spec, raw_chunk, self.protected) for n, spec in self.specs.items()}
+            return {
+                n: when_mask(spec, raw_chunk, self.protected, table=self.table)
+                for n, spec in self.specs.items()
+            }
         except Exception as exc:
             if self.carry is not None:
                 self.carry.diagnose_adapter(
@@ -86,13 +94,17 @@ class WhenMasks:
 
 
 def plan_when_masks(col_seed_by_name: Mapping[str, Any], state: Any, *, table: str) -> WhenMasks:
-    """The run's `when:` columns and the protected-column set the adapter converts with."""
+    """The run's `when:` columns and the protected-column set the adapter converts with.
+
+    The set is also the Faker null-mask planner's, so it is computed when either kind of column
+    is present."""
     from decoy_engine.execution._chunked_carry import adapter_fk_safe_columns
 
     specs = when_specs(col_seed_by_name)
+    needs_set = bool(specs) or any(is_positional_faker_seed(s) for s in col_seed_by_name.values())
     protected = (
         frozenset(adapter_fk_safe_columns(state.plan, state.registry, state.graph, table))
-        if specs
+        if needs_set
         else frozenset()
     )
     return WhenMasks(specs, protected, state.carry, table)

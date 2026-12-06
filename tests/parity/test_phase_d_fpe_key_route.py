@@ -24,6 +24,7 @@ from decoy_engine.execution._pipeline_routing_signals import out_of_core_admissi
 from decoy_engine.execution.native._crypto_ext import CryptoExtensionUnavailableError
 from decoy_engine.execution.native._fpe_ext import load_compiled_fpe_kernel
 from decoy_engine.relationships._graph import OrphanPolicy
+from tests._routing_overrides import override_routing
 from tests.parity import _d2b_shapes as s
 from tests.parity import _strict_compare as sc
 from tests.parity._d2c_fpe_data import fpe_key_shape
@@ -55,7 +56,6 @@ def _route(shape: s.Shape, **kw: Any) -> tuple[str, str]:
         SimpleNamespace(relationships=(object(),), tables=()),
         has_generate_table=False,
         has_mask_table=True,
-        validators=[],
         fidelity_report=False,
         vault_writer=None,
         execution_mode=kw.pop("execution_mode", "auto"),
@@ -198,14 +198,15 @@ def test_default_routing_runs_a_small_fpe_key_job_sequential(tmp_path: Path) -> 
 
 
 @pytest.mark.parametrize(
-    "kw",
-    [{"use_byte_estimate_routing": False}, {"execution_mode": "sequential"}],
+    ("byte_estimate", "kw"),
+    [(False, {}), (None, {"execution_mode": "sequential"})],
     ids=["flag-off", "explicit-sequential"],
 )
 def test_sequential_route_reports_its_reason_and_its_fpe_backend(
-    tmp_path: Path, kw: dict[str, Any]
+    tmp_path: Path, byte_estimate: bool | None, kw: dict[str, Any]
 ) -> None:
-    result = _run(tmp_path, "remap", **kw)
+    with override_routing(byte_estimate=byte_estimate):
+        result = _run(tmp_path, "remap", **kw)
     assert _visible(result) == _SEQUENTIAL
     assert _fpe_backends(result) == {
         ("P", "k", "scalar"): _SEQ_BACKEND,
@@ -215,10 +216,11 @@ def test_sequential_route_reports_its_reason_and_its_fpe_backend(
 
 
 @pytest.mark.parametrize("threshold", [3, 4], ids=["at", "below"])
+@override_routing(byte_estimate=False)
 def test_flag_off_threshold_still_runs_an_fpe_key_job_sequentially(
     tmp_path: Path, threshold: int
 ) -> None:
-    result = _run(tmp_path, use_byte_estimate_routing=False, out_of_core_threshold_rows=threshold)
+    result = _run(tmp_path, out_of_core_threshold_rows=threshold)
     assert _visible(result) == _SEQUENTIAL
 
 

@@ -43,14 +43,14 @@ snapshot artifact once, from `GenerationPlan`, before this gate runs.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
 import pandas as pd
 
 from decoy_engine import reasons
 from decoy_engine.generation.pool import QualityWarning, emit_generation_warning
-from decoy_engine.generation.statistical import StatisticalSpec
+from decoy_engine.generation.statistical import StatisticalSpec, drawn_text_bytes
 from decoy_engine.generation.statistical._spec import StatisticalSpecError
 from decoy_engine.quality.fidelity import compute_fidelity
 from decoy_engine.quality.snapshot import compute_distribution_snapshot
@@ -58,6 +58,40 @@ from decoy_engine.quality.snapshot import compute_distribution_snapshot
 _log = logging.getLogger(__name__)
 
 DEFAULT_FIDELITY_WARN_THRESHOLD = 0.8
+# The streamed lane scores the first rows of each column, so the sample, not the table, is held.
+FIDELITY_SAMPLE_ROWS = 100_000
+# One retained cell: the list slot, the Python object (int, float, date or datetime) and allocator
+# overhead. A datetime is the largest.
+FIDELITY_CELL_BYTES = 128
+
+
+def fidelity_cell_bytes(spec: StatisticalSpec) -> int:
+    """One retained cell of a scored column: the fixed cost plus the widest text it can hold."""
+    return FIDELITY_CELL_BYTES + drawn_text_bytes(spec)
+
+
+def fidelity_peak_bytes(
+    tables: Iterable[Mapping[str, Any]],
+    cell_bytes: Mapping[tuple[str, str], int] | None = None,
+) -> int:
+    """The bytes the largest table's fidelity sample holds: its statistical columns, capped rows.
+
+    `cell_bytes` gives a column's price by `(table, column)`; a column without one costs
+    `FIDELITY_CELL_BYTES`, the price of a fixed-width cell.
+    """
+    priced = cell_bytes or {}
+    return max(
+        (
+            min(int(t.get("row_count") or 0), FIDELITY_SAMPLE_ROWS)
+            * sum(
+                priced.get((t["name"], c["name"]), FIDELITY_CELL_BYTES)
+                for c in t["generate_columns"]
+                if c.get("type") == "statistical"
+            )
+            for t in tables
+        ),
+        default=0,
+    )
 
 
 def fidelity_warn_threshold(config: dict[str, Any]) -> float:
@@ -177,6 +211,7 @@ def score_generated_fidelity(
                 detail={
                     "table": table_name,
                     "snapshot_index": index,
+                    "rows_scored": len(data[next(iter(columns.values()))]),
                     "overall_score": float(overall),
                     "threshold": float(threshold),
                     "trigger": "overall" if overall < threshold else "column",

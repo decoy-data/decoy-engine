@@ -289,8 +289,8 @@ def _generate_plus_mask_config(tmp_path: Path) -> dict[str, Any]:
 
 def _reject_code_config(tmp_path: Path) -> dict[str, Any]:
     """A job that is BOTH out-of-core-INCOMPATIBLE (a `faker` payload -> a real,
-    non-None `out_of_core_reject_code`) AND not sequential-eligible (validators
-    present), so at a lowered reject threshold it is rejected-before-read. Its
+    non-None `out_of_core_reject_code`) AND not sequential-eligible (a model
+    post-scan ask), so at a lowered reject threshold it is rejected-before-read. Its
     reject message interpolates both `out_of_core_reject_code` and the
     sequential reason, so nulling either kwarg into the router changes it."""
     config = _ooc_config(tmp_path)
@@ -298,7 +298,7 @@ def _reject_code_config(tmp_path: Path) -> dict[str, Any]:
         _hash_col("id", "ns"),
         {"name": "note", "strategy": "faker", "provider": "person_email"},
     ]
-    config["validators"] = [{"type": "row_count", "table": "parent"}]
+    config["post_scan"] = {"integrity": True, "detectors": ["ner"]}
     return config
 
 
@@ -573,20 +573,20 @@ class TestCorruptSourceMessage:
 
 
 # --------------------------------------------------------------------------
-# validators force the full-frame path -> rejected-before-read NOT_APPLICABLE.
-# The estimator reads validators from the config via `config.get("validators")
-# or []`; dropping them (None, `and []`, or a corrupted key lookup) would let
-# the job route to out_of_core and report FIT instead.
+# A model post-scan ask forces the full-frame path -> rejected-before-read NOT_APPLICABLE.
+# The estimator reads the ask from the config through `post_scan_resident_for(config)`; dropping
+# it would let the job route to out_of_core and report FIT instead.
 # --------------------------------------------------------------------------
-class TestValidatorsForceRejectBeforeRead:
-    def test_validators_job_is_not_applicable_not_fit(self, tmp_path: Path, low_threshold) -> None:
+class TestModelPostScanForcesRejectBeforeRead:
+    def test_model_post_scan_job_is_not_applicable_not_fit(
+        self, tmp_path: Path, low_threshold
+    ) -> None:
         config = _ooc_config(tmp_path)
-        config["validators"] = [{"type": "row_count", "table": "parent"}]
+        config["post_scan"] = {"integrity": True, "detectors": ["ner"]}
         est = estimate_job_capacity(config, tmp_path, budget_bytes=64 * _GIB)
-        # A real validators job requires a full-frame fidelity pass, which the
-        # routing guard rejects before read -> NOT_APPLICABLE. If the validators
-        # list is dropped (mut_93 None, mut_119 `and []`, mut_120/121/122 wrong
-        # key -> []), the job routes to out_of_core and reports FIT instead.
+        # A model post-scan ask needs the whole output resident, which the routing guard
+        # rejects before read -> NOT_APPLICABLE. If the ask is dropped, the job routes to
+        # out_of_core and reports FIT instead.
         assert est.verdict is CapacityVerdict.NOT_APPLICABLE
         assert est.route == "rejected_before_read"
         assert est.verdict is not CapacityVerdict.FIT
@@ -737,17 +737,15 @@ class TestRouteKwargFullStructKills:
             cap_bytes=None,
         )
 
-    def test_validators_compatible_probe_path_full_struct(self, tmp_path: Path) -> None:
-        # validators present (not sequential-eligible) but out-of-core-COMPATIBLE
+    def test_model_post_scan_compatible_probe_path_full_struct(self, tmp_path: Path) -> None:
+        # A model post-scan ask (not sequential-eligible) but out-of-core-COMPATIBLE
         # strategies, small, no low_threshold: the row-count call routes
         # full_frame, and because the job IS out_of_core_compatible the
-        # byte-estimate probe call IS entered (it re-reads validators). Nulling
-        # validators on EITHER call makes the job sequential-eligible and
-        # promotes it (probe -> out_of_core -> UNKNOWN), diverging from this
-        # NOT_APPLICABLE golden -- this is the shape that reaches the probe
-        # call's `validators` kwarg.
+        # byte-estimate probe call IS entered. Dropping the ask on EITHER call makes the
+        # job sequential-eligible and promotes it (probe -> out_of_core -> UNKNOWN),
+        # diverging from this NOT_APPLICABLE golden.
         config = _ooc_config(tmp_path)
-        config["validators"] = [{"type": "row_count", "table": "parent"}]
+        config["post_scan"] = {"integrity": True, "detectors": ["ner"]}
         est = estimate_job_capacity(config, tmp_path, budget_bytes=64 * _GIB)
         assert est == CapacityEstimate(
             verdict=CapacityVerdict.NOT_APPLICABLE,
@@ -767,13 +765,13 @@ class TestRouteKwargFullStructKills:
 
     def test_reject_before_read_full_struct(self, tmp_path: Path, low_threshold) -> None:
         # A large (at the lowered threshold), out-of-core-INCOMPATIBLE (faker),
-        # not-sequential-eligible (validators) job is rejected-before-read. The
+        # not-sequential-eligible (model post-scan) job is rejected-before-read. The
         # reject message interpolates out_of_core_reject_code
         # ("out_of_core_faker_pool_unsupported"), the sequential reason
-        # ("validators_present"), the row count (40), and depends on
+        # ("post_scan_models_resident"), the row count (40), and depends on
         # largest_table_rows_exact (True -> the non-estimated reject code). This
         # golden pins all of them, so nulling out_of_core_reject_code /
-        # validators / largest_table_rows_exact / largest_table_rows on the
+        # the post-scan ask / largest_table_rows_exact / largest_table_rows on the
         # row-count call changes the rendered message or the route.
         config = _reject_code_config(tmp_path)
         est = estimate_job_capacity(config, tmp_path, budget_bytes=64 * _GIB)
@@ -790,7 +788,7 @@ class TestRouteKwargFullStructKills:
                 "reject threshold (10); full-frame FK masking at this scale would "
                 "risk an out-of-memory kill. No bounded route applies -- the job "
                 "is not out-of-core-eligible (out_of_core_faker_pool_unsupported) "
-                "and not sequential-eligible (validators_present). Reduce the job "
+                "and not sequential-eligible (post_scan_models_resident). Reduce the job "
                 "size, make it out-of-core-eligible (supported strategies + an "
                 "acyclic single-parent FK graph), or force "
                 "execution_mode='full_frame' to override at your own memory risk. "
@@ -1025,7 +1023,7 @@ class TestMaxConcurrentSinkFalse:
 class TestCsvEstimatedRejectCode:
     def test_csv_full_frame_reject_uses_estimated_code(self, tmp_path: Path, low_threshold) -> None:
         # CSV sources (estimated counts) + faker (out-of-core-INCOMPATIBLE) +
-        # validators (not sequential-eligible) => full-frame-bound and, over the
+        # a model post-scan ask (not sequential-eligible) => full-frame-bound and, over the
         # lowered reject threshold, rejected-before-read. Because the largest
         # mask table's count is a CSV estimate (largest_table_rows_exact=False),
         # the engine raises the DISTINCT fk_full_frame_oom_risk_rejected_estimated
@@ -1039,7 +1037,7 @@ class TestCsvEstimatedRejectCode:
             _hash_col("id", "ns"),
             {"name": "note", "strategy": "faker", "provider": "person_email"},
         ]
-        config["validators"] = [{"type": "row_count", "table": "parent"}]
+        config["post_scan"] = {"integrity": True, "detectors": ["ner"]}
         est = estimate_job_capacity(config, tmp_path, budget_bytes=64 * _GIB)
         assert est.verdict is CapacityVerdict.NOT_APPLICABLE
         assert est.route == "rejected_before_read"
@@ -1058,7 +1056,9 @@ class TestCorruptSourceTypeName:
         with pytest.raises(ExecutionError) as ei:
             estimate_job_capacity(config, tmp_path)
         assert ei.value.code == "capacity_source_unprofilable"
-        # The real pyarrow reader class name is interpolated into the message;
-        # mut_33 (`type(None).__name__`) would report "NoneType" instead.
-        assert "ArrowInvalid" in ei.value.message
+        # The message carries the closed label of the exact pyarrow class, never the reader's
+        # text; mut_33 (`type(None).__name__`) would report "NoneType".
+        assert "(ArrowInvalid)" in ei.value.message
         assert "NoneType" not in ei.value.message
+        assert "NOT_A_PARQUET_FILE_corrupt" not in ei.value.message
+        assert "child.parquet" not in ei.value.message

@@ -30,15 +30,15 @@ from decoy_engine.execution._output_projection import (
 from decoy_engine.execution._strategies._text_mask import text_mask_sub_floor_warning
 from decoy_engine.execution._transactional_sink import TransactionalSink
 from decoy_engine.execution.out_of_core import _join as _join_ooc
-from decoy_engine.execution.out_of_core import _runner, _validate_batch
+from decoy_engine.execution.out_of_core import _runner
 from decoy_engine.execution.out_of_core._batch_join import ChildFkBatchJoiner
 from decoy_engine.execution.out_of_core._emit import (
     assemble_resident,
     emit_to_sink,
     empty_output_table,
 )
-from decoy_engine.execution.out_of_core._hash_run import OocHashRun
-from decoy_engine.execution.out_of_core._mask import masked_output_type, table_seed
+from decoy_engine.execution.out_of_core._hash_run import OocHashRun, fk_child_skip_columns
+from decoy_engine.execution.out_of_core._mask import aligned_pieces, masked_output_type, table_seed
 from decoy_engine.execution.out_of_core._memory_estimate import resolve_phase_memory_limits
 from decoy_engine.execution.out_of_core._relation import build_parent_key_relation_aligned
 from decoy_engine.execution.out_of_core._source import LazySource
@@ -50,6 +50,7 @@ from decoy_engine.execution.out_of_core._stream_driver_support import (  # noqa:
     iter_source_batches as _iter_source_batches,
 )
 from decoy_engine.execution.out_of_core._vault_collect import collect_batch_vault
+from decoy_engine.execution.pipeline._validation_point import open_pair_feed
 from decoy_engine.progress import get_active_channel
 from decoy_engine.relationships._graph import OrphanPolicy
 from decoy_engine.safe_output import attach_output_metadata
@@ -90,7 +91,6 @@ def _stream_table(
     hash_run: OocHashRun | None = None,
     vault_writer: Any = None,
     vault_config: Mapping[str, Any] | None = None,
-    validators: Any = None,
     cast_run: Any = None,
     run_widths: dict[str, dict[str, TextWidthState]] | None = None,
 ) -> None:
@@ -124,7 +124,9 @@ def _stream_table(
         if batch_rows is None:
             batch_rows = _join_ooc._JOIN_BATCH_ROWS
         source_schema = raw.schema
-        skip_columns = frozenset(col for edge in incoming_edges for col in edge.child_columns)
+        # The raw batch is the typed source masking reads (declared sources are staged typed).
+        paired = open_pair_feed(table_name, cast_run)
+        skip_columns = fk_child_skip_columns(incoming_edges)
         # Hash columns are decided once here, before any row is read (a column never changes backend).
         hash_plan = (hash_run or OocHashRun()).prepare_table(
             plan, table_name, source_schema, skip_columns, incoming_edges, site="batch_join"
@@ -216,7 +218,7 @@ def _stream_table(
                             n_missing += pc.sum(pc.is_nan(col)).as_py() or 0  # type: ignore[attr-defined, unused-ignore]
                         if n_missing < raw_batch.num_rows:
                             code_set_null_seen[column] = True
-                    out = _runner.mask_batch(
+                    masked = _runner.mask_batch(
                         plan,
                         table_name,
                         raw_batch,
@@ -228,16 +230,18 @@ def _stream_table(
                         text_widths=text_widths,
                         fixed_schema=sink is not None,
                     )
-                    # Before the join: FK child keys are not yet remapped here (they decline admission).
-                    collect_batch_vault(vault_config, table_name, raw_batch, out, vault_writer)
-                    _validate_batch.collect_batch_validation(validators, table_name, out)
-                    for join_idx, joiner in enumerate(joiners):
-                        # key_source pins every join to the immutable raw batch:
-                        # edges overlapping on a child column must each key off
-                        # the source values, not an earlier edge's rewrite.
-                        out, orphans = joiner.join_batch(out, key_source=raw_batch)
-                        orphan_totals[join_idx] += orphans
-                    yield out
+                    for raw_piece, out in aligned_pieces(raw_batch, masked):
+                        # Before the join: FK child keys are not yet remapped here (they decline admission).
+                        collect_batch_vault(vault_config, table_name, raw_piece, out, vault_writer)
+                        for join_idx, joiner in enumerate(joiners):
+                            # key_source pins every join to the immutable raw rows:
+                            # edges overlapping on a child column must each key off
+                            # the source values, not an earlier edge's rewrite.
+                            out, orphans = joiner.join_batch(out, key_source=raw_piece)
+                            orphan_totals[join_idx] += orphans
+                        if paired is not None:
+                            paired.add(raw_piece, out)
+                        yield out
 
             def _release_joiners() -> None:
                 # Free joiner DuckDB instances before the relation build (emit_to_sink).

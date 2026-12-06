@@ -252,7 +252,7 @@ def test_bad_anchor_raises_on_core_and_legacy(bad: str) -> None:
     prepared = prepared_config(cfg)
     assert classify_plan(prepared).eligible
     want = (
-        "windowed_date_anchor_out_of_range"
+        "date_outside_strategy_range"
         if bad in OUT_OF_RANGE_ANCHORS
         else "windowed_date_anchor_invalid"
     )

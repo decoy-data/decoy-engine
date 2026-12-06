@@ -74,9 +74,9 @@ class FloorSpy:
         self.calls = 0
         real = generation_floor_bytes
 
-        def spy(config: dict[str, Any], admission: Any) -> int:
+        def spy(config: dict[str, Any], admission: Any, **kw: Any) -> int:
             self.calls += 1
-            return real(config, admission)
+            return real(config, admission, **kw)
 
         for module in modules:
             mp.setattr(module, "generation_floor_bytes", spy)
@@ -148,6 +148,29 @@ def _property_config(kinds: list[str], rows: int, legacy: bool) -> dict[str, Any
     return prepared_config(fx.config([parent, fx.table("child", rows, cols)]))
 
 
+def _distinct_buffer_bytes(tables: dict[str, pa.Table]) -> int:
+    """Bytes of every distinct backing buffer across the tables, a shared one counted once."""
+    seen: set[tuple[int, int]] = set()
+    total = 0
+    for table in tables.values():
+        for chunked in table.columns:
+            for chunk in chunked.chunks:
+                for buf in chunk.buffers():
+                    if buf is not None and (buf.address, buf.size) not in seen:
+                        seen.add((buf.address, buf.size))
+                        total += buf.size
+    return total
+
+
+def test_distinct_buffer_count_charges_a_shared_array_once() -> None:
+    arr = pa.array(list(range(1000)), type=pa.int64())
+    shared = pa.table({"a": arr, "b": arr})
+    assert shared.nbytes == 2 * _distinct_buffer_bytes({"t": pa.table({"a": arr})})
+    assert _distinct_buffer_bytes({"t": shared}) == _distinct_buffer_bytes(
+        {"t": shared.select(["a"])}
+    )
+
+
 @settings(
     max_examples=40,
     deadline=None,
@@ -181,8 +204,10 @@ def test_floor_is_at_most_the_measured_allocation_of_its_own_part(
         # run returns, so the live Arrow allocation is at most the peak and at least the floor.
         before = pa.total_allocated_bytes()
         result = run_generation(config)
-        held = pa.total_allocated_bytes() - before
         assert result.tables is not None
+        # A column built zero-copy from a numpy buffer (sequence, distribution) holds real bytes
+        # that the Arrow pool counter never sees, so the table's own buffer size counts too.
+        held = max(pa.total_allocated_bytes() - before, _distinct_buffer_bytes(result.tables))
         assert floor <= held
 
 

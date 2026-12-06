@@ -48,6 +48,7 @@ __all__ = [
     "GRAPH_SINK_HAS_OUTPUTS",
     "MASK_BAD_COLUMNS_TYPE",
     "MASK_BAD_COLUMN_SPEC_TYPE",
+    "MASK_FORMULA_INVALID",
     "MASK_FORMULA_MISSING",
     "MASK_REFERENCE_MISSING",
     "MASK_TEXT_MASK_DETECTOR_UNKNOWN",
@@ -126,6 +127,7 @@ __all__ = [
     "TOP_LEVEL_BAD_MODE",
     "TOP_LEVEL_BAD_SCHEMA_VERSION",
     "UNTAGGED",
+    "WHEN_MASKED_REFERENCE_UNSUPPORTED",
     "WHEN_OUTSIDE_CLOSED_GRAMMAR",
 ]
 
@@ -195,6 +197,11 @@ SUBSET_UNKNOWN_EDGE = _d("subset_unknown_edge", "Subset unknown edge.")
 
 _d = _catalog.config("ValidationError")
 
+WHEN_MASKED_REFERENCE_UNSUPPORTED = _d(
+    "when_masked_reference_unsupported",
+    "A masked. reference in when: is planned for 1.x; V1 reads original values only.",
+    since="1.34.0",
+)
 WHEN_OUTSIDE_CLOSED_GRAMMAR = _d("when_outside_closed_grammar", "When outside closed grammar.")
 
 _d = _catalog.config("decoy_engine.validation_result")
@@ -355,4 +362,12 @@ MASK_TEXT_MASK_STRATEGY_UNSUPPORTED = _d(
     "mask.text_mask_strategy_unsupported",
     "A text_mask strategy cannot be applied to this detector.",
     since="1.32.0",
+)
+
+# mask formula: text that does not parse, or syntax the evaluator cannot run. The text names the
+# column, never the formula or a cell value.
+MASK_FORMULA_INVALID = _d(
+    "mask.formula_invalid",
+    "A mask formula does not parse or uses syntax the evaluator cannot run.",
+    since="1.38.0",
 )

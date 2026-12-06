@@ -35,7 +35,9 @@ from tests.native._chunked_entry_support import (
     TABLE,
     faker_col,
     force_oracle,
+    force_whole_oracle,
     hash_col,
+    is_forced,
     key_provider,
     make_config,
     passthrough,
@@ -127,8 +129,10 @@ def _legacy(config: dict[str, Any], chunks: list[pa.Table]) -> NativeRouteEviden
     ids=["native_route", "oracle_route"],
 )
 def test_legacy_route_evidence_is_unchanged(
-    columns: list[dict[str, Any]], names: list[str]
+    columns: list[dict[str, Any]], names: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    if any(is_forced(c) for c in columns):
+        force_whole_oracle(monkeypatch)  # the legacy entry never mixes; the public one does
     config = make_config(columns)
     _, _, new = _run(config, names)
     old = _legacy(config, split(_source().select(names), _CHUNK))
@@ -243,10 +247,11 @@ def _veto_case(
         )
     if case == "when_veto":
         config = make_config([redact("r"), truncate("t"), passthrough("p")])
-        # A grammar predicate the native route still declines: `t` reads `r`, which the
-        # earlier node masks, so the oracle's masked value is what the predicate sees.
-        config["tables"][0]["columns"][1]["when"] = "r == 'x'"
-        return config, ["r", "t", "p"], {}, "when_predicate_reads_masked_column:t:r", arrow
+        # A grammar predicate the native route still declines: `t` is gated, but its strategy
+        # config (a non-string `redact_with`) is one the masked step does not take.
+        config["tables"][0]["columns"][1] = {**redact("t", redact_with=7), "when": "r == 'x'"}
+        planned = {**arrow, "t": "pandas_oracle"}
+        return config, ["r", "t", "p"], {}, "when_predicate_not_native:t", planned
     if case == "adapter_veto":
         return (
             make_config([redact("r"), truncate("t"), passthrough("p")]),
@@ -264,6 +269,21 @@ def _veto_case(
     )
 
 
+def test_the_public_entry_mixes_a_python_only_column_the_legacy_entry_keeps_whole() -> None:
+    config = make_config([redact("r"), force_oracle("c")])
+    names = ["r", "c"]
+    _, sink, new = _run(config, names)
+    old = _legacy(config, split(_source().select(names), _CHUNK))
+    assert old.native_admitted is False
+    assert new.native_admitted is True
+    assert {n.column: n.route for n in new.node_routes}["c"] == "oracle"
+    agg = aggregate_chunked_route_evidence(sink)
+    assert agg["mixed"] is True
+    backends = {c["column"]: c["executed_backend"] for c in agg["columns"]}
+    assert backends["c"] == "pandas_oracle" and backends["r"] != "pandas_oracle"
+    _assert_json_safe(sink, agg)
+
+
 @pytest.mark.parametrize(
     "case",
     [
@@ -279,6 +299,8 @@ def test_vetoed_tables_report_planned_native_and_executed_oracle(
     case: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config, names, kwargs, reason, planned = _veto_case(case, monkeypatch)
+    if case in ("when_veto", "mixed_table"):
+        force_whole_oracle(monkeypatch)  # these split on the public entry; see the mixed test
     if case == "schema_veto":  # a configured column the source lacks is refused, not rerouted
         with pytest.raises(PipelineValidationError) as caught:
             _run(config, names, **kwargs)
@@ -363,6 +385,7 @@ def test_given_pool_cache_is_reused_across_routes_and_calls(
         return real_build(self, *a, **k)
 
     monkeypatch.setattr(PoolBuilder, "build", _counting)
+    force_whole_oracle(monkeypatch)  # the oracle leg is the whole-table route, not a mixed split
     cache = PoolCache()
     native_cfg = make_config([faker_col("f"), redact("r")])
     oracle_cfg = make_config([faker_col("f"), redact("r"), force_oracle("c")])

@@ -43,8 +43,13 @@ from pydantic import (
 from pydantic_core import PydanticCustomError, ValidationError
 
 from decoy_engine import reasons
+from decoy_engine._config_text import register_config_root_keys
 from decoy_engine._field_names import repeated_names
-from decoy_engine.config._delivery import DeliveryConfig
+from decoy_engine.config._delivery import (
+    DeliveryConfig,
+    best_effort_text,
+    is_unreleased_delivery_mode,
+)
 from decoy_engine.config._generate_options import problem_details
 from decoy_engine.config._generate_relational import (
     aggregate_problems,
@@ -64,7 +69,12 @@ from decoy_engine.config._scan_baseline import ScanBaselineConfig
 from decoy_engine.config._sources import FileSource, SourceDescriptor
 from decoy_engine.config._subset import SubsetConfig
 from decoy_engine.config._tables import TableConfig
-from decoy_engine.config._targets import FileTarget, TargetDescriptor, duplicate_target_groups
+from decoy_engine.config._targets import (
+    FileTarget,
+    TargetDescriptor,
+    duplicate_target_groups,
+    unknown_target_names,
+)
 from decoy_engine.config._validators import QuarantineConfig, ValidatorEntry
 from decoy_engine.contracts.declared_casting import ProtectedQuarantineConfig
 from decoy_engine.errors import ConfigRuleError
@@ -193,6 +203,16 @@ class PipelineConfig(BaseModel):
         raise PydanticCustomError(
             str(reasons.config.PIPELINE_NAME_INVALID), "name is not an acceptable pipeline name."
         )
+
+    @field_validator("delivery")
+    @classmethod
+    def _best_effort_is_not_released(cls, value: DeliveryConfig) -> DeliveryConfig:
+        """Best-effort delivery is not built yet; row 61b removes this refusal when it ships."""
+        if is_unreleased_delivery_mode(value.mode):
+            raise PydanticCustomError(
+                str(reasons.config.DELIVERY_BEST_EFFORT_UNRELEASED), best_effort_text()
+            )
+        return value
 
     @model_validator(mode="after")
     def _f06_protected_quarantine_required(self) -> PipelineConfig:
@@ -488,17 +508,22 @@ class PipelineConfig(BaseModel):
 
     @model_validator(mode="after")
     def _targets_distinct(self) -> PipelineConfig:
-        """Two declared tables cannot write to one destination; the second write would replace the first."""
-        groups = duplicate_target_groups(self.targets, [t.name for t in self.tables])
-        if not groups:
-            return self
-        code = str(reasons.config.TARGET_SHARED_DESTINATION)
-        clashing = {name for group in groups for name in group}
+        """Every target names a declared table, and no two tables write to one destination."""
+        table_names = [t.name for t in self.tables]
+        unknown = str(reasons.config.TARGET_TABLE_UNKNOWN)
         problems: list[tuple[tuple[str | int, ...], str]] = [
-            (("targets", name, target.destination_field), code)
+            (("targets", name), unknown) for name in unknown_target_names(self.targets, table_names)
+        ]
+        groups = duplicate_target_groups(self.targets, table_names)
+        shared = str(reasons.config.TARGET_SHARED_DESTINATION)
+        clashing = {name for group in groups for name in group}
+        problems += [
+            (("targets", name, target.destination_field), shared)
             for name, target in self.targets.items()
             if name in clashing
         ]
+        if not problems:
+            return self
         raise ValidationError.from_exception_data("PipelineConfig", problem_details(problems))
 
     @model_validator(mode="after")
@@ -538,3 +563,7 @@ class PipelineConfig(BaseModel):
                     "masked output"
                 )
         return self
+
+
+# Stored plans also carry generation and declared-casting blocks at the root.
+CONFIG_ROOT_KEYS = register_config_root_keys(PipelineConfig.model_fields)

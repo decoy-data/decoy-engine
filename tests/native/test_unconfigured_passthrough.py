@@ -17,6 +17,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.errors import PipelineValidationError
 from decoy_engine.execution import ExecutionError
 from decoy_engine.execution._chunked_profile import first_chunk_profile
@@ -52,6 +53,7 @@ from tests.native._chunked_entry_support import (
     TABLE,
     faker_col,
     force_oracle,
+    force_whole_oracle,
     hash_col,
     key_provider,
     make_config,
@@ -63,6 +65,14 @@ from tests.native._chunked_entry_support import (
 from tests.native._rev9_support import companion_missing
 from tests.native._rev9_type_catalogue import CATALOGUE
 from tests.unit.vault._support import vault_writer
+
+
+@pytest.fixture(autouse=True)
+def _whole_oracle(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests pin the whole-table oracle route's admission and parity. The mixed route has
+    its own tests in `test_mixed_chunked.py`."""
+    force_whole_oracle(monkeypatch)
+
 
 # ---------------------------------------------------------------------------
 # Builders
@@ -239,6 +249,7 @@ def test_plan_native_route_takes_the_policy_keyword_and_defaults_to_the_veto() -
             first_schema=schema,
             **kw,
             registry=get_default_registry(),
+            siblings=NO_SOURCES,
         )
 
     assert plan().evidence.native_admitted is False
@@ -262,6 +273,7 @@ def test_plan_native_route_warn_still_vetoes_a_missing_configured_column() -> No
         first_schema=schema,
         unconfigured_policy="warn",
         registry=get_default_registry(),
+        siblings=NO_SOURCES,
     )
     assert got.evidence.native_admitted is False
     assert got.evidence.reroute_reason == "uncovered_columns:['u'];missing_configured_columns:['q']"
@@ -460,12 +472,14 @@ def test_real_type_rejection_reasons_are_unchanged_for_every_hash_source_type(
     config = make_config([hash_col("c")])
     chunk = pa.Table.from_batches([], schema=schema)
     profile = first_chunk_profile(chunk, table=TABLE, engine_version=ENGINE_VERSION)
-    decision = _static_route_decision(config, profile, table=TABLE, engine_version=ENGINE_VERSION)
+    decision = _static_route_decision(
+        config, profile, table=TABLE, engine_version=ENGINE_VERSION, siblings=NO_SOURCES
+    )
     before = hash_config_rejection(
         "c", TABLE, profile, resident_sources={TABLE: schema.empty_table()}
     )
     after = real_type_rejection(config, decision.node_routes, schema, table=TABLE, profile=profile)
-    assert after == before
+    assert after == (None if before is None else before.reason)
 
 
 # ---------------------------------------------------------------------------
@@ -720,7 +734,7 @@ def _pandas_source(kind: str, origin: str, tmp_path: Any) -> list[pa.Table]:
 def test_stored_pandas_index_field_is_dropped_on_the_native_route(
     kind: str, origin: str, tmp_path: Any
 ) -> None:
-    from decoy_engine.execution._transforms import stored_index_fields
+    from decoy_engine._pandas_meta import stored_index_fields
 
     chunks = _pandas_source(kind, origin, tmp_path)
     stored = stored_index_fields(chunks[0].schema)

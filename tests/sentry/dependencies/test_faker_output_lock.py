@@ -34,30 +34,40 @@ from tests.sentry.dependencies._faker_output_lock_support import (  # noqa: F401
     _small_diff,
     _stub,
     derived_surface,
-    docs_high_seeds_and_clock_b,
-    docs_low_seeds,
+    docs_seeds_0_to_2,
+    docs_seeds_3_to_5,
+    docs_seeds_6_up_and_clock_b,
     full_capture,
     output_lock,
     small_baseline,
+    small_baseline_routes,
 )
 
 
+# The small baselines are module fixtures; the first test to use one would otherwise be
+# charged for building it, so each 180 s limit covers the test body only.
 @pytest.mark.faker_output_lock
-@pytest.mark.timeout(180)
-def test_workers_for_the_low_hash_seeds_ran(docs_low_seeds: list[dict[str, Any]]) -> None:
-    assert len(docs_low_seeds) == 4
+@pytest.mark.timeout(180, func_only=True)
+def test_workers_for_seeds_0_to_2_ran(docs_seeds_0_to_2: list[dict[str, Any]]) -> None:
+    assert len(docs_seeds_0_to_2) == 3
 
 
 @pytest.mark.faker_output_lock
-@pytest.mark.timeout(180)
-def test_workers_for_the_high_hash_seeds_and_clock_b_ran(
-    docs_high_seeds_and_clock_b: list[dict[str, Any]],
+@pytest.mark.timeout(180, func_only=True)
+def test_workers_for_seeds_3_to_5_ran(docs_seeds_3_to_5: list[dict[str, Any]]) -> None:
+    assert len(docs_seeds_3_to_5) == 3
+
+
+@pytest.mark.faker_output_lock
+@pytest.mark.timeout(180, func_only=True)
+def test_workers_for_seeds_6_up_and_clock_b_ran(
+    docs_seeds_6_up_and_clock_b: list[dict[str, Any]],
 ) -> None:
-    assert len(docs_high_seeds_and_clock_b) == 5
+    assert len(docs_seeds_6_up_and_clock_b) == 3
 
 
 @pytest.mark.faker_output_lock
-@pytest.mark.timeout(180)
+@pytest.mark.timeout(180, func_only=True)
 def test_capture_keeps_anchors_and_floor(full_capture: dict[str, Any]) -> None:
     _check_anchors_and_floor(full_capture)
 
@@ -77,6 +87,9 @@ def _fake_runner(by_seed: dict[int, str], seen: list[tuple[str, int]] | None = N
                 "adapter": {},
                 "raw": {},
                 "argumented": {},
+                "route": {},
+                "mask_pool": {},
+                "composite": {},
             }
         }
 
@@ -133,7 +146,7 @@ def test_unstable_cell_that_agrees_on_every_seed_is_newly_reproducible() -> None
 
 
 @pytest.mark.faker_output_lock
-@pytest.mark.timeout(180)
+@pytest.mark.timeout(180, func_only=True)
 def test_lock_matches_installed_faker(full_capture: dict[str, Any]) -> None:
     lock = _load_lock()
     diff = output_lock.diff_locales(lock["locales"], full_capture)
@@ -147,7 +160,7 @@ def test_lock_matches_installed_faker(full_capture: dict[str, Any]) -> None:
 
 
 @pytest.mark.faker_output_lock
-@pytest.mark.timeout(180)
+@pytest.mark.timeout(180, func_only=True)
 def test_calendar_independent(full_capture: dict[str, Any]) -> None:
     assert _pairs(full_capture, _calendar) == _expand(full_capture, EXPECTED_CALENDAR)
     seeded = copy.deepcopy(_load_lock()["locales"])
@@ -157,21 +170,21 @@ def test_calendar_independent(full_capture: dict[str, Any]) -> None:
 
 
 @pytest.mark.faker_output_lock
-@pytest.mark.timeout(180)
-def test_changed_pair_is_named(small_baseline: dict[str, Any], tmp_path: Path) -> None:
+@pytest.mark.timeout(180, func_only=True)
+def test_changed_pair_is_named(small_baseline_routes: dict[str, Any], tmp_path: Path) -> None:
     stub = _stub(
         tmp_path,
         "from faker.providers.person.en_US import Provider as P\n"
         "P.first_name = lambda self: 'SECRET-CHANGED'\n",
     )
-    diff = _small_diff(small_baseline, stub)
+    diff = _small_diff(small_baseline_routes, stub, routes=True)
     assert "en_US reflected first_name per_seed" in diff["changed"]
     assert "en_US reflected first_name per_seed" in _names(diff)
     assert "SECRET-CHANGED" not in _names(diff)
 
 
 @pytest.mark.faker_output_lock
-@pytest.mark.timeout(180)
+@pytest.mark.timeout(180, func_only=True)
 def test_removed_pair_is_named(small_baseline: dict[str, Any], tmp_path: Path) -> None:
     stub = _stub(
         tmp_path,
@@ -179,13 +192,15 @@ def test_removed_pair_is_named(small_baseline: dict[str, Any], tmp_path: Path) -
         "_orig = faker.Faker.__dir__\n"
         "faker.Faker.__dir__ = lambda self: [n for n in _orig(self) if n != 'job']\n",
     )
-    diff = _small_diff(small_baseline, stub)
+    diff = _small_diff(small_baseline, stub, routes=False)
     assert "en_US reflected job" in diff["removed"]
 
 
 @pytest.mark.faker_output_lock
-@pytest.mark.timeout(180)
-def test_added_pair_is_named_additive(small_baseline: dict[str, Any], tmp_path: Path) -> None:
+@pytest.mark.timeout(180, func_only=True)
+def test_added_pair_is_named_additive(
+    small_baseline_routes: dict[str, Any], tmp_path: Path
+) -> None:
     stub = _stub(
         tmp_path,
         "from faker.providers import BaseProvider\n"
@@ -200,24 +215,24 @@ def test_added_pair_is_named_additive(small_baseline: dict[str, Any], tmp_path: 
         "    self.add_provider(Extra)\n"
         "px.Faker.__init__ = _init\n",
     )
-    diff = _small_diff(small_baseline, stub)
+    diff = _small_diff(small_baseline_routes, stub, routes=True)
     assert "en_US reflected brand_new_probe" in diff["added"]
     assert not diff["changed"]
 
 
 @pytest.mark.faker_output_lock
-@pytest.mark.timeout(180)
+@pytest.mark.timeout(180, func_only=True)
 def test_removed_kwarg_is_removed(small_baseline: dict[str, Any]) -> None:
     # The locked copy names a keyword argument that the installed provider does not have.
     lock = copy.deepcopy(small_baseline)
     lock["en_US"]["reflected"]["first_name"]["kwargs"] = ["gender_probe"]
-    observed = output_lock.capture(locales=SMALL)
+    observed = output_lock.capture(locales=SMALL, routes=False)
     diff = output_lock.diff_locales(lock, observed)
     assert "en_US reflected first_name keyword argument gender_probe" in diff["removed"]
 
 
 @pytest.mark.faker_output_lock
-@pytest.mark.timeout(180)
+@pytest.mark.timeout(180, func_only=True)
 def test_clock_a_hash_seed_disagreement_is_unstable(
     small_baseline: dict[str, Any], tmp_path: Path
 ) -> None:
@@ -227,7 +242,7 @@ def test_clock_a_hash_seed_disagreement_is_unstable(
         "from faker.providers.person.en_US import Provider as P\n"
         "P.first_name = lambda self: os.environ['PYTHONHASHSEED']\n",
     )
-    observed = output_lock.capture(locales=SMALL, stub=stub)
+    observed = output_lock.capture(locales=SMALL, stub=stub, routes=False)
     assert observed["en_US"]["reflected"]["first_name"]["per_seed"] == "unstable"
     diff = output_lock.diff_locales(small_baseline, observed)
     assert "en_US reflected first_name per_seed" in diff["newly unstable"]
@@ -241,8 +256,8 @@ def test_unstable_set_in_the_lock_is_not_compared_by_digest() -> None:
 
 
 @pytest.mark.faker_output_lock
-@pytest.mark.timeout(180)
-def test_raise_is_recorded_by_class(small_baseline: dict[str, Any], tmp_path: Path) -> None:
+@pytest.mark.timeout(180, func_only=True)
+def test_raise_is_recorded_by_class(tmp_path: Path) -> None:
     stub = _stub(
         tmp_path,
         "from faker.providers.person.en_US import Provider as P\n"
@@ -265,13 +280,13 @@ def test_raise_is_recorded_by_class(small_baseline: dict[str, Any], tmp_path: Pa
 
 
 @pytest.mark.faker_output_lock
-@pytest.mark.timeout(180)
+@pytest.mark.timeout(180, func_only=True)
 def test_raises_set_equals_expected(full_capture: dict[str, Any]) -> None:
     assert _pairs(full_capture, _raises) == _expand(full_capture, EXPECTED_RAISES)
 
 
 @pytest.mark.faker_output_lock
-@pytest.mark.timeout(180)
+@pytest.mark.timeout(180, func_only=True)
 def test_adapter_surface_covered(small_baseline: dict[str, Any], tmp_path: Path) -> None:
     from decoy_engine.providers_v2 import get_default_registry
 
@@ -286,19 +301,19 @@ def test_adapter_surface_covered(small_baseline: dict[str, Any], tmp_path: Path)
         "from decoy_engine.providers_v2 import _faker_adapter as a\n"
         "a._FAKER_DEFAULT_KWARGS.clear()\n",
     )
-    diff = _small_diff(small_baseline, stub)
+    diff = _small_diff(small_baseline, stub, routes=False)
     assert any(" adapter " in n for n in diff["changed"]), "adapter defaults are not covered"
 
 
 @pytest.mark.faker_output_lock
-@pytest.mark.timeout(180)
+@pytest.mark.timeout(180, func_only=True)
 def test_lock_covers_engine_surface(small_baseline: dict[str, Any], tmp_path: Path) -> None:
     stub = _stub(
         tmp_path,
         "from decoy_engine.internal.faker_setup import register_faker_provider\n"
         "register_faker_provider('custom_probe_name', lambda fake: 'x')\n",
     )
-    observed = output_lock.capture(locales=SMALL, stub=stub)
+    observed = output_lock.capture(locales=SMALL, stub=stub, routes=False)
     import _engine_access as access
 
     for loc in SMALL:
@@ -311,7 +326,7 @@ def test_lock_covers_engine_surface(small_baseline: dict[str, Any], tmp_path: Pa
 
 
 @pytest.mark.faker_output_lock
-@pytest.mark.timeout(180)
+@pytest.mark.timeout(180, func_only=True)
 def test_seed_dependent_output_that_starts_at_a_later_seed_is_caught(
     small_baseline: dict[str, Any], tmp_path: Path
 ) -> None:
@@ -324,12 +339,12 @@ def test_seed_dependent_output_that_starts_at_a_later_seed_is_caught(
         "P.first_name = lambda self: _orig(self) + ('x' if int(os.environ['PYTHONHASHSEED']) > 1 "
         "else '')\n",
     )
-    diff = _small_diff(small_baseline, stub)
+    diff = _small_diff(small_baseline, stub, routes=False)
     assert "en_US reflected first_name per_seed" in diff["newly unstable"]
 
 
 @pytest.mark.faker_output_lock
-@pytest.mark.timeout(180)
+@pytest.mark.timeout(180, func_only=True)
 def test_raw_text_mask_address_shape_is_locked(
     small_baseline: dict[str, Any], tmp_path: Path
 ) -> None:
@@ -341,14 +356,14 @@ def test_raw_text_mask_address_shape_is_locked(
         "_orig = a.Provider.address\n"
         "a.Provider.address = lambda self: _orig(self).replace(chr(10), ', ')\n",
     )
-    diff = _small_diff(small_baseline, stub)
+    diff = _small_diff(small_baseline, stub, routes=False)
     assert "en_US raw text_mask.address draws" in diff["changed"]
     assert "en_US reflected address per_seed" not in diff["changed"]
     assert "en_US raw text_mask.person_name draws" not in diff["changed"]
 
 
 @pytest.mark.faker_output_lock
-@pytest.mark.timeout(180)
+@pytest.mark.timeout(180, func_only=True)
 def test_raw_shapes_are_in_the_capture(small_baseline: dict[str, Any]) -> None:
     want = {f"text_mask.{d}" for d in output_lock.TEXT_MASK_DETECTORS} | {"dob_anchored"}
     assert set(small_baseline["en_US"]["raw"]) == want
@@ -454,13 +469,13 @@ def _reflected_reported(diff: dict[str, list[str]]) -> set[str]:
 
 
 @pytest.mark.faker_output_lock
-@pytest.mark.timeout(180)
+@pytest.mark.timeout(180, func_only=True)
 @pytest.mark.parametrize("name", sorted(_STUBS))
 def test_argument_only_changes_are_locked(
     name: str, small_baseline: dict[str, Any], tmp_path: Any
 ) -> None:
     body, named = _STUBS[name]
-    after = output_lock.capture(locales=SMALL, stub=_stub(tmp_path, body))
+    after = output_lock.capture(locales=SMALL, stub=_stub(tmp_path, body), routes=False)
     diff = output_lock.diff_locales(small_baseline, after)
     changed = [n for n in diff["changed"] if " argumented " in n]
     assert any(f" argumented {named}" in n for n in changed), changed
@@ -471,11 +486,11 @@ def test_argument_only_changes_are_locked(
 
 
 @pytest.mark.faker_output_lock
-@pytest.mark.timeout(180)
+@pytest.mark.timeout(180, func_only=True)
 def test_decade_relative_case_crosses_clock_boundary() -> None:
     # The exact instants plan AT-L2 names: the same day and time, across month, year and decade.
     assert output_lock.CLOCK_A == "2026-10-16T12:00:00Z"
     assert output_lock.CLOCK_B == "2030-01-16T12:00:00Z"
-    cells = output_lock.capture(locales=["en_US"])["en_US"]["argumented"]
+    cells = output_lock.capture(locales=["en_US"], routes=False)["en_US"]["argumented"]
     for helper in ("date_this_decade", "date_this_year", "date_this_month"):
         assert cells[f"formula.{helper}.after_today_true"]["calendar"] is True, helper

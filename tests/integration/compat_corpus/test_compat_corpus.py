@@ -5,7 +5,7 @@ test asserts the CURRENT engine still reads them back. A reader regression on a
 frozen `/vN` format (e.g. someone changes `decoy-vault/v1` without keeping a v1
 reader) turns this red, which is exactly the alarm the contract wants.
 
-Phase behaviour keys off `decoy_engine.RELEASE_PHASE` (the 1.8 switch):
+Phase behaviour keys off `decoy_engine.release.RELEASE_PHASE` (the 1.8 switch):
 - Pre-GA: the baseline is SYNTHETIC. The round-trip still runs (it proves the
   harness bites), but a synthetic-only corpus is acceptable.
 - At GA: the corpus MUST contain at least one real artifact captured from a

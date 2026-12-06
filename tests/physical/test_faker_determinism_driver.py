@@ -28,6 +28,8 @@ from typing import Any
 
 import pytest
 
+from tests.sentry.ratchet import is_sentry_glob
+
 ENGINE_ROOT = Path(__file__).resolve().parents[2]
 HARNESS_DIR = ENGINE_ROOT / "scripts" / "faker-determinism"
 
@@ -435,6 +437,7 @@ _LOCK_SENTRIES = (
     "test_faker_output_lock.py",
     "test_faker_output_lock_schema.py",
     "test_faker_output_lock_arguments.py",
+    "test_faker_output_lock_route.py",
 )
 
 
@@ -445,7 +448,8 @@ def _physical_lines(path: Path) -> int:
 def test_output_lock_sentries_are_split_and_bounded() -> None:
     # The manifest is a glob (tests/sentry/**/test_*.py), so a sentry is registered by
     # existing under that glob, not by being listed by path.
-    globbed = {p.name for p in (ENGINE_ROOT / "tests" / "sentry").rglob("test_*.py")}
+    found = (p.relative_to(ENGINE_ROOT).as_posix() for p in (ENGINE_ROOT / "tests").rglob("*"))
+    globbed = {Path(p).name for p in found if is_sentry_glob(p)}
     for name in _LOCK_SENTRIES:
         path = _DEPENDENCY_SENTRIES / name
         assert path.is_file(), name
@@ -455,3 +459,75 @@ def test_output_lock_sentries_are_split_and_bounded() -> None:
     support = _DEPENDENCY_SENTRIES / "_faker_output_lock_support.py"
     assert _physical_lines(support) < 250
     assert "def test_" not in support.read_text(encoding="utf-8")
+
+
+# ---------------------------------------------------------------------------
+# FAKER-MIGRATE (AT-L27, AT-L28): the route cells import no engine, and the locale set has one owner.
+# ---------------------------------------------------------------------------
+
+import re  # noqa: E402
+import subprocess  # noqa: E402
+
+_LOCALE_RE = re.compile(r"[a-z]{2,3}_[A-Z]{2}")
+
+
+def _probe(body: str) -> str:
+    """Run `body` in a fresh isolated interpreter that sees the tool folder; return its stdout."""
+    script = f"import sys\nsys.path.insert(0, {str(HARNESS_DIR)!r})\n{body}"
+    done = subprocess.run(  # noqa: S603  (fixed argv, no user input)
+        [sys.executable, "-I", "-c", script], capture_output=True, text=True, check=False
+    )
+    assert done.returncode == 0, done.stderr[-1000:]
+    return done.stdout.strip()
+
+
+def test_output_lock_import_loads_no_engine() -> None:
+    """The worker starts its frozen clock before `faker` loads, so importing the tool must not."""
+    out = _probe(
+        "import output_lock, route_cells, harness_locales\n"
+        "print(sorted(m for m in sys.modules if m.split('.')[0] in ('faker', 'decoy_engine')))\n"
+        "print(route_cells.ROUTE_LOCALES is harness_locales.DEFAULT_LOCALES)\n"
+    )
+    assert out.splitlines() == ["[]", "True"]
+    source = (HARNESS_DIR / "harness_locales.py").read_text(encoding="utf-8")
+    assert [m for m, _ in _imports(source)] == ["__future__"]
+
+
+def test_check_determinism_takes_its_locales_from_the_one_owner() -> None:
+    out = _probe(
+        "import check_determinism, harness_locales\n"
+        "print(check_determinism.DEFAULT_LOCALES is harness_locales.DEFAULT_LOCALES)\n"
+    )
+    assert out == "True"
+
+
+def _locale_literals(source: str) -> list[ast.AST]:
+    """Tuple, list and set literals that hold two or more locale-shaped strings."""
+    found: list[ast.AST] = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, (ast.Tuple, ast.List, ast.Set)):
+            hits = [
+                e
+                for e in node.elts
+                if isinstance(e, ast.Constant)
+                and isinstance(e.value, str)
+                and _LOCALE_RE.fullmatch(e.value)
+            ]
+            if len(hits) >= 2:
+                found.append(node)
+    return found
+
+
+def test_locale_lists_have_one_owner() -> None:
+    owners = {
+        p.name: len(_locale_literals(p.read_text(encoding="utf-8")))
+        for p in sorted(HARNESS_DIR.glob("*.py"))
+    }
+    assert owners["harness_locales.py"] == 1, "the walk did not find the locale tuple"
+    assert {n: c for n, c in owners.items() if c and n != "harness_locales.py"} == {}
+
+
+def test_the_locale_walk_sees_a_copied_collection() -> None:
+    assert _locale_literals('EXTRA = ("en_US", "fr_FR")\n')
+    assert _locale_literals('EXTRA = frozenset({"en_US", "fr_FR"})\n')
+    assert not _locale_literals('PAIR = ("en_US", "first_name")\n')
