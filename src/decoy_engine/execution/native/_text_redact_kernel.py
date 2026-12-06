@@ -104,7 +104,7 @@ def oversized_mask(array: pa.Array | pa.ChunkedArray) -> pa.Array | None:
     big = pc.fill_null(pc.greater(pc.binary_length(array), DETECTOR_OFFSET_LIMIT), False)  # type: ignore[attr-defined, unused-ignore]
     if not pc.any(big).as_py():  # type: ignore[attr-defined, unused-ignore]
         return None
-    return big.combine_chunks() if isinstance(big, pa.ChunkedArray) else big  # type: ignore[no-any-return]
+    return big.combine_chunks() if isinstance(big, pa.ChunkedArray) else big
 
 
 def is_ascii_safe(text: str) -> bool:

@@ -446,7 +446,7 @@ def native_text_mask(
                 return values, sub_floor_notices, ran
             # A cell over the detector limit is set aside for the oracle path, as in text_redact.
             big = oversized_mask(array) if kernel is not None else None
-            source = array if big is None else pc.if_else(big, pa.scalar(None, array.type), array)
+            source = array if big is None else pc.if_else(big, pa.scalar(None, array.type), array)  # type: ignore[attr-defined, unused-ignore]
             texts = [
                 None if v is None else (v if isinstance(v, str) else str(v))
                 for v in source.to_pylist()
