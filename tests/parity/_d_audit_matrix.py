@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Final
 
-from decoy_engine.execution._operator_registry import OPERATORS
+from decoy_engine.execution._operator_registry import NUMERIC_BUCKET_STRATEGIES, OPERATORS
 from decoy_engine.execution._sequential_native import _KEY_STRATEGIES, _OPS
 from decoy_engine.execution._sequential_native_ops import FAKER
 from decoy_engine.execution._sequential_native_text_mask import TEXT_MASK
@@ -113,7 +113,8 @@ def _ooc_payload(strategy: str) -> str:
 
 
 def _chunked_payload(strategy: str) -> str:
-    if strategy in NAMED_ARROW_STRATEGIES:
+    # The numeric bucket operators compute with the array code in `kernel/_bucket.py` (Arrow only).
+    if strategy in NAMED_ARROW_STRATEGIES | NUMERIC_BUCKET_STRATEGIES:
         return NAMED_ARROW
     if strategy in NOOP_STRATEGIES:
         return NOOP

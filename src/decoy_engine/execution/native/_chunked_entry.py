@@ -298,9 +298,8 @@ def _native_route(
                 preserved_rows=preserved_rows,
                 decision=decision,
             )
-            # A mixed table's Python columns still hold their source values until the Python half
-            # has run, so a failing chunk is reported with its schema and no data. A zero-length
-            # slice would keep the source buffers and dictionaries; an empty table owns none.
+            # A mixed table's Python columns still hold source values until the Python half has run,
+            # so a failing chunk reports its schema and no data (a zero-length slice keeps buffers).
             diagnostics = masked if mixed is None else diagnostic_chunk(masked)
             if row_errors:
                 # The oracle leg's rule: a per-row error cannot be routed on the chunked path, and
@@ -327,6 +326,7 @@ def _native_route(
                         raw_chunk, masked, warnings, chunk_index=i, row_offset=row_offset
                     )
                 except RowErrorsFailedError as exc:
+                    warnings = mixed.failed_warnings(warnings)
                     if chunk_result_sink is not None:
                         chunk_result_sink.append(
                             report(out=diagnostics, warnings=warnings, row_errors=exc.records)

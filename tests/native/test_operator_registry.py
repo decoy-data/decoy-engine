@@ -11,7 +11,12 @@ import dataclasses
 import pyarrow as pa
 import pytest
 
-from decoy_engine.execution._operator_registry import OPERATORS, OperatorSpec, operator_spec
+from decoy_engine.execution._operator_registry import (
+    NUMERIC_BUCKET_STRATEGIES,
+    OPERATORS,
+    OperatorSpec,
+    operator_spec,
+)
 from decoy_engine.execution.native._chunked_evidence import (
     ARROW_PYTHON,
     RUST_COMPANION,
@@ -97,6 +102,11 @@ def test_capability_diagnostics_are_routed_for_every_slice_operator() -> None:
     from decoy_engine.execution.native._requirements import _diagnostic_reducers
 
     for spec in OPERATORS.values():
+        if spec.strategy in NUMERIC_BUCKET_STRATEGIES:
+            # Registered for the chunked routes only. The unified coordinator routes nothing for
+            # them, so admission declines them there until the unified slice routes them (A6).
+            assert spec.routed_diagnostics == frozenset(), spec.strategy
+            continue
         declared = frozenset(_diagnostic_reducers(capabilities_for(spec.strategy)))
         assert declared <= spec.routed_diagnostics, (spec.strategy, declared)
 
