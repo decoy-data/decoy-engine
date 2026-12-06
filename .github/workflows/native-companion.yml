@@ -417,6 +417,14 @@ jobs:
           tests/unit/strategies/test_bucket_perturb_shape.py
           -v --tb=short
 
+      # NATIVE-THREADS-DEFAULT A1: masked bytes equal at every thread count, kernels and a
+      # run_pipeline mask. It needs the companion built from this change, so a skip here would
+      # hide a thread-count byte difference.
+      - name: Thread-count byte invariance (companion-present case, must not skip)
+        run: >
+          python scripts/ci/pytest_must_not_skip.py --require-companion
+          -- tests/unit/execution/native_threads/test_thread_invariance.py -v --tb=short
+
       # Every tests/native file, so a companion-gated test that no step above names cannot rot
       # (58 such tests were red on main before this step existed). Same two-pass split as ci.yml:
       # xdist for everything but `serial`, then the serial tests alone.

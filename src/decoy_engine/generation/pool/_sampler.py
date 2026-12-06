@@ -28,6 +28,7 @@ import pandas as pd
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._run_threads import run_native_threads_budget
 from decoy_engine.determinism import check_pool_size, seed_bytes_to_int
 from decoy_engine.generation.pool._capacity import unique_capacity_ok
 from decoy_engine.generation.pool._cardinality import CardinalityMode
@@ -136,9 +137,6 @@ def derive_validated_indices(
     try:
         check_pool_size(pool_size)
         chosen = kernel or compiled_index_kernel() or reference_index_kernel()
-        # Imported here: the pipeline package imports the execution layer, which imports this one.
-        from decoy_engine.execution.pipeline import run_native_threads_budget
-
         # Only a run that resolved a count passes one; other callers keep the kernel's default.
         budget = run_native_threads_budget()
         extra = {} if budget is None else {"native_threads": budget}

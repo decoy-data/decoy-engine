@@ -49,6 +49,7 @@ import pandas as pd
 
 from decoy_engine import reasons
 from decoy_engine._opaque import OpaqueBox
+from decoy_engine._run_threads import run_native_threads_budget
 from decoy_engine.determinism import derive
 from decoy_engine.errors import FpeChecksumError, FpeUnencryptableError
 from decoy_engine.execution._adapter import (
@@ -402,8 +403,6 @@ class FpeStrategyHandler:
         # parity gate is unaffected.
         # Inside a run the count is the run's budget (usable cores under affinity and quota), not
         # the machine-wide `os.cpu_count()`.
-        from decoy_engine.execution.pipeline import run_native_threads_budget
-
         budget = run_native_threads_budget()
         workers = min(self._chunk_count, budget if budget is not None else os.cpu_count() or 1)
         if workers <= 1 or len(values) < workers:

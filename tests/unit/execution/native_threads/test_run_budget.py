@@ -109,15 +109,31 @@ def test_no_budget_is_left_after_a_failed_run(
     assert run_native_threads_budget() is None
 
 
-def test_quota_of_two_cores_reaches_the_run_the_kernel_and_the_ff1_pool(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def _two_core_quota(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     root = tmp_path / "root"
     _v2(root, "/worker", {"sys/fs/cgroup/worker/cpu.max": "200000 100000\n"})
     real = _host.detect_usable_cpus
     monkeypatch.setattr(_host, "detect_usable_cpus", lambda **_: real(fs_root=root, affinity=8))
+
+
+def test_quota_of_two_cores_reaches_the_run_and_the_kernel(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _two_core_quota(tmp_path, monkeypatch)
     rec = _Recorder()
     _patch_pool(monkeypatch, rec)
+    config, sources = _job(tmp_path)
+    result = jobs.run_seq(config, sources)
+    assert result.quality_metrics["execution"]["native_threads"] == {"count": 2, "source": "auto"}
+    assert set(rec.seen) == {2}
+
+
+def test_quota_of_two_cores_sizes_the_python_ff1_pool(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The Python FF1 path is driven directly: with the companion present the sequential route
+    sends FPE through the native kernel and never builds this pool."""
+    _two_core_quota(tmp_path, monkeypatch)
     pools: list[int] = []
     real_pool = _fpe.ThreadPoolExecutor
 
@@ -126,11 +142,14 @@ def test_quota_of_two_cores_reaches_the_run_the_kernel_and_the_ff1_pool(
         return real_pool(max_workers=max_workers)
 
     monkeypatch.setattr(_fpe, "ThreadPoolExecutor", _spy_pool)
-    config, sources = _job(tmp_path)
-    result = jobs.run_seq(config, sources, fpe_chunk_count=8)
-    assert result.quality_metrics["execution"]["native_threads"] == {"count": 2, "source": "auto"}
-    assert set(rec.seen) == {2}
-    assert pools and set(pools) == {2}
+    run_count = _host.native_threads_for_run(None).count
+    assert run_count == 2
+    handler = _fpe.FpeStrategyHandler(chunk_count=8)
+    values = [f"{i:04d}" for i in range(40)]
+    with run_native_threads(run_count):
+        out = handler._encrypt_values(values, lambda v: v[::-1])
+    assert out == [v[::-1] for v in values]
+    assert pools == [2]
 
 
 _CHILD = textwrap.dedent(
