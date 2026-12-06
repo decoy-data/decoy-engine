@@ -1,4 +1,4 @@
-Status: plan (revision 7, 2026-12-06; re-anchor of S2 on engine main `9cda4eaf5`. It folds in Codex round 1 on revision 6.1 and the owner answers of 2026-12-06, joins the two plan branches, and writes every open slice in one form: behavior, failure modes, acceptance tests, files, frozen paths. S2a is built (#998). S3 stays stopped. S1b is unchanged.)
+Status: plan (revision 7.1, 2026-12-06; re-anchor of S2 on engine main `9cda4eaf5`. It folds in Codex round 1 on revision 6.1 and the owner answers of 2026-12-06, joins the two plan branches, and writes every open slice in one form: behavior, failure modes, acceptance tests, files, frozen paths. S2a is built (#998). S3 stays stopped. S1b is unchanged. Revision 7.1 folds in plan round 1 on S2b and S2t: section 0, item 9.)
 
 # NATIVE-THREADS-DEFAULT: native kernels use the usable cores by default; per-row keyed draws move to AES primitives
 
@@ -36,6 +36,19 @@ Risk: S1b R2 (default concurrency of every native kernel). S2a, S2b, S2c R3 (a n
    | 1.x | A9's "at least 99% of indices change" needs a named pool size. | Folded into A9: the 99% check uses pool size 10,000; small pools use exact expected indices. |
 
 8. **One form for every slice.** Sections 3 and 5 of revision 6.1 gave S2b to S2e as short lists. Each open slice now states its behavior, its failure modes, and its acceptance tests with the reason each is red before the code, then its files and the frozen paths it touches.
+
+9. **Revision 7.1 (plan round 1 on revision 7, S2b and S2t only).** Dennis: GO on both, 5 low notes. Codex: NO-GO on both, one V1 finding each. All are folded in:
+
+   | Source | Finding | Where |
+   |---|---|---|
+   | Codex V1 | S2b: every index case of the known-answer file has 6 positions, and the kernel encrypts in groups of 8. No test with expected values crosses a group, and the 100,000-row test compares thread counts only with each other. | S2b: failure mode B4 and the group test, on the three backends |
+   | Codex V1 | S2b: the wheel smoke vector has no null, so a lost Arrow validity bitmap passes. | S2b: failure mode B5 and a null in the smoke vector |
+   | Codex V1 | S2t: a writer that saves only the accepted job passes the success test and deletes the other jobs' entries. | S2t: behavior 7, failure mode T4, and the whole-map comparison |
+   | Dennis low | The default jobs assert the cfg only, not that hardware AES is in use. | S2b: the backend test |
+   | Dennis low | The pool check runs before the root check; a negative pool size needs a signed reader. | S2b: behavior 3 and the builder notes |
+   | Dennis low | A third copy of the seed-length check in Rust. | S2b: the builder notes |
+   | Dennis low | The success test does not assert the printed job name; `--job` with the write step does nothing and says nothing. | S2t: behavior 6 and 8, failure mode T5, two tests |
+   | Dennis low | "A recorded job" was not defined. | S2t: behavior 4 |
 
 ## 0a. Record: what moved between revisions 5 and 6.1
 
@@ -81,8 +94,8 @@ Line counts are hand-written source plus test lines. Generated files (known-answ
 | S1b THREADS-KNEE | knee removed, run budget, FF1 pool count, executor guard | R2 | as built in #985 | no | yes (in #985) | per #985 | in review, #985 |
 | S3-M | measurement, nothing merges | R1 | n/a | no | no | no | done; result: stop S3 |
 | S2a PRF-REFERENCE | Python positional PRF, known-answer file, key separation | R3 | as built in #998 | no | yes (in #998) | no | built, #998; waits on NTD-S2A-SECRET-CENSUS |
-| S2b PRF-KERNEL | Rust positional PRF, `derive_position_index_batch`, three backends in CI | R3 | about 300 | no | none | no | **build-ready** when #998 is merged |
-| S2t TESTFLIGHT-ACCEPT | `--accept-data-change JOB` for a deliberate golden change | R1 | about 70 | no | none | no | **build-ready** now; depends on nothing |
+| S2b PRF-KERNEL | Rust positional PRF, `derive_position_index_batch`, three backends in CI | R3 | about 330 | no | none | no | **build-ready** when #998 is merged |
+| S2t TESTFLIGHT-ACCEPT | `--accept-data-change JOB` for a deliberate golden change | R1 | about 100 | no | none | no | **build-ready** now; depends on nothing |
 | S2-M | measurement of the positional draw end to end; nothing merges | R1 | measure branch, about 60 throwaway lines | no | no | no | specified; runs when S2b is merged |
 | S2c PRF-WIRING | kernel method, loader and status stages, checked entry, abi-5 | R3 | about 380, plus about 30 one-token ABI edits | no | yes | yes | specified; held (see below) |
 | S2d PRF-SWITCH-FAKER | positional faker and positional computed sites move; provider branch; inventory guard | R3 | about 380 | yes | yes | yes | specified; held |
@@ -196,13 +209,13 @@ Every open slice below has the same parts. "Red before" is the reason the test f
 - Files: `S/determinism/_positional_prf.py` (new), `S/determinism/__init__.py`, `S/determinism/_derive.py` (the shared check helper), `S/contracts/stability.py` (one `DERIVATION_LABELS` row), `docs/compatibility-contract.md` (the label in section 3.3), `N/vectors/generate_positional_prf_kat.py` and `N/vectors/positional_prf_kat.json`, the secret-material census and its baseline, a changelog fragment.
 - Frozen paths: yes. `S/determinism/` and `S/contracts/stability.py`.
 
-#### S2b PRF-KERNEL (about 300 lines; no byte change; needs #998 merged for the known-answer file; no full suite)
+#### S2b PRF-KERNEL (about 330 lines; no byte change; needs #998 merged for the known-answer file; no full suite)
 
 Behavior:
 
 1. The companion exports a new function, `derive_position_index_batch(positions, *, root, namespace, code, pool_size, native_threads=None)`. `positions` is a `uint64` Arrow array. The result is a `uint64` Arrow array of the same length, and a null position gives a null index, as `derive_index_batch` does (`N/src/arrow_ffi.rs:369`).
 2. For every index case of `N/vectors/positional_prf_kat.json` the function gives the file's indices.
-3. It refuses what the Python reference refuses, with the same codes: a root that is not 8 or 32 bytes, an empty namespace (`N/src/derive.rs:150-160`), and a pool size the existing pool guard refuses. The file's refusal cases are the list.
+3. It refuses what the Python reference refuses, with the same codes: a root that is not 8 or 32 bytes, an empty namespace (`N/src/derive.rs:150-160`), and a pool size the existing pool guard refuses. The file's refusal cases are the list. The order is the reference's order, which is not the order of `derive_index_batch`: the pool size is checked first, so an invalid pool size wins over a bad root (the file's case `pool_invalid_beats_root`).
 4. The output does not depend on `native_threads`.
 5. Nothing else changes. The ABI stays abi-4, every existing entry gives its current output, and the engine does not call the new function.
 
@@ -212,6 +225,8 @@ Failure modes:
 - **B1 a test that did not run.** The software job or the macOS job passes because it compiled and ran zero positional tests. Closed by running the test target by name; `cargo test --test kat_positional` fails when the target is missing.
 - **B2 the range split changes the draw.** A split by thread count gives a different index for a row. Closed by the thread test below.
 - **B3 the PyO3 wrapper is not covered.** `cargo test --no-default-features` does not build the Python entry, so a wrong keyword or a wrong array type would wait until S2c. Closed by a vector in the wheel smoke script.
+- **B4 the group of 8 is wrong and no test sees it.** Every index case of the file has 6 positions, so the known-answer test never fills one group of 8 and never meets the tail after a group. A fault in the group path or in the tail would pass, and the 100,000-row thread test would pass too, because every thread count has the same fault. Closed by the group test below, which has expected values.
+- **B5 a lost validity bitmap.** The wrapper returns indices for null positions, or returns nulls in the wrong rows. Closed by a null in the smoke vector.
 
 Acceptance tests, written first:
 
@@ -219,9 +234,10 @@ Acceptance tests, written first:
 |---|---|---|
 | `N/tests/kat_positional.rs::kat_indices_match_the_shared_file` | A7: every index case of the file | `positional.rs` does not exist; the target does not compile |
 | `kat_positional.rs::refusals_match_the_shared_file` | behavior 3, and no root or position in the error text | same |
-| `kat_positional.rs::backend_is_the_one_this_job_names` | `cfg!(aes_backend = "soft")` in the software job, its negation in the default jobs | same |
+| `kat_positional.rs::group_of_eight_and_tail_match_the_shared_file` | B4: the 6 positions of a pool-10,000 index case, repeated three times, give that case's 6 expected indices repeated three times. 18 positions are two full groups and a tail of 2. The same check with the 6 positions alone, with 8 and with 9 covers the edges of one group. Runs on the three backends, because the three CI runs execute the whole target | same |
+| `kat_positional.rs::backend_is_the_one_this_job_names` | in the software job, `cfg!(aes_backend = "soft")`. In the default jobs, its negation, and also that hardware AES is present at run time: `is_x86_feature_detected!("aes")` on x86_64 and `std::arch::is_aarch64_feature_detected!("aes")` on aarch64. A default job on a runner without hardware AES fails; it does not pass as a second software run | same |
 | a test beside `derive_index_thread_count_never_changes_output` (`N/src/batch/tests.rs`) | behavior 4: 100,000 positions at counts {1, 2, 4, 8} | the function does not exist |
-| a positional vector in `N/scripts/parity_smoke.py` | B3: the built wheel gives the file's indices through the Python entry | the wheel has no such symbol |
+| a positional vector in `N/scripts/parity_smoke.py`, with one null among the positions | B3 and B5: the built wheel gives the file's indices through the Python entry; the result is null at the null position and nowhere else | the wheel has no such symbol |
 | CI: software step `env RUSTFLAGS='--cfg aes_backend="soft"' cargo test --locked --no-default-features --test kat_positional` in job `companion-rust-lint` (beside `.github/workflows/native-companion.yml:298-300`) | A7 on the software path; B1 | the step does not exist |
 | CI: `cargo test --locked --no-default-features --test kat_positional` in job `companion-wheel-macos` (`native-companion.yml:215`) | A7 on aarch64; B1. The job builds a wheel and runs no `cargo test` today | the step does not exist |
 
@@ -231,16 +247,23 @@ Files:
 
 - New `N/src/positional.rs` (about 110: `PositionalPrfContext`, block encryption in groups of 8); `N/src/lib.rs` (2).
 - `N/src/arrow_ffi.rs` (about 50: the function beside `derive_index_batch` at `:369`, registered beside `:630`, reusing the range split of `N/src/batch/index.rs`). The file is 634 lines; it is Rust, so the Python module-size sentry does not apply.
-- New `N/tests/kat_positional.rs` (about 90, beside `kat_derive.rs`, reading the file as `kat_derive.rs:50` does); the thread test (about 15); `N/scripts/parity_smoke.py` (about 15).
+- New `N/tests/kat_positional.rs` (about 115, beside `kat_derive.rs`, reading the file as `kat_derive.rs:50` does); the thread test (about 15); `N/scripts/parity_smoke.py` (about 20).
+- `N/src/derive.rs` (net about zero): one helper for the seed-length check, used by the two places that hold it today (`:150`, `:203`) and by `positional.rs`. A third copy of `SEED_LENGTHS.contains` is not added. The codes and the output of `derive` do not change; `kat_derive.rs` is the control.
 - `N/Cargo.toml` (3): a `[lints.rust]` entry `unexpected_cfgs = { level = "warn", check-cfg = ['cfg(aes_backend, values("soft"))'] }`, because `cfg!(aes_backend = "soft")` otherwise trips `unexpected_cfgs` under `cargo clippy -- -D warnings` (`native-companion.yml:292-294`).
 - `.github/workflows/native-companion.yml` (about 30: the two steps); `ci/companion-runs.toml` if the audit asks for a row. #985 also edits these two files; the later PR rebases.
 - A changelog fragment.
+
+Builder notes:
+
+- The test reader takes `pool_size` as a signed 64-bit integer. The file has a refusal case with pool size -5, and an unsigned field fails to parse it.
+- The order of checks is behavior 3. Copying the order of `derive_index_batch` (key first) fails the case `pool_invalid_beats_root`.
+- The known-answer file is not edited in this slice. The group test builds its input from a case the file already has.
 
 Frozen paths: none.
 
 Tests to run: `cargo test` in both configurations on the Dell; the companion workflow on the PR. No engine suite.
 
-#### S2t TESTFLIGHT-ACCEPT (about 70 lines; no engine code; depends on nothing)
+#### S2t TESTFLIGHT-ACCEPT (about 100 lines; no engine code; depends on nothing)
 
 Why: `scripts/test_flight.py --update-fingerprints` refuses to write the golden when a recorded data-only digest moved (`scripts/test_flight.py:154-177`, `check_data_digests` at `testflight/_fingerprint.py:134`). That refusal is correct for an unexplained change and it stays. S2d changes values on purpose, and no reviewed way to record that exists. Its first consumer is S2d.
 
@@ -249,27 +272,32 @@ Behavior:
 1. A new option `--accept-data-change JOB`, which may be given more than once and is valid only with `--update-fingerprints`.
 2. For a job named by the option, a moved data-only digest is not a refusal. Every other refusal stays for that job: the suite must pass, and the job must have a fresh digest.
 3. For every job not named, all refusals stay as they are today.
-4. A name that is not a recorded job is a refusal, so a typing error cannot pass.
+4. A name that is not a recorded job is a refusal, so a typing error cannot pass. A recorded job is a job with a data-only digest in the stored golden, which is the map `load_golden_data()` returns.
 5. A named job whose data-only digest did not move is a refusal, so a stale option is not carried in a command.
 6. The run prints each accepted job by name. It prints no value.
+7. A successful write changes two entries per accepted job, its combined digest and its data-only digest, and nothing else. Every other entry of the golden file is the same as before the write, and no entry is added or removed.
+8. `--job` with `--update-fingerprints` is a refusal with a message, with or without the new option. Today the write step is inside the full-suite branch (`scripts/test_flight.py:139-143`), so a single-job run with the write flag exits without writing and without saying so.
 
 Failure modes:
 
 - **T1 the accept is too wide.** One option lets every job's data change through. Closed by behavior 3 and its test.
 - **T2 the accept is silent.** A golden changes and the output does not say which job was accepted. Closed by behavior 6.
 - **T3 the option works without the write step.** A normal check run with the option passes a moved digest. Closed by behavior 1: the check path does not read the option.
+- **T4 the write drops the other jobs.** A writer that saves only the accepted job's entries records the right digests for that job and deletes the rest of the golden. A test that reads back only the accepted job passes. Closed by behavior 7 and the whole-map comparison.
+- **T5 a write that did nothing reads as done.** `--job X --update-fingerprints --accept-data-change X` exits 0 and the golden is unchanged. Closed by behavior 8.
 
 Acceptance tests, written first, beside the re-record tests of `testflight/test_fingerprint_gate.py:259-311` and using their harness:
 
 | Test | Asserts | Red before |
 |---|---|---|
-| `test_accepted_job_data_change_is_recorded` | behavior 2: the golden holds the new combined and data-only digests of the named job | the option does not exist |
+| `test_accepted_job_data_change_is_recorded` | behavior 2, 6 and 7, T2 and T4. The test loads the whole golden map before the write and builds the expected map from it, with only the accepted job's two digests replaced. After the write, the whole stored map equals the expected map: same keys, same values. The output names the accepted job and holds no digest and no cell value | the option does not exist |
+| `test_single_job_run_with_the_write_step_is_refused` | behavior 8, T5: non-zero exit, a message, the golden untouched | the run exits 0 and writes nothing |
 | `test_other_job_data_change_still_refused` | behavior 3, T1: with job A accepted and job B also moved, the write is refused and the golden is untouched | same |
 | `test_unknown_accepted_job_is_refused` | behavior 4 | same |
 | `test_accepted_job_without_a_change_is_refused` | behavior 5 | same |
 | `test_accept_needs_the_write_step` | behavior 1, T3 | same |
 
-Files: `scripts/test_flight.py` (about 20), `testflight/_fingerprint.py` (about 10), `testflight/test_fingerprint_gate.py` (about 40), the re-record paragraph of `docs/acceptance-test-flight.md` (about 5), a changelog fragment.
+Files: `scripts/test_flight.py` (about 25), `testflight/_fingerprint.py` (about 10), `testflight/test_fingerprint_gate.py` (about 60), the re-record paragraph of `docs/acceptance-test-flight.md` (about 5), a changelog fragment.
 
 Frozen paths: none.
 
