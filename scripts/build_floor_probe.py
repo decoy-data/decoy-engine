@@ -53,8 +53,8 @@ from scripts.fk_memory_probe import _is_memory_failure, _peak_rss_mb  # noqa: E4
 
 from decoy_engine.execution._isolated_common import apply_mem_cap  # noqa: E402
 from decoy_engine.execution.out_of_core._relation import build_parent_key_relation  # noqa: E402
-from decoy_engine.execution.out_of_core._source import LazySource  # noqa: E402
 from decoy_engine.plan._types import ColumnSeed, SeedEnvelope, TableSeed  # noqa: E402
+from decoy_engine.profile import LazySource  # noqa: E402
 from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge  # noqa: E402
 
 _SEED = b"\x00" * 8

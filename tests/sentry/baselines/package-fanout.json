@@ -20,7 +20,7 @@
   },
   "src/decoy_engine/execution/out_of_core": {
    "reason": "over the 25-module cap at 44 when LAYOUT E2 froze it; may only shrink, next module goes in execution/out_of_core/stream/",
-   "max": 43
+   "max": 42
   },
   "src/decoy_engine/plan": {
    "reason": "over the 25-module cap at 30 when LAYOUT E2 froze it; may only shrink, next module goes in plan/checks/",
