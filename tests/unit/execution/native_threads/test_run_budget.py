@@ -152,6 +152,25 @@ def test_quota_of_two_cores_sizes_the_python_ff1_pool(
     assert pools == [2]
 
 
+def test_an_explicit_request_above_the_quota_does_not_oversubscribe_the_ff1_pool(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _two_core_quota(tmp_path, monkeypatch)
+    pools: list[int] = []
+    real_pool = _fpe.ThreadPoolExecutor
+
+    def _spy_pool(max_workers: int) -> Any:
+        pools.append(max_workers)
+        return real_pool(max_workers=max_workers)
+
+    monkeypatch.setattr(_fpe, "ThreadPoolExecutor", _spy_pool)
+    assert _host.native_threads_for_run(8).count == 8
+    handler = _fpe.FpeStrategyHandler(chunk_count=8)
+    with run_native_threads(8):
+        handler._encrypt_values([f"{i:04d}" for i in range(40)], lambda v: v)
+    assert pools == [2]
+
+
 _CHILD = textwrap.dedent(
     """
     import os, sys

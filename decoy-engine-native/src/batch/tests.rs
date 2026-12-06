@@ -656,7 +656,8 @@ fn row_floor_limits_range_count_without_dropping_rows() {
         (16_385, 8, 16_384, 2),
         (100_000, 4, 16_384, 4),
         (100_000, 26, 16_384, 7),
-        (10, 8, 1, 8),
+        // Ranges are sized by ceil(non_null / threads), so 10 rows on 8 threads is 5 ranges of 2.
+        (10, 8, 1, 5),
     ] {
         let array = StringArray::from(vec![Some("x"); rows]);
         let ranges = balanced_row_ranges_with_floor(&array, threads, rows, floor);

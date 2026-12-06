@@ -158,6 +158,20 @@ def fpe_fail_closed_message(column: str | None, code: str) -> str:
     )
 
 
+def _usable_workers(budget: int | None) -> int:
+    if budget is None:
+        return os.cpu_count() or 1
+    # Imported here: the pipeline package imports the strategies.
+    from decoy_engine.execution._errors import ExecutionError
+    from decoy_engine.execution.pipeline import _host
+
+    try:
+        usable = _host.detect_usable_cpus()
+    except ExecutionError:
+        usable = os.cpu_count() or 1
+    return max(1, min(budget, usable))
+
+
 class FpeStrategyHandler:
     """Format-preserving encryption via NIST SP 800-38G FF1, keyed onto derive."""
 
@@ -401,10 +415,11 @@ class FpeStrategyHandler:
         # identical for any worker count (each value's encryption is independent
         # and deterministic), so this is wall-clock only; the byte-identical
         # parity gate is unaffected.
-        # Inside a run the count is the run's budget (usable cores under affinity and quota), not
-        # the machine-wide `os.cpu_count()`.
+        # Inside a run the cap is the run's budget and the usable cores (affinity and quota, the
+        # source the default count uses), not the machine-wide `os.cpu_count()`: an explicit
+        # request above the usable cores must not oversubscribe this GIL-bound pool.
         budget = run_native_threads_budget()
-        workers = min(self._chunk_count, budget if budget is not None else os.cpu_count() or 1)
+        workers = min(self._chunk_count, _usable_workers(budget))
         if workers <= 1 or len(values) < workers:
             return [encrypt_one(v) for v in values]
         chunks = [list(chunk) for chunk in np.array_split(np.array(values, dtype=object), workers)]
