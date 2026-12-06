@@ -346,7 +346,8 @@ def fk_output_array(values: list[object], target: pa.DataType | None) -> pa.Arra
     except (pa.ArrowException, OverflowError):
         array = None
     if array is None or (temporal and not _holds_exactly(values, array)):
-        raise _unrepresentable(target)
+        type_display = target  # a column type, never a locator
+        raise _unrepresentable(type_display)
     return array
 
 
@@ -360,10 +361,11 @@ def _holds_exactly(values: list[object], array: pa.Array) -> bool:
 
 def _unrepresentable(target: pa.DataType | None) -> ExecutionError:
     if target is not None and pa.types.is_timestamp(target):
+        type_display = str(target)
         return ExecutionError(
             code=FK_KEY_DTYPE_UNSUPPORTED_CODE,
             message=(
-                f"out-of-core FK output holds a key value {target} cannot hold exactly (an "
+                f"out-of-core FK output holds a key value {type_display} cannot hold exactly (an "
                 "instant outside its range or finer than its unit); rejected rather than "
                 "published wrapped or truncated."
             ),
@@ -457,12 +459,13 @@ def cast_fk_chunk(chunk: pa.Array, target: pa.DataType) -> pa.Array:
             return exact_key_cast(chunk, target)
         except pa.ArrowInvalid:
             pass
+        type_display = str(target)
         raise ExecutionError(
             code=FK_KEY_DTYPE_UNSUPPORTED_CODE,
             message=(
                 f"out-of-core FK output has an integer key outside the "
                 f"exactly-representable float range casting {chunk.type} -> "
-                f"{target}; the whole-column type is float only because a "
+                f"{type_display}; the whole-column type is float only because a "
                 "fractional value was possible, and rounding the key would "
                 "drift from the pandas oracle's exact integer, so it is "
                 "rejected rather than published rounded."
