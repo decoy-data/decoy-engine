@@ -314,8 +314,10 @@ def _slot_text(
     ]
     if len(hits) == 1:  # a slot named in both mappings is ambiguous and withheld
         mapping, wanted = hits[0]
-        if type(mapping[field]) is wanted:
-            return str(mapping[field])
+        # One read: a mapping may return a different value on a second lookup.
+        value = mapping[field]
+        if type(value) is wanted:
+            return str(value)
     _refuse(site, "SafeText slot needs a minted value")
     return _SLOT_WITHHELD
 

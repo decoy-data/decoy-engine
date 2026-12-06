@@ -116,6 +116,23 @@ def test_a_texts_slot_raises_under_strict_for_a_safe_text_subclass() -> None:
         SafeText.literal_template("at {a}", texts={"a": _sub("x")})
 
 
+class _Shifting(dict):  # type: ignore[type-arg]
+    """Returns the safe value on the first lookup and the canary on every later one."""
+
+    def __init__(self, first: object) -> None:
+        super().__init__(a=first)
+        self._reads = 0
+
+    def __getitem__(self, key: str) -> object:
+        self._reads += 1
+        return super().__getitem__(key) if self._reads == 1 else _canary()
+
+
+def test_a_texts_slot_reads_its_value_once() -> None:
+    made = SafeText.literal_template("{a}", texts=_Shifting(_text("safe")))
+    assert str(made) == "safe"
+
+
 def test_clipping_a_subclass_keeps_the_subclass() -> None:
     assert type(_sub("abcdef").clipped(3)) is _SubText
 
