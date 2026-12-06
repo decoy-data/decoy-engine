@@ -117,9 +117,38 @@ def _site_connect(base: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[], o
     return lambda: connect_duckdb(temp_dir=base / "patients_tbl")
 
 
+def _site_relation_copy(base: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[], object]:
+    from decoy_engine.execution.out_of_core import _relation
+    from tests.unit.execution.test_out_of_core_relation import _edge, _plan
+
+    class FailingCopy:
+        def __init__(self, conn: duckdb.DuckDBPyConnection) -> None:
+            self._conn = conn
+
+        def execute(self, sql: str, params: object = None) -> object:
+            raise duckdb.IOException(f"Cannot write {SECRET}/ssn_col 123-45-6789 for patients_tbl")
+
+        def __getattr__(self, name: str) -> object:
+            return getattr(self._conn, name)
+
+    real = _relation.connect_duckdb
+    monkeypatch.setattr(
+        _relation,
+        "connect_duckdb",
+        lambda *, temp_dir, memory_limit=None: FailingCopy(
+            real(temp_dir=temp_dir, memory_limit=memory_limit)
+        ),
+    )
+    parent = pa.table({"customer_id": ["c1", "c2"]})
+    return lambda: _relation.build_parent_key_relation(
+        plan=_plan(), parent=parent, edge=_edge(), temp_dir=base / "patients_tbl"
+    )
+
+
 # The module whose own `scratch_native` wraps the call, and the call failing inside it.
 SITES = {
     "connect": ("decoy_engine.execution.out_of_core._duckdb", _site_connect),
+    "relation_copy": ("decoy_engine.execution.out_of_core._relation", _site_relation_copy),
 }
 
 
@@ -203,3 +232,57 @@ def test_classified_failures_keep_their_class(
         assert isinstance(out, OSError) and out.errno == errno.ENOSPC and out.filename is None
     else:
         assert is_memory_failure(out)
+
+
+# -- AT-0: a text-recognised memory failure is fixed text at the strict boundary (S2a-0) -----
+
+_MARKED_CELL = "digital envelope routines 123-45-6789"
+
+
+def _marked_cast(arena: ScratchArena) -> Callable[[], object]:
+    return lambda: pa.array([_MARKED_CELL]).cast(pa.int64())
+
+
+def _marked_drain(arena: ScratchArena) -> Callable[[], object]:
+    con = duckdb.connect()
+    con.execute(f"CREATE TABLE t AS SELECT '{_MARKED_CELL}' AS ssn_col")
+    rel = con.sql("SELECT CAST(ssn_col AS INTEGER) FROM t")  # lazy: only the fetch fails
+    return lambda: rel.fetch_arrow_table()
+
+
+@pytest.mark.usefixtures("scratch_env_clean")
+@pytest.mark.parametrize("cell", ["cast", "drain"])
+def test_text_memory_failure_is_fixed_text(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    policy: AbstractContextManager[object],
+    cell: str,
+) -> None:
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
+    build = {"cast": _marked_cast, "drain": _marked_drain}[cell]
+    with ScratchArena.fresh() as arena, policy:
+        call = build(arena)
+        raw = _raw(call)
+        # Non-vacuity: the library text quotes the cell and carries a memory marker.
+        assert "123-45-6789" in str(raw) and is_memory_failure(raw), repr(raw)
+        with pytest.raises(type(raw)) as info:
+            scratch_native(call)
+    out = info.value
+    assert is_memory_failure(out)
+    assert str(out) == fileaccess.MEMORY_TEXT
+    assert not any(s in f"{out!s} {out!r} {out.args!r}" for s in SENTINELS), repr(out)
+    assert out.__cause__ is None and out.__context__ is None
+
+
+@pytest.mark.usefixtures("scratch_env_clean")
+def test_marker_free_cast_is_not_a_memory_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, policy: AbstractContextManager[object]
+) -> None:
+    # The ordinary control of AT-0: the same cast without a marker is a read error.
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
+    with ScratchArena.fresh() as arena, policy:
+        call = _arrow_cast(arena)
+        with pytest.raises(FileAccessReadError) as info:
+            scratch_native(call)
+    assert not is_memory_failure(info.value)
+    _assert_value_free(info.value)

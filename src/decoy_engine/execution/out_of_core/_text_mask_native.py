@@ -33,10 +33,8 @@ from decoy_engine import reasons
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._operator_registry import PYTHON_SCALAR, RUST_COMPANION
-from decoy_engine.execution.native._kernels_scalar import (
-    count_compiled_span_calls,
-    native_text_mask,
-)
+from decoy_engine.execution.native import executed_backend
+from decoy_engine.execution.native._kernels_scalar import native_text_mask
 from decoy_engine.execution.native._operator_config_rejections import text_mask_config_rejection
 from decoy_engine.execution.native._real_type_admission import string_source_type_rejection
 
@@ -128,6 +126,7 @@ class TextMaskColumnDecision:
     config: TextMaskConfig | None = None
     rows: int = 0
     native_calls: int = 0
+    spliced: bool = False
 
     @property
     def native(self) -> bool:
@@ -136,11 +135,14 @@ class TextMaskColumnDecision:
     def entry(self) -> dict[str, Any]:
         ran = self.native_calls > 0 if self.native else self.rows > 0
         reason = self.reason or (None if ran else _REASON_NO_NATIVE_CALLS)
+        backend = self.backend
+        if self.native:
+            backend = executed_backend(backend, native_admitted=True, kernel_idle=not self.spliced)
         entry: dict[str, Any] = {
             "table": self.table,
             "column": self.column,
             "path": "mask_batch",
-            "executed_backend": self.backend if ran else _NO_BACKEND_RAN,
+            "executed_backend": backend if ran else _NO_BACKEND_RAN,
         }
         if reason is not None:
             entry["reason"] = reason
@@ -250,20 +252,21 @@ def native_text_mask_array(
                 code=reasons.runtime.OUT_OF_CORE_TEXT_MASK_UNPREPARED,
                 message="a native text_mask column reached the kernel without a resolved config.",
             )
-        with count_compiled_span_calls() as tally:
-            out, notices = native_text_mask(
-                values,
-                mask_key=mask_key,
-                column=native.decision.column,
-                detectors=config.detectors,
-                per_detector_strategy=config.per_detector,
-                unmatched_span_policy=config.unmatched_span_policy,
-                token=config.token,
-                date_shift_bounds=config.date_shift_bounds,
-                sub_floor_span_policy=config.sub_floor_span_policy,
-            )
-        # Only batches the compiled kernel saw count: an empty array or an absent kernel is no run.
-        native.decision.native_calls += tally.batches
+        out, notices, spliced = native_text_mask(
+            values,
+            mask_key=mask_key,
+            column=native.decision.column,
+            detectors=config.detectors,
+            per_detector_strategy=config.per_detector,
+            unmatched_span_policy=config.unmatched_span_policy,
+            token=config.token,
+            date_shift_bounds=config.date_shift_bounds,
+            sub_floor_span_policy=config.sub_floor_span_policy,
+        )
+        # An empty array makes no call, so it is no run.
+        if len(values):
+            native.decision.native_calls += 1
+            native.decision.spliced = native.decision.spliced or spliced
         if sub_floor_notices is not None:
             for detector_id, count in notices.items():
                 sub_floor_notices[detector_id] = sub_floor_notices.get(detector_id, 0) + count

@@ -48,14 +48,6 @@ def limit_wheel(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 @pytest.fixture(scope="module")
-def old_core_src(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    src = export_old_core_src(tmp_path_factory.mktemp("old-core"))
-    if src is None:
-        pytest.skip("the pre-S0 commit is not in this checkout's history")
-    return src
-
-
-@pytest.fixture(scope="module")
 def old_core_root(tmp_path_factory: pytest.TempPathFactory) -> Path:
     root = tmp_path_factory.mktemp("old-core-tests")
     if export_old_core_src(root, include_tests=True) is None:

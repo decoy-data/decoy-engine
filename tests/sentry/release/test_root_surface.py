@@ -60,7 +60,6 @@ def test_root_attributes_equal_all() -> None:
         "type-of:ProviderRegistry field in the type closure",
         "contract:§3.1 run-result write model",
         "pairs-with:profile_columns the one redacting writer",
-        "pending:W2 moves to decoy_engine.sdk, which keeps it",
     ],
 )
 def test_parse_basis_accepts_the_grammar(reason: str) -> None:
@@ -76,8 +75,8 @@ def test_parse_basis_accepts_the_grammar(reason: str) -> None:
         "cli:api/jobs/x.py wrong tree for the kind",
         "platform:src/decoy/api.py wrong tree for the kind",
         "contract:§9.1 no such contract section here",
-        "pending:W1 slice outside the W2 to W7 range",
-        "pending:W8 slice outside the W2 to W7 range",
+        "pending:W7 the pending kind is gone, so no slice is accepted",
+        "pending:W2 a moved name is a removal, not a pending row",
         "pairs-with: empty target after the kind",
         "type-of:pathlib.Path a dotted target outside decoy_engine",
         "cli:src/decoy/jobs/.py no filename stem before the suffix",
@@ -118,7 +117,7 @@ def test_every_reason_has_a_valid_basis() -> None:
             problems.append(f"{name}: type-of target {basis.target} does not resolve")
         if basis.kind == "pairs-with":
             partner = bases.get(basis.target)
-            if partner is None or partner.kind in {"pending", "pairs-with"}:
+            if partner is None or partner.kind == "pairs-with":
                 problems.append(f"{name}: pairs-with target {basis.target} is not a kept root name")
     assert not problems, "\n".join(problems)
 
@@ -226,33 +225,11 @@ def test_type_of_reasons_hold() -> None:
     assert not problems, "\n".join(problems)
 
 
-def _pending_reached() -> list[str]:
-    """Pending root names whose object the kept closure reaches, checked per registry name."""
-    reached = set(_closure().reached)
-    return sorted(
-        name
-        for name, basis in rs.root_surface().items()
-        if basis.kind == "pending"
-        and hasattr(obj := getattr(decoy_engine, name), "__qualname__")
-        and tc.qualified(obj) in reached
-    )
-
-
-def test_pending_names_are_not_reached() -> None:
-    """AT-c2d: a name the stack will remove must not be one the kept closure still needs."""
-    needed = _pending_reached()
-    assert not needed, f"pending names the closure reaches (owner decision): {needed}"
-
-
-def test_pending_alias_of_a_reached_object_is_caught(monkeypatch: pytest.MonkeyPatch) -> None:
-    """An alias listed before the kept name must still count as a reached pending name."""
-    roots = _root_objects()
-    kept = roots[next(q for q in _closure().reached if q in roots)]
-    monkeypatch.setattr(decoy_engine, "LegacyAlias", getattr(decoy_engine, kept), raising=False)
-    monkeypatch.setattr(decoy_engine, "__all__", ["LegacyAlias", *decoy_engine.__all__])
-    surface = {**rs.root_surface(), "LegacyAlias": rs.Basis("pending", "W7")}
-    monkeypatch.setattr(rs, "root_surface", lambda: surface)
-    assert _pending_reached() == ["LegacyAlias"]
+def test_a_pending_reason_is_refused() -> None:
+    """A table with one pending row fails the reason check, so a new pending row cannot land."""
+    with pytest.raises(ValueError):
+        rs.parse_basis("pending:W7 root re-export goes; home decoy_engine.errors")
+    assert "pending" not in rs.TARGETS
 
 
 def test_exclusion_rows_are_well_formed() -> None:

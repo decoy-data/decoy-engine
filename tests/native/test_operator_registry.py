@@ -30,9 +30,20 @@ def test_operator_ids_are_unique() -> None:
     assert len(ids) == len(set(ids))
 
 
+# text_redact and text_mask plan the companion but name no required kernel: they run without the
+# companion and report `rust_companion` only for a real Rust splice (plan 5.4, text-redact-rust-splice).
+PLANS_COMPANION_WITHOUT_REQUIRED_KERNEL = frozenset({"text_redact", "text_mask"})
+
+
 def test_backend_and_kernel_are_consistent() -> None:
     for spec in OPERATORS.values():
-        assert (spec.planned_backend == ARROW_PYTHON) == (spec.required_kernel is None), spec
+        if spec.required_kernel is None:
+            plans_companion = spec.strategy in PLANS_COMPANION_WITHOUT_REQUIRED_KERNEL
+            assert spec.planned_backend == (RUST_COMPANION if plans_companion else ARROW_PYTHON), (
+                spec
+            )
+        else:
+            assert spec.planned_backend != ARROW_PYTHON, spec
         assert (spec.planned_backend == RUST_POOL_SELECT) == (spec.shape == "pool"), spec
         assert spec.planned_backend in {ARROW_PYTHON, RUST_COMPANION, RUST_POOL_SELECT}
 

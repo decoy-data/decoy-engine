@@ -25,8 +25,8 @@ if TYPE_CHECKING:
 
     from decoy_engine.execution._transactional_sink import TransactionalSink
     from decoy_engine.execution.out_of_core._relation import ParentKeyRelation
-    from decoy_engine.execution.out_of_core._source import LazySource
     from decoy_engine.generation.pool._events import QualityWarning
+    from decoy_engine.profile import LazySource
     from decoy_engine.relationships._graph import RelationshipEdge, RelationshipGraph
 
 _DEFAULT_RUN_BYTES_CAP = 8 * 1024 * 1024

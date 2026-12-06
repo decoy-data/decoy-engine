@@ -37,6 +37,7 @@ from tests.native._c6c_ii_support import (
     oracle_text_redact,
     python_raw_candidates,
 )
+from tests.native.text_splice._conversion_guard import ListConversions, watch_list_arrays
 
 try:
     _REAL: Any = importlib.import_module("decoy_engine_native._kernel")
@@ -645,39 +646,14 @@ def test_the_limit_is_read_at_call_time_so_a_short_cell_is_never_set_aside(
 # ── conversion guard (AT-9, the helper half) ──────────────────────────────────────────────
 
 
-class ListConversions:
-    """Counts `to_pylist` calls through the profile hook (pyarrow's classes cannot be patched)."""
-
-    def __init__(self) -> None:
-        self.calls = 0
-
-    def __enter__(self) -> ListConversions:
-        sys.setprofile(self._hook)
-        return self
-
-    def __exit__(self, *_exc: object) -> None:
-        sys.setprofile(None)
-
-    def _hook(self, _frame: Any, event: str, arg: Any) -> None:
-        if event == "c_call" and getattr(arg, "__name__", "") == "to_pylist":
-            self.calls += 1
-
-
 @NEEDS_SPLICE
 def test_at9_an_all_eligible_call_makes_no_python_list_conversion(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     assert ks.load_text_span_splice() is not None  # probe before the measured call
     repaired = spy_iter_spans(monkeypatch)
-    built: list[int] = []
-    real_array = pa.array
-
-    def watching(obj: Any, *args: Any, **kwargs: Any) -> Any:
-        if isinstance(obj, list):
-            built.append(len(obj))
-        return real_array(obj, *args, **kwargs)
-
-    monkeypatch.setattr(pa, "array", watching)
+    real_array = pa.array  # the unwatched constructor, for building the input
+    built = watch_list_arrays(monkeypatch)
     source = real_array(["mail a@b.com now", None, "plain"] * 100, type=pa.string())
     with ListConversions() as conversions:
         got, ran = splice(source)

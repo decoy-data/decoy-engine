@@ -86,13 +86,13 @@ from decoy_engine.execution.out_of_core._route_policy import (
     decide_route,
     validate_outgoing_parent_columns,
 )
-from decoy_engine.execution.out_of_core._source import LazySource
 from decoy_engine.execution.out_of_core._stream_driver import stream_table
 from decoy_engine.execution.out_of_core._stream_driver_support import (  # noqa: F401 -- one resolver
     _code_set_records_and_evidence_for_table,
 )
 from decoy_engine.execution.pipeline._validation_point import judge_then_seal
 from decoy_engine.fileaccess import FileAccess, ScratchArena, entry_point, stage_scratch
+from decoy_engine.profile import LazySource
 from decoy_engine.progress import get_active_channel
 from decoy_engine.verification.postmask._route_guard import refuse_unchecked_route
 

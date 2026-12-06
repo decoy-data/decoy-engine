@@ -52,7 +52,7 @@ from decoy_engine.execution.native._date_shift_ext import (
     format_error_row_errors,
 )
 from decoy_engine.execution.native._fpe_route import fpe_fail_closed_error, fpe_residual_warnings
-from decoy_engine.execution.native._kernels_scalar import native_text_redact
+from decoy_engine.execution.native._kernels_scalar import splice_text_redact
 from decoy_engine.execution.native._operator_config_rejections import (
     date_shift_config_rejection,
     text_redact_config_rejection,
@@ -137,6 +137,8 @@ class NativeResult:
     # Per-detector counts a kernel tallies while masking (text_mask sub-floor spans), so the seam
     # can build the handler's aggregate warning without masking the column again.
     notices: Mapping[str, int] | None = None
+    # Whether the kernel spliced a real cell (text_redact); None for an operator that makes no claim.
+    ran: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -219,7 +221,7 @@ class TextRedactCall:
 
     `detectors=None` means every detector (the handler resolves an empty or absent selection to
     None), while the kernel reads `()` as ZERO detectors, so None must never be rewritten to
-    `()` on the way through. No kernel travels: `native_text_redact` loads its own."""
+    `()` on the way through. No kernel travels: `splice_text_redact` loads its own."""
 
     detectors: tuple[str, ...] | None
     token: str
@@ -465,11 +467,10 @@ def _text_redact_admit(column: str, input_type: pa.DataType, seed: ColumnSeed) -
 
 
 def _text_redact_apply(bound: Any, values: pa.Array, call: TextRedactCall) -> NativeResult:
-    return NativeResult(
-        native_text_redact(
-            values, detectors=call.detectors, token=call.token, label_token=call.label_token
-        )
+    out, spliced = splice_text_redact(
+        values, detectors=call.detectors, token=call.token, label_token=call.label_token
     )
+    return NativeResult(out, ran=spliced)
 
 
 def text_redact_op(load_kernel: Callable[[int | None], Any]) -> NativeOp:
