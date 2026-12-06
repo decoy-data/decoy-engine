@@ -372,6 +372,9 @@ class Win32Scratch:
     def remove_tree(self, component: str) -> CleanupReport:
         return remove_tree_report(self._use(component))
 
+    def rename(self, src: str, dst: str) -> None:
+        os.replace(self._use(src), self._use(dst))
+
     def reader(self) -> FileAccess:
         from decoy_engine.fileaccess._rooted import LiveDirAccess
 

@@ -72,16 +72,17 @@ def scratch_arena(where: ScratchDir | Path) -> ScratchDir:
 
 
 @contextlib.contextmanager
-def duckdb_spill_child(temp_dir: ScratchArena | Path) -> Iterator[ScratchArena]:
+def duckdb_spill_child(temp_dir: ScratchDir | Path) -> Iterator[ScratchDir]:
     """A new child of `temp_dir` for one DuckDB build to spill into, removed on every exit.
 
     The name is opaque and fresh, never built from a table or column, and `create_dir` refuses an
     existing one, so a stale tree is never reused. A removal that fails reports RETAINED and is
     left for the reclaim of the arena the child sits in."""
     with contextlib.ExitStack() as stack:
-        parent = scratch_arena(temp_dir)
-        if parent is not temp_dir:  # adopted by this scope: closed with it, never reclaimed
-            stack.enter_context(parent)
+        if isinstance(temp_dir, Path):  # adopted by this scope: closed with it, never reclaimed
+            parent: ScratchDir = stack.enter_context(ScratchArena._adopt(temp_dir))
+        else:
+            parent = scratch_arena(temp_dir)
         name = f"duckdb-{uuid4().hex}"
         child = parent.create_dir(name)
         try:

@@ -145,6 +145,18 @@ def test_reader_denies_a_link_out_of_the_scope(
         LazySource(named, access=stand_in.reader()).to_table()
 
 
+def test_rename_moves_a_child_and_is_refused_after_reclaim(stand_in: Win32Scratch) -> None:
+    _write(stand_in, "a.part")
+    stand_in.rename("a.part", "a.parquet")
+    assert not Path(stand_in.local_path("a.part")).exists()
+    assert Path(stand_in.local_path("a.parquet")).is_file()
+    with pytest.raises(FileAccessDenied):
+        stand_in.rename("a.parquet", "../out")
+    stand_in.reclaim()
+    with pytest.raises(FileAccessUnavailable):
+        stand_in.rename("a.parquet", "b")
+
+
 def test_reader_is_refused_after_reclaim(stand_in: Win32Scratch) -> None:
     _write(stand_in, "k.parquet")
     reader = stand_in.reader()
