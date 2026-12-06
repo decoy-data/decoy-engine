@@ -157,6 +157,22 @@ def test_rename_moves_a_child_and_is_refused_after_reclaim(stand_in: Win32Scratc
         stand_in.rename("a.parquet", "b")
 
 
+def test_rename_refuses_a_child_swapped_for_a_link(stand_in: Win32Scratch, tmp_path: Path) -> None:
+    child = stand_in.create_dir("kid")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "victim").write_text("keep")
+    shutil.rmtree(stand_in.local_path("kid"))
+    _symlink(outside, Path(stand_in.local_path("kid")))
+    _write(stand_in, "a.part")
+    with pytest.raises(protected_dir.ProtectedDirUnsafe):
+        stand_in.rename("a.part", "kid")
+    with pytest.raises(protected_dir.ProtectedDirUnsafe):
+        stand_in.rename("kid", "b")
+    assert (outside / "victim").read_text() == "keep"
+    assert child is not None
+
+
 def test_reader_is_refused_after_reclaim(stand_in: Win32Scratch) -> None:
     _write(stand_in, "k.parquet")
     reader = stand_in.reader()

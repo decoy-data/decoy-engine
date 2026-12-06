@@ -332,6 +332,11 @@ def _create_owner_only(path: str) -> int:
     raise FileAccessUnavailable("the stand-in makes files on a Windows host only")
 
 
+def _rename_child(src: str, dst: str) -> None:
+    """Move one vetted child of a stand-in directory onto another name in it."""
+    os.replace(src, dst)
+
+
 class Win32Scratch:
     """The win32 stand-in for the stage arena, until S1w removes it: one owner-only protected
     directory under the scratch root whose children are protected directories too. It is a
@@ -373,7 +378,11 @@ class Win32Scratch:
         return remove_tree_report(self._use(component))
 
     def rename(self, src: str, dst: str) -> None:
-        os.replace(self._use(src), self._use(dst))
+        # Containment is lexical, so each name's chain from the root is vetted for a link first.
+        paths = (self._use(src), self._use(dst))
+        for raw, path in zip((src, dst), paths, strict=True):
+            _vet_live(raw, path, str(self._root))
+        _rename_child(*paths)
 
     def reader(self) -> FileAccess:
         from decoy_engine.fileaccess._rooted import LiveDirAccess
