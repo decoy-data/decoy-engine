@@ -13,6 +13,7 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 
 from decoy_engine._error_base import DecoyError
+from decoy_engine._safe_text import SafeText
 from decoy_engine.reasons import _registry
 from decoy_engine.reasons._types import ReasonSpec
 
@@ -51,7 +52,10 @@ def get_reason(namespace: str, code: str) -> ReasonSpec:
     try:
         return _registry.get(namespace, code)
     except KeyError:
-        raise UnknownReasonError(f"unknown reason {namespace}/{code}") from None
+        pass
+    # Raised outside the handler so `__context__` is empty. The text is fixed: the rejected
+    # namespace and code are caller input and can carry a secret.
+    raise UnknownReasonError(SafeText.const("unknown reason"))
 
 
 def require_known(ref: ReasonRef) -> ReasonSpec:
