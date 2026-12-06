@@ -29,7 +29,7 @@ def snapshot_summaries() -> dict[str, object]:
 
 
 def test_every_snapshot_summary_is_a_literal_in_reasons() -> None:
-    constants = scan.string_constants(SRC)
+    constants = scan.string_constants(SRC / "reasons")
     assert scan.summary_findings(snapshot_summaries(), constants) == []
 
 
@@ -39,11 +39,11 @@ def test_the_baseline_is_empty() -> None:
 
 def test_the_sentry_reads_a_real_snapshot() -> None:
     assert len(snapshot_summaries()) > 1000
-    assert len(scan.string_constants(SRC)) > 1000
+    assert len(scan.string_constants(SRC / "reasons")) > 1000
 
 
 def test_a_summary_built_at_run_time_is_a_finding() -> None:
-    constants = scan.string_constants(SRC)
+    constants = scan.string_constants(SRC / "reasons")
     planted = snapshot_summaries()
     planted["runtime.PLANTED"] = "".join(["built at", " run time ", "9931"])
     assert scan.summary_findings(planted, constants) == ["runtime.PLANTED"]
@@ -52,7 +52,7 @@ def test_a_summary_built_at_run_time_is_a_finding() -> None:
 def test_a_constant_from_outside_reasons_does_not_count() -> None:
     """Mutation: compare against the constants of all of ``src/``. This text exists in
     ``src/`` outside ``reasons/`` only, so the planted entry must still be a finding."""
-    inside = scan.string_constants(SRC)
+    inside = scan.string_constants(SRC / "reasons")
     outside = sorted(
         c for c in scan.string_constants(SRC) - inside if 8 <= len(c) <= 60 and c.isprintable()
     )
@@ -76,7 +76,7 @@ def test_a_reason_declared_after_import_is_not_in_the_snapshot(
     _catalog.runtime("test")("late_planted_code", "".join(["late ", "summary 4471"]))
     assert _registry.find("runtime", "late_planted_code") is not None
     assert "runtime.late_planted_code" not in snapshot_summaries()
-    constants = scan.string_constants(SRC)
+    constants = scan.string_constants(SRC / "reasons")
     assert scan.summary_findings(snapshot_summaries(), constants) == []
 
 
@@ -88,5 +88,5 @@ def test_a_planted_snapshot_entry_with_a_built_summary_is_a_finding(
     patched = dict(_registry.catalog_snapshot())
     patched[planted.identity] = planted
     monkeypatch.setattr(_registry, "_SNAPSHOT", patched)
-    found = scan.summary_findings(snapshot_summaries(), scan.string_constants(SRC))
+    found = scan.summary_findings(snapshot_summaries(), scan.string_constants(SRC / "reasons"))
     assert found == [f"{planted.namespace}.{planted.code}"]
