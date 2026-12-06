@@ -34,7 +34,7 @@ Consumed types (24zj W0a): the config, plan, profile, file-access, reason and ru
     owning package (decoy_engine.plan.Plan is decoy_engine.Plan).
 Public exceptions (also in decoy_engine.errors):
     DecoyError, ConfigError, PipelineValidationError,
-    ConnectorError, ConnectorAuthError, FixedWidthParseError
+    ConnectorError, FixedWidthParseError
 Anything not in __all__, and anything under decoy_engine.internal, is private.
 S22 removed the V1 surface; tests/integration/golden/test_execution_e2e.py shows the call shape.
 """
@@ -86,7 +86,6 @@ from decoy_engine.determinism import (
 )
 from decoy_engine.errors import (
     ConfigError,
-    ConnectorAuthError,
     ConnectorError,
     DecoyError,
     FixedWidthParseError,
@@ -254,9 +253,6 @@ from decoy_engine.sdk import (
     PermanentError,
     TransientError,
 )
-from decoy_engine.secret_providers import (
-    register_secret_provider,
-)
 from decoy_engine.transforms.code_set import code_set_catalog
 from decoy_engine.unmask import UnmaskColumnReport, UnmaskResult, unmask_pipeline
 from decoy_engine.validation_result import ValidationMessage, ValidationResult
@@ -283,7 +279,6 @@ __all__ = [
     "ConfigError",
     "ConfigProblem",
     "ConfigRef",
-    "ConnectorAuthError",
     "ConnectorError",
     "CsvDialect",
     "CustomDetectorSpec",
@@ -436,7 +431,6 @@ __all__ = [
     "read_csv_source",
     "read_fixed_width",
     "reason_from_exception",
-    "register_secret_provider",
     "resolve_conservative_ooc_budget_bytes",
     "resolve_csv_dialect",
     "route_summary",

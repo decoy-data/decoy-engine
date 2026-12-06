@@ -32,6 +32,7 @@ DECLARED = frozenset({"name", "type", "pooled"})
 
 READER_FILES = (
     "generation/synthesize.py",
+    "generation/stream/_whole_column.py",
     "generation/_synthesize_derived.py",
     "generation/_column_streams.py",
     "generation/_bounds.py",

@@ -51,7 +51,7 @@ from tests.native._chunked_entry_support import (
     redact,
     split,
 )
-from tests.native._span_evidence import span_backend, span_compiled
+from tests.native._span_evidence import mask_backend, mask_splice_compiled
 
 
 @pytest.fixture(autouse=True)
@@ -74,16 +74,28 @@ def _columns(run: Run) -> dict[str, dict[str, Any]]:
     return {c["column"]: c for c in aggregate_chunked_route_evidence(run.sink)["columns"]}
 
 
-def _assert_span_evidence(run: Run, column: str = "s") -> None:
+def _out_values(chunks: list[pa.Table]) -> list[str | None]:
+    return [v for c in chunks for v in c.column("s").to_pylist()]
+
+
+def _assert_span_evidence(
+    run: Run,
+    values: list[str | None],
+    column: str = "s",
+    *,
+    table_compiled: bool | None = None,
+    redact_only: bool = False,
+) -> None:
     evidence = run.ev[0]
     assert evidence.native_admitted is True, evidence.reroute_reason
     assert evidence.reroute_reason is None
     assert {n.column: n.route for n in evidence.node_routes}[column] == "native_kernel"
     col = _columns(run)[column]
-    rows = sum(chunk.num_rows for chunk in run.out)
-    assert col["planned_backend"] == "arrow_python"
-    assert col["executed_backend"] == span_backend(rows)
-    assert evidence.compiled_kernel_executed is span_compiled(rows)
+    assert col["planned_backend"] == "rust_companion"
+    assert col["executed_backend"] == mask_backend(values, redact_only=redact_only)
+    if table_compiled is None:
+        table_compiled = mask_splice_compiled(values, redact_only=redact_only)
+    assert evidence.compiled_kernel_executed is table_compiled
 
 
 # ---------------------------------------------------------------------------
@@ -98,7 +110,7 @@ def test_native_chunked_equals_oracle_chunked(config: str, shape: str, size: int
     chunks = split(source(SHAPES[shape]), size) or [source([])]
     native, forced = run_pair([tm_col(**ADMITTED_CONFIGS[config]), passthrough("p")], chunks)
     assert_same_as_oracle(native, forced)
-    _assert_span_evidence(native)
+    _assert_span_evidence(native, SHAPES[shape])  # every admitted config keeps a fpe/faker default
     # Explicitly string-typed on every chunk, whatever the chunk holds.
     assert all(chunk.schema.field("s").type == pa.string() for chunk in native.out)
 
@@ -113,19 +125,20 @@ def test_empty_all_null_and_valued_chunks_interleaved_are_identical() -> None:
     ]
     native, forced = run_pair([tm_col(), passthrough("p")], chunks)
     assert_same_as_oracle(native, forced)
-    _assert_span_evidence(native)
+    _assert_span_evidence(native, [v for c in chunks for v in c.column("s").to_pylist()])
     assert {chunk.schema.field("s").type for chunk in native.out} == {pa.string()}
 
 
 def test_a_multi_chunk_run_over_many_rows_is_identical_on_both_legs() -> None:
     values = [None if i % 11 == 3 else CORPUS[i % len(CORPUS)] for i in range(20_007)]
+    strategies = {"ssn": "fpe", "us_phone": "redact"}
     native, forced = run_pair(
-        [tm_col(per_detector_strategy={"ssn": "fpe", "us_phone": "redact"}), passthrough("p")],
+        [tm_col(per_detector_strategy=strategies), passthrough("p")],
         split(source(values), 5_000),
     )
     assert len(native.out) == 5
     assert_same_as_oracle(native, forced)
-    _assert_span_evidence(native)
+    _assert_span_evidence(native, values)
 
 
 def test_two_text_mask_columns_with_different_configs_each_match_the_oracle() -> None:
@@ -143,8 +156,11 @@ def test_two_text_mask_columns_with_different_configs_each_match_the_oracle() ->
     ]
     native, forced = run_pair(columns, split(table, 9))
     assert_same_as_oracle(native, forced)
-    _assert_span_evidence(native, "a")
-    _assert_span_evidence(native, "b")
+    # Column a is redact-only; b keeps the fpe defaults. One compiled column makes the table's
+    # flag true, whatever the other column ran.
+    table = mask_splice_compiled(CORPUS, redact_only=True)
+    _assert_span_evidence(native, CORPUS, "a", table_compiled=table, redact_only=True)
+    _assert_span_evidence(native, CORPUS, "b", table_compiled=table)
 
 
 def test_fpe_override_maps_repeated_values_consistently_across_chunks() -> None:
@@ -185,7 +201,9 @@ def test_text_mask_beside_redact_keeps_the_table_native() -> None:
         "s": "native_kernel",
         "p": "native_kernel",
     }
-    assert {c: v["executed_backend"] for c, v in _columns(run).items()}["s"] == span_backend(9)
+    assert {c: v["executed_backend"] for c, v in _columns(run).items()}["s"] == mask_backend(
+        CORPUS[:9]
+    )
 
 
 @NEEDS_COMPANION
@@ -202,11 +220,15 @@ def test_text_mask_beside_hash_and_faker_keeps_each_on_its_own_backend() -> None
     evidence = run.ev[0]
     assert evidence.native_admitted is True, evidence.reroute_reason
     backends = {c: v["executed_backend"] for c, v in _columns(run).items()}
-    assert backends == {"h": "rust_companion", "f": "rust_pool_select", "s": span_backend(n)}
+    assert backends == {
+        "h": "rust_companion",
+        "f": "rust_pool_select",
+        "s": mask_backend(CORPUS[:n]),
+    }
     assert evidence.compiled_kernel_executed is True
 
 
-def test_the_evidence_planner_plans_arrow_python_for_text_mask() -> None:
+def test_the_evidence_planner_plans_the_companion_for_text_mask() -> None:
     from decoy_engine.execution._chunked_profile import first_chunk_profile
 
     config = make_config([tm_col(), passthrough("p")])
@@ -219,7 +241,7 @@ def test_the_evidence_planner_plans_arrow_python_for_text_mask() -> None:
         registry=get_default_registry(),
         siblings=NO_SOURCES,
     )
-    assert {p.column: p.planned_backend for p in plans}["s"] == "arrow_python"
+    assert {p.column: p.planned_backend for p in plans}["s"] == "rust_companion"
 
 
 # ---------------------------------------------------------------------------
@@ -423,7 +445,7 @@ def test_one_million_row_table_stays_native_arrow_python() -> None:
     n = 1_000_000
     values = [CORPUS[i % len(CORPUS)] for i in range(n)]
     run = run_one(make_config([tm_col(), passthrough("p")]), split(source(values), 200_000))
-    _assert_span_evidence(run)
+    _assert_span_evidence(run, values)
 
 
 # ---------------------------------------------------------------------------
