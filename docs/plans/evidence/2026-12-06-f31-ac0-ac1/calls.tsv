@@ -211,7 +211,7 @@ cli/report/_fidelity.py:276	cli/report/_fidelity.py:219	_emit_error	message	fstr
 cli/report/_fidelity.py:293	cli/report/_fidelity.py:219	_emit_error	message	attr:message
 cli/report/_fidelity.py:296	cli/report/_fidelity.py:219	_emit_error	message	fstring
 cli/report/_fidelity.py:301	cli/report/_fidelity.py:219	_emit_error	message	fstring
-cli/report/_integrity.py:147	ui/output.py:217	emit_error	hint	splat:call:config_refusal
+cli/report/_integrity.py:147	ui/output.py:217	emit_error	hint	absent
 cli/report/_integrity.py:147	ui/output.py:217	emit_error	message	splat:call:config_refusal
 cli/report/_integrity.py:176	ui/output.py:217	emit_error	hint	absent
 cli/report/_integrity.py:176	ui/output.py:217	emit_error	message	attr:message
@@ -219,7 +219,7 @@ cli/report/_verify.py:139	ui/output.py:217	emit_error	hint	absent
 cli/report/_verify.py:139	ui/output.py:217	emit_error	message	fstring
 cli/reports/_vault.py:103	ui/output.py:217	emit_error	hint	param
 cli/reports/_vault.py:103	ui/output.py:217	emit_error	message	param
-cli/reports/_vault.py:110	cli/reports/_vault.py:102	_emit_error	hint_text	splat:call:config_refusal
+cli/reports/_vault.py:110	cli/reports/_vault.py:102	_emit_error	hint_text	absent
 cli/reports/_vault.py:110	cli/reports/_vault.py:102	_emit_error	message	splat:call:config_refusal
 cli/reports/_vault.py:115	cli/reports/_vault.py:102	_emit_error	hint_text	absent
 cli/reports/_vault.py:115	cli/reports/_vault.py:102	_emit_error	message	str(name=?)
@@ -291,7 +291,7 @@ cli/subset.py:505	ui/output.py:217	emit_error	hint	literal
 cli/subset.py:505	ui/output.py:217	emit_error	message	param
 cli/tokenize.py:190	ui/output.py:217	emit_error	hint	param
 cli/tokenize.py:190	ui/output.py:217	emit_error	message	param
-cli/tokenize.py:197	cli/tokenize.py:189	_emit_error	hint_text	splat:call:config_refusal
+cli/tokenize.py:197	cli/tokenize.py:189	_emit_error	hint_text	absent
 cli/tokenize.py:197	cli/tokenize.py:189	_emit_error	message	splat:call:config_refusal
 cli/tokenize.py:207	cli/tokenize.py:189	_emit_error	hint_text	absent
 cli/tokenize.py:207	cli/tokenize.py:189	_emit_error	message	fstring
@@ -331,7 +331,7 @@ cli/tokenize.py:421	cli/tokenize.py:189	_emit_error	hint_text	absent
 cli/tokenize.py:421	cli/tokenize.py:189	_emit_error	message	fstring
 cli/tokenize.py:542	ui/output.py:217	emit_error	hint	param
 cli/tokenize.py:542	ui/output.py:217	emit_error	message	param
-cli/tokenize.py:549	cli/tokenize.py:541	_emit_error	hint_text	splat:call:config_refusal
+cli/tokenize.py:549	cli/tokenize.py:541	_emit_error	hint_text	absent
 cli/tokenize.py:549	cli/tokenize.py:541	_emit_error	message	splat:call:config_refusal
 cli/tokenize.py:557	cli/tokenize.py:541	_emit_error	hint_text	absent
 cli/tokenize.py:557	cli/tokenize.py:541	_emit_error	message	fstring
@@ -369,7 +369,7 @@ cli/tokenize.py:752	cli/tokenize.py:541	_emit_error	hint_text	absent
 cli/tokenize.py:752	cli/tokenize.py:541	_emit_error	message	fstring
 cli/unmask.py:139	ui/output.py:217	emit_error	hint	param
 cli/unmask.py:139	ui/output.py:217	emit_error	message	param
-cli/unmask.py:146	cli/unmask.py:138	_emit_error	hint_text	splat:call:config_refusal
+cli/unmask.py:146	cli/unmask.py:138	_emit_error	hint_text	absent
 cli/unmask.py:146	cli/unmask.py:138	_emit_error	message	splat:call:config_refusal
 cli/unmask.py:151	cli/unmask.py:138	_emit_error	hint_text	absent
 cli/unmask.py:151	cli/unmask.py:138	_emit_error	message	str(name=?)
@@ -412,9 +412,9 @@ cli/upgrade.py:342	cli/upgrade.py:346	_refuse	hint	call:get
 cli/upgrade.py:343	cli/upgrade.py:346	_refuse	hint	absent
 cli/upgrade.py:353	ui/output.py:217	emit_error	hint	param
 cli/upgrade.py:353	ui/output.py:217	emit_error	message	fstring
-cli/validate.py:167	ui/output.py:217	emit_error	hint	splat:call:config_refusal
+cli/validate.py:167	ui/output.py:217	emit_error	hint	absent
 cli/validate.py:167	ui/output.py:217	emit_error	message	splat:call:config_refusal
-cli/validate.py:307	ui/output.py:217	emit_error	hint	splat:call:config_refusal
+cli/validate.py:307	ui/output.py:217	emit_error	hint	absent
 cli/validate.py:307	ui/output.py:217	emit_error	message	splat:call:config_refusal
 distribution/first_install.py:116	distribution/first_install.py:96	_refuse	reason	literal
 distribution/first_install.py:119	distribution/first_install.py:96	_refuse	reason	literal

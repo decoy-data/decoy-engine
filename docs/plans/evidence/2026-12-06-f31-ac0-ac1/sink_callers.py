@@ -27,8 +27,10 @@ given; `ifexp(<a>|<b>)`; `other`.
 Limits of a syntax walk. A plain name resolves to a nested function of an enclosing function,
 then to the module, then to an import, followed through a package facade. An attribute call
 resolves to a function of an imported module or to the one method of that name in the same
-folder. `functools.partial`, a dict of callables and `getattr` by string are not seen. What a
-`**mapping` holds is not read: the row names the call that builds it.
+folder. `functools.partial`, a dict of callables and `getattr` by string are not seen. For a
+`**mapping` the row names the call that builds it. Its keys are read only when that function
+returns dict literals with the same constant keys on every path; a parameter that is not one of
+those keys is `absent`. When the keys cannot be read, the row is `splat:` for every parameter.
 """
 
 from __future__ import annotations
@@ -111,8 +113,13 @@ def origin(
     return "other"
 
 
-def argument(call: ast.Call, name: str, position: int | None) -> ast.expr | None | str:
-    """The argument node for `name`, or `splat:...`/`star` when it can only arrive that way."""
+def argument(
+    call: ast.Call, name: str, position: int | None, keys_of=None
+) -> ast.expr | None | str:
+    """The argument node for `name`, or `splat:...`/`star` when it can only arrive that way.
+
+    `keys_of` gives the keys a `**mapping` value is known to hold, or None when they are not
+    known. A mapping known not to hold `name` does not carry it."""
     for item in call.keywords:
         if item.arg == name:
             return item.value
@@ -121,8 +128,9 @@ def argument(call: ast.Call, name: str, position: int | None) -> ast.expr | None
             return "star"
         return call.args[position]
     splats = [item.value for item in call.keywords if item.arg is None]
-    if splats:
-        return "splat:" + "|".join(origin(v) for v in splats)
+    carriers = [v for v in splats if keys_of is None or (keys_of(v) or {name}) & {name}]
+    if carriers:
+        return "splat:" + "|".join(origin(v) for v in carriers)
     return None
 
 
@@ -335,10 +343,33 @@ def helpers(trees: dict[str, ast.Module], seeds: set[tuple[str, str]]):
     ]
 
 
+def returned_keys(func: Func) -> frozenset[str] | None:
+    """The keys of the mapping `func` returns, when every return is a dict literal with constant
+    string keys and all of them hold the same keys. Else None."""
+    found: set[frozenset[str]] = set()
+    for node in ast.walk(func.node):
+        if not isinstance(node, ast.Return):
+            continue
+        value = node.value
+        if not isinstance(value, ast.Dict) or not all(
+            isinstance(k, ast.Constant) and isinstance(k.value, str) for k in value.keys
+        ):
+            return None
+        found.add(frozenset(k.value for k in value.keys))  # type: ignore[union-attr]
+    return next(iter(found)) if len(found) == 1 else None
+
+
 def calls(trees: dict[str, ast.Module], seeds: set[tuple[str, str]], only: str | None = None):
     index, _sinks, _seeded = mark(trees, seeds)
     rows = []
     for path, call, caller, target in reached(index, trees):
+
+        def keys_of(value: ast.expr, caller=caller, path=path) -> frozenset[str] | None:
+            if not isinstance(value, ast.Call):
+                return None
+            builder = index.resolve(value, caller, path)
+            return None if builder is None else returned_keys(builder)
+
         if only is not None and target.node.name != only:
             continue
         by_attribute = isinstance(call.func, ast.Attribute)
@@ -353,7 +384,7 @@ def calls(trees: dict[str, ast.Module], seeds: set[tuple[str, str]], only: str |
                     f"{target.path}:{target.node.lineno}",
                     target.node.name,
                     name,
-                    shown(argument(call, name, position), scope, passed),
+                    shown(argument(call, name, position, keys_of), scope, passed),
                 )
             )
     return sorted(rows)

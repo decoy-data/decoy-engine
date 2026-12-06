@@ -29,7 +29,7 @@ cli/reference.py:293	emit_error	name=fstring	absent
 cli/reference.py:302	emit_error	name=fstring	fstring
 cli/reference.py:326	emit_error	name=fstring	fstring
 cli/report/_fidelity.py:220	emit_error	param	absent
-cli/report/_integrity.py:147	emit_error	splat:call:config_refusal	splat:call:config_refusal
+cli/report/_integrity.py:147	emit_error	splat:call:config_refusal	absent
 cli/report/_integrity.py:176	emit_error	attr:message	absent
 cli/report/_verify.py:139	emit_error	fstring	absent
 cli/reports/_vault.py:103	emit_error	param	param
@@ -58,6 +58,6 @@ cli/upgrade.py:143	emit_error	literal	literal
 cli/upgrade.py:333	emit_error	literal	absent
 cli/upgrade.py:340	emit_error	other	absent
 cli/upgrade.py:353	emit_error	fstring	param
-cli/validate.py:167	emit_error	splat:call:config_refusal	splat:call:config_refusal
-cli/validate.py:307	emit_error	splat:call:config_refusal	splat:call:config_refusal
+cli/validate.py:167	emit_error	splat:call:config_refusal	absent
+cli/validate.py:307	emit_error	splat:call:config_refusal	absent
 ui/summary.py:601	emit_error	attr:error	absent
