@@ -515,8 +515,11 @@ Three slices, in order. Each is about one builder day.
 | AE1b3 | `DecoyError.__init__`, `safe_text_of`, `_render.py`, the two producer fixes, renderer exports. Tests F1 to F10, E1, A4, A5, H, K and the rev 2 seeds | AE1b2 | R2 | ~130 src, ~360 test |
 
 AE1b1 and AE1b2 add names only and change no existing text, so each may merge to main on its own.
-AE1b3 keeps rule L18 of rev 2.1: it merges in one stack with AE1c1 and AE1c2, and no engine
-release tag sits between it and AE1c2. AC0's tag check uses the AE1b3 merge commit as "AE1b".
+AE1b3 keeps rule L18 of rev 2.1: it merges in one stack with AE1c2, and no engine
+release tag sits between it and AE1c2. AE1c1 is a dev tool with no change under `src/`
+(`2026-12-06-f31-ae1c1-codemod.md` on `plan/f31-ae1c1-1206`), so it may merge to main on its own
+before this stack; the stack then runs that plan's AT-6 again on its own head, the first tree
+where `DecoyError` has an `__init__`. AC0's tag check uses the AE1b3 merge commit as "AE1b".
 
 Test depth: T0 on the touched file's tests per edit, T1 impact-selected per commit, T2 at the gate
 on the exact head. AE1b2 adds sentry baselines and registry rows, so it also runs the whole
