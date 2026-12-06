@@ -7,11 +7,9 @@ one Python-only column, with the mixed split switched off, over the same chunk b
 
 from __future__ import annotations
 
-import contextlib
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
-from unittest import mock
 
 import pyarrow as pa
 import pytest
@@ -28,7 +26,6 @@ from decoy_engine.execution._operator_registry import (
     OPERATORS,
     PANDAS_ORACLE,
 )
-from decoy_engine.execution.native import _chunked_entry
 from decoy_engine.execution.native._chunked_entry import aggregate_chunked_route_evidence
 from decoy_engine.execution.native._route_decline_codes import RouteDeclineCode
 from decoy_engine.plan._errors import PlanCompileError
@@ -44,8 +41,10 @@ from tests.native._chunked_entry_support import (
     NEEDS_COMPANION,
     TABLE,
     force_oracle,
+    force_whole_oracle,
     key_provider,
     make_config,
+    poisoned_chunked_oracle,
 )
 
 GS = {"unconfigured_column_policy": "warn"}
@@ -71,21 +70,6 @@ class Leg:
     error: RowErrorsFailedError | None
 
 
-@contextlib.contextmanager
-def poisoned_chunked_oracle() -> Iterator[None]:
-    def boom(*_a: Any, **_k: Any) -> Any:
-        raise AssertionError("the chunked oracle leg ran on a table that must stay native")
-
-    with mock.patch.object(_chunked_entry, "_oracle_route", boom):
-        yield
-
-
-def _whole_oracle() -> Any:
-    return mock.patch.object(
-        _chunked_entry, "try_mixed", lambda preflight, *_a, **_k: (preflight, None)
-    )
-
-
 def run_chunks(
     columns: list[dict[str, Any]], chunks: Iterable[pa.Table], schema: pa.Schema, *, forced: bool
 ) -> Leg:
@@ -96,7 +80,9 @@ def run_chunks(
         schema = parts[0].schema
     config = make_config(columns, global_settings=GS)
     leg = Leg([], [], [], None)
-    with _whole_oracle() if forced else contextlib.nullcontext():
+    with pytest.MonkeyPatch.context() as mp:
+        if forced:
+            force_whole_oracle(mp)
         try:
             for chunk in run_mask_chunked_below_gate(
                 config,
@@ -429,3 +415,27 @@ def test_at_a5_6_float32_beside_an_admitted_redact_column_declines_through_the_r
     native, ref = run_pair(columns, source, 2)
     assert backends(native) == {"s": ARROW_PYTHON, "b": PANDAS_ORACLE}
     assert_equal_legs(native, ref)
+
+
+# ---------------------------------------------------------------------------
+# A failing chunk never publishes a source value to the sink
+# ---------------------------------------------------------------------------
+
+
+@NEEDS_COMPANION
+def test_a_failed_native_date_cell_leaves_no_source_value_in_the_sink() -> None:
+    """`top_code` now admits natively, so the table is no longer mixed. The unparseable date keeps
+    its source text in the masked chunk, so the failed cell is cleared before the chunk is sunk."""
+    from tests.native._chunked_date_shift_support import ds_col
+
+    sentinel = "PRIVATE-SENTINEL"
+    source = pa.table({"age": pa.array([95], pa.int64()), "d": [sentinel]})
+    leg = run_leg([top("age"), ds_col("d")], source, 1)
+    assert leg.ev[0].native_admitted, leg.ev[0]
+    assert leg.error is not None
+    failing = leg.sink[-1]
+    assert [r.column for r in failing.row_errors] == ["d"]
+    assert [w.column for w in failing.warnings] == ["age"]
+    output = failing.outputs[TABLE]
+    assert output.column("d").to_pylist() == [None]
+    assert sentinel not in str(output.to_pylist())
