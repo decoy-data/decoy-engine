@@ -23,7 +23,7 @@ from decoy_engine.declared_casting._boundary import CastBatch, DeclaredCastRun
 from decoy_engine.reason_adapter import is_capacity_oserror
 
 if TYPE_CHECKING:
-    from decoy_engine.fileaccess import ScratchArena
+    from decoy_engine.fileaccess import ScratchArena, ScratchDir
 
 
 class CastPairing:
@@ -105,7 +105,7 @@ def stage_typed_sources(
     batch_fn: Callable[[str, pa.RecordBatch, int], pa.Table],
     empty_fn: Callable[[str, Any], pa.Table],
     resident_fn: Callable[[str, Any], Any],
-    root: Path | ScratchArena,
+    root: ScratchDir | Path,
     batch_rows: int,
     max_bytes: int | None = None,
     stem: str = "typed",
@@ -121,25 +121,25 @@ def stage_typed_sources(
     typed table for a zero-row source. ``open_fn`` replaces ``iter_batches`` when the caller must
     check the handle it reads. ``max_bytes`` bounds the footprint of ``root``, checked per batch.
 
-    ``root`` is a scratch arena (declared staging) or an engine-made directory (the subset stage,
-    until it moves onto the arena). Each file is named by a per-run counter and ``stem``, never
+    ``root`` is a ``ScratchDir`` (declared staging's arena, the subset stage's child) or an
+    engine-made ``Path`` (the legacy arm, until S4b retires it). Each file is named by a per-run counter and ``stem``, never
     by the table name, so no config value shapes a path (the out-of-core runner's opaque
-    ``t0000`` scratch names follow the same rule), and it is read back only through the arena's
-    own reader (``arena.reader()``) or a reader issued over the directory
-    (``scratch_access_for``), as the out-of-core key stager reads its own files. Each file is
-    created 0600 before any row lands, whatever the umask: by the arena, or on its own
-    descriptor (``open_private``) under a directory.
+    ``t0000`` scratch names follow the same rule), and it is read back only through the
+    directory's own reader (``root.reader()``) or, for a ``Path``, a reader issued over it
+    (``scratch_access_for``). Each file is created 0600 before any row lands, whatever the
+    umask: by the ``ScratchDir`` adapter, which creates it once and owns the close, or on its
+    own descriptor (``open_private``) under a ``Path``.
     """
     import pyarrow.parquet as pq
 
     from decoy_engine.execution.out_of_core._budget import check_temp_disk_budget
     from decoy_engine.execution.out_of_core._scratch import open_private, scratch_access_for
-    from decoy_engine.fileaccess import ScratchArena
+    from decoy_engine.fileaccess import ScratchDir
     from decoy_engine.fileaccess.adapters.arrow import parquet_writer
     from decoy_engine.profile._readers import LazySource
 
-    arena = root if isinstance(root, ScratchArena) else None
-    base = Path(root.local_path()) if isinstance(root, ScratchArena) else root
+    arena = root if isinstance(root, ScratchDir) else None
+    base = Path(root.local_path()) if isinstance(root, ScratchDir) else root
     out = dict(sources)
     reader: Any = None
     for index, table in enumerate(names):
@@ -196,7 +196,7 @@ def stage_typed_sources(
             check_temp_disk_budget(base, max_bytes=max_bytes)
         if reader is None:
             reader = arena.reader() if arena is not None else scratch_access_for(base)
-        # The arena's released path is absolute: the reader strips its own root prefix from it.
+        # The directory's released path is absolute: its own reader strips its root prefix from it.
         path = Path(arena.local_path(name)) if arena is not None else base / name
         out[table] = LazySource(path, access=reader, field_key="engine.scratch")
     return out

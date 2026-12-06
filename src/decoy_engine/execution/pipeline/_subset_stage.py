@@ -12,6 +12,7 @@ from __future__ import annotations
 from bisect import bisect_left
 from contextlib import ExitStack
 from dataclasses import replace
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 import pyarrow as pa
@@ -24,7 +25,7 @@ from decoy_engine.execution._chunked_input import check_opened, source_facts
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.out_of_core import resolve_temp_disk_budget
 from decoy_engine.execution.pipeline._sample import approximate_columns
-from decoy_engine.fileaccess import stage_child, stage_scratch
+from decoy_engine.fileaccess import stage_scratch
 from decoy_engine.profile import LazySource, Profile, TableProfile
 
 if TYPE_CHECKING:
@@ -147,7 +148,7 @@ class SubsetStageScope:
                 opened.close()
 
         stage = self._stack.enter_context(stage_scratch(win32_stand_in=True))
-        root = stage_child(stage, "subset")
+        root = stage.create_dir("subset")
         staged = stage_typed_sources(
             [*sorted(survivors), *sorted(head)],
             sources,
@@ -156,7 +157,7 @@ class SubsetStageScope:
             resident_fn=resident_fn,
             root=root,
             batch_rows=_BATCH_ROWS,
-            max_bytes=resolve_temp_disk_budget(root.parent),
+            max_bytes=resolve_temp_disk_budget(Path(root.local_path()).parent),
             stem=_STEM,
             open_fn=open_fn,
         )

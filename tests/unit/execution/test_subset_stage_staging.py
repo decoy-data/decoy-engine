@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -63,3 +64,80 @@ def test_two_stems_never_share_a_file_name(tmp_path: Path) -> None:
     a = _stage(tmp_path, _lazy(tmp_path), stem="typed")
     b = _stage(tmp_path, _lazy(tmp_path), stem="subset")
     assert Path(a["t"].path) != Path(b["t"].path)
+
+
+class _CountingDir:
+    """A minimal `ScratchDir` that is not a `ScratchArena`: it delegates to a real arena child,
+    so the writer and reader are real, and counts the adapter's file creates."""
+
+    display = "engine.scratch"
+    strict = True
+
+    def __init__(self, inner: Any) -> None:
+        self._inner = inner
+        self.created: list[str] = []
+
+    def create_file(self, component: str) -> int:
+        self.created.append(component)
+        return self._inner.create_file(component)
+
+    def local_path(self, component: str | None = None) -> str:
+        return self._inner.local_path(component)
+
+    def create_dir(self, component: str) -> Any:
+        return self._inner.create_dir(component)
+
+    def remove_tree(self, component: str) -> Any:
+        return self._inner.remove_tree(component)
+
+    def reader(self) -> Any:
+        return self._inner.reader()
+
+
+def _stage_through(scratch_dir: Any, src: Any) -> dict[str, Any]:
+    return stage_typed_sources(
+        ["t"],
+        {"t": src},
+        batch_fn=lambda t, b, off: pa.Table.from_batches([b]),
+        empty_fn=lambda t, s: s.schema.empty_table(),
+        resident_fn=lambda t, v: v,
+        root=scratch_dir,
+        batch_rows=10,
+        stem="subset",
+    )
+
+
+@pytest.mark.parametrize(
+    "backend",
+    [
+        "posix",
+        pytest.param(
+            "win32",
+            marks=pytest.mark.skipif(sys.platform != "win32", reason="the Windows lane"),
+        ),
+    ],
+)
+@pytest.mark.parametrize("rows", [0, 30])
+def test_lazy_subset_source_reads_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, backend: str, rows: int
+) -> None:
+    """AT-17: an empty and a non-empty lazy subset source staged through a `ScratchDir`."""
+    from decoy_engine.execution.out_of_core import _scratch
+    from decoy_engine.fileaccess import stage_scratch
+
+    def _forbidden(*_a: Any, **_k: Any) -> Any:
+        raise AssertionError("scratch_access_for must not be called for a ScratchDir")
+
+    monkeypatch.setattr(_scratch, "scratch_access_for", _forbidden)
+    src = _lazy(tmp_path, rows=rows)
+    expected = pa.table({"v": [f"v{i}" for i in range(rows)]}, schema=src.schema)
+    with stage_scratch(win32_stand_in=True) as stage:
+        child = stage.create_dir("subset")
+        target: Any = _CountingDir(child) if backend == "posix" else child
+        out = _stage_through(target, src)
+        batches = list(out["t"].iter_batches(10))
+        got = pa.Table.from_batches(batches, schema=expected.schema)
+        assert got.equals(expected)
+        assert out["t"].num_rows == rows
+        if backend == "posix":
+            assert target.created == ["s0000.subset.parquet"]
