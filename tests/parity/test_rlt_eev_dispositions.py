@@ -49,9 +49,9 @@ def _open_gate(monkeypatch: pytest.MonkeyPatch) -> SpanKernel:
     return kernel
 
 
-# An admitted text_redact column whose cells were all declined ran Python on Arrow: it is idle.
-# text_mask still reports the compiled span kernel for any batch it saw.
-CALLED_BACKEND = {"text_redact": "arrow_python", "text_mask": "rust_companion"}
+# An admitted column whose cells were all declined (or that only reached the candidates kernel)
+# ran Python on Arrow: it is idle, whichever strategy it is.
+CALLED_BACKEND = {"text_redact": "arrow_python", "text_mask": "arrow_python"}
 
 
 STRATEGIES = {
@@ -89,8 +89,7 @@ def test_a_non_empty_ooc_table_books_the_calls_it_made(
     assert entry["executed_backend"] == CALLED_BACKEND[strategy]
     # The chain also carries FK key columns; read the strategy's own entries.
     summary = route_summary({key: run.result.quality_metrics[key]})
-    expected = (True, "compiled") if strategy == "text_mask" else (False, "arrow")
-    assert (summary.compiled_kernel_ran, summary.backend_mix) == expected
+    assert (summary.compiled_kernel_ran, summary.backend_mix) == (False, "arrow")
 
 
 @pytest.mark.parametrize("strategy", sorted(STRATEGIES))
@@ -105,11 +104,8 @@ def test_a_native_decision_whose_kernel_vanished_books_nothing(
     payload = pa.table({"a": pa.array(source, pa.string())})
     run = run_chain(payload, (("a", seed),), batch_rows=5)
     (entry,) = run.result.quality_metrics[key]
-    # text_redact books each helper call, so Python's work reads as `arrow_python`; text_mask
-    # books only batches the kernel saw.
-    assert (
-        entry["executed_backend"] == {"text_redact": "arrow_python", "text_mask": "none"}[strategy]
-    )
+    # Each helper call is booked, so Python's work reads as `arrow_python`.
+    assert entry["executed_backend"] == "arrow_python"
     assert route_summary({key: run.result.quality_metrics[key]}).compiled_kernel_ran is False
 
 
