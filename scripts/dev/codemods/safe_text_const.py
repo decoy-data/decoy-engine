@@ -369,7 +369,9 @@ def classify(src_root: Path, paths: Iterable[Path] | None) -> tuple[list[str], d
 
 
 def _apply(src_root: Path, paths: Iterable[Path] | None) -> None:
+    """Prove every changed file first and write only when all of them pass."""
     table = class_table(src_root)
+    pending: list[tuple[Path, str]] = []
     for path in _targets(src_root, paths):
         old = path.read_text(encoding="utf-8")
         new = rewrite(old, table)
@@ -377,6 +379,8 @@ def _apply(src_root: Path, paths: Iterable[Path] | None) -> None:
             continue
         if not proof(old, new):
             raise ToolError(_display(path, src_root))
+        pending.append((path, new))
+    for path, new in pending:
         path.write_text(new, encoding="utf-8")
 
 

@@ -415,14 +415,38 @@ def test_at5_proof_refuses_a_dropped_existing_wrapper(tool: ModuleType) -> None:
 
 
 def test_at5_apply_refuses_a_rewriter_that_drops_an_existing_wrapper(
-    tool: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tool: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
 ) -> None:
     body = f'import os\n{IMPORT}a = X(SafeText.const("one"))\nb = X("two")\n'
     root = _tree(tmp_path, {"m.py": body})
     swapped = f'import os\n{IMPORT}a = X("one")\nb = X(SafeText.const("two"))\n'
-    monkeypatch.setattr(tool, "rewrite", lambda source, table: swapped)
+    real = tool.rewrite
+    monkeypatch.setattr(
+        tool, "rewrite", lambda source, table: swapped if source == body else real(source, table)
+    )
     assert tool.main(["apply"], src_root=root) == 2
     assert (root / "m.py").read_text(encoding="utf-8") == body
+    assert "m.py" in capsys.readouterr().err
+
+
+def test_at5_apply_writes_no_file_when_a_later_file_fails(
+    tool: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    first = 'import os\nraise X("first")\n'
+    second = 'import os\nraise X("second")\n'
+    root = _tree(tmp_path, {"a.py": first, "b.py": second})
+    real = tool.rewrite
+    monkeypatch.setattr(
+        tool,
+        "rewrite",
+        lambda source, table: (
+            source.replace("second", "secone") if source == second else real(source, table)
+        ),
+    )
+    assert tool.main(["apply"], src_root=root) == 2
+    assert (root / "a.py").read_text(encoding="utf-8") == first
+    assert (root / "b.py").read_text(encoding="utf-8") == second
+    assert "b.py" in capsys.readouterr().err
 
 
 def test_at5_apply_refuses_a_rewrite_that_does_not_parse(
