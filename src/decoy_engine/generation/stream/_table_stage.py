@@ -34,8 +34,7 @@ if TYPE_CHECKING:
     from decoy_engine.generation._admission import PlanAdmission
     from decoy_engine.generation._budget_ledger import GenerationBudgetLedger
     from decoy_engine.generation._streamed import _Layout
-    from decoy_engine.generation.pool import KeyColumns
-    from decoy_engine.generation.pool._events import QualityWarning
+    from decoy_engine.generation.pool import KeyColumns, QualityWarning
     from decoy_engine.generation.relational import ParentRowsRegistry
     from decoy_engine.generation.stream._inputs import ColumnInputs
     from decoy_engine.progress import ProgressChannel
