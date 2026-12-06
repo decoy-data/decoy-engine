@@ -18,6 +18,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from decoy_engine.execution import pipeline
 from decoy_engine.execution._strategies import _fpe
 from decoy_engine.execution.pipeline import _host, run_native_threads, run_native_threads_budget
 from decoy_engine.generation.pool import _sampler
@@ -113,7 +114,13 @@ def _two_core_quota(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     root = tmp_path / "root"
     _v2(root, "/worker", {"sys/fs/cgroup/worker/cpu.max": "200000 100000\n"})
     real = _host.detect_usable_cpus
-    monkeypatch.setattr(_host, "detect_usable_cpus", lambda **_: real(fs_root=root, affinity=8))
+
+    def quota(**_: object) -> int:
+        return real(fs_root=root, affinity=8)
+
+    # The default budget reads the detector from `_host`; FF1 reads it from the public facade.
+    monkeypatch.setattr(_host, "detect_usable_cpus", quota)
+    monkeypatch.setattr(pipeline, "detect_usable_cpus", quota)
 
 
 def test_quota_of_two_cores_reaches_the_run_and_the_kernel(

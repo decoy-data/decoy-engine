@@ -162,11 +162,10 @@ def _usable_workers(budget: int | None) -> int:
     if budget is None:
         return os.cpu_count() or 1
     # Imported here: the pipeline package imports the strategies.
-    from decoy_engine.execution._errors import ExecutionError
-    from decoy_engine.execution.pipeline import _host
+    from decoy_engine.execution import ExecutionError, pipeline
 
     try:
-        usable = _host.detect_usable_cpus()
+        usable = pipeline.detect_usable_cpus()
     except ExecutionError:
         usable = os.cpu_count() or 1
     return max(1, min(budget, usable))
