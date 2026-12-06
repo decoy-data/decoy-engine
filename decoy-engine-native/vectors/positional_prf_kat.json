@@ -1,0 +1,823 @@
+{
+  "tag": "positional-prf/v1",
+  "sites": {
+    "faker_nondeterministic": 1,
+    "categorical_nondeterministic": 2,
+    "faker_computed_position": 3
+  },
+  "key_cases": [
+    {
+      "root_hex": "0001020304050607",
+      "namespace": "foo",
+      "key_hex": "dedd802b8fd313cf850b0f62ce359bf200e1244616ec0d9fa9d4dd59c7d6f939"
+    },
+    {
+      "root_hex": "0001020304050607",
+      "namespace": "ab",
+      "key_hex": "f1fe22b4be9615f29f42ba663722ba298a2983ac17a27f6c8493cbbecbb0eb03"
+    },
+    {
+      "root_hex": "0001020304050607",
+      "namespace": "a",
+      "key_hex": "a2cc33e2317dd867253e304d79a56cb77a0519005ef4d61d978a10c05f20de17"
+    },
+    {
+      "root_hex": "0001020304050607",
+      "namespace": "caf\u00e9.\u5730\u533a",
+      "key_hex": "a5f889477782866df6d56a18f0ee113692984eef5002dd7c9c11a22c81c7eb0b"
+    },
+    {
+      "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "namespace": "foo",
+      "key_hex": "33f26239d1539154f7673fef00291359a79af6025a5dc4ee4c26bc782c3b8aa5"
+    },
+    {
+      "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "namespace": "ab",
+      "key_hex": "c95e867479b410a5da256d96f2bc030e07b53780de9210e06c3a13be5a801518"
+    },
+    {
+      "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "namespace": "a",
+      "key_hex": "b3cd47ff2c67a18162165b999707f4f9db6163b57d6912e20eedfd09eee5bfea"
+    },
+    {
+      "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "namespace": "caf\u00e9.\u5730\u533a",
+      "key_hex": "8ab808e3de9a67164dbe3fb318d9a02a3afb29be519ca418b432b5fac4db5582"
+    }
+  ],
+  "index_cases": [
+    {
+      "name": "faker_nondeterministic_root8_pool1",
+      "root_hex": "0001020304050607",
+      "namespace": "caf\u00e9.\u5730\u533a",
+      "site": "faker_nondeterministic",
+      "code": 1,
+      "positions": [
+        "0",
+        "1",
+        "2",
+        "4294967296",
+        "9223372036854775808",
+        "18446744073709551615"
+      ],
+      "pool_size": 1,
+      "expected_index": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "faker_nondeterministic_root8_pool7",
+      "root_hex": "0001020304050607",
+      "namespace": "caf\u00e9.\u5730\u533a",
+      "site": "faker_nondeterministic",
+      "code": 1,
+      "positions": [
+        "0",
+        "1",
+        "2",
+        "4294967296",
+        "9223372036854775808",
+        "18446744073709551615"
+      ],
+      "pool_size": 7,
+      "expected_index": [
+        1,
+        5,
+        3,
+        6,
+        5,
+        0
+      ]
+    },
+    {
+      "name": "faker_nondeterministic_root8_pool10000",
+      "root_hex": "0001020304050607",
+      "namespace": "caf\u00e9.\u5730\u533a",
+      "site": "faker_nondeterministic",
+      "code": 1,
+      "positions": [
+        "0",
+        "1",
+        "2",
+        "4294967296",
+        "9223372036854775808",
+        "18446744073709551615"
+      ],
+      "pool_size": 10000,
+      "expected_index": [
+        1489,
+        6293,
+        9113,
+        9184,
+        8113,
+        9892
+      ]
+    },
+    {
+      "name": "faker_nondeterministic_root8_pool2147483648",
+      "root_hex": "0001020304050607",
+      "namespace": "caf\u00e9.\u5730\u533a",
+      "site": "faker_nondeterministic",
+      "code": 1,
+      "positions": [
+        "0",
+        "1",
+        "2",
+        "4294967296",
+        "9223372036854775808",
+        "18446744073709551615"
+      ],
+      "pool_size": 2147483648,
+      "expected_index": [
+        1715780257,
+        992517909,
+        858919641,
+        1556089408,
+        533091505,
+        1417282500
+      ]
+    },
+    {
+      "name": "faker_nondeterministic_root8_pool72057594037927936",
+      "root_hex": "0001020304050607",
+      "namespace": "caf\u00e9.\u5730\u533a",
+      "site": "faker_nondeterministic",
+      "code": 1,
+      "positions": [
+        "0",
+        "1",
+        "2",
+        "4294967296",
+        "9223372036854775808",
+        "18446744073709551615"
+      ],
+      "pool_size": 72057594037927936,
+      "expected_index": [
+        52653141816294049,
+        49251198429601557,
+        9839809588761305,
+        37905508157360704,
+        62050879117087921,
+        66735851802592196
+      ]
+    },
+    {
+      "name": "faker_nondeterministic_root32_pool1",
+      "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "namespace": "caf\u00e9.\u5730\u533a",
+      "site": "faker_nondeterministic",
+      "code": 1,
+      "positions": [
+        "0",
+        "1",
+        "2",
+        "4294967296",
+        "9223372036854775808",
+        "18446744073709551615"
+      ],
+      "pool_size": 1,
+      "expected_index": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "faker_nondeterministic_root32_pool7",
+      "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "namespace": "caf\u00e9.\u5730\u533a",
+      "site": "faker_nondeterministic",
+      "code": 1,
+      "positions": [
+        "0",
+        "1",
+        "2",
+        "4294967296",
+        "9223372036854775808",
+        "18446744073709551615"
+      ],
+      "pool_size": 7,
+      "expected_index": [
+        0,
+        6,
+        5,
+        0,
+        3,
+        5
+      ]
+    },
+    {
+      "name": "faker_nondeterministic_root32_pool10000",
+      "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "namespace": "caf\u00e9.\u5730\u533a",
+      "site": "faker_nondeterministic",
+      "code": 1,
+      "positions": [
+        "0",
+        "1",
+        "2",
+        "4294967296",
+        "9223372036854775808",
+        "18446744073709551615"
+      ],
+      "pool_size": 10000,
+      "expected_index": [
+        6779,
+        8966,
+        233,
+        1262,
+        533,
+        3588
+      ]
+    },
+    {
+      "name": "faker_nondeterministic_root32_pool2147483648",
+      "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "namespace": "caf\u00e9.\u5730\u533a",
+      "site": "faker_nondeterministic",
+      "code": 1,
+      "positions": [
+        "0",
+        "1",
+        "2",
+        "4294967296",
+        "9223372036854775808",
+        "18446744073709551615"
+      ],
+      "pool_size": 2147483648,
+      "expected_index": [
+        1705348971,
+        1488161958,
+        402919129,
+        1114126334,
+        889861493,
+        380179748
+      ]
+    },
+    {
+      "name": "faker_nondeterministic_root32_pool72057594037927936",
+      "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "namespace": "caf\u00e9.\u5730\u533a",
+      "site": "faker_nondeterministic",
+      "code": 1,
+      "positions": [
+        "0",
+        "1",
+        "2",
+        "4294967296",
+        "9223372036854775808",
+        "18446744073709551615"
+      ],
+      "pool_size": 72057594037927936,
+      "expected_index": [
+        20416380002471787,
+        1156447202413734,
+        71191192163061465,
+        41553957879298046,
+        55085340167910773,
+        71905838191154468
+      ]
+    },
+    {
+      "name": "categorical_nondeterministic_root8_pool1",
+      "root_hex": "0001020304050607",
+      "namespace": "caf\u00e9.\u5730\u533a",
+      "site": "categorical_nondeterministic",
+      "code": 2,
+      "positions": [
+        "0",
+        "1",
+        "2",
+        "4294967296",
+        "9223372036854775808",
+        "18446744073709551615"
+      ],
+      "pool_size": 1,
+      "expected_index": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "categorical_nondeterministic_root8_pool7",
+      "root_hex": "0001020304050607",
+      "namespace": "caf\u00e9.\u5730\u533a",
+      "site": "categorical_nondeterministic",
+      "code": 2,
+      "positions": [
+        "0",
+        "1",
+        "2",
+        "4294967296",
+        "9223372036854775808",
+        "18446744073709551615"
+      ],
+      "pool_size": 7,
+      "expected_index": [
+        4,
+        1,
+        1,
+        2,
+        4,
+        1
+      ]
+    },
+    {
+      "name": "categorical_nondeterministic_root8_pool10000",
+      "root_hex": "0001020304050607",
+      "namespace": "caf\u00e9.\u5730\u533a",
+      "site": "categorical_nondeterministic",
+      "code": 2,
+      "positions": [
+        "0",
+        "1",
+        "2",
+        "4294967296",
+        "9223372036854775808",
+        "18446744073709551615"
+      ],
+      "pool_size": 10000,
+      "expected_index": [
+        6047,
+        7048,
+        4263,
+        5177,
+        4129,
+        5043
+      ]
+    },
+    {
+      "name": "categorical_nondeterministic_root8_pool2147483648",
+      "root_hex": "0001020304050607",
+      "namespace": "caf\u00e9.\u5730\u533a",
+      "site": "categorical_nondeterministic",
+      "code": 2,
+      "positions": [
+        "0",
+        "1",
+        "2",
+        "4294967296",
+        "9223372036854775808",
+        "18446744073709551615"
+      ],
+      "pool_size": 2147483648,
+      "expected_index": [
+        404205215,
+        1353035752,
+        1028745095,
+        861284841,
+        884015953,
+        22649107
+      ]
+    },
+    {
+      "name": "categorical_nondeterministic_root8_pool72057594037927936",
+      "root_hex": "0001020304050607",
+      "namespace": "caf\u00e9.\u5730\u533a",
+      "site": "categorical_nondeterministic",
+      "code": 2,
+      "positions": [
+        "0",
+        "1",
+        "2",
+        "4294967296",
+        "9223372036854775808",
+        "18446744073709551615"
+      ],
+      "pool_size": 72057594037927936,
+      "expected_index": [
+        60415587370118815,
+        56984996076171240,
+        40758031634491271,
+        26762371579390441,
+        39120727679501137,
+        2257945934534931
+      ]
+    },
+    {
+      "name": "categorical_nondeterministic_root32_pool1",
+      "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "namespace": "caf\u00e9.\u5730\u533a",
+      "site": "categorical_nondeterministic",
+      "code": 2,
+      "positions": [
+        "0",
+        "1",
+        "2",
+        "4294967296",
+        "9223372036854775808",
+        "18446744073709551615"
+      ],
+      "pool_size": 1,
+      "expected_index": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "categorical_nondeterministic_root32_pool7",
+      "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "namespace": "caf\u00e9.\u5730\u533a",
+      "site": "categorical_nondeterministic",
+      "code": 2,
+      "positions": [
+        "0",
+        "1",
+        "2",
+        "4294967296",
+        "9223372036854775808",
+        "18446744073709551615"
+      ],
+      "pool_size": 7,
+      "expected_index": [
+        3,
+        2,
+        4,
+        5,
+        3,
+        0
+      ]
+    },
+    {
+      "name": "categorical_nondeterministic_root32_pool10000",
+      "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "namespace": "caf\u00e9.\u5730\u533a",
+      "site": "categorical_nondeterministic",
+      "code": 2,
+      "positions": [
+        "0",
+        "1",
+        "2",
+        "4294967296",
+        "9223372036854775808",
+        "18446744073709551615"
+      ],
+      "pool_size": 10000,
+      "expected_index": [
+        4129,
+        2872,
+        6581,
+        8451,
+        4275,
+        5877
+      ]
+    },
+    {
+      "name": "categorical_nondeterministic_root32_pool2147483648",
+      "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "namespace": "caf\u00e9.\u5730\u533a",
+      "site": "categorical_nondeterministic",
+      "code": 2,
+      "positions": [
+        "0",
+        "1",
+        "2",
+        "4294967296",
+        "9223372036854775808",
+        "18446744073709551615"
+      ],
+      "pool_size": 2147483648,
+      "expected_index": [
+        1836723697,
+        906695624,
+        83799941,
+        1746972883,
+        2134784083,
+        1919935237
+      ]
+    },
+    {
+      "name": "categorical_nondeterministic_root32_pool72057594037927936",
+      "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "namespace": "caf\u00e9.\u5730\u533a",
+      "site": "categorical_nondeterministic",
+      "code": 2,
+      "positions": [
+        "0",
+        "1",
+        "2",
+        "4294967296",
+        "9223372036854775808",
+        "18446744073709551615"
+      ],
+      "pool_size": 72057594037927936,
+      "expected_index": [
+        33495863367708145,
+        13455456987714504,
+        34229409816686469,
+        25857626866757843,
+        32761626121615443,
+        1343338841105157
+      ]
+    },
+    {
+      "name": "faker_computed_position_root8_pool1",
+      "root_hex": "0001020304050607",
+      "namespace": "caf\u00e9.\u5730\u533a",
+      "site": "faker_computed_position",
+      "code": 3,
+      "positions": [
+        "0",
+        "1",
+        "2",
+        "4294967296",
+        "9223372036854775808",
+        "18446744073709551615"
+      ],
+      "pool_size": 1,
+      "expected_index": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "faker_computed_position_root8_pool7",
+      "root_hex": "0001020304050607",
+      "namespace": "caf\u00e9.\u5730\u533a",
+      "site": "faker_computed_position",
+      "code": 3,
+      "positions": [
+        "0",
+        "1",
+        "2",
+        "4294967296",
+        "9223372036854775808",
+        "18446744073709551615"
+      ],
+      "pool_size": 7,
+      "expected_index": [
+        0,
+        6,
+        6,
+        4,
+        5,
+        2
+      ]
+    },
+    {
+      "name": "faker_computed_position_root8_pool10000",
+      "root_hex": "0001020304050607",
+      "namespace": "caf\u00e9.\u5730\u533a",
+      "site": "faker_computed_position",
+      "code": 3,
+      "positions": [
+        "0",
+        "1",
+        "2",
+        "4294967296",
+        "9223372036854775808",
+        "18446744073709551615"
+      ],
+      "pool_size": 10000,
+      "expected_index": [
+        6986,
+        4833,
+        9650,
+        4822,
+        8104,
+        7875
+      ]
+    },
+    {
+      "name": "faker_computed_position_root8_pool2147483648",
+      "root_hex": "0001020304050607",
+      "namespace": "caf\u00e9.\u5730\u533a",
+      "site": "faker_computed_position",
+      "code": 3,
+      "positions": [
+        "0",
+        "1",
+        "2",
+        "4294967296",
+        "9223372036854775808",
+        "18446744073709551615"
+      ],
+      "pool_size": 2147483648,
+      "expected_index": [
+        1948339978,
+        1945300209,
+        1168773570,
+        1407137686,
+        1124265224,
+        803193955
+      ]
+    },
+    {
+      "name": "faker_computed_position_root8_pool72057594037927936",
+      "root_hex": "0001020304050607",
+      "namespace": "caf\u00e9.\u5730\u533a",
+      "site": "faker_computed_position",
+      "code": 3,
+      "positions": [
+        "0",
+        "1",
+        "2",
+        "4294967296",
+        "9223372036854775808",
+        "18446744073709551615"
+      ],
+      "pool_size": 72057594037927936,
+      "expected_index": [
+        59949898495250186,
+        14408232096427249,
+        36716166901273026,
+        12005478676510614,
+        12219271128214792,
+        53595364386653283
+      ]
+    },
+    {
+      "name": "faker_computed_position_root32_pool1",
+      "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "namespace": "caf\u00e9.\u5730\u533a",
+      "site": "faker_computed_position",
+      "code": 3,
+      "positions": [
+        "0",
+        "1",
+        "2",
+        "4294967296",
+        "9223372036854775808",
+        "18446744073709551615"
+      ],
+      "pool_size": 1,
+      "expected_index": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "faker_computed_position_root32_pool7",
+      "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "namespace": "caf\u00e9.\u5730\u533a",
+      "site": "faker_computed_position",
+      "code": 3,
+      "positions": [
+        "0",
+        "1",
+        "2",
+        "4294967296",
+        "9223372036854775808",
+        "18446744073709551615"
+      ],
+      "pool_size": 7,
+      "expected_index": [
+        1,
+        3,
+        6,
+        2,
+        4,
+        5
+      ]
+    },
+    {
+      "name": "faker_computed_position_root32_pool10000",
+      "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "namespace": "caf\u00e9.\u5730\u533a",
+      "site": "faker_computed_position",
+      "code": 3,
+      "positions": [
+        "0",
+        "1",
+        "2",
+        "4294967296",
+        "9223372036854775808",
+        "18446744073709551615"
+      ],
+      "pool_size": 10000,
+      "expected_index": [
+        280,
+        453,
+        2648,
+        7392,
+        2103,
+        6316
+      ]
+    },
+    {
+      "name": "faker_computed_position_root32_pool2147483648",
+      "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "namespace": "caf\u00e9.\u5730\u533a",
+      "site": "faker_computed_position",
+      "code": 3,
+      "positions": [
+        "0",
+        "1",
+        "2",
+        "4294967296",
+        "9223372036854775808",
+        "18446744073709551615"
+      ],
+      "pool_size": 2147483648,
+      "expected_index": [
+        343252648,
+        1386805653,
+        1034445608,
+        1696205520,
+        1623056759,
+        1866517724
+      ]
+    },
+    {
+      "name": "faker_computed_position_root32_pool72057594037927936",
+      "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "namespace": "caf\u00e9.\u5730\u533a",
+      "site": "faker_computed_position",
+      "code": 3,
+      "positions": [
+        "0",
+        "1",
+        "2",
+        "4294967296",
+        "9223372036854775808",
+        "18446744073709551615"
+      ],
+      "pool_size": 72057594037927936,
+      "expected_index": [
+        22559249493499560,
+        49926795032066453,
+        53785217204773672,
+        29466400072010448,
+        22677525582700919,
+        2026090411379932
+      ]
+    }
+  ],
+  "error_cases": [
+    {
+      "name": "root_wrong_length_16",
+      "root_hex": "00000000000000000000000000000000",
+      "namespace": "pool.city",
+      "pool_size": 1000,
+      "expected_error_code": "seed_wrong_length"
+    },
+    {
+      "name": "root_wrong_length_0",
+      "root_hex": "",
+      "namespace": "pool.city",
+      "pool_size": 1000,
+      "expected_error_code": "seed_wrong_length"
+    },
+    {
+      "name": "namespace_empty",
+      "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "namespace": "",
+      "pool_size": 1000,
+      "expected_error_code": "namespace_empty"
+    },
+    {
+      "name": "pool_size_zero",
+      "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "namespace": "pool.city",
+      "pool_size": 0,
+      "expected_error_code": "pool_size_invalid"
+    },
+    {
+      "name": "pool_size_negative",
+      "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "namespace": "pool.city",
+      "pool_size": -5,
+      "expected_error_code": "pool_size_invalid"
+    },
+    {
+      "name": "pool_size_above_max",
+      "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "namespace": "pool.city",
+      "pool_size": 72057594037927937,
+      "expected_error_code": "pool_size_overflow"
+    },
+    {
+      "name": "pool_invalid_beats_root",
+      "root_hex": "00000000000000000000000000000000",
+      "namespace": "pool.city",
+      "pool_size": 0,
+      "expected_error_code": "pool_size_invalid"
+    }
+  ]
+}
