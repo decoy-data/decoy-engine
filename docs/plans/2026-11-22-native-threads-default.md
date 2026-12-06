@@ -1,18 +1,45 @@
-Status: plan (revision 6.1, 2026-12-06; re-anchor of S2 and S3 on engine main `82d808036`. S3 is stopped by its own rule after the S3-M measurement. S2 is split into five slices of under 400 lines. S1b and S3-M are unchanged from revision 5. Revision 6.1 folds in Dennis round 1 on revision 6: GO, no V1 finding, 4 design notes and 3 smaller notes; section 0, item 10.)
+Status: plan (revision 7, 2026-12-06; re-anchor of S2 on engine main `9cda4eaf5`. It folds in Codex round 1 on revision 6.1 and the owner answers of 2026-12-06, joins the two plan branches, and writes every open slice in one form: behavior, failure modes, acceptance tests, files, frozen paths. S2a is built (#998). S3 stays stopped. S1b is unchanged.)
 
 # NATIVE-THREADS-DEFAULT: native kernels use the usable cores by default; per-row keyed draws move to AES primitives
 
-Owner: Cam. Author: Architect (rev 6 re-anchor). Roadmap row: NATIVE-THREADS-DEFAULT (CLI `docs/roadmap/groups/run.md:29`, 1.0), from the V1 fast-path audit (vault `10_Projects/decoy/v1-fast-path-audit-2026-11-22.md`) and the owner direction of 2026-11-22: V1 is fast and reproducible, the faster and more robust design wins even when output bytes change, output stays deterministic per seed, and every byte change is named here and on the changelog `Breaking:` line.
+Owner: Cam. Author: Architect (rev 7 re-anchor). Roadmap row: NATIVE-THREADS-DEFAULT (CLI `docs/roadmap/groups/run.md:29`, 1.0), from the V1 fast-path audit (vault `10_Projects/decoy/v1-fast-path-audit-2026-11-22.md`) and the owner direction of 2026-11-22: V1 is fast and reproducible, the faster and more robust design wins even when output bytes change, output stays deterministic per seed, and every byte change is named here and on the changelog `Breaking:` line.
 
-Anchors: paths are in this repository (decoy-engine) unless they start with `CLI:`. Read at engine `origin/main` `82d808036` (0.28.11), merged into this branch. Line numbers are at that head. `S` stands for `src/decoy_engine`, `N` for `decoy-engine-native`.
+Anchors: paths are in this repository (decoy-engine) unless they start with `CLI:`. Read at engine `origin/main` `9cda4eaf5` (0.28.11), merged into this branch. Line numbers are at that head. `S` stands for `src/decoy_engine`, `N` for `decoy-engine-native`. Frozen paths are the prefixes that `scripts.release.frozen_map.load_frozen_prefixes()` returns at that head (105 prefixes). The ones this plan meets are `S/execution/`, `S/generation/`, `S/determinism/` and `S/contracts/stability.py`. `N/`, `tests/`, `testflight/`, `scripts/`, `.github/`, `ci/`, `docs/` and `changelog.d/` are not frozen. A PR that touches a frozen path carries the section 9 checklist of `docs/compatibility-contract.md` in its body.
 
-Rules consulted for this revision: dev-rules `README.md`; the design of revisions 2 to 5 and the rulebooks they list are carried over. Engine `CLAUDE.md`.
+Rules consulted for this revision: dev-rules `README.md`, `00-universal.md`, `risk-and-exceptions.md`, `workspace-and-vcs.md`, the rule list of `proportionality.md`, and the PLAN phase of `development-loop.md`. The design of revisions 2 to 6.1 and the rulebooks they list are carried over. Engine `CLAUDE.md`.
 
-Risk: S1b R2 (default concurrency of every native kernel). S2a, S2b, S2c R3 (a new keyed primitive and its kernel entry; no output byte changes). S2d, S2e R3 (switch keyed draws; masked bytes change). S3 R3, stopped. Plan review: Dennis, then Codex. Code gate: Codex and Dennis; `/cso` on S2a and S2b. V1 bar for findings: a function break, data loss, or a leak plausible in real use. Everything else goes to section 9 (1.x).
+Risk: S1b R2 (default concurrency of every native kernel). S2a, S2b, S2c R3 (a new keyed primitive and its kernel entry; no output byte changes). S2t R1 (test tooling only). S2-M R1 (a measurement; nothing merges). S2d, S2e R3 (switch keyed draws; masked bytes change). S3 R3, stopped. Plan review of this revision: Dennis, then Codex, on S2c, S2t, S2-M, S2d and S2e. Codex passed S2a and S2b on revision 6.1, and their design is not changed here. Code gate: Codex and Dennis; `/cso` on S2a and S2b. V1 bar for findings: a function break, data loss, or a leak plausible in real use. Everything else goes to section 9 (1.x).
 
-## 0. What moved since revision 5
+## 0. What moved since revision 6.1
 
-1. **The branch was already at revision 5.** The request for this revision named revision 2 with only Dennis round 1 behind it. The branch held revisions 3, 4 and 5 (all 2026-12-06), anchored at `bc1fa1b51`. This revision builds on revision 5. It is committed on the new branch `plan/native-threads-default-r3`.
+1. **The two plan branches are one again.** Revision 6.1 was on `plan/native-threads-default-r3` (`c570eddb1`). The branch the roadmap row names, `plan/native-threads-default`, stood at revision 5 (`9aa7a4181`). Revision 7 is on `plan/native-threads-default`, with the r3 branch and main merged in. The r3 branch has nothing this branch lacks; the orchestrator can delete it.
+2. **Main moved three commits** (#996, #995, #990). Of the files this plan anchors, only `S/execution/native/_operator_step.py` changed (#995). It is 598 lines now, and its anchors moved up by one or two lines; they are corrected in sections 2a and 3. The contract gained three lines at `:1226`, so the S1 entry is at `docs/compatibility-contract.md:1533-1538`. The ABI is still abi-4. Every other S2 anchor of revision 6.1 is in a file that did not change, and Codex checked those at `82d808036`.
+3. **S2a is built: #998** (head `d8e2bbb4e`, open; Codex GO on that head, Dennis GO). Three facts from the build bind the later slices:
+   - `decoy_engine.determinism` exports `derive_positional_indices(root, namespace, *, site, positions, pool_size)`, `PositionalPrfContext`, `positional_prf_key` and `POSITIONAL_SITES`. Revision 6.1 gave the same name, `derive_positional_indices`, to the checked entry that S2c adds in `S/generation/pool/_sampler.py`. Two functions with one name in two modules would also defeat the A16 token match. The S2c entry is now `derive_validated_positional_indices`, beside `derive_validated_indices`.
+   - An unknown site gives `ValueError`, and positions that are not a one-dimensional `uint64` array give `TypeError`. The seed and namespace checks are one helper, `check_seed_and_namespace` in `S/determinism/_derive.py`, with the codes `derive` uses. S2b mirrors these in Rust.
+   - The known-answer file holds key cases, index cases and refusal cases, read through a strict model in `tests/unit/determinism/test_positional_prf.py`.
+
+   #998 waits on the owner question NTD-S2A-SECRET-CENSUS (four census rows). NTD-S2A-COMPAT-CHECKLIST is answered.
+4. **S1b is still #985** (head `54df2c6a9`, open). NT-S1B-COMPAT-CHECKLIST is answered.
+5. **Owner answers of 2026-12-06.**
+   - NATIVE-THREADS-GEN-VALUES: move together. Masking and the generation pool pick change in the same slice, with no switch. S3 is stopped, so no slice uses the answer today. It is recorded in section 4 for a restart. The answer covers the pool pick by source value. It does not cover generated `windowed_date` values, so 1.x item 12 still needs its own answer.
+   - NATIVE-THREADS-DRAW-CENSUS: approved. The new file `tests/sentry/index_draw_sites.json` may be added. S2 does not add it: the S2 guard (A16) extends an existing test, covers the three positional sites, and passed Codex on revision 6.1. A census of every HMAC index draw has no consumer while S3 is stopped. The approval stands for an S3 restart, which then needs no new sign-off for the file.
+6. **The orchestrator took option (a) of revision 6.1's question 1** (dev board, 2026-12-06, tech choice): build S2a and S2b, then read speed numbers before S2c to S2e. Revision 6.1 did not say which numbers or what they decide. This revision adds the measurement S2-M (section 3) and asks the owner for the rule (section 10).
+7. **Codex round 1 on revision 6.1** (`~/scratch/prs/codex-ntd-plan-r6.out`): NO-GO as written, GO for S2a, S2b and the measurement. Status here:
+
+   | Class | Finding | Status here |
+   |---|---|---|
+   | V1 | S2e cannot ship before S2d. S2e sets a provider primitive that the provider base refuses until S2d extends it, and the registry builds providers at import (`S/execution/native/_draw_site_providers.py:250`, `S/execution/native/protocol/providers_base.py:161`). | Closed: the order is S2d, then S2e (section 2). S2d has a test for the import (D3). |
+   | DESIGN | `--update-fingerprints` refuses the S2d golden change, because the healthcare job has a data-only digest on record (`scripts/test_flight.py:154-177`). | Closed: slice S2t adds a scoped accept for named jobs; S2d uses it and records a per-column comparison. |
+   | DESIGN | Two new test modules directly in `tests/native/`, which has 140 files. | Closed: new sub-package `tests/native/positional_prf/` (section 6). |
+   | 1.x | S2c did not budget the tests that use the literal `abi-4` to mean "the matching ABI". | Folded into S2c (failure mode W1, about 30 one-token edits). |
+   | 1.x | A9's "at least 99% of indices change" needs a named pool size. | Folded into A9: the 99% check uses pool size 10,000; small pools use exact expected indices. |
+
+8. **One form for every slice.** Sections 3 and 5 of revision 6.1 gave S2b to S2e as short lists. Each open slice now states its behavior, its failure modes, and its acceptance tests with the reason each is red before the code, then its files and the frozen paths it touches.
+
+## 0a. Record: what moved between revisions 5 and 6.1
+
+1. **The branch was already at revision 5.** The request for this revision named revision 2 with only Dennis round 1 behind it. The branch held revisions 3, 4 and 5 (all 2026-12-06), anchored at `bc1fa1b51`. This revision builds on revision 5. It was committed on the branch `plan/native-threads-default-r3`.
 2. **A second plan lineage exists and is not merged here.** The devloop state file `~/.local/state/devloop/decoy/plans/NATIVE-THREADS-DEFAULT.md` holds a "revision 3c" of 2026-11-29 (Dennis round 1, then Codex GO at engine `866a2217a`). It splits the work into S2a, S2b, S3a to S3d and moves `windowed_date` in S2. The branch revisions 3 to 5 were written from revision 2 without it. This revision takes two things from it: the Dennis round 1 findings (item 5) and the split of S2 into small slices. Its other choices are not carried over.
 3. **S3-M ran. S3 is stopped.** Vault `10_Projects/decoy/native-threads-s3m-results-2026-12-06.md`: the Mac end-to-end gain is 0.985x at knee 4 and 0.977x at knee 10. The rule needs 1.3x in both. Section 4 has the numbers.
 4. **Main moved four commits** (#983, #984, #978, #988). None touches the companion crate, `S/determinism/`, the draw-site inventory, or a positional call site. #978 edited `S/execution/native/_operator_step.py`; the file is still 600 lines and the anchors used here did not move. The ABI is still abi-4.
@@ -29,7 +56,7 @@ Risk: S1b R2 (default concurrency of every native kernel). S2a, S2b, S2c R3 (a n
    | wording | "without the root the indices are indistinguishable" overclaims for `job_seed` | Fixed in section 3, "Property". |
 
 6. **Anchors that moved or were wrong in revision 5.** The ABI constant is at `N/src/lib.rs:63`, not `:57`. The providers of the positional faker and computed sites are in `S/execution/native/_draw_site_providers_gen_pool.py:92` and `:139`, not in `protocol/providers_*.py`. The positional categorical entry of the primitive map is at `S/execution/native/_draw_site_providers.py:201` (the map starts at `:194`). The oracle faker handler calls the positional draw at `S/execution/_strategies/_faker.py:212`, and the sequential route calls it at `S/execution/_sequential_native_ops.py:437`; revision 5 named neither. Every other S2 and S3 anchor of revision 5 was checked at `82d808036` and holds.
-7. **A call-site guard already exists.** `tests/native/test_draw_site_inventory_coverage.py` scans the tree for draw calls and checks that every inventory `call_site` and `mirror_call_sites` entry resolves to a function that draws. Revision 5 planned a new census file for A16 and did not use this test. S2 now extends this test and adds no census file (section 3, A16). The new census is needed only for S3.
+7. **A call-site guard already exists.** `tests/native/test_draw_site_inventory_coverage.py` scans the tree for draw calls and checks that every inventory `call_site` and `mirror_call_sites` entry resolves to a function that draws. Revision 5 planned a new census file for A16 and did not use this test. S2 extends this test and adds no census file (section 3, A16). The new census is needed only for S3.
 8. **S1b is in review as #985** (head `54df2c6a9`, open). It waits on the owner question NT-S1B-COMPAT-CHECKLIST. It edits `S/generation/pool/_sampler.py`, `.github/workflows/native-companion.yml`, `ci/companion-runs.toml`, `docs/compatibility-contract.md` and `tests/sentry/secret_material_census.json`, which S2 also edits. The later one rebases.
 9. **Dropped from the plan as done:** S1 (#905), the S3-M measurement, the design of the S3 gate. **Dropped as stopped:** every S3 code item.
 10. **Revision 6.1 (Dennis round 1 on revision 6, GO).** Four design notes are folded in: the testflight golden moves in S2d, and the `Breaking:` lines say the positional mode is the default (sections 3 and 8); the Rust known-answer test runs on aarch64 (A7, S2b); the `check-cfg` lint entry for the software-AES assert (S2b); the two run-time symbol checks, each with a red-first test (A17, S2c). Three smaller notes: the PRF refuses the inputs `derive` refuses (S2a, S2b); the CLI golden search is named in S2e; the kernel share at 1 thread (section 10).
@@ -38,10 +65,10 @@ Risk: S1b R2 (default concurrency of every native kernel). S2a, S2b, S2c R3 (a n
 
 Merged 2026-12-02 as `2a3515db3`, "feat(chunked): run_mask_chunked defaults to the usable cores".
 
-- `run_mask_chunked(..., native_threads: int | None = None)` (`S/execution/native/_chunked_entry.py`). The signature is frozen as prose in the contract (`docs/compatibility-contract.md:1104`); no freeze test pins it (section 0, item 5, finding 6).
+- `run_mask_chunked(..., native_threads: int | None = None)` (`S/execution/native/_chunked_entry.py`). The signature is frozen as prose in the contract (`docs/compatibility-contract.md:1104`); no freeze test pins it (section 0a, item 5, finding 6).
 - One place turns `None` into a count: `mask_chunked` (`S/execution/native/chunked/_core.py`) calls `native_threads_for_run(None)`.
 - A denied CPU-affinity probe gives the coded detection failure and one thread (`S/execution/pipeline/_host.py`).
-- Contract entry (`docs/compatibility-contract.md:1530-1535`), changelog fragment `changelog.d/native-threads-default-s1.md`, and `tests/unit/execution/native_threads/test_chunked_default.py`.
+- Contract entry (`docs/compatibility-contract.md:1533-1538`), changelog fragment `changelog.d/native-threads-default-s1.md`, and `tests/unit/execution/native_threads/test_chunked_default.py`.
 
 The rest of revision 2's S1 is slice S1b (section 5), in review as #985.
 
@@ -49,20 +76,24 @@ The rest of revision 2's S1 is slice S1b (section 5), in review as #985.
 
 Line counts are hand-written source plus test lines. Generated files (known-answer JSON, regenerated goldens, census rows) are not counted.
 
-| Slice | What | Risk | Lines | Changes masked bytes | Full suite | State |
-|---|---|---|---|---|---|---|
-| S1b THREADS-KNEE | knee removed, run budget, FF1 pool count, executor guard | R2 | as built in #985 | no | per #985 | in review, #985 |
-| S3-M | measurement, nothing merges | R1 | n/a | no | no | done; result: stop S3 |
-| S2a PRF-REFERENCE | Python positional PRF, known-answer file, key separation | R3 | about 355 | no | no | ready to build |
-| S2b PRF-KERNEL | Rust positional PRF, `derive_position_index_batch`, three backends in CI | R3 | about 280 | no | no | after S2a |
-| S2c PRF-WIRING | kernel method, loader and status stages, checked entry, abi-5 | R3 | about 380 | no | yes | after S2b |
-| S2d PRF-SWITCH-FAKER | positional faker and positional computed sites move; inventory guard | R3 | about 365 | yes | yes | after S2c |
-| S2e PRF-SWITCH-CATEGORICAL | positional categorical moves on both routes | R3 | about 265 | yes | yes | after S2c |
-| S3 ROW-CMAC | source-keyed index draws move to AES-CMAC | R3 | about 2,100 in six slices if ever built | yes | yes | **stopped by the rule; not built** |
+| Slice | What | Risk | Lines | Changes masked bytes | Frozen paths | Full suite | State |
+|---|---|---|---|---|---|---|---|
+| S1b THREADS-KNEE | knee removed, run budget, FF1 pool count, executor guard | R2 | as built in #985 | no | yes (in #985) | per #985 | in review, #985 |
+| S3-M | measurement, nothing merges | R1 | n/a | no | no | no | done; result: stop S3 |
+| S2a PRF-REFERENCE | Python positional PRF, known-answer file, key separation | R3 | as built in #998 | no | yes (in #998) | no | built, #998; waits on NTD-S2A-SECRET-CENSUS |
+| S2b PRF-KERNEL | Rust positional PRF, `derive_position_index_batch`, three backends in CI | R3 | about 300 | no | none | no | **build-ready** when #998 is merged |
+| S2t TESTFLIGHT-ACCEPT | `--accept-data-change JOB` for a deliberate golden change | R1 | about 70 | no | none | no | **build-ready** now; depends on nothing |
+| S2-M | measurement of the positional draw end to end; nothing merges | R1 | measure branch, about 60 throwaway lines | no | no | no | specified; runs when S2b is merged |
+| S2c PRF-WIRING | kernel method, loader and status stages, checked entry, abi-5 | R3 | about 380, plus about 30 one-token ABI edits | no | yes | yes | specified; held (see below) |
+| S2d PRF-SWITCH-FAKER | positional faker and positional computed sites move; provider branch; inventory guard | R3 | about 380 | yes | yes | yes | specified; held |
+| S2e PRF-SWITCH-CATEGORICAL | positional categorical moves on both routes | R3 | about 265 | yes | yes | yes | specified; held |
+| S3 ROW-CMAC | source-keyed index draws move to AES-CMAC | R3 | about 2,100 in six slices if ever built | yes | yes | yes | **stopped by the rule; not built** |
 
-Order: S2a, S2b, S2c, then S2d and S2e in either order. One writer per worktree. S2c, S2d and S2e can be stacked and share one full suite on the top of the stack merged into main. The row closes with S1b and S2.
+Order: S2a, S2b, S2-M, then S2c, S2d, S2e in that order. S2e needs S2d (the provider branch, the family name, the route test file and the A16 guard are added in S2d). S2t depends on nothing and must be merged before S2d. One writer per worktree. S2c, S2d and S2e can be stacked and share one full suite on the top of the stack merged into main.
 
-No S2 slice waits on an owner answer (section 10).
+What "held" means: S2c, S2d and S2e wait on the S2-M record and on the owner answer NTD-S2-SWITCH-RULE (section 10, question 1). Their sections are complete, so a build can start on the day the answer allows it. S2b and S2t do not wait on that answer: neither changes a byte, and S2-M needs S2b. S2t's first consumer is S2d. It is the only reviewed way to record a deliberate value change in the testflight golden, so it is useful to any later slice that changes values, but the orchestrator may hold it until S2d is let through.
+
+The row closes with S1b and with whatever part of S2 the rule lets through.
 
 ## 2a. Enumerations
 
@@ -75,10 +106,11 @@ No S2 slice waits on an owner answer (section 10).
 
 ### Routes (S2)
 
-- Native resident and native chunked: `run_kernel_step` calls at `S/execution/native/_operator_step.py:418` (faker) and `:462` (categorical); computed draws at `S/execution/native/draw/_computed_batch.py:152`.
+- Native resident and native chunked: `run_kernel_step` calls at `S/execution/native/_operator_step.py:416` (faker) and `:460` (categorical); computed draws at `S/execution/native/draw/_computed_batch.py:152`.
 - Sequential native: `S/execution/_sequential_native_ops.py:437`.
 - Oracle (Python handlers): `S/execution/_strategies/_faker.py:212`, `S/execution/_strategies/_faker_positional.py:137`, `S/execution/_strategies/_categorical.py:284-310`.
 - Out-of-core: no positional draw of its own. Out-of-core categorical refuses the positional mode (`S/execution/out_of_core/_mask_group_b.py:378-382`). The out-of-core native faker declines the positional mode (`S/execution/out_of_core/_faker_native.py:97`), so the Python handler draws there.
+- Providers: the draw-site registry builds every provider at import (`S/execution/native/_draw_site_providers.py:250`), so a provider change is live on every route at once.
 - Generation: no generation code calls a positional draw (`positional_key_array` has callers only under `S/execution/`). S2 changes no generated value.
 
 ### FK shapes
@@ -107,98 +139,200 @@ No S2 slice waits on an owner answer (section 10).
 - `K = HKDF-SHA256(salt = "decoy-engine/positional-prf/v1", ikm = root, info = u32_be(len(ns_utf8)) || ns_utf8, L = 32)`. `root` is the site's current entropy root from the inventory. The key schedule is built once per (root, namespace) per batch call.
 - `ns_utf8` is the namespace encoded once as UTF-8, and the prefix is its byte count: Python `len(ns.encode("utf-8"))`, Rust `str::len()`. The known-answer file pins the key and the indices for the multibyte namespace `café.地区`, the fixture of the existing index vectors (`N/vectors/generate_derive_index_kat.py`).
 - `position` is the full-table row number that `row_positions` gives today (`S/execution/_positional_keys.py:23`), gate positions included. `positional_key_array` (`:55`) already returns it as a `uint64` array, and the new kernel entry takes that array as it is. Null rows, the pool-size check and the index validation do not change.
-- `code` comes from one table, `POSITIONAL_SITES` in the new `S/determinism/_positional_prf.py`. It is never derived from a string at run time. The two shared draw functions take the site as a required keyword, so a caller cannot omit it.
+- `code` comes from one table, `POSITIONAL_SITES` in `S/determinism/_positional_prf.py` (S2a). It is never derived from a string at run time. The two shared draw functions take the site as a required keyword, so a caller cannot omit it.
 
 | Site (inventory id) | `code` | `root` | Native draw | Oracle twin | Slice |
 |---|---|---|---|---|---|
-| `mask.faker_nondeterministic` | 1 | `job_seed` | `sample_faker_array_positional`, `S/execution/native/_operator_step.py:145`, kernel call `:192`; callers `:418` and `S/execution/_sequential_native_ops.py:437` | `positional_pool_indices`, `S/execution/_strategies/_faker_positional.py:62-84`; caller `S/execution/_strategies/_faker.py:212` | S2d |
+| `mask.faker_nondeterministic` | 1 | `job_seed` | `sample_faker_array_positional`, `S/execution/native/_operator_step.py:144`, kernel call `:191`; callers `:416` and `S/execution/_sequential_native_ops.py:437` | `positional_pool_indices`, `S/execution/_strategies/_faker_positional.py:62-84`; caller `S/execution/_strategies/_faker.py:212` | S2d |
 | `mask.faker_computed_position` | 3 | `job_seed` | `S/execution/native/draw/_computed_batch.py:152` (through `sample_faker_array_positional`) | `computed_mask_draw`, `_faker_positional.py:137` (through `positional_pool_indices`) | S2d |
-| `mask.categorical_nondeterministic` | 2 | `mask_key` | `native_categorical_positional`, `S/execution/native/_categorical_ext.py:152`, kernel call `:187`; caller `_operator_step.py:462` | the positional branch of `CategoricalStrategyHandler.run`, `S/execution/_strategies/_categorical.py:284-310`. No out-of-core twin. | S2e |
+| `mask.categorical_nondeterministic` | 2 | `mask_key` | `native_categorical_positional`, `S/execution/native/_categorical_ext.py:152`, kernel call `:187`; caller `_operator_step.py:460` | the positional branch of `CategoricalStrategyHandler.run`, `S/execution/_strategies/_categorical.py:284-310`. No out-of-core twin. | S2e |
 
 Not in S2 (all stay on HMAC):
 
 - `mask.faker_computed_uuid_position` (`_computed_batch.py:164-171`, `_faker_positional.py:129-132`). Its value is a hash-kernel token.
-- `mask.windowed_date` (`_draw_offsets`, `S/transforms/windowed_date.py:256`, draw at `:296`). It is keyed on `2 * row + k`, so it is a positional draw. It is Python only, and generation calls the same transform, so moving it would change generated dates. That needs the owner answer NATIVE-THREADS-GEN-VALUES. It is 1.x item 12.
+- `mask.windowed_date` (`_draw_offsets`, `S/transforms/windowed_date.py:256`, draw at `:296`). It is keyed on `2 * row + k`, so it is a positional draw. It is Python only, and generation calls the same transform, so moving it would change generated dates. It is 1.x item 12.
 - Every source-keyed site, vaults, tokens, FF1.
 
 Property (uniformity and separation): under one key, AES-256 is a permutation of the block, so distinct (code, position) pairs give distinct blocks, and the index is the block's first 8 bytes reduced modulo the pool size, with a bias of at most `pool_size / 2^64`. Distinct namespaces and distinct primitives get independent keys. Secrecy of the indices is as today and no stronger: it rests on the root, and `job_seed` is 8 bytes and is not a secret key. For a 32-byte `mask_key` root the indices are indistinguishable from uniform up to `q^2 / 2^129`.
 
-### Failure modes (V1 blockers; each has a test)
+### Failure modes of S2 as a whole (V1 blockers; each has a test)
 
 - **P1 route split.** A site moves on the native route and not on its oracle twin. The same column then gives different values by route, and by host when the companion is missing. Closed by: each table row moves in one PR; A9 compares the routes per site; A16 guards the call sites.
-- **P2 old companion.** A companion at abi-4, or one without the new symbol, is used with the new engine. Closed by: the positional PRF is a new kernel entry with its own known-answer check, and the ABI is abi-5 (S2c). The old companion reports `abi-mismatch` (`_companion_status.py:326`, `:336`), the table downgrades to the oracle, and the Python reference gives the same bytes. A17.
-- **P3 key reuse across primitives or namespaces.** Closed by the distinct salt and the length-prefixed `info`; A8.
+- **P2 old companion.** A companion at abi-4, or one without the new symbol, is used with the new engine. Closed by: the positional PRF is a new kernel entry with its own known-answer check, and the ABI is abi-5 (S2c). The old companion reports `abi-mismatch` (`S/execution/native/_companion_status.py:326`, `:336`), the table downgrades to the oracle, and the Python reference gives the same bytes. A17.
+- **P3 key reuse across primitives or namespaces.** Closed by the distinct salt and the length-prefixed `info`; A8 (in #998).
 - **P4 backend difference.** AES-NI, ARMv8 and the software path disagree. Closed by A7 on three backends.
 - **P5 position domain.** Gate positions or chunk offsets change the draw. Closed by keeping `row_positions` as the only source of positions; A9.
 - **P6 key or position in an error or a log.** Closed by coded errors raised after the `except` closes, and census rows; A7.
 - **P7 half-wired kernel.** A bound wrapper or an injection point passes a kernel object that lacks the new method, and the run fails with `AttributeError` after output started. Closed by A17.
 
-### Acceptance tests
+The slices below add their own failure modes (B, W, T, D and E numbers).
 
-- **A7 known answers and backends** (S2a Python, S2b Rust). Fixed vectors (roots of 8 and 32 bytes, the multibyte namespace, codes 1 to 3, positions 0, 1, 2^32, 2^64-1, pool sizes 1, 7, 10,000, 2^31) give the same indices in Rust, in Python, and in a third computation inside the test built from `cryptography` AES-ECB and HKDF directly. The Rust test runs on x86_64 AES-NI, on aarch64 ARMv8 (the `macos-15` leg), and on a software build: `env RUSTFLAGS='--cfg aes_backend="soft"' cargo test --locked --no-default-features` in `N`, as a new step beside the existing one (`.github/workflows/native-companion.yml:298-300`, job `companion-rust-lint`). The software run asserts `cfg!(aes_backend = "soft")`, and the default run asserts its negation. Each run records its backend. The three runs are required, with no `continue-on-error`. Errors carry no exception context and no key, root or position. Fail-before: the functions do not exist. The `macos-15` leg builds a wheel and does not run `cargo test` today, so nothing would run the Rust check on aarch64: S2b adds a `cargo test --locked --no-default-features` step to job `companion-wheel-macos` (`.github/workflows/native-companion.yml:215`), and the job fails if the positional test did not run.
-- **A8 key separation** (S2a). The PRF key for namespace `foo` differs from the HMAC key for `foo` and for `decoy/positional-prf/v1foo`; the key for `ab` differs from the key for `a`. The known-answer file holds these vectors. The HMAC half is a control. Mutation: drop the length prefix from `info`.
-- **A17 kernel entry wiring** (S2c). Four stages, each with a test: the known-answer constant; the loader stage (a stub companion without the symbol fails the load with the "companion too old" message, and a wrong vector fails it); the status stage (never `present-ok` when the entry is missing or wrong); the chunked preflight (the stage runs before the first chunk). Then one test per injection point of "Kernel entry wiring": a stub kernel without the new method gives a downgrade or the reference, never an `AttributeError`. The ABI tests (`tests/native/test_parity_smoke_abi_sync.py`, `tests/native/test_native_ext_abi.py`) pass at abi-5 with the matching wheel. A kernel that lacks the new method is caught at run time in two named places, and nowhere later: a symbol check in `load_compiled_index_kernel` (`S/execution/native/_index_ext.py:163`), which fails the load, and a check in `BoundFakerKernel.bind` (`S/execution/native/draw/_kernels.py:43-53`), which binds the reference when the given kernel has no `derive_position_index_batch`. Each check has a test written first and seen red: without the check, the stub kernel gives an `AttributeError` at the first positional draw.
-- **A9 route parity and keyed-ness** (S2d for codes 1 and 3, S2e for code 2). Per site: the oracle and every native route the site has (resident, chunked, sequential) give identical bytes; identical across thread counts {1, 2, 4, None}; identical at chunk offsets 0 and 4,096 of 10,000 rows against the whole table, with and without a `when:` gate; identical with the companion disabled. A second root changes at least 99% of indices; a second namespace does the same. Chi-square over 10^6 draws into 100 buckets passes at p > 0.001. The expected values are the PRF known answers, so the test fails before the switch.
-- **A10 speed** (S2b record, not a CI test). Positional draw at 1 thread at most 40 ns/row in Rust and 60 ns/row in the Python reference, per backend, with the key schedule built once per batch. The slice record also gives the HMAC kernel figure on the same host. Section 10, question 1 uses these numbers.
+### Acceptance tests of S2 as a whole
+
+Each slice lists the tests it owns and why each is red before the code. The definitions:
+
+- **A7 known answers and backends** (Python part in #998; Rust part S2b). The fixed vectors of `N/vectors/positional_prf_kat.json` (roots of 8 and 32 bytes, the multibyte namespace, codes 1 to 3, positions 0, 1, 2^32, 2^64-1, pool sizes 1, 7, 10,000, 2^31) give the same indices in Rust, in Python, and in a third computation built from `cryptography` AES-ECB and HKDF directly. The Rust test runs on x86_64 AES-NI, on aarch64 ARMv8, and on a software build. Each run asserts its backend. The three runs are required, with no `continue-on-error`. Errors carry no exception context and no key, root or position.
+- **A8 key separation** (in #998).
+- **A9 route parity and keyed-ness** (S2d for codes 1 and 3, S2e for code 2). Per site: the oracle and every native route the site has (resident, chunked, sequential) give identical bytes; identical across thread counts {1, 2, 4, None}; identical at chunk offsets 0 and 4,096 of 10,000 rows against the whole table, with and without a `when:` gate; identical with the companion disabled. The expected values are the PRF known answers, so the test is red before the switch. Keyed-ness: with pool size 10,000, a second root changes at least 99% of 10,000 indices (99.99% is expected), and a second namespace does the same. For pool sizes 1 and 7 the test compares exact expected indices and makes no percentage claim. Chi-square over 10^6 draws into 100 buckets passes at p > 0.001.
+- **A10 speed** (S2b record; not a CI test). Positional draw at 1 thread at most 40 ns/row in Rust and 60 ns/row in the Python reference, per backend, with the key schedule built once per batch. The record also gives the HMAC index kernel figure on the same host.
 - **A15 inventory and controls** (S2d, S2e). Each moved inventory entry carries the family `position_keyed_aes`, and the pinned catalogue test (`tests/native/test_draw_sites_catalogue_pinned.py`) is updated in the same PR. The goldens of every site not moved in that PR are byte-identical, the computed uuid positional draw and `windowed_date` included.
-- **A16 call-site guard** (S2d; no new census file). An extension of `tests/native/test_draw_site_inventory_coverage.py`. `ENTRY_DRAW_TOKEN` (`:359`) gains the spellings `derive_positional_indices(` and `derive_position_index_batch(`. A "leaf" is a function under `src/decoy_engine/` that calls one of those two names, found by the test's own walk; the modules that define the entry (`determinism/_positional_prf.py`, `execution/native/_index_ext.py`, `execution/native/_companion_status.py`, and the checked entry in `generation/pool/_sampler.py`) are not leaves. Four rules:
+- **A16 call-site guard** (S2d; no new census file). An extension of `tests/native/test_draw_site_inventory_coverage.py`. `ENTRY_DRAW_TOKEN` (`:359`) gains the spellings `derive_validated_positional_indices(`, `derive_positional_indices(` and `derive_position_index_batch(`. A "leaf" is a function under `src/decoy_engine/` that calls one of those three names, found by the test's own walk. The modules that define the entry are not leaves: `determinism/_positional_prf.py`, `execution/native/_index_ext.py`, `execution/native/_companion_status.py`, `generation/pool/_sampler.py`. Four rules:
   1. A leaf holds no HMAC index spelling (`derive_index(`, `derive_index_batch(`, `derive_validated_indices(`, `derive_pool_indices(`).
   2. Every inventory entry of family `position_keyed_aes` names, in `call_site` or `mirror_call_sites`, a function that is a leaf or calls a leaf by name.
   3. Every leaf is reached that way by at least one such entry.
   4. No entry of another family names a leaf.
 
-  Mutations that must turn it red: call `derive_index` in the positional categorical function (rule 1); put `positional_pool_indices` back on `derive_validated_indices` (rule 2); add an unlisted function that calls `derive_positional_indices` (rule 3). The guard does not census the HMAC sites or inline reductions; that was the S3 need (section 4).
+  Mutations that must turn it red: call `derive_index` in the positional categorical function (rule 1); put `positional_pool_indices` back on `derive_validated_indices` (rule 2); add an unlisted function that calls `derive_validated_positional_indices` (rule 3). The guard does not census the HMAC sites or inline reductions; that is the S3 form (section 4).
+- **A17 kernel entry wiring** (S2c). Defined in the S2c section.
 
 ### Slices
 
-**S2a PRF-REFERENCE** (about 355 lines; no byte change; depends on nothing; no full suite)
+Every open slice below has the same parts. "Red before" is the reason the test fails on the slice's base, which the builder shows before writing the code. No test runs on the devbox; the builder follows `TEST-RUNBOOK.md` for the node.
 
-- Does: adds the Python reference of the PRF and its known answers. Nothing calls it in a run.
-- Failure modes: P3, P6.
-- ATs: A7 (Python and third computation), A8.
-- Files: new `S/determinism/_positional_prf.py` (about 110: `POSITIONAL_SITES`, key derivation through `S/determinism/_hkdf.py`, ECB batch through `cryptography`); export in `S/determinism/__init__.py` (6); new `N/vectors/generate_positional_prf_kat.py` (about 70) and generated `N/vectors/positional_prf_kat.json`; new `tests/unit/determinism/test_positional_prf.py` (about 170; strict model for the file: hex of fixed length, ints not bools, tag `positional-prf/v1`, unknown tag refused); rows in `tests/sentry/secret_material_census.json` (generated).
-- Tests to run: the new file, `tests/unit/determinism/`, the secret-material census sentry.
+#### S2a PRF-REFERENCE (built, #998; record only)
 
-**S2b PRF-KERNEL** (about 280 lines; no byte change; depends on S2a for the known-answer file; no full suite)
+- Behavior, as built: `decoy_engine.determinism` exports `derive_positional_indices`, `PositionalPrfContext`, `positional_prf_key` and `POSITIONAL_SITES`. No run calls them. No masked or generated byte changes.
+- Failure modes: P3, P6. Tests: A7 (Python and the third computation), A8, in `tests/unit/determinism/test_positional_prf.py`.
+- Files: `S/determinism/_positional_prf.py` (new), `S/determinism/__init__.py`, `S/determinism/_derive.py` (the shared check helper), `S/contracts/stability.py` (one `DERIVATION_LABELS` row), `docs/compatibility-contract.md` (the label in section 3.3), `N/vectors/generate_positional_prf_kat.py` and `N/vectors/positional_prf_kat.json`, the secret-material census and its baseline, a changelog fragment.
+- Frozen paths: yes. `S/determinism/` and `S/contracts/stability.py`.
 
-- Does: adds the Rust PRF and a new `#[pyfunction]` `derive_position_index_batch`. The symbol is additive, the ABI stays abi-4, and the engine does not call it yet.
-- Failure modes: P4, P6.
-- ATs: A7 (Rust, three backends), A10 record.
-- Files: new `N/src/positional.rs` (about 110: `PositionalPrfContext`, block encryption in groups of 8); `N/src/arrow_ffi.rs` (about 50: the function beside `derive_index_batch` at `:369`, registered beside `:630`, reusing the range split of `N/src/batch/index.rs`); `N/src/lib.rs` (2); new `N/tests/kat_positional.rs` (about 90, beside `kat_derive.rs`); `.github/workflows/native-companion.yml` (about 25: the software-AES step); `ci/companion-runs.toml` if the audit asks for a row. `N/Cargo.toml` (3): a `[lints.rust]` entry `unexpected_cfgs = { level = "warn", check-cfg = ['cfg(aes_backend, values("soft"))'] }`, because `cfg!(aes_backend = "soft")` otherwise trips `unexpected_cfgs` under `cargo clippy -- -D warnings` (`native-companion.yml:292-294`). The macOS `cargo test` step of A7 (about 8). The PRF refuses what `derive` refuses, with the same codes: a root that is not 8 or 32 bytes and an empty namespace (`N/src/derive.rs:150-160`); S2a does the same in Python, and the known-answer file holds both refusals.
-- Tests to run: `cargo test` in both configurations; the companion workflow on the PR.
+#### S2b PRF-KERNEL (about 300 lines; no byte change; needs #998 merged for the known-answer file; no full suite)
 
-**S2c PRF-WIRING** (about 380 lines; no byte change; depends on S2a and S2b; full suite: yes, the ABI pin moves)
+Behavior:
 
-- Does: makes the entry reachable and safe to miss. No production call site uses it yet.
-- Failure modes: P2, P7.
-- ATs: A17.
-- Files: `S/execution/native/_index_ext.py` (about 110; 336 lines today): `derive_position_index_batch` on the protocol (`:80`), on `_CompiledIndexKernel` (`:114`) and on `_ReferenceIndexDerivation` (`:274`, calling the S2a function), `POSITION_INDEX_KAT` beside `INDEX_KAT` (`:66`), a loader stage in `load_compiled_index_kernel` (`:163`). `S/execution/native/_companion_status.py` (about 40): `_probe_position_index_kat` beside `_probe_index_kat` (`:153`), assembled in `native_companion_status` (`:276`). `S/generation/pool/_sampler.py` (about 35): the checked entry `derive_positional_indices` beside `derive_validated_indices` (`:120`), reusing `check_pool_size` and `validated_index_array`. ABI abi-5 in three places (6): `N/src/lib.rs:63`, `N/scripts/parity_smoke.py:43`, `S/execution/native/_crypto_ext.py:389`. New `tests/native/test_position_index_wiring.py` (about 190). `S/execution/native/draw/_kernels.py` (about 8): the check in `BoundFakerKernel.bind`.
-- Tests to run: the new file, `tests/native/test_derive_index_kat.py`, the two ABI tests, then the full suite with the companion-present lane.
+1. The companion exports a new function, `derive_position_index_batch(positions, *, root, namespace, code, pool_size, native_threads=None)`. `positions` is a `uint64` Arrow array. The result is a `uint64` Arrow array of the same length, and a null position gives a null index, as `derive_index_batch` does (`N/src/arrow_ffi.rs:369`).
+2. For every index case of `N/vectors/positional_prf_kat.json` the function gives the file's indices.
+3. It refuses what the Python reference refuses, with the same codes: a root that is not 8 or 32 bytes, an empty namespace (`N/src/derive.rs:150-160`), and a pool size the existing pool guard refuses. The file's refusal cases are the list.
+4. The output does not depend on `native_threads`.
+5. Nothing else changes. The ABI stays abi-4, every existing entry gives its current output, and the engine does not call the new function.
 
-**S2d PRF-SWITCH-FAKER** (about 365 lines; `Breaking:`; depends on S2c; full suite: yes, masked bytes and goldens move)
+Failure modes:
 
-- Does: moves codes 1 and 3 on every route in one PR, and adds the guard.
-- Failure modes: P1, P5.
-- ATs: A9 (codes 1 and 3), A15, A16.
-- Files, source (about 75): `positional_pool_indices` (`_faker_positional.py:62-84`) calls `derive_positional_indices`; `sample_faker_array_positional` (`_operator_step.py:145`) calls the kernel method at `:192`; both gain the `site` keyword and the five callers pass it (`_faker.py:212`, `_faker_positional.py:137`, `_operator_step.py:418`, `_sequential_native_ops.py:437`, `_computed_batch.py:152`). Inventory entries `mask.faker_nondeterministic` (`S/execution/native/_draw_sites_gen_pool.py:99`) and `mask.faker_computed_position` (`:158`): family, derivation text. The family name joins `FAMILIES`. Providers `FakerNondeterministicProvider` and `FakerComputedPositionProvider` (`S/execution/native/_draw_site_providers_gen_pool.py:92`, `:139`) take a new primitive value `position_index`, with one branch beside `derive_index` in `SourceKeyedHmacProvider` (`S/execution/native/protocol/providers_base.py:161`, `:184-187`). Contract entry and `changelog.d/` fragment with the `Breaking:` line.
-- Files, tests (about 290): new `tests/native/test_positional_prf_routes.py` (about 100); the A16 rules in `tests/native/test_draw_site_inventory_coverage.py` (about 70); edits to the tests that pin these sites (about 120): `tests/native/test_chunked_nondet_faker_step.py`, `test_chunked_nondet_faker_admission.py`, `test_c8_iii_d2_native_positional_when.py`, `test_r1b_operator_step.py`, `test_determinism_goldens.py`, `test_draw_site_providers_golden.py`, `test_draw_sites_catalogue_pinned.py`, `tests/parity/test_faker_default_pool.py`, `test_faker_native_widen.py`, `test_phase_d_faker_seq.py`, `test_phase_d_faker_seq_real.py`, `tests/physical/test_unified_slice_positional.py`, `tests/unit/execution/test_c1b_i_route_regression.py`.
-- Size rule: `_operator_step.py` is at 600 lines, so the edit there is net zero. If the edits to existing tests pass 150 lines, code 3 (the computed site) moves to its own PR with its own A9 run.
-- Testflight golden: `testflight/jobs/a_healthcare_claims/manifest.yaml:156` and `:162` have faker `name` and `email` columns with no `deterministic` key, and the default is `False` (`S/config/_tables.py:90`), so they draw positionally and their fingerprints move. The PR regenerates `testflight/golden_fingerprints.json` with the deliberate write step `scripts/test_flight.py --update-fingerprints`, and the slice record names the columns whose fingerprint changed; any other changed fingerprint blocks the PR.
-- Cross-repo: CLI tests that pin a moved value fail on the engine re-pin. The builder lists them with a search of the CLI repo before the PR and names them in the slice record.
+- P4 (a backend disagrees) and P6 (a root or a position in an error).
+- **B1 a test that did not run.** The software job or the macOS job passes because it compiled and ran zero positional tests. Closed by running the test target by name; `cargo test --test kat_positional` fails when the target is missing.
+- **B2 the range split changes the draw.** A split by thread count gives a different index for a row. Closed by the thread test below.
+- **B3 the PyO3 wrapper is not covered.** `cargo test --no-default-features` does not build the Python entry, so a wrong keyword or a wrong array type would wait until S2c. Closed by a vector in the wheel smoke script.
 
-**S2e PRF-SWITCH-CATEGORICAL** (about 265 lines; `Breaking:`; depends on S2c; full suite: yes, shared with S2d when stacked)
+Acceptance tests, written first:
 
-- Does: moves code 2 on both routes in one PR.
-- Failure modes: P1, P5.
-- ATs: A9 (code 2, uniform and weighted), A15; A16 applies with no new code.
-- Files, source (about 75): the positional branch of `CategoricalStrategyHandler.run` (`_categorical.py:284-310`) moves into its own function, which calls `derive_positional_indices` once per column; the deterministic loop keeps `derive_index`. `native_categorical_positional` (`_categorical_ext.py:152`) calls the kernel method at `:187`. Inventory entry `mask.categorical_nondeterministic` (`S/execution/native/_draw_sites_mask.py:91`): family, derivation text, `call_site` set to the new function, mirror set to `_categorical_ext.py::native_categorical_positional` (today it names `run_kernel_step`). Primitive map entry at `_draw_site_providers.py:201` set to `position_index`. Contract entry and fragment.
-- Files, tests (about 190): A9 cases in `tests/native/test_positional_prf_routes.py` (about 80); edits (about 110) to `tests/native/test_categorical_positional_kernel.py`, `test_chunked_nondet_categorical_parity.py`, `test_chunked_nondet_categorical_admission.py`, the goldens, the catalogue pin, `tests/parity/test_out_of_core_group_b_parity.py` (control: the refusal stays). Cross-repo: as in S2d, the builder searches the CLI repo for tests that pin a positional categorical value before the PR and names them in the slice record. Testflight: if a testflight manifest has a categorical column without `deterministic`, its fingerprint moves here and is regenerated the same way; the builder checks and records the result.
+| Test | Asserts | Red before |
+|---|---|---|
+| `N/tests/kat_positional.rs::kat_indices_match_the_shared_file` | A7: every index case of the file | `positional.rs` does not exist; the target does not compile |
+| `kat_positional.rs::refusals_match_the_shared_file` | behavior 3, and no root or position in the error text | same |
+| `kat_positional.rs::backend_is_the_one_this_job_names` | `cfg!(aes_backend = "soft")` in the software job, its negation in the default jobs | same |
+| a test beside `derive_index_thread_count_never_changes_output` (`N/src/batch/tests.rs`) | behavior 4: 100,000 positions at counts {1, 2, 4, 8} | the function does not exist |
+| a positional vector in `N/scripts/parity_smoke.py` | B3: the built wheel gives the file's indices through the Python entry | the wheel has no such symbol |
+| CI: software step `env RUSTFLAGS='--cfg aes_backend="soft"' cargo test --locked --no-default-features --test kat_positional` in job `companion-rust-lint` (beside `.github/workflows/native-companion.yml:298-300`) | A7 on the software path; B1 | the step does not exist |
+| CI: `cargo test --locked --no-default-features --test kat_positional` in job `companion-wheel-macos` (`native-companion.yml:215`) | A7 on aarch64; B1. The job builds a wheel and runs no `cargo test` today | the step does not exist |
 
-### Kernel entry wiring (S2c; closes P2 and P7)
+A10 is a record in the slice record, measured on the Dell and through the macOS CI leg, not a CI test.
 
-The draws reach the kernel as method calls on an injected `IndexDerivationKernel` object. The existing pair is left as it is: `derive_index_batch` on the compiled wrapper (`S/execution/native/_index_ext.py:123`) and on the reference (`:282`) stays HMAC, with `INDEX_KAT` unchanged.
+Files:
 
-Injection points that receive the kernel object, each checked by A17:
+- New `N/src/positional.rs` (about 110: `PositionalPrfContext`, block encryption in groups of 8); `N/src/lib.rs` (2).
+- `N/src/arrow_ffi.rs` (about 50: the function beside `derive_index_batch` at `:369`, registered beside `:630`, reusing the range split of `N/src/batch/index.rs`). The file is 634 lines; it is Rust, so the Python module-size sentry does not apply.
+- New `N/tests/kat_positional.rs` (about 90, beside `kat_derive.rs`, reading the file as `kat_derive.rs:50` does); the thread test (about 15); `N/scripts/parity_smoke.py` (about 15).
+- `N/Cargo.toml` (3): a `[lints.rust]` entry `unexpected_cfgs = { level = "warn", check-cfg = ['cfg(aes_backend, values("soft"))'] }`, because `cfg!(aes_backend = "soft")` otherwise trips `unexpected_cfgs` under `cargo clippy -- -D warnings` (`native-companion.yml:292-294`).
+- `.github/workflows/native-companion.yml` (about 30: the two steps); `ci/companion-runs.toml` if the audit asks for a row. #985 also edits these two files; the later PR rebases.
+- A changelog fragment.
+
+Frozen paths: none.
+
+Tests to run: `cargo test` in both configurations on the Dell; the companion workflow on the PR. No engine suite.
+
+#### S2t TESTFLIGHT-ACCEPT (about 70 lines; no engine code; depends on nothing)
+
+Why: `scripts/test_flight.py --update-fingerprints` refuses to write the golden when a recorded data-only digest moved (`scripts/test_flight.py:154-177`, `check_data_digests` at `testflight/_fingerprint.py:134`). That refusal is correct for an unexplained change and it stays. S2d changes values on purpose, and no reviewed way to record that exists. Its first consumer is S2d.
+
+Behavior:
+
+1. A new option `--accept-data-change JOB`, which may be given more than once and is valid only with `--update-fingerprints`.
+2. For a job named by the option, a moved data-only digest is not a refusal. Every other refusal stays for that job: the suite must pass, and the job must have a fresh digest.
+3. For every job not named, all refusals stay as they are today.
+4. A name that is not a recorded job is a refusal, so a typing error cannot pass.
+5. A named job whose data-only digest did not move is a refusal, so a stale option is not carried in a command.
+6. The run prints each accepted job by name. It prints no value.
+
+Failure modes:
+
+- **T1 the accept is too wide.** One option lets every job's data change through. Closed by behavior 3 and its test.
+- **T2 the accept is silent.** A golden changes and the output does not say which job was accepted. Closed by behavior 6.
+- **T3 the option works without the write step.** A normal check run with the option passes a moved digest. Closed by behavior 1: the check path does not read the option.
+
+Acceptance tests, written first, beside the re-record tests of `testflight/test_fingerprint_gate.py:259-311` and using their harness:
+
+| Test | Asserts | Red before |
+|---|---|---|
+| `test_accepted_job_data_change_is_recorded` | behavior 2: the golden holds the new combined and data-only digests of the named job | the option does not exist |
+| `test_other_job_data_change_still_refused` | behavior 3, T1: with job A accepted and job B also moved, the write is refused and the golden is untouched | same |
+| `test_unknown_accepted_job_is_refused` | behavior 4 | same |
+| `test_accepted_job_without_a_change_is_refused` | behavior 5 | same |
+| `test_accept_needs_the_write_step` | behavior 1, T3 | same |
+
+Files: `scripts/test_flight.py` (about 20), `testflight/_fingerprint.py` (about 10), `testflight/test_fingerprint_gate.py` (about 40), the re-record paragraph of `docs/acceptance-test-flight.md` (about 5), a changelog fragment.
+
+Frozen paths: none.
+
+Tests to run: `testflight/test_fingerprint_gate.py`.
+
+#### S2-M: the positional draw measured end to end (nothing merges; runs when S2b is merged)
+
+A10 gives kernel time only. S3-M showed that kernel time does not tell the end-to-end gain. S2-M uses the S3-M method on the positional draw.
+
+- Workload: 10,000,000 rows, 4 columns (an id passthrough and 3 faker columns in the default positional mode, pool 10,000), Parquet to Parquet, one `run_pipeline` call. Baseline and candidate read the same input file.
+- One wheel, built from `main` after S2b, serves both sides. Baseline: the engine at that `main`. Candidate: a measure branch `measure/native-threads-s2m` whose only change is that `sample_faker_array_positional` (`_operator_step.py:191`) calls the new companion function directly. The oracle twins are not switched, so a run is valid only with zero oracle fallbacks, and no parity test runs on the branch. The branch is never merged.
+- Wheels: `native-companion.yml` by `workflow_dispatch` on `main`, cp312, as S3-M did (section 4, and the S3-M record for the steps on the Mac). Each venv must report the companion as `present-ok` before timing.
+- Per node (Mac, the gate node; Dell): kernel ns/row at 1 thread, and end-to-end wall time at 1 thread, at 4 threads and at the usable cores (10 on the Mac, 26 on the Dell, set through `DECOY_NATIVE_MASK_THREAD_KNEE` if S1b is not merged yet). One warm-up, then 5 runs; median, minimum and maximum; run again when the spread is above 10%. The Mac runs take the pytest lock.
+- Correctness guard: same row count and schema; the three masked columns equal the PRF known-answer function on the first 1,000 rows.
+- Record: vault `10_Projects/decoy/native-threads-s2m-results-<date>.md`, with the wheel hashes, the companion status and the fallback count. The numbers go to the owner with question 1 of section 10.
+
+Expected, stated before measuring. This is an estimate from the S3-M record, not a measurement. On the Mac the HMAC index kernel took 155.7 ns/row, which is 4.67 s of the 10.37 s one-thread run for three keyed columns. If the positional PRF meets its 40 ns/row budget and the kernel scales with threads:
+
+| Mac setting | Baseline s (S3-M) | Estimated gain | Gain if the draw cost nothing |
+|---|---|---|---|
+| 1 thread | 10.37 | about 1.50x | 1.82x |
+| 4 threads | 6.97 | about 1.14x | 1.20x |
+| 10 threads (the default after S1b) | 6.59 | about 1.06x | 1.08x |
+
+So S2 is likely to help a one-thread or capped run and to change little at the default thread count. On the Dell, which has no SHA hardware, the gain is likely larger.
+
+#### S2c PRF-WIRING (about 380 lines, plus about 30 one-token ABI edits; no byte change; needs S2a and S2b; full suite: yes, the ABI pin moves)
+
+Behavior:
+
+1. `IndexDerivationKernel` (`S/execution/native/_index_ext.py:80`) has a second method, `derive_position_index_batch(positions, *, root, namespace, site, pool_size, native_threads=None)`. The compiled wrapper (`:114`) turns `site` into its code through `POSITIONAL_SITES` and calls the companion function. The reference (`:274`) calls `decoy_engine.determinism.derive_positional_indices`. Both give the known-answer indices. `derive_index_batch` on both (`:123`, `:282`) and `INDEX_KAT` (`:66`) are not changed.
+2. `load_compiled_index_kernel` (`:163`) fails with its "companion too old" message when the companion has no `derive_position_index_batch`, and fails when the new known-answer vector (`POSITION_INDEX_KAT`) is wrong. Its callers already downgrade to the oracle on a failed load (`S/execution/native/_dispatch.py:182`).
+3. `native_companion_status` (`S/execution/native/_companion_status.py:276`) is never `present-ok` when the new entry is missing or wrong: a new `_probe_position_index_kat` beside `_probe_index_kat` (`:153`) gives `kat-corrupt`.
+4. The ABI is `decoy-native-abi-5` in three places together: `N/src/lib.rs:63`, `N/scripts/parity_smoke.py:43`, `S/execution/native/_crypto_ext.py:389`. A companion at abi-4 reports `abi-mismatch`. The companion version moves from 0.2.0 (`N/Cargo.toml:3`). The abi-3 to abi-4 change (#867, `6603fd89f`) is the template for the full edit list.
+5. `S/generation/pool/_sampler.py` has a checked entry `derive_validated_positional_indices(positions, *, root, namespace, site, pool_size, kernel=None, native_threads=None)` beside `derive_validated_indices` (`:120`). It picks the compiled or the reference kernel as `:138` does, and it reuses `check_pool_size` and `validated_index_array` (`:82`). Its first callers are in S2d; S2c tests it directly.
+6. `BoundFakerKernel.bind` (`S/execution/native/draw/_kernels.py:43-53`) binds the reference when the kernel it is given has no `derive_position_index_batch`.
+7. No masked byte changes. No production call site uses the new method or the new entry.
+
+Failure modes:
+
+- P2 and P7.
+- **W1 ABI test fixtures.** 16 test files hold the literal `abi-4` (36 places; `tests/native/test_index_ext.py:261` and `tests/native/test_crypto_ext_loader.py:281` among them). Where the literal means "the matching ABI", the test takes the mismatch branch after the bump and no longer reaches its own assertion. Closed by: those fixtures import `_EXPECTED_ABI_VERSION` instead of a literal, so the next bump needs no edit; a test that means "a stale wheel" keeps an explicit old literal. The builder sorts the 36 places into the two kinds and lists them in the slice record.
+- **W2 engine and companion out of step.** A host with the new engine and the published abi-4 wheel runs every native table on the oracle: the same bytes, lower speed. This is the designed fallback. The run records the companion status, and the changelog fragment says the companion must be updated with the engine.
+- **W3 a partial wheel.** A wheel with the abi-5 tag and no new entry. Closed by the symbol check of behavior 2.
+
+Acceptance tests (A17), written first, in the new `tests/native/positional_prf/test_wiring.py`:
+
+| Test | Asserts | Red before |
+|---|---|---|
+| `test_reference_method_matches_the_kat` | behavior 1, reference | the method does not exist |
+| `test_compiled_method_matches_the_kat` (companion lane, must not skip) | behavior 1, compiled | same |
+| `test_loader_refuses_a_companion_without_the_symbol` | behavior 2, W3: a stub module without the symbol gives the "too old" error | the loader accepts the stub |
+| `test_loader_refuses_a_wrong_position_vector` | behavior 2 | the loader accepts it |
+| `test_status_is_not_ok_without_the_entry` and `..._with_a_wrong_vector` | behavior 3 | status is `present-ok` |
+| `test_chunked_preflight_runs_the_position_stage_before_the_first_chunk` | the chunked route loads its kernel before any output (`S/execution/native/_chunk_masking.py:109-112`) | the stage does not exist |
+| `test_checked_entry_matches_the_kat_and_validates` | behavior 5: known-answer indices; an out-of-range index from a stub kernel is refused | the entry does not exist |
+| `test_bind_uses_the_reference_for_a_kernel_without_the_method` | behavior 6, P7. Shown red first: without the check, the stub gives `AttributeError` at the first positional draw | `bind` keeps the stub |
+| one test per injection point of the list below | P7: a stub kernel without the method gives a downgrade or the reference, never `AttributeError` | the stub is accepted |
+| `tests/native/test_parity_smoke_abi_sync.py`, `tests/native/test_native_ext_abi.py` (existing) | behavior 4, at abi-5 with the matching wheel | they pin abi-4 |
+
+A kernel that lacks the new method is caught in two named places and nowhere later: the symbol check of the loader, and the check in `bind`.
+
+Injection points that receive the kernel object:
 
 - `S/generation/pool/_sampler.py:52-78` (the cached compiled kernel and the reference kernel).
 - `S/execution/native/_dispatch.py:546` (resident and chunked native route; downgrade through `_downgrade_to_oracle`, `:182`).
@@ -206,9 +340,131 @@ Injection points that receive the kernel object, each checked by A17:
 - `S/execution/physical/_shadow_batch_runner.py:163`.
 - `S/execution/out_of_core/_hash_run.py:277-279` (`BoundIndexKernel`, defined at `S/execution/out_of_core/_categorical_native.py:51`; it holds the kernel object and forwards nothing by name).
 - `S/execution/native/draw/_kernels.py:51-53` (`BoundFakerKernel`, compiled or reference).
-- The chunked preflight: the chunked route gets its index kernel from the same loader before the first chunk (`S/execution/native/_chunk_masking.py:109-112`).
+- The chunked preflight (`S/execution/native/_chunk_masking.py:109-112`).
 
-A companion with the abi-5 tag and a missing entry still downgrades, because the loader detects the symbol.
+Files:
+
+- `S/execution/native/_index_ext.py` (about 110; 336 lines today, so it stays under 600).
+- `S/execution/native/_companion_status.py` (about 40; 433 lines today).
+- `S/generation/pool/_sampler.py` (about 35; 543 lines today). #985 edits the same file; the later PR rebases.
+- `S/execution/native/draw/_kernels.py` (about 8).
+- The ABI string in the three places (6) and the companion version.
+- New `tests/native/positional_prf/__init__.py` and `test_wiring.py` (about 190).
+- The W1 edits (about 30 one-token edits in up to 16 files).
+- Secret-material census rows for each new function that takes the root (generated), a contract entry for abi-5, a changelog fragment.
+
+Frozen paths: yes. `S/execution/native/_index_ext.py`, `_companion_status.py`, `_crypto_ext.py` and `draw/_kernels.py` (prefix `S/execution/`), and `S/generation/pool/_sampler.py` (prefix `S/generation/`). No frozen output changes.
+
+Size rule: if the hand-written lines pass 400, the checked entry of behavior 5 and its test (about 65) move to the first commit of S2d.
+
+Census: S2c, S2d and S2e add secret-material census rows, as S2a did, and census growth needs the owner's sign-off. The builder of S2c lists the expected rows of all three slices in one dev-board question, so the three PRs do not each wait.
+
+Tests to run: the new file, `tests/native/test_derive_index_kat.py`, the two ABI tests, the W1 files, then the full suite with the companion-present lane.
+
+#### S2d PRF-SWITCH-FAKER (about 380 lines; `Breaking:`; needs S2c and S2t; full suite: yes, masked bytes and goldens move)
+
+Behavior:
+
+1. A positional faker column (`mask.faker_nondeterministic`, code 1) and a positional computed integer or choice column (`mask.faker_computed_position`, code 3) take their pool index from the positional PRF. The values equal the PRF known answers on every route the site has: native resident, native chunked, sequential native, the oracle, and out-of-core (where the Python handler draws, because the out-of-core native faker declines the positional mode, `S/execution/out_of_core/_faker_native.py:97`).
+2. The values are the same at every thread count, at every chunk offset, with and without a `when:` gate, with the companion present, absent, at abi-4, or without the new symbol.
+3. `positional_pool_indices` and `sample_faker_array_positional` take the site as a required keyword. A call without it is a `TypeError` at the call.
+4. Nothing else moves: deterministic columns, the computed uuid positional draw, `windowed_date`, generated values, and positional categorical columns (still HMAC on every route until S2e) keep their bytes.
+5. The inventory entries of the two sites carry the family `position_keyed_aes`, and their providers reproduce the new values through a new primitive value `position_index`.
+6. The testflight golden of `a_healthcare_claims` changes, and only in the columns `name` and `email`. The other five jobs keep both digests.
+
+Failure modes:
+
+- P1 and P5.
+- **D1 one twin left behind.** One of the five callers still reaches the HMAC draw. Closed by behavior 3 (the old call no longer type-checks or runs), by A9 per route, and by A16 rules 1 and 2.
+- **D2 the golden change hides another change.** The re-record accepts a change in a column that S2d did not mean to move. Closed by the per-column comparison below and by S2t's scope: only `a_healthcare_claims` is accepted, so a moved digest in any other job is still a refusal.
+- **D3 the provider registry fails at import.** The registry builds every provider at import (`S/execution/native/_draw_site_providers.py:250`), and the provider base refuses an unknown primitive (`S/execution/native/protocol/providers_base.py:161`). Closed by adding the `position_index` branch in this slice, before S2e uses it for the categorical site, and by the import test.
+- **D4 a caller passes the wrong site.** The computed draw passes code 1. Closed by A9, whose expected values are per code, and by the site table test of #998.
+
+Acceptance tests, written first. New file `tests/native/positional_prf/test_routes.py`; the A16 rules go into `tests/native/test_draw_site_inventory_coverage.py`.
+
+| Test | Asserts | Red before |
+|---|---|---|
+| `test_routes.py::test_faker_positional_equals_the_prf_on_every_route` | A9 for code 1: behavior 1 and 2 | every route gives HMAC values |
+| `test_routes.py::test_computed_positional_equals_the_prf_on_every_route` | A9 for code 3; D4 | same |
+| `test_routes.py::test_second_root_and_namespace_change_the_draw` | A9 keyed-ness at pool size 10,000; exact indices for pools 1 and 7 | the expected values are PRF values |
+| `test_routes.py::test_positional_draw_is_uniform` | chi-square, 10^6 draws, 100 buckets | passes before too; it is a property check, not a switch check |
+| `test_routes.py::test_site_keyword_is_required` | behavior 3 | the functions take no site |
+| `test_routes.py::test_catalogue_imports_with_position_index` | D3: the determinism catalogue imports, and both providers give the known answers | the base refuses `position_index` |
+| A16 rules 1 to 4, with the three mutations | P1, D1 | no entry has the family; rule 2 has nothing to check and rule 3 finds unlisted leaves once the code moves |
+| A15: the pinned catalogue and the goldens of the unmoved sites | behavior 4 and 5 | the catalogue pin names the old family |
+| `testflight/test_fingerprint_gate.py` (existing) | behavior 6 | the stored digests are the HMAC ones |
+
+Testflight golden, step by step (D2). `testflight/jobs/a_healthcare_claims/manifest.yaml:155-164` has faker `name` and `email` columns with no `deterministic` key, and the default is `False` (`S/config/_tables.py:90`).
+
+1. On the test node, run `python scripts/test_flight.py --update-fingerprints` on the S2d head against the old golden. It must refuse, and it must name `a_healthcare_claims` only. The slice record holds that output.
+2. Run the healthcare job on the S2d base and on the S2d head and compare the outputs column by column. The record names every column that differs. Any column other than `name` and `email` blocks the PR.
+3. Run `python scripts/test_flight.py --update-fingerprints --accept-data-change a_healthcare_claims` and commit `testflight/golden_fingerprints.json`. The diff must change the two keys of that job and no other key.
+4. `python scripts/test_flight.py` exits 0 on the head.
+
+Files, source (about 90):
+
+- `positional_pool_indices` (`S/execution/_strategies/_faker_positional.py:62-84`) calls `derive_validated_positional_indices`.
+- `sample_faker_array_positional` (`S/execution/native/_operator_step.py:144`) calls the kernel method at `:191`. The file is 598 lines and the soft limit is 600, so the edit there is net zero or the slice adds a census entry (`tests/sentry/test_module_size.py`).
+- The five callers pass the site: `S/execution/_strategies/_faker.py:212`, `_faker_positional.py:137`, `_operator_step.py:416`, `S/execution/_sequential_native_ops.py:437`, `S/execution/native/draw/_computed_batch.py:152`.
+- Inventory entries `mask.faker_nondeterministic` (`S/execution/native/_draw_sites_gen_pool.py:99`) and `mask.faker_computed_position` (`:158`): family and derivation text. The family name joins `FAMILIES` (`S/execution/native/_draw_site_types.py:24`).
+- Providers `FakerNondeterministicProvider` and `FakerComputedPositionProvider` (`S/execution/native/_draw_site_providers_gen_pool.py:91`, `:136`) take `position_index`, with one branch beside `derive_index` in `SourceKeyedHmacProvider` (`S/execution/native/protocol/providers_base.py:161`, `:184-187`).
+- Contract entry and `changelog.d/` fragment with the `Breaking:` line (section 8).
+
+Files, tests (about 290): `test_routes.py` (about 100); the A16 rules (about 70); edits to the tests that pin these sites (about 120): `tests/native/test_chunked_nondet_faker_step.py`, `test_chunked_nondet_faker_admission.py`, `test_c8_iii_d2_native_positional_when.py`, `test_r1b_operator_step.py`, `test_determinism_goldens.py`, `test_draw_site_providers_golden.py`, `test_draw_sites_catalogue_pinned.py`, `tests/parity/test_faker_default_pool.py`, `test_faker_native_widen.py`, `test_phase_d_faker_seq.py`, `test_phase_d_faker_seq_real.py`, `tests/physical/test_unified_slice_positional.py`, `tests/unit/execution/test_c1b_i_route_regression.py`. Two of these are over 800 lines already (`test_chunked_nondet_faker_admission.py`, `test_determinism_goldens.py`); edits there replace values and add no lines.
+
+Frozen paths: yes. Every source file above is under `S/execution/`. The frozen output that changes is the masked value of the two sites; it is named on the `Breaking:` line and in the contract entry.
+
+Size rule: codes 1 and 3 share both draw functions, so they move in one PR. If the edits to existing tests pass 150 lines, the A16 rules (about 70) go into a second PR stacked on this one, and S2e waits for it.
+
+Cross-repo: CLI tests that pin a moved value fail on the engine re-pin. Before the PR, the builder searches the CLI repo for tests that pin a default-mode faker value and names them in the slice record.
+
+Tests to run: the new file, the edited files, the coverage and catalogue tests, `testflight/test_fingerprint_gate.py`, then the full suite on the stack top with the companion-present and companion-absent lanes.
+
+#### S2e PRF-SWITCH-CATEGORICAL (about 265 lines; `Breaking:`; needs S2d; full suite: yes, shared with S2d when stacked)
+
+Behavior:
+
+1. A positional categorical column (`mask.categorical_nondeterministic`, code 2, root `mask_key`), uniform or weighted, takes its draw from the positional PRF. The values equal the PRF known answers on the native routes (through `native_categorical_positional`) and on the oracle.
+2. The same invariance as S2d, behavior 2.
+3. A deterministic categorical column keeps its bytes on every route, and out-of-core categorical still refuses the positional mode (`S/execution/out_of_core/_mask_group_b.py:378-382`).
+4. The oracle's positional draw is its own function. The deterministic loop keeps `derive_index` and holds no positional draw.
+5. The inventory entry carries the family `position_keyed_aes`. Its `call_site` is the new oracle function and its mirror is `_categorical_ext.py::native_categorical_positional` (today it names `run_kernel_step`). The primitive map gives the site `position_index`.
+
+Failure modes:
+
+- P1 and P5.
+- **E1 the weighted path moves differently from the uniform path.** The weighted branch reduces into the CDF resolution (`_WEIGHTED_CDF_RES`, `S/execution/_strategies/_categorical.py:310`) and the native side into its own. Closed by A9 with a uniform and a weighted column, each against expected values computed from the known-answer function with that pool size.
+- **E2 the deterministic branch moves by accident.** Splitting `run` changes the deterministic loop. Closed by behavior 4, by the unchanged deterministic goldens (A15), and by A16 rule 1.
+- **E3 a testflight categorical moves unseen.** Codex found that the categorical mask columns of testflight all select the deterministic mode at `82d808036`, so no digest should move. Closed by the check below.
+
+Acceptance tests, written first:
+
+| Test | Asserts | Red before |
+|---|---|---|
+| `test_routes.py::test_categorical_positional_equals_the_prf_on_every_route` (uniform and weighted) | A9 for code 2; E1 | both routes give HMAC values |
+| `test_routes.py::test_categorical_keyedness` | on the weighted path, whose draw has 1,000,000 outcomes (`_WEIGHTED_CDF_RES`), a second root changes at least 99% of 10,000 draws, and a second namespace does the same; a uniform 3-category pool is compared with exact expected indices | the expected values are PRF values |
+| `test_routes.py::test_deterministic_categorical_is_unchanged` | behavior 3, E2, on every route including out-of-core Python | passes before too; it is the control |
+| A16 rules 1 to 4 (no new test code) | behavior 4 and 5; mutation: call `derive_index` in the positional function | the entry has the old family and names `run_kernel_step` |
+| A15: catalogue pin and unmoved goldens | behavior 5 | the pin names the old family |
+| `tests/parity/test_out_of_core_group_b_parity.py` (existing) | the out-of-core refusal stays | control |
+
+Testflight (E3): the builder runs `python scripts/test_flight.py` on the S2e head. Exit 0 with no golden change is the expected result. If a digest moves, the steps of S2d apply, with the job named in `--accept-data-change`.
+
+Files, source (about 75):
+
+- The positional branch of `CategoricalStrategyHandler.run` (`S/execution/_strategies/_categorical.py:284-310`) moves into its own function, which calls `derive_validated_positional_indices` once per column.
+- `native_categorical_positional` (`S/execution/native/_categorical_ext.py:152`) calls the kernel method at `:187`.
+- Inventory entry `mask.categorical_nondeterministic` (`S/execution/native/_draw_sites_mask.py:91`).
+- Primitive map entry at `S/execution/native/_draw_site_providers.py:201`.
+- Contract entry and fragment with the `Breaking:` line.
+
+Files, tests (about 190): the A9 cases in `test_routes.py` (about 80); edits (about 110) to `tests/native/test_categorical_positional_kernel.py`, `test_chunked_nondet_categorical_parity.py`, `test_chunked_nondet_categorical_admission.py`, the goldens, the catalogue pin, `tests/parity/test_out_of_core_group_b_parity.py`.
+
+Frozen paths: yes. Every source file above is under `S/execution/`. The frozen output that changes is the masked value of a categorical column without `deterministic: true`.
+
+Cross-repo: as in S2d, for tests that pin a positional categorical value.
+
+Tests to run: the new cases, the edited files, the coverage and catalogue tests, the testflight gate, then the full suite on the stack top.
 
 ## 4. S3 ROW-CMAC: stopped
 
@@ -238,11 +494,11 @@ Only the owner can reopen S3, and only with a new measurement that passes the sa
 - Behavior: the source-keyed index draw `u64_be(prf(frame)[0:8]) mod pool_size` takes `prf = AES-256-CMAC_K(frame)` (NIST SP 800-38B), with the current length-prefixed frame and `K = HKDF-SHA256(salt = "decoy-engine/row-cmac/v1", ikm = root, info = u32_be(len(ns_utf8)) || ns_utf8, L = 32)`. Known answers: the SP 800-38B AES-256 examples, not only RFC 4493, which covers AES-128 (Dennis finding 3). The `cmac` crate is pinned with `=` to the release that builds against `cipher` 0.5.2 and `aes` 0.9.3 (`N/Cargo.toml:47`).
 - Failure modes (V1 blockers if built): F1 a route split breaks joins (a parent on the native route and a child on the oracle get different masked keys); F2 an old companion; F3 a site outside the table moves; F4 a backend difference; F5 key reuse; F6 a key or a source value in an error or a log; F8 mixed engine versions (named on the `Breaking:` line, not closed in code).
 - ATs: A11 (CMAC known answers on three backends), A12 (each route's own draw on a plain column with no declared FK equals the CMAC known answers, with a spy that proves which backend drew), A13 (HMAC controls byte-identical), A16 in its census form, A17 for `derive_row_index_batch`. Revision 5 has the full text; it stands, with the corrections here.
-- Site table, anchors checked at `82d808036`:
+- Site table, anchors checked at `9cda4eaf5`:
 
   | Site | Native call | Twins that would move in the same PR |
   |---|---|---|
-  | `mask.faker` (deterministic) | `sample_faker_array`, `_operator_step.py:82`, kernel call `:123` | `derive_pool_indices` and `derive_validated_indices`, `S/generation/pool/_sampler.py:148`, `:120`, kernel call `:139`; out-of-core `S/execution/out_of_core/_faker_native.py` |
+  | `mask.faker` (deterministic) | `sample_faker_array`, `_operator_step.py:81`, kernel call `:122` | `derive_pool_indices` and `derive_validated_indices`, `S/generation/pool/_sampler.py:148`, `:120`, kernel call `:139`; out-of-core `S/execution/out_of_core/_faker_native.py` |
   | `mask.faker_computed_value` | `_computed_batch.py` (through `sample_faker_array`) | `_faker_positional.py:135` (through `derive_pool_indices`) |
   | `mask.categorical_deterministic` | `_categorical_ext.py:73` | `_categorical.py:306`, `:310`; `S/execution/out_of_core/_mask_group_b.py:397`, `:407`; out-of-core `_categorical_native.py` |
   | `mask.date_shift` | `S/execution/native/_date_shift_ext.py:131` | `_offsets`, `S/execution/_strategies/_date_shift.py:270`, digest at `:295`, reduction at `:299` |
@@ -251,11 +507,11 @@ Only the owner can reopen S3, and only with a new measurement that passes the sa
 
   `mask.windowed_date` is removed from this table: it is keyed on the row number (section 3, "Not in S2").
 - Slices, if built (each under 400 lines): S3a Python CMAC reference and vectors (about 340); S3b Rust CMAC, the crate, three backends (about 300); S3c kernel method, loader, status, ABI (about 330); S3d faker, computed value and the shared pool draw (about 380); S3e categorical on five routes (about 350); S3f date shift and bucket perturb (about 380). Every switch slice needs a full suite.
-- Owner answers a restart would need: NATIVE-THREADS-GEN-VALUES (S3d moves the pool draw that generation shares) and NATIVE-THREADS-DRAW-CENSUS (the A16 census file `tests/sentry/index_draw_sites.json`, which lists the HMAC sites and inline reductions). While S3 is stopped, neither answer is needed by any slice.
+- Owner answers of 2026-12-06 that bind a restart. NATIVE-THREADS-GEN-VALUES, move together: S3d moves the shared pool draw as a whole, so masking and the generation pool pick by source value change in one slice, with no switch and no second draw path. The generation change is named on the `Breaking:` line. NATIVE-THREADS-DRAW-CENSUS, approved: the A16 census file `tests/sentry/index_draw_sites.json`, which lists the HMAC sites and inline reductions, is added by the first S3 switch slice (S3d) and needs no new sign-off. While S3 is stopped, no slice uses either answer.
 
 ## 5. S1b THREADS-KNEE
 
-Rev 2's S1 guarantee, minus what #905 shipped. No masked byte changes. In review as #985 (head `54df2c6a9`); it waits on the owner question NT-S1B-COMPAT-CHECKLIST. This section is unchanged from revision 5 and its anchors are at `bc1fa1b51`; the PR is the current source.
+Rev 2's S1 guarantee, minus what #905 shipped. No masked byte changes. In review as #985 (head `54df2c6a9`); NT-S1B-COMPAT-CHECKLIST was answered on 2026-12-06. This section is unchanged from revision 5 and its anchors are at `bc1fa1b51`; the PR is the current source.
 
 - Rust: the knee constant is removed (`decoy-engine-native/src/threads.rs:45`); `resolve` (`:144`) clamps to `min(requested, host_available)` and to the env knee only when `DECOY_NATIVE_MASK_THREAD_KNEE` is set; a rows-per-thread floor (start at 16,384, set from the A6 sweep) keeps small batches from paying spawn cost.
 - Python: a run budget `ContextVar`, set and reset in one `with` at the run entry from `native_threads_for_run` (`S/execution/pipeline/_host.py:175`), read by `derive_validated_indices` (`_sampler.py:139`) and the FF1 pool (`_fpe.py:403`) when no explicit count is passed. FF1 tasks already go through `map_in_context` (`_fpe.py:409`; helpers at `S/fileaccess/_entry.py:272`, `:286`).
@@ -282,16 +538,16 @@ Placement:
 
 | New file | Directory | Sits beside |
 |---|---|---|
-| `_positional_prf.py` (S2a) | `S/determinism/` (3 modules today) | `_derive.py`, `_hkdf.py` |
+| `_positional_prf.py` (S2a, in #998) | `S/determinism/` (3 modules today) | `_derive.py`, `_hkdf.py` |
 | `positional.rs` (S2b) | `decoy-engine-native/src/` | `derive.rs`, `fpe.rs` |
 | `positional_prf_kat.json` and its generator (S2a) | `decoy-engine-native/vectors/` | `derive_index_kat.json` |
 | `kat_positional.rs` (S2b) | `decoy-engine-native/tests/` | `kat_derive.rs` |
 | `test_positional_prf.py` (S2a) | `tests/unit/determinism/` | `test_derive.py` |
-| `test_position_index_wiring.py` (S2c), `test_positional_prf_routes.py` (S2d, S2e) | `tests/native/` | `test_derive_index_kat.py` |
+| `__init__.py`, `test_wiring.py` (S2c), `test_routes.py` (S2d, S2e) | new sub-package `tests/native/positional_prf/` | the sub-packages `tests/native/text_splice/` and `tests/native/f31_canary/`. `tests/native/` has 140 modules, so it takes no new module of its own |
 | `test_executor_context.py` (S1b) | `tests/sentry/` | `test_secret_material_census.py` |
 | `test_thread_invariance.py` (S1b) | `tests/unit/execution/native_threads/` | `test_default.py` |
 
-`S/execution/` and `S/execution/native/` get no new module. A16 adds no file: it extends `tests/native/test_draw_site_inventory_coverage.py`. The S3 files (`_row_cmac.py`, `row_cmac.rs`, `row_cmac_kat.json`, `test_row_cmac.py`, the census file) are not created while S3 is stopped.
+`S/execution/` and `S/execution/native/` get no new module. A16 adds no file: it extends `tests/native/test_draw_site_inventory_coverage.py`. S2t adds no file: it extends `scripts/test_flight.py`, `testflight/_fingerprint.py` and `testflight/test_fingerprint_gate.py`. The S3 files (`_row_cmac.py`, `row_cmac.rs`, `row_cmac_kat.json`, `test_row_cmac.py`, the census file) are not created while S3 is stopped.
 
 ## 7. Class table
 
@@ -312,12 +568,11 @@ The KAT runs on the three backends are required with no `continue-on-error` (A7)
 
 Mutations run on the final head of each slice and the slice record names that head.
 
-
 ## 8. Frozen contracts and compatibility
 
 - S1b: no output bytes change. `native_thread_clamp` values change; the knee sentence in the contract is replaced (in #985).
-- S2a, S2b, S2c: no output bytes change. S2c moves the companion ABI to `decoy-native-abi-5` and the companion version from 0.2.0. An older companion, or one that lacks the new entry, downgrades to the Python reference with identical output.
-- S2d (`Breaking:`): masked values of positional faker columns and positional computed integer and choice columns change for every seed. The `Breaking:` line says that positional is the default mode (`deterministic` defaults to `False`), so the faker output of most configs changes. `testflight/golden_fingerprints.json` is regenerated.
+- S2a, S2b, S2c, S2t: no output bytes change. S2a adds one derivation label (`decoy-engine/positional-prf/v1`) to `S/contracts/stability.py` and to section 3.3 of the contract. S2c moves the companion ABI to `decoy-native-abi-5` and the companion version from 0.2.0. An older companion, or one that lacks the new entry, downgrades to the Python reference with identical output.
+- S2d (`Breaking:`): masked values of positional faker columns and positional computed integer and choice columns change for every seed. The `Breaking:` line says that positional is the default mode (`deterministic` defaults to `False`), so the faker output of most configs changes. The `a_healthcare_claims` digests of `testflight/golden_fingerprints.json` are recorded again through `--accept-data-change` (S2t), after the per-column comparison of S2d.
 - S2e (`Breaking:`): masked values of positional categorical columns change for every seed. The `Breaking:` line says the same for categorical: a column without `deterministic: true` changes.
 - Unchanged by S2: deterministic columns, uuid draws, `windowed_date`, generated values, vaults, tokens, FF1. No join is affected, because no FK reads a positional draw.
 - S3: stopped. No source-keyed value changes, and no generated value changes.
@@ -329,7 +584,9 @@ Mutations run on the final head of each slice and the slice record names that he
 - A wheel has the abi-5 tag and no new entry (a partial build): the loader's symbol check and known-answer run catch it (A17).
 - A positional column masked before S2d does not match a re-run after it: this is the named byte change. Positional columns are not joinable, so no join breaks. Re-mask.
 - A CLI golden pins a moved value and the engine re-pin fails: the slice record lists those tests before the PR.
-- S2 lands five R3 slices and the end-to-end gain is small, as S3-M saw for the index kernel: section 10, question 1 puts this to the owner before the switch slices.
+- S2 lands five R3 slices and the end-to-end gain is small, as S3-M saw for the index kernel: S2-M measures it before the switch slices, and section 10, question 1 asks the owner for the rule.
+- The golden re-record of S2d takes in a change nobody meant: the accept is scoped to one job, and the slice record names the changed columns.
+- S2e is built on a head without S2d and the engine fails at import: the order is fixed, and S2d has the import test (D3).
 - S1b (#985) and an S2 slice both edit the census file, the contract and the companion workflow: the later one rebases and regenerates the census rows.
 - After S1b, small batches pay thread spawn cost: the rows-per-thread floor; A6 on the Mac.
 
@@ -346,21 +603,31 @@ None of these breaks a function, loses data, or leaks in real use.
 7. The internal `native_threads: int = 1` defaults in `_pipeline_route_exec.py` and `_sequential.py` could become required keywords.
 8. A shared host with many cores gets a run on every usable core. An explicit count, the knee env and cgroup quotas lower it.
 9. No AES hardware: the software path is correct (A7) and slower; A10 records it.
-10. The S2 form of A16 guards the positional draws only. A census of every HMAC index draw and inline reduction is the S3 form; it waits on S3 and on the owner answer NATIVE-THREADS-DRAW-CENSUS.
+10. The S2 form of A16 guards the positional draws only. A census of every HMAC index draw and inline reduction is the S3 form; it waits on S3. The owner approved the census file on 2026-12-06.
 11. A signature freeze test for `run_mask_chunked` (Dennis round 1, low). The contract prose at `docs/compatibility-contract.md:1100-1104` is the only pin today.
-12. `mask.windowed_date` moves to the positional PRF (it is keyed on the row number). It changes generated dates too, so it waits on the owner answer NATIVE-THREADS-GEN-VALUES.
+12. `mask.windowed_date` moves to the positional PRF (it is keyed on the row number). It changes generated dates too. The owner answer NATIVE-THREADS-GEN-VALUES covers the generation pool pick, not generated dates, so this item needs its own answer before it is planned.
 13. S3 ROW-CMAC as a whole: stopped by its rule. A restart needs a new measurement that passes the same rule.
 
 ## 10. Open questions for the owner
 
-Dev-board questions already asked, and what they block now:
+Answered on 2026-12-06, and what the answers change:
 
-- **NATIVE-THREADS-GEN-VALUES** (asked 2026-12-06, no answer). It asks whether generation moves with masking in S3. S3 is stopped, so no slice needs the answer. No S2 slice changes a generated value. It stays relevant only to 1.x items 12 and 13.
-- **NATIVE-THREADS-DRAW-CENSUS** (asked 2026-12-06, no answer). It asks to approve the new census file `tests/sentry/index_draw_sites.json`. S2 no longer adds that file (A16 extends an existing test), so no S2 slice needs the answer. It stays relevant only to 1.x items 10 and 13.
-- **NT-S1B-COMPAT-CHECKLIST** blocks the merge of #985 (S1b), not S2.
+- **NATIVE-THREADS-GEN-VALUES**: move together. Used only by an S3 restart (section 4). No S2 slice changes a generated value.
+- **NATIVE-THREADS-DRAW-CENSUS**: approved. Used only by an S3 restart; S2 adds no census file (section 0, item 5).
+- **NT-S1B-COMPAT-CHECKLIST** and **NTD-S2A-COMPAT-CHECKLIST**: answered; they concern #985 and #998.
 
-New question from this revision:
+Open on the dev board: **NTD-S2A-SECRET-CENSUS** (four census rows of #998). It blocks the merge of #998, and so S2b, which reads the known-answer file from main.
 
-1. **Is S2 still wanted for 1.0, after what S3-M showed?** S3-M measured the HMAC index kernel at about 10 to 15 percent of the Mac wall time, and a faster primitive there gave no end-to-end gain on the Mac and about 1.1x on the Dell. The positional draw uses the same kernel, so S2's end-to-end gain is likely of the same order, for five R3 slices and a byte change on positional columns. S2 has no stop rule in this plan, and this revision adds none. Options: (a) build S2a and S2b, read the A10 numbers, and build S2c to S2e only if they justify it; (b) build all five now; (c) move S2 to 1.x and close the row with S1b. Recommended: (a). S2a and S2b change no bytes, so they are safe to build before the answer. Without an answer the default is (b), which is what the owner direction of 2026-11-22 says. One more figure for the owner: at 1 thread the index kernel is about 45 percent of the Mac wall time (three columns at 155.7 ns/row over 10M rows against 10.37 s), so S2 helps most where threads are few, such as a capped or governed run.
+New question from this revision. The plan does not answer it.
+
+1. **NTD-S2-SWITCH-RULE: what decides whether S2c, S2d and S2e build for 1.0?** These three slices change the values of every faker and categorical column that does not set `deterministic: true`, which is the default mode, so most configs see new values. The orchestrator chose to build S2a and S2b and then read speed numbers, and no rule says what the numbers must show. The estimate from the S3-M record (section 3, S2-M) is a Mac end-to-end gain of about 1.5x at one thread, about 1.14x at 4 threads, and about 1.06x at the default thread count once S1b is merged. Options:
+   - (a) The S3 rule: build S2c to S2e only if S2-M shows a Mac end-to-end gain of at least 1.3x at the default thread count. The estimate says S2 would stop here, as S3 did. S2a and S2b then stay in main as code with no caller, or are removed.
+   - (b) A one-thread rule: build them if S2-M shows at least 1.3x on the Mac at one thread, because capped and governed runs use few threads. The estimate says S2 would pass.
+   - (c) Build them for 1.0 whatever S2-M shows, on the owner direction of 2026-11-22 that the faster design wins even when bytes change.
+   - (d) Stop S2 now: do not build S2b, and move S2b to S2e to 1.x.
+
+   Recommended: (a), the rule the owner set for S3, which is the same kind of change. Option (b) is the choice if capped and governed runs matter more than the default run. Either way the rule is best set before S2-M runs, so the number does not pick its own rule. Until the answer, S2b, S2t and S2-M go ahead, and S2c to S2e are held.
+
+One more owner step is foreseen and is not a question yet: S2c to S2e add secret-material census rows, and census growth needs sign-off. The S2c builder asks once with the full row list.
 
 Answered since rev 2: S3 may change all deterministic masked values in V1, with the 1.3x Mac gate (vault `OWNER-OPEN-DECISIONS.md`, 2026-11-22); the gate was applied and S3 stopped. Versioning by per-draw salt and no fixed thread cap follow "go with recommended" of 2026-11-22.
