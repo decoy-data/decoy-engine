@@ -15,6 +15,9 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+import pyarrow as pa
+import pyarrow.compute as pc
+
 from decoy_engine.execution._row_errors import RowErrorRecord, drain_row_errors
 from decoy_engine.execution.native._date_shift_ext import format_error_row_errors
 
@@ -35,3 +38,23 @@ def format_error_records(
             table=table,
         )
     )
+
+
+def clear_failed(masked: pa.Table, attributed: Mapping[str, AttributedPositions]) -> pa.Table:
+    """`masked` with each failed cell set to null.
+
+    A cell that raised a row error keeps its source text in the masked chunk. The failing chunk
+    reaches the caller's sink before the iterator raises, so those cells must not travel with it.
+    Every other cell is already masked, or is a column the plan never touches."""
+    for column, (_operator, positions) in attributed.items():
+        index = masked.schema.get_field_index(column)
+        if index < 0 or not positions:
+            continue
+        bad = set(positions)
+        failed = pa.array([i in bad for i in range(masked.num_rows)], pa.bool_())
+        field = masked.schema.field(index)
+        cleared = pc.if_else(  # type: ignore[attr-defined, unused-ignore]
+            failed, pa.scalar(None, field.type), masked.column(index)
+        )
+        masked = masked.set_column(index, field.with_nullable(True), cleared)
+    return masked
