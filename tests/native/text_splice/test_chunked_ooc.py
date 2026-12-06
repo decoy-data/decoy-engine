@@ -69,7 +69,7 @@ def test_text_redact_pieces_give_the_unsplit_tables(
     install_text_redact_gate(monkeypatch)
     plain = run_chain(_payload(), seeds, batch_rows=batch_rows, **mode_kwargs(mode, tmp_path / "p"))
     helper = ChunkingHelper(2)
-    monkeypatch.setattr(_text_redact_native, "native_text_redact", helper)
+    monkeypatch.setattr(_text_redact_native, "splice_text_redact", helper)
     split, error = attempt(
         run_chain, _payload(), seeds, batch_rows=batch_rows, **mode_kwargs(mode, tmp_path / "s")
     )
@@ -252,7 +252,7 @@ def test_the_reorder_driver_stores_and_stages_each_piece(
     oracle, oracle_writer, oracle_stored, _ = _reorder_run(tmp_path / "plain")
     assert oracle_stored == [4]
     helper = ChunkingHelper(2)
-    monkeypatch.setattr(_text_redact_native, "native_text_redact", helper)
+    monkeypatch.setattr(_text_redact_native, "splice_text_redact", helper)
     run, error = attempt(_reorder_run, tmp_path / "split")
     assert error is None
     table, writer, stored, resolved = run
@@ -298,7 +298,7 @@ def test_the_rewrite_pass_joins_and_vaults_each_piece(monkeypatch: pytest.Monkey
     oracle, oracle_writer, oracle_joined = _rewrite_run(monkeypatch)
     assert oracle_joined == [4]
     helper = ChunkingHelper(2)
-    monkeypatch.setattr(_text_redact_native, "native_text_redact", helper)
+    monkeypatch.setattr(_text_redact_native, "splice_text_redact", helper)
     run, error = attempt(_rewrite_run, monkeypatch)
     assert error is None
     table, writer, joined = run
