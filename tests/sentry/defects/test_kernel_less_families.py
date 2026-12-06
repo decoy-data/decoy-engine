@@ -25,6 +25,7 @@ from decoy_engine.execution.native._route_decline_codes import (
 # named exception; the row that builds the operator removes its entry.
 NO_NATIVE_OPERATOR: dict[str, str] = {
     "bucketize": "BUCKET-TOPCODE-NATIVE has not routed it",
+    "top_code": "BUCKET-TOPCODE-NATIVE has not routed it",
     "code_set": "CODE-SET-NATIVE has not routed it",
     "windowed_date": "no native operator is planned yet",
 }

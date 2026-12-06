@@ -13,7 +13,11 @@ from __future__ import annotations
 
 from typing import Final
 
-from decoy_engine.execution._operator_registry import NUMERIC_BUCKET_STRATEGIES, OPERATORS
+from decoy_engine.execution._operator_registry import (
+    NATIVE_OPERATORS,
+    NUMERIC_BUCKET_STRATEGIES,
+    OPERATORS,
+)
 from decoy_engine.execution._sequential_native import _KEY_STRATEGIES, _OPS
 from decoy_engine.execution._sequential_native_ops import FAKER
 from decoy_engine.execution._sequential_native_text_mask import TEXT_MASK
@@ -153,6 +157,6 @@ def cells(route: str, classification: str) -> list[Cell]:
 
 def kernel_sets_agree() -> bool:
     """The chunked allowlists are the registry's kernel and pool shapes, nothing else."""
-    return {s.strategy for s in OPERATORS.values()} == (
+    return {s.strategy for s in NATIVE_OPERATORS.values()} == (
         NATIVE_KERNEL_STRATEGIES | NATIVE_POOL_STRATEGIES
     )

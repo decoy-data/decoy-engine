@@ -22,6 +22,7 @@ from decoy_engine.execution._chunked_input import (
 )
 from decoy_engine.execution._operator_registry import (
     ARROW_PYTHON,
+    NATIVE_OPERATORS,
     NUMERIC_BUCKET_STRATEGIES,
     OPERATORS,
     PANDAS_ORACLE,
@@ -220,13 +221,11 @@ def test_at_a2_4_value_past_the_exact_bound_over_the_cap_counts_as_over() -> Non
 
 def test_at_a5_2_the_row_names_no_kernel_and_routes_no_diagnostics() -> None:
     assert set(NUMERIC_BUCKET_STRATEGIES) == {"top_code"}
-    spec = OPERATORS["top_code"]
+    spec = NATIVE_OPERATORS["top_code"]
+    assert "top_code" not in OPERATORS, "the unified slice's table never holds it before A6"
     assert spec.required_kernel is None
     assert spec.planned_backend == ARROW_PYTHON
-    # An empty set keeps the unified slice declining the strategy until A6 (its warning and row
-    # error are diagnostics the unified coordinator does not route yet).
-    assert spec.routed_diagnostics == frozenset()
-    assert spec.operator_id not in admission._ROUTED_DIAGNOSTIC_OBLIGATIONS
+    assert spec.operator_id not in admission.ALLOWED_OPERATOR_IDS
 
 
 def test_at_a5_3_the_same_seed_gives_the_same_bytes_on_every_run() -> None:

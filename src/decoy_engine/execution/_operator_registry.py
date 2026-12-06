@@ -279,17 +279,6 @@ _SPECS = (
         routed_diagnostics=frozenset({"reduce_row_error:format_error"}),
     ),
     OperatorSpec(
-        strategy="top_code",
-        operator_id="native_top_code",
-        shape="kernel",
-        planned_backend=ARROW_PYTHON,
-        required_kernel=None,
-        positive_kernel_evidence=False,
-        unified_resident_types=NUMERIC_BUCKET_SOURCE_TYPES,
-        # The oracle assigns a fresh object column, so an empty or all-null result is Arrow null.
-        full_frame_assembly="null_on_empty",
-    ),
-    OperatorSpec(
         strategy="group_key",
         operator_id="native_group_key",
         shape="kernel",
@@ -338,16 +327,37 @@ _SPECS = (
     ),
 )
 
+# Operators the chunked routes run natively and the unified slice does not take yet (A6 moves
+# them into `_SPECS`). Kept apart so `OPERATORS`, the unified slice's table, never admits them.
+_CHUNKED_ONLY_SPECS = (
+    OperatorSpec(
+        strategy="top_code",
+        operator_id="native_top_code",
+        shape="kernel",
+        planned_backend=ARROW_PYTHON,
+        required_kernel=None,
+        positive_kernel_evidence=False,
+        unified_resident_types=NUMERIC_BUCKET_SOURCE_TYPES,
+        # The oracle assigns a fresh object column, so an empty or all-null result is Arrow null.
+        full_frame_assembly="null_on_empty",
+    ),
+)
+
 # Keyed by strategy. Read-only so a consumer cannot mutate the shared facts.
 OPERATORS: Final[Mapping[str, OperatorSpec]] = MappingProxyType(
     {spec.strategy: spec for spec in _SPECS}
+)
+
+# Every operator a chunked route may run natively: the unified slice's plus the chunked-only ones.
+NATIVE_OPERATORS: Final[Mapping[str, OperatorSpec]] = MappingProxyType(
+    {spec.strategy: spec for spec in (*_SPECS, *_CHUNKED_ONLY_SPECS)}
 )
 
 # The strategies whose source type the numeric bucket admission gates: every row that takes the
 # numeric domain. Derived, so registering a row puts it under the gate with no second list.
 NUMERIC_BUCKET_STRATEGIES: Final = frozenset(
     spec.strategy
-    for spec in OPERATORS.values()
+    for spec in NATIVE_OPERATORS.values()
     if spec.unified_resident_types == NUMERIC_BUCKET_SOURCE_TYPES
 )
 

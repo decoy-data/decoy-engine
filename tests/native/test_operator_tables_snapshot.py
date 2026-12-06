@@ -14,7 +14,6 @@ import pyarrow as pa
 
 from decoy_engine.execution import _unified_slice_admission as admission
 from decoy_engine.execution import _unified_slice_evidence as evidence
-from decoy_engine.execution._operator_registry import NUMERIC_BUCKET_SOURCE_TYPES
 from decoy_engine.execution._unified_slice_resident_types import _ADMITTED_RESIDENT_TYPES
 from decoy_engine.execution.native import _operator_config_rejections as rejections
 from decoy_engine.execution.native._chunked_evidence import _COMPANION_STRATEGIES
@@ -44,7 +43,6 @@ _NINE_IDS = frozenset(
         "native_group_key",
         "native_date_shift",
         "native_faker_select",
-        "native_top_code",
     }
 )
 _NINE_STRATEGIES = frozenset(
@@ -59,7 +57,6 @@ _NINE_STRATEGIES = frozenset(
         "bucket_perturb",
         "group_key",
         "date_shift",
-        "top_code",
     }
 )
 
@@ -86,7 +83,6 @@ def test_backend_by_operator_id() -> None:
         "native_faker_select": "rust_pool_select",
         "native_redact": "arrow_python",
         "native_truncate": "arrow_python",
-        "native_top_code": "arrow_python",
         "native_text_redact": "rust_companion",
         "native_text_mask": "arrow_python",
         "native_passthrough": "arrow_python",
@@ -163,7 +159,6 @@ def test_slice_strategies_and_operator_id_by_strategy() -> None:
         "bucket_perturb": "native_bucket_perturb",
         "group_key": "native_group_key",
         "date_shift": "native_date_shift",
-        "top_code": "native_top_code",
         "text_redact": "native_text_redact",
         "text_mask": "native_text_mask",
     }
@@ -181,7 +176,6 @@ def test_admitted_resident_types_has_nine_keys_and_no_group_key() -> None:
         "bucket_perturb": frozenset({pa.string()}),
         "date_shift": frozenset({pa.string(), pa.date32()}),
         "faker": frozenset({pa.string()}),
-        "top_code": NUMERIC_BUCKET_SOURCE_TYPES,
         "text_redact": frozenset({pa.string()}),
         "text_mask": frozenset({pa.string()}),
     } == _ADMITTED_RESIDENT_TYPES
@@ -252,10 +246,7 @@ def test_assembly_strategy_sets() -> None:
         )
         == _TOKENIZING_STRATEGIES
     )
-    assert (
-        frozenset({"bucket_perturb", "text_redact", "text_mask", "top_code"})
-        == _NULL_ON_EMPTY_STRATEGIES
-    )
+    assert frozenset({"bucket_perturb", "text_redact", "text_mask"}) == _NULL_ON_EMPTY_STRATEGIES
     assert type(_TOKENIZING_STRATEGIES) is frozenset
     assert type(_NULL_ON_EMPTY_STRATEGIES) is frozenset
 

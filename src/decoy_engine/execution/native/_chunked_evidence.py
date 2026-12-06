@@ -25,6 +25,7 @@ from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._operator_registry import (
     ARROW_PYTHON,
     COMPILED_BACKENDS,
+    NATIVE_OPERATORS,
     OPERATORS,
     PANDAS_ORACLE,
     RUST_COMPANION,
@@ -83,7 +84,7 @@ def _planned_backend(node: Any) -> str:
     strategy = node.strategy
     if strategy in CHUNKED_ROUTE_VETOED_STRATEGIES:
         return PANDAS_ORACLE
-    spec = OPERATORS.get(strategy)
+    spec = NATIVE_OPERATORS.get(strategy)
     return PANDAS_ORACLE if spec is None else spec.planned_backend
 
 
