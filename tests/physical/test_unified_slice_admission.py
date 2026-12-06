@@ -1047,3 +1047,18 @@ def test_date_shift_unified_domain_is_string_and_date32() -> None:
 
     Kills: dropping `pa.date32()` from date_shift's `unified_resident_types`."""
     assert OPERATORS["date_shift"].unified_resident_types == frozenset({pa.string(), pa.date32()})
+
+
+def test_top_code_stays_out_of_the_unified_slice_until_a6(tmp_path: Path) -> None:
+    """`top_code` runs natively on the chunked routes only (A5a). A unified run declines it, so it
+    keeps the route it had before."""
+    source = pa.table({"c": pa.array([5, 120, None], type=pa.int64())})
+    columns = [
+        {"name": "c", "strategy": "top_code", "provider_config": {"cap": 89, "over_label": "90+"}}
+    ]
+    config, source = _build(tmp_path, columns, source)
+    profile, plan = _profile_and_plan(config, source)
+    physical_plan, registry = _compile(config, profile, plan, source)
+    declined = _resident_contract(physical_plan, plan, source, registry=registry)
+    assert isinstance(declined, RouteDeclineRecord)
+    assert "native_top_code" not in _unified_slice_admission.ALLOWED_OPERATOR_IDS

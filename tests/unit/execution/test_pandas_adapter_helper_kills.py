@@ -1,6 +1,5 @@
 """TQ mutation-kill oracles for `PandasExecutionAdapter`'s SMALL surfaces:
-`__init__` (handler table), `run_single` (the single-table convenience guard),
-the `_fk_key_value` compat wrapper.
+`__init__` (handler table), `run_single` (the single-table convenience guard).
 The big `run` / `_dispatch_mask_node` / `_resolve_fk_node` / `_parent_map`
 methods are graded by their own kill files. These drive the leaf surfaces
 directly and assert the machine fields each owns.
@@ -11,8 +10,6 @@ from __future__ import annotations
 import pytest
 
 from decoy_engine.execution import ExecutionError
-from decoy_engine.execution._fk_key_compat import _fk_key_value
-from decoy_engine.execution._fk_keys import fk_key_value
 from decoy_engine.execution._pandas_adapter import (
     PandasExecutionAdapter,
 )
@@ -33,16 +30,6 @@ class TestAdapterInit:
         adapter = PandasExecutionAdapter(fpe_chunk_count=9)
         assert adapter.supports_strategy("fpe") is True
         assert adapter._handlers["fpe"]._chunk_count == 9
-
-
-class TestFkKeyValueWrapper:
-    def test_delegates_the_real_value_not_none(self) -> None:
-        # `_fk_key_value(value)` must forward `value` to `fk_key_value`; the
-        # `fk_key_value(None)` mutant returns the null-sentinel normalization for
-        # every input.
-        assert _fk_key_value(5) == fk_key_value(5)
-        assert _fk_key_value(5) != fk_key_value(None)
-        assert _fk_key_value("abc") == fk_key_value("abc")
 
 
 class TestRunSingleTableGuard:
