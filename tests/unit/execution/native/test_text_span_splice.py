@@ -37,6 +37,7 @@ from tests.native._c6c_ii_support import (
     oracle_text_redact,
     python_raw_candidates,
 )
+from tests.native.text_splice._conversion_guard import ListConversions
 
 try:
     _REAL: Any = importlib.import_module("decoy_engine_native._kernel")
@@ -643,24 +644,6 @@ def test_the_limit_is_read_at_call_time_so_a_short_cell_is_never_set_aside(
 
 
 # ── conversion guard (AT-9, the helper half) ──────────────────────────────────────────────
-
-
-class ListConversions:
-    """Counts `to_pylist` calls through the profile hook (pyarrow's classes cannot be patched)."""
-
-    def __init__(self) -> None:
-        self.calls = 0
-
-    def __enter__(self) -> ListConversions:
-        sys.setprofile(self._hook)
-        return self
-
-    def __exit__(self, *_exc: object) -> None:
-        sys.setprofile(None)
-
-    def _hook(self, _frame: Any, event: str, arg: Any) -> None:
-        if event == "c_call" and getattr(arg, "__name__", "") == "to_pylist":
-            self.calls += 1
 
 
 @NEEDS_SPLICE
