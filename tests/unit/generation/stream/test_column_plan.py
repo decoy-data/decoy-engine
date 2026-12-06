@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import dataclasses
 from collections.abc import Callable
-from typing import Any, get_args
+from typing import Any
 
 import pytest
 from hypothesis import given, seed, settings
 from hypothesis import strategies as st
 
 from decoy_engine import reasons
-from decoy_engine.config._tables import GenerateColumnConfig
+from decoy_engine.config import GENERATE_TYPES
 from decoy_engine.generation._admission import PlanAdmission, classify_plan
 from decoy_engine.generation.stream import _column_plan as cp
 from decoy_engine.generation.stream._column_plan import (
@@ -118,17 +118,32 @@ def test_rule_b_override_of_a_built_in_name_with_unique_goes_legacy() -> None:
     assert _verdict(cfg, None) is False
 
 
-def test_rule_c_per_parent_aggregate_goes_legacy() -> None:
-    parent = _table("p", _ID, _EMAIL)
-    agg = {"name": "n", "type": "derived_aggregate", "op": "count", "from_table": "p", "via": "pid"}
-    child = _table(
-        "c",
-        _ID,
-        {"name": "pid", "type": "reference", "reference_table": "p", "reference_column": "id"},
-        agg,
+def test_rule_c_per_parent_aggregate_alone_goes_legacy() -> None:
+    # Only the aggregate links the plan to legacy: it is forced admitted, and the one held column
+    # sits in a third table that nothing reads, so rules A, B, D, E and F all pass.
+    total = {
+        "name": "total",
+        "type": "derived_aggregate",
+        "op": "sum",
+        "column": "amount",
+        "from_table": "lines",
+        "via": "oid",
+    }
+    lines = [
+        {"name": "lid", "type": "sequence"},
+        {"name": "oid", "type": "reference", "reference_table": "orders", "reference_column": "id"},
+        {"name": "amount", "type": "sequence"},
+    ]
+    cfg = fx.config(
+        [
+            _table("orders", _ID, total),
+            _table("lines", *lines),
+            _table("people", _ID, _EMAIL),
+        ]
     )
-    cfg = fx.config([parent, child])
-    assert _verdict(cfg) is True
+    assert _held(cfg, "people") == ["email"]
+    assert _verdict(cfg, eligible=(("orders", "total"),)) is True
+    assert _verdict(fx.config([_table("people", _ID, _EMAIL)])) is False
 
 
 def test_rule_d_held_reference_key_goes_legacy() -> None:
@@ -241,7 +256,7 @@ def test_held_lists_are_subsets_of_the_registry_and_the_config_kinds() -> None:
     registered = set(_registered_legacy_codes())
     assert registered >= HELD_CODES
     assert "gen_legacy_unique_pair" not in HELD_CODES
-    assert set(get_args(GenerateColumnConfig.model_fields["type"].annotation)) >= HELD_KINDS
+    assert GENERATE_TYPES >= HELD_KINDS
 
 
 def test_a_held_code_with_an_unlisted_kind_goes_legacy() -> None:

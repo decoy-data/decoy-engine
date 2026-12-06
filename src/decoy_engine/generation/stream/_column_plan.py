@@ -21,7 +21,7 @@ from decoy_engine.config import (
     is_per_parent_aggregate,
     iter_generate_input_refs,
 )
-from decoy_engine.generation._admission import faker_is_built_in
+from decoy_engine.generation._admission import faker_column_is_built_in
 from decoy_engine.generation.pool import key_column_set
 from decoy_engine.generation.stream._siblings import sibling_input
 
@@ -140,12 +140,8 @@ def _held_columns_are_simple(
             kind = col.get("type")
             if kind not in HELD_KINDS:  # B
                 return False
-            if kind == "faker":
-                faker_type = col.get("faker_type", "word")
-                if not (
-                    isinstance(faker_type, str) and faker_is_built_in(faker_type, provider_snapshot)
-                ):
-                    return False
+            if kind == "faker" and not faker_column_is_built_in(col, provider_snapshot):
+                return False
         # F: a table that is all held has no streamed column for the table stage to run.
         if held_here and not any(
             by_key[(name, c["name"])].eligible
