@@ -205,6 +205,12 @@ def faker_is_built_in(
     return True
 
 
+def faker_column_is_built_in(col: Mapping[str, Any], provider_snapshot: Any) -> bool:
+    """The column-level form of `faker_is_built_in`: the `word` default and the type check."""
+    faker_type = col.get("faker_type", "word")
+    return isinstance(faker_type, str) and faker_is_built_in(faker_type, provider_snapshot)
+
+
 _WINDOWED_ANCHOR_TYPES = (pa.string(), pa.date32())
 
 
@@ -534,8 +540,7 @@ def classify_plan(
             why = stream_decline(col)
             result = decline(table, col, why) if why else admit(table, col, pa.string())
         elif kind == "faker":
-            faker_type = col.get("faker_type", "word")
-            if isinstance(faker_type, str) and faker_is_built_in(faker_type, provider_snapshot):
+            if faker_column_is_built_in(col, provider_snapshot):
                 result = admit(table, col, numeric.get((table, col["name"])) or pa.string())
             else:
                 result = decline(table, col, "faker_custom_or_unresolved_provider")
@@ -590,5 +595,6 @@ __all__ = [
     "PlanAdmission",
     "admitted_types",
     "classify_plan",
+    "faker_column_is_built_in",
     "faker_is_built_in",
 ]

@@ -131,6 +131,7 @@ from decoy_engine.config._subset import (
     SubsetSeedConfig,
 )
 from decoy_engine.config._tables import (
+    GENERATE_TYPES,
     ColumnConfig,
     GenerateColumnConfig,
     TableConfig,
@@ -162,6 +163,7 @@ __all__ = [
     "CONFIG_ROOT_KEYS",
     "DERIVED_ORIGIN",
     "FILE_SOURCE_PATH_FIELDS",
+    "GENERATE_TYPES",
     "NAMESPACE_PLACEHOLDER_PREFIX",
     "NO_SINK_KIND",
     "SOURCE_LOCATOR_FIELDS",

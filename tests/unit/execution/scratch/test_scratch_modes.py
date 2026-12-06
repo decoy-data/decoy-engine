@@ -14,16 +14,21 @@ import os
 import stat
 import sys
 import tempfile
-from collections.abc import Iterable
+import uuid
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
 import pytest
 
-from decoy_engine import fileaccess
+from decoy_engine import fileaccess, reasons
+from decoy_engine.execution import ExecutionError
+from decoy_engine.execution.out_of_core import _relation as relation_mod
 from decoy_engine.execution.out_of_core import _runner, run_fk_out_of_core
+from decoy_engine.execution.out_of_core import _scratch as scratch_mod
 from decoy_engine.fileaccess import ProtectedDirUnsafe, ScratchArena
+from decoy_engine.fileaccess import adapters as adapters_pkg
 from decoy_engine.fileaccess._scratch import ARENA_PREFIX, ARENA_RECLAIM_PREFIX
 from decoy_engine.plan._types import TableSeed
 from decoy_engine.providers_v2 import get_default_registry
@@ -33,6 +38,7 @@ from tests.fileaccess.support import fd_path
 from tests.parity.test_out_of_core_fk_parity import _plan as _seeded_plan
 from tests.parity.test_out_of_core_fk_parity import _seed_for
 from tests.unit.execution.test_out_of_core_join_chunked import _edge, _plan
+from tests.unit.execution.test_out_of_core_relation import _plan_from_columns, _rel
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="Windows lane is L0.1w")
 
@@ -499,3 +505,128 @@ def test_connect_duckdb_refuses_a_loose_spill_dir(
         assert "patients_tbl" not in f"{info.value!s} {info.value!r}", repr(info.value)
         assert _mode(loose) == 0o755, oct(_mode(loose))
         assert list(loose.iterdir()) == []
+
+
+# -- relation builds spill into a child of their own (AT-1, S2a-1c-ii-a) ------------------------
+
+
+def _relation_parent() -> pa.Table:
+    return pa.table({"customer_id": ["c1", "c2", "c1"], "region": ["r1", "r2", "r1"]})
+
+
+def _relation_plan() -> Any:
+    return _plan_from_columns(
+        {
+            "customers": [("customer_id", "cust"), ("region", "reg")],
+            "orders": [("customer_id", "cust")],
+        }
+    )
+
+
+def _region_edge() -> RelationshipEdge:
+    return _rel("customers", "region", "orders", "region", "reg")
+
+
+class _SpillSpy:
+    """What `_build_relation` handed `connect_duckdb` and which targets its COPY calls wrote."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.dirs: list[Path] = []
+        self.existed: list[bool] = []
+        self.targets: list[str] = []
+        real_connect = relation_mod.connect_duckdb
+        real_native = relation_mod.scratch_native
+
+        def connect(*, temp_dir: Any, memory_limit: str | None = None) -> Any:
+            where = Path(temp_dir.local_path())
+            self.dirs.append(where)
+            self.existed.append(where.is_dir())
+            return real_connect(temp_dir=temp_dir, memory_limit=memory_limit)
+
+        def native(fn: Any, /, *args: Any, **kwargs: Any) -> Any:
+            if getattr(fn, "__name__", "") == "execute" and len(args) > 1:
+                self.targets.append(args[1][0])
+            return real_native(fn, *args, **kwargs)
+
+        monkeypatch.setattr(relation_mod, "connect_duckdb", connect)
+        monkeypatch.setattr(relation_mod, "scratch_native", native)
+
+
+@pytest.fixture
+def relation_base(
+    monkeypatch: pytest.MonkeyPatch, scratch_env_clean: None, tmp_path: Path
+) -> Iterator[Path]:
+    """A private directory under a live arena, as the runner's relation directory is."""
+    if os.geteuid() == 0:
+        pytest.fail("run as a non-root user: root ignores directory modes, so this is vacuous")
+    (tmp_path / "tmp").mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "tmp"))
+    with ScratchArena.fresh() as root:
+        base = Path(root.local_path()) / "rel"
+        base.mkdir(mode=0o700)
+        yield base
+
+
+def test_relation_build_spills_into_a_child_that_is_gone_after(
+    monkeypatch: pytest.MonkeyPatch, relation_base: Path
+) -> None:
+    spy = _SpillSpy(monkeypatch)
+    relation = relation_mod.build_parent_key_relation(
+        plan=_relation_plan(), parent=_relation_parent(), edge=_edge(), temp_dir=relation_base
+    )
+    (spill,) = spy.dirs
+    assert spy.existed == [True] and spill.parent == relation_base, spill
+    assert spill.name.startswith("duckdb-") and len(spill.name) == len("duckdb-") + 32
+    staged, winners, out = spy.targets
+    assert Path(staged).parent == spill and Path(winners).parent == spill, spy.targets
+    assert (
+        Path(out).parent == relation_base
+        and Path(out).name.startswith(relation.path.stem + ".")
+        and relation.path.parent == relation_base
+    )
+    assert not spill.exists(), "the build removes its spill child, staged and winners files with it"
+    assert sorted(p.name for p in relation_base.iterdir()) == [relation.path.name]
+
+
+def test_relation_builds_of_two_edges_get_distinct_children(
+    monkeypatch: pytest.MonkeyPatch, relation_base: Path
+) -> None:
+    spy = _SpillSpy(monkeypatch)
+    for edge in (_edge(), _region_edge()):
+        relation_mod.build_parent_key_relation(
+            plan=_relation_plan(), parent=_relation_parent(), edge=edge, temp_dir=relation_base
+        )
+    first, second = spy.dirs
+    assert first.name != second.name and first.parent == second.parent == relation_base
+    assert sorted(p.suffix for p in relation_base.iterdir()) == [".parquet", ".parquet"]
+
+
+def test_relation_build_never_reuses_an_existing_child(
+    monkeypatch: pytest.MonkeyPatch, relation_base: Path
+) -> None:
+    fixed = uuid.UUID(int=7)
+    monkeypatch.setattr(scratch_mod, "uuid4", lambda: fixed)
+    stale = relation_base / f"duckdb-{fixed.hex}"
+    stale.mkdir(mode=0o700)
+    (stale / "left_over").write_bytes(b"x")
+    spy = _SpillSpy(monkeypatch)
+    with pytest.raises(FileExistsError):
+        relation_mod.build_parent_key_relation(
+            plan=_relation_plan(), parent=_relation_parent(), edge=_edge(), temp_dir=relation_base
+        )
+    assert spy.dirs == [] and spy.targets == [], "nothing ran against the stale tree"
+    assert (stale / "left_over").exists(), "a tree the build did not make is not its to remove"
+    assert not list(relation_base.glob("*_key_relation.parquet"))
+
+
+def test_relation_build_keeps_the_backend_reason(
+    monkeypatch: pytest.MonkeyPatch, relation_base: Path
+) -> None:
+    monkeypatch.delattr(adapters_pkg, "duckdb")
+    monkeypatch.setitem(sys.modules, "decoy_engine.fileaccess.adapters.duckdb", None)
+    with pytest.raises(ExecutionError) as info:
+        relation_mod.build_parent_key_relation(
+            plan=_relation_plan(), parent=_relation_parent(), edge=_edge(), temp_dir=relation_base
+        )
+    assert info.value.code == reasons.runtime.OUT_OF_CORE_BACKEND_UNAVAILABLE
+    assert not list(relation_base.iterdir()), "the failed build leaves no spill child behind"
