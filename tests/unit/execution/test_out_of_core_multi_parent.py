@@ -19,12 +19,14 @@ import pytest
 
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.out_of_core import _multi_parent as multi_parent_mod
+from decoy_engine.execution.out_of_core import _scratch as scratch_mod
 from decoy_engine.execution.out_of_core import build_parent_key_relation
 from decoy_engine.execution.out_of_core._multi_parent import (
     merge_parent_relations,
     resolve_incoming,
 )
 from decoy_engine.execution.out_of_core._relation import ParentKeyRelation
+from decoy_engine.fileaccess import FileAccessReadError
 from decoy_engine.plan._types import ColumnSeed, SeedEnvelope, TableSeed
 from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge
 
@@ -229,6 +231,7 @@ def test_a_failed_copy_keeps_the_earlier_merged_relation(tmp_path, monkeypatch) 
     first = merge_parent_relations(members, temp_dir=group, memory_limit=None)
     before = first.path.read_bytes()
     real_connect = multi_parent_mod.connect_duckdb
+    reached: list[str] = []
 
     class _FailsAtTheLastCopy:
         def __init__(self, conn: Any) -> None:
@@ -237,7 +240,8 @@ def test_a_failed_copy_keeps_the_earlier_merged_relation(tmp_path, monkeypatch) 
 
         def execute(self, sql: str, params: Any = None) -> Any:
             self.calls += 1
-            if self.calls == 3:  # the final COPY has already created its part file
+            if self.calls == 3:  # the final COPY, whose target is this build's part file
+                reached.append(params[0])
                 raise OSError("injected: copy failed")
             return self._conn.execute(sql, params)
 
@@ -251,8 +255,10 @@ def test_a_failed_copy_keeps_the_earlier_merged_relation(tmp_path, monkeypatch) 
             real_connect(temp_dir=temp_dir, memory_limit=memory_limit)
         ),
     )
-    with pytest.raises(Exception):
+    with pytest.raises(FileAccessReadError):  # the scratch boundary's mapping of the OSError
         merge_parent_relations(members, temp_dir=group, memory_limit=None)
+    (target,) = reached
+    assert Path(target).parent == group and target.endswith(".part"), target
     assert first.path.read_bytes() == before
     assert _left_over(group) == []
 
@@ -318,7 +324,7 @@ def test_nothing_that_can_raise_follows_the_merge_publish(tmp_path, monkeypatch)
 def test_merge_part_file_is_removed_when_its_creation_fails(tmp_path, monkeypatch) -> None:
     members, group = _merge_inputs(tmp_path)
     group.mkdir(mode=0o700)  # adopting a missing directory closes descriptors of its own
-    real_close = multi_parent_mod.os.close
+    real_close = scratch_mod.os.close
     raised: list[bool] = []
 
     def close_then_fail(fd: int) -> None:
@@ -327,7 +333,7 @@ def test_merge_part_file_is_removed_when_its_creation_fails(tmp_path, monkeypatc
             raised.append(True)
             raise OSError("injected: close failed")
 
-    monkeypatch.setattr(multi_parent_mod.os, "close", close_then_fail)
+    monkeypatch.setattr(scratch_mod.os, "close", close_then_fail)
     with pytest.raises(OSError, match="injected"):
         merge_parent_relations(members, temp_dir=group, memory_limit=None)
     assert raised and _left_over(group) == []

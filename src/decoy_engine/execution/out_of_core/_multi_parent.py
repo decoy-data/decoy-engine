@@ -26,11 +26,9 @@ before any output exists; the job runs on the sequential route instead.
 
 from __future__ import annotations
 
-import os
 from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
-from uuid import uuid4
 
 from decoy_engine import reasons
 from decoy_engine.execution._errors import ExecutionError
@@ -42,8 +40,8 @@ from decoy_engine.execution.out_of_core._relation import ParentKeyRelation
 from decoy_engine.execution.out_of_core._scratch import (
     duckdb_spill_child,
     precreate_private,
+    publish_part,
     read_footer,
-    scratch_arena,
 )
 from decoy_engine.fileaccess import scratch_native
 
@@ -149,12 +147,7 @@ def merge_parent_relations(
     )
     # Written to a part file of this build's own (made exclusively), renamed onto the final name
     # once the whole relation is built: a failed or concurrent build never touches another's file.
-    arena = scratch_arena(temp_dir)
-    part_name = f"merged_key_relation.{uuid4().hex}.part"
-    part_path = temp_dir / part_name
-    fd = arena.create_file(part_name)  # refuses an existing name: then nothing of ours exists
-    try:
-        os.close(fd)
+    with publish_part(temp_dir, "merged_key_relation", out_path) as part_path:
         # Staged and winners files live in the build's own spill child, whose removal removes them.
         with duckdb_spill_child(temp_dir) as spill:
             staged_path = Path(spill.local_path("merged_key_staged.parquet"))
@@ -201,11 +194,6 @@ def merge_parent_relations(
             masked_key_columns=masked_columns,
             max_sort_payload_row_bytes=max(r.max_sort_payload_row_bytes for r in relations),
         )
-        arena.rename(part_name, out_path.name)  # nothing that can raise follows the publish
-    except BaseException:
-        # COPY is not atomic: this build's own part file goes, an earlier relation stays.
-        part_path.unlink(missing_ok=True)
-        raise
     return merged
 
 

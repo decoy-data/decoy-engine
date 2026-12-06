@@ -3,12 +3,10 @@
 from __future__ import annotations
 
 import itertools
-import os
 from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, TypeAlias
-from uuid import uuid4
 
 import pyarrow as pa
 
@@ -26,7 +24,7 @@ from decoy_engine.execution.out_of_core._scratch import (
     duckdb_spill_child,
     precreate_private,
     private_dir,
-    scratch_arena,
+    publish_part,
 )
 from decoy_engine.execution.out_of_core._source import LazySource
 from decoy_engine.fileaccess import scratch_native
@@ -469,12 +467,7 @@ def _build_relation(
     out_path = temp_dir / f"{stem}_key_relation.parquet"
     # Written to a part file of this build's own (made exclusively), renamed onto the final name
     # once the whole relation is built: a failed or concurrent build never touches another's file.
-    arena = scratch_arena(temp_dir)
-    part_name = f"{stem}_key_relation.{uuid4().hex}.part"
-    part_path = temp_dir / part_name
-    fd = arena.create_file(part_name)  # refuses an existing name: then nothing of ours exists
-    try:
-        os.close(fd)
+    with publish_part(temp_dir, f"{stem}_key_relation", out_path) as part_path:
         # The registered reader is single-pass but the dedup reads the keys twice, so the stream
         # lands in a staged copy first. Staged and winners files live in the build's own spill
         # child, which `check_temp_disk_budget` bounds and whose removal removes them.
@@ -560,11 +553,6 @@ def _build_relation(
             masked_key_columns=masked_columns,
             max_sort_payload_row_bytes=width_tracker.max_sort_payload_row_bytes,
         )
-        arena.rename(part_name, out_path.name)  # nothing that can raise follows the publish
-    except BaseException:
-        # The failed build's own part file (COPY is not atomic); never publish a partial relation.
-        part_path.unlink(missing_ok=True)
-        raise
     return relation
 
 

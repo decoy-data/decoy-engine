@@ -93,6 +93,27 @@ def read_footer(path: Path) -> pq.FileMetaData:
     return scratch_native(pq.read_metadata, path)
 
 
+@contextlib.contextmanager
+def publish_part(temp_dir: Path, stem: str, final_path: Path) -> Iterator[Path]:
+    """The path of a part file of this build's own, renamed onto `final_path` on a clean exit.
+
+    The part is made exclusively under a fresh opaque name, so a failed or concurrent build never
+    touches another's file. Build the result inside the block: the rename is the last step, and
+    nothing that can raise follows it. On any failure only this build's own part is unlinked, so
+    an earlier file at `final_path` stays."""
+    arena = scratch_arena(temp_dir)
+    part_name = f"{stem}.{uuid4().hex}.part"
+    part_path = temp_dir / part_name
+    fd = arena.create_file(part_name)  # refuses an existing name: then nothing of ours exists
+    try:
+        os.close(fd)
+        yield part_path
+        arena.rename(part_name, final_path.name)
+    except BaseException:
+        part_path.unlink(missing_ok=True)
+        raise
+
+
 def private_dir(path: Path) -> Path:
     """``mkdir -p`` in which every level it creates is 0700, whatever the umask."""
     return open_protected_dir(path, create=True, parents=True)
