@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import itertools
+import os
 from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, TypeAlias
+from uuid import uuid4
 
 import pyarrow as pa
 
@@ -20,8 +22,14 @@ from decoy_engine.execution.out_of_core._duckdb import connect_duckdb
 from decoy_engine.execution.out_of_core._join import _sql_string
 from decoy_engine.execution.out_of_core._key_width import SlimRowWidthTracker
 from decoy_engine.execution.out_of_core._mask import mask_column, masked_output_type
-from decoy_engine.execution.out_of_core._scratch import precreate_private, private_dir
+from decoy_engine.execution.out_of_core._scratch import (
+    duckdb_spill_child,
+    precreate_private,
+    private_dir,
+    scratch_arena,
+)
 from decoy_engine.execution.out_of_core._source import LazySource
+from decoy_engine.fileaccess import scratch_native
 from decoy_engine.kernel import hash_array
 
 if TYPE_CHECKING:
@@ -459,113 +467,105 @@ def _build_relation(
     private_dir(temp_dir)
     stem = _edge_stem(edge)
     out_path = temp_dir / f"{stem}_key_relation.parquet"
-    # The dedup staging copy: the registered RecordBatchReader is single-pass,
-    # but the last-write-wins dedup needs to read the keys TWICE (a GROUP BY to
-    # find each key's winning row, then a join back to recover that row's masked
-    # columns), so the stream is first landed to disk here. Kept under the same
-    # `temp_dir/"duckdb"` tree as DuckDB's own spill so `check_temp_disk_budget`
-    # bounds it, and removed in the finally.
-    duckdb_dir = temp_dir / "duckdb"
-    staged_path = duckdb_dir / f"{stem}_key_staged.parquet"
-    winners_path = duckdb_dir / f"{stem}_key_winners.parquet"
-    conn = connect_duckdb(temp_dir=duckdb_dir, memory_limit=memory_limit)
+    # Written to a part file of this build's own (made exclusively), renamed onto the final name
+    # once the whole relation is built: a failed or concurrent build never touches another's file.
+    arena = scratch_arena(temp_dir)
+    part_name = f"{stem}_key_relation.{uuid4().hex}.part"
+    part_path = temp_dir / part_name
+    fd = arena.create_file(part_name)  # refuses an existing name: then nothing of ours exists
     try:
-        # Last-write-wins dedup via STAGE -> max(row_nr) GROUP BY -> JOIN BACK,
-        # NOT `arg_max(struct_pack(...), row_nr)` and NOT the equivalent
-        # `QUALIFY row_number() OVER (PARTITION BY ... ORDER BY ... DESC) = 1`
-        # window form. Both of those keep O(distinct-key) STATE resident and so
-        # are not memory-bounded on a wide parent key space: DuckDB's window
-        # operator pins its per-partition state, and `arg_max`'s aggregate state
-        # holds one winning payload PER GROUP in memory even though the hash
-        # aggregate spills its INPUT (measured on DuckDB 1.5.4: arg_max(struct)
-        # over 33.3M groups OOMs at a 1638 MB limit after spilling ~7.9 GB
-        # futilely; it only "passes" at 16 GB because the ~3 GB of state happens
-        # to fit -- exactly the failure mode this fix exists to remove).
-        #
-        # The three-step form below keeps only FIXED-size spillable state:
-        #   1. COPY the registered stream to a staged parquet (nothing resident).
-        #   2. `max(__decoy_row_nr) GROUP BY __decoy_fk_join_key`: the aggregate
-        #      state per group is a single int, and a `max`-over-int GROUP BY is
-        #      fully external (measured: 20M groups complete at a 600 MB limit,
-        #      spilling ~2.1 GB).
-        #   3. JOIN the winning (key, row_nr) pairs back to the staged parquet to
-        #      recover that row's masked columns; DuckDB's external hash join
-        #      spills cleanly.
-        # `__decoy_row_nr` is globally unique (assigned once per source row across
-        # the whole stream), so step 3's join yields EXACTLY one row per key with
-        # every masked column taken from the SAME winning row -- identical
-        # semantics to the window / arg_max forms, and the arg_max NULL-member
-        # hazard (a per-column `arg_max` skips rows whose value is NULL and would
-        # stitch a composite key's columns across different rows) simply cannot
-        # arise here: masked columns ride through the join as ordinary columns,
-        # NULL or not, so no struct_pack is needed.
-        #
-        # Steps 2 and 3 are two SEPARATE `COPY` statements (winners land on
-        # disk first, step 3 re-reads them with `read_parquet`), not one query
-        # with the winners aggregate as an inline join subquery. The inline
-        # subquery risks keeping the hash aggregate and the hash join co-resident
-        # as one physical plan, pinning the aggregate's O(distinct-key) state
-        # alongside the join build; landing winners to disk between them makes
-        # each statement its own single-blocking-operator plan, so neither
-        # blocking operator's state is ever resident at the same time as the
-        # other's. On the pinned DuckDB 1.5.4 the planner already softens the
-        # inline form (a dynamic min/max filter pushed onto the join probe, so a
-        # measured A/B shows no gap today); the split is kept as a by-construction
-        # bound that holds the same envelope regardless of planner version.
-        conn.register("parent_keys", reader)
-        # The COPY consumes the single-pass reader; the dedup below reads only the STAGED parquet.
-        # Each COPY target is created 0600 first and written in place (`_PRIVATE_COPY`).
-        staged = precreate_private(staged_path)
-        conn.execute(f"COPY parent_keys TO ? ({_PRIVATE_COPY})", [staged])
-        staged_sql = f"read_parquet({_sql_string(str(staged_path))})"
-        winners = precreate_private(winners_path)
-        conn.execute(
-            f"""
-            COPY (
-                SELECT __decoy_fk_join_key,
-                       max(__decoy_row_nr) AS __decoy_win_row_nr
-                FROM {staged_sql}
-                GROUP BY __decoy_fk_join_key
-            ) TO ? ({_PRIVATE_COPY})
-            """,
-            [winners],
-        )
-        winners_sql = f"read_parquet({_sql_string(str(winners_path))})"
-        masked_select = ", ".join(f"s.{col} AS {col}" for col in masked_columns)
-        out = precreate_private(out_path)
-        conn.execute(
-            f"""
-            COPY (
-                SELECT s.__decoy_fk_join_key, {masked_select}
-                FROM {staged_sql} s
-                JOIN {winners_sql} w
-                  ON s.__decoy_fk_join_key = w.__decoy_fk_join_key
-                 AND s.__decoy_row_nr = w.__decoy_win_row_nr
-            ) TO ? ({_PRIVATE_COPY})
-            """,
-            [out],
-        )
-    except BaseException:
-        # A mid-build failure may have left a partially written output
-        # parquet (COPY is not atomic); never publish a partial relation.
-        out_path.unlink(missing_ok=True)
-        raise
-    finally:
-        try:
-            conn.close()
-        finally:
-            # Both scratch files are transient, never part of the published
-            # relation; each unlink is its OWN guard so one failing (or
-            # `conn.close()` above raising) never skips the other.
+        os.close(fd)
+        # The registered reader is single-pass but the dedup reads the keys twice, so the stream
+        # lands in a staged copy first. Staged and winners files live in the build's own spill
+        # child, which `check_temp_disk_budget` bounds and whose removal removes them.
+        with duckdb_spill_child(temp_dir) as spill:
+            staged_path = Path(spill.local_path(f"{stem}_key_staged.parquet"))
+            winners_path = Path(spill.local_path(f"{stem}_key_winners.parquet"))
+            conn = connect_duckdb(temp_dir=spill, memory_limit=memory_limit)
             try:
-                staged_path.unlink(missing_ok=True)
+                # Last-write-wins dedup via STAGE -> max(row_nr) GROUP BY -> JOIN BACK,
+                # NOT `arg_max(struct_pack(...), row_nr)` and NOT the equivalent
+                # `QUALIFY row_number() OVER (PARTITION BY ... ORDER BY ... DESC) = 1`
+                # window form. Both of those keep O(distinct-key) STATE resident and so
+                # are not memory-bounded on a wide parent key space: DuckDB's window
+                # operator pins its per-partition state, and `arg_max`'s aggregate state
+                # holds one winning payload PER GROUP in memory even though the hash
+                # aggregate spills its INPUT (measured on DuckDB 1.5.4: arg_max(struct)
+                # over 33.3M groups OOMs at a 1638 MB limit after spilling ~7.9 GB
+                # futilely; it only "passes" at 16 GB because the ~3 GB of state happens
+                # to fit -- exactly the failure mode this fix exists to remove).
+                #
+                # The three-step form below keeps only FIXED-size spillable state:
+                #   1. COPY the registered stream to a staged parquet (nothing resident).
+                #   2. `max(__decoy_row_nr) GROUP BY __decoy_fk_join_key`: the aggregate
+                #      state per group is a single int, and a `max`-over-int GROUP BY is
+                #      fully external (measured: 20M groups complete at a 600 MB limit,
+                #      spilling ~2.1 GB).
+                #   3. JOIN the winning (key, row_nr) pairs back to the staged parquet to
+                #      recover that row's masked columns; DuckDB's external hash join
+                #      spills cleanly.
+                # `__decoy_row_nr` is globally unique (assigned once per source row across
+                # the whole stream), so step 3's join yields EXACTLY one row per key with
+                # every masked column taken from the SAME winning row -- identical
+                # semantics to the window / arg_max forms, and the arg_max NULL-member
+                # hazard (a per-column `arg_max` skips rows whose value is NULL and would
+                # stitch a composite key's columns across different rows) simply cannot
+                # arise here: masked columns ride through the join as ordinary columns,
+                # NULL or not, so no struct_pack is needed.
+                #
+                # Steps 2 and 3 are two SEPARATE `COPY` statements, not one query with an inline
+                # winners subquery: that could keep the hash aggregate and the hash join co-resident,
+                # pinning the aggregate's O(distinct-key) state beside the join build. Landing
+                # winners on disk gives each plan one blocking operator, whatever the planner does
+                # (DuckDB 1.5.4 already softens the inline form; the split is the by-construction bound).
+                scratch_native(conn.register, "parent_keys", reader)
+                # The COPY consumes the single-pass reader; the dedup below reads only the STAGED parquet.
+                # Each COPY target is created 0600 first and written in place (`_PRIVATE_COPY`).
+                staged = precreate_private(staged_path)
+                scratch_native(conn.execute, f"COPY parent_keys TO ? ({_PRIVATE_COPY})", [staged])
+                staged_sql = f"read_parquet({_sql_string(str(staged_path))})"
+                winners = precreate_private(winners_path)
+                scratch_native(
+                    conn.execute,
+                    f"""
+                    COPY (
+                        SELECT __decoy_fk_join_key,
+                               max(__decoy_row_nr) AS __decoy_win_row_nr
+                        FROM {staged_sql}
+                        GROUP BY __decoy_fk_join_key
+                    ) TO ? ({_PRIVATE_COPY})
+                    """,
+                    [winners],
+                )
+                winners_sql = f"read_parquet({_sql_string(str(winners_path))})"
+                masked_select = ", ".join(f"s.{col} AS {col}" for col in masked_columns)
+                out = precreate_private(part_path)
+                scratch_native(
+                    conn.execute,
+                    f"""
+                    COPY (
+                        SELECT s.__decoy_fk_join_key, {masked_select}
+                        FROM {staged_sql} s
+                        JOIN {winners_sql} w
+                          ON s.__decoy_fk_join_key = w.__decoy_fk_join_key
+                         AND s.__decoy_row_nr = w.__decoy_win_row_nr
+                    ) TO ? ({_PRIVATE_COPY})
+                    """,
+                    [out],
+                )
             finally:
-                winners_path.unlink(missing_ok=True)
-    return ParentKeyRelation(
-        path=out_path,
-        masked_key_columns=masked_columns,
-        max_sort_payload_row_bytes=width_tracker.max_sort_payload_row_bytes,
-    )
+                scratch_native(conn.close)
+        relation = ParentKeyRelation(
+            path=out_path,
+            masked_key_columns=masked_columns,
+            max_sort_payload_row_bytes=width_tracker.max_sort_payload_row_bytes,
+        )
+        arena.rename(part_name, out_path.name)  # nothing that can raise follows the publish
+    except BaseException:
+        # The failed build's own part file (COPY is not atomic); never publish a partial relation.
+        part_path.unlink(missing_ok=True)
+        raise
+    return relation
 
 
 _EDGE_STEMS: OrderedDict[tuple[str, tuple[str, ...]], str] = OrderedDict()

@@ -117,9 +117,38 @@ def _site_connect(base: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[], o
     return lambda: connect_duckdb(temp_dir=base / "patients_tbl")
 
 
+def _site_relation_copy(base: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[], object]:
+    from decoy_engine.execution.out_of_core import _relation
+    from tests.unit.execution.test_out_of_core_relation import _edge, _plan
+
+    class FailingCopy:
+        def __init__(self, conn: duckdb.DuckDBPyConnection) -> None:
+            self._conn = conn
+
+        def execute(self, sql: str, params: object = None) -> object:
+            raise duckdb.IOException(f"Cannot write {SECRET}/ssn_col 123-45-6789 for patients_tbl")
+
+        def __getattr__(self, name: str) -> object:
+            return getattr(self._conn, name)
+
+    real = _relation.connect_duckdb
+    monkeypatch.setattr(
+        _relation,
+        "connect_duckdb",
+        lambda *, temp_dir, memory_limit=None: FailingCopy(
+            real(temp_dir=temp_dir, memory_limit=memory_limit)
+        ),
+    )
+    parent = pa.table({"customer_id": ["c1", "c2"]})
+    return lambda: _relation.build_parent_key_relation(
+        plan=_plan(), parent=parent, edge=_edge(), temp_dir=base / "patients_tbl"
+    )
+
+
 # The module whose own `scratch_native` wraps the call, and the call failing inside it.
 SITES = {
     "connect": ("decoy_engine.execution.out_of_core._duckdb", _site_connect),
+    "relation_copy": ("decoy_engine.execution.out_of_core._relation", _site_relation_copy),
 }
 
 
