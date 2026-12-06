@@ -166,8 +166,10 @@ def _typed_held(
     if mismatch:
         from decoy_engine._execution_error import ExecutionError
 
-        code = reasons.runtime.GENERATION_VALUE_TYPE_MISMATCH
-        raise ExecutionError(code=code, message=reasons.get("runtime", code).summary)
+        raise ExecutionError(
+            code=reasons.runtime.GENERATION_VALUE_TYPE_MISMATCH,
+            message=reasons.get("runtime", reasons.runtime.GENERATION_VALUE_TYPE_MISMATCH).summary,
+        )
     if ctx.enforce_widths:
         for c in plan.held:
             width = ctx.bounds.get((name, c["name"]))

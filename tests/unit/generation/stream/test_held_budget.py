@@ -133,6 +133,7 @@ def test_a_ceiling_that_fits_neither_refuses_with_the_whole_table_message_before
     assert sink.calls == []
 
 
+@pytest.mark.serial
 def test_a_ceiling_that_fits_the_held_stage_runs_on_the_core(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -176,6 +177,7 @@ def _stub_memory(mp: pytest.MonkeyPatch, nbytes: int) -> None:
     mp.setattr(ooc_budget, "detect_effective_memory_bytes", lambda: nbytes)
 
 
+@pytest.mark.serial
 def test_the_capacity_floor_refuses_a_listed_plan_at_the_memory_main_refuses(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
