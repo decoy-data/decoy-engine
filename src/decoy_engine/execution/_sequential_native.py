@@ -457,14 +457,14 @@ class SeqNativeRun:
         """The redacted text for `df[column]`, positionally, or None when Python runs.
 
         The handler's resolved config is the payload (None detectors = all, never `()`);
-        `native_text_redact` replays lookaround and non-ASCII cells itself, byte for byte."""
+        `splice_text_redact` replays lookaround and non-ASCII cells itself, byte for byte."""
         gate = self.admitted(ctx, column, TEXT_REDACT, len(df))
         if gate is None:
             return None
         decision, bound = gate
         call = TextRedactCall(detectors, token, label_token)
         result = _OPS[TEXT_REDACT].apply(bound, self._pinned_array(df[column], decision), call)
-        decision.native_calls += 1  # one batch call; an all-null column still runs it
+        decision.record_splice_call(spliced=bool(result.ran))  # an all-null column still runs it
         return result.values.to_pylist()
 
     def text_mask_column(

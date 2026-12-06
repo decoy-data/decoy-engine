@@ -29,6 +29,7 @@ from decoy_engine.execution.out_of_core._hash_run import OocHashRun
 from decoy_engine.execution.out_of_core._mask_group_b import text_redact_array
 from decoy_engine.plan._types import SeedEnvelope, TableSeed
 from tests._routing_overrides import override_routing
+from tests.native._span_evidence import splice_backend
 from tests.parity._d1a_hash_data import (
     JOB_SEED,
     chain_plan,
@@ -105,7 +106,8 @@ def test_native_result_is_the_array_the_batch_carries(
         run = run_chain(_payload(), _SEEDS, batch_rows=4, **mode_kwargs(mode, tmp_path))
     witness.assert_consumed(kernel)
     assert len(kernel.calls) == 4  # 16 rows at 4 per batch; one kernel call per batch
-    assert entry(run)["executed_backend"] == RUST_COMPANION
+    # The label follows what ran: Rust only where the additive entry loads and a cell spliced.
+    assert entry(run)["executed_backend"] == splice_backend(SOURCE)
     assert "reason" not in entry(run)
     got = run.tables["t"].column("a").to_pylist()
     assert got == reference(SOURCE)
@@ -173,11 +175,11 @@ def test_output_is_string_typed_and_equals_the_python_path(
         assert result.type == pa.string()
 
 
-def test_an_all_null_batch_reports_a_native_execution(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_an_all_null_column_is_admitted_and_idle(monkeypatch: pytest.MonkeyPatch) -> None:
     kernel = install_marking(monkeypatch)
     run = run_chain(_payload([None, None, None]), _SEEDS, batch_rows=2)
-    assert len(kernel.calls) == 2
-    assert entry(run)["executed_backend"] == RUST_COMPANION
+    assert len(kernel.calls) == 2  # each batch still books its helper call
+    assert entry(run)["executed_backend"] == "arrow_python"
 
 
 # --- T2: config transport, above all None-means-all-detectors --------------------------------
@@ -457,7 +459,9 @@ def test_text_redact_runs_native_beside_hash_fpe_and_categorical(
     assert {e["column"] for e in metrics["out_of_core_categorical"]} == {"c"}
     hash_columns = {e["column"] for e in metrics["out_of_core_hash"]}
     assert hash_columns.isdisjoint({"a", "f", "c"}) and "h" in hash_columns
-    assert {e["executed_backend"] for e in metrics[KEY]} == {RUST_COMPANION}
+    assert {e["executed_backend"] for e in metrics[KEY]} == {
+        splice_backend(payload.column("a").to_pylist())
+    }
     assert len(tr.calls) == 2
     assert fpe_kernel.calls == 2
     assert index_state["kernel"].calls == 2
@@ -479,7 +483,7 @@ def test_one_declined_text_redact_column_does_not_move_its_neighbour(
     )
     seeds = (("a", tr_seed()), ("b", tr_seed()), ("n", tr_seed(token=7)))
     run = run_chain(payload, seeds)
-    assert entry(run, "a")["executed_backend"] == RUST_COMPANION
+    assert entry(run, "a")["executed_backend"] == splice_backend(values)
     assert entry(run, "b")["executed_backend"] == PYTHON_SCALAR
     assert entry(run, "b")["reason"] == "text_redact_source_type_not_string:b:large_string"
     assert entry(run, "n")["reason"] == "text_redact_token_not_string:n"

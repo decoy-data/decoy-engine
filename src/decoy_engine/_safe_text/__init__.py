@@ -35,11 +35,13 @@ if TYPE_CHECKING:
 
     from typing_extensions import LiteralString
 
-__all__ = ["WITHHELD", "SafeName", "SafePath", "SafeText", "register_mint_callers"]
+__all__ = ["WITHHELD", "SafeCount", "SafeName", "SafePath", "SafeText", "register_mint_callers"]
 
 _LOG = logging.getLogger(__name__)
 _SLOT_WITHHELD: Final = "<withheld>"
 _MUTMUT_PREFIX: Final = "mutmut."
+_MAX_COUNT: Final = 10**15
+_ELLIPSIS: Final = "..."
 _KEY: Final = object()
 _Site = tuple[str, str, int]
 _warned: set[_Site] = set()
@@ -211,10 +213,42 @@ class SafePath(_Minted):
         return _refuse(site, "SafePath needs a local path from a listed function")
 
 
+class SafeCount(_Minted):
+    """A small count, minted by a listed function.
+
+    The gate checks the caller, not the value: a listed function could pass a number read from
+    data, so the list stays short and reviewed. The range cap keeps a count from carrying a long
+    digit string such as an id.
+    """
+
+    __slots__ = ()
+
+    @classmethod
+    def item_count(cls, n: int) -> SafeCount | _Withheld:
+        site = _caller_site()
+        # ``type(n) is int`` rejects bool and subclasses, whose methods must not run here.
+        if type(n) is int and 0 <= n <= _MAX_COUNT and _caller_is_listed():
+            return cls(str(n), _key=_KEY)
+        return _refuse(site, "SafeCount needs a small int from a listed function")
+
+
 class SafeText(_Minted):
     """Text proven to be a source literal. Build it with ``const`` or ``literal_template``."""
 
     __slots__ = ()
+
+    def clipped(self, limit: int) -> SafeText | _Withheld:
+        """The same text if it fits, else its first ``limit`` characters plus ``...``.
+
+        Cutting safe text leaves safe text, so there is no caller gate.
+        """
+        site = _caller_site()
+        if type(limit) is not int or limit < 1:
+            return _refuse(site, "clipped needs an int limit of 1 or more")
+        text = self._text
+        if len(text) <= limit:
+            return self
+        return type(self)(text[:limit] + _ELLIPSIS, _key=_KEY)
 
     @classmethod
     def const(cls, text: LiteralString) -> SafeText | _Withheld:
@@ -230,9 +264,12 @@ class SafeText(_Minted):
         *,
         names: Mapping[str, Any] | None = None,
         paths: Mapping[str, Any] | None = None,
+        texts: Mapping[str, Any] | None = None,
+        counts: Mapping[str, Any] | None = None,
     ) -> SafeText | _Withheld:
-        """A literal format string. A slot takes a ``SafeName`` from ``names`` or a ``SafePath``
-        from ``paths``; any other value, or an unknown slot, is withheld."""
+        """A literal format string. A slot takes a ``SafeName`` from ``names``, a ``SafePath``
+        from ``paths``, an exact ``SafeText`` from ``texts`` or a ``SafeCount`` from ``counts``;
+        any other value, or an unknown slot, is withheld."""
         site = _caller_site()
         if not _is_text(fmt):
             return _refuse(site)
@@ -252,23 +289,35 @@ class SafeText(_Minted):
         for literal, field, _spec, _conv in parts:
             out.append(literal or "")
             if field is not None:
-                out.append(_slot_text(field, names, paths, site))
+                out.append(_slot_text(field, names, paths, texts, counts, site))
         return cls("".join(out), _key=_KEY)
 
 
 def _slot_text(
-    field: str, names: Mapping[str, Any] | None, paths: Mapping[str, Any] | None, site: _Site
+    field: str,
+    names: Mapping[str, Any] | None,
+    paths: Mapping[str, Any] | None,
+    texts: Mapping[str, Any] | None,
+    counts: Mapping[str, Any] | None,
+    site: _Site,
 ) -> str:
     """The text of one slot, or the marker (strict: a refusal) when it holds no minted value."""
     hits = [
         (mapping, wanted)
-        for mapping, wanted in ((names, SafeName), (paths, SafePath))
+        for mapping, wanted in (
+            (names, SafeName),
+            (paths, SafePath),
+            (texts, SafeText),
+            (counts, SafeCount),
+        )
         if mapping is not None and field in mapping
     ]
     if len(hits) == 1:  # a slot named in both mappings is ambiguous and withheld
         mapping, wanted = hits[0]
-        if type(mapping[field]) is wanted:
-            return str(mapping[field])
+        # One read: a mapping may return a different value on a second lookup.
+        value = mapping[field]
+        if type(value) is wanted:
+            return str(value)
     _refuse(site, "SafeText slot needs a minted value")
     return _SLOT_WITHHELD
 
