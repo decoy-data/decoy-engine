@@ -98,6 +98,7 @@ RESOLVER_CALLERS = frozenset(
         ("generation/relational/_aggregate.py", "_per_parent_values"),
         ("generation/relational/_inherit.py", "inherit_edges"),
         ("generation/pool/_key_columns.py", "key_column_set"),
+        ("generation/stream/_column_plan.py", "_held_column_is_read_elsewhere"),
         (RESOLVER_FILE, "reference_root"),
     }
 )

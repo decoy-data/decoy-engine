@@ -36,6 +36,8 @@ MUST_BE_ZERO = (
     "generation/_streamed.py",
     "generation/_window_admission.py",
     "generation/stream/_table_stage.py",
+    "generation/stream/_column_plan.py",
+    "generation/stream/_whole_column.py",
     "generation/synthesize.py",
     "plan/_checks.py",
     "plan/_checks_declared_casting.py",
