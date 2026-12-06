@@ -543,7 +543,74 @@ def test_failed_rebuild_keeps_the_earlier_relation(tmp_path, monkeypatch) -> Non
 
     monkeypatch.setattr(relation_mod, "connect_duckdb", refuse)
     with pytest.raises(OSError, match="injected"):
-        build_parent_key_relation(plan=plan, parent=parent, edge=edge, temp_dir=tmp_path)
+        build_parent_key_relation(
+            plan=plan,
+            parent=pa.table({"customer_id": ["c7", "c8", "c9"]}),  # would change the bytes
+            edge=edge,
+            temp_dir=tmp_path,
+        )
     assert first.path.read_bytes() == before
     assert not list(tmp_path.glob("*.part"))
     assert _scratch_left(tmp_path) == []
+
+
+def test_a_concurrent_build_keeps_its_own_part_file(tmp_path, monkeypatch) -> None:
+    """Two builds of one edge in one directory: the second one's early failure removes only its own
+    part file, never the first one's."""
+    plan = _plan()
+    edge = _edge()
+    parent = pa.table({"customer_id": ["c1", "c2", "c1"]})
+    real_connect = relation_mod.connect_duckdb
+    seen: dict[str, Any] = {}
+
+    class _PauseBeforeJoinBack(_ExecuteSpy):
+        def execute(self, sql: str, params: Any = None) -> Any:
+            if _label_for_sql(sql) == "join_back" and "second" not in seen:
+                seen["first_parts"] = sorted(tmp_path.glob("*.part"))
+                monkeypatch.setattr(relation_mod, "connect_duckdb", refuse)
+                with pytest.raises(OSError, match="injected"):
+                    build_parent_key_relation(
+                        plan=plan, parent=parent, edge=edge, temp_dir=tmp_path
+                    )
+                seen["second"] = True
+                seen["after_second"] = sorted(tmp_path.glob("*.part"))
+            return super().execute(sql, params)
+
+    def refuse(*, temp_dir, memory_limit=None):
+        raise OSError("injected: connection setup failed")
+
+    monkeypatch.setattr(
+        relation_mod,
+        "connect_duckdb",
+        lambda *, temp_dir, memory_limit=None: _PauseBeforeJoinBack(
+            real_connect(temp_dir=temp_dir, memory_limit=memory_limit)
+        ),
+    )
+    first = build_parent_key_relation(plan=plan, parent=parent, edge=edge, temp_dir=tmp_path)
+    assert len(seen["first_parts"]) == 1
+    assert seen["after_second"] == seen["first_parts"], "the first build's part file survives"
+    assert first.path.exists() and not list(tmp_path.glob("*.part"))
+
+
+def test_nothing_that_can_raise_follows_the_publish(tmp_path, monkeypatch) -> None:
+    plan = _plan()
+    edge = _edge()
+    parent = pa.table({"customer_id": ["c1", "c2", "c1"]})
+    first = build_parent_key_relation(plan=plan, parent=parent, edge=edge, temp_dir=tmp_path)
+    before = first.path.read_bytes()
+
+    def boom(self: Any) -> int:
+        raise RuntimeError("injected: payload width failed")
+
+    monkeypatch.setattr(
+        relation_mod.SlimRowWidthTracker, "max_sort_payload_row_bytes", property(boom)
+    )
+    with pytest.raises(RuntimeError, match="injected"):
+        build_parent_key_relation(
+            plan=plan,
+            parent=pa.table({"customer_id": ["c7", "c8", "c9"]}),  # would change the bytes
+            edge=edge,
+            temp_dir=tmp_path,
+        )
+    assert first.path.read_bytes() == before
+    assert not list(tmp_path.glob("*.part"))

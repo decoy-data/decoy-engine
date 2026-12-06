@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import itertools
+import os
 from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, TypeAlias
+from uuid import uuid4
 
 import pyarrow as pa
 
@@ -465,8 +467,12 @@ def _build_relation(
     private_dir(temp_dir)
     stem = _edge_stem(edge)
     out_path = temp_dir / f"{stem}_key_relation.parquet"
-    # Written beside the final name, renamed onto it on success: a failed rebuild keeps the old one.
-    part_path = temp_dir / f"{stem}_key_relation.part"
+    # Written to a part file of this build's own (made exclusively), renamed onto the final name
+    # once the whole relation is built: a failed or concurrent build never touches another's file.
+    arena = scratch_arena(temp_dir)
+    part_name = f"{stem}_key_relation.{uuid4().hex}.part"
+    os.close(arena.create_file(part_name))
+    part_path = temp_dir / part_name
     try:
         # The registered reader is single-pass but the dedup reads the keys twice, so the stream
         # lands in a staged copy first. Staged and winners files live in the build's own spill
@@ -506,18 +512,11 @@ def _build_relation(
                 # arise here: masked columns ride through the join as ordinary columns,
                 # NULL or not, so no struct_pack is needed.
                 #
-                # Steps 2 and 3 are two SEPARATE `COPY` statements (winners land on
-                # disk first, step 3 re-reads them with `read_parquet`), not one query
-                # with the winners aggregate as an inline join subquery. The inline
-                # subquery risks keeping the hash aggregate and the hash join co-resident
-                # as one physical plan, pinning the aggregate's O(distinct-key) state
-                # alongside the join build; landing winners to disk between them makes
-                # each statement its own single-blocking-operator plan, so neither
-                # blocking operator's state is ever resident at the same time as the
-                # other's. On the pinned DuckDB 1.5.4 the planner already softens the
-                # inline form (a dynamic min/max filter pushed onto the join probe, so a
-                # measured A/B shows no gap today); the split is kept as a by-construction
-                # bound that holds the same envelope regardless of planner version.
+                # Steps 2 and 3 are two SEPARATE `COPY` statements, not one query with an inline
+                # winners subquery: that could keep the hash aggregate and the hash join co-resident,
+                # pinning the aggregate's O(distinct-key) state beside the join build. Landing
+                # winners on disk gives each plan one blocking operator, whatever the planner does
+                # (DuckDB 1.5.4 already softens the inline form; the split is the by-construction bound).
                 scratch_native(conn.register, "parent_keys", reader)
                 # The COPY consumes the single-pass reader; the dedup below reads only the STAGED parquet.
                 # Each COPY target is created 0600 first and written in place (`_PRIVATE_COPY`).
@@ -555,17 +554,17 @@ def _build_relation(
                 )
             finally:
                 scratch_native(conn.close)
-        scratch_arena(temp_dir).rename(part_path.name, out_path.name)
+        relation = ParentKeyRelation(
+            path=out_path,
+            masked_key_columns=masked_columns,
+            max_sort_payload_row_bytes=width_tracker.max_sort_payload_row_bytes,
+        )
+        arena.rename(part_name, out_path.name)  # nothing that can raise follows the publish
     except BaseException:
-        # A mid-build failure may have left a partially written part file
-        # (COPY is not atomic); never publish a partial relation.
+        # The failed build's own part file (COPY is not atomic); never publish a partial relation.
         part_path.unlink(missing_ok=True)
         raise
-    return ParentKeyRelation(
-        path=out_path,
-        masked_key_columns=masked_columns,
-        max_sort_payload_row_bytes=width_tracker.max_sort_payload_row_bytes,
-    )
+    return relation
 
 
 _EDGE_STEMS: OrderedDict[tuple[str, tuple[str, ...]], str] = OrderedDict()
