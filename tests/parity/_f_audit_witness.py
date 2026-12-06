@@ -30,10 +30,11 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
-from decoy_engine.generation import _column_streams, _plan_entry, _streamed, synthesize
+from decoy_engine.generation import _column_streams, _plan_entry, synthesize
 from decoy_engine.generation.pool import _sampler
 from decoy_engine.generation.pool._sampler import PoolSampler
 from decoy_engine.generation.statistical._stream import StatisticalStream
+from decoy_engine.generation.stream import _table_stage
 from tests.parity import _f0_witness as w
 
 BOUNDARY_MARK = "⟦F⟧"
@@ -98,13 +99,13 @@ class AuditWitness(w.EndToEndWitness):
         super().install()
         mp, outer = self.mp, self
 
-        core_make = _streamed.make_column_stream
+        core_make = _table_stage.make_column_stream
 
         def make_stream(col: dict[str, Any], **kw: Any) -> Any:
             outer.cols[(kw["table"], str(col.get("name")))] = col
             return core_make(col, **kw)
 
-        mp.setattr(_streamed, "make_column_stream", make_stream)
+        mp.setattr(_table_stage, "make_column_stream", make_stream)
 
         legacy_column = synthesize._generate_column
 
