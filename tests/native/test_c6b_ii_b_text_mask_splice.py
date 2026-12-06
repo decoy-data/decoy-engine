@@ -32,6 +32,15 @@ from tests.native._c6c_ii_support import ELIGIBLE_TEXTS, INELIGIBLE_TEXTS, NEEDS
 
 pytestmark = NEEDS_TR_KERNEL
 
+
+@pytest.fixture(autouse=True)
+def _legacy_entries(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These cells pin the candidates and legacy splice paths, so the Arrow entry stays hidden.
+
+    The Arrow path has its own cells in `tests/native/text_splice/test_text_mask_helper.py`."""
+    monkeypatch.setattr(_kernels_scalar, "load_text_span_splice", lambda: None)
+
+
 KEY = b"\x07" * 32
 ALL_IDS = (*SUPPORTED_IDS, "ssn", "us_zip", "street_address")
 _DEFAULTS: dict[str, Any] = {
@@ -45,7 +54,7 @@ _DEFAULTS: dict[str, Any] = {
 
 def _native(values: list[str | None], **over: Any) -> list[Any]:
     kw = {**_DEFAULTS, "detectors": None, **over}
-    arr, _ = native_text_mask(pa.array(values, pa.string()), mask_key=KEY, column="s", **kw)
+    arr, _, _ = native_text_mask(pa.array(values, pa.string()), mask_key=KEY, column="s", **kw)
     return arr.to_pylist()
 
 

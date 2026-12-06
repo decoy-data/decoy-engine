@@ -3,9 +3,12 @@ the subset stage's typed staging uses until it moves onto the arena's own."""
 
 from __future__ import annotations
 
+import contextlib
 import os
+from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO
+from uuid import uuid4
 
 from decoy_engine.fileaccess import (
     ScratchArena,
@@ -66,6 +69,25 @@ def scratch_arena(where: ScratchDir | Path) -> ScratchDir:
     if isinstance(where, Path):
         return ScratchArena._adopt(where)
     raise TypeError("a scratch location is a ScratchDir or a Path")
+
+
+@contextlib.contextmanager
+def duckdb_spill_child(temp_dir: ScratchArena | Path) -> Iterator[ScratchArena]:
+    """A new child of `temp_dir` for one DuckDB build to spill into, removed on every exit.
+
+    The name is opaque and fresh, never built from a table or column, and `create_dir` refuses an
+    existing one, so a stale tree is never reused. A removal that fails reports RETAINED and is
+    left for the reclaim of the arena the child sits in."""
+    with contextlib.ExitStack() as stack:
+        parent = scratch_arena(temp_dir)
+        if parent is not temp_dir:  # adopted by this scope: closed with it, never reclaimed
+            stack.enter_context(parent)
+        name = f"duckdb-{uuid4().hex}"
+        child = parent.create_dir(name)
+        try:
+            yield child
+        finally:
+            parent.remove_tree(name)
 
 
 def private_dir(path: Path) -> Path:

@@ -129,10 +129,6 @@ class ConnectorError(DecoyError):
         self.kind = kind
 
 
-class ConnectorAuthError(ConnectorError):
-    """Raised when a connector cannot authenticate to its source or destination."""
-
-
 # ── FK preservation ──────────────────────────────────────────────────
 # Raised when a declared FK in `column_relationships` cannot be resolved at runtime; the stable
 # fk.* codes live in validation_result.CODES. Strict mode aborts the run, lenient mode drops the
@@ -509,7 +505,6 @@ __all__ = [
     "CAPACITY_REASON_CODES",
     "ConfigError",
     "ConfigRuleError",
-    "ConnectorAuthError",
     "ConnectorError",
     "ConnectorErrorKind",
     "DecoyError",

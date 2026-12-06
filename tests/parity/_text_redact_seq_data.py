@@ -68,6 +68,27 @@ def spy_candidates(monkeypatch: pytest.MonkeyPatch) -> CandidateSpy:
     return spy
 
 
+class SpliceSpy:
+    """Records every additive splice call: (cells, detector ids sent)."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[int, tuple[str, ...]]] = []
+
+
+def spy_splice(monkeypatch: pytest.MonkeyPatch) -> SpliceSpy:
+    """Wrap the checked additive entry the routes call, after its probe passed."""
+    spy = SpliceSpy()
+    real = _kernels_scalar.load_text_span_splice()
+    assert real is not None, "the additive entry must load for a splice spy"
+
+    def recording(chunk: Any, *, detector_ids: Any, **kw: Any) -> Any:
+        spy.calls.append((len(chunk), tuple(detector_ids)))
+        return real(chunk, detector_ids=detector_ids, **kw)
+
+    monkeypatch.setattr(_kernels_scalar, "load_text_span_splice", lambda: recording)
+    return spy
+
+
 def run_seq_with(shape: Shape, registry: Any) -> Any:
     srcs = shape.sources
     return PandasExecutionAdapter().run_sequential(
@@ -130,6 +151,14 @@ def tr_entry(result: Any, column: str) -> dict[str, Any]:
 def assert_native_witness(result: Any, column: str, *, calls: int = 1) -> None:
     entry = tr_entry(result, column)
     assert entry["executed_backend"] == "rust_companion", entry
+    assert "reason" not in entry, entry
+    assert entry["native_calls"] == calls, entry
+
+
+def assert_idle_witness(result: Any, column: str, *, calls: int = 1) -> None:
+    """Admitted and called, but no cell was spliced in Rust: `arrow_python`, no decline reason."""
+    entry = tr_entry(result, column)
+    assert entry["executed_backend"] == "arrow_python", entry
     assert "reason" not in entry, entry
     assert entry["native_calls"] == calls, entry
 
