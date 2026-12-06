@@ -156,3 +156,16 @@ def test_no_subset_block_is_unaffected(tmp_path) -> None:
     config["sources"]["customers"]["has_header"] = True
     validated = PipelineConfig.model_validate(config)
     assert validated.subset is None
+
+
+def test_collision_message_names_the_source_not_a_credential_path(tmp_path) -> None:
+    canary = "CANARY_x9"
+    shared = f"s3://user:{canary}@bucket/a.csv"
+    config = _base_config(tmp_path)
+    config["sources"]["customers"]["path"] = shared
+    config["targets"]["customers"]["path"] = shared
+    with pytest.raises(Exception) as caught:
+        PipelineConfig.model_validate(_with_subset(config))
+    text = str(caught.value)
+    assert "subset input of source 'customers' is also a mask target" in text
+    assert canary not in text

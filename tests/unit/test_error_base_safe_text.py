@@ -98,3 +98,17 @@ def test_a_custom_reduce_loses_the_text_and_renders_the_label() -> None:
         assert safe_text_of(back) is None
         assert str(render_failure(back)) == str(safe_error_label(back))
         assert _CANARY not in str(render_failure(back))
+
+
+def test_model_pack_load_error_loses_the_text_and_renders_its_label() -> None:
+    """D4 on a production class: its reducer keeps the plain message and cause only."""
+    from decoy_engine.profiling.model_pack.loader import ModelPackLoadError
+
+    exc = ModelPackLoadError(SafeText.const("pack is unreadable"))  # type: ignore[arg-type]
+    assert str(safe_text_of(exc)) == "pack is unreadable"
+    assert str(render_failure(exc)) == "pack is unreadable"
+    for back in (pickle.loads(pickle.dumps(exc)), _roundtrip_in_pool(exc)):  # noqa: S301
+        assert type(back) is ModelPackLoadError
+        assert str(back) == "pack is unreadable" and back.cause == "pack"
+        assert safe_text_of(back) is None
+        assert str(render_failure(back)) == str(safe_error_label(back))
