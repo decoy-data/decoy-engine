@@ -45,7 +45,7 @@ from pydantic_core import PydanticCustomError, ValidationError
 from decoy_engine import reasons
 from decoy_engine._config_text import register_config_root_keys
 from decoy_engine._field_names import repeated_names
-from decoy_engine._safe_text._name import is_windows_device
+from decoy_engine._safe_text import is_windows_device
 from decoy_engine.config._delivery import (
     DeliveryConfig,
     best_effort_text,

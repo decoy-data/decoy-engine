@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import re
 
-from decoy_engine._safe_text._name import is_windows_device
+from decoy_engine._safe_text import is_windows_device
 from decoy_engine.fileaccess._errors import deny
 
 MAX_COMPONENT_BYTES = 255
