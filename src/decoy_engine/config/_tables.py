@@ -121,7 +121,7 @@ class ColumnConfig(BaseModel):
     allow_collisions: bool = False
     # DE-10 reland (2026-07-13): declared dtype FAMILY of this column's raw
     # source value (e.g. "int64", "float64", "string" -- coarsened by
-    # `_chunked_fk._dtype_family`, exact width does not matter). Optional and
+    # `_chunked_fk_vocab._dtype_family`, exact width does not matter). Optional and
     # unused by every OTHER route; `_chunked_fk.gate_fk_child_edges`'s
     # condition (f) reads it off BOTH sides of a chunked-self-masking FK edge
     # to prove a value-sensitive strategy (hash/fpe/date_shift/bucketize/

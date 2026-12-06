@@ -728,7 +728,7 @@ def test_undeclared_hash_fk_key_unsafe_on_later_chunk_still_rejected() -> None:
 
 def test_dtype_family_decimal_scale_aware_unit() -> None:
     """Direct unit coverage of the scale-aware family strings themselves."""
-    from decoy_engine.execution._chunked_fk import _dtype_family
+    from decoy_engine.execution._chunked_fk_vocab import _dtype_family
 
     # RI keys on SCALE ONLY -- precision and storage width are irrelevant.
     assert _dtype_family("decimal128(2, 1)") == "decimal(scale=1)"

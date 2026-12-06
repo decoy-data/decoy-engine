@@ -5,8 +5,7 @@ the gated table and runs the ordered `EDGE_CHECKS` predicate table
 (`_chunked_fk_edge_checks.py`) on each. The per-chunk runtime half (the
 lossy-passthrough guard and the FK column sets the dtype guards read) lives
 in `_chunked_fk_runtime.py`, and the shared strategy and dtype-family
-vocabulary in `_chunked_fk_vocab.py`; this module re-exports both so callers
-keep one import point.
+vocabulary in `_chunked_fk_vocab.py`; import those names from their owners.
 
 See docs/relationships-memory-scaling.md §2 for the full design and
 _chunked.py module docstring for the gate conditions summary.
@@ -18,20 +17,6 @@ from collections.abc import Iterator
 from typing import Any
 
 from decoy_engine.execution._chunked_fk_edge_checks import EDGE_CHECKS, FkEdge
-
-# Callers and tests import these from here; they live in the runtime and vocab modules.
-from decoy_engine.execution._chunked_fk_runtime import (
-    fk_hash_strategy_columns_for_table,  # noqa: F401
-    fk_passthrough_columns_for_table,  # noqa: F401
-    reject_lossy_chunked_fk_passthrough,  # noqa: F401
-)
-from decoy_engine.execution._chunked_fk_vocab import (
-    _DECIMAL_UNPROVABLE_FAMILY,  # noqa: F401
-    CHUNK_SAFE_STRATEGIES,  # noqa: F401
-    DTYPE_INVARIANT_STRATEGIES,  # noqa: F401
-    NAMESPACE_REQUIRING_STRATEGIES,  # noqa: F401
-    _dtype_family,  # noqa: F401
-)
 
 
 def _col_index_from_config(config: dict[str, Any]) -> dict[tuple[str, str], dict[str, Any]]:
