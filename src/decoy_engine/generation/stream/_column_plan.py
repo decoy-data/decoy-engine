@@ -24,6 +24,7 @@ from decoy_engine.config import (
 from decoy_engine.generation._admission import faker_column_is_built_in
 from decoy_engine.generation.pool import key_column_set
 from decoy_engine.generation.stream._siblings import sibling_input
+from decoy_engine.reasons import route
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -44,13 +45,13 @@ __all__ = [
 # no held kind covers, so a pair can never be held.
 HELD_CODES = frozenset(
     {
-        "gen_legacy_unique",
-        "gen_legacy_formula",
-        "gen_legacy_derived",
-        "gen_legacy_grouped_series",
-        "gen_legacy_group_key",
-        "gen_legacy_derived_aggregate",
-        "gen_legacy_categorical_condition_on",
+        route.GEN_LEGACY_UNIQUE,
+        route.GEN_LEGACY_FORMULA,
+        route.GEN_LEGACY_DERIVED,
+        route.GEN_LEGACY_GROUPED_SERIES,
+        route.GEN_LEGACY_GROUP_KEY,
+        route.GEN_LEGACY_DERIVED_AGGREGATE,
+        route.GEN_LEGACY_CATEGORICAL_CONDITION_ON,
     }
 )
 HELD_KINDS = frozenset(
