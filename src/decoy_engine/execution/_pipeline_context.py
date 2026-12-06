@@ -111,8 +111,7 @@ class PipelineRunContext:
     derive_key: Any
     instance_default_locale: str | None
     provider_snapshot: Mapping[str, Callable[[Faker], Any]] | None
-    # Knobs. `execution_mode="stream"` was translated to "auto" at the entry; `stream_required`
-    # is the one place the requirement survives (read by `decide_route` only).
+    # Knobs. `stream` became "auto" at the entry; `stream_required` keeps it (`decide_route` only).
     execution_mode: str
     stream_required: bool
     resolved_substrate: str
@@ -142,6 +141,7 @@ class PipelineRunContext:
     quarantine_runtime: Any = None
     out_of_core_threads: int | None = None
     post_scan_detectors: Any = field(default=None, repr=False, compare=False)  # never printed
+    stream_tables: frozenset[str] | None = None  # `stream` runs: the mask tables to stream
 
 
 @dataclass(frozen=True)
