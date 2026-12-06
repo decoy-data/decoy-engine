@@ -34,6 +34,7 @@ from tests.parity._ooc_text_redact_data import (
     spy_candidates,
     tr_seed,
 )
+from tests.parity._text_redact_seq_data import spy_splice
 from tests.parity.test_out_of_core_fk_parity import _run_oracle
 from tests.parity.test_phase_d_d1a_hash_baseline import mode_kwargs
 
@@ -182,7 +183,7 @@ def test_the_full_corpus_agrees_cell_by_cell_with_the_oracle_in_one_batch() -> N
         assert g == o, (i, v)
 
 
-# --- T2: config variants and the compiled candidate call -------------------------------------------
+# --- T2: config variants and the additive splice call -------------------------------------------
 
 _VARIANTS: dict[str, dict[str, Any]] = {
     "default": {},
@@ -217,10 +218,10 @@ def test_config_variants_are_byte_identical_to_the_oracle(
 @pytest.mark.parametrize(
     "config", [{}, {"detectors": None}, {"detectors": []}], ids=["absent", "null", "empty"]
 )
-def test_an_empty_or_absent_selection_sends_every_supported_detector_to_the_candidate_call(
+def test_an_empty_or_absent_selection_sends_every_supported_detector_to_the_splice_call(
     config: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    spy = spy_candidates(monkeypatch)
+    spy = spy_splice(monkeypatch)
     run = run_chain(_payload(), (("a", tr_seed(**config)),), batch_rows=8)
     # The oracle's detector registry order, filtered to the Rust catalog. The catalog order
     # (`SUPPORTED_IDS`) differs once the lookaround detectors are supported, and the oracle's
@@ -240,27 +241,27 @@ def test_an_empty_or_absent_selection_sends_every_supported_detector_to_the_cand
     [
         (["email"], ("email",)),
         (["url", "email"], ("url", "email")),
-        # ssn is Rust-supported now (the lookaround port), so it reaches the candidate call.
+        # ssn is Rust-supported now (the lookaround port), so it reaches the splice call.
         (["email", "ssn", "us_phone"], ("email", "ssn", "us_phone")),
         (["email", "no_such_detector"], ("email",)),
     ],
     ids=["one", "ordered", "lookaround-now-rust", "unknown-dropped"],
 )
-def test_a_subset_reaches_the_candidate_call_as_its_supported_ids(
+def test_a_subset_reaches_the_splice_call_as_its_supported_ids(
     detectors: list[str], sent: tuple[str, ...], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    spy = spy_candidates(monkeypatch)
+    spy = spy_splice(monkeypatch)
     run_chain(_payload(), (("a", tr_seed(detectors=detectors)),), batch_rows=8)
     assert {ids for _, ids in spy.calls} == {sent}
 
 
-def test_a_lookaround_only_selection_masks_through_the_rust_candidate_call(
+def test_a_lookaround_only_selection_masks_through_the_rust_splice_call(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # The lookaround port moved ssn/us_zip/street_address into Rust, so a lookaround-only selection
-    # now reaches the candidate call with exactly those ids (it used to send none and replay in
+    # now reaches the splice call with exactly those ids (it used to send none and replay in
     # Python). Output stays byte-identical to the oracle, and the SSN is still masked.
-    spy = spy_candidates(monkeypatch)
+    spy = spy_splice(monkeypatch)
     seed = tr_seed(detectors=["ssn", "us_zip", "street_address"])
     run = run_chain(_payload(_FAMILIES["lookaround"]), (("a", seed),), batch_rows=3)
     got = run.tables["t"].column("a").to_pylist()
