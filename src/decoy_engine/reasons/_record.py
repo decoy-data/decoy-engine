@@ -77,26 +77,6 @@ def approve_ref(value: object) -> str | None:
     return None
 
 
-_NAME_FORBIDDEN = re.compile(r"[/\\;=@]|://")
-MAX_NAME_LEN = 128
-
-
-def approve_name(value: object) -> str | None:
-    """``value`` when it is a plausible table/column name, else ``None``.
-
-    Wider than ``approve_ref`` (user data names may hold spaces or unicode) but it still refuses
-    anything shaped like a path, a URL or a connection string, control characters and long values.
-    """
-    if (
-        isinstance(value, str)
-        and 0 < len(value) <= MAX_NAME_LEN
-        and value.isprintable()
-        and not _NAME_FORBIDDEN.search(value)
-    ):
-        return value
-    return None
-
-
 def _is_count(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 

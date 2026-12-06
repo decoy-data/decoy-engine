@@ -51,6 +51,7 @@ __all__ = [
     "KERNEL_LESS_PER_ROW_FAKER",
     "KERNEL_LESS_VAULT",
     "KERNEL_LESS_WHOLE_COLUMN",
+    "NATIVE_OFF_REQUESTED",
     "NO_NATIVE_OPERATOR",
     "REDACT_WITH_NOT_STRING",
     "SLICE_COLUMNS_MALFORMED",
@@ -287,6 +288,11 @@ DATE_SHIFT_TYPED_TYPE_NOT_NATIVE = _d(
     "date_shift_typed_type_not_native",
     "The date_shift column is a typed date whose resident type is not date32.",
     since="1.39.0",
+)
+NATIVE_OFF_REQUESTED = _d(
+    "native_off_requested",
+    "The run turned native execution off, so the table runs on the pandas oracle.",
+    since=UNRELEASED,
 )
 GROUP_KEY_REQUIRES_GROUP_BY = _d(
     "group_key_requires_group_by",

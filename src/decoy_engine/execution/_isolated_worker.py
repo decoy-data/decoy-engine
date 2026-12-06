@@ -27,7 +27,6 @@ from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
-import pyarrow.parquet as pq
 
 from decoy_engine.execution._adapter import ExecutionResult
 from decoy_engine.execution._isolated_common import (
@@ -40,6 +39,7 @@ from decoy_engine.execution._isolated_common import (
 )
 from decoy_engine.execution._pipeline import run_pipeline
 from decoy_engine.fileaccess import FileRequest, FileRole, capture, write_private
+from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
 from decoy_engine.fileaccess.adapters.arrow import ipc_read_path
 from decoy_engine.profile._readers import LazySource
 from decoy_engine.reason_adapter import reason_from_exception
@@ -89,14 +89,15 @@ def _load_sources(
     sources: dict[str, LazySource | pa.Table] = {}
     for name, entry in manifest.items():
         path = Path(entry["path"])
-        if entry["format"] == "ipc":
-            request = FileRequest(FileRole.SOURCE, "read", str(path), "isolated.sources")
-            with capture().open_read(request) as handle:
-                sources[name] = ipc_read_path(handle)
-        elif lazy:
+        if entry["format"] == "parquet" and lazy:
             sources[name] = LazySource(path)
-        else:
-            sources[name] = pq.read_table(path)  # type: ignore[no-untyped-call, unused-ignore]
+            continue
+        request = FileRequest(FileRole.SOURCE, "read", str(path), "isolated.sources")
+        with capture().open_read(request) as handle:
+            if entry["format"] == "ipc":
+                sources[name] = ipc_read_path(handle)
+            else:
+                sources[name] = arrow_adapter.read_table(handle)
     return sources
 
 

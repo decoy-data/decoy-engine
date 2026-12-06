@@ -10,7 +10,7 @@ preserve exactly.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from decoy_engine.execution.native._dispatch import (
     NativeRouteEvidence,
@@ -23,11 +23,15 @@ from decoy_engine.execution.native._operator_config_rejections import (
     fpe_checksum_config_rejection,
 )
 
+if TYPE_CHECKING:
+    from decoy_engine.execution.native._chunked_evidence import executed_backend
+
 __all__ = [
     "MAX_NATIVE_THREADS",
     "FpeChecksumContext",
     "NativeRouteEvidence",
     "NodeRouteRecord",
+    "executed_backend",
     "fpe_checksum_config_rejection",
     "plan_native_route",
     "run_native_or_oracle_chunked",
@@ -41,4 +45,8 @@ def __getattr__(name: str) -> Any:
         from decoy_engine.execution.native import _chunked_entry
 
         return _chunked_entry.MAX_NATIVE_THREADS
+    if name == "executed_backend":
+        from decoy_engine.execution.native import _chunked_evidence
+
+        return _chunked_evidence.executed_backend
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

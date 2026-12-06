@@ -693,3 +693,7 @@ class PandasExecutionAdapter:
         if errored_keys_cache is not None:
             errored_keys_cache[cache_key] = errored
         return out
+
+
+class NativeOffPandasAdapter(PandasExecutionAdapter):
+    """The stock adapter, marked: the run turned native off (see `select_execution_adapter`)."""
