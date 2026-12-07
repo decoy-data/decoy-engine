@@ -288,7 +288,8 @@ def test_legacy_plan_with_a_bounded_sink_still_calls_the_floor(
     spy = FloorSpy(monkeypatch, bounds_mod)
     sink = BoundedSink()
     config = prepared_config(
-        fx.config([fx.table("t", 50, [{"name": "k", "type": "sequence"}, dict(FORMULA)])])
+        # A table with only a declined column keeps the whole-table route.
+        fx.config([fx.table("t", 50, [dict(FORMULA)])])
     )
     result = run_generation(config, sink=sink)
     assert result.mode == "resident" and sink.calls == [] and spy.calls == 1

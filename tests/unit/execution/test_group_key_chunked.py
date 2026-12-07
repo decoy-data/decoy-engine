@@ -34,7 +34,7 @@ from decoy_engine.config import PipelineConfig
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.execution import _chunked_oracle
 from decoy_engine.execution._chunked import check_chunked_compatibility
-from decoy_engine.execution._chunked_fk import CHUNK_SAFE_STRATEGIES
+from decoy_engine.execution._chunked_fk_vocab import CHUNK_SAFE_STRATEGIES
 from decoy_engine.execution._chunked_group_key import (
     CHUNK_SIBLING_KEYED_STRATEGIES,
     group_by_effective_type,

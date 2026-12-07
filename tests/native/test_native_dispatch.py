@@ -16,7 +16,7 @@ import pytest
 
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.errors import PipelineValidationError
-from decoy_engine.execution._chunked_fk import fk_passthrough_columns_for_table
+from decoy_engine.execution._chunked_fk_runtime import fk_passthrough_columns_for_table
 from decoy_engine.execution.native import _dispatch
 from decoy_engine.execution.native._crypto_ext import CryptoExtensionUnavailableError
 from decoy_engine.execution.native._dispatch import (
@@ -25,6 +25,7 @@ from decoy_engine.execution.native._dispatch import (
     plan_native_route,
     run_native_or_oracle_chunked,
 )
+from decoy_engine.execution.native._operator_params import _resolve_truncate_keep
 from decoy_engine.keyprovider import SecretKeyProvider, key_provider_from_ref
 from decoy_engine.profile import ColumnProfile, Profile, Relationship, TableProfile
 from decoy_engine.providers_v2 import get_default_registry
@@ -555,7 +556,7 @@ def _profile_for(table: str, *names: str) -> Profile:
     ],
 )
 def test_resolve_truncate_keep_matches_truncate_handler(cfg: dict, expected: str) -> None:
-    assert _dispatch._resolve_truncate_keep(cfg) == expected
+    assert _resolve_truncate_keep(cfg) == expected
 
 
 # ---------------------------------------------------------------------------

@@ -50,11 +50,8 @@ from decoy_engine.generation._statistical_column import (
     null_seed_digests,
     statistical_generate,
     warn_on_table_fidelity,
-    warn_on_unseen_parents,
 )
 from decoy_engine.generation._synthesize_derived import _derived_generate, _formula, _reference
-from decoy_engine.generation._unique import pair_hooks as _pair_hooks
-from decoy_engine.generation._unique import unique_pair
 from decoy_engine.generation.kinds import (
     BundleCache,
     LookupList,
@@ -172,54 +169,29 @@ def _generate_tables_from_config(
         # Declared order: a `statistical` column with `condition_on` reads its already-generated
         # sibling from `data` (WS3 sequential conditional sampling).
         data: dict[str, list[Any]] = {}
-        bundles: BundleCache = {}  # this table's composite groups; dropped with the table
-        # GEN-UNIQUE pair hook: a `unique_together` entry is drawn at its first-declared member's
-        # turn; the second member's values wait here until the loop reaches it.
-        pending: dict[str, list[Any]] = {}
-        pair_hooks = _pair_hooks(table)
-        for col in gcols:
-            cname = col["name"]
-            if cname in pending:
-                data[cname] = pending.pop(cname)
-            elif cname in pair_hooks:
-                first, second = pair_hooks[cname]
-                data[cname], pending[second["name"]] = unique_pair(
-                    first, second, n, seed, derive_key, pools, table_name=name
-                )
-            else:
-                data[cname] = _generate_column(
-                    col,
-                    n,
-                    seed,
-                    derive_key,
-                    pools,
-                    instance_default_locale,
-                    data,
-                    table_name=name,
-                    statistical_specs=statistical_specs,
-                    provider_snapshot=provider_snapshot,
-                    numeric_type=numeric.get((name, col["name"])),
-                    reference_fanouts=reference_fanouts,
-                    lookup_lists=lookup_lists,
-                    reference_policy=policies.get((name, cname)),
-                    on_warning=on_warning,
-                    siblings=gcols,
-                    bundles=bundles,
-                    key_columns=key_columns,
-                )
-                warn_on_unseen_parents(
-                    col,
-                    n,
-                    data,
-                    table_name=name,
-                    statistical_specs=statistical_specs,
-                    on_warning=on_warning,
-                )
-        # A `formula` with `references` holds None placeholders until every sibling is final. The
-        # post-pass returns before it imports pandas when the table has no such column.
-        from decoy_engine.generation._referenced_formula import fill_referenced_formula_columns
+        # Lazy: `_whole_column` imports `_generate_column` from this module inside its function.
+        from decoy_engine.generation.stream._whole_column import table_column_values
 
-        fill_referenced_formula_columns(gcols, data, seed, derive_key, name, types=types)
+        table_column_values(
+            table,
+            gcols,
+            data,
+            n,
+            name,
+            seed,
+            derive_key,
+            pools,
+            instance_default_locale,
+            types=types,
+            numeric=numeric,
+            policies=policies,
+            key_columns=key_columns,
+            statistical_specs=statistical_specs,
+            provider_snapshot=provider_snapshot,
+            reference_fanouts=reference_fanouts,
+            lookup_lists=lookup_lists,
+            on_warning=on_warning,
+        )
         tbl = arrow_table(
             data,
             table_name=name,

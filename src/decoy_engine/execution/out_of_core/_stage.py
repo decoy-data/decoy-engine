@@ -24,9 +24,9 @@ from typing import TYPE_CHECKING
 
 import pyarrow as pa
 
-from decoy_engine.execution.out_of_core._source import LazySource
 from decoy_engine.fileaccess import ScratchArena
 from decoy_engine.fileaccess.adapters.arrow import parquet_writer
+from decoy_engine.profile import LazySource
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

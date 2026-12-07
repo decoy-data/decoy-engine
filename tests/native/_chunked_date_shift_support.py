@@ -10,11 +10,16 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
+from unittest import mock
 
 import pyarrow as pa
+import pyarrow.parquet as pq
 
 from decoy_engine import run_mask_chunked
+from decoy_engine.config import PipelineConfig
+from decoy_engine.execution.native import _chunked_entry
 from decoy_engine.vault import VaultWriter
 from tests.native._b8_support import (
     FORCE,
@@ -54,6 +59,9 @@ __all__ = [
     "run_pair",
     "source",
     "spy_index_kernel",
+    "typed_columns",
+    "typed_config",
+    "typed_pair",
     "with_force",
 ]
 
@@ -161,3 +169,54 @@ def force_leg(
     columns: list[dict[str, Any]], chunks: list[pa.Table]
 ) -> tuple[list[dict[str, Any]], list[pa.Table]]:
     return [*columns, force_oracle(FORCE)], [with_force(c) for c in chunks]
+
+
+def typed_columns(**provider_config: Any) -> list[dict[str, Any]]:
+    """A date_shift `d` with no `date_format` and a passthrough `p`."""
+    pc = {"min_days": -30, "max_days": 30, **provider_config}
+    return [
+        {"name": "d", "strategy": "date_shift", "namespace": NAMESPACE, "provider_config": pc},
+        passthrough("p"),
+    ]
+
+
+def typed_config(
+    directory: Path, first: pa.Table, columns: list[dict[str, Any]] | None = None
+) -> dict[str, Any]:
+    """A config over a Parquet source holding `first`, so the plan reads the real Arrow types."""
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / f"{TABLE}.parquet"
+    pq.write_table(first, path)
+    cols = columns or typed_columns()
+    raw: dict[str, Any] = {
+        "version": 2,
+        "global_settings": {"seed": 7, "post_validation": False},
+        "sources": {TABLE: {"type": "file", "format": "parquet", "path": str(path)}},
+        "targets": {TABLE: {"type": "file", "format": "csv", "path": f"/dev/null.{TABLE}"}},
+        "tables": [
+            {"name": TABLE, "columns": [{k: v for k, v in c.items() if k != "when"} for c in cols]}
+        ],
+        "relationships": [],
+        "namespaces": {},
+    }
+    dumped = PipelineConfig.model_validate(raw).model_dump()
+    for dumped_col, col in zip(dumped["tables"][0]["columns"], cols, strict=True):
+        if "when" in col:
+            dumped_col["when"] = col["when"]
+    return dumped
+
+
+def typed_pair(
+    directory: Path, chunks: list[pa.Table], columns: list[dict[str, Any]] | None = None
+) -> tuple[Run, Run]:
+    """(run as configured, forced whole-table oracle run) over the same typed chunks."""
+    cols = columns or typed_columns()
+    native = run_one(typed_config(directory / "native", chunks[0], cols), chunks)
+    forced_chunks = [with_force(c) for c in chunks]
+    config = typed_config(directory / "forced", forced_chunks[0], [*cols, force_oracle(FORCE)])
+    with mock.patch.object(
+        _chunked_entry, "try_mixed", lambda preflight, *_a, **_k: (preflight, None)
+    ):
+        forced = run_one(config, forced_chunks)
+    assert forced.ev[0].native_admitted is False, forced.ev[0]
+    return native, forced

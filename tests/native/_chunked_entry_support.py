@@ -7,8 +7,9 @@ of running the oracle and the new entry point on the same chunks.
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from typing import Any
 
 import pyarrow as pa
@@ -196,3 +197,16 @@ def force_whole_oracle(monkeypatch: Any) -> None:
     from decoy_engine.execution.native import _chunked_entry
 
     monkeypatch.setattr(_chunked_entry, "try_mixed", lambda preflight, *_a, **_k: (preflight, None))
+
+
+@contextlib.contextmanager
+def poisoned_chunked_oracle() -> Iterator[None]:
+    """Fail the test if the chunked oracle leg runs: the table must stay native."""
+    from decoy_engine.execution.native import _chunked_entry
+
+    def boom(*_a: Any, **_k: Any) -> Any:
+        raise AssertionError("the chunked oracle leg ran on a table that must stay native")
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(_chunked_entry, "_oracle_route", boom)
+        yield

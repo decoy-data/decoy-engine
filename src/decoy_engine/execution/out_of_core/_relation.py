@@ -26,9 +26,9 @@ from decoy_engine.execution.out_of_core._scratch import (
     private_dir,
     publish_part,
 )
-from decoy_engine.execution.out_of_core._source import LazySource
 from decoy_engine.fileaccess import scratch_native
 from decoy_engine.kernel import hash_array
+from decoy_engine.profile import LazySource
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator

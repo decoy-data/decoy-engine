@@ -19,6 +19,7 @@ from decoy_engine._pandas_meta import stored_index_fields
 from decoy_engine.execution._chunked_carry import frame_columns
 from decoy_engine.execution._output_projection import known_output_columns
 from decoy_engine.execution.chunked import OracleChunkStep, oracle_chunk_step
+from decoy_engine.execution.native._capabilities import capabilities_for
 from decoy_engine.execution.native._chunked_oracle_rows import _oracle_preserved_rows
 from decoy_engine.execution.native._dispatch import (
     NativePreflight,
@@ -75,6 +76,32 @@ class MixedHalf:
     rank: dict[str, int]
     registry: Any
     last: list[Any]
+    # The Python half's own result for a chunk that raised row errors, filled by the oracle step.
+    failed: list[Any] = dataclasses.field(default_factory=list)
+
+    def failed_warnings(self, native_warnings: tuple[Any, ...]) -> tuple[Any, ...]:
+        """The warnings of a chunk whose Python half raised: both halves' warnings in work order.
+
+        The raise skips `assemble`'s merge, so without this the sink would lose the Python half's
+        warnings (a `top_code_generalized`, say) that the whole oracle reports for the chunk. A
+        chunk with no recorded Python result keeps the native warnings."""
+        if not self.failed:
+            return native_warnings
+        result = self.failed.pop()
+        return merge_half_warnings(native_warnings, result.warnings, self.rank)
+
+    def sink_failed_chunk(
+        self,
+        sink: list[Any] | None,
+        report: Callable[..., Any],
+        out: Any,
+        native_warnings: tuple[Any, ...],
+        records: Any,
+    ) -> None:
+        """Report a failed chunk to the sink, if there is one, with both halves' warnings."""
+        warnings = self.failed_warnings(native_warnings)
+        if sink is not None:
+            sink.append(report(out=out, warnings=warnings, row_errors=records))
 
     def _keep(self, result: Any, _chunk: pa.Table) -> pa.Table:
         self.last.append(result)
@@ -172,6 +199,21 @@ def merge_python_result(native: Any, python: Any | None) -> Any:
     )
 
 
+def _native_row_error_would_hide_python_records(part: ColumnPartition) -> bool:
+    """True when the native half holds a `bucketize` column and a Python column can raise a row
+    error. The native half raises before the Python half runs, so the split would lose the Python
+    half's records; the whole oracle returns every record of the failing chunk in work order."""
+    if not any(n.strategy == "bucketize" for n in part.native):
+        return False
+    for node in part.python:
+        try:
+            if capabilities_for(node.strategy).row_error_modes:
+                return True
+        except KeyError:
+            return True
+    return False
+
+
 def plan_mixed_route(
     state: Any,
     *,
@@ -232,6 +274,8 @@ def plan_mixed_route(
     wanted = set(first_schema.names) - declared | (python_names & set(first_schema.names))
     if set(pre.unconfigured_passthrough) != wanted:
         return None
+    if _native_row_error_would_hide_python_records(part):
+        return None
     return MixedRoute(
         preflight=pre,
         half=_half(state, config, table, part, order),
@@ -279,12 +323,14 @@ def _half(
     )
     rank = {c: i for i, n in enumerate(order.ordered) for c in n.columns}
     half_state = dataclasses.replace(state, projection_policy="warn")
+    failed: list[Any] = []
     step = OracleChunkStep(
         plan=plan_for_nodes(state.plan, table, part.python),
         table=table,
         lossless_plan=state.plan,
+        chunk_result_sink=failed,
     )
-    mixed = MixedHalf(part, half_state, step, tuple(frame), rank, state.registry, [])
+    mixed = MixedHalf(part, half_state, step, tuple(frame), rank, state.registry, [], failed)
     return dataclasses.replace(mixed, step=dataclasses.replace(step, on_chunk=mixed._keep))
 
 

@@ -29,8 +29,9 @@ import pytest
 
 from decoy_engine import run_mask_pipeline_chunked
 from decoy_engine.execution import ExecutionError
-from decoy_engine.execution._chunked_fk import fk_passthrough_columns_for_table
+from decoy_engine.execution._chunked_fk_runtime import fk_passthrough_columns_for_table
 from decoy_engine.execution._fk_keys import FK_KEY_DTYPE_UNSUPPORTED_CODE
+from decoy_engine.execution._pandas_adapter import PandasExecutionAdapter
 from decoy_engine.plan import PlanCompileError
 from decoy_engine.providers_v2 import get_default_registry
 from tests._declared_schema import declared_schema
@@ -302,7 +303,14 @@ def test_chunked_passthrough_child_big_int_without_null_now_gate_killed_too() ->
 # ---------------------------------------------------------------------------
 
 
-def test_chunked_passthrough_parent_null_bearing_big_int_fk_raises_coded_error() -> None:
+class _SubclassedPandasAdapter(PandasExecutionAdapter):
+    """A caller-supplied adapter: the guard must apply to it as to the default."""
+
+
+@pytest.mark.parametrize("adapter_factory", [lambda: None, _SubclassedPandasAdapter])
+def test_chunked_passthrough_parent_null_bearing_big_int_fk_raises_coded_error(
+    adapter_factory,
+) -> None:
     config = _passthrough_fk_config()
     chunk = pa.table({"id": pa.array([1, None, _BIG_KEY], type=pa.int64())})
 
@@ -314,6 +322,7 @@ def test_chunked_passthrough_parent_null_bearing_big_int_fk_raises_coded_error()
                 table="customers",
                 source_schema=declared_schema(config, "customers"),
                 engine_version=_ENGINE,
+                adapter=adapter_factory(),
             )
         )
     assert exc.value.code == FK_KEY_DTYPE_UNSUPPORTED_CODE
@@ -351,29 +360,6 @@ def test_chunked_passthrough_parent_small_int_null_bearing_fk_still_admitted() -
     )
     vals = pa.concat_tables(out).column("id").to_pylist()
     assert vals == [1, None, 42]
-
-
-# ---------------------------------------------------------------------------
-# The pandas-ingestion gate is unconditional now that pandas is the only
-# masking substrate: the chunked route always ingests through the pandas
-# adapter, so the guard always applies. The adapter/config/table params are
-# retained for a future non-pandas substrate (fail-closed defence).
-# ---------------------------------------------------------------------------
-
-
-def test_chunked_adapter_touches_pandas_ingestion_is_unconditional() -> None:
-    from decoy_engine.execution._chunked_adapter_gate import (
-        chunked_adapter_touches_pandas_ingestion,
-    )
-    from decoy_engine.execution._pandas_adapter import PandasExecutionAdapter
-
-    config = _passthrough_fk_config()
-    assert (
-        chunked_adapter_touches_pandas_ingestion(PandasExecutionAdapter(), config, "orders") is True
-    )
-    # Pandas is the only masking substrate, so the guard applies regardless of
-    # the adapter/config/table handed in.
-    assert chunked_adapter_touches_pandas_ingestion(object(), config, "orders") is True
 
 
 def test_chunked_passthrough_child_gate_killed_first() -> None:

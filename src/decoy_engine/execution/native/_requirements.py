@@ -23,7 +23,7 @@ import pyarrow as pa
 
 from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.execution._adapter import provider_config_to_dict
-from decoy_engine.execution._operator_registry import OPERATORS
+from decoy_engine.execution._operator_registry import NATIVE_OPERATORS, OPERATORS
 from decoy_engine.execution._strategies._redact import redact_with_is_string
 from decoy_engine.execution.native._capabilities import (
     StrategyCapabilities,
@@ -129,7 +129,7 @@ def is_admitted_native_hash_type(arrow_type: pa.DataType) -> bool:
 # strategies have a kernel. Grows only when a later task lands a new kernel.
 # Derived from the operator registry (`shape == "kernel"`); edit the registry.
 NATIVE_KERNEL_STRATEGIES = frozenset(
-    spec.strategy for spec in OPERATORS.values() if spec.shape == "kernel"
+    spec.strategy for spec in NATIVE_OPERATORS.values() if spec.shape == "kernel"
 )
 
 # Strategies admitted to the native FULL-FRAME route but VETOED on the CHUNKED/streaming
@@ -492,6 +492,7 @@ def _config_gate_rejection(
     from decoy_engine.execution.native._operator_config_rejections import (
         bucket_perturb_config_rejection,
         categorical_config_rejection,
+        config_only_rejection,
         date_shift_config_rejection,
         group_key_config_rejection,
         text_mask_config_rejection,
@@ -542,7 +543,7 @@ def _config_gate_rejection(
             resident_sources=resident_sources,
             shape=shape,
         )
-    return None
+    return config_only_rejection(strategy_name, name, cfg)
 
 
 def _fallback_policy(

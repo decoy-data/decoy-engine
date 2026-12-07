@@ -20,7 +20,7 @@ from datetime import datetime
 import pyarrow as pa
 import pytest
 
-from decoy_engine.contracts.column_shape import NO_SOURCES
+from decoy_engine.contracts.column_shape import NO_SOURCES, build_source_facts
 from decoy_engine.execution._strategies import SCALAR_HANDLERS
 from decoy_engine.execution.native._capabilities import _CAPS, capabilities_for
 from decoy_engine.execution.native._plan import (
@@ -251,13 +251,38 @@ def test_passthrough_is_accepted_with_no_config() -> None:
         ({"name": "c", "strategy": "truncate", "provider_config": {"length": 4}}, "object"),
         ({"name": "c", "strategy": "redact", "provider_config": {"redact_with": 5}}, "object"),
         ({"name": "c", "strategy": "redact"}, "object"),
+        ({"name": "c", "strategy": "bucketize", "provider_config": {"width": 10}}, "int64"),
+        (
+            {
+                "name": "c",
+                "strategy": "bucketize",
+                "provider_config": {"width": 10},
+                **INT_DECL,
+            },
+            "object",
+        ),
+        (
+            {
+                "name": "c",
+                "strategy": "top_code",
+                "provider_config": {"cap": 89, "over_label": "90+"},
+            },
+            "int64",
+        ),
     ],
 )
 def test_eligibility_agrees_with_compiler_on_config_gates(column: dict, dtype: str) -> None:
     cfg = _config(column)
     profile = _profile("c", dtype)
+    # A numeric bucket column needs a resident schema to compile: without one the compiler cannot
+    # tell an integer source from text, and raises for a reason the query does not model.
+    sources = (
+        build_source_facts(caller={"t": pa.schema([pa.field("c", pa.int64())])})
+        if column["strategy"] in {"bucketize", "top_code"} and dtype == "int64"
+        else NO_SOURCES
+    )
     try:
-        plan = compile_native_plan(cfg, profile, engine_version="0.1.0", sources=NO_SOURCES)
+        plan = compile_native_plan(cfg, profile, engine_version="0.1.0", sources=sources)
     except PlanCompileError:
         # An invalid truncate config never reaches a NativeExecutionPlan at
         # all: compile_plan's own check_truncate_config raises first (the
@@ -269,6 +294,31 @@ def test_eligibility_agrees_with_compiler_on_config_gates(column: dict, dtype: s
         plan_all_native = all(node.fallback_policy == "native" for node in plan.nodes)
     result = native_route_eligibility(cfg, table="t", profile=profile)
     assert result.accepted is plan_all_native, (column, dtype, result.rejections)
+
+
+def _bucketize(**extra: object) -> dict:
+    return {"name": "c", "strategy": "bucketize", "provider_config": {"width": 10}, **extra}
+
+
+def test_plain_bucketize_is_accepted_by_the_query() -> None:
+    """AT-A5-8: a registered `bucketize` row is kernel-eligible, and a plain config passes."""
+    result = native_route_eligibility(
+        _config(_bucketize()), table="t", profile=_profile("c", "int64")
+    )
+    assert result.accepted is True, result.rejections
+
+
+def test_declared_integer_bucketize_is_rejected_by_the_query() -> None:
+    cfg = _config(_bucketize(**INT_DECL))
+    result = native_route_eligibility(cfg, table="t", profile=_profile("c", "object"))
+    assert result.accepted is False
+    assert result.rejections == ("bucketize_declared_integer_output:c",)
+
+
+def test_oversized_integer_width_is_rejected_by_the_query() -> None:
+    cfg = _config({"name": "c", "strategy": "bucketize", "provider_config": {"width": 2**53}})
+    result = native_route_eligibility(cfg, table="t", profile=_profile("c", "int64"))
+    assert result.rejections == ("bucketize_integer_width_out_of_range:c",)
 
 
 # ---------------------------------------------------------------------------
@@ -330,6 +380,8 @@ def test_admitted_set_is_exactly_the_native_kernels_a_bare_config_accepts() -> N
     # production).
     assert accepted == {
         "passthrough",
+        "top_code",
+        "bucketize",
         "redact",
         "truncate",
         "hash",
@@ -403,10 +455,12 @@ def test_unclassified_strategy_string_is_rejected_with_exact_code() -> None:
 
 
 def test_no_native_kernel_rejection_embeds_exact_name_and_strategy() -> None:
-    # Same shape as above for the kernel-availability gate: bucketize passes
+    # Same shape as above for the kernel-availability gate: geo_generalize passes
     # every capability check but has no compiled kernel.
-    result = native_route_eligibility(_config({"name": "c", "strategy": "bucketize"}), table="t")
-    assert result.rejections == ("no_native_kernel:c:bucketize",)
+    result = native_route_eligibility(
+        _config({"name": "c", "strategy": "geo_generalize"}), table="t"
+    )
+    assert result.rejections == ("no_native_kernel:c:geo_generalize",)
 
 
 def test_output_schema_for_excludes_table_with_any_non_native_node() -> None:

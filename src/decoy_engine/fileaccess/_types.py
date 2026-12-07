@@ -20,6 +20,7 @@ from decoy_engine.errors import DecoyError
 
 if TYPE_CHECKING:
     from decoy_engine.fileaccess._errors import EncodedKey
+    from decoy_engine.fileaccess._scratch_reports import CleanupReport
 
 # Bumped when a platform built against an older policy must refuse the engine.
 CONTRACT_VERSION = 1
@@ -273,6 +274,19 @@ class DirHandle(Protocol):
 
 
 @runtime_checkable
+class WritableDir(Protocol):
+    """What a file writer needs of a directory: the display and policy its errors carry, and a
+    descriptor for a new file. Arrow writers (`adapters.arrow`) take this, so a stage and a
+    scratch child share one adapter. `StageDir` has these members and satisfies it by shape; it
+    does not inherit, so the public `OutputTxn` closure gains no new type."""
+
+    display: str
+    strict: bool
+
+    def create_file(self, component: str) -> int: ...
+
+
+@runtime_checkable
 class StageDir(Protocol):
     """Name-taking operations over one stage directory. Every name is validated by the stage."""
 
@@ -312,6 +326,36 @@ class StageDir(Protocol):
     def seal_of(self, component: str) -> FileSeal | None:
         """The seal of `component` read without following a link; `None` when absent."""
         ...
+
+
+@runtime_checkable
+class ScratchDir(WritableDir, Protocol):
+    """One scratch directory a producer writes into: an arena child on POSIX, the stand-in on
+    win32. It has the fixed scratch display and `strict=True`. A child is not its owner: only the
+    `ScratchScope` that opened it removes the whole tree."""
+
+    def local_path(self, component: str | None = None) -> str: ...
+
+    def create_dir(self, component: str) -> ScratchDir: ...
+
+    def remove_tree(self, component: str) -> CleanupReport:
+        """Remove a child tree. Never raises `OSError`: a failure is `RETAINED`."""
+        ...
+
+    def rename(self, src: str, dst: str) -> None:
+        """Rename one child of this directory onto another name in it, replacing a file there."""
+        ...
+
+    def reader(self) -> FileAccess:
+        """A SOURCE reader confined to this directory, for relative components."""
+        ...
+
+
+@runtime_checkable
+class ScratchScope(Protocol):
+    """What the opener of a stage or arena holds: one final report, the same on every call."""
+
+    def reclaim(self) -> CleanupReport: ...
 
 
 @runtime_checkable
@@ -406,6 +450,9 @@ __all__ = [
     "LockUnavailable",
     "OutputDir",
     "OutputTxn",
+    "ScratchDir",
+    "ScratchScope",
     "StageDir",
     "StageLabel",
+    "WritableDir",
 ]

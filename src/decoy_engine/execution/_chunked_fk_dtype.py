@@ -37,13 +37,13 @@ from typing import Any
 import pyarrow as pa
 
 from decoy_engine import reasons
-from decoy_engine.execution._chunked_fk import (
+from decoy_engine.execution._chunked_fk_dtype_safety import arrow_type_is_fk_hash_safe
+from decoy_engine.execution._chunked_fk_vocab import (
     _DECIMAL_UNPROVABLE_FAMILY,
     CHUNK_SAFE_STRATEGIES,
     DTYPE_INVARIANT_STRATEGIES,
     _dtype_family,
 )
-from decoy_engine.execution._chunked_fk_dtype_safety import arrow_type_is_fk_hash_safe
 from decoy_engine.execution._errors import ExecutionError
 
 
@@ -160,7 +160,7 @@ def reject_mismatched_chunked_fk_declared_dtype(
     gate's own tolerance: int32 vs int64 reproduce identical masked bytes, so
     only a cross-FAMILY disagreement (int declared, string/float real) breaks RI.
 
-    `hash_fk_key_columns` (from `_chunked_fk.fk_hash_strategy_columns_for_table`)
+    `hash_fk_key_columns` (from `_chunked_fk_runtime.fk_hash_strategy_columns_for_table`)
     additionally gates the EXACT real-type check for hash-strategy FK columns
     specifically: predicate 12's declared-side check
     (`_chunked_fk.gate_fk_child_edges`) only ever runs for the table currently

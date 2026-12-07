@@ -31,9 +31,9 @@ from decoy_engine.execution._mem_estimate import (
     default_fk_key_size_bytes,
     estimate_peak_bytes,
     fits,
-    is_fixed_width_dtype,
     raw_data_bytes,
 )
+from decoy_engine.execution._mem_estimate_dtypes import is_fixed_width_dtype
 from decoy_engine.execution._mem_estimate_schema import (
     generate_column_width_bytes,
     sample_average_string_bytes,

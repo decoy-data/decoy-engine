@@ -31,10 +31,9 @@ import pyarrow as pa
 from decoy_engine import reasons
 from decoy_engine._pandas_meta import stored_index_fields
 from decoy_engine.contracts.column_shape import NO_SOURCES, SourceFacts
-from decoy_engine.execution import _chunked_bucket_perturb as bucket_perturb_gate
+from decoy_engine.declared_casting._boundary import table_native_date_shapes
 from decoy_engine.execution import _chunked_dgrn as dgrn
 from decoy_engine.execution import _chunked_oracle
-from decoy_engine.execution import _chunked_text_mask as text_mask_gate
 from decoy_engine.execution._adapter import ExecutionResult
 from decoy_engine.execution._chunked import _chain_first
 from decoy_engine.execution._errors import ExecutionError, vault_requires_resident_output
@@ -64,11 +63,13 @@ from decoy_engine.execution.native._chunked_preflight_wiring import wire_nonempt
 from decoy_engine.execution.native._chunked_row_errors import (
     AttributedPositions,
     format_error_records,
+    null_failed,
 )
 from decoy_engine.execution.native._chunked_schema_rule import (
     SchemaRule,
     build_schema_rule,
     normalize_chunk,
+    reject_unsafe_chunk_schema,
 )
 from decoy_engine.execution.native._dispatch import (
     NativeRouteEvidence,
@@ -215,6 +216,7 @@ def _native_route(
         categorical_by_column,
         excluded=unconfigured_set | stored_index,
         table=table,
+        date_shapes=table_native_date_shapes(plan, table),
     )
 
     # The oracle's own predicate function decides each `when:` column's rows (see `_when_mask`).
@@ -229,14 +231,9 @@ def _native_route(
     def _guard(raw: pa.Table) -> pa.Table:
         # The oracle route re-checks this on every chunk; without it a later null-typed chunk
         # would be cast and masked here where the oracle raises, so the routes would disagree.
-        if state.bucket_perturb_cols:
-            bucket_perturb_gate.reject_unsafe_bucket_perturb_chunk_schema(
-                raw.schema, state.bucket_perturb_cols, table=table
-            )
-        if native_text_mask_cols:
-            text_mask_gate.reject_unsafe_text_mask_chunk_schema(
-                raw.schema, native_text_mask_cols, table=table
-            )
+        reject_unsafe_chunk_schema(
+            raw.schema, state.bucket_perturb_cols, native_text_mask_cols, table=table
+        )
         run_chunk_ingest_guards(plan, {table: raw}, state.registry, state.graph)
         return cast_null_columns(first.schema, raw)
 
@@ -298,10 +295,9 @@ def _native_route(
                 preserved_rows=preserved_rows,
                 decision=decision,
             )
-            # A mixed table's Python columns still hold their source values until the Python half
-            # has run, so a failing chunk is reported with its schema and no data. A zero-length
-            # slice would keep the source buffers and dictionaries; an empty table owns none.
-            diagnostics = masked if mixed is None else diagnostic_chunk(masked)
+            # A failing chunk reaches the sink without source values: a mixed table's Python columns
+            # still hold theirs, so it goes out empty; otherwise each failed cell is nulled.
+            diagnostics = diagnostic_chunk(masked) if mixed else null_failed(masked, format_errors)
             if row_errors:
                 # The oracle leg's rule: a per-row error cannot be routed on the chunked path, and
                 # yielding the chunk would leave the raw value in the output. Record the failing
@@ -327,10 +323,9 @@ def _native_route(
                         raw_chunk, masked, warnings, chunk_index=i, row_offset=row_offset
                     )
                 except RowErrorsFailedError as exc:
-                    if chunk_result_sink is not None:
-                        chunk_result_sink.append(
-                            report(out=diagnostics, warnings=warnings, row_errors=exc.records)
-                        )
+                    mixed.sink_failed_chunk(
+                        chunk_result_sink, report, diagnostics, warnings, exc.records
+                    )
                     raise
             out = (
                 masked
