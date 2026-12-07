@@ -45,6 +45,7 @@ from decoy_engine.internal.pandas_compat import arrow_to_frame
 from decoy_engine.profile._declared_columns import (
     DeclarationRequest,
     PreparedDeclaredSources,
+    descriptors_within,
     prepare_declared_sources,
 )
 from decoy_engine.profile._readers import (
@@ -76,6 +77,7 @@ def profile_source(
     file_access: FileAccess | None = None,
     declared: PreparedDeclaredSources | None = None,
     supplied_sources: Mapping[str, pa.Table | LazySource] | None = None,
+    only_tables: frozenset[str] | None = None,
 ) -> Profile:
     """Profile every source declared in `config["sources"]`.
 
@@ -104,6 +106,8 @@ def profile_source(
         supplied_sources: tables the caller hands the run. One with no descriptor is profiled
             from the supplied table, so `Profile.tables` covers every table the run will mask;
             a same-name descriptor keeps profiling its own file.
+        only_tables: profile just these tables; a source outside the set is never opened. `None`
+            profiles every one.
 
     Returns:
         A frozen `Profile` covering every table declared in
@@ -118,10 +122,12 @@ def profile_source(
     # Before any reader exists: every source column must be declared (CONFIG-EXPLICIT E2).
     if declared is None:
         prepare_declared_sources(
-            DeclarationRequest.for_descriptors(config), file_access=file_access
+            DeclarationRequest.for_descriptors(config, only_tables), file_access=file_access
         )
-    elif not declared.matches(config):
-        raise ValueError("profile_source: `declared` was prepared for a different config.")
+    elif not declared.covers(config, only_tables):
+        raise ValueError(
+            "profile_source: `declared` was prepared for a different config or for fewer tables."
+        )
 
     from decoy_engine.release import __version__ as engine_version
 
@@ -164,8 +170,11 @@ def profile_source(
     relationships = profile_relationships_from_config(relationships_config)
 
     # F06: declared columns are read as exact lexemes (no NA conversion, no inference).
-    sources = profile_descriptors(config)
-    supplied = dict(supplied_sources or {})
+    selected = {name for name, _ in descriptors_within(config, only_tables)}
+    sources = {n: d for n, d in profile_descriptors(config).items() if n in selected}
+    supplied = {
+        n: t for n, t in (supplied_sources or {}).items() if only_tables is None or n in only_tables
+    }
     tables: list[TableProfile] = []
     for table_name in (*sources, *(n for n in supplied if n not in sources)):
         # A descriptor stays the profile's source for its table (a resident table may be a

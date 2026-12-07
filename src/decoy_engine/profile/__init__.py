@@ -35,6 +35,7 @@ from decoy_engine.profile._declared_columns import (
     check_columns_declared,
     declaration_findings,
     declared_columns,
+    descriptors_within,
     prepare_declared_sources,
     source_columns,
 )
@@ -86,6 +87,7 @@ __all__ = [
     "column_key_fields",
     "declaration_findings",
     "declared_columns",
+    "descriptors_within",
     "observed_shape",
     "prepare_declared_sources",
     "profile_from_json",
