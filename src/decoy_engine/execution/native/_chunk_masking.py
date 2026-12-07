@@ -59,7 +59,7 @@ if TYPE_CHECKING:
 
 # The operators whose zero-row or all-null chunk the oracle types as Arrow `null`. An explicit list,
 # not the registry's `null_on_empty`: text_redact and text_mask carry that flag but yield `string`.
-_NULL_TYPED_WHEN_NO_VALUE = (BucketPerturbParams, TopCodeParams)
+_NULL_TYPED_WHEN_NO_VALUE = (BucketPerturbParams, BucketizeParams, TopCodeParams)
 
 NONSTRING_POOL_CODE = reasons.runtime.CHUNKED_FAKER_NONDETERMINISTIC_POOL_NOT_STRING
 DETERMINISTIC_NONSTRING_POOL_CODE = reasons.runtime.CHUNKED_FAKER_DETERMINISTIC_POOL_NOT_STRING

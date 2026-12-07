@@ -19,6 +19,7 @@ from decoy_engine._pandas_meta import stored_index_fields
 from decoy_engine.execution._chunked_carry import frame_columns
 from decoy_engine.execution._output_projection import known_output_columns
 from decoy_engine.execution.chunked import OracleChunkStep, oracle_chunk_step
+from decoy_engine.execution.native._capabilities import capabilities_for
 from decoy_engine.execution.native._chunked_oracle_rows import _oracle_preserved_rows
 from decoy_engine.execution.native._dispatch import (
     NativePreflight,
@@ -198,6 +199,21 @@ def merge_python_result(native: Any, python: Any | None) -> Any:
     )
 
 
+def _native_row_error_would_hide_python_records(part: ColumnPartition) -> bool:
+    """True when the native half holds a `bucketize` column and a Python column can raise a row
+    error. The native half raises before the Python half runs, so the split would lose the Python
+    half's records; the whole oracle returns every record of the failing chunk in work order."""
+    if not any(n.strategy == "bucketize" for n in part.native):
+        return False
+    for node in part.python:
+        try:
+            if capabilities_for(node.strategy).row_error_modes:
+                return True
+        except KeyError:
+            return True
+    return False
+
+
 def plan_mixed_route(
     state: Any,
     *,
@@ -257,6 +273,8 @@ def plan_mixed_route(
         return None
     wanted = set(first_schema.names) - declared | (python_names & set(first_schema.names))
     if set(pre.unconfigured_passthrough) != wanted:
+        return None
+    if _native_row_error_would_hide_python_records(part):
         return None
     return MixedRoute(
         preflight=pre,
