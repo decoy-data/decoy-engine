@@ -29,7 +29,7 @@ import pytest
 
 from decoy_engine import run_mask_pipeline_chunked
 from decoy_engine.execution import ExecutionError
-from decoy_engine.execution._chunked_fk import fk_passthrough_columns_for_table
+from decoy_engine.execution._chunked_fk_runtime import fk_passthrough_columns_for_table
 from decoy_engine.execution._fk_keys import FK_KEY_DTYPE_UNSUPPORTED_CODE
 from decoy_engine.execution._pandas_adapter import PandasExecutionAdapter
 from decoy_engine.plan import PlanCompileError
