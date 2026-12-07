@@ -1559,6 +1559,16 @@ reason = "the allocator creates each protected directory 0700; the one place a d
 
 [[entry]]
 module = "decoy_engine/fileaccess/_protected_dir.py"
+function = "_rename_child"
+sink = "os.replace"
+ordinal = 0
+dir_category = "protected_root"
+rule = "a path from `protected_scratch_dir`, `open_protected_dir` or exclusive `create_protected_dir`: a fresh engine-named child of the system temp directory or a parent that is a live issued root or the ambient policy named, or a caller path reached only after `require_ambient` refused every policy but the ambient one (an issued root runs under every policy)"
+owner = "cam"
+reason = "the Windows stand-in renames one child of its issued root onto another name in it; `Win32Scratch.rename` vets both names for `..`, a link or a reparse point from the root first"
+
+[[entry]]
+module = "decoy_engine/fileaccess/_protected_dir.py"
 function = "_chmod_private"
 sink = "os.chmod"
 ordinal = 0
