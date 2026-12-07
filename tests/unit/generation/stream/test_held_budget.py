@@ -248,6 +248,7 @@ def test_the_same_plan_without_a_ceiling_runs(monkeypatch: pytest.MonkeyPatch) -
 
 
 # Retained batches ---------------------------------------------------------------------------------
+@pytest.mark.serial
 def test_the_held_stage_prices_the_arrow_allocation_of_many_small_batches(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -308,6 +309,7 @@ def _irregular() -> tuple[dict[str, Any], dict[str, Any], Any, dict[Any, Any], A
     )
 
 
+@pytest.mark.serial
 def test_the_live_reservation_counts_every_batch_of_an_irregular_partition(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -333,6 +335,7 @@ def test_the_live_reservation_counts_every_batch_of_an_irregular_partition(
     assert seen and seen[0] <= expected
 
 
+@pytest.mark.serial
 def test_a_ceiling_between_the_regular_and_the_irregular_price_does_not_take_the_held_route(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
