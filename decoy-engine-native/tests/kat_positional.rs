@@ -241,3 +241,32 @@ fn speed_record() {
         }
     );
 }
+
+#[test]
+fn pool_size_limits_match_the_index_kernel() {
+    use _kernel::batch::{derive_index_array, PoolSize};
+    let positions = UInt64Array::from(vec![0u64, 1]);
+    let strings = arrow_array::StringArray::from_iter_values(["a", "b"]);
+    let root = [7u8; 8];
+    for (n, code) in [
+        (0i64, Some("pool_size_invalid")),
+        (1, None),
+        (1 << 56, None),
+        ((1 << 56) + 1, Some("pool_size_overflow")),
+    ] {
+        let p = derive_position_index_array(&positions, &root, "ns", 1, n, 1);
+        let i = derive_index_array(&strings, Some(&root), "ns", n, 1);
+        assert_eq!(
+            p.as_ref().err().map(|e| e.code().to_owned()),
+            code.map(String::from)
+        );
+        assert_eq!(
+            i.as_ref().err().map(|e| e.code().to_owned()),
+            code.map(String::from)
+        );
+    }
+    assert_eq!(
+        PoolSize::NotAnInteger.resolve().unwrap_err().code(),
+        "pool_size_type"
+    );
+}

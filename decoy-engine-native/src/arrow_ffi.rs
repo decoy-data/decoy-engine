@@ -31,6 +31,15 @@ use crate::fpe::FpeKernelError;
 const ARROW_SCHEMA_CAPSULE_NAME: &CStr = c"arrow_schema";
 const ARROW_ARRAY_CAPSULE_NAME: &CStr = c"arrow_array";
 
+/// The one mapping of a caught panic to the coded `internal_panic` error, so no entry point can
+/// word it differently or let it unwind across the FFI boundary. `kernel` names the kernel family.
+fn internal_panic_err(kernel: &str) -> PyErr {
+    PyValueError::new_err(format!(
+        "internal_panic: the native {kernel} hit an unexpected internal error and stopped before \
+         producing output"
+    ))
+}
+
 fn to_py_err(err: KernelError) -> PyErr {
     // A non-int `pool_size` is the one case that raises `TypeError` rather than a coded
     // `ValueError` (see `BatchError::PoolSizeType` for the reference correspondence and the
@@ -312,11 +321,7 @@ fn derive_batch(
     match outcome {
         Ok(Ok(result)) => Ok(result),
         Ok(Err(kernel_err)) => Err(to_py_err(kernel_err)),
-        Err(_panic) => Err(PyValueError::new_err(
-            "internal_panic: the native kernel hit an unexpected internal error and stopped \
-             before producing output"
-                .to_string(),
-        )),
+        Err(_panic) => Err(internal_panic_err("kernel")),
     }
 }
 
@@ -394,11 +399,7 @@ fn derive_index_batch(
     match outcome {
         Ok(Ok(result)) => Ok(result),
         Ok(Err(kernel_err)) => Err(to_py_err(kernel_err)),
-        Err(_panic) => Err(PyValueError::new_err(
-            "internal_panic: the native kernel hit an unexpected internal error and stopped \
-             before producing output"
-                .to_string(),
-        )),
+        Err(_panic) => Err(internal_panic_err("kernel")),
     }
 }
 
@@ -469,11 +470,7 @@ fn derive_position_index_batch(
     match outcome {
         Ok(Ok(result)) => Ok(result),
         Ok(Err(kernel_err)) => Err(to_py_err(kernel_err)),
-        Err(_panic) => Err(PyValueError::new_err(
-            "internal_panic: the native kernel hit an unexpected internal error and stopped \
-             before producing output"
-                .to_string(),
-        )),
+        Err(_panic) => Err(internal_panic_err("kernel")),
     }
 }
 
@@ -550,11 +547,7 @@ fn derive_hex_raw_batch(
     match outcome {
         Ok(Ok(result)) => Ok(result),
         Ok(Err(kernel_err)) => Err(to_py_err(kernel_err)),
-        Err(_panic) => Err(PyValueError::new_err(
-            "internal_panic: the native kernel hit an unexpected internal error and stopped \
-             before producing output"
-                .to_string(),
-        )),
+        Err(_panic) => Err(internal_panic_err("kernel")),
     }
 }
 
@@ -679,11 +672,7 @@ fn fpe_transform_batch(
     }));
     match outcome {
         Ok(result) => result,
-        Err(_panic) => Err(PyValueError::new_err(
-            "internal_panic: the native fpe kernel hit an unexpected internal error and stopped \
-             before producing output"
-                .to_string(),
-        )),
+        Err(_panic) => Err(internal_panic_err("fpe kernel")),
     }
 }
 

@@ -40,12 +40,7 @@ pub fn derive_position_index_array_typed(
     pool_size: PoolSize,
     threads: usize,
 ) -> Result<UInt64Array, BatchError> {
-    let pool_size = match pool_size {
-        PoolSize::NotAnInteger => return Err(BatchError::PoolSizeType),
-        PoolSize::Int(n) if n < 1 => return Err(BatchError::PoolSizeInvalid),
-        PoolSize::Int(n) if n > (1i64 << 56) => return Err(BatchError::PoolSizeOverflow),
-        PoolSize::Int(n) => n as u64,
-    };
+    let pool_size = pool_size.resolve()?;
     let ctx = PositionalPrfContext::new(root, namespace)?;
 
     let len = positions.len();

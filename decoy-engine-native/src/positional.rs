@@ -21,7 +21,7 @@ use aes::Aes256;
 use hkdf::Hkdf;
 use sha2::Sha256;
 
-use crate::derive::{DeriveError, SEED_LENGTHS};
+use crate::derive::{validate_root_and_namespace, DeriveError};
 
 const SALT: &[u8] = b"decoy-engine/positional-prf/v1";
 
@@ -37,26 +37,10 @@ pub struct PositionalPrfContext {
 impl PositionalPrfContext {
     /// Refuses what `derive` refuses, in its order: root length, then an empty namespace.
     pub fn new(root: &[u8], namespace: &str) -> Result<Self, DeriveError> {
-        if !SEED_LENGTHS.contains(&root.len()) {
-            return Err(DeriveError::new(
-                "seed_wrong_length",
-                format!(
-                    "mask_key must be 8 (job_seed) or 32 (mask_key) bytes; got {}",
-                    root.len()
-                ),
-            ));
-        }
-        if namespace.is_empty() {
-            return Err(DeriveError::new(
-                "namespace_empty",
-                "namespace must be non-empty",
-            ));
-        }
+        let ns_len = validate_root_and_namespace(root, namespace)?;
         let ns = namespace.as_bytes();
-        // `str::len()` is the UTF-8 byte count; a namespace past u32 is not a real input, and the
-        // Python side frames it the same way, so the cast cannot disagree for any admitted size.
         let mut info = Vec::with_capacity(4 + ns.len());
-        info.extend_from_slice(&(ns.len() as u32).to_be_bytes());
+        info.extend_from_slice(&ns_len.to_be_bytes());
         info.extend_from_slice(ns);
         let mut key = [0u8; 32];
         Hkdf::<Sha256>::new(Some(SALT), root)
@@ -84,5 +68,37 @@ impl PositionalPrfContext {
                 *slot = head % pool_size;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::derive::checked_frame_length;
+
+    #[test]
+    fn refuses_what_derive_refuses_with_the_same_codes() {
+        assert_eq!(
+            PositionalPrfContext::new(&[0; 16], "ns").unwrap_err().code,
+            "seed_wrong_length"
+        );
+        assert_eq!(
+            PositionalPrfContext::new(&[0; 8], "").unwrap_err().code,
+            "namespace_empty"
+        );
+    }
+
+    /// The namespace prefix comes from the shared checked conversion, so a length past `u32::MAX`
+    /// (driven synthetically, as in `derive`'s own test) fails closed instead of wrapping.
+    #[test]
+    fn namespace_length_past_u32_fails_closed() {
+        let err = checked_frame_length(
+            u32::MAX as usize + 1,
+            "namespace_length_overflow",
+            "namespace",
+        )
+        .unwrap_err();
+        assert_eq!(err.code, "namespace_length_overflow");
+        assert!(PositionalPrfContext::new(&[0; 8], "ns").is_ok());
     }
 }
