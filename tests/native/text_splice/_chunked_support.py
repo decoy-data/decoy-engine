@@ -57,10 +57,10 @@ class ChunkingMaskHelper:
         self.rows = rows
         self.calls: list[int] = []
 
-    def __call__(self, array: Any, **kwargs: Any) -> tuple[pa.ChunkedArray, dict[str, int]]:
+    def __call__(self, array: Any, **kwargs: Any) -> tuple[pa.ChunkedArray, dict[str, int], bool]:
         self.calls.append(len(array))
-        out, notices = REAL_TEXT_MASK(array, **kwargs)
-        return cut(out, self.rows), notices
+        out, notices, ran = REAL_TEXT_MASK(array, **kwargs)
+        return cut(out, self.rows), notices, ran
 
 
 def payload_bytes(column: pa.Array | pa.ChunkedArray) -> int:

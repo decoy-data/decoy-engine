@@ -57,7 +57,7 @@ import pyarrow.compute as pc
 from decoy_engine import reasons
 from decoy_engine._execution_error import source_column_unrepresentable
 from decoy_engine.contracts.format_error_reasons import format_error_reason as _leaf_reason
-from decoy_engine.execution._operator_registry import OPERATORS
+from decoy_engine.execution._operator_registry import NATIVE_OPERATORS, OPERATORS
 from decoy_engine.execution._row_errors import RowError
 from decoy_engine.execution.native._bucket_perturb_ext import native_range_exceeded
 from decoy_engine.generation.pool import GenerationError, canonicalize_date_days
@@ -87,7 +87,7 @@ def partition_of_source(
 
 def format_error_reason(operator_id: str) -> str:
     """The `format_error` reason text of the operator `operator_id`, owned by the leaf."""
-    for spec in OPERATORS.values():
+    for spec in NATIVE_OPERATORS.values():
         if spec.operator_id == operator_id:
             return _leaf_reason(spec.strategy)
     raise LookupError(f"no operator is registered under id {operator_id!r}")

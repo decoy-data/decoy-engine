@@ -34,7 +34,7 @@ from decoy_engine.execution._chunked_dgrn import (
     validate_base_row_offset,
     validate_chunk_row_offset_range,
 )
-from decoy_engine.execution._chunked_fk import CHUNK_SAFE_STRATEGIES
+from decoy_engine.execution._chunked_fk_vocab import CHUNK_SAFE_STRATEGIES
 from decoy_engine.generation.pool._canonicalize import _canonicalize_source
 from decoy_engine.plan import PlanCompileError
 from decoy_engine.providers_v2 import get_default_registry

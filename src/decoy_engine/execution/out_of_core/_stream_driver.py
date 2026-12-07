@@ -87,7 +87,6 @@ from decoy_engine.execution.out_of_core._payload_store import (
     SpillPayloadStore,
 )
 from decoy_engine.execution.out_of_core._relation import build_parent_key_relation_aligned
-from decoy_engine.execution.out_of_core._source import LazySource
 from decoy_engine.execution.out_of_core._stream_driver_support import (
     _code_set_records_and_evidence_for_table,
     _fixed_output_schema,
@@ -106,6 +105,7 @@ from decoy_engine.execution.out_of_core._stream_join import (
 )
 from decoy_engine.execution.out_of_core._vault_collect import collect_batch_vault
 from decoy_engine.execution.pipeline._validation_point import open_pair_feed
+from decoy_engine.profile import LazySource
 from decoy_engine.relationships._graph import OrphanPolicy
 
 if TYPE_CHECKING:

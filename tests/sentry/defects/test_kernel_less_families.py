@@ -12,7 +12,7 @@ from __future__ import annotations
 import pytest
 
 from decoy_engine.execution._chunked_fk_vocab import CHUNK_SAFE_STRATEGIES
-from decoy_engine.execution._operator_registry import OPERATORS
+from decoy_engine.execution._operator_registry import NATIVE_OPERATORS
 from decoy_engine.execution._strategies import SCALAR_HANDLERS
 from decoy_engine.execution.native._capabilities import capabilities_for
 from decoy_engine.execution.native._route_decline_codes import (
@@ -24,8 +24,6 @@ from decoy_engine.execution.native._route_decline_codes import (
 # strategy -> why it has no native operator yet. Each is a candidate for a later row, not a
 # named exception; the row that builds the operator removes its entry.
 NO_NATIVE_OPERATOR: dict[str, str] = {
-    "bucketize": "BUCKET-TOPCODE-NATIVE has not routed it",
-    "top_code": "BUCKET-TOPCODE-NATIVE has not routed it",
     "code_set": "CODE-SET-NATIVE has not routed it",
     "windowed_date": "no native operator is planned yet",
 }
@@ -41,7 +39,7 @@ def _mask_strategies() -> frozenset[str]:
 
 
 def test_every_mask_strategy_has_an_operator_or_a_decline_name() -> None:
-    covered = set(OPERATORS) | set(KERNEL_LESS_FAMILY) | set(NO_NATIVE_OPERATOR)
+    covered = set(NATIVE_OPERATORS) | set(KERNEL_LESS_FAMILY) | set(NO_NATIVE_OPERATOR)
     assert _mask_strategies() - covered == set(), "a strategy has no decline name"
 
 
@@ -52,8 +50,8 @@ def test_no_entry_names_a_strategy_that_does_not_exist() -> None:
 
 
 def test_the_three_lists_are_disjoint() -> None:
-    assert set(OPERATORS) & set(KERNEL_LESS_FAMILY) == set()
-    assert set(OPERATORS) & set(NO_NATIVE_OPERATOR) == set()
+    assert set(NATIVE_OPERATORS) & set(KERNEL_LESS_FAMILY) == set()
+    assert set(NATIVE_OPERATORS) & set(NO_NATIVE_OPERATOR) == set()
     assert set(KERNEL_LESS_FAMILY) & set(NO_NATIVE_OPERATOR) == set()
 
 

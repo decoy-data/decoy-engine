@@ -92,13 +92,30 @@ PUBLIC = {
     "gen_legacy_provider_batch": lambda: _provider("address_full"),
 }
 
+# Shapes whose only decline is a per-column one: S2a holds that column on the streamed core.
+HELD = {
+    "gen_legacy_unique",
+    "gen_legacy_derived",
+    "gen_legacy_formula",
+    "gen_legacy_grouped_series",
+    "gen_legacy_derived_aggregate",
+    "gen_legacy_group_key",
+    "gen_legacy_categorical_condition_on",
+}
+
 
 @pytest.mark.parametrize("code", sorted(PUBLIC))
 def test_a_valid_whole_table_shape_reports_its_registered_code(code: str) -> None:
     result = generate_tables_streamed(plan_of(cfg(PUBLIC[code]())), sink=None)
     assert result.mode == "resident"
-    assert result.reason == f"legacy:{code}"
     assert ("route", code) in reasons.REASONS
+    if code in HELD:
+        # GEN-PER-COLUMN S2a: the column runs by its whole-table function inside the core, and the
+        # record names it with its registered code.
+        assert not result.reason.startswith("legacy:")
+        assert code in {d.code for d in result.decline_records}
+    else:
+        assert result.reason == f"legacy:{code}"
 
 
 def test_a_parent_anchored_date_reports_its_registered_code() -> None:

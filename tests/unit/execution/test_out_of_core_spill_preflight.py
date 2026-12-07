@@ -883,7 +883,7 @@ class TestFloatFkTokenSizing:
         # estimator, not an exact set -- under-counting is the dangerous
         # direction (dennis P2). Numpy, pandas-nullable, and pyarrow floats
         # are all detected.
-        from decoy_engine.execution._mem_estimate import _FIXED_WIDTH_DTYPE_BYTES
+        from decoy_engine.execution._mem_estimate_dtypes import _FIXED_WIDTH_DTYPE_BYTES
 
         for label in (
             "float64",

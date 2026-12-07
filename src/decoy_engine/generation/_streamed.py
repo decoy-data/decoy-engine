@@ -37,24 +37,16 @@ from decoy_engine import reasons
 from decoy_engine.config import generate_columns_of
 from decoy_engine.generation._admission import PlanAdmission, classify_plan
 from decoy_engine.generation._bounds import (
-    accumulator_bytes,
-    batch_buffer_bytes,
     compute_payload_bounds,
     detected_memory_bytes,
     generation_floor_shortfall,
-    key_pool_bytes,
     legacy_table_bytes,
-    sink_buffer_bytes,
     table_unique_peak,
 )
 from decoy_engine.generation._budget_ledger import (
     GenerationBudgetExceeded,
     GenerationBudgetLedger,
     GenerationUnboundedError,
-)
-from decoy_engine.generation._column_streams import (
-    KeyPool,
-    make_column_stream,
 )
 from decoy_engine.generation.pool import (
     key_column_set,
@@ -66,7 +58,8 @@ from decoy_engine.generation.relational import (
     inherit_index_pairs,
     reference_policies,
 )
-from decoy_engine.generation.stream import check_width, table_batches
+from decoy_engine.generation.stream import check_width, checked_width
+from decoy_engine.generation.stream._column_plan import plan_needs_legacy, plan_table_columns
 from decoy_engine.generation.stream._inputs import ColumnInputs
 from decoy_engine.generation.stream._preflight import (
     _bound_payload,
@@ -79,6 +72,7 @@ from decoy_engine.generation.stream._route_report import (
     GenerationRoute,
     route_of,
 )
+from decoy_engine.generation.stream._table_stage import StageContext, generate
 from decoy_engine.progress import get_active_channel
 
 if TYPE_CHECKING:
@@ -146,6 +140,13 @@ class _Layout:
     max_batch: int
     supplied: Sequence[int] | None = None
     bookkeeping_bytes: int = 0
+
+    @property
+    def batches(self) -> int:
+        """How many batches the layout yields; a zero-size entry counts."""
+        if self.supplied is not None:
+            return len(self.supplied)
+        return -(-self.rows // max(self.batch_rows, 1))
 
     def sizes(self) -> Iterator[int]:
         if self.supplied is not None:
@@ -320,7 +321,8 @@ def _run_admitted(
     bounds = compute_payload_bounds(config, provider_snapshot) if ledger.bounded else {}
     if ledger.bounded:
         _reject_unbounded(config, bounds)
-    if not admission.eligible:
+
+    def legacy() -> GenerationResult:
         return _run_legacy(
             config,
             admission,
@@ -333,6 +335,11 @@ def _run_admitted(
             legacy_kwargs or {},
             on_warning,
         )
+
+    if not admission.eligible and plan_needs_legacy(config, admission, provider_snapshot):
+        return legacy()
+    column_plans = {t["name"]: plan_table_columns(t, admission) for t in tables}
+    held_columns = any(p.held for p in column_plans.values())
 
     layout = {
         t["name"]: _make_layout(t["name"], int(t.get("row_count") or 0), resolved_batch, partition)
@@ -354,9 +361,14 @@ def _run_admitted(
         layout_bytes,
         scored_cell_bytes=scored_bytes,
         cells=cells,
+        column_plans=column_plans,
+        batches_of=lambda t: layout[t["name"]].batches,
     )
     stream_it = is_bounded_sink(sink) and _fits(ledger, plan.streaming_peak())
     if not stream_it and not _fits(ledger, plan.resident_peak()):
+        if held_columns:
+            # The held stage does not fit; main's whole-table rule reserves or refuses.
+            return legacy()
         raise GenerationBudgetExceeded(
             code=reasons.runtime.GENERATION_BUDGET_EXCEEDED,
             message=(
@@ -381,145 +393,51 @@ def _run_admitted(
     parent_rows = ParentRowsRegistry(tables)
     index_bytes = inherit_index_pairs(tables, cells)
 
-    def _consume_table(
-        t: dict[str, Any],
-        schema: pa.Schema,
-        lay: _Layout,
-        collectors: dict[str, KeyPool],
-        consume: Callable[[str, pa.Schema, Iterator[pa.RecordBatch]], None],
-        stage: ExitStack,
-    ) -> None:
-        """Build one table's streams, drain them, and let them die on return.
-
-        The streams (and any Faker pool they own) are locals of this frame so they are freed
-        before the caller closes `stage` and releases their reservations. Holding them in the
-        run-level loop kept table N's pool alive while table N+1's was built, with its charge
-        already released.
-        """
-        name = t["name"]
-        generated = admission.generated_types(name)
-        scored = [c["name"] for c in t["generate_columns"] if c.get("type") == "statistical"]
-        table_end = None
-        if scored:
-            # Lazy: the gate pulls in pandas and the quality package, which most plans never need.
-            from decoy_engine.generation import _fidelity_gate
-            from decoy_engine.generation.statistical._stream import StatisticalTableEnd
-
-            table_end = StatisticalTableEnd(scored, _fidelity_gate.FIDELITY_SAMPLE_ROWS)
-            # Held until the stage closes, which is after the table-end scoring.
-            stage.callback(
-                ledger.reserve(
-                    f"fidelity_sample:{name}",
-                    _fidelity_gate.fidelity_peak_bytes([t], scored_bytes),
-                ).release
-            )
-        streams = [
-            make_column_stream(
-                c,
-                table=name,
-                rows=int(t.get("row_count") or 0),
-                seed=seed,
-                derive_key=derive_key,
-                instance_default_locale=instance_default_locale,
-                provider_snapshot=provider_snapshot,
-                key_pools=key_pools,
-                key_columns=keys.opt_out,
-                ledger=ledger,
-                stage=stage,
-                faker_payload=bounds.get((name, c["name"])),
-                numeric=g is not None and pa.types.is_integer(g),
-                reference_policy=policies.get((name, c["name"])),
-                on_warning=on_warning,
-                inputs=inputs,
-                table_end=table_end,
-                parent_rows=parent_rows,
-            )
-            for c, g in zip(t["generate_columns"], generated, strict=True)
-        ]
-        widths: dict[str, int] = {}
-        for c in t["generate_columns"]:
-            width = bounds.get((name, c["name"]))
-            if enforce_widths and c.get("type") == "faker" and width is not None:
-                widths[c["name"]] = width
-        consume(
-            name,
-            schema,
-            table_batches(
-                t,
-                schema,
-                lay.sizes(),
-                streams,
-                widths,
-                collectors,
-                generated,
-                sample=table_end.sample if table_end else None,
-                taps=parent_rows.taps(name),
-            ),
-        )
-        if table_end is not None:
-            table_end.finish(config, t, inputs, int(t.get("row_count") or 0), on_warning)
-
     _pg = get_active_channel()
 
-    def generate(consume: Callable[[str, pa.Schema, Iterator[pa.RecordBatch]], None]) -> None:
-        with ExitStack() as run_stack:
-            if layout_bytes:
-                run_stack.callback(ledger.reserve("partition_layout", layout_bytes).release)
-            for t in tables:
-                name, rows = t["name"], int(t.get("row_count") or 0)
-                payloads = _payloads(t, bounds)
-                schema = admission.schema(name)
-                collectors: dict[str, KeyPool] = {}
-                for (parent, key), size in index_bytes.items():
-                    if parent == name:
-                        # Held to the end of the run: every child table probes it.
-                        run_stack.callback(
-                            ledger.reserve(f"inherit_index:{parent}.{key}", size).release
-                        )
-                for c in t["generate_columns"]:
-                    if (name, c["name"]) in referenced:
-                        run_stack.callback(
-                            ledger.reserve(
-                                f"parent_key_pool:{name}.{c['name']}",
-                                key_pool_bytes(rows, bounds.get((name, c["name"])) or 0),
-                            ).release
-                        )
-                        collectors[c["name"]] = KeyPool()
-                with ExitStack() as stage:
-                    stage.callback(
-                        ledger.reserve(
-                            f"batch_buffers:{name}", batch_buffer_bytes(payloads, batch_of[name])
-                        ).release
-                    )
-                    if stream_it:
-                        stage.callback(
-                            ledger.reserve(
-                                f"sink_buffer:{name}", sink_buffer_bytes(payloads, batch_of[name])
-                            ).release
-                        )
-                    else:
-                        # The accumulator is the output itself: charged for the rest of the run.
-                        run_stack.callback(
-                            ledger.reserve(
-                                f"accumulator:{name}", accumulator_bytes(rows, payloads)
-                            ).release
-                        )
-                    _pg_started = _pg.phase_start("generate", table=name, rows_in=rows)
-                    _consume_table(t, schema, layout[name], collectors, consume, stage)
-                    _pg.phase_finish("generate", _pg_started, table=name, rows_out=rows)
-                for col_name, pool in collectors.items():
-                    key_pools[(name, col_name)] = pool.seal()
-                counts[name] = rows
+    ctx = StageContext(
+        admission=admission,
+        bounds=bounds,
+        config=config,
+        derive_key=derive_key,
+        enforce_widths=enforce_widths,
+        inputs=inputs,
+        instance_default_locale=instance_default_locale,
+        key_pools=key_pools,
+        keys=keys,
+        ledger=ledger,
+        on_warning=on_warning,
+        parent_rows=parent_rows,
+        policies=policies,
+        provider_snapshot=provider_snapshot,
+        scored_bytes=scored_bytes,
+        seed=seed,
+        batch_of=batch_of,
+        counts=counts,
+        index_bytes=index_bytes,
+        layout=layout,
+        layout_bytes=layout_bytes,
+        referenced=referenced,
+        stream_it=stream_it,
+        tables=tables,
+        progress=_pg,
+    )
 
     if stream_it:
         from decoy_engine.execution._chunked_output_sink import OutputPublish
 
         with OutputPublish(sink, False) as publish:
             publish.start_streaming()
-            generate(lambda n, s, b: sink.write_batches(n, _pg.count_rows(n, b), schema=s))
+            generate(ctx, lambda n, s, b: sink.write_batches(n, _pg.count_rows(n, b), schema=s))
             receipt = publish.commit()
         return GenerationResult(
-            "streamed", reason, counts, None, ledger.peak_bytes, publication_receipt=receipt
+            "streamed",
+            reason,
+            counts,
+            None,
+            ledger.peak_bytes,
+            *_decline_fields(admission),
+            publication_receipt=receipt,
         )
 
     def accumulate(name: str, schema: pa.Schema, batches: Iterator[pa.RecordBatch]) -> None:
@@ -528,8 +446,20 @@ def _run_admitted(
             pa.Table.from_batches(batch_list, schema=schema) if batch_list else schema.empty_table()
         )
 
-    generate(accumulate)
-    return GenerationResult("resident", reason, counts, out, ledger.peak_bytes)
+    generate(ctx, accumulate)
+    return GenerationResult(
+        "resident", reason, counts, out, ledger.peak_bytes, *_decline_fields(admission)
+    )
+
+
+def _decline_fields(
+    admission: PlanAdmission,
+) -> tuple[tuple[str, ...], tuple[GenerationDecline, ...]]:
+    """The declined columns as the result's `declines` and `decline_records`."""
+    return (
+        tuple(f"{c.table}.{c.column}:{c.reason}" for c in admission.declines),
+        tuple(GenerationDecline(c.table, c.column, c.decline_code) for c in admission.declines),
+    )
 
 
 def _run_legacy(
@@ -581,20 +511,15 @@ def _run_legacy(
     if ledger.bounded:
         for t in tables:
             for c in t["generate_columns"]:
-                bound = bounds.get((t["name"], c["name"]))
-                if c.get("type") == "faker" and bound is not None:
+                bound = checked_width(c, bounds.get((t["name"], c["name"])), True)
+                if bound is not None:
                     check_width(out[t["name"]].column(c["name"]).combine_chunks(), bound, c["name"])
     counts = {name: tbl.num_rows for name, tbl in out.items()}
-    declines = tuple(f"{c.table}.{c.column}:{c.reason}" for c in admission.declines)
-    records = tuple(
-        GenerationDecline(c.table, c.column, c.decline_code) for c in admission.declines
-    )
     return GenerationResult(
         "resident",
         f"legacy:{admission.decline_code}",
         counts,
         out,
         ledger.peak_bytes,
-        declines,
-        records,
+        *_decline_fields(admission),
     )

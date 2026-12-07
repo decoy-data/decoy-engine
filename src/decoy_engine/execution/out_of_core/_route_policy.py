@@ -38,8 +38,8 @@ if TYPE_CHECKING:
 
     from decoy_engine.execution._transactional_sink import TransactionalSink
     from decoy_engine.execution.out_of_core._relation import ParentKeyRelation
-    from decoy_engine.execution.out_of_core._source import LazySource
     from decoy_engine.plan._types import Plan
+    from decoy_engine.profile import LazySource
     from decoy_engine.relationships import RelationshipGraph
     from decoy_engine.relationships._graph import RelationshipEdge
 

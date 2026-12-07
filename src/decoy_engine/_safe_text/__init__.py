@@ -26,8 +26,8 @@ import string
 from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any, Final
 
-from decoy_engine._safe_text import _mint
-from decoy_engine._safe_text._name import approve_name, is_windows_device
+from decoy_engine._safe_text import _closed, _mint
+from decoy_engine._safe_text._name import approve_name
 from decoy_engine._safe_text._path import local_display_text
 
 if TYPE_CHECKING:
@@ -35,20 +35,13 @@ if TYPE_CHECKING:
 
     from typing_extensions import LiteralString
 
-__all__ = [
-    "WITHHELD",
-    "SafeCount",
-    "SafeName",
-    "SafePath",
-    "SafeText",
-    "is_windows_device",
-    "register_mint_callers",
-]
+__all__ = ["WITHHELD", "SafeCount", "SafeName", "SafePath", "SafeText", "register_mint_callers"]
 
 _LOG = logging.getLogger(__name__)
 _SLOT_WITHHELD: Final = "<withheld>"
 _MUTMUT_PREFIX: Final = "mutmut."
 _MAX_COUNT: Final = 10**15
+_MAX_CLOSED_TEXT: Final = 512  # the longest catalog summary is 282
 _ELLIPSIS: Final = "..."
 _KEY: Final = object()
 _Site = tuple[str, str, int]
@@ -130,6 +123,14 @@ def _caller_is_listed() -> bool:
     frame = _caller_frame()
     try:
         return frame is not None and _mint.is_listed(frame)
+    finally:
+        del frame
+
+
+def _caller_is_closed_source() -> bool:
+    frame = _caller_frame()
+    try:
+        return frame is not None and _closed.is_closed_source(frame)
     finally:
         del frame
 
@@ -264,6 +265,24 @@ class SafeText(_Minted):
         if not _is_text(text):
             return _refuse(site)
         return cls(text, _key=_KEY)
+
+    @classmethod
+    def from_closed_source(cls, text: str) -> SafeText | _Withheld:
+        """Text looked up by one of the two functions in ``_closed.CLOSED_SOURCES``.
+
+        Any other caller is refused, and so is text that is not an exact printable ``str`` of 1 to
+        512 characters. The caller check compares code objects, like the mint gate.
+        """
+        site = _caller_site()
+        # The exact-str test comes first: a subclass's __len__ must not run here.
+        if (
+            _is_text(text)
+            and 1 <= len(text) <= _MAX_CLOSED_TEXT
+            and text.isprintable()
+            and _caller_is_closed_source()
+        ):
+            return cls(text, _key=_KEY)
+        return _refuse(site, "SafeText needs text from a closed source")
 
     @classmethod
     def literal_template(
