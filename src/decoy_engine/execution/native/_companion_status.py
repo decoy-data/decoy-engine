@@ -31,11 +31,12 @@ from typing import Literal, TypeAlias
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine.determinism._positional_prf import POSITIONAL_SITES
 from decoy_engine.errors import DecoyError
 
 from ._crypto_ext import _EXPECTED_ABI_VERSION, HASH_KAT
 from ._group_key_ext import RAW_HEX_KAT
-from ._index_ext import INDEX_KAT
+from ._index_ext import INDEX_KAT, POSITION_INDEX_KAT
 
 _DISTRIBUTION_NAME = "decoy-engine-native"
 
@@ -185,6 +186,41 @@ def _probe_index_kat(kernel: object, abi_actual: str) -> tuple[Reason, BaseExcep
     )
 
 
+def _probe_position_index_kat(
+    kernel: object, abi_actual: str
+) -> tuple[Reason, BaseException] | None:
+    """Run `POSITION_INDEX_KAT` through `kernel.derive_position_index_batch`, as the loader's
+    self-test does. A companion without the entry (an abi-5 tag on an older build) raises
+    `AttributeError`, classified `load-error`: it is incomplete, so never `present-ok`."""
+    kat = POSITION_INDEX_KAT
+    try:
+        entry = kernel.derive_position_index_batch  # type: ignore[attr-defined]
+        probe_out = entry(
+            pa.array(kat.positions, type=pa.uint64()),
+            root=kat.root,
+            namespace=kat.namespace,
+            code=POSITIONAL_SITES[kat.site],
+            pool_size=kat.pool_size,
+            native_threads=1,
+        )
+    except Exception as exc:
+        return "load-error", exc
+    reproduces = (
+        isinstance(probe_out, pa.Array)
+        and probe_out.type == pa.uint64()
+        and probe_out.to_pylist() == list(kat.expected)
+    )
+    if reproduces:
+        return None
+    return "kat-corrupt", NativeCompanionCheckError(
+        "the decoy-engine-native companion's derive_position_index_batch reproduced the "
+        "wrong value for the pinned POSITION_INDEX_KAT known-answer vector",
+        reason="kat-corrupt",
+        abi_expected=_EXPECTED_ABI_VERSION,
+        abi_actual=abi_actual,
+    )
+
+
 def _probe_raw_hex_kat(kernel: object, abi_actual: str) -> tuple[Reason, BaseException] | None:
     """Run `RAW_HEX_KAT` through `kernel.derive_hex_raw_batch`, mirroring
     `load_compiled_raw_hex_kernel`'s load-time self-test exactly. A companion
@@ -277,8 +313,8 @@ def native_companion_status() -> NativeCompanionStatus:
     """Probe the optional `decoy-engine-native` companion; never raises.
 
     Drives the same staged check the private loaders perform -- import,
-    ABI-tag compare, known-answer self-test -- for the crypto, index, raw-hex
-    AND fpe kernels, so a partially-capable companion (only some kernels
+    ABI-tag compare, known-answer self-test -- for the crypto, index (HMAC and
+    positional entries), raw-hex AND fpe kernels, so a partially-capable companion (only some kernels
     actually work) is reported `ok=False`, never `present-ok`. Every failure stage
     populates `cause`: a real loader exception is preserved as caught; a
     stage with no natural exception (absent, ABI mismatch, a self-test that
@@ -340,6 +376,7 @@ def native_companion_status() -> NativeCompanionStatus:
     for outcome in (
         _probe_hash_kat(kernel, reported_abi),
         _probe_index_kat(kernel, reported_abi),
+        _probe_position_index_kat(kernel, reported_abi),
         _probe_raw_hex_kat(kernel, reported_abi),
         _probe_fpe_kat(kernel, reported_abi),
     ):
@@ -418,7 +455,9 @@ def native_kernel_availability() -> KernelAvailability:
         return KernelAvailability(crypto=False, index=False, raw_hex=False, fpe=False)
     return KernelAvailability(
         crypto=_kat_passes(_probe_hash_kat, kernel, reported_abi),
-        index=_kat_passes(_probe_index_kat, kernel, reported_abi),
+        # The index kernel loads only with both entries, so availability needs both.
+        index=_kat_passes(_probe_index_kat, kernel, reported_abi)
+        and _kat_passes(_probe_position_index_kat, kernel, reported_abi),
         raw_hex=_kat_passes(_probe_raw_hex_kat, kernel, reported_abi),
         fpe=_kat_passes(_probe_fpe_kat, kernel, reported_abi),
     )

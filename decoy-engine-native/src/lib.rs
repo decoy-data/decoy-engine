@@ -12,7 +12,7 @@
 //! - Pool index: `derive_index_batch`, the deterministic-faker pool-index kernel
 //!   (`arrow_ffi::derive_index_batch`).
 //! - Positional PRF: `derive_position_index_batch`, the AES-256 row-number index draw
-//!   (`arrow_ffi`, `positional`); additive, abi-4 unchanged until the engine calls it.
+//!   (`arrow_ffi`, `positional`); additive; the engine's loader requires it from abi-5.
 //! - Raw hex: `derive_hex_raw_batch` (`arrow_ffi`).
 //! - FF1 format-preserving encryption: `fpe_transform_batch` (`arrow_ffi`).
 //! - Text redact spans: the eight `text_redact_*` functions (`text_redact::pyboundary`).
@@ -57,13 +57,15 @@ pub mod threads;
 /// A mismatch or absence is treated as an incompatible extension: the core reroutes to the
 /// pandas oracle rather than running against a stale binary.
 #[cfg(feature = "extension-module")]
+// abi-5 (was abi-4): the engine's loader now requires `derive_position_index_batch`. The tag moves
+// so an abi-4 binary, which lacks it, declines at load rather than at the first positional draw.
 // abi-4 (was abi-3): `fpe_transform_batch` gains the keyword-only `checksum` argument. PyO3 rejects
 // an unknown keyword with a `TypeError`, so an abi-3 binary would fail on the first checksum batch
 // mid-run; the tag moves that failure to a clean load-time decline.
 // abi-3 (was abi-2): C6a adds the `fpe_transform_batch` FF1 entry point. A pre-C6a abi-2
 // binary lacks it, so the core's `load_compiled_fpe_kernel` must reject it at load by tag
 // rather than crash on the first fpe call. abi-2 added `native_threads` on `derive_batch`.
-const ABI_VERSION: &str = "decoy-native-abi-4";
+const ABI_VERSION: &str = "decoy-native-abi-5";
 
 #[cfg(feature = "extension-module")]
 #[pyfunction]
