@@ -102,6 +102,21 @@ def _exact_stat(found: os.stat_result, kind: int, mode: int) -> bool:
     return same and _owned(found)
 
 
+def _checked_fd(fd: int, kind: int, mode: int, *undo: Any) -> bool:
+    """`fd` just opened passes `_exact_stat`. When the check fails or raises, the descriptor is
+    closed and `undo[0](*undo[1:])`, which removes only the name this call made, runs quietly."""
+    ok = False
+    try:
+        ok = _exact_stat(os.fstat(fd), kind, mode)
+    finally:
+        if not ok:
+            _close(fd)
+            if undo:
+                with contextlib.suppress(OSError):
+                    undo[0](*undo[1:])
+    return ok
+
+
 def hold_stage_lock(fd: int) -> bool:
     """Take the owner's shared liveness lock on a stage directory and keep it until `fd` closes.
 
