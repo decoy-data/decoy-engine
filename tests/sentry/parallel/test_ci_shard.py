@@ -51,9 +51,8 @@ def _collected(*extra: str, env: dict[str, str] | None = None) -> int:
 
 def test_a_child_pytest_collects_its_whole_target_whatever_the_outer_run_is_sharded_to() -> None:
     """The option reaches xdist workers through their arguments, never a child session."""
-    assert "DECOY_TEST_SHARD" not in os.environ
     whole = _collected(f"{SHARD_OPTION}=1/1")
     assert whole > 20
     assert _collected() == whole
-    # the old environment-variable route must stay dead: a child must not read it
+    # a stale value in the environment must not shard a child: the env route stays dead
     assert _collected(env={"DECOY_TEST_SHARD": "3/4"}) == whole
