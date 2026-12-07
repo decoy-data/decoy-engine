@@ -9,6 +9,7 @@ and a chosen copy of the engine source, so the same wheel can be paired with the
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import shutil
@@ -59,7 +60,19 @@ def build_wheel_dir(out: Path, *, features: str | None) -> Path:
     ]
     if features:
         cmd += ["--features", features]
-    subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=1500)  # noqa: S603 - fixed argument lists, no untrusted input
+    # xdist workers share one cargo target dir; concurrent maturin runs clobber its staging
+    # files. An exclusive lock lets them build one at a time and still reuse the warm target.
+    lock_path = CRATE / "target" / ".wheel-build.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=1500)  # noqa: S603 - fixed argument lists, no untrusted input
+        except subprocess.CalledProcessError as exc:
+            tail = (exc.stderr or "")[-3000:]
+            raise RuntimeError(
+                f"maturin build failed (exit {exc.returncode}); stderr tail:\n{tail}"
+            ) from exc
     (wheel,) = wheels.glob("decoy_engine_native-*.whl")
     unpacked = out / "unpacked"
     with zipfile.ZipFile(wheel) as zf:

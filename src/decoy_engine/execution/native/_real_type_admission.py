@@ -48,12 +48,16 @@ from decoy_engine.execution._operator_registry import (
     NUMERIC_BUCKET_STRATEGIES,
     OPERATORS,
 )
-from decoy_engine.execution.native._chunked_group_key_gate import group_by_columns
+from decoy_engine.execution.native._chunked_group_key_gate import (
+    date_typed_date_shift,
+    group_by_columns,
+)
 from decoy_engine.execution.native._faker_deterministic_admission import (
     C5cIiAdmissionContext,
     metadata_shape_admits,
 )
 from decoy_engine.execution.native._operator_config_rejections import (
+    date_shift_resident_decline,
     fpe_checksum_config_rejection,
     group_key_sibling_type_admitted,
 )
@@ -361,6 +365,10 @@ def real_type_decline(
         ):
             provider_reason, provider_code = provider_decline
             return coded(provider_reason, provider_code, table, column)
+        elif date_typed_date_shift(node.strategy, first_schema.field(column).type):
+            rejection = date_shift_resident_decline(column, first_schema.field(column).type)
+            if rejection is not None:
+                return coded(rejection.reason, rejection.code, table, column)
         elif node.strategy in STRING_SOURCE_STRATEGIES:
             reason = string_source_type_rejection(node.strategy, column, first_schema)
             if reason is not None:
