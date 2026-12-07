@@ -1,0 +1,71 @@
+{
+  "entries": [
+    {
+      "code": "native_off_requested",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.41.0",
+      "summary": "The run turned native execution off, so the table runs on the pandas oracle.",
+      "symbol": "NATIVE_OFF_REQUESTED"
+    },
+    {
+      "code": "generation_value_type_mismatch",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "runtime",
+      "owner": "ExecutionError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "execution",
+          "phase": "mask",
+          "retry": "unknown",
+          "severity": "error"
+        },
+        {
+          "outcome": "execution",
+          "phase": "generate",
+          "retry": "unknown",
+          "severity": "error"
+        },
+        {
+          "outcome": "execution",
+          "phase": "finalize",
+          "retry": "unknown",
+          "severity": "error"
+        },
+        {
+          "outcome": "execution",
+          "phase": "unknown",
+          "retry": "unknown",
+          "severity": "error"
+        }
+      ],
+      "since": "1.41.0",
+      "summary": "A generated column holds values that do not share one Arrow type, and the column declares no output type.",
+      "symbol": "GENERATION_VALUE_TYPE_MISMATCH"
+    }
+  ],
+  "event_schema_version": 1,
+  "reason_schema_version": 1,
+  "registry_version": "1.41.0"
+}
