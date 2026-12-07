@@ -67,7 +67,11 @@ from __future__ import annotations
 
 from decoy_engine.errors import ValidatorFailedError
 from decoy_engine.validators._fold import FoldResult, assemble_report, finding_index_cap
-from decoy_engine.validators._registry import validate, validator_function
+from decoy_engine.validators._registry import (
+    list_validators,
+    validate,
+    validator_function,
+)
 from decoy_engine.validators._scope import plan_scope, unchecked_named_columns
 from decoy_engine.validators._session import (
     ValidationSession,
@@ -102,6 +106,7 @@ __all__ = [
     "finding_index_cap",
     "job_has_checks",
     "judging_config",
+    "list_validators",
     "observe_sink",
     "plan_scope",
     "resident_route_reason",
