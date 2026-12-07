@@ -251,6 +251,7 @@ class ChildFkBatchJoiner:
         output_chunks: list[list[pa.Array]] = [[] for _ in range(n_components)]
         orphan_count = 0
         scratch_native(self._conn.register, "child_batch_keys", self._staging_table(keys))
+        results: pa.RecordBatchReader | None = None
         try:
             if edge.orphan_policy is OrphanPolicy.FAIL:
                 self._raise_on_batch_orphans()
@@ -285,6 +286,10 @@ class ChildFkBatchJoiner:
                     output_types=self._output_types,
                 )
         finally:
+            # DuckDB 2.x refuses unregister() while this batch's result is unfinished, and
+            # that refusal would replace the real error. Finish the result first.
+            if results is not None:
+                scratch_native(results.close)
             scratch_native(self._conn.unregister, "child_batch_keys")
         for idx in range(n_components):
             for chunk in output_chunks[idx]:
