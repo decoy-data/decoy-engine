@@ -182,7 +182,7 @@ class _CompiledIndexKernel:
                     pa.array(positions, type=pa.uint64()),
                     root=root,
                     namespace=namespace,
-                    code=code,
+                    site_code=code,
                     pool_size=pool_size,
                     native_threads=native_threads,
                 )
@@ -359,7 +359,7 @@ def _load_position_entry(kernel: object) -> Callable[..., pa.Array]:
             pa.array(kat.positions, type=pa.uint64()),
             root=kat.root,
             namespace=kat.namespace,
-            code=POSITIONAL_SITES[kat.site],
+            site_code=POSITIONAL_SITES[kat.site],
             pool_size=kat.pool_size,
             native_threads=1,
         )

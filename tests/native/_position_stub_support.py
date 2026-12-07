@@ -20,7 +20,7 @@ def reference_position_fn(positions: pa.Array, **kwargs: Any) -> pa.Array:
     out = derive_positional_indices(
         kwargs["root"],
         kwargs["namespace"],
-        site=_SITE_BY_CODE[kwargs["code"]],
+        site=_SITE_BY_CODE[kwargs["site_code"]],
         positions=positions.to_numpy(zero_copy_only=False),
         pool_size=kwargs["pool_size"],
     )

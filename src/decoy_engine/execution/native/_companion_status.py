@@ -31,12 +31,11 @@ from typing import Literal, TypeAlias
 import pyarrow as pa
 
 from decoy_engine import reasons
-from decoy_engine.determinism._positional_prf import POSITIONAL_SITES
 from decoy_engine.errors import DecoyError
 
-from ._crypto_ext import _EXPECTED_ABI_VERSION, HASH_KAT
+from ._crypto_ext import _EXPECTED_ABI_VERSION, HASH_KAT, CryptoExtensionUnavailableError
 from ._group_key_ext import RAW_HEX_KAT
-from ._index_ext import INDEX_KAT, POSITION_INDEX_KAT
+from ._index_ext import INDEX_KAT, _load_position_entry
 
 _DISTRIBUTION_NAME = "decoy-engine-native"
 
@@ -189,28 +188,16 @@ def _probe_index_kat(kernel: object, abi_actual: str) -> tuple[Reason, BaseExcep
 def _probe_position_index_kat(
     kernel: object, abi_actual: str
 ) -> tuple[Reason, BaseException] | None:
-    """Run `POSITION_INDEX_KAT` through `kernel.derive_position_index_batch`, as the loader's
-    self-test does. A companion without the entry (an abi-5 tag on an older build) raises
-    `AttributeError`, classified `load-error`: it is incomplete, so never `present-ok`."""
-    kat = POSITION_INDEX_KAT
+    """Run the loader's own positional-PRF load check (`_load_position_entry`) and map its
+    refusal to a status reason. A companion without the entry (an abi-5 tag on an older build) or
+    one whose self-test call raises is a `load-error` carrying the underlying exception; a call
+    that completes with the wrong answer is `kat-corrupt`. Either way it is never `present-ok`."""
     try:
-        entry = kernel.derive_position_index_batch  # type: ignore[attr-defined]
-        probe_out = entry(
-            pa.array(kat.positions, type=pa.uint64()),
-            root=kat.root,
-            namespace=kat.namespace,
-            code=POSITIONAL_SITES[kat.site],
-            pool_size=kat.pool_size,
-            native_threads=1,
-        )
-    except Exception as exc:
-        return "load-error", exc
-    reproduces = (
-        isinstance(probe_out, pa.Array)
-        and probe_out.type == pa.uint64()
-        and probe_out.to_pylist() == list(kat.expected)
-    )
-    if reproduces:
+        _load_position_entry(kernel)
+    except CryptoExtensionUnavailableError as exc:
+        if exc.__cause__ is not None:
+            return "load-error", exc.__cause__
+    else:
         return None
     return "kat-corrupt", NativeCompanionCheckError(
         "the decoy-engine-native companion's derive_position_index_batch reproduced the "
