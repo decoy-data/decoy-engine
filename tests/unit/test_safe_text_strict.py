@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import multiprocessing
+import os
 from collections.abc import Iterator
 from concurrent.futures import ProcessPoolExecutor
 
@@ -87,3 +88,16 @@ def test_r1_the_registrar_is_decoy_safe_slots(monkeypatch: pytest.MonkeyPatch) -
             _mint.register({key}, "decoy.cli._mint_callers")
     finally:
         _mint._reset_mint_registry_for_tests()
+
+
+def test_s6_a_child_that_leaves_an_inherited_block_stays_non_strict(non_strict: None) -> None:
+    if "fork" not in multiprocessing.get_all_start_methods():
+        pytest.skip("fork is not available here")
+    with strict_checks():
+        with strict_checks():
+            pid = os.fork()
+        if pid == 0:  # the child unwinds the inner block it inherited
+            os._exit(int(strict_checks_enabled()))
+        _, status = os.waitpid(pid, 0)
+        assert os.waitstatus_to_exitcode(status) == 0
+        assert strict_checks_enabled() is True

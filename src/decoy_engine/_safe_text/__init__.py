@@ -112,11 +112,15 @@ def strict_checks() -> Iterator[None]:
 
     For tests. Nothing under ``src/`` calls it, so production keeps withholding and logging.
     """
+    entered_in = os.getpid()
     previous = _set_strict(True)
     try:
         yield
     finally:
-        _set_strict(previous)
+        # A forked child that unwinds an inherited block must stay non-strict: restoring the
+        # parent's True would stamp the child's pid and turn strict on there.
+        if os.getpid() == entered_in:
+            _set_strict(previous)
 
 
 def _caller_frame() -> FrameType | None:
