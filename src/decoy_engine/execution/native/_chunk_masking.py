@@ -19,12 +19,14 @@ from typing import TYPE_CHECKING, Any
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.execution._operator_registry import OPERATORS
+from decoy_engine.execution._operator_registry import NATIVE_OPERATORS
 from decoy_engine.execution._runner import work_order_key
 from decoy_engine.execution._strategies import top_code_warning
 from decoy_engine.execution.native._chunked_row_errors import AttributedPositions
+from decoy_engine.execution.native._chunked_schema_rule import keep_null_typed_columns
 from decoy_engine.execution.native._fpe_route import (
     fpe_config_from_params,
     fpe_fail_closed_error,
@@ -36,6 +38,7 @@ from decoy_engine.execution.native._operator_params import (
     BucketPerturbParams,
     CategoricalParams,
     ComputedDrawSource,
+    DateShiftParams,
     FakerParams,
     FpeParams,
     GroupKeyParams,
@@ -59,7 +62,7 @@ if TYPE_CHECKING:
 
 # The operators whose zero-row or all-null chunk the oracle types as Arrow `null`. An explicit list,
 # not the registry's `null_on_empty`: text_redact and text_mask carry that flag but yield `string`.
-_NULL_TYPED_WHEN_NO_VALUE = (BucketPerturbParams, TopCodeParams)
+_NULL_TYPED_WHEN_NO_VALUE = (BucketPerturbParams, BucketizeParams, TopCodeParams)
 
 NONSTRING_POOL_CODE = reasons.runtime.CHUNKED_FAKER_NONDETERMINISTIC_POOL_NOT_STRING
 DETERMINISTIC_NONSTRING_POOL_CODE = reasons.runtime.CHUNKED_FAKER_DETERMINISTIC_POOL_NOT_STRING
@@ -165,6 +168,11 @@ def _mask_chunk_native(
     """
     try:
         arrays: dict[str, pa.Array | pa.ChunkedArray] = {}
+        typed = [
+            n
+            for n, p in (params_by_column or {}).items()
+            if isinstance(p, DateShiftParams) and p.domain.shape is ColumnShape.DATE
+        ]
         # Columns with no plan node carry unchanged (unconfigured) or drop (stored_index); neither
         # raises nor warns, so their visit order is immaterial and they stay out of the work loop.
         for name in chunk.schema.names:
@@ -285,6 +293,8 @@ def _mask_chunk_native(
                 len(out) == 0 or out.null_count == len(out)
             ):
                 out = pa.nulls(len(out))
+            if name in typed and len(out) == 0:
+                out = pa.array([], type=pa.float64())  # the oracle leg's empty-chunk type
             arrays[name] = out
             counted = True
             if (
@@ -312,7 +322,7 @@ def _mask_chunk_native(
                         "gave no format_errors channel to carry them."
                     )
                 format_errors[name] = (
-                    OPERATORS[strategy].operator_id,
+                    NATIVE_OPERATORS[strategy].operator_id,
                     result.format_error_positions,
                 )
             elapsed = time.perf_counter() - t0
@@ -325,8 +335,11 @@ def _mask_chunk_native(
                 column_elapsed_s[name] = elapsed
         # Output column order is source-schema order (stored_index dropped), independent of the
         # work-order visit above: only the raise/warning order moves to work order, never the shape.
-        return pa.table(
+        masked = pa.table(
             {name: arrays[name] for name in chunk.schema.names if name not in stored_index}
+        )
+        return keep_null_typed_columns(
+            (chunk if raw_chunk is None else raw_chunk).schema, masked, typed
         )
     except BaseException:
         del job_seed, mask_key

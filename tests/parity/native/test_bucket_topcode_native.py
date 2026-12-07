@@ -1,4 +1,4 @@
-"""BUCKET-TOPCODE-NATIVE A5a: `top_code` runs natively on the chunked routes.
+"""BUCKET-TOPCODE-NATIVE A5a and A5b: `top_code` and `bucketize` run natively on the chunked routes.
 
 Every native leg reads a fixed-schema producer (a plain iterable carries no schema guarantee, so the
 admission would decline it). The reference is a whole oracle forced on its own: the same config plus
@@ -28,6 +28,7 @@ from decoy_engine.execution._operator_registry import (
     PANDAS_ORACLE,
 )
 from decoy_engine.execution.native._chunked_entry import aggregate_chunked_route_evidence
+from decoy_engine.execution.native._operator_config_rejections import bucketize_config_rejection
 from decoy_engine.execution.native._route_decline_codes import RouteDeclineCode
 from decoy_engine.plan._errors import PlanCompileError
 from tests.native._b8_support import (
@@ -39,6 +40,7 @@ from tests.native._b8_support import (
 )
 from tests.native._chunked_entry_support import (
     ENGINE_VERSION,
+    FORCE_ORACLE_VALUE,
     NEEDS_COMPANION,
     TABLE,
     force_oracle,
@@ -219,12 +221,14 @@ def test_at_a2_4_value_past_the_exact_bound_over_the_cap_counts_as_over() -> Non
 # ---------------------------------------------------------------------------
 
 
-def test_at_a5_2_the_row_names_no_kernel_and_routes_no_diagnostics() -> None:
-    assert set(NUMERIC_BUCKET_STRATEGIES) == {"top_code"}
-    spec = NATIVE_OPERATORS["top_code"]
-    assert "top_code" not in OPERATORS, "the unified slice's table never holds it before A6"
+@pytest.mark.parametrize("strategy", ["top_code", "bucketize"])
+def test_at_a5_2_the_row_names_no_kernel_and_routes_no_diagnostics(strategy: str) -> None:
+    assert set(NUMERIC_BUCKET_STRATEGIES) == {"top_code", "bucketize"}
+    spec = NATIVE_OPERATORS[strategy]
+    assert strategy not in OPERATORS, "the unified slice's table never holds it before A6"
     assert spec.required_kernel is None
     assert spec.planned_backend == ARROW_PYTHON
+    assert not spec.routed_diagnostics
     assert spec.operator_id not in admission.ALLOWED_OPERATOR_IDS
 
 
@@ -397,7 +401,10 @@ def test_at_a5_6_float32_declines_by_code_in_either_column_order(
     order = ["b", "a"] if float32_first else ["a", "b"]
     source = pa.table({name: columns[name] for name in order})
     native, ref = run_pair([build(name) for name in order], source, 2)
-    assert backends(native) == {"a": ARROW_PYTHON, "b": PANDAS_ORACLE}
+    # A native `bucketize` beside a declined one would hide the Python half's row errors, so the
+    # split is refused and `a` runs on the oracle with `b` (item 11); `top_code` raises none.
+    expected_a = PANDAS_ORACLE if strategy == "bucketize" else ARROW_PYTHON
+    assert backends(native) == {"a": expected_a, "b": PANDAS_ORACLE}
     codes = {(r.column, r.code) for r in native.ev[0].decline_records}
     assert ("b", RouteDeclineCode.SOURCE_TYPE_NOT_NUMERIC) in codes
     assert_equal_legs(native, ref)
@@ -438,3 +445,166 @@ def test_a_failed_native_date_cell_leaves_no_source_value_in_the_sink() -> None:
     output = failing.outputs[TABLE]
     assert output.column("d").to_pylist() == [None]
     assert sentinel not in str(output.to_pylist())
+
+
+# ---------------------------------------------------------------------------
+# A5b: `bucketize`
+# ---------------------------------------------------------------------------
+
+_B_INTS = [5, 120, 0, -100, 89, 90, 50, 7]
+_B_UNSIGNED = [5, 120, 0, 3, 89, 90, 50, 7]
+_B_FAMILIES: dict[str, tuple[pa.DataType, list[Any]]] = {
+    "int8": (pa.int8(), [5, 100, 0, -100, 89, 90, 50, 7]),
+    "int16": (pa.int16(), _B_INTS),
+    "int32": (pa.int32(), _B_INTS),
+    "int64": (pa.int64(), _B_INTS),
+    "uint8": (pa.uint8(), [5, 200, 0, 3, 89, 90, 50, 7]),
+    "uint16": (pa.uint16(), _B_UNSIGNED),
+    "uint32": (pa.uint32(), _B_UNSIGNED),
+    "float64": (pa.float64(), [5.0, 120.5, None, float("nan"), -3.25, 89.0, 90.0, 50.5]),
+}
+
+
+@pytest.mark.parametrize("size", [1, 3, 1000])
+@pytest.mark.parametrize("width", [10, 7])
+@pytest.mark.parametrize("family", list(_B_FAMILIES))
+def test_at_a5_1_bucketize_family_matches_the_oracle(family: str, width: int, size: int) -> None:
+    typ, values = _B_FAMILIES[family]
+    source = pa.table({"v": pa.array(values, typ)})
+    columns = [bucketize("v", width)]
+    with poisoned_chunked_oracle():
+        native = run_leg(columns, source, size)
+    ref = run_leg(columns, source, size, forced=True)
+    assert native.ev[0].native_admitted, native.ev[0]
+    assert backends(native) == {"v": ARROW_PYTHON}
+    assert_equal_legs(native, ref)
+
+
+@pytest.mark.parametrize("size", [1, 4])
+def test_at_a5_1_a_native_bucketize_beside_a_python_column_with_no_row_error_splits(
+    size: int,
+) -> None:
+    """The Python column's capabilities list no row error, so the split is allowed."""
+    source = pa.table(
+        {
+            "a": pa.array([5, 120, 0, 40, 95, 3], pa.int64()),
+            "f": pa.array([FORCE_ORACLE_VALUE] * 6, pa.string()),
+        }
+    )
+    native, ref = run_pair([bucketize("a"), force_oracle("f")], source, size)
+    assert native.ev[0].native_admitted, native.ev[0]
+    assert backends(native) == {"a": ARROW_PYTHON, "f": PANDAS_ORACLE}
+    assert_equal_legs(native, ref)
+
+
+def test_at_a5_1_a_masked_integer_source_declines_by_code_with_equal_output() -> None:
+    source = pa.table({"v": pa.array([5, 120, 0, 40], pa.int64())}).to_pandas()
+    source["v"] = source["v"].astype("Int64")
+    table = pa.Table.from_pandas(source)
+    native, ref = run_pair([bucketize("v")], table, 2)
+    assert backends(native) == {"v": PANDAS_ORACLE}
+    assert_equal_legs(native, ref)
+
+
+# AT-A5-4: a mixed failure keeps every row error of the failing chunk.
+
+
+def test_at_a5_4_mixed_bucketize_failure_returns_every_record_in_order() -> None:
+    """`a` (`int64`) would run native and `b` (`float32`) declines. Both hold 2**53 in chunk two.
+    The split is refused, so the whole oracle runs and returns both records."""
+    big = 2**53
+    source = pa.table(
+        {
+            "a": pa.array([5, big], pa.int64()),
+            "b": pa.array([1.0, float(big)], pa.float32()),
+        }
+    )
+    native, ref = run_pair([bucketize("a"), bucketize("b")], source, 1)
+    assert native.error is not None and ref.error is not None
+    assert len(native.out) == len(ref.out) == 1
+    assert [r.column for r in ref.error.records] == ["a", "b"]
+    assert native.error.records == ref.error.records
+    assert native.ev[0].native_admitted is False
+    assert len(native.sink) == len(ref.sink)
+    assert native.sink[-1].row_errors == ref.sink[-1].row_errors
+    assert native.sink[-1].outputs[TABLE].num_rows == ref.sink[-1].outputs[TABLE].num_rows
+
+
+# AT-A5-6: the config part
+
+
+def test_at_a5_6_declared_integer_bucketize_declines_by_code_and_the_oracle_runs() -> None:
+    from tests._column_shapes import INT_DECL
+
+    column = {**bucketize("v"), **INT_DECL}
+    source = pa.table({"v": pa.array(["5", "120", "0", "40"], pa.string())})
+    native, ref = run_pair([column], source, 2)
+    assert native.ev[0].native_admitted is False
+    assert backends(native) == {"v": PANDAS_ORACLE}
+    codes = {(r.column, r.code) for r in native.ev[0].decline_records}
+    assert ("v", RouteDeclineCode.BUCKETIZE_DECLARED_INTEGER_OUTPUT) in codes
+    assert_equal_legs(native, ref)
+
+
+def test_at_a5_6_integer_width_two_to_the_53_is_refused_at_plan_compile() -> None:
+    config = make_config([bucketize("v", 2**53)], global_settings=GS)
+    source = pa.table({"v": pa.array([5, 120], pa.int64())})
+    with pytest.raises(PlanCompileError):
+        list(
+            run_mask_chunked_below_gate(
+                config,
+                fixed_schema_chunks_from_resident(source, 2),
+                table=TABLE,
+                engine_version=ENGINE_VERSION,
+                key_provider=key_provider(),
+            )
+        )
+    rejection = bucketize_config_rejection("v", {"width": 2**53})
+    assert rejection is not None
+    assert rejection.reason == "bucketize_integer_width_out_of_range:v"
+
+
+def test_at_a5_6_config_only_rejection_dispatches_by_strategy() -> None:
+    from decoy_engine.execution.native._operator_config_rejections import config_only_rejection
+
+    assert config_only_rejection("top_code", "v", {"cap": 89}) is None
+    assert config_only_rejection("redact", "v", {"width": 2**53}) is None
+    declined = config_only_rejection("bucketize", "v", {"width": 2**53})
+    assert declined is not None
+    assert declined.code == RouteDeclineCode.BUCKETIZE_INTEGER_WIDTH_OUT_OF_RANGE
+
+
+# AT-A5-7 for `bucketize`
+
+
+@pytest.mark.parametrize("case", list(_SEQUENCES))
+def test_at_a5_7_bucketize_each_yield_has_the_oracles_type(case: str) -> None:
+    chunks = _SEQUENCES[case]
+    native = run_chunks([bucketize("v")], chunks, chunks[0].schema, forced=False)
+    ref = run_chunks([bucketize("v")], chunks, chunks[0].schema, forced=True)
+    assert native.ev[0].native_admitted, native.ev[0]
+    assert [t.schema.field("v").type for t in native.out] == [
+        t.schema.field("v").type for t in ref.out
+    ]
+    assert_equal_legs(native, ref)
+
+
+# A native `bucketize` range exit: the same records and the same nulled sink as the oracle.
+
+
+@pytest.mark.parametrize("size", [1, 3])
+def test_a_native_bucketize_range_exit_matches_the_oracle(size: int) -> None:
+    source = pa.table({"v": pa.array([5, 2**53, 7], pa.int64())})
+    with poisoned_chunked_oracle():
+        native = run_leg([bucketize("v")], source, size)
+    ref = run_leg([bucketize("v")], source, size, forced=True)
+    assert native.error is not None and ref.error is not None
+    assert native.error.records[0].trigger == "format_error"
+    assert native.error.records == ref.error.records
+    assert backends(native) == {"v": ARROW_PYTHON}
+    assert len(native.sink) == len(ref.sink)
+    for got, want in zip(native.sink, ref.sink, strict=True):
+        assert got.row_errors == want.row_errors
+        assert got.warnings == want.warnings
+        # The reference table's pandas metadata names the forcing column, so compare data and types.
+        assert got.outputs[TABLE].equals(want.outputs[TABLE].drop_columns([FORCE]))

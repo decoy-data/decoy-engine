@@ -341,6 +341,17 @@ _CHUNKED_ONLY_SPECS = (
         # The oracle assigns a fresh object column, so an empty or all-null result is Arrow null.
         full_frame_assembly="null_on_empty",
     ),
+    OperatorSpec(
+        strategy="bucketize",
+        operator_id="native_bucketize",
+        shape="kernel",
+        planned_backend=ARROW_PYTHON,
+        required_kernel=None,
+        positive_kernel_evidence=False,
+        unified_resident_types=NUMERIC_BUCKET_SOURCE_TYPES,
+        # Same fresh object column as `top_code`: an empty or all-null result is Arrow null.
+        full_frame_assembly="null_on_empty",
+    ),
 )
 
 # Keyed by strategy. Read-only so a consumer cannot mutate the shared facts.

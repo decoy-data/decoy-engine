@@ -492,6 +492,7 @@ def _config_gate_rejection(
     from decoy_engine.execution.native._operator_config_rejections import (
         bucket_perturb_config_rejection,
         categorical_config_rejection,
+        config_only_rejection,
         date_shift_config_rejection,
         group_key_config_rejection,
         text_mask_config_rejection,
@@ -542,7 +543,7 @@ def _config_gate_rejection(
             resident_sources=resident_sources,
             shape=shape,
         )
-    return None
+    return config_only_rejection(strategy_name, name, cfg)
 
 
 def _fallback_policy(

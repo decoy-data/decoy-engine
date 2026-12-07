@@ -405,6 +405,14 @@ baseline = "tests/sentry/baselines/date-arithmetic-exempt.json"
 id = "type-roundtrip-drift"
 baseline = "tests/sentry/baselines/type-roundtrip-drift.json"
 
+[[sentry]]
+id = "closed-sources"
+baseline = "tests/sentry/baselines/closed-sources.json"
+
+[[sentry]]
+id = "reason-summary-literals"
+baseline = "tests/sentry/baselines/reason-summary-literals.json"
+
 # Owner decisions, each `"<id or path>" = "owner YYYY-MM-DD <reason of 15+ chars>"`. Printed by
 # `ratchet_check.py` as `decision` lines. A name already on the merge base does not count again.
 [retired]

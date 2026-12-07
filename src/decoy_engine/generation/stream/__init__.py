@@ -12,9 +12,9 @@ from typing import TYPE_CHECKING, Any
 from decoy_engine.generation.stream._siblings import sibling_input
 
 if TYPE_CHECKING:
-    from decoy_engine.generation.stream._batches import check_width, table_batches
+    from decoy_engine.generation.stream._batches import check_width, checked_width, table_batches
 
-_LAZY = ("check_width", "table_batches")
+_LAZY = ("check_width", "checked_width", "table_batches")
 
 
 def __getattr__(name: str) -> Any:
@@ -29,4 +29,4 @@ def __getattr__(name: str) -> Any:
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
-__all__ = ["check_width", "sibling_input", "table_batches"]
+__all__ = ["check_width", "checked_width", "sibling_input", "table_batches"]

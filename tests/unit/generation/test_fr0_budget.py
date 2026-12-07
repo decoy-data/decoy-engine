@@ -450,7 +450,11 @@ def test_ceiling_sweep_never_allocates_past_a_reservation(monkeypatch: pytest.Mo
 
 
 def _formula_free_legacy() -> dict[str, Any]:
-    """Ineligible (group_key is legacy-only) but fully bounded."""
+    """Ineligible and fully bounded.
+
+    `gk` is legacy-only. Table `u` holds only a declined column, so the plan keeps the whole-table
+    route (a held column needs a streamed column beside it).
+    """
     return prepared_config(
         fx.config(
             [
@@ -467,7 +471,19 @@ def _formula_free_legacy() -> dict[str, Any]:
                             "prefix": "G-",
                         },
                     ],
-                )
+                ),
+                fx.table(
+                    "u",
+                    40,
+                    [
+                        {
+                            "name": "only_held",
+                            "type": "categorical",
+                            "categories": [f"v{i}" for i in range(40)],
+                            "unique": True,
+                        }
+                    ],
+                ),
             ]
         )
     )
@@ -503,7 +519,8 @@ def test_decline_output_is_the_legacy_whole_table_output() -> None:
     legacy = synthesize._generate_tables_from_config(config)
     assert result.tables is not None
     assert fingerprints(result.tables) == fingerprints(legacy)
-    assert result.declines == ("t.gk:family_declined:group_key",)
+    assert len(result.declines) == 2
+    assert result.declines[0] == "t.gk:family_declined:group_key"
 
 
 def test_budget_that_fits_resident_but_not_streaming_declines_with_the_sink_untouched() -> None:
