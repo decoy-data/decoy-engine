@@ -49,6 +49,12 @@ from decoy_engine.determinism._derive import (
     derive_index,
     derive_value,
 )
+from decoy_engine.determinism._positional_prf import (
+    POSITIONAL_SITES,
+    PositionalPrfContext,
+    derive_positional_indices,
+    positional_prf_key,
+)
 from decoy_engine.determinism._seeds import (
     COMPOSITE_SEED_WIDTHS,
     fresh_seed,
@@ -58,16 +64,20 @@ from decoy_engine.determinism._seeds import (
 
 __all__ = [
     "COMPOSITE_SEED_WIDTHS",
+    "POSITIONAL_SITES",
     "SEED_PROTOCOL_VERSION",
     "DeriveContext",
     "DeterminismError",
     "Domain",
     "IdentityDomain",
+    "PositionalPrfContext",
     "check_pool_size",
     "derive",
     "derive_index",
+    "derive_positional_indices",
     "derive_value",
     "fresh_seed",
+    "positional_prf_key",
     "resolve_seed",
     "seed_bytes_to_int",
 ]

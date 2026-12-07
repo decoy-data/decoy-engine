@@ -292,7 +292,7 @@ DATE_SHIFT_TYPED_TYPE_NOT_NATIVE = _d(
 NATIVE_OFF_REQUESTED = _d(
     "native_off_requested",
     "The run turned native execution off, so the table runs on the pandas oracle.",
-    since=UNRELEASED,
+    since="1.41.0",
 )
 GROUP_KEY_REQUIRES_GROUP_BY = _d(
     "group_key_requires_group_by",

@@ -778,7 +778,7 @@ decoy-engine/keyprovider/v1            decoy-engine/protected-quarantine/v1   de
 decoy-publication-result/v1            decoy-resume-key-check/v1     decoy-vault-key-check/v1
 decoy.shuffle.unkeyed/v1               fpe-sub-floor-synthetic/v1    joint_mask/gen_row/v1
 joint_mask/keyed_row/v1                joint_mask/null_fallback/v1   name_email/v1
-pinned-plan-fingerprint/v1             tokenize-key/v1
+pinned-plan-fingerprint/v1             tokenize-key/v1               decoy-engine/positional-prf/v1
 ```
 
 **Rules:**

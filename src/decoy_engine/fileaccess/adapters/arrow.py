@@ -16,7 +16,7 @@ import pyarrow.parquet as pq
 from decoy_engine._pandas_meta import stored_attrs
 from decoy_engine.errors import ParquetFixedListNullError
 from decoy_engine.fileaccess._errors import guarded, guarded_iter
-from decoy_engine.fileaccess._types import FileHandle, StageDir
+from decoy_engine.fileaccess._types import FileHandle, StageDir, WritableDir
 from decoy_engine.safe_output import output_schema, output_table
 
 _T = TypeVar("_T")
@@ -190,7 +190,7 @@ class _FileBacked:
         self.close()
 
 
-def _writable(txn: StageDir, component: str) -> Any:
+def _writable(txn: WritableDir, component: str) -> Any:
     return os.fdopen(txn.create_file(component), "wb")
 
 
@@ -198,13 +198,15 @@ def _readable(txn: StageDir, component: str) -> Any:
     return os.fdopen(txn.open_file(component), "rb")
 
 
-def write_table(table: pa.Table, txn: StageDir, component: str, **kwargs: Any) -> None:
+def write_table(table: pa.Table, txn: WritableDir, component: str, **kwargs: Any) -> None:
     """`pq.write_table` into a new file of the stage; bytes match a path write."""
     with _writable(txn, component) as fh:
         guarded(txn.display, txn.strict, pq.write_table, table, fh, **kwargs)
 
 
-def parquet_writer(txn: StageDir, component: str, schema: pa.Schema, **kwargs: Any) -> _FileBacked:
+def parquet_writer(
+    txn: WritableDir, component: str, schema: pa.Schema, **kwargs: Any
+) -> _FileBacked:
     fh = _writable(txn, component)
     try:
         writer = guarded(txn.display, txn.strict, pq.ParquetWriter, fh, schema, **kwargs)
@@ -366,7 +368,7 @@ def output_parquet_writer(
     return _CheckedParquetWriter(parquet_writer(txn, component, output_schema(schema)))
 
 
-def ipc_new_file(txn: StageDir, component: str, schema: pa.Schema) -> _FileBacked:
+def ipc_new_file(txn: WritableDir, component: str, schema: pa.Schema) -> _FileBacked:
     fh = _writable(txn, component)
     try:
         writer = guarded(txn.display, txn.strict, pa.ipc.new_file, fh, schema)
@@ -376,7 +378,7 @@ def ipc_new_file(txn: StageDir, component: str, schema: pa.Schema) -> _FileBacke
     return _FileBacked(writer, fh, txn.display, txn.strict)
 
 
-def ipc_new_stream(txn: StageDir, component: str, schema: pa.Schema) -> _FileBacked:
+def ipc_new_stream(txn: WritableDir, component: str, schema: pa.Schema) -> _FileBacked:
     fh = _writable(txn, component)
     try:
         writer = guarded(txn.display, txn.strict, pa.ipc.new_stream, fh, schema)

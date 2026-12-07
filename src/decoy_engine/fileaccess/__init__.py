@@ -108,6 +108,8 @@ from decoy_engine.fileaccess._types import (
     LockUnavailable,
     OutputDir,
     OutputTxn,
+    ScratchDir,
+    ScratchScope,
     StageDir,
 )
 from decoy_engine.fileaccess.cleanup import (
@@ -222,6 +224,8 @@ __all__ = [
     "Root",
     "RootedFileAccess",
     "ScratchArena",
+    "ScratchDir",
+    "ScratchScope",
     "StageDir",
     "allocate_protected_dir",
     "ambient_forbidden",
