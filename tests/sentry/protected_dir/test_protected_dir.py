@@ -148,7 +148,6 @@ def test_the_other_rows_have_their_expected_categories() -> None:
         "decoy_engine/fileaccess/_local.py::LocalOutputDir.ensure_dir::Path.mkdir::0": "output_parent",
         "decoy_engine/fileaccess/_local.py::LocalFileAccess.log_handler::Path.mkdir::0": "output_parent",
         f"{ALLOCATOR}::_mkdir::os.mkdir::0": "protected_root",
-        f"{ALLOCATOR}::_rename_child::os.replace::0": "protected_root",
     }
     live = {_key(e): e.get("dir_category") for e in load_registry(REGISTRY)}
     assert {k: live.get(k) for k in expect} == expect

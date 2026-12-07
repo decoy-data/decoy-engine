@@ -34,13 +34,13 @@ import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
 
 from decoy_engine import reasons
 from decoy_engine.errors import DecoyError
 from decoy_engine.fileaccess import _osflags
-from decoy_engine.fileaccess._component import plain_component
+from decoy_engine.fileaccess._component import validate_component
 from decoy_engine.fileaccess._entry import require_ambient
+from decoy_engine.fileaccess._errors import deny
 from decoy_engine.fileaccess._fdtree import (
     _lstat,
     _owned,
@@ -48,10 +48,8 @@ from decoy_engine.fileaccess._fdtree import (
     has_parent_component,
     path_key,
     remove_tree,
-    remove_tree_report,
 )
-from decoy_engine.fileaccess._scratch_reports import CleanupReport
-from decoy_engine.fileaccess._types import FileAccess, FileAccessUnavailable
+from decoy_engine.fileaccess._types import FileAccessUnavailable
 from decoy_engine.fileaccess.cleanup import CleanupLedger
 
 _MODE = 0o700
@@ -95,21 +93,10 @@ def _live_root(key: str) -> str | None:
         return next((r for r in _ISSUED if key == r or key.startswith(r + os.sep)), None)
 
 
-def _is_link(found: os.stat_result) -> bool:
-    return bool(
-        stat.S_ISLNK(found.st_mode) or getattr(found, "st_file_attributes", 0) & _REPARSE_POINT
-    )
-
-
 def _vet_live(raw: str, path: str, root: str) -> None:
     """Refuse a ``..`` component, and any symlink or reparse point between the issued root and
     ``path``: containment is lexical, so a planted link would otherwise lead outside the root."""
     if has_parent_component(raw):
-        raise ProtectedDirUnsafe
-    top = _lstat(root)  # the issued root is part of the chain: a link there leads outside it too
-    if top is None:
-        return
-    if _is_link(top):
         raise ProtectedDirUnsafe
     current = path[: len(root)]
     for part in [p for p in path[len(root) :].split(os.sep) if p] or [""]:
@@ -117,7 +104,7 @@ def _vet_live(raw: str, path: str, root: str) -> None:
         found = _lstat(current)
         if found is None:
             return
-        if _is_link(found):
+        if stat.S_ISLNK(found.st_mode) or getattr(found, "st_file_attributes", 0) & _REPARSE_POINT:
             raise ProtectedDirUnsafe
 
 
@@ -337,89 +324,32 @@ def protected_scratch_dir(
 _STAND_IN_DISPLAY = "engine.scratch"
 
 
-def _create_owner_only(path: str) -> int:
-    """A write descriptor for a new owner-only file. Only a Windows host has a creator (it is
-    bound in the Windows block below); a POSIX stage is an arena, not a stand-in."""
-    raise FileAccessUnavailable("the stand-in makes files on a Windows host only")
-
-
-def _rename_child(src: str, dst: str) -> None:
-    """Move one vetted child of a stand-in directory onto another name in it."""
-    os.replace(src, dst)
+def _plain(component: str) -> None:
+    """Refuse any name that is not one plain component on a Windows host, where `\\` and a drive
+    prefix also separate or re-root a path and an absolute name drops the root it is joined to."""
+    validate_component(component, _STAND_IN_DISPLAY)
+    if "\\" in component or ":" in component:
+        raise deny(_STAND_IN_DISPLAY)
 
 
 class Win32Scratch:
     """The win32 stand-in for the stage arena, until S1w removes it: one owner-only protected
-    directory under the scratch root whose children are protected directories too. It is a
-    `ScratchDir`; the stage's opener (`scope=True`) is also its `ScratchScope`. `reclaim` removes
-    the tree and reports. Opener, children and readers share one state, so none works after it."""
+    directory under the scratch root whose children are protected directories too. It offers what
+    a stage hands its producers (`create_dir`, `local_path`); the protected directory's ledger
+    removes the whole tree when the stage ends."""
 
-    display = _STAND_IN_DISPLAY
-    strict = True
-
-    def __init__(
-        self,
-        root: Path,
-        *,
-        scope: bool = False,
-        state: list[Any] | None = None,
-        top: str | None = None,
-    ) -> None:
-        self._root, self._scope = root, scope
-        # The issued directory every child chain is vetted from, so a swapped middle level is seen.
-        self._top = os.path.abspath(root) if top is None else top
-        self._state: list[Any] = [None] if state is None else state  # [the final report]
-
-    def _live(self) -> bool:
-        return self._state[0] is None
-
-    def _use(self, component: object) -> str:
-        """The path of one plain child, once the shared scope is live."""
-        if not self._live():
-            raise FileAccessUnavailable("the scratch scope is reclaimed")
-        plain_component(component, _STAND_IN_DISPLAY)
-        return str(self._root / str(component))
+    def __init__(self, root: Path) -> None:
+        self._root = root
 
     def create_dir(self, component: str) -> Win32Scratch:
-        made = open_protected_dir(self._use(component), create=True)
-        return Win32Scratch(made, state=self._state, top=self._top)
-
-    def create_file(self, component: str) -> int:
-        path = self._use(component)
-        _vet_live(component, path, self._top)
-        return _create_owner_only(path)
+        _plain(component)
+        return Win32Scratch(open_protected_dir(self._root / component, create=True))
 
     def local_path(self, component: str | None = None) -> str:
-        if component is None and self._live():
+        if component is None:
             return str(self._root)
-        return self._use(component)
-
-    def remove_tree(self, component: str) -> CleanupReport:
-        path = self._use(component)
-        # The directory chain only: a link at the leaf is removed as a leaf and reports RETAINED.
-        _vet_live("", str(self._root), self._top)
-        return remove_tree_report(path)
-
-    def rename(self, src: str, dst: str) -> None:
-        # Containment is lexical, so each name's chain from the root is vetted for a link first.
-        paths = (self._use(src), self._use(dst))
-        for raw, path in zip((src, dst), paths, strict=True):
-            _vet_live(raw, path, self._top)
-        _rename_child(*paths)
-
-    def reader(self) -> FileAccess:
-        from decoy_engine.fileaccess._rooted import LiveDirAccess
-
-        if not self._live():
-            raise FileAccessUnavailable("the scratch scope is reclaimed")
-        return LiveDirAccess(str(self._root), self._live)
-
-    def reclaim(self) -> CleanupReport:
-        if not self._scope:
-            raise FileAccessUnavailable("only the stage's opener reclaims it")
-        if self._live():
-            self._state[0] = remove_tree_report(str(self._root))
-        return self._state[0]
+        _plain(component)
+        return str(self._root / component)
 
 
 def scratch_root() -> Path:
@@ -590,8 +520,6 @@ if sys.platform == "win32":  # pragma: no cover - exercised only on the Windows 
                 raise
         finally:
             _k32.LocalFree(sd)
-
-    _create_owner_only = _win_create_file  # the Windows creator `Win32Scratch` uses
 
     def _win_tighten(path: str) -> None:
         sd = _descriptor()
