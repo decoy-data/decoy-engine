@@ -78,7 +78,10 @@ def scratch_arena(where: ScratchDir | Win32Scratch | Path) -> ScratchDir | Win32
     that directory adopted: missing levels made 0700, an existing one checked, nothing owned, so
     its cleanup stays where it is. Anything else is a caller bug, refused before any disk touch."""
     # The #991 stand-in is not a ScratchDir, so it is named here; it is accepted for its path only.
-    if isinstance(where, ScratchDir | Win32Scratch):
+    if isinstance(where, Win32Scratch):
+        where.spill_path()  # refused here, before a connection, unless it is a live issued folder
+        return where
+    if isinstance(where, ScratchDir):
         return where
     if isinstance(where, Path):
         return ScratchArena._adopt(where)

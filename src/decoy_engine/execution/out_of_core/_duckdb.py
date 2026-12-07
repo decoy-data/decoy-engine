@@ -101,7 +101,12 @@ def connect_duckdb(
     # annotation to that surface even though every value here is a str/bool/int.
     # DuckDB's spill is the engine's own native call, so an arena under a caller's issued root gives
     # its path up here (`engine=True`); a path released to a caller stays refused.
-    path = spill.local_path(engine=True) if isinstance(spill, ScratchArena) else spill.local_path()
+    if isinstance(spill, Win32Scratch):
+        path = spill.spill_path()
+    elif isinstance(spill, ScratchArena):
+        path = spill.local_path(engine=True)
+    else:
+        path = spill.local_path()
     config: dict[str, str | bool | int | float | list[str]] = {"temp_directory": path}
     # preserve_insertion_order=False lets DuckDB's window/sort/aggregate
     # operators spill their state instead of pinning it all in memory to
