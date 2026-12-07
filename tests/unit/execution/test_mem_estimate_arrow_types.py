@@ -28,13 +28,13 @@ import pytest
 
 from decoy_engine.config import PipelineConfig
 from decoy_engine.execution._mem_estimate import (
-    _FIXED_WIDTH_DTYPE_BYTES,
     ColumnSizeSpec,
     TableSizeSpec,
     estimate_peak_bytes,
     fits,
     raw_data_bytes,
 )
+from decoy_engine.execution._mem_estimate_dtypes import _FIXED_WIDTH_DTYPE_BYTES
 from decoy_engine.execution._mem_estimate_schema import (
     sample_average_string_bytes,
     table_size_spec_from_profile,

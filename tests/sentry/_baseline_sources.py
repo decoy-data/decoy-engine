@@ -236,6 +236,27 @@ def source_read_census() -> dict[str, int]:
     return {f"{r['file']}::{r['scope']}::{r['kind']}": int(r["count"]) for r in rows}
 
 
+def closed_source_keys() -> set[str]:
+    """Live ``module:function::hash`` key of each function in ``CLOSED_SOURCES``."""
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from decoy_engine._safe_text import _closed
+    from tests.sentry.safe_output._closed_scan import live_keys
+
+    return live_keys(ROOT / "src", _closed.CLOSED_SOURCES)
+
+
+def reason_summary_findings() -> set[str]:
+    """Snapshot entries whose summary is not a literal under ``reasons/`` (none on a clean tree)."""
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from decoy_engine.reasons import _registry
+    from tests.sentry.safe_output._closed_scan import string_constants, summary_findings
+
+    summaries = {f"{ns}.{c}": s for (ns, c), s in _registry.catalog_snapshot().items()}
+    return set(summary_findings(summaries, string_constants(ROOT / "src/decoy_engine/reasons")))
+
+
 @dataclass(frozen=True)
 class Source:
     sentry_id: str
@@ -281,6 +302,16 @@ def _private_unrouted_keys() -> set[str]:
 
 
 SOURCES: tuple[Source, ...] = (
+    Source(
+        "closed-sources",
+        "safe_output/test_closed_sources.py",
+        closed_source_keys,
+    ),
+    Source(
+        "reason-summary-literals",
+        "safe_output/test_reason_summary_literals.py",
+        reason_summary_findings,
+    ),
     Source(
         "locator-grammar",
         "safe_output/test_locator_grammar_single_copy.py",

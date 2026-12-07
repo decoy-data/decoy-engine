@@ -166,6 +166,8 @@ NATIVE_KEYS = frozenset(
         "text_redact",
         "text_mask",
         "passthrough",
+        "top_code",
+        "bucketize",
         "faker:deterministic_native",
         "categorical:deterministic",
         "bucket_perturb:explicit_format",
@@ -209,6 +211,8 @@ PLANNED_BACKEND: dict[str, str] = {
     "text_redact": "rust_companion",
     "text_mask": "rust_companion",
     "passthrough": "arrow_python",
+    "top_code": "arrow_python",
+    "bucketize": "arrow_python",
     "faker:deterministic_native": "rust_pool_select",
     "categorical:deterministic": "rust_companion",
     "bucket_perturb:explicit_format": "rust_companion",
@@ -233,8 +237,6 @@ EXECUTED_WITHOUT_COMPANION: dict[str, str] = {
 NEEDS_SPLICE_ENTRY = frozenset({"text_redact"})
 # B1's refusal reason (prefix) for the keys the native route does not run, as observed on main.
 REFUSAL: dict[str, str] = {
-    "bucketize": "fallback_policy_not_native:val",
-    "top_code": "fallback_policy_not_native:val",
     "windowed_date": "fallback_policy_not_native:val",
     "code_set:mask": "fallback_policy_not_native:val",
     "faker:deterministic": "faker_provider_not_native:val",

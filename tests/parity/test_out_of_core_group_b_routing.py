@@ -23,7 +23,7 @@ import pyarrow.parquet as pq
 
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.execution._pipeline import run_pipeline
-from decoy_engine.execution._sequential import table_topo_order
+from decoy_engine.execution._sequential_order import table_topo_order
 from tests._declared_schema import declare_rest
 from tests._routing_overrides import override_routing
 

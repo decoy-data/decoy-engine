@@ -494,7 +494,6 @@ MASKS: dict[str, MaskSpec] = {
         [_col("bucketize", provider_config={"width": 10})],
         {"v": [i * 7 + 3 for i in range(N)]},
         must_change=lambda v: v % 10 != 0,  # a bucket's lower bound is its own label
-        native=False,
     ),
     "top_code": MaskSpec(
         [_col("top_code", provider_config={"preset": "hipaa_age"})],

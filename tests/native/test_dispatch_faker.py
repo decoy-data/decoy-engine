@@ -598,7 +598,7 @@ def test_explicit_null_pool_size_falls_back_to_provider_config_or_default() -> N
     # requires a compiled, non-None `pool_size`). An explicit `pool_size:
     # None` in `provider_config` coalesces to the shared default, exactly
     # like an absent key (`resolve_runtime_pool_size`).
-    from decoy_engine.execution.native._dispatch import _resolve_faker_pools
+    from decoy_engine.execution.native._chunk_masking import _resolve_faker_pools
     from decoy_engine.generation.pool._runtime_pool_size import DEFAULT_POOL_SIZE
     from decoy_engine.plan._types import ColumnSeed
 
@@ -1003,7 +1003,7 @@ def test_resolve_faker_pools_does_not_abort_on_a_non_faker_column_before_it() ->
     # cannot distinguish `continue` from `break` (nothing follows it either
     # way). `_resolve_faker_pools` is exercised directly (not through the
     # full route) to isolate the pool-loop's own control flow.
-    from decoy_engine.execution.native._dispatch import _resolve_faker_pools
+    from decoy_engine.execution.native._chunk_masking import _resolve_faker_pools
     from decoy_engine.plan._types import ColumnSeed
 
     hash_seed = ColumnSeed(
@@ -1044,7 +1044,7 @@ def test_resolve_faker_pools_reuses_the_exact_cached_object_on_a_hit() -> None:
     # deterministic) but defeats the cache's whole purpose, and no VALUE-based
     # assertion can tell "reused" apart from "value-identically rebuilt."
     # Object identity is the only thing that can.
-    from decoy_engine.execution.native._dispatch import _resolve_faker_pools
+    from decoy_engine.execution.native._chunk_masking import _resolve_faker_pools
     from decoy_engine.plan._types import ColumnSeed
 
     seed = ColumnSeed(
@@ -1081,7 +1081,7 @@ def test_resolve_faker_pools_passes_locale_and_config_through_to_the_builder(mon
     # happens to accept an arbitrary extra config kwarg (most reject one).
     import numpy as np
 
-    from decoy_engine.execution.native._dispatch import _resolve_faker_pools
+    from decoy_engine.execution.native._chunk_masking import _resolve_faker_pools
     from decoy_engine.generation.pool._builder import PoolBuilder
     from decoy_engine.generation.pool._value_pool import ValuePool
     from decoy_engine.plan._types import ColumnSeed

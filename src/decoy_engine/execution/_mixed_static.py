@@ -304,7 +304,7 @@ def write_order(
 ) -> tuple[str, ...]:
     """FK-topological publish order: every parent before its children, then the
     remaining tables in config order."""
-    from decoy_engine.execution._sequential import table_topo_order
+    from decoy_engine.execution._sequential_order import table_topo_order
 
     topo = [t for t in table_topo_order(plan, graph) if t in table_kinds]
     return (*topo, *(t for t in table_kinds if t not in topo))
