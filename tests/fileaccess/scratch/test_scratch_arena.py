@@ -93,9 +93,43 @@ def _assert_marker(arena: ScratchArena) -> None:
     assert data == b"decoy-arena-v1:" + name.removeprefix("decoy-arena-v1-").encode() + b"\n"
 
 
-def test_create_file_closes_and_unlinks_when_validation_fstat_fails(
+def _create_file(arena: ScratchArena, tmp: Path) -> Path:
+    arena.create_file("a.part")
+    return Path(arena.local_path()) / "a.part"
+
+
+def _create_dir(arena: ScratchArena, tmp: Path) -> Path:
+    arena.create_dir("duckdb-x")
+    return Path(arena.local_path()) / "duckdb-x"
+
+
+def _adopt_existing(arena: ScratchArena, tmp: Path) -> Path:
+    ScratchArena._adopt(tmp / "kept")
+    return tmp / "kept"  # exists before the call: it must survive the failure
+
+
+def _adopt_missing(arena: ScratchArena, tmp: Path) -> Path:
+    ScratchArena._adopt(tmp / "kept" / "made")
+    return tmp / "kept" / "made"
+
+
+@pytest.mark.parametrize(
+    ("site", "survives"),
+    [
+        (_create_file, False),
+        (_create_dir, False),
+        (_adopt_existing, True),
+        (_adopt_missing, False),
+    ],
+    ids=["create_file", "create_dir", "adopt_existing", "adopt_missing"],
+)
+def test_failed_validation_fstat_leaks_no_descriptor_or_name(
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    site: Callable[[ScratchArena, Path], Path],
+    survives: bool,
 ) -> None:
+    (tmp_path / "kept").mkdir(mode=0o700)
     opened: list[int] = []
     real_open, real_fstat = os.open, os.fstat
 
@@ -105,7 +139,9 @@ def test_create_file_closes_and_unlinks_when_validation_fstat_fails(
         return fd
 
     def failing_fstat(fd: int) -> os.stat_result:
-        if opened and fd == opened[-1]:
+        # Only the arena's own validation fstat fails, not the creators' checks below it.
+        caller = sys._getframe(1).f_globals["__name__"]
+        if opened and fd == opened[-1] and caller == "decoy_engine.fileaccess._scratch":
             raise OSError(errno.EIO, "injected: fstat failed")
         return real_fstat(fd)
 
@@ -113,12 +149,21 @@ def test_create_file_closes_and_unlinks_when_validation_fstat_fails(
         monkeypatch.setattr(os, "open", spy_open)
         monkeypatch.setattr(os, "fstat", failing_fstat)
         with pytest.raises(OSError, match="injected"):
-            arena.create_file("a.part")
+            site(arena, tmp_path)
         monkeypatch.undo()
-        with pytest.raises(OSError) as leaked:
-            os.fstat(opened[-1])
-        assert leaked.value.errno == errno.EBADF
-        assert not os.path.lexists(Path(arena.local_path()) / "a.part")
+        target = {
+            _create_file: Path(arena.local_path()) / "a.part",
+            _create_dir: Path(arena.local_path()) / "duckdb-x",
+            _adopt_existing: tmp_path / "kept",
+            _adopt_missing: tmp_path / "kept" / "made",
+        }[site]
+        assert opened
+        for fd in opened:
+            with pytest.raises(OSError) as leaked:
+                os.fstat(fd)
+            assert leaked.value.errno == errno.EBADF
+        assert os.path.lexists(target) is survives
+        assert (tmp_path / "kept").is_dir()
 
 
 @pytest.mark.parametrize("mask", [0o000, 0o002, 0o022, 0o077, 0o777], ids="{:03o}".format)
