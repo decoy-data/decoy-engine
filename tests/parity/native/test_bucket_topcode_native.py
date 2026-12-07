@@ -587,3 +587,24 @@ def test_at_a5_7_bucketize_each_yield_has_the_oracles_type(case: str) -> None:
         t.schema.field("v").type for t in ref.out
     ]
     assert_equal_legs(native, ref)
+
+
+# A native `bucketize` range exit: the same records and the same nulled sink as the oracle.
+
+
+@pytest.mark.parametrize("size", [1, 3])
+def test_a_native_bucketize_range_exit_matches_the_oracle(size: int) -> None:
+    source = pa.table({"v": pa.array([5, 2**53, 7], pa.int64())})
+    with poisoned_chunked_oracle():
+        native = run_leg([bucketize("v")], source, size)
+    ref = run_leg([bucketize("v")], source, size, forced=True)
+    assert native.error is not None and ref.error is not None
+    assert native.error.records[0].trigger == "format_error"
+    assert native.error.records == ref.error.records
+    assert backends(native) == {"v": ARROW_PYTHON}
+    assert len(native.sink) == len(ref.sink)
+    for got, want in zip(native.sink, ref.sink, strict=True):
+        assert got.row_errors == want.row_errors
+        assert got.warnings == want.warnings
+        # The reference table's pandas metadata names the forcing column, so compare data and types.
+        assert got.outputs[TABLE].equals(want.outputs[TABLE].drop_columns([FORCE]))

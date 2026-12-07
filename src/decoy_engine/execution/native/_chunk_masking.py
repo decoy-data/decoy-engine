@@ -21,7 +21,7 @@ import pyarrow as pa
 from decoy_engine import reasons
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.execution._operator_registry import OPERATORS
+from decoy_engine.execution._operator_registry import NATIVE_OPERATORS
 from decoy_engine.execution._runner import work_order_key
 from decoy_engine.execution._strategies import top_code_warning
 from decoy_engine.execution.native._chunked_row_errors import AttributedPositions
@@ -312,7 +312,7 @@ def _mask_chunk_native(
                         "gave no format_errors channel to carry them."
                     )
                 format_errors[name] = (
-                    OPERATORS[strategy].operator_id,
+                    NATIVE_OPERATORS[strategy].operator_id,
                     result.format_error_positions,
                 )
             elapsed = time.perf_counter() - t0
