@@ -344,6 +344,21 @@ def test_profile_source_narrowed_never_prepares_an_unselected_descriptor(tmp_pat
     assert [t.name for t in profile.tables] == ["a"]
 
 
+def test_a_declaration_prepared_for_one_table_refuses_a_wider_profile(tmp_path: Path) -> None:
+    from decoy_engine.profile import DeclarationRequest, prepare_declared_sources, profile_source
+
+    cfg, _ = _two_tables(tmp_path)
+    only_a = frozenset({"a"})
+    declared = prepare_declared_sources(DeclarationRequest.for_descriptors(cfg, only_a))
+    assert [
+        t.name for t in profile_source(cfg, seed=1, declared=declared, only_tables=only_a).tables
+    ] == ["a"]
+    with pytest.raises(ValueError, match="declared"):
+        profile_source(cfg, seed=1, declared=declared)
+    with pytest.raises(ValueError, match="declared"):
+        profile_source(cfg, seed=1, declared=declared, only_tables=frozenset({"a", "b"}))
+
+
 def test_an_empty_selection_is_refused_before_any_source_is_read(tmp_path: Path) -> None:
     cfg, _ = _two_tables(tmp_path)
     (tmp_path / "b.parquet").unlink()

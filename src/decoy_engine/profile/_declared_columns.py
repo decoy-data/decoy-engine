@@ -382,6 +382,7 @@ class PreparedDeclaredSources:
         created_targets: CreatedTargets | None = None,
         scan: ScanDeclaration | None = None,
         date_reads: DateReads | None = None,
+        covered: frozenset[str] = frozenset(),
     ) -> None:
         if token is not _TOKEN:
             raise TypeError("PreparedDeclaredSources is built by prepare_declared_sources")
@@ -390,6 +391,8 @@ class PreparedDeclaredSources:
         self._date_reads = date_reads
         self._scan = scan
         self._config_id = id(config)
+        # The descriptor tables whose headers and footers this capability checked.
+        self._covered = covered
         self.inputs = inputs
         # `for_chunks` with a schema: the columns a chunk of that table may carry.
         self._chunk_columns = {
@@ -406,6 +409,12 @@ class PreparedDeclaredSources:
     def matches(self, config: Mapping[str, Any]) -> bool:
         """True when `config` is the object this capability was prepared for."""
         return id(config) == self._config_id
+
+    def covers(self, config: Mapping[str, Any], only_tables: frozenset[str] | None = None) -> bool:
+        """True when this capability was prepared for `config` and checked every descriptor table
+        of the request (`None` means all of them); a wider request must be prepared again."""
+        wanted = {name for name, _ in descriptors_within(config, only_tables)}
+        return self.matches(config) and wanted <= self._covered
 
     def created(self, table: str, columns: Iterable[str]) -> frozenset[str]:
         """Columns of `table` the config creates itself, given the source's `columns`; none
@@ -546,7 +555,8 @@ def prepare_declared_sources(
     if created_targets is not None:
         inputs = tuple(_with_created(cfg, i, created_targets) for i in inputs)
     check_columns_declared(cfg, inputs)
-    return PreparedDeclaredSources(_TOKEN, cfg, inputs, created_targets, scan, date_reads)
+    covered = frozenset(name for name, _ in request._descriptors)
+    return PreparedDeclaredSources(_TOKEN, cfg, inputs, created_targets, scan, date_reads, covered)
 
 
 __all__ = [

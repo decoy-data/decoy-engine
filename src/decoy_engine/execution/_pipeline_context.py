@@ -220,9 +220,8 @@ def build_run_context(
 ) -> PipelineRunContext:
     """Resolve and validate every run input, in the order the inline code did.
 
-    `prepare_sources` is `_transforms_prepare.prepare_transform_sources`, handed in by
-    `run_pipeline` so the call resolves through `_pipeline`'s module namespace at run time.
-    Existing tests count its calls by patching `_pipeline.prepare_transform_sources`.
+    `prepare_sources` is `prepare_transform_sources`, handed in by `run_pipeline` so tests can
+    count its calls by patching `_pipeline.prepare_transform_sources`.
     """
     from decoy_engine.declared_casting._eligibility import preflight_declared_casting
     from decoy_engine.execution._output_projection import resolve_unconfigured_column_policy
@@ -237,8 +236,7 @@ def build_run_context(
     from decoy_engine.providers_v2 import get_default_registry
     from decoy_engine.secret_providers import admit_mask_key, assert_plan_requirements_admitted
 
-    # F06 preflight: config-only, so a bad declared contract, an incapable explicit route or a
-    # missing protected-quarantine store is refused before the source is profiled or read.
+    # F06 preflight: config-only, so a bad contract, route or quarantine store is refused first.
     declared_plan = compile_declared_casting_contract(config)
     if declared_plan is not None:
         preflight_declared_casting(
@@ -291,8 +289,7 @@ def build_run_context(
 
         require_derivation_scope(token_vault_writer)
 
-    # Required strategy settings (a namespace, a date_shift format) are config-only too: a missing
-    # one is refused before the source is read, as `compile_plan` does.
+    # Required strategy settings (a namespace, a date_shift format) are config-only: refused first.
     from decoy_engine.contracts.column_shape import source_facts_of as facts_of_tables
     from decoy_engine.plan.checks import check_required_strategy_settings
 
@@ -378,15 +375,8 @@ def build_run_context(
     _guards.refuse_dropped_declared_tables(
         table_kinds,
         plan,
-        {
-            name
-            for name in (
-                *caller_sources,
-                *(source_loader_schemas or {}),
-                *(config.get("sources") or {}),
-            )
-            if stream_tables is None or name in stream_tables
-        },
+        {*caller_sources, *(source_loader_schemas or {}), *(config.get("sources") or {})},
+        stream_tables,
     )
     # Late defense in depth: the compiled plan may not need more than admission covered.
     assert_plan_requirements_admitted(plan, admitted)

@@ -42,6 +42,7 @@ from decoy_engine.plan.column_access import config_date_reads, created_columns, 
 from decoy_engine.profile import (
     DeclarationRequest,
     PreparedDeclaredSources,
+    descriptors_within,
     prepare_declared_sources,
 )
 from decoy_engine.profile._readers import LazySource
@@ -95,7 +96,6 @@ def refuse_duplicate_run_sources(
     for name, source in caller_sources.items():
         refuse_duplicate_field_names(name, source.schema.names)
     from decoy_engine.profile import build_declared_source
-    from decoy_engine.profile._declared_columns import descriptors_within
 
     for name, descriptor in descriptors_within(config, only_tables):
         if descriptor.get("format") in _NO_DUPLICATE_FORMATS:
@@ -126,14 +126,18 @@ def refuse_undeclared_loader_tables(
 
 
 def refuse_dropped_declared_tables(
-    table_kinds: Mapping[str, str], plan: Plan, supplied: Iterable[str]
+    table_kinds: Mapping[str, str],
+    plan: Plan,
+    supplied: Iterable[str],
+    only_tables: frozenset[str] | None = None,
 ) -> None:
     """Construction guard: every supplied mask table has a plan entry.
 
-    A declared table nobody supplies is not an input of this run and stays out of scope.
+    A declared table nobody supplies, or a narrowed run (`only_tables`) leaves out, is not an input
+    of this run and stays out of scope.
     """
     planned = {name for name, _ in plan.seed_envelope.per_table}
-    present = set(supplied)
+    present = {n for n in supplied if only_tables is None or n in only_tables}
     for name, kind in table_kinds.items():
         if kind == "mask" and name in present and name not in planned:
             raise declared_table_dropped(name)

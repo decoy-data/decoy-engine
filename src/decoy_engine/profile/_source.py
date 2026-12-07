@@ -45,6 +45,7 @@ from decoy_engine.internal.pandas_compat import arrow_to_frame
 from decoy_engine.profile._declared_columns import (
     DeclarationRequest,
     PreparedDeclaredSources,
+    descriptors_within,
     prepare_declared_sources,
 )
 from decoy_engine.profile._readers import (
@@ -123,8 +124,10 @@ def profile_source(
         prepare_declared_sources(
             DeclarationRequest.for_descriptors(config, only_tables), file_access=file_access
         )
-    elif not declared.matches(config):
-        raise ValueError("profile_source: `declared` was prepared for a different config.")
+    elif not declared.covers(config, only_tables):
+        raise ValueError(
+            "profile_source: `declared` was prepared for a different config or for fewer tables."
+        )
 
     from decoy_engine.release import __version__ as engine_version
 
@@ -167,12 +170,13 @@ def profile_source(
     relationships = profile_relationships_from_config(relationships_config)
 
     # F06: declared columns are read as exact lexemes (no NA conversion, no inference).
-    sources = profile_descriptors(config)
-    supplied = dict(supplied_sources or {})
+    selected = {name for name, _ in descriptors_within(config, only_tables)}
+    sources = {n: d for n, d in profile_descriptors(config).items() if n in selected}
+    supplied = {
+        n: t for n, t in (supplied_sources or {}).items() if only_tables is None or n in only_tables
+    }
     tables: list[TableProfile] = []
     for table_name in (*sources, *(n for n in supplied if n not in sources)):
-        if only_tables is not None and table_name not in only_tables:
-            continue
         # A descriptor stays the profile's source for its table (a resident table may be a
         # pre-filtered view of that file, and routing cross-checks the two); a table with no
         # descriptor has nothing else to be profiled from.
