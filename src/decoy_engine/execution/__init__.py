@@ -103,8 +103,10 @@ from decoy_engine.execution._probe import ProbePoint, ProbeResult, probe_fits, p
 from decoy_engine.execution._row_errors import RowError, RowErrorRecord
 from decoy_engine.execution._runner import WorkNode, build_work_list, order_work
 from decoy_engine.execution._strategies import (
+    MaskStrategyListing,
     StrategyInfo,
     StrategyOption,
+    describe_mask_strategies,
     list_mask_strategies,
     strategy_catalog,
 )
@@ -148,6 +150,7 @@ __all__ = [
     "GovernorTripRecord",
     "IsolatedRunResult",
     "JobEstimate",
+    "MaskStrategyListing",
     "OutOfCoreCompatibility",
     "OutOfCoreRejection",
     "PandasExecutionAdapter",
@@ -170,6 +173,7 @@ __all__ = [
     "classify_job",
     "classify_table_kinds",
     "connect_duckdb",
+    "describe_mask_strategies",
     "estimate_job",
     "estimate_job_capacity",
     "list_mask_strategies",

@@ -62,3 +62,29 @@ def test_names_are_in_package_all() -> None:
 
     assert "list_mask_strategies" in execution.__all__
     assert "list_validators" in validators.__all__
+
+
+def test_describe_mask_strategies_has_class_module_summary() -> None:
+    from decoy_engine.execution import (
+        MaskStrategyListing,
+        describe_mask_strategies,
+        list_mask_strategies,
+    )
+    from decoy_engine.execution._strategies import SCALAR_HANDLERS
+
+    rows = describe_mask_strategies()
+    assert [r.name for r in rows] == list_mask_strategies()
+    for r in rows:
+        assert isinstance(r, MaskStrategyListing)
+        cls = type(SCALAR_HANDLERS[r.name])
+        assert (r.class_name, r.module) == (cls.__name__, cls.__module__)
+        doc = (cls.__doc__ or "").strip()
+        assert r.summary == (doc.splitlines()[0].strip() if doc else "")
+    with pytest.raises(Exception):
+        rows[0].name = "x"  # type: ignore[misc]
+
+
+def test_strategy_catalog_lacks_those_fields() -> None:
+    from decoy_engine.execution import StrategyInfo
+
+    assert not {"class_name", "module", "summary"} & set(StrategyInfo.__dataclass_fields__)

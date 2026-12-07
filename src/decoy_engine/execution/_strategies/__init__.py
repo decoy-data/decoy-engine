@@ -102,6 +102,33 @@ SCALAR_HANDLERS: dict[str, StrategyHandler] = {
 }
 
 
+@dataclass(frozen=True)
+class MaskStrategyListing:
+    """Read-only facts about one registered handler, as `decoy list strategies` prints them."""
+
+    name: str
+    class_name: str
+    module: str
+    summary: str  # first non-blank docstring line of the handler class, "" when it has none
+
+
+def describe_mask_strategies() -> list[MaskStrategyListing]:
+    """One listing per registered mask strategy, in name order, from the handler registry."""
+    out: list[MaskStrategyListing] = []
+    for name in sorted(SCALAR_HANDLERS):
+        cls = type(SCALAR_HANDLERS[name])
+        doc = (cls.__doc__ or "").strip()
+        out.append(
+            MaskStrategyListing(
+                name=name,
+                class_name=cls.__name__,
+                module=cls.__module__,
+                summary=doc.splitlines()[0].strip() if doc else "",
+            )
+        )
+    return out
+
+
 def list_mask_strategies() -> list[str]:
     """Every registered mask strategy name, sorted."""
     return sorted(SCALAR_HANDLERS)
