@@ -16,8 +16,8 @@ import math
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from decoy_engine.execution.out_of_core import LazySource
-from decoy_engine.execution.out_of_core._source import LazySource as LazySourcePrivate
+import decoy_engine.execution.out_of_core as out_of_core
+from decoy_engine.profile import LazySource
 from tests.perf_fixtures.fk_relational import (
     build_table,
     lazy_sources,
@@ -31,7 +31,7 @@ def _write(table: pa.Table, path) -> None:
 
 
 def test_lazy_source_is_public_export():
-    assert LazySource is LazySourcePrivate
+    assert out_of_core.LazySource is LazySource
 
 
 def test_iter_batches_concatenates_to_original_table(tmp_path):

@@ -51,9 +51,9 @@ from decoy_engine.execution._chunked_carry import untouched_columns
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._exact_int_sources import register_exact_int_sources
 from decoy_engine.execution._faker_degenerate_pin import apply_degenerate_faker_pin
-from decoy_engine.execution._fk_key_compat import _fk_key_value
 from decoy_engine.execution._fk_keys import (
     fk_all_null_array,
+    fk_key_value,
     fk_nullable_int_array,
     lossless_fk_int_values,
     lossless_int_columns,
@@ -577,7 +577,7 @@ class PandasExecutionAdapter:
             if na_array[i]:
                 child_keys.append(None)  # null FK: preserved, never an orphan
             else:
-                child_keys.append(tuple(_fk_key_value(col[i]) for col in col_vals_lists))
+                child_keys.append(tuple(fk_key_value(col[i]) for col in col_vals_lists))
 
         remap_fn = make_remap_fn(edge, node_by_key, ctx, self._handlers)
         masked_keys, warnings, cascade = resolve_fk_keys(
@@ -683,7 +683,7 @@ class PandasExecutionAdapter:
             raw = [col[i] for col in src_lists]
             if any(pd.isna(x) for x in raw):
                 continue  # parent key with a null component cannot be referenced
-            src_t = tuple(_fk_key_value(x) for x in raw)
+            src_t = tuple(fk_key_value(x) for x in raw)
             if i in excluded:
                 # EXCLUDE: a row-errored key never enters the resolution map.
                 errored.setdefault(src_t, excluded[i])

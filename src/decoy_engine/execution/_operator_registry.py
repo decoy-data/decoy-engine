@@ -116,9 +116,8 @@ POSITIONAL_FAKER_SOURCE_TYPES: Final = frozenset(
     }
 )
 
-# The source families the numeric bucket admission accepts for `bucketize` and `top_code`. No
-# operator is registered for either, so both run on the oracle: signed ints to int64, unsigned ints
-# to uint32 (uint64 can exceed the exact-integer bound) and float64. Wider or narrower numeric
+# The source families the numeric bucket admission accepts for `bucketize` and `top_code`: signed
+# ints to int64, unsigned ints to uint32 (uint64 can exceed the exact-integer bound) and float64. Wider or narrower numeric
 # families, decimals and bool stay on the oracle, named by `route/source_type_not_numeric`.
 NUMERIC_BUCKET_SOURCE_TYPES: Final = frozenset(
     {
@@ -328,11 +327,50 @@ _SPECS = (
     ),
 )
 
+# Operators the chunked routes run natively and the unified slice does not take yet (A6 moves
+# them into `_SPECS`). Kept apart so `OPERATORS`, the unified slice's table, never admits them.
+_CHUNKED_ONLY_SPECS = (
+    OperatorSpec(
+        strategy="top_code",
+        operator_id="native_top_code",
+        shape="kernel",
+        planned_backend=ARROW_PYTHON,
+        required_kernel=None,
+        positive_kernel_evidence=False,
+        unified_resident_types=NUMERIC_BUCKET_SOURCE_TYPES,
+        # The oracle assigns a fresh object column, so an empty or all-null result is Arrow null.
+        full_frame_assembly="null_on_empty",
+    ),
+    OperatorSpec(
+        strategy="bucketize",
+        operator_id="native_bucketize",
+        shape="kernel",
+        planned_backend=ARROW_PYTHON,
+        required_kernel=None,
+        positive_kernel_evidence=False,
+        unified_resident_types=NUMERIC_BUCKET_SOURCE_TYPES,
+        # Same fresh object column as `top_code`: an empty or all-null result is Arrow null.
+        full_frame_assembly="null_on_empty",
+    ),
+)
+
 # Keyed by strategy. Read-only so a consumer cannot mutate the shared facts.
 OPERATORS: Final[Mapping[str, OperatorSpec]] = MappingProxyType(
     {spec.strategy: spec for spec in _SPECS}
 )
 
+# Every operator a chunked route may run natively: the unified slice's plus the chunked-only ones.
+NATIVE_OPERATORS: Final[Mapping[str, OperatorSpec]] = MappingProxyType(
+    {spec.strategy: spec for spec in (*_SPECS, *_CHUNKED_ONLY_SPECS)}
+)
+
+# The strategies whose source type the numeric bucket admission gates: every row that takes the
+# numeric domain. Derived, so registering a row puts it under the gate with no second list.
+NUMERIC_BUCKET_STRATEGIES: Final = frozenset(
+    spec.strategy
+    for spec in NATIVE_OPERATORS.values()
+    if spec.unified_resident_types == NUMERIC_BUCKET_SOURCE_TYPES
+)
 
 # The backends a compiled kernel runs under: an operator that names a required kernel plans one.
 COMPILED_BACKENDS: Final = frozenset(

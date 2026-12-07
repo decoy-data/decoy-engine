@@ -700,27 +700,34 @@ def test_a_real_date_shift_column_is_not_the_forcing_stand_in() -> None:
     }
 
 
-def test_a_typed_date32_column_still_declines_the_chunked_route(tmp_path: Path) -> None:
-    """DATE-SHIFT-TYPED T2 control: the chunked route keeps its string-only gate until a later
-    slice. The reason is the one main gives today, and the output keeps `date32`."""
-    from decoy_engine import run_mask_chunked
-    from tests.unit.strategies.test_date_shift_typed import _cfg
+def test_t3b_7_the_production_real_type_gate_takes_date32_and_declines_date64() -> None:
+    from decoy_engine.execution.native._dispatch import NodeRouteRecord
+    from decoy_engine.execution.native._real_type_admission import real_type_decline
+    from decoy_engine.execution.native._route_decline_codes import RouteDeclineCode
 
-    days = pa.array([19_000, None, 19_002, 19_003], pa.int32()).cast(pa.date32())
-    table = pa.table({"d": days, "p": pa.array(range(4), pa.int64())})
-    ev: list[Any] = []
-    out = pa.concat_tables(
-        list(
-            run_mask_chunked(
-                _cfg(tmp_path, table),
-                split(table, 2),
-                table="t",
-                engine_version=ENGINE_VERSION,
-                key_provider=key_provider(),
-                route_evidence_sink=ev,
-            )
-        )
+    schema = pa.schema(
+        [
+            ("e", pa.date32()),
+            ("f", pa.date64()),
+            ("a", pa.string()),
+            ("b", pa.large_string()),
+        ]
     )
-    assert ev[0].native_admitted is False
-    assert ev[0].reroute_reason == "fallback_policy_not_native:d:python_only"
-    assert out.schema.field("d").type == pa.date32()
+
+    def gate(column: str) -> Any:
+        node = NodeRouteRecord(column=column, strategy="date_shift", route="native_kernel")
+        return real_type_decline(
+            make_config([ds_col(column)]), (node,), schema, table=TABLE, profile=None
+        )
+
+    assert gate("e") is None
+    typed = gate("f")
+    assert typed is not None
+    assert typed.record.code is RouteDeclineCode.DATE_SHIFT_TYPED_TYPE_NOT_NATIVE
+    assert typed.reason.startswith("date_shift_typed_type_not_native")
+    assert typed.record.column == "f"
+    assert gate("a") is None
+    text = gate("b")
+    assert text is not None
+    assert text.reason == "date_shift_source_type_not_string:b:large_string"
+    assert text.record.code is RouteDeclineCode.SOURCE_TYPE_NOT_STRING

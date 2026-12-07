@@ -16,9 +16,9 @@ import pytest
 from decoy_engine.execution import ParquetTransactionalSink
 from decoy_engine.execution.out_of_core import _runner as runner_mod
 from decoy_engine.execution.out_of_core import run_fk_out_of_core
-from decoy_engine.execution.out_of_core._source import LazySource
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.plan._types import TableSeed
+from decoy_engine.profile import LazySource
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge, RelationshipGraph
 from tests.fileaccess.support import fd_path

@@ -6,9 +6,8 @@ whole-table route to the streamed core keeps its bytes. Each fixture runs twice,
 with a bounded sink, and both runs match the same digest. A mismatch is a byte change, so the fix
 is in the code, never in the digest file.
 
-`expected_route` says where the fixture is meant to run once held columns stream (`core`) or stay
-whole-table (`legacy`). Nothing asserts it on this head: on `7d411754a` every plan with a declined
-column takes the whole-table route. A later slice adds the route check beside these digests.
+`expected_route` says where the fixture runs: on the streamed core (`core`) or the whole-table
+route (`legacy`). Each run asserts it beside the digest.
 """
 
 from __future__ import annotations
@@ -20,10 +19,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
 from decoy_engine.execution import ParquetTransactionalSink
+from decoy_engine.generation import _streamed
 from decoy_engine.generation._admission import ADMISSION_MATRIX
 from decoy_engine.generation._streamed import run_generation
 from decoy_engine.internal.faker_setup import register_faker_provider, unregister_faker_provider
@@ -289,14 +290,38 @@ def _providers(wanted: dict[str, Callable[[Any], Any]]) -> Iterator[None]:
             unregister_faker_provider(name)
 
 
-def observed(fixture: Fixture, tmp: Path, *, sink: bool) -> dict[str, str]:
+def _refilled(table: pa.Table) -> pa.Table:
+    """The table with the bytes under null slots rebuilt the way the generator builds them.
+
+    Parquet does not keep what sits under a null slot, so a table read back from the sink differs
+    from the in-memory one in those bytes only. Every non-null cell and every type is untouched.
+    """
+    return pa.table(
+        {
+            n: pa.array(table.column(n).to_pylist(), type=table.column(n).type)
+            for n in table.column_names
+        }
+    )
+
+
+def observed(
+    fixture: Fixture, tmp: Path, *, sink: bool, routes: list[str] | None = None
+) -> dict[str, str]:
     """The sha256 of each output table's IPC bytes.
 
     The tables come from `result.tables` whenever the result carries them, also when a sink was
     supplied: a plan that takes the whole-table route returns its tables and writes no file. The
-    sink is read back only for a run that streamed.
+    sink is read back only for a run that streamed. `routes` collects `core` or `legacy`.
     """
-    with _providers(fixture.providers):
+    real = _streamed._run_legacy
+    ran: list[str] = []
+
+    def spy(*args: Any, **kwargs: Any) -> Any:
+        ran.append("legacy")
+        return real(*args, **kwargs)
+
+    with _providers(fixture.providers), pytest.MonkeyPatch.context() as mp:
+        mp.setattr(_streamed, "_run_legacy", spy)
         prepared, kwargs = parts(fixture.config(tmp))
         out = tmp / "out"
         result = run_generation(
@@ -305,10 +330,14 @@ def observed(fixture: Fixture, tmp: Path, *, sink: bool) -> dict[str, str]:
             legacy_kwargs=kwargs,
             sink=ParquetTransactionalSink(out) if sink else None,
         )
+    if routes is not None:
+        routes.append(ran[0] if ran else "core")
     if result.tables is not None:
         tables = result.tables
     else:
-        tables = {name: pq.read_table(out / f"{name}.parquet") for name in result.row_counts}
+        tables = {
+            name: _refilled(pq.read_table(out / f"{name}.parquet")) for name in result.row_counts
+        }
     return {name: hashlib.sha256(ipc_bytes(t)).hexdigest() for name, t in sorted(tables.items())}
 
 
@@ -317,7 +346,11 @@ def observed(fixture: Fixture, tmp: Path, *, sink: bool) -> dict[str, str]:
 def test_output_bytes_match_the_digests_recorded_on_main(
     tmp_path: Path, name: str, sink: bool
 ) -> None:
-    assert observed(FIXTURES[name], tmp_path, sink=sink) == _main_digests.DIGESTS[name]
+    routes: list[str] = []
+    assert (
+        observed(FIXTURES[name], tmp_path, sink=sink, routes=routes) == _main_digests.DIGESTS[name]
+    )
+    assert routes == [FIXTURES[name].expected_route]
 
 
 def test_the_digest_file_and_the_fixtures_name_the_same_plans() -> None:

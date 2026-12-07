@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any
 
 from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.execution._adapter import provider_config_to_dict
-from decoy_engine.execution._operator_registry import OPERATORS
+from decoy_engine.execution._operator_registry import NATIVE_OPERATORS
 from decoy_engine.execution._strategies import (
     resolve_bucketize_settings,
     resolve_top_code_settings,
@@ -402,7 +402,7 @@ def resolve_params_by_column(
     """
     params: dict[str, OperatorParams] = {}
     for name, seed in col_seed_by_name.items():
-        if name in excluded or seed.strategy not in OPERATORS:
+        if name in excluded or seed.strategy not in NATIVE_OPERATORS:
             continue
         if seed.strategy == "categorical" and name not in prepared_categoricals:
             continue

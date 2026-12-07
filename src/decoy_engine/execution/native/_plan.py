@@ -42,6 +42,7 @@ import pyarrow as pa
 
 from decoy_engine.config import generate_columns_of
 from decoy_engine.contracts.column_shape import SourceFacts
+from decoy_engine.contracts.declared_casting import declared_provider_config_items
 from decoy_engine.execution._runner import WorkNode, build_work_list
 from decoy_engine.execution.native._capabilities import (
     StrategyCapabilities,
@@ -50,6 +51,7 @@ from decoy_engine.execution.native._capabilities import (
 from decoy_engine.execution.native._operator_config_rejections import (
     bucket_perturb_config_rejection,
     categorical_config_rejection,
+    config_only_rejection,
     date_shift_config_rejection,
     group_key_config_rejection,
     is_deterministic_categorical,
@@ -373,7 +375,10 @@ def _config_rejection(
             profile,
             provider_config=provider_config if isinstance(provider_config, dict) else {},
         )
-    return None
+    # The declared projection, not the raw config: it carries the declared-integer flag.
+    return config_only_rejection(
+        strategy, name, dict(declared_provider_config_items(strategy, col))
+    )
 
 
 def _fk_group_rejections(profile: Any, table: str) -> list[str]:

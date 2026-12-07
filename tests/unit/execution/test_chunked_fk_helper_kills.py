@@ -13,13 +13,12 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine.execution import ExecutionError
-from decoy_engine.execution._chunked_fk import (
-    _DECIMAL_UNPROVABLE_FAMILY,
-    _col_index_from_config,
-    _dtype_family,
+from decoy_engine.execution._chunked_fk import _col_index_from_config
+from decoy_engine.execution._chunked_fk_runtime import (
     fk_passthrough_columns_for_table,
     reject_lossy_chunked_fk_passthrough,
 )
+from decoy_engine.execution._chunked_fk_vocab import _DECIMAL_UNPROVABLE_FAMILY, _dtype_family
 from decoy_engine.execution._fk_keys import FK_KEY_DTYPE_UNSUPPORTED_CODE
 
 _BOUND = 2**53  # _EXACT_FLOAT_INT_BOUND: the largest exactly-float64-representable int

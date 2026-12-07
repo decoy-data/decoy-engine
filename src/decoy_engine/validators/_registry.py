@@ -191,6 +191,11 @@ class _WholeTableFold:
         return FoldResult(self._fn(self._tables, self._entry, self._config, sources=sources))
 
 
+def list_validators() -> list[str]:
+    """Every built-in validator name, sorted."""
+    return sorted(_REGISTRY)
+
+
 def validator_function(name: str) -> _ValidatorFn:
     """The registered whole-table function for ``name``, looked up at call time.
 
