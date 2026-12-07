@@ -213,7 +213,7 @@ def decide_multi_table_split(
 
     `stream` (a run that requires streaming, FK edges admitted by the complete compatibility
     gate): each table is classified on the job restricted to it without its FK graph, and the
-    size threshold does not apply."""
+    size threshold does not apply. Only the tables `stream` names (`stream_tables`) are classified."""
     if not _job_gates_hold(
         config,
         plan=plan,
@@ -232,7 +232,11 @@ def decide_multi_table_split(
     dispatched: list[str] = []
     full_frame: list[str] = []
     reasons: dict[str, str] = {}
-    for table in (name for name, kind in table_kinds.items() if kind == "mask"):
+    for table in (
+        name
+        for name, kind in table_kinds.items()
+        if kind == "mask" and (stream is None or stream.streams(name))
+    ):
         alone = {**config, "tables": [t for t in config["tables"] if t.get("name") == table]}
         lane_alone, lane_graph = (
             (alone, graph) if stream is None else stream.lane_view(alone, graph)
@@ -246,7 +250,7 @@ def decide_multi_table_split(
             source_tables={table: caller_sources[table]} if table in caller_sources else {},
             auto_chunk_threshold_rows=auto_chunk_threshold_rows,
             source_facts=source_facts,
-            ignore_size_threshold=stream is not None,
+            stream_required=stream is not None,
         )
         if decision.mode == "chunked":
             dispatched.append(table)
