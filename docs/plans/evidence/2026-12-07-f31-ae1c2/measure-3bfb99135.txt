@@ -1,0 +1,266 @@
+== 1 summary
+summary convert=103 done=0 hand=247 other=1161
+== 2 all sites by class kind and first-argument shape
+    4 shaped message_kw binop
+   26 shaped message_kw call
+  592 shaped message_kw fstring
+  173 shaped message_kw literal
+   33 shaped message_kw name
+   36 shaped message_kw other
+   48 shaped none no_arg
+    1 shaped positional binop
+    7 shaped positional call
+   87 shaped positional fstring
+   74 shaped positional literal
+   80 shaped positional name
+  190 shaped positional other
+   40 simple positional fstring
+  103 simple positional literal
+   15 simple positional name
+    2 simple positional other
+ 1511 total sites
+== 3 literal sites per class: kind, positional, message_kw, with code keyword, multi-line
+class	kind	family	all	lit_pos	lit_kw	lit_code	lit_multiline	fstring	name	call	no_arg	other	init	marks
+FileAccessUnavailable	simple	none	47	45	0	0	4	0	2	0	0	0	-	-
+ExecutionError	shaped	coded:runtime	233	0	44	44	10	164	2	9	0	14	|,code,message,column	ExecutionError:__init__
+ProviderError	shaped	coded:provider	55	0	32	32	5	18	0	0	5	0	|,code,message	ProviderError:__init__
+PhaseContractError	simple	none	33	28	0	0	0	4	1	0	0	0	-	-
+CryptoExtensionUnavailableError	simple	coded:runtime	22	17	0	0	17	5	0	0	0	0	-	-
+PlanCompileError	shaped	coded:plan	154	0	17	17	13	126	4	5	0	2	code,path,message	PlanCompileError:__init__
+GenerationError	shaped	coded:runtime	59	0	16	16	6	34	3	5	0	1	|,code,message	GenerationError:__init__
+StrategyError	shaped	coded:runtime	82	0	13	13	4	52	7	6	0	4	|,code,strategy,message	ExecutionError:__init__;StrategyError:__init__
+PipelineConfigError	shaped	fixed:generic	24	11	0	0	1	9	3	0	0	1	message,|,problems	PipelineConfigError:__init__
+CompositeError	shaped	coded:plan	29	0	10	10	0	19	0	0	0	0	|,code,message	CompositeError:__init__
+PinnedModeError	shaped	coded:plan	28	0	9	9	0	19	0	0	0	0	|,code,message	PinnedModeError:__init__
+SpecRefusedError	shaped	coded:config	8	7	0	0	0	0	1	0	0	0	check	CanonicalJsonError:__init__;CanonicalJsonError:__str__;SpecRefusedError:__init__;SpecRefusedError:__reduce__
+ConfigRuleError	shaped	fixed:generic	32	6	0	0	2	26	0	0	0	0	message	ConfigRuleError:__init__
+FpeUnencryptableError	shaped	coded:runtime	18	5	0	5	4	13	0	0	0	0	message,|,value,code	FpeUnencryptableError:__init__
+VaultError	shaped	coded:runtime	18	0	5	5	4	7	2	0	0	4	|,code,message	VaultError:__init__
+_RejectError	shaped	none	7	5	0	0	1	2	0	0	0	0	reason,|,masked	_RejectError:__init__
+DiscoverySqlError	simple	none	8	4	0	0	0	2	2	0	0	0	-	-
+FpeChecksumError	shaped	coded:runtime	7	4	0	1	3	3	0	0	0	0	message,|,scheme,code	FpeChecksumError:__init__
+NativeCompanionCheckError	shaped	coded:runtime	6	4	0	4	4	2	0	0	0	0	message,|,reason,abi_expected,abi_actual	NativeCompanionCheckError:__init__
+PermanentError	shaped	fixed:specific	5	4	0	0	0	1	0	0	0	0	-	ConnectorError:__init__
+ReviewEntryError	shaped	coded:config	8	4	0	0	0	2	1	0	0	1	-	ReviewInputError:__init__
+ScanSetReadError	shaped	fixed:generic	4	4	0	0	0	0	0	0	0	0	kind	ScanSetReadError:__init__
+StrictJsonError	shaped	coded:config	5	4	0	0	0	0	0	0	0	1	token	CanonicalJsonError:__init__;CanonicalJsonError:__str__;StrictJsonError:__init__;StrictJsonError:__reduce__
+DistributionSnapshotError	shaped	coded:quality	11	0	3	3	2	8	0	0	0	0	|,code,message	DistributionSnapshotError:__init__
+GenerationWindowError	shaped	coded:runtime	7	0	3	3	0	4	0	0	0	0	|,code,message	GenerationWindowError:__init__
+TransformError	shaped	coded:runtime	19	0	3	3	0	15	1	0	0	0	code,message	TransformError:__init__
+ValidatorStateError	shaped	coded:runtime	10	0	3	3	0	7	0	0	0	0	|,code,message	ValidatorStateError:__init__
+VaultClientConfigError	simple	none	3	3	0	0	1	0	0	0	0	0	-	-
+BaselineBindingError	shaped	coded:pre_scan	2	2	0	0	0	0	0	0	0	0	kind	BaselineBindingError:__init__;BaselineBindingError:__reduce__
+DecoyError	simple	none	2	2	0	0	2	0	0	0	0	0	-	-
+DeterminismError	shaped	coded:runtime	9	0	2	2	0	4	3	0	0	0	|,code,message	DeterminismError:__init__
+DrawSiteProtocolError	shaped	coded:runtime	2	0	2	2	1	0	0	0	0	0	|,code,draw_site_id,message	DrawSiteProtocolError:__init__
+FpeConfigError	simple	coded:runtime	2	2	0	0	2	0	0	0	0	0	-	-
+ReviewDuplicateError	shaped	coded:pre_scan	2	2	0	0	0	0	0	0	0	0	-	ReviewInputError:__init__
+ReviewUnknownColumnError	shaped	coded:pre_scan	2	2	0	0	0	0	0	0	0	0	-	ReviewInputError:__init__
+SubsetConfigError	shaped	coded:config	10	0	2	2	0	8	0	0	0	0	-	SubsetError:__init__
+AdapterError	shaped	coded:provider	6	0	1	1	1	5	0	0	0	0	-	ProviderError:__init__
+CanonicalJsonError	shaped	coded:config	2	1	0	0	1	1	0	0	0	0	message,type_name	CanonicalJsonError:__init__;CanonicalJsonError:__str__
+ConfigError	simple	fixed:generic	12	1	0	0	1	8	3	0	0	0	-	-
+DeclaredCastRouteError	shaped	coded:route	6	0	1	1	0	5	0	0	0	0	-	ExecutionError:__init__
+DpBudgetError	shaped	coded:quality	12	0	1	1	1	11	0	0	0	0	|,code,message	DpBudgetError:__init__
+GenerationAdmissionError	shaped	coded:plan	3	0	1	1	0	1	1	0	0	0	|,code,message,table,column,prop	GenerationAdmissionError:__init__;GenerationWindowError:__init__
+IdentifierError	shaped	coded:provider	11	0	1	1	1	10	0	0	0	0	|,code,message	IdentifierError:__init__
+KeyedStrategyRequiresSecret	shaped	coded:runtime	11	1	0	0	1	0	10	0	0	0	message	KeyedStrategyRequiresSecret:__init__;MaskSecretError:__init__
+NerUnavailableError	shaped	coded:provider	4	0	1	1	1	2	0	1	0	0	|,code,message	NerUnavailableError:__init__
+PipelineValidationError	shaped	coded:config	10	1	0	0	1	2	5	0	0	2	message,path,code	PipelineValidationError:__init__
+PoolCapacityError	shaped	coded:runtime	5	0	1	1	1	4	0	0	0	0	|,code,message,pool_bytes,max_bytes	PoolCapacityError:__init__
+ReviewConflictError	shaped	coded:post_scan	1	1	0	0	0	0	0	0	0	0	-	ReviewInputError:__init__
+ReviewDismissRefusedError	shaped	coded:post_scan	1	1	0	0	0	0	0	0	0	0	-	ReviewInputError:__init__
+ReviewEmptyTableError	shaped	coded:pre_scan	1	1	0	0	0	0	0	0	0	0	-	ReviewInputError:__init__
+ReviewIntegrityOffError	shaped	coded:post_scan	1	1	0	0	0	0	0	0	0	0	-	ReviewInputError:__init__
+ReviewStaleError	shaped	coded:pre_scan	2	1	0	0	0	1	0	0	0	0	-	ReviewInputError:__init__
+ScanSourceError	shaped	fixed:specific	2	1	0	0	0	0	1	0	0	0	table,cause_class	ScanSourceError:__init__
+StatisticalSpecError	shaped	coded:plan	23	0	1	1	1	12	0	0	0	10	|,code,message	StatisticalSpecError:__init__
+SubsetInternalError	shaped	coded:runtime	4	0	1	1	1	3	0	0	0	0	-	SubsetError:__init__
+UnifiedSliceInvariantError	simple	coded:runtime	11	1	0	0	0	10	0	0	0	0	-	-
+_ProbeStepError	shaped	coded:runtime	2	1	0	0	0	0	1	0	0	0	vector	_ProbeStepError:__init__
+CanonicalStringError	shaped	coded:config	1	0	0	0	0	0	0	0	1	0		CanonicalJsonError:__init__;CanonicalJsonError:__str__;CanonicalStringError:__init__;CanonicalStringError:__reduce__
+CarrierError	shaped	coded:quality	37	0	0	0	0	37	0	0	0	0	|,code,message	CarrierError:__init__
+CgroupMappingError	shaped	coded:runtime	4	0	0	0	0	4	0	0	0	0	detail	CgroupMappingError:__init__;ExecutionError:__init__
+CommitUncertain	shaped	fixed:specific	2	0	0	0	0	0	1	1	0	0	-	_ErrnoOnly:__init__;_ErrnoOnly:__reduce__
+CsvMalformed	shaped	coded:runtime	4	0	0	0	0	0	0	0	4	0	-	BoundedReadError:__init__
+CsvRecordExceedsMaxRowBytes	shaped	coded:runtime	2	0	0	0	0	0	0	0	2	0	-	BoundedReadError:__init__
+CsvRecordTooLarge	shaped	none	2	0	0	0	0	0	2	0	0	0	index	CsvRecordTooLarge:__init__
+CsvUnterminatedQuote	shaped	none	1	0	0	0	0	0	1	0	0	0	index	CsvUnterminatedQuote:__init__
+DateRangeError	shaped	coded:runtime	1	0	0	0	0	0	0	0	1	0	|,table,column,strategy,count	DateRangeError:__init__
+DateShiftWindowError	shaped	coded:plan	1	0	0	0	0	0	1	0	0	0	-	PlanCompileError:__init__
+DeclaredCastContractError	shaped	coded:plan	7	0	0	0	0	0	3	1	0	3	code,message	DeclaredCastContractError:__init__
+DeclaredCastValueError	shaped	coded:runtime	1	0	0	0	0	0	0	0	1	0	|,code,counts	DeclaredCastValueError:__init__;ExecutionError:__init__
+DpError	shaped	coded:quality	6	0	0	0	0	6	0	0	0	0	|,code,message	DpError:__init__
+DuplicateFieldNamesError	simple	fixed:specific	1	0	0	0	0	0	1	0	0	0	-	-
+EnvFlagError	shaped	coded:config	1	0	0	0	0	0	1	0	0	0	variable	EnvFlagError:__init__;EnvFlagError:__str__
+Ff1Error	simple	none	8	0	0	0	0	8	0	0	0	0	-	-
+FieldMissing	simple	none	2	0	0	0	0	0	2	0	0	0	-	-
+FileAccessDenied	shaped	fixed:specific	5	0	0	0	0	0	3	0	0	2	field_key,|,encoded,kind	FileAccessDenied:__init__;FileAccessDenied:__reduce__
+FileAccessReadError	shaped	none	2	0	0	0	0	0	1	0	0	1	field_key,|,encoded	FileAccessReadError:__init__;FileAccessReadError:__reduce__
+FittedRangeError	shaped	coded:plan	2	0	0	0	0	0	0	0	2	0	|,prop	FittedRangeError:__init__
+FixedWidthParseError	simple	none	1	0	0	0	0	0	1	0	0	0	-	-
+FixedWidthRecordOverlongError	simple	coded:runtime	1	0	0	0	0	0	0	0	0	1	-	-
+FixedWidthWriteError	simple	none	3	0	0	0	0	0	3	0	0	0	-	-
+GenerationBudgetExceeded	shaped	coded:runtime	6	0	0	0	0	5	0	0	0	1	-	GenerationBudgetError:__init__
+GenerationUnboundedError	shaped	coded:runtime	1	0	0	0	0	0	0	0	0	1	-	GenerationBudgetError:__init__
+GenerationWindowTimeoutError	shaped	coded:runtime	2	0	0	0	0	2	0	0	0	0	-	GenerationWindowError:__init__
+JcsError	shaped	coded:config	1	0	0	0	0	0	0	0	1	0		CanonicalJsonError:__init__;CanonicalJsonError:__str__;JcsError:__init__;JcsError:__reduce__
+KeptFileFailure	shaped	none	2	0	0	0	0	0	2	0	0	0	kind	KeptFileFailure:__init__
+LeafTooLarge	shaped	fixed:specific	2	0	0	0	0	0	0	0	0	2	-	_ErrnoOnly:__init__;_ErrnoOnly:__reduce__
+LinkUnsupported	shaped	fixed:specific	4	0	0	0	0	0	4	0	0	0	errno_value	?OSError;LinkUnsupported:__init__;LinkUnsupported:__reduce__
+LockTimeout	shaped	fixed:specific	1	0	0	0	0	0	0	0	0	1	-	_ErrnoOnly:__init__;_ErrnoOnly:__reduce__
+LockUnavailable	shaped	fixed:specific	4	0	0	0	0	0	2	0	0	2	-	_ErrnoOnly:__init__;_ErrnoOnly:__reduce__
+MaskKeyRequiredError	shaped	coded:runtime	1	0	0	0	0	1	0	0	0	0	message,|,kernel	MaskKeyRequiredError:__init__
+MaskSecretError	shaped	coded:runtime	7	0	0	0	0	1	5	0	0	1	|,code,message	MaskSecretError:__init__
+MissingMaskSecret	shaped	coded:runtime	3	0	0	0	0	0	3	0	0	0	message	MaskSecretError:__init__;MissingMaskSecret:__init__
+MixedDeclineError	shaped	coded:runtime	13	0	0	0	0	0	13	0	0	0	code,detail	MixedDeclineError:__init__
+ModelPackLoadError	shaped	none	2	0	0	0	0	0	1	0	0	1	message,|,cause	ModelPackLoadError:__init__;ModelPackLoadError:__reduce__
+ModelUnavailableError	shaped	coded:provider	2	0	0	0	0	0	0	2	0	0	code,|,cause,detail	ModelUnavailableError:__init__;ModelUnavailableError:__reduce__
+NameHintLoaderError	simple	none	1	0	0	0	0	0	0	0	0	1	-	-
+NamespaceConfigError	shaped	coded:config	3	0	0	0	0	3	0	0	0	0	-	PlanCompileError:__init__
+NativeChunkSchemaDriftError	shaped	coded:runtime	1	0	0	0	0	1	0	0	0	0	message,|,table,chunk_index,detail	ExecutionError:__init__;NativeChunkSchemaDriftError:__init__;NativeChunkSchemaDriftError:__str__
+NerModelNameError	shaped	coded:config	1	0	0	0	0	0	0	0	1	0		NerModelNameError:__init__;NerUnavailableError:__init__
+ParamError	shaped	fixed:generic	1	0	0	0	0	0	0	0	0	1	-	ConfigRuleError:__init__
+ParquetFixedListNullError	simple	coded:runtime	1	0	0	0	0	1	0	0	0	0	-	-
+PoolQualityError	shaped	coded:runtime	9	0	0	0	0	7	0	2	0	0	message,|,column,metric,observed,threshold	PoolQualityError:__init__
+PostScanBlockedError	shaped	coded:post_scan	1	0	0	0	0	0	1	0	0	0	report,verdict	PostScanBlockedError:__init__;PostScanBlockedError:__reduce__
+PostScanRouteError	shaped	fixed:specific	1	0	0	0	0	0	1	0	0	0	route,setting	PostScanRouteError:__init__;PostScanRouteError:__reduce__
+PostgresSnapshotError	shaped	coded:connector	22	0	0	0	0	0	0	0	0	22	code,|,location,cause_type	ConnectorError:__init__;PostgresSnapshotError:__init__
+ProvenanceError	shaped	coded:quality	1	0	0	0	0	0	0	0	0	1	|,code,message	ProvenanceError:__init__
+PublicationFailed	shaped	coded:decoy	2	0	0	0	0	0	1	1	0	0	-	_CodedOutcome:__init__;_CodedOutcome:__reduce__
+PublicationRefused	shaped	coded:decoy	2	0	0	0	0	0	2	0	0	0	-	_CodedOutcome:__init__;_CodedOutcome:__reduce__
+QuarantineError	shaped	coded:runtime	2	0	0	0	0	0	1	0	1	0	|,code,message,cleanup_state	ExecutionError:__init__;QuarantineError:__init__
+RecordError	shaped	coded:runtime	20	0	0	0	0	0	0	0	0	20	code,fields	RecordError:__init__
+ResumeRefusedError	shaped	coded:decoy	5	0	0	0	0	0	5	0	0	0	code,field	ResumeRefusedError:__init__;ResumeRefusedError:__str__
+ReviewKeyColumnError	shaped	coded:config	1	0	0	0	0	0	1	0	0	0	-	ReviewInputError:__init__
+RowErrorsFailedError	shaped	fixed:specific	5	0	0	0	0	0	4	0	0	1	records,|,summary,summaries_by_table	RowErrorsFailedError:__init__
+RowExceedsMaxRowBytes	shaped	coded:runtime	1	0	0	0	0	0	0	0	1	0	-	BoundedReadError:__init__
+SampleWindowExceeded	shaped	coded:connector	1	0	0	0	0	0	0	0	1	0		ConnectorError:__init__;SampleWindowExceeded:__init__
+ScratchRootUnusable	simple	coded:runtime	1	0	0	0	0	1	0	0	0	0	-	-
+SecretAccessDenied	shaped	coded:runtime	1	0	0	0	0	0	0	0	1	0		MaskSecretError:__init__;SecretAccessDenied:__init__
+SecretMaterialInvalid	shaped	coded:runtime	1	0	0	0	0	0	0	0	1	0		MaskSecretError:__init__;SecretMaterialInvalid:__init__
+SecretProviderUnavailable	shaped	coded:runtime	2	0	0	0	0	0	0	0	2	0		MaskSecretError:__init__;SecretProviderUnavailable:__init__
+SecretVersionUnavailable	shaped	coded:runtime	1	0	0	0	0	0	0	0	1	0		MaskSecretError:__init__;SecretVersionUnavailable:__init__
+SeedWidthError	shaped	coded:runtime	1	0	0	0	0	0	1	0	0	0	-	DeterminismError:__init__
+SignedEvidenceError	shaped	identified	130	0	0	0	0	0	0	0	0	130	code,|,status	SignedEvidenceError:__init__;SignedEvidenceError:__reduce__;SignedEvidenceError:__str__
+SourceDateTypeUnsupportedError	shaped	coded:runtime	1	0	0	0	0	0	0	0	1	0	|,table,column,kind,container	SourceDateTypeUnsupportedError:__init__
+SourceDateUnrepresentableError	shaped	coded:runtime	1	0	0	0	0	0	0	0	1	0	|,table,column,count	SourceDateUnrepresentableError:__init__
+StoredContentEncoding	shaped	coded:connector	1	0	0	0	0	0	0	0	1	0		ConnectorError:__init__;StoredContentEncoding:__init__
+SubsetBudgetExceededError	shaped	coded:subset	2	0	0	0	0	0	0	0	2	0	|,scope,table,cap,actual,seed_total,edge_id	SubsetBudgetExceededError:__init__;SubsetError:__init__
+SubsetPreflightError	shaped	coded:subset	3	0	0	0	0	0	2	0	0	1	|,code,report,message	SubsetError:__init__;SubsetPreflightError:__init__
+UnknownReasonError	simple	none	1	0	0	0	0	1	0	0	0	0	-	-
+UnsupportedColumnType	shaped	coded:runtime	5	0	0	0	0	0	0	0	5	0	-	BoundedReadError:__init__
+ValidationError	shaped	coded:config	12	0	0	0	0	11	1	0	0	0	message,path,code	ValidationError:__init__
+ValidatorFailedError	shaped	fixed:specific	4	0	0	0	0	0	4	0	0	0	report,|,summaries_by_table	ValidatorFailedError:__init__
+WeakMaskSecret	shaped	coded:runtime	2	0	0	0	0	1	1	0	0	0	message	MaskSecretError:__init__;WeakMaskSecret:__init__
+WindowedDateAnchorRangeError	shaped	coded:runtime	3	0	0	0	0	0	0	0	3	0	-	WindowedDateError:__init__
+WindowedDateError	shaped	coded:runtime	6	0	0	0	0	0	0	0	6	0	|,table,column	WindowedDateError:__init__
+WindowedDateOffsetRangeError	shaped	coded:runtime	1	0	0	0	0	0	0	0	1	0	-	WindowedDateError:__init__
+WindowedDateParentAnchorNullError	shaped	coded:runtime	1	0	0	0	0	0	0	0	1	0	-	WindowedDateError:__init__
+WindowedDateRowNumberError	shaped	coded:runtime	1	0	0	0	0	0	0	0	1	0	-	WindowedDateError:__init__
+== 5 hand rows by the class that carries the constructor (first mark source)
+   58 ExecutionError:__init__
+   33 ProviderError:__init__
+   17 PlanCompileError:__init__
+   16 GenerationError:__init__
+   13 ReviewInputError:__init__
+   12 CanonicalJsonError:__init__
+   11 PipelineConfigError:__init__
+   10 CompositeError:__init__
+    9 PinnedModeError:__init__
+    6 ConfigRuleError:__init__
+    5 _RejectError:__init__
+    5 FpeUnencryptableError:__init__
+    5 VaultError:__init__
+    4 ConnectorError:__init__
+    4 NativeCompanionCheckError:__init__
+    4 ScanSetReadError:__init__
+    4 FpeChecksumError:__init__
+    3 TransformError:__init__
+    3 ValidatorStateError:__init__
+    3 DistributionSnapshotError:__init__
+    3 GenerationWindowError:__init__
+    3 SubsetError:__init__
+    2 DeterminismError:__init__
+    2 DrawSiteProtocolError:__init__
+    2 BaselineBindingError:__init__
+    1 NerUnavailableError:__init__
+    1 _ProbeStepError:__init__
+    1 GenerationAdmissionError:__init__
+    1 PoolCapacityError:__init__
+    1 StatisticalSpecError:__init__
+    1 ScanSourceError:__init__
+    1 IdentifierError:__init__
+    1 DpBudgetError:__init__
+    1 KeyedStrategyRequiresSecret:__init__
+    1 PipelineValidationError:__init__
+== 6 engine error classes that define or inherit a pickle hook
+BaselineBindingError	shaped	literal_sites=2	BaselineBindingError:__reduce__
+CanonicalStringError	shaped	literal_sites=0	CanonicalStringError:__reduce__
+CommitUncertain	shaped	literal_sites=0	_ErrnoOnly:__reduce__
+FileAccessDenied	shaped	literal_sites=0	FileAccessDenied:__reduce__
+FileAccessReadError	shaped	literal_sites=0	FileAccessReadError:__reduce__
+JcsError	shaped	literal_sites=0	JcsError:__reduce__
+LeafTooLarge	shaped	literal_sites=0	_ErrnoOnly:__reduce__
+LinkUnsupported	shaped	literal_sites=0	LinkUnsupported:__reduce__
+LockTimeout	shaped	literal_sites=0	_ErrnoOnly:__reduce__
+LockUnavailable	shaped	literal_sites=0	_ErrnoOnly:__reduce__
+ModelPackLoadError	shaped	literal_sites=0	ModelPackLoadError:__reduce__
+ModelUnavailableError	shaped	literal_sites=0	ModelUnavailableError:__reduce__
+PointerUnreadable	shaped	literal_sites=0	PointerUnreadable:__reduce__
+PostScanBlockedError	shaped	literal_sites=0	PostScanBlockedError:__reduce__
+PostScanRouteError	shaped	literal_sites=0	PostScanRouteError:__reduce__
+PreScanBlockedError	shaped	literal_sites=0	PreScanBlockedError:__reduce__
+PreScanFailedError	shaped	literal_sites=0	PreScanFailedError:__reduce__
+PublicationFailed	shaped	literal_sites=0	_CodedOutcome:__reduce__
+PublicationRefused	shaped	literal_sites=0	_CodedOutcome:__reduce__
+SignedEvidenceError	shaped	literal_sites=0	SignedEvidenceError:__reduce__
+SpecRefusedError	shaped	literal_sites=7	SpecRefusedError:__reduce__
+StrictJsonError	shaped	literal_sites=4	StrictJsonError:__reduce__
+== 7 hand rows, where the literal sits
+{'positional': 74, 'message_kw': 173}
+== 8 convert rows per package, and files that get the import
+   38 fileaccess
+   28 phase.py
+   20 execution
+    4 data_discovery.py
+    3 profile
+    3 secret_providers
+    3 vault
+    2 generation
+    1 profiling
+    1 publication
+import_rows=25
+== 9 ConfigRuleError sites
+src/decoy_engine/config/_fixed_width.py:139 positional fstring
+src/decoy_engine/config/_fixed_width.py:142 positional fstring
+src/decoy_engine/config/_global_settings.py:199 positional literal
+src/decoy_engine/config/_global_settings.py:140 positional literal
+src/decoy_engine/config/_pipeline.py:247 positional fstring
+src/decoy_engine/config/_pipeline.py:254 positional fstring
+src/decoy_engine/config/_pipeline.py:548 positional fstring
+src/decoy_engine/config/_pipeline.py:560 positional fstring
+src/decoy_engine/config/_pipeline.py:306 positional fstring
+src/decoy_engine/config/_pipeline.py:341 positional fstring
+src/decoy_engine/config/_pipeline.py:384 positional fstring
+src/decoy_engine/config/_pipeline.py:328 positional fstring
+src/decoy_engine/config/_pipeline.py:335 positional fstring
+src/decoy_engine/config/_sources.py:159 positional literal
+src/decoy_engine/config/_sources.py:163 positional fstring
+src/decoy_engine/config/_sources.py:197 positional fstring
+src/decoy_engine/config/_subset.py:47 positional fstring
+src/decoy_engine/config/_subset.py:54 positional fstring
+src/decoy_engine/config/_subset.py:60 positional fstring
+src/decoy_engine/config/_subset.py:66 positional fstring
+src/decoy_engine/config/_subset.py:73 positional fstring
+src/decoy_engine/config/_tables.py:442 positional fstring
+src/decoy_engine/config/_tables.py:447 positional fstring
+src/decoy_engine/config/_tables.py:452 positional fstring
+src/decoy_engine/config/_tables.py:457 positional fstring
+src/decoy_engine/config/_tables.py:475 positional fstring
+src/decoy_engine/config/_targets.py:63 positional literal
+src/decoy_engine/config/_targets.py:67 positional fstring
+src/decoy_engine/config/_validators.py:132 positional literal
+src/decoy_engine/config/_validators.py:139 positional fstring
+src/decoy_engine/run_result/_model.py:198 positional literal
+src/decoy_engine/run_result/_model.py:58 positional fstring

@@ -1,0 +1,4 @@
+patch exit 0
+stack head (main + AE1b3 src diff): convert=103 done=1 hand=247 other=1160
+done src/decoy_engine/reasons/_identity.py:58 UnknownReasonError
+import_rows 25

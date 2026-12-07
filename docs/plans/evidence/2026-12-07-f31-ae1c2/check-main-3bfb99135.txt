@@ -1,0 +1,376 @@
+hand src/decoy_engine/_canonical/_json.py:154 CanonicalJsonError shaped_class
+hand src/decoy_engine/_canonical/_json.py:358 StrictJsonError shaped_class
+hand src/decoy_engine/_canonical/_json.py:360 StrictJsonError shaped_class
+hand src/decoy_engine/_canonical/_json.py:362 StrictJsonError shaped_class
+hand src/decoy_engine/_canonical/_json.py:417 StrictJsonError shaped_class
+hand src/decoy_engine/_reference_date.py:39 PinnedModeError shaped_class
+hand src/decoy_engine/_reference_date.py:44 PinnedModeError shaped_class
+hand src/decoy_engine/config/_global_settings.py:140 ConfigRuleError shaped_class
+hand src/decoy_engine/config/_global_settings.py:199 ConfigRuleError shaped_class
+hand src/decoy_engine/config/_sources.py:159 ConfigRuleError shaped_class
+hand src/decoy_engine/config/_targets.py:63 ConfigRuleError shaped_class
+hand src/decoy_engine/config/_validators.py:132 ConfigRuleError shaped_class
+hand src/decoy_engine/connectors/_clients.py:204 PermanentError shaped_class
+hand src/decoy_engine/connectors/object_store.py:121 PermanentError shaped_class
+hand src/decoy_engine/connectors/object_store.py:162 PermanentError shaped_class
+hand src/decoy_engine/connectors/sftp.py:148 PermanentError shaped_class
+import src/decoy_engine/data_discovery.py
+convert src/decoy_engine/data_discovery.py:113 DiscoverySqlError
+convert src/decoy_engine/data_discovery.py:120 DiscoverySqlError
+convert src/decoy_engine/data_discovery.py:135 DiscoverySqlError
+convert src/decoy_engine/data_discovery.py:253 DiscoverySqlError
+hand src/decoy_engine/declared_casting/_stream.py:95 ExecutionError shaped_class
+hand src/decoy_engine/delivery/_plan.py:76 PipelineConfigError shaped_class
+hand src/decoy_engine/detection/ner.py:284 NerUnavailableError shaped_class
+hand src/decoy_engine/determinism/_derive.py:210 DeterminismError shaped_class
+hand src/decoy_engine/determinism/_derive.py:297 DeterminismError shaped_class
+hand src/decoy_engine/execution/_chunked_output_sink.py:168 ExecutionError shaped_class
+hand src/decoy_engine/execution/_fk_keys.py:214 ExecutionError shaped_class
+hand src/decoy_engine/execution/_pipeline_auto_chunk.py:491 DeclaredCastRouteError shaped_class
+hand src/decoy_engine/execution/_pipeline_multi_table.py:349 ExecutionError shaped_class
+hand src/decoy_engine/execution/_sequential_native_ops.py:326 ExecutionError shaped_class
+hand src/decoy_engine/execution/_sequential_order.py:57 ExecutionError shaped_class
+hand src/decoy_engine/execution/_strategies/_categorical.py:155 StrategyError shaped_class
+hand src/decoy_engine/execution/_strategies/_categorical.py:161 StrategyError shaped_class
+hand src/decoy_engine/execution/_strategies/_top_code.py:432 StrategyError shaped_class
+hand src/decoy_engine/execution/_strategies/_top_code.py:496 StrategyError shaped_class
+hand src/decoy_engine/execution/_strategies/_top_code.py:507 StrategyError shaped_class
+hand src/decoy_engine/execution/_transforms.py:235 TransformError shaped_class
+hand src/decoy_engine/execution/_transforms.py:342 TransformError shaped_class
+hand src/decoy_engine/execution/_transforms_table.py:90 TransformError shaped_class
+import src/decoy_engine/execution/_unified_slice.py
+convert src/decoy_engine/execution/_unified_slice.py:444 UnifiedSliceInvariantError
+hand src/decoy_engine/execution/_when_gate.py:418 StrategyError shaped_class
+hand src/decoy_engine/execution/native/_bucket_perturb_ext.py:198 GenerationError shaped_class
+hand src/decoy_engine/execution/native/_categorical_ext.py:118 GenerationError shaped_class
+hand src/decoy_engine/execution/native/_companion_status.py:144 NativeCompanionCheckError shaped_class
+hand src/decoy_engine/execution/native/_companion_status.py:179 NativeCompanionCheckError shaped_class
+hand src/decoy_engine/execution/native/_companion_status.py:214 NativeCompanionCheckError shaped_class
+hand src/decoy_engine/execution/native/_companion_status.py:246 NativeCompanionCheckError shaped_class
+import src/decoy_engine/execution/native/_crypto_ext.py
+convert src/decoy_engine/execution/native/_crypto_ext.py:174 FpeConfigError
+convert src/decoy_engine/execution/native/_crypto_ext.py:180 FpeConfigError
+convert src/decoy_engine/execution/native/_crypto_ext.py:501 CryptoExtensionUnavailableError
+convert src/decoy_engine/execution/native/_crypto_ext.py:511 CryptoExtensionUnavailableError
+convert src/decoy_engine/execution/native/_crypto_ext.py:559 CryptoExtensionUnavailableError
+convert src/decoy_engine/execution/native/_crypto_ext.py:567 CryptoExtensionUnavailableError
+hand src/decoy_engine/execution/native/_date_shift_ext.py:152 GenerationError shaped_class
+import src/decoy_engine/execution/native/_fpe_ext.py
+hand src/decoy_engine/execution/native/_fpe_ext.py:226 _ProbeStepError shaped_class
+convert src/decoy_engine/execution/native/_fpe_ext.py:260 CryptoExtensionUnavailableError
+convert src/decoy_engine/execution/native/_fpe_ext.py:268 CryptoExtensionUnavailableError
+convert src/decoy_engine/execution/native/_fpe_ext.py:287 CryptoExtensionUnavailableError
+hand src/decoy_engine/execution/native/_fpe_ext.py:325 StrategyError shaped_class
+import src/decoy_engine/execution/native/_group_key_ext.py
+convert src/decoy_engine/execution/native/_group_key_ext.py:194 CryptoExtensionUnavailableError
+convert src/decoy_engine/execution/native/_group_key_ext.py:204 CryptoExtensionUnavailableError
+convert src/decoy_engine/execution/native/_group_key_ext.py:224 CryptoExtensionUnavailableError
+convert src/decoy_engine/execution/native/_group_key_ext.py:253 CryptoExtensionUnavailableError
+convert src/decoy_engine/execution/native/_group_key_ext.py:261 CryptoExtensionUnavailableError
+hand src/decoy_engine/execution/native/_group_key_kernel.py:130 GenerationError shaped_class
+import src/decoy_engine/execution/native/_index_ext.py
+convert src/decoy_engine/execution/native/_index_ext.py:191 CryptoExtensionUnavailableError
+convert src/decoy_engine/execution/native/_index_ext.py:201 CryptoExtensionUnavailableError
+convert src/decoy_engine/execution/native/_index_ext.py:221 CryptoExtensionUnavailableError
+convert src/decoy_engine/execution/native/_index_ext.py:252 CryptoExtensionUnavailableError
+convert src/decoy_engine/execution/native/_index_ext.py:260 CryptoExtensionUnavailableError
+hand src/decoy_engine/execution/native/_kernels_keyed.py:56 StrategyError shaped_class
+hand src/decoy_engine/execution/native/_operator_step.py:134 GenerationError shaped_class
+hand src/decoy_engine/execution/native/_operator_step.py:202 GenerationError shaped_class
+hand src/decoy_engine/execution/native/protocol/providers_base.py:119 DrawSiteProtocolError shaped_class
+hand src/decoy_engine/execution/native/protocol/providers_base.py:234 DrawSiteProtocolError shaped_class
+hand src/decoy_engine/execution/out_of_core/_batch_join.py:124 ExecutionError shaped_class
+hand src/decoy_engine/execution/out_of_core/_batch_join.py:130 ExecutionError shaped_class
+hand src/decoy_engine/execution/out_of_core/_budget.py:208 ExecutionError shaped_class
+hand src/decoy_engine/execution/out_of_core/_categorical_native.py:220 ExecutionError shaped_class
+hand src/decoy_engine/execution/out_of_core/_duckdb.py:91 ExecutionError shaped_class
+hand src/decoy_engine/execution/out_of_core/_external_sort.py:293 ExecutionError shaped_class
+hand src/decoy_engine/execution/out_of_core/_external_sort.py:503 ExecutionError shaped_class
+hand src/decoy_engine/execution/out_of_core/_faker_native.py:319 ExecutionError shaped_class
+hand src/decoy_engine/execution/out_of_core/_faker_pool.py:164 ExecutionError shaped_class
+hand src/decoy_engine/execution/out_of_core/_fpe_native.py:210 ExecutionError shaped_class
+hand src/decoy_engine/execution/out_of_core/_fpe_native.py:228 ExecutionError shaped_class
+hand src/decoy_engine/execution/out_of_core/_hash_native.py:83 ExecutionError shaped_class
+hand src/decoy_engine/execution/out_of_core/_join.py:72 ExecutionError shaped_class
+hand src/decoy_engine/execution/out_of_core/_join.py:362 ExecutionError shaped_class
+hand src/decoy_engine/execution/out_of_core/_mask.py:168 ExecutionError shaped_class
+hand src/decoy_engine/execution/out_of_core/_mask.py:190 ExecutionError shaped_class
+hand src/decoy_engine/execution/out_of_core/_mask_group_b.py:120 StrategyError shaped_class
+hand src/decoy_engine/execution/out_of_core/_mask_group_b.py:142 StrategyError shaped_class
+hand src/decoy_engine/execution/out_of_core/_mask_group_b.py:161 ExecutionError shaped_class
+hand src/decoy_engine/execution/out_of_core/_mask_group_b.py:341 StrategyError shaped_class
+hand src/decoy_engine/execution/out_of_core/_mask_group_b.py:379 ExecutionError shaped_class
+hand src/decoy_engine/execution/out_of_core/_mask_group_b.py:384 StrategyError shaped_class
+hand src/decoy_engine/execution/out_of_core/_mask_group_b.py:443 ExecutionError shaped_class
+hand src/decoy_engine/execution/out_of_core/_mask_group_c.py:375 ExecutionError shaped_class
+hand src/decoy_engine/execution/out_of_core/_mask_group_c.py:447 StrategyError shaped_class
+hand src/decoy_engine/execution/out_of_core/_mask_group_c.py:463 ExecutionError shaped_class
+hand src/decoy_engine/execution/out_of_core/_preflight.py:104 ExecutionError shaped_class
+hand src/decoy_engine/execution/out_of_core/_relation.py:110 ExecutionError shaped_class
+hand src/decoy_engine/execution/out_of_core/_route_policy.py:241 ExecutionError shaped_class
+hand src/decoy_engine/execution/out_of_core/_stream_join.py:153 ExecutionError shaped_class
+hand src/decoy_engine/execution/out_of_core/_stream_join.py:159 ExecutionError shaped_class
+hand src/decoy_engine/execution/out_of_core/_stream_join_plan.py:132 ExecutionError shaped_class
+hand src/decoy_engine/execution/out_of_core/_stream_join_plan.py:139 ExecutionError shaped_class
+hand src/decoy_engine/execution/out_of_core/_text_mask_native.py:251 ExecutionError shaped_class
+hand src/decoy_engine/execution/out_of_core/_text_mask_native.py:278 ExecutionError shaped_class
+hand src/decoy_engine/execution/out_of_core/_text_redact_native.py:226 ExecutionError shaped_class
+hand src/decoy_engine/execution/out_of_core/_text_redact_native.py:245 ExecutionError shaped_class
+hand src/decoy_engine/execution/out_of_core/_vault_collect.py:72 ExecutionError shaped_class
+hand src/decoy_engine/execution/physical/_shadow_generation.py:290 ValidatorStateError shaped_class
+hand src/decoy_engine/execution/physical/_shadow_generation.py:298 ValidatorStateError shaped_class
+hand src/decoy_engine/execution/pipeline/_subset_stage.py:263 ExecutionError shaped_class
+hand src/decoy_engine/expressions/_when_parser.py:183 _RejectError shaped_class
+hand src/decoy_engine/expressions/_when_parser.py:196 _RejectError shaped_class
+hand src/decoy_engine/expressions/_when_parser.py:201 _RejectError shaped_class
+hand src/decoy_engine/expressions/_when_parser.py:214 _RejectError shaped_class
+hand src/decoy_engine/expressions/_when_parser.py:218 _RejectError shaped_class
+import src/decoy_engine/fileaccess/_durable.py
+convert src/decoy_engine/fileaccess/_durable.py:484 FileAccessUnavailable
+convert src/decoy_engine/fileaccess/_durable.py:510 FileAccessUnavailable
+convert src/decoy_engine/fileaccess/_durable.py:539 FileAccessUnavailable
+convert src/decoy_engine/fileaccess/_durable.py:566 FileAccessUnavailable
+import src/decoy_engine/fileaccess/_local.py
+convert src/decoy_engine/fileaccess/_local.py:175 FileAccessUnavailable
+convert src/decoy_engine/fileaccess/_local.py:306 FileAccessUnavailable
+convert src/decoy_engine/fileaccess/_local.py:336 FileAccessUnavailable
+convert src/decoy_engine/fileaccess/_local.py:401 FileAccessUnavailable
+convert src/decoy_engine/fileaccess/_local.py:420 FileAccessUnavailable
+convert src/decoy_engine/fileaccess/_local.py:425 FileAccessUnavailable
+convert src/decoy_engine/fileaccess/_local.py:428 FileAccessUnavailable
+convert src/decoy_engine/fileaccess/_local.py:446 FileAccessUnavailable
+convert src/decoy_engine/fileaccess/_local.py:548 FileAccessUnavailable
+convert src/decoy_engine/fileaccess/_local.py:553 FileAccessUnavailable
+convert src/decoy_engine/fileaccess/_local.py:563 FileAccessUnavailable
+import src/decoy_engine/fileaccess/_output.py
+convert src/decoy_engine/fileaccess/_output.py:311 FileAccessUnavailable
+convert src/decoy_engine/fileaccess/_output.py:343 FileAccessUnavailable
+convert src/decoy_engine/fileaccess/_output.py:372 FileAccessUnavailable
+convert src/decoy_engine/fileaccess/_output.py:377 FileAccessUnavailable
+convert src/decoy_engine/fileaccess/_output.py:404 FileAccessUnavailable
+convert src/decoy_engine/fileaccess/_output.py:420 FileAccessUnavailable
+convert src/decoy_engine/fileaccess/_output.py:422 FileAccessUnavailable
+import src/decoy_engine/fileaccess/_protected_dir.py
+convert src/decoy_engine/fileaccess/_protected_dir.py:280 FileAccessUnavailable
+import src/decoy_engine/fileaccess/_rooted.py
+convert src/decoy_engine/fileaccess/_rooted.py:264 FileAccessUnavailable
+convert src/decoy_engine/fileaccess/_rooted.py:269 FileAccessUnavailable
+import src/decoy_engine/fileaccess/_scratch.py
+convert src/decoy_engine/fileaccess/_scratch.py:89 FileAccessUnavailable
+convert src/decoy_engine/fileaccess/_scratch.py:296 FileAccessUnavailable
+convert src/decoy_engine/fileaccess/_scratch.py:374 FileAccessUnavailable
+convert src/decoy_engine/fileaccess/_scratch.py:441 FileAccessUnavailable
+convert src/decoy_engine/fileaccess/_scratch.py:448 FileAccessUnavailable
+convert src/decoy_engine/fileaccess/_scratch.py:466 FileAccessUnavailable
+convert src/decoy_engine/fileaccess/_scratch.py:553 FileAccessUnavailable
+import src/decoy_engine/fileaccess/_stage_claim.py
+convert src/decoy_engine/fileaccess/_stage_claim.py:118 FileAccessUnavailable
+convert src/decoy_engine/fileaccess/_stage_claim.py:129 FileAccessUnavailable
+convert src/decoy_engine/fileaccess/_stage_claim.py:150 FileAccessUnavailable
+import src/decoy_engine/fileaccess/_stage_walk.py
+convert src/decoy_engine/fileaccess/_stage_walk.py:55 FileAccessUnavailable
+convert src/decoy_engine/fileaccess/_stage_walk.py:58 FileAccessUnavailable
+import src/decoy_engine/fileaccess/cleanup/_ledger.py
+convert src/decoy_engine/fileaccess/cleanup/_ledger.py:67 FileAccessUnavailable
+import src/decoy_engine/generation/_dob_anchor.py
+convert src/decoy_engine/generation/_dob_anchor.py:35 DecoyError
+convert src/decoy_engine/generation/_dob_anchor.py:40 DecoyError
+hand src/decoy_engine/generation/_pinned_compile.py:188 PinnedModeError shaped_class
+hand src/decoy_engine/generation/_pinned_compile.py:322 PinnedModeError shaped_class
+hand src/decoy_engine/generation/_pinned_compile.py:343 PinnedModeError shaped_class
+hand src/decoy_engine/generation/_pinned_execute.py:90 PinnedModeError shaped_class
+hand src/decoy_engine/generation/_pinned_execute.py:124 PinnedModeError shaped_class
+hand src/decoy_engine/generation/_pinned_execute.py:148 PinnedModeError shaped_class
+hand src/decoy_engine/generation/_pinned_plan.py:226 PinnedModeError shaped_class
+hand src/decoy_engine/generation/_window_admission.py:389 GenerationAdmissionError shaped_class
+hand src/decoy_engine/generation/composite/_address.py:171 CompositeError shaped_class
+hand src/decoy_engine/generation/composite/_city_state_zip.py:115 CompositeError shaped_class
+hand src/decoy_engine/generation/composite/_custom.py:268 CompositeError shaped_class
+hand src/decoy_engine/generation/composite/_name_email.py:111 CompositeError shaped_class
+hand src/decoy_engine/generation/composite/_name_email.py:209 CompositeError shaped_class
+hand src/decoy_engine/generation/composite/_person.py:81 CompositeError shaped_class
+hand src/decoy_engine/generation/composite/_person.py:170 CompositeError shaped_class
+hand src/decoy_engine/generation/composite/_person.py:183 CompositeError shaped_class
+hand src/decoy_engine/generation/composite/_person.py:312 CompositeError shaped_class
+hand src/decoy_engine/generation/composite/_provider.py:194 CompositeError shaped_class
+hand src/decoy_engine/generation/pool/_cache.py:104 PoolCapacityError shaped_class
+hand src/decoy_engine/generation/pool/_canonicalize.py:77 GenerationError shaped_class
+hand src/decoy_engine/generation/pool/_canonicalize.py:94 GenerationError shaped_class
+hand src/decoy_engine/generation/pool/_canonicalize.py:107 GenerationError shaped_class
+hand src/decoy_engine/generation/pool/_errors.py:125 GenerationError shaped_class
+hand src/decoy_engine/generation/pool/_pool_adapter.py:80 GenerationError shaped_class
+hand src/decoy_engine/generation/pool/_pool_adapter.py:141 ProviderError shaped_class
+hand src/decoy_engine/generation/pool/_pool_adapter.py:153 ProviderError shaped_class
+hand src/decoy_engine/generation/pool/_sampler.py:104 GenerationError shaped_class
+hand src/decoy_engine/generation/pool/_sampler.py:266 GenerationError shaped_class
+hand src/decoy_engine/generation/pool/_sampler.py:404 GenerationError shaped_class
+hand src/decoy_engine/generation/pool/_sampler.py:471 GenerationError shaped_class
+hand src/decoy_engine/generation/pool/_sampler.py:489 GenerationError shaped_class
+hand src/decoy_engine/generation/statistical/_fanout.py:99 DistributionSnapshotError shaped_class
+hand src/decoy_engine/generation/statistical/_fanout.py:295 StatisticalSpecError shaped_class
+hand src/decoy_engine/generation/window.py:96 GenerationWindowError shaped_class
+hand src/decoy_engine/generation/window.py:281 GenerationWindowError shaped_class
+hand src/decoy_engine/generation/window.py:358 GenerationWindowError shaped_class
+hand src/decoy_engine/kernel/_bucket.py:293 ExecutionError shaped_class
+hand src/decoy_engine/kernel/_scalar.py:186 ExecutionError shaped_class
+import src/decoy_engine/phase.py
+convert src/decoy_engine/phase.py:203 PhaseContractError
+convert src/decoy_engine/phase.py:206 PhaseContractError
+convert src/decoy_engine/phase.py:208 PhaseContractError
+convert src/decoy_engine/phase.py:216 PhaseContractError
+convert src/decoy_engine/phase.py:221 PhaseContractError
+convert src/decoy_engine/phase.py:234 PhaseContractError
+convert src/decoy_engine/phase.py:251 PhaseContractError
+convert src/decoy_engine/phase.py:256 PhaseContractError
+convert src/decoy_engine/phase.py:262 PhaseContractError
+convert src/decoy_engine/phase.py:265 PhaseContractError
+convert src/decoy_engine/phase.py:267 PhaseContractError
+convert src/decoy_engine/phase.py:295 PhaseContractError
+convert src/decoy_engine/phase.py:302 PhaseContractError
+convert src/decoy_engine/phase.py:316 PhaseContractError
+convert src/decoy_engine/phase.py:330 PhaseContractError
+convert src/decoy_engine/phase.py:339 PhaseContractError
+convert src/decoy_engine/phase.py:363 PhaseContractError
+convert src/decoy_engine/phase.py:385 PhaseContractError
+convert src/decoy_engine/phase.py:392 PhaseContractError
+convert src/decoy_engine/phase.py:396 PhaseContractError
+convert src/decoy_engine/phase.py:430 PhaseContractError
+convert src/decoy_engine/phase.py:434 PhaseContractError
+convert src/decoy_engine/phase.py:461 PhaseContractError
+convert src/decoy_engine/phase.py:463 PhaseContractError
+convert src/decoy_engine/phase.py:465 PhaseContractError
+convert src/decoy_engine/phase.py:476 PhaseContractError
+convert src/decoy_engine/phase.py:484 PhaseContractError
+convert src/decoy_engine/phase.py:526 PhaseContractError
+hand src/decoy_engine/plan/_serialize_declared.py:55 PlanCompileError shaped_class
+hand src/decoy_engine/plan/_serialize_declared.py:140 PlanCompileError shaped_class
+hand src/decoy_engine/plan/_serialize_declared.py:146 PlanCompileError shaped_class
+hand src/decoy_engine/plan/_serialize_declared.py:155 PlanCompileError shaped_class
+import src/decoy_engine/profile/_csv_reader.py
+convert src/decoy_engine/profile/_csv_reader.py:101 ConfigError
+import src/decoy_engine/profile/_policy_bound.py
+convert src/decoy_engine/profile/_policy_bound.py:20 FileAccessUnavailable
+import src/decoy_engine/profile/_readers.py
+convert src/decoy_engine/profile/_readers.py:258 FileAccessUnavailable
+hand src/decoy_engine/profile/_scan_declaration.py:51 PipelineConfigError shaped_class
+hand src/decoy_engine/profile/_scan_declaration.py:54 PipelineConfigError shaped_class
+hand src/decoy_engine/profile/_scan_declaration.py:57 PipelineConfigError shaped_class
+hand src/decoy_engine/profile/_scan_declaration.py:62 PipelineConfigError shaped_class
+hand src/decoy_engine/profiling/_scan_integrity.py:165 PipelineConfigError shaped_class
+hand src/decoy_engine/profiling/_snapshot_values.py:511 DistributionSnapshotError shaped_class
+hand src/decoy_engine/profiling/_starter_config.py:535 PipelineConfigError shaped_class
+hand src/decoy_engine/profiling/bound_baseline.py:112 BaselineBindingError shaped_class
+hand src/decoy_engine/profiling/bound_baseline.py:119 BaselineBindingError shaped_class
+import src/decoy_engine/profiling/model_pack/loader.py
+convert src/decoy_engine/profiling/model_pack/loader.py:160 FileAccessUnavailable
+hand src/decoy_engine/profiling/scan_set.py:182 PipelineConfigError shaped_class
+hand src/decoy_engine/profiling/scan_set.py:186 PipelineConfigError shaped_class
+hand src/decoy_engine/profiling/scan_set.py:248 PipelineConfigError shaped_class
+hand src/decoy_engine/profiling/scan_set.py:251 PipelineConfigError shaped_class
+hand src/decoy_engine/profiling/scan_set.py:276 ScanSourceError shaped_class
+hand src/decoy_engine/profiling/scan_set_read.py:52 ScanSetReadError shaped_class
+hand src/decoy_engine/profiling/scan_set_read.py:54 ScanSetReadError shaped_class
+hand src/decoy_engine/profiling/scan_set_read.py:57 ScanSetReadError shaped_class
+hand src/decoy_engine/profiling/scan_set_read.py:64 ScanSetReadError shaped_class
+hand src/decoy_engine/providers_v2/_adapter.py:76 ProviderError shaped_class
+hand src/decoy_engine/providers_v2/_faker_adapter.py:212 ProviderError shaped_class
+hand src/decoy_engine/providers_v2/_faker_adapter.py:249 AdapterError shaped_class
+hand src/decoy_engine/providers_v2/identifiers/_cusip.py:187 ProviderError shaped_class
+hand src/decoy_engine/providers_v2/identifiers/_cusip.py:192 ProviderError shaped_class
+hand src/decoy_engine/providers_v2/identifiers/_cusip.py:207 ProviderError shaped_class
+hand src/decoy_engine/providers_v2/identifiers/_ein.py:192 ProviderError shaped_class
+hand src/decoy_engine/providers_v2/identifiers/_ein.py:197 ProviderError shaped_class
+hand src/decoy_engine/providers_v2/identifiers/_ein.py:212 ProviderError shaped_class
+hand src/decoy_engine/providers_v2/identifiers/_iban.py:241 ProviderError shaped_class
+hand src/decoy_engine/providers_v2/identifiers/_iban.py:246 ProviderError shaped_class
+hand src/decoy_engine/providers_v2/identifiers/_iban.py:261 ProviderError shaped_class
+hand src/decoy_engine/providers_v2/identifiers/_icd10.py:124 ProviderError shaped_class
+hand src/decoy_engine/providers_v2/identifiers/_icd10.py:129 ProviderError shaped_class
+hand src/decoy_engine/providers_v2/identifiers/_icd10.py:144 ProviderError shaped_class
+hand src/decoy_engine/providers_v2/identifiers/_mrn.py:128 ProviderError shaped_class
+hand src/decoy_engine/providers_v2/identifiers/_mrn.py:133 ProviderError shaped_class
+hand src/decoy_engine/providers_v2/identifiers/_mrn.py:155 ProviderError shaped_class
+hand src/decoy_engine/providers_v2/identifiers/_ndc.py:131 ProviderError shaped_class
+hand src/decoy_engine/providers_v2/identifiers/_ndc.py:136 ProviderError shaped_class
+hand src/decoy_engine/providers_v2/identifiers/_ndc.py:151 ProviderError shaped_class
+hand src/decoy_engine/providers_v2/identifiers/_npi.py:123 ProviderError shaped_class
+hand src/decoy_engine/providers_v2/identifiers/_npi.py:128 ProviderError shaped_class
+hand src/decoy_engine/providers_v2/identifiers/_npi.py:143 ProviderError shaped_class
+hand src/decoy_engine/providers_v2/identifiers/_pan.py:130 ProviderError shaped_class
+hand src/decoy_engine/providers_v2/identifiers/_pan.py:135 ProviderError shaped_class
+hand src/decoy_engine/providers_v2/identifiers/_pan.py:150 ProviderError shaped_class
+hand src/decoy_engine/providers_v2/identifiers/_ssn.py:89 IdentifierError shaped_class
+hand src/decoy_engine/providers_v2/identifiers/_ssn.py:151 ProviderError shaped_class
+hand src/decoy_engine/providers_v2/identifiers/_ssn.py:156 ProviderError shaped_class
+hand src/decoy_engine/providers_v2/identifiers/_ssn.py:171 ProviderError shaped_class
+hand src/decoy_engine/providers_v2/mimesis/_adapter.py:276 ProviderError shaped_class
+import src/decoy_engine/publication/_vault_order.py
+convert src/decoy_engine/publication/_vault_order.py:109 FileAccessUnavailable
+hand src/decoy_engine/quality/dp_session.py:257 DpBudgetError shaped_class
+hand src/decoy_engine/quality/snapshot.py:201 DistributionSnapshotError shaped_class
+hand src/decoy_engine/run_result/_model.py:198 ConfigRuleError shaped_class
+import src/decoy_engine/secret_providers/vault.py
+convert src/decoy_engine/secret_providers/vault.py:87 VaultClientConfigError
+convert src/decoy_engine/secret_providers/vault.py:93 VaultClientConfigError
+convert src/decoy_engine/secret_providers/vault.py:100 VaultClientConfigError
+hand src/decoy_engine/signed_evidence/_expectations.py:83 SpecRefusedError shaped_class
+hand src/decoy_engine/subset/_api.py:345 SubsetConfigError shaped_class
+hand src/decoy_engine/subset/_api.py:366 SubsetConfigError shaped_class
+hand src/decoy_engine/subset/_closure.py:149 SubsetInternalError shaped_class
+hand src/decoy_engine/support/_runtime_lock.py:102 SpecRefusedError shaped_class
+hand src/decoy_engine/support/_runtime_lock.py:104 SpecRefusedError shaped_class
+hand src/decoy_engine/support/_runtime_lock.py:114 SpecRefusedError shaped_class
+hand src/decoy_engine/support/_runtime_lock.py:118 SpecRefusedError shaped_class
+hand src/decoy_engine/support/_runtime_lock.py:121 SpecRefusedError shaped_class
+hand src/decoy_engine/support/_runtime_lock.py:124 SpecRefusedError shaped_class
+hand src/decoy_engine/transforms/_fpe_checksum.py:38 FpeChecksumError shaped_class
+hand src/decoy_engine/transforms/_fpe_checksum.py:182 FpeChecksumError shaped_class
+hand src/decoy_engine/transforms/_fpe_checksum.py:203 FpeChecksumError shaped_class
+hand src/decoy_engine/transforms/_fpe_checksum.py:258 FpeChecksumError shaped_class
+hand src/decoy_engine/transforms/bucket_perturb.py:148 ExecutionError shaped_class
+hand src/decoy_engine/transforms/code_set.py:354 PlanCompileError shaped_class
+hand src/decoy_engine/transforms/code_set.py:389 PlanCompileError shaped_class
+hand src/decoy_engine/transforms/code_set.py:458 PlanCompileError shaped_class
+hand src/decoy_engine/transforms/derived.py:124 PlanCompileError shaped_class
+hand src/decoy_engine/transforms/derived_aggregate.py:112 PlanCompileError shaped_class
+hand src/decoy_engine/transforms/fpe.py:94 FpeUnencryptableError shaped_class
+hand src/decoy_engine/transforms/fpe.py:257 FpeUnencryptableError shaped_class
+hand src/decoy_engine/transforms/fpe.py:294 FpeUnencryptableError shaped_class
+hand src/decoy_engine/transforms/fpe.py:308 FpeUnencryptableError shaped_class
+hand src/decoy_engine/transforms/fpe.py:416 FpeUnencryptableError shaped_class
+hand src/decoy_engine/transforms/geo_generalize.py:225 PlanCompileError shaped_class
+hand src/decoy_engine/transforms/geo_generalize.py:236 PlanCompileError shaped_class
+hand src/decoy_engine/transforms/geo_generalize.py:286 ExecutionError shaped_class
+hand src/decoy_engine/transforms/group_key.py:103 PlanCompileError shaped_class
+hand src/decoy_engine/transforms/grouped_series.py:110 PlanCompileError shaped_class
+hand src/decoy_engine/transforms/grouped_series.py:121 PlanCompileError shaped_class
+hand src/decoy_engine/transforms/grouped_series.py:132 PlanCompileError shaped_class
+hand src/decoy_engine/transforms/windowed_date.py:182 PlanCompileError shaped_class
+hand src/decoy_engine/transforms/windowed_date.py:192 PlanCompileError shaped_class
+hand src/decoy_engine/unmask.py:308 KeyedStrategyRequiresSecret shaped_class
+hand src/decoy_engine/validation/_config.py:93 PipelineValidationError shaped_class
+hand src/decoy_engine/validation/finding_review.py:122 ReviewUnknownColumnError shaped_class
+hand src/decoy_engine/validation/finding_review.py:128 ReviewDuplicateError shaped_class
+hand src/decoy_engine/validation/finding_review.py:136 ReviewEntryError shaped_class
+hand src/decoy_engine/validation/finding_review.py:168 ReviewStaleError shaped_class
+hand src/decoy_engine/validation/finding_review.py:179 ReviewIntegrityOffError shaped_class
+hand src/decoy_engine/validation/finding_review.py:231 ReviewEntryError shaped_class
+hand src/decoy_engine/validation/finding_review.py:235 ReviewEntryError shaped_class
+hand src/decoy_engine/validation/finding_review.py:268 ReviewEntryError shaped_class
+hand src/decoy_engine/validation/finding_review.py:292 ReviewConflictError shaped_class
+hand src/decoy_engine/validation/finding_review.py:344 ReviewDismissRefusedError shaped_class
+hand src/decoy_engine/validation/starter_review.py:246 ReviewUnknownColumnError shaped_class
+hand src/decoy_engine/validation/starter_review.py:252 ReviewDuplicateError shaped_class
+hand src/decoy_engine/validation/starter_review.py:425 ReviewEmptyTableError shaped_class
+hand src/decoy_engine/validators/_session.py:346 ValidatorStateError shaped_class
+hand src/decoy_engine/vault/_format.py:75 VaultError shaped_class
+hand src/decoy_engine/vault/_format.py:182 VaultError shaped_class
+import src/decoy_engine/vault/_reader.py
+convert src/decoy_engine/vault/_reader.py:217 FileAccessUnavailable
+hand src/decoy_engine/vault/_v2_reader.py:82 VaultError shaped_class
+import src/decoy_engine/vault/_writer.py
+convert src/decoy_engine/vault/_writer.py:79 FileAccessUnavailable
+hand src/decoy_engine/vault/_writer.py:179 VaultError shaped_class
+convert src/decoy_engine/vault/_writer.py:221 FileAccessUnavailable
+hand src/decoy_engine/vault/_writer.py:337 VaultError shaped_class
+summary convert=103 done=0 hand=247 other=1161

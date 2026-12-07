@@ -1,0 +1,65 @@
+apply exit 0
+after apply convert=0 done=103 hand=247 other=1161
+== diff after apply only
+changed lines (added+removed): 285
+ruff isort exit 0
+18 files reformatted, 1072 files left unchanged
+== diff after apply + ruff
+added lines: 272
+removed lines: 153
+files changed:       25
+== files ruff touched beyond the apply output
+decoy_engine/data_discovery.py
+decoy_engine/execution/_unified_slice.py
+decoy_engine/execution/native/_crypto_ext.py
+decoy_engine/execution/native/_fpe_ext.py
+decoy_engine/execution/native/_group_key_ext.py
+decoy_engine/execution/native/_index_ext.py
+decoy_engine/fileaccess/_durable.py
+decoy_engine/fileaccess/_local.py
+decoy_engine/fileaccess/_output.py
+decoy_engine/fileaccess/_protected_dir.py
+decoy_engine/fileaccess/_rooted.py
+decoy_engine/fileaccess/_scratch.py
+decoy_engine/fileaccess/_stage_claim.py
+decoy_engine/fileaccess/_stage_walk.py
+decoy_engine/fileaccess/cleanup/_ledger.py
+decoy_engine/generation/_dob_anchor.py
+decoy_engine/phase.py
+decoy_engine/profile/_csv_reader.py
+decoy_engine/profile/_policy_bound.py
+decoy_engine/profile/_readers.py
+decoy_engine/profiling/model_pack/loader.py
+decoy_engine/publication/_vault_order.py
+decoy_engine/secret_providers/vault.py
+decoy_engine/vault/_reader.py
+decoy_engine/vault/_writer.py
+== line counts of changed files (wc -l): before after
+     600      609 src/decoy_engine/fileaccess/_scratch.py
+     599      606 src/decoy_engine/fileaccess/_local.py
+     591      604 src/decoy_engine/execution/native/_crypto_ext.py
+     592      595 src/decoy_engine/profile/_csv_reader.py
+     578      585 src/decoy_engine/phase.py
+     575      576 src/decoy_engine/profile/_readers.py
+     574      575 src/decoy_engine/profiling/model_pack/loader.py
+     568      569 src/decoy_engine/fileaccess/_durable.py
+     564      567 src/decoy_engine/execution/_unified_slice.py
+     561      564 src/decoy_engine/fileaccess/_protected_dir.py
+     478      483 src/decoy_engine/fileaccess/_output.py
+     389      394 src/decoy_engine/vault/_writer.py
+     342      349 src/decoy_engine/execution/native/_fpe_ext.py
+     336      347 src/decoy_engine/execution/native/_index_ext.py
+     332      343 src/decoy_engine/execution/native/_group_key_ext.py
+     336      341 src/decoy_engine/fileaccess/_rooted.py
+     305      310 src/decoy_engine/data_discovery.py
+     298      301 src/decoy_engine/vault/_reader.py
+     281      288 src/decoy_engine/secret_providers/vault.py
+     229      230 src/decoy_engine/fileaccess/cleanup/_ledger.py
+     213      216 src/decoy_engine/fileaccess/_stage_claim.py
+     169      170 src/decoy_engine/publication/_vault_order.py
+      96       97 src/decoy_engine/fileaccess/_stage_walk.py
+      87       92 src/decoy_engine/generation/_dob_anchor.py
+      23       24 src/decoy_engine/profile/_policy_bound.py
+== ruff check on the result
+src/decoy_engine/vault/_writer.py:393:1: E402 Module level import not at top of file
+Found 1 error.
