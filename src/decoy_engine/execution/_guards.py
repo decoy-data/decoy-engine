@@ -84,16 +84,21 @@ _NO_DUPLICATE_FORMATS = frozenset({"csv", "fixed_width"})
 
 
 def refuse_duplicate_run_sources(
-    config: Mapping[str, Any], caller_sources: Mapping[str, Any]
+    config: Mapping[str, Any],
+    caller_sources: Mapping[str, Any],
+    only_tables: frozenset[str] | None = None,
 ) -> None:
     """`run_pipeline`'s entry check: every caller table or `LazySource` footer, then every
     declared descriptor whose reader keeps duplicates, before profiling or routing reads any
-    column by name. Metadata only: a footer for Parquet, nothing for a resident table."""
+    column by name. Metadata only: a footer for Parquet, nothing for a resident table.
+    `only_tables` (a narrowed `stream` run) skips the descriptors of every other table."""
     for name, source in caller_sources.items():
         refuse_duplicate_field_names(name, source.schema.names)
     from decoy_engine.profile import build_declared_source
 
     for name, descriptor in (config.get("sources") or {}).items():
+        if only_tables is not None and name not in only_tables:
+            continue
         if descriptor.get("format") in _NO_DUPLICATE_FORMATS:
             continue
         refuse_duplicate_field_names(name, build_declared_source(name, descriptor).schema().names)

@@ -349,6 +349,7 @@ def run_pipeline(
                 base_dir=base_dir,
                 subset_stage=stage,
                 resident_fallback=resident_fallback,
+                stream_tables=stream_tables,
             )
         ctx = with_stream_tables(
             _ctx.with_quarantine_path(ctx, quarantine_path, base_dir), stream_tables

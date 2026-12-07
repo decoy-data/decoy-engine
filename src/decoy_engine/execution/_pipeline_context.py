@@ -216,6 +216,7 @@ def build_run_context(
     base_dir: str | Path | None = None,
     subset_stage: SubsetStageScope | None = None,
     resident_fallback: bool = False,
+    stream_tables: frozenset[str] | None = None,
 ) -> PipelineRunContext:
     """Resolve and validate every run input, in the order the inline code did.
 
@@ -338,6 +339,7 @@ def build_run_context(
             base_dir=base_dir,
             instance_default_locale=instance_default_locale,
             subset_stage=stage,
+            only_tables=stream_tables or None,
         )
 
     facts = facts_of(caller_sources, subset_stage)
@@ -376,7 +378,15 @@ def build_run_context(
     _guards.refuse_dropped_declared_tables(
         table_kinds,
         plan,
-        {*caller_sources, *(source_loader_schemas or {}), *(config.get("sources") or {})},
+        {
+            name
+            for name in (
+                *caller_sources,
+                *(source_loader_schemas or {}),
+                *(config.get("sources") or {}),
+            )
+            if not stream_tables or name in stream_tables
+        },
     )
     # Late defense in depth: the compiled plan may not need more than admission covered.
     assert_plan_requirements_admitted(plan, admitted)

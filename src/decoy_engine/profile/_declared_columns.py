@@ -328,8 +328,11 @@ class DeclarationRequest:
         config: Mapping[str, Any],
         schemas: Mapping[str, pa.Schema],
         loader_schemas: Mapping[str, pa.Schema] | None = None,
+        only_tables: frozenset[str] | None = None,
     ) -> DeclarationRequest:
-        """`loader_schemas` declares the tables a source loader serves, checked before it runs."""
+        """`loader_schemas` declares the tables a source loader serves, checked before it runs.
+        `only_tables` narrows the descriptors read to those tables: a narrowed run never opens
+        the source of a table it does not run."""
         merged = _run_schemas(schemas, loader_schemas or {})
         # `_run_schemas` keeps the loader's schema for a table both name (`equals` ignores
         # metadata), but routing profiles the resident one: judge it too, for admission only.
@@ -338,7 +341,10 @@ class DeclarationRequest:
             for name in sorted(schemas)
             if name in (loader_schemas or {})
         )
-        return cls(config, _config_sources(config), (*shadowed, *_supplied(merged)))
+        descriptors = tuple(
+            (n, d) for n, d in _config_sources(config) if only_tables is None or n in only_tables
+        )
+        return cls(config, descriptors, (*shadowed, *_supplied(merged)))
 
     @classmethod
     def for_chunks(

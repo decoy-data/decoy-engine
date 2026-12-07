@@ -76,6 +76,7 @@ def profile_source(
     file_access: FileAccess | None = None,
     declared: PreparedDeclaredSources | None = None,
     supplied_sources: Mapping[str, pa.Table | LazySource] | None = None,
+    only_tables: frozenset[str] | None = None,
 ) -> Profile:
     """Profile every source declared in `config["sources"]`.
 
@@ -104,6 +105,8 @@ def profile_source(
         supplied_sources: tables the caller hands the run. One with no descriptor is profiled
             from the supplied table, so `Profile.tables` covers every table the run will mask;
             a same-name descriptor keeps profiling its own file.
+        only_tables: profile just these tables; a source outside the set is never opened. `None`
+            profiles every one.
 
     Returns:
         A frozen `Profile` covering every table declared in
@@ -168,6 +171,8 @@ def profile_source(
     supplied = dict(supplied_sources or {})
     tables: list[TableProfile] = []
     for table_name in (*sources, *(n for n in supplied if n not in sources)):
+        if only_tables is not None and table_name not in only_tables:
+            continue
         # A descriptor stays the profile's source for its table (a resident table may be a
         # pre-filtered view of that file, and routing cross-checks the two); a table with no
         # descriptor has nothing else to be profiled from.

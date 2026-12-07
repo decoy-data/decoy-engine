@@ -106,13 +106,14 @@ def admit_stream_request(
 
 def relationships_within(rels: list[Any], tables: frozenset[str] | None) -> list[Any]:
     """The relationships a narrowed run can check: a parent outside `stream_tables` drops the
-    relationship, and a child outside it drops that child. `None` keeps every one."""
+    relationship, and a child outside it drops that child. A selected parent stays with an empty
+    child list, so its own key uniqueness is still checked before commit. `None` keeps every one."""
     if tables is None:
         return rels
     return [
         rel.model_copy(update={"children": [c for c in rel.children if c.table in tables]})
         for rel in rels
-        if rel.parent.table in tables and any(c.table in tables for c in rel.children)
+        if rel.parent.table in tables
     ]
 
 
