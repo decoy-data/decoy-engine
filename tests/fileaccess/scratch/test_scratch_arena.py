@@ -139,9 +139,9 @@ def test_failed_validation_fstat_leaks_no_descriptor_or_name(
         return fd
 
     def failing_fstat(fd: int) -> os.stat_result:
-        # Only the arena's own validation fstat fails, not the creators' checks below it.
-        caller = sys._getframe(1).f_globals["__name__"]
-        if opened and fd == opened[-1] and caller == "decoy_engine.fileaccess._scratch":
+        # Only the arena's validation fstat fails, not the creators' checks below it.
+        caller = sys._getframe(1).f_code.co_name
+        if opened and fd == opened[-1] and caller in ("_exact", "_checked_fd"):
             raise OSError(errno.EIO, "injected: fstat failed")
         return real_fstat(fd)
 

@@ -39,6 +39,7 @@ from decoy_engine.fileaccess._fdtree import (
     ARENA_PENDING_PREFIX,
     ARENA_PREFIX,
     ARENA_RECLAIM_PREFIX,
+    _checked_fd,
     _close,
     _exact_stat,
     _judge_arena,
@@ -168,26 +169,6 @@ def _quietly(fn: Callable[..., object], *args: object) -> None:
 def _exact(fd: int, kind: int, mode: int) -> bool:
     """The descriptor is of `kind`, owned by the effective user, with exactly `mode`."""
     return _exact_stat(os.fstat(fd), kind, mode)
-
-
-def _require_exact(fd: int, kind: int, mode: int, undo: Callable[[], object] | None = None) -> None:
-    """Check a freshly opened descriptor; on any failure close it, run `undo`, and re-raise.
-
-    `undo` removes only the name this call just created. A check that fails raises its own
-    error; one that is not exact raises `ProtectedDirUnsafe`. Every open-then-check site goes
-    through here, so no check can leave a descriptor open or a half-made name behind."""
-    try:
-        if _exact(fd, kind, mode):
-            return
-    except BaseException:
-        _quietly(_close, fd)
-        if undo is not None:
-            _quietly(undo)
-        raise
-    _close(fd)
-    if undo is not None:
-        _quietly(undo)
-    raise ProtectedDirUnsafe
 
 
 class _Fd:  # one descriptor, closed at most once by its arena's finalizer or the root's reclaim
@@ -377,8 +358,8 @@ class ScratchArena(StageWalk, StageClaim):
                     raise
             missing.append(os.path.basename(current))
             current = os.path.dirname(current)
-        if not missing:
-            _require_exact(fd, stat.S_IFDIR, 0o700)
+        if not missing and not _checked_fd(fd, stat.S_IFDIR, 0o700):
+            raise ProtectedDirUnsafe
         for name in reversed(missing):
             try:
                 child = _make_dir(fd, name)
@@ -402,7 +383,8 @@ class ScratchArena(StageWalk, StageClaim):
     def create_file(self, component: str) -> int:
         self._check(component, writes=True)
         fd = create_private_at(self._fd.fd, component)
-        _require_exact(fd, stat.S_IFREG, 0o600, functools.partial(_unlink, component, self._fd.fd))
+        if not _checked_fd(fd, stat.S_IFREG, 0o600, _unlink, component, self._fd.fd):
+            raise ProtectedDirUnsafe
         return fd
 
     def open_file(self, component: str) -> int:
@@ -526,7 +508,8 @@ class ScratchAccess(RootedFileAccess):
 def _make_dir(parent_fd: int, name: str) -> int:
     """A new 0700 child through A-4's creator, read back; refused and removed if not exact."""
     fd = make_stage_dir_at(parent_fd, name)
-    _require_exact(fd, stat.S_IFDIR, 0o700, functools.partial(_rmdir, name, parent_fd))
+    if not _checked_fd(fd, stat.S_IFDIR, 0o700, _rmdir, name, parent_fd):
+        raise ProtectedDirUnsafe
     return fd
 
 
