@@ -198,6 +198,7 @@ def test_native_strategy_sets() -> None:
                 "group_key",
                 "date_shift",
                 "top_code",
+                "bucketize",
                 "text_redact",
                 "text_mask",
             }

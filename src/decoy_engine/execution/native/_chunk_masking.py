@@ -22,7 +22,7 @@ from decoy_engine import reasons
 from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.execution._operator_registry import OPERATORS
+from decoy_engine.execution._operator_registry import NATIVE_OPERATORS
 from decoy_engine.execution._runner import work_order_key
 from decoy_engine.execution._strategies import top_code_warning
 from decoy_engine.execution.native._chunked_row_errors import AttributedPositions
@@ -62,7 +62,7 @@ if TYPE_CHECKING:
 
 # The operators whose zero-row or all-null chunk the oracle types as Arrow `null`. An explicit list,
 # not the registry's `null_on_empty`: text_redact and text_mask carry that flag but yield `string`.
-_NULL_TYPED_WHEN_NO_VALUE = (BucketPerturbParams, TopCodeParams)
+_NULL_TYPED_WHEN_NO_VALUE = (BucketPerturbParams, BucketizeParams, TopCodeParams)
 
 NONSTRING_POOL_CODE = reasons.runtime.CHUNKED_FAKER_NONDETERMINISTIC_POOL_NOT_STRING
 DETERMINISTIC_NONSTRING_POOL_CODE = reasons.runtime.CHUNKED_FAKER_DETERMINISTIC_POOL_NOT_STRING
@@ -322,7 +322,7 @@ def _mask_chunk_native(
                         "gave no format_errors channel to carry them."
                     )
                 format_errors[name] = (
-                    OPERATORS[strategy].operator_id,
+                    NATIVE_OPERATORS[strategy].operator_id,
                     result.format_error_positions,
                 )
             elapsed = time.perf_counter() - t0
