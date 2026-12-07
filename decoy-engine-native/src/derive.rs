@@ -47,7 +47,7 @@ const SEED_PROTOCOL_VERSION: u8 = 7;
 /// all-null batch with an otherwise-invalid key or namespace returns cleanly with no error,
 /// exactly like the reference. A batch with at least one non-null row still fails closed the
 /// moment that row is derived.
-const SEED_LENGTHS: [usize; 2] = [8, 32];
+pub(crate) const SEED_LENGTHS: [usize; 2] = [8, 32];
 
 /// A derivation input or arithmetic bound was violated. Never carries key or source bytes
 /// (the redacted-error contract): callers format `code` and a value-free `detail` only.
