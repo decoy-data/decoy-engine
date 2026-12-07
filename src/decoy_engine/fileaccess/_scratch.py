@@ -544,7 +544,7 @@ def stage_scratch(
             yield arena
     elif win32_stand_in:
         with protected_scratch_dir(under, prefix="decoy-stage-") as root:
-            yield Win32Scratch(root, scope=True)
+            yield Win32Scratch(root)
     else:
         raise FileAccessUnavailable("the scratch arena needs a POSIX host in this release")
 
