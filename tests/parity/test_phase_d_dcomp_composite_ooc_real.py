@@ -31,7 +31,7 @@ from tests.parity._d1a_hash_data import PythonReferenceKernel
 from tests.parity._kernel_witness import force_companion_unavailable
 
 P, R, W = OrphanPolicy.PRESERVE, OrphanPolicy.REMAP, OrphanPolicy.WARN
-ENGINE_ABI = "decoy-native-abi-4"
+ENGINE_ABI = "decoy-native-abi-5"
 BATCH_SIZES = [1, 2, 3, None]
 BATCH_IDS = ["rows1", "rows2", "rows3", "default"]
 THREADS = [1, 4]

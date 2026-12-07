@@ -47,7 +47,7 @@ const SEED_PROTOCOL_VERSION: u8 = 7;
 /// all-null batch with an otherwise-invalid key or namespace returns cleanly with no error,
 /// exactly like the reference. A batch with at least one non-null row still fails closed the
 /// moment that row is derived.
-const SEED_LENGTHS: [usize; 2] = [8, 32];
+pub(crate) const SEED_LENGTHS: [usize; 2] = [8, 32];
 
 /// A derivation input or arithmetic bound was violated. Never carries key or source bytes
 /// (the redacted-error contract): callers format `code` and a value-free `detail` only.
@@ -97,8 +97,37 @@ fn hkdf_key(mask_key: &[u8], namespace: &str) -> [u8; 32] {
 /// slices and strings, so a namespace or canonical source over 4 GiB is a real, reachable input
 /// the reference must fail closed on, not a branch that can be waved off as unreachable just
 /// because no test actually allocates 4 GiB to reach it honestly.
-fn checked_frame_length(len: usize, code: &'static str, what: &str) -> Result<u32, DeriveError> {
+pub(crate) fn checked_frame_length(
+    len: usize,
+    code: &'static str,
+    what: &str,
+) -> Result<u32, DeriveError> {
     u32::try_from(len).map_err(|_| DeriveError::new(code, format!("{what} exceeds u32 bytes")))
+}
+
+/// The one validator for a (root, namespace) pair, shared by `derive`, `DeriveContext` and the
+/// positional PRF so the three cannot drift: root length, then an empty namespace, then the
+/// namespace byte length as a checked `u32` (returned for the caller's length prefix).
+pub(crate) fn validate_root_and_namespace(
+    root: &[u8],
+    namespace: &str,
+) -> Result<u32, DeriveError> {
+    if !SEED_LENGTHS.contains(&root.len()) {
+        return Err(DeriveError::new(
+            "seed_wrong_length",
+            format!(
+                "mask_key must be 8 (job_seed) or 32 (mask_key) bytes; got {}",
+                root.len()
+            ),
+        ));
+    }
+    if namespace.is_empty() {
+        return Err(DeriveError::new(
+            "namespace_empty",
+            "namespace must be non-empty",
+        ));
+    }
+    checked_frame_length(namespace.len(), "namespace_length_overflow", "namespace")
 }
 
 /// Build the length-prefixed HMAC frame: version byte, namespace, canonical source.
@@ -147,21 +176,7 @@ pub fn derive(
     namespace: &str,
     canonical_source: &[u8],
 ) -> Result<[u8; 32], DeriveError> {
-    if !SEED_LENGTHS.contains(&mask_key.len()) {
-        return Err(DeriveError::new(
-            "seed_wrong_length",
-            format!(
-                "mask_key must be 8 (job_seed) or 32 (mask_key) bytes; got {}",
-                mask_key.len()
-            ),
-        ));
-    }
-    if namespace.is_empty() {
-        return Err(DeriveError::new(
-            "namespace_empty",
-            "namespace must be non-empty",
-        ));
-    }
+    validate_root_and_namespace(mask_key, namespace)?;
     let key = hkdf_key(mask_key, namespace);
     let frame = build_frame(namespace, canonical_source)?;
     let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(&key)
@@ -200,27 +215,8 @@ pub struct DeriveContext {
 impl DeriveContext {
     /// Build the context for one `(mask_key, namespace)`. Validation order matches `derive()`.
     pub fn new(mask_key: &[u8], namespace: &str) -> Result<Self, DeriveError> {
-        if !SEED_LENGTHS.contains(&mask_key.len()) {
-            return Err(DeriveError::new(
-                "seed_wrong_length",
-                format!(
-                    "mask_key must be 8 (job_seed) or 32 (mask_key) bytes; got {}",
-                    mask_key.len()
-                ),
-            ));
-        }
-        if namespace.is_empty() {
-            return Err(DeriveError::new(
-                "namespace_empty",
-                "namespace must be non-empty",
-            ));
-        }
+        let ns_len = validate_root_and_namespace(mask_key, namespace)?;
         let namespace_bytes = namespace.as_bytes();
-        let ns_len = checked_frame_length(
-            namespace_bytes.len(),
-            "namespace_length_overflow",
-            "namespace",
-        )?;
         let key = hkdf_key(mask_key, namespace);
         let keyed_mac = <Hmac<Sha256> as KeyInit>::new_from_slice(&key)
             .expect("HMAC-SHA256 accepts a key of any length, including this fixed 32-byte one");

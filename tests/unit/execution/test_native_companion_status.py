@@ -39,6 +39,7 @@ from decoy_engine.execution.native._index_ext import (
     INDEX_KAT,
     reference_index_derivation,
 )
+from tests.native._position_stub_support import reference_position_fn
 
 _COMPANION_PRESENT = importlib.util.find_spec("decoy_engine_native") is not None
 
@@ -167,6 +168,7 @@ def _install_fake_kernel(
 
     fake_kernel = types.ModuleType("decoy_engine_native._kernel")
     fake_kernel.abi_version = _abi_version  # type: ignore[attr-defined]
+    fake_kernel.derive_position_index_batch = reference_position_fn  # type: ignore[attr-defined]
     if derive_batch is not _NO_ENTRY_POINT:
         fake_kernel.derive_batch = derive_batch or _good_derive_batch()  # type: ignore[attr-defined]
     if derive_index_batch is not _NO_ENTRY_POINT:

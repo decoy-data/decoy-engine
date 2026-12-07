@@ -150,7 +150,7 @@ class FakeCompanion:
 
     def install(self, mp: pytest.MonkeyPatch) -> FakeCompanion:
         attrs: dict[str, Any] = {
-            "abi_version": lambda: "decoy-native-abi-4",
+            "abi_version": lambda: "decoy-native-abi-5",
             "text_redact_catalog_version": lambda: CATALOG_VERSION,
             "text_redact_supported_ids": lambda: list(SUPPORTED_IDS),
             "text_redact_candidates": self.candidates,

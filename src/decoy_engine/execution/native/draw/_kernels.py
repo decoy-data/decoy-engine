@@ -47,8 +47,10 @@ class BoundFakerKernel:
         hash_kernel: KeyedDerivationKernel | None = None,
     ) -> BoundFakerKernel:
         """Bind the run's kernels. A missing index kernel (None) binds the byte-identical
-        reference and `compiled=False`, so the kernel and its status come from this one decision."""
-        if index_kernel is None:
+        reference and `compiled=False`, so the kernel and its status come from this one decision.
+        So does a kernel object without `derive_position_index_batch`: it would fail with an
+        `AttributeError` at the first positional draw, after output started."""
+        if index_kernel is None or not hasattr(index_kernel, "derive_position_index_batch"):
             return cls(reference_index_derivation(), native_threads, False, hash_kernel)
         return cls(index_kernel, native_threads, True, hash_kernel)
 
