@@ -21,6 +21,7 @@ import pytest
 
 from decoy_engine.execution._fk_keys import fk_join_key_tuple
 from decoy_engine.execution.out_of_core import _relation as relation_mod
+from decoy_engine.execution.out_of_core import _scratch as scratch_mod
 from decoy_engine.execution.out_of_core._duckdb import connect_duckdb
 from decoy_engine.execution.out_of_core._join import _sql_string
 from decoy_engine.execution.out_of_core._relation import (
@@ -617,7 +618,7 @@ def test_nothing_that_can_raise_follows_the_publish(tmp_path, monkeypatch) -> No
 
 
 def test_part_file_is_removed_when_its_creation_fails(tmp_path, monkeypatch) -> None:
-    real_close = relation_mod.os.close
+    real_close = scratch_mod.os.close
     raised: list[bool] = []
 
     def close_then_fail(fd: int) -> None:
@@ -626,7 +627,7 @@ def test_part_file_is_removed_when_its_creation_fails(tmp_path, monkeypatch) -> 
             raised.append(True)
             raise OSError("injected: close failed")
 
-    monkeypatch.setattr(relation_mod.os, "close", close_then_fail)
+    monkeypatch.setattr(scratch_mod.os, "close", close_then_fail)
     with pytest.raises(OSError, match="injected"):
         build_parent_key_relation(
             plan=_plan(),

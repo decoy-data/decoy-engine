@@ -128,6 +128,13 @@ on that keyword. A caller with a sink that needs resident outputs passes no sink
 still byte-identical to `pq.write_table` of the resident table. The reason `route.streaming_disabled` is retired as a tombstone
 with no successor, because no run takes that decision any more. Its code stays resolvable.
 
+**Pre-GA additive keyword with RUN-STREAM E8 (2026-12-05).** `run_pipeline(..., stream_tables: frozenset[str] | None =
+None)` is keyword-only (44 frozen parameters; the 43 above plus this one). It is valid only with `execution_mode="stream"`
+and streams just the named mask tables; admission, declared-column checks and FK edge checks still read the whole config.
+A bad value, or the keyword without `execution_mode="stream"`, raises `invalid_execution_knob`. `None` leaves every run
+unchanged. `stream_precheck(config)` is a new config-only helper in `decoy_engine.execution` (not a root export). It
+returns the reason a config alone keeps the output resident, so a `stream` run refuses declared casting before any read.
+
 **Pre-GA additive type with ROUTE-LABEL-TRUTH 1b-ii-b (2026-12-01).** `decoy_engine.execution.pipeline.RouteDecline`
 is a new frozen dataclass: `table`, `column`, `strategy`, `code` and `summary`, with `column` and `strategy` `None` for a
 table-wide cause. `RouteSummary` gains `declines: tuple[RouteDecline, ...]` and `executed_backends: tuple[str, ...]`,

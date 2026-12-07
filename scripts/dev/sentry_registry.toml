@@ -80,6 +80,9 @@ baseline = "tests/sentry/baselines/file-access-entry-seams.json"
 [[sentry]]
 id = "post-scan-route-exempt"
 baseline = "tests/sentry/baselines/post-scan-route-exempt.json"
+approved_growth = [
+  { key = "decoy_engine.execution._chunked_output_sink.stream_precheck", decision = "owner 2026-12-06 E8-PRECHECK-EXEMPT stream_precheck is a config-only admission check that masks nothing" },
+]
 
 [[sentry]]
 id = "locator-waivers"
