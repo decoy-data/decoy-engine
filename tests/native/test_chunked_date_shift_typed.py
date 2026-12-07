@@ -101,6 +101,7 @@ def test_t3b_1_a_date32_column_runs_natively_and_equals_the_oracle(tmp_path: Pat
     assert {c["column"]: c["executed_backend"] for c in evidence}["d"] == backend
 
 
+@NEEDS_COMPANION
 def test_t3b_2_the_entry_resolves_a_date_domain_and_the_gate_reads_the_shape(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
