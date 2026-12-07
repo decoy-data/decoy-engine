@@ -159,6 +159,7 @@ def computed_draw_array(
             native_threads=native_threads,
             missing_mask=None,
             gate_positions=gate_positions,
+            site="mask.faker_computed_position",
             code=_POSITION_CODE,
         )
     drawn = keyed_uuid_array(

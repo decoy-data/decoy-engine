@@ -379,6 +379,11 @@ class _PinnedThreads:
         self.grants.append(self._threads)
         return self._real.derive_index_batch(values, **kwargs)
 
+    def derive_position_index_batch(self, positions: Any, **kwargs: Any) -> Any:
+        kwargs["native_threads"] = self._threads
+        self.grants.append(self._threads)
+        return self._real.derive_position_index_batch(positions, **kwargs)
+
 
 @pytest.mark.parametrize("deterministic", [True, False])
 def test_f4b_native_output_is_identical_for_one_thread_and_many(

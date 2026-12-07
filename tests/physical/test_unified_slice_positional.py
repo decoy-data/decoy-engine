@@ -973,7 +973,7 @@ def test_8_an_admitted_node_binds_with_the_variant_parameters(tmp_path: Path, va
         assert binding.key_binding.key_source == "job_seed"
         assert binding.key_binding.namespace == default_namespace("t", "c")
         assert binding.pool_binding is not None
-        assert binding.determinism_family == "source_keyed_hmac"
+        assert binding.determinism_family == "position_keyed_aes"
     else:
         assert isinstance(binding.params, CategoricalParams)
         assert binding.params.prepared.positional is True

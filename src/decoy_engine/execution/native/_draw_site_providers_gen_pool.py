@@ -91,15 +91,14 @@ class FakerPoolSelectionProvider(_SeededFromBytesNumpyProvider):
 class FakerNondeterministicProvider(SourceKeyedHmacProvider):
     """``mask.faker_nondeterministic``: masking Faker's position-keyed reuse selection.
 
-    The draw is ``derive_index(job_seed, selection_namespace, encode_int(g), pool_size)``,
-    the same keyed primitive as the source-keyed sites with the row ordinal as the key.
-    Lives beside the pool providers because it is the same pool-backed Faker family.
+    The draw is the positional PRF of the row number ``g`` under ``job_seed`` and the selection
+    namespace, reduced to ``[0, pool_size)``. Lives beside the pool providers because it is the same pool-backed Faker family.
     """
 
     draw_site_id = "mask.faker_nondeterministic"
 
     def __init__(self, site: DrawSite) -> None:
-        super().__init__(site, primitive="derive_index")
+        super().__init__(site, primitive="position_index")
 
 
 class FakerComputedValueProvider(SourceKeyedHmacProvider):
@@ -134,12 +133,12 @@ class FakerComputedUuidPositionProvider(SourceKeyedHmacProvider):
 
 
 class FakerComputedPositionProvider(SourceKeyedHmacProvider):
-    """``mask.faker_computed_position``: the same draw keyed on the row's full-table number."""
+    """``mask.faker_computed_position``: the positional PRF of the row's full-table number."""
 
     draw_site_id = "mask.faker_computed_position"
 
     def __init__(self, site: DrawSite) -> None:
-        super().__init__(site, primitive="derive_index")
+        super().__init__(site, primitive="position_index")
 
 
 class ComputedDrawProvider(DrawSiteProvider):

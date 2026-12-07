@@ -13,10 +13,10 @@ from __future__ import annotations
 import pathlib
 import re
 
+import numpy as np
 import pytest
 
-from decoy_engine import kernel
-from decoy_engine.determinism import derive_index
+from decoy_engine.determinism import derive_positional_indices
 from decoy_engine.execution.native._determinism_protocol import (
     DRAW_SITES,
     MASK_STRATEGY_TO_SITE,
@@ -44,15 +44,14 @@ JOB = (0x0123456789).to_bytes(8, "big")
 class TestSiteIsSeededAndPositionKeyed:
     def test_catalogue_entry(self) -> None:
         site = draw_site_by_id(SITE)
-        assert site.family == "source_keyed_hmac"
+        assert site.family == "position_keyed_aes"
         assert site.entropy_root == "job_seed"
         assert site.identity == "row_index"
         assert site.partitionable is True
         assert site.provider_version.startswith("seed_protocol_v")
         text = (site.seed_derivation + site.notes + site.call_shape).lower()
         assert "unseeded" not in text
-        assert "derive_index" in site.seed_derivation
-        assert "encode_int" in site.seed_derivation
+        assert "positional_prf" in site.seed_derivation
         assert "faker-nd" in site.seed_derivation
         assert "job_seed" in site.seed_derivation
 
@@ -61,9 +60,11 @@ class TestSiteIsSeededAndPositionKeyed:
         assert isinstance(p, SourceKeyedHmacProvider)
         assert p.partitionable is True
         ns = "faker-nd/1:t/1:c"
-        got = [p.partitioned_draw(JOB, ns, kernel.encode_int(g), pool_size=64) for g in range(12)]
-        assert got == [25, 4, 53, 24, 41, 33, 42, 28, 54, 47, 35, 19]
-        assert got == [derive_index(JOB, ns, kernel.encode_int(g), pool_size=64) for g in range(12)]
+        got = [p.partitioned_draw(JOB, ns, g.to_bytes(8, "big"), pool_size=64) for g in range(12)]
+        want = derive_positional_indices(
+            JOB, ns, site=SITE, positions=np.arange(12, dtype=np.uint64), pool_size=64
+        )
+        assert got == want.tolist()
 
     def test_the_site_is_not_unseeded(self) -> None:
         unseeded = {sid for sid, p in all_providers().items() if isinstance(p, UnseededProvider)}
@@ -103,11 +104,11 @@ class TestInventoryDocument:
         section = text[start : nxt if nxt != -1 else len(text)]
         assert "unseeded" not in section.lower()
         assert "differs run to run" not in section
-        assert "derive_index" in section and "encode_int" in section
+        assert "positional PRF" in section
         assert "faker-nd" in section
         rows = re.findall(r"^\| ((?:gen|mask)\.\w+)\s+\| (\w+)\s+\| (yes|no)\s+\|", text, re.M)
         by_id = {r[0]: r for r in rows}
-        assert by_id[SITE][1:] == ("source_keyed_hmac", "yes")
+        assert by_id[SITE][1:] == ("position_keyed_aes", "yes")
 
     def test_mask_faker_section_no_longer_claims_the_numpy_draw_for_every_nondeterministic_mode(
         self,

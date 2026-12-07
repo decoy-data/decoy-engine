@@ -1,10 +1,8 @@
 """Position-keyed selection for non-deterministic REUSE Faker.
 
 The pool is built exactly as before. Only the SELECTION changes: for the non-null row at
-ordinal `g = ctx.row_offset + i` the value is
-`pool.values[derive_index(job_seed, selection_namespace, encode_int(g), pool.size)]`.
-`encode_int` is the integer encoding `derive_index_batch` applies to a uint64 key column,
-so a native route can later reproduce the draw byte for byte.
+ordinal `g = ctx.row_offset + i` the value is `pool.values[index]`, where `index` is the
+positional PRF of `g` under `job_seed` and the selection namespace (`determinism._positional_prf`).
 
 The pool selection and the computed positional draw are keyed on `job_seed`, never `mask_key`:
 non-deterministic mode generates fresh synthetic values and does not re-identify a source value,
@@ -25,13 +23,14 @@ from decoy_engine.execution._positional_keys import (
     column_draw_identity,
     context_draw_identity,
     positional_key_array,
+    row_positions,
 )
 from decoy_engine.generation.pool import (
     ComputedDrawSpec,
     choice_from_index,
     computed_selection_namespace,
     derive_pool_indices,
-    derive_validated_indices,
+    derive_positional_indices,
     int_from_index,
     uuid_from_hex,
 )
@@ -40,6 +39,7 @@ from decoy_engine.providers_v2 import FAMILY_INT, FAMILY_UUID
 
 _DOMAIN_CODE = reasons.runtime.FAKER_POSITION_OUT_OF_DOMAIN
 _COMPUTED_DOMAIN_CODE = reasons.runtime.COMPUTED_DRAW_POSITION_OUT_OF_DOMAIN
+_COMPUTED_SITE = "mask.faker_computed_position"
 
 
 def faker_selection_namespace(table: str, column: str, namespace: str | None) -> str:
@@ -66,19 +66,20 @@ def positional_pool_indices(
     job_seed: bytes,
     namespace: str,
     pool_size: int,
+    site: str,
     gate_positions: np.ndarray[Any, Any] | None = None,
     code: str = _DOMAIN_CODE,
 ) -> np.ndarray[Any, Any]:
-    """One pool index per full-table row, in one batch call.
+    """One pool index per full-table row, in one batch call, from the positional PRF.
 
     Without a `when:` gate the rows are `row_offset .. row_offset + n - 1`; under a gate they are
-    the selected rows' full-table positions (C8-iii-d). Uses the compiled `derive_index_batch`
-    when the native companion is present and the byte-identical reference otherwise, as
-    `PoolSampler` does."""
+    the selected rows' full-table positions (C8-iii-d). `site` is the draw site's key in
+    `POSITIONAL_SITES`. Uses the compiled kernel when the native companion is present and the
+    byte-identical reference otherwise."""
     try:
-        keys = positional_key_array(row_offset, n, code=code, gate_positions=gate_positions)
-        return derive_validated_indices(
-            keys, mask_key=job_seed, namespace=namespace, pool_size=pool_size
+        positions = row_positions(row_offset, n, gate_positions, code=code)
+        return derive_positional_indices(
+            positions, root=job_seed, namespace=namespace, site=site, pool_size=pool_size
         )
     except BaseException:
         del job_seed
@@ -113,7 +114,7 @@ def computed_mask_draw(
     `deterministic` keys each value on the source value under `seed` (the mask key), so equal
     sources give equal outputs on both sides of a key. `positional` keys on the row's full-table
     number under `seed` (the job seed) and never reads a source value. A null source row stays null
-    in both. Index draws go through the shared `derive_pool_indices` and `positional_pool_indices`;
+    in both. Index draws go through the shared `derive_pool_indices` (deterministic) and `positional_pool_indices`;
     the uuid draw keys the same canonical source through `kernel.hash_array`. The key namespace is
     the column's plus the provider, so a computed draw never shares index material with a pool.
     """
@@ -140,6 +141,7 @@ def computed_mask_draw(
                 job_seed=seed,
                 namespace=keyed_ns,
                 pool_size=spec.count,
+                site=_COMPUTED_SITE,
                 gate_positions=gate_positions,
                 code=_COMPUTED_DOMAIN_CODE,
             )

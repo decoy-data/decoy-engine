@@ -2,7 +2,7 @@
 
 Companion-independent: every case runs on the pure-Python `reference_index_derivation()` kernel,
 which is byte-identical to the compiled one, so this always runs. The expected values come from
-the scalar `derive_index`, never from the sampler under test.
+the positional PRF reference, never from the sampler under test.
 """
 
 from __future__ import annotations
@@ -14,8 +14,7 @@ import numpy as np
 import pyarrow as pa
 import pytest
 
-from decoy_engine import kernel
-from decoy_engine.determinism import derive_index
+from decoy_engine.determinism import derive_positional_indices
 from decoy_engine.execution.native._index_ext import reference_index_derivation
 from decoy_engine.execution.native._operator_params import FakerParams
 from decoy_engine.execution.native._operator_step import (
@@ -27,6 +26,7 @@ from decoy_engine.generation.pool import GenerationError, ValuePool
 JOB = (0x0123456789).to_bytes(8, "big")
 MASK = bytes(range(32))
 SELECTION = "faker-nd/1:t/1:f"
+SITE = "mask.faker_nondeterministic"
 
 
 def _pool(n: int = 16) -> ValuePool:
@@ -48,10 +48,9 @@ def _pool(n: int = 16) -> ValuePool:
 def _expected(
     pool: ValuePool, ordinals: range, *, key: bytes = JOB, ns: str = SELECTION
 ) -> list[str]:
-    return [
-        pool.values[derive_index(key, ns, kernel.encode_int(g), pool_size=pool.size)]
-        for g in ordinals
-    ]
+    positions = np.array(list(ordinals), dtype=np.uint64)
+    idx = derive_positional_indices(key, ns, site=SITE, positions=positions, pool_size=pool.size)
+    return [pool.values[i] for i in idx]
 
 
 def _sampler() -> Any:
@@ -69,6 +68,7 @@ def _positional(source: pa.Array, **kw: Any) -> pa.Array:
         "namespace": SELECTION,
         "index_kernel": reference_index_derivation(),
         "native_threads": None,
+        "site": SITE,
     }
     args.update(kw)
     return _sampler()(source, **args)
@@ -133,7 +133,9 @@ def test_a_range_past_the_uint64_domain_raises_the_faker_code() -> None:
     from decoy_engine.execution._strategies._faker_positional import positional_pool_indices
 
     with pytest.raises(GenerationError) as oracle:
-        positional_pool_indices(2, row_offset=2**64 - 1, job_seed=JOB, namespace="n", pool_size=4)
+        positional_pool_indices(
+            2, row_offset=2**64 - 1, job_seed=JOB, namespace="n", pool_size=4, site=SITE
+        )
     assert oracle.value.code == info.value.code
 
 
@@ -150,7 +152,7 @@ def test_a_range_past_the_uint64_domain_raises_the_faker_code() -> None:
 )
 def test_a_malformed_kernel_result_fails_closed(result: Any, code: str) -> None:
     class _Bad:
-        def derive_index_batch(self, *args: Any, **kwargs: Any) -> Any:
+        def derive_position_index_batch(self, *args: Any, **kwargs: Any) -> Any:
             return result
 
     with pytest.raises(GenerationError) as info:
@@ -197,7 +199,7 @@ def test_a_zero_row_source_returns_a_typed_empty_array_without_calling_the_kerne
     class _Spy:
         calls = 0
 
-        def derive_index_batch(self, *args: Any, **kwargs: Any) -> Any:
+        def derive_position_index_batch(self, *args: Any, **kwargs: Any) -> Any:
             type(self).calls += 1
             raise AssertionError("the kernel must not run for a zero-row chunk")
 

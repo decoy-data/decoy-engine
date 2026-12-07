@@ -22,7 +22,7 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
-from decoy_engine.determinism import derive, derive_index
+from decoy_engine.determinism import derive, derive_index, derive_positional_indices
 from decoy_engine.execution import PandasExecutionAdapter
 from decoy_engine.execution._adapter import StrategyContext
 from decoy_engine.execution._strategies import _faker_positional as fp
@@ -63,9 +63,21 @@ KAT_UUID_POS = [
     "24f0c7fb-361e-40ff-855a-feb006ef0695",
 ]
 KAT_INT_DET = [40, 40, None, 40, 10, 50, 10, 25]
-KAT_INT_POS = [40, 50, None, 30, 20, 20, 30, 20]
+KAT_INT_POS = [30, 30, None, 35, 25, 40, 35, 25]
 KAT_CHOICE_DET = ["e", "c", None, "e", "c", "e", "c", "a"]
-KAT_CHOICE_POS = ["d", "c", None, "a", "b", "c", "d", "a"]
+KAT_CHOICE_POS = ["e", "d", None, "d", "c", "d", "d", "b"]
+
+
+def _prf(positions: Any, name: str, size: int) -> list[int]:
+    """Positional-PRF indices for the computed site, from the S2a reference."""
+    idx = derive_positional_indices(
+        JOB,
+        f"ns/computed:{name}",
+        site="mask.faker_computed_position",
+        positions=np.asarray(positions, dtype=np.uint64),
+        pool_size=size,
+    )
+    return [int(i) for i in idx]
 
 
 def _spec(name: str, kwargs: dict[str, Any] | None = None) -> Any:
@@ -133,16 +145,11 @@ class TestAgainstScalarPrimitives:
         )
         assert _draw("random_int_range", INT_KW, pd.Series([value])) == [10 + 5 * idx]
 
-    def test_positional_choice_is_derive_index_over_the_row_number(self) -> None:
+    def test_positional_choice_is_the_positional_prf_over_the_row_number(self) -> None:
         got = _draw(
             "random_choice", CHOICE_KW, pd.Series(["s"] * 6), mode="positional", row_offset=7
         )
-        want = [
-            CHOICE_KW["elements"][
-                derive_index(JOB, "ns/computed:random_choice", encode_int(7 + i), pool_size=5)
-            ]
-            for i in range(6)
-        ]
+        want = [CHOICE_KW["elements"][i] for i in _prf(range(7, 13), "random_choice", 5)]
         assert got == want
 
     def test_deterministic_uuid_is_the_keyed_digest_in_version_4_layout(self) -> None:
@@ -320,33 +327,16 @@ class TestHandlerKeying:
     def test_positional_int_is_the_job_seed_draw_over_the_global_row_number(self) -> None:
         plan = _plan("random_int_range", INT_KW, deterministic=False)
         got = _handler_with(plan, self.FRAME, row_offset=self.OFFSET)
-        want = [
-            None
-            if self.FRAME["v"][i] is None
-            else 10
-            + 5
-            * derive_index(
-                JOB, "ns/computed:random_int_range", encode_int(self.OFFSET + i), pool_size=9
-            )
-            for i in range(5)
-        ]
+        idx = _prf([self.OFFSET + i for i in range(5)], "random_int_range", 9)
+        want = [None if self.FRAME["v"][i] is None else 10 + 5 * idx[i] for i in range(5)]
         assert got == want
 
     def test_positional_choice_under_a_gate_uses_the_gated_full_table_rows(self) -> None:
         plan = _plan("random_choice", CHOICE_KW, deterministic=False)
         got = _handler_with(plan, self.FRAME, row_offset=self.OFFSET, gate_positions=self.GATE)
+        idx = _prf([self.OFFSET + int(g) for g in self.GATE], "random_choice", 5)
         want = [
-            None
-            if self.FRAME["v"][i] is None
-            else CHOICE_KW["elements"][
-                derive_index(
-                    JOB,
-                    "ns/computed:random_choice",
-                    encode_int(self.OFFSET + int(self.GATE[i])),
-                    pool_size=5,
-                )
-            ]
-            for i in range(5)
+            None if self.FRAME["v"][i] is None else CHOICE_KW["elements"][idx[i]] for i in range(5)
         ]
         assert got == want
 

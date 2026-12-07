@@ -215,6 +215,7 @@ class FakerStrategyHandler:
                 job_seed=ctx.job_seed,
                 namespace=selection_namespace,
                 pool_size=pool.size,
+                site="mask.faker_nondeterministic",
                 gate_positions=getattr(ctx, "gate_positions", None),
             )
             chosen = pool.values[idx]

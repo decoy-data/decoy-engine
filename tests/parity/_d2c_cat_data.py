@@ -172,7 +172,7 @@ class IndexCall:
 
 @dataclass
 class CatMarkingKernel:
-    """A `derive_index_batch` stand-in that picks index 0 for every valid row."""
+    """A `derive_index_batch` and `derive_position_index_batch` stand-in: index 0 for every valid row."""
 
     fail_on_call: int | None = None
     calls: list[IndexCall] = field(default_factory=list)
@@ -191,6 +191,22 @@ class CatMarkingKernel:
             raise RuntimeError("injected kernel fault")
         valid = values.is_valid().to_numpy(zero_copy_only=False)
         return pa.array(np.zeros(len(values), dtype=np.uint64), mask=~valid, type=pa.uint64())
+
+    def derive_position_index_batch(
+        self,
+        positions: Any,
+        *,
+        root: bytes,
+        namespace: str,
+        site: str,
+        pool_size: int,
+        native_threads: int | None = None,
+    ) -> pa.Array:
+        """The positional-PRF twin: the same record, index 0 for every row."""
+        self.calls.append(IndexCall(len(positions), pa.uint64(), namespace, pool_size, root))
+        if self.fail_on_call == len(self.calls):
+            raise RuntimeError("injected kernel fault")
+        return pa.array(np.zeros(len(positions), dtype=np.uint64), type=pa.uint64())
 
 
 def install_cat(monkeypatch: pytest.MonkeyPatch, kernel: Any) -> Any:

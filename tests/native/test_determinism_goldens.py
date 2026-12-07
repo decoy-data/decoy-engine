@@ -74,7 +74,7 @@ from decoy_engine.generation.synthesize import (
 )
 from decoy_engine.generators.derivation import GenDeriveContext, with_table
 from decoy_engine.internal.faker_setup import make_faker, resolve_pool_provider
-from decoy_engine.kernel._canonicalize import canonicalize_derive_source, encode_int
+from decoy_engine.kernel._canonicalize import canonicalize_derive_source
 from decoy_engine.kernel._scalar import hash_array
 from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.providers_v2 import get_default_registry
@@ -716,7 +716,7 @@ class TestFakerNondeterministicGolden:
         reproduced = [
             None
             if v is None
-            else pool.values[p.draw(_MASK_KEY, ns, encode_int(g), pool_size=pool.size)]
+            else pool.values[p.draw(_MASK_KEY, ns, g.to_bytes(8, "big"), pool_size=pool.size)]
             for g, v in enumerate(values)
         ]
         assert reproduced == shipped
