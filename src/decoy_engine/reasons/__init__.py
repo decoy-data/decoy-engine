@@ -58,8 +58,10 @@ from decoy_engine.reasons._registry import (
     EVENT_SCHEMA_VERSION,
     REASON_SCHEMA_VERSION,
     REGISTRY_VERSION,
+    catalog_summary,
     check_integrity,
     find,
+    freeze_catalog,
     get,
     is_registered,
     lookup,
@@ -109,6 +111,7 @@ __all__ = [
     "UnknownReasonError",
     "approve_name",
     "approve_ref",
+    "catalog_summary",
     "check_integrity",
     "config",
     "connector",
@@ -142,3 +145,5 @@ __all__ = [
     "verification",
     "warning",
 ]
+
+freeze_catalog()  # after every catalog module above has declared its reasons
