@@ -192,6 +192,12 @@ def plan_native_date_shapes(plan: Any) -> dict[tuple[str, str], ColumnShape]:
     return native_date_shapes(plan_column_shapes(plan), declared_date_shift_columns(plan))
 
 
+def table_native_date_shapes(plan: Any, table: str) -> dict[str, ColumnShape]:
+    """column -> shape for the native date columns of `table`: the one per-table filter over
+    `plan_native_date_shapes`, so no route repeats the `(table, column)` split."""
+    return {c: shape for (t, c), shape in plan_native_date_shapes(plan).items() if t == table}
+
+
 @dataclass
 class CastBatch:
     """One cast batch: the typed rows that continue, where they came from, and the raw framing.
