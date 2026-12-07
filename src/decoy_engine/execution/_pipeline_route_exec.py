@@ -306,7 +306,7 @@ def run_out_of_core_route(
     peak-memory guarantee during masking/join -- is unaffected either way.
     """
     declared_route_guard("out_of_core", plan=plan, raise_on_decline=True)
-    from decoy_engine.execution._sequential import table_topo_order
+    from decoy_engine.execution._sequential_order import table_topo_order
     from decoy_engine.execution.out_of_core import resolve_ooc_memory_limit, run_fk_out_of_core
     from decoy_engine.execution.out_of_core._capacity_eval import enforce_ooc_memory_preflight
 
