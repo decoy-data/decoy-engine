@@ -100,6 +100,9 @@ def admit_stream_request(
                     "with execution_mode='stream'."
                 ),
             )
+        if not stream_tables:
+            # Nothing is selected: refused here, before any source is declared, profiled or read.
+            raise _refusal("stream_tables names no table to stream")
     if stream_required and (declined := stream_precheck(config)) is not None:
         raise _refusal(f"the output stays resident ({declined})")
 

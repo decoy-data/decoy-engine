@@ -255,6 +255,17 @@ def _config_sources(config: Mapping[str, Any]) -> tuple[tuple[str, Mapping[str, 
     return tuple((name, d) for name, d in sources.items() if isinstance(d, Mapping))
 
 
+def descriptors_within(
+    config: Mapping[str, Any], only_tables: frozenset[str] | None = None
+) -> tuple[tuple[str, Mapping[str, Any]], ...]:
+    """The one narrowing of the source descriptors a run may open: those of `only_tables`, or all
+    of them for `None`. Every reader of a descriptor (declaration, duplicate-name check, profile)
+    takes its set from here, so a table outside a narrowed run is never opened."""
+    return tuple(
+        (n, d) for n, d in _config_sources(config) if only_tables is None or n in only_tables
+    )
+
+
 def _supplied(schemas: Mapping[str, pa.Schema]) -> tuple[DeclarationInput, ...]:
     return tuple(
         DeclarationInput(name, None, "supplied", schema=schemas[name]) for name in sorted(schemas)
@@ -305,8 +316,10 @@ class DeclarationRequest:
         return cls(config, local, (), remote)
 
     @classmethod
-    def for_descriptors(cls, config: Mapping[str, Any]) -> DeclarationRequest:
-        return cls(config, _config_sources(config), ())
+    def for_descriptors(
+        cls, config: Mapping[str, Any], only_tables: frozenset[str] | None = None
+    ) -> DeclarationRequest:
+        return cls(config, descriptors_within(config, only_tables), ())
 
     @classmethod
     def for_scan(
@@ -341,10 +354,7 @@ class DeclarationRequest:
             for name in sorted(schemas)
             if name in (loader_schemas or {})
         )
-        descriptors = tuple(
-            (n, d) for n, d in _config_sources(config) if only_tables is None or n in only_tables
-        )
-        return cls(config, descriptors, (*shadowed, *_supplied(merged)))
+        return cls(config, descriptors_within(config, only_tables), (*shadowed, *_supplied(merged)))
 
     @classmethod
     def for_chunks(
@@ -547,6 +557,7 @@ __all__ = [
     "check_columns_declared",
     "declaration_findings",
     "declared_columns",
+    "descriptors_within",
     "prepare_declared_sources",
     "source_columns",
 ]

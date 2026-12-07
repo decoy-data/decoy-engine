@@ -95,13 +95,14 @@ def refuse_duplicate_run_sources(
     for name, source in caller_sources.items():
         refuse_duplicate_field_names(name, source.schema.names)
     from decoy_engine.profile import build_declared_source
+    from decoy_engine.profile._declared_columns import descriptors_within
 
-    for name, descriptor in (config.get("sources") or {}).items():
-        if only_tables is not None and name not in only_tables:
-            continue
+    for name, descriptor in descriptors_within(config, only_tables):
         if descriptor.get("format") in _NO_DUPLICATE_FORMATS:
             continue
-        refuse_duplicate_field_names(name, build_declared_source(name, descriptor).schema().names)
+        refuse_duplicate_field_names(
+            name, build_declared_source(name, dict(descriptor)).schema().names
+        )
 
 
 def refuse_undeclared_loader_tables(

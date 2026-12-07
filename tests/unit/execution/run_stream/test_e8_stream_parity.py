@@ -25,7 +25,7 @@ from decoy_engine.execution import (
 )
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.profile._readers import LazySource
-from decoy_engine.verification.postmask._blocked import PostScanBlockedError
+from decoy_engine.verification.postmask import PostScanBlockedError
 from tests.acceptance._f06_support import ISO_DATE, column, config, validate
 from tests.unit.execution import _auto_chunk_support as support
 from tests.unit.execution import _multi_table_support as mt
@@ -333,6 +333,25 @@ def test_a_narrowed_run_never_opens_an_unselected_source(tmp_path: Path) -> None
     )
     assert outcome[0] == "ran", _said(outcome)
     assert (target / "a.parquet").exists() and not (target / "b.parquet").exists()
+
+
+def test_profile_source_narrowed_never_prepares_an_unselected_descriptor(tmp_path: Path) -> None:
+    from decoy_engine.profile import profile_source
+
+    cfg, _ = _two_tables(tmp_path)
+    (tmp_path / "b.parquet").unlink()
+    profile = profile_source(cfg, seed=1, only_tables=frozenset({"a"}))
+    assert [t.name for t in profile.tables] == ["a"]
+
+
+def test_an_empty_selection_is_refused_before_any_source_is_read(tmp_path: Path) -> None:
+    cfg, _ = _two_tables(tmp_path)
+    (tmp_path / "b.parquet").unlink()
+    sink, target = rs.real_sink(tmp_path)
+    kind, error = _run(cfg, {}, sink, stream_tables=frozenset())
+    assert kind == "refused"
+    assert error.code == reasons.runtime.STREAMING_UNAVAILABLE
+    assert sink.calls == [] and not target.exists()
 
 
 def test_admission_uses_the_full_config_so_an_unlisted_table_can_still_refuse(

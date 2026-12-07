@@ -121,7 +121,7 @@ def profile_source(
     # Before any reader exists: every source column must be declared (CONFIG-EXPLICIT E2).
     if declared is None:
         prepare_declared_sources(
-            DeclarationRequest.for_descriptors(config), file_access=file_access
+            DeclarationRequest.for_descriptors(config, only_tables), file_access=file_access
         )
     elif not declared.matches(config):
         raise ValueError("profile_source: `declared` was prepared for a different config.")
