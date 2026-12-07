@@ -16,7 +16,7 @@ import pytest
 
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.errors import PipelineValidationError
-from decoy_engine.execution._chunked_fk import fk_passthrough_columns_for_table
+from decoy_engine.execution._chunked_fk_runtime import fk_passthrough_columns_for_table
 from decoy_engine.execution.native import _dispatch
 from decoy_engine.execution.native._crypto_ext import CryptoExtensionUnavailableError
 from decoy_engine.execution.native._dispatch import (

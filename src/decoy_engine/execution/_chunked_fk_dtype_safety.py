@@ -44,13 +44,13 @@ import pyarrow as pa
 
 # Non-parameterized declared aliases that map straight to one concrete Arrow
 # type. Deliberately includes the loose "string" aliases the coarse family
-# helper (`_chunked_fk._dtype_family`) also accepts (str/object/utf8): every
+# helper (`_chunked_fk_vocab._dtype_family`) also accepts (str/object/utf8): every
 # one of them resolves, at runtime, to either `pa.string()` or
 # `pa.large_string()`, and BOTH are individually in the safe set below, so
 # accepting any of them here cannot admit an unsafe type. `date64` is
 # deliberately ABSENT (only `date32` is safe); a bare "date"/"datetime" (no
 # explicit width) is UNPROVABLE by design, mirroring the bare-decimal
-# sentinel's fail-closed precedent (`_chunked_fk._DECIMAL_UNPROVABLE_FAMILY`).
+# sentinel's fail-closed precedent (`_chunked_fk_vocab._DECIMAL_UNPROVABLE_FAMILY`).
 _DECLARED_SIMPLE_SAFE_ALIASES: dict[str, pa.DataType] = {
     "bool": pa.bool_(),
     "boolean": pa.bool_(),

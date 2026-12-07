@@ -77,6 +77,7 @@ ambient_guards = [
 scratch_path_release = [
   "decoy_engine/declared_casting/_stream.py",
   "decoy_engine/execution/out_of_core/_duckdb.py",
+  "decoy_engine/execution/out_of_core/_relation.py",
   "decoy_engine/execution/out_of_core/_runner.py",
   # Transitional (arm (a)): hands unconverted callees a released path; S2b-3 removes it.
   "decoy_engine/execution/out_of_core/_rewrite_pass.py",

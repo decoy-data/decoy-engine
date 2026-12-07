@@ -57,6 +57,9 @@ if TYPE_CHECKING:
     from decoy_engine.execution.native._group_key_ext import RawHexDerivationKernel
     from decoy_engine.execution.native._index_ext import IndexDerivationKernel
 
+# The operators whose zero-row or all-null chunk the oracle types as Arrow `null`. An explicit list,
+# not the registry's `null_on_empty`: text_redact and text_mask carry that flag but yield `string`.
+_NULL_TYPED_WHEN_NO_VALUE = (BucketPerturbParams, TopCodeParams)
 
 NONSTRING_POOL_CODE = reasons.runtime.CHUNKED_FAKER_NONDETERMINISTIC_POOL_NOT_STRING
 DETERMINISTIC_NONSTRING_POOL_CODE = reasons.runtime.CHUNKED_FAKER_DETERMINISTIC_POOL_NOT_STRING
@@ -276,9 +279,9 @@ def _mask_chunk_native(
                 elif out.null_count == len(out):
                     out = pa.nulls(len(out))
             # The kernel always returns `pa.string()`, but the oracle chunked route gives Arrow `null`
-            # for a zero-row or all-null bucket_perturb chunk (promotable when the chunks are joined)
-            # and `string` for any chunk holding a value, an all-unparseable one included.
-            if isinstance(params, BucketPerturbParams) and (
+            # for a zero-row or all-null chunk of these operators (promotable when the chunks are
+            # joined) and `string` for any chunk holding a value, an all-unparseable one included.
+            if isinstance(params, _NULL_TYPED_WHEN_NO_VALUE) and (
                 len(out) == 0 or out.null_count == len(out)
             ):
                 out = pa.nulls(len(out))

@@ -29,6 +29,7 @@ from decoy_engine.generation._budget_ledger import (
 )
 from decoy_engine.generation._streamed import GenerationResult, run_generation
 from decoy_engine.generation.pool import GenerationError
+from decoy_engine.generation.stream import _table_stage
 from decoy_engine.generation.stream._preflight import _preflight
 from decoy_engine.generation.synthesize import _generate_tables_from_config
 from tests.unit.generation._cf_routes_support import fitted, stat
@@ -182,7 +183,7 @@ class _Edit:
 
 
 def _edit_column(monkeypatch: pytest.MonkeyPatch, table_name: str, column: str, edit: Any) -> None:
-    real = _streamed.make_column_stream
+    real = _table_stage.make_column_stream
 
     def make(col: dict[str, Any], **kw: Any) -> Any:
         stream = real(col, **kw)
@@ -190,7 +191,7 @@ def _edit_column(monkeypatch: pytest.MonkeyPatch, table_name: str, column: str, 
             return _Edit(stream, edit)
         return stream
 
-    monkeypatch.setattr(_streamed, "make_column_stream", make)
+    monkeypatch.setattr(_table_stage, "make_column_stream", make)
 
 
 def i2_config() -> dict[str, Any]:

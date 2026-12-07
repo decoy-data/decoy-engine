@@ -30,7 +30,6 @@ from decoy_engine.execution.out_of_core._relation import (
     build_parent_key_relation_from_tables,
 )
 from decoy_engine.execution.out_of_core._runner import run_fk_out_of_core
-from decoy_engine.execution.out_of_core._source import LazySource
 from decoy_engine.execution.out_of_core._spill_estimate import (
     DISK_SAFETY_MARGIN,
     SPILL_OVERHEAD,
@@ -39,6 +38,7 @@ from decoy_engine.execution.out_of_core._spill_estimate import (
     predict_ooc_disk_bytes,
 )
 from decoy_engine.execution.out_of_core._stage import MaskedKeyStager
+from decoy_engine.profile import LazySource
 
 __all__ = [
     "DISK_SAFETY_MARGIN",

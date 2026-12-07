@@ -23,10 +23,11 @@ from decoy_engine.execution import _chunked_code_set as code_set_gate
 from decoy_engine.execution import _chunked_dgrn as dgrn
 from decoy_engine.execution import _chunked_text_mask as text_mask_gate
 from decoy_engine.execution._chunked_carry import adapter_fk_safe_columns
-from decoy_engine.execution._chunked_fk import reject_lossy_chunked_fk_passthrough
 from decoy_engine.execution._chunked_fk_dtype import reject_mismatched_chunked_fk_declared_dtype
+from decoy_engine.execution._chunked_fk_runtime import reject_lossy_chunked_fk_passthrough
 from decoy_engine.execution._guards import check_ingest_dates
 from decoy_engine.execution._row_error_summary import chunk_row_error_summary
+from decoy_engine.execution.chunked._row_error_clear import clear_failed_cells, failed_positions
 
 if TYPE_CHECKING:
     from decoy_engine.execution._chunked_oracle import OraclePreflightState
@@ -63,8 +64,9 @@ def oracle_chunk_step(
     """Mask one chunk on the oracle and return the table to yield.
 
     In this order: schema guards on `source_chunk`; DGRN offset domain check; adapter run; the
-    `step.output_pin` types the output table; the result goes to `step.chunk_result_sink` (always when `on_chunk` is None, and for a
-    failing chunk even when it is set, so a row-error chunk is reported unnormalized); fail
+    `step.output_pin` types the output table; a failing chunk's failed cells are nulled; the result goes to `step.chunk_result_sink` (always
+    when `on_chunk` is None, and for a failing chunk even when it is set, so a row-error chunk is
+    reported unnormalized); fail
     closed on row errors; `on_chunk(result, source_chunk)`. The caller advances the row offset
     and adds vault entries.
     """
@@ -143,6 +145,18 @@ def oracle_chunk_step(
     if step.output_pin is not None:
         result = dataclasses.replace(
             result, outputs={**result.outputs, table: step.output_pin(result.outputs[table])}
+        )
+    if result.row_errors:
+        # A failed cell still holds its source value, and the failing chunk reaches the caller's
+        # sink before the raise below, so those cells are nulled first.
+        result = dataclasses.replace(
+            result,
+            outputs={
+                **result.outputs,
+                table: clear_failed_cells(
+                    result.outputs[table], failed_positions(result.row_errors, table=table)
+                ),
+            },
         )
     if step.chunk_result_sink is not None and (step.on_chunk is None or result.row_errors):
         step.chunk_result_sink.append(result)

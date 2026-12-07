@@ -34,6 +34,15 @@ from tests.native._c6c_ii_support import (
 
 pytestmark = NEEDS_TR_KERNEL
 
+
+@pytest.fixture(autouse=True)
+def _legacy_entries(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These cells pin the candidates and legacy splice paths, so the Arrow entry stays hidden.
+
+    The Arrow path has its own cells in `tests/native/text_splice/test_text_mask_helper.py`."""
+    monkeypatch.setattr(_kernels_scalar, "load_text_span_splice", lambda: None)
+
+
 KEY = b"\x07" * 32
 # The free-text corpora carry 5-digit zips and checksum values, which fail closed with no policy,
 # so the sweeps run under "redact"; the fail-closed path has its own test below.
@@ -49,7 +58,9 @@ _DEFAULTS: dict[str, Any] = {
 
 def _native(values: list[str | None], **over: Any) -> tuple[list[Any], dict[str, int]]:
     kw = {**_DEFAULTS, "detectors": None, **over}
-    arr, notices = native_text_mask(pa.array(values, pa.string()), mask_key=KEY, column="s", **kw)
+    arr, notices, _ran = native_text_mask(
+        pa.array(values, pa.string()), mask_key=KEY, column="s", **kw
+    )
     return arr.to_pylist(), notices
 
 

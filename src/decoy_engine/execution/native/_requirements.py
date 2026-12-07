@@ -23,7 +23,7 @@ import pyarrow as pa
 
 from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.execution._adapter import provider_config_to_dict
-from decoy_engine.execution._operator_registry import OPERATORS
+from decoy_engine.execution._operator_registry import NATIVE_OPERATORS, OPERATORS
 from decoy_engine.execution._strategies._redact import redact_with_is_string
 from decoy_engine.execution.native._capabilities import (
     StrategyCapabilities,
@@ -129,7 +129,7 @@ def is_admitted_native_hash_type(arrow_type: pa.DataType) -> bool:
 # strategies have a kernel. Grows only when a later task lands a new kernel.
 # Derived from the operator registry (`shape == "kernel"`); edit the registry.
 NATIVE_KERNEL_STRATEGIES = frozenset(
-    spec.strategy for spec in OPERATORS.values() if spec.shape == "kernel"
+    spec.strategy for spec in NATIVE_OPERATORS.values() if spec.shape == "kernel"
 )
 
 # Strategies admitted to the native FULL-FRAME route but VETOED on the CHUNKED/streaming

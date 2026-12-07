@@ -1233,7 +1233,10 @@ pinned version for every locale. The rules for a Faker bump in a 1.x release:
   reports `rust_companion` for a column whose span kernel saw at least one batch, and `arrow_python`
   when it saw none (no companion, or zero rows). Since the text_redact Rust splice, a `text_redact`
   column plans `rust_companion` and reports it only when a batch spliced at least one cell in Rust;
-  an admitted column of nulls, or of cells the kernel declines, reports `arrow_python` on every route. Its chunked output type is pinned to `string`
+  an admitted column of nulls, or of cells the kernel declines, reports `arrow_python` on every route.
+  A `text_mask` column follows the same rule: it plans `rust_companion`, and reports it only when a
+  batch spliced a cell in Rust (a `redact` or `passthrough` config on a wheel with the additive
+  entry, or the checked legacy splice); candidates alone and the hybrid FF1 path report `arrow_python`. Its chunked output type is pinned to `string`
   on both chunked legs, with or without the companion. Under ROUTE-OUTPUT-CONTRACT the unified
   full-frame route still resolves an empty or all-null column to `null`, while the chunked route
   yields `string`; values are unchanged. `ner`, a non-string `token` and a `detectors` value that

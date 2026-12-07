@@ -23,8 +23,8 @@ from decoy_engine.execution import ParquetTransactionalSink
 from decoy_engine.execution._pipeline import run_pipeline
 from decoy_engine.execution.out_of_core import _batch_join, _join, _stream_join
 from decoy_engine.execution.out_of_core._batch_join import ChildFkBatchJoiner
-from decoy_engine.execution.out_of_core._source import LazySource
 from decoy_engine.execution.out_of_core._stream_join import StreamFkJoiner
+from decoy_engine.profile import LazySource
 from decoy_engine.relationships._graph import OrphanPolicy
 from tests._declared_schema import declare_rest
 from tests._routing_overrides import override_routing

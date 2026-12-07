@@ -25,6 +25,7 @@ from decoy_engine.execution._strategies import _text_mask as handler_mod
 from decoy_engine.execution.native._text_redact_kernel import SUPPORTED_IDS
 from decoy_engine.relationships._graph import OrphanPolicy
 from tests.native._c6b_i_support import CORPUS, SUB_FLOOR_TEXTS
+from tests.native._span_evidence import mask_backend
 from tests.parity import _d2b_shapes as s
 from tests.parity._d1a_hash_data import column_seed
 from tests.parity._d2b_shapes import hashed, make_plan, run_full, run_seq, table_seed
@@ -58,9 +59,16 @@ def _entry(result: Any, column: str) -> dict[str, Any]:
     return entry
 
 
-def _assert_native(result: Any, column: str = "t", *, calls: int = 1) -> None:
+def _assert_native(
+    result: Any,
+    values: list[str | None],
+    column: str = "t",
+    *,
+    calls: int = 1,
+    redact_only: bool = False,
+) -> None:
     entry = _entry(result, column)
-    assert entry["executed_backend"] == "rust_companion", entry
+    assert entry["executed_backend"] == mask_backend(values, redact_only=redact_only), entry
     assert "reason" not in entry, entry
     assert entry["native_calls"] == calls, entry
 
@@ -78,7 +86,7 @@ def test_a4_the_native_op_runs_and_the_pandas_loop_does_not(
     shape = _shape(list(CORPUS))
     trio = run_trio(shape, monkeypatch)
     assert_trio_strict(trio)
-    _assert_native(trio.native)
+    _assert_native(trio.native, list(CORPUS))
     python = _entry(trio.python, "t")
     assert python["executed_backend"] == "python_scalar" and python["reason"] == UNAVAILABLE
     assert python["native_calls"] == 0
@@ -124,7 +132,7 @@ def test_a4_configs_match_the_oracle_on_the_seq_route(
 ) -> None:
     trio = run_trio(_shape(list(CORPUS), **config), monkeypatch)
     assert_trio_strict(trio)
-    _assert_native(trio.native)
+    _assert_native(trio.native, list(CORPUS), redact_only=config.get("detectors") == ["email"])
 
 
 @pytest.mark.parametrize("config", [{}, {"detectors": None}, {"detectors": []}])
@@ -147,7 +155,7 @@ def test_a4_sub_floor_warning_comes_from_transported_counts_without_a_remask(
     assert_trio_strict(trio)  # includes warnings == oracle warnings, field for field
     codes = [w.code for w in trio.oracle.warnings]
     assert "text_mask_sub_floor_span_handled" in codes
-    _assert_native(trio.native)
+    _assert_native(trio.native, list(SUB_FLOOR_TEXTS))
     calls = 0
     real = _sequential_native_text_mask.native_text_mask
 
@@ -220,7 +228,7 @@ def test_a4_text_mask_keys_decline_and_the_payload_stays_native(policy: OrphanPo
         assert result.outputs[table].equals(oracle.outputs[table]), table
     entries = result.quality_metrics[SEQ_TEXT_MASK_DISPOSITION_KEY]
     by_path = {(e["column"], e["path"]): e["executed_backend"] for e in entries}
-    assert by_path[("p", "scalar")] == "rust_companion"
+    assert by_path[("p", "scalar")] == mask_backend(["x 123-45-6789", "y"])
     declined = [e for e in entries if e["path"] == "fk_key_declined"]
     assert {e["column"] for e in declined} == {"k"}
     assert all(

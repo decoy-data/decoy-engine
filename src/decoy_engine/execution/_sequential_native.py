@@ -481,7 +481,7 @@ class SeqNativeRun:
         decision, bound = gate
         call = TextMaskCall(column, **config)
         result = _OPS[TEXT_MASK].apply(bound, self._pinned_array(df[column], decision), call)
-        decision.native_calls += 1  # one batch call; an all-null column still runs it
+        decision.record_splice_call(spliced=bool(result.ran))  # an all-null column still runs it
         warnings = []
         if result.notices:
             warnings.append(

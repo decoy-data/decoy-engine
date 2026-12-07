@@ -166,6 +166,7 @@ NATIVE_KEYS = frozenset(
         "text_redact",
         "text_mask",
         "passthrough",
+        "top_code",
         "faker:deterministic_native",
         "categorical:deterministic",
         "bucket_perturb:explicit_format",
@@ -207,8 +208,9 @@ PLANNED_BACKEND: dict[str, str] = {
     "redact": "arrow_python",
     "truncate": "arrow_python",
     "text_redact": "rust_companion",
-    "text_mask": "arrow_python",
+    "text_mask": "rust_companion",
     "passthrough": "arrow_python",
+    "top_code": "arrow_python",
     "faker:deterministic_native": "rust_pool_select",
     "categorical:deterministic": "rust_companion",
     "bucket_perturb:explicit_format": "rust_companion",
@@ -218,19 +220,22 @@ PLANNED_BACKEND: dict[str, str] = {
     # because the provider has no native pool: planned `rust_pool_select`, executed on pandas.
     "faker:deterministic": "rust_pool_select",
 }
-# text_mask plans `arrow_python` (no required kernel) but calls the compiled span kernel only when
-# the companion loads, so with it it executes on the companion and without it stays `arrow_python`
-# (E-EV, #936). text_redact plans the companion and reports it only for a real Rust splice, so
-# without the companion it executes `arrow_python`.
+# text_redact and text_mask plan the companion and report it only for a real Rust splice, so
+# without the companion they execute `arrow_python`. The text_mask fixture uses the default config,
+# whose `fpe` spans need the Python splice: it stays `arrow_python` even with the additive entry.
 EXECUTED_BACKEND_OVERRIDE: dict[str, str] = {
     "text_redact": "rust_companion",
-    "text_mask": "rust_companion",
+    "text_mask": "arrow_python",
 }
-EXECUTED_WITHOUT_COMPANION: dict[str, str] = {"text_redact": "arrow_python"}
+EXECUTED_WITHOUT_COMPANION: dict[str, str] = {
+    "text_redact": "arrow_python",
+    "text_mask": "arrow_python",
+}
+# Strategies whose executed backend needs the additive splice entry, not only the companion.
+NEEDS_SPLICE_ENTRY = frozenset({"text_redact"})
 # B1's refusal reason (prefix) for the keys the native route does not run, as observed on main.
 REFUSAL: dict[str, str] = {
     "bucketize": "fallback_policy_not_native:val",
-    "top_code": "fallback_policy_not_native:val",
     "windowed_date": "fallback_policy_not_native:val",
     "code_set:mask": "fallback_policy_not_native:val",
     "faker:deterministic": "faker_provider_not_native:val",
