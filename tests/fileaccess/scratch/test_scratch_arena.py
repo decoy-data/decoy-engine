@@ -93,6 +93,34 @@ def _assert_marker(arena: ScratchArena) -> None:
     assert data == b"decoy-arena-v1:" + name.removeprefix("decoy-arena-v1-").encode() + b"\n"
 
 
+def test_create_file_closes_and_unlinks_when_validation_fstat_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    opened: list[int] = []
+    real_open, real_fstat = os.open, os.fstat
+
+    def spy_open(*args: Any, **kwargs: Any) -> int:
+        fd = real_open(*args, **kwargs)
+        opened.append(fd)
+        return fd
+
+    def failing_fstat(fd: int) -> os.stat_result:
+        if opened and fd == opened[-1]:
+            raise OSError(errno.EIO, "injected: fstat failed")
+        return real_fstat(fd)
+
+    with ScratchArena.fresh() as arena:
+        monkeypatch.setattr(os, "open", spy_open)
+        monkeypatch.setattr(os, "fstat", failing_fstat)
+        with pytest.raises(OSError, match="injected"):
+            arena.create_file("a.part")
+        monkeypatch.undo()
+        with pytest.raises(OSError) as leaked:
+            os.fstat(opened[-1])
+        assert leaked.value.errno == errno.EBADF
+        assert not os.path.lexists(Path(arena.local_path()) / "a.part")
+
+
 @pytest.mark.parametrize("mask", [0o000, 0o002, 0o022, 0o077, 0o777], ids="{:03o}".format)
 def test_modes_under_umask(tmp_path: Path, umask: Callable[[int], int], mask: int) -> None:
     umask(mask)

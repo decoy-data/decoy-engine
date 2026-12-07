@@ -383,7 +383,13 @@ class ScratchArena(StageWalk, StageClaim):
     def create_file(self, component: str) -> int:
         self._check(component, writes=True)
         fd = create_private_at(self._fd.fd, component)
-        if not _exact(fd, stat.S_IFREG, 0o600):
+        try:
+            exact = _exact(fd, stat.S_IFREG, 0o600)
+        except BaseException:
+            _quietly(_close, fd)  # the creator owns the descriptor and the name until it returns
+            _quietly(_unlink, component, self._fd.fd)
+            raise
+        if not exact:
             _close(fd)
             _quietly(_unlink, component, self._fd.fd)
             raise ProtectedDirUnsafe
