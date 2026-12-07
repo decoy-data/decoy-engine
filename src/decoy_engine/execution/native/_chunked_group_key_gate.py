@@ -43,23 +43,48 @@ def group_by_columns(config: dict[str, Any], table: str) -> dict[str, str]:
     return out
 
 
+def date_typed_date_shift(strategy: Any, arrow_type: pa.DataType) -> bool:
+    """Whether a column is a date_shift over a native date type (`date32` or `date64`)."""
+    return strategy == "date_shift" and pa.types.is_date(arrow_type)
+
+
+def _date_shift_targets(config: dict[str, Any], table: str, first_schema: pa.Schema) -> list[str]:
+    """The date_shift columns of `table` whose real first-chunk type is a native date."""
+    names: list[str] = []
+    for table_cfg in config.get("tables") or ():
+        if not isinstance(table_cfg, dict) or table_cfg.get("name") != table:
+            continue
+        for col in table_cfg.get("columns") or ():
+            name = col.get("name") if isinstance(col, dict) else None
+            if (
+                isinstance(name, str)
+                and name in first_schema.names
+                and date_typed_date_shift(col.get("strategy"), first_schema.field(name).type)
+            ):
+                names.append(name)
+    return names
+
+
 def sibling_resident_sources(
     config: dict[str, Any], table: str, first_schema: pa.Schema | None
 ) -> dict[str, pa.Table] | None:
-    """The first chunk's group_by siblings as an empty resident table, or None when there are
-    none to give.
+    """The first chunk's group_by siblings and typed date_shift targets as an empty resident
+    table, or None when there are none to give.
 
     The plan compiler reads a sibling's type from the profile, whose coarse labels call an
     int64 column that holds nulls `double`, so the compiled node would reject a sibling the
     native leg runs. Giving the compiler the real first-chunk type, for the siblings only,
     makes that one decision resident-Arrow-authoritative, as the full-frame route's is, and
-    leaves every other column on the profile."""
+    leaves every other column on the profile. A typed date_shift target needs the same, so the
+    compile's config gate sees its real type and applies the `date32` check."""
     if first_schema is None:
         return None
     fields: dict[str, pa.Field] = {}
     for group_by in group_by_columns(config, table).values():
         if group_by in first_schema.names:
             fields[group_by] = first_schema.field(group_by)
+    for target in _date_shift_targets(config, table, first_schema):
+        fields[target] = first_schema.field(target)
     if not fields:
         return None
     try:
