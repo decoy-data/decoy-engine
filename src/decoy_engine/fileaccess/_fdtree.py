@@ -24,7 +24,6 @@ from typing import Any
 
 from decoy_engine._mountinfo import parse_record, records
 from decoy_engine.fileaccess import _osflags
-from decoy_engine.fileaccess._scratch_reports import CleanupReport, Disposition
 
 try:
     import fcntl
@@ -272,17 +271,6 @@ def remove_confirmed(path: str, *, record: Any = None) -> bool:
     if record is not None:
         record.observation = outcome
     return outcome == OBSERVED_REMOVED
-
-
-def remove_tree_report(path: str) -> CleanupReport:
-    """`remove_confirmed` as a report: REMOVED only when a no-follow lookup proves the name gone,
-    else RETAINED with no sizes, so a failed removal is never success. A file or a link at the
-    name stays (`shutil.rmtree` refuses it); the owner's final reclaim clears it."""
-    if remove_confirmed(path):
-        return CleanupReport(disposition=Disposition.REMOVED)
-    return CleanupReport(
-        disposition=Disposition.RETAINED, retained_bytes=None, retained_inodes=None
-    )
 
 
 # Mount detection. Patterns: coreutils `rm --one-file-system` and gnulib `fts` (`FTS_XDEV`) skip any
