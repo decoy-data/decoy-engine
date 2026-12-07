@@ -58,7 +58,10 @@ from decoy_engine.config import PipelineConfig
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.detection.detectors import Span
 from decoy_engine.execution._chunked import check_chunked_compatibility, concat_masked_chunks
-from decoy_engine.execution._chunked_fk import CHUNK_SAFE_STRATEGIES, NAMESPACE_REQUIRING_STRATEGIES
+from decoy_engine.execution._chunked_fk_vocab import (
+    CHUNK_SAFE_STRATEGIES,
+    NAMESPACE_REQUIRING_STRATEGIES,
+)
 from decoy_engine.execution._chunked_text_mask import (
     reject_text_mask_when,
     unsafe_text_mask_source_columns,

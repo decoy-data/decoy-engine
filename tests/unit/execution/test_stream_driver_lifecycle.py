@@ -22,10 +22,10 @@ import pytest
 
 from decoy_engine.execution import ParquetTransactionalSink
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.execution.out_of_core._source import LazySource
 from decoy_engine.execution.out_of_core._stream_driver import stream_table
 from decoy_engine.execution.out_of_core._stream_join import StreamFkJoiner
 from decoy_engine.plan._types import ColumnSeed, SeedEnvelope, TableSeed
+from decoy_engine.profile import LazySource
 from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge
 from tests.parity.test_out_of_core_fk_parity import _assert_value_equal, _build_chain, _run_oracle
 from tests.unit.execution._stream_driver_harness import run_stream_driver

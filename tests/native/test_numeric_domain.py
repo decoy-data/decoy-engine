@@ -8,6 +8,8 @@ that registers the operators.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pandas as pd
 import pyarrow as pa
 import pytest
@@ -22,7 +24,10 @@ from decoy_engine.execution.native._faker_deterministic_admission import (
     C5cIiAdmissionContext,
     metadata_shape_admits,
 )
-from decoy_engine.execution.native._real_type_admission import numeric_source_decline
+from decoy_engine.execution.native._real_type_admission import (
+    numeric_bucket_decline,
+    numeric_source_decline,
+)
 from decoy_engine.execution.native._route_decline_codes import RouteDeclineCode
 
 ADMITTED = [
@@ -220,3 +225,22 @@ def test_companion_outside_the_allowlist_declines(companion: pa.DataType) -> Non
     ts = pa.schema([pa.field("v", pa.int64()), pa.field("p", pa.timestamp("us"))])
     ts_decline = _decline(ts)
     assert ts_decline is not None and ts_decline.reason == "pandas_metadata_not_identity:v"
+
+
+def test_the_numeric_scan_reaches_a_declined_column_after_an_admitted_one() -> None:
+    """AT-A5-6 unit cell: a column that passes cannot end the scan."""
+    schema = pa.schema([pa.field("a", pa.int64()), pa.field("b", pa.float32())])
+    nodes = [SimpleNamespace(strategy="top_code", column=c) for c in ("a", "b")]
+    decline = numeric_bucket_decline(nodes, schema, table="t", admission=_ctx(schema))
+    assert decline is not None
+    assert (decline.record.column, decline.record.code) == (
+        "b",
+        RouteDeclineCode.SOURCE_TYPE_NOT_NUMERIC,
+    )
+    assert numeric_bucket_decline(nodes[:1], schema, table="t", admission=_ctx(schema)) is None
+
+
+def test_the_numeric_scan_ignores_other_strategies() -> None:
+    schema = pa.schema([pa.field("s", pa.string())])
+    nodes = [SimpleNamespace(strategy="redact", column="s")]
+    assert numeric_bucket_decline(nodes, schema, table="t", admission=None) is None

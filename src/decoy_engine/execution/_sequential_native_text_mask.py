@@ -66,7 +66,7 @@ def _text_mask_admit(column: str, input_type: pa.DataType, seed: ColumnSeed) -> 
 
 
 def _text_mask_apply(bound: Any, values: pa.Array, call: TextMaskCall) -> NativeResult:
-    out, notices = native_text_mask(
+    out, notices, ran = native_text_mask(
         values,
         mask_key=call.mask_key,
         column=call.column,
@@ -77,7 +77,7 @@ def _text_mask_apply(bound: Any, values: pa.Array, call: TextMaskCall) -> Native
         date_shift_bounds=call.date_shift_bounds,
         sub_floor_span_policy=call.sub_floor_span_policy,
     )
-    return NativeResult(out, notices=notices)
+    return NativeResult(out, notices=notices, ran=ran)
 
 
 def text_mask_op(load_kernel: Callable[[int | None], Any]) -> NativeOp:

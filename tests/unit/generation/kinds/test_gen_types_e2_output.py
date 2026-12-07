@@ -172,12 +172,32 @@ def _config(helpers: list[dict[str, Any]], x: dict[str, Any], rows: int = ROWS) 
 
 
 def _legacy(helpers: list[dict[str, Any]], x: dict[str, Any]) -> dict[str, Any]:
-    """A `formula` sibling forces the whole-table route for the same column."""
-    return _config([*helpers], x) | {
-        "tables": [
-            table("t", ROWS, [*helpers, x, {"name": "zz", "type": "formula", "formula": "1"}])
-        ]
-    }
+    """A `formula` sibling with `references` forces the whole-table route for the same column.
+
+    A formula without `references` is a held column, and `x` would stream beside it (GEN-PER-COLUMN
+    S2a). Reading `x` makes it a post-fill target, which keeps the whole plan on the whole-table
+    route (admission rule E).
+    """
+    zz = {"name": "zz", "type": "formula", "formula": "f'{x}'", "references": ["x"]}
+    return _config([*helpers], x) | {"tables": [table("t", ROWS, [*helpers, x, zz])]}
+
+
+@pytest.mark.parametrize(("label", "helpers", "x"), [c[:3] for c in CELLS], ids=IDS)
+def test_the_legacy_fixture_really_takes_the_whole_table_route(
+    label: str, helpers: list[dict[str, Any]], x: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from decoy_engine.generation import _streamed
+
+    calls: list[int] = []
+    real = _streamed._run_legacy
+
+    def spy(*args: Any, **kwargs: Any) -> Any:
+        calls.append(1)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(_streamed, "_run_legacy", spy)
+    generate(_legacy(helpers, x))
+    assert calls == [1]
 
 
 def _csv_text(tbl: pa.Table, name: str = "x") -> list[str]:

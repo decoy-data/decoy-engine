@@ -31,8 +31,8 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from decoy_engine.execution.out_of_core._source import LazySource
 from decoy_engine.plan._types import ColumnSeed, SeedEnvelope, TableSeed
+from decoy_engine.profile import LazySource
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships._graph import (
     OrphanPolicy,
