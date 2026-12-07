@@ -75,6 +75,32 @@ class MixedHalf:
     rank: dict[str, int]
     registry: Any
     last: list[Any]
+    # The Python half's own result for a chunk that raised row errors, filled by the oracle step.
+    failed: list[Any] = dataclasses.field(default_factory=list)
+
+    def failed_warnings(self, native_warnings: tuple[Any, ...]) -> tuple[Any, ...]:
+        """The warnings of a chunk whose Python half raised: both halves' warnings in work order.
+
+        The raise skips `assemble`'s merge, so without this the sink would lose the Python half's
+        warnings (a `top_code_generalized`, say) that the whole oracle reports for the chunk. A
+        chunk with no recorded Python result keeps the native warnings."""
+        if not self.failed:
+            return native_warnings
+        result = self.failed.pop()
+        return merge_half_warnings(native_warnings, result.warnings, self.rank)
+
+    def sink_failed_chunk(
+        self,
+        sink: list[Any] | None,
+        report: Callable[..., Any],
+        out: Any,
+        native_warnings: tuple[Any, ...],
+        records: Any,
+    ) -> None:
+        """Report a failed chunk to the sink, if there is one, with both halves' warnings."""
+        warnings = self.failed_warnings(native_warnings)
+        if sink is not None:
+            sink.append(report(out=out, warnings=warnings, row_errors=records))
 
     def _keep(self, result: Any, _chunk: pa.Table) -> pa.Table:
         self.last.append(result)
@@ -279,12 +305,14 @@ def _half(
     )
     rank = {c: i for i, n in enumerate(order.ordered) for c in n.columns}
     half_state = dataclasses.replace(state, projection_policy="warn")
+    failed: list[Any] = []
     step = OracleChunkStep(
         plan=plan_for_nodes(state.plan, table, part.python),
         table=table,
         lossless_plan=state.plan,
+        chunk_result_sink=failed,
     )
-    mixed = MixedHalf(part, half_state, step, tuple(frame), rank, state.registry, [])
+    mixed = MixedHalf(part, half_state, step, tuple(frame), rank, state.registry, [], failed)
     return dataclasses.replace(mixed, step=dataclasses.replace(step, on_chunk=mixed._keep))
 
 
