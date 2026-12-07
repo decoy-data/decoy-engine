@@ -192,6 +192,22 @@ class CatMarkingKernel:
         valid = values.is_valid().to_numpy(zero_copy_only=False)
         return pa.array(np.zeros(len(values), dtype=np.uint64), mask=~valid, type=pa.uint64())
 
+    def derive_position_index_batch(
+        self,
+        positions: Any,
+        *,
+        root: bytes,
+        namespace: str,
+        site: str,
+        pool_size: int,
+        native_threads: int | None = None,
+    ) -> pa.Array:
+        """The positional entry the faker binding requires; it records its call like the HMAC one."""
+        self.calls.append(IndexCall(len(positions), pa.uint64(), namespace, pool_size, root))
+        if self.fail_on_call == len(self.calls):
+            raise RuntimeError("injected kernel fault")
+        return pa.array(np.zeros(len(positions), dtype=np.uint64), type=pa.uint64())
+
 
 def install_cat(monkeypatch: pytest.MonkeyPatch, kernel: Any) -> Any:
     """Make the SEQ route's one-time index-kernel load return `kernel`."""
