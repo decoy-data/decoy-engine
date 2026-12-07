@@ -45,7 +45,6 @@ from pydantic_core import PydanticCustomError, ValidationError
 from decoy_engine import reasons
 from decoy_engine._config_text import register_config_root_keys
 from decoy_engine._field_names import repeated_names
-from decoy_engine._safe_text import is_windows_device
 from decoy_engine.config._delivery import (
     DeliveryConfig,
     best_effort_text,
@@ -81,8 +80,13 @@ from decoy_engine.contracts.declared_casting import ProtectedQuarantineConfig
 from decoy_engine.errors import ConfigRuleError
 
 _PIPELINE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
-# The pattern is ASCII only, which `is_windows_device` needs: the superscript 1, 2 and 3 forms
-# (COM\u00b9 ...) already fail it.
+# Windows device names are reserved with any extension and in any case. The pattern is ASCII only,
+# so the superscript 1, 2 and 3 forms (COM\u00b9 ...) already fail it; COM0 and LPT0 are not reserved.
+_WINDOWS_DEVICES = frozenset(
+    {"CON", "PRN", "AUX", "NUL"}
+    | {f"COM{n}" for n in range(1, 10)}
+    | {f"LPT{n}" for n in range(1, 10)}
+)
 
 
 def is_valid_pipeline_name(value: object) -> bool:
@@ -96,7 +100,7 @@ def is_valid_pipeline_name(value: object) -> bool:
         return False
     if value.endswith("."):
         return False
-    return not is_windows_device(value)
+    return value.split(".", 1)[0].upper() not in _WINDOWS_DEVICES
 
 
 class PipelineConfig(BaseModel):
