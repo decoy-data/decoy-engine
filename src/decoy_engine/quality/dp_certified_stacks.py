@@ -54,6 +54,8 @@ CERTIFIED_ROWS: dict[str, frozenset[str]] = {
             # decoy-cli pristine RUNTIME profile: engine + CLI (typer/rich/duckdb) + the DP closure, no dev
             # tooling, pinned in the CLI repo's requirements-certified.txt (reproduce: `--no-dev` install on
             # 3.10.20, then cert_smoke.py). All stay, newest first; 0.28.0 lacks joserfc.
+            "e3e0193c568e81f72f601d00dbd758487f0197ec1340213fb5c61512d7dabf18",
+            "913d2d01f21524d3806694cc54d1380d60aee1723041bfd244218a427a10a9a8",
             "afd36f52a363f4ac2a16937cdbd11c08a0004f2f60dd0c199aa12c28d7164495",
             "1c3334f81322cb9d39175be1e668da2a4c0643a63e9389716ac489f0fcff10e9",
             "96193b839a4501cd9a93c0154a75b04fa1e45d3e7836588efdec09a7143e7a14",

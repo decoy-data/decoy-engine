@@ -16,7 +16,7 @@ the exact engine it was tested with (`decoy-engine==X.Y.Z`).
 - the `generation_route` block of a plan with held columns reports `streamed` or `resident` and lists them in `declines`; it reported `legacy`
 - `decoy_engine.quality.dp_budget.OpenDpReleaseSession` is removed; import `OpenDpReleaseSession` from `decoy_engine.quality.dp_session`.
 - `decoy_engine.register_secret_provider` and `decoy_engine.ConnectorAuthError` are removed from the package root; import `register_secret_provider` from `decoy_engine.secret_providers`, where it works as before, and note that `ConnectorAuthError` is deleted (nothing raised it)
-- `ParquetTransactionalSink.spill_parent` is removed; a sink takes a hold-back spill through `open_spill_scratch`
+- `ParquetTransactionalSink.spill_parent` is removed; a sink takes a hold-back spill through `open_spill_scratch`; a stock Parquet job that used to spill beside its output can now stop with `hold_back_spill_unavailable` when `TMPDIR` has too little space, so point `TMPDIR` at a volume with room
 - `CallbackSink`, `StructuredEventsSink`, `emit_lineage`, `emit_step`, `emit_throughput_sample` and `event_to_dict` are no longer importable from `decoy_engine`; import the sinks and `event_to_dict` from `decoy_engine.progress`, and the three `emit_*` helpers from `decoy_engine.context`
 - `AdapterError`, `CardinalityMode`, `CompositeAdapter`, `CompositeGenerator`, `PoolAdapter`, `PoolBuilder`, `PoolSampler`, `generate_tables`, `get_default_pool_cache`, `load_custom_providers`, `register_faker_list_provider`, `register_faker_provider`, `register_faker_provider_v2` and `unregister_faker_provider` are no longer importable from `decoy_engine`; import them from their home modules (`decoy_engine.providers`, `decoy_engine.providers_v2`, `decoy_engine.generation.pool`, `decoy_engine.generation.composite`, `decoy_engine.generation.synthesize`)
 - `RELEASE_PHASE`, `ReleasePhase`, `is_pre_ga`, `DeterminismError`, `Domain`, `IdentityDomain`, `derive`, `derive_index`, `derive_value`, `SeedKeyProvider`, `WeakMaskSecret`, `SecretCachePolicy`, `SecretProviderRegistry`, `SecretProvider`, `SecretDescriptor`, `SecretRef`, `SecretProviderError`, `KeyedColumn` and `keyed_columns_for_config` are no longer importable from `decoy_engine`; import them from `decoy_engine.release`, `decoy_engine.determinism`, `decoy_engine.keyprovider` or `decoy_engine.secret_providers`
@@ -192,7 +192,7 @@ and platform repins retarget their root imports (the platform tests import `unre
 ### Removed (keys, determinism and release root re-exports, PROP-SURFACE-W5, 2026-12-05)
 
 The 19 names above leave the `decoy_engine` root. The objects and behavior are unchanged at their home modules, and
-`decoy_engine.release` keeps `RELEASE_PHASE` with the same value. `SEED_PROTOCOL_VERSION` and `register_secret_provider` stay at the root.
+`decoy_engine.release` keeps `RELEASE_PHASE` with the same value. `SEED_PROTOCOL_VERSION` stays at the root. Import `register_secret_provider` with `from decoy_engine.secret_providers import register_secret_provider`.
 
 One CLI consumer imports a moved name from the root: `src/decoy/cli/project/_scan_scaffold.py` (lines 289 and 315) imports
 `keyed_columns_for_config`. Slice C2 retargets both to `decoy_engine.secret_providers` with the CLI repin. The platform
