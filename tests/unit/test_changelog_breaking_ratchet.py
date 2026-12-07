@@ -32,6 +32,27 @@ _KEY_CHARS = 60
 
 # (release, the entry's first 60 normalized characters) -> why it is not a separate break.
 TRIAGED: dict[tuple[str, str], str] = {
+    ("0.28.12", "On the chunked routes, `bucketize` on an `int8` to `int64`, "): (
+        "a native column beside a pandas column still returns every row error, in order, as the pandas path does; no call that worked now fails"
+    ),
+    ("0.28.12", "A plan with a declined column no longer always runs the whol"): (
+        "the new error applies to a held column on the per-column route, and the Breaking bullet on the generation_route block covers that route change"
+    ),
+    ("0.28.12", "`scripts/test_flight.py --update-fingerprints --accept-data-"): (
+        "a repository test script flag, not a consumer surface; no engine call changes"
+    ),
+    ("0.28.12", "The run card changes with it. The planned backend for `text_"): (
+        "the splice failure applies only to the new Rust path of text_redact columns, and the new codes are registered additions; no existing call changes"
+    ),
+    ("0.28.12", "A schema hold-back that spills to disk now goes into a scrat"): (
+        "the Breaking bullet on ParquetTransactionalSink.spill_parent and open_spill_scratch covers it; the win32 refusal applies only where the arena is unavailable"
+    ),
+    ("0.28.12", "`generate_rows` cannot serve a pooled column from a window. "): (
+        "the Breaking bullet on the legacy-ten Faker types, which names the generate_rows refusal with CODE_NOT_CLASS_A, covers it"
+    ),
+    ("0.28.12", "The post-scan check and the subset stage now take their scra"): (
+        "the refusal applies only where the arena is unavailable (win32), and the post-scan check and the subset stage opt into the stand-in there; no other call changes"
+    ),
     ("0.28.11", "The text_redact splice helper over the Arrow entry of the na"): (
         "no job route calls the splice helper yet, so no existing call changes; the new codes apply only to that helper"
     ),

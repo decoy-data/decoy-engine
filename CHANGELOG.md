@@ -23,6 +23,8 @@ the exact engine it was tested with (`decoy-engine==X.Y.Z`).
 - `CompositeCoherenceReport`, `ConfigRuleError`, `DistinctCount`, `FkValidityReport`, `NullCount`, `PlanCheckError`, `PlanValidationResult`, `PostValidationRunner`, `QualitySummary`, `ValidationError`, `check_columns_declared`, `declared_columns`, `is_value_sensitive`, `reasons_from_report`, `redact_profile_dict`, `source_columns`, `validate_config` and `validate_plan` are no longer importable from `decoy_engine`; import them from their home modules (`decoy_engine.errors`, `decoy_engine.plan.validate`, `decoy_engine.profile`, `decoy_engine.profiling`, `decoy_engine.reason_adapter`, `decoy_engine.validation`, `decoy_engine.validation.post`)
 - a generate column of the legacy-ten Faker types (`first_name`, `last_name`, `name`, `prefix`, `suffix`, `city`, `state`, `country`, `job`, `company`) or of an original certified locale pair now pools at any row count, join-key columns included, so its values (and the values of columns that join on it) change for a given seed below 50,000 rows; `generate_rows` refuses a table holding such a column at any row count with `CODE_NOT_CLASS_A`
 - `CAP_DRY_RUN`, `CAP_INTROSPECTION`, `CAP_MULTIPART`, `CAP_RESUMABLE`, `CAP_SIGNED_URL`, `CAP_STREAMING`, `SDK_VERSION`, `CheckResult`, `ConnectorConfig`, `FileMeta`, `FileSink`, `FileSource` and `WriteResult` are no longer importable from `decoy_engine`; import them from `decoy_engine.sdk`
+- with `run_pipeline(unified_slice_enabled=False)` the chunked lane runs on the pandas oracle, which converts every column, so a passthrough column the stock lane carried unread, such as a `time64[ns]` value with a nanosecond part, now fails with the oracle's coded refusal, as base `--chunked` does with `--no-native`
+- `SFTPFileSource.open` reads at most 1 MiB per request and never past the size it saw at open, fails with kind `source_changed` if the file changes during the read, refuses a FIFO, device or directory before opening it, and times out each channel wait after 60 seconds as a transient error
 
 ### Changed (`bucketize` runs natively on the chunked routes, BUCKET-TOPCODE-NATIVE A5b, 2026-12-07)
 
@@ -162,16 +164,11 @@ strict stream and the auto-chunk lane send each table to the pandas oracle and r
 `route/native_off_requested` as the decline, so `compiled_kernel_ran` is False. Before, only the unified slice read the
 flag and a chunked run kept its compiled kernels.
 
-The oracle also converts every column on this path. A passthrough column the stock lane carries unread, such as a
-`time64[ns]` value with a nanosecond part, now fails with the oracle's coded refusal, as base `--chunked` does with
-`--no-native`.
-
 ### Changed (bounded SFTP reads, F25 G7-2, 2026-12-05)
 
 `SFTPFileSource.open` now reads at most 1 MiB per request and never past the size it saw at
-open. It pins the file to the open handle (size, mtime and type) and fails with kind
-`source_changed` if the file changes during the read. A FIFO, device or directory is refused
-before it is opened. Each channel wait times out after 60 seconds as a transient error.
+open. It pins the file to the open handle (size, mtime and type). A change during the read ends it
+with kind `source_changed`; the Breaking list names the break. A FIFO, device or directory is not opened. Each channel wait times out after 60 seconds as a transient error.
 
 Every SFTP failure now leaves with fixed text and a kind (`not_found`, `access_denied`,
 `credentials`, `host_key_rejected`, `transient`, `source_changed`, `unexpected`). Server and
