@@ -41,6 +41,10 @@ ruff, mypy, the layer contract and the full default suite on pushes to main and 
 `workflow_dispatch` (they carry `if: github.event_name != 'pull_request'`), so a PR does not run
 them twice.
 
+`regression-gate` runs as four shard jobs, `regression-gate (1)` to `regression-gate (4)`. Each job sets
+`DECOY_TEST_SHARD=I/4` and runs the test files whose path hashes to its shard (`tests/_ci_shard.py`),
+so the four together run every file once. A nightly is green only when all four are green.
+
 Every other lane runs on each pull request and nightly on main: the profile gates in `ci.yml`
 (`packaging-gate`, `ml-gate`, `ner-gate`, `dp-certified-gate`, `determinism`),
 `native-companion.yml` and the `docs.yml` build. `testflight.yml`, `dps-dependency-matrix.yml` and

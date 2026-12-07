@@ -134,12 +134,20 @@ jobs:
   regression-gate:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    # Single-process pytest took 66m44s on 2026-11-05 and 72m on 2026-11-15 (last green nightly),
-    # then hit the old 75 minute cap every night from 2026-11-16. With xdist on the 4 vCPU
-    # runner (2026-11-19, same commit range): parallel pass 29m and 41m, serial pass 4.5m and 8m,
-    # so the job takes 35 to 50m depending on the runner. The cap only guards against a hang.
-    # See the ruff job note on why a cap is needed.
+    # History: single-process pytest took 66m44s on 2026-11-05 and 72m on 2026-11-15. xdist on the
+    # 4 vCPU runner brought the parallel pass to 29-41m on 2026-11-19, but the suite then grew to
+    # about 75k tests and the one-job parallel pass took 73m34s on 2026-12-07, so the 75 minute cap
+    # cancelled every nightly from 2026-11-29. The suite now splits into 4 shard jobs by test file
+    # (DECOY_TEST_SHARD, tests/_ci_shard.py). Estimate per shard from the 2026-12-07 JUnit: 13 to
+    # 23m of pytest plus about 2m of setup. The cap only guards against a hang, with room for
+    # the suite to grow about 2x per shard. See the ruff job note on why a cap is needed.
     timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      DECOY_TEST_SHARD: ${{ matrix.shard }}/4
     steps:
       - uses: actions/checkout@v7
         with:
@@ -213,7 +221,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: junit-results
+          name: junit-results-${{ matrix.shard }}
           path: junit-results*.xml
           retention-days: 14
 
