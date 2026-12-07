@@ -49,8 +49,14 @@ def table_column_values(
     reference_fanouts: dict[tuple[str, str], FanoutSpec] | None,
     lookup_lists: dict[tuple[str, str], LookupList] | None,
     on_warning: Callable[[QualityWarning], None] | None,
+    siblings: list[dict[str, Any]] | None = None,
 ) -> None:
-    """Fill `generated` with one list of `n` values per column of `columns`, in order."""
+    """Fill `generated` with one list of `n` values per column of `columns`, in order.
+
+    `siblings` is the column list a column function sees as its table's columns. It defaults to
+    `columns`, which is right when the loop runs the whole table. A caller that runs only some
+    columns passes the full list.
+    """
     from decoy_engine.generation._referenced_formula import fill_referenced_formula_columns
     from decoy_engine.generation.synthesize import _generate_column
 
@@ -85,7 +91,7 @@ def table_column_values(
                 lookup_lists=lookup_lists,
                 reference_policy=policies.get((name, cname)),
                 on_warning=on_warning,
-                siblings=columns,
+                siblings=columns if siblings is None else siblings,
                 bundles=bundles,
                 key_columns=key_columns,
             )

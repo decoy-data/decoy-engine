@@ -23,8 +23,10 @@ from decoy_engine.generation._bounds import (
     sink_buffer_bytes,
 )
 from decoy_engine.generation._column_streams import KeyPool, make_column_stream
-from decoy_engine.generation.stream import table_batches
-from decoy_engine.generation.stream._preflight import _payloads
+from decoy_engine.generation.stream import checked_width, table_batches
+from decoy_engine.generation.stream._column_plan import TableColumnPlan, plan_table_columns
+from decoy_engine.generation.stream._held_table import admitted_view, held_batches
+from decoy_engine.generation.stream._preflight import _payloads, held_stage_bytes
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -86,8 +88,12 @@ def consume_table(
     collectors: dict[str, KeyPool],
     consume: Consume,
     stage: ExitStack,
+    keep: dict[str, list[Any]] | None = None,
 ) -> None:
     """Build one table's streams, drain them, and let them die on return.
+
+    `keep` is passed on to `table_batches`: the emitted values of the columns it names are kept
+    for the held stage.
 
     The streams (and any Faker pool they own) are locals of this frame so they are freed
     before the caller closes `stage` and releases their reservations. Holding them in the
@@ -95,7 +101,10 @@ def consume_table(
     already released.
     """
     name = t["name"]
-    generated = ctx.admission.generated_types(name)
+    generated_by_name = {
+        c.column: c.generated_type for c in ctx.admission.columns if c.table == name
+    }
+    generated = [generated_by_name[c["name"]] for c in t["generate_columns"]]
     scored = [c["name"] for c in t["generate_columns"] if c.get("type") == "statistical"]
     table_end = None
     if scored:
@@ -136,8 +145,8 @@ def consume_table(
     ]
     widths: dict[str, int] = {}
     for c in t["generate_columns"]:
-        width = ctx.bounds.get((name, c["name"]))
-        if ctx.enforce_widths and c.get("type") == "faker" and width is not None:
+        width = checked_width(c, ctx.bounds.get((name, c["name"])), ctx.enforce_widths)
+        if width is not None:
             widths[c["name"]] = width
     consume(
         name,
@@ -152,10 +161,30 @@ def consume_table(
             generated,
             sample=table_end.sample if table_end else None,
             taps=ctx.parent_rows.taps(name),
+            keep=keep,
         ),
     )
     if table_end is not None:
         table_end.finish(ctx.config, t, ctx.inputs, int(t.get("row_count") or 0), ctx.on_warning)
+
+
+def consume_held_table(
+    ctx: StageContext,
+    t: dict[str, Any],
+    plan: TableColumnPlan,
+    lay: _Layout,
+    collectors: dict[str, KeyPool],
+    consume: Consume,
+    stage: ExitStack,
+) -> None:
+    """Stream the admitted columns, compute the held ones, and hand over the full batches."""
+    admitted, schema, keep = admitted_view(ctx, t, plan)
+    batches: list[pa.RecordBatch] = []
+    consume_table(
+        ctx, admitted, schema, lay, collectors, lambda _n, _s, b: batches.extend(b), stage, keep
+    )
+    full_schema, full = held_batches(ctx, t, plan, batches, keep)
+    consume(t["name"], full_schema, full)
 
 
 def generate(ctx: StageContext, consume: Consume) -> None:
@@ -167,7 +196,7 @@ def generate(ctx: StageContext, consume: Consume) -> None:
         for t in ctx.tables:
             name, rows = t["name"], int(t.get("row_count") or 0)
             payloads = _payloads(t, ctx.bounds)
-            schema = ctx.admission.schema(name)
+            plan = plan_table_columns(t, ctx.admission)
             collectors: dict[str, KeyPool] = {}
             for (parent, key), size in ctx.index_bytes.items():
                 if parent == name:
@@ -203,8 +232,19 @@ def generate(ctx: StageContext, consume: Consume) -> None:
                             f"accumulator:{name}", accumulator_bytes(rows, payloads)
                         ).release
                     )
+                if plan.held:
+                    stage.callback(
+                        ledger.reserve(
+                            f"held_stage:{name}",
+                            held_stage_bytes(t, plan, ctx.bounds, ctx.layout[name].batches),
+                        ).release
+                    )
                 pg_started = pg.phase_start("generate", table=name, rows_in=rows)
-                consume_table(ctx, t, schema, ctx.layout[name], collectors, consume, stage)
+                if plan.held:
+                    consume_held_table(ctx, t, plan, ctx.layout[name], collectors, consume, stage)
+                else:
+                    schema = ctx.admission.schema(name)
+                    consume_table(ctx, t, schema, ctx.layout[name], collectors, consume, stage)
                 pg.phase_finish("generate", pg_started, table=name, rows_out=rows)
             for col_name, pool in collectors.items():
                 ctx.key_pools[(name, col_name)] = pool.seal()

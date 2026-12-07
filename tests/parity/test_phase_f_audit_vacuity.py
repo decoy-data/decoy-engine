@@ -185,8 +185,14 @@ def test_legacy_plans_declare_the_type_of_all_null_and_zero_row_columns(
         cells.cfg_formula()["tables"][0]["generate_columns"][0],
         {"name": "allnull", "type": "categorical", "categories": ["a"], "null_probability": 1.0},
     ]
+    # Table "only_held" has no admitted column (GEN-PER-COLUMN plan rule F), so the whole plan
+    # keeps the whole-table route instead of holding the formula column on the core.
     config = fx.config(
-        [fx.table("t", 20, cols), fx.table("empty", 0, [KINDS["sequence"] | {"name": "s"}])]
+        [
+            fx.table("t", 20, cols),
+            fx.table("empty", 0, [KINDS["sequence"] | {"name": "s"}]),
+            fx.table("only_held", 5, [cells.cfg_formula()["tables"][0]["generate_columns"][0]]),
+        ]
     )
     result = _plan_entry.generate_tables_streamed(plan_of(config), sink=BoundedSink())
     assert result.reason.startswith("legacy:")
