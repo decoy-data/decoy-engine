@@ -154,6 +154,9 @@ baseline = "tests/sentry/baselines/exception-context.json"
 [[sentry]]
 id = "swallowed-broad-except"
 baseline = "tests/sentry/baselines/swallowed-broad-except.json"
+approved_growth = [
+  { key = "src/decoy_engine/safe_output/_render.py", decision = "owner 2026-12-07 F31-AE1B3-RENDER-SWALLOW Approve: add safe_output/_render.py with max 2" },
+]
 
 [[sentry]]
 id = "validation-name-messages"
@@ -354,6 +357,9 @@ baseline = "tests/sentry/baselines/cell-text-names.json"
 [[sentry]]
 id = "config-refusal-text"
 baseline = "tests/sentry/baselines/config-refusal-text.json"
+approved_growth = [
+  { key = "config/_pipeline.py::PipelineConfig._subset_stage_constraints::63b8b5c469", decision = "owner 2026-12-07 F31-AE1B3-REFUSAL-REKEY Approve: re-key the one site, count stays 1" },
+]
 
 [[sentry]]
 id = "engine-exception-text-copies"
