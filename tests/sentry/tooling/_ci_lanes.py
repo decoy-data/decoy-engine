@@ -276,6 +276,10 @@ SERIAL_STEP_IF = "${{ !cancelled() }}"
 # Anything else could drop tests from both passes at once, so it is a finding.
 GATE_IGNORE = "--ignore=tests/sentry/layout/test_import_layers.py"
 _GATE_OPT_PREFIXES = ("--tb=", "--durations=")
+# The one selection the passes may carry: the nightly shard (tests/_ci_shard.py). Allowed only when
+# both passes carry the same value and the job matrix names every shard 1..N once, so the shards
+# together still run the whole suite (_shard_findings).
+_SHARD_ARG = re.compile(r"--ci-shard=\$\{\{matrix\.shard\}\}/([1-9][0-9]*)")
 
 
 def _gate_passes(tree: Tree) -> list[tuple[dict[str, Any], list[str]]]:
@@ -337,8 +341,26 @@ def _options_ok(rest: list[str]) -> bool:
     return (
         rest.count("tests") == 1
         and rest.count(GATE_IGNORE) == 1
-        and all(a in ("tests", GATE_IGNORE) or a.startswith(_GATE_OPT_PREFIXES) for a in rest)
+        and sum(bool(_SHARD_ARG.fullmatch(a)) for a in rest) <= 1
+        and all(
+            a in ("tests", GATE_IGNORE)
+            or a.startswith(_GATE_OPT_PREFIXES)
+            or _SHARD_ARG.fullmatch(a)
+            for a in rest
+        )
     )
+
+
+def _shards_cover_the_suite(tree: Tree, passes: list[tuple[dict[str, Any], list[str]]]) -> bool:
+    """No shard option, or one N on every pass and a matrix of exactly 1..N."""
+    counts = {tuple(m.group(1) for a in args if (m := _SHARD_ARG.fullmatch(a))) for _, args in passes}
+    if counts == {()}:
+        return True
+    if len(counts) != 1 or len(next(iter(counts))) != 1:
+        return False
+    count = int(next(iter(counts))[0])
+    matrix = tree.workflows["ci.yml"]["jobs"]["regression-gate"].get("strategy", {}).get("matrix", {})
+    return set(matrix) == {"shard"} and matrix["shard"] == list(range(1, count + 1))
 
 
 def _agreement_findings(tree: Tree, gate_lanes: list[Lane]) -> list[str]:
@@ -362,6 +384,8 @@ def _agreement_findings(tree: Tree, gate_lanes: list[Lane]) -> list[str]:
         return bad
     passes = _gate_passes(tree)
     if len(passes) != len(gate_lanes) or not all(_options_ok(_rest(a)) for _, a in passes):
+        return bad
+    if not _shards_cover_the_suite(tree, passes):
         return bad
     if len(gate_lanes) == 1:
         return [] if norm(gate_lanes[0].expr) == want and not _has_xdist(passes[0][1]) else bad

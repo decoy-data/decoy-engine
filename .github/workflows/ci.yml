@@ -138,7 +138,7 @@ jobs:
     # 4 vCPU runner brought the parallel pass to 29-41m on 2026-11-19, but the suite then grew to
     # about 75k tests and the one-job parallel pass took 73m34s on 2026-12-07, so the 75 minute cap
     # cancelled every nightly from 2026-11-29. The suite now splits into 4 shard jobs by test file
-    # (DECOY_TEST_SHARD, tests/_ci_shard.py). Estimate per shard from the 2026-12-07 JUnit: 13 to
+    # (--ci-shard, tests/_ci_shard.py). Estimate per shard from the 2026-12-07 JUnit: 13 to
     # 23m of pytest plus about 2m of setup. The cap only guards against a hang, with room for
     # the suite to grow about 2x per shard. See the ruff job note on why a cap is needed.
     timeout-minutes: 75
@@ -146,8 +146,6 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4]
-    env:
-      DECOY_TEST_SHARD: ${{ matrix.shard }}/4
     steps:
       - uses: actions/checkout@v7
         with:
@@ -200,7 +198,7 @@ jobs:
         # layers-gate job below owns it.
         run: >
           pytest tests -m "not benchmark and not packaging and not codspeed and not determinism_harness and not faker_output_lock and not serial"
-          -n 4 --dist loadfile
+          -n 4 --dist loadfile --ci-shard=${{matrix.shard}}/4
           --ignore=tests/sentry/layout/test_import_layers.py
           --tb=short --durations=25 --junitxml=junit-results.xml
       - name: Regression gate (serial-marked tests, run alone)
@@ -209,7 +207,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: >
           pytest tests -m "not benchmark and not packaging and not codspeed and not determinism_harness and not faker_output_lock and serial"
-          --ignore=tests/sentry/layout/test_import_layers.py
+          --ci-shard=${{matrix.shard}}/4 --ignore=tests/sentry/layout/test_import_layers.py
           --tb=short --durations=25 --junitxml=junit-results-serial.xml
 
       # Mergify consumes these artifacts for merge-queue flaky-test detection

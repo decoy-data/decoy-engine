@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from tests import _route_ledger
-from tests._ci_shard import selected, shard_from_env
+from tests._ci_shard import SHARD_OPTION, parse_shard, selected
 from tests._copy_on_write import copy_on_write  # noqa: F401 - registers the fixture
 from tests._dp_cert import is_certified_dp_env, should_skip_dp
 from tests._lenient_checks import LENIENT_CHECK_TARGETS, lifted_check
@@ -69,6 +69,16 @@ def short_tmp_path() -> Iterator[Path]:
         shutil.rmtree(path, ignore_errors=True)
 
 
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption(
+        SHARD_OPTION,
+        dest="ci_shard",
+        default="",
+        metavar="I/N",
+        help="run only the test files of shard I of N (tests/_ci_shard.py); the CI regression-gate",
+    )
+
+
 def pytest_configure(config: pytest.Config) -> None:
     """Install the route ledger when `DECOY_ROUTE_LEDGER` is set. Before collection, so a test
     that binds a routing function at import sees the wrapper."""
@@ -86,7 +96,7 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     Order: when ``DECOY_TEST_ORDER_FILE`` names a map, files go in descending seconds (a stable
     sort, so each file keeps its own test order and a file absent from the map sorts last).
 
-    Shard: when ``DECOY_TEST_SHARD`` is ``I/N`` (tests/_ci_shard.py), only the files owned by
+    Shard: when ``--ci-shard`` is ``I/N`` (tests/_ci_shard.py), only the files owned by
     shard I of N stay; the nightly regression-gate runs N such jobs.
 
     Skip `dp_certified` items off the certified DP proof-stack.
@@ -101,7 +111,7 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     CI job in `.github/workflows/ci.yml`, which asserts they actually execute
     rather than merely being collected.
     """
-    shard = shard_from_env()
+    shard = parse_shard(config.getoption("ci_shard"))
     if shard is not None:
         kept = [i for i in items if selected(_rel_posix(i), shard)]
         dropped = [i for i in items if not selected(_rel_posix(i), shard)]
