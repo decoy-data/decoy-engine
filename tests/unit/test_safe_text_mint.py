@@ -388,7 +388,7 @@ _REGISTRAR_SRC = textwrap.dedent(
     """
     from decoy_engine._safe_text import SafeName, register_mint_callers
 
-    KEYS = {"decoy.cli._mint_callers:shown"}
+    KEYS = {"decoy._safe_slots:shown"}
     register_mint_callers(KEYS)
 
 
@@ -401,7 +401,7 @@ _REGISTRAR_SRC = textwrap.dedent(
 
 
     def register_other():
-        register_mint_callers({"decoy.cli._mint_callers:other"})
+        register_mint_callers({"decoy._safe_slots:other"})
     """
 )
 
@@ -411,7 +411,7 @@ _DRIVER = textwrap.dedent(
     sys.path.insert(0, sys.argv[1])
     import decoy
     assert decoy.__file__.startswith(sys.argv[1]), decoy.__file__
-    from decoy.cli import _mint_callers as reg
+    from decoy import _safe_slots as reg
     from decoy_engine._safe_text import SafeName, register_mint_callers
     from decoy_engine._safe_text import WITHHELD
 
@@ -425,7 +425,7 @@ _DRIVER = textwrap.dedent(
     else:
         raise SystemExit("a different set was accepted")
     try:
-        register_mint_callers({"decoy.cli._mint_callers:shown"})
+        register_mint_callers({"decoy._safe_slots:shown"})
     except ValueError as exc:
         assert "registrar" in str(exc)
     else:
@@ -437,12 +437,11 @@ _DRIVER = textwrap.dedent(
 
 
 def test_the_real_registrar_module_registers_once_in_a_fresh_process(tmp_path: Path) -> None:
-    assert _mint._CLI_REGISTRAR == "decoy.cli._mint_callers"
-    fake = tmp_path / "pkg" / "decoy" / "cli"
+    assert _mint._CLI_REGISTRAR == "decoy._safe_slots"
+    fake = tmp_path / "pkg" / "decoy"
     fake.mkdir(parents=True)
-    (fake.parent / "__init__.py").write_text("", encoding="utf-8")
     (fake / "__init__.py").write_text("", encoding="utf-8")
-    (fake / "_mint_callers.py").write_text(_REGISTRAR_SRC, encoding="utf-8")
+    (fake / "_safe_slots.py").write_text(_REGISTRAR_SRC, encoding="utf-8")
     driver = tmp_path / "driver.py"
     driver.write_text(_DRIVER, encoding="utf-8")
     done = subprocess.run(  # noqa: S603
