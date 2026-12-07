@@ -17,6 +17,7 @@ import pytest
 from decoy_engine import fileaccess, profile, reasons
 from decoy_engine.config import PipelineConfigError
 from decoy_engine.fileaccess import FileAccessDenied
+from decoy_engine.fileaccess._protected_dir import Win32Scratch
 from decoy_engine.profiling import (
     ScanSetCore,
     ScanSetCoreRead,
@@ -492,7 +493,9 @@ def test_scan_integrity_on_stage_scratch(
 ) -> None:
     """One stage scope per scan, under `spill_dir`, an `r<position>` child per relation."""
     if platform == "win32" and sys.platform != "win32":
-        pytest.skip("runs unpatched on the Windows lane (~/bin/win-run)")
+        # Patched on a POSIX host: the arena reports itself unavailable, so the stage is the
+        # win32 stand-in. The unpatched run is the Windows lane (~/bin/win-run).
+        monkeypatch.setattr("decoy_engine.fileaccess._scratch._arena_supported", lambda: False)
     from decoy_engine.fileaccess import ScratchDir
 
     spill = tmp_path / "spill"
@@ -503,7 +506,8 @@ def test_scan_integrity_on_stage_scratch(
     assert stage_spy["opened"][0]["under"] == spill
     assert stage_spy["opened"][0].get("win32_stand_in") is True
     assert stage_spy["children"] == ["r1"]
-    assert stage_spy["temp_dirs"] and all(isinstance(t, ScratchDir) for t in stage_spy["temp_dirs"])
+    expected = Win32Scratch if platform == "win32" else ScratchDir
+    assert stage_spy["temp_dirs"] and all(isinstance(t, expected) for t in stage_spy["temp_dirs"])
     assert stage_spy["gone"] == [True] and list(spill.iterdir()) == []
 
 

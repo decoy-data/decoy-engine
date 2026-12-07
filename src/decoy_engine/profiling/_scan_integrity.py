@@ -42,6 +42,7 @@ from decoy_engine import fileaccess, reasons
 from decoy_engine._duckdb_read import fetch_scalar
 from decoy_engine.config import PipelineConfigError, RelationshipConfig, parse_relationship_config
 from decoy_engine.fileaccess import ScratchDir, scratch_native
+from decoy_engine.fileaccess._protected_dir import Win32Scratch
 from decoy_engine.profiling._key_loading import (
     JOIN_KEY_KIND,
     cast_batch,
@@ -443,7 +444,7 @@ def key_facts(
     parent: KeyBatches,
     children: Sequence[KeyBatches] = (),
     *,
-    scratch: ScratchDir | Path,
+    scratch: ScratchDir | Win32Scratch | Path,
     memory_limit: str,
 ) -> KeyFacts:
     """Counts for `parent` and each of `children`, computed in a DuckDB connection that spills
@@ -457,7 +458,7 @@ def key_facts(
 def _key_facts(
     parent: KeyBatches,
     children: Sequence[KeyBatches],
-    scratch: ScratchDir | Path,
+    scratch: ScratchDir | Win32Scratch | Path,
     memory_limit: str,
     bounded: bool,
 ) -> KeyFacts:
@@ -501,7 +502,7 @@ def _key_facts(
 def _check(
     sources: Mapping[str, Mapping[str, Any]],
     rel: DeclaredRelationship,
-    duck_dir: ScratchDir,
+    duck_dir: ScratchDir | Win32Scratch,
     memory_limit: str,
 ) -> RelationshipFacts:
     config, parent = rel.config, rel.config.parent
@@ -551,7 +552,9 @@ def _child_facts(conn: Any, width: int, on: str) -> ChildKeyFacts:
     return ChildKeyFacts(rows, rows - complete_rows, orphan_rows, orphan_keys)
 
 
-def column_distinct(keys: KeyBatches, *, scratch: ScratchDir | Path, memory_limit: str) -> int:
+def column_distinct(
+    keys: KeyBatches, *, scratch: ScratchDir | Win32Scratch | Path, memory_limit: str
+) -> int:
     """Exact count of distinct non-null values in the one column `keys` reads (labelled `k0`).
 
     A float NaN is not a value here, as in pandas; DuckDB would count it. The type decides, not

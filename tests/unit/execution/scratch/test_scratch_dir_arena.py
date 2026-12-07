@@ -1,5 +1,6 @@
-"""S2a-1c-iii-a0: `scratch_arena()` and `connect_duckdb` take a `ScratchDir` or a path, and refuse
-the win32 stand-in, which is not a `ScratchDir`, with a `TypeError` before any disk touch."""
+"""S2a-1c-iii-a0: `scratch_arena()` and `connect_duckdb` take a `ScratchDir` or a path. The win32
+stand-in is not a `ScratchDir`; both name it and use only its `local_path()`. Any other type is a
+`TypeError` before any disk touch."""
 
 from __future__ import annotations
 
@@ -42,17 +43,23 @@ def test_a_path_is_still_adopted(tmp_path: Path) -> None:
         assert scratch_arena(child).local_path() == str(child)
 
 
-def test_the_stand_in_is_refused_before_any_disk_touch(tmp_path: Path) -> None:
-    pytest.importorskip("duckdb")
+def test_the_stand_in_comes_back_unchanged_and_is_not_a_scratch_dir() -> None:
     with protected_scratch_dir(prefix="decoy-stage-") as root:
         stand_in = Win32Scratch(root)
         assert not isinstance(stand_in, ScratchDir)
-        before = sorted(os.listdir(root))
-        with pytest.raises(TypeError):
-            scratch_arena(stand_in)  # type: ignore[arg-type]
-        with pytest.raises(TypeError):
-            connect_duckdb(temp_dir=stand_in)  # type: ignore[arg-type]
-        assert sorted(os.listdir(root)) == before
+        assert scratch_arena(stand_in) is stand_in
+
+
+def test_connect_duckdb_spills_to_the_stand_ins_local_path() -> None:
+    pytest.importorskip("duckdb")
+    with protected_scratch_dir(prefix="decoy-stage-") as root:
+        stand_in = Win32Scratch(root)
+        conn = connect_duckdb(temp_dir=stand_in, memory_limit="64MB")
+        try:
+            row = conn.execute("SELECT current_setting('temp_directory')").fetchone()
+        finally:
+            conn.close()
+        assert row is not None and os.path.samefile(row[0], stand_in.local_path())
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the arena needs a POSIX host")

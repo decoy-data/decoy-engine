@@ -7,7 +7,7 @@ import contextlib
 import os
 from collections.abc import Iterator
 from pathlib import Path
-from typing import TYPE_CHECKING, BinaryIO
+from typing import TYPE_CHECKING, BinaryIO, overload
 from uuid import uuid4
 
 import pyarrow.parquet as pq
@@ -19,6 +19,7 @@ from decoy_engine.fileaccess import (
     require_arena_host,
     scratch_native,
 )
+from decoy_engine.fileaccess._protected_dir import Win32Scratch
 
 if TYPE_CHECKING:
     from decoy_engine.fileaccess._scratch import ScratchAccess
@@ -62,12 +63,22 @@ def precreate_private(path: Path) -> str:
     return str(path)
 
 
-def scratch_arena(where: ScratchDir | Path) -> ScratchDir:
-    """The scratch directory a DuckDB connection spills into. Any `ScratchDir` (an arena child, or
-    the win32 stand-in's) comes back unchanged. A caller still on a path (transition arm (c)) has
+@overload
+def scratch_arena(where: ScratchDir | Path) -> ScratchDir: ...
+
+
+@overload
+def scratch_arena(where: Win32Scratch) -> Win32Scratch: ...
+
+
+def scratch_arena(where: ScratchDir | Win32Scratch | Path) -> ScratchDir | Win32Scratch:
+    """The scratch directory a DuckDB connection spills into. Any `ScratchDir` (an arena child)
+    comes back unchanged, and so does the win32 stand-in, of which the spill uses only
+    `local_path()`. A caller still on a path (transition arm (c)) has
     that directory adopted: missing levels made 0700, an existing one checked, nothing owned, so
     its cleanup stays where it is. Anything else is a caller bug, refused before any disk touch."""
-    if isinstance(where, ScratchDir):
+    # The #991 stand-in is not a ScratchDir, so it is named here; it is accepted for its path only.
+    if isinstance(where, ScratchDir | Win32Scratch):
         return where
     if isinstance(where, Path):
         return ScratchArena._adopt(where)
