@@ -320,6 +320,8 @@ F22 (atomic and idempotent publication, row 59) adds no public renames. The owne
 
 **Pre-GA output contract (date_shift typed column on the unified slice, DATE-SHIFT-TYPED T3a, 2026-12-04).** The compiled output field of a `date_shift` column over a `date32` source is `date32`, where every other masked column is text. Output values and the pandas schema metadata equal the pandas path, so no stored output changes. A zero-row typed column is `double`, as on the pandas path. A `date64` source, a typed `when:` and a declared-format column stay on the pandas path. No frozen snapshot holds the compiled field.
 
+**Pre-GA output contract (date_shift typed column on the chunked route, DATE-SHIFT-TYPED T3b, 2026-12-06).** A `date32` `date_shift` column runs natively on the chunked route and is not pinned to `string`. Its chunks are `date32`, an empty chunk is `double`, and a later chunk that arrives as an Arrow `null` column stays `null`, each as on the pandas path.
+
 **Pre-GA refusal added (date_shift `date_format` required, DATE-SHIFT-FORMAT, 2026-11-20).** A `date_shift` column
 without `provider_config.date_format` is refused at plan compile with `date_shift_requires_date_format`, in both
 compile entry points and before any source read. The engine no longer detects the format from a sample. A top-level

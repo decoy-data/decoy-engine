@@ -16,7 +16,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
-from decoy_engine import reasons, run_mask_chunked, run_pipeline
+from decoy_engine import reasons, run_pipeline
 from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.declared_casting import _boundary
 from decoy_engine.execution._adapter import ExecutionResult
@@ -32,6 +32,7 @@ from decoy_engine.execution.native._route_decline_codes import RouteDeclineCode 
 from decoy_engine.execution.physical._compiler import compile_physical_plan
 from decoy_engine.execution.physical._snapshot import capture_physical_plan_inputs
 from decoy_engine.io import SourceDateUnrepresentableError
+from tests.native._chunked_date_shift_support import assert_same_as_oracle, typed_pair
 from tests.native._chunked_entry_support import ENGINE_VERSION, key_provider, split
 from tests.physical.test_unified_route_evidence import NEEDS_COMPANION, _oracle_poisoned
 from tests.unit.strategies.test_date_shift_typed import _cfg
@@ -278,27 +279,12 @@ def test_t3a_8_a_typed_when_predicate_declines_the_slice(tmp_path: Path) -> None
     assert not any(n["operator"] == OPERATOR for n in ran)
 
 
-def test_t3a_8_the_chunked_route_still_declines_a_typed_column(tmp_path: Path) -> None:
-    """Guard: T3a is safe to merge without T3b. The decline is coded and the output is the
-    oracle's."""
-    table = _table(_dates(8))
-    ev: list[Any] = []
-    out = pa.concat_tables(
-        list(
-            run_mask_chunked(
-                _config(tmp_path, table),
-                split(table, 4),
-                table="t",
-                engine_version=ENGINE_VERSION,
-                key_provider=key_provider(),
-                route_evidence_sink=ev,
-            )
-        )
-    )
-    # Since the mixed chunked route, the table is admitted and only `d` is sent to the oracle.
-    route_d = next(n.route for n in ev[0].node_routes if n.column == "d")
-    assert route_d == "oracle"
-    assert [(r.code, r.column, r.table_wide) for r in ev[0].decline_records] == [
-        (Decline.DATE_SHIFT_TYPED_TYPE_NOT_NATIVE, "d", False)
-    ]
-    assert out.schema.field("d").type == pa.date32()
+@NEEDS_COMPANION
+def test_the_chunked_route_runs_a_typed_column_natively(tmp_path: Path) -> None:
+    """T3b: `d` runs on the native kernel on the chunked route and equals the forced oracle."""
+    native, forced = typed_pair(tmp_path, split(_table(_dates(8)), 4))
+    evidence = native.ev[0]
+    assert next(n.route for n in evidence.node_routes if n.column == "d") == "native_kernel"
+    assert not evidence.decline_records
+    assert all(chunk.schema.field("d").type == pa.date32() for chunk in native.out)
+    assert_same_as_oracle(native, forced)
