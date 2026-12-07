@@ -1,0 +1,3 @@
+### Changed (multi-parent merge scratch, F25 S2a-1c-ii-b, 2026-12-06)
+
+The out-of-core multi-parent merge now spills into a spill child of its own, removed when the merge ends. It writes the merged relation to a uniquely named part file and renames it onto the final name only after the merge is complete, so a failed rebuild keeps an earlier merged relation. Its DuckDB calls and the parquet footer reads in the merge and the route policy go through the scratch boundary, so their failures carry no path or cell text. `_multi_parent.py` and `_route_policy.py` leave the pending set of the scratch-native sentry.
