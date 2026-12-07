@@ -12,6 +12,7 @@ import sys
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import duckdb
 import pyarrow as pa
@@ -27,10 +28,14 @@ from decoy_engine.fileaccess import (
     Root,
     RootedFileAccess,
     ScratchArena,
+    ScratchDir,
     scratch_native,
 )
 from decoy_engine.fileaccess._scratch import scratch_native_iter
 from tests.fileaccess.support import ALL_ACCESS
+
+if TYPE_CHECKING:
+    from decoy_engine.profiling._scan_integrity import KeyBatches
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="the win32 arena is S1w")
 SECRET = "/srv/secret-path"
@@ -377,3 +382,93 @@ def test_read_footer_returns_the_metadata(tmp_path: Path) -> None:
     path = tmp_path / "t.parquet"
     pq.write_table(pa.table({"a": [1, 2, 3]}), path)
     assert read_footer(path).num_rows == 3
+
+
+# -- scan integrity (S2a-1c-iii-a): each bare DuckDB call there goes through `scratch_native` ----
+
+
+class _FailingConn:
+    """A real connection whose named call fails with a DuckDB error that carries the sentinels."""
+
+    def __init__(self, conn: duckdb.DuckDBPyConnection, fail_on: str, nth: int = 1) -> None:
+        self._conn, self._fail_on, self._left = conn, fail_on, nth
+
+    def _hit(self, name: str) -> bool:
+        if name != self._fail_on:
+            return False
+        self._left -= 1
+        return self._left <= 0
+
+    def register(self, name: str, source: object) -> object:
+        if self._hit("register"):
+            raise duckdb.IOException(f"Cannot read {SECRET}/ssn_col 123-45-6789 in patients_tbl")
+        return self._conn.register(name, source)
+
+    def execute(self, sql: str, *params: object) -> object:
+        if self._hit("drop" if sql.startswith("DROP") else "execute"):
+            raise duckdb.IOException(f"Cannot write {SECRET}/ssn_col 123-45-6789 in patients_tbl")
+        if self._fail_on == "fetchall" and sql.startswith("SELECT count(*) FROM parent"):
+            return _FailingCursor()
+        return self._conn.execute(sql, *params)
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self._conn, name)
+
+
+class _FailingCursor:
+    def fetchall(self) -> object:
+        raise duckdb.IOException(f"Cannot read {SECRET}/ssn_col 123-45-6789 in patients_tbl")
+
+
+def _scan_keys() -> KeyBatches:
+    from decoy_engine.profiling._scan_integrity import KeyBatches
+
+    table = pa.table({"k0": [1, 2, 3]})
+    return KeyBatches(table.schema, lambda: iter(table.to_batches()), bounded=True)
+
+
+def _scan_integrity_call(
+    cell: str, scratch: ScratchDir, monkeypatch: pytest.MonkeyPatch
+) -> Callable[[], object]:
+    from decoy_engine.execution.out_of_core import _duckdb
+    from decoy_engine.profiling import _scan_integrity
+
+    fail_on, nth = {
+        "load": ("register", 1),
+        "count": ("fetchall", 1),
+        "key_facts": ("drop", 1),  # the bare `DROP TABLE child` after the first child's counts
+        "column_distinct": ("register", 1),
+    }[cell]
+    real = _duckdb.connect_duckdb
+    monkeypatch.setattr(
+        _duckdb,
+        "connect_duckdb",
+        lambda *, temp_dir, memory_limit=None: _FailingConn(
+            real(temp_dir=temp_dir, memory_limit=memory_limit), fail_on, nth
+        ),
+    )
+    keys = _scan_keys()
+    if cell == "column_distinct":
+        return lambda: _scan_integrity.column_distinct(keys, scratch=scratch, memory_limit="1GB")
+    return lambda: _scan_integrity.key_facts(keys, [keys], scratch=scratch, memory_limit="1GB")
+
+
+@pytest.mark.usefixtures("scratch_env_clean")
+@pytest.mark.parametrize("cell", ["load", "count", "key_facts", "column_distinct"])
+def test_scan_integrity_failure_text_is_value_free(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cell: str
+) -> None:
+    from decoy_engine.profiling import _scan_integrity
+
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
+    with fileaccess.stage_scratch() as stage:
+        call = _scan_integrity_call(cell, stage.create_dir("r0"), monkeypatch)
+        with monkeypatch.context() as raw_only:  # the module's own boundary lifted
+            raw_only.setattr(
+                _scan_integrity, "scratch_native", lambda fn, *a, **k: fn(*a, **k), raising=False
+            )
+            raw = _raw(call)
+        assert any(s in str(raw) for s in SENTINELS), f"non-vacuity: {raw!r}"
+        with pytest.raises(FileAccessReadError) as info:
+            call()
+        _assert_value_free(info.value)
