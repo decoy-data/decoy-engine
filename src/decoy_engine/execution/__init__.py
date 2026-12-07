@@ -102,7 +102,12 @@ from decoy_engine.execution._planner import (
 from decoy_engine.execution._probe import ProbePoint, ProbeResult, probe_fits, probe_peak_bytes
 from decoy_engine.execution._row_errors import RowError, RowErrorRecord
 from decoy_engine.execution._runner import WorkNode, build_work_list, order_work
-from decoy_engine.execution._strategies import StrategyInfo, StrategyOption, strategy_catalog
+from decoy_engine.execution._strategies import (
+    StrategyInfo,
+    StrategyOption,
+    list_mask_strategies,
+    strategy_catalog,
+)
 from decoy_engine.execution._substrate import select_execution_adapter
 from decoy_engine.execution._transactional_sink import (
     ParquetTransactionalSink,
@@ -167,6 +172,7 @@ __all__ = [
     "connect_duckdb",
     "estimate_job",
     "estimate_job_capacity",
+    "list_mask_strategies",
     "order_work",
     "probe_fits",
     "probe_peak_bytes",

@@ -101,6 +101,12 @@ SCALAR_HANDLERS: dict[str, StrategyHandler] = {
     )
 }
 
+
+def list_mask_strategies() -> list[str]:
+    """Every registered mask strategy name, sorted."""
+    return sorted(SCALAR_HANDLERS)
+
+
 # Read from each class's own `__dict__`, never by attribute lookup: an inherited default would
 # let a new handler satisfy the catalog without anyone deciding its facts.
 _CATALOG_FIELDS: dict[str, type | tuple[type, ...]] = {
