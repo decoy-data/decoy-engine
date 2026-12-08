@@ -1717,6 +1717,12 @@ the requirement is removed and `tests/sentry/defects/test_nested_target_choke_po
   result for each row of `tests/fixtures/locator_credentials/cases.json` is the contract; the CLI
   vendors that file by hash. A new row may be added, and an existing row's expected value changes
   only with a plan delta.
+- **Strict text checks (F31 AC0a, 2026-12-07):** `decoy_engine.safe_output` exports `strict_checks`
+  and `strict_checks_enabled` (not the root `__all__`). `strict_checks()` is a context manager for
+  tests: a refused `SafeText` build raises `TypeError` inside it, and the earlier state returns on
+  exit, also after an exception. `strict_checks_enabled()` is false in a forked or spawned child.
+  No code under `src/` calls it. The CLI mint registrar module is now `decoy._safe_slots` (was
+  `decoy.cli._mint_callers`); no CLI release registered under the old name.
 
 ### 3.5 Disguises
 

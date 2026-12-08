@@ -131,10 +131,9 @@ def _safe_text_strict():
     """F31: a SafeText literal-check failure raises in tests; production withholds and logs."""
     from decoy_engine import _safe_text
 
-    previous = _safe_text._set_strict(True)
-    _safe_text._warned.clear()
-    yield
-    _safe_text._set_strict(previous)
+    with _safe_text.strict_checks():
+        _safe_text._warned.clear()
+        yield
 
 
 @pytest.fixture(autouse=True)
