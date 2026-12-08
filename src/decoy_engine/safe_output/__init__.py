@@ -12,6 +12,7 @@ handler prints exception type labels, never exception text.
 from __future__ import annotations
 
 from decoy_engine._config_text import yaml_error_text
+from decoy_engine._error_base import safe_text_of
 from decoy_engine._safe_text import (
     WITHHELD,
     SafeCount,
@@ -33,6 +34,7 @@ from decoy_engine.safe_output._file_metadata import (
     sanitized_schema_metadata,
 )
 from decoy_engine.safe_output._log_filter import SafeRecordFilter
+from decoy_engine.safe_output._render import render_failure
 from decoy_engine.safe_output._validation import ConfigProblem, validation_problems
 
 __all__ = [
@@ -54,9 +56,11 @@ __all__ = [
     "output_schema",
     "output_table",
     "register_mint_callers",
+    "render_failure",
     "safe_error_label",
     "safe_error_type",
     "safe_reason_summary",
+    "safe_text_of",
     "sanitized_schema_metadata",
     "scan_locator",
     "strict_checks",
