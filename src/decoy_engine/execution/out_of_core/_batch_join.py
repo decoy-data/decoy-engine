@@ -56,12 +56,12 @@ Known divergences (documented; the first two are pinned in tests):
 
 from __future__ import annotations
 
+import contextlib
 from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
-import pyarrow.parquet as pq
 
 from decoy_engine import reasons
 from decoy_engine._arrow_types import TextWidthState, promoted_text_type
@@ -84,6 +84,8 @@ from decoy_engine.execution.out_of_core._join import (
 )
 from decoy_engine.execution.out_of_core._mask import mask_column, masked_output_type
 from decoy_engine.execution.out_of_core._relation import _column_seed
+from decoy_engine.execution.out_of_core._scratch import duckdb_spill_child, read_footer
+from decoy_engine.fileaccess import scratch_native, scratch_native_iter
 from decoy_engine.relationships._graph import OrphanPolicy
 from decoy_engine.safe_output import attach_output_metadata
 
@@ -120,6 +122,8 @@ class ChildFkBatchJoiner:
         text_widths: tuple[TextWidthState | None, ...] = (),
     ) -> None:
         try:
+            self._conn: Any = None
+            self._spill = contextlib.ExitStack()  # holds this joiner's spill child until `close`
             if len(child_key_types) != len(edge.child_columns):
                 raise ExecutionError(
                     code=reasons.runtime.OUT_OF_CORE_CHILD_KEY_TYPES_MISMATCH,
@@ -144,7 +148,7 @@ class ChildFkBatchJoiner:
             # The relation's Parquet footer is metadata-only to read and is the
             # authoritative masked-key type: it already reflects the DuckDB COPY
             # round trip the join result will take.
-            relation_schema = pq.read_metadata(parent_relation.path).schema.to_arrow_schema()
+            relation_schema = read_footer(parent_relation.path).schema.to_arrow_schema()
             masked_types = tuple(
                 relation_schema.field(name).type for name in parent_relation.masked_key_columns
             )
@@ -160,23 +164,21 @@ class ChildFkBatchJoiner:
             )
             # Typing is settled; only now acquire the connection so a fail-closed
             # rejection never leaks one.
-            self._conn = connect_duckdb(temp_dir=temp_dir / "duckdb", memory_limit=memory_limit)
-            try:
-                # A TEMP TABLE, not a view over read_parquet: `join_batch` joins
-                # parent_keys once PER child batch, and a view would re-parse the
-                # relation parquet on every scan. The table parses once and spills to
-                # temp_directory under memory_limit (as `_join.py`'s child_keys does).
-                self._conn.execute(
-                    "CREATE TEMP TABLE parent_keys AS SELECT * FROM "
-                    f"read_parquet({_sql_string(str(parent_relation.path))})"
-                )
-            except BaseException:
-                # A constructor that raises never returns, so __exit__/close can
-                # never release the connection; release it on the way out.
-                self._conn.close()
-                self._conn = None
-                raise
+            spill = self._spill.enter_context(duckdb_spill_child(temp_dir))
+            self._conn = connect_duckdb(temp_dir=spill, memory_limit=memory_limit)
+            # A TEMP TABLE, not a view over read_parquet: `join_batch` joins
+            # parent_keys once PER child batch, and a view would re-parse the
+            # relation parquet on every scan. The table parses once and spills to
+            # temp_directory under memory_limit (as `_join.py`'s child_keys does).
+            scratch_native(
+                self._conn.execute,
+                "CREATE TEMP TABLE parent_keys AS SELECT * FROM "
+                f"read_parquet({_sql_string(str(parent_relation.path))})",
+            )
         except BaseException:
+            # A constructor that raises never returns, so __exit__/close can never release the
+            # connection or the spill child; release both on the way out.
+            self.close()
             del job_seed
             raise
 
@@ -198,9 +200,12 @@ class ChildFkBatchJoiner:
         return self._observed_types
 
     def close(self) -> None:
-        if self._conn is not None:
-            self._conn.close()
-            self._conn = None
+        try:
+            if self._conn is not None:
+                conn, self._conn = self._conn, None
+                scratch_native(conn.close)
+        finally:
+            self._spill.close()
 
     def __enter__(self) -> ChildFkBatchJoiner:
         return self
@@ -245,17 +250,16 @@ class ChildFkBatchJoiner:
         n_components = len(edge.child_columns)
         output_chunks: list[list[pa.Array]] = [[] for _ in range(n_components)]
         orphan_count = 0
-        self._conn.register("child_batch_keys", self._staging_table(keys))
+        scratch_native(self._conn.register, "child_batch_keys", self._staging_table(keys))
+        results: pa.RecordBatchReader | None = None
         try:
             if edge.orphan_policy is OrphanPolicy.FAIL:
                 self._raise_on_batch_orphans()
             select_list = [f"c.{_q('__decoy_row_nr')}", f"c.{_q('__decoy_fk_join_key')}"]
             select_list += [f"c.{_q(f'__decoy_src_{idx}')}" for idx in range(n_components)]
-            # Explicit LEFT JOIN match indicator, mirroring _join.py: the
-            # relation only ever holds non-null join keys, so p's join-key
-            # column is NULL iff no parent row matched. Using the masked
-            # value's nullness instead would misclassify a matched parent
-            # whose key legitimately masks to null as an orphan.
+            # Explicit LEFT JOIN match indicator, mirroring _join.py: the relation holds only
+            # non-null join keys, so p's join-key column is NULL iff no parent row matched.
+            # The masked value's nullness would misread a parent whose key masks to null.
             select_list.append(
                 f"p.{_q(self._relation.join_key_column)} AS {_q('__decoy_parent_match')}"
             )
@@ -268,7 +272,10 @@ class ChildFkBatchJoiner:
                   ON c.__decoy_fk_join_key = p.{_q(self._relation.join_key_column)}
                 ORDER BY c.__decoy_row_nr
             """
-            for result in self._conn.execute(query).to_arrow_reader(batch.num_rows):
+            results = scratch_native(
+                scratch_native(self._conn.execute, query).to_arrow_reader, batch.num_rows
+            )
+            for result in scratch_native_iter(results):
                 orphan_count += _append_output_batch(
                     result,
                     edge=edge,
@@ -277,7 +284,10 @@ class ChildFkBatchJoiner:
                     output_types=self._output_types,
                 )
         finally:
-            self._conn.unregister("child_batch_keys")
+            # DuckDB 2.x refuses unregister() on an open result and that masks the real error.
+            if results is not None:
+                scratch_native(results.close)
+            scratch_native(self._conn.unregister, "child_batch_keys")
         for idx in range(n_components):
             for chunk in output_chunks[idx]:
                 self._observed_types[idx].add(chunk.type)
@@ -296,11 +306,11 @@ class ChildFkBatchJoiner:
         self._check_child_columns(batch)
         if batch.num_rows == 0:
             return 0
-        self._conn.register("child_batch_keys", self._staging_table(batch))
+        scratch_native(self._conn.register, "child_batch_keys", self._staging_table(batch))
         try:
             return self._batch_orphan_count()
         finally:
-            self._conn.unregister("child_batch_keys")
+            scratch_native(self._conn.unregister, "child_batch_keys")
 
     def _check_child_columns(self, batch: pa.RecordBatch) -> None:
         for child_col in self._edge.child_columns:
@@ -318,8 +328,10 @@ class ChildFkBatchJoiner:
         )
 
     def _batch_orphan_count(self) -> int:
-        count = fetch_scalar(
-            self._conn.execute(
+        count = scratch_native(
+            fetch_scalar,
+            scratch_native(
+                self._conn.execute,
                 f"""
             SELECT count(*)
             FROM child_batch_keys c
@@ -327,8 +339,8 @@ class ChildFkBatchJoiner:
               ON c.__decoy_fk_join_key = p.{_q(self._relation.join_key_column)}
             WHERE c.__decoy_fk_join_key IS NOT NULL
               AND p.{_q(self._relation.join_key_column)} IS NULL
-            """
-            )
+            """,
+            ),
         )
         return int(count)
 

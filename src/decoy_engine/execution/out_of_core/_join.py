@@ -27,6 +27,8 @@ from decoy_engine.execution._fk_keys import (
 )
 from decoy_engine.execution._fk_resolve import orphan_fk_violation_error, orphan_fk_warning
 from decoy_engine.execution.out_of_core._duckdb import connect_duckdb
+from decoy_engine.execution.out_of_core._scratch import duckdb_spill_child
+from decoy_engine.fileaccess import scratch_native, scratch_native_iter
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge
 
@@ -95,66 +97,77 @@ def mask_child_fk(
     )
     orphan_count = 0
     output_chunks: list[list[pa.Array]] = [[] for _ in edge.child_columns]
-    conn = connect_duckdb(temp_dir=temp_dir / "duckdb", memory_limit=memory_limit)
-    try:
-        conn.register("child_keys_stream", reader)
-        # The stream is single-pass but the FAIL count and the join are two
-        # scans, so DuckDB owns a spillable copy instead of Python holding one.
-        conn.execute("CREATE TEMP TABLE child_keys AS SELECT * FROM child_keys_stream")
-        conn.execute(
-            "CREATE TEMP VIEW parent_keys AS SELECT * FROM "
-            f"read_parquet({_sql_string(str(parent_relation.path))})"
-        )
-        if edge.orphan_policy is OrphanPolicy.FAIL:
-            # Streaming anti-join reducer: the total orphan count is the only
-            # thing resident, and it raises before any output is produced.
-            fail_count = fetch_scalar(
-                conn.execute(
-                    f"""
-                SELECT count(*)
+    with duckdb_spill_child(temp_dir) as spill:
+        conn = connect_duckdb(temp_dir=spill, memory_limit=memory_limit)
+        try:
+            scratch_native(conn.register, "child_keys_stream", reader)
+            # The stream is single-pass but the FAIL count and the join are two
+            # scans, so DuckDB owns a spillable copy instead of Python holding one.
+            scratch_native(
+                conn.execute, "CREATE TEMP TABLE child_keys AS SELECT * FROM child_keys_stream"
+            )
+            scratch_native(
+                conn.execute,
+                "CREATE TEMP VIEW parent_keys AS SELECT * FROM "
+                f"read_parquet({_sql_string(str(parent_relation.path))})",
+            )
+            if edge.orphan_policy is OrphanPolicy.FAIL:
+                # Streaming anti-join reducer: the total orphan count is the only
+                # thing resident, and it raises before any output is produced.
+                fail_count = scratch_native(
+                    fetch_scalar,
+                    scratch_native(
+                        conn.execute,
+                        f"""
+                    SELECT count(*)
+                    FROM child_keys c
+                    LEFT JOIN parent_keys p
+                      ON c.__decoy_fk_join_key = p.{_q(parent_relation.join_key_column)}
+                    WHERE c.__decoy_fk_join_key IS NOT NULL
+                      AND p.{_q(parent_relation.join_key_column)} IS NULL
+                    """,
+                    ),
+                )
+                if fail_count:
+                    raise orphan_fk_violation_error(edge, fail_count)
+            select_list = [f"c.{_q('__decoy_row_nr')}", f"c.{_q('__decoy_fk_join_key')}"]
+            select_list += [
+                f"c.{_q(f'__decoy_src_{idx}')}" for idx in range(len(edge.child_columns))
+            ]
+            # Explicit LEFT JOIN match indicator: parent_keys only ever holds rows
+            # whose join key was non-null (null-key parent rows never enter the
+            # relation, see _relation.py), so p.join_key_column is NULL if and
+            # only if the join found no parent row. The masked value itself must
+            # NOT be used for this (a legitimate mask, e.g. redact, can produce
+            # null for a matched parent), or a matched-but-null-masked child would
+            # be misclassified as an orphan.
+            select_list.append(
+                f"p.{_q(parent_relation.join_key_column)} AS {_q('__decoy_parent_match')}"
+            )
+            for idx, masked_column in enumerate(parent_relation.masked_key_columns):
+                select_list.append(f"p.{_q(masked_column)} AS {_q(f'__decoy_parent_masked_{idx}')}")
+            query = f"""
+                SELECT {", ".join(select_list)}
                 FROM child_keys c
                 LEFT JOIN parent_keys p
                   ON c.__decoy_fk_join_key = p.{_q(parent_relation.join_key_column)}
-                WHERE c.__decoy_fk_join_key IS NOT NULL
-                  AND p.{_q(parent_relation.join_key_column)} IS NULL
-                """
+                ORDER BY c.__decoy_row_nr
+            """
+            # DuckDB owns the sort with spill; Python sees one result batch at a
+            # time, never the whole join as one Arrow table.
+            results = scratch_native(
+                scratch_native(conn.execute, query).to_arrow_reader, batch_rows
+            )
+            for batch in scratch_native_iter(results):
+                orphan_count += _append_output_batch(
+                    batch,
+                    edge=edge,
+                    remap_values=remap_values,
+                    output_chunks=output_chunks,
+                    output_types=None,
                 )
-            )
-            if fail_count:
-                raise orphan_fk_violation_error(edge, fail_count)
-        select_list = [f"c.{_q('__decoy_row_nr')}", f"c.{_q('__decoy_fk_join_key')}"]
-        select_list += [f"c.{_q(f'__decoy_src_{idx}')}" for idx in range(len(edge.child_columns))]
-        # Explicit LEFT JOIN match indicator: parent_keys only ever holds rows
-        # whose join key was non-null (null-key parent rows never enter the
-        # relation, see _relation.py), so p.join_key_column is NULL if and
-        # only if the join found no parent row. The masked value itself must
-        # NOT be used for this (a legitimate mask, e.g. redact, can produce
-        # null for a matched parent), or a matched-but-null-masked child would
-        # be misclassified as an orphan.
-        select_list.append(
-            f"p.{_q(parent_relation.join_key_column)} AS {_q('__decoy_parent_match')}"
-        )
-        for idx, masked_column in enumerate(parent_relation.masked_key_columns):
-            select_list.append(f"p.{_q(masked_column)} AS {_q(f'__decoy_parent_masked_{idx}')}")
-        query = f"""
-            SELECT {", ".join(select_list)}
-            FROM child_keys c
-            LEFT JOIN parent_keys p
-              ON c.__decoy_fk_join_key = p.{_q(parent_relation.join_key_column)}
-            ORDER BY c.__decoy_row_nr
-        """
-        # DuckDB owns the sort with spill; Python sees one result batch at a
-        # time, never the whole join as one Arrow table.
-        for batch in conn.execute(query).to_arrow_reader(batch_rows):
-            orphan_count += _append_output_batch(
-                batch,
-                edge=edge,
-                remap_values=remap_values,
-                output_chunks=output_chunks,
-                output_types=None,
-            )
-    finally:
-        conn.close()
+        finally:
+            scratch_native(conn.close)
 
     warnings: tuple[QualityWarning, ...] = ()
     if orphan_count and edge.orphan_policy is OrphanPolicy.WARN:
@@ -333,7 +346,8 @@ def fk_output_array(values: list[object], target: pa.DataType | None) -> pa.Arra
     except (pa.ArrowException, OverflowError):
         array = None
     if array is None or (temporal and not _holds_exactly(values, array)):
-        raise _unrepresentable(target)
+        type_display = target  # a column type, never a locator
+        raise _unrepresentable(type_display)
     return array
 
 
@@ -347,10 +361,11 @@ def _holds_exactly(values: list[object], array: pa.Array) -> bool:
 
 def _unrepresentable(target: pa.DataType | None) -> ExecutionError:
     if target is not None and pa.types.is_timestamp(target):
+        type_display = str(target)
         return ExecutionError(
             code=FK_KEY_DTYPE_UNSUPPORTED_CODE,
             message=(
-                f"out-of-core FK output holds a key value {target} cannot hold exactly (an "
+                f"out-of-core FK output holds a key value {type_display} cannot hold exactly (an "
                 "instant outside its range or finer than its unit); rejected rather than "
                 "published wrapped or truncated."
             ),
@@ -444,12 +459,13 @@ def cast_fk_chunk(chunk: pa.Array, target: pa.DataType) -> pa.Array:
             return exact_key_cast(chunk, target)
         except pa.ArrowInvalid:
             pass
+        type_display = str(target)
         raise ExecutionError(
             code=FK_KEY_DTYPE_UNSUPPORTED_CODE,
             message=(
                 f"out-of-core FK output has an integer key outside the "
                 f"exactly-representable float range casting {chunk.type} -> "
-                f"{target}; the whole-column type is float only because a "
+                f"{type_display}; the whole-column type is float only because a "
                 "fractional value was possible, and rounding the key would "
                 "drift from the pandas oracle's exact integer, so it is "
                 "rejected rather than published rounded."
