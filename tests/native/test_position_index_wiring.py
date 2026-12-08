@@ -10,6 +10,7 @@ at the first positional draw.
 from __future__ import annotations
 
 import importlib.util
+import inspect
 import json
 import sys
 import types
@@ -23,6 +24,7 @@ import pytest
 
 from decoy_engine.determinism import DeterminismError, derive_positional_indices
 from decoy_engine.execution._sequential_native import _load_index
+from decoy_engine.execution.native import _chunk_masking, _companion_status, _dispatch
 from decoy_engine.execution.native._companion_status import (
     native_companion_status,
     native_kernel_availability,
@@ -191,17 +193,35 @@ def test_compiled_wrapper_translates_coded_kernel_errors(monkeypatch: pytest.Mon
 # -- stage 3: the status probe ------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("position", [_ABSENT, _wrong_position_fn])
-def test_status_is_never_present_ok_when_the_entry_is_missing_or_wrong(
-    monkeypatch: pytest.MonkeyPatch, position: object
-) -> None:
+def _healthy_status_companion(monkeypatch: pytest.MonkeyPatch, position: object) -> None:
+    """Every other probe passes, so the result is decided by the positional probe alone."""
     _install_stub_companion(monkeypatch, position=position)
     monkeypatch.setattr(importlib.util, "find_spec", lambda *a, **k: object())
+    for name in ("_probe_hash_kat", "_probe_raw_hex_kat", "_probe_fpe_kat"):
+        monkeypatch.setattr(_companion_status, name, lambda *a, **k: None)
+    monkeypatch.setattr(_companion_status, "_probe_index_kat", lambda *a, **k: None)
+
+
+@pytest.mark.parametrize(
+    ("position", "reason"),
+    [(_ABSENT, "load-error"), (_wrong_position_fn, "kat-corrupt")],
+)
+def test_status_names_the_exact_reason_when_the_entry_is_missing_or_wrong(
+    monkeypatch: pytest.MonkeyPatch, position: object, reason: str
+) -> None:
+    _healthy_status_companion(monkeypatch, position)
     status = native_companion_status()
     assert not status.ok
-    assert status.reason in ("load-error", "kat-corrupt")
+    assert status.reason == reason
     assert status.cause is not None
     assert native_kernel_availability().index is False
+
+
+def test_status_is_present_ok_for_a_healthy_companion(monkeypatch: pytest.MonkeyPatch) -> None:
+    _healthy_status_companion(monkeypatch, reference_position_fn)
+    status = native_companion_status()
+    assert status.ok
+    assert status.reason == "present-ok"
 
 
 # -- stage 4: the injection points --------------------------------------------------------------
@@ -214,6 +234,21 @@ def test_the_sampler_and_the_sequential_route_decline_a_companion_without_the_en
     assert _sampler.compiled_index_kernel() is None
     with pytest.raises(CryptoExtensionUnavailableError):
         _load_index(None)
+
+
+def test_the_loader_runs_in_preflight_and_never_inside_the_chunk_loop() -> None:
+    """The kernel is loaded (and the position entry checked) before the first chunk is masked.
+
+    Preflight owns the load and downgrades on a refusal; the chunk masker only receives a
+    kernel, so it cannot be the first place a missing entry shows up."""
+    assert "load_compiled_index_kernel()" in inspect.getsource(_dispatch)
+    assert "load_compiled_index_kernel" not in inspect.getsource(_chunk_masking)
+
+
+def test_a_refused_load_is_what_preflight_catches(monkeypatch: pytest.MonkeyPatch) -> None:
+    _install_stub_companion(monkeypatch, position=_ABSENT)
+    with pytest.raises(CryptoExtensionUnavailableError):
+        load_compiled_index_kernel()
 
 
 class _IndexOnlyKernel:
@@ -293,3 +328,68 @@ def test_real_companion_matches_the_reference_on_every_vector() -> None:
         assert compiled.derive_position_index_batch(positions, **kwargs).to_pylist() == want
         assert reference.derive_position_index_batch(positions, **kwargs).to_pylist() == want
     assert native_companion_status().ok
+
+
+# -- the shared input check (both paths) --------------------------------------------------------
+
+_KW: dict[str, Any] = {
+    "root": _ROOT,
+    "namespace": "n",
+    "site": "mask.faker_nondeterministic",
+    "pool_size": 10000,
+}
+
+
+def _both_kernels(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
+    _install_stub_companion(monkeypatch)
+    return [load_compiled_index_kernel(), reference_index_derivation()]
+
+
+def test_both_paths_take_the_arrow_array_the_key_producer_returns(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from decoy_engine.execution._positional_keys import positional_key_array
+
+    arrow = positional_key_array(0, 1, code="test")
+    kat = POSITION_INDEX_KAT
+    want = derive_positional_indices(
+        _ROOT,
+        "n",
+        site=_KW["site"],
+        positions=np.zeros(1, dtype=np.uint64),
+        pool_size=10000,
+    ).tolist()
+    for kernel in _both_kernels(monkeypatch):
+        assert kernel.derive_position_index_batch(arrow, **_KW).to_pylist() == want
+    assert kat.positions[0] == 0
+
+
+def test_both_paths_take_numpy_input(monkeypatch: pytest.MonkeyPatch) -> None:
+    positions = np.arange(5, dtype=np.uint64)
+    outs = [
+        k.derive_position_index_batch(positions, **_KW).to_pylist()
+        for k in _both_kernels(monkeypatch)
+    ]
+    assert outs[0] == outs[1]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        np.array([-123456789, 2], dtype=np.int64),
+        pa.array([-123456789, 2], type=pa.int64()),
+        pa.array([1, None], type=pa.uint64()),
+        np.array([1, 2], dtype=np.int32),
+        np.zeros((2, 2), dtype=np.uint64),
+        [1, 2],
+    ],
+)
+def test_both_paths_refuse_bad_positions_with_text_that_holds_no_value(
+    monkeypatch: pytest.MonkeyPatch, bad: Any
+) -> None:
+    for kernel in _both_kernels(monkeypatch):
+        with pytest.raises(DeterminismError) as info:
+            kernel.derive_position_index_batch(bad, **_KW)
+        assert info.value.code == "index_batch_type_mismatch"
+        assert "123456789" not in str(info.value)
+        assert info.value.__cause__ is None
