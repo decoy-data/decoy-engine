@@ -722,7 +722,7 @@ _REQUIRE_TR_KERNEL = os.environ.get("DECOY_REQUIRE_TR_KERNEL") == "1"
 # The plan's frozen catalog surface (CATALOG_VERSION 1->2; SUPPORTED_IDS 8->11, appended so the
 # original eight keep their indices). Pinned as literals so the preflight catches a one-sided drift
 # in the Python-side constants too, not only Python<->Rust disagreement.
-_EXPECTED_CATALOG_VERSION = 2
+_EXPECTED_CATALOG_VERSION = 3
 _EXPECTED_SUPPORTED_IDS = (
     "email",
     "us_phone",
@@ -805,7 +805,7 @@ _FROZEN_ORACLE_PATTERNS: dict[str, tuple[str, int]] = {
     "npi": ("\\d{10}", _U),
     "url": ("https?://[A-Za-z0-9\\-._~:/?#\\[\\]@!$&'()*+,;=%]{4,}", _U),
     "street_address": (
-        "\\b\\d{1,6}\\s+(?:[A-Za-z0-9][A-Za-z0-9'.\\-]*\\s+){1,4}"
+        "\\b\\d{1,6}\\s+(?:(?!\\d+\\s)[A-Za-z0-9][A-Za-z0-9'.\\-]*\\s+){1,4}"
         "(?:street|st|avenue|ave|boulevard|blvd|road|rd|drive|dr|lane|ln|court|ct|circle|cir|"
         "place|pl|terrace|ter|trail|trl|parkway|pkwy|highway|hwy|way|plaza|plz|square|sq|"
         "expressway|expy|freeway|fwy|crossing|xing|loop|alley|aly|bend|cove|cv|point|pt|ridge|rdg)"

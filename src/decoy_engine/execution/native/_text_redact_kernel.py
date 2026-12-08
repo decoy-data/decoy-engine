@@ -73,8 +73,9 @@ _INDEX_OF: dict[str, int] = {det_id: i for i, det_id in enumerate(SUPPORTED_IDS)
 # The detector-catalog contract id. Bump when ANY detector's id, order, label, pattern, validator,
 # OR Rust-supported flag changes (plan 4.6). The Rust mirror (`text_redact.rs::CATALOG_VERSION`)
 # must match this exactly, or the loader falls back to full Python. v2 added the three lookaround
-# detectors (`ssn`, `us_zip`, `street_address`) to the supported set.
-CATALOG_VERSION = 2
+# detectors (`ssn`, `us_zip`, `street_address`) to the supported set. v3: a street-name word is
+# never a bare number (QA-MASK-2).
+CATALOG_VERSION = 3
 
 # The label emitted for a detector under `label_token=True` is the detector id itself (the oracle's
 # `_splice` reads `Span.detector_id`), so the catalog's label column equals its id column. An

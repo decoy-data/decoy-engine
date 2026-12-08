@@ -145,3 +145,17 @@ fn street_address_anchors_on_a_house_number_and_usps_suffix() {
     );
     assert!(spans_of("just some prose here", "street_address").is_empty());
 }
+
+#[test]
+fn street_address_starts_at_the_house_number_not_a_preceding_number() {
+    // QA-MASK-2: a bare number is never a street-name word, so the span cannot start at the
+    // tail of a phone number or SSN and swallow the real house number.
+    assert_eq!(
+        one_match_text("555-867-5309 at 42 Oak Street", "street_address"),
+        "42 Oak Street"
+    );
+    assert_eq!(
+        one_match_text("123-45-6789 at 42 Oak Street", "street_address"),
+        "42 Oak Street"
+    );
+}

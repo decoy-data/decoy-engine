@@ -207,7 +207,7 @@ pub(super) const STREET_SUFFIXES: [&str; 47] = [
 /// The Pub 28 C2 secondary-unit designators (`#` is a literal), in pattern order.
 pub(super) const STREET_UNITS: [&str; 6] = ["apt", "apartment", "suite", "ste", "unit", "#"];
 
-/// street_address: `\b\d{1,6}\s+(?:[A-Za-z0-9][A-Za-z0-9'.\-]*\s+){1,4}(?:SUFFIX)\.?`
+/// street_address: `\b\d{1,6}\s+(?:(?!\d+\s)[A-Za-z0-9][A-Za-z0-9'.\-]*\s+){1,4}(?:SUFFIX)\.?`
 /// `(?:\s+(?:UNIT)\.?\s*[\w\-]+)?(?=[\s,.;:!?)"']|$)` (_STREET_ADDRESS_RE, IGNORECASE). The greedy
 /// `{1,4}` street-name repetition backtracks over the iteration count (most first), then the
 /// suffix/dot/unit alternatives, exactly in Python's order.
@@ -274,6 +274,9 @@ fn street_word_iter(b: &[u8], n: usize, s: usize) -> Option<usize> {
     }
     if w >= n || !is_ascii_space(b[w]) {
         return None; // the trailing \s+ is required
+    }
+    if b[s..w].iter().all(u8::is_ascii_digit) {
+        return None; // `(?!\d+\s)`: a street-name word is never a bare number
     }
     let mut e = w;
     while e < n && is_ascii_space(b[e]) {
