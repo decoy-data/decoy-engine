@@ -39,6 +39,10 @@ ROUTE_OWNERS = {
 DELEGATING_ROUTERS = {
     ("execution/_pipeline_context.py", "decide_route"),
     ("execution/_pipeline_routing_signals.py", "resolve_execution_route"),
+    # Config-only admission of a `stream` run. Streaming never runs a declared column, so it
+    # refuses one outright through `stream_precheck` and has no route verdict to put to the
+    # evaluator; it picks no route and masks nothing.
+    ("execution/pipeline/_stream.py", "admit_stream_request"),
 }
 # Who APPLIES the boundary for each route the capability table lets run a declared column. A route
 # that claims a capability without an entry here (the r1 defect: capabilities declared for every

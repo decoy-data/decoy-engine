@@ -84,6 +84,8 @@ FROZEN_PARAMETERS: tuple[tuple[str, str, str, str], ...] = (
     ),
     # Additive: a plain auto run reads whole the lazy sources it cannot keep lazy.
     ("resident_fallback", "KEYWORD_ONLY", "False", "bool"),
+    # RUN-STREAM E8: the mask tables a strict-stream run narrows to; additive (contract section 4.1).
+    ("stream_tables", "KEYWORD_ONLY", "None", "frozenset[str] | None"),
 )
 FROZEN_RETURN = "ExecutionResult"
 
@@ -107,7 +109,7 @@ def test_run_pipeline_return_annotation_is_frozen() -> None:
 
 def test_the_frozen_table_covers_every_parameter_once() -> None:
     names = [row[0] for row in FROZEN_PARAMETERS]
-    assert len(names) == len(set(names)) == 43
+    assert len(names) == len(set(names)) == 44
     positional = [r[0] for r in FROZEN_PARAMETERS if r[1] == "POSITIONAL_OR_KEYWORD"]
     assert positional == ["config", "sources"]
 

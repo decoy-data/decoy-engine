@@ -19,6 +19,8 @@ from decoy_engine._safe_text import (
     SafePath,
     SafeText,
     register_mint_callers,
+    strict_checks,
+    strict_checks_enabled,
 )
 from decoy_engine._safe_text._locator import LocatorKind, LocatorScan, scan_locator
 from decoy_engine.safe_output._closed_text import safe_error_label, safe_reason_summary
@@ -57,6 +59,8 @@ __all__ = [
     "safe_reason_summary",
     "sanitized_schema_metadata",
     "scan_locator",
+    "strict_checks",
+    "strict_checks_enabled",
     "validation_problems",
     "yaml_error_text",
 ]
