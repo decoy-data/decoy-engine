@@ -87,15 +87,60 @@ def _base_counts(base: str) -> Counter[str]:
     return Counter(scan.baselined_counts(scan.scan_texts(texts)))
 
 
+def _approved_keys() -> frozenset[str]:
+    """Keys the registry lists as owner-approved growth for this sentry, read by the ratchet's
+    own parser (no second TOML reader)."""
+    import sys
+
+    if sys.version_info >= (3, 11):
+        import tomllib
+    else:
+        import tomli as tomllib
+    doc = tomllib.loads((ROOT / _ratchet.REGISTRY).read_text(encoding="utf-8"))
+    approvals, findings = _ratchet.parse_approvals(doc)
+    assert findings == []
+    return frozenset(approvals.get(SENTRY_ID, {}))
+
+
+def _merge_base_problems(
+    entries: dict[str, dict[str, int]], base: Counter[str], approved: frozenset[str]
+) -> tuple[list[str], list[str]]:
+    """Keys the merge base lacks, and keys whose max is above the base count. An approved key
+    may be new, so it has no base count to stay under."""
+    stray = sorted(k for k in entries if k not in base and k not in approved)
+    over = sorted(k for k, e in entries.items() if k not in approved and e["max"] > base[k])
+    return stray, over
+
+
 def test_config_refusal_baseline_is_from_the_merge_base() -> None:
     import json
 
     entries = json.loads(BASELINE.read_text(encoding="utf-8"))["entries"]
     base = _base_counts(_merge_base())
-    stray = sorted(k for k in entries if k not in base)
+    stray, over = _merge_base_problems(entries, base, _approved_keys())
     assert stray == [], "baseline entries that the merge base does not hold"
-    over = sorted(k for k, e in entries.items() if e["max"] > base[k])
     assert over == [], "baseline counts above the merge-base count"
+
+
+def test_an_owner_approved_new_key_passes_the_merge_base_check() -> None:
+    base = Counter({"a.py::f::aaa": 1})
+    entries = {"a.py::f::aaa": {"max": 1}, "a.py::f::bbb": {"max": 1}}
+    assert _merge_base_problems(entries, base, frozenset({"a.py::f::bbb"})) == ([], [])
+
+
+def test_an_unapproved_new_key_still_fails_the_merge_base_check() -> None:
+    base = Counter({"a.py::f::aaa": 1})
+    entries = {"a.py::f::aaa": {"max": 1}, "a.py::f::bbb": {"max": 1}}
+    stray, over = _merge_base_problems(entries, base, frozenset({"a.py::f::ccc"}))
+    assert stray == ["a.py::f::bbb"]
+    assert over == ["a.py::f::bbb"]
+    assert _merge_base_problems(entries, base, frozenset()) == (stray, over)
+
+
+def test_the_approved_keys_come_from_this_sentrys_registry_rows() -> None:
+    assert "config/_pipeline.py::PipelineConfig._subset_stage_constraints::63b8b5c469" in (
+        _approved_keys()
+    )
 
 
 def test_the_baseline_equals_the_live_counts() -> None:

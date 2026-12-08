@@ -101,9 +101,6 @@
   "decoy_engine/quarantine.py::publish_staged_jsonl::0": {
    "reason": "existing raise-from-None inside an except block at the B1 base; hoist is V2 corrective work"
   },
-  "decoy_engine/reasons/_identity.py::get_reason::0": {
-   "reason": "existing raise-from-None inside an except block at the B1 base; hoist is V2 corrective work"
-  },
   "decoy_engine/run_result/_outcome.py::derive_outcome::0": {
    "reason": "existing raise-from-None inside an except block at the B1 base; hoist is V2 corrective work"
   },
