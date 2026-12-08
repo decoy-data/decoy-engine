@@ -246,6 +246,10 @@
    "reason": "observation boundary: a telemetry or logger failure must not fail the run",
    "max": 1
   },
+  "src/decoy_engine/safe_output/_render.py": {
+   "reason": "observation boundary: rendering a failure for output must not raise, and falls back to the label and then a fixed line",
+   "max": 2
+  },
   "src/decoy_engine/safe_output/_log_filter.py": {
    "reason": "observation boundary: the log filter must not raise inside logging and replaces an unprintable record instead of passing it through",
    "max": 2
