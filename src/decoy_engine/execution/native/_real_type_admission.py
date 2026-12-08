@@ -43,13 +43,21 @@ from typing import Any, Final
 import pyarrow as pa
 
 from decoy_engine._pandas_meta import PLAIN_PAIRS
-from decoy_engine.execution._operator_registry import NUMERIC_BUCKET_SOURCE_TYPES, OPERATORS
-from decoy_engine.execution.native._chunked_group_key_gate import group_by_columns
+from decoy_engine.execution._operator_registry import (
+    NUMERIC_BUCKET_SOURCE_TYPES,
+    NUMERIC_BUCKET_STRATEGIES,
+    OPERATORS,
+)
+from decoy_engine.execution.native._chunked_group_key_gate import (
+    date_typed_date_shift,
+    group_by_columns,
+)
 from decoy_engine.execution.native._faker_deterministic_admission import (
     C5cIiAdmissionContext,
     metadata_shape_admits,
 )
 from decoy_engine.execution.native._operator_config_rejections import (
+    date_shift_resident_decline,
     fpe_checksum_config_rejection,
     group_key_sibling_type_admitted,
 )
@@ -288,6 +296,25 @@ def numeric_source_decline(
     return None
 
 
+def numeric_bucket_decline(
+    node_routes: Iterable[Any],
+    schema: pa.Schema,
+    *,
+    table: str,
+    admission: C5cIiAdmissionContext | None,
+) -> CodedDecline | None:
+    """The first numeric-source decline over every node of a numeric bucket strategy, or None.
+    The loop lives here, so a column that passes cannot end the scan before a later one."""
+    for node in node_routes:
+        if node.strategy in NUMERIC_BUCKET_STRATEGIES:
+            decline = numeric_source_decline(
+                node.strategy, node.column, table=table, schema=schema, admission=admission
+            )
+            if decline is not None:
+                return decline
+    return None
+
+
 def real_type_decline(
     config: dict[str, Any],
     node_routes: Iterable[Any],
@@ -296,6 +323,7 @@ def real_type_decline(
     table: str,
     profile: Any,
     registry: ProviderRegistry | None = None,
+    admission: C5cIiAdmissionContext | None = None,
 ) -> CodedDecline | None:
     """The first real-type decline as its legacy reason plus a structured record, or None.
     The column is the node under test, so attribution never reparses the reason string."""
@@ -337,6 +365,10 @@ def real_type_decline(
         ):
             provider_reason, provider_code = provider_decline
             return coded(provider_reason, provider_code, table, column)
+        elif date_typed_date_shift(node.strategy, first_schema.field(column).type):
+            rejection = date_shift_resident_decline(column, first_schema.field(column).type)
+            if rejection is not None:
+                return coded(rejection.reason, rejection.code, table, column)
         elif node.strategy in STRING_SOURCE_STRATEGIES:
             reason = string_source_type_rejection(node.strategy, column, first_schema)
             if reason is not None:
@@ -350,7 +382,7 @@ def real_type_decline(
                     else RouteDeclineCode.GROUP_KEY_SIBLING_TYPE_NOT_NATIVE
                 )
                 return coded(reason, code, table, column)
-    return None
+    return numeric_bucket_decline(node_routes, first_schema, table=table, admission=admission)
 
 
 def real_type_rejection(

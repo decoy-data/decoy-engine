@@ -21,6 +21,9 @@ by definition the rule pins one type per column for the whole call:
   companion, so both legs agree with or without it. The whole-frame route still resolves
   the type at assembly, so this is the same recorded route-dependent difference
   (docs/compatibility-contract.md, ROUTE-OUTPUT-CONTRACT).
+- a typed date_shift column (a `date32` source, no format): not pinned. It leaves as `date32`,
+  with the oracle's own types for the degenerate chunks (`double` when empty, `null` when the
+  raw chunk was an Arrow `null` column), so no cast applies.
 - a group_key column with no `when:`: `string`, by the same cast, whatever its sibling is and
   whether or not the native operator runs it. Its output is hex strings or nulls (a null
   group value gets a null key), so a chunk of only null groups would otherwise be typed `null`
@@ -59,6 +62,7 @@ schema metadata.
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -162,6 +166,47 @@ def when_pinned_columns(
     from decoy_engine.execution.native._when_admission import admitted_when_columns
 
     return admitted_when_columns(config, registry, table=table, schema=first_schema)
+
+
+def reject_unsafe_chunk_schema(
+    raw_schema: pa.Schema,
+    bucket_perturb_columns: Any,
+    text_mask_columns: Any,
+    *,
+    table: str,
+) -> None:
+    """Refuse a chunk whose raw schema the oracle route would refuse, so a later null-typed or
+    non-string chunk is rejected here and not cast and masked."""
+    from decoy_engine.execution import _chunked_bucket_perturb as bucket_perturb_gate
+    from decoy_engine.execution import _chunked_text_mask as text_mask_gate
+
+    if bucket_perturb_columns:
+        bucket_perturb_gate.reject_unsafe_bucket_perturb_chunk_schema(
+            raw_schema, bucket_perturb_columns, table=table
+        )
+    if text_mask_columns:
+        text_mask_gate.reject_unsafe_text_mask_chunk_schema(
+            raw_schema, text_mask_columns, table=table
+        )
+
+
+def keep_null_typed_columns(
+    raw_schema: pa.Schema, masked: pa.Table, names: Iterable[str]
+) -> pa.Table:
+    """`masked` with each typed date_shift column in `names` that was an Arrow `null` column in
+    the raw chunk left as `null`, the type the oracle leg emits for that chunk. The kernel input
+    was cast to `date32`, so the output would otherwise differ. An empty chunk keeps the
+    reconciled `double`; any other column is returned as it is."""
+    if masked.num_rows == 0:
+        return masked
+    for name in names:
+        if name in raw_schema.names and pa.types.is_null(raw_schema.field(name).type):
+            masked = masked.set_column(
+                masked.schema.get_field_index(name),
+                pa.field(name, pa.null()),
+                pa.nulls(masked.num_rows),
+            )
+    return masked
 
 
 def date_shift_pinned_columns(

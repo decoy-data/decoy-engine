@@ -25,10 +25,10 @@ from decoy_engine.execution.out_of_core._null_int_guard import (
     reject_null_bearing_int_ooc,
 )
 from decoy_engine.execution.out_of_core._route_policy import resolve_reorder_threshold_rows
-from decoy_engine.execution.out_of_core._source import LazySource
 from decoy_engine.execution.out_of_core._vault_collect import assert_vault_inputs
 from decoy_engine.execution.work_order import compile_plan_order
 from decoy_engine.keyprovider import require_mask_key
+from decoy_engine.profile import LazySource
 
 if TYPE_CHECKING:
     from typing import Any

@@ -154,8 +154,8 @@ serial run by construction rather than by re-implementation.
 below) by design (self-masking has no parent-map join), so that protection
 covers NOTHING here. Every other admitted chunk-safe strategy re-derives its
 output rather than preserving it, so this is silent only for `passthrough`
-(identity). Guarded by `_chunked_fk.fk_passthrough_columns_for_table` +
-`_chunked_fk.reject_lossy_chunked_fk_passthrough` (extracted there to keep
+(identity). Guarded by `_chunked_fk_runtime.fk_passthrough_columns_for_table` +
+`_chunked_fk_runtime.reject_lossy_chunked_fk_passthrough` (extracted there to keep
 this module under the LOC cap) -- see that module for the full write-up.
 """
 
@@ -188,10 +188,8 @@ from . import _chunked_text_mask as text_mask_gate
 # Re-exported: callers import the rollups from here.
 from ._chunked_aggregate import aggregate_chunk_timings as aggregate_chunk_timings
 from ._chunked_aggregate import aggregate_chunk_warnings as aggregate_chunk_warnings
-from ._chunked_fk import (
-    CHUNK_SAFE_STRATEGIES,
-    gate_fk_child_edges,
-)
+from ._chunked_fk import gate_fk_child_edges
+from ._chunked_fk_vocab import CHUNK_SAFE_STRATEGIES
 from ._errors import vault_requires_resident_output
 from ._transforms_gate import reject_per_table_transforms
 from .native import _faker_positional_admission as faker_gate

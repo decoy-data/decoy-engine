@@ -103,4 +103,6 @@ NO_INFERENCE: dict[str, str] = {
     "kernel-less-families": "a bare family name with no location part",
     "config-rejection-codes": "a bare reason-code name with no location part",
     "type-roundtrip-drift": "a matrix cell id, not a site",
+    "closed-sources": "a function key with a body hash, not a site that moves; an edit is a new key",
+    "reason-summary-literals": "empty baseline",
 }

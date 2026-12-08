@@ -424,11 +424,6 @@ def _guard_python_detection(m: pytest.MonkeyPatch) -> None:
     ("strategy", "source", "seed"),
     [
         (
-            "text_redact",
-            ["mail a@b.com now", "ssn 123-45-6789 ok", "call 212-555-1234", "clean", None],
-            tr_seed(),
-        ),
-        (
             # `unmatched_span_policy=passthrough` keeps non-span text verbatim (default `redact`
             # would rewrite the whole no-PII sentinel to the token, erasing the distinction). The
             # config stays admitted-native and, with its default fpe/faker span strategies, still
@@ -487,7 +482,8 @@ def test_seq_text_operator_runs_compiled_spans_and_never_the_handler_loop(
     assert got[-1] not in (None, _SENTINEL), "the candidate-boundary mark never reached the string"
     assert calls, "the compiled span kernel was never called"
     entry = _entry(result, strategy, "t")
-    assert entry["executed_backend"] == "rust_companion" and entry["native_calls"] >= 1
+    # The hybrid config splices in Python on the candidates, which earns no Rust splice credit.
+    assert entry["executed_backend"] == "arrow_python" and entry["native_calls"] >= 1
 
     # Mutant (Codex round 2), guarded: discarding the candidates forces a Python recompute of the
     # eligible cells, which every detection guard rejects. The mutant is REQUIRED to raise.

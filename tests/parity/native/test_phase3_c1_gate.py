@@ -68,9 +68,9 @@ import pyarrow.parquet as pq
 import pytest
 
 from decoy_engine.execution import run_pipeline
+from decoy_engine.execution.native._chunk_masking import _resolve_faker_pools
 from decoy_engine.execution.native._dispatch import (
     NativeRouteEvidence,
-    _resolve_faker_pools,
     run_native_or_oracle_chunked,
 )
 from decoy_engine.execution.native._pool_quality import enforce_pool_quality, measure_pool_quality

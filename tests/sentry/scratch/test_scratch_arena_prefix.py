@@ -119,18 +119,18 @@ def choke_point_findings(src: Path) -> list[str]:
 # S-G6b (F25 G6-2): engine code outside `fileaccess` gets stage scratch only from `stage_scratch()`.
 # A module here still makes its own arena or plain scratch directory until the named 4c slice moves
 # it; an entry leaves with that slice and none is added.
-STAGE_PENDING = {
-    "decoy_engine/profiling/_scan_integrity.py": "protected_scratch_dir",  # 4c slice S2a-1c-iii
-}
+STAGE_PENDING: dict[str, str] = {}
 # The call sites that may pass `stage_scratch(win32_stand_in=True)`: each hands the stage only to
-# `stage_child`, so the work that needs no arena (frame-only checks, an all-resident subset) still
-# runs where there is none; an arena operation a producer reaches there refuses typed.
+# `stage_child`, or hands a `ScratchDir` child (`create_dir`) to a producer that takes one, so the
+# work that needs no arena (frame-only checks, an all-resident subset, scan integrity) still runs
+# where there is none; an arena operation a producer reaches there refuses typed.
 STAGE_STAND_IN_SITES = frozenset(
     {
         "decoy_engine/verification/postmask/runner.py",
         "decoy_engine/verification/postmask/fk_preservation.py",
         "decoy_engine/execution/pipeline/post_scan/_gate.py",
         "decoy_engine/execution/pipeline/_subset_stage.py",
+        "decoy_engine/profiling/_scan_integrity.py",
     }
 )
 STAGE_OWN_ARENA = (".ScratchArena.fresh",)

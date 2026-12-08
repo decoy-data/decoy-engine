@@ -13,7 +13,8 @@ only) it raises ``TypeError`` naming the call site; otherwise it returns ``WITHH
 value-free warning per call site. This leaf imports nothing from ``decoy_engine`` outside this
 package, so any layer can use it.
 
-The strict fixture in ``tests/conftest.py`` is function-scoped, so session- and module-scoped
+``strict_checks()`` is the public way to turn the switch on; the strict fixture in
+``tests/conftest.py`` is function-scoped, so session- and module-scoped
 fixtures and subprocesses run non-strict (they withhold and log instead of raising).
 """
 
@@ -23,11 +24,12 @@ import inspect
 import logging
 import os
 import string
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, Final
 
-from decoy_engine._safe_text import _mint
-from decoy_engine._safe_text._name import approve_name, is_windows_device
+from decoy_engine._safe_text import _closed, _mint
+from decoy_engine._safe_text._name import approve_name
 from decoy_engine._safe_text._path import local_display_text
 
 if TYPE_CHECKING:
@@ -37,16 +39,21 @@ if TYPE_CHECKING:
 
 __all__ = [
     "WITHHELD",
+    "SafeCount",
     "SafeName",
     "SafePath",
     "SafeText",
-    "is_windows_device",
     "register_mint_callers",
+    "strict_checks",
+    "strict_checks_enabled",
 ]
 
 _LOG = logging.getLogger(__name__)
 _SLOT_WITHHELD: Final = "<withheld>"
 _MUTMUT_PREFIX: Final = "mutmut."
+_MAX_COUNT: Final = 10**15
+_MAX_CLOSED_TEXT: Final = 512  # the longest catalog summary is 282
+_ELLIPSIS: Final = "..."
 _KEY: Final = object()
 _Site = tuple[str, str, int]
 _warned: set[_Site] = set()
@@ -91,6 +98,31 @@ def _strict_active() -> bool:
     return _strict and _strict_pid == os.getpid()
 
 
+def strict_checks_enabled() -> bool:
+    """True when a refused build raises ``TypeError`` in this process (tests only).
+
+    False in a forked or spawned child, as in production.
+    """
+    return _strict_active()
+
+
+@contextmanager
+def strict_checks() -> Iterator[None]:
+    """Turn the strict checks on for the block and restore the earlier value on exit.
+
+    For tests. Nothing under ``src/`` calls it, so production keeps withholding and logging.
+    """
+    entered_in = os.getpid()
+    previous = _set_strict(True)
+    try:
+        yield
+    finally:
+        # A forked child that unwinds an inherited block must stay non-strict: restoring the
+        # parent's True would stamp the child's pid and turn strict on there.
+        if os.getpid() == entered_in:
+            _set_strict(previous)
+
+
 def _caller_frame() -> FrameType | None:
     """The first frame outside this module and mutmut; the caller must ``del`` it.
 
@@ -127,6 +159,14 @@ def _caller_is_listed() -> bool:
     frame = _caller_frame()
     try:
         return frame is not None and _mint.is_listed(frame)
+    finally:
+        del frame
+
+
+def _caller_is_closed_source() -> bool:
+    frame = _caller_frame()
+    try:
+        return frame is not None and _closed.is_closed_source(frame)
     finally:
         del frame
 
@@ -218,10 +258,42 @@ class SafePath(_Minted):
         return _refuse(site, "SafePath needs a local path from a listed function")
 
 
+class SafeCount(_Minted):
+    """A small count, minted by a listed function.
+
+    The gate checks the caller, not the value: a listed function could pass a number read from
+    data, so the list stays short and reviewed. The range cap keeps a count from carrying a long
+    digit string such as an id.
+    """
+
+    __slots__ = ()
+
+    @classmethod
+    def item_count(cls, n: int) -> SafeCount | _Withheld:
+        site = _caller_site()
+        # ``type(n) is int`` rejects bool and subclasses, whose methods must not run here.
+        if type(n) is int and 0 <= n <= _MAX_COUNT and _caller_is_listed():
+            return cls(str(n), _key=_KEY)
+        return _refuse(site, "SafeCount needs a small int from a listed function")
+
+
 class SafeText(_Minted):
     """Text proven to be a source literal. Build it with ``const`` or ``literal_template``."""
 
     __slots__ = ()
+
+    def clipped(self, limit: int) -> SafeText | _Withheld:
+        """The same text if it fits, else its first ``limit`` characters plus ``...``.
+
+        Cutting safe text leaves safe text, so there is no caller gate.
+        """
+        site = _caller_site()
+        if type(limit) is not int or limit < 1:
+            return _refuse(site, "clipped needs an int limit of 1 or more")
+        text = self._text
+        if len(text) <= limit:
+            return self
+        return type(self)(text[:limit] + _ELLIPSIS, _key=_KEY)
 
     @classmethod
     def const(cls, text: LiteralString) -> SafeText | _Withheld:
@@ -231,15 +303,36 @@ class SafeText(_Minted):
         return cls(text, _key=_KEY)
 
     @classmethod
+    def from_closed_source(cls, text: str) -> SafeText | _Withheld:
+        """Text looked up by one of the two functions in ``_closed.CLOSED_SOURCES``.
+
+        Any other caller is refused, and so is text that is not an exact printable ``str`` of 1 to
+        512 characters. The caller check compares code objects, like the mint gate.
+        """
+        site = _caller_site()
+        # The exact-str test comes first: a subclass's __len__ must not run here.
+        if (
+            _is_text(text)
+            and 1 <= len(text) <= _MAX_CLOSED_TEXT
+            and text.isprintable()
+            and _caller_is_closed_source()
+        ):
+            return cls(text, _key=_KEY)
+        return _refuse(site, "SafeText needs text from a closed source")
+
+    @classmethod
     def literal_template(
         cls,
         fmt: LiteralString,
         *,
         names: Mapping[str, Any] | None = None,
         paths: Mapping[str, Any] | None = None,
+        texts: Mapping[str, Any] | None = None,
+        counts: Mapping[str, Any] | None = None,
     ) -> SafeText | _Withheld:
-        """A literal format string. A slot takes a ``SafeName`` from ``names`` or a ``SafePath``
-        from ``paths``; any other value, or an unknown slot, is withheld."""
+        """A literal format string. A slot takes a ``SafeName`` from ``names``, a ``SafePath``
+        from ``paths``, an exact ``SafeText`` from ``texts`` or a ``SafeCount`` from ``counts``;
+        any other value, or an unknown slot, is withheld."""
         site = _caller_site()
         if not _is_text(fmt):
             return _refuse(site)
@@ -259,23 +352,35 @@ class SafeText(_Minted):
         for literal, field, _spec, _conv in parts:
             out.append(literal or "")
             if field is not None:
-                out.append(_slot_text(field, names, paths, site))
+                out.append(_slot_text(field, names, paths, texts, counts, site))
         return cls("".join(out), _key=_KEY)
 
 
 def _slot_text(
-    field: str, names: Mapping[str, Any] | None, paths: Mapping[str, Any] | None, site: _Site
+    field: str,
+    names: Mapping[str, Any] | None,
+    paths: Mapping[str, Any] | None,
+    texts: Mapping[str, Any] | None,
+    counts: Mapping[str, Any] | None,
+    site: _Site,
 ) -> str:
     """The text of one slot, or the marker (strict: a refusal) when it holds no minted value."""
     hits = [
         (mapping, wanted)
-        for mapping, wanted in ((names, SafeName), (paths, SafePath))
+        for mapping, wanted in (
+            (names, SafeName),
+            (paths, SafePath),
+            (texts, SafeText),
+            (counts, SafeCount),
+        )
         if mapping is not None and field in mapping
     ]
     if len(hits) == 1:  # a slot named in both mappings is ambiguous and withheld
         mapping, wanted = hits[0]
-        if type(mapping[field]) is wanted:
-            return str(mapping[field])
+        # One read: a mapping may return a different value on a second lookup.
+        value = mapping[field]
+        if type(value) is wanted:
+            return str(value)
     _refuse(site, "SafeText slot needs a minted value")
     return _SLOT_WITHHELD
 

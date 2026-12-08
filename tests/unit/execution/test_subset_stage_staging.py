@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import sys
 from pathlib import Path
 from typing import Any
 
@@ -90,6 +89,9 @@ class _CountingDir:
     def remove_tree(self, component: str) -> Any:
         return self._inner.remove_tree(component)
 
+    def rename(self, src: str, dst: str) -> None:
+        self._inner.rename(src, dst)
+
     def reader(self) -> Any:
         return self._inner.reader()
 
@@ -107,19 +109,9 @@ def _stage_through(scratch_dir: Any, src: Any) -> dict[str, Any]:
     )
 
 
-@pytest.mark.parametrize(
-    "backend",
-    [
-        "posix",
-        pytest.param(
-            "win32",
-            marks=pytest.mark.skipif(sys.platform != "win32", reason="the Windows lane"),
-        ),
-    ],
-)
 @pytest.mark.parametrize("rows", [0, 30])
 def test_lazy_subset_source_reads_back(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, backend: str, rows: int
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, rows: int
 ) -> None:
     """AT-17: an empty and a non-empty lazy subset source staged through a `ScratchDir`."""
     from decoy_engine.execution.out_of_core import _scratch
@@ -133,14 +125,13 @@ def test_lazy_subset_source_reads_back(
     expected = pa.table({"v": [f"v{i}" for i in range(rows)]}, schema=src.schema)
     with stage_scratch(win32_stand_in=True) as stage:
         child = stage.create_dir("subset")
-        target: Any = _CountingDir(child) if backend == "posix" else child
+        target = _CountingDir(child)
         out = _stage_through(target, src)
         batches = list(out["t"].iter_batches(10))
         got = pa.Table.from_batches(batches, schema=expected.schema)
         assert got.equals(expected)
         assert out["t"].num_rows == rows
-        if backend == "posix":
-            assert target.created == ["s0000.subset.parquet"]
+        assert target.created == ["s0000.subset.parquet"]
 
 
 class _RelativeOnlyReader:

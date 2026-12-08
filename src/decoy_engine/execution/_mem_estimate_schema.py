@@ -27,7 +27,6 @@ from decoy_engine.config import categorical_categories
 from decoy_engine.execution._mem_estimate import (
     ColumnSizeSpec,
     TableSizeSpec,
-    is_fixed_width_dtype,
 )
 from decoy_engine.execution._mem_estimate_arrow import (
     ArrowSizeClass,
@@ -39,6 +38,7 @@ from decoy_engine.execution._mem_estimate_arrow import (
     resident_has_nulls,
     widen_label_without_arrow_type,
 )
+from decoy_engine.execution._mem_estimate_dtypes import is_fixed_width_dtype
 
 # Untyped on purpose: the pyarrow.compute stubs differ across mypy/pyarrow versions.
 pc: Any = importlib.import_module("pyarrow.compute")

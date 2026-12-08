@@ -90,6 +90,8 @@ or "nan", so it shared a key with a real string of that spelling. Rows with a re
 
 **Pre-GA additive name with VALIDATE-SUBSET-EDGES E1 (2026-11-24).** `decoy_engine.subset.drop_subset_block(config) -> dict` returns the run config with its `subset` block set to `None`, or the input dict itself when it has no block. `split_subset_config` now also refuses a bad `subset.edge_directions` entry (`subset_unknown_edge`, `subset_dangling_not_acknowledged`) before any read; no reason code, schema or config key changes, and a config that passed before passes now.
 
+**Pre-GA additive names with RATCHET-BURNDOWN BD-E4 (2026-12-07).** `decoy_engine.execution.list_mask_strategies() -> list[str]`, `decoy_engine.checksums.list_schemes() -> list[str]` and `decoy_engine.validators.list_validators() -> list[str]` each return the names of their registry, sorted, as a new list per call. `list_schemes` equals `recognized_schemes()`. They return names only, so a caller no longer reads the private registries. `decoy_engine.execution.describe_mask_strategies() -> list[MaskStrategyListing]` returns, per strategy in name order, a frozen record with `name`, `class_name`, `module` and `summary` (the first docstring line of the handler class), read from the same registry; `strategy_catalog()` does not carry those fields. No reason code, schema, config key or exit code changes.
+
 **Pre-GA additive name with GEN-CATALOG GC3-E (2026-11-17).** `decoy_engine.code_set_catalog() -> dict[str, str]` returns each shipped code set name with its one-line description, in name order, read from the engine registry. It returns a new dict per call and reads no corpus file. No reason code, schema, config key or exit code changes.
 
 **Pre-GA additive keyword with SUB-RUN E2 (2026-11-12).** `run_pipeline(..., subset_request:
@@ -125,6 +127,13 @@ The earlier additive paragraphs above (F13, the 42, 46 and 47 counts) record the
 on that keyword. A caller with a sink that needs resident outputs passes no sink and writes `result.outputs`; the streamed file is
 still byte-identical to `pq.write_table` of the resident table. The reason `route.streaming_disabled` is retired as a tombstone
 with no successor, because no run takes that decision any more. Its code stays resolvable.
+
+**Pre-GA additive keyword with RUN-STREAM E8 (2026-12-05).** `run_pipeline(..., stream_tables: frozenset[str] | None =
+None)` is keyword-only (44 frozen parameters; the 43 above plus this one). It is valid only with `execution_mode="stream"`
+and streams just the named mask tables; admission, declared-column checks and FK edge checks still read the whole config.
+A bad value, or the keyword without `execution_mode="stream"`, raises `invalid_execution_knob`. `None` leaves every run
+unchanged. `stream_precheck(config)` is a new config-only helper in `decoy_engine.execution` (not a root export). It
+returns the reason a config alone keeps the output resident, so a `stream` run refuses declared casting before any read.
 
 **Pre-GA additive type with ROUTE-LABEL-TRUTH 1b-ii-b (2026-12-01).** `decoy_engine.execution.pipeline.RouteDecline`
 is a new frozen dataclass: `table`, `column`, `strategy`, `code` and `summary`, with `column` and `strategy` `None` for a
@@ -317,6 +326,8 @@ F22 (atomic and idempotent publication, row 59) adds no public renames. The owne
 **Pre-GA output change (date_shift zoned text cells, DATE-SHIFT-FORMAT S1, 2026-12-01).** A `date_shift` text cell with a `%z` or `%Z` format now keeps the UTC offset it was written with, so a cell's output no longer depends on its batch or chunk. A `%Z` column of one named zone whose cells span a DST change writes `UTC-04:00` where it wrote `EDT`. Columns whose cells share one offset, and naive columns, are byte for byte unchanged. A text cell that is exactly `now` or `today` is now a `format_error` row error (`date_shift` and `bucket_perturb`) where it was the current time. A code rollback is safe. Re-pin checklist: any stored `date_shift` output made from a zoned text column that spans a DST change.
 
 **Pre-GA output contract (date_shift typed column on the unified slice, DATE-SHIFT-TYPED T3a, 2026-12-04).** The compiled output field of a `date_shift` column over a `date32` source is `date32`, where every other masked column is text. Output values and the pandas schema metadata equal the pandas path, so no stored output changes. A zero-row typed column is `double`, as on the pandas path. A `date64` source, a typed `when:` and a declared-format column stay on the pandas path. No frozen snapshot holds the compiled field.
+
+**Pre-GA output contract (date_shift typed column on the chunked route, DATE-SHIFT-TYPED T3b, 2026-12-06).** A `date32` `date_shift` column runs natively on the chunked route and is not pinned to `string`. Its chunks are `date32`, an empty chunk is `double`, and a later chunk that arrives as an Arrow `null` column stays `null`, each as on the pandas path.
 
 **Pre-GA refusal added (date_shift `date_format` required, DATE-SHIFT-FORMAT, 2026-11-20).** A `date_shift` column
 without `provider_config.date_format` is refused at plan compile with `date_shift_requires_date_format`, in both
@@ -767,7 +778,7 @@ decoy-engine/keyprovider/v1            decoy-engine/protected-quarantine/v1   de
 decoy-publication-result/v1            decoy-resume-key-check/v1     decoy-vault-key-check/v1
 decoy.shuffle.unkeyed/v1               fpe-sub-floor-synthetic/v1    joint_mask/gen_row/v1
 joint_mask/keyed_row/v1                joint_mask/null_fallback/v1   name_email/v1
-pinned-plan-fingerprint/v1             tokenize-key/v1
+pinned-plan-fingerprint/v1             tokenize-key/v1               decoy-engine/positional-prf/v1
 ```
 
 **Rules:**
@@ -1224,7 +1235,12 @@ pinned version for every locale. The rules for a Faker bump in a 1.x release:
   over Arrow values, so values equal the oracle byte for byte. The column's own speed is
   unchanged; what changes is that it no longer sends the rest of its table to pandas. Evidence
   reports `rust_companion` for a column whose span kernel saw at least one batch, and `arrow_python`
-  when it saw none (no companion, or zero rows). Its chunked output type is pinned to `string`
+  when it saw none (no companion, or zero rows). Since the text_redact Rust splice, a `text_redact`
+  column plans `rust_companion` and reports it only when a batch spliced at least one cell in Rust;
+  an admitted column of nulls, or of cells the kernel declines, reports `arrow_python` on every route.
+  A `text_mask` column follows the same rule: it plans `rust_companion`, and reports it only when a
+  batch spliced a cell in Rust (a `redact` or `passthrough` config on a wheel with the additive
+  entry, or the checked legacy splice); candidates alone and the hybrid FF1 path report `arrow_python`. Its chunked output type is pinned to `string`
   on both chunked legs, with or without the companion. Under ROUTE-OUTPUT-CONTRACT the unified
   full-frame route still resolves an empty or all-null column to `null`, while the chunked route
   yields `string`; values are unchanged. `ner`, a non-string `token` and a `detectors` value that
@@ -1701,6 +1717,12 @@ the requirement is removed and `tests/sentry/defects/test_nested_target_choke_po
   result for each row of `tests/fixtures/locator_credentials/cases.json` is the contract; the CLI
   vendors that file by hash. A new row may be added, and an existing row's expected value changes
   only with a plan delta.
+- **Strict text checks (F31 AC0a, 2026-12-07):** `decoy_engine.safe_output` exports `strict_checks`
+  and `strict_checks_enabled` (not the root `__all__`). `strict_checks()` is a context manager for
+  tests: a refused `SafeText` build raises `TypeError` inside it, and the earlier state returns on
+  exit, also after an exception. `strict_checks_enabled()` is false in a forked or spawned child.
+  No code under `src/` calls it. The CLI mint registrar module is now `decoy._safe_slots` (was
+  `decoy.cli._mint_callers`); no CLI release registered under the old name.
 
 ### 3.5 Disguises
 
@@ -1961,6 +1983,15 @@ acceptable cost.
       `run_native_or_oracle_chunked` still convert every passthrough column.
 
 ---
+
+**Generation route record, per-column routes (GEN-PER-COLUMN S2a, 2026-12-06).** A plan whose
+declined columns are all simple held columns (`unique` on a built-in kind, `formula` without
+`references`, `derived`, `grouped_series`, `group_key`, same-table `derived_aggregate`,
+`categorical` with `condition_on`), in a table that keeps a streamed column, now runs on the streamed
+core. `quality_metrics["generation_route"]` reports `streamed` or `resident` for it, and `declines`
+lists the held columns. Before, it reported `legacy`. The block keeps its two keys, and `legacy`
+still always carries at least one decline. Generated bytes are unchanged; tests compare them with
+digests recorded before the change. New runtime code `generation_value_type_mismatch`.
 
 ## Pre-GA corpus action item
 

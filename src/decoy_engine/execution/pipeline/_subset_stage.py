@@ -25,7 +25,7 @@ from decoy_engine.execution._chunked_input import check_opened, source_facts
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.out_of_core import resolve_temp_disk_budget
 from decoy_engine.execution.pipeline._sample import approximate_columns
-from decoy_engine.fileaccess import stage_scratch
+from decoy_engine.fileaccess import ScratchArena, ScratchDir, stage_child, stage_scratch
 from decoy_engine.profile import LazySource, Profile, TableProfile
 
 if TYPE_CHECKING:
@@ -148,7 +148,12 @@ class SubsetStageScope:
                 opened.close()
 
         stage = self._stack.enter_context(stage_scratch(win32_stand_in=True))
-        root = stage.create_dir("subset")
+        # The win32 stand-in is not a ScratchDir yet: it stays on the Path arm until it widens.
+        root: ScratchDir | Path = (
+            stage.create_dir("subset")
+            if isinstance(stage, ScratchArena)
+            else stage_child(stage, "subset")
+        )
         staged = stage_typed_sources(
             [*sorted(survivors), *sorted(head)],
             sources,
@@ -157,7 +162,9 @@ class SubsetStageScope:
             resident_fn=resident_fn,
             root=root,
             batch_rows=_BATCH_ROWS,
-            max_bytes=resolve_temp_disk_budget(Path(root.local_path()).parent),
+            max_bytes=resolve_temp_disk_budget(
+                (root if isinstance(root, Path) else Path(root.local_path())).parent
+            ),
             stem=_STEM,
             open_fn=open_fn,
         )

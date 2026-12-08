@@ -342,6 +342,10 @@ class ScratchDir(WritableDir, Protocol):
         """Remove a child tree. Never raises `OSError`: a failure is `RETAINED`."""
         ...
 
+    def rename(self, src: str, dst: str) -> None:
+        """Rename one child of this directory onto another name in it, replacing a file there."""
+        ...
+
     def reader(self) -> FileAccess:
         """A SOURCE reader confined to this directory, for relative components."""
         ...

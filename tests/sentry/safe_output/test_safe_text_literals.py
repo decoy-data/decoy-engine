@@ -79,6 +79,7 @@ def test_every_call_under_src_takes_a_string_literal() -> None:
         "from decoy_engine import Renamed\nRenamed.const(name)",
         'label = SafeText.const("ready")\nlabel.const(name)',
         'SafeText.const("fixed", *extra)',
+        "SafeText.literal_template(name, texts={})",
     ],
 )
 def test_a_non_literal_spelling_is_red_in_a_scratch_module(call: str) -> None:
@@ -100,6 +101,8 @@ def test_a_module_without_the_class_name_is_still_scanned() -> None:
         'SafeText.const("one " "two")',
         'SafeText.literal_template("at {name} done", names={"name": value})',
         'SafeText.literal_template("plain", names=None, paths=None)',
+        'SafeText.literal_template("at {a}", texts={"a": part}, counts={"n": count})',
+        "part.clipped(limit)",
     ],
 )
 def test_a_plain_literal_is_green_in_a_scratch_module(call: str) -> None:

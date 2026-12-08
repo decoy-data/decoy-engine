@@ -24,7 +24,6 @@ from typing import Any
 
 from decoy_engine._mountinfo import parse_record, records
 from decoy_engine.fileaccess import _osflags
-from decoy_engine.fileaccess._scratch_reports import CleanupReport, Disposition
 
 try:
     import fcntl
@@ -101,6 +100,21 @@ def _exact_stat(found: os.stat_result, kind: int, mode: int) -> bool:
     """`found` is of file type `kind`, owned by the effective user, with exactly `mode`."""
     same = stat.S_IFMT(found.st_mode) == kind and stat.S_IMODE(found.st_mode) == mode
     return same and _owned(found)
+
+
+def _checked_fd(fd: int, kind: int, mode: int, *undo: Any) -> bool:
+    """`fd` just opened passes `_exact_stat`. When the check fails or raises, the descriptor is
+    closed and `undo[0](*undo[1:])`, which removes only the name this call made, runs quietly."""
+    ok = False
+    try:
+        ok = _exact_stat(os.fstat(fd), kind, mode)
+    finally:
+        if not ok:
+            _close(fd)
+            if undo:
+                with contextlib.suppress(OSError):
+                    undo[0](*undo[1:])
+    return ok
 
 
 def hold_stage_lock(fd: int) -> bool:
@@ -257,17 +271,6 @@ def remove_confirmed(path: str, *, record: Any = None) -> bool:
     if record is not None:
         record.observation = outcome
     return outcome == OBSERVED_REMOVED
-
-
-def remove_tree_report(path: str) -> CleanupReport:
-    """`remove_confirmed` as a report: REMOVED only when a no-follow lookup proves the name gone,
-    else RETAINED with no sizes, so a failed removal is never success. A file or a link at the
-    name stays (`shutil.rmtree` refuses it); the owner's final reclaim clears it."""
-    if remove_confirmed(path):
-        return CleanupReport(disposition=Disposition.REMOVED)
-    return CleanupReport(
-        disposition=Disposition.RETAINED, retained_bytes=None, retained_inodes=None
-    )
 
 
 # Mount detection. Patterns: coreutils `rm --one-file-system` and gnulib `fts` (`FTS_XDEV`) skip any

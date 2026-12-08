@@ -21,8 +21,6 @@ from collections import defaultdict
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
-import pyarrow.parquet as pq
-
 from decoy_engine import reasons
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.out_of_core._memory_estimate import memory_limit_for
@@ -31,6 +29,7 @@ from decoy_engine.execution.out_of_core._reorder_budget import (
     resolve_reorder_budgets,
     safe_parent_key_ceiling,
 )
+from decoy_engine.execution.out_of_core._scratch import read_footer
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -39,8 +38,8 @@ if TYPE_CHECKING:
 
     from decoy_engine.execution._transactional_sink import TransactionalSink
     from decoy_engine.execution.out_of_core._relation import ParentKeyRelation
-    from decoy_engine.execution.out_of_core._source import LazySource
     from decoy_engine.plan._types import Plan
+    from decoy_engine.profile import LazySource
     from decoy_engine.relationships import RelationshipGraph
     from decoy_engine.relationships._graph import RelationshipEdge
 
@@ -199,7 +198,7 @@ def _parent_key_count(relation: ParentKeyRelation) -> int:
     relation the join consumes. Kept here rather than as a `ParentKeyRelation`
     property: `_relation.py` is close enough to the 600-LOC module cap that a
     documented cached property would breach it, so the footer read lives here."""
-    return pq.read_metadata(relation.path).num_rows
+    return read_footer(relation.path).num_rows
 
 
 def _edge_indexes(

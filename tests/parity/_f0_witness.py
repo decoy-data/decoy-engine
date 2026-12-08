@@ -71,13 +71,13 @@ import pytest
 from decoy_engine.generation import (
     _column_streams,
     _faker_pool,
-    _streamed,
     _synthesize_derived,
     synthesize,
 )
 from decoy_engine.generation.pool import _sampler
 from decoy_engine.generation.pool._errors import GenerationError
 from decoy_engine.generation.pool._sampler import PoolSampler
+from decoy_engine.generation.stream import _table_stage
 from decoy_engine.generators.columns import ColumnGenerator
 from tests.parity.support.pick_spy import install_pick_spy, picked_values
 
@@ -358,7 +358,7 @@ class EndToEndWitness:
         mp.setattr(synthesize, "get_faker_providers", providers)
 
         # The unified core: attribute each column's stream, and observe the same backends on it.
-        real_make = _streamed.make_column_stream
+        real_make = _table_stage.make_column_stream
 
         def make_stream(col: dict[str, Any], **kw: Any) -> Any:
             outer._table = kw["table"]
@@ -373,7 +373,7 @@ class EndToEndWitness:
                 outer._current = None
             return _ObservedStream(outer, key, stream)
 
-        mp.setattr(_streamed, "make_column_stream", make_stream)
+        mp.setattr(_table_stage, "make_column_stream", make_stream)
         mp.setattr(_column_streams, "random", SimpleNamespace(Random=_RecordingRandom))
 
         # A replayed `reference` `random` draw never calls `Random.choice`. Replay the draw on a
