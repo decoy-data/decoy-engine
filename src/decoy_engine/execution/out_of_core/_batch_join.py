@@ -257,11 +257,9 @@ class ChildFkBatchJoiner:
                 self._raise_on_batch_orphans()
             select_list = [f"c.{_q('__decoy_row_nr')}", f"c.{_q('__decoy_fk_join_key')}"]
             select_list += [f"c.{_q(f'__decoy_src_{idx}')}" for idx in range(n_components)]
-            # Explicit LEFT JOIN match indicator, mirroring _join.py: the
-            # relation only ever holds non-null join keys, so p's join-key
-            # column is NULL iff no parent row matched. Using the masked
-            # value's nullness instead would misclassify a matched parent
-            # whose key legitimately masks to null as an orphan.
+            # Explicit LEFT JOIN match indicator, mirroring _join.py: the relation holds only
+            # non-null join keys, so p's join-key column is NULL iff no parent row matched.
+            # The masked value's nullness would misread a parent whose key masks to null.
             select_list.append(
                 f"p.{_q(self._relation.join_key_column)} AS {_q('__decoy_parent_match')}"
             )
@@ -286,8 +284,7 @@ class ChildFkBatchJoiner:
                     output_types=self._output_types,
                 )
         finally:
-            # DuckDB 2.x refuses unregister() while this batch's result is unfinished, and
-            # that refusal would replace the real error. Finish the result first.
+            # DuckDB 2.x refuses unregister() on an open result and that masks the real error.
             if results is not None:
                 scratch_native(results.close)
             scratch_native(self._conn.unregister, "child_batch_keys")
