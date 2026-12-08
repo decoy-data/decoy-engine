@@ -75,23 +75,26 @@ def test_every_route_labels_the_phone_and_the_street_tail(route: str, tmp_path: 
     assert out.values == ["[REDACTED:us_phone][REDACTED:street_address]"]
 
 
-def _direct(mode: str, monkeypatch: pytest.MonkeyPatch, **kw: Any) -> list[str | None]:
+def _direct(mode: str, monkeypatch: pytest.MonkeyPatch, **kw: Any) -> tuple[list[Any], bool]:
+    if mode == "arrow" and ks.load_text_span_splice() is None:
+        pytest.skip("no compatible companion splice entry on this node")
     if mode in ("python", "candidates"):
         monkeypatch.setattr(ks, "load_text_span_splice", lambda: None)
     if mode == "python":
         monkeypatch.setattr(ks, "load_text_redact_kernel", lambda: None)
-    values, _ran = ks.splice_text_redact(
+    values, ran = ks.splice_text_redact(
         pa.array([t for t, _ in ALL], type=pa.string()), detectors=None, **kw
     )
-    return values.to_pylist()
+    return values.to_pylist(), ran
 
 
 @pytest.mark.parametrize("mode", ["python", "candidates", "arrow"])
 def test_the_scalar_kernels_agree_in_every_companion_mode(
     mode: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    got = _direct(mode, monkeypatch, token="<X>", label_token=False)
+    got, ran = _direct(mode, monkeypatch, token="<X>", label_token=False)
     assert got == [o for _, o in ALL]
+    assert ran is (mode == "arrow")  # only the Arrow splice reports a Rust run
 
 
 @pytest.mark.parametrize(("text", "_out"), ALL, ids=[a[0] for a in ALL])

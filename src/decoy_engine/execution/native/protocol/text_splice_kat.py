@@ -1,6 +1,6 @@
 """The known-answer probes for the additive `text_span_splice` entry.
 
-Split out of `_text_redact_kernel.py` to keep that module under its size goal. The loader runs
+Split out of `native/_text_redact_kernel.py` to keep that module under its size goal. The loader runs
 `additive_kat_ok` once per companion; an entry that fails it is never used.
 """
 

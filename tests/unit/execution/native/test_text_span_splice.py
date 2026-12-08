@@ -278,6 +278,30 @@ def test_at2_batch_sizes_keep_bytes_and_validity(rows: int, batch: int | None) -
 
 
 @NEEDS_SPLICE
+@pytest.mark.parametrize("keep_tails", [False, True])
+def test_at2_rust_and_python_agree_on_a_partial_overlap_under_the_same_policy(
+    keep_tails: bool,
+) -> None:
+    cell = "555-867-5309 42 Oak Street"
+    ids, outs = ["us_phone", "street_address"], ["<P>", "<S>"]
+    got = _raw_entry()(
+        strings([cell]),
+        detector_ids=ids,
+        outs=outs,
+        gap_out=None,
+        keep_partial_tails=keep_tails,
+    )
+    mapping = dict(zip(ids, outs, strict=True))
+    pieces, cursor = [], 0
+    for span in iter_spans(cell, ids, extra_spans=None, keep_partial_tails=keep_tails):
+        pieces += [cell[cursor : span.start], mapping[span.detector_id]]
+        cursor = span.end
+    python = "".join([*pieces, cell[cursor:]])
+    assert as_list(got[0][0]) == [python]
+    assert python == ("<P><S>" if keep_tails else "<P> 42 Oak Street")
+
+
+@NEEDS_SPLICE
 @pytest.mark.parametrize("wide", [False, True])
 def test_at3_input_shapes(wide: bool) -> None:
     kind = pa.large_string() if wide else pa.string()

@@ -584,6 +584,7 @@ def _additive_without_threads(
     gap_out: Any,
     catalog_version: Any,
     splice_contract_version: Any,
+    keep_partial_tails: Any = False,
 ) -> Any:
     return _good_additive(values)
 
@@ -687,30 +688,44 @@ def _wheel_that_ignores_the_keyword(values: Any, **_k: Any) -> Any:
     return [(pa.array(rows, type=pa.string()), pa.array([*_KAT_PAIR[1], False], type=pa.bool_()))]
 
 
-@pytest.mark.parametrize(
-    "skew",
-    [
-        {"text_redact_catalog_version": lambda: 3},
-        {"text_span_splice": _old_wheel_without_the_keyword},
-        {"text_span_splice": _wheel_that_ignores_the_keyword},
-    ],
-    ids=["catalog_three", "wheel_without_keyword", "wheel_ignores_keyword"],
-)
-def test_an_old_companion_is_rejected_and_the_redaction_still_covers_the_street(
-    skew: dict[str, Any],
-) -> None:
+def _decline_after_the_base_probe(vals: Any, ids: Any, *_a: Any, **_k: Any) -> Any:
+    """Pass the base candidates probe, then decline every cell so each runs the Python oracle."""
+    if list(vals) == ["a@b.com", "café", None] and list(ids) == ["email"]:
+        return _good_candidates()
+    return [None] * len(vals)
+
+
+def _splice_with(skew: dict[str, Any]) -> tuple[Any, Any, Any, bool]:
     from decoy_engine.execution.native._kernels_scalar import splice_text_redact
 
     calls = _Calls()
+    cells = pa.array(_TAIL_CELLS, type=pa.string())
     with pytest.MonkeyPatch.context() as mp:
-        # Every cell is declined by the candidates fake, so each one runs the Python oracle.
-        decline = {"text_redact_candidates": lambda vals, *_a, **_k: [None] * len(vals)}
+        decline = {"text_redact_candidates": _decline_after_the_base_probe}
         _install(mp, _attrs(calls, **{**decline, **skew}))
-        got, ran = splice_text_redact(
-            pa.array(_TAIL_CELLS, type=pa.string()), detectors=None, token="<X>", label_token=False
-        )
-    assert ran is False
-    assert got.to_pylist() == ["<X><X>", "<X><X>"]
+        kernel, additive = load_text_redact_kernel(), load_text_span_splice()
+        got, ran = splice_text_redact(cells, detectors=None, token="<X>", label_token=False)
+    return kernel, additive, got.to_pylist(), ran
+
+
+def test_a_catalog_three_wheel_is_rejected_and_the_street_is_still_redacted() -> None:
+    kernel, additive, got, ran = _splice_with({"text_redact_catalog_version": lambda: 3})
+    assert kernel is None and additive is None
+    assert got == ["<X><X>", "<X><X>"] and ran is False
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [_old_wheel_without_the_keyword, _wheel_that_ignores_the_keyword],
+    ids=["wheel_without_keyword", "wheel_ignores_keyword"],
+)
+def test_a_wheel_that_fails_the_tails_probe_keeps_candidates_and_loses_the_entry(
+    entry: Any,
+) -> None:
+    kernel, additive, got, ran = _splice_with({"text_span_splice": entry})
+    assert kernel is not None  # the base candidates probe passed
+    assert additive is None  # the additive probe rejected the entry
+    assert got == ["<X><X>", "<X><X>"] and ran is False
 
 
 def test_a_catalog_two_wheel_that_honours_the_keyword_is_accepted() -> None:

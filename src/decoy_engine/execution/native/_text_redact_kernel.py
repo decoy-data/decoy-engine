@@ -39,14 +39,18 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 from decoy_engine._arrow_types import is_text, scatter_text
-from decoy_engine.detection._span_overlap import resolve_span_overlaps
+from decoy_engine.detection import resolve_span_overlaps
 from decoy_engine.detection.detectors import _SPAN_DETECTORS, Span
 from decoy_engine.execution._errors import text_splice_error
 from decoy_engine.execution.native._crypto_ext import (
     _EXPECTED_ABI_VERSION,
     translate_text_splice_error,
 )
-from decoy_engine.execution.native._text_splice_kat import KAT_CELLS, KAT_TOKEN, additive_kat_ok
+from decoy_engine.execution.native.protocol.text_splice_kat import (
+    KAT_CELLS,
+    KAT_TOKEN,
+    additive_kat_ok,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
