@@ -77,11 +77,18 @@ def test_a_full_scratch_disk_is_the_capacity_failure(
 def test_a_scratch_permission_error_stays_a_permission_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from decoy_engine.execution.out_of_core import _scratch
+    from decoy_engine.fileaccess import ScratchArena
 
-    monkeypatch.setattr(_scratch, "open_private", _raising(PermissionError(errno.EACCES, "x")))
+    calls: list[str] = []
+
+    def refuse(self: Any, component: str) -> int:
+        calls.append(component)
+        raise PermissionError(errno.EACCES, "x")
+
+    monkeypatch.setattr(ScratchArena, "create_file", refuse)
     with pytest.raises(PermissionError):
         _run(tmp_path)
+    assert calls  # the subset stage's own child create ran, not the legacy open_private
 
 
 def test_the_opened_source_is_closed_before_a_failure_after_a_batch_escapes(
