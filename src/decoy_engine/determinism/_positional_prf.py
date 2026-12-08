@@ -72,7 +72,7 @@ class PositionalPrfContext:
     def indices(self, site: str, positions: np.ndarray, *, pool_size: int) -> np.ndarray:
         """`uint64` indices in `[0, pool_size)`, one per entry of the `uint64` `positions`."""
         check_pool_size(pool_size)
-        code = _site_code(site)
+        code = positional_site_code(site)
         if positions.dtype != np.uint64 or positions.ndim != 1:
             raise TypeError("positions must be a one-dimensional uint64 array")
         blocks = np.empty((positions.shape[0], 2), dtype=">u8")
@@ -103,7 +103,8 @@ def derive_positional_indices(
         raise
 
 
-def _site_code(site: str) -> int:
+def positional_site_code(site: str) -> int:
+    """The code of one `POSITIONAL_SITES` key; the one lookup every caller uses."""
     code = POSITIONAL_SITES.get(site)
     if code is None:
         raise ValueError("unknown positional site")

@@ -380,6 +380,7 @@ class _PinnedThreads:
         return self._real.derive_index_batch(values, **kwargs)
 
     def derive_position_index_batch(self, positions: Any, **kwargs: Any) -> Any:
+        # Present so binding keeps this wrapper instead of swapping in the reference.
         kwargs["native_threads"] = self._threads
         self.grants.append(self._threads)
         return self._real.derive_position_index_batch(positions, **kwargs)

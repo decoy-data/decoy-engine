@@ -351,6 +351,22 @@ class Win32Scratch:
         _plain(component)
         return str(self._root / component)
 
+    def spill_path(self) -> str:
+        """The directory path for a native spill, released only for a live issued folder: inside
+        a root this module issued and has not removed, no link or `..` on the way from that root,
+        and the existing owner-only check passes. Anything else is `ProtectedDirUnsafe`, so a
+        stand-in built over a caller's own folder never reaches a native library."""
+        path = os.path.abspath(self._root)
+        root = _live_root(path_key(path))
+        if root is None:
+            raise ProtectedDirUnsafe
+        _vet_live(str(self._root), path, root)
+        found = _lstat(path)
+        if found is None:
+            raise ProtectedDirUnsafe
+        _check(path, found, tighten=False)
+        return path
+
 
 def scratch_root() -> Path:
     """The one directory every engine scratch root goes under, and the one the disk cap measures.

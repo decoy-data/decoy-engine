@@ -595,6 +595,42 @@ def test_regression_gate_split_rejects_a_weakened_pass(mutate: Any) -> None:
     assert has(lanes.marker_findings(t), "M5")
 
 
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        pytest.param(
+            lambda t, par, ser: ser.update(
+                run=ser["run"].replace("--ci-shard=${{matrix.shard}}/4", "", 1)
+            ),
+            id="shard-on-one-pass-only",
+        ),
+        pytest.param(
+            lambda t, par, ser: par.update(
+                run=par["run"].replace("--ci-shard=${{matrix.shard}}/4", "--ci-shard=1/4", 1)
+            ),
+            id="fixed-shard",
+        ),
+        pytest.param(
+            lambda t, par, ser: job(t, "ci.yml", "regression-gate")["strategy"]["matrix"].update(
+                shard=[1, 2, 3]
+            ),
+            id="matrix-misses-a-shard",
+        ),
+        pytest.param(
+            lambda t, par, ser: job(t, "ci.yml", "regression-gate")["strategy"]["matrix"].update(
+                shard=[1, 2, 3, 4, 4]
+            ),
+            id="matrix-repeats-a-shard",
+        ),
+    ],
+)
+def test_a_shard_that_does_not_cover_the_suite_is_a_finding(mutate: Any) -> None:
+    t = seeded()
+    par, ser = _gate_steps(t)
+    mutate(t, par, ser)
+    assert has(lanes.marker_findings(t), "M5")
+
+
 def test_gates_excludes_the_harness_that_its_own_lane_owns() -> None:
     expr = parse_marker_expr(TREE.gates)
     assert not lanes.selects(expr, frozenset({"determinism_harness"}))

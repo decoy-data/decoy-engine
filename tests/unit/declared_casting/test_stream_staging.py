@@ -41,9 +41,19 @@ def _call(tmp_path: Path, seen: dict[str, Any], **extra: Any) -> dict[str, Any]:
     return {"cast_run": _Run(), "plan": object(), "sources": {"t": _lazy(tmp_path)}, **extra}
 
 
+def _under(root: Any, src: Any) -> Path:
+    """The file a staged source reads, found under the arena root it was staged into. The
+    locator itself is one relative component (the `ScratchDir.reader()` contract)."""
+    locator = Path(src.path)
+    assert not locator.is_absolute() and len(locator.parts) == 1, locator
+    found = Path(root) / locator
+    assert found.is_file(), found
+    return found
+
+
 def _fn(seen: dict[str, Any]) -> Any:
     def fn(plan: Any, sources: Any, **rest: Any) -> str:
-        path = Path(sources["t"].path)
+        path = _under(rest["temp_dir"], sources["t"])
         seen["path"] = path
         seen["existed"] = path.exists()
         return "ok"
@@ -108,7 +118,7 @@ def _spilling_fn(seen: dict[str, Any], spill_bytes: int) -> Any:
     ) -> str:
         owned = temp_dir is None
         root = Path(tempfile.mkdtemp(prefix="decoy-ooc-")) if temp_dir is None else Path(temp_dir)
-        seen["root"], seen["staged"] = root, Path(sources["t"].path)
+        seen["root"], seen["staged"] = root, _under(root, sources["t"])
         try:
             (root / "joins").mkdir(parents=True, exist_ok=True)
             (root / "joins" / "spill.bin").write_bytes(os.urandom(spill_bytes))
@@ -130,7 +140,7 @@ def _staged_bytes(tmp_path: Path) -> int:
     seen: dict[str, Any] = {}
 
     def measure(plan: Any, sources: Any, **rest: Any) -> str:
-        seen["bytes"] = Path(sources["t"].path).stat().st_size
+        seen["bytes"] = _under(rest["temp_dir"], sources["t"]).stat().st_size
         return "ok"
 
     run_staged(measure, _call(tmp_path, seen), 1000, _NO_CAP)
@@ -202,7 +212,7 @@ def test_a_table_name_never_places_the_staged_copy(tmp_path: Path, hostile: str)
 
     def fn(plan: Any, sources: Any, *, temp_dir: Path, **rest: Any) -> str:
         seen["root"] = Path(temp_dir).resolve()
-        seen["staged"] = Path(sources[name].path).resolve()
+        seen["staged"] = _under(temp_dir, sources[name]).resolve()
         seen["outside"] = sorted(str(p) for p in tmp_path.rglob("*.parquet"))
         return "ok"
 
@@ -338,7 +348,7 @@ def test_each_root_arm_stages_the_same_bytes(tmp_path: Path, arm: str) -> None:
         assert staged.read_bytes() == expected
         return
     with ScratchArena.fresh(under=tmp_path / "arena") as arena:
-        staged = Path(_stage(tmp_path, root=arena)["t"].path)
+        staged = _under(arena.local_path(), _stage(tmp_path, root=arena)["t"])
         assert staged.parent == Path(arena.local_path())
         assert staged.read_bytes() == expected
 

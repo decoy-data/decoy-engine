@@ -378,15 +378,12 @@ READER_METHODS = frozenset({"get_batch", "read_next_batch", "read_all"})
 # (`test_pending_set_only_shrinks`). The slice that clears each name is beside it.
 SCRATCH_NATIVE_PENDING = frozenset(
     {
-        "decoy_engine/execution/out_of_core/_batch_join.py",  # S2a-2
-        "decoy_engine/execution/out_of_core/_join.py",  # S2a-2
         "decoy_engine/execution/out_of_core/_stream_join.py",  # S2b-2
         "decoy_engine/execution/out_of_core/_stream_join_plan.py",  # S2b-2
         "decoy_engine/execution/out_of_core/_payload_store.py",  # S2b-1
         "decoy_engine/execution/out_of_core/_external_sort.py",  # S2b-2
         "decoy_engine/execution/out_of_core/_external_sort_run.py",  # S2b-2
         "decoy_engine/execution/native/_pool_quality.py",  # S4b-0
-        "decoy_engine/profiling/_scan_integrity.py",  # S2a-1c-iii
     }
 )
 
