@@ -29,6 +29,29 @@ CASES = [
     ("(555) 867-5309 at 42 Oak Street", "<X> at <X>"),
 ]
 IDS = [c[0] for c in CASES]
+# Real addresses with numbers inside, or a unit number before the house number: nothing of the
+# house number or street words may survive. The span may start one number earlier.
+ADDRESSES = [
+    ("42 Route 66 Road", "<X>"),
+    ("100 County Road 5 Lane", "<X>"),
+    ("1 5th Avenue", "<X>"),
+    ("12 34th Street", "<X>"),
+    ("Unit 5 42 Oak St", "Unit <X>"),
+    ("Suite 200 1 Main Street", "Suite <X>"),
+]
+LEFTOVERS = (
+    "Route",
+    "Road",
+    "County",
+    "Lane",
+    "Avenue",
+    "Street",
+    "Oak",
+    "Main",
+    "42",
+    "66",
+    "5th",
+)
 
 
 @pytest.fixture(autouse=True)
@@ -42,6 +65,23 @@ def test_the_street_span_starts_at_the_house_number(text: str, _out: str) -> Non
     assert [s.matched_text for s in street] == [STREET]
     for spans in (iter_spans(text), merge_text_redact_spans(text, None, rust_candidates=None)):
         assert any(s.detector_id == "street_address" and s.matched_text == STREET for s in spans)
+
+
+@pytest.mark.parametrize(("text", "_out"), ADDRESSES, ids=[a[0] for a in ADDRESSES])
+def test_a_whole_address_is_one_street_span(text: str, _out: str) -> None:
+    for spans in (iter_spans(text), merge_text_redact_spans(text, None, rust_candidates=None)):
+        [span] = [s for s in spans if s.detector_id == "street_address"]
+        assert span.matched_text in text
+        assert text.endswith(span.matched_text)
+        assert span.matched_text.endswith(text.split()[-1])
+
+
+@pytest.mark.parametrize("route", ["unified", "chunked", "sequential", "out_of_core"])
+def test_every_route_redacts_whole_addresses(route: str, tmp_path: Path) -> None:
+    out = DRIVERS[route](tmp_path, [[t for t, _ in ADDRESSES]], {"detectors": [], "token": "<X>"})
+    assert out.values == [o for _, o in ADDRESSES]
+    for value in out.values:
+        assert not any(word in value for word in LEFTOVERS)
 
 
 @pytest.mark.parametrize("route", ["unified", "chunked", "sequential", "out_of_core"])

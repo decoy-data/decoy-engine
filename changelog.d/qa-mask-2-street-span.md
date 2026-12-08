@@ -1,0 +1,3 @@
+### Fixed (text_redact redacts a street address after a phone number or SSN, QA-MASK-2, 2026-12-08)
+
+With the default detectors, `555-867-5309 at 42 Oak Street` left the street address in the output. The street pattern started its house number inside the end of the phone number or SSN. The overlap rule kept the phone span and dropped the street span. A house number now cannot start right after a digit and a separator, so the match starts at `42`. The native text kernel catalog version is now 3. An older companion falls back to Python until it is rebuilt. Redaction output changes for these sentences only.

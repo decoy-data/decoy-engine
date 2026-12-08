@@ -815,12 +815,13 @@ _USPS_STREET_SUFFIXES: tuple[str, ...] = (
     "rdg",
 )
 _STREET_ADDRESS_RE = re.compile(
-    r"\b\d{1,6}\s+"  # house number
+    # A house number does not start right after another digit and a separator: "5309 at 42 Oak
+    # Street" used to match from the tail of a phone or SSN, the overlap sweep kept the earlier
+    # span, dropped this one, and the address survived. The match moves on to "42 Oak Street".
+    r"\b(?<!\d[-.\s])\d{1,6}\s+"  # house number
     # 1-4 street-name words; the leading [A-Za-z0-9] admits ordinal names
-    # ("5th", "42nd") while the suffix anchor keeps bare number runs out. A name word is never a
-    # bare number: otherwise "5309 at 42 Oak Street" matched from the tail of a phone or SSN, the
-    # overlap sweep kept the earlier phone span, dropped this one, and the address survived.
-    r"(?:(?!\d+\s)[A-Za-z0-9][A-Za-z0-9'.\-]*\s+){1,4}"
+    # ("5th", "42nd") while the suffix anchor keeps bare number runs out.
+    r"(?:[A-Za-z0-9][A-Za-z0-9'.\-]*\s+){1,4}"
     r"(?:" + "|".join(_USPS_STREET_SUFFIXES) + r")\.?"  # Pub 28 C1 suffix
     r"(?:\s+(?:apt|apartment|suite|ste|unit|#)\.?\s*[\w\-]+)?"  # C2 unit
     r"(?=[\s,.;:!?)\"']|$)",

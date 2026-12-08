@@ -148,7 +148,7 @@ fn street_address_anchors_on_a_house_number_and_usps_suffix() {
 
 #[test]
 fn street_address_starts_at_the_house_number_not_a_preceding_number() {
-    // QA-MASK-2: a bare number is never a street-name word, so the span cannot start at the
+    // QA-MASK-2: a house number never starts right after a digit and a separator, so the span cannot start at the
     // tail of a phone number or SSN and swallow the real house number.
     assert_eq!(
         one_match_text("555-867-5309 at 42 Oak Street", "street_address"),
@@ -157,5 +157,23 @@ fn street_address_starts_at_the_house_number_not_a_preceding_number() {
     assert_eq!(
         one_match_text("123-45-6789 at 42 Oak Street", "street_address"),
         "42 Oak Street"
+    );
+    // Real addresses with numbers inside still match whole.
+    for text in [
+        "42 Route 66 Road",
+        "100 County Road 5 Lane",
+        "1 5th Avenue",
+        "12 34th Street",
+    ] {
+        assert_eq!(one_match_text(text, "street_address"), text);
+    }
+    // A unit or suite number before the house number: the span starts at that number.
+    assert_eq!(
+        one_match_text("Unit 5 42 Oak St", "street_address"),
+        "5 42 Oak St"
+    );
+    assert_eq!(
+        one_match_text("Suite 200 1 Main Street", "street_address"),
+        "200 1 Main Street"
     );
 }
