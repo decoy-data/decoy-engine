@@ -101,7 +101,8 @@ def test_at_e7b_plain_auto_chunk_with_the_flag_off_runs_the_oracle(tmp_path: Pat
 def test_the_decline_is_a_registered_value_free_route_reason() -> None:
     assert RouteDeclineCode.NATIVE_OFF_REQUESTED.value == CODE
     spec = reasons.route.NATIVE_OFF_REQUESTED.spec
-    assert spec.since == reasons.UNRELEASED
+    # A release stamps `since` with its version, so pin only that the field is set.
+    assert spec.since
     assert "{" not in spec.summary
 
 

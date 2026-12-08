@@ -63,6 +63,20 @@ pub enum PoolSize {
     NotAnInteger,
 }
 
+impl PoolSize {
+    /// The one pool-size check (the frozen `derive_index` contract, shared by every index kernel):
+    /// a non-int is `PoolSizeType`, below 1 is `PoolSizeInvalid`, above `2**56` (inclusive limit)
+    /// is `PoolSizeOverflow`.
+    pub fn resolve(self) -> Result<u64, BatchError> {
+        match self {
+            PoolSize::NotAnInteger => Err(BatchError::PoolSizeType),
+            PoolSize::Int(n) if n < 1 => Err(BatchError::PoolSizeInvalid),
+            PoolSize::Int(n) if n > (1i64 << 56) => Err(BatchError::PoolSizeOverflow),
+            PoolSize::Int(n) => Ok(n as u64),
+        }
+    }
+}
+
 impl From<i64> for PoolSize {
     fn from(n: i64) -> Self {
         PoolSize::Int(n)

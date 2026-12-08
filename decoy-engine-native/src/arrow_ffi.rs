@@ -31,6 +31,15 @@ use crate::fpe::FpeKernelError;
 const ARROW_SCHEMA_CAPSULE_NAME: &CStr = c"arrow_schema";
 const ARROW_ARRAY_CAPSULE_NAME: &CStr = c"arrow_array";
 
+/// The one mapping of a caught panic to the coded `internal_panic` error, so no entry point can
+/// word it differently or let it unwind across the FFI boundary. `kernel` names the kernel family.
+fn internal_panic_err(kernel: &str) -> PyErr {
+    PyValueError::new_err(format!(
+        "internal_panic: the native {kernel} hit an unexpected internal error and stopped before \
+         producing output"
+    ))
+}
+
 fn to_py_err(err: KernelError) -> PyErr {
     // A non-int `pool_size` is the one case that raises `TypeError` rather than a coded
     // `ValueError` (see `BatchError::PoolSizeType` for the reference correspondence and the
@@ -312,11 +321,7 @@ fn derive_batch(
     match outcome {
         Ok(Ok(result)) => Ok(result),
         Ok(Err(kernel_err)) => Err(to_py_err(kernel_err)),
-        Err(_panic) => Err(PyValueError::new_err(
-            "internal_panic: the native kernel hit an unexpected internal error and stopped \
-             before producing output"
-                .to_string(),
-        )),
+        Err(_panic) => Err(internal_panic_err("kernel")),
     }
 }
 
@@ -394,11 +399,78 @@ fn derive_index_batch(
     match outcome {
         Ok(Ok(result)) => Ok(result),
         Ok(Err(kernel_err)) => Err(to_py_err(kernel_err)),
-        Err(_panic) => Err(PyValueError::new_err(
-            "internal_panic: the native kernel hit an unexpected internal error and stopped \
-             before producing output"
-                .to_string(),
-        )),
+        Err(_panic) => Err(internal_panic_err("kernel")),
+    }
+}
+
+fn derive_position_index_batch_checked(
+    py: Python<'_>,
+    positions: &Bound<'_, PyAny>,
+    root: &[u8],
+    namespace: &str,
+    code: u64,
+    pool_size: PoolSize,
+    native_threads: Option<i64>,
+) -> Result<Py<PyAny>, KernelError> {
+    let budget = crate::threads::NativeThreadBudget::resolve_on_host(native_threads)?;
+    let threads = budget.threads();
+
+    let imported = import_array(positions)?;
+    let positions = imported
+        .as_any()
+        .downcast_ref::<UInt64Array>()
+        .ok_or_else(|| {
+            KernelError::Canon(crate::canonicalize::CanonError::unsupported(
+                "positions must be a uint64 Arrow array",
+            ))
+        })?;
+    let result_array = py
+        .detach(|| {
+            crate::batch::derive_position_index_array_typed(
+                positions, root, namespace, code, pool_size, threads,
+            )
+        })
+        .map_err(KernelError::from)?;
+
+    export_uint64_array(py, &result_array).map_err(|e| {
+        KernelError::ProtocolError(format!("failed to export the derived index array: {e}"))
+    })
+}
+
+/// `derive_position_index_batch(positions, *, root, namespace, code, pool_size, native_threads=None)
+/// -> pa.Array`
+///
+/// The positional PRF (`positional.rs`): one `uint64` index per row number of the `uint64`
+/// `positions` array (null in -> null out). `root` is the 8-byte job seed or 32-byte mask key,
+/// `code` the draw-site code. Same pool-size rules as `derive_index_batch`. The engine does not
+/// call it yet; the symbol is additive and the ABI tag does not move.
+#[pyfunction]
+#[pyo3(signature = (positions, *, root, namespace, code, pool_size, native_threads=None))]
+fn derive_position_index_batch(
+    py: Python<'_>,
+    positions: &Bound<'_, PyAny>,
+    root: Vec<u8>,
+    namespace: String,
+    code: u64,
+    pool_size: Bound<'_, PyAny>,
+    native_threads: Option<i64>,
+) -> PyResult<Py<PyAny>> {
+    let pool_size = extract_pool_size(&pool_size);
+    let outcome = catch_unwind(AssertUnwindSafe(|| {
+        derive_position_index_batch_checked(
+            py,
+            positions,
+            &root,
+            &namespace,
+            code,
+            pool_size,
+            native_threads,
+        )
+    }));
+    match outcome {
+        Ok(Ok(result)) => Ok(result),
+        Ok(Err(kernel_err)) => Err(to_py_err(kernel_err)),
+        Err(_panic) => Err(internal_panic_err("kernel")),
     }
 }
 
@@ -475,11 +547,7 @@ fn derive_hex_raw_batch(
     match outcome {
         Ok(Ok(result)) => Ok(result),
         Ok(Err(kernel_err)) => Err(to_py_err(kernel_err)),
-        Err(_panic) => Err(PyValueError::new_err(
-            "internal_panic: the native kernel hit an unexpected internal error and stopped \
-             before producing output"
-                .to_string(),
-        )),
+        Err(_panic) => Err(internal_panic_err("kernel")),
     }
 }
 
@@ -604,11 +672,7 @@ fn fpe_transform_batch(
     }));
     match outcome {
         Ok(result) => result,
-        Err(_panic) => Err(PyValueError::new_err(
-            "internal_panic: the native fpe kernel hit an unexpected internal error and stopped \
-             before producing output"
-                .to_string(),
-        )),
+        Err(_panic) => Err(internal_panic_err("fpe kernel")),
     }
 }
 
@@ -628,6 +692,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(resolve_native_threads, m)?)?;
     m.add_function(wrap_pyfunction!(derive_batch, m)?)?;
     m.add_function(wrap_pyfunction!(derive_index_batch, m)?)?;
+    m.add_function(wrap_pyfunction!(derive_position_index_batch, m)?)?;
     m.add_function(wrap_pyfunction!(derive_hex_raw_batch, m)?)?;
     m.add_function(wrap_pyfunction!(fpe_transform_batch, m)?)?;
     Ok(())

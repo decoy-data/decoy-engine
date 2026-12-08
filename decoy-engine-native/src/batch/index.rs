@@ -124,12 +124,7 @@ pub fn derive_index_array_typed(
     // pool_size (`NotAnInteger`) is rejected HERE too -- after canon(first non-null) outranks it and
     // after the all-null short-circuit above skips it entirely -- never eagerly at the boundary.
     // `2**56` is INCLUSIVE (the guard is strictly greater-than), matching the frozen contract.
-    let pool_size = match pool_size {
-        PoolSize::NotAnInteger => return Err(BatchError::PoolSizeType),
-        PoolSize::Int(n) if n < 1 => return Err(BatchError::PoolSizeInvalid),
-        PoolSize::Int(n) if n > (1i64 << 56) => return Err(BatchError::PoolSizeOverflow),
-        PoolSize::Int(n) => n as u64,
-    };
+    let pool_size = pool_size.resolve()?;
 
     let ctx = DeriveContext::new(mask_key, namespace)?;
 

@@ -111,8 +111,7 @@ class PipelineRunContext:
     derive_key: Any
     instance_default_locale: str | None
     provider_snapshot: Mapping[str, Callable[[Faker], Any]] | None
-    # Knobs. `execution_mode="stream"` was translated to "auto" at the entry; `stream_required`
-    # is the one place the requirement survives (read by `decide_route` only).
+    # Knobs. `stream` became "auto" at the entry; `stream_required` keeps it (`decide_route` only).
     execution_mode: str
     stream_required: bool
     resolved_substrate: str
@@ -142,6 +141,7 @@ class PipelineRunContext:
     quarantine_runtime: Any = None
     out_of_core_threads: int | None = None
     post_scan_detectors: Any = field(default=None, repr=False, compare=False)  # never printed
+    stream_tables: frozenset[str] | None = None  # `stream` runs: the mask tables to stream
 
 
 @dataclass(frozen=True)
@@ -216,12 +216,12 @@ def build_run_context(
     base_dir: str | Path | None = None,
     subset_stage: SubsetStageScope | None = None,
     resident_fallback: bool = False,
+    stream_tables: frozenset[str] | None = None,
 ) -> PipelineRunContext:
     """Resolve and validate every run input, in the order the inline code did.
 
-    `prepare_sources` is `_transforms_prepare.prepare_transform_sources`, handed in by
-    `run_pipeline` so the call resolves through `_pipeline`'s module namespace at run time.
-    Existing tests count its calls by patching `_pipeline.prepare_transform_sources`.
+    `prepare_sources` is `prepare_transform_sources`, handed in by `run_pipeline` so tests can
+    count its calls by patching `_pipeline.prepare_transform_sources`.
     """
     from decoy_engine.declared_casting._eligibility import preflight_declared_casting
     from decoy_engine.execution._output_projection import resolve_unconfigured_column_policy
@@ -236,8 +236,7 @@ def build_run_context(
     from decoy_engine.providers_v2 import get_default_registry
     from decoy_engine.secret_providers import admit_mask_key, assert_plan_requirements_admitted
 
-    # F06 preflight: config-only, so a bad declared contract, an incapable explicit route or a
-    # missing protected-quarantine store is refused before the source is profiled or read.
+    # F06 preflight: config-only, so a bad contract, route or quarantine store is refused first.
     declared_plan = compile_declared_casting_contract(config)
     if declared_plan is not None:
         preflight_declared_casting(
@@ -290,8 +289,7 @@ def build_run_context(
 
         require_derivation_scope(token_vault_writer)
 
-    # Required strategy settings (a namespace, a date_shift format) are config-only too: a missing
-    # one is refused before the source is read, as `compile_plan` does.
+    # Required strategy settings (a namespace, a date_shift format) are config-only: refused first.
     from decoy_engine.contracts.column_shape import source_facts_of as facts_of_tables
     from decoy_engine.plan.checks import check_required_strategy_settings
 
@@ -338,6 +336,7 @@ def build_run_context(
             base_dir=base_dir,
             instance_default_locale=instance_default_locale,
             subset_stage=stage,
+            only_tables=stream_tables,
         )
 
     facts = facts_of(caller_sources, subset_stage)
@@ -377,6 +376,7 @@ def build_run_context(
         table_kinds,
         plan,
         {*caller_sources, *(source_loader_schemas or {}), *(config.get("sources") or {})},
+        stream_tables,
     )
     # Late defense in depth: the compiled plan may not need more than admission covered.
     assert_plan_requirements_admitted(plan, admitted)

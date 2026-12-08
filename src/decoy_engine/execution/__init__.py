@@ -76,6 +76,7 @@ from decoy_engine.execution._chunked import (
     check_chunked_compatibility,
     run_mask_pipeline_chunked,
 )
+from decoy_engine.execution._chunked_output_sink import stream_precheck
 from decoy_engine.execution._errors import ExecutionError, StrategyError
 from decoy_engine.execution._governor import (
     GovernorResult,
@@ -188,4 +189,5 @@ __all__ = [
     "run_pipeline_isolated",
     "select_execution_adapter",
     "strategy_catalog",
+    "stream_precheck",
 ]

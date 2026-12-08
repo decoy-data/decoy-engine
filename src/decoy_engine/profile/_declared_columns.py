@@ -255,6 +255,17 @@ def _config_sources(config: Mapping[str, Any]) -> tuple[tuple[str, Mapping[str, 
     return tuple((name, d) for name, d in sources.items() if isinstance(d, Mapping))
 
 
+def descriptors_within(
+    config: Mapping[str, Any], only_tables: frozenset[str] | None = None
+) -> tuple[tuple[str, Mapping[str, Any]], ...]:
+    """The one narrowing of the source descriptors a run may open: those of `only_tables`, or all
+    of them for `None`. Every reader of a descriptor (declaration, duplicate-name check, profile)
+    takes its set from here, so a table outside a narrowed run is never opened."""
+    return tuple(
+        (n, d) for n, d in _config_sources(config) if only_tables is None or n in only_tables
+    )
+
+
 def _supplied(schemas: Mapping[str, pa.Schema]) -> tuple[DeclarationInput, ...]:
     return tuple(
         DeclarationInput(name, None, "supplied", schema=schemas[name]) for name in sorted(schemas)
@@ -305,8 +316,10 @@ class DeclarationRequest:
         return cls(config, local, (), remote)
 
     @classmethod
-    def for_descriptors(cls, config: Mapping[str, Any]) -> DeclarationRequest:
-        return cls(config, _config_sources(config), ())
+    def for_descriptors(
+        cls, config: Mapping[str, Any], only_tables: frozenset[str] | None = None
+    ) -> DeclarationRequest:
+        return cls(config, descriptors_within(config, only_tables), ())
 
     @classmethod
     def for_scan(
@@ -328,8 +341,11 @@ class DeclarationRequest:
         config: Mapping[str, Any],
         schemas: Mapping[str, pa.Schema],
         loader_schemas: Mapping[str, pa.Schema] | None = None,
+        only_tables: frozenset[str] | None = None,
     ) -> DeclarationRequest:
-        """`loader_schemas` declares the tables a source loader serves, checked before it runs."""
+        """`loader_schemas` declares the tables a source loader serves, checked before it runs.
+        `only_tables` narrows the descriptors read to those tables: a narrowed run never opens
+        the source of a table it does not run."""
         merged = _run_schemas(schemas, loader_schemas or {})
         # `_run_schemas` keeps the loader's schema for a table both name (`equals` ignores
         # metadata), but routing profiles the resident one: judge it too, for admission only.
@@ -338,7 +354,7 @@ class DeclarationRequest:
             for name in sorted(schemas)
             if name in (loader_schemas or {})
         )
-        return cls(config, _config_sources(config), (*shadowed, *_supplied(merged)))
+        return cls(config, descriptors_within(config, only_tables), (*shadowed, *_supplied(merged)))
 
     @classmethod
     def for_chunks(
@@ -366,6 +382,7 @@ class PreparedDeclaredSources:
         created_targets: CreatedTargets | None = None,
         scan: ScanDeclaration | None = None,
         date_reads: DateReads | None = None,
+        covered: frozenset[str] = frozenset(),
     ) -> None:
         if token is not _TOKEN:
             raise TypeError("PreparedDeclaredSources is built by prepare_declared_sources")
@@ -374,6 +391,8 @@ class PreparedDeclaredSources:
         self._date_reads = date_reads
         self._scan = scan
         self._config_id = id(config)
+        # The descriptor tables whose headers and footers this capability checked.
+        self._covered = covered
         self.inputs = inputs
         # `for_chunks` with a schema: the columns a chunk of that table may carry.
         self._chunk_columns = {
@@ -390,6 +409,12 @@ class PreparedDeclaredSources:
     def matches(self, config: Mapping[str, Any]) -> bool:
         """True when `config` is the object this capability was prepared for."""
         return id(config) == self._config_id
+
+    def covers(self, config: Mapping[str, Any], only_tables: frozenset[str] | None = None) -> bool:
+        """True when this capability was prepared for `config` and checked every descriptor table
+        of the request (`None` means all of them); a wider request must be prepared again."""
+        wanted = {name for name, _ in descriptors_within(config, only_tables)}
+        return self.matches(config) and wanted <= self._covered
 
     def created(self, table: str, columns: Iterable[str]) -> frozenset[str]:
         """Columns of `table` the config creates itself, given the source's `columns`; none
@@ -530,7 +555,8 @@ def prepare_declared_sources(
     if created_targets is not None:
         inputs = tuple(_with_created(cfg, i, created_targets) for i in inputs)
     check_columns_declared(cfg, inputs)
-    return PreparedDeclaredSources(_TOKEN, cfg, inputs, created_targets, scan, date_reads)
+    covered = frozenset(name for name, _ in request._descriptors)
+    return PreparedDeclaredSources(_TOKEN, cfg, inputs, created_targets, scan, date_reads, covered)
 
 
 __all__ = [
@@ -541,6 +567,7 @@ __all__ = [
     "check_columns_declared",
     "declaration_findings",
     "declared_columns",
+    "descriptors_within",
     "prepare_declared_sources",
     "source_columns",
 ]
