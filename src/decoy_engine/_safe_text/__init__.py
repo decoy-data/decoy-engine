@@ -13,7 +13,8 @@ only) it raises ``TypeError`` naming the call site; otherwise it returns ``WITHH
 value-free warning per call site. This leaf imports nothing from ``decoy_engine`` outside this
 package, so any layer can use it.
 
-The strict fixture in ``tests/conftest.py`` is function-scoped, so session- and module-scoped
+``strict_checks()`` is the public way to turn the switch on; the strict fixture in
+``tests/conftest.py`` is function-scoped, so session- and module-scoped
 fixtures and subprocesses run non-strict (they withhold and log instead of raising).
 """
 
@@ -23,7 +24,8 @@ import inspect
 import logging
 import os
 import string
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, Final
 
 from decoy_engine._safe_text import _closed, _mint
@@ -35,7 +37,16 @@ if TYPE_CHECKING:
 
     from typing_extensions import LiteralString
 
-__all__ = ["WITHHELD", "SafeCount", "SafeName", "SafePath", "SafeText", "register_mint_callers"]
+__all__ = [
+    "WITHHELD",
+    "SafeCount",
+    "SafeName",
+    "SafePath",
+    "SafeText",
+    "register_mint_callers",
+    "strict_checks",
+    "strict_checks_enabled",
+]
 
 _LOG = logging.getLogger(__name__)
 _SLOT_WITHHELD: Final = "<withheld>"
@@ -85,6 +96,31 @@ def _set_strict(on: bool) -> bool:
 
 def _strict_active() -> bool:
     return _strict and _strict_pid == os.getpid()
+
+
+def strict_checks_enabled() -> bool:
+    """True when a refused build raises ``TypeError`` in this process (tests only).
+
+    False in a forked or spawned child, as in production.
+    """
+    return _strict_active()
+
+
+@contextmanager
+def strict_checks() -> Iterator[None]:
+    """Turn the strict checks on for the block and restore the earlier value on exit.
+
+    For tests. Nothing under ``src/`` calls it, so production keeps withholding and logging.
+    """
+    entered_in = os.getpid()
+    previous = _set_strict(True)
+    try:
+        yield
+    finally:
+        # A forked child that unwinds an inherited block must stay non-strict: restoring the
+        # parent's True would stamp the child's pid and turn strict on there.
+        if os.getpid() == entered_in:
+            _set_strict(previous)
 
 
 def _caller_frame() -> FrameType | None:
