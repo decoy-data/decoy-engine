@@ -39,12 +39,14 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 from decoy_engine._arrow_types import is_text, scatter_text
+from decoy_engine.detection._span_overlap import resolve_span_overlaps
 from decoy_engine.detection.detectors import _SPAN_DETECTORS, Span
 from decoy_engine.execution._errors import text_splice_error
 from decoy_engine.execution.native._crypto_ext import (
     _EXPECTED_ABI_VERSION,
     translate_text_splice_error,
 )
+from decoy_engine.execution.native._text_splice_kat import KAT_CELLS, KAT_TOKEN, additive_kat_ok
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -73,9 +75,9 @@ _INDEX_OF: dict[str, int] = {det_id: i for i, det_id in enumerate(SUPPORTED_IDS)
 # The detector-catalog contract id. Bump when ANY detector's id, order, label, pattern, validator,
 # OR Rust-supported flag changes (plan 4.6). The Rust mirror (`text_redact.rs::CATALOG_VERSION`)
 # must match this exactly, or the loader falls back to full Python. v2 added the three lookaround
-# detectors (`ssn`, `us_zip`, `street_address`) to the supported set. v3: a street-name word is
-# never a bare number (QA-MASK-2).
-CATALOG_VERSION = 3
+# detectors (`ssn`, `us_zip`, `street_address`) to the supported set. v3 never released, skipped.
+# v4: text_redact keeps the uncovered tail of a partly overlapped span (QA-MASK-2).
+CATALOG_VERSION = 4
 
 # The label emitted for a detector under `label_token=True` is the detector id itself (the oracle's
 # `_splice` reads `Span.detector_id`), so the catalog's label column equals its id column. An
@@ -146,14 +148,11 @@ class _CompiledTextRedactKernel:
 
 # The wire contract of the additive `text_span_splice` entry; the companion reports the same value
 # from `text_span_splice_contract_version()`. Bump both when its arguments or result change.
-SPLICE_CONTRACT_VERSION = 1
+# v2 added `keep_partial_tails`.
+SPLICE_CONTRACT_VERSION = 2
 
 # The ABI tag this core runs against: the crypto loader's one pin, so an ABI change is one edit.
 _EXPECTED_ABI = _EXPECTED_ABI_VERSION
-
-# The known-answer cells every probe runs. Synthetic: one match, one non-ASCII decline, one null.
-_KAT_CELLS = ["a@b.com", "café", None]
-_KAT_TOKEN = "<X>"  # noqa: S105 - a replacement literal, not a credential
 
 
 class TextSpanSplice(Protocol):
@@ -167,6 +166,7 @@ class TextSpanSplice(Protocol):
         outs: Sequence[str | None],
         gap_out: str | None,
         native_threads: int | None = None,
+        keep_partial_tails: bool = False,
     ) -> list[tuple[Any, Any]]: ...
 
 
@@ -197,7 +197,7 @@ def _is_exact_int(value: object, expected: int) -> bool:
 
 
 def _candidates_kat_ok(candidates_fn: Callable[..., Any]) -> bool:
-    answer = candidates_fn(_KAT_CELLS, ["email"], CATALOG_VERSION)
+    answer = candidates_fn(KAT_CELLS, ["email"], CATALOG_VERSION)
     if type(answer) is not list or len(answer) != 3:
         return False
     first = answer[0]
@@ -222,6 +222,7 @@ def _bind_additive(entry: Callable[..., Any]) -> TextSpanSplice:
         outs: Sequence[str | None],
         gap_out: str | None,
         native_threads: int | None = None,
+        keep_partial_tails: bool = False,
     ) -> list[tuple[Any, Any]]:
         return entry(
             values,
@@ -231,38 +232,10 @@ def _bind_additive(entry: Callable[..., Any]) -> TextSpanSplice:
             catalog_version=CATALOG_VERSION,
             splice_contract_version=SPLICE_CONTRACT_VERSION,
             native_threads=native_threads,
+            keep_partial_tails=keep_partial_tails,
         )
 
     return call
-
-
-def _additive_kat_ok(additive_fn: Callable[..., Any]) -> bool:
-    import pyarrow as pa
-
-    result = additive_fn(
-        pa.array(_KAT_CELLS, type=pa.string()),
-        detector_ids=["email"],
-        outs=[_KAT_TOKEN],
-        gap_out=None,
-        native_threads=None,
-    )
-    if type(result) is not list or len(result) != 1:
-        return False
-    pair = result[0]
-    if type(pair) is not tuple or len(pair) != 2:
-        return False
-    values, mask = pair
-    if not isinstance(values, pa.Array) or not isinstance(mask, pa.Array):
-        return False
-    if values.type != pa.string() or mask.type != pa.bool_():
-        return False
-    if len(values) != 3 or len(mask) != 3 or mask.null_count != 0:
-        return False
-    return values.to_pylist() == [_KAT_TOKEN, None, None] and mask.to_pylist() == [
-        False,
-        True,
-        False,
-    ]
 
 
 def _legacy_pair(kernel: Any) -> tuple[Callable[..., Any], Callable[..., Any]] | None:
@@ -270,9 +243,9 @@ def _legacy_pair(kernel: Any) -> tuple[Callable[..., Any], Callable[..., Any]] |
     detect_splice = getattr(kernel, "text_mask_detect_splice", None)
     if not callable(splice_spans) or not callable(detect_splice):
         return None
-    expected = [_KAT_TOKEN, None, None]
-    spans = splice_spans(_KAT_CELLS, [[(0, 7, False)], [], []], _KAT_TOKEN, True)
-    detected = detect_splice(_KAT_CELLS, ["email"], [False], _KAT_TOKEN, True, CATALOG_VERSION)
+    expected = [KAT_TOKEN, None, None]
+    spans = splice_spans(KAT_CELLS, [[(0, 7, False)], [], []], KAT_TOKEN, True)
+    detected = detect_splice(KAT_CELLS, ["email"], [False], KAT_TOKEN, True, CATALOG_VERSION)
     if spans != expected or detected != expected:
         return None
     return splice_spans, detect_splice
@@ -286,7 +259,7 @@ def _additive_entry(kernel: Any) -> Callable[..., Any] | None:
     if not _is_exact_int(getter(), SPLICE_CONTRACT_VERSION):
         return None
     bound = _bind_additive(entry)
-    return bound if _additive_kat_ok(bound) else None
+    return bound if additive_kat_ok(bound) else None
 
 
 def _decide(kernel: Any) -> CompanionCompat:
@@ -447,6 +420,7 @@ def splice_chunk(
     oracle: Callable[[str | None], str | None],
     out: list[pa.Array | pa.ChunkedArray],
     gap_out: str | None = None,
+    keep_partial_tails: bool = False,
 ) -> bool:
     """Run the additive entry on one chunk, append its checked and repaired pieces to `out`.
 
@@ -457,7 +431,10 @@ def splice_chunk(
     ran = False
     for base in range(0, len(chunk), _TEXT_REDACT_KERNEL_BATCH):
         piece = chunk.slice(base, _TEXT_REDACT_KERNEL_BATCH)
-        ran = _splice_slice(entry, piece, rust_ids, outs, oracle, out, gap_out) or ran
+        ran = (
+            _splice_slice(entry, piece, rust_ids, outs, oracle, out, gap_out, keep_partial_tails)
+            or ran
+        )
     return ran
 
 
@@ -469,12 +446,18 @@ def _splice_slice(
     oracle: Callable[[str | None], str | None],
     out: list[pa.Array | pa.ChunkedArray],
     gap_out: str | None,
+    keep_partial_tails: bool,
 ) -> bool:
     failure: Exception | None = None
     answer: object = None
     try:
         answer = entry(
-            chunk, detector_ids=rust_ids, outs=outs, gap_out=gap_out, native_threads=None
+            chunk,
+            detector_ids=rust_ids,
+            outs=outs,
+            gap_out=gap_out,
+            native_threads=None,
+            keep_partial_tails=keep_partial_tails,
         )
     except MemoryError:
         raise  # not a splice fault: unified reroutes it to the oracle, other routes raise it as before
@@ -509,6 +492,7 @@ def merge_text_redact_spans(
     rust_candidates: list[tuple[int, int, int]] | None,
     custom: list[dict[str, Any]] | None = None,
     extra_spans: list[Span] | None = None,
+    keep_partial_tails: bool = False,
 ) -> list[Span]:
     """Assemble one cell's resolved spans, reproducing `iter_spans` exactly (plan 4.3).
 
@@ -519,7 +503,7 @@ def merge_text_redact_spans(
     `rust_candidates`, every other detector run through its Python regex + validator in `finditer`
     order -- then custom (supplied spec then `finditer` order). A stable sort by
     `(start, -(end - start))` then a leftmost-then-longest sweep (`start >= last_end`, zero-length
-    custom spans included) resolves overlaps. `_splice` is the caller's.
+    custom spans included) resolves overlaps; `keep_partial_tails` is `iter_spans`'s, see there. `_splice` is the caller's.
     """
     if not text:
         return []
@@ -560,14 +544,7 @@ def merge_text_redact_spans(
                 continue
             candidates.append(Span(det_id, m.start(), m.end(), matched))
 
-    candidates.sort(key=lambda s: (s.start, -(s.end - s.start)))
-    out: list[Span] = []
-    last_end = -1
-    for s in candidates:
-        if s.start >= last_end:
-            out.append(s)
-            last_end = s.end
-    return out
+    return resolve_span_overlaps(candidates, text, keep_partial_tails=keep_partial_tails)
 
 
 __all__ = [

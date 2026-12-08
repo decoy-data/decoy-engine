@@ -69,6 +69,7 @@ from decoy_engine.detection._scoring import (  # noqa: F401  re-exported constan
     decide_detector,
     prepared_scope,
 )
+from decoy_engine.detection._span_overlap import resolve_span_overlaps
 from decoy_engine.detection._validators import (
     _IBAN_COUNTRIES,  # noqa: F401  re-exported; external importers use this path
     _ICD10_CHAPTERS,  # noqa: F401  re-exported; external importers use this path
@@ -815,10 +816,7 @@ _USPS_STREET_SUFFIXES: tuple[str, ...] = (
     "rdg",
 )
 _STREET_ADDRESS_RE = re.compile(
-    # A house number does not start right after another digit and a separator: "5309 at 42 Oak
-    # Street" used to match from the tail of a phone or SSN, the overlap sweep kept the earlier
-    # span, dropped this one, and the address survived. The match moves on to "42 Oak Street".
-    r"\b(?<!\d[-.\s])\d{1,6}\s+"  # house number
+    r"\b\d{1,6}\s+"  # house number
     # 1-4 street-name words; the leading [A-Za-z0-9] admits ordinal names
     # ("5th", "42nd") while the suffix anchor keeps bare number runs out.
     r"(?:[A-Za-z0-9][A-Za-z0-9'.\-]*\s+){1,4}"
@@ -863,6 +861,7 @@ def iter_spans(
     *,
     custom: list[dict] | None = None,
     extra_spans: list[Span] | None = None,
+    keep_partial_tails: bool = False,
 ) -> list[Span]:
     """Yield non-overlapping PII spans found in ``text``.
 
@@ -881,6 +880,12 @@ def iter_spans(
     resolution as the regex spans, so a regex SSN and an NER person name
     covering overlapping text resolve leftmost-then-longest instead of
     double-splicing.
+
+    ``keep_partial_tails`` (text_redact only) keeps the uncovered tail of a span that
+    partly overlaps an earlier one, under its own detector id, so no character inside any
+    detector's match survives in the output. Cells with no partial overlap are unaffected.
+    The default drops such a span whole, which is what
+    `text_mask` is pinned to. The sweep lives in `detection/_span_overlap.py`.
 
     Returns spans sorted by ``.start``, with overlaps resolved by keeping
     the leftmost-then-longest match.
@@ -912,12 +917,4 @@ def iter_spans(
                 continue
             raw_spans.append(Span(det_id, m.start(), m.end(), matched))
 
-    raw_spans.sort(key=lambda s: (s.start, -(s.end - s.start)))
-    out: list[Span] = []
-    last_end = -1
-    for s in raw_spans:
-        if s.start >= last_end:
-            out.append(s)
-            last_end = s.end
-
-    return out
+    return resolve_span_overlaps(raw_spans, text, keep_partial_tails=keep_partial_tails)

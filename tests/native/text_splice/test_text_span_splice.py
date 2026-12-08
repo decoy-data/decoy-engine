@@ -110,8 +110,8 @@ def test_the_built_companion_exports_text_span_splice_in_ci() -> None:
 
 
 @NEEDS_SPLICE
-def test_the_contract_getter_reports_version_one() -> None:
-    assert _REAL.text_span_splice_contract_version() == SPLICE_CONTRACT_VERSION == 1
+def test_the_contract_getter_reports_version_two() -> None:
+    assert _REAL.text_span_splice_contract_version() == SPLICE_CONTRACT_VERSION == 2
 
 
 @NEEDS_SPLICE
@@ -402,7 +402,9 @@ def _good_candidates(*_a: Any, **_k: Any) -> Any:
 
 
 def _good_additive(values: Any, **_k: Any) -> Any:
-    return [(pa.array(_KAT_PAIR[0], type=pa.string()), pa.array(_KAT_PAIR[1], type=pa.bool_()))]
+    rows = [*_KAT_PAIR[0], "<P><S>"]  # the probe's 4th cell: a phone with a street tail
+    mask = [*_KAT_PAIR[1], False]
+    return [(pa.array(rows, type=pa.string()), pa.array(mask, type=pa.bool_()))]
 
 
 def _good_legacy(*_a: Any, **_k: Any) -> Any:
@@ -461,6 +463,8 @@ _BASE_SKEWS: dict[str, dict[str, Any]] = {
     "catalog_str": {"text_redact_catalog_version": lambda: "2"},
     "catalog_bool": {"text_redact_catalog_version": lambda: True},
     "catalog_other": {"text_redact_catalog_version": lambda: CATALOG_VERSION + 1},
+    "catalog_two": {"text_redact_catalog_version": lambda: 2},
+    "catalog_three": {"text_redact_catalog_version": lambda: 3},
     "catalog_helper_missing": {"text_redact_catalog_version": _MISSING},
     "ids_reordered": {"text_redact_supported_ids": lambda: list(reversed(SUPPORTED_IDS))},
     "ids_subset": {"text_redact_supported_ids": lambda: ["email"]},
@@ -521,32 +525,34 @@ _ADDITIVE_SKEWS: dict[str, dict[str, Any]] = {
     "entry_missing": {"text_span_splice": _MISSING},
     "entry_not_callable": {"text_span_splice": 1},
     "getter_missing": {"text_span_splice_contract_version": _MISSING},
-    "version_two": {"text_span_splice_contract_version": lambda: 2},
+    "version_one": {"text_span_splice_contract_version": lambda: 1},
     "version_bool": {"text_span_splice_contract_version": lambda: True},
-    "version_str": {"text_span_splice_contract_version": lambda: "1"},
+    "version_str": {"text_span_splice_contract_version": lambda: "2"},
     "kat_wrong_values": {
         "text_span_splice": lambda *a, **k: [
-            (pa.array(["x", None, None]), pa.array([False, True, False]))
+            (pa.array(["x", None, None, "<P><S>"]), pa.array([False, True, False, False]))
         ]
     },
     "kat_wrong_mask": {
         "text_span_splice": lambda *a, **k: [
-            (pa.array(["<X>", None, None]), pa.array([False, False, False]))
+            (pa.array(["<X>", None, None, "<P><S>"]), pa.array([False, False, False, False]))
         ]
     },
     "kat_mask_type": {
-        "text_span_splice": lambda *a, **k: [(pa.array(["<X>", None, None]), pa.array([0, 1, 0]))]
+        "text_span_splice": lambda *a, **k: [
+            (pa.array(["<X>", None, None, "<P><S>"]), pa.array([0, 1, 0, 0]))
+        ]
     },
     "kat_mask_has_null": {
         "text_span_splice": lambda *a, **k: [
-            (pa.array(["<X>", None, None]), pa.array([False, True, None]))
+            (pa.array(["<X>", None, None, "<P><S>"]), pa.array([False, True, None, False]))
         ]
     },
     "kat_no_pieces": {"text_span_splice": lambda *a, **k: []},
     "kat_two_pieces": {
         "text_span_splice": lambda *a, **k: [
             (pa.array(["<X>"]), pa.array([False])),
-            (pa.array([None, None], type=pa.string()), pa.array([True, False])),
+            (pa.array([None, None, "<P><S>"], type=pa.string()), pa.array([True, False, False])),
         ]
     },
     "kat_raises": {"text_span_splice": lambda *a, **k: (_ for _ in ()).throw(ValueError("x"))},
@@ -623,7 +629,7 @@ def test_at6_the_additive_wrapper_sends_the_exact_versions() -> None:
     seen: dict[str, Any] = {}
 
     def spy(values: Any, **kwargs: Any) -> Any:
-        if len(values) == 3 and not seen.get("probe_done"):
+        if len(values) == 4 and not seen.get("probe_done"):
             seen["probe_done"] = True
             return _good_additive(values)
         seen.update(kwargs)
@@ -659,3 +665,46 @@ def test_the_probe_reads_the_crypto_loaders_abi_pin_and_holds_no_second_literal(
         if isinstance(n, ast.Constant) and isinstance(n.value, str)
     ]
     assert not [v for v in literals if v.startswith("decoy-native-abi")]
+
+
+_TAIL_CELLS = ["555-867-5309 42 Oak Street", "123-45-6789 42 Oak St"]
+
+
+@pytest.mark.parametrize(
+    "skew",
+    [
+        {"text_redact_catalog_version": lambda: 2},
+        {"text_redact_catalog_version": lambda: 3},
+        {"text_span_splice_contract_version": lambda: 1},
+    ],
+    ids=["catalog_two", "catalog_three", "splice_contract_one"],
+)
+def test_an_old_companion_is_rejected_and_the_redaction_still_covers_the_street(
+    skew: dict[str, Any],
+) -> None:
+    from decoy_engine.execution.native._kernels_scalar import splice_text_redact
+
+    calls = _Calls()
+    with pytest.MonkeyPatch.context() as mp:
+        # Every cell is declined by the candidates fake, so each one runs the Python oracle.
+        decline = {"text_redact_candidates": lambda vals, *_a, **_k: [None] * len(vals)}
+        _install(mp, _attrs(calls, **{**decline, **skew}))
+        got, ran = splice_text_redact(
+            pa.array(_TAIL_CELLS, type=pa.string()), detectors=None, token="<X>", label_token=False
+        )
+    assert ran is False
+    assert got.to_pylist() == ["<X><X>", "<X><X>"]
+    assert "additive" not in calls.counts
+
+
+def test_at6_an_entry_that_ignores_keep_partial_tails_is_rejected() -> None:
+    def ignores_flag(values: Any, **_k: Any) -> Any:
+        return [
+            (
+                pa.array([*_KAT_PAIR[0], "<P> 42 Oak Street"], type=pa.string()),
+                pa.array([*_KAT_PAIR[1], False], type=pa.bool_()),
+            )
+        ]
+
+    _, additive, _, _ = _loaded(text_span_splice=ignores_flag)
+    assert additive is None

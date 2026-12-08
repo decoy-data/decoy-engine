@@ -20,7 +20,8 @@ use crate::text_mask::{detect_splice_cell_out, CellOutcome, SpanOut};
 use crate::text_redact::{CATALOG_LEN, SUPPORTED_IDS};
 
 /// The wire contract of `text_span_splice`. Bumped only when its arguments or result change.
-pub const SPLICE_CONTRACT_VERSION: i64 = 1;
+/// v2 added the `keep_partial_tails` keyword.
+pub const SPLICE_CONTRACT_VERSION: i64 = 2;
 
 /// The most string bytes one output piece carries before the next row starts a new piece: the
 /// largest cumulative offset an Arrow `StringArray` can hold.
@@ -64,6 +65,7 @@ pub struct SplicePlan {
     indices: Vec<usize>,
     outs: Vec<OutBuf>,
     gap: OutBuf,
+    keep_partial_tails: bool,
 }
 
 /// Pair each requested id with its outcome. A repeated id needs the same outcome each time; a
@@ -72,6 +74,7 @@ pub fn build_plan(
     ids: &[String],
     outs: &[Option<String>],
     gap_out: &Option<String>,
+    keep_partial_tails: bool,
 ) -> Result<SplicePlan, SpliceError> {
     if ids.len() != outs.len() {
         return Err(SpliceError::OutputInvalid);
@@ -96,6 +99,7 @@ pub fn build_plan(
             .map(|o| o.unwrap_or(OutBuf::Verbatim))
             .collect(),
         gap: OutBuf::from_wire(gap_out),
+        keep_partial_tails,
     })
 }
 
@@ -197,6 +201,7 @@ where
             &outs,
             gap,
             PIECE_BYTE_CEILING,
+            plan.keep_partial_tails,
             &mut scratch,
         ) {
             CellOutcome::Declined => {
@@ -295,7 +300,7 @@ mod boundary {
     }
 
     /// `text_span_splice(values, *, detector_ids, outs, gap_out, catalog_version,
-    /// splice_contract_version, native_threads=None) -> list[(pa.StringArray, pa.BooleanArray)]`
+    /// splice_contract_version, native_threads=None, keep_partial_tails=False) -> list[(pa.StringArray, pa.BooleanArray)]`
     ///
     /// `outs[i]` is the outcome for `detector_ids[i]`: `None` keeps the span text, a string
     /// replaces it (an empty string removes it). `gap_out` is the independent outcome for each
@@ -304,7 +309,7 @@ mod boundary {
     #[pyfunction]
     #[pyo3(signature = (
         values, *, detector_ids, outs, gap_out, catalog_version, splice_contract_version,
-        native_threads=None
+        native_threads=None, keep_partial_tails=false
     ))]
     #[allow(clippy::too_many_arguments)]
     fn text_span_splice(
@@ -316,6 +321,7 @@ mod boundary {
         catalog_version: &Bound<'_, PyAny>,
         splice_contract_version: &Bound<'_, PyAny>,
         native_threads: Option<i64>,
+        keep_partial_tails: bool,
     ) -> PyResult<Py<PyAny>> {
         if !exact_int_is(catalog_version, CATALOG_VERSION) {
             return Err(fail(CATALOG_MISMATCH));
@@ -338,7 +344,7 @@ mod boundary {
             .map(wire_outcome)
             .collect::<PyResult<_>>()?;
         let gap = wire_outcome(gap_out)?;
-        let plan = build_plan(&ids, &wire_outs, &gap).map_err(from_splice)?;
+        let plan = build_plan(&ids, &wire_outs, &gap, keep_partial_tails).map_err(from_splice)?;
         // The loop runs on one thread; the budget is still validated like every other kernel.
         crate::threads::NativeThreadBudget::resolve_on_host(native_threads)
             .map_err(|e| PyValueError::new_err(format!("{}: {}", e.code, e.detail)))?;

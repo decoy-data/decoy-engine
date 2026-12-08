@@ -51,6 +51,7 @@ NEEDS_SPLICE = pytest.mark.skipif(
 
 TOKEN = "<X>"
 KAT_ROWS = ["a@b.com", "café", None]
+PROBE_ROWS = [*KAT_ROWS, "555-867-5309 42 Oak Street"]  # the additive probe adds a phone + street
 
 
 def splice(values: Any, **kw: Any) -> tuple[Any, bool]:
@@ -120,7 +121,7 @@ class FakeCompanion:
     def additive(self, values: Any, **kw: Any) -> Any:
         rows = values.to_pylist()
         self.additive_inputs.append(rows)
-        if self.raises is not None and rows != KAT_ROWS:
+        if self.raises is not None and rows != PROBE_ROWS:
             raise self.raises
         mapping = dict(zip(kw["detector_ids"], kw["outs"], strict=True))
         out_values: list[str | None] = []
@@ -134,17 +135,20 @@ class FakeCompanion:
                 mask.append(True)
             else:
                 pieces, cursor = [], 0
-                for span in iter_spans(text, list(mapping), extra_spans=None):
+                tails = kw.get("keep_partial_tails", False)
+                for span in iter_spans(
+                    text, list(mapping), extra_spans=None, keep_partial_tails=tails
+                ):
                     pieces += [text[cursor : span.start], mapping[span.detector_id]]
                     cursor = span.end
                 out_values.append("".join([*pieces, text[cursor:]]))
                 mask.append(False)
-        step = (self.rows_per_piece if rows != KAT_ROWS else None) or max(len(rows), 1)
+        step = (self.rows_per_piece if rows != PROBE_ROWS else None) or max(len(rows), 1)
         pairs = [
             (strings(out_values[i : i + step]), pa.array(mask[i : i + step], type=pa.bool_()))
             for i in range(0, len(rows), step)
         ]
-        if self.answer is not None and rows != KAT_ROWS:
+        if self.answer is not None and rows != PROBE_ROWS:
             return self.answer(pairs, values)
         return pairs
 
@@ -356,9 +360,16 @@ def _raw_entry(**overrides: Any) -> Callable[..., Any]:
     """The real entry with one argument replaced, as a bound-entry stand-in."""
 
     def entry(
-        values: Any, *, detector_ids: Any, outs: Any, gap_out: Any, native_threads: Any = None
+        values: Any,
+        *,
+        detector_ids: Any,
+        outs: Any,
+        gap_out: Any,
+        native_threads: Any = None,
+        keep_partial_tails: Any = False,
     ) -> Any:
         kwargs: dict[str, Any] = {
+            "keep_partial_tails": keep_partial_tails,
             "detector_ids": list(detector_ids),
             "outs": list(outs),
             "gap_out": gap_out,
@@ -384,9 +395,13 @@ class _IntSubclass(int):
         ("catalog_version", _IntSubclass(CATALOG_VERSION), "text_splice_catalog_mismatch"),
         ("catalog_version", CATALOG_VERSION + 1, "text_splice_catalog_mismatch"),
         ("splice_contract_version", True, "text_splice_contract_mismatch"),
-        ("splice_contract_version", "1", "text_splice_contract_mismatch"),
-        ("splice_contract_version", _IntSubclass(1), "text_splice_contract_mismatch"),
-        ("splice_contract_version", 2, "text_splice_contract_mismatch"),
+        ("splice_contract_version", "2", "text_splice_contract_mismatch"),
+        (
+            "splice_contract_version",
+            _IntSubclass(SPLICE_CONTRACT_VERSION),
+            "text_splice_contract_mismatch",
+        ),
+        ("splice_contract_version", 1, "text_splice_contract_mismatch"),
         ("detector_ids", ["SENTINEL-ID-9f3"], "text_splice_unknown_detector"),
     ],
 )

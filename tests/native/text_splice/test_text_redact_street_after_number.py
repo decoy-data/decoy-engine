@@ -1,57 +1,57 @@
-"""QA-MASK-2: a street address after a phone number or SSN is redacted on every route.
+"""QA-MASK-2: no text matched by a detector survives text_redact when two spans overlap.
 
-The street pattern used to start its house number inside the tail of the earlier number
-("5309 at 42 Oak Street"). The overlap sweep kept the phone span and dropped the street span, so
-the address survived. All text is made up.
+A street match can start inside the tail of a phone number or SSN ("5309 42 Oak Street"). The
+sweep kept the phone span and dropped the street span whole, so the address stayed in the output.
+text_redact now keeps the uncovered tail of such a span; text_mask keeps its old rule. All text is
+made up.
 """
 
 from __future__ import annotations
 
+import itertools
+import random
+import re
 from pathlib import Path
+from typing import Any
 
+import pyarrow as pa
 import pytest
 
+from decoy_engine.detection import detectors as det
 from decoy_engine.detection.detectors import iter_spans
+from decoy_engine.execution.native import _kernels_scalar as ks
 from decoy_engine.execution.native._text_redact_kernel import merge_text_redact_spans
+from decoy_engine.transforms.text_mask import mask_cell
 from tests.native._chunked_entry_support import force_whole_oracle
 from tests.native.text_splice.test_text_redact_routes import DRIVERS
 
-STREET = "42 Oak Street"
-# (sentence, expected output under label_token=False with token "<X>")
-CASES = [
-    ("555-867-5309 at 42 Oak Street", "<X> at <X>"),
-    ("123-45-6789 at 42 Oak Street", "<X> at <X>"),
-    ("a@b.com at 42 Oak Street", "<X> at <X>"),
-    ("555-867-5309 or at 42 Oak Street", "<X> or at <X>"),
-    ("555-867-5309, 42 Oak Street", "<X>, <X>"),
-    ("555-867-5309. 42 Oak Street", "<X>. <X>"),
-    ("555 867 5309 at 42 Oak Street", "<X> at <X>"),
-    ("(555) 867-5309 at 42 Oak Street", "<X> at <X>"),
+ROUTES = ["unified", "chunked", "sequential", "out_of_core"]
+
+# (sentence, output with token "<X>")
+LEAKED_BEFORE = [
+    ("555-867-5309 at 42 Oak Street", "<X><X>"),
+    ("555-867-5309 42 Oak Street", "<X><X>"),
+    ("123-45-6789 42 Oak St", "<X><X>"),
+    ("555 867 5309 at 42 Oak Street", "<X><X>"),
+    ("5558675309 42 Oak St", "<X> <X>"),
+    ("555-867-5309 or at 42 Oak Street", "<X><X>"),
+    ("call 555-867-5309 or mail 42 Oak Street, thanks", "call <X><X>, thanks"),
 ]
-IDS = [c[0] for c in CASES]
-# Real addresses with numbers inside, or a unit number before the house number: nothing of the
-# house number or street words may survive. The span may start one number earlier.
-ADDRESSES = [
+WHOLE_ADDRESSES = [
     ("42 Route 66 Road", "<X>"),
     ("100 County Road 5 Lane", "<X>"),
-    ("1 5th Avenue", "<X>"),
-    ("12 34th Street", "<X>"),
     ("Unit 5 42 Oak St", "Unit <X>"),
-    ("Suite 200 1 Main Street", "Suite <X>"),
+    ("1 5th Avenue", "<X>"),
 ]
-LEFTOVERS = (
-    "Route",
-    "Road",
-    "County",
-    "Lane",
-    "Avenue",
-    "Street",
-    "Oak",
-    "Main",
-    "42",
-    "66",
-    "5th",
-)
+# These have no partial overlap, so the output is what origin/main produced.
+UNCHANGED = [
+    ("Apt 3-12 Oak Street", "Apt 3-<X>"),
+    ("1.5 12 Oak Street", "1.<X>"),
+    ("a@b.com at 42 Oak Street", "<X> at <X>"),
+    ("555-867-5309, 42 Oak Street", "<X>, <X>"),
+]
+ALL = LEAKED_BEFORE + WHOLE_ADDRESSES + UNCHANGED
+LEFTOVERS = ("Oak", "Street", " St", "42", "Route", "Road", "Lane", "Avenue", "5th", "867")
 
 
 @pytest.fixture(autouse=True)
@@ -59,42 +59,98 @@ def _whole_oracle(monkeypatch: pytest.MonkeyPatch) -> None:
     force_whole_oracle(monkeypatch)
 
 
-@pytest.mark.parametrize(("text", "_out"), CASES, ids=IDS)
-def test_the_street_span_starts_at_the_house_number(text: str, _out: str) -> None:
-    street = iter_spans(text, ["street_address"])
-    assert [s.matched_text for s in street] == [STREET]
-    for spans in (iter_spans(text), merge_text_redact_spans(text, None, rust_candidates=None)):
-        assert any(s.detector_id == "street_address" and s.matched_text == STREET for s in spans)
-
-
-@pytest.mark.parametrize(("text", "_out"), ADDRESSES, ids=[a[0] for a in ADDRESSES])
-def test_a_whole_address_is_one_street_span(text: str, _out: str) -> None:
-    for spans in (iter_spans(text), merge_text_redact_spans(text, None, rust_candidates=None)):
-        [span] = [s for s in spans if s.detector_id == "street_address"]
-        assert span.matched_text in text
-        assert text.endswith(span.matched_text)
-        assert span.matched_text.endswith(text.split()[-1])
-
-
-@pytest.mark.parametrize("route", ["unified", "chunked", "sequential", "out_of_core"])
-def test_every_route_redacts_whole_addresses(route: str, tmp_path: Path) -> None:
-    out = DRIVERS[route](tmp_path, [[t for t, _ in ADDRESSES]], {"detectors": [], "token": "<X>"})
-    assert out.values == [o for _, o in ADDRESSES]
+@pytest.mark.parametrize("route", ROUTES)
+def test_every_route_leaves_no_house_number_or_street_word(route: str, tmp_path: Path) -> None:
+    cells = [t for t, _ in ALL]
+    out = DRIVERS[route](tmp_path, [cells], {"detectors": [], "token": "<X>"})
+    assert out.values == [o for _, o in ALL]
     for value in out.values:
         assert not any(word in value for word in LEFTOVERS)
 
 
-@pytest.mark.parametrize("route", ["unified", "chunked", "sequential", "out_of_core"])
-def test_every_route_redacts_the_street_under_the_default_detectors(
-    route: str, tmp_path: Path
-) -> None:
-    out = DRIVERS[route](tmp_path, [[t for t, _ in CASES]], {"detectors": [], "token": "<X>"})
-    assert out.values == [o for _, o in CASES]
-    assert all("Oak" not in v for v in out.values)
-
-
-@pytest.mark.parametrize("route", ["unified", "chunked", "sequential", "out_of_core"])
-def test_every_route_labels_both_spans_with_label_token(route: str, tmp_path: Path) -> None:
+@pytest.mark.parametrize("route", ROUTES)
+def test_every_route_labels_the_phone_and_the_street_tail(route: str, tmp_path: Path) -> None:
     cfg = {"detectors": [], "label_token": True}
-    out = DRIVERS[route](tmp_path, [["555-867-5309 at 42 Oak Street"]], cfg)
-    assert out.values == ["[REDACTED:us_phone] at [REDACTED:street_address]"]
+    out = DRIVERS[route](tmp_path, [["555-867-5309 42 Oak Street"]], cfg)
+    assert out.values == ["[REDACTED:us_phone][REDACTED:street_address]"]
+
+
+def _direct(mode: str, monkeypatch: pytest.MonkeyPatch, **kw: Any) -> list[str | None]:
+    if mode in ("python", "candidates"):
+        monkeypatch.setattr(ks, "load_text_span_splice", lambda: None)
+    if mode == "python":
+        monkeypatch.setattr(ks, "load_text_redact_kernel", lambda: None)
+    values, _ran = ks.splice_text_redact(
+        pa.array([t for t, _ in ALL], type=pa.string()), detectors=None, **kw
+    )
+    return values.to_pylist()
+
+
+@pytest.mark.parametrize("mode", ["python", "candidates", "arrow"])
+def test_the_scalar_kernels_agree_in_every_companion_mode(
+    mode: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    got = _direct(mode, monkeypatch, token="<X>", label_token=False)
+    assert got == [o for _, o in ALL]
+
+
+@pytest.mark.parametrize(("text", "_out"), ALL, ids=[a[0] for a in ALL])
+def test_the_merge_matches_iter_spans_with_the_flag(text: str, _out: str) -> None:
+    want = iter_spans(text, None, keep_partial_tails=True)
+    got = merge_text_redact_spans(text, None, rust_candidates=None, keep_partial_tails=True)
+    assert got == want
+    default = iter_spans(text, None)
+    assert merge_text_redact_spans(text, None, rust_candidates=None) == default
+
+
+def test_the_default_sweep_is_the_old_one_so_text_mask_is_unchanged() -> None:
+    text = "555-867-5309 42 Oak Street"
+    assert [(s.detector_id, s.start, s.end) for s in iter_spans(text)] == [("us_phone", 0, 12)]
+    strategies = {"us_phone": "redact", "street_address": "redact"}
+    masked = mask_cell(
+        text,
+        b"\xab" * 32,
+        strategy_map=strategies,
+        unmatched_span_policy="passthrough",
+        token="<X>",
+    )
+    assert masked == "<X> 42 Oak Street"
+
+
+def _raw_candidates(text: str) -> list[tuple[int, int]]:
+    out = []
+    for _det_id, (regex, validator) in det._SPAN_DETECTORS.items():
+        for m in regex.finditer(text):
+            if validator is None or validator(m.group(0)):
+                out.append((m.start(), m.end()))
+    return out
+
+
+def test_every_character_inside_a_candidate_lands_in_a_resolved_span() -> None:
+    rng = random.Random(20261208)
+    pieces = [
+        "555-867-5309",
+        "123-45-6789",
+        "5558675309",
+        "a@b.com",
+        "10.0.0.1",
+        "42 Oak Street",
+        "7 Main St",
+        "100 County Road 5 Lane",
+        "at",
+        "or",
+        "12345",
+        "call",
+        ",",
+    ]
+    for _ in range(400):
+        text = " ".join(rng.choice(pieces) for _ in range(rng.randint(1, 6)))
+        spans = iter_spans(text, None, keep_partial_tails=True)
+        covered = {i for s in spans for i in range(s.start, s.end)}
+        for start, end in _raw_candidates(text):
+            assert set(range(start, end)) <= covered
+        for a, b in itertools.pairwise(spans):
+            assert a.end <= b.start
+        for s in spans:
+            assert s.matched_text == text[s.start : s.end]
+            assert re.fullmatch(r"[a-z_0-9]+", s.detector_id)

@@ -129,7 +129,7 @@ def oracle_text_redact(
             out.append(None)
             continue
         text = v if isinstance(v, str) else str(v)
-        spans = iter_spans(text, detector_ids, extra_spans=None)
+        spans = iter_spans(text, detector_ids, extra_spans=None, keep_partial_tails=True)
         out.append(text if not spans else _splice(text, spans, token, label_token))
     return out
 
