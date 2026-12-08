@@ -75,9 +75,9 @@ _INDEX_OF: dict[str, int] = {det_id: i for i, det_id in enumerate(SUPPORTED_IDS)
 # The detector-catalog contract id. Bump when ANY detector's id, order, label, pattern, validator,
 # OR Rust-supported flag changes (plan 4.6). The Rust mirror (`text_redact.rs::CATALOG_VERSION`)
 # must match this exactly, or the loader falls back to full Python. v2 added the three lookaround
-# detectors (`ssn`, `us_zip`, `street_address`) to the supported set. v3 never released, skipped.
-# v4: text_redact keeps the uncovered tail of a partly overlapped span (QA-MASK-2).
-CATALOG_VERSION = 4
+# detectors (`ssn`, `us_zip`, `street_address`) to the supported set. v3 was used only by
+# unreleased branch heads, so they are rejected. The catalog itself is unchanged since v2.
+CATALOG_VERSION = 2
 
 # The label emitted for a detector under `label_token=True` is the detector id itself (the oracle's
 # `_splice` reads `Span.detector_id`), so the catalog's label column equals its id column. An
@@ -148,8 +148,9 @@ class _CompiledTextRedactKernel:
 
 # The wire contract of the additive `text_span_splice` entry; the companion reports the same value
 # from `text_span_splice_contract_version()`. Bump both when its arguments or result change.
-# v2 added `keep_partial_tails`.
-SPLICE_CONTRACT_VERSION = 2
+# `keep_partial_tails` is an additive optional keyword, so the version stays 1: the load-time
+# known-answer probe, not this number, rejects a wheel that lacks the keyword or ignores it.
+SPLICE_CONTRACT_VERSION = 1
 
 # The ABI tag this core runs against: the crypto loader's one pin, so an ABI change is one edit.
 _EXPECTED_ABI = _EXPECTED_ABI_VERSION

@@ -110,8 +110,8 @@ def test_the_built_companion_exports_text_span_splice_in_ci() -> None:
 
 
 @NEEDS_SPLICE
-def test_the_contract_getter_reports_version_two() -> None:
-    assert _REAL.text_span_splice_contract_version() == SPLICE_CONTRACT_VERSION == 2
+def test_the_contract_getter_reports_version_one() -> None:
+    assert _REAL.text_span_splice_contract_version() == SPLICE_CONTRACT_VERSION == 1
 
 
 @NEEDS_SPLICE
@@ -463,7 +463,6 @@ _BASE_SKEWS: dict[str, dict[str, Any]] = {
     "catalog_str": {"text_redact_catalog_version": lambda: "2"},
     "catalog_bool": {"text_redact_catalog_version": lambda: True},
     "catalog_other": {"text_redact_catalog_version": lambda: CATALOG_VERSION + 1},
-    "catalog_two": {"text_redact_catalog_version": lambda: 2},
     "catalog_three": {"text_redact_catalog_version": lambda: 3},
     "catalog_helper_missing": {"text_redact_catalog_version": _MISSING},
     "ids_reordered": {"text_redact_supported_ids": lambda: list(reversed(SUPPORTED_IDS))},
@@ -525,9 +524,9 @@ _ADDITIVE_SKEWS: dict[str, dict[str, Any]] = {
     "entry_missing": {"text_span_splice": _MISSING},
     "entry_not_callable": {"text_span_splice": 1},
     "getter_missing": {"text_span_splice_contract_version": _MISSING},
-    "version_one": {"text_span_splice_contract_version": lambda: 1},
+    "version_two": {"text_span_splice_contract_version": lambda: 2},
     "version_bool": {"text_span_splice_contract_version": lambda: True},
-    "version_str": {"text_span_splice_contract_version": lambda: "2"},
+    "version_str": {"text_span_splice_contract_version": lambda: "1"},
     "kat_wrong_values": {
         "text_span_splice": lambda *a, **k: [
             (pa.array(["x", None, None, "<P><S>"]), pa.array([False, True, False, False]))
@@ -670,14 +669,32 @@ def test_the_probe_reads_the_crypto_loaders_abi_pin_and_holds_no_second_literal(
 _TAIL_CELLS = ["555-867-5309 42 Oak Street", "123-45-6789 42 Oak St"]
 
 
+def _old_wheel_without_the_keyword(
+    values: Any,
+    *,
+    detector_ids: Any,
+    outs: Any,
+    gap_out: Any,
+    catalog_version: Any,
+    splice_contract_version: Any,
+    native_threads: Any = None,
+) -> Any:
+    return _good_additive(values)  # a wheel built before `keep_partial_tails`: TypeError on it
+
+
+def _wheel_that_ignores_the_keyword(values: Any, **_k: Any) -> Any:
+    rows = [*_KAT_PAIR[0], "<P> 42 Oak Street"]
+    return [(pa.array(rows, type=pa.string()), pa.array([*_KAT_PAIR[1], False], type=pa.bool_()))]
+
+
 @pytest.mark.parametrize(
     "skew",
     [
-        {"text_redact_catalog_version": lambda: 2},
         {"text_redact_catalog_version": lambda: 3},
-        {"text_span_splice_contract_version": lambda: 1},
+        {"text_span_splice": _old_wheel_without_the_keyword},
+        {"text_span_splice": _wheel_that_ignores_the_keyword},
     ],
-    ids=["catalog_two", "catalog_three", "splice_contract_one"],
+    ids=["catalog_three", "wheel_without_keyword", "wheel_ignores_keyword"],
 )
 def test_an_old_companion_is_rejected_and_the_redaction_still_covers_the_street(
     skew: dict[str, Any],
@@ -694,17 +711,8 @@ def test_an_old_companion_is_rejected_and_the_redaction_still_covers_the_street(
         )
     assert ran is False
     assert got.to_pylist() == ["<X><X>", "<X><X>"]
-    assert "additive" not in calls.counts
 
 
-def test_at6_an_entry_that_ignores_keep_partial_tails_is_rejected() -> None:
-    def ignores_flag(values: Any, **_k: Any) -> Any:
-        return [
-            (
-                pa.array([*_KAT_PAIR[0], "<P> 42 Oak Street"], type=pa.string()),
-                pa.array([*_KAT_PAIR[1], False], type=pa.bool_()),
-            )
-        ]
-
-    _, additive, _, _ = _loaded(text_span_splice=ignores_flag)
-    assert additive is None
+def test_a_catalog_two_wheel_that_honours_the_keyword_is_accepted() -> None:
+    kernel, additive, _, _ = _loaded()
+    assert kernel is not None and additive is not None

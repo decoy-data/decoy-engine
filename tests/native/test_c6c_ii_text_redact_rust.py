@@ -722,7 +722,7 @@ _REQUIRE_TR_KERNEL = os.environ.get("DECOY_REQUIRE_TR_KERNEL") == "1"
 # The plan's frozen catalog surface (CATALOG_VERSION 1->2; SUPPORTED_IDS 8->11, appended so the
 # original eight keep their indices). Pinned as literals so the preflight catches a one-sided drift
 # in the Python-side constants too, not only Python<->Rust disagreement.
-_EXPECTED_CATALOG_VERSION = 4
+_EXPECTED_CATALOG_VERSION = 2
 _EXPECTED_SUPPORTED_IDS = (
     "email",
     "us_phone",

@@ -20,8 +20,9 @@ use crate::text_mask::{detect_splice_cell_out, CellOutcome, SpanOut};
 use crate::text_redact::{CATALOG_LEN, SUPPORTED_IDS};
 
 /// The wire contract of `text_span_splice`. Bumped only when its arguments or result change.
-/// v2 added the `keep_partial_tails` keyword.
-pub const SPLICE_CONTRACT_VERSION: i64 = 2;
+/// `keep_partial_tails` is an additive optional keyword, so the version stays 1: the loader's
+/// known-answer probe, not this number, rejects a wheel that lacks it or ignores it.
+pub const SPLICE_CONTRACT_VERSION: i64 = 1;
 
 /// The most string bytes one output piece carries before the next row starts a new piece: the
 /// largest cumulative offset an Arrow `StringArray` can hold.

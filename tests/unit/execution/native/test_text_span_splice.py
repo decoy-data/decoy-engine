@@ -395,13 +395,13 @@ class _IntSubclass(int):
         ("catalog_version", _IntSubclass(CATALOG_VERSION), "text_splice_catalog_mismatch"),
         ("catalog_version", CATALOG_VERSION + 1, "text_splice_catalog_mismatch"),
         ("splice_contract_version", True, "text_splice_contract_mismatch"),
-        ("splice_contract_version", "2", "text_splice_contract_mismatch"),
+        ("splice_contract_version", "1", "text_splice_contract_mismatch"),
         (
             "splice_contract_version",
             _IntSubclass(SPLICE_CONTRACT_VERSION),
             "text_splice_contract_mismatch",
         ),
-        ("splice_contract_version", 1, "text_splice_contract_mismatch"),
+        ("splice_contract_version", 2, "text_splice_contract_mismatch"),
         ("detector_ids", ["SENTINEL-ID-9f3"], "text_splice_unknown_detector"),
     ],
 )
