@@ -9,6 +9,57 @@ the exact engine it was tested with (`decoy-engine==X.Y.Z`).
 
 ## [Unreleased]
 
+## [0.28.13] - 2026-12-08
+
+### Changed (batch FK joiners scratch, F25 S2a-2, 2026-12-06)
+
+The out-of-core FK batch joiner (`ChildFkBatchJoiner`) and the whole-child join (`mask_child_fk`) now spill into a spill child of their own, removed when the joiner closes or the join ends, instead of one shared `duckdb` directory. Their DuckDB calls and the parquet footer read go through the scratch boundary, so their failures carry no path or cell text. `_batch_join.py` and `_join.py` leave the pending set of the scratch-native sentry.
+
+### Added (A public way to turn on the strict text checks, F31 AC0a, 2026-12-07)
+
+`decoy_engine.safe_output` gains `strict_checks()` and `strict_checks_enabled()`. `strict_checks()` is
+a context manager for tests: inside it a refused `SafeText` build raises `TypeError`, and on exit the
+earlier state comes back, even after an exception. Production code never calls it and keeps
+withholding and logging. The CLI registrar name changes from `decoy.cli._mint_callers` to
+`decoy._safe_slots`; the engine's own mint list stays empty.
+
+### Changed (scan integrity scratch, F25 S2a-1c-iii-a, 2026-12-06)
+
+The relationship scan integrity check now spills into one stage scratch scope under the caller's `spill_dir`, with one `r<position>` child per relationship. The scope is removed when the scan ends, also after an error. On Windows the check no longer reaches the POSIX-only arena path, so it uses the stand-in scope. Its DuckDB calls go through the scratch boundary, so their failures carry no path or cell text. `profiling.key_facts` and `profiling.column_distinct` now take `scratch=` as a `ScratchDir`, the win32 stand-in or a `Path`, and `connect_duckdb` accepts the stand-in too (it uses only its `local_path()`); a `Path` works as before. `_scan_integrity.py` leaves the pending sets of the scratch and scratch-native sentries.
+
+### Changed (strict stream keeps base --chunked output, RUN-STREAM E8, 2026-12-06)
+
+#### Four parity fixes
+
+`run_pipeline(execution_mode="stream")` now matches the base chunked run in four places.
+
+- A `large_string` passthrough column with a sink keeps base's text width: `string` while every value fits 32-bit offsets, `large_string` once one does not. Before, the stream widened every such column to `large_string`. Runs that do not require streaming are unchanged.
+- The empty-table schema handed to the sink goes through `output_schema`, so the allowed footer metadata (the `pandas` entry) survives. Before, all schema metadata was stripped.
+- `fpe_join_group` and a frame-scoped `when` no longer veto the stream. They still keep an `auto` run on the full-frame route.
+- `stream_precheck(config)` (in `decoy_engine.execution`) returns the reason a config alone keeps the output resident (declared casting), reading no data. A `stream` run now calls it before the source is profiled, so a declared-casting job is refused with `streaming_unavailable` before any row is read.
+
+#### New parameter: stream_tables
+
+`run_pipeline(..., stream_tables=frozenset({...}))`, valid only with `execution_mode="stream"`, streams just the named mask tables. Admission, declared-column checks and FK edge checks still read the whole config. `sources` holds only the named tables. A run narrowed this way never takes the out-of-core route, because that route masks every table, and is refused with `streaming_unavailable` when it would need it. `stream_tables` is a keyword-only addition to the frozen `run_pipeline` signature (now 44 parameters); `None` changes nothing. A bad value, or `stream_tables` without `execution_mode="stream"`, raises `invalid_execution_knob`.
+
+`classify_job` adds a `stream_required` keyword next to `ignore_size_threshold`; it also drops the two preferences above.
+
+### Changed (multi-parent merge scratch, F25 S2a-1c-ii-b, 2026-12-06)
+
+The out-of-core multi-parent merge now spills into a spill child of its own, removed when the merge ends. It writes the merged relation to a uniquely named part file and renames it onto the final name only after the merge is complete, so a failed rebuild keeps an earlier merged relation. Its DuckDB calls and the parquet footer reads in the merge and the route policy go through the scratch boundary, so their failures carry no path or cell text. `_multi_parent.py` and `_route_policy.py` leave the pending set of the scratch-native sentry.
+
+### Added (Positional PRF reference in Python, NATIVE-THREADS-DEFAULT S2a, 2026-12-06)
+
+`decoy_engine.determinism` gains `derive_positional_indices`, `PositionalPrfContext`,
+`positional_prf_key` and `POSITIONAL_SITES`: a keyed index draw from a row number (AES-256 over
+the site code and the position, keyed by HKDF-SHA256 from the root and namespace). A known-answer
+file, `decoy-engine-native/vectors/positional_prf_kat.json`, pins it. No run calls it yet, and no
+masked or generated output changes.
+
+### Added (scratch directory protocol, F25 S2a-1c-iii-a0, 2026-12-07)
+
+`decoy_engine.fileaccess` now exports `ScratchDir`, the protocol a scratch child satisfies: `local_path`, `create_dir`, `create_file`, `remove_tree`, `rename` and `reader`. `ScratchScope` names what the opener of a stage holds: one `reclaim()` that returns the same report each time. `ScratchArena` satisfies both. The win32 stage stand-in is not a `ScratchDir`: `scratch_arena()` and `connect_duckdb(temp_dir=)` refuse it with `TypeError` before they touch disk. `connect_duckdb(temp_dir=)` accepts any `ScratchDir`, and the Arrow writers in `fileaccess.adapters.arrow` take any directory that can create a file.
+
 ## [0.28.12] - 2026-12-07
 
 ### Breaking for consumers
