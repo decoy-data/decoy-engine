@@ -48,9 +48,9 @@ partitionable.
   the out-of-core batched path, the delegation handlers, and the 9 identifier
   provider adapters).
 - 29 partitionable, 18 not.
-- Family breakdown: `source_keyed_hmac` 20, `numpy_pcg64` 11, `faker_seed_instance`
-  5, `python_mt19937` 6, `per_row_reseed` 3, `per_group_stream` 1,
-  `gen_derive_context` 1.
+- Family breakdown: `source_keyed_hmac` 18, `numpy_pcg64` 11, `faker_seed_instance`
+  5, `python_mt19937` 6, `per_row_reseed` 3, `position_keyed_aes` 2,
+  `per_group_stream` 1, `gen_derive_context` 1.
 - GP2 (2026-09-17) added `gen.faker_pool_build` / `gen.faker_pool_selection`: a
   generation-local pool bridge for a closed allowlist of scalar `faker_type`
   columns (`generation/_faker_pool.py`), separate from the V2 PoolBuilder seam
