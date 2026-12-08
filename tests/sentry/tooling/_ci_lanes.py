@@ -353,13 +353,17 @@ def _options_ok(rest: list[str]) -> bool:
 
 def _shards_cover_the_suite(tree: Tree, passes: list[tuple[dict[str, Any], list[str]]]) -> bool:
     """No shard option, or one N on every pass and a matrix of exactly 1..N."""
-    counts = {tuple(m.group(1) for a in args if (m := _SHARD_ARG.fullmatch(a))) for _, args in passes}
+    counts = {
+        tuple(m.group(1) for a in args if (m := _SHARD_ARG.fullmatch(a))) for _, args in passes
+    }
     if counts == {()}:
         return True
     if len(counts) != 1 or len(next(iter(counts))) != 1:
         return False
     count = int(next(iter(counts))[0])
-    matrix = tree.workflows["ci.yml"]["jobs"]["regression-gate"].get("strategy", {}).get("matrix", {})
+    matrix = (
+        tree.workflows["ci.yml"]["jobs"]["regression-gate"].get("strategy", {}).get("matrix", {})
+    )
     return set(matrix) == {"shard"} and matrix["shard"] == list(range(1, count + 1))
 
 

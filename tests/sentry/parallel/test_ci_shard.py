@@ -24,8 +24,11 @@ def test_a_malformed_value_is_refused(bad: str) -> None:
 
 
 def test_every_file_lands_in_exactly_one_shard() -> None:
-    files = [p.relative_to(ROOT).as_posix() for p in (ROOT / "tests").rglob("test_*.py")]
-    assert len(files) > 100
+    # A made-up path list: the partition property needs paths, not the repo's real test set
+    # (the one rule for which files are tests stays in the sentry registry).
+    files = [
+        f"tests/{area}/test_case_{i}.py" for area in ("unit", "sentry", "e2e") for i in range(200)
+    ]
     for count in (2, 4):
         for rel in files:
             owners = [i for i in range(1, count + 1) if selected(rel, (i, count))]
