@@ -1,3 +1,0 @@
-### Added (scratch directory protocol, F25 S2a-1c-iii-a0, 2026-12-07)
-
-`decoy_engine.fileaccess` now exports `ScratchDir`, the protocol a scratch child satisfies: `local_path`, `create_dir`, `create_file`, `remove_tree`, `rename` and `reader`. `ScratchScope` names what the opener of a stage holds: one `reclaim()` that returns the same report each time. `ScratchArena` satisfies both. The win32 stage stand-in is not a `ScratchDir`: `scratch_arena()` and `connect_duckdb(temp_dir=)` refuse it with `TypeError` before they touch disk. `connect_duckdb(temp_dir=)` accepts any `ScratchDir`, and the Arrow writers in `fileaccess.adapters.arrow` take any directory that can create a file.
