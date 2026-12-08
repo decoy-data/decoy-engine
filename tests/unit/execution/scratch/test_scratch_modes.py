@@ -9,6 +9,7 @@ is 0600, in both lanes, with a table that has an incoming and an outgoing FK edg
 
 from __future__ import annotations
 
+import dataclasses
 import gc
 import os
 import stat
@@ -24,9 +25,13 @@ import pytest
 
 from decoy_engine import fileaccess, reasons
 from decoy_engine.execution import ExecutionError
+from decoy_engine.execution.out_of_core import _batch_join as batch_mod
+from decoy_engine.execution.out_of_core import _join as join_mod
+from decoy_engine.execution.out_of_core import _multi_parent as merge_mod
 from decoy_engine.execution.out_of_core import _relation as relation_mod
 from decoy_engine.execution.out_of_core import _runner, run_fk_out_of_core
 from decoy_engine.execution.out_of_core import _scratch as scratch_mod
+from decoy_engine.execution.out_of_core._relation import ParentKeyRelation
 from decoy_engine.fileaccess import ProtectedDirUnsafe, ScratchArena
 from decoy_engine.fileaccess import adapters as adapters_pkg
 from decoy_engine.fileaccess._scratch import ARENA_PREFIX, ARENA_RECLAIM_PREFIX
@@ -630,3 +635,276 @@ def test_relation_build_keeps_the_backend_reason(
         )
     assert info.value.code == reasons.runtime.OUT_OF_CORE_BACKEND_UNAVAILABLE
     assert not list(relation_base.iterdir()), "the failed build leaves no spill child behind"
+
+
+# -- merged relations spill into a child of their own (S2a-1c-ii-b) ---------------------------
+
+
+def _merge_members(base: Path) -> tuple[ParentKeyRelation, ParentKeyRelation]:
+    import pyarrow.parquet as pq
+
+    made = []
+    for i, keys in enumerate((["a", "shared"], ["b", "shared"])):
+        path = base / f"member{i}.parquet"
+        pq.write_table(
+            pa.table({"__decoy_fk_join_key": keys, "__decoy_masked_key": [k + "x" for k in keys]}),
+            path,
+        )
+        made.append(ParentKeyRelation(path=path))
+    return made[0], made[1]
+
+
+class _MergeSpy:
+    """What `merge_parent_relations` handed `connect_duckdb` and which targets its COPY wrote."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.dirs: list[Path] = []
+        self.existed: list[bool] = []
+        self.targets: list[str] = []
+        real_connect = merge_mod.connect_duckdb
+        real_native = merge_mod.scratch_native
+
+        def connect(*, temp_dir: Any, memory_limit: str | None = None) -> Any:
+            where = Path(temp_dir.local_path())
+            self.dirs.append(where)
+            self.existed.append(where.is_dir())
+            return real_connect(temp_dir=temp_dir, memory_limit=memory_limit)
+
+        def native(fn: Any, /, *args: Any, **kwargs: Any) -> Any:
+            if getattr(fn, "__name__", "") == "execute" and len(args) > 1:
+                self.targets.append(args[1][0])
+            return real_native(fn, *args, **kwargs)
+
+        monkeypatch.setattr(merge_mod, "connect_duckdb", connect)
+        monkeypatch.setattr(merge_mod, "scratch_native", native)
+
+
+def test_merge_spills_into_a_child_that_is_gone_after(
+    monkeypatch: pytest.MonkeyPatch, relation_base: Path
+) -> None:
+    members = _merge_members(relation_base)
+    group = relation_base / "group_0"
+    spy = _MergeSpy(monkeypatch)
+    merged = merge_mod.merge_parent_relations(members, temp_dir=group, memory_limit=None)
+    (spill,) = spy.dirs
+    assert spy.existed == [True] and spill.parent == group, spill
+    assert spill.name.startswith("duckdb-") and len(spill.name) == len("duckdb-") + 32
+    staged, winners, out = spy.targets
+    assert Path(staged).parent == spill and Path(winners).parent == spill, spy.targets
+    assert Path(out).parent == group and Path(out).name.endswith(".part"), out
+    assert merged.path == group / "merged_key_relation.parquet"
+    assert not spill.exists(), "the build removes its spill child, staged and winners files with it"
+    assert sorted(p.name for p in group.iterdir()) == [merged.path.name]
+
+
+def test_two_merges_into_one_directory_get_distinct_children(
+    monkeypatch: pytest.MonkeyPatch, relation_base: Path
+) -> None:
+    members = _merge_members(relation_base)
+    spy = _MergeSpy(monkeypatch)
+    for _ in range(2):
+        merge_mod.merge_parent_relations(
+            members, temp_dir=relation_base / "group_0", memory_limit=None
+        )
+    first, second = spy.dirs
+    assert first.name != second.name and first.parent == second.parent
+
+
+def test_merge_never_reuses_an_existing_child(
+    monkeypatch: pytest.MonkeyPatch, relation_base: Path
+) -> None:
+    members = _merge_members(relation_base)
+    group = relation_base / "group_0"
+    group.mkdir(mode=0o700)
+    fixed = uuid.UUID(int=9)
+    monkeypatch.setattr(scratch_mod, "uuid4", lambda: fixed)
+    stale = group / f"duckdb-{fixed.hex}"
+    stale.mkdir(mode=0o700)
+    (stale / "left_over").write_bytes(b"x")
+    spy = _MergeSpy(monkeypatch)
+    with pytest.raises(FileExistsError):
+        merge_mod.merge_parent_relations(members, temp_dir=group, memory_limit=None)
+    assert spy.dirs == [] and spy.targets == [], "nothing ran against the stale tree"
+    assert (stale / "left_over").exists(), "a tree the build did not make is not its to remove"
+    assert sorted(p.name for p in group.iterdir()) == [stale.name]
+
+
+def test_merge_keeps_the_backend_reason(
+    monkeypatch: pytest.MonkeyPatch, relation_base: Path
+) -> None:
+    members = _merge_members(relation_base)
+    monkeypatch.delattr(adapters_pkg, "duckdb")
+    monkeypatch.setitem(sys.modules, "decoy_engine.fileaccess.adapters.duckdb", None)
+    group = relation_base / "group_0"
+    with pytest.raises(ExecutionError) as info:
+        merge_mod.merge_parent_relations(members, temp_dir=group, memory_limit=None)
+    assert info.value.code == reasons.runtime.OUT_OF_CORE_BACKEND_UNAVAILABLE
+    assert list(group.iterdir()) == [], "the failed build leaves no spill child or part file"
+
+
+# -- the batch joiners spill into a child of their own (S2a-2) --------------------------------
+
+
+def _joiner_relation(base: Path) -> ParentKeyRelation:
+    import pyarrow.parquet as pq
+
+    path = base / "parents.parquet"
+    pq.write_table(
+        pa.table({"__decoy_fk_join_key": ["a", "b"], "__decoy_masked_key": ["ax", "bx"]}), path
+    )
+    return ParentKeyRelation(path=path)
+
+
+class _ConnectSpy:
+    """The spill directory each joiner or whole-child join handed `connect_duckdb`."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, module: Any) -> None:
+        self.dirs: list[Path] = []
+        self.existed: list[bool] = []
+        real = module.connect_duckdb
+
+        def connect(*, temp_dir: Any, memory_limit: str | None = None) -> Any:
+            where = Path(temp_dir.local_path())
+            self.dirs.append(where)
+            self.existed.append(where.is_dir())
+            return real(temp_dir=temp_dir, memory_limit=memory_limit)
+
+        monkeypatch.setattr(module, "connect_duckdb", connect)
+
+
+def _open_joiner(relation: ParentKeyRelation, temp_dir: Path) -> Any:
+    return batch_mod.ChildFkBatchJoiner(
+        edge=_key_edge(),
+        parent_relation=relation,
+        child_key_types=(pa.string(),),
+        temp_dir=temp_dir,
+    )
+
+
+def test_batch_joiner_spills_into_a_child_gone_after_close(
+    monkeypatch: pytest.MonkeyPatch, relation_base: Path
+) -> None:
+    relation = _joiner_relation(relation_base)
+    group = relation_base / "group_0"
+    spy = _ConnectSpy(monkeypatch, batch_mod)
+    with _open_joiner(relation, group) as joiner:
+        (spill,) = spy.dirs
+        assert spy.existed == [True] and spill.parent == group, spill
+        assert spill.name.startswith("duckdb-") and len(spill.name) == len("duckdb-") + 32
+        joiner.join_batch(pa.record_batch({"key": ["a", "zz"]}))
+        assert spill.is_dir(), "the spill child lives as long as the joiner"
+    assert not spill.exists()
+    assert list(group.iterdir()) == []
+
+
+def test_two_batch_joiners_in_one_directory_get_distinct_children(
+    monkeypatch: pytest.MonkeyPatch, relation_base: Path
+) -> None:
+    relation = _joiner_relation(relation_base)
+    group = relation_base / "group_0"
+    spy = _ConnectSpy(monkeypatch, batch_mod)
+    with _open_joiner(relation, group), _open_joiner(relation, group):
+        first, second = spy.dirs
+        assert first.name != second.name and first.parent == second.parent
+        assert first.is_dir() and second.is_dir()
+    assert list(group.iterdir()) == []
+
+
+def test_batch_joiner_never_reuses_an_existing_child(
+    monkeypatch: pytest.MonkeyPatch, relation_base: Path
+) -> None:
+    relation = _joiner_relation(relation_base)
+    group = relation_base / "group_0"
+    group.mkdir(mode=0o700)
+    fixed = uuid.UUID(int=11)
+    monkeypatch.setattr(scratch_mod, "uuid4", lambda: fixed)
+    stale = group / f"duckdb-{fixed.hex}"
+    stale.mkdir(mode=0o700)
+    (stale / "left_over").write_bytes(b"x")
+    spy = _ConnectSpy(monkeypatch, batch_mod)
+    with pytest.raises(FileExistsError):
+        _open_joiner(relation, group)
+    assert spy.dirs == []
+    assert (stale / "left_over").exists(), "a tree the joiner did not make is not its to remove"
+
+
+def test_batch_joiner_that_fails_to_open_leaves_no_spill_child(
+    monkeypatch: pytest.MonkeyPatch, relation_base: Path
+) -> None:
+    group = relation_base / "group_0"
+    missing = ParentKeyRelation(path=relation_base / "missing.parquet")
+    with pytest.raises(fileaccess.FileAccessReadError):  # the footer of a file that is not there
+        _open_joiner(missing, group)
+    relation = _joiner_relation(relation_base)
+    real = batch_mod.connect_duckdb
+
+    class FailingTable:
+        def __init__(self, conn: Any) -> None:
+            self._conn = conn
+
+        def execute(self, sql: str, params: object = None) -> object:
+            raise RuntimeError("table build failed")
+
+        def __getattr__(self, name: str) -> object:
+            return getattr(self._conn, name)
+
+    monkeypatch.setattr(
+        batch_mod,
+        "connect_duckdb",
+        lambda *, temp_dir, memory_limit=None: FailingTable(
+            real(temp_dir=temp_dir, memory_limit=memory_limit)
+        ),
+    )
+    with pytest.raises(fileaccess.FileAccessReadError):
+        _open_joiner(relation, group)
+    assert list(group.iterdir()) == [], "the failed open leaves no spill child behind"
+
+
+def test_batch_joiner_keeps_the_backend_reason(
+    monkeypatch: pytest.MonkeyPatch, relation_base: Path
+) -> None:
+    relation = _joiner_relation(relation_base)
+    monkeypatch.delattr(adapters_pkg, "duckdb")
+    monkeypatch.setitem(sys.modules, "decoy_engine.fileaccess.adapters.duckdb", None)
+    group = relation_base / "group_0"
+    with pytest.raises(ExecutionError) as info:
+        _open_joiner(relation, group)
+    assert info.value.code == reasons.runtime.OUT_OF_CORE_BACKEND_UNAVAILABLE
+    assert list(group.iterdir()) == []
+
+
+def test_whole_child_join_spills_into_a_child_gone_after(
+    monkeypatch: pytest.MonkeyPatch, relation_base: Path
+) -> None:
+    relation = _joiner_relation(relation_base)
+    group = relation_base / "group_0"
+    spy = _ConnectSpy(monkeypatch, join_mod)
+    out, _warnings = join_mod.mask_child_fk(
+        child=pa.table({"key": ["a", "zz"]}),
+        source_child=None,
+        edge=_key_edge(),
+        parent_relation=relation,
+        temp_dir=group,
+    )
+    assert out.num_rows == 2
+    (spill,) = spy.dirs
+    assert spy.existed == [True] and spill.parent == group
+    assert spill.name.startswith("duckdb-") and len(spill.name) == len("duckdb-") + 32
+    assert list(group.iterdir()) == [], "the join removes its spill child"
+
+
+def test_whole_child_join_removes_its_child_on_failure(
+    monkeypatch: pytest.MonkeyPatch, relation_base: Path
+) -> None:
+    relation = _joiner_relation(relation_base)
+    group = relation_base / "group_0"
+    edge = dataclasses.replace(_key_edge(), orphan_policy=OrphanPolicy.FAIL)
+    with pytest.raises(ExecutionError):
+        join_mod.mask_child_fk(
+            child=pa.table({"key": ["a", "zz"]}),
+            source_child=None,
+            edge=edge,
+            parent_relation=relation,
+            temp_dir=group,
+        )
+    assert list(group.iterdir()) == []

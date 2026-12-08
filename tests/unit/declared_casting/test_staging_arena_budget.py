@@ -64,10 +64,10 @@ def _job(
             root = Path(joins if isinstance(joins, Path) else joins.local_path()).parents[1]
             if "root" not in seen:
                 seen["root"] = root
-                staged = Path(k["raw"].path).parent
+                staged = (root / k["raw"].path).parent
                 seen["copy"] = sum(p.stat().st_size for p in staged.glob("*.typed.parquet"))
                 (root / "spill.bin").write_bytes(os.urandom(spill))
-            seen.setdefault("staged", []).append(Path(k["raw"].path))
+            seen.setdefault("staged", []).append(root / k["raw"].path)
             return _real(*a, **k)
 
         monkeypatch.setattr(_runner, name, route)

@@ -20,8 +20,9 @@ from typing import Final
 # ``register``, and those are not counted here.
 MINT_CALLERS: frozenset[str] = frozenset()
 
-# The one CLI module allowed to register keys. A CLI rename needs an engine release.
-_CLI_REGISTRAR: Final = "decoy.cli._mint_callers"
+# The one CLI module allowed to register keys. A CLI rename needs an engine release. It sits
+# outside ``decoy.cli`` so lower CLI modules can reach it without an upward import.
+_CLI_REGISTRAR: Final = "decoy._safe_slots"
 _NAME: Final = r"[A-Za-z_][A-Za-z0-9_]*"
 _KEY: Final = re.compile(rf"(?:decoy|decoy_engine)(?:\.{_NAME})+:{_NAME}(?:\.{_NAME})*")
 _registered: frozenset[str] | None = None

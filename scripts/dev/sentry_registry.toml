@@ -52,6 +52,10 @@ approved_growth = [
   { key = "decoy_engine/execution/native/protocol/providers_mask.py::MaskFormulaProvider.row_seed::mask_key", decision = "owner 2026-12-03 EXPR-ENGINE P1 keyed formula draws" },
   { key = "decoy_engine/transforms/formula.py::FormulaStrategy.apply::draw_key", decision = "owner 2026-12-03 EXPR-ENGINE P1 keyed formula draws" },
   { key = "decoy_engine/transforms/formula.py::row_seeds::draw_key", decision = "owner 2026-12-03 EXPR-ENGINE P1 keyed formula draws" },
+  { key = "decoy_engine/determinism/_positional_prf.py::PositionalPrfContext::_key", decision = "owner 2026-12-07 NTD-S2A-SECRET-CENSUS approve: add the 4 census rows (positional PRF reference)" },
+  { key = "decoy_engine/determinism/_positional_prf.py::PositionalPrfContext.for_namespace::root", decision = "owner 2026-12-07 NTD-S2A-SECRET-CENSUS approve: add the 4 census rows (positional PRF reference)" },
+  { key = "decoy_engine/determinism/_positional_prf.py::derive_positional_indices::root", decision = "owner 2026-12-07 NTD-S2A-SECRET-CENSUS approve: add the 4 census rows (positional PRF reference)" },
+  { key = "decoy_engine/determinism/_positional_prf.py::positional_prf_key::root", decision = "owner 2026-12-07 NTD-S2A-SECRET-CENSUS approve: add the 4 census rows (positional PRF reference)" },
 ]
 
 [[sentry]]
@@ -76,6 +80,9 @@ baseline = "tests/sentry/baselines/file-access-entry-seams.json"
 [[sentry]]
 id = "post-scan-route-exempt"
 baseline = "tests/sentry/baselines/post-scan-route-exempt.json"
+approved_growth = [
+  { key = "decoy_engine.execution._chunked_output_sink.stream_precheck", decision = "owner 2026-12-06 E8-PRECHECK-EXEMPT stream_precheck is a config-only admission check that masks nothing" },
+]
 
 [[sentry]]
 id = "locator-waivers"

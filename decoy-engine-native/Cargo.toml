@@ -31,6 +31,11 @@ extension-module = ["dep:pyo3"]
 # `scripts/parity_smoke.py` fails any wheel built with it.
 test-detector-offset-limit = []
 
+[lints.rust]
+# `cfg!(aes_backend = "soft")` (the software-AES test run) is a cfg of the `aes` crate, set through
+# RUSTFLAGS; declare it so `clippy -D warnings` does not flag the check.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(aes_backend, values("soft"))'] }
+
 [dependencies]
 # "ffi"/"force_validate" are unconditional (not folded into the "extension-module" feature):
 # `ffi_import` uses the Arrow C Data Interface types and runs under `ArrayData::validate_data()`

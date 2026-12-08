@@ -39,6 +39,7 @@ from decoy_engine.fileaccess._fdtree import (
     ARENA_PENDING_PREFIX,
     ARENA_PREFIX,
     ARENA_RECLAIM_PREFIX,
+    _checked_fd,
     _close,
     _exact_stat,
     _judge_arena,
@@ -357,8 +358,7 @@ class ScratchArena(StageWalk, StageClaim):
                     raise
             missing.append(os.path.basename(current))
             current = os.path.dirname(current)
-        if not missing and not _exact(fd, stat.S_IFDIR, 0o700):
-            _close(fd)
+        if not missing and not _checked_fd(fd, stat.S_IFDIR, 0o700):
             raise ProtectedDirUnsafe
         for name in reversed(missing):
             try:
@@ -383,9 +383,7 @@ class ScratchArena(StageWalk, StageClaim):
     def create_file(self, component: str) -> int:
         self._check(component, writes=True)
         fd = create_private_at(self._fd.fd, component)
-        if not _exact(fd, stat.S_IFREG, 0o600):
-            _close(fd)
-            _quietly(_unlink, component, self._fd.fd)
+        if not _checked_fd(fd, stat.S_IFREG, 0o600, _unlink, component, self._fd.fd):
             raise ProtectedDirUnsafe
         return fd
 
@@ -440,11 +438,11 @@ class ScratchArena(StageWalk, StageClaim):
     def local_stage_path(self) -> str:
         raise FileAccessUnavailable("a scratch arena is not a sink stage")
 
-    def local_path(self, component: str | None = None) -> str:
-        """A path for a library that takes only a path; an `under=` arena needs the ambient policy."""
+    def local_path(self, component: str | None = None, *, engine: bool = False) -> str:
+        """A path-only library's path; `under=` needs ambient, or `engine=True` (own native call)."""
         names = (component,) if component is not None else ()
         self._check(*names)
-        if not self._root.releases:
+        if not (engine or self._root.releases):
             raise FileAccessUnavailable("an under= scratch arena releases paths only when ambient")
         return os.path.join(self._root.path, *self._rel, *names)
 
@@ -510,9 +508,7 @@ class ScratchAccess(RootedFileAccess):
 def _make_dir(parent_fd: int, name: str) -> int:
     """A new 0700 child through A-4's creator, read back; refused and removed if not exact."""
     fd = make_stage_dir_at(parent_fd, name)
-    if not _exact(fd, stat.S_IFDIR, 0o700):
-        _close(fd)
-        _quietly(_rmdir, name, parent_fd)
+    if not _checked_fd(fd, stat.S_IFDIR, 0o700, _rmdir, name, parent_fd):
         raise ProtectedDirUnsafe
     return fd
 

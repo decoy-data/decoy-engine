@@ -9,6 +9,293 @@ the exact engine it was tested with (`decoy-engine==X.Y.Z`).
 
 ## [Unreleased]
 
+## [0.28.13] - 2026-12-08
+
+### Changed (subset stage staging, F25 S2c, 2026-12-06)
+
+The subset stage now stages its sources through the scratch directory's writable protocol, and `stage_typed_sources` takes any `ScratchDir` as its root.
+
+### Changed (batch FK joiners scratch, F25 S2a-2, 2026-12-06)
+
+The out-of-core FK batch joiner (`ChildFkBatchJoiner`) and the whole-child join (`mask_child_fk`) now spill into a spill child of their own, removed when the joiner closes or the join ends, instead of one shared `duckdb` directory. Their DuckDB calls and the parquet footer read go through the scratch boundary, so their failures carry no path or cell text. `_batch_join.py` and `_join.py` leave the pending set of the scratch-native sentry.
+
+### Added (A public way to turn on the strict text checks, F31 AC0a, 2026-12-07)
+
+`decoy_engine.safe_output` gains `strict_checks()` and `strict_checks_enabled()`. `strict_checks()` is
+a context manager for tests: inside it a refused `SafeText` build raises `TypeError`, and on exit the
+earlier state comes back, even after an exception. Production code never calls it and keeps
+withholding and logging. The CLI registrar name changes from `decoy.cli._mint_callers` to
+`decoy._safe_slots`; the engine's own mint list stays empty.
+
+### Changed (scan integrity scratch, F25 S2a-1c-iii-a, 2026-12-06)
+
+The relationship scan integrity check now spills into one stage scratch scope under the caller's `spill_dir`, with one `r<position>` child per relationship. The scope is removed when the scan ends, also after an error. On Windows the check no longer reaches the POSIX-only arena path, so it uses the stand-in scope. Its DuckDB calls go through the scratch boundary, so their failures carry no path or cell text. `profiling.key_facts` and `profiling.column_distinct` now take `scratch=` as a `ScratchDir`, the win32 stand-in or a `Path`, and `connect_duckdb` accepts the stand-in too (it uses only its `local_path()`); a `Path` works as before. `_scan_integrity.py` leaves the pending sets of the scratch and scratch-native sentries.
+
+### Changed (strict stream keeps base --chunked output, RUN-STREAM E8, 2026-12-06)
+
+#### Four parity fixes
+
+`run_pipeline(execution_mode="stream")` now matches the base chunked run in four places.
+
+- A `large_string` passthrough column with a sink keeps base's text width: `string` while every value fits 32-bit offsets, `large_string` once one does not. Before, the stream widened every such column to `large_string`. Runs that do not require streaming are unchanged.
+- The empty-table schema handed to the sink goes through `output_schema`, so the allowed footer metadata (the `pandas` entry) survives. Before, all schema metadata was stripped.
+- `fpe_join_group` and a frame-scoped `when` no longer veto the stream. They still keep an `auto` run on the full-frame route.
+- `stream_precheck(config)` (in `decoy_engine.execution`) returns the reason a config alone keeps the output resident (declared casting), reading no data. A `stream` run now calls it before the source is profiled, so a declared-casting job is refused with `streaming_unavailable` before any row is read.
+
+#### New parameter: stream_tables
+
+`run_pipeline(..., stream_tables=frozenset({...}))`, valid only with `execution_mode="stream"`, streams just the named mask tables. Admission, declared-column checks and FK edge checks still read the whole config. `sources` holds only the named tables. A run narrowed this way never takes the out-of-core route, because that route masks every table, and is refused with `streaming_unavailable` when it would need it. `stream_tables` is a keyword-only addition to the frozen `run_pipeline` signature (now 44 parameters); `None` changes nothing. A bad value, or `stream_tables` without `execution_mode="stream"`, raises `invalid_execution_knob`.
+
+`classify_job` adds a `stream_required` keyword next to `ignore_size_threshold`; it also drops the two preferences above.
+
+### Changed (multi-parent merge scratch, F25 S2a-1c-ii-b, 2026-12-06)
+
+The out-of-core multi-parent merge now spills into a spill child of its own, removed when the merge ends. It writes the merged relation to a uniquely named part file and renames it onto the final name only after the merge is complete, so a failed rebuild keeps an earlier merged relation. Its DuckDB calls and the parquet footer reads in the merge and the route policy go through the scratch boundary, so their failures carry no path or cell text. `_multi_parent.py` and `_route_policy.py` leave the pending set of the scratch-native sentry.
+
+### Added (Positional PRF reference in Python, NATIVE-THREADS-DEFAULT S2a, 2026-12-06)
+
+`decoy_engine.determinism` gains `derive_positional_indices`, `PositionalPrfContext`,
+`positional_prf_key` and `POSITIONAL_SITES`: a keyed index draw from a row number (AES-256 over
+the site code and the position, keyed by HKDF-SHA256 from the root and namespace). A known-answer
+file, `decoy-engine-native/vectors/positional_prf_kat.json`, pins it. No run calls it yet, and no
+masked or generated output changes.
+
+### Added (scratch directory protocol, F25 S2a-1c-iii-a0, 2026-12-07)
+
+`decoy_engine.fileaccess` now exports `ScratchDir`, the protocol a scratch child satisfies: `local_path`, `create_dir`, `create_file`, `remove_tree`, `rename` and `reader`. `ScratchScope` names what the opener of a stage holds: one `reclaim()` that returns the same report each time. `ScratchArena` satisfies both. The win32 stage stand-in is not a `ScratchDir`: `scratch_arena()` and `connect_duckdb(temp_dir=)` refuse it with `TypeError` before they touch disk. `connect_duckdb(temp_dir=)` accepts any `ScratchDir`, and the Arrow writers in `fileaccess.adapters.arrow` take any directory that can create a file.
+
+## [0.28.12] - 2026-12-07
+
+### Breaking for consumers
+
+- the `generation_route` block of a plan with held columns reports `streamed` or `resident` and lists them in `declines`; it reported `legacy`
+- `decoy_engine.quality.dp_budget.OpenDpReleaseSession` is removed; import `OpenDpReleaseSession` from `decoy_engine.quality.dp_session`.
+- `decoy_engine.register_secret_provider` and `decoy_engine.ConnectorAuthError` are removed from the package root; import `register_secret_provider` from `decoy_engine.secret_providers`, where it works as before, and note that `ConnectorAuthError` is deleted (nothing raised it)
+- `ParquetTransactionalSink.spill_parent` is removed; a sink takes a hold-back spill through `open_spill_scratch`; a stock Parquet job that used to spill beside its output can now stop with `hold_back_spill_unavailable` when `TMPDIR` has too little space, so point `TMPDIR` at a volume with room
+- `CallbackSink`, `StructuredEventsSink`, `emit_lineage`, `emit_step`, `emit_throughput_sample` and `event_to_dict` are no longer importable from `decoy_engine`; import the sinks and `event_to_dict` from `decoy_engine.progress`, and the three `emit_*` helpers from `decoy_engine.context`
+- `AdapterError`, `CardinalityMode`, `CompositeAdapter`, `CompositeGenerator`, `PoolAdapter`, `PoolBuilder`, `PoolSampler`, `generate_tables`, `get_default_pool_cache`, `load_custom_providers`, `register_faker_list_provider`, `register_faker_provider`, `register_faker_provider_v2` and `unregister_faker_provider` are no longer importable from `decoy_engine`; import them from their home modules (`decoy_engine.providers`, `decoy_engine.providers_v2`, `decoy_engine.generation.pool`, `decoy_engine.generation.composite`, `decoy_engine.generation.synthesize`)
+- `RELEASE_PHASE`, `ReleasePhase`, `is_pre_ga`, `DeterminismError`, `Domain`, `IdentityDomain`, `derive`, `derive_index`, `derive_value`, `SeedKeyProvider`, `WeakMaskSecret`, `SecretCachePolicy`, `SecretProviderRegistry`, `SecretProvider`, `SecretDescriptor`, `SecretRef`, `SecretProviderError`, `KeyedColumn` and `keyed_columns_for_config` are no longer importable from `decoy_engine`; import them from `decoy_engine.release`, `decoy_engine.determinism`, `decoy_engine.keyprovider` or `decoy_engine.secret_providers`
+- `CompositeCoherenceReport`, `ConfigRuleError`, `DistinctCount`, `FkValidityReport`, `NullCount`, `PlanCheckError`, `PlanValidationResult`, `PostValidationRunner`, `QualitySummary`, `ValidationError`, `check_columns_declared`, `declared_columns`, `is_value_sensitive`, `reasons_from_report`, `redact_profile_dict`, `source_columns`, `validate_config` and `validate_plan` are no longer importable from `decoy_engine`; import them from their home modules (`decoy_engine.errors`, `decoy_engine.plan.validate`, `decoy_engine.profile`, `decoy_engine.profiling`, `decoy_engine.reason_adapter`, `decoy_engine.validation`, `decoy_engine.validation.post`)
+- a generate column of the legacy-ten Faker types (`first_name`, `last_name`, `name`, `prefix`, `suffix`, `city`, `state`, `country`, `job`, `company`) or of an original certified locale pair now pools at any row count, join-key columns included, so its values (and the values of columns that join on it) change for a given seed below 50,000 rows; `generate_rows` refuses a table holding such a column at any row count with `CODE_NOT_CLASS_A`
+- `CAP_DRY_RUN`, `CAP_INTROSPECTION`, `CAP_MULTIPART`, `CAP_RESUMABLE`, `CAP_SIGNED_URL`, `CAP_STREAMING`, `SDK_VERSION`, `CheckResult`, `ConnectorConfig`, `FileMeta`, `FileSink`, `FileSource` and `WriteResult` are no longer importable from `decoy_engine`; import them from `decoy_engine.sdk`
+- with `run_pipeline(unified_slice_enabled=False)` the chunked lane runs on the pandas oracle, which converts every column, so a passthrough column the stock lane carried unread, such as a `time64[ns]` value with a nanosecond part, now fails with the oracle's coded refusal, as base `--chunked` does with `--no-native`
+- `SFTPFileSource.open` reads at most 1 MiB per request and never past the size it saw at open, fails with kind `source_changed` if the file changes during the read, refuses a FIFO, device or directory before opening it, and times out each channel wait after 60 seconds as a transient error
+
+### Changed (`bucketize` runs natively on the chunked routes, BUCKET-TOPCODE-NATIVE A5b, 2026-12-07)
+
+On the chunked routes, `bucketize` on an `int8` to `int64`, `uint8` to `uint32` or `float64` column
+now runs on the native operator, on the explicit and the automatic entry. Output values and Arrow
+types equal the pandas path. A `bucketize` column that declares an integer output, or has a width
+of `2**53` or more, still runs on the pandas path. When a `bucketize` column runs natively and
+another column of the same table stays on the pandas path and can raise a row error, the whole table
+runs on the pandas path, so the failing chunk returns every row error in order. The unified route is
+unchanged.
+
+### Changed (per-column routes, GEN-PER-COLUMN S2a, 2026-12-06)
+
+A plan with a declined column no longer always runs the whole-table loop. When every declined column is one of seven simple cases, the table keeps a streamed column, and nothing else reads the declined column, the streamed columns keep their streams and each declined column is computed once by its own function. The run record names the route that ran and lists the held columns in `declines`. Any other plan runs as before. Generated bytes do not change. Under a byte ceiling, a plan whose held stage does not fit takes the whole-table route and its rule. A held column whose values share no Arrow type and declare no `output_type` raises `generation_value_type_mismatch`, without the value. Registered as `runtime/generation_value_type_mismatch`.
+
+### Added (Closed text sources for safe text, F31 AE1b2, 2026-12-06)
+
+`decoy_engine.safe_output` exports `SafeText`, `SafeName`, `SafePath`, `SafeCount`, `WITHHELD`,
+`register_mint_callers`, `safe_reason_summary` and `safe_error_label`. The last two are the only
+functions that may call `SafeText.from_closed_source`: one reads a reason summary from a catalog
+snapshot taken at import, the other the closed exception label. The names are internal and no
+existing text or behavior changes.
+
+### Changed (`date_shift` on a `date32` column runs natively on the chunked route, DATE-SHIFT-TYPED T3b, 2026-12-06)
+
+On the chunked routes, `date_shift` on a `date32` column with no `date_format` now runs on the native
+operator, beside native and Python columns in the same table. Output values and chunk types equal the
+pandas path. A `date64` column, a `when:` predicate and a column with a declared parse format keep
+running on the pandas path.
+
+### Added (Public listings of mask strategies, checksum schemes and validators, BD-E4, 2026-12-07)
+
+`decoy_engine.execution.list_mask_strategies()`, `decoy_engine.checksums.list_schemes()` and
+`decoy_engine.validators.list_validators()` return the registered names, sorted. A caller no
+longer has to read a private registry to list them.
+
+### Changed (`top_code` runs natively on the chunked routes, BUCKET-TOPCODE-NATIVE A5a, 2026-12-06)
+
+On the chunked routes, `top_code` on an `int8` to `int64`, `uint8` to `uint32` or `float64` column now
+runs on the native operator, on the explicit and the automatic entry. Output values, Arrow types and
+the `top_code_generalized` warning counts equal the pandas path. Any other source type, such as
+`float32`, still runs on the pandas path and reports `source_type_not_numeric`. The unified route is
+unchanged.
+
+### Removed (deprecated DP session import path, 24zk-S2a2, 2026-12-05)
+
+The `decoy_engine.quality.dp_budget.OpenDpReleaseSession` alias warned since the class moved and
+is now gone. Import it from `decoy_engine.quality.dp_session`.
+
+### Added (Accept a deliberate testflight value change, NATIVE-THREADS-DEFAULT S2t, 2026-12-06)
+
+`scripts/test_flight.py --update-fingerprints --accept-data-change JOB` records a moved data-only
+digest for the named job. Every other job must still match. A name that is not a recorded job, or a
+job whose digest did not move, is refused. `--job` with `--update-fingerprints` is now refused.
+
+### Added (SafeText literal codemod, F31-AUDIT AE1c1, 2026-12-06)
+
+A dev script, `scripts/dev/codemods/safe_text_const.py`, finds engine errors of a simple class that
+are built with a string literal and wraps the literal in `SafeText.const(...)`. It has a `check`
+mode and an `apply` mode, checks every file before it writes it, and is not run on `src/` yet. No
+engine behavior changes.
+
+### Added (per-column admission allowlist, GEN-PER-COLUMN S1, 2026-12-06)
+
+`generation/stream/_column_plan.py` adds `plan_needs_legacy` and `plan_table_columns`. They decide which plans may stream some columns while a few simple declined columns are computed once per table. No run calls them yet, so no output changes.
+
+### Removed (root surface, 24zj W7, 2026-12-05)
+
+The last two pending rows are gone from the root-surface table, and the `pending` reason kind is no longer accepted, so a new `pending:` row fails the reason check. `register_secret_provider` stays at `decoy_engine.secret_providers` because the published Vault integration example calls it. The engine root now exports only names with a recorded reason. The floors `HEAD_FLOOR` (350) and `MIN_NAMES` (1186) in `tests/sentry/release` are unchanged and were not lowered.
+
+### Changed (One more certified CLI runtime row for the repinned advisory fixes, 24zc E1, 2026-12-06)
+
+The DP certified rows gain one CLI runtime row for engine 0.28.11 with decoy-cli 0.1.0. It covers
+the CLI pin file that moves certifi, cryptography, pyasn1 and urllib3 past their advisories. No row
+is removed, so snapshots recorded on earlier rows still compile. The distribution-integrity guide
+now counts 70 third-party pins in the CLI runtime profile.
+
+### Fixed (Failed cells are null in the chunk sink on the oracle and native-only chunked routes, ORACLE-SINK-LEAK S1, 2026-12-06)
+
+A chunk that raised row errors used to hand `chunk_result_sink` a table whose failed cells still held
+the source value. This happened on the oracle and native-only chunked routes. The failed cells are
+now null in the sink. Output for chunks with no row errors does not change.
+
+### Changed (out-of-core relation build spills into its own child, F25 S2a-1c-ii-a, 2026-12-06)
+
+Each out-of-core relation build now spills into its own private child folder, and the folder is removed when the build ends. The relation is written to a private `.part` file and renamed into place only when it is fully built, so a failed rebuild keeps the earlier relation and leaves no partial file. The file-access sentry also checks DuckDB `execute` calls routed through `scratch_native`. Output values do not change.
+
+### Changed (one column loop moved, GEN-PER-COLUMN S0b, 2026-12-06)
+
+The per-table column loop of the whole-table generator moved from `generation/synthesize.py` to `generation/stream/_whole_column.py` as `table_column_values`. Generated values do not change.
+
+### Changed (table stage moved, GEN-PER-COLUMN S0a, 2026-12-06)
+
+The per-table stage of the generation core moved from `generation/_streamed.py` to `generation/stream/_table_stage.py`. It reads one `StageContext` that the run builds once. Generated values do not change.
+
+### Changed (text_mask Arrow splice, TEXT-REDACT-RUST-SPLICE S2a, 2026-12-06)
+
+`text_mask` with `redact` and `passthrough` spans now detects and splices in Rust over Arrow buffers on the unified, chunked, sequential and out-of-core routes. Each span detector and the unmatched-text policy carry their own outcome. A cell the kernel declines is masked whole by the Python oracle, so bytes, notices and the per-cell passthrough warning do not change. Calls to the Rust entry carry at most 65,536 rows.
+
+The run card changes with it. The planned backend for `text_mask` is `rust_companion`. A column reports `rust_companion` as its executed backend only when a batch spliced at least one cell in Rust, and `arrow_python` when it was admitted but idle, or when its config needs the Python splice (`fpe`, `faker` or `date_shift` spans, `replace_with_token`). A failure of the Rust splice after the wheel check follows the same rule as `text_redact`.
+
+### Changed (text_redact Rust splice, TEXT-REDACT-RUST-SPLICE S1c, 2026-12-05)
+
+`text_redact` now detects and splices spans in Rust over Arrow buffers on the unified, chunked, sequential and out-of-core routes. A cell the kernel declines is repaired through the Python oracle. Masked bytes, null positions and schema do not change.
+
+The run card changes with it. The planned backend for `text_redact` is `rust_companion`. A column reports `rust_companion` as its executed backend only when a batch spliced at least one cell in Rust, and `arrow_python` when it was admitted but idle (all null, all declined, or a `when:` predicate that selected no row). The `when:` branch counts as activated when the predicate selected a row, even if every cell ran on Python. A failure of the Rust splice after the wheel check is not retried on Python. A registered splice error keeps its own code, any other failure raises the fixed `text_splice_output_invalid` error, and `MemoryError` passes through untranslated (the unified route reroutes it to the oracle).
+
+### Added (Safe text composes parts, counts and clips, F31-AE1b1, 2026-12-06)
+
+`decoy_engine._safe_text` gains `SafeCount.item_count`, the `texts` and `counts` slots of
+`SafeText.literal_template`, and `SafeText.clipped(limit)`. The names are internal and no existing
+text or behavior changes. No engine function is listed as a count caller.
+
+### Changed (isolated worker read, F25 S3a-read, 2026-12-05)
+
+The isolated worker now reads an eager Parquet source through the file-access capability and the Arrow adapter, as it already did for Arrow IPC sources. `_isolated_worker.py` has no bare scratch read left and leaves the pending set of the scratch-native sentry. A lazy Parquet source is unchanged.
+
+### Fixed (Strict discovery no longer forwards a marked library error, F25 S2a-0, 2026-12-05)
+
+Under a strict file policy, a DuckDB error in `run_discovery_sql` that the engine recognises as a
+memory failure by its text is now raised again as the same type around fixed text. Before, the
+library message went out unchanged and could quote a source cell. A memory error nested in the
+chain is raised as a fresh typed error with the fixed text. The local policy is unchanged.
+
+### Added (SafeName and SafePath mints, F31 AE1a2, 2026-12-04)
+
+Internal only: `decoy_engine._safe_text` gains `SafeName.identifier` and `SafePath.local_display`.
+Each mints only when the calling function is listed in the mint registry, and the path rules
+withhold URLs, userinfo, queries and connection strings. A `SafeText.literal_template` slot now
+prints a minted name or path and withholds any other value. `approve_name` moved into the leaf;
+`decoy_engine.reasons` still exports the same object.
+
+### Changed (`unified_slice_enabled=False` reaches the chunked lane, RUN-STREAM E7, 2026-12-05)
+
+`run_pipeline(unified_slice_enabled=False)` now turns native execution off for the chunked lane as well. The
+strict stream and the auto-chunk lane send each table to the pandas oracle and record the new route reason
+`route/native_off_requested` as the decline, so `compiled_kernel_ran` is False. Before, only the unified slice read the
+flag and a chunked run kept its compiled kernels.
+
+### Changed (bounded SFTP reads, F25 G7-2, 2026-12-05)
+
+`SFTPFileSource.open` now reads at most 1 MiB per request and never past the size it saw at
+open. It pins the file to the open handle (size, mtime and type). A change during the read ends it
+with kind `source_changed`; the Breaking list names the break. A FIFO, device or directory is not opened. Each channel wait times out after 60 seconds as a transient error.
+
+Every SFTP failure now leaves with fixed text and a kind (`not_found`, `access_denied`,
+`credentials`, `host_key_rejected`, `transient`, `source_changed`, `unexpected`). Server and
+library text is no longer copied into the message or chained as the cause.
+
+### Changed (hold-back scratch, F25 G6-3, 2026-12-05)
+
+A schema hold-back that spills to disk now goes into a scratch arena under the one scratch root (`TMPDIR`), not into a stage beside the output directory. `ParquetTransactionalSink` and the isolated child's staging sink each open that arena on their first spill and close it on commit or abort. A spill that would pass the scratch disk budget (0.9 of the free space at the scratch root) stops the run with `hold_back_spill_unavailable`, which names `TMPDIR`. The file-access policy no longer issues the hold-back, so a strict policy that names only the output directory does not see it. A custom sink supplies `open_spill_scratch` (a callable returning a `ScratchArena`) to take a spill; without it a spill refuses as before. Where the arena is unavailable (win32), a spill refuses with `FileAccessUnavailable`.
+
+### Removed (progress and context helper root re-exports, PROP-SURFACE-W3, 2026-12-05)
+
+The six names above leave the `decoy_engine` root. They stay in `decoy_engine.progress` and `decoy_engine.context` with the
+same objects and behavior. The CLI source does not import them from the root; one CLI test imports `event_to_dict` and moves
+with the repin.
+
+### Removed (provider and generation root re-exports, PROP-SURFACE-W4, 2026-12-05)
+
+The 14 names above leave the `decoy_engine` root. The objects and behavior are unchanged at their home modules. The CLI
+and platform repins retarget their root imports (the platform tests import `unregister_faker_provider` from the root). `atomic_swap_db_providers` and `list_generate_faker_providers` stay at the root.
+
+### Removed (keys, determinism and release root re-exports, PROP-SURFACE-W5, 2026-12-05)
+
+The 19 names above leave the `decoy_engine` root. The objects and behavior are unchanged at their home modules, and
+`decoy_engine.release` keeps `RELEASE_PHASE` with the same value. `SEED_PROTOCOL_VERSION` stays at the root. Import `register_secret_provider` with `from decoy_engine.secret_providers import register_secret_provider`.
+
+One CLI consumer imports a moved name from the root: `src/decoy/cli/project/_scan_scaffold.py` (lines 289 and 315) imports
+`keyed_columns_for_config`. Slice C2 retargets both to `decoy_engine.secret_providers` with the CLI repin. The platform
+reads `RELEASE_PHASE` in process and must read it from `decoy_engine.release` at repin.
+
+### Removed (scan, plan, validation and error root re-exports, PROP-SURFACE-W6, 2026-12-05)
+
+The 18 names above leave the `decoy_engine` root. The objects and behavior are unchanged at their home modules. The CLI
+and platform repins retarget their root imports (the platform tests import `validate_config` from the root). `PipelineValidationError`, `ConfigProblem` and `profile_document` stay at the root.
+
+### Changed (pool rule for small tables, GEN-STREAM-ALL S1b-C, 2026-12-05)
+
+The 50,000 row minimum now covers only the types S1b-B added (`word`, `sentence`,
+`date_of_birth`, `text`, `paragraph`, `email` and the other key-like types). The legacy-ten types
+and the original certified locale pairs have no minimum. The pool holds
+`min(rows, 10,000)` values. A table of 10,000 rows or fewer is the pool in build order. A table of
+10,001 to 49,999 rows picks from a 10,000 value pool. At 50,000 rows or more nothing moves.
+
+Join keys follow the same split. The key opt-out still covers only the group A and B types, which keep
+per-row draws as keys. A legacy-ten or original-pair column that a `reference` or `inherit` column joins on
+(for example a `company` parent key) now pools below 50,000 rows too, so the parent values and the child values
+drawn from them change for the same seed. Mark such a key `unique: true` or `pooled: false` to keep per-row draws.
+
+The pool reservation and the preflight charge the pool actually built, so a small table no longer
+reserves room for 10,000 values.
+
+`generate_rows` cannot serve a pooled column from a window. A table with one of these columns is
+now refused at any row count with `CODE_NOT_CLASS_A` and the reason `pooled_faker`. The full run
+still serves the table.
+
+### Changed (A typed date column shifts on the native unified slice, DATE-SHIFT-TYPED, 2026-12-04)
+
+On the unified slice, `date_shift` on a `date32` source column now runs on the native kernel. It
+needs no `date_format`. Output values and schema do not change: the column is still `date32`, and
+the pandas metadata equals the pandas path. A `date64` column, a column with a `when:` predicate and
+a column that declares its own parse format stay on the pandas path. The chunked route still runs a
+typed column on the pandas path.
+
+### Changed (stage scratch, F25 G6-2, 2026-12-05)
+
+The post-scan check and the subset stage now take their scratch from one arena per stage, opened by `fileaccess.stage_scratch()`, instead of one plain temp directory per producer. A run killed in either stage leaves one arena that the scratch sweep can prove and remove, not `decoy-post-scan-*` or `decoy-ooc-run-*` directories. `run_post_mask` and `fk_findings` always spill into a stage arena; their internal callers pass an arena child. The out-of-core runner and the no-sink collector open their arena through the same call. Where the arena is unavailable (win32), the call refuses with `FileAccessUnavailable` unless a stage opts into the owner-only stand-in, which only the post-scan check and the subset stage do, for work that needs no arena.
+
+### Removed (connector SDK root re-exports, PROP-SURFACE-W2, 2026-12-05)
+
+Experimental: the 13 connector SDK names above leave the `decoy_engine` root. They stay in `decoy_engine.sdk` with the same
+objects and behavior. `PermanentError`, `TransientError` and `ConnectorError` stay at the root. The CLI and platform do not
+import these names from the root.
+
 ## [0.28.11] - 2026-12-05
 
 ### Breaking for consumers

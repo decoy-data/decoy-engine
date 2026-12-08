@@ -13,5 +13,5 @@ GENERATION_VALUE_TYPE_MISMATCH = _d(
     "generation_value_type_mismatch",
     "A generated column holds values that do not share one Arrow type, and the column declares no "
     "output type.",
-    since=UNRELEASED,
+    since="1.41.0",
 )

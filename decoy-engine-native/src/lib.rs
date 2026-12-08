@@ -11,6 +11,8 @@
 //!   (`arrow_ffi::derive_batch`).
 //! - Pool index: `derive_index_batch`, the deterministic-faker pool-index kernel
 //!   (`arrow_ffi::derive_index_batch`).
+//! - Positional PRF: `derive_position_index_batch`, the AES-256 row-number index draw
+//!   (`arrow_ffi`, `positional`); additive, abi-4 unchanged until the engine calls it.
 //! - Raw hex: `derive_hex_raw_batch` (`arrow_ffi`).
 //! - FF1 format-preserving encryption: `fpe_transform_batch` (`arrow_ffi`).
 //! - Text redact spans: the eight `text_redact_*` functions (`text_redact::pyboundary`).
@@ -41,6 +43,7 @@ pub mod ffi_import;
 // directly; the `#[pyfunction]` boundary lives in `arrow_ffi` behind the extension-module feature.
 pub mod fpe;
 pub mod fpe_checksum;
+pub mod positional;
 // C6c-ii: the text_redact span kernel. Its pure detector/validator/predicate core builds without
 // PyO3 (so cargo tests exercise it directly); only the `#[pyfunction]` wrappers and `register` are
 // gated behind the PyO3 boundary feature, like `arrow_ffi`.

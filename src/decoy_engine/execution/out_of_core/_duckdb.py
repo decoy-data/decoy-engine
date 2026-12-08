@@ -13,7 +13,8 @@ from decoy_engine import reasons
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.out_of_core._scratch import scratch_arena
 from decoy_engine.execution.pipeline import detect_usable_cpus
-from decoy_engine.fileaccess import ScratchArena, scratch_native
+from decoy_engine.fileaccess import ScratchArena, ScratchDir, scratch_native
+from decoy_engine.fileaccess._protected_dir import Win32Scratch
 from decoy_engine.internal.memory_limit import parse_megabytes
 
 # `_budget.py` (`resolve_budget` / `resolve_ooc_memory_limit`) is the only
@@ -82,9 +83,11 @@ def current_duckdb_run() -> DuckDBRunRecorder | None:
     return _RUN.get()
 
 
-def connect_duckdb(*, temp_dir: ScratchArena | Path, memory_limit: str | None = None):
-    """Open an in-memory DuckDB connection that spills into ``temp_dir``: an arena child, or a
-    path adopted as one (transition arm (c)). Building it goes through the native boundary."""
+def connect_duckdb(
+    *, temp_dir: ScratchArena | ScratchDir | Win32Scratch | Path, memory_limit: str | None = None
+):
+    """Open an in-memory DuckDB connection that spills into ``temp_dir``: an arena child or any
+    other `ScratchDir`, or a path adopted as one (transition arm (c)). Building it goes through the native boundary."""
     try:
         from decoy_engine.fileaccess.adapters import duckdb as duckdb_adapter
     except ModuleNotFoundError as exc:  # pragma: no cover - covered in no-duckdb envs
@@ -96,7 +99,15 @@ def connect_duckdb(*, temp_dir: ScratchArena | Path, memory_limit: str | None = 
     spill = scratch_arena(temp_dir)
     # duckdb.connect's config maps str keys to a union value type; widen the
     # annotation to that surface even though every value here is a str/bool/int.
-    config: dict[str, str | bool | int | float | list[str]] = {"temp_directory": spill.local_path()}
+    # DuckDB's spill is the engine's own native call, so an arena under a caller's issued root gives
+    # its path up here (`engine=True`); a path released to a caller stays refused.
+    if isinstance(spill, Win32Scratch):
+        path = spill.spill_path()
+    elif isinstance(spill, ScratchArena):
+        path = spill.local_path(engine=True)
+    else:
+        path = spill.local_path()
+    config: dict[str, str | bool | int | float | list[str]] = {"temp_directory": path}
     # preserve_insertion_order=False lets DuckDB's window/sort/aggregate
     # operators spill their state instead of pinning it all in memory to
     # preserve row order it does not need to guarantee on its own -- SAFE
