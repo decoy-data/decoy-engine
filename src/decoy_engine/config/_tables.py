@@ -86,9 +86,9 @@ class ColumnConfig(BaseModel):
     namespace: str | None = None
     cardinality_mode: CardinalityModeLiteral | None = None
     # R6 (S5): deterministic-vs-random is a first-class field, orthogonal to
-    # cardinality_mode (the 2x4 matrix in S5 spec §6). Omitted means "let the resolver decide":
-    # validation stamps `resolve_deterministic`'s answer, so a dump always holds a bool.
-    deterministic: bool | None = None
+    # cardinality_mode (the 2x4 matrix in S5 spec §6). Validation stamps `resolve_deterministic`'s
+    # answer, so a dump always holds a bool; null is accepted and reads as omitted.
+    deterministic: bool | None = False
     # Read by pool/_validate.py (`float(col_entry.get("scale", 2.0))`) under
     # cardinality_mode == "scale_source_cardinality"; the planner owns the
     # scale-vs-mode interaction, so the adapter just carries the value.

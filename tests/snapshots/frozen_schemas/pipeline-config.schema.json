@@ -72,7 +72,7 @@
               "type": "null"
             }
           ],
-          "default": null,
+          "default": false,
           "title": "Deterministic"
         },
         "dtype": {
