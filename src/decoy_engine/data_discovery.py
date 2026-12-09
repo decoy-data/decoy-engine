@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from decoy_engine import fileaccess
+from decoy_engine._safe_text import SafeText
 from decoy_engine.errors import DecoyError
 from decoy_engine.fileaccess import FileAccess, FileHandle, FileRequest, FileRole
 
@@ -110,14 +111,16 @@ def _validate_select_only(sql: str) -> None:
     """
     cleaned = _strip_comments(sql)
     if not cleaned:
-        raise DiscoverySqlError("SQL statement is empty")
+        raise DiscoverySqlError(SafeText.const("SQL statement is empty"))
 
     # Strip a single trailing semicolon if present; reject anything
     # beyond it. DuckDB accepts trailing `;` so this is the only
     # split-point a user would naturally hit.
     body = cleaned.rstrip(";").strip()
     if ";" in body:
-        raise DiscoverySqlError("Multiple statements are not allowed. Run one SELECT at a time.")
+        raise DiscoverySqlError(
+            SafeText.const("Multiple statements are not allowed. Run one SELECT at a time.")
+        )
 
     leader = body.split(None, 1)[0].upper() if body else ""
     if leader not in _ALLOWED_LEADERS:
@@ -133,7 +136,9 @@ def _validate_select_only(sql: str) -> None:
         )
     if _QUOTED_PATH_FROM_RE.search(body):
         raise DiscoverySqlError(
-            "FROM clause must reference an identifier or registered view, not a quoted path."
+            SafeText.const(
+                "FROM clause must reference an identifier or registered view, not a quoted path."
+            )
         )
 
 
@@ -250,7 +255,7 @@ def run_discovery_sql(
     if kinds is None:
         raise DiscoverySqlError(SQL_NOT_EXECUTABLE)
     if kinds != ["SELECT"]:
-        raise DiscoverySqlError("Only a single SELECT statement is allowed.")
+        raise DiscoverySqlError(SafeText.const("Only a single SELECT statement is allowed."))
 
     policy = fileaccess.current()
     opened: list[FileHandle] = []

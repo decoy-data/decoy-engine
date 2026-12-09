@@ -24,6 +24,7 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from typing import BinaryIO, TextIO
 
+from decoy_engine._safe_text import SafeText
 from decoy_engine.fileaccess import _openat2, _osflags
 from decoy_engine.fileaccess._durable import entries_at
 from decoy_engine.fileaccess._errors import deny
@@ -262,13 +263,17 @@ class RootedFileAccess:
     ) -> None:
         if not _osflags.DIR_FD:
             raise FileAccessUnavailable(
-                "RootedFileAccess confines through directory descriptors, which this platform "
-                "does not have; the portable fallback needs them too"
+                SafeText.const(
+                    "RootedFileAccess confines through directory descriptors, which this platform "
+                    "does not have; the portable fallback needs them too"
+                )
             )
         if not _openat2.usable() and not allow_portable_fallback:
             raise FileAccessUnavailable(
-                "RootedFileAccess needs openat2 (Linux 5.6+); pass allow_portable_fallback=True "
-                "to confine with a descriptor walk instead"
+                SafeText.const(
+                    "RootedFileAccess needs openat2 (Linux 5.6+); pass allow_portable_fallback=True "
+                    "to confine with a descriptor walk instead"
+                )
             )
         self.roots: tuple[Root, ...] = tuple(roots)
         self.deny_inodes: frozenset[tuple[int, int]] = frozenset(deny_inodes)

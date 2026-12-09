@@ -41,6 +41,7 @@ import pyarrow.parquet as pq
 
 from decoy_engine import fileaccess
 from decoy_engine._execution_error import source_column_unrepresentable
+from decoy_engine._safe_text import SafeText
 from decoy_engine.fileaccess import FileAccess, FileHandle, FileRequest, FileRole
 from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
 from decoy_engine.internal.pandas_compat import arrow_to_frame
@@ -255,7 +256,7 @@ class LazySource:
 
     def _handle(self) -> FileHandle:
         if self.access is None:  # pragma: no cover - set in __post_init__
-            raise fileaccess.FileAccessUnavailable("no file access policy")
+            raise fileaccess.FileAccessUnavailable(SafeText.const("no file access policy"))
         return self.access.open_read(
             FileRequest(FileRole.SOURCE, "read", str(self.path), self.field_key)
         )

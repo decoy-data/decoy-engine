@@ -40,6 +40,7 @@ from typing import TYPE_CHECKING, Any, cast
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._safe_text import SafeText
 from decoy_engine.errors import DecoyError
 from decoy_engine.execution import _guards
 from decoy_engine.execution import _unified_slice_admission as _admission
@@ -441,7 +442,9 @@ def _execute_admitted(
     # Only the PoolBuildFailed handler falls through to here. A bare `raise` (no
     # `from`) keeps the original's __cause__, __context__ and __suppress_context__.
     if pool_failure is None:  # pragma: no cover - the other handler returns
-        raise UnifiedSliceInvariantError("unified slice: fell through without a pool failure")
+        raise UnifiedSliceInvariantError(
+            SafeText.const("unified slice: fell through without a pool failure")
+        )
     raise pool_failure
 
 
