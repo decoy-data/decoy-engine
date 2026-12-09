@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 from decoy_engine import fileaccess, reasons
 from decoy_engine._canonical import canonical_json_bytes
 from decoy_engine._opaque import OpaqueBox
+from decoy_engine._safe_text import SafeText
 from decoy_engine.determinism import SEED_PROTOCOL_VERSION
 from decoy_engine.fileaccess import (
     FileAccess,
@@ -390,5 +391,4 @@ def vault_writer_for_config(
             legacy.close()
 
 
-from decoy_engine._safe_text import SafeText
 from decoy_engine.vault._reader import open_vault  # noqa: E402
