@@ -403,13 +403,17 @@ def _good_candidates(*_a: Any, **_k: Any) -> Any:
     return [[(0, 0, 7)], None, None]
 
 
-def _good_additive(values: Any, **_k: Any) -> Any:
+def _good_additive(values: Any, **kw: Any) -> Any:
+    if kw.get("keep_partial_tails") is False and len(values) == 1:
+        return [(pa.array([None], type=pa.string()), pa.array([True], type=pa.bool_()))]
     rows = [*_KAT_PAIR[0], "<P><S>"]  # the probe's 4th cell: a phone with a street tail
     mask = [*_KAT_PAIR[1], False]
     return [(pa.array(rows, type=pa.string()), pa.array(mask, type=pa.bool_()))]
 
 
-def _good_legacy(*_a: Any, **_k: Any) -> Any:
+def _good_legacy(*a: Any, **_k: Any) -> Any:
+    if len(a) == 6 and len(a[0]) == 1:  # the partial-overlap probe is declined
+        return [None]
     return ["<X>", None, None]
 
 
@@ -613,7 +617,8 @@ def test_at6_the_probe_runs_once_per_companion_instance() -> None:
         load_text_redact_kernel()
         load_text_span_splice()
         splice_mod.load_splice_kernel()
-    assert first == {"candidates": 1, "additive": 1, "legacy_spans": 1, "legacy_detect": 1}
+    # The additive entry and the legacy detect splice take one extra partial-overlap probe each.
+    assert first == {"candidates": 1, "additive": 2, "legacy_spans": 1, "legacy_detect": 2}
     assert other.counts == first
 
 
@@ -633,9 +638,12 @@ def test_at6_the_additive_wrapper_sends_the_exact_versions() -> None:
     def spy(values: Any, **kwargs: Any) -> Any:
         if len(values) == 4 and not seen.get("probe_done"):
             seen["probe_done"] = True
-            return _good_additive(values)
+            return _good_additive(values, **kwargs)
+        if len(values) == 1 and kwargs.get("keep_partial_tails") is False and "decline" not in seen:
+            seen["decline"] = True  # the partial-overlap probe
+            return _good_additive(values, **kwargs)
         seen.update(kwargs)
-        return _good_additive(values)
+        return _good_additive(values, **kwargs)
 
     _, additive, _, _ = _loaded(text_span_splice=spy)
     assert additive is not None

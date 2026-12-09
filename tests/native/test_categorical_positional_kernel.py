@@ -1,10 +1,10 @@
 """C1b-ii unit tests: `native_categorical_positional` and the uint64 position key.
 
 The key for the non-null row at local index `i` of a chunk starting at global `row_offset`
-is `encode_int(row_offset + i)`; a dense `uint64` column fed to `derive_index_batch`
-reproduces the oracle's scalar `derive_index(mask_key, ns, encode_int(g), pool_size)`.
-Expected indices are FROZEN LITERALS captured once from direct scalar `derive_index` calls
-with `MK`/`"ns"`, so a change to the key encoding or the column dtype fails here.
+is the positional PRF of `row_offset + i` (site code 2); a dense `uint64` array fed to
+`derive_position_index_batch` reproduces the oracle's `derive_positional_indices`.
+Expected indices are FROZEN LITERALS captured once from `derive_positional_indices` with
+`MK`/`"ns"`, so a change to the PRF, the site code or the array dtype fails here.
 """
 
 from __future__ import annotations
@@ -28,13 +28,13 @@ from decoy_engine.generation.pool import GenerationError
 
 MK = (0x0123456789).to_bytes(8, "big")
 CATS = ["A", "B", "C", "D"]
-# derive_index(MK, "ns", encode_int(g), pool_size=4) for g = 0..11 (C1b-i KAT).
-KAT_UNIFORM = [2, 3, 1, 3, 0, 0, 0, 1, 3, 3, 1, 1]
+# positional PRF (site 2, MK, "ns", pool_size=4) for g = 0..11.
+KAT_UNIFORM = [3, 2, 2, 1, 2, 3, 1, 2, 0, 0, 2, 3]
 # g = 5..11 spelled again for the nonzero-offset slice.
-KAT_FROM_FIVE = [0, 0, 1, 3, 3, 1, 1]
-# derive_index(MK, "ns", encode_int(g), pool_size=4) at the uint64 boundaries.
-KAT_ACROSS_2_63 = [2, 2, 0]  # g = 2**63-2, 2**63-1, 2**63
-KAT_AT_DOMAIN_TOP = [0, 3, 3]  # g = 2**64-3, 2**64-2, 2**64-1
+KAT_FROM_FIVE = [3, 1, 2, 0, 0, 2, 3]
+# The same PRF at the uint64 boundaries.
+KAT_ACROSS_2_63 = [0, 1, 2]  # g = 2**63-2, 2**63-1, 2**63
+KAT_AT_DOMAIN_TOP = [3, 0, 2]  # g = 2**64-3, 2**64-2, 2**64-1
 
 
 def _kernels() -> list[Any]:
@@ -115,15 +115,16 @@ class TestPositionKeyedKats:
 
     def test_weighted_uses_the_bucket_through_the_shared_cdf(self, kernel: Any) -> None:
         cdf = _build_cdf([0.5, 0.3, 0.2])
-        buckets = kernel.derive_index_batch(
+        buckets = kernel.derive_position_index_batch(
             pa.array(range(8), type=pa.uint64()),
-            mask_key=MK,
+            root=MK,
             namespace="ns",
+            site="mask.categorical_nondeterministic",
             pool_size=_WEIGHTED_CDF_RES,
         ).to_pylist()
-        assert buckets == [50862, 705795, 680373, 622207, 733696, 472172, 22976, 460237]
+        assert buckets == [128847, 567414, 215870, 494613, 876002, 7647, 954493, 204898]
         out = _run([f"v{i}" for i in range(8)], cdf=cdf, kernel=kernel, categories=["X", "Y", "Z"])
-        assert out == [["X", "Y", "Z"][i] for i in [0, 1, 1, 1, 1, 0, 0, 0]]
+        assert out == [["X", "Y", "Z"][i] for i in [0, 1, 0, 0, 2, 0, 2, 0]]
 
     @pytest.mark.parametrize("threads", [None, 1, 4])
     def test_the_thread_budget_does_not_change_the_bytes(self, kernel: Any, threads: Any) -> None:

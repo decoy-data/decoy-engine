@@ -52,7 +52,50 @@ def old_core_root(tmp_path_factory: pytest.TempPathFactory) -> Path:
     root = tmp_path_factory.mktemp("old-core-tests")
     if export_old_core_src(root, include_tests=True) is None:
         pytest.skip("the pre-S0 commit is not in this checkout's history")
+    _expect_declined_partial_overlaps(root)
     return root
+
+
+_OLD_PYTHON_SPLICE_ASSERT = "    assert paths.python_splice_cells == 0\n"
+_PARTIAL_OVERLAP_COUNT = """\
+    from decoy_engine.detection.detectors import _SPAN_DETECTORS
+
+    def _partly_overlaps(cell: str) -> bool:
+        ids = cfg.get("detectors")
+        raw = []
+        for det_id in _SPAN_DETECTORS if ids is None else [i for i in ids if i in _SPAN_DETECTORS]:
+            regex, validator = _SPAN_DETECTORS[det_id]
+            raw += [
+                (m.start(), m.end())
+                for m in regex.finditer(cell)
+                if validator is None or validator(m.group(0))
+            ]
+        last = -1
+        for start, end in sorted(raw, key=lambda s: (s[0], s[0] - s[1])):
+            if start >= last:
+                last = end
+            elif end > last:
+                return True
+        return False
+
+    # A cell with a partly overlapping match is declined by the new wheel on purpose (QA-MASK-5),
+    # so it takes the Python splice. Every other cell must still splice in Rust.
+    assert paths.python_splice_cells == sum(_partly_overlaps(c) for c in CORPUS if c is not None)
+"""
+
+
+def _expect_declined_partial_overlaps(root: Path) -> None:
+    """Change only the old copy's Python-splice count for the old-core/new-wheel pair.
+
+    The old assertion says no cell takes the Python splice. The new wheel declines a cell with a
+    partly overlapping match, so the expected count is the number of such cells. Output equality
+    and the Rust-ran check in the old test stay as they are."""
+    path = root / "tests" / "native" / "test_c6b_ii_b_text_mask_splice.py"
+    text = path.read_text()
+    # The first one is `test_b1_eligible_configs_...`, the only test whose corpus overlaps; the
+    # second (a lookaround-detector cell) is left as it is.
+    assert text.count(_OLD_PYTHON_SPLICE_ASSERT) == 2
+    path.write_text(text.replace(_OLD_PYTHON_SPLICE_ASSERT, _PARTIAL_OVERLAP_COUNT, 1))
 
 
 _DIRECT_EXPORTS = f"""
