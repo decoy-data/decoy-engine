@@ -101,6 +101,11 @@ ALLOWLIST: dict[str, int] = {
     "src/decoy_engine/execution/out_of_core/_budget.py": 622,
     # float FK key token pricing; split the disk-width helpers into _spill_widths.py.
     "src/decoy_engine/execution/out_of_core/_spill_estimate.py": 665,
+    # F31-AE1C2: safe-text wrappers on literal error messages; owner-approved exact ceilings
+    # (2026-12-08), no room left to grow.
+    "src/decoy_engine/fileaccess/_scratch.py": 609,
+    "src/decoy_engine/fileaccess/_local.py": 606,
+    "src/decoy_engine/execution/native/_crypto_ext.py": 604,
     "src/decoy_engine/detection/detectors.py": 920,
     # monolithic train_and_evaluate; decompose into split/fit/calibrate/evaluate modules.
     "src/decoy_engine/profiling/model_pack/trainer.py": 711,

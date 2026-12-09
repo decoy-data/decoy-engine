@@ -11,6 +11,7 @@ from pathlib import Path
 from decoy_engine import fileaccess, reasons
 from decoy_engine._canonical import attempt, parse_or_token
 from decoy_engine._opaque import OpaqueBox
+from decoy_engine._safe_text import SafeText
 from decoy_engine.fileaccess import (
     FileAccess,
     FileAccessUnavailable,
@@ -215,8 +216,10 @@ def _read_and_open(
     if handle is None:
         if path is None or not fileaccess.is_ambient():
             raise FileAccessUnavailable(
-                "load_vault needs a vault handle from the policy; a path string is accepted "
-                "only under the ambient policy"
+                SafeText.const(
+                    "load_vault needs a vault handle from the policy; a path string is accepted "
+                    "only under the ambient policy"
+                )
             )
         handle = fileaccess.current().open_read(
             FileRequest(FileRole.VAULT, "read", str(path), "vault")

@@ -236,6 +236,10 @@ def _rules(body: str, *, zero: bool = True, rel: str = ZERO) -> set[str]:
 FIRES: dict[str, tuple[str, str]] = {
     "fstring message": ("S1", "def f(v):\n    raise_bare(ConfigError(f'{v}'))\n"),
     "repr message": ("S1", "def f(v):\n    raise_bare(ConfigError(repr(v)))\n"),
+    "safe-text const of an fstring": (
+        "S1",
+        "def f(v):\n    raise_bare(ConfigError(SafeText.const(f'{v}')))\n",
+    ),
     "str(exc) message": (
         "S1",
         "def f():\n    try:\n        pass\n    except ValueError as exc:\n"
@@ -493,6 +497,9 @@ CLEAN: dict[str, str] = {
         "def f(fileaccess):\n    raise_bare(MemoryError(fileaccess.MEMORY_TEXT))\n"
     ),
     "refusal built in an except outside the zero set": "",
+    "safe-text constant message": (
+        "def f():\n    raise_bare(ConfigError(SafeText.const('has_header must be a bool')))\n"
+    ),
 }
 
 

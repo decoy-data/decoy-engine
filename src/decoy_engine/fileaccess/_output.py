@@ -33,6 +33,7 @@ import weakref
 from collections.abc import Callable
 from typing import Any, Literal, TypeVar
 
+from decoy_engine._safe_text import SafeText
 from decoy_engine.fileaccess import _fdtree, _osflags
 from decoy_engine.fileaccess._component import validate_component
 from decoy_engine.fileaccess._errors import deny
@@ -308,7 +309,7 @@ class _StageDir(StageWalk, StageClaim):
 
     def _check(self, *components: str) -> None:
         if self._live.finished:
-            raise FileAccessUnavailable("output transaction is finished")
+            raise FileAccessUnavailable(SafeText.const("output transaction is finished"))
         for component in components:
             validate_component(component, self._display)
 
@@ -340,7 +341,9 @@ class _StageDir(StageWalk, StageClaim):
         _call(os.rename, src, dst, src_dir_fd=self._fd, dst_dir_fd=self._fd)
 
     def local_stage_path(self) -> str:
-        raise FileAccessUnavailable("a strict policy has no stage path to hand to a subprocess")
+        raise FileAccessUnavailable(
+            SafeText.const("a strict policy has no stage path to hand to a subprocess")
+        )
 
     def __reduce__(self) -> tuple[object, ...]:
         raise TypeError(
@@ -369,12 +372,14 @@ class RootedOutputTxn(_StageDir):
         owner: object = None,
     ) -> None:
         if issuer is not _ISSUER:
-            raise FileAccessUnavailable("an output transaction is issued by an OutputDir")
+            raise FileAccessUnavailable(
+                SafeText.const("an output transaction is issued by an OutputDir")
+            )
         validate_component(leaf, display)
         if label not in STAGE_PREFIX or (label in DURABLE_REPLACE_LABELS and mode != "replace"):
             raise deny(display)  # an in-place label exists only for the ambient policy
         if label == "publication" and kind != "dir":
-            raise FileAccessUnavailable("a publication stage is a directory")
+            raise FileAccessUnavailable(SafeText.const("a publication stage is a directory"))
         self._durable = label in DURABLE_LABELS
         self._durable_replace = label in DURABLE_REPLACE_LABELS
         self._durable_dir = label in DIRECTORY_PUBLISH_LABELS
@@ -401,7 +406,7 @@ class RootedOutputTxn(_StageDir):
         if self._state.kind == "file":
             self._check(component)
             if self._state.file_created:
-                raise FileAccessUnavailable("a file stage holds exactly one file")
+                raise FileAccessUnavailable(SafeText.const("a file stage holds exactly one file"))
             self._state.file_created = True
             if self._private:
                 return create_private_at(self._state.parent_fd, self._state.stage_name)
@@ -417,9 +422,9 @@ class RootedOutputTxn(_StageDir):
 
         state = self._state
         if state.finished:
-            raise FileAccessUnavailable("output transaction is finished")
+            raise FileAccessUnavailable(SafeText.const("output transaction is finished"))
         if state.kind == "file" and not state.file_created:
-            raise FileAccessUnavailable("nothing was staged")
+            raise FileAccessUnavailable(SafeText.const("nothing was staged"))
         parent = state.parent_fd
         if state.kind == "file" and (self._publish_mode == "exclusive" or self._durable_replace):
             if self._durable or self._durable_replace:

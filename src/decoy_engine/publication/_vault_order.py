@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, BinaryIO, TextIO
 
 from decoy_engine import reasons, vault
+from decoy_engine._safe_text import SafeText
 from decoy_engine.fileaccess import FileAccessUnavailable, LeafTooLarge
 from decoy_engine.vault import VaultCommit, VaultError, VaultWriter
 
@@ -106,7 +107,7 @@ class BytesHandle:
         self._data = data
 
     def _no_descriptor(self) -> FileAccessUnavailable:
-        return FileAccessUnavailable("an in-memory vault has no descriptor")
+        return FileAccessUnavailable(SafeText.const("an in-memory vault has no descriptor"))
 
     def fileno(self) -> int:
         raise self._no_descriptor()

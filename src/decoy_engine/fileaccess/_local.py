@@ -23,6 +23,7 @@ from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import BinaryIO, Literal, TextIO
 
+from decoy_engine._safe_text import SafeText
 from decoy_engine.fileaccess import _durable, _osflags
 from decoy_engine.fileaccess._component import validate_component, validate_publication_leaf
 from decoy_engine.fileaccess._errors import deny
@@ -172,7 +173,7 @@ class _LocalStageDir(PathStageWalk, StageClaim):
         """Refuse a name that would leave the stage. Length and NUL are left to the operating
         system so the ambient policy raises the same errors a plain path write always did."""
         if self._life.finished:
-            raise FileAccessUnavailable("output transaction is finished")
+            raise FileAccessUnavailable(SafeText.const("output transaction is finished"))
         for component in components:
             if not component or component in (".", "..") or "/" in component:
                 raise deny(self._display)
@@ -303,7 +304,9 @@ class LocalOutputTxn(_LocalStageDir):
         if (label == "publication" and kind != "dir") or (
             label in _durable.DURABLE_REPLACE_LABELS and mode != "replace"
         ):
-            raise FileAccessUnavailable("the label does not fit this stage kind or mode")
+            raise FileAccessUnavailable(
+                SafeText.const("the label does not fit this stage kind or mode")
+            )
         self._durable_dir = label in DIRECTORY_PUBLISH_LABELS and sys.platform != "win32"
         self._created: list[str] = []
         # A durable stage publishes through a parent descriptor opened before the stage exists.
@@ -333,7 +336,7 @@ class LocalOutputTxn(_LocalStageDir):
         if self._kind == "file":
             self._check(component)
             if self._staged_file is not None:
-                raise FileAccessUnavailable("a file stage holds exactly one file")
+                raise FileAccessUnavailable(SafeText.const("a file stage holds exactly one file"))
             if self._label in CREATES_PARENTS:
                 if sys.platform == "win32":
                     self._target.parent.mkdir(parents=True, exist_ok=True)
@@ -398,7 +401,7 @@ class LocalOutputTxn(_LocalStageDir):
         """Publish through the shared durable helper; only the path-shaped step 1 is ambient."""
         staged = self._staged_file
         if staged is None:  # pragma: no cover - checked by publish
-            raise FileAccessUnavailable("nothing was staged")
+            raise FileAccessUnavailable(SafeText.const("nothing was staged"))
         self._life.end()
         try:
 
@@ -417,15 +420,15 @@ class LocalOutputTxn(_LocalStageDir):
 
     def local_stage_path(self) -> str:
         if self._stage is None:
-            raise FileAccessUnavailable("a file stage has no directory path")
+            raise FileAccessUnavailable(SafeText.const("a file stage has no directory path"))
         return str(self._stage)
 
     def publish(self) -> None:
         if self._life.finished:
-            raise FileAccessUnavailable("output transaction is finished")
+            raise FileAccessUnavailable(SafeText.const("output transaction is finished"))
         if self._kind == "dir":
             if self._stage is None:  # pragma: no cover - a dir stage always has one
-                raise FileAccessUnavailable("output transaction is finished")
+                raise FileAccessUnavailable(SafeText.const("output transaction is finished"))
             if self._durable_dir:
                 _publish_durable_dir(self._stage, self._held, self._target)
                 self._stage = None
@@ -443,7 +446,7 @@ class LocalOutputTxn(_LocalStageDir):
             return
         staged = self._staged_file
         if staged is None:
-            raise FileAccessUnavailable("nothing was staged")
+            raise FileAccessUnavailable(SafeText.const("nothing was staged"))
         if self._label in _durable.FD_STAGED_LABELS:
             self._publish_durable()
             return
@@ -545,12 +548,14 @@ class LocalOutputDir:
         if not component or component in (".", "..") or "/" in component:
             raise deny(self._field_key)
         if sys.platform == "win32":
-            raise FileAccessUnavailable("member reads come with the Windows arm")
+            raise FileAccessUnavailable(SafeText.const("member reads come with the Windows arm"))
         return _durable._read_member(self._parent_fd, self._target.name, component, limit)
 
     def sync_chain(self) -> None:
         if sys.platform == "win32":
-            raise FileAccessUnavailable("the durable chain comes with the Windows arm")
+            raise FileAccessUnavailable(
+                SafeText.const("the durable chain comes with the Windows arm")
+            )
         parent_fd = self._parent_fd()
         try:
             _durable._sync_leaf_at(parent_fd, self._target.name)
@@ -560,7 +565,9 @@ class LocalOutputDir:
 
     def adopt_file(self, *, limit: int) -> bytes | None:
         if sys.platform == "win32":
-            raise FileAccessUnavailable("adopting a file comes with the Windows arm")
+            raise FileAccessUnavailable(
+                SafeText.const("adopting a file comes with the Windows arm")
+            )
         parent = self._target.parent
         return _durable._adopt_ambient(
             self._parent_fd, self._target.name, limit, lambda: _sync_up(parent, 1)

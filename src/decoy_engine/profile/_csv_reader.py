@@ -45,6 +45,7 @@ import pandas as pd
 
 from decoy_engine import fileaccess
 from decoy_engine._lexeme import pandas_lexeme_kwargs
+from decoy_engine._safe_text import SafeText
 from decoy_engine.config._csv_dialect import CSV_DIALECT_DEFAULTS, CsvDialect, csv_dialect_problem
 from decoy_engine.errors import ConfigError, PipelineValidationError
 from decoy_engine.fileaccess import FileAccess, FileHandle, FileRequest, FileRole
@@ -99,8 +100,10 @@ def resolve_csv_dialect(
     has_header = descriptor.get("has_header")
     if not isinstance(has_header, bool):
         raise ConfigError(
-            "resolve_csv_dialect: has_header must be true or false; "
-            "validate the descriptor with PipelineConfig first"
+            SafeText.const(
+                "resolve_csv_dialect: has_header must be true or false; "
+                "validate the descriptor with PipelineConfig first"
+            )
         )
     names_file = descriptor.get("column_names_file")
     if names_file is None:
