@@ -487,11 +487,15 @@ def native_text_mask(
                             native_cells.append(None)
                         elif cands is None:
                             # Ineligible cell (non-ASCII or a 0x1c-0x1f control): full Python.
-                            cell_spans.append(iter_spans(text, detector_ids, extra_spans=None))
+                            cell_spans.append(
+                                iter_spans(
+                                    text, detector_ids, extra_spans=None, keep_partial_tails=True
+                                )
+                            )
                             native_cells.append(None)
                         else:
                             merged = merge_text_redact_spans(
-                                text, detector_ids, rust_candidates=cands
+                                text, detector_ids, rust_candidates=cands, keep_partial_tails=True
                             )
                             cell_spans.append(merged)
                             native_cells.append(merged)
@@ -536,8 +540,9 @@ def native_text_mask(
         raise
 
 
-# text_redact keeps the uncovered tail of a partly overlapped span; text_mask does not (see
-# `detection/_span_overlap.py`). These two wrappers bind that choice for the redact routes.
+# Both text routes keep the uncovered tail of a partly overlapped span (see
+# `detection/_span_overlap.py`). The Rust splice declines such a text_mask cell to the oracle,
+# which gives the tail the redact token. These two wrappers bind the redact routes' wire flag.
 def _redact_merge(text: str, detector_ids: list[str] | None, cands: Any) -> list[Span]:
     return merge_text_redact_spans(
         text, detector_ids, rust_candidates=cands, keep_partial_tails=True

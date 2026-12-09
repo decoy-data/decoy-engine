@@ -4,11 +4,12 @@ Candidates are sorted by `(start, -length)` and swept left to right. A candidate
 after the previous end is kept whole. One that lies wholly inside the previous span is dropped.
 
 A candidate that starts inside the previous span and ends after it is the third case.
-`text_mask` drops it (`keep_partial_tails=False`, the historical rule its spans are pinned to).
-`text_redact` must not: dropping it leaves the text past the previous span in the output, so
+`keep_partial_tails=False` drops it, which leaves the text past the previous span in the output:
 "555-867-5309 42 Oak Street" kept the phone span and let the street address through. With
 `keep_partial_tails=True` the uncovered part `(last_end, end)` is kept under the candidate's own
-detector id, so every character inside any candidate lands in some resolved span.
+detector id, so every character inside any candidate lands in some resolved span. `text_redact`
+and `text_mask` both pass True. The kept part is a `ClippedSpan`, which `text_mask` replaces with
+its redact token instead of a format strategy.
 
 Established methodology: Microsoft Presidio's anonymizer resolves a partial overlap between two
 entities by anonymizing each of them in turn, so no part of either survives. This is the same
@@ -17,7 +18,6 @@ outcome, expressed as a span split.
 
 from __future__ import annotations
 
-import dataclasses
 from collections.abc import Iterable
 from typing import Any
 
@@ -30,6 +30,8 @@ def resolve_span_overlaps(
     `candidates` are `Span`-shaped (`detector_id`, `start`, `end`, `matched_text`). The sort is
     stable, so an exact tie keeps the order the caller built them in.
     """
+    from decoy_engine.detection._clipped_span import ClippedSpan  # detectors imports this module
+
     ordered = sorted(candidates, key=lambda s: (s.start, -(s.end - s.start)))
     out: list[Any] = []
     last_end = -1
@@ -38,6 +40,6 @@ def resolve_span_overlaps(
             out.append(s)
             last_end = s.end
         elif keep_partial_tails and s.end > last_end:
-            out.append(dataclasses.replace(s, start=last_end, matched_text=text[last_end : s.end]))
+            out.append(ClippedSpan(s.detector_id, last_end, s.end, text[last_end : s.end]))
             last_end = s.end
     return out

@@ -2,8 +2,8 @@
 
 A street match can start inside the tail of a phone number or SSN ("5309 42 Oak Street"). The
 sweep kept the phone span and dropped the street span whole, so the address stayed in the output.
-text_redact now keeps the uncovered tail of such a span; text_mask keeps its old rule. All text is
-made up.
+text_redact now keeps the uncovered tail of such a span (text_mask does the same since QA-MASK-5). All
+text is made up.
 """
 
 from __future__ import annotations
@@ -106,7 +106,7 @@ def test_the_merge_matches_iter_spans_with_the_flag(text: str, _out: str) -> Non
     assert merge_text_redact_spans(text, None, rust_candidates=None) == default
 
 
-def test_the_default_sweep_is_the_old_one_so_text_mask_is_unchanged() -> None:
+def test_the_default_sweep_drops_the_overlapped_span_and_text_mask_asks_for_the_tail() -> None:
     text = "555-867-5309 42 Oak Street"
     assert [(s.detector_id, s.start, s.end) for s in iter_spans(text)] == [("us_phone", 0, 12)]
     strategies = {"us_phone": "redact", "street_address": "redact"}
@@ -117,7 +117,7 @@ def test_the_default_sweep_is_the_old_one_so_text_mask_is_unchanged() -> None:
         unmatched_span_policy="passthrough",
         token="<X>",
     )
-    assert masked == "<X> 42 Oak Street"
+    assert masked == "<X><X>"  # the street tail is masked (QA-MASK-5)
 
 
 def _raw_candidates(text: str) -> list[tuple[int, int]]:

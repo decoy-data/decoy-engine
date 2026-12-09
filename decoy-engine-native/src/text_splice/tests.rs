@@ -306,8 +306,8 @@ fn keep_partial_tails_is_carried_in_the_plan() {
         vec![s("<P><S>")]
     );
     let off = build_plan(&ids(&names), &outs, &None, false).expect("plan");
-    assert_eq!(
-        rows(&run(&text, &off, PIECE_BYTE_CEILING)),
-        vec![s("<P> 42 Oak Street")]
-    );
+    // Without the flag the cell is declined to the oracle, never spliced with the street dropped.
+    let declined = run(&text, &off, PIECE_BYTE_CEILING);
+    assert_eq!(rows(&declined), vec![None]);
+    assert_eq!(mask(&declined), vec![true]);
 }
