@@ -17,7 +17,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
-from decoy_engine.detection._clipped_span import ClippedSpan
+from decoy_engine.detection import ClippedSpan
 from decoy_engine.detection.detectors import iter_spans
 from decoy_engine.errors import PipelineValidationError
 from decoy_engine.execution._errors import StrategyError

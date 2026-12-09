@@ -20,7 +20,7 @@ import pyarrow.compute as pc
 import pytest
 
 from decoy_engine import _arrow_types
-from decoy_engine.detection._clipped_span import ClippedSpan
+from decoy_engine.detection import ClippedSpan
 from decoy_engine.detection.detectors import iter_spans
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.native import _kernels_scalar as ks

@@ -17,7 +17,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
-from decoy_engine.detection._clipped_span import ClippedSpan
+from decoy_engine.detection import ClippedSpan
 from decoy_engine.detection.detectors import SPAN_DETECTOR_IDS, Span, iter_spans
 from decoy_engine.execution.native import _kernels_scalar as ks
 from decoy_engine.execution.native import _text_mask_native_fpe as nfpe

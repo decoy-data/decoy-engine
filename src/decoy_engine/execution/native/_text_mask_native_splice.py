@@ -35,7 +35,7 @@ import pyarrow.compute as pc
 
 from decoy_engine._arrow_types import array_chunks, join_text_parts
 from decoy_engine.contracts.label_text import is_utf8_text
-from decoy_engine.detection._clipped_span import ClippedSpan
+from decoy_engine.detection import ClippedSpan
 from decoy_engine.detection.detectors import _SPAN_DETECTORS, Span, iter_spans
 from decoy_engine.execution.native._text_redact_kernel import (
     CATALOG_VERSION,
