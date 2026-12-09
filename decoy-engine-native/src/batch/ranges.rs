@@ -115,11 +115,14 @@ pub(super) fn balanced_row_ranges_with_floor(
     // batch stays serial until two ranges can each meet it (two from 2 x floor non-null rows).
     // The count depends only on the row counts, so the output bytes do not change.
     let nranges = threads.clamp(1, (non_null / min_rows_per_range).max(1));
-    let per_range = non_null.div_ceil(nranges);
+    // Sizes differ by at most one: the remainder goes one row each to the leading ranges, so no
+    // range falls below the floor that the count above guarantees.
+    let base = non_null / nranges;
+    let remainder = non_null % nranges;
     let mut ranges: Vec<(usize, usize)> = Vec::with_capacity(nranges);
     let mut row_lo = 0usize;
     let mut seen_non_null = 0usize;
-    let mut quota = per_range;
+    let mut quota = base + usize::from(remainder > 0);
     for i in 0..len {
         if array.is_valid(i) {
             seen_non_null += 1;
@@ -128,7 +131,7 @@ pub(super) fn balanced_row_ranges_with_floor(
         if !is_last_range && seen_non_null >= quota {
             ranges.push((row_lo, i + 1));
             row_lo = i + 1;
-            quota += per_range;
+            quota += base + usize::from(ranges.len() < remainder);
         }
     }
     // The final range absorbs the rest (including any trailing null rows).

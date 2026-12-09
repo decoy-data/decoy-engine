@@ -658,9 +658,9 @@ fn row_floor_limits_range_count_without_dropping_rows() {
         (32_768, 8, 16_384, 2),
         (100_000, 4, 16_384, 4),
         (100_000, 26, 16_384, 6),
-        // Each range closes at ceil(non_null / threads) = 2 rows, so 10 rows give 5 full ranges
-        // and an empty trailing one: the partitioner does not promise exactly `threads` ranges.
-        (10, 8, 1, 6),
+        (49_153, 3, 16_384, 3),
+        // 10 rows over 8 ranges: sizes 2, 2, 1, 1, 1, 1, 1, 1.
+        (10, 8, 1, 8),
     ] {
         let array = StringArray::from(vec![Some("x"); rows]);
         let ranges = balanced_row_ranges_with_floor(&array, threads, rows, floor);
@@ -668,5 +668,18 @@ fn row_floor_limits_range_count_without_dropping_rows() {
         assert_eq!(ranges.first().unwrap().0, 0);
         assert_eq!(ranges.last().unwrap().1, rows);
         assert!(ranges.windows(2).all(|w| w[0].1 == w[1].0));
+        // Every parallel range holds at least the floor, and sizes differ by at most one.
+        let sizes: Vec<usize> = ranges.iter().map(|&(lo, hi)| hi - lo).collect();
+        assert!(sizes.iter().all(|&n| n >= floor.min(rows)), "{sizes:?}");
+        assert!(
+            sizes.iter().max().unwrap() - sizes.iter().min().unwrap() <= 1,
+            "{sizes:?}"
+        );
     }
+    let array = StringArray::from(vec![Some("x"); 49_153]);
+    let sizes: Vec<usize> = balanced_row_ranges_with_floor(&array, 3, 49_153, 16_384)
+        .iter()
+        .map(|&(lo, hi)| hi - lo)
+        .collect();
+    assert_eq!(sizes, [16_385, 16_384, 16_384]);
 }
