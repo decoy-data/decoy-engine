@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
 from decoy_engine.config import ColumnConfig
 from decoy_engine.contracts.value_keyed import resolve_deterministic
@@ -37,12 +38,12 @@ def test_a_value_the_schema_refuses_reads_as_its_truthiness(value: Any) -> None:
     assert resolve_deterministic({"deterministic": value}) is bool(value)
 
 
-def test_validation_stamps_a_bool_for_an_omitted_and_a_null_flag() -> None:
+def test_validation_keeps_a_plain_bool_and_refuses_null() -> None:
     omitted = ColumnConfig.model_validate({"name": "c", "strategy": "faker"})
-    null = ColumnConfig.model_validate({"name": "c", "strategy": "faker", "deterministic": None})
     assert omitted.deterministic is False
-    assert null.deterministic is False
     assert omitted.model_dump()["deterministic"] is False
+    with pytest.raises(ValidationError):
+        ColumnConfig.model_validate({"name": "c", "strategy": "faker", "deterministic": None})
 
 
 def test_allow_collisions_is_not_folded_into_the_stored_flag() -> None:
@@ -71,21 +72,17 @@ def test_the_raw_secret_walk_follows_the_resolver(column: dict[str, Any], keyed:
 
 
 @pytest.mark.parametrize(
-    ("given", "sparse", "full"),
-    [
-        ({}, {}, False),
-        ({"deterministic": False}, {"deterministic": False}, False),
-        ({"deterministic": None}, {"deterministic": False}, False),
-    ],
-    ids=["omitted", "explicit-false", "explicit-null"],
+    ("given", "sparse"),
+    [({}, {}), ({"deterministic": False}, {"deterministic": False})],
+    ids=["omitted", "explicit-false"],
 )
-def test_stamping_keeps_the_sparse_dump_and_fills_the_full_one(
-    given: dict[str, Any], sparse: dict[str, Any], full: bool
+def test_dumps_keep_an_omitted_flag_out_of_the_sparse_dump(
+    given: dict[str, Any], sparse: dict[str, Any]
 ) -> None:
     column = ColumnConfig.model_validate({"name": "c", "strategy": "faker", **given})
     dumped = column.model_dump(exclude_unset=True)
     assert {k: v for k, v in dumped.items() if k == "deterministic"} == sparse
-    assert column.model_dump()["deterministic"] is full
+    assert column.model_dump()["deterministic"] is False
     assert ("deterministic" in column.model_fields_set) is bool(given)
 
 

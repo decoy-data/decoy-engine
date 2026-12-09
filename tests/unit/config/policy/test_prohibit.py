@@ -10,6 +10,7 @@ import pytest
 from pydantic import ValidationError
 
 from decoy_engine import reasons
+from decoy_engine.config import ColumnConfig
 from decoy_engine.config.policy import (
     POLICY_EXPANSION_SCHEMA,
     ColumnDecision,
@@ -53,8 +54,30 @@ def _no_clear_ssn(**extra):
 # -- F16-T6 ------------------------------------------------------------------
 
 
-def test_forbid_hits_an_explicit_level_1_passthrough():
-    exc = refusal(_raw(), _no_clear_ssn())
+@pytest.mark.parametrize("flag", [{}, {"deterministic": None}], ids=["omitted", "null"])
+def test_forbid_hits_an_explicit_level_1_passthrough(flag):
+    raw = raw_config(
+        [
+            table(
+                "p",
+                col("ssn", classification="ssn"),
+                col("name"),
+                col("note", strategy="passthrough", **flag),
+            )
+        ]
+    )
+    if flag:
+        # Expansion leaves a column it cannot read to the model's own validation, which must
+        # refuse it: a null flag may never reach the output as a passthrough.
+        try:
+            out, _ = expand(raw, _no_clear_ssn())
+        except ValidationError as exc:
+            assert codes(exc) == ["policy_prohibited"]
+            return
+        with pytest.raises(ValidationError):
+            ColumnConfig.model_validate(out["tables"][0]["columns"][2])
+        return
+    exc = refusal(raw, _no_clear_ssn())
     assert codes(exc) == ["policy_prohibited"]
     text = exc.errors()[0]["msg"]
     assert "no-passthrough" in text and "p.note" in text and "passthrough" in text

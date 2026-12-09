@@ -64,16 +64,9 @@
           "type": "array"
         },
         "deterministic": {
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ],
           "default": false,
-          "title": "Deterministic"
+          "title": "Deterministic",
+          "type": "boolean"
         },
         "dtype": {
           "anyOf": [

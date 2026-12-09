@@ -73,8 +73,8 @@ def test_every_allowed_module_still_reads_it() -> None:
     assert not stale, f"drop stale allowlist rows: {sorted(stale)}"
 
 
-def test_the_two_production_callers_use_the_resolver() -> None:
-    for rel in ("config/_tables.py", "secret_providers/_requirements.py"):
+def test_the_raw_secret_walk_uses_the_resolver() -> None:
+    for rel in ("secret_providers/_requirements.py",):
         tree = ast.parse((ROOT / rel).read_text(encoding="utf-8"))
         calls = [
             n
