@@ -828,3 +828,10 @@ def test_a_dissolved_group_leaves_the_peers_evidence_and_warnings(tmp_path: Path
     assert "Model evidence" in peer and "sampled values in this column" in peer
     assert "keeps the join" not in peer and "Likely shared key" not in peer
     assert result.shared_keys == ()
+
+
+def test_a_starter_built_without_scan_facts_reviews_without_error(tmp_path: Path) -> None:
+    built = _grouped(tmp_path, ("customers", "orders"))
+    bare = dataclasses.replace(built, shared_facts={})
+    result = apply_review(bare, [])
+    assert result.notes == bare.notes

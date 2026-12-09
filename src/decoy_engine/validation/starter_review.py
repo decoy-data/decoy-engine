@@ -314,11 +314,20 @@ def _write_join_claims(
         for slot in slots:
             if not _is_member(tables.get(slot[0]), slot[1], namespace):
                 continue
-            body, suggested, _ = starter.shared_facts[slot]
+            facts = starter.shared_facts.get(slot)
+            if facts is None:
+                # A StarterConfig built without scan facts (the older constructor) carries no
+                # claim to keep true, so its notes stay as given.
+                continue
+            body, suggested, _ = facts
             group = final.get(slot)
             claim = ""
             if group is not None:
-                unique = [t for t, c in group.columns if starter.shared_facts[(t, c)][2]]
+                unique = [
+                    t
+                    for t, c in group.columns
+                    if starter.shared_facts.get((t, c), ("", "", False))[2]
+                ]
                 claim = join_claim(list(group.columns), unique, suggested)
             text = " ".join(part for part in (claim, body) if part)
             if text:
