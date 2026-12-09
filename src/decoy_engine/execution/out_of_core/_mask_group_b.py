@@ -282,7 +282,7 @@ def text_redact_array(
     if ner_model is None:
         for i, pos in enumerate(non_null_positions):
             text = texts[i]
-            spans = iter_spans(text, detector_ids, extra_spans=None)
+            spans = iter_spans(text, detector_ids, extra_spans=None, keep_partial_tails=True)
             out[pos] = text if not spans else _splice(text, spans, token, label_token)
         return pa.array(out, type=pa.string())
 
@@ -304,7 +304,7 @@ def text_redact_array(
         window_texts = texts[start : start + _NER_APPLY_WINDOW]
         window_spans = iter_ner_spans_batch(window_texts, model=ner_model, entities=ner_entities)
         for pos, text, extra in zip(window, window_texts, window_spans, strict=True):
-            spans = iter_spans(text, detector_ids, extra_spans=extra)
+            spans = iter_spans(text, detector_ids, extra_spans=extra, keep_partial_tails=True)
             out[pos] = text if not spans else _splice(text, spans, token, label_token)
     return pa.array(out, type=pa.string())
 
