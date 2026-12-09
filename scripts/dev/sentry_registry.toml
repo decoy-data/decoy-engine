@@ -366,6 +366,9 @@ baseline = "tests/sentry/baselines/config-rejection-codes.json"
 [[sentry]]
 id = "locator-grammar"
 baseline = "tests/sentry/baselines/locator-grammar.json"
+approved_growth = [
+  { key = "execution/native/protocol/text_splice_kat.py::<module>::marker-literal", decision = "owner 2026-12-08 QA-MASK-2 moved the known-answer probe cells out of _text_redact_kernel.py; same entry, net zero" },
+]
 
 [[sentry]]
 id = "cell-text-names"
