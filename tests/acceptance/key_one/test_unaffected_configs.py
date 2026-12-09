@@ -14,7 +14,7 @@ from typing import Any
 import pyarrow as pa
 
 from decoy_engine import pipeline_config_hash
-from decoy_engine._canonical._json import canonical_json_bytes
+from decoy_engine._canonical import canonical_json_bytes
 from decoy_engine.config import PipelineConfig
 from decoy_engine.execution import run_pipeline
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
