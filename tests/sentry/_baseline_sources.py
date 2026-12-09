@@ -440,6 +440,11 @@ SOURCES: tuple[Source, ...] = (
         in_code("defects/test_ner_mismatch_single_site.py", "ALLOWED"),
     ),
     Source(
+        "deterministic-default-readers",
+        "test_deterministic_default_readers.py",
+        in_code("test_deterministic_default_readers.py", "ALLOWED"),
+    ),
+    Source(
         "group-by-single-reader",
         "defects/test_group_by_single_reader.py",
         in_code("defects/test_group_by_single_reader.py", "ALLOWED"),

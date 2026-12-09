@@ -53,6 +53,7 @@ from decoy_engine.config._generate_unique import (
 )
 from decoy_engine.config._namespaces import refuse_namespace_placeholder
 from decoy_engine.config._transforms import TransformOp
+from decoy_engine.contracts.value_keyed import resolve_deterministic
 from decoy_engine.errors import ConfigRuleError
 
 CardinalityModeLiteral = Literal[
@@ -85,9 +86,9 @@ class ColumnConfig(BaseModel):
     namespace: str | None = None
     cardinality_mode: CardinalityModeLiteral | None = None
     # R6 (S5): deterministic-vs-random is a first-class field, orthogonal to
-    # cardinality_mode (the 2x4 matrix in S5 spec §6). The engine reads it via
-    # `col_entry.get("deterministic", False)`; defaults False when omitted.
-    deterministic: bool = False
+    # cardinality_mode (the 2x4 matrix in S5 spec §6). Omitted means "let the resolver decide":
+    # validation stamps `resolve_deterministic`'s answer, so a dump always holds a bool.
+    deterministic: bool | None = None
     # Read by pool/_validate.py (`float(col_entry.get("scale", 2.0))`) under
     # cardinality_mode == "scale_source_cardinality"; the planner owns the
     # scale-vs-mode interaction, so the adapter just carries the value.
@@ -181,6 +182,11 @@ class ColumnConfig(BaseModel):
         from decoy_engine.config import _declared_casting as dc
 
         return dc.typed_sentinel(value)
+
+    @model_validator(mode="after")
+    def _stamp_deterministic(self) -> ColumnConfig:
+        self.deterministic = resolve_deterministic({"deterministic": self.deterministic})
+        return self
 
     @model_validator(mode="after")
     def _f06_contract(self) -> ColumnConfig:

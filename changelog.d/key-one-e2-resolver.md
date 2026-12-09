@@ -1,0 +1,3 @@
+### Changed (one resolver for the deterministic flag, KEY-ONE E2, 2026-12-09)
+
+`ColumnConfig.deterministic` now accepts `null` and an omitted value, and validation writes the resolved bool, so a dumped config still holds `deterministic: false` where it did before. The answer comes from the new `resolve_deterministic` in `contracts/value_keyed.py`. The pre-validation secret walk calls it too, so a raw config and its validated form agree on which columns need the mask secret. The walk now reads a spelled flag such as `"false"` as false, the way the config model does; before, any non-empty string counted as true. Masked output, dumps and config hashes do not change. The frozen pipeline schema marks `deterministic` as nullable.

@@ -1,0 +1,39 @@
+{
+ "sentry_id": "deterministic-default-readers",
+ "created_in": "KEY-ONE E2",
+ "entries": {
+  "execution/_chunked.py": {
+   "reason": "existing reader of the validated dump, registered by KEY-ONE E2; may only shrink"
+  },
+  "execution/native/_faker_deterministic_admission.py": {
+   "reason": "existing reader of the validated dump, registered by KEY-ONE E2; may only shrink"
+  },
+  "execution/native/_faker_positional_admission.py": {
+   "reason": "existing reader of the validated dump, registered by KEY-ONE E2; may only shrink"
+  },
+  "execution/native/_operator_config_rejections.py": {
+   "reason": "existing reader of the validated dump, registered by KEY-ONE E2; may only shrink"
+  },
+  "execution/pipeline/_sample.py": {
+   "reason": "existing reader of the validated dump, registered by KEY-ONE E2; may only shrink"
+  },
+  "generation/pool/_validate.py": {
+   "reason": "existing reader of the validated dump, registered by KEY-ONE E2; may only shrink"
+  },
+  "plan/_seed_envelope.py": {
+   "reason": "existing reader of the validated dump, registered by KEY-ONE E2; may only shrink"
+  },
+  "plan/_serialize.py": {
+   "reason": "existing reader of the validated dump, registered by KEY-ONE E2; may only shrink"
+  },
+  "providers_v2/identifiers/_validate.py": {
+   "reason": "existing reader of the validated dump, registered by KEY-ONE E2; may only shrink"
+  },
+  "relationships/_namespace.py": {
+   "reason": "existing reader of the validated dump, registered by KEY-ONE E2; may only shrink"
+  },
+  "secret_providers/_requirements.py": {
+   "reason": "existing reader of the validated dump, registered by KEY-ONE E2; may only shrink"
+  }
+ }
+}

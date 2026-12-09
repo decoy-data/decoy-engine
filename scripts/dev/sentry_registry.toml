@@ -310,6 +310,10 @@ id = "group-by-single-reader"
 baseline = "tests/sentry/baselines/group-by-single-reader.json"
 
 [[sentry]]
+id = "deterministic-default-readers"
+baseline = "tests/sentry/baselines/deterministic-default-readers.json"
+
+[[sentry]]
 id = "lossless-int-columns"
 baseline = "tests/sentry/baselines/lossless-int-columns.json"
 approved_growth = [
