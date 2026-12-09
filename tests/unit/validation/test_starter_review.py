@@ -703,3 +703,61 @@ def test_review_keeps_shared_keys(tmp_path: Path) -> None:
         ReviewDecision(s.table, s.column, V.CONFIRM, confirmed=_ref(s)) for s in built.suggestions
     ]
     assert apply_review(built, decisions).shared_keys == built.shared_keys
+
+
+def _grouped(tmp_path: Path, names: tuple[str, ...] = ("customers", "orders")) -> StarterConfig:
+    ids = [f"C{i:03d}" for i in range(1, 31)]
+    sources = {}
+    for name in names:
+        path = tmp_path / f"{name}.csv"
+        column = "customer_id" if name == names[0] else "CustomerID"
+        values = ids if name == names[0] else ids * 2
+        pd.DataFrame({column: values, "note": ["x"] * len(values)}).to_csv(path, index=False)
+        sources[name] = {"type": "file", "format": "csv", "path": str(path), "has_header": True}
+    return starter_config(scan_sources(sources))
+
+
+def _members(result: StarterConfig) -> list[tuple[str, str]]:
+    return [slot for g in result.shared_keys for slot in g.columns]
+
+
+def test_a_hash_edit_without_a_namespace_keeps_the_group_namespace(tmp_path: Path) -> None:
+    built = _grouped(tmp_path, ("customers", "orders", "invoices"))
+    edit = ReviewDecision("orders", "CustomerID", V.EDIT, entry={"strategy": "hash"})
+    result = apply_review(built, [edit])
+    assert _entry_of(result, "orders", "CustomerID") == {
+        "name": "CustomerID",
+        "strategy": "hash",
+        "namespace": "customer_id",
+    }
+    assert _members(result) == _members(built)
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"strategy": "hash", "namespace": "other"},
+        {"strategy": "truncate", "length": 4},
+    ],
+)
+def test_an_edit_that_breaks_the_join_leaves_the_group(
+    tmp_path: Path, entry: dict[str, Any]
+) -> None:
+    built = _grouped(tmp_path, ("customers", "orders", "invoices"))
+    result = apply_review(built, [ReviewDecision("orders", "CustomerID", V.EDIT, entry=entry)])
+    assert ("orders", "CustomerID") not in _members(result)
+    assert len(_members(result)) == 2
+
+
+def test_reject_and_drop_remove_the_member(tmp_path: Path) -> None:
+    built = _grouped(tmp_path, ("customers", "orders", "invoices"))
+    for verdict in (V.REJECT, V.DROP):
+        result = apply_review(built, [ReviewDecision("orders", "CustomerID", verdict)])
+        assert ("orders", "CustomerID") not in _members(result)
+        assert len(_members(result)) == 2
+
+
+def test_a_group_left_with_one_table_disappears(tmp_path: Path) -> None:
+    built = _grouped(tmp_path)
+    result = apply_review(built, [ReviewDecision("orders", "CustomerID", V.REJECT)])
+    assert result.shared_keys == ()

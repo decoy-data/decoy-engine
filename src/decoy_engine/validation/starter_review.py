@@ -36,6 +36,7 @@ from decoy_engine.execution import StrategyInfo, StrategyOption, strategy_catalo
 from decoy_engine.fileaccess import FileAccess, entry_point
 from decoy_engine.plan import PlanCompileError, run_config_only_checks
 from decoy_engine.profiling import (
+    SharedKey,
     StarterConfig,
     build_entry,
     check_starter_config,
@@ -236,6 +237,7 @@ def apply_review(
     notes: dict[tuple[str, str], str] = dict(starter.notes)
     tables = {t["name"]: t for t in config["tables"]}
     keys = declared_key_namespaces(config.get("relationships") or ())
+    grouped = {slot: g.namespace for g in starter.shared_keys for slot in g.columns}
     seen: set[tuple[str, str]] = set()
     dropped: dict[str, set[str]] = {}
     for decision in decisions:
@@ -278,7 +280,7 @@ def apply_review(
         if verdict is ReviewVerdict.CONFIRM:
             entry = _confirmed_entry(starter, decision)
         else:
-            entry = _edited_entry(decision, None if key is None else key[0])
+            entry = _edited_entry(decision, None if key is None else key[0], grouped.get(slot))
         if key is not None:
             entry = pin_key_entry(decision.table, decision.column, entry, key[0])
         columns[index] = entry
@@ -288,7 +290,37 @@ def apply_review(
     problems = _validation_problems(config, file_access, base_dir)
     if problems:
         raise ReviewEntryError(f"the reviewed config fails validation ({problems})")
-    return dataclasses.replace(starter, config=config, notes=MappingProxyType(notes))
+    return dataclasses.replace(
+        starter,
+        config=config,
+        notes=MappingProxyType(notes),
+        shared_keys=_surviving_groups(starter.shared_keys, tables),
+    )
+
+
+def _surviving_groups(
+    groups: Sequence[SharedKey], tables: Mapping[str, Mapping[str, Any]]
+) -> tuple[SharedKey, ...]:
+    """The shared key groups the reviewed config still holds: members that are still `hash` in
+    the group's namespace, and only groups that still span two tables."""
+    kept: list[SharedKey] = []
+    for group in groups:
+        members = tuple(
+            (table, column)
+            for table, column in group.columns
+            if _is_member(tables.get(table), column, group.namespace)
+        )
+        if len({table for table, _ in members}) >= 2:
+            kept.append(dataclasses.replace(group, columns=members))
+    return tuple(kept)
+
+
+def _is_member(table: Mapping[str, Any] | None, column: str, namespace: str) -> bool:
+    index = _index_of(table, column)
+    if table is None or index is None:
+        return False
+    entry = table["columns"][index]
+    return entry.get("strategy") == "hash" and entry.get("namespace") == namespace
 
 
 def _blank(value: object) -> bool:
@@ -398,12 +430,21 @@ def _stale(decision: ReviewDecision, differing: str) -> ReviewInputError:
     )
 
 
-def _edited_entry(decision: ReviewDecision, key_namespace: str | None) -> dict[str, Any]:
+def _edited_entry(
+    decision: ReviewDecision, key_namespace: str | None, group_namespace: str | None = None
+) -> dict[str, Any]:
     given = decision.entry
     if not isinstance(given, Mapping) or "strategy" not in given:
         raise _invalid(decision.column, "an edit needs an entry with a strategy", decision.table)
     options = {k: v for k, v in given.items() if k not in ("strategy", "namespace")}
-    namespace = given.get("namespace") if key_namespace is None else key_namespace
+    namespace: str | None
+    if key_namespace is not None:
+        namespace = key_namespace
+    elif "namespace" in given:
+        namespace = given["namespace"]
+    else:
+        # A grouped key keeps the group's namespace when the edit is `hash` and names none.
+        namespace = group_namespace if given["strategy"] == "hash" else None
     refused: ReviewInputError | None = None
     try:
         return column_entry(

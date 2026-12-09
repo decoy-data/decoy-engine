@@ -198,8 +198,8 @@ def starter_config(
     _refuse_header_suspect(scan)
     check_relationship_shapes(scan, relationships)
     keys = declared_key_namespaces(relationships)
-    rules = key_rules(scan, keys)
     allocated = allocate_targets(scan, targets or {})
+    rules = key_rules(scan, keys, allocated)
     suggestions: list[ColumnSuggestion] = []
     notes: dict[tuple[str, str], str] = {}
     sources: dict[str, Any] = {}

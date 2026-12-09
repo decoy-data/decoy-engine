@@ -4,11 +4,12 @@
 one namespace in every one of them, so equal source keys give equal masked keys across tables. A
 name is key-named when its last word is `id`, `key`, `uuid` or `guid`, after case and `_`, `-` and
 space differences are removed (`customer_id` and `CustomerID` are one name). The bare names `id`,
-`key`, `uuid`, `guid`, `pk` and `rowid` are never shared. A declared relationship still wins. The
-join is promised only when every member is stored as text, or every member as an integer; any other
-mix gets the same namespace and a note that the join could not be confirmed. A key stored as float
-or as a timestamp with no zone never gets `hash`, whichever rule chose it. The namespace is the
-column name of the first table, made unique within the scan.
+`key`, `uuid`, `guid`, `pk` and `rowid` are never shared. A declared relationship still wins.
+A group forms only when its members span two or more tables, each reads and writes `csv` or `parquet`, and all
+share one stored shape, text or integer. Any other column keeps the suggestion it had before. A key stored as float
+or as a timestamp with no zone never gets `hash`, whichever rule chose it. The namespace is the column name of the
+first table, made unique within the scan. A review that edits a grouped key to `hash` without a namespace keeps the
+group's namespace, and `shared_keys` of the reviewed result lists only members still hashed in it.
 
 New names, all additive: `StarterConfig.shared_keys` (a tuple of `SharedKey`), `ColumnSuggestion.inferred_key`,
 two `ColumnSuggestion.decided_by` values (`shared_key`, `unique_key`), and `profiling.DECIDED_BY`, the one

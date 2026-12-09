@@ -356,7 +356,8 @@ declared relationship: `relationships` stays as the caller passed it. `StarterCo
 (`tuple[SharedKey, ...]`, default empty), `ColumnSuggestion` gains `inferred_key` (default `None`), and
 `ColumnSuggestion.decided_by` gains `shared_key` and `unique_key`. `profiling.DECIDED_BY` is the one ordered list of
 its values, and `profiling.starter` is a new package (`SharedKey`, `KeyRules`, `key_rules`). All additions have
-defaults. A consumer that indexes by `decided_by` must read `DECIDED_BY`. No key is ever written as `hash` when its stored
+defaults. A group forms only when its members span two or more tables, read and write `csv` or `parquet`, and share one
+stored shape, text or integer. `apply_review` rebuilds `shared_keys` from the reviewed config. A consumer that indexes by `decided_by` must read `DECIDED_BY`. No key is ever written as `hash` when its stored
 type is `float` or `timestamp_naive`, which the hash canonicalizer refuses.
 
 **Pre-GA correction (COLUMN-SHAPE E1a, 2026-11-21).** Breaking for stored artifacts, no shim. A profile

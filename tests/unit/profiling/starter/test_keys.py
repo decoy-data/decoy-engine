@@ -36,6 +36,7 @@ from decoy_engine.profiling import (
     scan_sources,
     starter_config,
 )
+from decoy_engine.profiling.starter import key_rules
 
 CANARY = "CANARY-e1-9c41"
 LGBM = ModelRef("lgbm-v1", "0.1.0")
@@ -250,7 +251,7 @@ S = ColumnShape
 
 
 @pytest.mark.parametrize(
-    ("left", "right", "confirmed"),
+    ("left", "right", "grouped"),
     [
         (S.TEXT, S.TEXT, True),
         (S.INTEGER, S.INTEGER, True),
@@ -260,8 +261,8 @@ S = ColumnShape
         (S.INTEGER, S.UNKNOWN, False),
     ],
 )
-def test_only_all_text_or_all_integer_groups_are_confirmed(
-    tmp_path: Path, left: ColumnShape, right: ColumnShape, confirmed: bool
+def test_only_all_text_or_all_integer_groups_form(
+    tmp_path: Path, left: ColumnShape, right: ColumnShape, grouped: bool
 ) -> None:
     numbers = list(range(1, 31))
     pool = {"customers": {"customer_id": numbers}, "orders": {"customer_id": numbers * 2}}
@@ -269,16 +270,63 @@ def test_only_all_text_or_all_integer_groups_are_confirmed(
     scan = _patch(scan, "customers", "customer_id", shape=left)
     scan = _patch(scan, "orders", "customer_id", shape=right)
     result = starter_config(scan)
+    if grouped:
+        for table in pool:
+            assert _entry(result, table, "customer_id") == _hash("customer_id", "customer_id")
+        assert "keeps the join after masking" in result.notes[("orders", "customer_id")]
+        assert len(result.shared_keys) == 1
+        return
+    assert result.shared_keys == ()
     for table in pool:
-        assert _entry(result, table, "customer_id") == _hash("customer_id", "customer_id")
-    assert [g.confirmed for g in result.shared_keys] == [confirmed]
-    note = result.notes[("orders", "customer_id")]
-    if confirmed:
-        assert "keeps the join after masking" in note
-    else:
-        assert "could not confirm that the join is kept" in note
-        assert f"customers: {left.value}, orders: {right.value}" in note
-        assert "keeps the join" not in note
+        alone = starter_config(
+            dataclasses.replace(scan, tables=tuple(t for t in scan.tables if t.name == table))
+        )
+        assert _entry(result, table, "customer_id") == _entry(alone, table, "customer_id")
+        assert result.notes[(table, "customer_id")] == alone.notes[(table, "customer_id")]
+        assert "Likely shared key" not in result.notes[(table, "customer_id")]
+
+
+def test_two_text_tables_and_one_integer_table_form_no_group(tmp_path: Path) -> None:
+    pool = {name: {"customer_id": list(range(1, 31))} for name in ("a", "b", "c")}
+    scan = _scan(tmp_path, "a", "b", "c", tables=pool)
+    scan = _patch(scan, "c", "customer_id", shape=S.INTEGER)
+    result = starter_config(scan)
+    assert result.shared_keys == ()
+    assert all(s.inferred_key is None for s in result.suggestions)
+
+
+def _layout_target(path: Path) -> dict[str, Any]:
+    layout = {"columns": [{"name": "customer_id", "start": 0, "width": 12, "type": "str"}]}
+    return {"type": "file", "format": "fixed_width", "path": str(path), "layout": layout}
+
+
+def test_an_explicit_fixed_width_target_keeps_its_table_out_of_a_group(tmp_path: Path) -> None:
+    two = _scan(tmp_path, "customers", "orders")
+    result = starter_config(two, targets={"orders": _layout_target(tmp_path / "o.masked.fwf")})
+    assert result.shared_keys == ()
+    assert _sug(result, "orders", "customer_id").inferred_key is None
+
+
+def test_an_explicit_fixed_width_target_leaves_the_other_two_tables_grouped(
+    tmp_path: Path,
+) -> None:
+    scan = _scan(tmp_path, "customers", "orders", "invoices")
+    result = starter_config(scan, targets={"invoices": _layout_target(tmp_path / "i.masked.fwf")})
+    assert [g.columns for g in result.shared_keys if g.namespace == "customer_id"] == [
+        (("customers", "customer_id"), ("orders", "customer_id"))
+    ]
+    assert _sug(result, "invoices", "customer_id").inferred_key is None
+
+
+def test_a_target_with_no_format_makes_the_member_ineligible(tmp_path: Path) -> None:
+    scan = _scan(tmp_path, "customers", "orders", "invoices")
+    formats = {"customers": "csv", "orders": "csv", "invoices": None}
+    targets = {t: ({"format": f} if f else {"type": "database"}) for t, f in formats.items()}
+    rules = key_rules(scan, {}, targets)
+    assert [g.columns for g in rules.groups if g.namespace == "customer_id"] == [
+        (("customers", "customer_id"), ("orders", "customer_id"))
+    ]
+    assert rules.call("invoices", "customer_id") is None
 
 
 # --- AT-E12, AT-E13, AT-E15 -----------------------------------------------------------------------
@@ -390,7 +438,7 @@ def test_the_shape_lists_match_the_canonicalizer() -> None:
             raises.add(shape)
     keys = importlib.import_module("decoy_engine.profiling.starter._keys")
     assert raises == set(keys.NOT_HASHABLE_SHAPES) == {S.FLOAT, S.TIMESTAMP_NAIVE}
-    assert frozenset({S.TEXT, S.INTEGER}) == keys.CONFIRMED_SHAPES
+    assert frozenset({S.TEXT, S.INTEGER}) == keys.ELIGIBLE_SHAPES
     assert _canonicalize_source(np.int32(7)) == _canonicalize_source(np.int64(7))
 
 

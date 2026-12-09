@@ -25,29 +25,20 @@ __all__ = ["KeyRules", "SharedKey", "key_rules"]
 KEY_WORD = re.compile(r"id|key|uuid|guid")
 # These name each table's own key, so they are never one shared key.
 GENERIC_NAME = re.compile(r"id|key|uuid|guid|pk|rowid")
-# `hash` encodes text and integers of any width to the same bytes; nothing else is on this list.
-CONFIRMED_FAMILIES = (frozenset({ColumnShape.TEXT}), frozenset({ColumnShape.INTEGER}))
-CONFIRMED_SHAPES = frozenset().union(*CONFIRMED_FAMILIES)
+# `hash` encodes text and integers of any width to the same bytes, and a 64-character token fits
+# a csv or parquet target. A member is eligible only on this allowlist, never by exclusion.
+ELIGIBLE_SHAPES = frozenset({ColumnShape.TEXT, ColumnShape.INTEGER})
+ALLOWED_FORMATS = frozenset({"csv", "parquet"})
 # The canonicalizer raises on both, so `hash` fails the run.
 NOT_HASHABLE_SHAPES = frozenset({ColumnShape.FLOAT, ColumnShape.TIMESTAMP_NAIVE})
-# A fixed-width column is scanned as text whatever its layout type, and the hash token (64
-# characters) does not fit the layout copied to the target, so it never joins a group.
-_FIXED_WIDTH = "fixed_width"
 _FALLBACK_PREFIX = "key-"
 _LISTED = 4
 
-_CONFIRMED_HEAD = (
+_HEAD = (
     "Likely shared key: {columns} have the same column name{parent}. hash with one namespace "
     "keeps the join after masking; the scan suggested "
 )
-_UNCONFIRMED_HEAD = (
-    "Likely shared key: {columns} have the same column name{parent}. They get hash with one "
-    "namespace, but the scan could not confirm that the join is kept: the stored types are "
-    "{types}. Run the pipeline on a sample and check that the masked keys match. The scan "
-    "suggested "
-)
 _TAIL = ". Check the relationship. Change this line if the columns are not related."
-_UNCONFIRMED_TAIL = ". Change this line if the columns are not related."
 _NOT_HASHABLE = (
     "This looks like a key{shared}, but it is stored as {shape} and hash cannot read that type, "
     "so the key is not kept. Store the key as text or as a whole number, then run decoy init "
@@ -59,14 +50,13 @@ _NOT_HASHABLE = (
 class SharedKey:
     """One group of same-named key columns that share a namespace.
 
-    `columns` are `(table, column)` pairs in scan order. `confirmed` is true only when every
-    member is stored as text, or every member as an integer: the two cases whose `hash` bytes
-    are known to match. Any other mix still shares the namespace, and the note says so.
+    `columns` are `(table, column)` pairs in scan order. A group forms only when its members
+    span two or more tables, all read and write csv or parquet, and share one stored shape (text
+    or integer), the cases whose `hash` bytes are known to match.
     """
 
     namespace: str
     columns: tuple[tuple[str, str], ...]
-    confirmed: bool
 
 
 @dataclass(frozen=True)
@@ -89,18 +79,27 @@ class KeyRules:
         return self.calls.get((table, column))
 
 
-def key_rules(scan: ScanSet, declared: Mapping[tuple[str, str], tuple[str, bool]]) -> KeyRules:
+def key_rules(
+    scan: ScanSet,
+    declared: Mapping[tuple[str, str], tuple[str, bool]],
+    targets: Mapping[str, Mapping[str, Any]],
+) -> KeyRules:
     """The groups of `scan` and the call for each member column.
 
     `declared` maps the (table, column) slots of declared relationships to their namespace and
     placeholder flag: a name group that holds one slot is dropped, so declared input wins, and
-    no inferred group takes a declared namespace.
+    no inferred group takes a declared namespace. `targets` are the allocated targets: a member
+    whose source or target format is not on the allowlist stays out of every group.
     """
     declared_slots = set(declared)
+    eligible = {
+        t.name
+        for t in scan.tables
+        if t.descriptor.get("format") in ALLOWED_FORMATS
+        and targets.get(t.name, {}).get("format") in ALLOWED_FORMATS
+    }
     names: dict[str, list[tuple[str, Any]]] = {}
     for scanned in scan.tables:
-        if scanned.descriptor.get("format") == _FIXED_WIDTH:
-            continue
         for stats in scanned.profile.fields:
             name = _joined(stats.name)
             if name is not None and not GENERIC_NAME.fullmatch(name):
@@ -118,29 +117,24 @@ def key_rules(scan: ScanSet, declared: Mapping[tuple[str, str], tuple[str, bool]
             or declared_slots.intersection(slots)
         ):
             continue
-        usable = [(t, s) for t, s in members if s.shape not in NOT_HASHABLE_SHAPES]
-        formed = len({t for t, _ in usable}) >= 2
         for table, stats in members:
             if stats.shape in NOT_HASHABLE_SHAPES:
                 others = [f"{t}.{c}" for t, c in slots if (t, c) != (table, stats.name)]
                 shared = f" shared with {_listed(others)}"
                 sentence = _NOT_HASHABLE.format(shared=shared, shape=stats.shape.value)
                 calls[(table, stats.name)] = KeyCall(None, sentence)
-        if not formed:
+        usable = [(t, s) for t, s in members if t in eligible and s.shape in ELIGIBLE_SHAPES]
+        if len({t for t, _ in usable}) < 2 or len({s.shape for _, s in usable}) != 1:
             continue
-        shapes = [s.shape for _, s in usable]
-        confirmed = any(all(s in family for s in shapes) for family in CONFIRMED_FAMILIES)
         used = [(t, s.name) for t, s in usable]
         namespace = spaces.take(usable[0][1].name)
-        groups.append(SharedKey(namespace, tuple(used), confirmed))
+        groups.append(SharedKey(namespace, tuple(used)))
         parents = [t for t, s in usable if s.is_likely_unique]
         text = {
             "columns": _listed([f"{t}.{c}" for t, c in used]),
             "parent": f", and the values look unique in {parents[0]}" if len(parents) == 1 else "",
-            "types": ", ".join(f"{t}: {s.shape.value}" for t, s in usable),
         }
-        head = (_CONFIRMED_HEAD if confirmed else _UNCONFIRMED_HEAD).format(**text)
-        call = KeyCall(namespace, head, _TAIL if confirmed else _UNCONFIRMED_TAIL)
+        call = KeyCall(namespace, _HEAD.format(**text), _TAIL)
         for slot in used:
             calls[slot] = call
     return KeyRules(tuple(groups), MappingProxyType(calls))
