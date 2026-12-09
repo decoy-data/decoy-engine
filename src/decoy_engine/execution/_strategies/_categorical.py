@@ -5,14 +5,13 @@ Re-keyed onto S3/S5 (S9 spec §4 row 8): the replacement set is a pool of
 category via `derive_index(job_seed, namespace, _canonicalize_source(value),
 pool_size=len(categories))` (same source -> same category within a namespace).
 Non-deterministic mode is reproducible but NOT source-keyed: the draw for the non-null
-row at ordinal `g = ctx.row_offset + local_index` is
-`derive_index(mask_key, namespace, encode_int(g), pool_size=...)`, so the same job seed
+row at ordinal `g = ctx.row_offset + local_index` is the positional PRF of `g` under `mask_key`
+and the namespace (site code 2, `determinism/_positional_prf.py`), so the same job seed
 gives the same output and the output does not depend on the source value (no join
 preservation). `g` is the ordinal within the frame this handler receives: the physical row
 for a plain whole-frame table, the match ordinal under `when:`, the synthetic-frame
-ordinal under FK orphan remapping. The key is the public `decoy_engine.kernel.encode_int`,
-the same encoding the native batch kernel applies to an integer column, so a later batch
-path reproduces these bytes. Null positions preserved (a null still consumes its ordinal).
+ordinal under FK orphan remapping. Every native route draws the same bytes through the same
+PRF. Null positions preserved (a null still consumes its ordinal).
 
 MG-1 S5 extension (2026-06-01): `weights` and `from_profile`.
 - ``cfg["weights"]``: list of floats matching ``categories`` (must be
@@ -64,9 +63,9 @@ from decoy_engine.execution._adapter import (
 )
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._positional_keys import row_positions
+from decoy_engine.generation.pool import derive_positional_indices
 from decoy_engine.generation.pool._canonicalize import _canonicalize_source
 from decoy_engine.generation.pool._events import QualityWarning
-from decoy_engine.kernel import encode_int
 from decoy_engine.plan._types import ColumnSeed
 
 # Resolution for the deterministic-weighted CDF. 1_000_000 supports
@@ -74,6 +73,7 @@ from decoy_engine.plan._types import ColumnSeed
 _WEIGHTED_CDF_RES = 1_000_000
 
 _POSITION_DOMAIN_CODE = reasons.runtime.CATEGORICAL_POSITION_OUT_OF_DOMAIN
+_POSITIONAL_SITE = "mask.categorical_nondeterministic"
 
 
 # Exact weight types, decided on `type(w)` alone so a subclass (bool, a float subclass with
@@ -184,6 +184,41 @@ def _build_cdf(weights: Sequence[Any]) -> list[int]:
     return cdf
 
 
+def _positional_picks(
+    ctx: StrategyContext,
+    *,
+    n: int,
+    na_mask: np.ndarray[Any, Any],
+    categories: Sequence[str],
+    cdf: Sequence[int] | None,
+    namespace: str,
+) -> list[object]:
+    """Non-deterministic picks: one positional-PRF draw per column, keyed on the row number.
+
+    The key is the full-table row number (`row_positions` is its single owner), so a
+    `when:`-selected row draws the same as in an ungated run (C8-iii-d). A null row keeps its
+    number and emits null."""
+    positions = row_positions(
+        ctx.row_offset, n, getattr(ctx, "gate_positions", None), code=_POSITION_DOMAIN_CODE
+    )
+    idx = derive_positional_indices(
+        positions,
+        root=ctx.mask_key,
+        namespace=namespace,
+        site=_POSITIONAL_SITE,
+        pool_size=len(categories) if cdf is None else _WEIGHTED_CDF_RES,
+    )
+    out: list[object] = []
+    for i in range(n):
+        if na_mask[i]:
+            out.append(None)
+        elif cdf is None:
+            out.append(categories[int(idx[i])])
+        else:
+            out.append(categories[min(bisect.bisect_right(cdf, int(idx[i])), len(categories) - 1)])
+    return out
+
+
 class CategoricalStrategyHandler:
     """Remap a column onto a fixed category pool (derive_index-keyed)."""
 
@@ -277,28 +312,24 @@ class CategoricalStrategyHandler:
             if tokens is not None:
                 df[column] = tokens
                 return df, []
-        # Deterministic keys on the canonical source value; non-deterministic keys on the
-        # full-table row number, so a `when:`-selected row draws the same as in an ungated run
-        # (C8-iii-d). `row_positions` is the single owner of that numbering; convert each scalar
-        # to a Python int because `encode_int` needs int operations a numpy uint64 lacks.
-        positions = (
-            None
-            if plan.deterministic
-            else row_positions(
-                ctx.row_offset,
-                len(source),
-                getattr(ctx, "gate_positions", None),
-                code=_POSITION_DOMAIN_CODE,
+        if not plan.deterministic:
+            picks = _positional_picks(
+                ctx,
+                n=len(source),
+                na_mask=na_mask,
+                categories=categories,
+                cdf=cdf,
+                namespace=plan.namespace,
             )
-        )
+            df[column] = picks
+            return df, []
+        # Deterministic keys on the canonical source value.
         out: list[object] = []
         for i, value in enumerate(source):
             if na_mask[i]:
                 out.append(None)
                 continue
-            key = (
-                _canonicalize_source(value) if plan.deterministic else encode_int(int(positions[i]))  # type: ignore[index]
-            )
+            key = _canonicalize_source(value)
             if cdf is None:
                 # Uniform path -- V1 byte identity for the deterministic mode.
                 out.append(

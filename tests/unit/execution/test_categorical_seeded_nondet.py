@@ -2,10 +2,10 @@
 
 Plan: docs/plans/2026-10-04-c1b-i-seeded-nondet-categorical-everywhere.md (section 5).
 
-The draw for the non-null row at ordinal ``g = ctx.row_offset + local_index`` is
-``derive_index(mask_key, namespace, encode_int(g), pool_size=...)``, with the weighted
+The draw for the non-null row at ordinal ``g = ctx.row_offset + local_index`` is the
+positional PRF of ``g`` (site code 2) under ``mask_key`` and the namespace, with the weighted
 variant reduced through the shared CDF. The expected indices below are FROZEN LITERALS
-captured once from direct scalar ``derive_index`` calls, so a change to the key encoding,
+captured once from ``derive_positional_indices``, so a change to the PRF, the site code,
 the CDF, or the key order fails here instead of being recomputed by the code under test.
 """
 
@@ -16,12 +16,13 @@ from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import pyarrow as pa
 import pytest
 
 from decoy_engine import kernel
-from decoy_engine.determinism import derive_index
+from decoy_engine.determinism import derive_index, derive_positional_indices
 from decoy_engine.execution import PandasExecutionAdapter
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._strategies import SCALAR_HANDLERS, _categorical
@@ -46,16 +47,16 @@ MK = (0x0123456789).to_bytes(8, "big")
 MK_OTHER = (0x77).to_bytes(8, "big")
 CATS = ["A", "B", "C", "D"]
 
-# derive_index(MK, "ns", encode_int(g), pool_size=4) for g in 0..11
-KAT_UNIFORM_NS = [2, 3, 1, 3, 0, 0, 0, 1, 3, 3, 1, 1]
-# derive_index(MK, "other", encode_int(g), pool_size=4) for g in 0..11
-KAT_UNIFORM_OTHER = [1, 1, 3, 0, 3, 0, 2, 3, 2, 2, 2, 1]
-# derive_index(MK_OTHER, "ns", encode_int(g), pool_size=4) for g in 0..11
-KAT_UNIFORM_OTHER_KEY = [3, 1, 0, 3, 3, 3, 3, 2, 1, 2, 1, 3]
-# derive_index(MK, "ns", encode_int(g), pool_size=_WEIGHTED_CDF_RES) for g in 0..7
-KAT_BUCKETS_NS = [50862, 705795, 680373, 622207, 733696, 472172, 22976, 460237]
+# positional PRF (site 2, MK, "ns", pool_size=4) for g in 0..11
+KAT_UNIFORM_NS = [3, 2, 2, 1, 2, 3, 1, 2, 0, 0, 2, 3]
+# positional PRF (site 2, MK, "other", pool_size=4) for g in 0..11
+KAT_UNIFORM_OTHER = [1, 0, 0, 1, 3, 1, 1, 1, 3, 2, 0, 2]
+# positional PRF (site 2, MK_OTHER, "ns", pool_size=4) for g in 0..11
+KAT_UNIFORM_OTHER_KEY = [0, 1, 3, 1, 1, 3, 2, 1, 2, 1, 2, 0]
+# positional PRF (site 2, MK, "ns", pool_size=_WEIGHTED_CDF_RES) for g in 0..7
+KAT_BUCKETS_NS = [128847, 567414, 215870, 494613, 876002, 7647, 954493, 204898]
 # weights [0.5, 0.3, 0.2] -> cdf [500000, 800000, 1000000]; bisect_right over KAT_BUCKETS_NS
-KAT_WEIGHTED_INDEX = [0, 1, 1, 1, 1, 0, 0, 0]
+KAT_WEIGHTED_INDEX = [0, 1, 0, 0, 2, 0, 2, 0]
 
 
 @dataclass(frozen=True)
@@ -132,10 +133,13 @@ class TestReproducible:
 
     def test_buckets_literal_matches_the_primitive(self) -> None:
         """Pins the literal table the weighted KAT relies on to the live primitive."""
-        got = [
-            derive_index(MK, "ns", kernel.encode_int(g), pool_size=_WEIGHTED_CDF_RES)
-            for g in range(8)
-        ]
+        got = derive_positional_indices(
+            MK,
+            "ns",
+            site="mask.categorical_nondeterministic",
+            positions=np.arange(8, dtype=np.uint64),
+            pool_size=_WEIGHTED_CDF_RES,
+        ).tolist()
         assert got == KAT_BUCKETS_NS
 
     def test_different_namespace_changes_output(self) -> None:
@@ -165,7 +169,7 @@ class TestReproducible:
 class TestPositionKeyed:
     def test_same_value_at_two_positions_can_differ(self) -> None:
         out = _run(["same"] * 12)
-        assert out[0] != out[1]  # literal positions 0 and 1 draw indices 2 and 3
+        assert out[0] != out[1]  # literal positions 0 and 1 draw indices 3 and 2
 
     def test_different_values_at_same_position_give_same_category(self) -> None:
         a = _run([f"alpha{i}" for i in range(12)])
@@ -201,38 +205,31 @@ class TestPositionKeyed:
         assert [CATS.index(c) for c in out] == KAT_UNIFORM_NS[4:8]
 
 
-# ---- 5.3 key encoding forward-compat --------------------------------------------------
+# ---- 5.3 the positional PRF is the draw ------------------------------------------------
 
 
-class TestKeyEncoding:
-    def test_strategy_uses_the_public_kernel_encoder(self) -> None:
-        assert _categorical.encode_int is kernel.encode_int
-
-    def test_encoded_bytes_are_the_documented_canonical_integer_form(self) -> None:
-        assert kernel.encode_int(0) == b"\x00\x00\x00\x01\x00"
-        assert kernel.encode_int(7) == b"\x00\x00\x00\x01\x07"
-        assert kernel.encode_int(300) == b"\x00\x00\x00\x02\x01,"
-
+class TestPositionalPrf:
     def _kernels(self) -> list[Any]:
         ks = [reference_index_derivation()]
         if native_companion_status().ok:
             ks.append(load_compiled_index_kernel())
         return ks
 
-    def test_batch_kernel_on_an_int_column_equals_the_oracle_indices(self) -> None:
-        """C1b-ii feeds a global-index int column to the batch kernel; it must match."""
+    def test_strategy_draws_through_the_positional_prf_only(self) -> None:
+        assert _categorical.derive_positional_indices is derive_positional_indices
+        assert not hasattr(_categorical, "encode_int")
+
+    def test_batch_kernel_on_a_position_array_equals_the_oracle_indices(self) -> None:
         for k in self._kernels():
-            batch = k.derive_index_batch(
-                pa.array(range(12), type=pa.int64()), mask_key=MK, namespace="ns", pool_size=4
-            )
-            assert batch.to_pylist() == KAT_UNIFORM_NS
-            wide = k.derive_index_batch(
-                pa.array(range(8), type=pa.int64()),
-                mask_key=MK,
-                namespace="ns",
-                pool_size=_WEIGHTED_CDF_RES,
-            )
-            assert wide.to_pylist() == KAT_BUCKETS_NS
+            for size, want in ((4, KAT_UNIFORM_NS), (_WEIGHTED_CDF_RES, KAT_BUCKETS_NS)):
+                batch = k.derive_position_index_batch(
+                    pa.array(range(len(want)), type=pa.uint64()),
+                    root=MK,
+                    namespace="ns",
+                    site="mask.categorical_nondeterministic",
+                    pool_size=size,
+                )
+                assert batch.to_pylist() == want
 
 
 # ---- 5.4 distribution -----------------------------------------------------------------
