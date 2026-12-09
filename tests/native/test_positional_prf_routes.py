@@ -204,7 +204,7 @@ def test_the_oracle_indices_are_uniform() -> None:
 CATEGORICAL = "mask.categorical_nondeterministic"
 CATS = [f"c{i}" for i in range(5)]
 WEIGHTS = [0.4, 0.3, 0.15, 0.1, 0.05]
-CAT_NS = "cat_ns"
+CAT_NAMESPACE = "cat_ns"
 
 
 @dataclass(frozen=True)
@@ -218,7 +218,7 @@ class _CatCtx:
     row_errors: list[Any] = field(default_factory=list)
 
 
-def _cat_seed(weighted: bool, namespace: str = CAT_NS) -> ColumnSeed:
+def _cat_seed(weighted: bool, namespace: str = CAT_NAMESPACE) -> ColumnSeed:
     config: dict[str, Any] = {"categories": CATS}
     if weighted:
         config["weights"] = WEIGHTS
@@ -238,7 +238,7 @@ def _cat_pick(positions: np.ndarray[Any, Any], weighted: bool) -> list[str]:
     """What the PRF says: the expected categories, from the S2a reference and the shared CDF."""
     cdf = _build_cdf(WEIGHTS) if weighted else None
     size = len(CATS) if cdf is None else _WEIGHTED_CDF_RES
-    idx = _prf(CATEGORICAL, positions, ns=CAT_NS, size=size, root=MASK)
+    idx = _prf(CATEGORICAL, positions, ns=CAT_NAMESPACE, size=size, root=MASK)
     if cdf is None:
         return [CATS[i] for i in idx]
     return [CATS[min(bisect.bisect_right(cdf, int(i)), len(CATS) - 1)] for i in idx]
@@ -268,7 +268,7 @@ def test_categorical_routes_equal_the_prf_at_the_full_table_positions(
             categories=CATS,
             cdf=_build_cdf(WEIGHTS) if weighted else None,
             mask_key=MASK,
-            namespace=CAT_NS,
+            namespace=CAT_NAMESPACE,
             index_kernel=kernel,
             native_threads=threads,
             gate_positions=gate,
@@ -297,11 +297,11 @@ def test_a_categorical_null_keeps_its_row_number(weighted: bool) -> None:
 
 def test_the_categorical_root_and_namespace_each_change_nearly_every_index() -> None:
     pos = np.arange(5000)
-    base = _prf(CATEGORICAL, pos, ns=CAT_NS, size=2**40, root=MASK)
+    base = _prf(CATEGORICAL, pos, ns=CAT_NAMESPACE, size=2**40, root=MASK)
     for other in (
-        _prf(FAKER, pos, ns=CAT_NS, size=2**40, root=MASK),
-        _prf(CATEGORICAL, pos, ns=CAT_NS, size=2**40, root=bytes(8)),
-        _prf(CATEGORICAL, pos, ns=CAT_NS + "x", size=2**40, root=MASK),
+        _prf(FAKER, pos, ns=CAT_NAMESPACE, size=2**40, root=MASK),
+        _prf(CATEGORICAL, pos, ns=CAT_NAMESPACE, size=2**40, root=bytes(8)),
+        _prf(CATEGORICAL, pos, ns=CAT_NAMESPACE + "x", size=2**40, root=MASK),
     ):
         assert (base != other).mean() >= 0.99
 
@@ -315,7 +315,7 @@ def test_the_categorical_picks_are_uniform() -> None:
         categories=cats,
         cdf=None,
         mask_key=MASK,
-        namespace=CAT_NS,
+        namespace=CAT_NAMESPACE,
         index_kernel=reference_index_derivation(),
     )
     codes = pc.index_in(out, value_set=pa.array(cats)).to_numpy(zero_copy_only=False)
