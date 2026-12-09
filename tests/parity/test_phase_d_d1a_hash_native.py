@@ -85,7 +85,7 @@ _SEEDS = (
 def test_the_loaded_companion_is_abi_3() -> None:
     from decoy_engine_native import _kernel
 
-    assert _kernel.abi_version() == "decoy-native-abi-4"
+    assert _kernel.abi_version() == "decoy-native-abi-5"
 
 
 @pytest.mark.parametrize("mode", _MODES)

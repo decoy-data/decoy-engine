@@ -437,21 +437,21 @@ fn derive_position_index_batch_checked(
     })
 }
 
-/// `derive_position_index_batch(positions, *, root, namespace, code, pool_size, native_threads=None)
+/// `derive_position_index_batch(positions, *, root, namespace, site_code, pool_size, native_threads=None)
 /// -> pa.Array`
 ///
 /// The positional PRF (`positional.rs`): one `uint64` index per row number of the `uint64`
 /// `positions` array (null in -> null out). `root` is the 8-byte job seed or 32-byte mask key,
-/// `code` the draw-site code. Same pool-size rules as `derive_index_batch`. The engine does not
+/// `site_code` the draw-site code. Same pool-size rules as `derive_index_batch`. The engine does not
 /// call it yet; the symbol is additive and the ABI tag does not move.
 #[pyfunction]
-#[pyo3(signature = (positions, *, root, namespace, code, pool_size, native_threads=None))]
+#[pyo3(signature = (positions, *, root, namespace, site_code, pool_size, native_threads=None))]
 fn derive_position_index_batch(
     py: Python<'_>,
     positions: &Bound<'_, PyAny>,
     root: Vec<u8>,
     namespace: String,
-    code: u64,
+    site_code: u64,
     pool_size: Bound<'_, PyAny>,
     native_threads: Option<i64>,
 ) -> PyResult<Py<PyAny>> {
@@ -462,7 +462,7 @@ fn derive_position_index_batch(
             positions,
             &root,
             &namespace,
-            code,
+            site_code,
             pool_size,
             native_threads,
         )

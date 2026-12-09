@@ -54,6 +54,7 @@ from decoy_engine.determinism._positional_prf import (
     PositionalPrfContext,
     derive_positional_indices,
     positional_prf_key,
+    positional_site_code,
 )
 from decoy_engine.determinism._seeds import (
     COMPOSITE_SEED_WIDTHS,
@@ -78,6 +79,7 @@ __all__ = [
     "derive_value",
     "fresh_seed",
     "positional_prf_key",
+    "positional_site_code",
     "resolve_seed",
     "seed_bytes_to_int",
 ]
