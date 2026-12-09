@@ -184,6 +184,12 @@ def _build_cdf(weights: Sequence[Any]) -> list[int]:
     return cdf
 
 
+def _weighted_pick(categories: Sequence[str], cdf: Sequence[int], bucket: int) -> str:
+    """Map a bucket in ``[0, _WEIGHTED_CDF_RES)`` to its category: right bisect, last-category
+    clamp. Both modes call this, so a bucket on a threshold picks the same category in each."""
+    return categories[min(bisect.bisect_right(cdf, bucket), len(categories) - 1)]
+
+
 def _positional_picks(
     ctx: StrategyContext,
     *,
@@ -215,7 +221,7 @@ def _positional_picks(
         elif cdf is None:
             out.append(categories[int(idx[i])])
         else:
-            out.append(categories[min(bisect.bisect_right(cdf, int(idx[i])), len(categories) - 1)])
+            out.append(_weighted_pick(categories, cdf, int(idx[i])))
     return out
 
 
@@ -348,10 +354,7 @@ class CategoricalStrategyHandler:
                 _canonicalize_source(value),
                 pool_size=_WEIGHTED_CDF_RES,
             )
-            cat_idx = bisect.bisect_right(cdf, bucket)
-            # Defensive: if rounding ever pushes bucket past cdf[-1]
-            # (= _WEIGHTED_CDF_RES), clamp to the last category.
-            out.append(categories[min(cat_idx, len(categories) - 1)])
+            out.append(_weighted_pick(categories, cdf, bucket))
 
         df[column] = out
         return df, []

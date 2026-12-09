@@ -1,4 +1,4 @@
-Breaking: positional mode (`deterministic: false`) of the `categorical` strategy draws each pick from the positional PRF, so the masked values of positional categorical columns, uniform and weighted, change for every seed; re-mask them
+Breaking: positional mode (`deterministic: false`, the default) of the `categorical` strategy draws each pick from the positional PRF. The masked values of positional categorical columns, uniform and weighted, change for every seed; re-mask them
 
 ### Changed (Positional categorical draws use the positional PRF, NATIVE-THREADS-DEFAULT S2e, 2026-12-09)
 
