@@ -2,6 +2,8 @@
 
 The three digests were recorded on engine main `994dec8ec`, before the resolver existed. They
 must hold on every later head. A move means the choke point changed a config it should not touch.
+OUTPUT_DIGEST was re-recorded on engine main `f9453c689` (#1030 draws positional categorical values
+from the positional PRF); this branch gives the same digest as that main.
 """
 
 from __future__ import annotations
@@ -21,7 +23,7 @@ from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 
 DUMP_DIGEST = "c43660dcab904796c1f9934bd04e634a21c52aff10119789ed100efeebac147f"
 CONFIG_HASH = "27ee8a9771a24516ce46234c0c828865f65d6f96d9ef01927d4a7b1179ebae7f"
-OUTPUT_DIGEST = "fd59d268c751685d3843c617b64732e90fbf0b2a41f194398fe9c830f2f9295b"
+OUTPUT_DIGEST = "ec3f93a88129169f4d8c7d9a08af43be185193c3e65298fe87352ffe42aa4de8"
 
 _CSV = "id,ssn,note,dept\n1,111,x,a\n2,222,y,b\n3,111,z,a\n"
 
