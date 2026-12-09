@@ -9,6 +9,56 @@ the exact engine it was tested with (`decoy-engine==X.Y.Z`).
 
 ## [Unreleased]
 
+## [0.28.14] - 2026-12-09
+
+### Breaking for consumers
+
+- positional mode (`deterministic: false`, the default) of the `categorical` strategy draws each pick from the positional PRF. The masked values of positional categorical columns, uniform and weighted, change for every seed; re-mask them
+- positional mode (`deterministic: false`, the default) of the `faker` strategy draws pool indices from the positional PRF, so the masked values of positional faker columns and of positional `random_int_range` and `random_choice` columns change for every seed; re-mask them
+
+### Changed (Positional categorical draws use the positional PRF, NATIVE-THREADS-DEFAULT S2e, 2026-12-09)
+
+Each row's pick is AES-256 of its site code and full-table row number under a key derived from
+`mask_key` and the column namespace, on the oracle and on every native route alike. Deterministic
+categorical columns keep their values, and so do all other sites that still draw through the hash
+kernel. Positional columns are not joinable, so no join breaks.
+
+### Fixed (text_mask masks a street address that overlaps a phone number or SSN, QA-MASK-5, 2026-12-09)
+
+With the default detectors, `555-867-5309 at 42 Oak Street` left `42 Oak Street` in the `text_mask` output. The street match started inside the phone number, and the overlap rule dropped the street span whole. `text_mask` now keeps the part of such a span that the earlier span does not cover and replaces it with the redact token. The earlier span keeps its configured strategy. The tail never goes to FPE or a synthetic strategy, because a clipped tail is not a valid value for them, and it is the token even where its detector is set to `passthrough`. The native splice entry now declines a cell with a partly overlapping match when `keep_partial_tails` is off, and the engine masks that cell on the Python path. The load-time check rejects a wheel built before this change, so the engine runs the Python path until the wheel is rebuilt. Output changes only where two matches partly overlap.
+
+### Changed (engine errors carry their literal message as safe text, F31-AUDIT AE1c2, 2026-12-09)
+
+Engine errors of nine simple classes now carry their literal message as safe text, so
+`render_failure` prints the message or the registry summary instead of only a label. No message
+text changed: `str(exc)`, `args` and the default pickle are the same. A sentry fails the build on
+any new unwrapped literal message of a simple engine error.
+
+### Fixed (text_redact redacts a street address that overlaps a phone number or SSN, QA-MASK-2, 2026-12-08)
+
+With the default detectors, `555-867-5309 42 Oak Street` left the street address in the output. The street match started inside the end of the phone number. The overlap rule kept the phone span and dropped the street span whole, so the address survived. `text_redact` now keeps the part of such a span that the earlier span does not cover, under its own detector id (with `label_token` it reads `[REDACTED:us_phone][REDACTED:street_address]`). `text_mask` got the same fix in this release (QA-MASK-5, above). The native splice entry takes an optional `keep_partial_tails` keyword. The catalog and contract versions are unchanged, so a wheel built before this change fails the load-time check and the engine runs the Python path until the wheel is rebuilt. Redaction output changes only where two matches partly overlap.
+
+### Changed (Positional faker draws use the positional PRF, NATIVE-THREADS-DEFAULT S2d, 2026-12-07)
+
+Positional mode is the default (`deterministic` defaults to `False`), so the faker output of most
+configs changes. Each row's index is AES-256 of its site code and full-table row number under a key
+derived from `job_seed` and the column namespace, on the oracle and on every native route alike.
+Deterministic columns, the uuid draw and `windowed_date` keep their values. Positional categorical columns change too, in the same release (NATIVE-THREADS-DEFAULT S2e, above).
+Positional columns are not joinable, so no join breaks. The testflight golden fingerprints of the
+columns that use the default are regenerated.
+
+### Added (Safe failure renderer, F31 AE1b3, 2026-12-06)
+
+`decoy_engine.safe_output` exports `render_failure` and `safe_text_of`. `render_failure(exc)`
+returns `SafeText` made from a registry summary, the text a `DecoyError` was raised with, or a
+closed label. `DecoyError` keeps an exact `SafeText` first argument; `str(exc)`, `args` and the
+default pickle do not change.
+
+#### Changed
+
+`UnknownReasonError` from `get_reason` now reads `unknown reason` and no longer repeats the
+namespace and code it was given. The subset collision error names the source, not its path.
+
 ## [0.28.13] - 2026-12-08
 
 ### Changed (subset stage staging, F25 S2c, 2026-12-06)
