@@ -11,7 +11,7 @@ fn ids(names: &[&str]) -> Vec<String> {
 
 fn token_plan(names: &[&str], token: &str, gap: Option<&str>) -> SplicePlan {
     let outs: Vec<Option<String>> = names.iter().map(|_| Some(token.to_string())).collect();
-    build_plan(&ids(names), &outs, &gap.map(str::to_string)).expect("plan")
+    build_plan(&ids(names), &outs, &gap.map(str::to_string), false).expect("plan")
 }
 
 fn rows(pieces: &[SplicePiece]) -> Vec<Option<String>> {
@@ -48,7 +48,7 @@ fn replaces_each_span_and_keeps_verbatim_gaps() {
 #[test]
 fn passthrough_email_with_redacted_gaps_pins_the_text_mask_bytes() {
     // AT-4: the span keeps its text, each non-empty gap becomes the token.
-    let plan = build_plan(&ids(&["email"]), &[None], &s("<X>")).expect("plan");
+    let plan = build_plan(&ids(&["email"]), &[None], &s("<X>"), false).expect("plan");
     let got = run(
         &[Some("before a@b.com after"), Some("plain"), Some("")],
         &plan,
@@ -59,7 +59,7 @@ fn passthrough_email_with_redacted_gaps_pins_the_text_mask_bytes() {
 
 #[test]
 fn an_empty_replacement_removes_the_span_to_a_valid_empty_string() {
-    let plan = build_plan(&ids(&["email"]), &[s("")], &None).expect("plan");
+    let plan = build_plan(&ids(&["email"]), &[s("")], &None, false).expect("plan");
     let got = run(&[Some("a@b.com")], &plan, PIECE_BYTE_CEILING);
     assert_eq!(rows(&got), vec![s("")]);
     assert_eq!(got[0].values.null_count(), 0);
@@ -73,7 +73,7 @@ fn the_longer_span_wins_in_both_request_orders() {
             .iter()
             .map(|n| s(if *n == "email" { "<E>" } else { "<I>" }))
             .collect::<Vec<_>>();
-        let plan = build_plan(&ids(&names), &outs, &None).expect("plan");
+        let plan = build_plan(&ids(&names), &outs, &None, false).expect("plan");
         let got = run(&[Some("10.0.0.1a@b.com")], &plan, PIECE_BYTE_CEILING);
         assert_eq!(rows(&got), vec![s("<E>")]);
     }
@@ -92,7 +92,7 @@ fn an_exact_tie_takes_the_first_requested_detectors_literal() {
             .iter()
             .map(|n| s(if *n == "npi" { "<NPI>" } else { "<PHONE>" }))
             .collect::<Vec<_>>();
-        let plan = build_plan(&ids(&names), &outs, &None).expect("plan");
+        let plan = build_plan(&ids(&names), &outs, &None, false).expect("plan");
         let got = run(&[Some("2234567891")], &plan, PIECE_BYTE_CEILING);
         assert_eq!(rows(&got), vec![s(winner)], "request order {names:?}");
     }
@@ -101,7 +101,7 @@ fn an_exact_tie_takes_the_first_requested_detectors_literal() {
 #[test]
 fn adjacent_spans_both_survive_and_get_their_own_literals() {
     let outs = vec![s("<E>"), s("<I>")];
-    let plan = build_plan(&ids(&["email", "ipv4"]), &outs, &s("-")).expect("plan");
+    let plan = build_plan(&ids(&["email", "ipv4"]), &outs, &s("-"), false).expect("plan");
     let got = run(&[Some("a@b.com10.0.0.1")], &plan, PIECE_BYTE_CEILING);
     assert_eq!(rows(&got), vec![s("<E><I>")]);
 }
@@ -186,7 +186,7 @@ fn a_single_row_larger_than_the_ceiling_takes_its_own_piece() {
         8,
     );
     assert_eq!(rows(&got), vec![s("<X>"), s("."), s("<X>")]);
-    let wide_plan = build_plan(&ids(&["email"]), &[None], &None).expect("plan");
+    let wide_plan = build_plan(&ids(&["email"]), &[None], &None, false).expect("plan");
     let verbatim = run(&[Some("a@b.com"), Some(wide.as_str())], &wide_plan, 8);
     assert_eq!(rows(&verbatim), vec![s("a@b.com"), s(&wide)]);
     assert!(verbatim.iter().any(|p| p.values.value_data().len() > 8));
@@ -206,17 +206,29 @@ fn a_non_string_array_is_unsupported() {
 fn plan_rejects_conflicting_duplicate_ids_in_both_orders() {
     let conflict = [s("<A>"), s("<B>")];
     assert_eq!(
-        build_plan(&ids(&["email", "email"]), &conflict, &None).err(),
+        build_plan(&ids(&["email", "email"]), &conflict, &None, false).err(),
         Some(SpliceError::OutputInvalid)
     );
     let verbatim_then_token = [None, s("<B>")];
     assert_eq!(
-        build_plan(&ids(&["email", "email"]), &verbatim_then_token, &None).err(),
+        build_plan(
+            &ids(&["email", "email"]),
+            &verbatim_then_token,
+            &None,
+            false
+        )
+        .err(),
         Some(SpliceError::OutputInvalid)
     );
     let token_then_verbatim = [s("<B>"), None];
     assert_eq!(
-        build_plan(&ids(&["email", "email"]), &token_then_verbatim, &None).err(),
+        build_plan(
+            &ids(&["email", "email"]),
+            &token_then_verbatim,
+            &None,
+            false
+        )
+        .err(),
         Some(SpliceError::OutputInvalid)
     );
 }
@@ -224,23 +236,24 @@ fn plan_rejects_conflicting_duplicate_ids_in_both_orders() {
 #[test]
 fn plan_accepts_identical_duplicates_and_rejects_bad_lengths_and_ids() {
     let same = [s("<X>"), s("<X>")];
-    let plan = build_plan(&ids(&["email", "email"]), &same, &None).expect("plan");
+    let plan = build_plan(&ids(&["email", "email"]), &same, &None, false).expect("plan");
     let got = run(&[Some("a@b.com")], &plan, PIECE_BYTE_CEILING);
     assert_eq!(rows(&got), vec![s("<X>")]);
-    let both_verbatim = build_plan(&ids(&["email", "email"]), &[None, None], &None).expect("plan");
+    let both_verbatim =
+        build_plan(&ids(&["email", "email"]), &[None, None], &None, false).expect("plan");
     let kept = run(&[Some("a@b.com")], &both_verbatim, PIECE_BYTE_CEILING);
     assert_eq!(rows(&kept), vec![s("a@b.com")]);
 
     assert_eq!(
-        build_plan(&ids(&["email"]), &[], &None).err(),
+        build_plan(&ids(&["email"]), &[], &None, false).err(),
         Some(SpliceError::OutputInvalid)
     );
     assert_eq!(
-        build_plan(&ids(&["email"]), &[s("a"), s("b")], &None).err(),
+        build_plan(&ids(&["email"]), &[s("a"), s("b")], &None, false).err(),
         Some(SpliceError::OutputInvalid)
     );
     assert_eq!(
-        build_plan(&ids(&["nope"]), &[s("a")], &None).err(),
+        build_plan(&ids(&["nope"]), &[s("a")], &None, false).err(),
         Some(SpliceError::UnknownDetector)
     );
 }
@@ -280,4 +293,21 @@ fn a_caller_ceiling_above_the_offset_domain_is_clamped() {
     assert!(!piece_has_room(usize::MAX, 1, usize::MAX));
     assert!(piece_has_room(5, 5, 10));
     assert!(!piece_has_room(5, 6, 10));
+}
+
+#[test]
+fn keep_partial_tails_is_carried_in_the_plan() {
+    let outs = [s("<P>"), s("<S>")];
+    let names = ["us_phone", "street_address"];
+    let text = [Some("555-867-5309 42 Oak Street")];
+    let on = build_plan(&ids(&names), &outs, &None, true).expect("plan");
+    assert_eq!(
+        rows(&run(&text, &on, PIECE_BYTE_CEILING)),
+        vec![s("<P><S>")]
+    );
+    let off = build_plan(&ids(&names), &outs, &None, false).expect("plan");
+    assert_eq!(
+        rows(&run(&text, &off, PIECE_BYTE_CEILING)),
+        vec![s("<P> 42 Oak Street")]
+    );
 }

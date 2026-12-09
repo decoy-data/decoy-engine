@@ -163,7 +163,13 @@ def mark_the_entry(monkeypatch: pytest.MonkeyPatch) -> None:
     assert real is not None
 
     def marked(
-        chunk: Any, *, detector_ids: Any, outs: Any, gap_out: Any, native_threads: Any
+        chunk: Any,
+        *,
+        detector_ids: Any,
+        outs: Any,
+        gap_out: Any,
+        native_threads: Any,
+        keep_partial_tails: Any = False,
     ) -> Any:
         return real(
             chunk,
@@ -171,6 +177,7 @@ def mark_the_entry(monkeypatch: pytest.MonkeyPatch) -> None:
             outs=[o if o is None else o + MARK for o in outs],
             gap_out=gap_out,
             native_threads=native_threads,
+            keep_partial_tails=keep_partial_tails,
         )
 
     monkeypatch.setattr(ks, "load_text_span_splice", lambda: marked)

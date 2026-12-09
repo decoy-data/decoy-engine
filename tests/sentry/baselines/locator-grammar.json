@@ -35,8 +35,9 @@
   "detection/_patterns.py::<module>::regex": {
    "reason": "email and http URL value detectors for profiling cells; they classify data, not a configured locator"
   },
-  "execution/native/_text_redact_kernel.py::<module>::marker-literal": {
-   "reason": "a list of sample cells (one is an email) for the kernel known-answer probe; not a locator"
+  "execution/native/protocol/text_splice_kat.py::<module>::marker-literal": {
+   "reason": "a list of sample cells (one is an email) for the kernel known-answer probe; not a locator",
+   "moved_from": "execution/native/_text_redact_kernel.py::<module>::marker-literal"
   },
   "providers_v2/identifiers/_cusip.py::_char_value::marker-compare": {
    "reason": "compares a CUSIP character with the at sign to assign check value 37; not a locator"
