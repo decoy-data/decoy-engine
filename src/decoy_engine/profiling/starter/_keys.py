@@ -95,8 +95,7 @@ def key_rules(
     eligible = {
         t.name
         for t in scan.tables
-        if t.descriptor.get("format") in ALLOWED_FORMATS
-        and targets.get(t.name, {}).get("format") in ALLOWED_FORMATS
+        if _allowed(t.descriptor.get("format")) and _allowed(targets.get(t.name, {}).get("format"))
     }
     names: dict[str, list[tuple[str, Any]]] = {}
     for scanned in scan.tables:
@@ -124,7 +123,11 @@ def key_rules(
                 sentence = _NOT_HASHABLE.format(shared=shared, shape=stats.shape.value)
                 calls[(table, stats.name)] = KeyCall(None, sentence)
         usable = [(t, s) for t, s in members if t in eligible and s.shape in ELIGIBLE_SHAPES]
-        if len({t for t, _ in usable}) < 2 or len({s.shape for _, s in usable}) != 1:
+        if (
+            len({t for t, _ in usable}) < 2
+            or len({s.shape for _, s in usable}) != 1
+            or not any(_key_named(s.name) for _, s in usable)
+        ):
             continue
         used = [(t, s.name) for t, s in usable]
         namespace = spaces.take(usable[0][1].name)
@@ -138,6 +141,11 @@ def key_rules(
         for slot in used:
             calls[slot] = call
     return KeyRules(tuple(groups), MappingProxyType(calls))
+
+
+def _allowed(fmt: object) -> bool:
+    # A malformed format is not a string; config validation reports it, so it is not eligible.
+    return isinstance(fmt, str) and fmt in ALLOWED_FORMATS
 
 
 def _joined(name: str) -> str | None:

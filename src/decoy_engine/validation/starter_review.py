@@ -60,6 +60,7 @@ __all__ = [
     "column_entry",
 ]
 
+_JOIN_NOTE = "Likely shared key:"
 _REDACT = "redact"
 _NER_PREFIX = "ner_"
 _MAX_PROBLEMS_SHOWN = 5
@@ -237,7 +238,8 @@ def apply_review(
     notes: dict[tuple[str, str], str] = dict(starter.notes)
     tables = {t["name"]: t for t in config["tables"]}
     keys = declared_key_namespaces(config.get("relationships") or ())
-    grouped = {slot: g.namespace for g in starter.shared_keys for slot in g.columns}
+    candidates = _candidates(starter)
+    grouped = {slot: ns for ns, slots in candidates.items() for slot in slots}
     seen: set[tuple[str, str]] = set()
     dropped: dict[str, set[str]] = {}
     for decision in decisions:
@@ -290,28 +292,40 @@ def apply_review(
     problems = _validation_problems(config, file_access, base_dir)
     if problems:
         raise ReviewEntryError(f"the reviewed config fails validation ({problems})")
+    shared = _derived_groups(candidates, tables)
+    in_group = {slot for g in shared for slot in g.columns}
+    for slot in grouped.keys() - in_group:
+        if notes.get(slot, "").startswith(_JOIN_NOTE):
+            del notes[slot]
     return dataclasses.replace(
-        starter,
-        config=config,
-        notes=MappingProxyType(notes),
-        shared_keys=_surviving_groups(starter.shared_keys, tables),
+        starter, config=config, notes=MappingProxyType(notes), shared_keys=shared
     )
 
 
-def _surviving_groups(
-    groups: Sequence[SharedKey], tables: Mapping[str, Mapping[str, Any]]
+def _candidates(starter: StarterConfig) -> dict[str, list[tuple[str, str]]]:
+    """namespace -> the (table, column) slots the scan inferred as one shared key. The suggestions
+    never change in a review, so a later review can restore a group an earlier one broke."""
+    found: dict[str, list[tuple[str, str]]] = {}
+    for s in starter.suggestions:
+        if s.inferred_key == "shared" and s.namespace is not None:
+            found.setdefault(s.namespace, []).append((s.table, s.column))
+    return found
+
+
+def _derived_groups(
+    candidates: Mapping[str, Sequence[tuple[str, str]]], tables: Mapping[str, Mapping[str, Any]]
 ) -> tuple[SharedKey, ...]:
-    """The shared key groups the reviewed config still holds: members that are still `hash` in
-    the group's namespace, and only groups that still span two tables."""
+    """The groups the final config holds: members still `hash` in the group's namespace, and only
+    groups that span two tables."""
     kept: list[SharedKey] = []
-    for group in groups:
+    for namespace, slots in candidates.items():
         members = tuple(
             (table, column)
-            for table, column in group.columns
-            if _is_member(tables.get(table), column, group.namespace)
+            for table, column in slots
+            if _is_member(tables.get(table), column, namespace)
         )
         if len({table for table, _ in members}) >= 2:
-            kept.append(dataclasses.replace(group, columns=members))
+            kept.append(SharedKey(namespace, members))
     return tuple(kept)
 
 
@@ -440,7 +454,7 @@ def _edited_entry(
     namespace: str | None
     if key_namespace is not None:
         namespace = key_namespace
-    elif "namespace" in given:
+    elif given.get("namespace") is not None:
         namespace = given["namespace"]
     else:
         # A grouped key keeps the group's namespace when the edit is `hash` and names none.

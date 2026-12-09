@@ -19,7 +19,7 @@ import pandas as pd
 import pytest
 
 from decoy_engine import profiling, write_fixed_width
-from decoy_engine.config import PipelineConfig, parse_pipeline_config
+from decoy_engine.config import PipelineConfig, PipelineConfigError, parse_pipeline_config
 from decoy_engine.contracts.column_shape import NO_SOURCES, ColumnShape
 from decoy_engine.contracts.distribution_behavior import distribution_behavior_for
 from decoy_engine.detection.types import DetectorMatch, ModelRef
@@ -637,3 +637,26 @@ def test_a_fixed_width_table_leaves_the_other_tables_group_alone(tmp_path: Path)
     assert _entry(result, "c", "customer_id") == _entry(
         _alone(sources["c"], "c"), "c", "customer_id"
     )
+
+
+def test_an_excluded_key_named_column_does_not_make_ordinary_columns_a_group(
+    tmp_path: Path,
+) -> None:
+    values = ["yes", "no"] * 15
+    sources = {n: _csv_source(tmp_path, n, values) for n in ("a", "b")}
+    for source in sources.values():
+        pd.DataFrame({"paid": values}).to_csv(source["path"], index=False)
+    layout = {"columns": [{"name": "pa_id", "start": 0, "width": 3, "type": "str"}]}
+    path = tmp_path / "c.fwf"
+    write_fixed_width(pd.DataFrame({"pa_id": values}), layout, path)
+    sources["c"] = {"type": "file", "format": "fixed_width", "path": str(path), "layout": layout}
+    result = starter_config(scan_sources(sources))
+    assert result.shared_keys == ()
+    assert all(s.inferred_key is None for s in result.suggestions)
+
+
+def test_a_malformed_target_format_is_a_config_error(tmp_path: Path) -> None:
+    scan = _scan(tmp_path, "customers")
+    bad = {"type": "file", "format": ["csv"], "path": str(tmp_path / "out.csv")}
+    with pytest.raises(PipelineConfigError):
+        starter_config(scan, targets={"customers": bad})

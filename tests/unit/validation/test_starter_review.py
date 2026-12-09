@@ -761,3 +761,37 @@ def test_a_group_left_with_one_table_disappears(tmp_path: Path) -> None:
     built = _grouped(tmp_path)
     result = apply_review(built, [ReviewDecision("orders", "CustomerID", V.REJECT)])
     assert result.shared_keys == ()
+
+
+def test_a_null_namespace_on_a_hash_edit_keeps_the_group_namespace(tmp_path: Path) -> None:
+    built = _grouped(tmp_path)
+    entry = {"strategy": "hash", "namespace": None}
+    result = apply_review(built, [ReviewDecision("orders", "CustomerID", V.EDIT, entry=entry)])
+    assert _entry_of(result, "orders", "CustomerID") == {
+        "name": "CustomerID",
+        "strategy": "hash",
+        "namespace": "customer_id",
+    }
+    assert _members(result) == _members(built)
+
+
+def test_a_rejected_member_confirmed_on_the_returned_starter_restores_the_group(
+    tmp_path: Path,
+) -> None:
+    built = _grouped(tmp_path)
+    rejected = apply_review(built, [ReviewDecision("orders", "CustomerID", V.REJECT)])
+    assert rejected.shared_keys == ()
+    ref = _ref(_suggestion(rejected, "orders", "CustomerID"))
+    again = apply_review(
+        rejected, [ReviewDecision("orders", "CustomerID", V.CONFIRM, confirmed=ref)]
+    )
+    assert _members(again) == _members(built)
+
+
+def test_a_broken_group_leaves_no_join_claim_on_its_peer(tmp_path: Path) -> None:
+    built = _grouped(tmp_path)
+    assert "keeps the join" in built.notes[("customers", "customer_id")]
+    result = apply_review(built, [ReviewDecision("orders", "CustomerID", V.REJECT)])
+    assert "keeps the join" not in result.notes.get(("customers", "customer_id"), "")
+    intact = apply_review(built, [])
+    assert intact.notes == built.notes
