@@ -23,6 +23,7 @@ from typing import Any
 from faker import Faker
 from faker.providers import date_time as _faker_date_time
 
+from decoy_engine._safe_text import SafeText
 from decoy_engine.errors import DecoyError
 
 DOB_ANCHOR = datetime.date(2026, 10, 16)
@@ -33,13 +34,17 @@ def _check_faker_symbols() -> None:
     # clock is exactly the failure this module exists to prevent.
     if not callable(getattr(_faker_date_time, "change_year", None)):
         raise DecoyError(
-            "faker.providers.date_time.change_year is missing; the dob anchor cannot be built "
-            "against this Faker version."
+            SafeText.const(
+                "faker.providers.date_time.change_year is missing; the dob anchor cannot be built "
+                "against this Faker version."
+            )
         )
     if not callable(getattr(Faker(), "date_time_ad", None)):
         raise DecoyError(
-            "Faker.date_time_ad is missing; the dob anchor cannot be built against this "
-            "Faker version."
+            SafeText.const(
+                "Faker.date_time_ad is missing; the dob anchor cannot be built against this "
+                "Faker version."
+            )
         )
 
 

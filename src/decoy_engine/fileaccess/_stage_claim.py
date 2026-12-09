@@ -22,6 +22,7 @@ import stat
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from decoy_engine._safe_text import SafeText
 from decoy_engine.fileaccess._component import validate_component
 from decoy_engine.fileaccess._fdtree import _close
 from decoy_engine.fileaccess._link import CREATOR_KEY, LINK_UNSUPPORTED
@@ -115,7 +116,9 @@ def claim_file_at(src_fd: int, src_name: str, dst_fd: int, dst_name: str) -> Fil
     if before is None:
         raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT))
     if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
-        raise FileAccessUnavailable("only a plain, singly linked file can be claimed")
+        raise FileAccessUnavailable(
+            SafeText.const("only a plain, singly linked file can be claimed")
+        )
     link_noclobber_at(src_fd, src_name, dst_fd, dst_name)
     seal: FileSeal | None = None
     code = _unlink_at(src_fd, src_name)
@@ -126,7 +129,7 @@ def claim_file_at(src_fd: int, src_name: str, dst_fd: int, dst_name: str) -> Fil
     _unlink_at(dst_fd, dst_name)
     if code in LINK_UNSUPPORTED or code == errno.ENOTSUP:
         raise LinkUnsupported(code)
-    raise FileAccessUnavailable("the file could not be claimed")
+    raise FileAccessUnavailable(SafeText.const("the file could not be claimed"))
 
 
 class StageClaim:
@@ -147,7 +150,7 @@ class StageClaim:
 
     def claim_from(self, source: StageDir, src_component: str, dst_component: str) -> FileSeal:
         if not isinstance(source, StageClaim):
-            raise FileAccessUnavailable("a read-only stage cannot give a file")
+            raise FileAccessUnavailable(SafeText.const("a read-only stage cannot give a file"))
         self._check_write(dst_component)
         source._check_write(src_component)
         dst_fd = self._walk_fd()
