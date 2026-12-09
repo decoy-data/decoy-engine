@@ -68,3 +68,42 @@ def test_allow_collisions_is_not_folded_into_the_stored_flag() -> None:
 )
 def test_the_raw_secret_walk_follows_the_resolver(column: dict[str, Any], keyed: bool) -> None:
     assert bool(secret_requirements_for_config(_config(column))) is keyed
+
+
+@pytest.mark.parametrize(
+    ("given", "sparse", "full"),
+    [
+        ({}, {}, False),
+        ({"deterministic": False}, {"deterministic": False}, False),
+        ({"deterministic": None}, {"deterministic": False}, False),
+    ],
+    ids=["omitted", "explicit-false", "explicit-null"],
+)
+def test_stamping_keeps_the_sparse_dump_and_fills_the_full_one(
+    given: dict[str, Any], sparse: dict[str, Any], full: bool
+) -> None:
+    column = ColumnConfig.model_validate({"name": "c", "strategy": "faker", **given})
+    dumped = column.model_dump(exclude_unset=True)
+    assert {k: v for k, v in dumped.items() if k == "deterministic"} == sparse
+    assert column.model_dump()["deterministic"] is full
+    assert ("deterministic" in column.model_fields_set) is bool(given)
+
+
+@pytest.mark.parametrize("spelling", ["false", "no", "off", "0", "true", "yes"])
+def test_raw_and_validated_requirements_agree_for_string_spellings(spelling: str) -> None:
+    for flag in ("deterministic", "allow_collisions"):
+        raw = _config(_faker(namespace="n", **{flag: spelling}))
+        validated = {
+            "tables": [
+                {
+                    "name": "people",
+                    "columns": [
+                        ColumnConfig.model_validate(raw["tables"][0]["columns"][0]).model_dump()
+                    ],
+                }
+            ]
+        }
+        assert secret_requirements_for_config(raw) == secret_requirements_for_config(validated), (
+            flag,
+            spelling,
+        )

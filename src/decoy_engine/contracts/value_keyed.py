@@ -15,10 +15,19 @@ from typing import Any
 
 from pydantic import TypeAdapter, ValidationError
 
-__all__ = ["resolve_deterministic"]
+__all__ = ["resolve_allow_collisions", "resolve_deterministic"]
 
 # The config model's own bool rule, so a raw spelling reads as it will after validation.
 _CONFIG_BOOL: TypeAdapter[bool] = TypeAdapter(bool)
+
+
+def _flag(value: Any) -> bool:
+    if value is None:
+        return False
+    try:
+        return _CONFIG_BOOL.validate_python(value)
+    except ValidationError:
+        return bool(value)
 
 
 def resolve_deterministic(column: Mapping[str, Any]) -> bool:
@@ -28,10 +37,9 @@ def resolve_deterministic(column: Mapping[str, Any]) -> bool:
     so a malformed config is never classified as less keyed than it looks. `allow_collisions` is
     a separate override and is not folded in here.
     """
-    value = column.get("deterministic")
-    if value is None:
-        return False
-    try:
-        return _CONFIG_BOOL.validate_python(value)
-    except ValidationError:
-        return bool(value)
+    return _flag(column.get("deterministic"))
+
+
+def resolve_allow_collisions(column: Mapping[str, Any]) -> bool:
+    """The `allow_collisions` override of one column, read with the same bool rule."""
+    return _flag(column.get("allow_collisions"))

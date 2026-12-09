@@ -185,7 +185,11 @@ class ColumnConfig(BaseModel):
 
     @model_validator(mode="after")
     def _stamp_deterministic(self) -> ColumnConfig:
-        self.deterministic = resolve_deterministic({"deterministic": self.deterministic})
+        resolved = resolve_deterministic({"deterministic": self.deterministic})
+        # Assign only a changed value: an assignment adds the field to `model_fields_set`, and an
+        # omitted flag must stay out of a sparse dump.
+        if self.deterministic is not resolved:
+            self.deterministic = resolved
         return self
 
     @model_validator(mode="after")
