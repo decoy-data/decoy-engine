@@ -29,6 +29,7 @@ import numpy as np
 import pyarrow as pa
 
 from decoy_engine import determinism, reasons
+from decoy_engine._safe_text import SafeText
 from decoy_engine.determinism import DeterminismError, derive_index, derive_positional_indices
 from decoy_engine.determinism._derive import DeriveContext
 from decoy_engine.generation.pool import native_type_not_admitted_error
@@ -263,18 +264,22 @@ def load_compiled_index_kernel() -> IndexDerivationKernel:
         from decoy_engine_native import _kernel
     except Exception as exc:
         raise CryptoExtensionUnavailableError(
-            "the decoy-engine-native companion is not installed or failed to load; "
-            "install it directly (no 'native' extra exists yet, see "
-            "docs/native/supported-matrix.md), or use the pure-Python reference kernel "
-            "(reference_index_derivation) instead."
+            SafeText.const(
+                "the decoy-engine-native companion is not installed or failed to load; "
+                "install it directly (no 'native' extra exists yet, see "
+                "docs/native/supported-matrix.md), or use the pure-Python reference kernel "
+                "(reference_index_derivation) instead."
+            )
         ) from exc
 
     try:
         reported_abi = _kernel.abi_version()
     except Exception as exc:
         raise CryptoExtensionUnavailableError(
-            "the decoy-engine-native companion's abi_version() call failed; "
-            "treating it as incompatible rather than risking a stale binary."
+            SafeText.const(
+                "the decoy-engine-native companion's abi_version() call failed; "
+                "treating it as incompatible rather than risking a stale binary."
+            )
         ) from exc
 
     if reported_abi != _EXPECTED_ABI_VERSION:
@@ -293,10 +298,12 @@ def load_compiled_index_kernel() -> IndexDerivationKernel:
         derive_index_batch_fn = _kernel.derive_index_batch
     except AttributeError as exc:
         raise CryptoExtensionUnavailableError(
-            "the decoy-engine-native companion lacks derive_index_batch; it "
-            "predates the index kernel (still a valid abi-2 build for the "
-            "keyed-hash route). Faker/index-selection tables downgrade to the "
-            "oracle; hash-only tables keep native acceleration."
+            SafeText.const(
+                "the decoy-engine-native companion lacks derive_index_batch; it "
+                "predates the index kernel (still a valid abi-2 build for the "
+                "keyed-hash route). Faker/index-selection tables downgrade to the "
+                "oracle; hash-only tables keep native acceleration."
+            )
         ) from exc
 
     # Belt-and-suspenders with the attribute check above: `callable()` can lie for
@@ -324,17 +331,21 @@ def load_compiled_index_kernel() -> IndexDerivationKernel:
         )
     except Exception as exc:
         raise CryptoExtensionUnavailableError(
-            "the decoy-engine-native companion's 'derive_index_batch' entry point "
-            "raised during the load-time known-answer self-test; treating it as "
-            "incompatible rather than returning a half-initialized kernel that "
-            "would fail mid-derive."
+            SafeText.const(
+                "the decoy-engine-native companion's 'derive_index_batch' entry point "
+                "raised during the load-time known-answer self-test; treating it as "
+                "incompatible rather than returning a half-initialized kernel that "
+                "would fail mid-derive."
+            )
         ) from exc
 
     if not probe_reproduces_reference:
         raise CryptoExtensionUnavailableError(
-            "the decoy-engine-native companion's derive_index_batch failed its "
-            "load-time known-answer self-test; refusing to run a binary that "
-            "does not reproduce the reference index derivation."
+            SafeText.const(
+                "the decoy-engine-native companion's derive_index_batch failed its "
+                "load-time known-answer self-test; refusing to run a binary that "
+                "does not reproduce the reference index derivation."
+            )
         )
 
     return _CompiledIndexKernel(derive_index_batch_fn, _load_position_entry(_kernel))
@@ -356,9 +367,11 @@ def _load_position_entry(kernel: object) -> Callable[..., pa.Array]:
         entry: Callable[..., pa.Array] = kernel.derive_position_index_batch  # type: ignore[attr-defined]
     except AttributeError as exc:
         raise CryptoExtensionUnavailableError(
-            "the decoy-engine-native companion is too old: it lacks "
-            "derive_position_index_batch (the positional PRF). Faker and categorical "
-            "tables downgrade to the oracle."
+            SafeText.const(
+                "the decoy-engine-native companion is too old: it lacks "
+                "derive_position_index_batch (the positional PRF). Faker and categorical "
+                "tables downgrade to the oracle."
+            )
         ) from exc
     kat = POSITION_INDEX_KAT
     try:
@@ -377,14 +390,18 @@ def _load_position_entry(kernel: object) -> Callable[..., pa.Array]:
         )
     except Exception as exc:
         raise CryptoExtensionUnavailableError(
-            "the decoy-engine-native companion's derive_position_index_batch raised during "
-            "the load-time known-answer self-test; treating it as incompatible."
+            SafeText.const(
+                "the decoy-engine-native companion's derive_position_index_batch raised during "
+                "the load-time known-answer self-test; treating it as incompatible."
+            )
         ) from exc
     if not reproduces:
         raise CryptoExtensionUnavailableError(
-            "the decoy-engine-native companion's derive_position_index_batch failed its "
-            "load-time known-answer self-test; refusing to run a binary that does not "
-            "reproduce the positional PRF reference."
+            SafeText.const(
+                "the decoy-engine-native companion's derive_position_index_batch failed its "
+                "load-time known-answer self-test; refusing to run a binary that does not "
+                "reproduce the positional PRF reference."
+            )
         )
     return entry
 

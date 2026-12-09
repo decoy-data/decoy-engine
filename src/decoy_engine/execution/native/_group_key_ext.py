@@ -35,6 +35,7 @@ from typing import Protocol
 
 import pyarrow as pa
 
+from decoy_engine._safe_text import SafeText
 from decoy_engine.determinism import DeterminismError
 from decoy_engine.determinism._derive import derive
 from decoy_engine.generation.pool._errors import GenerationError
@@ -192,18 +193,22 @@ def load_compiled_raw_hex_kernel() -> RawHexDerivationKernel:
         from decoy_engine_native import _kernel
     except Exception as exc:
         raise CryptoExtensionUnavailableError(
-            "the decoy-engine-native companion is not installed or failed to load; "
-            "install it directly (no 'native' extra exists yet, see "
-            "docs/native/supported-matrix.md), or use the pure-Python reference kernel "
-            "(reference_raw_hex_derivation) instead."
+            SafeText.const(
+                "the decoy-engine-native companion is not installed or failed to load; "
+                "install it directly (no 'native' extra exists yet, see "
+                "docs/native/supported-matrix.md), or use the pure-Python reference kernel "
+                "(reference_raw_hex_derivation) instead."
+            )
         ) from exc
 
     try:
         reported_abi = _kernel.abi_version()
     except Exception as exc:
         raise CryptoExtensionUnavailableError(
-            "the decoy-engine-native companion's abi_version() call failed; "
-            "treating it as incompatible rather than risking a stale binary."
+            SafeText.const(
+                "the decoy-engine-native companion's abi_version() call failed; "
+                "treating it as incompatible rather than risking a stale binary."
+            )
         ) from exc
 
     if reported_abi != _EXPECTED_ABI_VERSION:
@@ -222,10 +227,12 @@ def load_compiled_raw_hex_kernel() -> RawHexDerivationKernel:
         derive_hex_raw_batch_fn = _kernel.derive_hex_raw_batch
     except AttributeError as exc:
         raise CryptoExtensionUnavailableError(
-            "the decoy-engine-native companion lacks derive_hex_raw_batch; it "
-            "predates the group_key raw-hex kernel (still a valid abi-2 build for "
-            "the keyed-hash route). group_key tables downgrade to the oracle; "
-            "hash-only tables keep native acceleration."
+            SafeText.const(
+                "the decoy-engine-native companion lacks derive_hex_raw_batch; it "
+                "predates the group_key raw-hex kernel (still a valid abi-2 build for "
+                "the keyed-hash route). group_key tables downgrade to the oracle; "
+                "hash-only tables keep native acceleration."
+            )
         ) from exc
 
     # Belt-and-suspenders with the attribute check: `callable()` can lie for a
@@ -251,17 +258,21 @@ def load_compiled_raw_hex_kernel() -> RawHexDerivationKernel:
         )
     except Exception as exc:
         raise CryptoExtensionUnavailableError(
-            "the decoy-engine-native companion's 'derive_hex_raw_batch' entry point "
-            "raised during the load-time known-answer self-test; treating it as "
-            "incompatible rather than returning a half-initialized kernel that "
-            "would fail mid-derive."
+            SafeText.const(
+                "the decoy-engine-native companion's 'derive_hex_raw_batch' entry point "
+                "raised during the load-time known-answer self-test; treating it as "
+                "incompatible rather than returning a half-initialized kernel that "
+                "would fail mid-derive."
+            )
         ) from exc
 
     if not probe_reproduces_reference:
         raise CryptoExtensionUnavailableError(
-            "the decoy-engine-native companion's derive_hex_raw_batch failed its "
-            "load-time known-answer self-test; refusing to run a binary that "
-            "does not reproduce the reference raw-hex derivation."
+            SafeText.const(
+                "the decoy-engine-native companion's derive_hex_raw_batch failed its "
+                "load-time known-answer self-test; refusing to run a binary that "
+                "does not reproduce the reference raw-hex derivation."
+            )
         )
 
     return _CompiledRawHexKernel(derive_hex_raw_batch_fn)

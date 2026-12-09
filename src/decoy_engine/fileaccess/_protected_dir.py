@@ -36,6 +36,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from decoy_engine import reasons
+from decoy_engine._safe_text import SafeText
 from decoy_engine.errors import DecoyError
 from decoy_engine.fileaccess import _osflags
 from decoy_engine.fileaccess._component import validate_component
@@ -277,7 +278,9 @@ def create_protected_dir(path: str | os.PathLike[str], *, ledger: CleanupLedger)
     the ambient policy, as in `open_protected_dir`. A ``..`` component is refused before any
     rewrite can erase it, because a link followed by ``..`` leaves the lexical parent."""
     if has_parent_component(os.fspath(path)):
-        raise FileAccessUnavailable("a protected directory path cannot hold a parent component.")
+        raise FileAccessUnavailable(
+            SafeText.const("a protected directory path cannot hold a parent component.")
+        )
     absolute = _authorized_path(path)
     taken = False
     made = absolute

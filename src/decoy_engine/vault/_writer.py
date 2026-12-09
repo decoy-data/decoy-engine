@@ -76,7 +76,9 @@ class VaultCommit:
 
     def __post_init__(self) -> None:
         if self._issuer is not _ISSUER:
-            raise FileAccessUnavailable("a vault commit is issued by the vault module")
+            raise FileAccessUnavailable(
+                SafeText.const("a vault commit is issued by the vault module")
+            )
 
 
 def issue_commit(blob: bytes, entry_count: int, *, adopted: bool) -> VaultCommit:
@@ -219,8 +221,10 @@ class VaultWriter:
         if isinstance(path, (str, Path)):
             if not fileaccess.is_ambient(self._access):
                 raise FileAccessUnavailable(
-                    "a vault path string is accepted only under the ambient policy; "
-                    "pass an OutputDir issued by the policy"
+                    SafeText.const(
+                        "a vault path string is accepted only under the ambient policy; "
+                        "pass an OutputDir issued by the policy"
+                    )
                 )
             out = self._access.output_dir(FileRequest(FileRole.VAULT, "write", str(path), "vault"))
         else:
@@ -386,4 +390,5 @@ def vault_writer_for_config(
             legacy.close()
 
 
+from decoy_engine._safe_text import SafeText
 from decoy_engine.vault._reader import open_vault  # noqa: E402
