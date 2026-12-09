@@ -161,8 +161,8 @@ group-by source, giving a 32-byte group key. Generation reuses the same call
 (the `group_key` generation kind maps here).
 
 ### mask.categorical_nondeterministic
-`execution/_strategies/_categorical.py::_positional_picks`. Seeded and position-keyed: the positional
-PRF of `ctx.row_offset + i` under `ctx.mask_key` and `plan.namespace` (site code 2,
+`execution/_strategies/_categorical.py::_positional_picks`. Seeded and position-keyed: the
+positional PRF of `ctx.row_offset + i` under `ctx.mask_key` and `plan.namespace` (site code 2,
 `determinism/_positional_prf.py`), reduced modulo `len(categories)` per non-null row, one batch call
 per column (weighted configs reduce modulo `_WEIGHTED_CDF_RES` and use the shared CDF, as the
 deterministic site does). `i` is the
