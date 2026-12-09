@@ -329,16 +329,25 @@ class CategoricalStrategyHandler:
             if na_mask[i]:
                 out.append(None)
                 continue
-            key = _canonicalize_source(value)
             if cdf is None:
                 # Uniform path -- V1 byte identity for the deterministic mode.
                 out.append(
                     categories[
-                        derive_index(ctx.mask_key, plan.namespace, key, pool_size=len(categories))
+                        derive_index(
+                            ctx.mask_key,
+                            plan.namespace,
+                            _canonicalize_source(value),
+                            pool_size=len(categories),
+                        )
                     ]
                 )
                 continue
-            bucket = derive_index(ctx.mask_key, plan.namespace, key, pool_size=_WEIGHTED_CDF_RES)
+            bucket = derive_index(
+                ctx.mask_key,
+                plan.namespace,
+                _canonicalize_source(value),
+                pool_size=_WEIGHTED_CDF_RES,
+            )
             cat_idx = bisect.bisect_right(cdf, bucket)
             # Defensive: if rounding ever pushes bucket past cdf[-1]
             # (= _WEIGHTED_CDF_RES), clamp to the last category.
