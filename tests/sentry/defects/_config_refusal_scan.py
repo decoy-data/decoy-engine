@@ -361,6 +361,21 @@ def _is_str_const(node: ast.expr | None) -> bool:
     return isinstance(node, ast.Constant) and isinstance(node.value, str)
 
 
+def _is_fixed_message(node: ast.expr | None) -> bool:
+    """A string literal, or one passed alone to `<receiver>.const(...)` (`SafeText.const`), which
+    marks a literal as safe without making its text depend on a runtime value."""
+    if _is_str_const(node):
+        return True
+    return (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "const"
+        and len(node.args) == 1
+        and not node.keywords
+        and _is_str_const(node.args[0])
+    )
+
+
 class _Scanner:
     def __init__(self, rel: str, tree: ast.Module, sigs: dict[str, Sig], zero: bool) -> None:
         self.rel = rel
@@ -515,7 +530,7 @@ class _Scanner:
             self.add("S1", scope, call)
             return
         message = _arg(call, sig.message)
-        bad = not (_is_str_const(message) or _builder_field(message, scope, sig.message_field))
+        bad = not (_is_fixed_message(message) or _builder_field(message, scope, sig.message_field))
         path = _arg(call, sig.path) if sig.path else None
         if self._class_of(call) == "PlanCompileError" and self._second_mapping(call, scope):
             self.add("S1", scope, call, message, path, ast.Constant(value="second mapping"))
@@ -542,7 +557,7 @@ class _Scanner:
             return
         first = call.args[0]
         fixed = isinstance(first, ast.Attribute) and first.attr == FIXED_TEXT_ATTR
-        if not (_is_str_const(first) or fixed or _builder_field(first, scope, "text")):
+        if not (_is_fixed_message(first) or fixed or _builder_field(first, scope, "text")):
             self.add("S1", scope, call, first)
 
     def _s6(self, call: ast.Call, scope: Scope, protected: bool) -> None:
