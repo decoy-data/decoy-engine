@@ -30,6 +30,9 @@ CONFIRMED_FAMILIES = (frozenset({ColumnShape.TEXT}), frozenset({ColumnShape.INTE
 CONFIRMED_SHAPES = frozenset().union(*CONFIRMED_FAMILIES)
 # The canonicalizer raises on both, so `hash` fails the run.
 NOT_HASHABLE_SHAPES = frozenset({ColumnShape.FLOAT, ColumnShape.TIMESTAMP_NAIVE})
+# A fixed-width column is scanned as text whatever its layout type, and the hash token (64
+# characters) does not fit the layout copied to the target, so it never joins a group.
+_FIXED_WIDTH = "fixed_width"
 _FALLBACK_PREFIX = "key-"
 _LISTED = 4
 
@@ -96,6 +99,8 @@ def key_rules(scan: ScanSet, declared: Mapping[tuple[str, str], tuple[str, bool]
     declared_slots = set(declared)
     names: dict[str, list[tuple[str, Any]]] = {}
     for scanned in scan.tables:
+        if scanned.descriptor.get("format") == _FIXED_WIDTH:
+            continue
         for stats in scanned.profile.fields:
             name = _joined(stats.name)
             if name is not None and not GENERIC_NAME.fullmatch(name):

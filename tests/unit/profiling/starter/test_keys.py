@@ -18,7 +18,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from decoy_engine import profiling
+from decoy_engine import profiling, write_fixed_width
 from decoy_engine.config import PipelineConfig, parse_pipeline_config
 from decoy_engine.contracts.column_shape import NO_SOURCES, ColumnShape
 from decoy_engine.contracts.distribution_behavior import distribution_behavior_for
@@ -507,3 +507,85 @@ def test_no_shared_key_candidate_gets_a_key_destroying_strategy(
         )
     _never_key_destroying(starter_config(regex))
     _never_key_destroying(starter_config(classifier))
+
+
+# --- fixed-width sources never join a shared key group --------------------------------------------
+
+
+def _fwf(tmp_path: Path, name: str, values: list[Any], kind: str, width: int) -> dict[str, Any]:
+    layout = {
+        "columns": [
+            {"name": "customer_id", "start": 0, "width": width, "type": kind, "align": "right"}
+        ]
+    }
+    path = tmp_path / f"{name}.fwf"
+    write_fixed_width(pd.DataFrame({"customer_id": values}), layout, path)
+    return {
+        "type": "file",
+        "format": "fixed_width",
+        "path": str(path),
+        "layout": layout,
+    }
+
+
+def _csv_source(tmp_path: Path, name: str, values: list[Any]) -> dict[str, Any]:
+    path = tmp_path / f"{name}.csv"
+    pd.DataFrame({"customer_id": values}).to_csv(path, index=False)
+    return {"type": "file", "format": "csv", "path": str(path), "has_header": True}
+
+
+def _alone(source: dict[str, Any], table: str) -> StarterConfig:
+    return starter_config(scan_sources({table: source}))
+
+
+def test_a_float_fixed_width_key_pair_gets_no_shared_hash(tmp_path: Path) -> None:
+    floats = [float(i) + 0.5 for i in range(1, 31)]
+    sources = {n: _fwf(tmp_path, n, floats, "float", 8) for n in ("a", "b")}
+    result = starter_config(scan_sources(sources))
+    assert result.shared_keys == ()
+    for table, source in sources.items():
+        assert _entry(result, table, "customer_id") == _entry(
+            _alone(source, table), table, "customer_id"
+        )
+        assert _entry(result, table, "customer_id")["strategy"] != "hash"
+
+
+def test_an_integer_fixed_width_key_and_a_csv_text_key_form_no_group(tmp_path: Path) -> None:
+    sources = {
+        "a": _fwf(tmp_path, "a", list(range(1, 31)), "int", 4),
+        "b": _csv_source(tmp_path, "b", [str(i) for i in range(1, 31)] * 2),
+    }
+    result = starter_config(scan_sources(sources))
+    assert result.shared_keys == ()
+    assert all(s.inferred_key is None for s in result.suggestions)
+    for table, source in sources.items():
+        assert _entry(result, table, "customer_id") == _entry(
+            _alone(source, table), table, "customer_id"
+        )
+
+
+def test_a_twelve_character_fixed_width_text_key_pair_gets_no_shared_hash(tmp_path: Path) -> None:
+    text = [f"CUST-{i:07d}" for i in range(1, 31)]
+    sources = {n: _fwf(tmp_path, n, text, "str", 12) for n in ("a", "b")}
+    result = starter_config(scan_sources(sources))
+    assert result.shared_keys == ()
+    for table, source in sources.items():
+        assert _sug(result, table, "customer_id").inferred_key is None
+        assert (
+            result.notes[(table, "customer_id")]
+            == _alone(source, table).notes[(table, "customer_id")]
+        )
+
+
+def test_a_fixed_width_table_leaves_the_other_tables_group_alone(tmp_path: Path) -> None:
+    text = [f"C{i:03d}" for i in range(1, 31)]
+    sources = {
+        "a": _csv_source(tmp_path, "a", text),
+        "b": _csv_source(tmp_path, "b", text * 2),
+        "c": _fwf(tmp_path, "c", text, "str", 4),
+    }
+    result = starter_config(scan_sources(sources))
+    assert [g.columns for g in result.shared_keys] == [(("a", "customer_id"), ("b", "customer_id"))]
+    assert _entry(result, "c", "customer_id") == _entry(
+        _alone(sources["c"], "c"), "c", "customer_id"
+    )
