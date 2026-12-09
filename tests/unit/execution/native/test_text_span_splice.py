@@ -20,6 +20,7 @@ import pyarrow.compute as pc
 import pytest
 
 from decoy_engine import _arrow_types
+from decoy_engine.detection._clipped_span import ClippedSpan
 from decoy_engine.detection.detectors import iter_spans
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.native import _kernels_scalar as ks
@@ -51,7 +52,8 @@ NEEDS_SPLICE = pytest.mark.skipif(
 
 TOKEN = "<X>"
 KAT_ROWS = ["a@b.com", "café", None]
-PROBE_ROWS = [*KAT_ROWS, "555-867-5309 42 Oak Street"]  # the additive probe adds a phone + street
+TAILS_ROW = "555-867-5309 42 Oak Street"
+PROBE_ROWS = [*KAT_ROWS, TAILS_ROW]  # the additive probe adds a phone + street
 
 
 def splice(values: Any, **kw: Any) -> tuple[Any, bool]:
@@ -121,7 +123,8 @@ class FakeCompanion:
     def additive(self, values: Any, **kw: Any) -> Any:
         rows = values.to_pylist()
         self.additive_inputs.append(rows)
-        if self.raises is not None and rows != PROBE_ROWS:
+        probe = rows in (PROBE_ROWS, [TAILS_ROW])  # the keep-tails probe, then the decline probe
+        if self.raises is not None and not probe:
             raise self.raises
         mapping = dict(zip(kw["detector_ids"], kw["outs"], strict=True))
         out_values: list[str | None] = []
@@ -136,6 +139,11 @@ class FakeCompanion:
             else:
                 pieces, cursor = [], 0
                 tails = kw.get("keep_partial_tails", False)
+                whole = iter_spans(text, list(mapping), extra_spans=None, keep_partial_tails=True)
+                if not tails and any(isinstance(s, ClippedSpan) for s in whole):
+                    out_values.append(None)  # the real entry declines a partly overlapping cell
+                    mask.append(True)
+                    continue
                 for span in iter_spans(
                     text, list(mapping), extra_spans=None, keep_partial_tails=tails
                 ):
@@ -143,12 +151,12 @@ class FakeCompanion:
                     cursor = span.end
                 out_values.append("".join([*pieces, text[cursor:]]))
                 mask.append(False)
-        step = (self.rows_per_piece if rows != PROBE_ROWS else None) or max(len(rows), 1)
+        step = (self.rows_per_piece if not probe else None) or max(len(rows), 1)
         pairs = [
             (strings(out_values[i : i + step]), pa.array(mask[i : i + step], type=pa.bool_()))
             for i in range(0, len(rows), step)
         ]
-        if self.answer is not None and rows != PROBE_ROWS:
+        if self.answer is not None and not probe:
             return self.answer(pairs, values)
         return pairs
 
@@ -278,27 +286,35 @@ def test_at2_batch_sizes_keep_bytes_and_validity(rows: int, batch: int | None) -
 
 
 @NEEDS_SPLICE
-@pytest.mark.parametrize("keep_tails", [False, True])
-def test_at2_rust_and_python_agree_on_a_partial_overlap_under_the_same_policy(
-    keep_tails: bool,
-) -> None:
+def test_at2_rust_keeps_the_tail_when_asked_like_python() -> None:
     cell = "555-867-5309 42 Oak Street"
     ids, outs = ["us_phone", "street_address"], ["<P>", "<S>"]
     got = _raw_entry()(
-        strings([cell]),
-        detector_ids=ids,
-        outs=outs,
-        gap_out=None,
-        keep_partial_tails=keep_tails,
+        strings([cell]), detector_ids=ids, outs=outs, gap_out=None, keep_partial_tails=True
     )
     mapping = dict(zip(ids, outs, strict=True))
     pieces, cursor = [], 0
-    for span in iter_spans(cell, ids, extra_spans=None, keep_partial_tails=keep_tails):
+    for span in iter_spans(cell, ids, extra_spans=None, keep_partial_tails=True):
         pieces += [cell[cursor : span.start], mapping[span.detector_id]]
         cursor = span.end
     python = "".join([*pieces, cell[cursor:]])
     assert as_list(got[0][0]) == [python]
-    assert python == ("<P><S>" if keep_tails else "<P> 42 Oak Street")
+    assert python == "<P><S>"
+
+
+@NEEDS_SPLICE
+def test_at2_rust_declines_a_partial_overlap_without_the_flag() -> None:
+    # Dropping the street span would leave its text in the output, so the cell goes to the oracle.
+    cell = "555-867-5309 42 Oak Street"
+    got = _raw_entry()(
+        strings([cell]),
+        detector_ids=["us_phone", "street_address"],
+        outs=["<P>", "<S>"],
+        gap_out=None,
+        keep_partial_tails=False,
+    )
+    assert as_list(got[0][0]) == [None]
+    assert got[0][1].to_pylist() == [True]
 
 
 @NEEDS_SPLICE
@@ -525,7 +541,7 @@ def test_m10_every_input_chunk_is_processed(fake: Callable[..., FakeCompanion]) 
     parts = [strings(["a@b.com"]), strings(["c@d.org", None]), strings(["e@f.net"])]
     got, _ = splice(pa.chunked_array(parts, type=pa.string()))
     assert as_list(got) == [TOKEN, TOKEN, None, TOKEN]
-    assert len(comp.additive_inputs) == 4  # the probe plus one call per chunk
+    assert len(comp.additive_inputs) == 5  # the two probes plus one call per chunk
 
 
 # ── AT-3 invalid output ───────────────────────────────────────────────────────────────────

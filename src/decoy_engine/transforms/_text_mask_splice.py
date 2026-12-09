@@ -19,6 +19,7 @@ import logging
 from collections.abc import Callable, Sequence
 from typing import Any
 
+from decoy_engine.detection._clipped_span import ClippedSpan
 from decoy_engine.detection.detectors import Span
 
 UNMATCHED_TOKEN: str = "[UNMATCHED]"  # noqa: S105 - sentinel for replace_with_token policy
@@ -76,7 +77,7 @@ def splice_spans(
     """Reassemble `text` from resolved, non-overlapping, start-ordered `spans`.
 
     Gaps take the unmatched policy and spans take `mask_span`, so the gap token and the span
-    token stay distinct. A cell with no spans is one gap.
+    token stay distinct. A `ClippedSpan` always takes `token`, whatever its detector's strategy. A cell with no spans is one gap.
     """
     if not spans:
         return apply_unmatched(text, unmatched_span_policy, token)
@@ -86,7 +87,8 @@ def splice_spans(
     for span in spans:
         if span.start > cursor:
             parts.append(apply_unmatched(text[cursor : span.start], unmatched_span_policy, token))
-        parts.append(mask_span(span))
+        # The tail of a partly overlapped match is no valid value for a format strategy.
+        parts.append(token if isinstance(span, ClippedSpan) else mask_span(span))
         cursor = span.end
 
     if cursor < len(text):

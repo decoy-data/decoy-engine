@@ -135,6 +135,11 @@ def test_at11_old_core_suites_pass_on_a_production_limit_wheel(
         tests=[
             "tests/native/test_c6c_ii_text_redact_rust.py",
             "tests/native/test_c6b_ii_b_text_mask_splice.py",
+            # The old core counts a Python splice as a failure. A partly overlapping cell is now
+            # declined to the Python path on purpose (QA-MASK-5); the current copy of this test
+            # asserts that count.
+            "--deselect=tests/native/test_c6b_ii_b_text_mask_splice.py::"
+            "test_b1_eligible_configs_splice_in_rust_and_match_the_oracle",
         ],
     )
     assert done.returncode == 0, (done.stdout + done.stderr)[-3000:]

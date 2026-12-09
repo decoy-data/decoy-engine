@@ -881,11 +881,11 @@ def iter_spans(
     covering overlapping text resolve leftmost-then-longest instead of
     double-splicing.
 
-    ``keep_partial_tails`` (text_redact only) keeps the uncovered tail of a span that
+    ``keep_partial_tails`` (text_redact and text_mask) keeps the uncovered tail of a span that
     partly overlaps an earlier one, under its own detector id, so no character inside any
     detector's match survives in the output. Cells with no partial overlap are unaffected.
-    The default drops such a span whole, which is what
-    `text_mask` is pinned to. The sweep lives in `detection/_span_overlap.py`.
+    The default drops such a span whole. Both callers pass True now.
+    The sweep lives in `detection/_span_overlap.py`.
 
     Returns spans sorted by ``.start``, with overlaps resolved by keeping
     the leftmost-then-longest match.

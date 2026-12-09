@@ -35,6 +35,7 @@ import pyarrow.compute as pc
 
 from decoy_engine._arrow_types import array_chunks, join_text_parts
 from decoy_engine.contracts.label_text import is_utf8_text
+from decoy_engine.detection._clipped_span import ClippedSpan
 from decoy_engine.detection.detectors import _SPAN_DETECTORS, Span, iter_spans
 from decoy_engine.execution.native._text_redact_kernel import (
     CATALOG_VERSION,
@@ -164,12 +165,24 @@ def splice_batch(
                 tuples.append([])
                 continue
             spans = (
-                iter_spans(text, detector_ids, extra_spans=None)
+                iter_spans(text, detector_ids, extra_spans=None, keep_partial_tails=True)
                 if cands is None
-                else merge_text_redact_spans(text, detector_ids, rust_candidates=cands)
+                else merge_text_redact_spans(
+                    text, detector_ids, rust_candidates=cands, keep_partial_tails=True
+                )
             )
             spans_for.append(spans)
-            tuples.append([(s.start, s.end, plan.verbatim[s.detector_id]) for s in spans])
+            # A clipped tail is the redact token even where its detector is passthrough.
+            tuples.append(
+                [
+                    (
+                        s.start,
+                        s.end,
+                        plan.verbatim[s.detector_id] and not isinstance(s, ClippedSpan),
+                    )
+                    for s in spans
+                ]
+            )
         results = splice.splice_spans(batch, tuples, plan.token, plan.passthrough_unmatched)
 
     out: list[str | None] = []
@@ -181,7 +194,9 @@ def splice_batch(
             out.append(
                 fallback(
                     text,
-                    cell_spans if cell_spans is not None else iter_spans(text, detector_ids),
+                    cell_spans
+                    if cell_spans is not None
+                    else iter_spans(text, detector_ids, keep_partial_tails=True),
                 )
             )
         else:
