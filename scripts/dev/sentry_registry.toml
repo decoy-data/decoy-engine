@@ -66,6 +66,11 @@ approved_growth = [
 [[sentry]]
 id = "module-size"
 baseline = "tests/sentry/baselines/module-size.json"
+approved_growth = [
+  { key = "src/decoy_engine/fileaccess/_scratch.py", decision = "owner 2026-12-08 F31-AE1C2-SIZE exact ceiling 609 for the safe-text wrappers" },
+  { key = "src/decoy_engine/fileaccess/_local.py", decision = "owner 2026-12-08 F31-AE1C2-SIZE exact ceiling 606 for the safe-text wrappers" },
+  { key = "src/decoy_engine/execution/native/_crypto_ext.py", decision = "owner 2026-12-08 F31-AE1C2-SIZE exact ceiling 604 for the safe-text wrappers" },
+]
 
 [[sentry]]
 id = "public-import-boundary"
