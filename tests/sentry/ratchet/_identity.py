@@ -62,6 +62,7 @@ IDENTITY: dict[str, Identity] = {
     "metadata-carrier-allow": Identity("FQ", "src/"),
     "date-shift-window-reader": Identity("FN", _E),
     "group-by-single-reader": Identity("FQ", _E),
+    "deterministic-default-readers": Identity("F", _E),
     "lossless-int-columns": Identity("BFQ", _E),
     "column-shape-classifier": Identity("BF", _E),
     "bucketize-width-contract": Identity("F", _E),
