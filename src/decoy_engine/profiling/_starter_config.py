@@ -176,6 +176,9 @@ class StarterConfig:
     suggestions: tuple[ColumnSuggestion, ...]
     relationship_template: tuple[str, ...]
     shared_keys: tuple[SharedKey, ...] = ()
+    # slot -> (the note without its join claim, the strategy the scan suggested, looks unique)
+    # for each inferred shared key member: a review writes the claim from the final groups.
+    shared_facts: Mapping[tuple[str, str], tuple[str, str, bool]] = field(default_factory=dict)
 
 
 def starter_config(
@@ -202,6 +205,7 @@ def starter_config(
     rules = key_rules(scan, keys, allocated)
     suggestions: list[ColumnSuggestion] = []
     notes: dict[tuple[str, str], str] = {}
+    facts: dict[tuple[str, str], tuple[str, str, bool]] = {}
     sources: dict[str, Any] = {}
     tables: list[dict[str, Any]] = []
     for table in scan.tables:
@@ -218,6 +222,10 @@ def starter_config(
             columns.append(dict(suggestion.entry))
             keyed = key is not None or suggestion.inferred_key is not None
             notes[(table.name, stats.name)] = _note(table, stats, lead, key, hits, keyed)
+            if suggestion.inferred_key == "shared":
+                was = _decide_alone(table.name, stats, decision, key, hits)[0].strategy
+                body = _note(table, stats, "", key, hits, keyed)
+                facts[(table.name, stats.name)] = (body, was, bool(stats.is_likely_unique))
         tables.append({"name": table.name, "columns": columns})
 
     config: dict[str, Any] = {
@@ -240,6 +248,7 @@ def starter_config(
         suggestions=tuple(suggestions),
         relationship_template=tuple(t.name for t in scan.tables),
         shared_keys=rules.groups,
+        shared_facts=MappingProxyType(facts),
     )
 
 

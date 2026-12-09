@@ -43,6 +43,7 @@ from decoy_engine.profiling import (
     declared_key_namespaces,
     swap_placeholder_namespaces,
 )
+from decoy_engine.profiling.starter import join_claim
 from decoy_engine.reasons import ReasonCode
 
 __all__ = [
@@ -60,7 +61,6 @@ __all__ = [
     "column_entry",
 ]
 
-_JOIN_NOTE = "Likely shared key:"
 _REDACT = "redact"
 _NER_PREFIX = "ner_"
 _MAX_PROBLEMS_SHOWN = 5
@@ -293,13 +293,38 @@ def apply_review(
     if problems:
         raise ReviewEntryError(f"the reviewed config fails validation ({problems})")
     shared = _derived_groups(candidates, tables)
-    in_group = {slot for g in shared for slot in g.columns}
-    for slot in grouped.keys() - in_group:
-        if notes.get(slot, "").startswith(_JOIN_NOTE):
-            del notes[slot]
+    _write_join_claims(starter, tables, candidates, shared, notes)
     return dataclasses.replace(
         starter, config=config, notes=MappingProxyType(notes), shared_keys=shared
     )
+
+
+def _write_join_claims(
+    starter: StarterConfig,
+    tables: Mapping[str, Mapping[str, Any]],
+    candidates: Mapping[str, Sequence[tuple[str, str]]],
+    shared: Sequence[SharedKey],
+    notes: dict[tuple[str, str], str],
+) -> None:
+    """Set the note of every column that is still `hash` in an inferred namespace: the join claim
+    of its final group, if it has one, then the rest of its note. Nothing else in a note changes
+    on a membership change, and no other call writes a join claim."""
+    final = {slot: g for g in shared for slot in g.columns}
+    for namespace, slots in candidates.items():
+        for slot in slots:
+            if not _is_member(tables.get(slot[0]), slot[1], namespace):
+                continue
+            body, suggested, _ = starter.shared_facts[slot]
+            group = final.get(slot)
+            claim = ""
+            if group is not None:
+                unique = [t for t, c in group.columns if starter.shared_facts[(t, c)][2]]
+                claim = join_claim(list(group.columns), unique, suggested)
+            text = " ".join(part for part in (claim, body) if part)
+            if text:
+                notes[slot] = text
+            else:
+                notes.pop(slot, None)
 
 
 def _candidates(starter: StarterConfig) -> dict[str, list[tuple[str, str]]]:

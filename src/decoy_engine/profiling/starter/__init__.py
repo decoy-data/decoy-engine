@@ -5,6 +5,6 @@
 a rule module.
 """
 
-from decoy_engine.profiling.starter._keys import KeyRules, SharedKey, key_rules
+from decoy_engine.profiling.starter._keys import KeyRules, SharedKey, join_claim, key_rules
 
-__all__ = ["KeyRules", "SharedKey", "key_rules"]
+__all__ = ["KeyRules", "SharedKey", "join_claim", "key_rules"]

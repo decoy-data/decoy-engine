@@ -31,6 +31,7 @@ from decoy_engine.profile import profile_source
 from decoy_engine.profiling import (
     DETECTOR_DESCRIPTORS,
     ColumnSuggestion,
+    ModelHit,
     StarterConfig,
     detector_entry,
     scan_sources,
@@ -788,10 +789,42 @@ def test_a_rejected_member_confirmed_on_the_returned_starter_restores_the_group(
     assert _members(again) == _members(built)
 
 
-def test_a_broken_group_leaves_no_join_claim_on_its_peer(tmp_path: Path) -> None:
-    built = _grouped(tmp_path)
-    assert "keeps the join" in built.notes[("customers", "customer_id")]
+def _notes_naming(result: StarterConfig, text: str) -> list[tuple[str, str]]:
+    return [slot for slot, note in result.notes.items() if text in note]
+
+
+def test_a_surviving_group_names_no_rejected_key(tmp_path: Path) -> None:
+    built = _grouped(tmp_path, ("customers", "orders", "invoices"))
+    assert len(_notes_naming(built, "orders.CustomerID")) == 3
     result = apply_review(built, [ReviewDecision("orders", "CustomerID", V.REJECT)])
-    assert "keeps the join" not in result.notes.get(("customers", "customer_id"), "")
-    intact = apply_review(built, [])
-    assert intact.notes == built.notes
+    assert len(_members(result)) == 2
+    assert _notes_naming(result, "orders.CustomerID") == []
+    assert (
+        "customers.customer_id, invoices.CustomerID" in result.notes[("customers", "customer_id")]
+    )
+
+
+def test_a_dissolved_group_leaves_the_peers_evidence_and_warnings(tmp_path: Path) -> None:
+    ids = [f"C{i:03d}" for i in range(1, 31)]
+    sources = {}
+    for name, column, values in (
+        ("customers", "customer_id", ids),
+        ("orders", "CustomerID", ids * 2),
+    ):
+        path = tmp_path / f"{name}-w.csv"
+        pd.DataFrame({column: values}).to_csv(path, index=False)
+        sources[name] = {"type": "file", "format": "csv", "path": str(path), "has_header": True}
+    scan = scan_sources(sources)
+    first = scan.tables[0]
+    hit = ModelHit("ner", "person_name", ModelRef("m", "1"), None, ">=50%")  # type: ignore[arg-type]
+    first = dataclasses.replace(
+        first, model_hits={"customer_id": (hit,)}, leading_zero_counts={"customer_id": 3}
+    )
+    starter = starter_config(dataclasses.replace(scan, tables=(first, *scan.tables[1:])))
+    before = starter.notes[("customers", "customer_id")]
+    assert "Model evidence" in before and "keeps the join" in before
+    result = apply_review(starter, [ReviewDecision("orders", "CustomerID", V.REJECT)])
+    peer = result.notes[("customers", "customer_id")]
+    assert "Model evidence" in peer and "sampled values in this column" in peer
+    assert "keeps the join" not in peer and "Likely shared key" not in peer
+    assert result.shared_keys == ()

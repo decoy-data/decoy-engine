@@ -20,8 +20,9 @@ from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.profiling.features import tokenize_header
 from decoy_engine.profiling.scan_set import ScanSet
 
-__all__ = ["KeyRules", "SharedKey", "key_rules"]
+__all__ = ["KeyRules", "SharedKey", "join_claim", "key_rules"]
 
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 KEY_WORD = re.compile(r"id|key|uuid|guid")
 # These name each table's own key, so they are never one shared key.
 GENERIC_NAME = re.compile(r"id|key|uuid|guid|pk|rowid")
@@ -132,15 +133,26 @@ def key_rules(
         used = [(t, s.name) for t, s in usable]
         namespace = spaces.take(usable[0][1].name)
         groups.append(SharedKey(namespace, tuple(used)))
-        parents = [t for t, s in usable if s.is_likely_unique]
-        text = {
-            "columns": _listed([f"{t}.{c}" for t, c in used]),
-            "parent": f", and the values look unique in {parents[0]}" if len(parents) == 1 else "",
-        }
-        call = KeyCall(namespace, _HEAD.format(**text), _TAIL)
+        head, tail = _claim_parts(used, [t for t, s in usable if s.is_likely_unique])
+        call = KeyCall(namespace, head, tail)
         for slot in used:
             calls[slot] = call
     return KeyRules(tuple(groups), MappingProxyType(calls))
+
+
+def _claim_parts(members: list[tuple[str, str]], unique_in: list[str]) -> tuple[str, str]:
+    """The text before and after the strategy word of a join claim."""
+    parent = f", and the values look unique in {unique_in[0]}" if len(unique_in) == 1 else ""
+    columns = _listed([f"{t}.{c}" for t, c in members])
+    return _HEAD.format(columns=columns, parent=parent), _TAIL
+
+
+def join_claim(members: list[tuple[str, str]], unique_in: list[str], suggested: str) -> str:
+    """The join claim of a note for the group `members` (`unique_in`: tables whose member looks
+    unique), one line. The only place a claim is written, so a review can write it from the final
+    membership without editing any other note text."""
+    head, tail = _claim_parts(members, unique_in)
+    return _CONTROL.sub(" ", f"{head}{suggested}{tail}")
 
 
 def _allowed(fmt: object) -> bool:
