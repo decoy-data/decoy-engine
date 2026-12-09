@@ -27,6 +27,7 @@ from contextlib import AbstractContextManager, ExitStack, contextmanager, suppre
 from pathlib import Path
 from typing import Any, Literal, TypeVar, overload
 
+from decoy_engine._safe_text import SafeText
 from decoy_engine.fileaccess import _osflags
 from decoy_engine.fileaccess._component import validate_component
 from decoy_engine.fileaccess._entry import is_ambient, require_ambient
@@ -87,7 +88,9 @@ def require_arena_host() -> None:
     that needs an arena operation calls it first, so a stage that opted into the stand-in still
     refuses the moment a producer reaches one."""
     if not _arena_supported():
-        raise FileAccessUnavailable("the scratch arena needs a POSIX host in this release")
+        raise FileAccessUnavailable(
+            SafeText.const("the scratch arena needs a POSIX host in this release")
+        )
 
 
 def _open(name: str, dir_fd: int | None = None, *, directory: bool = True) -> int:
@@ -294,7 +297,9 @@ class ScratchArena(StageWalk, StageClaim):
         opener: ScratchArena | None = None,
     ) -> None:
         if issuer is not _ISSUER:
-            raise FileAccessUnavailable("a scratch arena is made by ScratchArena.fresh")
+            raise FileAccessUnavailable(
+                SafeText.const("a scratch arena is made by ScratchArena.fresh")
+            )
         self._root = self._life = root
         self._fd = fd
         self._rel = rel
@@ -371,7 +376,7 @@ class ScratchArena(StageWalk, StageClaim):
 
     def _check(self, *components: str, writes: bool = False) -> None:
         if self._root.finished:
-            raise FileAccessUnavailable("the scratch arena is reclaimed")
+            raise FileAccessUnavailable(SafeText.const("the scratch arena is reclaimed"))
         for component in components:
             validate_component(component, _DISPLAY)
         if writes and _MARKER in components:
@@ -436,14 +441,16 @@ class ScratchArena(StageWalk, StageClaim):
         _rename(src, dst, self._fd.fd)
 
     def local_stage_path(self) -> str:
-        raise FileAccessUnavailable("a scratch arena is not a sink stage")
+        raise FileAccessUnavailable(SafeText.const("a scratch arena is not a sink stage"))
 
     def local_path(self, component: str | None = None, *, engine: bool = False) -> str:
         """A path-only library's path; `under=` needs ambient, or `engine=True` (own native call)."""
         names = (component,) if component is not None else ()
         self._check(*names)
         if not (engine or self._root.releases):
-            raise FileAccessUnavailable("an under= scratch arena releases paths only when ambient")
+            raise FileAccessUnavailable(
+                SafeText.const("an under= scratch arena releases paths only when ambient")
+            )
         return os.path.join(self._root.path, *self._rel, *names)
 
     def reader(self) -> ScratchAccess:
@@ -461,7 +468,7 @@ class ScratchArena(StageWalk, StageClaim):
     def reclaim(self) -> CleanupReport:
         """Remove the whole arena (opener only). A second call returns the first report."""
         if self._rel or not self._root.owning:
-            raise FileAccessUnavailable("only the arena's opener reclaims it")
+            raise FileAccessUnavailable(SafeText.const("only the arena's opener reclaims it"))
         report = _reclaim(self._root)
         self._finalizer.detach()
         return report
@@ -546,7 +553,9 @@ def stage_scratch(
         with protected_scratch_dir(under, prefix="decoy-stage-") as root:
             yield Win32Scratch(root)
     else:
-        raise FileAccessUnavailable("the scratch arena needs a POSIX host in this release")
+        raise FileAccessUnavailable(
+            SafeText.const("the scratch arena needs a POSIX host in this release")
+        )
 
 
 def lazy_stage_scratch(scope: ExitStack) -> Callable[[], ScratchArena]:

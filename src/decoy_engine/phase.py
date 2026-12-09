@@ -45,6 +45,7 @@ from functools import wraps
 from typing import Any, Literal, TypeVar
 
 from decoy_engine._canonical import canonical_json_bytes
+from decoy_engine._safe_text import SafeText
 from decoy_engine.errors import DecoyError
 from decoy_engine.reasons import ReasonRef, UnknownReasonError, reason_ref_payload, require_known
 from decoy_engine.safe_output._exception import safe_error_type
@@ -200,12 +201,14 @@ class FrozenMap(tuple[tuple[str, Any], ...]):
         seen: set[str] = set()
         for item in items:
             if type(item) is not tuple or len(item) != 2:
-                raise PhaseContractError("FrozenMap entries must be (key, value) pairs")
+                raise PhaseContractError(
+                    SafeText.const("FrozenMap entries must be (key, value) pairs")
+                )
             key, value = item
             if type(key) is not str:
-                raise PhaseContractError("FrozenMap keys must be str")
+                raise PhaseContractError(SafeText.const("FrozenMap keys must be str"))
             if key in seen:
-                raise PhaseContractError("duplicate key in FrozenMap")
+                raise PhaseContractError(SafeText.const("duplicate key in FrozenMap"))
             seen.add(key)
             _require_frozen(value)
         return super().__new__(cls, sorted(items, key=lambda kv: kv[0]))
@@ -213,12 +216,12 @@ class FrozenMap(tuple[tuple[str, Any], ...]):
 
 def _check_int(value: int) -> None:
     if not INT_MIN <= value <= INT_MAX:
-        raise PhaseContractError("integer outside the 64-bit canonical range")
+        raise PhaseContractError(SafeText.const("integer outside the 64-bit canonical range"))
 
 
 def _check_depth(depth: int) -> None:
     if depth > MAX_DEPTH:
-        raise PhaseContractError("phase evidence nested too deeply")
+        raise PhaseContractError(SafeText.const("phase evidence nested too deeply"))
 
 
 def _is_scalar(value: Any) -> bool:
@@ -231,7 +234,7 @@ def _is_scalar(value: Any) -> bool:
         return True
     if t is float:
         if not math.isfinite(value):
-            raise PhaseContractError("non-finite number in phase evidence")
+            raise PhaseContractError(SafeText.const("non-finite number in phase evidence"))
         return True
     return False
 
@@ -248,23 +251,25 @@ def _require_frozen(value: Any, depth: int = 0) -> None:
         for v in value:
             _require_frozen(v, depth + 1)
         return
-    raise PhaseContractError("unfrozen value in FrozenMap")
+    raise PhaseContractError(SafeText.const("unfrozen value in FrozenMap"))
 
 
 def _identity_pairs(value: Any) -> tuple[tuple[str, str], ...]:
     if not isinstance(value, (Mapping, tuple, list)):
-        raise PhaseContractError("identity must be a mapping or a tuple of (str, str) pairs")
+        raise PhaseContractError(
+            SafeText.const("identity must be a mapping or a tuple of (str, str) pairs")
+        )
     items = value.items() if isinstance(value, Mapping) else value
     pairs: list[tuple[str, str]] = []
     seen: set[str] = set()
     for item in items:
         if type(item) is not tuple or len(item) != 2:
-            raise PhaseContractError("identity entries must be (str, str) pairs")
+            raise PhaseContractError(SafeText.const("identity entries must be (str, str) pairs"))
         key, val = item
         if type(key) is not str or type(val) is not str:
-            raise PhaseContractError("identity keys and values must be str")
+            raise PhaseContractError(SafeText.const("identity keys and values must be str"))
         if key in seen:
-            raise PhaseContractError("duplicate identity key")
+            raise PhaseContractError(SafeText.const("duplicate identity key"))
         seen.add(key)
         pairs.append((key, val))
     return tuple(pairs)
@@ -292,14 +297,14 @@ def _require_opt_str(value: Any, name: str) -> None:
 
 def _require_reason(value: Any) -> None:
     if type(value) is not ReasonRef:
-        raise PhaseContractError("reasons must be ReasonRef")
+        raise PhaseContractError(SafeText.const("reasons must be ReasonRef"))
     _require_str(value.namespace, "reason namespace")
     _require_str(value.code, "reason code")
 
 
 def _reason_tuple(value: Any) -> tuple[ReasonRef, ...]:
     if not isinstance(value, (tuple, list)):
-        raise PhaseContractError("reasons must be a tuple of ReasonRef")
+        raise PhaseContractError(SafeText.const("reasons must be a tuple of ReasonRef"))
     items = tuple(value)
     for ref in items:
         _require_reason(ref)
@@ -313,7 +318,9 @@ def _set_sort_key(value: Any) -> tuple[int, Any]:
     # Rank by exact type so only same-typed primitives are ever compared with `<`; a foreign
     # `__lt__`/`__repr__` is unreachable because exact-type validation precedes sorting.
     if not _is_scalar(value):
-        raise PhaseContractError("set elements must be None, bool, int, float or str")
+        raise PhaseContractError(
+            SafeText.const("set elements must be None, bool, int, float or str")
+        )
     if value is None:
         return (0, 0)
     return (_SET_RANK[type(value)], value)
@@ -327,7 +334,7 @@ def _freeze(value: Any, depth: int) -> FrozenValue:
         return FrozenMap((k, _freeze(v, depth + 1)) for k, v in value)
     if isinstance(value, Mapping):
         if not all(type(k) is str for k in value):
-            raise PhaseContractError("phase evidence mapping keys must be str")
+            raise PhaseContractError(SafeText.const("phase evidence mapping keys must be str"))
         return FrozenMap(
             (k, _freeze(v, depth + 1)) for k, v in sorted(value.items(), key=lambda kv: kv[0])
         )
@@ -336,7 +343,7 @@ def _freeze(value: Any, depth: int) -> FrozenValue:
         return tuple(v for _, v in ordered)
     if type(value) is list or type(value) is tuple:
         return tuple(_freeze(v, depth + 1) for v in value)
-    raise PhaseContractError("cannot freeze this type into phase evidence")
+    raise PhaseContractError(SafeText.const("cannot freeze this type into phase evidence"))
 
 
 @_contained
@@ -360,7 +367,7 @@ def _thaw(value: Any, depth: int = 0) -> Any:
         return {k: _thaw(v, depth + 1) for k, v in value}
     if type(value) is tuple:
         return [_thaw(v, depth + 1) for v in value]
-    raise PhaseContractError("unsafe value in phase evidence")
+    raise PhaseContractError(SafeText.const("unsafe value in phase evidence"))
 
 
 @dataclass(frozen=True)
@@ -382,18 +389,18 @@ class PhaseCoverage:
 
 def _check_coverage(cov: Any) -> None:
     if type(cov) is not PhaseCoverage:
-        raise PhaseContractError("coverage must be PhaseCoverage")
+        raise PhaseContractError(SafeText.const("coverage must be PhaseCoverage"))
     for name in _SCOPE_FIELDS:
         value = getattr(cov, name)
         if type(value) is not tuple or not all(type(i) is str for i in value):
             raise PhaseContractError(f"{name} must be a tuple of str")
     # bool is an int subclass; a count of True is a type confusion, not a count.
     if cov.rows_examined is not None and type(cov.rows_examined) is not int:
-        raise PhaseContractError("rows_examined must be int or None")
+        raise PhaseContractError(SafeText.const("rows_examined must be int or None"))
     if cov.rows_examined is not None:
         _check_int(cov.rows_examined)
     if type(cov.exact) is not bool:
-        raise PhaseContractError("exact must be bool")
+        raise PhaseContractError(SafeText.const("exact must be bool"))
     _require_opt_str(cov.sampling_method, "sampling_method")
 
 
@@ -427,11 +434,11 @@ def _check_result_fields(item: PhaseResult) -> None:
         _require_str(getattr(item, name), name)
     _check_coverage(item.coverage)
     if type(item.reasons) is not tuple:
-        raise PhaseContractError("reasons must be a tuple of ReasonRef")
+        raise PhaseContractError(SafeText.const("reasons must be a tuple of ReasonRef"))
     for ref in item.reasons:
         _require_reason(ref)
     if type(item.identity) is not tuple:
-        raise PhaseContractError("identity must be a tuple of (str, str) pairs")
+        raise PhaseContractError(SafeText.const("identity must be a tuple of (str, str) pairs"))
     _identity_pairs(item.identity)
 
 
@@ -458,11 +465,11 @@ def _check_event_fields(item: PhaseEvent) -> None:
 def _check_header(phase: str, status: str, schema: str, expected: str) -> None:
     # Fixed text: the offending value is caller data and never echoed.
     if schema != expected:
-        raise PhaseContractError("unknown schema_version")
+        raise PhaseContractError(SafeText.const("unknown schema_version"))
     if phase not in PHASES:
-        raise PhaseContractError("unknown phase")
+        raise PhaseContractError(SafeText.const("unknown phase"))
     if status not in STATUSES:
-        raise PhaseContractError("unknown status")
+        raise PhaseContractError(SafeText.const("unknown status"))
 
 
 # Both raise outside the handler: `raise ... from None` inside it would still set
@@ -473,7 +480,7 @@ def _reason_wire(ref: ReasonRef) -> dict[str, str]:
         return reason_ref_payload(ref)
     except UnknownReasonError:
         pass
-    raise PhaseContractError("unknown reason identity")
+    raise PhaseContractError(SafeText.const("unknown reason identity"))
 
 
 def _encode(wire: dict[str, Any]) -> bytes:
@@ -481,7 +488,7 @@ def _encode(wire: dict[str, Any]) -> bytes:
         return canonical_json_bytes(wire)
     except Exception:
         pass
-    raise PhaseContractError("phase envelope has no canonical encoding")
+    raise PhaseContractError(SafeText.const("phase envelope has no canonical encoding"))
 
 
 @_contained
@@ -523,7 +530,7 @@ def _wire(item: PhaseResult | PhaseEvent) -> dict[str, Any]:
             "payload": _thaw(item.payload),
         }
     if type(item) is not PhaseEvent:
-        raise PhaseContractError("not a phase envelope")
+        raise PhaseContractError(SafeText.const("not a phase envelope"))
     _check_event_fields(item)
     _check_header(item.phase, item.status, item.schema_version, EVENT_SCHEMA)
     return {

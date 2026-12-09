@@ -41,6 +41,7 @@ from decoy_engine._config_text import (
 )
 from decoy_engine._error_base import raise_bare
 from decoy_engine._opaque import OpaqueBox
+from decoy_engine._safe_text import SafeText
 from decoy_engine.errors import DecoyError
 from decoy_engine.fileaccess import (
     DirHandle,
@@ -157,7 +158,7 @@ class ModelPackLoader:
         if self._handle is not None:
             return self._handle
         if self._policy is None:  # pragma: no cover - a held handle returned above
-            raise FileAccessUnavailable("no policy and no directory handle")
+            raise FileAccessUnavailable(SafeText.const("no policy and no directory handle"))
         return self._policy.open_dir(
             FileRequest(
                 FileRole.MODEL_PACK_ROOT, "read_dir", str(self._pack_dir), "pre_scan.model_pack"

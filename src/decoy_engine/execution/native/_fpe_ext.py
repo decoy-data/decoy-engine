@@ -26,6 +26,7 @@ from typing import Any, Literal
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._safe_text import SafeText
 from decoy_engine.transforms.fpe import (
     FF1_TWEAK_SCOPE_COLUMN,
     FF1_TWEAK_SCOPE_JOIN_GROUP,
@@ -258,16 +259,20 @@ def load_compiled_fpe_kernel() -> FpeKernel:
         from decoy_engine_native import _kernel
     except Exception as exc:
         raise CryptoExtensionUnavailableError(
-            "the decoy-engine-native companion is not installed or failed to load; "
-            "install it directly, or use the pure-Python reference kernel (reference_fpe) instead."
+            SafeText.const(
+                "the decoy-engine-native companion is not installed or failed to load; "
+                "install it directly, or use the pure-Python reference kernel (reference_fpe) instead."
+            )
         ) from exc
 
     try:
         reported_abi = _kernel.abi_version()
     except Exception as exc:
         raise CryptoExtensionUnavailableError(
-            "the decoy-engine-native companion's abi_version() call failed; "
-            "treating it as incompatible rather than risking a stale binary."
+            SafeText.const(
+                "the decoy-engine-native companion's abi_version() call failed; "
+                "treating it as incompatible rather than risking a stale binary."
+            )
         ) from exc
 
     if reported_abi != _EXPECTED_ABI_VERSION:
@@ -285,10 +290,12 @@ def load_compiled_fpe_kernel() -> FpeKernel:
     if isinstance(probed, FpeProbeFailure):
         if probed.reason == "load-error":
             raise CryptoExtensionUnavailableError(
-                "the decoy-engine-native companion's 'fpe_transform_batch' entry point is "
-                "missing, not callable, or raised during the load-time self-test; treating it "
-                "as incompatible rather than returning a half-initialized kernel that would "
-                "fail mid-encrypt."
+                SafeText.const(
+                    "the decoy-engine-native companion's 'fpe_transform_batch' entry point is "
+                    "missing, not callable, or raised during the load-time self-test; treating it "
+                    "as incompatible rather than returning a half-initialized kernel that would "
+                    "fail mid-encrypt."
+                )
             ) from probed.cause
         raise CryptoExtensionUnavailableError(
             "the decoy-engine-native companion failed its load-time known-answer FPE self-test"

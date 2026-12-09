@@ -22,6 +22,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Literal, NoReturn, TypeVar
 
+from decoy_engine._safe_text import SafeText
 from decoy_engine.fileaccess import _osflags
 from decoy_engine.fileaccess._component import LOCK_PREFIX, LOCK_SUFFIX, validate_component
 from decoy_engine.fileaccess._output import (
@@ -481,7 +482,7 @@ class _FdBox:
 
 
 def _refuse_change() -> NoReturn:
-    raise FileAccessUnavailable("a read-only stage view refuses changes")
+    raise FileAccessUnavailable(SafeText.const("a read-only stage view refuses changes"))
 
 
 class _ReadOnlyStageDir:
@@ -507,7 +508,7 @@ class _ReadOnlyStageDir:
 
     def _held(self) -> int:
         if self._box.fd < 0 or not self._live():
-            raise FileAccessUnavailable("output transaction is finished")
+            raise FileAccessUnavailable(SafeText.const("output transaction is finished"))
         return self._box.fd
 
     def open_subdir(self, component: str) -> StageDir:
@@ -536,7 +537,7 @@ class _ReadOnlyStageDir:
         _refuse_change()
 
     def local_stage_path(self) -> str:
-        raise FileAccessUnavailable("a read-only stage view has no stage path")
+        raise FileAccessUnavailable(SafeText.const("a read-only stage view has no stage path"))
 
     def claim_from(self, source: StageDir, src_component: str, dst_component: str) -> FileSeal:
         _refuse_change()
@@ -563,6 +564,6 @@ def open_subdir_at(
     descriptor and hands its close to `register_close`, so the owning stage ends it."""
     validate_component(component, display)
     if not live():
-        raise FileAccessUnavailable("output transaction is finished")
+        raise FileAccessUnavailable(SafeText.const("output transaction is finished"))
     fd = _open_existing_dir(dir_fd, component)
     return _ReadOnlyStageDir(fd, display, strict, live, register_close)

@@ -14,6 +14,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
+from decoy_engine._safe_text import SafeText
 from decoy_engine.fileaccess._types import FileAccessUnavailable, StageDir, StageEntry
 
 __all__ = ["PathStageWalk", "StageLife", "StageWalk"]
@@ -52,10 +53,10 @@ class StageWalk:
 
     def _walk_fd(self) -> int:
         if self._life.finished:
-            raise FileAccessUnavailable("output transaction is finished")
+            raise FileAccessUnavailable(SafeText.const("output transaction is finished"))
         fd = self._held_fd()
         if fd < 0:
-            raise FileAccessUnavailable("a file stage has no entries")
+            raise FileAccessUnavailable(SafeText.const("a file stage has no entries"))
         return fd
 
     def open_subdir(self, component: str) -> StageDir:

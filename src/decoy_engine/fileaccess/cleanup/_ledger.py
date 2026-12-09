@@ -20,6 +20,7 @@ import os
 from collections.abc import Callable
 from typing import TypeVar
 
+from decoy_engine._safe_text import SafeText
 from decoy_engine.fileaccess import _fdtree
 from decoy_engine.fileaccess._types import FileAccessUnavailable, OutputTxn
 
@@ -64,7 +65,7 @@ class Deferred(_Entry):
 
 
 def _unheld() -> FileAccessUnavailable:
-    return FileAccessUnavailable("the cleanup ledger does not hold this path.")
+    return FileAccessUnavailable(SafeText.const("the cleanup ledger does not hold this path."))
 
 
 class CleanupLedger:
