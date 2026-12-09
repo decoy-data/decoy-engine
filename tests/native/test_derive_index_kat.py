@@ -305,11 +305,12 @@ def test_panic_in_a_derive_index_worker_becomes_coded_error(
     """A panic inside a Rayon worker on the derive_index parallel fill must propagate out of the
     pool, unwind through the GIL-released region, and surface as the coded internal_panic error, not
     abort. Driven by DECOY_ENGINE_NATIVE_FORCE_PANIC_IN_WORKER (fires only on a pool worker);
-    native_threads=2 over a 2-row batch forces two non-empty ranges."""
+    a batch stays serial below two ranges of 16,384 non-null rows, so native_threads=2 over 32,768
+    rows forces two ranges."""
     import decoy_engine_native._kernel as kernel
     import pyarrow as pa
 
-    values = pa.array(["a", "b"], type=pa.string())
+    values = pa.array([f"v{i}" for i in range(32_768)], type=pa.string())
     mask_key = b"\x44" * 32
 
     monkeypatch.setenv("DECOY_ENGINE_NATIVE_FORCE_PANIC_IN_WORKER", "1")
@@ -323,4 +324,4 @@ def test_panic_in_a_derive_index_worker_becomes_coded_error(
     out = kernel.derive_index_batch(
         values, mask_key=mask_key, namespace="pool.city", pool_size=1000, native_threads=2
     )
-    assert len(out) == 2
+    assert len(out) == 32_768
