@@ -19,7 +19,13 @@ import sys
 import numpy as np
 import pytest
 
-from decoy_engine.determinism import IdentityDomain, derive, derive_index, derive_value
+from decoy_engine.determinism import (
+    IdentityDomain,
+    derive,
+    derive_index,
+    derive_positional_indices,
+    derive_value,
+)
 from decoy_engine.execution.native._determinism_protocol import (
     DRAW_SITES,
     DrawSiteProtocolError,
@@ -396,16 +402,21 @@ class TestSeededNondeterministicCategorical:
     def test_site_is_seeded_row_keyed_and_partitionable(self) -> None:
         site = draw_site_by_id("mask.categorical_nondeterministic")
         assert site.entropy_root == "mask_key"
-        assert site.family == "source_keyed_hmac"
+        assert site.family == "position_keyed_aes"
         assert site.identity == "row_index"
         assert site.partitionable is True
 
     def test_provider_partitioned_draw_reproduces_the_oracle_index(self) -> None:
-        from decoy_engine.kernel import encode_int
-
         p = provider_for("mask.categorical_nondeterministic")
-        got = p.partitioned_draw(_MASK_KEY, "ns", encode_int(5), pool_size=1_000_000)
-        assert got == derive_index(_MASK_KEY, "ns", encode_int(5), pool_size=1_000_000)
+        got = p.partitioned_draw(_MASK_KEY, "ns", (5).to_bytes(8, "big"), pool_size=1_000_000)
+        want = derive_positional_indices(
+            _MASK_KEY,
+            "ns",
+            site="mask.categorical_nondeterministic",
+            positions=np.array([5], dtype=np.uint64),
+            pool_size=1_000_000,
+        )
+        assert got == int(want[0])
 
 
 # ---------------------------------------------------------------------------
