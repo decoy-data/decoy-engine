@@ -38,6 +38,7 @@ from decoy_engine.execution.native._index_ext import (
     load_compiled_index_kernel,
     reference_index_derivation,
 )
+from decoy_engine.generation.pool import derive_positional_indices as checked_positional_indices
 from decoy_engine.plan._types import ColumnSeed, SeedEnvelope, TableSeed
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships._graph import RelationshipGraph
@@ -216,7 +217,7 @@ class TestPositionalPrf:
         return ks
 
     def test_strategy_draws_through_the_positional_prf_only(self) -> None:
-        assert _categorical.derive_positional_indices is derive_positional_indices
+        assert _categorical.derive_positional_indices is checked_positional_indices
         assert not hasattr(_categorical, "encode_int")
 
     def test_batch_kernel_on_a_position_array_equals_the_oracle_indices(self) -> None:
