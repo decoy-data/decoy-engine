@@ -980,5 +980,5 @@ def test_8_an_admitted_node_binds_with_the_variant_parameters(tmp_path: Path, va
         assert binding.key_binding is not None
         assert binding.key_binding.key_source == "mask_key"
         assert binding.key_binding.namespace == "ns_cat"
-        assert binding.determinism_family == "source_keyed_hmac"
+        assert binding.determinism_family == "position_keyed_aes"
     assert binding.needs_index_kernel is True
