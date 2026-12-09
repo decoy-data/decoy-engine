@@ -646,16 +646,18 @@ fn derive_index_thread_invariance_for_non_string_types() {
 }
 
 /// The floor decides only how many ranges a batch splits into, never which rows are covered:
-/// below the floor the batch is one range, above it the ranges grow to the thread count, and
-/// every row lands in exactly one range either way.
+/// a batch is one range until two ranges can each hold the floor, then the ranges grow to the
+/// thread count, and every row lands in exactly one range either way.
 #[test]
 fn row_floor_limits_range_count_without_dropping_rows() {
     use super::ranges::balanced_row_ranges_with_floor;
     for (rows, threads, floor, expected) in [
         (16_383usize, 8usize, 16_384usize, 1usize),
-        (16_385, 8, 16_384, 2),
+        (16_385, 8, 16_384, 1),
+        (32_767, 8, 16_384, 1),
+        (32_768, 8, 16_384, 2),
         (100_000, 4, 16_384, 4),
-        (100_000, 26, 16_384, 7),
+        (100_000, 26, 16_384, 6),
         // Each range closes at ceil(non_null / threads) = 2 rows, so 10 rows give 5 full ranges
         // and an empty trailing one: the partitioner does not promise exactly `threads` ranges.
         (10, 8, 1, 6),

@@ -111,9 +111,10 @@ pub(super) fn balanced_row_ranges_with_floor(
 ) -> Vec<(usize, usize)> {
     let len = array.len();
     // A range below the floor costs more in spawn and join than its rows save, now that the
-    // default thread count is the host's cores. The count depends only on the row counts, so the
-    // output bytes do not change.
-    let nranges = threads.clamp(1, non_null.div_ceil(min_rows_per_range).max(1));
+    // default thread count is the host's cores. Every range must hold at least the floor, so a
+    // batch stays serial until two ranges can each meet it (two from 2 x floor non-null rows).
+    // The count depends only on the row counts, so the output bytes do not change.
+    let nranges = threads.clamp(1, (non_null / min_rows_per_range).max(1));
     let per_range = non_null.div_ceil(nranges);
     let mut ranges: Vec<(usize, usize)> = Vec::with_capacity(nranges);
     let mut row_lo = 0usize;

@@ -168,8 +168,11 @@ def derive_positional_indices(
     try:
         check_pool_size(pool_size)
         chosen = kernel or compiled_index_kernel() or reference_index_kernel()
+        # Same rule as `derive_validated_indices`: only a run that resolved a count passes one.
+        budget = run_native_threads_budget()
+        extra = {} if budget is None else {"native_threads": budget}
         idx = chosen.derive_position_index_batch(
-            positions, root=root, namespace=namespace, site=site, pool_size=pool_size
+            positions, root=root, namespace=namespace, site=site, pool_size=pool_size, **extra
         )
         return validated_index_array(idx, expected_len=len(positions), pool_size=pool_size)
     except BaseException:

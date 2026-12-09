@@ -15,9 +15,11 @@ import textwrap
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pyarrow as pa
 import pytest
 
+from decoy_engine.determinism._positional_prf import POSITIONAL_SITES
 from decoy_engine.execution import pipeline
 from decoy_engine.execution._strategies import _fpe
 from decoy_engine.execution.pipeline import _host, run_native_threads, run_native_threads_budget
@@ -42,6 +44,10 @@ class _Recorder:
             raise RuntimeError("kernel refused")
         return self._real.derive_index_batch(values, **kw)
 
+    def derive_position_index_batch(self, positions: Any, **kw: Any) -> Any:
+        self.seen.append(kw.get("native_threads"))
+        return self._real.derive_position_index_batch(positions, **kw)
+
 
 def _draw(kernel: Any) -> None:
     _sampler.derive_validated_indices(
@@ -51,6 +57,38 @@ def _draw(kernel: Any) -> None:
         pool_size=7,
         kernel=kernel,
     )
+
+
+class _PositionalRecorder:
+    """The reference kernel, noting the count each positional call was handed."""
+
+    def __init__(self) -> None:
+        self.seen: list[int | None] = []
+        self._real = _sampler.reference_index_kernel()
+
+    def derive_position_index_batch(self, positions: Any, **kw: Any) -> Any:
+        self.seen.append(kw.get("native_threads"))
+        return self._real.derive_position_index_batch(positions, **kw)
+
+
+def _positional_draw(kernel: Any) -> None:
+    _sampler.derive_positional_indices(
+        np.arange(3, dtype=np.uint64),
+        root=bytes(32),
+        namespace="ns",
+        site=next(iter(POSITIONAL_SITES)),
+        pool_size=7,
+        kernel=kernel,
+    )
+
+
+def test_positional_draw_gets_the_run_budget_and_none_outside_a_run() -> None:
+    rec = _PositionalRecorder()
+    _positional_draw(rec)
+    with run_native_threads(3):
+        _positional_draw(rec)
+    _positional_draw(rec)
+    assert rec.seen == [None, 3, None]
 
 
 def test_no_budget_outside_a_run_and_no_count_is_passed() -> None:
