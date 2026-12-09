@@ -3,12 +3,12 @@
 Plan: docs/plans/2026-10-05-c5b-i-positional-nondet-faker.md (rev 2.1, section 5).
 
 For the non-null row at ordinal ``g = ctx.row_offset + i`` the value is
-``pool.values[derive_index(job_seed, selection_namespace, encode_int(g), pool.size)]``.
-The expected values here come from the scalar ``derive_index`` and the independently built
-pool, never from a snapshot of the handler's own output. The frozen index tables were
-computed once from direct ``derive_index`` calls so a change to the key encoding, the
-default namespace or the key order fails here instead of being recomputed by the code
-under test.
+``pool.values[i]`` where ``i`` is the positional PRF of ``g`` under ``job_seed`` and the
+selection namespace. The expected values here come from the PRF reference
+(``determinism.derive_positional_indices``) and the independently built pool, never from a
+snapshot of the handler's own output. The frozen index tables were computed once from direct
+reference calls so a change to the key encoding, the default namespace or the key order fails
+here instead of being recomputed by the code under test.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ import pytest
 
 from decoy_engine import kernel, reasons
 from decoy_engine.contracts.column_shape import NO_SOURCES
-from decoy_engine.determinism import derive_index
+from decoy_engine.determinism import derive_index, derive_positional_indices
 from decoy_engine.execution import PandasExecutionAdapter
 from decoy_engine.execution._adapter import StrategyContext, provider_config_to_dict
 from decoy_engine.execution._errors import StrategyError
@@ -59,14 +59,16 @@ JOB = (0x0123456789).to_bytes(8, "big")
 MASK = (0x77).to_bytes(8, "big")
 ZERO = bytes(8)
 POOL = 64
+SITE = "mask.faker_nondeterministic"
 
-# derive_index(JOB, "faker-nd/1:t/1:c", encode_int(g), pool_size=64) for g in 0..11
-KAT_DEFAULT = [25, 4, 53, 24, 41, 33, 42, 28, 54, 47, 35, 19]
-# derive_index(JOB, "people", encode_int(g), pool_size=64) for g in 0..11
-KAT_PEOPLE = [55, 58, 10, 62, 35, 35, 56, 1, 32, 19, 35, 8]
+# The positional PRF (site mask.faker_nondeterministic, JOB, pool_size=64) in namespace
+# "faker-nd/1:t/1:c" for g in 0..11
+KAT_DEFAULT = [51, 15, 61, 27, 40, 11, 20, 16, 62, 42, 13, 63]
+# the same for namespace "people"
+KAT_PEOPLE = [38, 29, 17, 45, 4, 43, 5, 7, 38, 37, 32, 17]
 # the same two namespaces for g in 1000..1007
-KAT_DEFAULT_1000 = [13, 23, 49, 11, 6, 17, 32, 28]
-KAT_PEOPLE_1000 = [7, 46, 9, 38, 23, 28, 32, 23]
+KAT_DEFAULT_1000 = [52, 0, 7, 19, 20, 39, 41, 55]
+KAT_PEOPLE_1000 = [49, 27, 32, 42, 53, 20, 48, 42]
 
 NEEDS_COMPANION = pytest.mark.skipif(
     not native_companion_status().ok, reason="native companion not installed"
@@ -167,22 +169,29 @@ def _expected(
     *,
     key: bytes = JOB,
 ) -> list[Any]:
-    return [
-        pool.values[derive_index(key, namespace, kernel.encode_int(g), pool_size=pool.size)]
-        for g in ordinals
-    ]
+    idx = derive_positional_indices(
+        key,
+        namespace,
+        site=SITE,
+        positions=np.array(list(ordinals), dtype=np.uint64),
+        pool_size=pool.size,
+    )
+    return [pool.values[i] for i in idx]
 
 
 # ---- 1. formula KAT -----------------------------------------------------------------
 
 
 class TestFormulaKat:
-    def test_frozen_default_namespace_indices_equal_the_scalar_primitive(self) -> None:
-        got = [
-            derive_index(JOB, _default_ns("t", "c"), kernel.encode_int(g), pool_size=POOL)
-            for g in range(12)
-        ]
-        assert got == KAT_DEFAULT
+    def test_frozen_default_namespace_indices_equal_the_reference(self) -> None:
+        got = derive_positional_indices(
+            JOB,
+            _default_ns("t", "c"),
+            site=SITE,
+            positions=np.arange(12, dtype=np.uint64),
+            pool_size=POOL,
+        )
+        assert got.tolist() == KAT_DEFAULT
 
     def test_default_namespace_draw_equals_the_formula(self) -> None:
         pool = _pool(_seed())
@@ -920,8 +929,12 @@ class TestOffsetsAndFrames:
             ks.append(load_compiled_index_kernel())
         keys = pa.array(np.uint64(1000) + np.arange(8, dtype=np.uint64), pa.uint64())
         for k in ks:
-            got = k.derive_index_batch(
-                keys, mask_key=JOB, namespace=_default_ns("t", "c"), pool_size=POOL
+            got = k.derive_position_index_batch(
+                keys.to_numpy(zero_copy_only=False),
+                root=JOB,
+                namespace=_default_ns("t", "c"),
+                site=SITE,
+                pool_size=POOL,
             )
             assert got.to_pylist() == KAT_DEFAULT_1000
 
@@ -983,9 +996,9 @@ class TestOffsetsAndFrames:
         class _Spy:
             calls = 0
 
-            def derive_index_batch(self, *args: Any, **kwargs: Any) -> Any:
+            def derive_position_index_batch(self, *args: Any, **kwargs: Any) -> Any:
                 type(self).calls += 1
-                return inner.derive_index_batch(*args, **kwargs)
+                return inner.derive_position_index_batch(*args, **kwargs)
 
         monkeypatch.setattr(_sampler, "compiled_index_kernel", lambda: _Spy())
         pool = _pool(_seed())
@@ -1001,9 +1014,9 @@ class TestOffsetsAndFrames:
         class _Spy:
             calls = 0
 
-            def derive_index_batch(self, *args: Any, **kwargs: Any) -> Any:
+            def derive_position_index_batch(self, *args: Any, **kwargs: Any) -> Any:
                 type(self).calls += 1
-                return inner.derive_index_batch(*args, **kwargs)
+                return inner.derive_position_index_batch(*args, **kwargs)
 
         monkeypatch.setattr(_sampler, "compiled_index_kernel", lambda: None)
         monkeypatch.setattr(_sampler, "reference_index_kernel", lambda: _Spy())

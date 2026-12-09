@@ -123,7 +123,7 @@ def test_an_abi_3_companion_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(CryptoExtensionUnavailableError):
         load_compiled_fpe_kernel()
     assert native_companion_status().reason == "abi-mismatch"
-    assert _EXPECTED_ABI_VERSION == "decoy-native-abi-4"
+    assert _EXPECTED_ABI_VERSION == "decoy-native-abi-5"
 
 
 def test_a_missing_fpe_symbol_is_a_load_error_with_the_lookup_exception(

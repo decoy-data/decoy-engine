@@ -22,7 +22,7 @@ import pyarrow.compute as pc
 from decoy_engine import reasons
 from decoy_engine._arrow_types import combine_text, scatter_text
 from decoy_engine._opaque import OpaqueBox
-from decoy_engine.execution._positional_keys import positional_key_array
+from decoy_engine.execution._positional_keys import row_positions
 from decoy_engine.execution.native._bucket_perturb_ext import native_bucket_perturb
 from decoy_engine.execution.native._categorical_ext import (
     native_categorical,
@@ -150,15 +150,16 @@ def sample_faker_array_positional(
     namespace: str,
     index_kernel: IndexDerivationKernel,
     native_threads: int | None,
+    site: str,
     missing_mask: pa.Array | None = None,
     gate_positions: np.ndarray[Any, Any] | None = None,
     code: str = reasons.runtime.FAKER_POSITION_OUT_OF_DOMAIN,
 ) -> pa.Array:
     """Select one batch's non-deterministic REUSE faker values by global row position.
 
-    Row `i` draws `pool.values[derive_index(job_seed, namespace, encode_int(row_offset + i),
-    pool.size)]`, the oracle's `positional_pool_indices`, so a chunk at any offset reproduces
-    the whole-frame draw. `namespace` is the SELECTION namespace; the pool was built from the
+    Row `i` draws `pool.values[prf(job_seed, namespace, site, row_offset + i) mod pool.size]`,
+    the oracle's `positional_pool_indices`, so a chunk at any offset reproduces the whole-frame
+    draw. `site` is the draw site's key in `POSITIONAL_SITES`. `namespace` is the SELECTION namespace; the pool was built from the
     configured one. The key is `job_seed`, never the secret-derived `mask_key`: this mode
     generates fresh values and does not re-identify a source value.
 
@@ -181,17 +182,13 @@ def sample_faker_array_positional(
             raise AssertionError("positional faker selection reached with job_seed=None.")
         col = source.combine_chunks() if isinstance(source, pa.ChunkedArray) else source
         n = len(col)
-        keys = positional_key_array(
-            row_offset,
-            n,
-            code=code,
-            gate_positions=gate_positions,
-        )
+        keys = row_positions(row_offset, n, gate_positions, code=code)
         idx = _checked_batch(
-            index_kernel.derive_index_batch(
+            index_kernel.derive_position_index_batch(
                 keys,
-                mask_key=job_seed,
+                root=job_seed,
                 namespace=namespace,
+                site=site,
                 pool_size=pool.size,
                 native_threads=native_threads,
             ),
@@ -201,7 +198,7 @@ def sample_faker_array_positional(
             # Dense uint64 keys have no nulls, so a null index is a malformed kernel, not data.
             raise GenerationError(
                 code=reasons.runtime.INDEX_BATCH_NULL_MASK_MISMATCH,
-                message="derive_index_batch returned null indices for non-null positional keys",
+                message="the positional kernel returned null indices for non-null positions",
             )
         if missing_mask is None:
             valid = col.is_valid().to_numpy(zero_copy_only=False)
@@ -423,6 +420,7 @@ def run_kernel_step(
                 native_threads=native_threads,
                 missing_mask=missing_mask,
                 gate_positions=gate_positions,
+                site="mask.faker_nondeterministic",
             )
             return StepResult(out, True)
         if isinstance(params, FakerParams):

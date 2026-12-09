@@ -25,9 +25,11 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Protocol
 
+import numpy as np
 import pyarrow as pa
 
-from decoy_engine.determinism import DeterminismError, derive_index
+from decoy_engine import determinism, reasons
+from decoy_engine.determinism import DeterminismError, derive_index, derive_positional_indices
 from decoy_engine.determinism._derive import DeriveContext
 from decoy_engine.generation.pool import native_type_not_admitted_error
 from decoy_engine.generation.pool._canonicalize import _canonicalize_source
@@ -72,6 +74,29 @@ INDEX_KAT = IndexKatVector(
 )
 
 
+@dataclass(frozen=True)
+class PositionIndexKatVector:
+    root: bytes = field(repr=False)
+    namespace: str
+    site: str
+    pool_size: int
+    positions: tuple[int, ...]
+    expected: tuple[int, ...]
+
+
+# One row of `decoy-engine-native/vectors/positional_prf_kat.json` (the multibyte namespace, the
+# 32-byte root, positions up to 2^64-1). `tests/native/test_position_index_wiring.py` re-derives it
+# from the Python reference and finds it in that file, so a drift in either is caught.
+POSITION_INDEX_KAT = PositionIndexKatVector(
+    root=bytes(range(32)),
+    namespace="caf\u00e9.\u5730\u533a",
+    site="mask.faker_nondeterministic",
+    pool_size=10000,
+    positions=(0, 1, 2, 4294967296, 9223372036854775808, 18446744073709551615),
+    expected=(6779, 8966, 233, 1262, 533, 3588),
+)
+
+
 # ---------------------------------------------------------------------------
 # Kernel protocol + error translation.
 # ---------------------------------------------------------------------------
@@ -89,6 +114,21 @@ class IndexDerivationKernel(Protocol):
         pool_size: int,
         native_threads: int | None = None,
     ) -> pa.Array: ...
+
+    def derive_position_index_batch(
+        self,
+        positions: np.ndarray | pa.Array,
+        *,
+        root: bytes,
+        namespace: str,
+        site: str,
+        pool_size: int,
+        native_threads: int | None = None,
+    ) -> pa.Array:
+        """The positional PRF: one `uint64` index per entry of the `uint64` `positions` array.
+
+        `site` is a key of `POSITIONAL_SITES`; the compiled wrapper sends its code."""
+        ...
 
 
 def _translate_compiled_index_kernel_error(exc: ValueError) -> Exception:
@@ -117,8 +157,42 @@ class _CompiledIndexKernel:
     `_ReferenceIndexDerivation` over `pa.Array` input: same output values, and the
     same exception types for every input the reference also rejects."""
 
-    def __init__(self, derive_index_batch_fn: Callable[..., pa.Array]) -> None:
+    def __init__(
+        self,
+        derive_index_batch_fn: Callable[..., pa.Array],
+        derive_position_index_batch_fn: Callable[..., pa.Array],
+    ) -> None:
         self._derive_index_batch_fn = derive_index_batch_fn
+        self._derive_position_index_batch_fn = derive_position_index_batch_fn
+
+    def derive_position_index_batch(
+        self,
+        positions: np.ndarray | pa.Array,
+        *,
+        root: bytes,
+        namespace: str,
+        site: str,
+        pool_size: int,
+        native_threads: int | None = None,
+    ) -> pa.Array:
+        try:
+            code = determinism.positional_site_code(site)
+            try:
+                return self._derive_position_index_batch_fn(
+                    pa.array(_uint64_keys(positions), type=pa.uint64()),
+                    root=root,
+                    namespace=namespace,
+                    site_code=code,
+                    pool_size=pool_size,
+                    native_threads=native_threads,
+                )
+            except ValueError as exc:
+                translated = _translate_compiled_index_kernel_error(exc)
+            # Raised outside the handler, so the native message is neither cause nor context.
+            raise translated
+        except BaseException:
+            del root
+            raise
 
     def derive_index_batch(
         self,
@@ -263,7 +337,56 @@ def load_compiled_index_kernel() -> IndexDerivationKernel:
             "does not reproduce the reference index derivation."
         )
 
-    return _CompiledIndexKernel(derive_index_batch_fn)
+    return _CompiledIndexKernel(derive_index_batch_fn, _load_position_entry(_kernel))
+
+
+def _load_position_entry(kernel: object) -> Callable[..., pa.Array]:
+    """The positional PRF entry of a companion whose ABI tag already matched, self-tested.
+
+    The tag says the companion was built against this core revision, not that it carries the
+    entry, so a missing symbol and a wrong answer each fail the load with their own message.
+
+    Three stages, in this order, each with its own message:
+    1. the symbol is looked up (a partial build has the tag and no entry);
+    2. the known-answer vector runs on one thread (a raise is an incompatible build);
+    3. the answer is compared to `POSITION_INDEX_KAT` (a wrong answer is a corrupt build).
+    Every refusal is a `CryptoExtensionUnavailableError`, which preflight turns into a
+    downgrade to the oracle before any chunk runs. The KAT inputs are fixed and public."""
+    try:
+        entry: Callable[..., pa.Array] = kernel.derive_position_index_batch  # type: ignore[attr-defined]
+    except AttributeError as exc:
+        raise CryptoExtensionUnavailableError(
+            "the decoy-engine-native companion is too old: it lacks "
+            "derive_position_index_batch (the positional PRF). Faker and categorical "
+            "tables downgrade to the oracle."
+        ) from exc
+    kat = POSITION_INDEX_KAT
+    try:
+        out = entry(
+            pa.array(kat.positions, type=pa.uint64()),
+            root=kat.root,
+            namespace=kat.namespace,
+            site_code=determinism.positional_site_code(kat.site),
+            pool_size=kat.pool_size,
+            native_threads=1,
+        )
+        reproduces = (
+            isinstance(out, pa.Array)
+            and out.type == pa.uint64()
+            and out.to_pylist() == list(kat.expected)
+        )
+    except Exception as exc:
+        raise CryptoExtensionUnavailableError(
+            "the decoy-engine-native companion's derive_position_index_batch raised during "
+            "the load-time known-answer self-test; treating it as incompatible."
+        ) from exc
+    if not reproduces:
+        raise CryptoExtensionUnavailableError(
+            "the decoy-engine-native companion's derive_position_index_batch failed its "
+            "load-time known-answer self-test; refusing to run a binary that does not "
+            "reproduce the positional PRF reference."
+        )
+    return entry
 
 
 # ---------------------------------------------------------------------------
@@ -278,6 +401,27 @@ class _ReferenceIndexDerivation:
     (`_is_missing`), canonicalizer, and `derive_index`, so output is
     byte-identical by construction while carrying the native contract's
     mask_key naming and fail-closed guard."""
+
+    def derive_position_index_batch(
+        self,
+        positions: np.ndarray | pa.Array,
+        *,
+        root: bytes,
+        namespace: str,
+        site: str,
+        pool_size: int,
+        native_threads: int | None = None,
+    ) -> pa.Array:
+        # Thread count is ignored, as in `derive_index_batch`: the output never depends on it.
+        try:
+            del native_threads
+            indices = derive_positional_indices(
+                root, namespace, site=site, positions=_uint64_keys(positions), pool_size=pool_size
+            )
+            return pa.array(indices, type=pa.uint64())
+        except BaseException:
+            del root
+            raise
 
     def derive_index_batch(
         self,
@@ -326,11 +470,31 @@ def reference_index_derivation() -> IndexDerivationKernel:
     return _ReferenceIndexDerivation()
 
 
+def _uint64_keys(positions: object) -> np.ndarray:
+    """The one input check of the positional entry, shared by the reference and compiled paths.
+
+    Accepts a one-dimensional NumPy `uint64` array or a `pa.UInt64Array` without nulls, and
+    returns the NumPy form. Everything else is refused with a coded error whose text holds no
+    value, and before any cast: Arrow's own range error quotes the integer it rejects."""
+    if isinstance(positions, pa.Array):
+        if positions.type == pa.uint64() and positions.null_count == 0:
+            out: np.ndarray = positions.to_numpy(zero_copy_only=False)
+            return out
+    elif isinstance(positions, np.ndarray) and positions.dtype == np.uint64 and positions.ndim == 1:
+        return positions
+    raise DeterminismError(
+        code=reasons.runtime.INDEX_BATCH_TYPE_MISMATCH,
+        message="positions must be a uint64 array without nulls",
+    )
+
+
 __all__ = [
     "INDEX_KAT",
+    "POSITION_INDEX_KAT",
     "CryptoExtensionUnavailableError",
     "IndexDerivationKernel",
     "IndexKatVector",
+    "PositionIndexKatVector",
     "load_compiled_index_kernel",
     "reference_index_derivation",
 ]

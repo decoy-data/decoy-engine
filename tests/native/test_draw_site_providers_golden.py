@@ -189,13 +189,13 @@ _SCENARIOS: dict[str, Callable[[], Any]] = {
         provider_for("gen.faker_pool_selection").generator_for_column(_ctx())
     ),
     "mask.faker_nondeterministic": lambda: provider_for("mask.faker_nondeterministic").draw(
-        _JOB, _NS, b"\x00\x02", pool_size=19
+        _JOB, _NS, (2).to_bytes(8, "big"), pool_size=19
     ),
     "mask.faker_computed_value": lambda: provider_for("mask.faker_computed_value").draw(
         _MK, _NS + "/computed:random_int_range", b"alice", pool_size=19
     ),
     "mask.faker_computed_position": lambda: provider_for("mask.faker_computed_position").draw(
-        _JOB, _NS + "/computed:random_choice", b"\x00\x02", pool_size=23
+        _JOB, _NS + "/computed:random_choice", (2).to_bytes(8, "big"), pool_size=23
     ),
     "mask.faker_computed_uuid_value": lambda: (
         provider_for("mask.faker_computed_uuid_value")
@@ -279,9 +279,9 @@ _GOLDEN_OUTPUT: dict[str, str] = {
     "mask.faker": "ef2d127de37b942baad06145e54b0c619a1f22327b2ebbcfbec78f5564afe39d",
     "mask.faker_computed_uuid_position": "84326138897dcf80f97f13e60c4382a0da22bf12fec894ebd76979a8f4042a12",
     "mask.faker_computed_uuid_value": "83ca85f4f5c3b39a1a6e16c30dddb7f159585053c3d2d4a1cb03fe18a8b8ee77",
-    "mask.faker_computed_position": "e629fa6598d732768f7c726b4b621285f9c3b85303900aa912017db7617d8bdb",
+    "mask.faker_computed_position": "8527a891e224136950ff32ca212b45bc93f69fbb801c3b1ebedac52775f99e61",
     "mask.faker_computed_value": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
-    "mask.faker_nondeterministic": "4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce",
+    "mask.faker_nondeterministic": "4a44dc15364204a80fe80e9039455cc1608281820fe2b24f1e5233ade6af1dd5",
     "mask.formula": "c8418ce4845744efdda46f80193972be59b0b78f990f58cbdee47827c9bfc076",
     "mask.fpe": "aefa0682ed1d2c6c5805b325fa89461786fcbee38277f00d544a1b201fbd07e6",
     "mask.group_key": "91a8c3eee175ca44a828249240e4abde92559c0cddf6bec7c6773929406e7d65",

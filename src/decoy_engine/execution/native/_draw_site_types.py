@@ -27,6 +27,7 @@ FAMILIES: frozenset[str] = frozenset(
         "python_mt19937",  # draws from a stdlib random.Random (Mersenne Twister)
         "per_row_reseed",  # one Random reseeded every row from a per-row key
         "source_keyed_hmac",  # the HMAC/HKDF digest itself IS the pseudo-randomness
+        "position_keyed_aes",  # AES-256 of (site code, row number) under an HKDF key
         "per_group_stream",  # one RNG stream advanced sequentially within a group
         "faker_seed_instance",  # Faker.seed_instance(...) then a provider draw
         "gen_derive_context",  # the GenDeriveContext seed-derivation substrate

@@ -2,7 +2,7 @@
 
 The column under test is `f`, a non-deterministic `person_first_name` Faker with an explicit
 `pool_size`, beside an integer passthrough `p`. The frozen KATs were captured once from the
-scalar `derive_index(job_seed, selection_namespace, encode_int(g), pool.size)` over the pool
+positional PRF of `g` under the job seed and the selection namespace, over the pool
 built with the CONFIGURED namespace, and are never recomputed by the code under test.
 """
 
@@ -14,12 +14,12 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from decoy_engine import kernel
 from decoy_engine.contracts.column_shape import NO_SOURCES
-from decoy_engine.determinism import derive_index
+from decoy_engine.determinism import derive_positional_indices
 from decoy_engine.generation.pool import PoolBuilder, ValuePool
 from decoy_engine.generation.pool._identity import resolve_faker_pool_identity
 from decoy_engine.plan import compile_plan
@@ -59,37 +59,37 @@ POOL_SIZE = 400
 
 # Row g = 0..11, default namespace "faker-nd/1:t/1:f", pool built with namespace None.
 KAT_DEFAULT = [
-    "Jeffrey",
-    "Michael",
-    "Robert",
-    "Kylie",
-    "Rhonda",
-    "Karen",
-    "John",
-    "Taylor",
-    "Lawrence",
-    "Benjamin",
-    "Emily",
-    "Angelica",
+    "Elizabeth",
+    "Stephanie",
+    "Peter",
+    "Stephen",
+    "Mary",
+    "James",
+    "Lisa",
+    "Jonathan",
+    "Victoria",
+    "Corey",
+    "Zachary",
+    "Barbara",
 ]
 # Row g = 0..11, configured namespace "ns_f".
 KAT_CONFIGURED = [
-    "Darren",
-    "Robert",
-    "Omar",
+    "Chase",
+    "Gabrielle",
+    "Megan",
     "James",
-    "Cheryl",
-    "Joshua",
-    "Darren",
-    "Suzanne",
-    "Cathy",
-    "Brian",
-    "Wesley",
-    "Isaiah",
+    "Aaron",
+    "Monica",
+    "Kevin",
+    "Miguel",
+    "Lisa",
+    "Lynn",
+    "Jonathan",
+    "Dawn",
 ]
 # g in {2**63 - 1, 2**63, 2**64 - 1}; g = 0 is KAT_*[0].
-KAT_EDGE_DEFAULT = {2**63 - 1: "Laura", 2**63: "John", 2**64 - 1: "Laura"}
-KAT_EDGE_CONFIGURED = {2**63 - 1: "Christian", 2**63: "Miguel", 2**64 - 1: "Rebecca"}
+KAT_EDGE_DEFAULT = {2**63 - 1: "Christopher", 2**63: "Jill", 2**64 - 1: "Kevin"}
+KAT_EDGE_CONFIGURED = {2**63 - 1: "Michael", 2**63: "Jean", 2**64 - 1: "Scott"}
 
 
 def default_namespace(table: str, column: str) -> str:
@@ -178,15 +178,16 @@ def expected_values(
     key: bytes | None = None,
     job_seed: bytes | None = None,
 ) -> list[str]:
-    """The scalar `pool.values[derive_index(key, selection_ns, encode_int(g), size)]` per ordinal."""
+    """`pool.values[positional PRF of g under key and the selection namespace]` per ordinal."""
     job_seed = job_seed_of(config) if job_seed is None else job_seed
     pool = pool_of(namespace=namespace, job_seed=job_seed)
     selection = namespace or default_namespace(table, column)
     use = job_seed if key is None else key
-    return [
-        pool.values[derive_index(use, selection, kernel.encode_int(g), pool_size=pool.size)]
-        for g in ordinals
-    ]
+    positions = np.array(list(ordinals), dtype=np.uint64)
+    idx = derive_positional_indices(
+        use, selection, site="mask.faker_nondeterministic", positions=positions, pool_size=pool.size
+    )
+    return [pool.values[i] for i in idx]
 
 
 def write_source(table: pa.Table, path: Path) -> str:

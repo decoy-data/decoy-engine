@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import ast
 import re
+import shutil
 from collections import defaultdict
 from collections.abc import Iterable
 from pathlib import Path
@@ -359,7 +360,8 @@ def test_catalogued_call_sites_point_at_real_files() -> None:
 ENTRY_DRAW_TOKEN = re.compile(
     _DRAW_TOKEN.pattern
     + r"|\bderive_sources?\(|\bderive_func\(|\bhmac_hex\(|\w*hmac\w*\.new\(|"
-    + r"derive_index_batch\(|\bpositional_pool_indices\(|\bderive_validated_indices\(|\.sample\(|\.integers\(|\.random\(|"
+    + r"derive_index_batch\(|\bderive_positional_indices\(|\bderive_position_index_batch\(|"
+    + r"\bpositional_pool_indices\(|\bderive_validated_indices\(|\.sample\(|\.integers\(|\.random\(|"
     + r"\bderive_pool_indices\(|\bhash_array\(|\.random_raw\("
 )
 
@@ -515,3 +517,122 @@ def test_two_sites_in_one_function_need_distinct_ordinals() -> None:
 def test_a_line_number_call_site_is_refused() -> None:
     with pytest.raises(ValueError):
         parse_call_site("generation/synthesize.py:491")
+
+
+# --------------------------------------------------------------------------
+# A16: the positional-PRF call-site guard (NATIVE-THREADS-DEFAULT S2d).
+# --------------------------------------------------------------------------
+_AES_ENTRY = re.compile(r"\b(?:derive_positional_indices|derive_position_index_batch)\(")
+_HMAC_INDEX = re.compile(
+    r"\b(?:derive_index|derive_index_batch|derive_validated_indices|derive_pool_indices)\("
+)
+# The modules that define the entry; nothing in them is a leaf. The provider base replays one
+# draw for the golden tests and is not a production draw site.
+_ENTRY_MODULES = frozenset(
+    {
+        "execution/native/protocol/providers_base.py",
+        "determinism/_positional_prf.py",
+        "execution/native/_index_ext.py",
+        "execution/native/_companion_status.py",
+        "generation/pool/_sampler.py",
+    }
+)
+
+
+def _function_sources(package_dir: Path) -> dict[str, str]:
+    found: dict[str, str] = {}
+    for path in sorted(package_dir.rglob("*.py")):
+        rel = path.relative_to(package_dir).as_posix()
+        text = path.read_text(encoding="utf-8")
+        lines = text.splitlines()
+        for qualified, node in _functions(ast.parse(text)):
+            body = "\n".join(lines[node.lineno - 1 : node.end_lineno])
+            found[f"{rel}::{qualified}"] = _strip_prose(body)
+    return found
+
+
+def aes_guard_problems(package_dir: Path, sites: Iterable[DrawSite]) -> list[str]:
+    """Every breach of the four A16 rules, as short lines."""
+    funcs = _function_sources(package_dir)
+    leaves = {
+        ref: body
+        for ref, body in funcs.items()
+        if ref.split("::")[0] not in _ENTRY_MODULES and _AES_ENTRY.search(body)
+    }
+    problems = [
+        f"rule 1: {ref} holds an HMAC index spelling"
+        for ref, b in leaves.items()
+        if _HMAC_INDEX.search(b)
+    ]
+    reached: set[str] = set()
+    for site in sites:
+        refs = [parse_call_site(r).base for r in (site.call_site, *site.mirror_call_sites)]
+        hits = {
+            leaf
+            for ref in refs
+            for leaf in leaves
+            if ref == leaf
+            or (
+                ref in funcs
+                and re.search(
+                    rf"\b{re.escape(leaf.rsplit('::', 1)[-1].rsplit('.', 1)[-1])}\(", funcs[ref]
+                )
+            )
+        }
+        if site.family == "position_keyed_aes":
+            if not hits:
+                problems.append(f"rule 2: {site.draw_site_id} reaches no positional-PRF leaf")
+            reached |= hits
+        elif any(ref in leaves for ref in refs):
+            problems.append(
+                f"rule 4: {site.draw_site_id} is not position_keyed_aes but names a leaf"
+            )
+    problems += [
+        f"rule 3: {ref} is reached by no inventory entry" for ref in sorted(set(leaves) - reached)
+    ]
+    assert leaves, "the walk found no leaf"
+    return problems
+
+
+def test_the_positional_prf_call_sites_obey_the_four_rules() -> None:
+    assert aes_guard_problems(_PKG_DIR, DRAW_SITES) == []
+
+
+def _mutated_package(tmp_path: Path, rel: str, edit) -> Path:  # type: ignore[no-untyped-def]
+    scratch = tmp_path / "decoy_engine"
+    shutil.copytree(_PKG_DIR, scratch, ignore=shutil.ignore_patterns("__pycache__", "*.so"))
+    target = scratch / rel
+    target.write_text(edit(target.read_text(encoding="utf-8")), encoding="utf-8")
+    return scratch
+
+
+def test_an_hmac_index_call_in_a_leaf_breaks_rule_1(tmp_path: Path) -> None:
+    rel = "execution/native/_operator_step.py"
+    scratch = _mutated_package(
+        tmp_path,
+        rel,
+        lambda t: t.replace(
+            "        idx = _checked_batch(\n            index_kernel.derive_position",
+            "        derive_index(b'', '', b'', pool_size=1)\n        idx = _checked_batch(\n            index_kernel.derive_position",
+            1,
+        ),
+    )
+    assert any(p.startswith("rule 1") for p in aes_guard_problems(scratch, DRAW_SITES))
+
+
+def test_putting_positional_pool_indices_back_on_hmac_breaks_rule_2(tmp_path: Path) -> None:
+    scratch = _mutated_package(
+        tmp_path,
+        "execution/_strategies/_faker_positional.py",
+        lambda t: t.replace("derive_positional_indices(", "derive_validated_indices("),
+    )
+    assert any(p.startswith("rule 2") for p in aes_guard_problems(scratch, DRAW_SITES))
+
+
+def test_an_unlisted_function_calling_the_entry_breaks_rule_3(tmp_path: Path) -> None:
+    scratch = _mutated_package(
+        tmp_path,
+        "execution/_strategies/_faker_positional.py",
+        lambda t: t + "\n\ndef _unlisted(p):\n    return derive_positional_indices(p)\n",
+    )
+    assert any(p.startswith("rule 3") for p in aes_guard_problems(scratch, DRAW_SITES))
