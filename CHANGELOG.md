@@ -36,14 +36,14 @@ any new unwrapped literal message of a simple engine error.
 
 ### Fixed (text_redact redacts a street address that overlaps a phone number or SSN, QA-MASK-2, 2026-12-08)
 
-With the default detectors, `555-867-5309 42 Oak Street` left the street address in the output. The street match started inside the end of the phone number. The overlap rule kept the phone span and dropped the street span whole, so the address survived. `text_redact` now keeps the part of such a span that the earlier span does not cover, under its own detector id (with `label_token` it reads `[REDACTED:us_phone][REDACTED:street_address]`). `text_mask` keeps the old rule. The native splice entry takes an optional `keep_partial_tails` keyword. The catalog and contract versions are unchanged, so a wheel built before this change fails the load-time check and the engine runs the Python path until the wheel is rebuilt. Redaction output changes only where two matches partly overlap.
+With the default detectors, `555-867-5309 42 Oak Street` left the street address in the output. The street match started inside the end of the phone number. The overlap rule kept the phone span and dropped the street span whole, so the address survived. `text_redact` now keeps the part of such a span that the earlier span does not cover, under its own detector id (with `label_token` it reads `[REDACTED:us_phone][REDACTED:street_address]`). `text_mask` got the same fix in this release (QA-MASK-5, above). The native splice entry takes an optional `keep_partial_tails` keyword. The catalog and contract versions are unchanged, so a wheel built before this change fails the load-time check and the engine runs the Python path until the wheel is rebuilt. Redaction output changes only where two matches partly overlap.
 
 ### Changed (Positional faker draws use the positional PRF, NATIVE-THREADS-DEFAULT S2d, 2026-12-07)
 
 Positional mode is the default (`deterministic` defaults to `False`), so the faker output of most
 configs changes. Each row's index is AES-256 of its site code and full-table row number under a key
 derived from `job_seed` and the column namespace, on the oracle and on every native route alike.
-Deterministic columns, categorical columns, the uuid draw and `windowed_date` keep their values.
+Deterministic columns, the uuid draw and `windowed_date` keep their values. Positional categorical columns change too, in the same release (NATIVE-THREADS-DEFAULT S2e, above).
 Positional columns are not joinable, so no join breaks. The testflight golden fingerprints of the
 columns that use the default are regenerated.
 
