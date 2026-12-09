@@ -1,0 +1,10 @@
+"""decoy_engine.profiling.starter - rule modules of the starter config.
+
+`profiling/` holds its direct-module cap, so new rules that decide a starter column live here.
+`_starter_config` calls them and builds the suggestion; nothing outside `profiling` reaches into
+a rule module.
+"""
+
+from decoy_engine.profiling.starter._keys import KeyRules, SharedKey, key_rules
+
+__all__ = ["KeyRules", "SharedKey", "key_rules"]

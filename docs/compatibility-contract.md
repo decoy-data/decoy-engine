@@ -349,6 +349,16 @@ confident, and NER or review-band hits add note evidence only. `ColumnSuggestion
 `starter_config` now refuses a scan with a `scan_header_suspect` table with the new reason `config/starter_header_suspect` (ships in 0.28.5, registry 1.35.0)
 (a coded, value-free `PipelineConfigError` at `tables[<index>]`).
 
+**Pre-GA change (starter shared keys, INIT-FK-KEYS E1, 2026-12-09).** `starter_config` now suggests `hash` in one
+namespace for a key-named column (last word `id`, `key`, `uuid` or `guid`) that two or more scanned tables share, where
+it suggested `truncate`, `redact` or another per-column strategy before. The suggestion is a starter output, not a
+declared relationship: `relationships` stays as the caller passed it. `StarterConfig` gains `shared_keys`
+(`tuple[SharedKey, ...]`, default empty), `ColumnSuggestion` gains `inferred_key` (default `None`), and
+`ColumnSuggestion.decided_by` gains `shared_key` and `unique_key`. `profiling.DECIDED_BY` is the one ordered list of
+its values, and `profiling.starter` is a new package (`SharedKey`, `KeyRules`, `key_rules`). All additions have
+defaults. A consumer that indexes by `decided_by` must read `DECIDED_BY`. No key is ever written as `hash` when its stored
+type is `float` or `timestamp_naive`, which the hash canonicalizer refuses.
+
 **Pre-GA correction (COLUMN-SHAPE E1a, 2026-11-21).** Breaking for stored artifacts, no shim. A profile
 column now carries `shape` (`text`, `date`, `timestamp_tz`, `timestamp_naive`, `integer`, `float`, `decimal`,
 `decimal_wide`, `boolean`, `other`, `unknown`). Profile JSON gains the field and `schema_version` stays 1: a

@@ -1,0 +1,509 @@
+"""INIT-FK-KEYS E1: a key-named column shared by two or more scanned tables stays joinable.
+
+The starter writes `hash` in one namespace on every member, promises the join only for an
+all-text or all-integer group, and never writes `hash` for a type `hash` cannot read.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import importlib
+import typing
+from datetime import date, datetime, timezone
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from decoy_engine import profiling
+from decoy_engine.config import PipelineConfig, parse_pipeline_config
+from decoy_engine.contracts.column_shape import NO_SOURCES, ColumnShape
+from decoy_engine.contracts.distribution_behavior import distribution_behavior_for
+from decoy_engine.detection.types import DetectorMatch, ModelRef
+from decoy_engine.generation.pool._canonicalize import _canonicalize_source
+from decoy_engine.generation.pool._errors import GenerationError
+from decoy_engine.plan import compile_plan
+from decoy_engine.profile import profile_source
+from decoy_engine.profiling import (
+    DETECTOR_DESCRIPTORS,
+    ColumnSuggestion,
+    ModelHit,
+    ScanSet,
+    StarterConfig,
+    scan_sources,
+    starter_config,
+)
+
+CANARY = "CANARY-e1-9c41"
+LGBM = ModelRef("lgbm-v1", "0.1.0")
+CUSTOMER_IDS = [f"C{i:03d}" for i in range(1, 31)]
+ORDER_IDS = [f"ORD-{i:04d}" for i in range(1, 61)]
+
+
+def _tables() -> dict[str, dict[str, list[Any]]]:
+    """The plan's four fixtures, as column lists."""
+    cycle = ["new", "active", "closed"]
+    return {
+        "customers": {
+            "customer_id": CUSTOMER_IDS,
+            "name": [f"Person Name {i}" for i in range(30)],
+            "email": [f"user{i}@example.com" for i in range(30)],
+            "status": [cycle[i % 3] for i in range(30)],
+            "paid": ["yes" if i % 2 else "no" for i in range(30)],
+        },
+        "orders": {
+            "order_id": ORDER_IDS,
+            "customer_id": CUSTOMER_IDS * 2,
+            "amount": [f"{i * 3}.5" for i in range(60)],
+            "status": [cycle[i % 3] for i in range(60)],
+            "paid": ["yes" if i % 2 else "no" for i in range(60)],
+        },
+        "invoices": {
+            "invoice_id": list(range(1, 41)),
+            "customer_id": CUSTOMER_IDS[:20] * 2,
+            "order_id": ORDER_IDS[:40],
+            "total": [f"{i * 7}.25" for i in range(40)],
+        },
+        "accounts": {
+            "CustomerID": CUSTOMER_IDS,
+            "tier": [["gold", "silver"][i % 2] for i in range(30)],
+        },
+    }
+
+
+def _scan(
+    tmp_path: Path, *names: str, tables: dict[str, dict[str, list[Any]]] | None = None
+) -> ScanSet:
+    pool = tables if tables is not None else _tables()
+    sources: dict[str, dict[str, Any]] = {}
+    for name in names:
+        path = tmp_path / f"{len(sources)}-{name}.csv"
+        pd.DataFrame(pool[name]).to_csv(path, index=False)
+        sources[name] = {"type": "file", "format": "csv", "path": str(path), "has_header": True}
+    return scan_sources(sources)
+
+
+def _patch(
+    scan: ScanSet,
+    table: str,
+    column: str,
+    *,
+    shape: ColumnShape | None = None,
+    matches: list[DetectorMatch] | None = None,
+    hits: tuple[ModelHit, ...] = (),
+) -> ScanSet:
+    out = []
+    for t in scan.tables:
+        if t.name != table:
+            out.append(t)
+            continue
+        fields = []
+        for f in t.profile.fields:
+            if f.name == column:
+                if shape is not None:
+                    f = dataclasses.replace(f, shape=shape)
+                if matches is not None:
+                    f = dataclasses.replace(f, detector_matches=matches)
+            fields.append(f)
+        hit_map = {**t.model_hits, **({column: hits} if hits else {})}
+        out.append(
+            dataclasses.replace(
+                t, profile=dataclasses.replace(t.profile, fields=fields), model_hits=hit_map
+            )
+        )
+    return dataclasses.replace(scan, tables=tuple(out))
+
+
+def _entry(result: StarterConfig, table: str, column: str) -> dict[str, Any]:
+    cols = next(t for t in result.config["tables"] if t["name"] == table)["columns"]
+    return next(c for c in cols if c["name"] == column)
+
+
+def _sug(result: StarterConfig, table: str, column: str) -> ColumnSuggestion:
+    return next(s for s in result.suggestions if (s.table, s.column) == (table, column))
+
+
+def _hash(column: str, namespace: str) -> dict[str, Any]:
+    return {"name": column, "strategy": "hash", "namespace": namespace}
+
+
+def _compile(config: dict[str, Any]) -> Any:
+    dumped = PipelineConfig.model_validate(config).model_dump()
+    return compile_plan(
+        dumped, profile_source(dumped, seed=1), decoy_engine_version="test", sources=NO_SOURCES
+    )
+
+
+def _classifier(detector_id: str) -> ModelHit:
+    return ModelHit("classifier", detector_id, LGBM, "high", None)  # type: ignore[arg-type]
+
+
+# --- AT-E1 .. AT-E5 ------------------------------------------------------------------------------
+
+
+def test_shared_key_hashes_in_one_namespace_in_two_tables(tmp_path: Path) -> None:
+    result = starter_config(_scan(tmp_path, "customers", "orders"))
+    for table in ("customers", "orders"):
+        assert _entry(result, table, "customer_id") == _hash("customer_id", "customer_id")
+        assert _sug(result, table, "customer_id").decided_by == "shared_key"
+    assert len(result.shared_keys) == 1
+    group = result.shared_keys[0]
+    assert group.namespace == "customer_id"
+    assert group.columns == (("customers", "customer_id"), ("orders", "customer_id"))
+    assert result.config["relationships"] == []
+
+
+def test_shared_key_in_three_tables(tmp_path: Path) -> None:
+    result = starter_config(_scan(tmp_path, "customers", "orders", "invoices"))
+    for table in ("customers", "orders", "invoices"):
+        assert _entry(result, table, "customer_id") == _hash("customer_id", "customer_id")
+    for table in ("orders", "invoices"):
+        assert _entry(result, table, "order_id") == _hash("order_id", "order_id")
+    assert {g.namespace for g in result.shared_keys} == {"customer_id", "order_id"}
+    assert len(result.shared_keys) == 2
+    assert all(s.decided_by in profiling.DECIDED_BY for s in result.suggestions)
+    # no parent scanned: the rule needs the name only, not uniqueness
+    two = starter_config(_scan(tmp_path, "orders", "invoices"))
+    assert _entry(two, "orders", "customer_id") == _hash("customer_id", "customer_id")
+    assert _entry(two, "invoices", "customer_id") == _hash("customer_id", "customer_id")
+
+
+def test_shared_note_names_the_columns_and_the_parent(tmp_path: Path) -> None:
+    result = starter_config(_scan(tmp_path, "customers", "orders"))
+    lead = (
+        "Likely shared key: customers.customer_id, orders.customer_id have the same column name, "
+        "and the values look unique in customers."
+    )
+    for table in ("customers", "orders"):
+        assert result.notes[(table, "customer_id")].startswith(lead)
+    assert "the scan suggested truncate" in result.notes[("customers", "customer_id")]
+    assert "keeps the join after masking" in result.notes[("orders", "customer_id")]
+
+
+def test_shared_name_that_is_not_a_key_is_left_alone(tmp_path: Path) -> None:
+    together = starter_config(_scan(tmp_path, "customers", "orders"))
+    for table, columns in (
+        ("customers", ("name", "email", "status", "paid")),
+        ("orders", ("status", "paid", "amount")),
+    ):
+        alone = starter_config(_scan(tmp_path, table))
+        for column in columns:
+            assert _entry(together, table, column) == _entry(alone, table, column)
+            assert together.notes[(table, column)] == alone.notes[(table, column)]
+            assert _sug(together, table, column).inferred_key is None
+
+
+def test_generic_id_is_not_shared(tmp_path: Path) -> None:
+    pool = {
+        "people": {"id": list(range(1, 21)), "label": [f"word{i}" for i in range(20)]},
+        "things": {"id": list(range(1, 21)), "label": [f"item{i}" for i in range(20)]},
+    }
+    both = starter_config(_scan(tmp_path, "people", "things", tables=pool))
+    assert both.shared_keys == ()
+    for table in pool:
+        alone = starter_config(_scan(tmp_path, table, tables=pool))
+        assert both.notes[(table, "id")] == alone.notes[(table, "id")]
+        assert _entry(both, table, "id") == _entry(alone, table, "id")
+
+
+# --- AT-E8, AT-E9, AT-E10 ------------------------------------------------------------------------
+
+
+def test_case_and_separator_differences_match(tmp_path: Path) -> None:
+    result = starter_config(_scan(tmp_path, "customers", "accounts"))
+    assert _entry(result, "customers", "customer_id") == _hash("customer_id", "customer_id")
+    assert _entry(result, "accounts", "CustomerID") == _hash("CustomerID", "customer_id")
+
+
+def test_prefix_and_suffix_differences_do_not_match(tmp_path: Path) -> None:
+    values = [f"K{i:03d}" for i in range(20)]
+    pool = {
+        "a": {"cust_id": values},
+        "b": {"customer_id_fk": values},
+        "c": {"customers_id": values},
+    }
+    result = starter_config(_scan(tmp_path, "a", "b", "c", tables=pool))
+    assert result.shared_keys == ()
+    assert all(s.inferred_key is None for s in result.suggestions)
+
+
+def test_declared_relationship_wins(tmp_path: Path) -> None:
+    rel = {
+        "parent": {"table": "customers", "columns": ["customer_id"]},
+        "children": [{"table": "orders", "columns": ["customer_id"]}],
+        "orphan_policy": "warn",
+        "namespace": "cust",
+    }
+    result = starter_config(_scan(tmp_path, "customers", "orders"), relationships=[rel])
+    for table in ("customers", "orders"):
+        assert _entry(result, table, "customer_id") == _hash("customer_id", "cust")
+        assert _sug(result, table, "customer_id").decided_by == "declared_key"
+    assert result.shared_keys == ()
+
+
+# --- AT-E11 ---------------------------------------------------------------------------------------
+
+S = ColumnShape
+
+
+@pytest.mark.parametrize(
+    ("left", "right", "confirmed"),
+    [
+        (S.TEXT, S.TEXT, True),
+        (S.INTEGER, S.INTEGER, True),
+        (S.TEXT, S.INTEGER, False),
+        (S.DECIMAL, S.DECIMAL, False),
+        (S.DATE, S.TEXT, False),
+        (S.INTEGER, S.UNKNOWN, False),
+    ],
+)
+def test_only_all_text_or_all_integer_groups_are_confirmed(
+    tmp_path: Path, left: ColumnShape, right: ColumnShape, confirmed: bool
+) -> None:
+    numbers = list(range(1, 31))
+    pool = {"customers": {"customer_id": numbers}, "orders": {"customer_id": numbers * 2}}
+    scan = _scan(tmp_path, "customers", "orders", tables=pool)
+    scan = _patch(scan, "customers", "customer_id", shape=left)
+    scan = _patch(scan, "orders", "customer_id", shape=right)
+    result = starter_config(scan)
+    for table in pool:
+        assert _entry(result, table, "customer_id") == _hash("customer_id", "customer_id")
+    assert [g.confirmed for g in result.shared_keys] == [confirmed]
+    note = result.notes[("orders", "customer_id")]
+    if confirmed:
+        assert "keeps the join after masking" in note
+    else:
+        assert "could not confirm that the join is kept" in note
+        assert f"customers: {left.value}, orders: {right.value}" in note
+        assert "keeps the join" not in note
+
+
+# --- AT-E12, AT-E13, AT-E15 -----------------------------------------------------------------------
+
+
+def test_starter_with_shared_keys_validates_and_compiles(tmp_path: Path) -> None:
+    result = starter_config(_scan(tmp_path, "customers", "orders", "invoices"))
+    _compile(result.config)
+
+
+def test_notes_and_config_are_value_free(tmp_path: Path) -> None:
+    pool = {
+        name: {col: [f"{CANARY}-{i}" for i in range(len(vals))] for col, vals in cols.items()}
+        for name, cols in _tables().items()
+    }
+    result = starter_config(_scan(tmp_path, "customers", "orders", tables=pool))
+    assert result.shared_keys
+    dumped = repr((result.config, dict(result.notes), result.shared_keys))
+    assert CANARY not in dumped
+
+
+def test_a_control_character_in_a_name_is_folded_in_the_note(tmp_path: Path) -> None:
+    pool = {"cus\ttomers": _tables()["customers"], "orders": _tables()["orders"]}
+    result = starter_config(_scan(tmp_path, "cus\ttomers", "orders", tables=pool))
+    note = result.notes[("orders", "customer_id")]
+    assert "cus tomers.customer_id" in note
+    assert "\t" not in note and "\n" not in note
+
+
+# --- AT-E17 (shared half) -------------------------------------------------------------------------
+
+NOT_HASHABLE = [S.FLOAT, S.TIMESTAMP_NAIVE]
+SENTENCE = "hash cannot read that type"
+
+
+@pytest.mark.parametrize("shape", NOT_HASHABLE)
+def test_a_not_hashable_shared_key_never_gets_hash(tmp_path: Path, shape: ColumnShape) -> None:
+    scan = _scan(tmp_path, "customers", "orders")
+    for table in ("customers", "orders"):
+        scan = _patch(scan, table, "customer_id", shape=shape)
+    result = starter_config(scan)
+    assert result.shared_keys == ()
+    for table in ("customers", "orders"):
+        assert _entry(result, table, "customer_id")["strategy"] != "hash"
+        assert SENTENCE in result.notes[(table, "customer_id")]
+    _compile(result.config)
+
+
+@pytest.mark.parametrize("shape", NOT_HASHABLE)
+def test_a_not_hashable_member_is_left_out_of_a_larger_group(
+    tmp_path: Path, shape: ColumnShape
+) -> None:
+    scan = _scan(tmp_path, "customers", "orders", "invoices")
+    scan = _patch(scan, "invoices", "customer_id", shape=shape)
+    result = starter_config(scan)
+    assert [g.columns for g in result.shared_keys if g.namespace == "customer_id"] == [
+        (("customers", "customer_id"), ("orders", "customer_id"))
+    ]
+    assert _entry(result, "invoices", "customer_id")["strategy"] != "hash"
+    note = result.notes[("invoices", "customer_id")]
+    assert SENTENCE in note
+    assert "shared with customers.customer_id, orders.customer_id" in note
+    assert SENTENCE not in result.notes[("customers", "customer_id")]
+
+
+def test_a_not_hashable_classifier_hash_and_integer_key_become_redact(tmp_path: Path) -> None:
+    mrn = _classifier("mrn")
+    scan = _scan(tmp_path, "customers", "orders")
+    scan = _patch(scan, "customers", "customer_id", shape=S.FLOAT, matches=[], hits=(mrn,))
+    result = starter_config(scan)
+    assert _entry(result, "customers", "customer_id") == {
+        "name": "customer_id",
+        "strategy": "redact",
+    }
+    assert _sug(result, "customers", "customer_id").decided_by == "fallback"
+    assert SENTENCE in result.notes[("customers", "customer_id")]
+    pool = {"a": {"order_id": list(range(1, 21))}, "b": {"order_id": list(range(1, 21))}}
+    ints = _scan(tmp_path, "a", "b", tables=pool)
+    ints = _patch(ints, "a", "order_id", shape=S.FLOAT)
+    again = starter_config(ints)
+    assert _entry(again, "a", "order_id") == {"name": "order_id", "strategy": "redact"}
+    assert SENTENCE in again.notes[("a", "order_id")]
+
+
+# --- AT-E18 ---------------------------------------------------------------------------------------
+
+SAMPLES: dict[ColumnShape, Any] = {
+    S.TEXT: "abc",
+    S.DATE: date(2020, 1, 2),
+    S.TIMESTAMP_TZ: datetime(2020, 1, 2, tzinfo=timezone.utc),
+    S.TIMESTAMP_NAIVE: datetime(2020, 1, 2),
+    S.INTEGER: 7,
+    S.FLOAT: 1.5,
+    S.DECIMAL: Decimal("1.50"),
+    S.DECIMAL_WIDE: Decimal("1.50"),
+    S.BOOLEAN: True,
+    S.OTHER: ["x"],
+    S.UNKNOWN: "x",
+}
+
+
+def test_the_shape_lists_match_the_canonicalizer() -> None:
+    assert set(SAMPLES) == set(ColumnShape)
+    raises = set()
+    for shape, sample in SAMPLES.items():
+        try:
+            _canonicalize_source(sample)
+        except GenerationError:
+            raises.add(shape)
+    keys = importlib.import_module("decoy_engine.profiling.starter._keys")
+    assert raises == set(keys.NOT_HASHABLE_SHAPES) == {S.FLOAT, S.TIMESTAMP_NAIVE}
+    assert frozenset({S.TEXT, S.INTEGER}) == keys.CONFIRMED_SHAPES
+    assert _canonicalize_source(np.int32(7)) == _canonicalize_source(np.int64(7))
+
+
+# --- AT-E19 (shared half) -------------------------------------------------------------------------
+
+
+def test_reserved_prefix_names_get_valid_and_distinct_namespaces(tmp_path: Path) -> None:
+    reserved = "decoy-set-namespace-customer_id"
+    fallback = f"key-{reserved}"
+    values = [f"C{i:03d}" for i in range(30)]
+    pool = {
+        "a": {reserved: values, fallback: values},
+        "b": {reserved: values * 2, fallback: values * 2},
+    }
+    result = starter_config(_scan(tmp_path, "a", "b", tables=pool))
+    spaces = {_entry(result, "a", c)["namespace"] for c in (reserved, fallback)}
+    assert _entry(result, "a", reserved)["namespace"] == f"{fallback}-2"
+    assert _entry(result, "a", fallback)["namespace"] == fallback
+    assert len(spaces) == 2
+    assert _entry(result, "b", reserved)["namespace"] == f"{fallback}-2"
+    parse_pipeline_config(result.config)
+
+
+def test_a_declared_namespace_is_never_reused_by_an_inferred_group(tmp_path: Path) -> None:
+    values = [f"C{i:03d}" for i in range(30)]
+    pool = {
+        "p": {"account_id": values},
+        "q": {"account_id": values * 2},
+        "x": {"customer_id": values},
+        "y": {"customer_id": values * 2},
+    }
+    rel = {
+        "parent": {"table": "p", "columns": ["account_id"]},
+        "children": [{"table": "q", "columns": ["account_id"]}],
+        "orphan_policy": "warn",
+        "namespace": "customer_id",
+    }
+    result = starter_config(_scan(tmp_path, "p", "q", "x", "y", tables=pool), relationships=[rel])
+    assert _entry(result, "p", "account_id") == _hash("account_id", "customer_id")
+    assert _entry(result, "x", "customer_id") == _hash("customer_id", "customer_id-2")
+    assert _entry(result, "y", "customer_id") == _hash("customer_id", "customer_id-2")
+
+
+# --- AT-E20 (shared half) -------------------------------------------------------------------------
+
+
+def test_inferred_key_evidence_does_not_say_regex_kept(tmp_path: Path) -> None:
+    pool = _tables()
+    pool["customers"]["code"] = CUSTOMER_IDS
+    scan = _scan(tmp_path, "customers", "orders", tables=pool)
+    other = (_classifier("email"),)
+    scan = _patch(scan, "customers", "customer_id", hits=other)
+    scan = _patch(scan, "customers", "code", hits=other)
+    result = starter_config(scan)
+    note = result.notes[("customers", "customer_id")]
+    assert _entry(result, "customers", "customer_id")["strategy"] == "hash"
+    assert "regex says icd10" in note and "regex kept" not in note
+    assert "regex kept" in result.notes[("customers", "code")]
+
+
+# --- AT-E21, AT-E22 -------------------------------------------------------------------------------
+
+
+def test_decided_by_values_are_published_once() -> None:
+    hint = typing.get_type_hints(ColumnSuggestion.decided_by.fget)["return"]  # type: ignore[union-attr]
+    assert typing.get_args(hint) == profiling.DECIDED_BY
+    assert profiling.DECIDED_BY == (
+        "regex",
+        "classifier",
+        "declared_key",
+        "shared_key",
+        "unique_key",
+        "integer_key",
+        "fallback",
+    )
+
+
+def test_names_with_a_dot_or_slash_join_no_group(tmp_path: Path) -> None:
+    values = [f"C{i:03d}" for i in range(30)]
+    pool = {
+        "a": {"a.customer_id": values, "a/customer_id": values},
+        "b": {"a.customer_id": values, "a/customer_id": values},
+    }
+    result = starter_config(_scan(tmp_path, "a", "b", tables=pool))
+    assert result.shared_keys == ()
+    assert all(s.inferred_key is None for s in result.suggestions)
+
+
+# --- G1 (shared half) -----------------------------------------------------------------------------
+
+
+def _never_key_destroying(result: StarterConfig) -> None:
+    for table in ("customers", "orders"):
+        strategy = _entry(result, table, "customer_id")["strategy"]
+        assert distribution_behavior_for(strategy) not in ("coarsens", "collapses"), strategy
+
+
+@pytest.mark.parametrize("detector_id", [*DETECTOR_DESCRIPTORS, ""])
+def test_no_shared_key_candidate_gets_a_key_destroying_strategy(
+    tmp_path: Path, detector_id: str
+) -> None:
+    base = _scan(tmp_path, "customers", "orders")
+    match = [DetectorMatch(detector_id=detector_id, match_rate=0.95)] if detector_id else []
+    regex = base
+    classifier = base
+    for table in ("customers", "orders"):
+        regex = _patch(regex, table, "customer_id", matches=match)
+        classifier = _patch(
+            classifier,
+            table,
+            "customer_id",
+            matches=[],
+            hits=(_classifier(detector_id),) if detector_id else (),
+        )
+    _never_key_destroying(starter_config(regex))
+    _never_key_destroying(starter_config(classifier))

@@ -19,6 +19,7 @@ from __future__ import annotations
 import copy
 import dataclasses
 import re
+import typing
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from types import MappingProxyType
@@ -49,9 +50,11 @@ from decoy_engine.profiling._starter_targets import (
     refuse_shared_destinations,
 )
 from decoy_engine.profiling.scan_set import SCAN_SET_SCHEMA, ScanSet, TableScan
+from decoy_engine.profiling.starter import KeyRules, SharedKey, key_rules
 from decoy_engine.safe_output import ConfigProblem
 
 __all__ = [
+    "DECIDED_BY",
     "ColumnSuggestion",
     "StarterConfig",
     "build_entry",
@@ -63,7 +66,8 @@ __all__ = [
 ]
 
 _KEY_STRATEGY = "hash"
-_DATE_FALLBACK_STRATEGY = "redact"
+_REDACT = "redact"
+_DATE_FALLBACK_STRATEGY = _REDACT
 _CHECK_NAMESPACE = "starter-check"
 # A note is one line: model and detector ids come from a pack file, so any control character in
 # one is folded to a space before it can reach a YAML comment or a `.decoy` note.
@@ -92,6 +96,13 @@ _CLOUD_NOTE = (
 )
 
 
+DecidedBy = Literal[
+    "regex", "classifier", "declared_key", "shared_key", "unique_key", "integer_key", "fallback"
+]
+# The one list of `decided_by` values, for a caller that counts suggestions by rule.
+DECIDED_BY: tuple[DecidedBy, ...] = typing.get_args(DecidedBy)
+
+
 def _empty_entry() -> Mapping[str, Any]:
     return MappingProxyType({})
 
@@ -105,6 +116,7 @@ class ColumnSuggestion:
     suggestion and stay `None` for a regex one. `entry` is the column entry `starter_config`
     wrote to the config. `live` says a deterministic rule decided it (regex, declared key,
     integer-unique hash, fallback), and is false when a model chose it. `decided_by` names the rule.
+    `inferred_key` says a name rule made this a key (`shared`: one name in two or more tables).
     """
 
     table: str
@@ -122,13 +134,14 @@ class ColumnSuggestion:
     confidence_bucket: str | None = None
     entry: Mapping[str, Any] = field(default_factory=_empty_entry)
     live: bool = True
+    inferred_key: Literal["shared", "unique"] | None = None
 
     @property
-    def decided_by(
-        self,
-    ) -> Literal["declared_key", "regex", "classifier", "integer_key", "fallback"]:
+    def decided_by(self) -> DecidedBy:
         if self.is_key:
             return "declared_key"
+        if self.inferred_key is not None:
+            return "shared_key" if self.inferred_key == "shared" else "unique_key"
         if self.source == "classifier":
             return "classifier"
         if self.detector_id:
@@ -162,6 +175,7 @@ class StarterConfig:
     notes: Mapping[tuple[str, str], str]
     suggestions: tuple[ColumnSuggestion, ...]
     relationship_template: tuple[str, ...]
+    shared_keys: tuple[SharedKey, ...] = ()
 
 
 def starter_config(
@@ -184,6 +198,7 @@ def starter_config(
     _refuse_header_suspect(scan)
     check_relationship_shapes(scan, relationships)
     keys = declared_key_namespaces(relationships)
+    rules = key_rules(scan, keys)
     allocated = allocate_targets(scan, targets or {})
     suggestions: list[ColumnSuggestion] = []
     notes: dict[tuple[str, str], str] = {}
@@ -198,10 +213,11 @@ def starter_config(
             decision = infer_starter_strategy(stats)
             key = keys.get((table.name, stats.name))
             hits = table.model_hits.get(stats.name, ())
-            suggestion, lead = _decide(table.name, stats, decision, key, hits)
+            suggestion, lead = _decide(table.name, stats, decision, key, hits, rules)
             suggestions.append(suggestion)
             columns.append(dict(suggestion.entry))
-            notes[(table.name, stats.name)] = _note(table, stats, lead, key, hits)
+            keyed = key is not None or suggestion.inferred_key is not None
+            notes[(table.name, stats.name)] = _note(table, stats, lead, key, hits, keyed)
         tables.append({"name": table.name, "columns": columns})
 
     config: dict[str, Any] = {
@@ -223,6 +239,7 @@ def starter_config(
         notes=MappingProxyType(notes),
         suggestions=tuple(suggestions),
         relationship_template=tuple(t.name for t in scan.tables),
+        shared_keys=rules.groups,
     )
 
 
@@ -279,16 +296,48 @@ def _decide(
     decision: StarterDecision,
     key: tuple[str, bool] | None,
     hits: Sequence[ModelHit],
+    rules: KeyRules,
 ) -> tuple[ColumnSuggestion, str]:
     """The suggestion for one column and the lead sentence of its note.
-    Order: a declared key, then a confident regex match, then the first high-band classifier hit
-    whose detector has a starter entry, then the regex fallback. NER hits and review-band hits
-    add evidence to the note only.
+
+    `_decide_alone` decides the column by itself; the key rules then act on that result: a
+    member of a shared key group gets `hash` in the group's namespace, and a key whose stored
+    type `hash` cannot read never keeps `hash`. A declared key is never touched.
+    """
+    suggestion, lead = _decide_alone(table, stats, decision, key, hits)
+    call = None if suggestion.is_key else rules.call(table, stats.name)
+    if call is None:
+        return suggestion, lead
+    if call.namespace is None:
+        sentence = _CONTROL.sub(" ", call.head)
+        if suggestion.strategy != _KEY_STRATEGY:
+            return suggestion, f"{sentence} {lead}"
+        return _sealed(ColumnSuggestion(table, stats.name, _REDACT)), sentence
+    bare = ColumnSuggestion(
+        table, stats.name, _KEY_STRATEGY, namespace=call.namespace, inferred_key="shared"
+    )
+    return _sealed(bare), _CONTROL.sub(" ", f"{call.head}{suggestion.strategy}{call.tail}")
+
+
+def _sealed(bare: ColumnSuggestion) -> ColumnSuggestion:
+    return dataclasses.replace(bare, entry=MappingProxyType(_entry(bare)))
+
+
+def _decide_alone(
+    table: str,
+    stats: Any,
+    decision: StarterDecision,
+    key: tuple[str, bool] | None,
+    hits: Sequence[ModelHit],
+) -> tuple[ColumnSuggestion, str]:
+    """Order: a declared key, then a confident regex match, then the first high-band classifier
+    hit whose detector has a starter entry, then the regex fallback. NER hits and review-band
+    hits add evidence to the note only.
     """
     if key is not None:
         bare = ColumnSuggestion(table, stats.name, _KEY_STRATEGY, namespace=key[0], is_key=True)
         lead = _KEY_NOTE.format(suggested=decision.strategy)
-        return dataclasses.replace(bare, entry=MappingProxyType(_entry(bare))), lead
+        return _sealed(bare), lead
     if not confident_matches(stats):
         for hit in hits:
             chosen = _classifier_suggestion(table, stats, hit)
@@ -305,7 +354,7 @@ def _decide(
         confidence_bucket=decision.confidence_bucket,
     )
     named = dataclasses.replace(bare, namespace=stats.name) if _needs_namespace(bare) else bare
-    return dataclasses.replace(named, entry=MappingProxyType(_entry(named))), decision.review
+    return _sealed(named), decision.review
 
 
 def _classifier_suggestion(
@@ -460,9 +509,10 @@ def _note(
     lead: str,
     key: tuple[str, bool] | None,
     hits: Sequence[ModelHit],
+    keyed: bool,
 ) -> str:
     parts = [lead]
-    evidence = _evidence(stats, hits, declared_key=key is not None)
+    evidence = _evidence(stats, hits, keyed=keyed)
     if evidence:
         parts.append(f"Model evidence: {evidence}.")
     if key is not None and key[1]:
@@ -473,11 +523,12 @@ def _note(
     return " ".join(p for p in parts if p)
 
 
-def _evidence(stats: Any, hits: Sequence[ModelHit], *, declared_key: bool = False) -> str:
+def _evidence(stats: Any, hits: Sequence[ModelHit], *, keyed: bool = False) -> str:
     """One line naming each model hit: ids, versions, bands and buckets, never a value.
 
     A hit naming a detector other than the confident regex match says the regex was kept,
-    except on a declared key, where the line only lists both views.
+    except on a key (declared or inferred), where a key rule replaced the regex choice and the
+    line only lists both views.
     """
     confident = confident_matches(stats)
     regex_id = getattr(confident[0], "detector_id", "") if confident else ""
@@ -485,7 +536,7 @@ def _evidence(stats: Any, hits: Sequence[ModelHit], *, declared_key: bool = Fals
     for hit in hits:
         qualifier = f"band {hit.band}" if hit.source == "classifier" else f"rate {hit.rate_bucket}"
         model = f"{hit.source} {hit.model.id} {hit.model.version}"
-        if regex_id and hit.detector_id != regex_id and declared_key:
+        if regex_id and hit.detector_id != regex_id and keyed:
             parts.append(f"{model} says {hit.detector_id} ({qualifier}), regex says {regex_id}")
         elif regex_id and hit.detector_id != regex_id:
             parts.append(

@@ -687,3 +687,19 @@ def test_starter_review_keeps_required_format(tmp_path: Path) -> None:
     for detector in ("iso_date", "us_date", "eu_date"):
         assert detector_entry(detector, "born") is None
         assert detector_entry(detector, "born", date_format="  ") is None
+
+
+def test_review_keeps_shared_keys(tmp_path: Path) -> None:
+    """AT-E14 (INIT-FK-KEYS E1): a review that confirms every column keeps the shared key groups."""
+    ids = [f"C{i:03d}" for i in range(1, 31)]
+    sources = {}
+    for name, values in (("customers", ids), ("orders", ids * 2)):
+        path = tmp_path / f"{name}.csv"
+        pd.DataFrame({"customer_id": values}).to_csv(path, index=False)
+        sources[name] = {"type": "file", "format": "csv", "path": str(path), "has_header": True}
+    built = starter_config(scan_sources(sources))
+    assert len(built.shared_keys) == 1
+    decisions = [
+        ReviewDecision(s.table, s.column, V.CONFIRM, confirmed=_ref(s)) for s in built.suggestions
+    ]
+    assert apply_review(built, decisions).shared_keys == built.shared_keys
