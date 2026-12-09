@@ -2,12 +2,11 @@
 
 Native chunked == oracle chunked == whole-frame, byte for byte, where the draw for the
 non-null row at global position `g = base_row_offset + local` is
-`derive_index(mask_key, namespace, encode_int(g), pool_size)` (plan section 5, tests 1-3, 7, 8).
+the positional PRF of `g` under `mask_key` and the namespace (plan section 5, tests 1-3, 7, 8).
 The oracle leg is the same table with a still-vetoed `date_shift` column beside it
 (`run_pair`), which asserts the exact forced-oracle reason on every call (5.10).
 
-Expected categories in the KAT tests are FROZEN LITERALS captured once from direct scalar
-`derive_index(vault_key(), "ns_c", encode_int(g), ...)` calls, never recomputed here.
+Expected categories in the KAT tests are FROZEN LITERALS captured once, never recomputed here.
 """
 
 from __future__ import annotations
@@ -185,20 +184,21 @@ def test_native_equals_oracle_with_a_nonzero_base_offset(weighted: bool) -> None
     assert_same_as_oracle(native, forced)
 
 
-# Frozen literals: scalar derive_index(vault_key(), "ns_c", encode_int(g), pool) per g, mapped
-# through CATEGORIES (uniform, pool 4) or bisect_right over the WEIGHTS CDF (weighted).
+# Frozen literals: the oracle's positional-PRF draw (site 2, vault_key(), "ns_c") per g, mapped
+# through CATEGORIES (uniform, pool 4) or bisect_right over the WEIGHTS CDF (weighted). Captured
+# from the whole-table oracle run; the A9 tests pin that run to the PRF itself.
 _BOUNDARY_KATS: dict[int, dict[str, list[str]]] = {
     0: {
-        "uniform": ["alpha", "alpha", "delta"],
-        "weighted": ["alpha", "beta", "beta"],
+        "uniform": ["delta", "gamma", "alpha"],
+        "weighted": ["alpha", "alpha", "alpha"],
     },
     2**63 - 2: {  # g = 2**63-2, 2**63-1, 2**63
-        "uniform": ["alpha", "delta", "alpha"],
-        "weighted": ["beta", "alpha", "alpha"],
+        "uniform": ["delta", "beta", "gamma"],
+        "weighted": ["alpha", "gamma", "beta"],
     },
     2**64 - 3: {  # g = 2**64-3, 2**64-2, 2**64-1 (the last in-domain row)
-        "uniform": ["gamma", "gamma", "gamma"],
-        "weighted": ["alpha", "alpha", "beta"],
+        "uniform": ["delta", "beta", "beta"],
+        "weighted": ["gamma", "delta", "alpha"],
     },
 }
 

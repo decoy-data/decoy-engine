@@ -50,6 +50,7 @@ from decoy_engine.execution.native.protocol.text_splice_kat import (
     KAT_CELLS,
     KAT_TOKEN,
     additive_kat_ok,
+    legacy_declines_partial_overlap,
 )
 
 if TYPE_CHECKING:
@@ -252,6 +253,8 @@ def _legacy_pair(kernel: Any) -> tuple[Callable[..., Any], Callable[..., Any]] |
     spans = splice_spans(KAT_CELLS, [[(0, 7, False)], [], []], KAT_TOKEN, True)
     detected = detect_splice(KAT_CELLS, ["email"], [False], KAT_TOKEN, True, CATALOG_VERSION)
     if spans != expected or detected != expected:
+        return None
+    if not legacy_declines_partial_overlap(detect_splice, CATALOG_VERSION):
         return None
     return splice_spans, detect_splice
 

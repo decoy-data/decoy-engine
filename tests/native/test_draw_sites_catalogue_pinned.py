@@ -85,7 +85,8 @@ def test_lookup_by_id_returns_the_catalogued_entry() -> None:
 # Re-pinned for GEN-VECTOR-STREAMS S3: gen.reference batches the weighted draw (api_operation, call_shape, one mirror call site; metadata only).
 # Re-pinned for NATIVE-THREADS-DEFAULT S2d: mask.faker_nondeterministic and mask.faker_computed_position
 # move to the position_keyed_aes family (derivation text, API, call shape); FAMILIES gains that name.
-_CATALOGUE_DIGEST = "56722c6f0ab3fec5a89dcc8722f2bec6381b0c40609b34e511ee43a91a6bf133"
+# S2e: mask.categorical_nondeterministic moves too (call site, derivation text, API, call shape).
+_CATALOGUE_DIGEST = "b3f3ead6b0259d5069758a46129f63d9143a57d06c7546527e64fd092cc765ff"
 
 _ORDERED_IDS = [
     "mask.shuffle",
@@ -141,7 +142,7 @@ _ENTRY_DIGESTS = [
     "e20e8ee9afc564f34870205cabb2d7ce4da58b391e4d8c5cc754a77eca2185bf",  # mask.shuffle
     "46f06d1dbc4e5d0fbdb0eeac203fbdba6d6d157c9b4b46f0971f48d66a284e5a",  # mask.hash
     "bd06bcb22c55f7423682660accf32079fce98bc13403eb3f1111aeabcc764b70",  # mask.categorical_deterministic
-    "9aa436b5ecf26021ee8649c0ea47eec71f92064699828e183046db70d0f66412",  # mask.categorical_nondeterministic
+    "3c8fd1a965decd649f0e5758a91604578ebf6c24ded6c398924a687d0820cd49",  # mask.categorical_nondeterministic
     "1250c6e03f61cdc000a73f7f8f76088402fb6f5407e40d8a31e58052130bc571",  # mask.fpe
     "1de10f2dd7909f45a159bd3ba984bf69b7a1d62467d7dc9b7cf259af6498aba5",  # mask.date_shift
     "cf19b2a7dc1493488a94dbedc1b93847dfabd350632c42e444ca53da16a02292",  # mask.bucket_perturb

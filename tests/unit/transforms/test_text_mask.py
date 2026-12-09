@@ -189,33 +189,28 @@ class TestOverlapResolution:
         assert "123" not in result, f"Raw us_zip content leaked: {result!r}"
 
     def test_overlap_no_raw_remnant_under_passthrough(self) -> None:
-        """No raw PII remnant when two spans overlap and passthrough is active.
+        """No raw PII remnant when two spans partly overlap and passthrough is active.
 
-        Verifies the M1 invariant: dropped spans' content is fully covered by the
-        winning span's masking; passthrough only applies to truly undetected segments.
+        The part of the later span that the winning span does not cover is kept as a
+        clipped tail and masked with the redact token (QA-MASK-5); passthrough applies
+        only to truly undetected segments.
         """
-        # Two overlapping spans: span_a covers 0-15, span_b covers 8-20 (overlap 8-15)
-        # Leftmost wins (span_a), span_b is dropped.
-        # span_b's leading content (8-15) is covered by span_a's masking.
-        # span_b's trailing content (15-20) falls in unmatched territory.
+        # span_a covers 0-15, span_b covers 8-20 (overlap 8-15). span_a wins; span_b's
+        # uncovered tail (15-20) is a detected match, so it must not ride through.
         text = "1234567890abcde12345"  # 20 chars
         raw_a = text[0:15]  # "1234567890abcde"
-        raw_b_tail = text[15:20]  # "12345" (unmatched, rides through under passthrough)
+        raw_b_tail = text[15:20]  # "12345"
         span_a = Span("ssn", 0, 15, raw_a)  # leftmost, wins
-        span_b = Span("email", 8, 20, text[8:20])  # overlaps with span_a, dropped
+        span_b = Span("email", 8, 20, text[8:20])  # overlaps with span_a
         result = mask_cell(
             text,
             _SEED,
             extra_spans=[span_a, span_b],
             unmatched_span_policy="passthrough",
         )
-        # span_a's matched content must be masked (FPE for SSN, but here ssn= strategy)
         assert raw_a not in result, f"Winning span's raw text leaked: {result!r}"
-        # span_b was dropped; its leading chars (8-15) are inside span_a's masked region
-        # span_b's trailing chars (15-20) pass through under passthrough (not PII in test)
-        assert raw_b_tail in result, (
-            f"Unmatched trailing segment should pass through under passthrough; result: {result!r}"
-        )
+        assert raw_b_tail not in result, f"Clipped tail leaked: {result!r}"
+        assert result.endswith("[REDACTED]"), result
         # The full original text must not survive unmodified
         assert result != text, "Cell must not be returned unmodified when spans were detected"
 
