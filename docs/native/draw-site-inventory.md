@@ -48,8 +48,8 @@ partitionable.
   the out-of-core batched path, the delegation handlers, and the 9 identifier
   provider adapters).
 - 29 partitionable, 18 not.
-- Family breakdown: `source_keyed_hmac` 18, `numpy_pcg64` 11, `faker_seed_instance`
-  5, `python_mt19937` 6, `per_row_reseed` 3, `position_keyed_aes` 2,
+- Family breakdown: `source_keyed_hmac` 17, `numpy_pcg64` 11, `faker_seed_instance`
+  5, `python_mt19937` 6, `per_row_reseed` 3, `position_keyed_aes` 3,
   `per_group_stream` 1, `gen_derive_context` 1.
 - GP2 (2026-09-17) added `gen.faker_pool_build` / `gen.faker_pool_selection`: a
   generation-local pool bridge for a closed allowlist of scalar `faker_type`
@@ -161,15 +161,17 @@ group-by source, giving a 32-byte group key. Generation reuses the same call
 (the `group_key` generation kind maps here).
 
 ### mask.categorical_nondeterministic
-`execution/_strategies/_categorical.py:211`. Seeded and position-keyed:
-`derive_index(ctx.mask_key, plan.namespace, encode_int(ctx.row_offset + i), pool_size=len(categories))`
-per non-null row (weighted configs use `pool_size=_WEIGHTED_CDF_RES` and the shared CDF, as the
-deterministic site does). `encode_int` is the public `decoy_engine.kernel` encoder, the same
-canonical integer encoding the native batch kernel applies to an integer column. `i` is the
+`execution/_strategies/_categorical.py::_positional_picks`. Seeded and position-keyed: the
+positional PRF of `ctx.row_offset + i` under `ctx.mask_key` and `plan.namespace` (site code 2,
+`determinism/_positional_prf.py`), reduced modulo `len(categories)` per non-null row, one batch call
+per column (weighted configs reduce modulo `_WEIGHTED_CDF_RES` and use the shared CDF, as the
+deterministic site does). `i` is the
 ordinal within the frame the handler receives: the physical row for a plain whole-frame table,
 the match ordinal under `when:`, the synthetic-frame ordinal under FK orphan remapping. The
 output does not depend on the source value, only on its nullness. Partitionable by row
-ordinal; the whole-frame oracle is the only implementation today.
+ordinal. The chunked and resident native route (`execution/native/_categorical_ext.py`,
+`native_categorical_positional`) calls `derive_position_index_batch` over the same row numbers
+and reproduces the oracle byte for byte.
 
 ### mask.code_set
 `transforms/code_set.py:592`.
@@ -677,7 +679,7 @@ from `DRAW_SITES`.
 | gen.pool_deterministic            | source_keyed_hmac   | yes           | seed_protocol_v7 |
 | mask.bucket_perturb               | source_keyed_hmac   | yes           | seed_protocol_v7 |
 | mask.categorical_deterministic    | source_keyed_hmac   | yes           | seed_protocol_v7 |
-| mask.categorical_nondeterministic | source_keyed_hmac   | yes           | seed_protocol_v7 |
+| mask.categorical_nondeterministic | position_keyed_aes  | yes           | seed_protocol_v7 |
 | mask.code_set                     | source_keyed_hmac   | yes           | seed_protocol_v7 |
 | mask.date_shift                   | source_keyed_hmac   | yes           | seed_protocol_v7 |
 | mask.faker                        | source_keyed_hmac   | yes           | seed_protocol_v7 |

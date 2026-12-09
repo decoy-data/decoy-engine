@@ -17,7 +17,6 @@ import re
 
 import pytest
 
-from decoy_engine import kernel
 from decoy_engine.execution.native._determinism_protocol import (
     DRAW_SITES,
     draw_site_by_id,
@@ -42,22 +41,21 @@ MK = (0x0123456789).to_bytes(8, "big")
 class TestSiteIsSeeded:
     def test_catalogue_entry_is_seeded_row_keyed_and_partitionable(self) -> None:
         site = draw_site_by_id(SITE)
-        assert site.family == "source_keyed_hmac"
+        assert site.family == "position_keyed_aes"
         assert site.entropy_root == "mask_key"
         assert site.identity == "row_index"
         assert site.partitionable is True
         assert "unseeded" not in (site.seed_derivation + site.notes + site.call_shape).lower()
-        assert "derive_index" in site.seed_derivation
-        assert "encode_int" in site.seed_derivation
+        assert "positional_prf" in site.seed_derivation
         assert site.provider_version.startswith("seed_protocol_v")
 
     def test_provider_reproduces_the_oracle_draw_and_partitions(self) -> None:
         p = provider_for(SITE)
         assert isinstance(p, SourceKeyedHmacProvider)
         assert p.partitionable is True
-        # Frozen literals from derive_index(MK, "ns", encode_int(g), pool_size=4).
-        got = [p.partitioned_draw(MK, "ns", kernel.encode_int(g), pool_size=4) for g in range(6)]
-        assert got == [2, 3, 1, 3, 0, 0]
+        # Frozen literals from the positional PRF (site 2, MK, "ns", pool_size=4).
+        got = [p.partitioned_draw(MK, "ns", g.to_bytes(8, "big"), pool_size=4) for g in range(6)]
+        assert got == [3, 2, 2, 1, 2, 3]
 
     def test_only_the_identifier_site_remains_unseeded(self) -> None:
         unseeded = {sid for sid, p in all_providers().items() if isinstance(p, UnseededProvider)}
@@ -125,7 +123,7 @@ class TestInventoryCountsMatchLiveMetadata:
         section = text[start : text.index("\n### ", start + 5)]
         assert "unseeded" not in section.lower()
         assert "differs run to run" not in section
-        assert "derive_index" in section and "encode_int" in section
+        assert "positional PRF" in section
 
 
 # ---- 4.7(a) / 5.10 stale-prose gate --------------------------------------------------------

@@ -197,8 +197,8 @@ _SOURCE_KEYED_PRIMITIVE: dict[str, str] = {
     "mask.bucket_perturb": "derive",
     "mask.group_key": "derive",
     "mask.categorical_deterministic": "derive_index",
-    # Keyed by encode_int(row ordinal) instead of the source value; same primitive.
-    "mask.categorical_nondeterministic": "derive_index",
+    # Keyed by the row number through the positional PRF, not by a source value.
+    "mask.categorical_nondeterministic": "position_index",
     "gen.pool_deterministic": "derive_index",
     "mask.faker": "derive_index",
     "gen.identifier_deterministic": "derive_value",

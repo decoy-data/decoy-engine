@@ -31,9 +31,11 @@ import numpy as np
 import pyarrow as pa
 
 from decoy_engine import reasons
-from decoy_engine.execution._positional_keys import positional_key_array
+from decoy_engine.execution._positional_keys import row_positions
 from decoy_engine.execution._strategies._categorical import _WEIGHTED_CDF_RES
 from decoy_engine.generation.pool import GenerationError
+
+_POSITIONAL_SITE = "mask.categorical_nondeterministic"
 
 if TYPE_CHECKING:
     from decoy_engine.execution.native._index_ext import IndexDerivationKernel
@@ -163,12 +165,10 @@ def native_categorical_positional(
 ) -> pa.Array:
     """Seeded non-deterministic selection, keyed by global row position.
 
-    The draw for local row `i` is the index kernel's draw for the canonical integer
-    `row_offset + i`, so it ignores the source value; this reproduces the oracle's
-    `derive_index(mask_key, namespace, encode_int(row_offset + i), pool_size)`. The key
-    column is a dense `uint64` (the offset domain is `[0, 2**64-1]`, which int64 cannot
-    hold) with no nulls, so nulls are restored from the SOURCE and still consume their
-    position, exactly as the oracle's `enumerate` does.
+    The draw for local row `i` is the kernel's positional PRF of `row_offset + i`, so it ignores
+    the source value; this reproduces the oracle's `_positional_picks`. The positions are a
+    dense `uint64` array (the offset domain is `[0, 2**64-1]`, which int64 cannot hold) with no
+    nulls, so nulls are restored from the SOURCE and still consume their position, exactly as the oracle's `enumerate` does.
 
     Under a `when:` gate the masked step hands only the selected subset and its full-table
     positions as `gate_positions` (C8-iii-d-2), so the key of local row `i` is
@@ -177,21 +177,25 @@ def native_categorical_positional(
         if mask_key is None:  # pragma: no cover - require_mask_key never returns None
             raise AssertionError("positional categorical reached with mask_key=None")
         col = array.combine_chunks() if isinstance(array, pa.ChunkedArray) else array
-        keys = positional_key_array(
+        positions = row_positions(
             row_offset,
             len(col),
+            gate_positions,
             code=reasons.runtime.CATEGORICAL_POSITION_OUT_OF_DOMAIN,
-            gate_positions=gate_positions,
         )
         pool_size = len(categories) if cdf is None else _WEIGHTED_CDF_RES
-        idx = index_kernel.derive_index_batch(
-            keys,
-            mask_key=mask_key,
+        idx = index_kernel.derive_position_index_batch(
+            positions,
+            root=mask_key,
             namespace=namespace,
+            site=_POSITIONAL_SITE,
             pool_size=pool_size,
             native_threads=native_threads,
         )
-        return _select(idx, keys.is_valid(), col.is_valid(), categories, cdf, pool_size)
+        # The position array has no nulls, so every index is valid; nulls return from the source.
+        return _select(
+            idx, pa.array(np.ones(len(col), dtype=bool)), col.is_valid(), categories, cdf, pool_size
+        )
     except BaseException:
         del mask_key
         raise
