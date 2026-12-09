@@ -15,6 +15,8 @@ CERTIFIED_ROWS: dict[str, frozenset[str]] = {
             # decoy-engine dev/CI profile (`uv sync --frozen --extra dev --extra lint --extra vault
             # --extra cloud`, Python 3.10.20). Re-pin from a fresh sync (installed_distribution_set,
             # compute_lock_fingerprint). A stamp moves only the engine version; old snapshots stay.
+            "d8b1e3dd2c7e9163d0c483a839c8aa6863a0c43f1c2166e3ccbd66ca4210b6ef",
+            "ad6812101e75cc604c63e7817655fa7994b454399aa91f3fd0e1e44b53a12ae1",
             "24396bea466eeb9a0fa42a58e1c32955e5cb4f401dbb6b2fc8c4a50d2816103c",
             "44e9d62c5414bb8fd29355baf84f773f4d2123e941339eac662320a744ee43a2",
             "50fb03e5d9e3b07d1a96832d0bd04d477f946163df5e9640261294d1cf2c70a8",
@@ -53,6 +55,11 @@ CERTIFIED_ROWS: dict[str, frozenset[str]] = {
             # decoy-cli pristine RUNTIME profile: engine + CLI (typer/rich/duckdb) + the DP closure, no dev
             # tooling, pinned in the CLI repo's requirements-certified.txt (reproduce: `--no-dev` install on
             # 3.10.20, then cert_smoke.py). All stay, newest first; 0.28.0 lacks joserfc.
+            "a43e8b218ac949759aac1c1a33756c0e723428b4516e99965e560a2c57db23af",
+            "a616d5545e429500dd0307af0816054dc6b865eb01df1ba45bb07ccc5077fdfd",
+            "e3e0193c568e81f72f601d00dbd758487f0197ec1340213fb5c61512d7dabf18",
+            "913d2d01f21524d3806694cc54d1380d60aee1723041bfd244218a427a10a9a8",
+            "afd36f52a363f4ac2a16937cdbd11c08a0004f2f60dd0c199aa12c28d7164495",
             "1c3334f81322cb9d39175be1e668da2a4c0643a63e9389716ac489f0fcff10e9",
             "96193b839a4501cd9a93c0154a75b04fa1e45d3e7836588efdec09a7143e7a14",
             "b086180cf5896356a2cbe00ed22f0ebdf128584eb734631bc58efcddb778d8f5",

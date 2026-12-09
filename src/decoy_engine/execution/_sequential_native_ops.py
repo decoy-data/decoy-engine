@@ -444,6 +444,7 @@ def _faker_apply(bound: BoundIndexKernel, values: pa.Array, call: FakerCall) -> 
             native_threads=bound.native_threads,
             missing_mask=None,
             gate_positions=call.gate_positions,
+            site="mask.faker_nondeterministic",
         )
     )
 

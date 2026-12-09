@@ -142,7 +142,7 @@ def test_every_arrow_table_caller_passes_admitted_types_and_only_admit_builds_el
     assert _violations() == []
 
 
-def test_the_scan_sees_the_four_callers_so_it_cannot_go_empty() -> None:
+def test_the_scan_sees_the_five_callers_so_it_cannot_go_empty() -> None:
     seen = 0
     for path in SRC.rglob("*.py"):
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -150,7 +150,7 @@ def test_the_scan_sees_the_four_callers_so_it_cannot_go_empty() -> None:
         seen += sum(
             1 for n in ast.walk(tree) if isinstance(n, ast.Call) and _is_builder_call(n, names)
         )
-    assert seen == 4
+    assert seen == 5
 
 
 def test_the_allowlist_holds_one_site() -> None:

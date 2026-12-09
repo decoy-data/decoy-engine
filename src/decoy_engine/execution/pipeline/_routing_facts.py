@@ -72,12 +72,14 @@ def build_routing_facts(
     base_dir: str | Path | None,
     instance_default_locale: Any,
     subset_stage: SubsetStageScope | None = None,
+    only_tables: frozenset[str] | None = None,
 ) -> RoutingFacts:
     """Declare, refuse, profile, compile and graph one job over its complete source map.
 
     The profile reads the whole `sources` map as supplied, and a subset run then restricts it,
     so a subset run compiles from the full sources. `caller_sources` is the map after any
-    subset selection.
+    subset selection. `only_tables` (a narrowed `stream` run) leaves the source of every other
+    table unopened; the config-only checks still see the whole config.
     """
     from decoy_engine.plan import compile_plan
     from decoy_engine.profile import profile_source
@@ -86,11 +88,13 @@ def build_routing_facts(
     table_kinds = classify_table_kinds(config)
     # Every source column must be declared, checked from headers, footers and schemas first.
     schemas = {n: s.schema for n, s in caller_sources.items()}
-    request = DeclarationRequest.for_run(config, schemas, source_loader_schemas)
+    request = DeclarationRequest.for_run(
+        config, schemas, source_loader_schemas, only_tables=only_tables
+    )
     declared = _guards.prepare_declared_execution_sources(request, registry=registry)
     # Duplicate field names are refused after the config-only admission and before profiling,
     # routing and every pandas conversion: each looks columns up by name and would fail uncoded.
-    _guards.refuse_duplicate_run_sources(config, caller_sources)
+    _guards.refuse_duplicate_run_sources(config, caller_sources, only_tables)
     _guards.refuse_undeclared_loader_tables(
         table_kinds, config, caller_sources, source_loader_schemas
     )
@@ -106,6 +110,7 @@ def build_routing_facts(
         seed=_normalize_job_seed_int(config),
         declared=declared,
         supplied_sources=supplied,
+        only_tables=only_tables,
     )
     if active_subset is not None and selection is not None:
         profile = active_subset.restrict_profile(profile, selection, active_subset.head_rows)

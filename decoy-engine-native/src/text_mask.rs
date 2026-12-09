@@ -107,6 +107,7 @@ pub fn detect_splice_cell(
             &outs,
             legacy_out(token, passthrough_unmatched),
             usize::MAX,
+            false,
             &mut out,
         ),
         CellOutcome::Written
@@ -222,19 +223,42 @@ fn splice_len(
 
 /// Detect the requested detectors in one cell and resolve overlaps with the oracle's sweep:
 /// stable sort by `(start, -length)` (an exact tie keeps request order), then keep each span
-/// that starts at or after the previous end. Returns `(catalog index, start, end)`.
-fn resolve_spans(text: &str, indices: &[usize]) -> Vec<(usize, usize, usize)> {
+/// that starts at or after the previous end. With `keep_partial_tails` a span that starts inside
+/// the previous one and ends after it also keeps `(last_end, end)` under its own catalog index, so
+/// no matched byte survives. Without it the cell cannot be spliced here: `None` declines it to the
+/// oracle, because dropping the span would leave its text in the output. `text_mask` passes false
+/// and its oracle gives the clipped tail the redact token, which one literal per detector cannot
+/// express. Returns `(catalog index, start, end)`.
+fn resolve_spans(
+    text: &str,
+    indices: &[usize],
+    keep_partial_tails: bool,
+) -> Option<Vec<(usize, usize, usize)>> {
     let mut cands = candidates_for_cell(text, indices);
     cands.sort_by(|a, b| a.1.cmp(&b.1).then((b.2 - b.1).cmp(&(a.2 - a.1))));
+    resolve_sorted(cands, keep_partial_tails)
+}
+
+/// The sweep over candidates already sorted by `(start, -length)`.
+fn resolve_sorted(
+    cands: Vec<(u32, u32, u32)>,
+    keep_partial_tails: bool,
+) -> Option<Vec<(usize, usize, usize)>> {
     let mut spans = Vec::with_capacity(cands.len());
     let mut last_end: i64 = -1;
     for (idx, start, end) in cands {
         if i64::from(start) >= last_end {
             spans.push((idx as usize, start as usize, end as usize));
             last_end = i64::from(end);
+        } else if i64::from(end) > last_end {
+            if !keep_partial_tails {
+                return None;
+            }
+            spans.push((idx as usize, last_end as usize, end as usize));
+            last_end = i64::from(end);
         }
     }
-    spans
+    Some(spans)
 }
 
 /// What `detect_splice_cell_out` did with one cell.
@@ -258,12 +282,16 @@ pub fn detect_splice_cell_out(
     outs: &[SpanOut<'_>; CATALOG_LEN],
     gap_out: SpanOut<'_>,
     limit: usize,
+    keep_partial_tails: bool,
     out: &mut String,
 ) -> CellOutcome {
     if !is_eligible(text) {
         return CellOutcome::Declined;
     }
-    let spans: Vec<(usize, usize, SpanOut<'_>)> = resolve_spans(text, indices)
+    let Some(resolved) = resolve_spans(text, indices, keep_partial_tails) else {
+        return CellOutcome::Declined;
+    };
+    let spans: Vec<(usize, usize, SpanOut<'_>)> = resolved
         .into_iter()
         .map(|(idx, start, end)| (start, end, outs[idx]))
         .collect();
@@ -405,6 +433,72 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
 mod tests {
     use super::*;
 
+    const PHONE: usize = 1;
+    const STREET: usize = 10;
+
+    #[test]
+    fn a_partly_overlapped_cell_keeps_its_tail_when_asked_and_declines_otherwise() {
+        // The street match starts inside the phone ("5309 42 Oak Street"); the phone is kept.
+        let text = "555-867-5309 42 Oak Street";
+        let off = resolve_spans(text, &[PHONE, STREET], false);
+        assert_eq!(off, None);
+        let on = resolve_spans(text, &[PHONE, STREET], true);
+        assert_eq!(on, Some(vec![(PHONE, 0, 12), (STREET, 12, 26)]));
+    }
+
+    #[test]
+    fn detect_splice_declines_a_partly_overlapping_cell() {
+        let mut verbatim = [false; CATALOG_LEN];
+        verbatim[STREET] = true;
+        let phone_street = "555-867-5309 42 Oak Street";
+        let got = detect_splice_cell(phone_street, &[PHONE, STREET], &verbatim, "[X]", true);
+        assert_eq!(got, None);
+        let whole = detect_splice_cell(
+            "a@b.com at 42 Oak Street",
+            &[0, STREET],
+            &verbatim,
+            "[X]",
+            true,
+        );
+        assert_eq!(whole.as_deref(), Some("[X] at 42 Oak Street"));
+    }
+
+    #[test]
+    fn a_fully_covered_span_is_dropped_with_the_flag_on() {
+        let on = resolve_spans("a@b.com", &[0, 6], true);
+        assert_eq!(on, Some(vec![(0, 0, 7)]));
+    }
+
+    #[test]
+    fn the_flag_changes_nothing_without_a_partial_overlap() {
+        let text = "mail a@b.com at 42 Oak Street";
+        assert_eq!(
+            resolve_spans(text, &[0, STREET], true),
+            resolve_spans(text, &[0, STREET], false)
+        );
+    }
+
+    #[test]
+    fn every_matched_byte_is_inside_a_resolved_span_with_the_flag_on() {
+        for text in [
+            "555-867-5309 42 Oak Street",
+            "123-45-6789 42 Oak St",
+            "5558675309 42 Oak St",
+            "555 867 5309 at 42 Oak Street",
+        ] {
+            let ids: Vec<usize> = (0..CATALOG_LEN).collect();
+            let spans = resolve_spans(text, &ids, true).expect("resolved");
+            for (_, start, end) in candidates_for_cell(text, &ids) {
+                for byte in start as usize..end as usize {
+                    assert!(spans.iter().any(|&(_, s, e)| s <= byte && byte < e));
+                }
+            }
+            for pair in spans.windows(2) {
+                assert!(pair[0].2 <= pair[1].1, "spans must not overlap");
+            }
+        }
+    }
+
     fn sp(start: usize, end: usize, verbatim: bool) -> SpliceSpan {
         SpliceSpan {
             start,
@@ -521,6 +615,7 @@ mod tests {
             &outs,
             SpanOut::Verbatim,
             100,
+            false,
             &mut out,
         );
         assert_eq!(got, CellOutcome::TooLarge);
@@ -531,6 +626,7 @@ mod tests {
             &outs,
             SpanOut::Verbatim,
             192 + 2,
+            false,
             &mut out,
         );
         assert_eq!(got, CellOutcome::Written);

@@ -52,11 +52,25 @@ approved_growth = [
   { key = "decoy_engine/execution/native/protocol/providers_mask.py::MaskFormulaProvider.row_seed::mask_key", decision = "owner 2026-12-03 EXPR-ENGINE P1 keyed formula draws" },
   { key = "decoy_engine/transforms/formula.py::FormulaStrategy.apply::draw_key", decision = "owner 2026-12-03 EXPR-ENGINE P1 keyed formula draws" },
   { key = "decoy_engine/transforms/formula.py::row_seeds::draw_key", decision = "owner 2026-12-03 EXPR-ENGINE P1 keyed formula draws" },
+  { key = "decoy_engine/determinism/_positional_prf.py::PositionalPrfContext::_key", decision = "owner 2026-12-07 NTD-S2A-SECRET-CENSUS approve: add the 4 census rows (positional PRF reference)" },
+  { key = "decoy_engine/determinism/_positional_prf.py::PositionalPrfContext.for_namespace::root", decision = "owner 2026-12-07 NTD-S2A-SECRET-CENSUS approve: add the 4 census rows (positional PRF reference)" },
+  { key = "decoy_engine/determinism/_positional_prf.py::derive_positional_indices::root", decision = "owner 2026-12-07 NTD-S2A-SECRET-CENSUS approve: add the 4 census rows (positional PRF reference)" },
+  { key = "decoy_engine/determinism/_positional_prf.py::positional_prf_key::root", decision = "owner 2026-12-07 NTD-S2A-SECRET-CENSUS approve: add the 4 census rows (positional PRF reference)" },
+  { key = "decoy_engine/execution/native/_index_ext.py::IndexDerivationKernel.derive_position_index_batch::root", decision = "owner 2026-12-08 NTD-S2C-SECRET-CENSUS approve: add the 5 census rows (native positional index)" },
+  { key = "decoy_engine/execution/native/_index_ext.py::PositionIndexKatVector::root", decision = "owner 2026-12-08 NTD-S2C-SECRET-CENSUS approve: add the 5 census rows (native positional index)" },
+  { key = "decoy_engine/execution/native/_index_ext.py::_CompiledIndexKernel.derive_position_index_batch::root", decision = "owner 2026-12-08 NTD-S2C-SECRET-CENSUS approve: add the 5 census rows (native positional index)" },
+  { key = "decoy_engine/execution/native/_index_ext.py::_ReferenceIndexDerivation.derive_position_index_batch::root", decision = "owner 2026-12-08 NTD-S2C-SECRET-CENSUS approve: add the 5 census rows (native positional index)" },
+  { key = "decoy_engine/generation/pool/_sampler.py::derive_positional_indices::root", decision = "owner 2026-12-08 NTD-S2C-SECRET-CENSUS approve: add the 5 census rows (native positional index)" },
 ]
 
 [[sentry]]
 id = "module-size"
 baseline = "tests/sentry/baselines/module-size.json"
+approved_growth = [
+  { key = "src/decoy_engine/fileaccess/_scratch.py", decision = "owner 2026-12-08 F31-AE1C2-SIZE exact ceiling 609 for the safe-text wrappers" },
+  { key = "src/decoy_engine/fileaccess/_local.py", decision = "owner 2026-12-08 F31-AE1C2-SIZE exact ceiling 606 for the safe-text wrappers" },
+  { key = "src/decoy_engine/execution/native/_crypto_ext.py", decision = "owner 2026-12-08 F31-AE1C2-SIZE exact ceiling 604 for the safe-text wrappers" },
+]
 
 [[sentry]]
 id = "public-import-boundary"
@@ -76,6 +90,9 @@ baseline = "tests/sentry/baselines/file-access-entry-seams.json"
 [[sentry]]
 id = "post-scan-route-exempt"
 baseline = "tests/sentry/baselines/post-scan-route-exempt.json"
+approved_growth = [
+  { key = "decoy_engine.execution._chunked_output_sink.stream_precheck", decision = "owner 2026-12-06 E8-PRECHECK-EXEMPT stream_precheck is a config-only admission check that masks nothing" },
+]
 
 [[sentry]]
 id = "locator-waivers"
@@ -154,6 +171,9 @@ baseline = "tests/sentry/baselines/exception-context.json"
 [[sentry]]
 id = "swallowed-broad-except"
 baseline = "tests/sentry/baselines/swallowed-broad-except.json"
+approved_growth = [
+  { key = "src/decoy_engine/safe_output/_render.py", decision = "owner 2026-12-07 F31-AE1B3-RENDER-SWALLOW Approve: add safe_output/_render.py with max 2" },
+]
 
 [[sentry]]
 id = "validation-name-messages"
@@ -346,6 +366,9 @@ baseline = "tests/sentry/baselines/config-rejection-codes.json"
 [[sentry]]
 id = "locator-grammar"
 baseline = "tests/sentry/baselines/locator-grammar.json"
+approved_growth = [
+  { key = "execution/native/protocol/text_splice_kat.py::<module>::marker-literal", decision = "owner 2026-12-08 QA-MASK-2 moved the known-answer probe cells out of _text_redact_kernel.py; same entry, net zero" },
+]
 
 [[sentry]]
 id = "cell-text-names"
@@ -354,6 +377,9 @@ baseline = "tests/sentry/baselines/cell-text-names.json"
 [[sentry]]
 id = "config-refusal-text"
 baseline = "tests/sentry/baselines/config-refusal-text.json"
+approved_growth = [
+  { key = "config/_pipeline.py::PipelineConfig._subset_stage_constraints::63b8b5c469", decision = "owner 2026-12-07 F31-AE1B3-REFUSAL-REKEY Approve: re-key the one site, count stays 1" },
+]
 
 [[sentry]]
 id = "engine-exception-text-copies"
@@ -401,6 +427,14 @@ baseline = "tests/sentry/baselines/date-arithmetic-exempt.json"
 [[sentry]]
 id = "type-roundtrip-drift"
 baseline = "tests/sentry/baselines/type-roundtrip-drift.json"
+
+[[sentry]]
+id = "closed-sources"
+baseline = "tests/sentry/baselines/closed-sources.json"
+
+[[sentry]]
+id = "reason-summary-literals"
+baseline = "tests/sentry/baselines/reason-summary-literals.json"
 
 # Owner decisions, each `"<id or path>" = "owner YYYY-MM-DD <reason of 15+ chars>"`. Printed by
 # `ratchet_check.py` as `decision` lines. A name already on the merge base does not count again.

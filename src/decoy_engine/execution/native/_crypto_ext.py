@@ -52,6 +52,7 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine._execution_error import ExecutionError
+from decoy_engine._safe_text import SafeText
 from decoy_engine.determinism import DeterminismError
 from decoy_engine.errors import (
     DecoyError,
@@ -172,15 +173,19 @@ class FpeConfig:
         charset = _CHARSETS.get(self.charset, self.charset)
         if len(set(charset)) != len(charset):
             raise FpeConfigError(
-                "fpe charset resolved with duplicate "
-                "symbols; FF1 requires an ordered, duplicate-free alphabet (a "
-                "duplicate would make decode ambiguous)."
+                SafeText.const(
+                    "fpe charset resolved with duplicate "
+                    "symbols; FF1 requires an ordered, duplicate-free alphabet (a "
+                    "duplicate would make decode ambiguous)."
+                )
             )
         if len(charset) < 2:
             raise FpeConfigError(
-                "fpe charset resolved with fewer than "
-                "2 distinct characters; a degenerate charset has nothing to permute "
-                "over and would leave the column unmasked."
+                SafeText.const(
+                    "fpe charset resolved with fewer than "
+                    "2 distinct characters; a degenerate charset has nothing to permute "
+                    "over and would leave the column unmasked."
+                )
             )
         checksum = self.checksum or None
         validate_luhn = (
@@ -386,7 +391,7 @@ def _require_mask_key(mask_key: bytes | None, kernel: str) -> bytes:
 # CryptoExtensionUnavailableError rather than run a binary whose framing this core
 # did not pin. Whether to fall back to the reference kernel is the caller's
 # preflight decision, not this loader's.
-_EXPECTED_ABI_VERSION = "decoy-native-abi-4"
+_EXPECTED_ABI_VERSION = "decoy-native-abi-5"
 
 
 # The caller families of `_translate_compiled_kernel_error`. Each keeps its own answer to a code it
@@ -499,18 +504,22 @@ def load_compiled_crypto_kernel() -> KeyedDerivationKernel:
         from decoy_engine_native import _kernel
     except Exception as exc:
         raise CryptoExtensionUnavailableError(
-            "the decoy-engine-native companion is not installed or failed to load; "
-            "install it directly (no 'native' extra exists yet, see "
-            "docs/native/supported-matrix.md), or use the pure-Python reference kernels "
-            "(reference_keyed_derivation / reference_fpe) instead."
+            SafeText.const(
+                "the decoy-engine-native companion is not installed or failed to load; "
+                "install it directly (no 'native' extra exists yet, see "
+                "docs/native/supported-matrix.md), or use the pure-Python reference kernels "
+                "(reference_keyed_derivation / reference_fpe) instead."
+            )
         ) from exc
 
     try:
         reported_abi = _kernel.abi_version()
     except Exception as exc:
         raise CryptoExtensionUnavailableError(
-            "the decoy-engine-native companion's abi_version() call failed; "
-            "treating it as incompatible rather than risking a stale binary."
+            SafeText.const(
+                "the decoy-engine-native companion's abi_version() call failed; "
+                "treating it as incompatible rather than risking a stale binary."
+            )
         ) from exc
 
     if reported_abi != _EXPECTED_ABI_VERSION:
@@ -557,17 +566,21 @@ def load_compiled_crypto_kernel() -> KeyedDerivationKernel:
         )
     except Exception as exc:
         raise CryptoExtensionUnavailableError(
-            "the decoy-engine-native companion's 'derive_batch' entry point is "
-            "missing, not callable, or raised during the load-time self-test; "
-            "treating it as incompatible rather than returning a half-initialized "
-            "kernel that would fail mid-derive."
+            SafeText.const(
+                "the decoy-engine-native companion's 'derive_batch' entry point is "
+                "missing, not callable, or raised during the load-time self-test; "
+                "treating it as incompatible rather than returning a half-initialized "
+                "kernel that would fail mid-derive."
+            )
         ) from exc
 
     if not probe_reproduces_reference:
         raise CryptoExtensionUnavailableError(
-            "the decoy-engine-native companion failed its load-time known-answer "
-            "self-test; refusing to run a binary that does not reproduce the "
-            "reference keyed derivation."
+            SafeText.const(
+                "the decoy-engine-native companion failed its load-time known-answer "
+                "self-test; refusing to run a binary that does not reproduce the "
+                "reference keyed derivation."
+            )
         )
 
     return _CompiledKeyedDerivationKernel(derive_batch_fn)

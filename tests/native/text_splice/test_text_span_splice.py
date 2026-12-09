@@ -148,6 +148,8 @@ def test_at2_bytes_and_validity_match_the_oracle_at_every_batch_size(
                 detector_ids=ids,
                 outs=["[R]"] * len(ids),
                 native_threads=threads,
+                # text_redact keeps the uncovered tail of a partly overlapped span (QA-MASK-2).
+                keep_partial_tails=True,
             )
         )
         got_values += v
@@ -401,17 +403,23 @@ def _good_candidates(*_a: Any, **_k: Any) -> Any:
     return [[(0, 0, 7)], None, None]
 
 
-def _good_additive(values: Any, **_k: Any) -> Any:
-    return [(pa.array(_KAT_PAIR[0], type=pa.string()), pa.array(_KAT_PAIR[1], type=pa.bool_()))]
+def _good_additive(values: Any, **kw: Any) -> Any:
+    if kw.get("keep_partial_tails") is False and len(values) == 1:
+        return [(pa.array([None], type=pa.string()), pa.array([True], type=pa.bool_()))]
+    rows = [*_KAT_PAIR[0], "<P><S>"]  # the probe's 4th cell: a phone with a street tail
+    mask = [*_KAT_PAIR[1], False]
+    return [(pa.array(rows, type=pa.string()), pa.array(mask, type=pa.bool_()))]
 
 
-def _good_legacy(*_a: Any, **_k: Any) -> Any:
+def _good_legacy(*a: Any, **_k: Any) -> Any:
+    if len(a) == 6 and len(a[0]) == 1:  # the partial-overlap probe is declined
+        return [None]
     return ["<X>", None, None]
 
 
 def _attrs(calls: _Calls, **override: Any) -> dict[str, Any]:
     attrs: dict[str, Any] = {
-        "abi_version": lambda: "decoy-native-abi-4",
+        "abi_version": lambda: "decoy-native-abi-5",
         "text_redact_catalog_version": lambda: CATALOG_VERSION,
         "text_redact_supported_ids": lambda: list(SUPPORTED_IDS),
         "text_redact_candidates": calls.wrap("candidates", _good_candidates),
@@ -457,10 +465,11 @@ def test_at6_a_compatible_companion_selects_all_three_capabilities() -> None:
 _BASE_SKEWS: dict[str, dict[str, Any]] = {
     "abi_mismatch": {"abi_version": lambda: "decoy-native-abi-2"},
     "abi_missing": {"abi_version": _MISSING},
-    "abi_not_callable": {"abi_version": "decoy-native-abi-4"},
+    "abi_not_callable": {"abi_version": "decoy-native-abi-5"},
     "catalog_str": {"text_redact_catalog_version": lambda: "2"},
     "catalog_bool": {"text_redact_catalog_version": lambda: True},
     "catalog_other": {"text_redact_catalog_version": lambda: CATALOG_VERSION + 1},
+    "catalog_three": {"text_redact_catalog_version": lambda: 3},
     "catalog_helper_missing": {"text_redact_catalog_version": _MISSING},
     "ids_reordered": {"text_redact_supported_ids": lambda: list(reversed(SUPPORTED_IDS))},
     "ids_subset": {"text_redact_supported_ids": lambda: ["email"]},
@@ -526,27 +535,29 @@ _ADDITIVE_SKEWS: dict[str, dict[str, Any]] = {
     "version_str": {"text_span_splice_contract_version": lambda: "1"},
     "kat_wrong_values": {
         "text_span_splice": lambda *a, **k: [
-            (pa.array(["x", None, None]), pa.array([False, True, False]))
+            (pa.array(["x", None, None, "<P><S>"]), pa.array([False, True, False, False]))
         ]
     },
     "kat_wrong_mask": {
         "text_span_splice": lambda *a, **k: [
-            (pa.array(["<X>", None, None]), pa.array([False, False, False]))
+            (pa.array(["<X>", None, None, "<P><S>"]), pa.array([False, False, False, False]))
         ]
     },
     "kat_mask_type": {
-        "text_span_splice": lambda *a, **k: [(pa.array(["<X>", None, None]), pa.array([0, 1, 0]))]
+        "text_span_splice": lambda *a, **k: [
+            (pa.array(["<X>", None, None, "<P><S>"]), pa.array([0, 1, 0, 0]))
+        ]
     },
     "kat_mask_has_null": {
         "text_span_splice": lambda *a, **k: [
-            (pa.array(["<X>", None, None]), pa.array([False, True, None]))
+            (pa.array(["<X>", None, None, "<P><S>"]), pa.array([False, True, None, False]))
         ]
     },
     "kat_no_pieces": {"text_span_splice": lambda *a, **k: []},
     "kat_two_pieces": {
         "text_span_splice": lambda *a, **k: [
             (pa.array(["<X>"]), pa.array([False])),
-            (pa.array([None, None], type=pa.string()), pa.array([True, False])),
+            (pa.array([None, None, "<P><S>"], type=pa.string()), pa.array([True, False, False])),
         ]
     },
     "kat_raises": {"text_span_splice": lambda *a, **k: (_ for _ in ()).throw(ValueError("x"))},
@@ -579,6 +590,7 @@ def _additive_without_threads(
     gap_out: Any,
     catalog_version: Any,
     splice_contract_version: Any,
+    keep_partial_tails: Any = False,
 ) -> Any:
     return _good_additive(values)
 
@@ -605,7 +617,8 @@ def test_at6_the_probe_runs_once_per_companion_instance() -> None:
         load_text_redact_kernel()
         load_text_span_splice()
         splice_mod.load_splice_kernel()
-    assert first == {"candidates": 1, "additive": 1, "legacy_spans": 1, "legacy_detect": 1}
+    # The additive entry and the legacy detect splice take one extra partial-overlap probe each.
+    assert first == {"candidates": 1, "additive": 2, "legacy_spans": 1, "legacy_detect": 2}
     assert other.counts == first
 
 
@@ -623,11 +636,14 @@ def test_at6_the_additive_wrapper_sends_the_exact_versions() -> None:
     seen: dict[str, Any] = {}
 
     def spy(values: Any, **kwargs: Any) -> Any:
-        if len(values) == 3 and not seen.get("probe_done"):
+        if len(values) == 4 and not seen.get("probe_done"):
             seen["probe_done"] = True
-            return _good_additive(values)
+            return _good_additive(values, **kwargs)
+        if len(values) == 1 and kwargs.get("keep_partial_tails") is False and "decline" not in seen:
+            seen["decline"] = True  # the partial-overlap probe
+            return _good_additive(values, **kwargs)
         seen.update(kwargs)
-        return _good_additive(values)
+        return _good_additive(values, **kwargs)
 
     _, additive, _, _ = _loaded(text_span_splice=spy)
     assert additive is not None
@@ -659,3 +675,69 @@ def test_the_probe_reads_the_crypto_loaders_abi_pin_and_holds_no_second_literal(
         if isinstance(n, ast.Constant) and isinstance(n.value, str)
     ]
     assert not [v for v in literals if v.startswith("decoy-native-abi")]
+
+
+_TAIL_CELLS = ["555-867-5309 42 Oak Street", "123-45-6789 42 Oak St"]
+
+
+def _old_wheel_without_the_keyword(
+    values: Any,
+    *,
+    detector_ids: Any,
+    outs: Any,
+    gap_out: Any,
+    catalog_version: Any,
+    splice_contract_version: Any,
+    native_threads: Any = None,
+) -> Any:
+    return _good_additive(values)  # a wheel built before `keep_partial_tails`: TypeError on it
+
+
+def _wheel_that_ignores_the_keyword(values: Any, **_k: Any) -> Any:
+    rows = [*_KAT_PAIR[0], "<P> 42 Oak Street"]
+    return [(pa.array(rows, type=pa.string()), pa.array([*_KAT_PAIR[1], False], type=pa.bool_()))]
+
+
+def _decline_after_the_base_probe(vals: Any, ids: Any, *_a: Any, **_k: Any) -> Any:
+    """Pass the base candidates probe, then decline every cell so each runs the Python oracle."""
+    if list(vals) == ["a@b.com", "café", None] and list(ids) == ["email"]:
+        return _good_candidates()
+    return [None] * len(vals)
+
+
+def _splice_with(skew: dict[str, Any]) -> tuple[Any, Any, Any, bool]:
+    from decoy_engine.execution.native._kernels_scalar import splice_text_redact
+
+    calls = _Calls()
+    cells = pa.array(_TAIL_CELLS, type=pa.string())
+    with pytest.MonkeyPatch.context() as mp:
+        decline = {"text_redact_candidates": _decline_after_the_base_probe}
+        _install(mp, _attrs(calls, **{**decline, **skew}))
+        kernel, additive = load_text_redact_kernel(), load_text_span_splice()
+        got, ran = splice_text_redact(cells, detectors=None, token="<X>", label_token=False)
+    return kernel, additive, got.to_pylist(), ran
+
+
+def test_a_catalog_three_wheel_is_rejected_and_the_street_is_still_redacted() -> None:
+    kernel, additive, got, ran = _splice_with({"text_redact_catalog_version": lambda: 3})
+    assert kernel is None and additive is None
+    assert got == ["<X><X>", "<X><X>"] and ran is False
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [_old_wheel_without_the_keyword, _wheel_that_ignores_the_keyword],
+    ids=["wheel_without_keyword", "wheel_ignores_keyword"],
+)
+def test_a_wheel_that_fails_the_tails_probe_keeps_candidates_and_loses_the_entry(
+    entry: Any,
+) -> None:
+    kernel, additive, got, ran = _splice_with({"text_span_splice": entry})
+    assert kernel is not None  # the base candidates probe passed
+    assert additive is None  # the additive probe rejected the entry
+    assert got == ["<X><X>", "<X><X>"] and ran is False
+
+
+def test_a_catalog_two_wheel_that_honours_the_keyword_is_accepted() -> None:
+    kernel, additive, _, _ = _loaded()
+    assert kernel is not None and additive is not None

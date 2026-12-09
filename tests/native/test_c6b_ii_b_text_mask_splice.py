@@ -17,6 +17,8 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from decoy_engine.detection import ClippedSpan
+from decoy_engine.detection.detectors import iter_spans
 from decoy_engine.errors import PipelineValidationError
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution.native import _kernels_scalar
@@ -188,8 +190,19 @@ def test_b1_eligible_configs_splice_in_rust_and_match_the_oracle(name: str, path
     cfg = CONFIGS[name]
     assert _native(CORPUS, **cfg) == _oracle(CORPUS, **cfg)
     assert paths.detect_splice_cells + paths.splice_spans_cells > 0, "the Rust splice never ran"
-    # Only non-ASCII cells (declined by the kernel) may touch the Python splice.
-    assert paths.python_splice_cells == 0
+    # Only a cell with a partly overlapping match may touch the Python splice: the kernel declines
+    # it, and the oracle gives the clipped tail the redact token (QA-MASK-5).
+    ids = cfg.get("detectors")
+    partial = [
+        c
+        for c in CORPUS
+        if c is not None
+        and any(
+            isinstance(sp, ClippedSpan)
+            for sp in iter_spans(c, None if ids is None else list(ids), keep_partial_tails=True)
+        )
+    ]
+    assert paths.python_splice_cells == len(partial)
 
 
 def test_b1_all_rust_detectors_use_the_one_call_detect_splice(paths: _Paths) -> None:

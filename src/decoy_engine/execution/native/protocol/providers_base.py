@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from decoy_engine import reasons
-from decoy_engine.determinism import derive, derive_index, derive_value
+from decoy_engine.determinism import derive, derive_index, derive_positional_indices, derive_value
 from decoy_engine.determinism._derive import Domain
 from decoy_engine.errors import DecoyError
 
@@ -150,7 +150,8 @@ class SourceKeyedHmacProvider(DrawSiteProvider):
 
     ``primitive`` selects which keyed primitive the site draws through:
     ``derive`` (32-byte digest, used raw or hex), ``derive_index`` (digest
-    reduced to ``[0, pool_size)``), or ``derive_value`` (domain-typed wrapper).
+    reduced to ``[0, pool_size)``), ``derive_value`` (domain-typed wrapper), or
+    ``position_index`` (the positional PRF; ``source`` is the row number as 8 big-endian bytes).
     The provider is a pure function of ``(seed, namespace, source)`` (plus
     ``pool_size`` / ``domain``), exactly as the shipped call is, so a partition
     reproduces a row from that row's own key.
@@ -158,7 +159,7 @@ class SourceKeyedHmacProvider(DrawSiteProvider):
 
     def __init__(self, site: DrawSite, *, primitive: str) -> None:
         super().__init__(site)
-        if primitive not in ("derive", "derive_index", "derive_value"):
+        if primitive not in ("derive", "derive_index", "derive_value", "position_index"):
             raise ValueError(f"unknown keyed primitive {primitive!r}")
         self.primitive = primitive
 
@@ -181,6 +182,19 @@ class SourceKeyedHmacProvider(DrawSiteProvider):
         try:
             if self.primitive == "derive":
                 return derive(seed, namespace, source)
+            if self.primitive == "position_index":
+                if pool_size is None:
+                    raise ValueError("position_index site requires pool_size")
+                position = np.array([int.from_bytes(source, "big")], dtype=np.uint64)
+                return int(
+                    derive_positional_indices(
+                        seed,
+                        namespace,
+                        site=self.site.draw_site_id,
+                        positions=position,
+                        pool_size=pool_size,
+                    )[0]
+                )
             if self.primitive == "derive_index":
                 if pool_size is None:
                     raise ValueError("derive_index site requires pool_size")

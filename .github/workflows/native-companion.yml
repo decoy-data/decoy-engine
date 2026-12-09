@@ -249,6 +249,17 @@ jobs:
           test -n "$PYARROW" || { echo "no locked pyarrow"; exit 1; }
           python -m pip install "$wheel" "pyarrow==$PYARROW"
           python decoy-engine-native/scripts/parity_smoke.py
+      # A7 on aarch64 ARMv8: this leg builds a wheel and ran no `cargo test`, so nothing checked the
+      # positional PRF known answers on the ARMv8 AES backend. The step fails if the test did not run.
+      - name: Install pinned Rust
+        uses: dtolnay/rust-toolchain@1.98.0
+      - name: cargo test (positional PRF known answers, ARMv8 AES)
+        working-directory: decoy-engine-native
+        run: |
+          set -euo pipefail
+          cargo test --locked --no-default-features --test kat_positional -- --nocapture 2>&1 | tee positional.log
+          grep -q "positional-prf aes backend: native" positional.log \
+            || { echo "the positional PRF test did not run"; exit 1; }
       - uses: actions/upload-artifact@v7
         with:
           name: companion-wheel-macos-${{ matrix.python-version }}
@@ -298,6 +309,15 @@ jobs:
       - name: cargo test (KAT + proptest gates)
         working-directory: decoy-engine-native
         run: cargo test --no-default-features
+      # A7: the positional PRF known answers on the software AES backend (the default run above
+      # uses AES-NI). The test asserts the backend it was built with, so a flag that does not take
+      # effect fails the step. No continue-on-error: this run is required.
+      - name: cargo test (positional PRF, software AES backend)
+        working-directory: decoy-engine-native
+        env:
+          RUSTFLAGS: --cfg aes_backend="soft"
+          DECOY_EXPECT_AES_BACKEND: soft
+        run: cargo test --locked --no-default-features --test kat_positional -- --nocapture
 
   # core-companion-present: the core's own test suite, run WITH the compiled
   # companion installed. Same-platform build only (the cross-compiled

@@ -97,16 +97,16 @@ GEN_POOL_DRAW_SITES: tuple[DrawSite, ...] = (
     # Faker family and this module exists to keep `_determinism_protocol.py` at its LOC ceiling.
     DrawSite(
         draw_site_id="mask.faker_nondeterministic",
-        family="source_keyed_hmac",
+        family="position_keyed_aes",
         call_site="execution/_strategies/_faker.py::FakerStrategyHandler.run#1",
         entropy_root="job_seed",
         seed_derivation=(
-            "derive_index(job_seed, selection_namespace, encode_int(row_offset + i), "
-            "pool_size=pool.size)  # selection_namespace = plan.namespace or "
+            "positional_prf(job_seed, selection_namespace, site_code=1, row_offset + i) "
+            "mod pool.size  # selection_namespace = plan.namespace or "
             "'faker-nd/{len(table)}:{table}/{len(column)}:{column}'"
         ),
-        api_operation="determinism.derive_index -> index in [0, pool.size)",
-        call_shape="pool.values[derive_index(...)]  # per non-null row, one batch call per column",
+        api_operation="determinism.derive_positional_indices -> index in [0, pool.size)",
+        call_shape="pool.values[positional_prf(...)]  # per non-null row, one batch call per column",
         consumes_variable_draws=False,
         identity="row_index",
         null_draw_behavior="null rows emit null; the null still consumes its row ordinal",
@@ -156,14 +156,14 @@ COMPUTED_DRAW_SITES: tuple[DrawSite, ...] = (
     ),
     DrawSite(
         draw_site_id="mask.faker_computed_position",
-        family="source_keyed_hmac",
+        family="position_keyed_aes",
         call_site="execution/_strategies/_faker_positional.py::computed_mask_draw#4",
         entropy_root="job_seed",
         seed_derivation=(
-            "derive_index(job_seed, selection_namespace + '/computed:' + provider, "
-            "encode_int(row_offset + i), pool_size=count)"
+            "positional_prf(job_seed, selection_namespace + '/computed:' + provider, "
+            "site_code=3, row_offset + i) mod count"
         ),
-        api_operation="determinism.derive_index -> index in [0, count)",
+        api_operation="determinism.derive_positional_indices -> index in [0, count)",
         call_shape="int: lo + index * step | choice: elements[index]",
         consumes_variable_draws=False,
         identity="global_row_number",

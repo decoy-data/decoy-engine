@@ -157,7 +157,10 @@ from typing import TYPE_CHECKING, Any
 
 from decoy_engine import fileaccess
 from decoy_engine.execution import _strategies
-from decoy_engine.execution._mem_estimate import _FIXED_WIDTH_DTYPE_BYTES, is_fixed_width_dtype
+from decoy_engine.execution._mem_estimate_dtypes import (
+    _FIXED_WIDTH_DTYPE_BYTES,
+    is_fixed_width_dtype,
+)
 from decoy_engine.execution.out_of_core._budget import (
     DiskSpillPreflight,
     _nearest_existing_ancestor,
@@ -282,7 +285,7 @@ def _source_disk_width_bytes(col: ColumnProfile) -> float:
     """On-disk (Parquet) SOURCE bytes per row for one column -- an upper bound.
 
     Fixed-width dtypes price at their exact itemsize via the single source of
-    truth `_mem_estimate._FIXED_WIDTH_DTYPE_BYTES` (the same table
+    truth `_mem_estimate_dtypes._FIXED_WIDTH_DTYPE_BYTES` (the same table
     `is_fixed_width_dtype` gates on). A variable-width (string/object) column
     prices at its profiled `max_length` (a sample-relative max, see the module
     docstring) or, when the profiler recorded none, the

@@ -354,6 +354,11 @@ def required_charset(scheme: str) -> frozenset[str] | None:
     return _SCHEME_REQUIRED_CHARSET.get(scheme)
 
 
+def list_schemes() -> list[str]:
+    """Every checksum scheme name the registry validates, sorted."""
+    return recognized_schemes()
+
+
 def recognized_schemes() -> list[str]:
     """Every scheme name the registry validates, sorted, for value-free error text."""
     return sorted(_KNOWN_SCHEMES)

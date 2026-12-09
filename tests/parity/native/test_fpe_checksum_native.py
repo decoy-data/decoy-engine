@@ -1,6 +1,6 @@
 """FPE-CHECKSUM-NATIVE S2b: the compiled kernel against the Python oracle, per checksum scheme.
 
-Needs the abi-4 companion. Skipped, not weakened, on a box without it; the companion-present CI
+Needs the abi-5 companion. Skipped, not weakened, on a box without it; the companion-present CI
 lane selects this directory.
 
 - K3: native and reference values and the complete ordered `(row, code)` vector agree on one
@@ -56,7 +56,7 @@ def _companion_loads() -> bool:
 
 pytestmark = pytest.mark.skipif(
     not _companion_loads(),
-    reason="needs the abi-4 companion; the companion-present job covers this",
+    reason="needs the abi-5 companion; the companion-present job covers this",
 )
 
 _MASK_KEY = bytes(range(32))

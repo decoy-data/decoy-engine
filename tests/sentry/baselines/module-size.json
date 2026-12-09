@@ -62,6 +62,10 @@
    "reason": "initial X0a inventory of test_module_size.py; existing entry, reviewed by its own sentry",
    "max": 641
   },
+  "src/decoy_engine/execution/native/_crypto_ext.py": {
+   "reason": "F31-AE1C2 safe-text wrappers; owner-approved exact ceiling",
+   "max": 604
+  },
   "src/decoy_engine/execution/native/_dispatch.py": {
    "reason": "initial X0a inventory of test_module_size.py; existing entry, reviewed by its own sentry",
    "max": 651
@@ -81,6 +85,14 @@
   "src/decoy_engine/execution/out_of_core/_stream_join.py": {
    "reason": "initial X0a inventory of test_module_size.py; existing entry, reviewed by its own sentry",
    "max": 665
+  },
+  "src/decoy_engine/fileaccess/_local.py": {
+   "reason": "F31-AE1C2 safe-text wrappers; owner-approved exact ceiling",
+   "max": 606
+  },
+  "src/decoy_engine/fileaccess/_scratch.py": {
+   "reason": "F31-AE1C2 safe-text wrappers; owner-approved exact ceiling",
+   "max": 609
   },
   "src/decoy_engine/internal/faker_setup.py": {
    "reason": "initial X0a inventory of test_module_size.py; existing entry, reviewed by its own sentry",

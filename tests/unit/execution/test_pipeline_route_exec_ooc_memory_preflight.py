@@ -17,7 +17,7 @@ from decoy_engine.execution._pipeline_route_exec import (
     _incoming_edge_counts,
     _parent_table_row_counts,
 )
-from decoy_engine.execution.out_of_core._source import LazySource
+from decoy_engine.profile import LazySource
 from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge, RelationshipGraph
 
 

@@ -354,7 +354,11 @@ Before merging a large block of strategy, relationship, or generation work:
    --update-fingerprints`, then commit the updated
    `testflight/golden_fingerprints.json` alongside the change. An
    unexplained fingerprint drift is a nondeterminism bug, not a stale golden
-   -- investigate before updating it.
+   -- investigate before updating it. A re-record refuses a moved data-only
+   digest. For a deliberate value change, name the job:
+   `--update-fingerprints --accept-data-change JOB` (repeatable). It must be a
+   recorded job whose data-only digest moved; every other job must still match.
+   `--job` cannot be combined with `--update-fingerprints`.
 
 This gate is referenced in ADR-0005 (platform repo:
 `docs/architecture/adr/platform/0005-mechanical-enforcement-of-methodology.md`)

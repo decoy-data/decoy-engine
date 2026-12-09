@@ -11,7 +11,7 @@ the same column.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any, Literal
 
 import pyarrow as pa
@@ -491,11 +491,27 @@ def bucketize_config_rejection(
     return None
 
 
+# Strategies whose config decline needs the provider config alone, by strategy.
+_CONFIG_ONLY_REJECTIONS: dict[str, Callable[[str, Mapping[str, Any]], ConfigRejection | None]] = {
+    "bucketize": bucketize_config_rejection,
+}
+
+
+def config_only_rejection(
+    strategy: str, name: str, provider_config: Mapping[str, Any]
+) -> ConfigRejection | None:
+    """The rejection of a column whose strategy has a config-only gate, or None. The one call
+    both config dispatchers end with, so a new gate of this kind cannot reach only one of them."""
+    gate = _CONFIG_ONLY_REJECTIONS.get(strategy)
+    return None if gate is None else gate(name, provider_config)
+
+
 __all__ = [
     "FpeChecksumContext",
     "bucket_perturb_config_rejection",
     "bucketize_config_rejection",
     "categorical_config_rejection",
+    "config_only_rejection",
     "date_shift_config_rejection",
     "date_shift_resident_decline",
     "fpe_checksum_config_rejection",

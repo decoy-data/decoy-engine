@@ -13,7 +13,8 @@ only) it raises ``TypeError`` naming the call site; otherwise it returns ``WITHH
 value-free warning per call site. This leaf imports nothing from ``decoy_engine`` outside this
 package, so any layer can use it.
 
-The strict fixture in ``tests/conftest.py`` is function-scoped, so session- and module-scoped
+``strict_checks()`` is the public way to turn the switch on; the strict fixture in
+``tests/conftest.py`` is function-scoped, so session- and module-scoped
 fixtures and subprocesses run non-strict (they withhold and log instead of raising).
 """
 
@@ -23,10 +24,11 @@ import inspect
 import logging
 import os
 import string
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, Final
 
-from decoy_engine._safe_text import _mint
+from decoy_engine._safe_text import _closed, _mint
 from decoy_engine._safe_text._name import approve_name
 from decoy_engine._safe_text._path import local_display_text
 
@@ -35,12 +37,22 @@ if TYPE_CHECKING:
 
     from typing_extensions import LiteralString
 
-__all__ = ["WITHHELD", "SafeCount", "SafeName", "SafePath", "SafeText", "register_mint_callers"]
+__all__ = [
+    "WITHHELD",
+    "SafeCount",
+    "SafeName",
+    "SafePath",
+    "SafeText",
+    "register_mint_callers",
+    "strict_checks",
+    "strict_checks_enabled",
+]
 
 _LOG = logging.getLogger(__name__)
 _SLOT_WITHHELD: Final = "<withheld>"
 _MUTMUT_PREFIX: Final = "mutmut."
 _MAX_COUNT: Final = 10**15
+_MAX_CLOSED_TEXT: Final = 512  # the longest catalog summary is 282
 _ELLIPSIS: Final = "..."
 _KEY: Final = object()
 _Site = tuple[str, str, int]
@@ -86,6 +98,31 @@ def _strict_active() -> bool:
     return _strict and _strict_pid == os.getpid()
 
 
+def strict_checks_enabled() -> bool:
+    """True when a refused build raises ``TypeError`` in this process (tests only).
+
+    False in a forked or spawned child, as in production.
+    """
+    return _strict_active()
+
+
+@contextmanager
+def strict_checks() -> Iterator[None]:
+    """Turn the strict checks on for the block and restore the earlier value on exit.
+
+    For tests. Nothing under ``src/`` calls it, so production keeps withholding and logging.
+    """
+    entered_in = os.getpid()
+    previous = _set_strict(True)
+    try:
+        yield
+    finally:
+        # A forked child that unwinds an inherited block must stay non-strict: restoring the
+        # parent's True would stamp the child's pid and turn strict on there.
+        if os.getpid() == entered_in:
+            _set_strict(previous)
+
+
 def _caller_frame() -> FrameType | None:
     """The first frame outside this module and mutmut; the caller must ``del`` it.
 
@@ -122,6 +159,14 @@ def _caller_is_listed() -> bool:
     frame = _caller_frame()
     try:
         return frame is not None and _mint.is_listed(frame)
+    finally:
+        del frame
+
+
+def _caller_is_closed_source() -> bool:
+    frame = _caller_frame()
+    try:
+        return frame is not None and _closed.is_closed_source(frame)
     finally:
         del frame
 
@@ -256,6 +301,24 @@ class SafeText(_Minted):
         if not _is_text(text):
             return _refuse(site)
         return cls(text, _key=_KEY)
+
+    @classmethod
+    def from_closed_source(cls, text: str) -> SafeText | _Withheld:
+        """Text looked up by one of the two functions in ``_closed.CLOSED_SOURCES``.
+
+        Any other caller is refused, and so is text that is not an exact printable ``str`` of 1 to
+        512 characters. The caller check compares code objects, like the mint gate.
+        """
+        site = _caller_site()
+        # The exact-str test comes first: a subclass's __len__ must not run here.
+        if (
+            _is_text(text)
+            and 1 <= len(text) <= _MAX_CLOSED_TEXT
+            and text.isprintable()
+            and _caller_is_closed_source()
+        ):
+            return cls(text, _key=_KEY)
+        return _refuse(site, "SafeText needs text from a closed source")
 
     @classmethod
     def literal_template(

@@ -20,6 +20,7 @@ import pyarrow.compute as pc
 import pytest
 
 from decoy_engine import _arrow_types
+from decoy_engine.detection import ClippedSpan
 from decoy_engine.detection.detectors import iter_spans
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.native import _kernels_scalar as ks
@@ -37,6 +38,7 @@ from tests.native._c6c_ii_support import (
     oracle_text_redact,
     python_raw_candidates,
 )
+from tests.native.text_splice._conversion_guard import ListConversions, watch_list_arrays
 
 try:
     _REAL: Any = importlib.import_module("decoy_engine_native._kernel")
@@ -50,6 +52,8 @@ NEEDS_SPLICE = pytest.mark.skipif(
 
 TOKEN = "<X>"
 KAT_ROWS = ["a@b.com", "café", None]
+TAILS_ROW = "555-867-5309 42 Oak Street"
+PROBE_ROWS = [*KAT_ROWS, TAILS_ROW]  # the additive probe adds a phone + street
 
 
 def splice(values: Any, **kw: Any) -> tuple[Any, bool]:
@@ -119,7 +123,8 @@ class FakeCompanion:
     def additive(self, values: Any, **kw: Any) -> Any:
         rows = values.to_pylist()
         self.additive_inputs.append(rows)
-        if self.raises is not None and rows != KAT_ROWS:
+        probe = rows in (PROBE_ROWS, [TAILS_ROW])  # the keep-tails probe, then the decline probe
+        if self.raises is not None and not probe:
             raise self.raises
         mapping = dict(zip(kw["detector_ids"], kw["outs"], strict=True))
         out_values: list[str | None] = []
@@ -133,23 +138,31 @@ class FakeCompanion:
                 mask.append(True)
             else:
                 pieces, cursor = [], 0
-                for span in iter_spans(text, list(mapping), extra_spans=None):
+                tails = kw.get("keep_partial_tails", False)
+                whole = iter_spans(text, list(mapping), extra_spans=None, keep_partial_tails=True)
+                if not tails and any(isinstance(s, ClippedSpan) for s in whole):
+                    out_values.append(None)  # the real entry declines a partly overlapping cell
+                    mask.append(True)
+                    continue
+                for span in iter_spans(
+                    text, list(mapping), extra_spans=None, keep_partial_tails=tails
+                ):
                     pieces += [text[cursor : span.start], mapping[span.detector_id]]
                     cursor = span.end
                 out_values.append("".join([*pieces, text[cursor:]]))
                 mask.append(False)
-        step = (self.rows_per_piece if rows != KAT_ROWS else None) or max(len(rows), 1)
+        step = (self.rows_per_piece if not probe else None) or max(len(rows), 1)
         pairs = [
             (strings(out_values[i : i + step]), pa.array(mask[i : i + step], type=pa.bool_()))
             for i in range(0, len(rows), step)
         ]
-        if self.answer is not None and rows != KAT_ROWS:
+        if self.answer is not None and not probe:
             return self.answer(pairs, values)
         return pairs
 
     def install(self, mp: pytest.MonkeyPatch) -> FakeCompanion:
         attrs: dict[str, Any] = {
-            "abi_version": lambda: "decoy-native-abi-4",
+            "abi_version": lambda: "decoy-native-abi-5",
             "text_redact_catalog_version": lambda: CATALOG_VERSION,
             "text_redact_supported_ids": lambda: list(SUPPORTED_IDS),
             "text_redact_candidates": self.candidates,
@@ -273,6 +286,38 @@ def test_at2_batch_sizes_keep_bytes_and_validity(rows: int, batch: int | None) -
 
 
 @NEEDS_SPLICE
+def test_at2_rust_keeps_the_tail_when_asked_like_python() -> None:
+    cell = "555-867-5309 42 Oak Street"
+    ids, outs = ["us_phone", "street_address"], ["<P>", "<S>"]
+    got = _raw_entry()(
+        strings([cell]), detector_ids=ids, outs=outs, gap_out=None, keep_partial_tails=True
+    )
+    mapping = dict(zip(ids, outs, strict=True))
+    pieces, cursor = [], 0
+    for span in iter_spans(cell, ids, extra_spans=None, keep_partial_tails=True):
+        pieces += [cell[cursor : span.start], mapping[span.detector_id]]
+        cursor = span.end
+    python = "".join([*pieces, cell[cursor:]])
+    assert as_list(got[0][0]) == [python]
+    assert python == "<P><S>"
+
+
+@NEEDS_SPLICE
+def test_at2_rust_declines_a_partial_overlap_without_the_flag() -> None:
+    # Dropping the street span would leave its text in the output, so the cell goes to the oracle.
+    cell = "555-867-5309 42 Oak Street"
+    got = _raw_entry()(
+        strings([cell]),
+        detector_ids=["us_phone", "street_address"],
+        outs=["<P>", "<S>"],
+        gap_out=None,
+        keep_partial_tails=False,
+    )
+    assert as_list(got[0][0]) == [None]
+    assert got[0][1].to_pylist() == [True]
+
+
+@NEEDS_SPLICE
 @pytest.mark.parametrize("wide", [False, True])
 def test_at3_input_shapes(wide: bool) -> None:
     kind = pa.large_string() if wide else pa.string()
@@ -355,9 +400,16 @@ def _raw_entry(**overrides: Any) -> Callable[..., Any]:
     """The real entry with one argument replaced, as a bound-entry stand-in."""
 
     def entry(
-        values: Any, *, detector_ids: Any, outs: Any, gap_out: Any, native_threads: Any = None
+        values: Any,
+        *,
+        detector_ids: Any,
+        outs: Any,
+        gap_out: Any,
+        native_threads: Any = None,
+        keep_partial_tails: Any = False,
     ) -> Any:
         kwargs: dict[str, Any] = {
+            "keep_partial_tails": keep_partial_tails,
             "detector_ids": list(detector_ids),
             "outs": list(outs),
             "gap_out": gap_out,
@@ -384,7 +436,11 @@ class _IntSubclass(int):
         ("catalog_version", CATALOG_VERSION + 1, "text_splice_catalog_mismatch"),
         ("splice_contract_version", True, "text_splice_contract_mismatch"),
         ("splice_contract_version", "1", "text_splice_contract_mismatch"),
-        ("splice_contract_version", _IntSubclass(1), "text_splice_contract_mismatch"),
+        (
+            "splice_contract_version",
+            _IntSubclass(SPLICE_CONTRACT_VERSION),
+            "text_splice_contract_mismatch",
+        ),
         ("splice_contract_version", 2, "text_splice_contract_mismatch"),
         ("detector_ids", ["SENTINEL-ID-9f3"], "text_splice_unknown_detector"),
     ],
@@ -485,7 +541,7 @@ def test_m10_every_input_chunk_is_processed(fake: Callable[..., FakeCompanion]) 
     parts = [strings(["a@b.com"]), strings(["c@d.org", None]), strings(["e@f.net"])]
     got, _ = splice(pa.chunked_array(parts, type=pa.string()))
     assert as_list(got) == [TOKEN, TOKEN, None, TOKEN]
-    assert len(comp.additive_inputs) == 4  # the probe plus one call per chunk
+    assert len(comp.additive_inputs) == 5  # the two probes plus one call per chunk
 
 
 # ── AT-3 invalid output ───────────────────────────────────────────────────────────────────
@@ -645,39 +701,14 @@ def test_the_limit_is_read_at_call_time_so_a_short_cell_is_never_set_aside(
 # ── conversion guard (AT-9, the helper half) ──────────────────────────────────────────────
 
 
-class ListConversions:
-    """Counts `to_pylist` calls through the profile hook (pyarrow's classes cannot be patched)."""
-
-    def __init__(self) -> None:
-        self.calls = 0
-
-    def __enter__(self) -> ListConversions:
-        sys.setprofile(self._hook)
-        return self
-
-    def __exit__(self, *_exc: object) -> None:
-        sys.setprofile(None)
-
-    def _hook(self, _frame: Any, event: str, arg: Any) -> None:
-        if event == "c_call" and getattr(arg, "__name__", "") == "to_pylist":
-            self.calls += 1
-
-
 @NEEDS_SPLICE
 def test_at9_an_all_eligible_call_makes_no_python_list_conversion(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     assert ks.load_text_span_splice() is not None  # probe before the measured call
     repaired = spy_iter_spans(monkeypatch)
-    built: list[int] = []
-    real_array = pa.array
-
-    def watching(obj: Any, *args: Any, **kwargs: Any) -> Any:
-        if isinstance(obj, list):
-            built.append(len(obj))
-        return real_array(obj, *args, **kwargs)
-
-    monkeypatch.setattr(pa, "array", watching)
+    real_array = pa.array  # the unwatched constructor, for building the input
+    built = watch_list_arrays(monkeypatch)
     source = real_array(["mail a@b.com now", None, "plain"] * 100, type=pa.string())
     with ListConversions() as conversions:
         got, ran = splice(source)

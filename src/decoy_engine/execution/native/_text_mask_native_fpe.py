@@ -119,7 +119,7 @@ def encrypt_spans(
             return {}
         wanted: dict[str, dict[str, None]] = {}  # detector -> ordered distinct texts
         for spans in spans_by_cell:
-            for span in spans or ():
+            for span in (s for s in spans or () if type(s) is Span):
                 if span.detector_id in detectors and span.matched_text.isascii():
                     wanted.setdefault(span.detector_id, {})[span.matched_text] = None
         out: dict[tuple[str, str], str] = {}

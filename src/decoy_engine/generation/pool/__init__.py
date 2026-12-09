@@ -91,6 +91,7 @@ from decoy_engine.generation.pool._runtime_pool_size import DEFAULT_POOL_SIZE
 from decoy_engine.generation.pool._sampler import (
     PoolSampler,
     derive_pool_indices,
+    derive_positional_indices,
     derive_validated_indices,
 )
 from decoy_engine.generation.pool._validate import check_pool_capacity_pre_flight
@@ -130,6 +131,7 @@ __all__ = [
     "computed_draw_spec",
     "computed_selection_namespace",
     "derive_pool_indices",
+    "derive_positional_indices",
     "derive_validated_indices",
     "draw_kwargs",
     "effective_pool_size",

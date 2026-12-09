@@ -31,7 +31,6 @@ TARGETS = {
     "type-of": rf"{_NAME}|decoy_engine(?:\.{_NAME})+",
     "contract": r"§3\.[1-6]",
     "pairs-with": _NAME,
-    "pending": r"W[2-7]",
 }
 EXCLUSION_CATEGORIES = frozenset(
     {

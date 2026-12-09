@@ -653,7 +653,7 @@ def mask_cell(
 
         return mask_cell_with_spans(
             text,
-            iter_spans(text, detector_ids, extra_spans=extra_spans),
+            iter_spans(text, detector_ids, extra_spans=extra_spans, keep_partial_tails=True),
             mask_key,
             strategy_map=strategy_map,
             unmatched_span_policy=unmatched_span_policy,

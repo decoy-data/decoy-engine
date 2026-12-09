@@ -149,6 +149,34 @@ def derive_validated_indices(
         raise
 
 
+def derive_positional_indices(
+    positions: np.ndarray[Any, Any],
+    *,
+    root: bytes,
+    namespace: str,
+    site: str,
+    pool_size: int,
+    kernel: IndexDerivationKernel | None = None,
+) -> np.ndarray[Any, Any]:
+    """One checked positional-PRF index per row number, beside `derive_validated_indices`.
+
+    `positions` is the `uint64` array `positional_key_array` returns. Uses `kernel` when given,
+    else the compiled kernel when the native companion is present and the byte-identical
+    reference otherwise. The pool size is refused first and the kernel's result is validated
+    before any caller indexes with it. No production call site uses this yet (S2d, S2e).
+    """
+    try:
+        check_pool_size(pool_size)
+        chosen = kernel or compiled_index_kernel() or reference_index_kernel()
+        idx = chosen.derive_position_index_batch(
+            positions, root=root, namespace=namespace, site=site, pool_size=pool_size
+        )
+        return validated_index_array(idx, expected_len=len(positions), pool_size=pool_size)
+    except BaseException:
+        del root
+        raise
+
+
 def derive_pool_indices(
     nonnull_source: pd.Series, *, seed: bytes, namespace: str, pool_size: int
 ) -> np.ndarray[Any, Any]:

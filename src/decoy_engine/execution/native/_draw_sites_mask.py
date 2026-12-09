@@ -89,12 +89,15 @@ MASK_DRAW_SITES: tuple[DrawSite, ...] = (
     ),
     DrawSite(
         draw_site_id="mask.categorical_nondeterministic",
-        family="source_keyed_hmac",
-        call_site="execution/_strategies/_categorical.py::CategoricalStrategyHandler.run#2",
+        family="position_keyed_aes",
+        call_site="execution/_strategies/_categorical.py::_positional_picks#1",
         entropy_root="mask_key",
-        seed_derivation="derive_index(mask_key, namespace, encode_int(row_offset + i), pool_size=n)",
-        api_operation="determinism.derive_index -> index in [0, pool_size)",
-        call_shape="categories[derive_index(...)]  # per non-null row; weighted: bisect over CDF",
+        seed_derivation=(
+            "positional_prf(mask_key, namespace, site_code=2, row_offset + i) mod pool_size  "
+            "# pool_size = len(categories), or the CDF resolution when weighted"
+        ),
+        api_operation="determinism.derive_positional_indices -> index in [0, pool_size)",
+        call_shape="categories[positional_prf(...)]  # per non-null row; weighted: bisect over CDF",
         consumes_variable_draws=False,
         identity="row_index",
         null_draw_behavior="null rows emit null; the null still consumes its row ordinal",
@@ -102,7 +105,9 @@ MASK_DRAW_SITES: tuple[DrawSite, ...] = (
         config_fingerprint_source="namespace_registry(namespace)+categories+weights",
         provider_version=_V6,
         notes="i is the handler-frame ordinal, not the source value; see the inventory doc.",
-        mirror_call_sites=("execution/native/_operator_step.py::run_kernel_step",),
+        mirror_call_sites=(
+            "execution/native/_categorical_ext.py::native_categorical_positional#1",
+        ),
     ),
     DrawSite(
         draw_site_id="mask.fpe",

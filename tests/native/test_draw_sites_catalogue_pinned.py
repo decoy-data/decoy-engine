@@ -83,7 +83,10 @@ def test_lookup_by_id_returns_the_catalogued_entry() -> None:
 # Re-pinned for GEN-NONFAKER-DRAWS S3: gen.computed_draw appended at the end of the catalogue.
 # Re-pinned for GEN-VECTOR-STREAMS S2-lite and DATE-RANGE-SENTINEL S7: gen.reference and gen.statistical_per_row gain mirror call sites (metadata only).
 # Re-pinned for GEN-VECTOR-STREAMS S3: gen.reference batches the weighted draw (api_operation, call_shape, one mirror call site; metadata only).
-_CATALOGUE_DIGEST = "e1a4040704b694ab8b609e8a02e83792f73628c8bc42b766d226cf261d0f6215"
+# Re-pinned for NATIVE-THREADS-DEFAULT S2d: mask.faker_nondeterministic and mask.faker_computed_position
+# move to the position_keyed_aes family (derivation text, API, call shape); FAMILIES gains that name.
+# S2e: mask.categorical_nondeterministic moves too (call site, derivation text, API, call shape).
+_CATALOGUE_DIGEST = "b3f3ead6b0259d5069758a46129f63d9143a57d06c7546527e64fd092cc765ff"
 
 _ORDERED_IDS = [
     "mask.shuffle",
@@ -139,7 +142,7 @@ _ENTRY_DIGESTS = [
     "e20e8ee9afc564f34870205cabb2d7ce4da58b391e4d8c5cc754a77eca2185bf",  # mask.shuffle
     "46f06d1dbc4e5d0fbdb0eeac203fbdba6d6d157c9b4b46f0971f48d66a284e5a",  # mask.hash
     "bd06bcb22c55f7423682660accf32079fce98bc13403eb3f1111aeabcc764b70",  # mask.categorical_deterministic
-    "9aa436b5ecf26021ee8649c0ea47eec71f92064699828e183046db70d0f66412",  # mask.categorical_nondeterministic
+    "3c8fd1a965decd649f0e5758a91604578ebf6c24ded6c398924a687d0820cd49",  # mask.categorical_nondeterministic
     "1250c6e03f61cdc000a73f7f8f76088402fb6f5407e40d8a31e58052130bc571",  # mask.fpe
     "1de10f2dd7909f45a159bd3ba984bf69b7a1d62467d7dc9b7cf259af6498aba5",  # mask.date_shift
     "cf19b2a7dc1493488a94dbedc1b93847dfabd350632c42e444ca53da16a02292",  # mask.bucket_perturb
@@ -175,12 +178,12 @@ _ENTRY_DIGESTS = [
     "7b68d85b95687299770cd057e6440671d1cb9a16e34d9c74e98a311aeb680295",  # mask.formula
     "ab83162c11f2c4dbe9ca55d9c2e90f288f472fb41eb843b9284c4fa4ad71d609",  # gen.faker_pool_build
     "ef6491df7db835d9ffa0f91b537ee0a60ed8c322ae9596ee88368668990a5e33",  # gen.faker_pool_selection
-    "e49b4f3e3eeb2f621368bb10b751a73087ba63f4d4b4794f0ed49418af92858f",  # mask.faker_nondeterministic
+    "5415998ddb5799372a8d0b81e0efb9c801958d35a52853d1fe61b49cf95768a3",  # mask.faker_nondeterministic
     "abea5ec5c7f29142ce8bf7c344245c68fa73d17eed4cc3633a9129b6a4a74c2c",  # mask.tokenize
     "448b2f19f340635c8e5ae9505271bcf521b1f1a1e08dd48c2392847d20b88cb5",  # gen.distribution
     "853a020843acba06217afc3f99579ab0118fe54ca0b08b5316744425376a95c2",  # gen.lookup
     "e22123ff56b511b53a0e5530d1e487da9290dd98b9c41effa6130e41a5da9060",  # mask.faker_computed_value
-    "4e3f2dbebab3c3388bf218cffc285c3fe9ed0a53929283c9fc7b3af391b53d36",  # mask.faker_computed_position
+    "517dcf8a4f9afb03a8dbc3897674594fa2537821a807d8d31a03669fb0783513",  # mask.faker_computed_position
     "b4389c0f85b4922068f795798b8b68386f469f30336e3fa46c376cec9f5d2576",  # mask.faker_computed_uuid_value
     "e1056e7c7ef8f58361c8ff9fe8c03e3f76aaa956e5f386f0ec2a92d6d3eb5bb0",  # mask.faker_computed_uuid_position
     "5245c72798c2787408831e878434dbfe100f64013efaee5bcb7d66208369c1d9",  # gen.computed_draw
@@ -193,7 +196,7 @@ _MAP_DIGESTS = {
     # (inherit, mapped to DETERMINISTIC_NO_DRAW).
     "GEN_KIND_TO_SITE": "44971684eca62ff4ae73fdac34c988332d12ad8689da63de4974c0cf7fe19bc0",
     "PROVIDER_IDENTIFIER_SITES": "19593ad7e4ac52025cdc024aa16bdb04ab776755b83e6f7c0e546210b6fc7cd6",
-    "FAMILIES": "cbbf3f70f90b3995c7bb16f11bf1560ce135af11761cc6444aa41feaf659e811",
+    "FAMILIES": "435e1824b935cb5bd1505b4853e2b20aab9f874ecf4d7cad587a2420749cd754",
     "ENTROPY_ROOTS": "4f3fdb974258ed94e92188bd4dd456363696dba2d2a4a90a4f744c53879949f8",
     "IDENTITIES": "802762f296f31c9788f734245459e4480e13ea2a69c20cd43ab0c54b161a558a",
     "DETERMINISTIC_NO_DRAW": "1700d4ac7218adaf8022c7d6b1cd3424bf8b29871c28b67a312d9f07064e745e",

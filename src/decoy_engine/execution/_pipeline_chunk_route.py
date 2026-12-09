@@ -101,7 +101,7 @@ def decide_chunk_route(
         source_tables=caller_sources,
         auto_chunk_threshold_rows=auto_chunk_threshold_rows,
         source_facts=facts,
-        ignore_size_threshold=stream is not None,
+        stream_required=stream is not None,
         dispatcher_lane=dispatcher_enabled,
     )
     route_chunked = auto_chunk and decision.mode == "chunked"

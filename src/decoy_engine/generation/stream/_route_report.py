@@ -42,7 +42,11 @@ class GenerationDecline:
 
 @dataclass(frozen=True)
 class GenerationRoute:
-    """The route generation took and the declines behind a `legacy` route."""
+    """The route generation took and the declines behind it.
+
+    A `legacy` route always has at least one decline. A `streamed` or `resident` route has them
+    only when columns were held.
+    """
 
     route: Literal["streamed", "resident", "legacy"]
     declines: tuple[GenerationDecline, ...] = ()
@@ -55,10 +59,14 @@ class GenerationRoute:
 
 
 def route_of(mode: str, reason: str, declines: Sequence[GenerationDecline]) -> GenerationRoute:
-    """`legacy` when the result reason is a coded decline, else the mode of the run."""
+    """`legacy` when the result reason is a coded decline, else the mode of the run.
+
+    A run on the streamed core lists its held columns as declines: they ran by their own
+    whole-table function inside the core, and the record names each one.
+    """
     if reason.startswith(_LEGACY_PREFIX):
         return GenerationRoute("legacy", tuple(declines))
-    return GenerationRoute("streamed" if mode == "streamed" else "resident")
+    return GenerationRoute("streamed" if mode == "streamed" else "resident", tuple(declines))
 
 
 def _registered_decline_code(code: str) -> str:
@@ -86,8 +94,8 @@ class GenerationRouteBlock(BaseModel):
 
     @model_validator(mode="after")
     def _route_matches_declines(self) -> GenerationRouteBlock:
-        # The writer reaches `legacy` only through a decline, and never otherwise carries one.
-        if (self.route == "legacy") != bool(self.declines):
+        # The writer reaches `legacy` only through a decline. A core run may list held columns.
+        if self.route == "legacy" and not self.declines:
             raise ValueError("the route and its declines disagree")
         return self
 

@@ -1,7 +1,7 @@
 """FPE-CHECKSUM-NATIVE S2b performance gate (performance.md), predeclared in the plan.
 
 Run explicitly (`pytest -m benchmark tests/perf/test_fpe_checksum_native_perf.py -s`) on a box
-with the abi-4 companion. It is an acceptance gate, not part of the default loop. Native and
+with the abi-5 companion. It is an acceptance gate, not part of the default loop. Native and
 oracle each run in their own process, so peak RSS is per mode.
 
 Predeclared acceptance, set from the plan's expectation "close to the non-checksum 0.8 s per
@@ -68,7 +68,7 @@ def _run(mode: str, rows: int, rounds: int = 3) -> dict[str, Any]:
 
 
 @pytest.mark.benchmark
-@pytest.mark.skipif(not _companion_loads(), reason="needs the abi-4 companion")
+@pytest.mark.skipif(not _companion_loads(), reason="needs the abi-5 companion")
 def test_native_checksum_fpe_beats_the_oracle_within_the_memory_envelope() -> None:
     native = _run("native", 120_000)
     oracle = _run("oracle", 120_000)

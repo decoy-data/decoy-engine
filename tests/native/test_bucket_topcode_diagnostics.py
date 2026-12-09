@@ -18,7 +18,7 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine.contracts.format_error_reasons import format_error_reason as leaf_reason
-from decoy_engine.execution._operator_registry import OPERATORS
+from decoy_engine.execution._operator_registry import NATIVE_OPERATORS, OPERATORS
 from decoy_engine.execution.native import _chunk_masking, _date_shift_ext
 from decoy_engine.execution.native._chunked_row_errors import format_error_records
 from decoy_engine.execution.native._date_shift_ext import format_error_reason
@@ -45,11 +45,11 @@ def _step(params: Any, values: pa.Array, **kw: Any) -> Any:
 
 def _with_operator_rows(monkeypatch: pytest.MonkeyPatch) -> None:
     """Rows for the two operators the activation slice registers, so the lookup can be run."""
-    rows: dict[str, Any] = dict(OPERATORS)
+    rows: dict[str, Any] = dict(NATIVE_OPERATORS)
     rows["bucketize"] = SimpleNamespace(operator_id="native_bucketize", strategy="bucketize")
     rows["top_code"] = SimpleNamespace(operator_id="native_top_code", strategy="top_code")
-    monkeypatch.setattr(_date_shift_ext, "OPERATORS", rows)
-    monkeypatch.setattr(_chunk_masking, "OPERATORS", rows)
+    monkeypatch.setattr(_date_shift_ext, "NATIVE_OPERATORS", rows)
+    monkeypatch.setattr(_chunk_masking, "NATIVE_OPERATORS", rows)
 
 
 def _chunk_evidence() -> Any:

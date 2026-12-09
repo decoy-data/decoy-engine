@@ -38,6 +38,7 @@ from decoy_engine.config import (
 from decoy_engine.execution._chunked_input import SourceFacts, capture_source_facts, check_opened
 from decoy_engine.execution._transforms_gate import transform_bearing_mask_tables
 from decoy_engine.execution.out_of_core import MaskedKeyStager, resolve_ooc_memory_limit
+from decoy_engine.execution.pipeline._stream import relationships_within
 from decoy_engine.execution.pipeline.post_scan._distribution import (
     DistributionState,
     refuse_transformed_integrity,
@@ -110,7 +111,9 @@ class PostScanGate:
         sources: Mapping[str, pa.Table | LazySource] | None = None,
         detectors: DetectorSet | None = None,
         writes: Mapping[str, TableWrites] | None = None,
+        streamed: frozenset[str] | None = None,
     ) -> None:
+        self._streamed = streamed  # a narrowed `stream` run checks only its own tables' keys
         self.required = post_scan_gate_applies(config)
         # Post-scan models loaded strictly at run start; they read resident outputs only.
         self._detectors = detectors
@@ -315,10 +318,13 @@ class PostScanGate:
                 self._quarantined.setdefault((table, columns), []).append(taken)
 
     def _relationships(self) -> list[RelationshipConfig]:
-        return [
-            parse_relationship_config(raw, prefix=f"relationship {n} is invalid")
-            for n, raw in enumerate(self._config.get("relationships") or ())
-        ]
+        return relationships_within(
+            [
+                parse_relationship_config(raw, prefix=f"relationship {n} is invalid")
+                for n, raw in enumerate(self._config.get("relationships") or ())
+            ],
+            self._streamed,
+        )
 
     def before_commit(self, sink: Any) -> None:
         """A required gate that has not run when a sink commits reads the sink's staged files
@@ -517,6 +523,7 @@ def bind_gate(ctx: PipelineRunContext, route: str | None = None) -> Iterator[Pos
         sources=ctx.caller_sources,
         detectors=ctx.post_scan_detectors,
         writes=ctx.writes,
+        streamed=ctx.stream_tables,
     )
     token = _ACTIVE.set(gate)
     try:

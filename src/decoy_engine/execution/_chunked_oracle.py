@@ -30,14 +30,13 @@ from . import _chunked_dgrn as dgrn
 from . import _chunked_group_key as group_key
 from . import _chunked_text_mask as text_mask_gate
 from . import _guards
-from ._chunked_adapter_gate import chunked_adapter_touches_pandas_ingestion
 from ._chunked_carry import plan_carry
-from ._chunked_fk import (
-    fk_hash_strategy_columns_for_table,
-    fk_passthrough_columns_for_table,
-)
 from ._chunked_fk_dtype import (
     fk_declared_dtypes_for_table,
+)
+from ._chunked_fk_runtime import (
+    fk_hash_strategy_columns_for_table,
+    fk_passthrough_columns_for_table,
 )
 from ._chunked_profile import profile_input
 from ._guards import reject_gated_hash_on_integer
@@ -339,14 +338,8 @@ def _oracle_preflight_admitted(
     hash_fk_key_columns = fk_hash_strategy_columns_for_table(config, table)
     if adapter is None:
         adapter = PandasExecutionAdapter()
-    # The guard only applies when the adapter ingests `table` through the pandas
-    # round trip it protects against; the seam stays for a future non-pandas
-    # substrate (see `chunked_adapter_touches_pandas_ingestion`).
-    guard_passthrough_fk_columns = (
-        passthrough_fk_columns
-        if chunked_adapter_touches_pandas_ingestion(adapter, config, table)
-        else set()
-    )
+    # The chunked route always ingests through pandas, so the guard always applies.
+    guard_passthrough_fk_columns = passthrough_fk_columns
     if carry is not None:
         # A carried key never reaches pandas, so the lossy-key guard covers the rest.
         guard_passthrough_fk_columns = guard_passthrough_fk_columns - carry.carried

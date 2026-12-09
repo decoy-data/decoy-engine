@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from decoy_engine import fileaccess
+from decoy_engine._safe_text import SafeText
 from decoy_engine.fileaccess import FileAccess, FileHandle, FileRequest, FileRole
 
 
@@ -17,7 +18,7 @@ class _PolicyBound:
 
     def _handle(self) -> FileHandle:
         if self.access is None:  # pragma: no cover - set in __post_init__
-            raise fileaccess.FileAccessUnavailable("no file access policy")
+            raise fileaccess.FileAccessUnavailable(SafeText.const("no file access policy"))
         return self.access.open_read(
             FileRequest(FileRole.SOURCE, "read", str(self.path), self.field_key)
         )

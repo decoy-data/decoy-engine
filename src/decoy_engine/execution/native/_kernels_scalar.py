@@ -240,7 +240,7 @@ def _candidates_or_oracle(
             if text is None:
                 out.append(None)
                 continue
-            spans = iter_spans(text, detector_ids, extra_spans=None)
+            spans = iter_spans(text, detector_ids, extra_spans=None, keep_partial_tails=True)
             out.append(text if not spans else _splice(text, spans, token, label_token))
         return pa.array(out, type=pa.string())
 
@@ -257,9 +257,9 @@ def _candidates_or_oracle(
                 routed.append(None)
                 continue
             if cands is None:
-                spans = iter_spans(text, detector_ids, extra_spans=None)
+                spans = iter_spans(text, detector_ids, extra_spans=None, keep_partial_tails=True)
             else:
-                spans = merge_text_redact_spans(text, detector_ids, rust_candidates=cands)
+                spans = _redact_merge(text, detector_ids, cands)
             routed.append(text if not spans else _splice(text, spans, token, label_token))
     return pa.array(routed, type=pa.string())
 
@@ -269,7 +269,7 @@ def _oracle_redact(
 ) -> str | None:
     if text is None:
         return None
-    spans = iter_spans(text, detector_ids, extra_spans=None)
+    spans = iter_spans(text, detector_ids, extra_spans=None, keep_partial_tails=True)
     return text if not spans else _splice(text, spans, token, label_token)
 
 
@@ -330,7 +330,7 @@ def splice_text_redact(
         return _oracle_redact(text, detector_ids, token, label_token)
 
     for chunk in array_chunks(array):
-        spliced = splice_chunk(entry, chunk, rust_ids, outs, oracle, pieces)
+        spliced = _redact_chunk(entry, chunk, rust_ids, outs, oracle, pieces)
         ran = ran or spliced
     if not pieces:
         return pa.array([], type=pa.string()), False
@@ -487,11 +487,15 @@ def native_text_mask(
                             native_cells.append(None)
                         elif cands is None:
                             # Ineligible cell (non-ASCII or a 0x1c-0x1f control): full Python.
-                            cell_spans.append(iter_spans(text, detector_ids, extra_spans=None))
+                            cell_spans.append(
+                                iter_spans(
+                                    text, detector_ids, extra_spans=None, keep_partial_tails=True
+                                )
+                            )
                             native_cells.append(None)
                         else:
                             merged = merge_text_redact_spans(
-                                text, detector_ids, rust_candidates=cands
+                                text, detector_ids, rust_candidates=cands, keep_partial_tails=True
                             )
                             cell_spans.append(merged)
                             native_cells.append(merged)
@@ -534,6 +538,21 @@ def native_text_mask(
     except BaseException:
         del mask_key
         raise
+
+
+# Both text routes keep the uncovered tail of a partly overlapped span (see
+# `detection/_span_overlap.py`). The Rust splice declines such a text_mask cell to the oracle,
+# which gives the tail the redact token. These two wrappers bind the redact routes' wire flag.
+def _redact_merge(text: str, detector_ids: list[str] | None, cands: Any) -> list[Span]:
+    return merge_text_redact_spans(
+        text, detector_ids, rust_candidates=cands, keep_partial_tails=True
+    )
+
+
+def _redact_chunk(
+    entry: Any, chunk: Any, rust_ids: Any, outs: Any, oracle: Any, pieces: Any
+) -> bool:
+    return splice_chunk(entry, chunk, rust_ids, outs, oracle, pieces, keep_partial_tails=True)
 
 
 __all__ = [

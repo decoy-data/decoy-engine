@@ -40,7 +40,7 @@ import sys
 # duplicated (not imported) because the wheel-smoke env installs only the companion wheel, not the
 # core. `tests/native/test_parity_smoke_abi_sync.py` fails in the core-present regression gate if the
 # two ever drift, so bump BOTH when the ABI changes.
-_EXPECTED_ABI_VERSION = "decoy-native-abi-4"
+_EXPECTED_ABI_VERSION = "decoy-native-abi-5"
 _MASK_KEY = bytes(range(32))
 
 _HASH_EXPECTED = [

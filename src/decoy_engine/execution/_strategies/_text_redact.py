@@ -159,7 +159,7 @@ class TextRedactHandler:
                     continue
                 if not isinstance(text, str):
                     text = str(text)
-                spans = iter_spans(text, detector_ids, extra_spans=None)
+                spans = iter_spans(text, detector_ids, extra_spans=None, keep_partial_tails=True)
                 col_values[pos] = text if not spans else _splice(text, spans, token, label_token)
         else:
             # Phase 5 (docs/plans/2026-09-08-p5-ner-batch-helper.md): batch the
@@ -186,7 +186,9 @@ class TextRedactHandler:
                 )
                 for pos, extra in zip(window, window_spans, strict=True):
                     text = col_values[pos]
-                    spans = iter_spans(text, detector_ids, extra_spans=extra)
+                    spans = iter_spans(
+                        text, detector_ids, extra_spans=extra, keep_partial_tails=True
+                    )
                     col_values[pos] = (
                         text if not spans else _splice(text, spans, token, label_token)
                     )

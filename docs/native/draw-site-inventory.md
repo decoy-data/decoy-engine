@@ -48,9 +48,9 @@ partitionable.
   the out-of-core batched path, the delegation handlers, and the 9 identifier
   provider adapters).
 - 29 partitionable, 18 not.
-- Family breakdown: `source_keyed_hmac` 20, `numpy_pcg64` 11, `faker_seed_instance`
-  5, `python_mt19937` 6, `per_row_reseed` 3, `per_group_stream` 1,
-  `gen_derive_context` 1.
+- Family breakdown: `source_keyed_hmac` 17, `numpy_pcg64` 11, `faker_seed_instance`
+  5, `python_mt19937` 6, `per_row_reseed` 3, `position_keyed_aes` 3,
+  `per_group_stream` 1, `gen_derive_context` 1.
 - GP2 (2026-09-17) added `gen.faker_pool_build` / `gen.faker_pool_selection`: a
   generation-local pool bridge for a closed allowlist of scalar `faker_type`
   columns (`generation/_faker_pool.py`), separate from the V2 PoolBuilder seam
@@ -161,15 +161,17 @@ group-by source, giving a 32-byte group key. Generation reuses the same call
 (the `group_key` generation kind maps here).
 
 ### mask.categorical_nondeterministic
-`execution/_strategies/_categorical.py:211`. Seeded and position-keyed:
-`derive_index(ctx.mask_key, plan.namespace, encode_int(ctx.row_offset + i), pool_size=len(categories))`
-per non-null row (weighted configs use `pool_size=_WEIGHTED_CDF_RES` and the shared CDF, as the
-deterministic site does). `encode_int` is the public `decoy_engine.kernel` encoder, the same
-canonical integer encoding the native batch kernel applies to an integer column. `i` is the
+`execution/_strategies/_categorical.py::_positional_picks`. Seeded and position-keyed: the
+positional PRF of `ctx.row_offset + i` under `ctx.mask_key` and `plan.namespace` (site code 2,
+`determinism/_positional_prf.py`), reduced modulo `len(categories)` per non-null row, one batch call
+per column (weighted configs reduce modulo `_WEIGHTED_CDF_RES` and use the shared CDF, as the
+deterministic site does). `i` is the
 ordinal within the frame the handler receives: the physical row for a plain whole-frame table,
 the match ordinal under `when:`, the synthetic-frame ordinal under FK orphan remapping. The
 output does not depend on the source value, only on its nullness. Partitionable by row
-ordinal; the whole-frame oracle is the only implementation today.
+ordinal. The chunked and resident native route (`execution/native/_categorical_ext.py`,
+`native_categorical_positional`) calls `derive_position_index_batch` over the same row numbers
+and reproduces the oracle byte for byte.
 
 ### mask.code_set
 `transforms/code_set.py:592`.
@@ -209,7 +211,7 @@ re-emits null and consumes no derivation. Partitionable by source value.
 
 ### mask.faker_computed_position
 Same function, non-deterministic reuse mode on `random_int_range` and `random_choice`.
-Keyed on `job_seed` and `encode_int(row_offset + i)` with the same index mapping. The key
+Keyed on `job_seed` and the row number `row_offset + i` through the positional PRF (site code 3), with the same index mapping. The key
 is `job_seed`, not `mask_key`: the mode generates values and does not re-identify a source
 value. A null row keeps its row number. Partitionable by global row number.
 
@@ -221,17 +223,17 @@ Partitionable by source value.
 
 ### mask.faker_computed_uuid_position
 Same function, non-deterministic reuse mode on `uuid`. Keyed on `job_seed` and
-`encode_int(row_offset + i)`, same uuid formatting. Partitionable by global row number.
+`encode_int(row_offset + i)` through the hash kernel (still HMAC, not the positional PRF), same uuid
+formatting. Partitionable by global row number.
 
 ### mask.faker_nondeterministic
 `execution/_strategies/_faker.py:114`. Position-keyed on `job_seed`, for non-deterministic
 `cardinality_mode: reuse`. Row `g` takes
-`pool.values[derive_index(job_seed, selection_namespace, encode_int(g), pool_size=pool.size)]`,
-where `g = ctx.row_offset + i` and `i` is the row's ordinal in the frame the handler
+`pool.values[i]`, where `i` is the positional PRF of `g` under `job_seed` and the selection
+namespace (site code 1, `determinism/_positional_prf.py`), reduced modulo `pool.size`, and `g = ctx.row_offset + i` and `i` is the row's ordinal in the frame the handler
 receives: the physical row for a whole-frame table, the match ordinal under `when:`, the
 synthetic-frame ordinal under FK orphan remapping, the flattened leaf ordinal for a nested
-child. `encode_int` is the public `decoy_engine.kernel` encoder, the canonical integer
-encoding the native batch kernel applies to a `uint64` key column. The source value is
+child. The source value is
 ignored; a null row keeps its ordinal and emits null. The selection namespace is the
 configured `namespace`, else `faker-nd/{len(table)}:{table}/{len(column)}:{column}`
 (length-prefixed so path-like names cannot collide; a nested child uses the outer column).
@@ -240,8 +242,8 @@ original namespace; the selection namespace never reaches the build. The key is 
 not `mask_key`: non-deterministic mode generates fresh values and does not re-identify a
 source value. Partitionable by row ordinal. The whole-frame oracle is the reference; the
 chunked native route mirrors it in `execution/native/_operator_step.py`
-(`sample_faker_array_positional`), which calls `derive_index_batch` over a dense `uint64`
-key column `[row_offset, row_offset + n)` with `mask_key=job_seed`, so every chunk reproduces
+(`sample_faker_array_positional`), which calls `derive_position_index_batch` over a dense `uint64`
+row-number array `[row_offset, row_offset + n)` with `root=job_seed`, so every chunk reproduces
 the whole-frame draw from its global offset. The mirror runs only for string-output providers
 in the C1 allowlist, with an explicit `pool_size` and no `when:`.
 
@@ -677,13 +679,13 @@ from `DRAW_SITES`.
 | gen.pool_deterministic            | source_keyed_hmac   | yes           | seed_protocol_v7 |
 | mask.bucket_perturb               | source_keyed_hmac   | yes           | seed_protocol_v7 |
 | mask.categorical_deterministic    | source_keyed_hmac   | yes           | seed_protocol_v7 |
-| mask.categorical_nondeterministic | source_keyed_hmac   | yes           | seed_protocol_v7 |
+| mask.categorical_nondeterministic | position_keyed_aes  | yes           | seed_protocol_v7 |
 | mask.code_set                     | source_keyed_hmac   | yes           | seed_protocol_v7 |
 | mask.date_shift                   | source_keyed_hmac   | yes           | seed_protocol_v7 |
 | mask.faker                        | source_keyed_hmac   | yes           | seed_protocol_v7 |
-| mask.faker_nondeterministic       | source_keyed_hmac   | yes           | seed_protocol_v7 |
+| mask.faker_nondeterministic       | position_keyed_aes  | yes           | seed_protocol_v7 |
 | mask.faker_computed_value         | source_keyed_hmac   | yes           | seed_protocol_v7 |
-| mask.faker_computed_position      | source_keyed_hmac   | yes           | seed_protocol_v7 |
+| mask.faker_computed_position      | position_keyed_aes  | yes           | seed_protocol_v7 |
 | mask.faker_computed_uuid_value    | source_keyed_hmac   | yes           | seed_protocol_v7 |
 | mask.faker_computed_uuid_position | source_keyed_hmac   | yes           | seed_protocol_v7 |
 | mask.fpe                          | source_keyed_hmac   | yes           | seed_protocol_v7 |
