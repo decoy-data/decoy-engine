@@ -148,6 +148,8 @@ def test_at2_bytes_and_validity_match_the_oracle_at_every_batch_size(
                 detector_ids=ids,
                 outs=["[R]"] * len(ids),
                 native_threads=threads,
+                # text_redact keeps the uncovered tail of a partly overlapped span (QA-MASK-2).
+                keep_partial_tails=True,
             )
         )
         got_values += v
