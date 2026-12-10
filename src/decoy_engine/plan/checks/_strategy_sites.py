@@ -17,7 +17,7 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from decoy_engine._nested_json import UNSET, effective_provider, nested_children
+from decoy_engine._nested_json import UNSET, effective_child, nested_children
 
 __all__ = ["ProviderSite", "StrategySite", "column_sites", "provider_sites", "strategy_sites"]
 
@@ -42,6 +42,7 @@ class StrategySite:
     provider_path: str
     entry: Mapping[str, Any]
     table_entry: Mapping[str, Any]
+    cardinality_mode: Any = None
 
     @property
     def strategy_path(self) -> str:
@@ -81,24 +82,27 @@ def column_sites(
         f"{where}.provider",
         col_entry,
         table_entry or {},
+        col_entry.get("cardinality_mode"),
     )
     if col_entry.get("strategy") != "nested" or not isinstance(pc, Mapping):
         return
     for child in nested_children(pc):
         at = f"{where}.{child.config_path}"
         own = child.provider is not UNSET
+        effective = effective_child(child, provider, col_entry.get("cardinality_mode"))
         yield StrategySite(
             table_name,
             col_name,
             True,
             child.index,
             child.strategy,
-            child.strategy_config,
+            effective.strategy_config,
             f"{at}.strategy_config",
-            effective_provider(child, provider),
+            effective.provider,
             f"{at}.strategy_config.provider" if own else f"{where}.provider",
             col_entry,
             table_entry or {},
+            effective.cardinality_mode,
         )
 
 

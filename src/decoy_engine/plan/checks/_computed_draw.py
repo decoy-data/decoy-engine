@@ -54,7 +54,7 @@ def check_computed_draws(config: dict[str, Any]) -> None:
                 raise _located(str(reasons.plan.COMPUTED_DRAW_NAMESPACE_RESERVED), path, where)
         if not _is_computed(site.provider):
             continue
-        if not site.nested and col.get("cardinality_mode") not in (None, "reuse"):
+        if site.cardinality_mode not in (None, "reuse"):
             path = f"tables.{site.table}.columns.{site.column}.cardinality_mode"
             raise _located(str(reasons.plan.COMPUTED_DRAW_MODE_UNSUPPORTED), path, where)
         provider_config = site.config

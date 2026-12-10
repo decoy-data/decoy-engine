@@ -93,3 +93,30 @@ def effective_provider(child: NestedChild, column_provider: str | None) -> str |
         return column_provider if isinstance(column_provider, str) else None
     own = child.provider
     return own if isinstance(own, str) and own.strip() else None
+
+
+@dataclass(frozen=True)
+class EffectiveChild:
+    """What a child runs with once the column's inherited settings are applied."""
+
+    provider: str | None
+    strategy_config: Any
+    cardinality_mode: Any
+
+
+def effective_child(
+    child: NestedChild, column_provider: str | None, column_cardinality_mode: Any
+) -> EffectiveChild:
+    """The one place a child's provider, config and cardinality mode are resolved.
+
+    Execution builds the child seed from this and the plan checks read the same values from each
+    strategy site, so a check cannot accept a child that the run then refuses. A rule's
+    `provider` key routes the provider and is not a setting the child passes on, so it is removed
+    from the config. The cardinality mode is the column's: a child has no mode of its own.
+    """
+    config = child.strategy_config
+    if child.index is not None and isinstance(config, Mapping):
+        config = {k: v for k, v in config.items() if k != "provider"}
+    return EffectiveChild(
+        effective_provider(child, column_provider), config, column_cardinality_mode
+    )

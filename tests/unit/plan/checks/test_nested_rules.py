@@ -301,15 +301,50 @@ class TestNestedRefusalsAreValueFree:
 
 
 class TestComputedDrawRulesAreHeldToTheTopLevelChecks:
-    def test_a_range_that_cannot_run_is_refused_at_the_rule(self, simple_profile: Profile) -> None:
-        rule = {
-            "target": "$.a",
-            "strategy": "faker",
-            "strategy_config": {"provider": "random_int_range", "min": 9, "max": 3},
-        }
+    """A rule is checked with the config execution runs: provider routed, mode inherited."""
+
+    @staticmethod
+    def _faker_rule(**config: Any) -> dict[str, Any]:
+        return {"target": "$.a", "strategy": "faker", "strategy_config": config}
+
+    def test_a_valid_range_rule_compiles_through_both_entries(
+        self, simple_profile: Profile
+    ) -> None:
+        rule = self._faker_rule(provider="random_int_range", min=3, max=9)
+        config = _config({"rules": [_rule("$.b"), rule]})
+        run_config_only_checks(config)
+        # The profile declares a relationship; compile refuses a config that omits its policy.
+        config["relationships"] = [
+            {
+                "parent": {"table": "customers", "columns": ["customer_id"]},
+                "children": [{"table": "orders", "columns": ["customer_id"]}],
+                "orphan_policy": "fail",
+                "namespace": "customer_identity",
+            }
+        ]
+        compile_plan(config, simple_profile, decoy_engine_version="0.1.0", sources=NO_SOURCES)
+
+    def test_a_range_that_cannot_run_is_refused_for_the_range(
+        self, simple_profile: Profile
+    ) -> None:
+        rule = self._faker_rule(provider="random_int_range", min=9, max=3)
         for error in _refused(_config({"rules": [_rule("$.b"), rule]}), simple_profile):
             assert error.code == "computed_draw_range_invalid"
             assert error.path == f"{COL}.provider_config.rules[1].strategy_config"
+            assert "provider" not in error.message.lower().replace("provider_config", "")
+
+    def test_an_inherited_cardinality_mode_is_refused_like_a_top_level_column(
+        self, simple_profile: Profile
+    ) -> None:
+        rule = self._faker_rule(min=3, max=9)
+        config = _config(
+            {"rules": [rule]},
+            provider="random_int_range",
+            cardinality_mode="match_source_cardinality",
+        )
+        for error in _refused(config, simple_profile):
+            assert error.code == "computed_draw_mode_unsupported"
+            assert error.path == f"{COL}.cardinality_mode"
 
 
 class TestMalformedRuleTypesAreRefusedBeforeShapes:

@@ -71,7 +71,7 @@ from decoy_engine._canonical import StrictJsonError, strict_json_plain, strict_j
 from decoy_engine._nested_json import (
     NestedChild,
     TargetRefusal,
-    effective_provider,
+    effective_child,
     nested_children,
     parse_target,
 )
@@ -242,15 +242,10 @@ class NestedStrategyHandler:
 
         # Build a synthetic child seed inheriting parent fields but
         # carrying the child strategy + config.
+        effective = effective_child(child, plan.provider, plan.cardinality_mode)
         child_provider_config: tuple[tuple[str, Any], ...]
-        if isinstance(child_strategy_config, dict):
-            # A rule's `provider` is the seed's provider, not a setting the child passes on.
-            kept = {
-                k: v
-                for k, v in child_strategy_config.items()
-                if not (child.index is not None and k == "provider")
-            }
-            child_provider_config = tuple(sorted(kept.items()))
+        if isinstance(effective.strategy_config, dict):
+            child_provider_config = tuple(sorted(effective.strategy_config.items()))
         else:
             child_provider_config = ()
         # QA-3 F7 (2026-05-31): resolve the CHILD's technique class. The
@@ -265,10 +260,10 @@ class NestedStrategyHandler:
             if child.index is not None and child.namespace
             else plan.namespace,
             strategy=child_strategy_name,
-            provider=effective_provider(child, plan.provider),
+            provider=effective.provider,
             backend_type=plan.backend_type,
             backend_version=plan.backend_version,
-            cardinality_mode=plan.cardinality_mode,
+            cardinality_mode=effective.cardinality_mode,
             deterministic=plan.deterministic,
             provider_config=child_provider_config,
             coherent_with=plan.coherent_with,
