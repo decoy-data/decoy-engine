@@ -27,6 +27,7 @@ from decoy_engine.execution.native._route_decline_codes import (
     ConfigRejection,
 )
 from decoy_engine.execution.native._route_decline_codes import RouteDeclineCode as Decline
+from decoy_engine.transforms._fpe_checksum import raw_keep_bin
 from decoy_engine.transforms.fpe import resolve_fpe_charset
 
 # Mirrors the oracle's `transforms.bucket_perturb._VALID_BUCKETS`; kept local to
@@ -450,7 +451,12 @@ def fpe_checksum_config_rejection(
 ) -> str | None:
     """`fpe_checksum_rejection` for a provider-config mapping: reads the scheme, resolves the
     charset without raising (config validation stays at its own gate) and forwards both. An
-    absent scheme is forwarded too: the shared decision alone says an absent scheme passes."""
+    absent scheme is forwarded too: the shared decision alone says an absent scheme passes.
+
+    A `keep_bin` of any kind declines with the same reason: it is a Luhn checksum mode the
+    compiled kernel has no path for, and running it there would drop the kept prefix."""
+    if raw_keep_bin(provider_config) is not None:
+        return f"fpe_checksum_not_native:{column}"
     scheme = provider_config.get("checksum") or None
     spec = provider_config.get("charset", "digits")
     charset = resolve_fpe_charset(spec) if isinstance(spec, str) else ""

@@ -11,6 +11,9 @@ __all__ = [
     "COLUMN_SHAPE_REQUIRED",
     "CONFIG_VALUE_NOT_JSON",
     "DEDUPE_UNSUPPORTED_TYPE",
+    "FPE_KEEP_BIN_INVALID",
+    "FPE_KEEP_BIN_NON_FPE_STRATEGY",
+    "FPE_KEEP_BIN_REQUIRES_LUHN",
     "GENERATE_CATEGORIES_MIXED",
     "GENERATE_COLUMN_FORWARD_REFERENCE",
     "GENERATE_FAKER_KWARGS_UNKNOWN",
@@ -146,6 +149,21 @@ CONFIG_VALUE_NOT_JSON = _d(
     "config_value_not_json",
     "A config value has a type JSON cannot hold; quote it as a string.",
     since="1.27.0",
+)
+FPE_KEEP_BIN_INVALID = _d(
+    "fpe_keep_bin_invalid",
+    "An fpe keep_bin is not the integer 6 or 8.",
+    since=UNRELEASED,
+)
+FPE_KEEP_BIN_NON_FPE_STRATEGY = _d(
+    "fpe_keep_bin_non_fpe_strategy",
+    "A keep_bin is set on a column whose strategy is not fpe.",
+    since=UNRELEASED,
+)
+FPE_KEEP_BIN_REQUIRES_LUHN = _d(
+    "fpe_keep_bin_requires_luhn",
+    "An fpe keep_bin needs checksum luhn and the digits charset.",
+    since=UNRELEASED,
 )
 GENERATE_CATEGORIES_MIXED = _d(
     "generate_categories_mixed",
