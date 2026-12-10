@@ -1,6 +1,6 @@
 """Boundary-corpus scenarios added on top of the two R3 baselines.
 
-Plan: docs/plans/2026-12-10-routing-1x.md section 4.2. Every scenario drives the public
+Plan: docs/plans/2026-12-10-routing-1x.md sections 4.2 and 4.5. Every scenario drives the public
 `run_pipeline` and is recorded by the R3 wrappers (`snapshot`, `failure_snapshot`), so the
 projection, the companion hiding and the temp-path relocation are the ones the older
 baselines use. A scenario is added in a tests-only change; a behavior slice never edits one.
@@ -14,7 +14,6 @@ from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
-import pyarrow.parquet as pq
 
 from decoy_engine.execution import ParquetTransactionalSink
 from decoy_engine.profile._readers import LazySource
@@ -33,11 +32,14 @@ _DIRTY_PARENT = [
 
 @dataclass(frozen=True)
 class Witness:
-    """The path a scenario must take: layer-1 route, an optional lane marker and reason."""
+    """The path a scenario must take: the layer-1 route, a lane marker and reason, and what
+    `route_summary` reads from the result (the backends that ran, whether a kernel did)."""
 
     mode: str
     marker: tuple[str, bool] | None = None
     route_reason: str | None = None
+    executed_backends: tuple[str, ...] = ()
+    compiled_kernel_ran: bool = False
 
 
 def _mixed_run(tmp: Path, **config_kw: Any) -> r3.Run:
@@ -61,11 +63,10 @@ def stream_no_fk(tmp: Path) -> r3.Run:
     cfg, _ = r3.single_table(tmp)
     out = tmp / "sink_out"
     lazy = LazySource(Path(cfg["sources"]["t"]["path"]))
-    sink = ParquetTransactionalSink(out)
     result = r3._go(
         cfg,
         {"t": lazy},
-        sink=sink,
+        sink=ParquetTransactionalSink(out),
         execution_mode="stream",
         auto_chunk_threshold_rows=10,
         chunk_size_rows=8,
@@ -73,21 +74,50 @@ def stream_no_fk(tmp: Path) -> r3.Run:
     return r3.Run(result, out)
 
 
+def ff_row_error_repaired(tmp: Path) -> r3.Run:
+    """The job of `f_row_error_fails_closed` with row 7 repaired: it must succeed."""
+    cfg, table = r3.bad_date_table(tmp, quarantine=None, repaired=True)
+    return r3._sink_run(tmp, cfg, {"t": table}, unified_slice_enabled=False)
+
+
+@override_routing(byte_estimate=False)
+def ff_row_error_repaired_streamed(tmp: Path) -> r3.Run:
+    """The job of `f_row_error_fails_closed_streamed` with row 7 repaired."""
+    cfg, table = r3.bad_date_table(tmp, quarantine=None, repaired=True)
+    return r3._sink_run(tmp, cfg, {"t": table}, auto_chunk_threshold_rows=10, chunk_size_rows=8)
+
+
 BOUNDARY_SUCCESS: dict[str, Callable[[Path], r3.Run]] = {
-    f.__name__: f for f in (mixed_success, mixed_declines_at_run_time, stream_no_fk)
+    f.__name__: f
+    for f in (
+        mixed_success,
+        mixed_declines_at_run_time,
+        stream_no_fk,
+        ff_row_error_repaired,
+        ff_row_error_repaired_streamed,
+    )
 }
 
 # Scenarios that record a stream split must assert their committed sink tables are not empty.
 STREAM_SCENARIOS: frozenset[str] = frozenset({"stream_no_fk"})
 
 WITNESSES: dict[str, Witness] = {
-    "mixed_success": Witness("mixed", ("mixed_route", True)),
+    "mixed_success": Witness("mixed", ("mixed_route", True), executed_backends=("pandas_oracle",)),
     "mixed_declines_at_run_time": Witness(
         "full_frame",
         ("mixed_route", False),
         "mixed_runtime_declined:generation-shape-unsupported",
     ),
-    "stream_no_fk": Witness("full_frame", ("chunked_route", True), "chunked_admitted"),
+    "stream_no_fk": Witness(
+        "full_frame",
+        ("chunked_route", True),
+        "chunked_admitted",
+        executed_backends=("pandas_oracle",),
+    ),
+    "ff_row_error_repaired": Witness("full_frame", ("auto_chunk", False)),
+    "ff_row_error_repaired_streamed": Witness(
+        "full_frame", ("chunked_route", True), executed_backends=("pandas_oracle",)
+    ),
 }
 
 # No new failure trace in C0 (plan 4.2): F0, P0 and U0 add theirs.
@@ -97,7 +127,8 @@ BOUNDARY_FAILURE: dict[str, Callable[[Path], dict[str, Any]]] = {}
 @dataclass(frozen=True)
 class StageWitness:
     """For a run that raises: the route `execute_route` was called with (None = never called)
-    and, for a failure inside a lane, the success scenario that shows the lane running."""
+    and, for a failure inside a lane, the success scenario that is the same job with the failing
+    cell repaired."""
 
     route: str | None
     twin: str | None = None
@@ -106,9 +137,17 @@ class StageWitness:
 # Existing traces whose stage the C0 test checks; later slices add their own failure traces.
 STAGE_WITNESSES: dict[str, StageWitness] = {
     "f_reject_before_read": StageWitness(None),
-    "f_row_error_fails_closed": StageWitness("full_frame", "ff_legacy_single"),
-    "f_row_error_fails_closed_streamed": StageWitness("full_frame", "ff_streamed_sink"),
+    "f_row_error_fails_closed": StageWitness("full_frame", "ff_row_error_repaired"),
+    "f_row_error_fails_closed_streamed": StageWitness(
+        "full_frame", "ff_row_error_repaired_streamed"
+    ),
 }
+
+
+def run_scenario(name: str, tmp: Path) -> r3.Run:
+    """The live run, with the companion hidden as in the recorded baselines."""
+    with r3.without_companion():
+        return BOUNDARY_SUCCESS[name](tmp)
 
 
 def success_snapshot(name: str, tmp: Path) -> dict[str, Any]:
@@ -119,11 +158,3 @@ def success_snapshot(name: str, tmp: Path) -> dict[str, Any]:
 def failure_snapshot(name: str, tmp: Path) -> Any:
     with r3.without_companion():
         return r3._relocate(r3.canon(BOUNDARY_FAILURE[name](tmp)), tmp)
-
-
-def sink_files(run_dir: Path) -> list[Path]:
-    return sorted(run_dir.glob("*.parquet")) if run_dir.exists() else []
-
-
-def read_sink_rows(run_dir: Path) -> int:
-    return sum(pq.read_table(p).num_rows for p in sink_files(run_dir))

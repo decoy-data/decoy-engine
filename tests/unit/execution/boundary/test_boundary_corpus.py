@@ -15,9 +15,9 @@ from unittest import mock
 
 import pytest
 
+from decoy_engine.execution.pipeline._route_summary import route_summary
 from tests.unit.execution import _r3_scenarios as r3
 from tests.unit.execution.boundary import _scenarios as sc
-from tests.unit.execution.test_r3_within_route_baseline import EXPECTED_MODE
 
 pytestmark = pytest.mark.filterwarnings("ignore")
 
@@ -54,6 +54,11 @@ def test_scenario_is_unchanged(name: str, tmp_path: Path) -> None:
     assert got == baseline[name]
 
 
+def test_the_saved_success_names_are_the_registered_names() -> None:
+    """A scenario dropped from the registry must not leave a green record behind."""
+    assert set(_load(_SUCCESS)) == set(sc.BOUNDARY_SUCCESS)
+
+
 def test_failure_trace_is_unchanged(tmp_path: Path) -> None:
     baseline = _load(_FAILURE)
     assert set(baseline) == set(sc.BOUNDARY_FAILURE)
@@ -79,6 +84,15 @@ def test_a_scenario_takes_the_path_it_declares(name: str, tmp_path: Path) -> Non
         assert (key in got["quality_metrics"]) is present, f"{name}: marker {key!r}"
     if witness.route_reason is not None:
         assert got["execution"]["route_reason"] == witness.route_reason
+
+
+@pytest.mark.parametrize("name", sorted(sc.BOUNDARY_SUCCESS))
+def test_a_scenario_reports_the_backends_it_declares(name: str, tmp_path: Path) -> None:
+    """`route_summary` is what the CLI reads: the backends that ran and whether a kernel did."""
+    witness = sc.WITNESSES[name]
+    summary = route_summary(sc.run_scenario(name, tmp_path).result.quality_metrics)
+    assert summary.executed_backends == witness.executed_backends
+    assert summary.compiled_kernel_ran is witness.compiled_kernel_ran
 
 
 def _failure_scenario(name: str) -> Any:
@@ -109,9 +123,8 @@ def test_a_failing_scenario_has_a_stage_witness_and_a_twin(name: str, tmp_path: 
         return
     assert routes == [witness.route]
     assert witness.twin is not None
-    twin_mode = EXPECTED_MODE.get(witness.twin) or sc.WITNESSES[witness.twin].mode
-    assert twin_mode == witness.route
-    assert witness.twin in r3.SUCCESS_SCENARIOS or witness.twin in sc.BOUNDARY_SUCCESS
+    assert witness.twin in sc.BOUNDARY_SUCCESS, "the twin is a recorded success scenario"
+    assert sc.WITNESSES[witness.twin].mode == witness.route
 
 
 @pytest.mark.parametrize("name", sorted(sc.STREAM_SCENARIOS))
@@ -121,3 +134,17 @@ def test_a_stream_scenario_records_its_sink_tables(name: str, tmp_path: Path) ->
     assert got["tables"] == {}
     assert got["sink_tables"], "no committed table was read back"
     assert all(t["rows"] and any(t["rows"].values()) for t in got["sink_tables"].values())
+
+
+def test_the_row_error_twin_is_the_same_job_with_row_seven_repaired(tmp_path: Path) -> None:
+    cfg_fail, fail = r3.bad_date_table(tmp_path, quarantine=None)
+    cfg_ok, ok = r3.bad_date_table(tmp_path, quarantine=None, repaired=True)
+    assert cfg_fail == cfg_ok
+    assert fail.schema == ok.schema
+    differing = [
+        (name, i)
+        for name in fail.column_names
+        for i, (a, b) in enumerate(zip(fail[name].to_pylist(), ok[name].to_pylist(), strict=True))
+        if a != b
+    ]
+    assert differing == [("d", 7)]

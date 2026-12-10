@@ -1,4 +1,272 @@
 {
+ "ff_row_error_repaired": {
+  "execution": {
+   "eviction": "none",
+   "execution_mode": "full_frame",
+   "loaded_fully_in_memory": true,
+   "outputs_streamed": false,
+   "route_reason": "no_relationships"
+  },
+  "execution_extra_keys": [],
+  "execution_plan": null,
+  "fidelity_reports": null,
+  "quality_metrics": {
+   "execution": {
+    "eviction": "none",
+    "execution_mode": "full_frame",
+    "loaded_fully_in_memory": true,
+    "outputs_streamed": false,
+    "route_reason": "no_relationships"
+   }
+  },
+  "row_errors": [],
+  "sink_tables": {},
+  "table_kinds": {
+   "t": "mask"
+  },
+  "tables": {
+   "t": {
+    "field_metadata": {},
+    "metadata": {
+     "pandas": {
+      "attributes": {},
+      "column_indexes": [],
+      "columns": [
+       {
+        "field_name": "d",
+        "metadata": null,
+        "name": "d",
+        "numpy_type": "object",
+        "pandas_type": "unicode"
+       },
+       {
+        "field_name": "k",
+        "metadata": null,
+        "name": "k",
+        "numpy_type": "int64",
+        "pandas_type": "int64"
+       }
+      ],
+      "index_columns": []
+     }
+    },
+    "rows": {
+     "d": [
+      "2020-01-03",
+      "2020-01-01",
+      "2020-01-04",
+      "2020-01-06",
+      "2020-01-08",
+      "2020-01-06",
+      "2020-01-09",
+      "2020-01-05",
+      "2020-01-09",
+      "2020-01-12",
+      "2020-01-11",
+      "2020-01-11",
+      "2020-01-11",
+      "2020-01-13",
+      "2020-01-13",
+      "2020-01-18",
+      "2020-01-19",
+      "2020-01-21",
+      "2020-01-19",
+      "2020-01-22"
+     ],
+     "k": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19
+     ]
+    },
+    "schema": [
+     [
+      "d",
+      "string",
+      true
+     ],
+     [
+      "k",
+      "int64",
+      true
+     ]
+    ]
+   }
+  },
+  "volatile_structure": {
+   "boundary_conversion_ms": "float",
+   "timing_count_positive": true,
+   "timings": "tuple"
+  },
+  "warnings": []
+ },
+ "ff_row_error_repaired_streamed": {
+  "execution": {
+   "eviction": "none",
+   "execution_mode": "full_frame",
+   "loaded_fully_in_memory": true,
+   "outputs_streamed": true,
+   "route_reason": "no_relationships"
+  },
+  "execution_extra_keys": [],
+  "execution_plan": null,
+  "fidelity_reports": null,
+  "quality_metrics": {
+   "auto_chunk": {
+    "chunk_count": 3,
+    "chunk_size_rows": 8,
+    "input": {
+     "mode": "resident",
+     "reason": "resident_source"
+    },
+    "lane": "dispatcher",
+    "lane_reason": null,
+    "mode": "chunked",
+    "native_threads": 1,
+    "output": {
+     "byte_cut_row_groups": 0,
+     "held_back_chunks": 0,
+     "mode": "streamed",
+     "reason": "eligible",
+     "row_groups": 1,
+     "spilled_chunks": 0
+    },
+    "reason": "single mask table 't' with only chunk-safe (value-keyed) scalar strategies, no FK edges, and no generate tables, on the pandas substrate. source holds 20 rows, at or above the auto-chunk threshold (10), with chunk-stable dtypes.",
+    "source_rows": 20,
+    "threshold_rows": 10
+   },
+   "chunked_route": {
+    "columns": [
+     {
+      "calls": 3,
+      "column": "d",
+      "executed_backend": "pandas_oracle",
+      "planned_backend": "rust_companion",
+      "strategy": "date_shift"
+     },
+     {
+      "calls": 3,
+      "column": "k",
+      "executed_backend": "pandas_oracle",
+      "planned_backend": "arrow_python",
+      "strategy": "passthrough"
+     }
+    ],
+    "decline_records": [
+     {
+      "code": "index_ext_unavailable",
+      "column": null,
+      "table": "t",
+      "table_wide": true
+     }
+    ],
+    "native_admitted": false,
+    "pandas_read_passthrough": [],
+    "reroute_reason": "index_extension_unavailable",
+    "strategy_branch_calls": {},
+    "table": "t"
+   },
+   "execution": {
+    "eviction": "none",
+    "execution_mode": "full_frame",
+    "loaded_fully_in_memory": true,
+    "outputs_streamed": true,
+    "route_reason": "no_relationships"
+   }
+  },
+  "row_errors": [],
+  "sink_tables": {
+   "t": {
+    "field_metadata": {},
+    "metadata": {},
+    "rows": {
+     "d": [
+      "2020-01-03",
+      "2020-01-01",
+      "2020-01-04",
+      "2020-01-06",
+      "2020-01-08",
+      "2020-01-06",
+      "2020-01-09",
+      "2020-01-05",
+      "2020-01-09",
+      "2020-01-12",
+      "2020-01-11",
+      "2020-01-11",
+      "2020-01-11",
+      "2020-01-13",
+      "2020-01-13",
+      "2020-01-18",
+      "2020-01-19",
+      "2020-01-21",
+      "2020-01-19",
+      "2020-01-22"
+     ],
+     "k": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19
+     ]
+    },
+    "schema": [
+     [
+      "d",
+      "string",
+      true
+     ],
+     [
+      "k",
+      "int64",
+      true
+     ]
+    ]
+   }
+  },
+  "table_kinds": {
+   "t": "mask"
+  },
+  "tables": {},
+  "volatile_structure": {
+   "boundary_conversion_ms": "float",
+   "timing_count_positive": true,
+   "timings": "tuple"
+  },
+  "warnings": []
+ },
  "mixed_declines_at_run_time": {
   "execution": {
    "eviction": "none",

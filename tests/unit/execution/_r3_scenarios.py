@@ -151,11 +151,14 @@ def two_tables(tmp: Path) -> tuple[dict[str, Any], dict[str, pa.Table]]:
     return cfg, tables
 
 
-def bad_date_table(tmp: Path, *, quarantine: Path | None) -> tuple[dict[str, Any], pa.Table]:
+def bad_date_table(
+    tmp: Path, *, quarantine: Path | None, repaired: bool = False
+) -> tuple[dict[str, Any], pa.Table]:
     """One date_shift column with a single unparseable cell: a row error the job either
     fails on or, with quarantine on, routes to the quarantine file."""
     values = [f"2020-01-{1 + i % 28:02d}" for i in range(N)]
-    values[7] = "not-a-date"
+    if not repaired:
+        values[7] = "not-a-date"
     table = pa.table({"d": pa.array(values), "k": pa.array(range(N))})
     raw: dict[str, Any] = {
         "version": 2,

@@ -1,25 +1,25 @@
 """Boundary-diff checker for the routing 1.x slices (docs/plans/2026-12-10-routing-1x.md 4.3).
 
 Reads every baseline record file (the two R3 files and each `*baseline*.json` under
-`tests/unit/execution/boundary/`) at a base commit and in the working tree, lists each
-scenario and field path that differs, and checks the list against the slice's allowlist
-(`allowed_diffs.py`) and budget (`budgets.py`). Problems are tagged with a rule name and
-carry scenario names and field paths, never a recorded value.
+`tests/unit/execution/boundary/`), the slice budget and the slice allowlist from git blobs at
+`--base` and `--head`, never from the working tree. It lists each scenario and field path that
+differs and checks the list against the allowlist and budget. Problems are tagged with a rule
+name and carry scenario names and field paths, never a recorded value.
+
+A path is a tuple of segments (keys and list indexes), so `{"a.b": 1}` and `{"a": {"b": 1}}`
+differ. A leaf is compared by JSON type and value, so `1` and `true` differ. A pattern is a
+tuple of segments where `"*"` is any one segment and a final `"**"` is any rest.
 """
 
 from __future__ import annotations
 
 import argparse
-import importlib
 import json
-import re
 import subprocess
-import sys
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
-from fnmatch import fnmatchcase
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 BOUNDARY_DIR = "tests/unit/execution/boundary"
 R3_FILES = (
@@ -27,67 +27,160 @@ R3_FILES = (
     "tests/unit/execution/r3_failure_trace_baseline.json",
 )
 BUDGETS_PATH = f"{BOUNDARY_DIR}/budgets.py"
-_TABLE_BODY = re.compile(r"^(sink_)?tables\.[^.\[]+\.(rows|schema)")
+ALLOWED_PATH = f"{BOUNDARY_DIR}/allowed_diffs.py"
+Path_ = tuple[Any, ...]
 _ORDERED_ROOTS = ("warnings", "row_errors")
-_MISSING = object()
+_TABLE_ROOTS = ("tables", "sink_tables")
 
 
-def flatten(doc: Any, prefix: str = "") -> dict[str, Any]:
-    """Leaf paths of a JSON document: `a.b` for keys, `a[2]` for list items. An empty dict or
-    list is a leaf, so adding an empty container shows up as a diff."""
+class Entry(NamedTuple):
+    """One budget or allowlist line. `scenario` is a name or `"*"`; `field` is a pattern."""
+
+    scenario: str
+    field: Path_
+    kind: str
+    reason: str = ""
+
+
+class FilePair(NamedTuple):
+    base: bytes | None
+    head: bytes | None
+
+
+def _tag(value: Any) -> str:
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "bool"
+    if isinstance(value, int):
+        return "int"
+    if isinstance(value, float):
+        return "float"
+    if isinstance(value, str):
+        return "str"
+    return type(value).__name__
+
+
+def leaves(doc: Any, prefix: Path_ = ()) -> dict[Path_, tuple[str, Any]]:
+    """Every leaf of a JSON document by segment path, with its type tag. An empty dict or list is
+    a leaf, so adding an empty container is a diff. Tuples count as lists."""
     if isinstance(doc, dict) and doc:
-        out: dict[str, Any] = {}
+        out: dict[Path_, tuple[str, Any]] = {}
         for key, value in doc.items():
-            out.update(flatten(value, f"{prefix}.{key}" if prefix else str(key)))
+            out.update(leaves(value, (*prefix, str(key))))
         return out
-    if isinstance(doc, list) and doc:
+    if isinstance(doc, (list, tuple)) and doc:
         out = {}
         for i, value in enumerate(doc):
-            out.update(flatten(value, f"{prefix}[{i}]"))
+            out.update(leaves(value, (*prefix, i)))
         return out
-    return {prefix: doc}
+    if isinstance(doc, dict):
+        return {prefix: ("dict", None)}
+    if isinstance(doc, (list, tuple)):
+        return {prefix: ("list", None)}
+    return {prefix: (_tag(doc), doc)}
 
 
-def diff_paths(base: Any, head: Any) -> list[str]:
-    """Every leaf path whose value differs between two records, or exists on one side only."""
-    left, right = flatten(base), flatten(head)
-    return sorted(
-        p for p in left.keys() | right.keys() if left.get(p, _MISSING) != right.get(p, _MISSING)
+def diff_paths(base: Any, head: Any) -> list[Path_]:
+    """Every path whose type or value differs, or that exists on one side only."""
+    left, right = leaves(base), leaves(head)
+    paths = left.keys() | right.keys()
+    return sorted((p for p in paths if left.get(p) != right.get(p)), key=_sort_key)
+
+
+def _sort_key(path: Path_) -> tuple[tuple[int, str], ...]:
+    return tuple((0, f"{s:09d}") if isinstance(s, int) else (1, s) for s in path)
+
+
+def show(path: Path_) -> str:
+    """A readable spelling for messages only; matching never uses it."""
+    out = ""
+    for seg in path:
+        if isinstance(seg, int):
+            out += f"[{seg}]"
+        elif seg.isidentifier():
+            out += f".{seg}" if out else seg
+        else:
+            out += f"[{json.dumps(seg)}]"
+    return out or "<root>"
+
+
+def _same_segment(pattern: Any, segment: Any) -> bool:
+    return pattern == "*" or (type(pattern) is type(segment) and pattern == segment)
+
+
+def matches(pattern: Path_, path: Path_) -> bool:
+    """Literal segment match; `"*"` is one segment and a trailing `"**"` is any rest."""
+    if pattern and pattern[-1] == "**":
+        head = pattern[:-1]
+        return len(path) >= len(head) and all(
+            _same_segment(p, s) for p, s in zip(head, path, strict=False)
+        )
+    return len(pattern) == len(path) and all(
+        _same_segment(p, s) for p, s in zip(pattern, path, strict=True)
     )
 
 
-def matches(pattern: str, value: str) -> bool:
-    return fnmatchcase(value, pattern)
+def _absent_at_base(left: Mapping[Path_, Any], path: Path_) -> bool:
+    """True when no base leaf sits at, under or above `path`: the key is new at the head."""
+    return not any(k[: len(path)] == path or path[: len(k)] == k for k in left)
 
 
-def _root(path: str) -> str:
-    return re.split(r"[.\[]", path, maxsplit=1)[0]
+def _scenario_matches(entry_scenario: str, name: str) -> bool:
+    return entry_scenario in ("*", name)
 
 
 def _is_failure_file(label: str) -> bool:
     return "failure" in Path(label).name
 
 
+def _canonical(doc: Any) -> bytes:
+    return (json.dumps(doc, indent=1, sort_keys=True) + "\n").encode()
+
+
 def _multiset(record: Mapping[str, Any], root: str) -> Counter[str]:
     return Counter(json.dumps(item, sort_keys=True) for item in record.get(root, []) or [])
 
 
+def entries_outside_budget(allowlist: Sequence[Entry], budget: Sequence[Entry]) -> list[str]:
+    """An entry is inside the budget only when a budget line has the same kind and field and
+    names the same scenario (or `"*"`)."""
+    return [
+        f"entry-outside-budget: {e.scenario} {show(e.field)} {e.kind}"
+        for e in allowlist
+        if not any(
+            b.kind == e.kind
+            and b.field == e.field
+            and (b.scenario == "*" or b.scenario == e.scenario)
+            for b in budget
+        )
+    ]
+
+
+def _parse(raw: bytes | None) -> dict[str, Any]:
+    return json.loads(raw) if raw else {}
+
+
 def check(
-    docs: Mapping[str, tuple[Mapping[str, Any], Mapping[str, Any]]],
-    allowlist: Sequence[Any],
-    budget: Sequence[Any],
+    files: Mapping[str, FilePair],
+    allowlist: Sequence[Entry],
+    budget: Sequence[Entry],
     changed_files: Iterable[str],
 ) -> list[str]:
-    """`docs` maps a baseline file to its (base, head) scenario records. Entries need
-    `.scenario`, `.field`, `.kind`. Returns one problem line per violation."""
-    problems: list[str] = []
+    """One problem line per violation. `files` maps each baseline file to its raw bytes at the
+    base and at the head."""
+    problems = entries_outside_budget(allowlist, budget)
     changed = list(changed_files)
     touches_src = any(f.startswith("src/") for f in changed)
     if touches_src and BUDGETS_PATH in changed:
         problems.append("budget-edit-beside-src: budgets.py changed in a PR that touches src/")
     used = [False] * len(allowlist)
-    for label, (base, head) in sorted(docs.items()):
+    for label, pair in sorted(files.items()):
+        base, head = _parse(pair.base), _parse(pair.head)
         failure = _is_failure_file(label)
+        # Canonical bytes make byte identity of an unchanged record follow from equal parsing.
+        if pair.head is not None and pair.head != _canonical(head):
+            problems.append(f"noncanonical-file: {label}")
         for name in sorted(base.keys() - head.keys()):
             problems.append(f"deleted-scenario: {name}")
         if touches_src:
@@ -95,91 +188,107 @@ def check(
                 f"new-scenario-beside-src: {n}" for n in sorted(head.keys() - base.keys())
             )
         for name in sorted(base.keys() & head.keys()):
+            left = leaves(base[name])
             for path in diff_paths(base[name], head[name]):
                 hits = [
                     i
                     for i, e in enumerate(allowlist)
-                    if matches(e.scenario, name) and matches(e.field, path)
+                    if _scenario_matches(e.scenario, name) and matches(e.field, path)
                 ]
                 for i in hits:
                     used[i] = True
-                where = f"{name} {path}"
+                where = f"{name} {show(path)}"
                 if not hits:
                     problems.append(f"diff-without-entry: {where}")
                     continue
                 kinds = {allowlist[i].kind for i in hits}
-                if failure and _root(path) in ("sink_calls", "published_files"):
+                root = path[0]
+                if failure and root in ("sink_calls", "published_files"):
                     problems.append(f"never-allowed-sink-diff: {where}")
-                if not failure and _TABLE_BODY.match(path) and "lane" not in kinds:
+                if (
+                    not failure
+                    and root in _TABLE_ROOTS
+                    and len(path) > 2
+                    and path[2] in ("rows", "schema")
+                    and "lane" not in kinds
+                ):
                     problems.append(f"never-allowed-table-diff: {where}")
-                if "order" in kinds and _root(path) in _ORDERED_ROOTS:
-                    root = _root(path)
+                if kinds == {"rebaseline"}:
+                    if touches_src:
+                        problems.append(f"rebaseline-beside-src: {where}")
+                    if not _absent_at_base(left, path):
+                        problems.append(f"rebaseline-not-an-addition: {where}")
+                if "order" in kinds and root in _ORDERED_ROOTS:
                     if _multiset(base[name], root) != _multiset(head[name], root):
                         problems.append(f"order-changes-records: {where}")
     for i, e in enumerate(allowlist):
         if not used[i]:
-            problems.append(f"entry-without-diff: {e.scenario} {e.field} {e.kind}")
-        if not any(
-            b.kind == e.kind and matches(b.scenario, e.scenario) and matches(b.field, e.field)
-            for b in budget
-        ):
-            problems.append(f"entry-outside-budget: {e.scenario} {e.field} {e.kind}")
+            problems.append(f"entry-without-diff: {e.scenario} {show(e.field)} {e.kind}")
     return problems
 
 
-def _run_git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+def _run_git(root: Path, *args: str) -> subprocess.CompletedProcess[bytes]:
     argv = ["git", "-C", str(root), *args]
-    return subprocess.run(argv, capture_output=True, text=True, check=False)  # noqa: S603 - fixed argv, no shell
+    return subprocess.run(argv, capture_output=True, check=False)  # noqa: S603 - fixed argv, no shell
 
 
 def _git(root: Path, *args: str) -> str:
     done = _run_git(root, *args)
     if done.returncode != 0:
-        raise SystemExit(f"git {args[0]} failed: {done.stderr.strip()}")
-    return done.stdout
+        raise SystemExit(f"git {args[0]} failed: {done.stderr.decode().strip()}")
+    return done.stdout.decode()
 
 
-def _show(root: Path, base: str, path: str) -> dict[str, Any]:
-    done = _run_git(root, "show", f"{base}:{path}")
-    return json.loads(done.stdout) if done.returncode == 0 else {}
+def _blob(root: Path, rev: str, path: str) -> bytes | None:
+    done = _run_git(root, "show", f"{rev}:{path}")
+    return done.stdout if done.returncode == 0 else None
 
 
-def baseline_files(root: Path, base: str) -> list[str]:
-    at_base = _git(root, "ls-tree", "-r", "--name-only", base, BOUNDARY_DIR).split()
-    here = [str(p.relative_to(root)) for p in (root / BOUNDARY_DIR).glob("*baseline*.json")]
-    boundary = {p for p in (*at_base, *here) if p.endswith(".json") and "baseline" in p}
+def baseline_files(root: Path, base: str, head: str) -> list[str]:
+    names = {
+        p
+        for rev in (base, head)
+        for p in _git(root, "ls-tree", "-r", "--name-only", rev, BOUNDARY_DIR).split()
+    }
+    boundary = {p for p in names if p.endswith(".json") and "baseline" in p}
     return sorted({*R3_FILES, *boundary})
 
 
-def changed_files(root: Path, base: str) -> list[str]:
-    tracked = _git(root, "diff", "--name-only", base).split()
-    untracked = _git(root, "ls-files", "--others", "--exclude-standard").split()
-    return sorted({*tracked, *untracked})
+def _load_policy(root: Path, head: str, path: str) -> dict[str, Any]:
+    """Run a policy file from its blob in an empty namespace. Policy files are plain data."""
+    raw = _blob(root, head, path)
+    if raw is None:
+        raise SystemExit(f"{path} is missing at {head}")
+    namespace: dict[str, Any] = {"__name__": Path(path).stem}
+    exec(compile(raw, path, "exec"), namespace)  # noqa: S102 - the named commit's own policy data
+    return namespace
 
 
-def _slice_entries(root: Path, slice_id: str) -> tuple[list[Any], list[Any]]:
-    sys.path.insert(0, str(root))
-    budgets = importlib.import_module("tests.unit.execution.boundary.budgets")
-    allowed = importlib.import_module("tests.unit.execution.boundary.allowed_diffs")
-    if slice_id not in budgets.BUDGETS:
-        raise SystemExit(f"unknown slice {slice_id!r}; budgets.py has {sorted(budgets.BUDGETS)}")
-    return list(allowed.ALLOWED), list(budgets.BUDGETS[slice_id])
+def load_slice(root: Path, head: str, slice_id: str) -> tuple[list[Entry], list[Entry]]:
+    budgets = _load_policy(root, head, BUDGETS_PATH)["BUDGETS"]
+    allowed = _load_policy(root, head, ALLOWED_PATH)
+    if slice_id not in budgets:
+        raise SystemExit(f"unknown slice {slice_id!r}; budgets.py has {sorted(budgets)}")
+    if allowed["SLICE"] != slice_id:
+        raise SystemExit(f"allowed_diffs.py is for slice {allowed['SLICE']!r}, not {slice_id!r}")
+    return [Entry(*e) for e in allowed["ALLOWED"]], [Entry(*e) for e in budgets[slice_id]]
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", required=True, help="merge base commit")
+    parser.add_argument("--head", default="HEAD", help="the commit under test")
     parser.add_argument("--slice", required=True, dest="slice_id")
     parser.add_argument("--root", default=".", help="repository root")
     args = parser.parse_args(argv)
     root = Path(_git(Path(args.root), "rev-parse", "--show-toplevel").strip())
-    allowlist, budget = _slice_entries(root, args.slice_id)
-    docs = {}
-    for label in baseline_files(root, args.base):
-        path = root / label
-        head = json.loads(path.read_text()) if path.exists() else {}
-        docs[label] = (_show(root, args.base, label), head)
-    problems = check(docs, allowlist, budget, changed_files(root, args.base))
+    allowlist, budget = load_slice(root, args.head, args.slice_id)
+    files = {
+        label: FilePair(_blob(root, args.base, label), _blob(root, args.head, label))
+        for label in baseline_files(root, args.base, args.head)
+    }
+    changed = _git(root, "diff", "--name-only", args.base, args.head).split()
+    problems = check(files, allowlist, budget, changed)
     for line in problems:
         print(line)
     print(f"boundary diff: {len(problems)} problem(s) for slice {args.slice_id}")
