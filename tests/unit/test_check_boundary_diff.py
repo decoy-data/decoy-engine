@@ -436,3 +436,17 @@ def test_the_shipped_u3b_policy_accepts_an_exact_two_index_warning_swap() -> Non
     assert entries_outside_budget((Entry(name, ("**",), "order"),), budget)
     assert entries_outside_budget((Entry(name, ("warnings", "*", "**"), "order"),), budget) == []
     assert entries_outside_budget((Entry(name, ("*", "**"), "order"),), budget)
+
+
+def test_a_narrower_entry_cannot_move_the_rebaseline_key() -> None:
+    """The key that must be absent at base comes from the budget line (`records`), not from the
+    entry (`records[1]`)."""
+    allow = (Entry("s", ("records", 1, "**"), "rebaseline"),)
+    budget = (Entry("s", ("records", "**"), "rebaseline"),)
+    base = {"records": [{"row_index": 7}]}
+    head = {"records": [{"row_index": 7}, {"row_index": 8}]}
+    files = {FAILURE: FilePair(_bytes({"s": base}), _bytes({"s": head}))}
+    assert _tags(check(files, allow, budget, ())) == {"rebaseline-not-an-addition"}
+    added = {"s": {**_TRACE, "records": [{"row_index": 7}, {"row_index": 8}]}}
+    files = {FAILURE: FilePair(_bytes({"s": _TRACE}), _bytes(added))}
+    assert _tags(check(files, (Entry("s", ("records", "**"), "rebaseline"),), budget, ())) == set()

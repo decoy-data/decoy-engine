@@ -249,8 +249,16 @@ def check(
                 if kinds == {"rebaseline"}:
                     if touches_src:
                         problems.append(f"rebaseline-beside-src: {where}")
-                    key = _entry_key(allowlist[hits[0]].field, path)
-                    if not _absent_at_base(left, key):
+                    # The key comes from the budget line, so a narrower entry cannot pick a new key.
+                    keys = [
+                        _entry_key(b.field, path)
+                        for i in hits
+                        for b in budget
+                        if b.kind == "rebaseline"
+                        and _scenario_matches(b.scenario, name)
+                        and _covers(b.field, allowlist[i].field)
+                    ]
+                    if not keys or not all(_absent_at_base(left, k) for k in keys):
                         problems.append(f"rebaseline-not-an-addition: {where}")
                 if "order" in kinds and root in _ORDERED_ROOTS:
                     if _multiset(base[name], root) != _multiset(head[name], root):
