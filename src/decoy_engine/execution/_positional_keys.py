@@ -66,12 +66,26 @@ def positional_key_array(
 __all__ = ["positional_key_array", "row_positions"]
 
 
-def column_draw_identity(table: str, column: str) -> str:
+def column_draw_identity(table: str, column: str, rule: int | None = None) -> str:
     """`<len>:<table>/<len>:<column>`, the (table, column) identity a table-keyed draw binds.
 
     Names are unrestricted strings, so a plain `table/column` join would let table `a/b` +
-    column `c` collide with table `a` + column `b/c`; the length prefixes rule that out."""
-    return f"{len(table)}:{table}/{len(column)}:{column}"
+    column `c` collide with table `a` + column `b/c`; the length prefixes rule that out. A nested
+    rule adds a `/rule:<index>` suffix after the framed column. The framed column ends the
+    identity of a plain column, so no column name can read as a rule suffix."""
+    base = f"{len(table)}:{table}/{len(column)}:{column}"
+    return base if rule is None else f"{base}/rule:{rule}"
+
+
+def rule_bound_namespace(ctx: Any, namespace: str) -> str:
+    """The namespace a position-keyed draw uses: the configured one, framed with the nested rule.
+
+    Two rules of one nested column inherit the column's namespace and draw on the same leaf
+    ordinals, so a position-keyed draw (shuffle, positional Faker, positional categorical) would
+    run in lockstep. The rule index is a separate framed component, never joined into a name. The
+    single form and a plain column (no rule) keep the namespace unchanged."""
+    rule = getattr(ctx, "nested_rule_index", None)
+    return namespace if rule is None else f"{len(namespace)}:{namespace}/rule:{rule}"
 
 
 def draw_column(ctx: Any, column: str) -> str:
@@ -82,7 +96,7 @@ def draw_column(ctx: Any, column: str) -> str:
 
 
 def context_draw_identity(ctx: Any, column: str, *, strategy: str) -> str:
-    """`column_draw_identity` of the context's table and `draw_column`, failing closed.
+    """`column_draw_identity` of the context's table, `draw_column` and nested rule, failing closed.
 
     An unstamped table would key every same-named column of every table on one draw, so an
     empty `current_table` raises instead. The code predates the second caller and keeps its
@@ -98,4 +112,5 @@ def context_draw_identity(ctx: Any, column: str, *, strategy: str) -> str:
                 "caller that does not must set it."
             ),
         )
-    return column_draw_identity(table, draw_column(ctx, column))
+    rule = getattr(ctx, "nested_rule_index", None)
+    return column_draw_identity(table, draw_column(ctx, column), rule)

@@ -21,8 +21,10 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
+from decoy_engine._nested_json import TargetRefusal, parse_target
 from decoy_engine.execution import PandasExecutionAdapter
 from decoy_engine.execution._errors import StrategyError
+from decoy_engine.execution._strategies.nested._apply import match_path
 from decoy_engine.execution._strategies.nested._handler import (
     NestedStrategyHandler,
     _path_segments,
@@ -521,16 +523,24 @@ class _SpyChild:
         return df, []
 
 
-def _match_with_path(path_str: str) -> Any:
-    """A jsonpath_ng match double whose `full_path` stringifies to
-    `path_str`, for exercising `_path_segments` / `_has_prefix_overlap`
-    at their documented (deepest-first) contract boundary."""
+def _text_match(path_str: str) -> Any:
+    """A match double whose `full_path` stringifies to `path_str`, for `_path_segments`."""
 
     class _FullPath:
         def __str__(self) -> str:
             return path_str
 
     return SimpleNamespace(full_path=_FullPath())
+
+
+def _match_with_path(path_str: str) -> Any:
+    """A real match for the dotted `path_str`, found with the one target grammar."""
+    doc: Any = 1
+    for key in reversed(path_str.split(".")):
+        doc = {key: doc}
+    target = parse_target("$." + path_str)
+    assert not isinstance(target, TargetRefusal)
+    return target.find(doc)[0]
 
 
 class TestJsonPathParseErrorFields:
@@ -809,11 +819,27 @@ class TestPathSegments:
     parens are present, slicing exactly one char off each end."""
 
     def test_unbalanced_leading_paren_is_not_stripped(self):
-        # Both-parens guard: `and` (not `or`). A leading-only paren keeps
-        # the raw segment; an `or` mutant would wrongly slice it.
-        assert _path_segments(_match_with_path("(user")) == ("(user",)
+        assert _path_segments(_text_match("(user")) == ("(user",)
 
     def test_balanced_parens_strip_one_char_each_end(self):
-        # `raw[1:-1]`, not `[1:-2]`: the closing paren is the only trailing
-        # char removed, so the last segment keeps its full text.
-        assert _path_segments(_match_with_path("(a.bc)")) == ("a", "bc")
+        assert _path_segments(_text_match("(a.bc)")) == ("a", "bc")
+
+
+class TestMatchPath:
+    """`match_path` is the one structured path extraction; ancestry never reads path text."""
+
+    def test_a_dotted_path_is_its_field_names(self):
+        assert match_path(_match_with_path("a.bc")) == ("a", "bc")
+
+    def test_a_key_that_holds_a_dot_is_one_segment(self):
+        target = parse_target("$['a.b']")
+        assert not isinstance(target, TargetRefusal)
+        (m,) = target.find({"a.b": 1})
+        assert match_path(m) == ("a.b",)
+        assert match_path(m) != match_path(_match_with_path("a.b"))
+
+    def test_a_list_index_is_a_segment(self):
+        target = parse_target("$.a[1]")
+        assert not isinstance(target, TargetRefusal)
+        (m,) = target.find({"a": [0, 1]})
+        assert match_path(m) == ("a", 1)
