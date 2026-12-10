@@ -26,6 +26,7 @@ from typing import Any, ClassVar
 
 from decoy_engine.anonymize._values import type_family
 from decoy_engine.anonymize.hierarchies._base import SUPPRESSED, Hierarchy
+from decoy_engine.contracts.label_text import is_utf8_text
 
 Key = str | int
 
@@ -84,6 +85,8 @@ def _checked_rows(rows: object) -> tuple[tuple[Any, ...], ...]:
         for label in row[1:]:
             if type(label) is not str:
                 raise TypeError(f"row {number}: labels must be str")
+            if not is_utf8_text(label):
+                raise ValueError(f"row {number}: labels must be valid UTF-8 text")
             if label == SUPPRESSED:
                 raise ValueError(f'row {number}: "*" is reserved for the top level')
         identity = (type_family(key), key)

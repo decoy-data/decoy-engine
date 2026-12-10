@@ -14,13 +14,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-import numpy as np
-
 from decoy_engine.anonymize.hierarchies._base import (
-    _UNHASHABLE,
     Column,
     Hierarchy,
+    coverage,
     distinct_values,
+    labels_for,
 )
 
 
@@ -44,22 +43,16 @@ def check_hierarchy(hierarchy: Hierarchy, column: Column) -> HierarchyCheck:
         raise TypeError("hierarchy must be a Hierarchy")
     distinct = distinct_values(column)
     codes = distinct.codes
-    covered = [
-        code
-        for code, value in enumerate(distinct.uniques)
-        if value is not _UNHASHABLE and hierarchy._covers(value)
-    ]
-    counts = np.bincount(codes[codes >= 0], minlength=len(distinct.uniques))
+    found = coverage(hierarchy, distinct)
     rows_null = int((codes < 0).sum())
-    rows_not_covered = int(distinct.rows - rows_null - sum(int(counts[c]) for c in covered))
-    present = [c for c in covered if counts[c] > 0]
-    values = [distinct.uniques[c] for c in present]
+    rows_not_covered = found.uncovered_rows
+    values = [distinct.uniques[c] for c in found.covered]
 
     # Per level, the class of each present covered value; level 0 is the value itself.
     height = hierarchy.height
     per_level: list[list[object]] = [list(range(len(values)))]
     for level in range(1, height):
-        per_level.append(list(hierarchy._labels(values, level)) if values else [])
+        per_level.append(list[object](labels_for(hierarchy, values, level)) if values else [])
     per_level.append([0] * len(values))
 
     has_null = rows_null > 0

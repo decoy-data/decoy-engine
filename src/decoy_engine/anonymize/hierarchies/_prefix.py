@@ -24,6 +24,7 @@ import pyarrow as pa
 
 from decoy_engine.anonymize._values import type_family
 from decoy_engine.anonymize.hierarchies._base import SUPPRESSED, Hierarchy
+from decoy_engine.contracts.label_text import is_utf8_text
 from decoy_engine.kernel import truncate_array
 
 
@@ -45,7 +46,8 @@ class PrefixHierarchy(Hierarchy):
         return len(self.keep) + 1
 
     def _covers(self, value: Any) -> bool:
-        return type_family(value) == "str" and len(value) == self.length
+        # A lone surrogate has no UTF-8 form, so Arrow could not take it: not covered.
+        return type_family(value) == "str" and is_utf8_text(value) and len(value) == self.length
 
     def _labels(self, values: Sequence[Any], level: int) -> list[str]:
         masked = truncate_array(

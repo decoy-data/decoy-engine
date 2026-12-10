@@ -28,6 +28,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 from decoy_engine.anonymize._values import type_family
+from decoy_engine.internal.cell_atoms import temporal_form
 
 SUPPRESSED = "*"
 
@@ -100,15 +101,19 @@ class Hierarchy(abc.ABC):
         """
         level = check_level(level, self.height)
         distinct = distinct_values(column)
-        uncovered = uncovered_rows(self, distinct)
-        if uncovered:
-            raise ValueError(f"column has values the hierarchy does not cover: {uncovered} rows")
+        found = coverage(self, distinct)
+        if found.uncovered_rows:
+            raise ValueError(
+                f"column has values the hierarchy does not cover: {found.uncovered_rows} rows"
+            )
         if level == 0:
             return _identity(column)
         if level == self.height:
             out: npt.NDArray[np.object_] = np.full(distinct.rows, SUPPRESSED, dtype=object)
         else:
-            out = take_labels(distinct, self._labels(distinct.uniques, level))
+            out = take_labels(
+                distinct, labels_for(self, [distinct.uniques[c] for c in found.covered], level)
+            )
         return _wrap(out, distinct)
 
 
@@ -123,15 +128,33 @@ def check_level(level: object, height: int) -> int:
     return level
 
 
-def uncovered_rows(hierarchy: Hierarchy, distinct: Distinct) -> int:
-    bad = [
+@dataclass(frozen=True)
+class Coverage:
+    """The one coverage decision: covered distinct codes and rows with no label."""
+
+    covered: tuple[int, ...]
+    uncovered_rows: int
+
+
+def coverage(hierarchy: Hierarchy, distinct: Distinct) -> Coverage:
+    """Which distinct values the hierarchy covers; check and generalize both read this."""
+    covered = tuple(
         code
         for code, value in enumerate(distinct.uniques)
-        if value is _UNHASHABLE or not hierarchy._covers(value)
-    ]
-    if not bad:
-        return 0
-    return int(np.isin(distinct.codes, np.asarray(bad, dtype=np.int64)).sum())
+        if value is not _UNHASHABLE and hierarchy._covers(value)
+    )
+    counts = np.bincount(distinct.codes[distinct.codes >= 0], minlength=len(distinct.uniques))
+    rows_null = int((distinct.codes < 0).sum())
+    covered_rows = sum(int(counts[c]) for c in covered)
+    return Coverage(covered, distinct.rows - rows_null - covered_rows)
+
+
+def labels_for(hierarchy: Hierarchy, values: Sequence[Any], level: int) -> list[str]:
+    """Labels for covered values at ``level``; a subclass must return exactly one each."""
+    labels = list(hierarchy._labels(values, level))
+    if len(labels) != len(values):
+        raise ValueError("hierarchy must return one label per value")
+    return labels
 
 
 def take_labels(distinct: Distinct, labels: Sequence[str | None]) -> npt.NDArray[np.object_]:
@@ -171,6 +194,10 @@ def _typed_codes(series: pd.Series) -> tuple[IntArray, list[Any]]:
     # One dtype holds one type family, so pandas' own factorize is exact here.
     failed = False
     try:
+        if isinstance(series.dtype, pd.api.extensions.ExtensionDtype) and series.dtype.kind == "f":
+            # A nullable float can hold NaN as a value; the Arrow route nulls it, so null it here.
+            nan = np.isnan(series.to_numpy(dtype="float64", na_value=np.nan))
+            series = series.mask(nan, pd.NA)
         codes, uniques = pd.factorize(series, use_na_sentinel=True)
         values = list(uniques.tolist())
     except _READ_ERRORS:
@@ -191,7 +218,9 @@ def _object_codes(series: pd.Series) -> tuple[IntArray, list[Any]]:
     for row, cell in enumerate(cells):
         if nulls[row]:
             continue
-        key = (type_family(cell), cell)
+        # An aware datetime is keyed by its exact instant, so the two times of a DST fold differ.
+        exact = temporal_form(cell) if isinstance(cell, datetime.datetime) and cell.tzinfo else cell
+        key = (type_family(cell), exact)
         try:
             code = seen.get(key)
         except TypeError:
@@ -292,7 +321,12 @@ def _identity(column: Column) -> Column:
     if isinstance(column, pd.Series):
         return column.copy()
     if isinstance(column, pa.ChunkedArray):
-        # Kept as typed (dictionaries stay encoded), as for a plain Array.
+        if pa.types.is_dictionary(column.type):
+            # Chunks may hold different dictionaries that no one index type spans: decode
+            # each, then encode once (the index type widens as needed).
+            parts = [chunk.dictionary_decode() for chunk in column.chunks]
+            decoded = pa.chunked_array(parts, type=column.type.value_type)
+            return decoded.combine_chunks().dictionary_encode()
         return column.combine_chunks()
     return column
 
@@ -300,4 +334,11 @@ def _identity(column: Column) -> Column:
 def _wrap(out: npt.NDArray[np.object_], distinct: Distinct) -> Column:
     if distinct.route == "pandas":
         return pd.Series(out, index=distinct.index, name=distinct.name, dtype=object)
-    return pa.array(out.tolist(), type=pa.string())
+    failed = False
+    try:
+        return pa.array(out.tolist(), type=pa.string())
+    except (UnicodeEncodeError, pa.ArrowInvalid):
+        failed = True  # both carry the whole cell; raise fixed text after the handler closes
+    if failed:
+        raise ValueError("column text cannot be encoded as UTF-8") from None
+    raise AssertionError
