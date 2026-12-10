@@ -18,7 +18,7 @@ from decoy_engine.records._export_rules import pointer_rule
 from decoy_engine.records._payloads import EvidencePayload, ExportLayout, SampleRunPayload
 from decoy_engine.records._read_model import read_model_of
 from decoy_engine.records._registry import KindSpec, register_kind
-from decoy_engine.run_result import RUN_RESULT_SCHEMA, RunResult, RunResultRead
+from decoy_engine.run_result import RUN_RESULT_SCHEMA, RunResult, RunResultExport, RunResultRead
 
 _DESCRIPTOR: TypeAdapter[Any] = TypeAdapter(SourceDescriptor)
 _LAYOUT: TypeAdapter[Any] = TypeAdapter(ExportLayout)
@@ -159,7 +159,7 @@ RUN_RESULT = register_kind(
         read_model=RunResultRead,
         path_fields=_RUN_RESULT_PATHS,
         export_rule=pointer_rule(_RUN_RESULT_PATHS, scrub=_run_result_scrub),
-        export_model=RunResultRead,
+        export_model=RunResultExport,
         diff_rule="run-result",
         canary_fixture="run-result",
     )

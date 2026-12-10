@@ -476,6 +476,16 @@ class RunResult(_Model, _ParamsListRules, _RunParamRules):
     params_fingerprint: Sha256 | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
+class RunResultExport(RunResult):
+    """The wire model of a default export: the writer's fields and checks, with the fingerprint
+    optional because an export drops it. Only the pair rule is relaxed; the params list rules
+    and every field and reason check stay those of ``RunResult``."""
+
+    @model_validator(mode="after")
+    def _params_and_fingerprint_agree(self) -> RunResultExport:
+        return self
+
+
 # --- read model, derived -----------------------------------------------------------------------
 
 

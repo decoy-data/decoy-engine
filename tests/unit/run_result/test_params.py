@@ -393,3 +393,20 @@ def test_a_second_default_export_keeps_the_record() -> None:
     assert first_header.withheld_records == () and second_header.withheld_records == ()
     assert second.record.raw["id"] == first.record.raw["id"]
     assert second.record.raw["payload"] == first.record.raw["payload"]
+
+
+def test_a_default_export_leaves_reasons_byte_identical() -> None:
+    from decoy_engine.reasons import ReasonRecord, decoy
+    from tests.unit.records._export_kinds import DEV_VERSION, export
+    from tests.unit.records._helpers import PRODUCER, make, raw_of
+    from tests.unit.run_result.test_model import failed_doc, live_reason
+
+    for reason in (
+        live_reason(),
+        ReasonRecord.for_reason(decoy.REASON_RECORD_INVALID).to_payload(),
+    ):
+        doc = failed_doc(reason)
+        doc["producer"]["cli_version"] = DEV_VERSION
+        rec = raw_of(make("run-result", doc, producer={**PRODUCER, "version": DEV_VERSION}))
+        _header, item = records.read_export(export([rec]))
+        assert item.record.raw["payload"]["failure"] == doc["failure"]
