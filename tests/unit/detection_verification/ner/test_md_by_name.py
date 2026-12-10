@@ -125,4 +125,6 @@ def test_a_config_that_names_no_model_records_sm(tmp_path: Path) -> None:
 
 def test_md_catches_a_one_in_five_notes_column_that_sm_misses() -> None:
     """The bars differ by model: the case a user names md for, stated without loading a model."""
-    assert nr.ner_min_rate(md.MD) < 0.2 < nr.ner_min_rate(md.SM)
+    md_bar, sm_bar = nr.ner_min_rate(md.MD), nr.ner_min_rate(md.SM)
+    assert md_bar is not None and sm_bar is not None
+    assert md_bar < 0.2 < sm_bar
