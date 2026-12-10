@@ -276,6 +276,10 @@ def test_the_allowlist_types_are_stored_as_builtins() -> None:
         lambda: GaussianCopulaModel(100, (_numeric_with(null_count=np.array(0)),), ()),
         lambda: GaussianCopulaModel(100, (_numeric_with(bin_edges=(Fraction(1, 2), 1)),), ()),
         lambda: GaussianCopulaModel(Fraction(100), (_numeric(),), ()),  # type: ignore[arg-type]
+        lambda: GaussianCopulaModel(np.timedelta64(100, "ns"), (_numeric(),), ()),  # type: ignore[arg-type]
+        lambda: GaussianCopulaModel(
+            100, (_numeric_with(bin_edges=(np.timedelta64(0, "s"), 1)),), ()
+        ),
         lambda: GaussianCopulaModel(100, (_numeric_with(name=UserString("x")),), ()),
     ],
 )

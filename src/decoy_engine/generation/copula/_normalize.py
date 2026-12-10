@@ -21,7 +21,8 @@ def exact_int(value: Any) -> Any:
     """A built-in `int` for an `int`, `np.integer` or `IntEnum`, else `value` unchanged."""
     if type(value) is int:
         return value
-    if isinstance(value, np.integer):
+    # `np.timedelta64` subclasses `np.integer`; only real integer dtypes are on the list.
+    if isinstance(value, np.integer) and value.dtype.kind in "iu":
         return int(value)
     if isinstance(value, IntEnum):
         return int(value)
@@ -33,7 +34,7 @@ def exact_number(value: Any) -> Any:
     `np.floating` that changes when it becomes a `float` (a `longdouble`) stays unchanged."""
     if type(value) is float:
         return value
-    if isinstance(value, np.floating):
+    if isinstance(value, np.floating) and value.dtype.kind == "f":
         as_float = float(value)
         if as_float == value or math.isnan(as_float):
             return as_float
