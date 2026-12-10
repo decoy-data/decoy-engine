@@ -71,7 +71,7 @@ def test_failure_trace_is_unchanged(tmp_path: Path) -> None:
 
 def test_every_scenario_declares_its_witness() -> None:
     assert set(sc.WITNESSES) == set(sc.BOUNDARY_SUCCESS)
-    assert set(sc.BOUNDARY_FAILURE) <= set(sc.STAGE_WITNESSES)
+    assert set(sc.BOUNDARY_FAILURE).issubset(sc.STAGE_WITNESSES)
 
 
 @pytest.mark.parametrize("name", sorted(sc.BOUNDARY_SUCCESS))

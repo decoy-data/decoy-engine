@@ -370,7 +370,7 @@ def test_a_budget_edit_beside_a_src_change_fails() -> None:
 def test_every_budget_kind_is_in_the_closed_list() -> None:
     from tests.unit.execution.boundary.budgets import BUDGETS, KINDS
 
-    assert {line[2] for lines in BUDGETS.values() for line in lines} <= set(KINDS)
+    assert {line[2] for lines in BUDGETS.values() for line in lines}.issubset(KINDS)
 
 
 def test_the_script_and_policy_files_exist_in_the_repo() -> None:
