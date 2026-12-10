@@ -106,21 +106,47 @@ def test_non_deterministic_reuse_column(name: str, tmp_path: Path) -> None:
     assert _reprs(out.to_pylist()) <= _catalogue(name)
 
 
-def test_nullable_integer_column_is_a_known_failure(tmp_path: Path) -> None:
-    # Nulls only in the first chunk: that chunk becomes float64, the others stay int64.
-    values = [None if i < _CHUNK and i % 5 == 0 else f"real-{i % 200}" for i in range(2000)]
+def test_nullable_integer_column_keeps_exact_int64(tmp_path: Path) -> None:
+    values = [None if i % 5 == 0 else f"real-{i % 200}" for i in range(2000)]
     source, path = _source(tmp_path, values)
+    catalogue = set(SPECS["edge_case_integer"].values)
+    assert {2**53 + 1, 2**63 - 1} <= catalogue
     config = _config("edge_case_integer", path)
-    assert _run(config, source).outputs["t"].column("c").type == pa.float64()
-    chunks = _chunked(config, source)
-    assert {str(chunk.schema.field("c").type) for chunk in chunks} == {"double", "int64"}
-    with pytest.raises(DecoyError) as excinfo:
-        concat_masked_chunks(chunks, table="t")
-    assert excinfo.value.code == "chunked_schema_mismatch"  # type: ignore[attr-defined]
+    for out in (
+        _run(config, source).outputs["t"].column("c"),
+        concat_masked_chunks(_chunked(config, source), table="t").column("c"),
+    ):
+        assert out.type == pa.int64()
+        got = out.to_pylist()
+        assert {v for v in got if v is not None} <= catalogue
+        assert got.count(None) == values.count(None)
+        # Exact values past 2**53 survive; float64 would round them.
+        assert {2**53 + 1, 2**63 - 1} <= set(got)
 
 
-def test_match_source_cardinality_under_delivers_without_error(tmp_path: Path) -> None:
-    source, path = _source(tmp_path, [f"real-{i % 100}" for i in range(1000)])
+def test_nullable_non_deterministic_integer_column_keeps_exact_int64(tmp_path: Path) -> None:
+    values = [None if i % 5 == 0 else f"real-{i}" for i in range(1000)]
+    source, path = _source(tmp_path, values)
+    config = _config("edge_case_integer", path, deterministic=False, cardinality_mode="reuse")
+    out = _run(config, source).outputs["t"].column("c")
+    assert out.type == pa.int64()
+    assert {v for v in out.to_pylist() if v is not None} <= set(SPECS["edge_case_integer"].values)
+
+
+def test_unique_integer_draws_stay_distinct_with_nulls(tmp_path: Path) -> None:
+    size = len(SPECS["edge_case_integer"].values)
+    values = [None if i % 4 == 0 else f"real-{i}" for i in range(size)]
+    source, path = _source(tmp_path, values)
+    config = _config(
+        "edge_case_integer", path, deterministic=False, cardinality_mode="unique", pool_size=500
+    )
+    got = [v for v in _run(config, source).outputs["t"].column("c").to_pylist() if v is not None]
+    assert len(got) == len(set(got)) == len(values) - values.count(None)
+
+
+def test_match_source_cardinality_delivers_the_exact_target(tmp_path: Path) -> None:
+    catalogue = len(SPECS["edge_case_string"].values)
+    source, path = _source(tmp_path, [f"real-{i % 20}" for i in range(1000)])
     config = _config(
         "edge_case_string",
         path,
@@ -128,11 +154,24 @@ def test_match_source_cardinality_under_delivers_without_error(tmp_path: Path) -
         cardinality_mode="match_source_cardinality",
         pool_size=10_000,
     )
+    assert catalogue > 20
     out = _run(config, source).outputs["t"].column("c").to_pylist()
-    # 100 distinct sources, no error, and 46 distinct outputs (fixed by the job seed): the mode
-    # checks the target against the raw pool size, not the distinct pool values.
-    assert len(set(out)) == 46
-    assert len(set(out)) <= len(SPECS["edge_case_string"].values) < 100
+    assert len(set(out)) == 20
+
+
+def test_match_source_cardinality_beyond_the_catalogue_is_refused(tmp_path: Path) -> None:
+    catalogue = len(SPECS["edge_case_string"].values)
+    source, path = _source(tmp_path, [f"real-{i % (catalogue + 20)}" for i in range(1000)])
+    config = _config(
+        "edge_case_string",
+        path,
+        deterministic=False,
+        cardinality_mode="match_source_cardinality",
+        pool_size=10_000,
+    )
+    with pytest.raises(DecoyError) as excinfo:
+        _run(config, source)
+    assert excinfo.value.code == "cardinality_target_exceeds_pool"  # type: ignore[attr-defined]
 
 
 def test_source_value_equal_to_an_edge_case_fails_the_leakage_scan(tmp_path: Path) -> None:

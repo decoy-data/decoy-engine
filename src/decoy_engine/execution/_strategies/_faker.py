@@ -85,6 +85,17 @@ def _arrow_to_column(drawn: pa.Array) -> np.ndarray[Any, Any]:
     return np.asarray(drawn.to_numpy(zero_copy_only=False))
 
 
+def _column_with_nulls(values: Any, na_mask: Any) -> Any:
+    """The drawn values with null positions None. Integer draws with nulls stay Python ints in an
+    object array: a plain list makes pandas infer float64, which rounds values past 2**53."""
+    out = [None if na_mask[i] else values[i] for i in range(len(na_mask))]
+    if na_mask.any() and any(
+        isinstance(v, (int, np.integer)) and not isinstance(v, (bool, np.bool_)) for v in out
+    ):
+        return np.array([None if v is None else int(v) for v in out], dtype=object)
+    return out
+
+
 class FakerStrategyHandler:
     """Pool-backed masking via PoolBuilder + the vectorized PoolSampler."""
 
@@ -219,7 +230,7 @@ class FakerStrategyHandler:
                 gate_positions=getattr(ctx, "gate_positions", None),
             )
             chosen = pool.values[idx]
-            df[column] = [None if na_mask[i] else chosen[i] for i in range(n)]
+            df[column] = _column_with_nulls(chosen, na_mask)
             return df, []
 
         # DE-02 seam: pool BUILD stays on job_seed (fresh synthetic values); only
@@ -240,5 +251,5 @@ class FakerStrategyHandler:
         )
 
         values = list(sampled)
-        df[column] = [None if na_mask[i] else values[i] for i in range(n)]
+        df[column] = _column_with_nulls(values, na_mask)
         return df, []

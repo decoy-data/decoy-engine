@@ -22,15 +22,17 @@ from typing import Any
 import numpy as np
 
 from decoy_engine import reasons
-from decoy_engine.providers_v2._adapter import CapabilityMatrix, ProviderSpec
-from decoy_engine.providers_v2._errors import ProviderError
+from decoy_engine.determinism import COMPOSITE_SEED_WIDTHS, seed_bytes_to_int
+from decoy_engine.providers_v2 import CapabilityMatrix, ProviderError, ProviderSpec
 from decoy_engine.providers_v2.edge_cases._spec import EdgeCaseSpec
 
 
 def _rng(spec: ProviderSpec) -> np.random.Generator:
     # The one generator construction: seeded on the pool path, from OS entropy otherwise. The
     # seed stays inside this expression (never bound to a name), as the secret census requires.
-    return np.random.default_rng(None if spec.seed is None else int.from_bytes(spec.seed, "big"))
+    return np.random.default_rng(
+        None if spec.seed is None else seed_bytes_to_int(spec.seed, widths=COMPOSITE_SEED_WIDTHS)
+    )
 
 
 class EdgeCaseAdapter:

@@ -224,6 +224,9 @@ class EdgeCaseSpec:
 
     def __post_init__(self) -> None:
         admit = _ADMIT[self.kind]
+        if not self.cases:
+            # An empty catalogue would make a batch draw loop forever.
+            raise ValueError(f"{self.provider}: the catalogue has no values.")
         seen: set[object] = set()
         for case in self.cases:
             if case.category not in self.categories:

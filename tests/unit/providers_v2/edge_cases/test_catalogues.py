@@ -331,3 +331,8 @@ _REVIEWED_INJECTION_TEXT = [
 
 def test_injection_text_is_exactly_the_reviewed_set() -> None:
     assert _in("edge_case_string", "injection_text") == _REVIEWED_INJECTION_TEXT
+
+
+def test_an_empty_catalogue_is_refused_without_a_loop() -> None:
+    with pytest.raises(ValueError, match="no values"):
+        EdgeCaseSpec("p", "integer", (), ())
