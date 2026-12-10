@@ -157,6 +157,8 @@ class _ReferenceFpe:
             )
             key_box = OpaqueBox(derive(mask_key, namespace, FF1_KEY_LABEL))
             transform = fpe_encrypt_value if forward else fpe_decrypt_value
+            # Unvalidated: only None is off; the value layer refuses anything but 6 or 8 on luhn.
+            keep_bin = config.keep_bin
 
             out: list[str | None] = []
             errors: list[FpeRowError] = []
@@ -181,6 +183,7 @@ class _ReferenceFpe:
                             preserve_sep,
                             validate_luhn,
                             checksum,
+                            keep_bin=keep_bin,
                         )
                     )
                 except FpeUnencryptableError as exc:
