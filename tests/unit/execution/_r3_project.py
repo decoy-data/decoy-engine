@@ -87,9 +87,16 @@ def project_table(table: pa.Table) -> dict[str, Any]:
             metadata[name] = meta
         else:
             metadata[name] = text
+    # Field metadata is part of what a caller sees; a kernel that drops it must show up here.
+    field_metadata = {
+        f.name: {k.decode(): v.decode() for k, v in sorted(f.metadata.items())}
+        for f in table.schema
+        if f.metadata
+    }
     return {
         "schema": [(f.name, str(f.type), f.nullable) for f in table.schema],
         "metadata": metadata,
+        "field_metadata": field_metadata,
         "rows": canon(table.to_pydict()),
     }
 

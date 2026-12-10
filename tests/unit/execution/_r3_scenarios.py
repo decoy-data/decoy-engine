@@ -949,6 +949,7 @@ def f_row_error_fails_closed(tmp: Path) -> dict[str, Any]:
         _, exc = _attempt(lambda: _go(cfg, {"t": table}, sink=sink, unified_slice_enabled=False))
         doc = _trace(exc, sink, out)
         doc["record_count"] = len(getattr(exc, "records", ()) or ())
+        doc["records"] = _record_list(exc)
         return doc
 
 
@@ -967,7 +968,16 @@ def f_row_error_fails_closed_streamed(tmp: Path) -> dict[str, Any]:
         )
         doc = _trace(exc, sink, out)
         doc["record_count"] = len(getattr(exc, "records", ()) or ())
+        doc["records"] = _record_list(exc)
         return doc
+
+
+def _record_list(exc: BaseException | None) -> list[dict[str, Any]]:
+    """The ordered row-error records a failure carries: where each one is, never a value."""
+    return [
+        {"table": r.table, "column": r.column, "row_index": r.row_index, "trigger": r.trigger}
+        for r in (getattr(exc, "records", ()) or ())
+    ]
 
 
 def f_lazy_not_materialized_on_reject(tmp: Path) -> dict[str, Any]:
