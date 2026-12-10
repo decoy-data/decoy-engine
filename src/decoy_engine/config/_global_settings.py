@@ -22,7 +22,7 @@ from pydantic_core import PydanticCustomError
 
 from decoy_engine import reasons
 from decoy_engine._reference_date import PinnedModeError, normalize_reference_date
-from decoy_engine.behavior import is_listed
+from decoy_engine.behavior import VERSIONS, is_listed
 from decoy_engine.errors import ConfigRuleError
 
 
@@ -52,7 +52,7 @@ class DpGenerateSettings(BaseModel):
     generate-column knobs.
     """
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
     epsilon: float = Field(gt=0)
     delta: float = Field(default=1e-6, gt=0, lt=1)
@@ -115,7 +115,7 @@ class GlobalSettings(BaseModel):
     (`decoy_engine.behavior`). A version the engine does not list is refused at validation.
     """
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
     seed: int | None = None
     post_validation: bool = False
@@ -270,6 +270,7 @@ class GlobalSettings(BaseModel):
             schema["properties"]["behavior_version"] = {
                 "title": version_schema.get("title", "Behavior Version"),
                 "type": "string",
+                "enum": list(VERSIONS),
             }
         return schema
 

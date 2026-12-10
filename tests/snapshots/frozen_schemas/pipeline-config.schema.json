@@ -1382,6 +1382,9 @@
       "additionalProperties": false,
       "properties": {
         "behavior_version": {
+          "enum": [
+            "1.0"
+          ],
           "title": "Behavior Version",
           "type": "string"
         },

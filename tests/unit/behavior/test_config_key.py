@@ -56,3 +56,26 @@ def test_bv2_the_refusal_never_echoes_the_submitted_value() -> None:
         PipelineConfig.model_validate(with_version(mask_config(), CANARY))
     assert CANARY not in str(direct.value)
     assert [e["type"] for e in direct.value.errors()] == [CODE]
+
+
+def test_direct_settings_validation_never_echoes_the_input() -> None:
+    """An SDK client that shows `str(exc)` must not display a pasted credential."""
+    from decoy_engine.config import GlobalSettings
+
+    for call in (
+        lambda: GlobalSettings(behavior_version=CANARY),
+        lambda: GlobalSettings.model_validate({"behavior_version": CANARY}),
+    ):
+        with pytest.raises(ValidationError) as direct:
+            call()
+        assert CANARY not in str(direct.value)
+        assert CANARY not in repr(direct.value.errors())
+        assert all("input" not in e for e in direct.value.errors())
+
+
+def test_the_dp_settings_model_hides_its_input_too() -> None:
+    from decoy_engine.config._global_settings import DpGenerateSettings
+
+    with pytest.raises(ValidationError) as direct:
+        DpGenerateSettings.model_validate({"epsilon": CANARY})
+    assert CANARY not in str(direct.value)

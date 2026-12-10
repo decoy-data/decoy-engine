@@ -20,3 +20,12 @@ def test_bv3_the_compatibility_contract_names_the_key_and_its_refusal() -> None:
     text = (ROOT / "docs" / "compatibility-contract.md").read_text(encoding="utf-8")
     assert "global_settings.behavior_version" in text
     assert "config.behavior_version_unknown" in text
+
+
+def test_the_schema_enum_equals_the_registry_list() -> None:
+    from decoy_engine.behavior import VERSIONS
+
+    schema = PipelineConfig.model_json_schema(mode="validation")
+    prop = schema["$defs"]["GlobalSettings"]["properties"]["behavior_version"]
+    assert prop["enum"] == list(VERSIONS)
+    assert prop["type"] == "string"
