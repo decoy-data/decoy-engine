@@ -14,7 +14,6 @@ from decoy_engine import reasons
 from decoy_engine._nested_json import UNSET, effective_provider, nested_children
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.plan.checks._generate_columns import _located
-from decoy_engine.plan.checks._nested_sites import check_nested_faker_sites, check_nested_ner_sites
 
 __all__ = ["check_nested_rules"]
 
@@ -27,10 +26,10 @@ def _blank(value: Any) -> bool:
 
 
 def check_nested_rules(config: dict[str, Any]) -> None:
-    """Refuse the first nested `rules` column that is malformed, then check every nested child.
+    """Refuse the first nested `rules` column that is malformed.
 
-    The child checks (provider known and poolable, `ner` available) cover the single form and each
-    rule, so a nested child is held to what a top-level column is.
+    The provider, computed-draw, `ner` and `text_mask` checks reach each rule through the strategy
+    site walker, so a rule is held to what a top-level column is.
 
     Raises:
         PlanCompileError: the code of the first failing rule, in config order.
@@ -48,8 +47,6 @@ def check_nested_rules(config: dict[str, Any]) -> None:
             where = f"tables.{table.get('name', '?')}.columns.{col.get('name', '?')}"
             label = f"table {table.get('name', '?')!r}, column {col.get('name', '?')!r}"
             _check_column(where, label, pc, column_provider=col.get("provider"))
-    check_nested_faker_sites(config)
-    check_nested_ner_sites(config)
 
 
 def _refuse(code: Any, path: str, label: str, index: int | None = None) -> PlanCompileError:

@@ -403,15 +403,17 @@ class NestedStrategyHandler:
                 record_fault(ctx, warnings, column, pos, exc.token)
                 continue
             saw_parseable = True
-            # Every rule matches on the parsed tree before any write.
-            found: list[tuple[int, list, list[Any]]] = []
-            faulted = False
+            # Every rule matches on the parsed tree before any write, and overlap is decided on
+            # the raw matches, so a leaf that cannot be read never hides it.
+            matched: list[tuple[int, list]] = []
             for ri, rule in enumerate(rules):
                 matches = find_matches(rule.expr, parsed, column)
-                if not matches:
-                    continue
-                # A subset target has no descendant segment, so no match is a prefix of another.
-                ordered_matches = _order_matches_deepest_first(matches)
+                if matches:
+                    matched.append((ri, _order_matches(matches, rule.rule_index is None)))
+            refuse_rule_overlap(column, [(i, [match_path(m) for m in ms]) for i, ms in matched])
+            found: list[tuple[int, list, list[Any]]] = []
+            faulted = False
+            for ri, ordered_matches in matched:
                 if faulted:
                     # An earlier rule already failed this row. The rule still matched, so it is
                     # not a zero-match misconfiguration.
@@ -433,7 +435,6 @@ class NestedStrategyHandler:
                 continue
             if not found:
                 continue
-            refuse_rule_overlap(column, [(i, [match_path(m) for m in ms]) for i, ms, _ in found])
             for i, _matches, cell_leaves in found:
                 leaves[i].extend(cell_leaves)
                 leaf_outer_pos[i].extend([pos] * len(cell_leaves))
@@ -497,11 +498,24 @@ class NestedStrategyHandler:
         return df, warnings
 
 
-def _order_matches_deepest_first(matches: list) -> list:
-    """Return matches sorted by path depth descending.
+def _path_segments(match: Any) -> tuple[str, ...]:
+    """Return the dotted segments of a match's full_path (`user.email` -> ("user", "email")).
 
-    QA-3 F14 (2026-05-31): deepest-first keeps an outer container's masked value the last write.
-    A subset target has no descendant segment, so every match of one rule has the same depth and
-    the order is the match order; the sort is kept as a guard.
+    A wrapping paren pair is stripped so a path written `(user.email)` splits the same way. The
+    single form orders by this text as it always has: a key that holds a dot splits here, and
+    that order fixes the leaf ordinals a position-keyed child draws on, so it must not change.
     """
-    return sorted(matches, key=lambda m: -len(match_path(m)))
+    raw = str(match.full_path).strip()
+    if raw.startswith("(") and raw.endswith(")"):
+        raw = raw[1:-1]
+    return tuple(raw.split("."))
+
+
+def _order_matches(matches: list, legacy: bool) -> list:
+    """Matches deepest-first (QA-3 F14): an outer container's masked value is the last write.
+
+    A subset target has no descendant segment, so one rule's matches share a depth and the sort
+    only decides the leaf order. The single form (`legacy`) orders by the dotted text it always
+    has; a rule orders by structured path components."""
+    key = _path_segments if legacy else match_path
+    return sorted(matches, key=lambda m: -len(key(m)))

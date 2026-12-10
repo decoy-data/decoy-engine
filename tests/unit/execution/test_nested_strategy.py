@@ -25,7 +25,10 @@ from decoy_engine._nested_json import TargetRefusal, parse_target
 from decoy_engine.execution import PandasExecutionAdapter
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._strategies.nested._apply import match_path
-from decoy_engine.execution._strategies.nested._handler import NestedStrategyHandler
+from decoy_engine.execution._strategies.nested._handler import (
+    NestedStrategyHandler,
+    _path_segments,
+)
 from decoy_engine.plan._compile import run_config_only_checks
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.plan._types import ColumnSeed, SeedEnvelope, TableSeed
@@ -799,6 +802,17 @@ class TestWritebackIndexAlignment:
         assert pd.notna(out["data"].loc[20])
         assert json.loads(out["data"].loc[10])["a"] == "REDACTED"
         assert json.loads(out["data"].loc[20])["a"] == "REDACTED"
+
+
+class TestPathSegments:
+    """`_path_segments` strips a single outer paren pair ONLY when both
+    parens are present, slicing exactly one char off each end."""
+
+    def test_unbalanced_leading_paren_is_not_stripped(self):
+        assert _path_segments(_match_with_path("(user")) == ("(user",)
+
+    def test_balanced_parens_strip_one_char_each_end(self):
+        assert _path_segments(_match_with_path("(a.bc)")) == ("a", "bc")
 
 
 class TestMatchPath:

@@ -339,3 +339,97 @@ class TestCodeSetInRules:
         with pytest.raises(Exception) as exc:
             NestedStrategyHandler().preflight(bad, _ctx())
         assert getattr(exc.value, "code", "") == "code_set_corpus_path_not_found"
+
+
+class TestSingleFormKeepsMainsLeafOrder:
+    """The single form orders leaves by the dotted path text, as main does: a key that holds a
+    dot sorts as a deeper path, so it is leaf 0. Only the rules form uses path components."""
+
+    CELLS = [json.dumps({"plain": 100 + i, "a.b": i}) for i in range(12)]
+
+    @staticmethod
+    def _shuffled(values: list[Any], rule: int | None) -> list[Any]:
+        return TestDrawIdentityPerRule._flat_shuffle(values, "payload", rule)
+
+    def test_the_single_form_draws_on_main_leaf_order(self) -> None:
+        seed = _seed({"target": "$.*", "strategy": "shuffle"}, "events")
+        out, _ = NestedStrategyHandler().run(
+            pd.DataFrame({"payload": self.CELLS}), "payload", seed, _ctx()
+        )
+        leaves = [v for i in range(12) for v in (i, 100 + i)]  # `a.b` first, then `plain`
+        drawn = self._shuffled(leaves, None)
+        want = [{"plain": drawn[2 * i + 1], "a.b": drawn[2 * i]} for i in range(12)]
+        assert [json.loads(c) for c in out["payload"]] == want
+
+    def test_the_rules_form_orders_by_path_components(self) -> None:
+        out, _, _ = _run(self.CELLS, [{"target": "$.*", "strategy": "shuffle"}])
+        leaves = [v for i in range(12) for v in (100 + i, i)]  # `plain` first, then `a.b`
+        drawn = self._shuffled(leaves, 0)
+        want = [{"plain": drawn[2 * i], "a.b": drawn[2 * i + 1]} for i in range(12)]
+        assert [json.loads(c) for c in out["payload"]] == want
+
+
+class TestEveryPositionKeyedDrawIsBoundToItsRule:
+    CELLS = [json.dumps({"a": i, "b": i}) for i in range(12)]
+
+    def test_two_deterministic_shuffle_rules_draw_independent_permutations(self) -> None:
+        seed = dataclasses.replace(
+            _seed(
+                {
+                    "rules": [
+                        {"target": "$.a", "strategy": "shuffle"},
+                        {"target": "$.b", "strategy": "shuffle"},
+                    ]
+                },
+                "events",
+            ),
+            deterministic=True,
+        )
+        out, _ = NestedStrategyHandler().run(
+            pd.DataFrame({"payload": self.CELLS}), "payload", seed, _ctx()
+        )
+        a = [json.loads(c)["a"] for c in out["payload"]]
+        b = [json.loads(c)["b"] for c in out["payload"]]
+        assert sorted(a) == sorted(b) == list(range(12))
+        assert a != b
+
+    def test_two_positional_categorical_rules_draw_independently(self) -> None:
+        cats = [f"c{i}" for i in range(10)]
+        rule = {"strategy": "categorical", "strategy_config": {"categories": cats}}
+        out, _, _ = _run(self.CELLS, [{"target": "$.a", **rule}, {"target": "$.b", **rule}])
+        a = [json.loads(c)["a"] for c in out["payload"]]
+        b = [json.loads(c)["b"] for c in out["payload"]]
+        assert a != b
+
+    def test_one_function_binds_the_rule_into_a_position_keyed_namespace(self) -> None:
+        from decoy_engine.execution._positional_keys import rule_bound_namespace
+        from decoy_engine.execution._strategies._faker_positional import (
+            resolve_selection_namespace,
+        )
+
+        def ctx(rule: int | None) -> StrategyContext:
+            out = _ctx()
+            object.__setattr__(out, "nested_rule_index", rule)
+            return out
+
+        assert rule_bound_namespace(ctx(None), "ns") == "ns"
+        names = {resolve_selection_namespace(ctx(r), "c", "ns") for r in (None, 0, 1)}
+        assert len(names) == 3 and "ns" in names
+        assert rule_bound_namespace(ctx(0), "ns") != rule_bound_namespace(ctx(0), "ns/rule:0")
+
+
+class TestOverlapIsDecidedBeforeAnyLeafIsRead:
+    HUGE = "1" + "0" * 4999
+
+    def test_a_row_fault_cannot_hide_an_overlap(self) -> None:
+        cell = '{"a": [1], "b": ' + self.HUGE + "}"
+        with pytest.raises(StrategyError) as exc:
+            _run(
+                [cell],
+                [
+                    {"target": "$.a[*]", "strategy": "redact"},
+                    {"target": "$.a[0]", "strategy": "redact"},
+                    {"target": "$.b", "strategy": "redact"},
+                ],
+            )
+        assert exc.value.code == "nested_rules_overlap"

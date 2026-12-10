@@ -12,11 +12,24 @@ from typing import Any
 
 from decoy_engine import reasons
 from decoy_engine._nested_json import TargetRefusal, nested_children, parse_target
+from decoy_engine.plan.checks._code_set_locator import check_code_set_corpus_locators
 from decoy_engine.plan.checks._generate_columns import _located
+from decoy_engine.plan.checks._nested_rules import check_nested_rules
 
-__all__ = ["check_nested_targets"]
+__all__ = ["check_nested_columns", "check_nested_targets"]
 
 _SHOWN = 64
+
+
+def check_nested_columns(config: dict[str, Any]) -> None:
+    """The nested checks that run before any consumer that reads a nested child's strategy.
+
+    The code_set credential check stays first. Each rule's field types are checked next, so a
+    malformed rule is refused by code and path before a shape lookup reads its strategy.
+    """
+    check_code_set_corpus_locators(config)
+    check_nested_rules(config)
+    check_nested_targets(config)
 
 
 def check_nested_targets(config: dict[str, Any]) -> None:

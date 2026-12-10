@@ -20,20 +20,9 @@ from decoy_engine.generation.pool import (
 )
 from decoy_engine.plan._checks import check_non_poolable_provider_with_pool_backend
 from decoy_engine.plan.checks._generate_columns import _located
+from decoy_engine.plan.checks._strategy_sites import strategy_sites
 
 __all__ = ["check_computed_draws", "check_pool_routing"]
-
-
-def _faker_columns(config: dict[str, Any]) -> list[tuple[str, str, dict[str, Any]]]:
-    found: list[tuple[str, str, dict[str, Any]]] = []
-    tables = config.get("tables")
-    for table in tables if isinstance(tables, list) else []:
-        if not isinstance(table, dict):
-            continue
-        for col in table.get("columns") or []:
-            if isinstance(col, dict) and col.get("strategy") == "faker":
-                found.append((str(table.get("name", "?")), str(col.get("name", "?")), col))
-    return found
 
 
 def _is_computed(provider: Any) -> bool:
@@ -48,36 +37,39 @@ def _is_computed(provider: Any) -> bool:
 
 
 def check_computed_draws(config: dict[str, Any]) -> None:
-    """Refuse a faker column whose computed draw cannot run: a reserved namespace (any faker
-    column), a cardinality mode other than reuse, or arguments outside the contract."""
-    for table, column, col in _faker_columns(config):
-        base = f"tables.{table}.columns.{column}"
-        where = f"table {table!r}, column {column!r}"
-        namespace = col.get("namespace")
-        if isinstance(namespace, str) and COMPUTED_NAMESPACE_MARKER in namespace:
-            raise _located(
-                str(reasons.plan.COMPUTED_DRAW_NAMESPACE_RESERVED), f"{base}.namespace", where
-            )
-        provider = col.get("provider")
-        if not _is_computed(provider):
+    """Refuse a faker column or nested faker rule whose computed draw cannot run: a reserved
+    namespace (a faker column), a cardinality mode other than reuse (a faker column), or
+    arguments outside the contract (either)."""
+    for site in strategy_sites(config):
+        if site.strategy != "faker":
             continue
-        if col.get("cardinality_mode") not in (None, "reuse"):
-            raise _located(
-                str(reasons.plan.COMPUTED_DRAW_MODE_UNSUPPORTED), f"{base}.cardinality_mode", where
-            )
-        provider_config = col.get("provider_config")
+        where = f"table {site.table!r}, column {site.column!r}" + (
+            f", rule {site.rule}" if site.rule is not None else ""
+        )
+        col = site.entry
+        if not site.nested:
+            namespace = col.get("namespace")
+            if isinstance(namespace, str) and COMPUTED_NAMESPACE_MARKER in namespace:
+                path = f"tables.{site.table}.columns.{site.column}.namespace"
+                raise _located(str(reasons.plan.COMPUTED_DRAW_NAMESPACE_RESERVED), path, where)
+        if not _is_computed(site.provider):
+            continue
+        if not site.nested and col.get("cardinality_mode") not in (None, "reuse"):
+            path = f"tables.{site.table}.columns.{site.column}.cardinality_mode"
+            raise _located(str(reasons.plan.COMPUTED_DRAW_MODE_UNSUPPORTED), path, where)
+        provider_config = site.config
         if provider_config is not None and not isinstance(provider_config, dict):
             raise _located(
-                str(reasons.plan.COMPUTED_DRAW_ELEMENTS_INVALID), f"{base}.provider_config", where
+                str(reasons.plan.COMPUTED_DRAW_ELEMENTS_INVALID), site.config_path, where
             )
-        found = parse_computed_draw("mask", str(provider), draw_kwargs(provider_config))
+        found = parse_computed_draw("mask", str(site.provider), draw_kwargs(provider_config))
         if isinstance(found, DrawRefusal):
             code = (
                 reasons.plan.COMPUTED_DRAW_RANGE_INVALID
                 if found.kind == "range"
                 else reasons.plan.COMPUTED_DRAW_ELEMENTS_INVALID
             )
-            raise _located(str(code), f"{base}.provider_config", where)
+            raise _located(str(code), site.config_path, where)
 
 
 def check_pool_routing(config: dict[str, Any]) -> None:

@@ -286,3 +286,46 @@ class TestCompileResultNamesTheNestedRulesCheck:
             no_profile=True,
         )
         assert "nested_rules" in no_profile.plan_compile.checks_passed
+
+
+class TestNestedRefusalsAreValueFree:
+    SECRET = "https://user:hunter2@host"
+
+    @pytest.mark.parametrize(
+        "config",
+        [
+            {"detectors": [SECRET]},
+            {"per_detector_strategy": {SECRET: "redact"}},
+        ],
+    )
+    def test_a_nested_text_mask_refusal_names_the_rule_and_no_config_value(
+        self, config: dict[str, Any], simple_profile: Profile
+    ) -> None:
+        rule = {"target": "$.a", "strategy": "text_mask", "strategy_config": config}
+        for error in _refused(_config({"rules": [_rule("$.b"), rule]}), simple_profile):
+            assert "hunter2" not in f"{error} {error.path} {error.message}"
+            assert error.path.startswith(f"{COL}.provider_config.rules[1].strategy_config.")
+            assert "rule 1" in error.message
+
+
+class TestComputedDrawRulesAreHeldToTheTopLevelChecks:
+    def test_a_range_that_cannot_run_is_refused_at_the_rule(self, simple_profile: Profile) -> None:
+        rule = {
+            "target": "$.a",
+            "strategy": "faker",
+            "strategy_config": {"provider": "random_int_range", "min": 9, "max": 3},
+        }
+        for error in _refused(_config({"rules": [_rule("$.b"), rule]}), simple_profile):
+            assert error.code == "computed_draw_range_invalid"
+            assert error.path == f"{COL}.provider_config.rules[1].strategy_config"
+
+
+class TestMalformedRuleTypesAreRefusedBeforeShapes:
+    @pytest.mark.parametrize("strategy", [[], {}, 5])
+    def test_a_rule_strategy_of_the_wrong_type_is_refused_by_code(
+        self, strategy: Any, simple_profile: Profile
+    ) -> None:
+        rule = {"target": "$.a", "strategy": strategy}
+        for error in _refused(_config({"rules": [rule]}), simple_profile):
+            assert error.code == "nested_strategy_unset"
+            assert error.path == f"{COL}.provider_config.rules[0].strategy"

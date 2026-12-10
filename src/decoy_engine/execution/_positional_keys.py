@@ -77,6 +77,17 @@ def column_draw_identity(table: str, column: str, rule: int | None = None) -> st
     return base if rule is None else f"{base}/rule:{rule}"
 
 
+def rule_bound_namespace(ctx: Any, namespace: str) -> str:
+    """The namespace a position-keyed draw uses: the configured one, framed with the nested rule.
+
+    Two rules of one nested column inherit the column's namespace and draw on the same leaf
+    ordinals, so a position-keyed draw (shuffle, positional Faker, positional categorical) would
+    run in lockstep. The rule index is a separate framed component, never joined into a name. The
+    single form and a plain column (no rule) keep the namespace unchanged."""
+    rule = getattr(ctx, "nested_rule_index", None)
+    return namespace if rule is None else f"{len(namespace)}:{namespace}/rule:{rule}"
+
+
 def draw_column(ctx: Any, column: str) -> str:
     """The column a draw is keyed on: the outer column when running as a nested child.
 
