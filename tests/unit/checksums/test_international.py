@@ -388,3 +388,30 @@ def test_fpe_set_is_derived_from_charsets_plus_iban() -> None:
     assert (
         frozenset(checksums._SCHEME_REQUIRED_CHARSET) | checksums.FPE_UNSUPPORTED_SCHEMES
     ) == checksums._FPE_CHECKSUM_SCHEMES
+
+
+def _shape_invalid(scheme: str) -> list[str]:
+    """Inputs that break each scheme's body pattern in a different way."""
+    good = VECTORS[scheme][2][0]
+    value = good[0] + good[1]
+    arabic = value.translate({ord(d): 0x0660 + int(d) for d in string.digits})
+    cases = [value[:-1], value + "0", value[:3] + "\n" + value[4:], value[:-1] + "\n", arabic, ""]
+    if scheme == "fr_nir":
+        cases += ["095109912611196", "395109912611196", "A95109912611196"]
+    if scheme == "es_nie":
+        cases += ["A" + value[1:]]
+    if scheme == "it_codice_fiscale":
+        cases += ["1" + value[1:], value[:8] + "Z" + value[9:]]
+    return cases
+
+
+@pytest.mark.parametrize("scheme", NATIONAL)
+def test_shape_invalid_values_are_false_and_bodies_raise(scheme: str) -> None:
+    for value in _shape_invalid(scheme):
+        assert checksums.validate(scheme, value) is False
+    for value in _shape_invalid(scheme):
+        pattern = _checksum_national._NATIONAL_BODY[scheme][0]
+        if pattern.fullmatch(value):
+            continue
+        with pytest.raises(ValueError, match=scheme):
+            checksums.calc_check_digit(scheme, value)

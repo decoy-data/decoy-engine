@@ -26,24 +26,37 @@ from stdnum.iso7064 import mod_11_10 as _mod_11_10
 
 _CF_ODD = "[0-9LMNPQRSTUV]"  # codice fiscale digit positions (omocodia letters allowed)
 
-# Body shape per scheme, checked before any calculator runs: stdnum's
-# calculators raise IndexError or KeyError, or return a digit, on a bad body.
+# One fullmatch body pattern per scheme, used by both validate and calculate, so a value one
+# accepts the other accepts. Each cites the standard that fixes the shape. Leading-digit rules
+# the standards also state (SIN, Aadhaar, IdNr) stay in stdnum's validator, because the ESDC and
+# UIDAI worked examples start with a digit those rules refuse.
+_NHS_BODY = re.compile(r"[0-9]{9}")  # NHS Data Dictionary, NHS Number: 9 digits then 1 check
+_SIN_BODY = re.compile(r"[0-9]{8}")  # ESDC SIN: 9 digits, the last is the check
+_AADHAAR_BODY = re.compile(r"[0-9]{11}")  # UIDAI: 12 digits, the last is the Verhoeff check
+_TFN_BODY = re.compile(r"[0-9]{8}")  # ATO TFN verification: 9-digit form, 8 then check
+_IDNR_BODY = re.compile(r"[0-9]{10}")  # BZSt IdNr: 11 digits, the last is the ISO 7064 check
+# INSEE NIR: first digit 1 or 2 (sex), or 7 or 8 (temporary identification number); year,
+# month, department (2 digits, or 2A/2B for Corsica), commune and order, then a 2-digit key.
+_NIR_BODY = re.compile(r"[1278][0-9]{4}(?:[0-9]{2}|2[AB])[0-9]{6}")
+_DNI_BODY = re.compile(r"[0-9]{8}")  # Orden INT/2058/2008: 8 digits then a letter
+_NIE_BODY = re.compile(r"[XYZ][0-9]{7}")  # same order: X, Y or Z, 7 digits, a letter
+# DM 23/12/1976 codice fiscale: 6 letters, 2 year digits, month letter, 2 day digits, a letter,
+# 3 digits (omocodia may swap a digit for a letter L to V), then a check letter.
+_CF_BODY = re.compile(rf"[A-Z]{{6}}{_CF_ODD}{{2}}[ABCDEHLMPRST]{_CF_ODD}{{2}}[A-Z]{_CF_ODD}{{3}}")
+
 _NATIONAL_BODY: dict[str, tuple[re.Pattern[str], str]] = {
-    "gb_nhs": (re.compile(r"[0-9]{9}"), "9 digits"),
-    "ca_sin": (re.compile(r"[0-9]{8}"), "8 digits"),
-    "in_aadhaar": (re.compile(r"[0-9]{11}"), "11 digits"),
-    "au_tfn": (re.compile(r"[0-9]{8}"), "8 digits"),
-    "de_idnr": (re.compile(r"[0-9]{10}"), "10 digits"),
+    "gb_nhs": (_NHS_BODY, "9 digits"),
+    "ca_sin": (_SIN_BODY, "8 digits"),
+    "in_aadhaar": (_AADHAAR_BODY, "11 digits"),
+    "au_tfn": (_TFN_BODY, "8 digits"),
+    "de_idnr": (_IDNR_BODY, "10 digits"),
     "fr_nir": (
-        re.compile(r"[0-9]{5}(?:[0-9]{2}|2[AB])[0-9]{6}"),
-        "5 digits, a department (2 digits, 2A or 2B), then 6 digits",
+        _NIR_BODY,
+        "1, 2, 7 or 8, 4 digits, a department (2 digits, 2A or 2B), then 6 digits",
     ),
-    "es_dni": (re.compile(r"[0-9]{8}"), "8 digits"),
-    "es_nie": (re.compile(r"[XYZ][0-9]{7}"), "X, Y or Z then 7 digits"),
-    "it_codice_fiscale": (
-        re.compile(rf"[A-Z]{{6}}{_CF_ODD}{{2}}[ABCDEHLMPRST]{_CF_ODD}{{2}}[A-Z]{_CF_ODD}{{3}}"),
-        "the 15-character codice fiscale pattern",
-    ),
+    "es_dni": (_DNI_BODY, "8 digits"),
+    "es_nie": (_NIE_BODY, "X, Y or Z then 7 digits"),
+    "it_codice_fiscale": (_CF_BODY, "the 15-character codice fiscale pattern"),
 }
 
 
