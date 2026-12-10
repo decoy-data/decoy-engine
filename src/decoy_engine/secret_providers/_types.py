@@ -15,6 +15,7 @@ import json
 import os
 import re
 from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import Any, Literal, Protocol, cast, runtime_checkable
 from urllib.parse import parse_qsl, unquote, urlsplit
 
@@ -45,6 +46,15 @@ _LOGICAL_VERSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\-]{0,63}\Z")
 # RFC 3986 §2.1: "%" only ever starts a two-hex-digit escape. Python's ``unquote`` passes a
 # malformed one through unchanged; the Vault grammar rejects it instead.
 _MALFORMED_ESCAPE_RE = re.compile(r"%(?![0-9A-Fa-f]{2})")
+
+
+# Stub: filled in by the implementation commit.
+RESERVED_SCHEMES: frozenset[str] = frozenset()
+SCHEME_GRAMMARS: Any = MappingProxyType({})
+
+
+def store_schemes() -> tuple[str, ...]:
+    return ()
 
 
 def _bad_ref() -> MaskSecretError:
