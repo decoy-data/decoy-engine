@@ -212,7 +212,6 @@
    "build_ood_fixtures"
   ],
   "src/decoy_engine/generation/synthesize.py": [
-   "_DEFAULT_SEED",
    "_THREAD_LOCAL",
    "_apply_null_probability",
    "_categorical",

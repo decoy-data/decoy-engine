@@ -673,13 +673,16 @@ class TestQA7Coverage:
                 assert future.result() == serial[s], f"seed {s} diverged under concurrency"
 
     def test_qa7_f5_default_seed_is_zero(self):
-        """F5: _DEFAULT_SEED must equal 0 to match plan/_compile.py
-        defaults. Pre-fix it was 42 (Python's "didn't think about it"
-        convention); same-config-different-effective-seed bug between
-        generate + mask."""
-        from decoy_engine.generation.synthesize import _DEFAULT_SEED
+        """F5: a generate config with no seed draws as the shared DEFAULT_SEED (0),
+        the same seed the plan compiler and masking use."""
+        from decoy_engine.contracts.job_seed import DEFAULT_SEED
 
-        assert _DEFAULT_SEED == 0
+        assert DEFAULT_SEED == 0
+        omitted = compile_and_generate(_generate_config())
+        explicit = compile_and_generate(
+            {**_generate_config(), "global_settings": {"seed": DEFAULT_SEED}}
+        )
+        assert omitted["customers"].equals(explicit["customers"])
 
     def test_qa7_f7_references_no_longer_warns(self):
         """F7 (BF3 update): a formula column with `references` is now filled

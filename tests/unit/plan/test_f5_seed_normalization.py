@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import pytest
 
+from decoy_engine.contracts.job_seed import DEFAULT_SEED
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.plan._seed import _normalize_job_seed, _normalize_job_seed_int
 from decoy_engine.profile import profile_source
@@ -53,12 +54,11 @@ class TestProfileBoolFallbackGuard:
 
     def test_bool_config_seed_is_not_used_as_seed(self) -> None:
         # seed kwarg omitted -> the fallback reads global_settings.seed. A bool
-        # must be rejected, leaving the seed None, which fires the
-        # non-deterministic-sampling warning. Pre-fix, True satisfied the
-        # isinstance(int) check and silenced the warning (== seed 1).
+        # must be rejected, so the resolved seed is DEFAULT_SEED, not 1 (isinstance(True, int)).
         cfg = {"sources": {}, "global_settings": {"seed": True}}
-        with pytest.warns(UserWarning, match="without a seed"):
-            profile_source(cfg)
+        seed = profile_source(cfg).profile_seed
+        assert seed == DEFAULT_SEED
+        assert seed != int(True)
 
     def test_int_config_seed_is_used_no_warning(self) -> None:
         # A real int seed in config satisfies the fallback -> no warning.
@@ -67,4 +67,5 @@ class TestProfileBoolFallbackGuard:
         cfg = {"sources": {}, "global_settings": {"seed": 1}}
         with warnings.catch_warnings():
             warnings.simplefilter("error")
-            profile_source(cfg)  # must not raise: no "without a seed" warning
+            profile = profile_source(cfg)  # must not raise: no "without a seed" warning
+        assert profile.profile_seed == 1

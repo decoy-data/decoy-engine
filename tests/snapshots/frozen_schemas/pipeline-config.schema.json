@@ -1450,8 +1450,16 @@
           "title": "Reference Date"
         },
         "seed": {
-          "title": "Seed",
-          "type": "integer"
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Seed"
         },
         "unconfigured_column_policy": {
           "anyOf": [
@@ -1470,9 +1478,6 @@
           "title": "Unconfigured Column Policy"
         }
       },
-      "required": [
-        "seed"
-      ],
       "title": "GlobalSettings",
       "type": "object"
     },

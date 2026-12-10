@@ -28,7 +28,10 @@ There are two reproducibility scopes, and they have different requirements.
 
 ### Same seed, same machine: the `seed`
 
-Set `global_settings.seed` in the config. With a fixed seed, the same config
+`global_settings.seed` is optional. A config with no seed runs as seed 0
+(`DEFAULT_SEED`), for masking, generation and profiling alike, so an omitted
+seed and `seed: 0` give the same output. Set a seed to vary the seeded draws.
+With a fixed seed, the same config
 plus the same input produces the same output on repeated runs. This covers
 local reproducibility and the byte-equal-across-runs invariant the golden tests
 pin.
@@ -112,12 +115,6 @@ changelog names each changed pair. See [the compatibility contract](compatibilit
 
 ## What is NOT deterministic
 
-- Profiling without a seed. `profile_source` falls back to OS entropy for
-  reservoir sampling if no seed is passed and none is set in
-  `global_settings.seed`; on tables larger than the sample cap this makes the
-  profile (and therefore plan compilation, which reads sampled distinct counts)
-  non-deterministic. Always set a seed for reproducible profiles; the engine
-  warns when one is missing.
 - Anything outside the keyed primitives. Wall-clock timings, log ordering under
   threading, and other run metadata are not part of the output contract; only
   the masked or generated table values are.
