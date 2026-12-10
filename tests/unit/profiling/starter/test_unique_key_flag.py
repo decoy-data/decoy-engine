@@ -30,9 +30,7 @@ from tests.unit.profiling.starter.test_keys import (
     NOT_HASHABLE,
     ORDER_IDS,
     SENTENCE,
-    S,
     _classifier,
-    _compile,
     _entry,
     _fwf,
     _patch,
@@ -62,11 +60,11 @@ def _one(tmp_path: Path, column: str, values: list[Any] = CUSTOMER_IDS) -> ScanS
     return _scan(tmp_path, "t", tables={"t": {column: values}})
 
 
-def _main(monkeypatch: pytest.MonkeyPatch, scan: ScanSet) -> list[dict[str, Any]]:
-    """The tables of a scan with the unique-key flag switched off: what main writes."""
+def _main(monkeypatch: pytest.MonkeyPatch, scan: ScanSet) -> dict[str, Any]:
+    """The whole config of a scan with the unique-key flag switched off: what main writes."""
     with monkeypatch.context() as m:
         m.setattr(KeyRules, "unique_call", lambda *a, **k: None)
-        return starter_config(scan).config["tables"]  # type: ignore[no-any-return]
+        return starter_config(scan).config
 
 
 def _assert_offer(
@@ -190,7 +188,7 @@ def test_the_flag_never_changes_a_strategy_in_any_format(
         tables={"diagnosis": {"id": CODES}, "claims": {"diagnosis_id": CODES * 2}},
     )
     for scan in (mixed, selfjoin, csvs):
-        assert starter_config(scan).config["tables"] == _main(monkeypatch, scan)
+        assert starter_config(scan).config == _main(monkeypatch, scan)
     flagged = starter_config(mixed)
     assert flagged.notes[("diagnosis", "id")].startswith(OFFER)
     assert flagged.notes[("pq", "order_id")].startswith(OFFER)
@@ -226,13 +224,14 @@ def test_a_unique_integer_key_keeps_its_integer_key_hash_and_note(tmp_path: Path
 
 @pytest.mark.parametrize("detector_id", sorted(DETECTOR_DESCRIPTORS))
 def test_a_classifier_choice_on_a_unique_key_is_kept_and_flagged(
-    tmp_path: Path, detector_id: str
+    tmp_path: Path, detector_id: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     hit = (_classifier(detector_id),)
     plain = _patch(_one(tmp_path, "notes"), "t", "notes", matches=[], hits=hit)
     keyed = _patch(_one(tmp_path, "customer_id"), "t", "customer_id", matches=[], hits=hit)
     today = _entry(starter_config(plain), "t", "notes")["strategy"]
     result = starter_config(keyed)
+    assert result.config == _main(monkeypatch, keyed)
     assert _sug(result, "t", "customer_id").inferred_key is None
     assert _entry(result, "t", "customer_id")["strategy"] == today
     assert result.notes[("t", "customer_id")].startswith(OFFER) == _bad(today)
@@ -242,29 +241,27 @@ def test_a_classifier_choice_on_a_unique_key_is_kept_and_flagged(
 
 
 @pytest.mark.parametrize("shape", NOT_HASHABLE)
-def test_a_not_hashable_unique_key_never_gets_hash(tmp_path: Path, shape: ColumnShape) -> None:
+def test_a_not_hashable_unique_key_gets_main_config_and_at_most_a_note(
+    tmp_path: Path, shape: ColumnShape, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The flag never reads the shape: a lone unique `customer_id` with a high-band `mrn` hit gets
+    # `hash` in its own namespace on main, and still does.
     mrn = _classifier("mrn")
     for hits in ((), (mrn,)):
         scan = _patch(_one(tmp_path, "customer_id"), "t", "customer_id", shape=shape, hits=hits)
         result = starter_config(scan)
-        assert _entry(result, "t", "customer_id")["strategy"] != "hash"
-        assert SENTENCE in result.notes[("t", "customer_id")]
-        assert result.shared_keys == ()
-        _compile(result.config)
+        assert result.config == _main(monkeypatch, scan)
+        assert SENTENCE not in result.notes[("t", "customer_id")]
+    classified = _patch(
+        _one(tmp_path, "customer_id"), "t", "customer_id", shape=shape, matches=[], hits=(mrn,)
+    )
+    assert _entry(starter_config(classified), "t", "customer_id") == {
+        "name": "customer_id",
+        "strategy": "hash",
+        "namespace": "customer_id",
+    }
     ints = _patch(_one(tmp_path, "order_id", list(range(1, 21))), "t", "order_id", shape=shape)
-    again = starter_config(ints)
-    assert _entry(again, "t", "order_id") == {"name": "order_id", "strategy": "redact"}
-    assert _sug(again, "t", "order_id").decided_by == "fallback"
-    assert SENTENCE in again.notes[("t", "order_id")]
-
-
-def test_a_classifier_hash_on_a_not_hashable_unique_key_becomes_redact(tmp_path: Path) -> None:
-    scan = _patch(_one(tmp_path, "customer_id"), "t", "customer_id", shape=S.FLOAT, matches=[])
-    scan = _patch(scan, "t", "customer_id", hits=(_classifier("mrn"),))
-    result = starter_config(scan)
-    assert _entry(result, "t", "customer_id") == {"name": "customer_id", "strategy": "redact"}
-    assert _sug(result, "t", "customer_id").decided_by == "fallback"
-    assert SENTENCE in result.notes[("t", "customer_id")]
+    assert starter_config(ints).config == _main(monkeypatch, ints)
 
 
 def test_a_flagged_key_still_says_regex_kept(tmp_path: Path) -> None:
@@ -300,7 +297,7 @@ def test_a_key_destroying_unique_key_strategy_is_kept_and_flagged(
         _patch(base, "t", "customer_id", matches=[], hits=hit),
     ):
         result = starter_config(scan)
-        assert result.config["tables"] == _main(monkeypatch, scan)
+        assert result.config == _main(monkeypatch, scan)
         strategy = _entry(result, "t", "customer_id")["strategy"]
         assert not _bad(strategy) or result.notes[("t", "customer_id")].startswith(OFFER)
 

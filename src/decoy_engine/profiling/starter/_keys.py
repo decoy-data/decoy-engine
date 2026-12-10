@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
 
@@ -81,41 +81,30 @@ class KeyCall:
     namespace: str | None
     head: str
     tail: str = ""
-    # True: keep the chosen strategy and only add `head` to the note.
-    offer: bool = False
 
 
 @dataclass(frozen=True)
 class KeyRules:
     groups: tuple[SharedKey, ...]
     calls: Mapping[tuple[str, str], KeyCall]
-    # Tables whose source and target formats can hold a `hash` token (csv or parquet).
-    _eligible: frozenset[str] = field(default=frozenset(), repr=False, compare=False)
 
     def call(self, table: str, column: str) -> KeyCall | None:
         return self.calls.get((table, column))
 
     def unique_call(
-        self, table: str, stats: Any, strategy: str, provider_config: Mapping[str, Any]
-    ) -> KeyCall | None:
-        """The call for a key-named column that looks unique, given the strategy chosen so far.
+        self, stats: Any, strategy: str, provider_config: Mapping[str, Any]
+    ) -> str | None:
+        """The review note for a key-named column that looks unique, or None.
 
-        A likely-unique key whose strategy makes keys equal (`coarsens` or `collapses`) gets an
-        offer (`offer` true): the strategy stays, no namespace is taken, and the note asks the
-        reviewer to check what refers to the key. None when the column is not such a key or
-        `strategy` keeps keys apart. A key `hash` cannot read gets a call with no namespace, as a
-        member left out of a group does. Reads the stored shape and the profile's uniqueness,
-        never a value.
+        Advisory only: it never changes a strategy or a namespace, and it never looks at the
+        stored shape, so every column writes what the scan alone would write. The note is for a
+        likely-unique key whose `strategy` makes keys equal (`coarsens` or `collapses`). Reads the
+        profile's uniqueness and the column name, never a value.
         """
         if not stats.is_likely_unique or not _unique_named(stats.name):
             return None
-        holds_hash = table in self._eligible
-        if holds_hash and stats.shape in NOT_HASHABLE_SHAPES:
-            return KeyCall(None, _NOT_HASHABLE.format(shared="", shape=stats.shape.value))
         label = distribution_behavior_for(strategy, tuple(provider_config.items()))
-        if label not in KEY_DESTROYING:
-            return None
-        return KeyCall(None, _UNIQUE_OFFER, offer=True)
+        return _UNIQUE_OFFER if label in KEY_DESTROYING else None
 
 
 def key_rules(
@@ -175,7 +164,7 @@ def key_rules(
         call = KeyCall(namespace, head, tail)
         for slot in used:
             calls[slot] = call
-    return KeyRules(tuple(groups), MappingProxyType(calls), frozenset(eligible))
+    return KeyRules(tuple(groups), MappingProxyType(calls))
 
 
 def _claim_parts(members: list[tuple[str, str]], unique_in: list[str]) -> tuple[str, str]:

@@ -320,12 +320,9 @@ def _decide(
         return suggestion, lead
     call = rules.call(table, stats.name)
     if call is None:
-        # A likely-unique key is only flagged: the suggestion stays, the note offers `hash`.
-        call = rules.unique_call(table, stats, suggestion.strategy, suggestion.provider_config)
-        if call is None:
-            return suggestion, lead
-    if call.offer:
-        return suggestion, f"{_CONTROL.sub(' ', call.head)} {lead}"
+        # A likely-unique key is only flagged: its suggestion stays, the note offers `hash`.
+        note = rules.unique_call(stats, suggestion.strategy, suggestion.provider_config)
+        return suggestion, lead if note is None else f"{_CONTROL.sub(' ', note)} {lead}"
     if call.namespace is None:
         sentence = _CONTROL.sub(" ", call.head)
         if suggestion.strategy != _KEY_STRATEGY:
