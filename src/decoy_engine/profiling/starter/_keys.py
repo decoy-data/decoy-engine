@@ -50,6 +50,14 @@ _UNIQUE_HEAD = (
 _UNIQUE_TAIL = (
     ", which makes different keys equal. Replace with passthrough if the key is not sensitive."
 )
+# Another scanned table may refer to this key, and a masked key that no longer matches its
+# references breaks the join. So with two or more tables the scan only offers `hash`.
+_UNIQUE_OFFER = (
+    "Likely key: the column name is a key name, and the values look unique in the scanned rows. "
+    "Other scanned tables may refer to it, so the scan kept the suggestion below, which can make "
+    "different keys equal. To keep the key, use hash in one namespace on this column and on every "
+    "column that refers to it."
+)
 _NOT_HASHABLE = (
     "This looks like a key{shared}, but it is stored as {shape} and hash cannot read that type, "
     "so the key is not kept. Store the key as text or as a whole number, then run decoy init "
@@ -79,6 +87,8 @@ class KeyCall:
     namespace: str | None
     head: str
     tail: str = ""
+    # True: keep the chosen strategy and only add `head` to the note.
+    offer: bool = False
 
 
 @dataclass(frozen=True)
@@ -98,6 +108,9 @@ class KeyRules:
     ) -> KeyCall | None:
         """The call for a key-named column that looks unique, given the strategy chosen so far.
 
+        In a scan with two or more eligible tables the call is an offer (`offer` true): the
+        strategy stays, because uniqueness in one table cannot show that no other table refers
+        to the key, and no namespace is taken. A scan with one eligible table replaces it.
         None when the column is not such a key, when its table cannot hold a `hash` token (a
         fixed-width source or target keeps its pre-key suggestion, as in a group), or when
         `strategy` keeps keys apart. A key that
@@ -113,6 +126,8 @@ class KeyRules:
         label = distribution_behavior_for(strategy, tuple(provider_config.items()))
         if label not in KEY_DESTROYING:
             return None
+        if len(self._eligible) > 1:
+            return KeyCall(None, _UNIQUE_OFFER, offer=True)
         return KeyCall(self._spaces.take(stats.name), _UNIQUE_HEAD, _UNIQUE_TAIL)
 
 

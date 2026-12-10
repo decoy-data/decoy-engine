@@ -327,6 +327,8 @@ def _decide(
         kind: Literal["shared", "unique"] = "unique"
     else:
         kind = "shared"
+    if call.offer:
+        return suggestion, f"{_CONTROL.sub(' ', call.head)} {lead}"
     if call.namespace is None:
         sentence = _CONTROL.sub(" ", call.head)
         if suggestion.strategy != _KEY_STRATEGY:

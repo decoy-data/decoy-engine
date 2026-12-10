@@ -700,11 +700,25 @@ def test_a_bare_generic_name_is_a_unique_key(tmp_path: Path, name: str) -> None:
     _compile(result.config)
 
 
-def test_unique_keys_of_one_name_in_two_tables_get_two_namespaces(tmp_path: Path) -> None:
-    pool = {"a": {"id": CUSTOMER_IDS}, "b": {"id": CUSTOMER_IDS}}
-    result = starter_config(_scan(tmp_path, "a", "b", tables=pool))
-    assert _entry(result, "a", "id") == _hash("id", "id")
-    assert _entry(result, "b", "id") == _hash("id", "id-2")
+def test_a_unique_key_in_a_multi_table_scan_keeps_its_strategy_and_gets_an_offer(
+    tmp_path: Path,
+) -> None:
+    # Codex R1: `diagnosis.id` is unique, but `claims.diagnosis_id` refers to it. Hashing one side
+    # alone takes the join from 60 matches to none, so both keep the strategy main gave them.
+    codes = [f"C{n:02d}0" for n in range(1, 31)]
+    pool = {"diagnosis": {"id": codes}, "claims": {"diagnosis_id": codes * 2}}
+    scan = _scan(tmp_path, "diagnosis", "claims", tables=pool)
+    result = starter_config(scan)
+    parent = _entry(result, "diagnosis", "id")
+    child = _entry(result, "claims", "diagnosis_id")
+    assert parent["strategy"] == child["strategy"] == "truncate"
+    assert parent.get("provider_config") == child.get("provider_config")
+    assert "namespace" not in parent and "namespace" not in child
+    for table, column in (("diagnosis", "id"), ("claims", "diagnosis_id")):
+        assert _sug(result, table, column).inferred_key is None
+    note = result.notes[("diagnosis", "id")]
+    assert note.startswith("Likely key:") and "Other scanned tables may refer to it" in note
+    assert "Likely key" not in result.notes[("claims", "diagnosis_id")]
     assert result.shared_keys == ()
 
 
@@ -802,19 +816,6 @@ def test_a_unique_key_with_the_reserved_name_gets_a_valid_namespace(tmp_path: Pa
     spaces = {_entry(twice, "t", c)["namespace"] for c in both["t"]}
     assert len(spaces) == 2 and not any(s.startswith("decoy-set-namespace-") for s in spaces)
     parse_pipeline_config(twice.config)
-
-
-def test_a_unique_key_never_takes_a_declared_namespace(tmp_path: Path) -> None:
-    pool = {"p": {"account_id": CUSTOMER_IDS}, "q": {"account_id": CUSTOMER_IDS * 2}}
-    pool["x"] = {"customer_id": CUSTOMER_IDS}
-    rel = {
-        "parent": {"table": "p", "columns": ["account_id"]},
-        "children": [{"table": "q", "columns": ["account_id"]}],
-        "orphan_policy": "warn",
-        "namespace": "customer_id",
-    }
-    result = starter_config(_scan(tmp_path, "p", "q", "x", tables=pool), relationships=[rel])
-    assert _entry(result, "x", "customer_id") == _hash("customer_id", "customer_id-2")
 
 
 # --- AT-E20 (unique half), G1 (unique half) ---------------------------------------------------
