@@ -1,0 +1,47 @@
+{
+ "machine": "x86_64",
+ "models": {
+  "en_core_web_md": {
+   "organization_names": {
+    "location": {
+     "cells": 284,
+     "hits": 39,
+     "rate": 0.1373
+    },
+    "person_name": {
+     "cells": 284,
+     "hits": 14,
+     "rate": 0.0493
+    }
+   },
+   "timings": {
+    "load_seconds": 1.6478100831154734,
+    "peak_rss_kb": 547712,
+    "score_seconds": 1.2557779510971159
+   }
+  },
+  "en_core_web_sm": {
+   "organization_names": {
+    "location": {
+     "cells": 284,
+     "hits": 6,
+     "rate": 0.0211
+    },
+    "person_name": {
+     "cells": 284,
+     "hits": 6,
+     "rate": 0.0211
+    }
+   },
+   "timings": {
+    "load_seconds": 0.8621845480520278,
+    "peak_rss_kb": 329852,
+    "score_seconds": 1.1666868720203638
+   }
+  }
+ },
+ "python": "3.12.16",
+ "repeats": 3,
+ "spacy": "3.8.14",
+ "timing_cells": 2000
+}
