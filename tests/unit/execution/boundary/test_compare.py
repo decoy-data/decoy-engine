@@ -81,3 +81,14 @@ def test_a_failing_run_compares_its_trace() -> None:
     other["sink_calls"] = []
     with pytest.raises(AssertionError, match="sink_calls"):
         assert_same_result(other, trace)
+
+
+def test_an_integer_zero_is_not_a_recorded_false() -> None:
+    record = {"execution": {"outputs_streamed": False}}
+    with pytest.raises(AssertionError, match="outputs_streamed"):
+        assert_same_result({"execution": {"outputs_streamed": 0}}, record)
+
+
+def test_a_negative_zero_is_not_a_recorded_zero() -> None:
+    with pytest.raises(AssertionError, match="x"):
+        assert_same_result({"x": -0.0}, {"x": 0.0})

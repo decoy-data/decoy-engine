@@ -7,7 +7,9 @@ differs and checks the list against the allowlist and budget. Problems are tagge
 name and carry scenario names and field paths, never a recorded value.
 
 A path is a tuple of segments (keys and list indexes), so `{"a.b": 1}` and `{"a": {"b": 1}}`
-differ. A leaf is compared by JSON type and value, so `1` and `true` differ. A pattern is a
+differ. A leaf is compared by JSON type and spelling, so `1` and `true` differ and `0.0` and `-0.0`
+differ. A baseline is preserved by bytes: a file or record the budget does not open must be
+byte-identical, and only the keys a budget line names may change. A pattern is a
 tuple of segments where `"*"` is any one segment and a final `"**"` is any rest.
 """
 
@@ -78,7 +80,7 @@ def leaves(doc: Any, prefix: Path_ = ()) -> dict[Path_, tuple[str, Any]]:
         return {prefix: ("dict", None)}
     if isinstance(doc, (list, tuple)):
         return {prefix: ("list", None)}
-    return {prefix: (_tag(doc), doc)}
+    return {prefix: (_tag(doc), json.dumps(doc, sort_keys=True, default=repr))}
 
 
 def diff_paths(base: Any, head: Any) -> list[Path_]:
@@ -126,6 +128,12 @@ def _absent_at_base(left: Mapping[Path_, Any], path: Path_) -> bool:
     return not any(k[: len(path)] == path or path[: len(k)] == k for k in left)
 
 
+def _entry_key(entry_field: Path_, path: Path_) -> Path_:
+    """The concrete key an entry opens: its pattern up to a trailing `**`, cut from `path`."""
+    width = len(entry_field) - (1 if entry_field and entry_field[-1] == "**" else 0)
+    return path[:width]
+
+
 def _scenario_matches(entry_scenario: str, name: str) -> bool:
     return entry_scenario in ("*", name)
 
@@ -142,19 +150,38 @@ def _multiset(record: Mapping[str, Any], root: str) -> Counter[str]:
     return Counter(json.dumps(item, sort_keys=True) for item in record.get(root, []) or [])
 
 
+def _covers(budget_field: Path_, entry_field: Path_) -> bool:
+    """A budget pattern covers an entry pattern when everything the entry can match, the budget
+    matches: an entry's own `*` needs a budget `*`, and its `**` needs a budget `**`."""
+    if entry_field and entry_field[-1] == "**":
+        if not (budget_field and budget_field[-1] == "**"):
+            return False
+        head = entry_field[:-1]
+        return len(head) >= len(budget_field) - 1 and matches(budget_field, (*head, "*"))
+    return matches(budget_field, entry_field)
+
+
 def entries_outside_budget(allowlist: Sequence[Entry], budget: Sequence[Entry]) -> list[str]:
-    """An entry is inside the budget only when a budget line has the same kind and field and
-    names the same scenario (or `"*"`)."""
+    """An entry is inside the budget when a budget line of the same kind covers its field and
+    names its scenario (or `"*"`)."""
     return [
         f"entry-outside-budget: {e.scenario} {show(e.field)} {e.kind}"
         for e in allowlist
         if not any(
             b.kind == e.kind
-            and b.field == e.field
+            and _covers(b.field, e.field)
             and (b.scenario == "*" or b.scenario == e.scenario)
             for b in budget
         )
     ]
+
+
+def _opened(budget: Sequence[Entry], name: str) -> bool:
+    return any(_scenario_matches(b.scenario, name) for b in budget)
+
+
+def _record_bytes(record: Any) -> bytes:
+    return json.dumps(record, indent=1, sort_keys=True).encode()
 
 
 def _parse(raw: bytes | None) -> dict[str, Any]:
@@ -181,6 +208,12 @@ def check(
         # Canonical bytes make byte identity of an unchanged record follow from equal parsing.
         if pair.head is not None and pair.head != _canonical(head):
             problems.append(f"noncanonical-file: {label}")
+        opened = {n for n in base.keys() & head.keys() if _opened(budget, n)}
+        if not opened and base.keys() == head.keys() and pair.base != pair.head:
+            problems.append(f"file-bytes-changed: {label}")
+        for name in sorted(base.keys() & head.keys() - opened):
+            if _record_bytes(base[name]) != _record_bytes(head[name]):
+                problems.append(f"record-bytes-changed: {name}")
         for name in sorted(base.keys() - head.keys()):
             problems.append(f"deleted-scenario: {name}")
         if touches_src:
@@ -216,7 +249,8 @@ def check(
                 if kinds == {"rebaseline"}:
                     if touches_src:
                         problems.append(f"rebaseline-beside-src: {where}")
-                    if not _absent_at_base(left, path):
+                    key = _entry_key(allowlist[hits[0]].field, path)
+                    if not _absent_at_base(left, key):
                         problems.append(f"rebaseline-not-an-addition: {where}")
                 if "order" in kinds and root in _ORDERED_ROOTS:
                     if _multiset(base[name], root) != _multiset(head[name], root):

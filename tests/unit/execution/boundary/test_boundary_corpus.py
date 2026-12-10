@@ -15,9 +15,10 @@ from unittest import mock
 
 import pytest
 
-from decoy_engine.execution.pipeline._route_summary import route_summary
+from decoy_engine.execution.pipeline import route_summary
 from tests.unit.execution import _r3_scenarios as r3
 from tests.unit.execution.boundary import _scenarios as sc
+from tests.unit.execution.boundary._compare import assert_same_result
 
 pytestmark = pytest.mark.filterwarnings("ignore")
 
@@ -51,7 +52,7 @@ def test_scenario_is_unchanged(name: str, tmp_path: Path) -> None:
     baseline = _load(_SUCCESS)
     assert name in baseline, "record missing; write it on main in a tests-only change"
     got = sc.success_snapshot(name, tmp_path)
-    assert got == baseline[name]
+    assert_same_result(got, baseline[name])
 
 
 def test_the_saved_success_names_are_the_registered_names() -> None:
@@ -65,7 +66,7 @@ def test_failure_trace_is_unchanged(tmp_path: Path) -> None:
     for name in sorted(sc.BOUNDARY_FAILURE):
         scratch = tmp_path / name
         scratch.mkdir()
-        assert sc.failure_snapshot(name, scratch) == baseline[name], name
+        assert_same_result(sc.failure_snapshot(name, scratch), baseline[name])
 
 
 def test_every_scenario_declares_its_witness() -> None:
@@ -148,3 +149,16 @@ def test_the_row_error_twin_is_the_same_job_with_row_seven_repaired(tmp_path: Pa
         if a != b
     ]
     assert differing == [("d", 7)]
+
+
+def test_the_live_corpus_comparison_is_type_aware(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """An integer `0` where the record has `false` must fail the live comparison."""
+    name = "ff_row_error_repaired"
+    mutated = json.loads(json.dumps(_load(_SUCCESS)[name]))
+    assert mutated["execution"]["outputs_streamed"] is False
+    mutated["execution"]["outputs_streamed"] = 0
+    monkeypatch.setattr(sc, "success_snapshot", lambda _name, _tmp: mutated)
+    with pytest.raises(AssertionError, match="outputs_streamed"):
+        test_scenario_is_unchanged(name, tmp_path)

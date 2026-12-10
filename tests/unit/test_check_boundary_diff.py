@@ -375,3 +375,64 @@ def test_every_budget_kind_is_in_the_closed_list() -> None:
 
 def test_the_script_and_policy_files_exist_in_the_repo() -> None:
     assert shutil.which("git") and (ROOT / BUDGETS_PATH).is_file()
+
+
+# --- round 2: a baseline is preserved by bytes ------------------------------------
+
+
+def test_a_float_spelling_change_in_a_budget_none_slice_fails() -> None:
+    """`0.0` and `-0.0` are equal floats; their bytes differ."""
+    files = {SUCCESS: FilePair(_bytes({"s": {"x": 0.0}}), _bytes({"s": {"x": -0.0}}))}
+    tags = _tags(check(files, (), (), ()))
+    assert {"file-bytes-changed", "record-bytes-changed", "diff-without-entry"} <= tags
+
+
+def test_an_unopened_record_must_keep_its_bytes_beside_an_opened_one() -> None:
+    open_budget = (Entry("s", ("tag", "**"), "evidence"),)
+    base = {"s": {"tag": 1, "x": 1}, "u": {"x": 0.0}}
+    head = {"s": {"tag": 2, "x": 1}, "u": {"x": -0.0}}
+    allow = (Entry("s", ("tag", "**"), "evidence"),)
+    files = {SUCCESS: FilePair(_bytes(base), _bytes(head))}
+    assert _tags(check(files, allow, open_budget, ())) == {
+        "record-bytes-changed",
+        "diff-without-entry",
+    }
+
+
+def test_a_spelling_change_outside_the_opened_key_of_an_opened_record_fails() -> None:
+    open_budget = (Entry("s", ("tag", "**"), "evidence"),)
+    base = {"s": {"tag": 1, "x": 0.0}}
+    head = {"s": {"tag": 2, "x": -0.0}}
+    allow = (Entry("s", ("tag", "**"), "evidence"),)
+    files = {SUCCESS: FilePair(_bytes(base), _bytes(head))}
+    assert _tags(check(files, allow, open_budget, ())) == {"diff-without-entry"}
+
+
+def test_an_append_under_an_existing_key_is_not_a_rebaseline() -> None:
+    allow = (Entry("s", ("records", "**"), "rebaseline"),)
+    base = {"records": [{"row_index": 7}]}
+    head = {"records": [{"row_index": 7}, {"row_index": 8}]}
+    files = {FAILURE: FilePair(_bytes({"s": base}), _bytes({"s": head}))}
+    assert _tags(check(files, allow, _BUDGET, ())) == {"rebaseline-not-an-addition"}
+    new_key = {"s": _TRACE}
+    added = {"s": {**_TRACE, "records": [{"row_index": 7}, {"row_index": 8}]}}
+    files = {FAILURE: FilePair(_bytes(new_key), _bytes(added))}
+    assert check(files, allow, _BUDGET, ()) == []
+
+
+def test_the_shipped_u3b_policy_accepts_an_exact_two_index_warning_swap() -> None:
+    budget = _u3b_budget()
+    name = "ff_multi_table_split"
+    allow = (
+        Entry(name, ("warnings", 0), "order"),
+        Entry(name, ("warnings", 1), "order"),
+    )
+    files = {
+        SUCCESS: FilePair(
+            _bytes({name: {"warnings": ["a", "b"]}}), _bytes({name: {"warnings": ["b", "a"]}})
+        )
+    }
+    assert check(files, allow, budget, ()) == []
+    assert entries_outside_budget((Entry(name, ("**",), "order"),), budget)
+    assert entries_outside_budget((Entry(name, ("warnings", "*", "**"), "order"),), budget) == []
+    assert entries_outside_budget((Entry(name, ("*", "**"), "order"),), budget)
