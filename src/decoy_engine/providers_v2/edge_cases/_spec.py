@@ -44,6 +44,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from decoy_engine._safe_text._locator import LocatorKind, scan_locator
+
 Kind = Literal["ascii_text", "unicode_text", "integer", "float", "date", "datetime"]
 
 _INT64_MIN = -(2**63)
@@ -64,6 +66,12 @@ _ALLOWED_FORMAT = frozenset(
         0xFEFF,
     )
 )
+# Where a locator can start inside a value: the value itself, or after one of these.
+_LOCATOR_BREAK = re.compile(r"[\s=<>'\"(),;]+")
+
+# A drive path such as C:\\path is plain text; a URL, UNC or device path reaches another host.
+_REMOTE_LOCATORS = frozenset({LocatorKind.URL, LocatorKind.NETWORK, LocatorKind.DEVICE})
+
 _EMBED_OPENERS = frozenset("\u202a\u202b\u202d\u202e")
 _EMBED_CLOSER = "\u202c"
 _ISOLATE_OPENERS = frozenset("\u2066\u2067\u2068")
@@ -89,8 +97,6 @@ _FORBIDDEN: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
         ),
         ("css_url", r"\burl\s*\("),
         ("fetch_call", r"\bfetch\s*\("),
-        ("host_relative_path", r"//"),
-        ("unc_path", r"\\\\"),
         ("spreadsheet_network", r"\b(import\w*|webservice|image|hyperlink)\s*\("),
         ("lookup", r"jndi"),
         (
@@ -149,6 +155,9 @@ def text_problem(value: object) -> str | None:
     for name, pattern in _FORBIDDEN:
         if pattern.search(folded):
             return f"forbidden pattern: {name}"
+    # Locator text (URL, UNC, host-relative) is classified by the one locator grammar owner.
+    if any(scan_locator(tok).kind in _REMOTE_LOCATORS for tok in _LOCATOR_BREAK.split(folded)):
+        return "forbidden pattern: locator"
     return None
 
 
