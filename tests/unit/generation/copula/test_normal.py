@@ -1,7 +1,8 @@
 """A1: the vectorized normal CDF and inverse against a committed 50-digit reference table.
 
-Bounds scale with the functions' conditioning (`max(1, z^2)`); the comparison with
-`statistics.NormalDist().inv_cdf` is a faithful-port check (both are AS241), not an accuracy check.
+Bounds scale with the functions' conditioning (`max(1, z^2)`); `statistics.NormalDist`
+is only a coarse cross-check of the CDF: its last bits depend on the Python build and CPU, so no
+test compares `ndtri` with it. `test_detmath.py` pins the exact bytes instead.
 """
 
 from __future__ import annotations
@@ -73,13 +74,6 @@ def test_round_trip_within_tail_conditioning() -> None:
     back = ndtr(ndtri(p[interior]))
     tolerance = 4e-15 * np.maximum(1.0, ref[interior] ** 2) * p[interior]
     assert np.all(np.abs(back - p[interior]) <= tolerance)
-
-
-def test_ndtri_is_a_faithful_as241_port() -> None:
-    p, _ = _inv_table()
-    oracle = np.array([NormalDist().inv_cdf(v) for v in p])
-    ulps = np.abs(ndtri(p) - oracle) / np.spacing(np.abs(oracle) + 1e-300)
-    assert np.all(ulps <= 4)
 
 
 def test_ndtr_matches_normaldist_where_it_has_no_cancellation() -> None:

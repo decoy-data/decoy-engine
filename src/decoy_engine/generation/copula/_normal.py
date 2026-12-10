@@ -13,12 +13,15 @@ the far tail accurate to a few ulps. Coefficients are R's (about 18 digits in ex
 interval (0, 1): its callers only ever pass interior points, so an endpoint is a programmer error.
 
 Both are elementwise numpy, so a value depends only on its own input, never on the array length.
+Their `exp` and `log` come from `_detmath`, so the bytes also match across CPUs and platforms.
 """
 
 from __future__ import annotations
 
 import numpy as np
 import numpy.typing as npt
+
+from decoy_engine.generation.copula import _detmath
 
 FloatArray = npt.NDArray[np.float64]
 
@@ -80,7 +83,7 @@ def _gaussian_tail(x: FloatArray, temp: FloatArray) -> FloatArray:
     """`exp(-x^2/2) * temp` with the exponent split so the rounding of `x^2` does not leak in."""
     xsq = np.trunc(x * 16.0) / 16.0
     delta = (x - xsq) * (x + xsq)
-    return np.exp(-xsq * xsq * 0.5) * np.exp(-delta * 0.5) * temp
+    return _detmath.exp(-xsq * xsq * 0.5) * _detmath.exp(-delta * 0.5) * temp
 
 
 def ndtr(z: npt.ArrayLike) -> FloatArray:
@@ -197,7 +200,7 @@ def ndtri(p: npt.ArrayLike) -> FloatArray:
     if outer.any():
         qo = q[outer]
         po = prob[outer]
-        r = np.sqrt(-np.log(np.where(qo <= 0.0, po, 1.0 - po)))
+        r = np.sqrt(-_detmath.log(np.where(qo <= 0.0, po, 1.0 - po)))
         near = r <= 5.0
         x = np.empty_like(r)
         if near.any():
