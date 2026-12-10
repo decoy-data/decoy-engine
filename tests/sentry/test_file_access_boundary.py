@@ -242,6 +242,26 @@ def test_sentry_flags_the_specific_sink(fixture_scan, name: str, sink: str) -> N
     assert sink in flagged, f"{name}: expected {sink}, flagged {sorted(flagged)}"
 
 
+def test_a_bare_executor_map_on_the_ff1_tasks_is_flagged(tmp_path: Path) -> None:
+    """The FF1 pool reads the run's thread budget, so its tasks must start in a copied context.
+    Mutation: replace the `map_in_context` call with a bare `executor.map`."""
+    real = SRC / "decoy_engine" / "execution" / "_strategies" / "_fpe.py"
+    text = real.read_text(encoding="utf-8")
+    assert "map_in_context(executor, " in text
+    target = tmp_path / "decoy_engine" / "execution" / "_strategies" / "_fpe.py"
+    target.parent.mkdir(parents=True)
+    for pkg in (tmp_path / "decoy_engine", target.parent.parent, target.parent):
+        (pkg / "__init__.py").write_text("", encoding="utf-8")
+    target.write_text(text, encoding="utf-8")
+    clean, _ = classify(scan_tree(tmp_path)[0], ROLES, {})
+    assert not [v for v in clean if v.site.sink.startswith("executor.")]
+    target.write_text(
+        text.replace("map_in_context(executor, ", "executor.map(", 1), encoding="utf-8"
+    )
+    violations, _ = classify(scan_tree(tmp_path)[0], ROLES, {})
+    assert any(v.site.sink == "executor.map" for v in violations)
+
+
 @pytest.mark.parametrize("name", ["sink_remove_tree_public", "sink_remove_tree_internal"])
 def test_an_unregistered_remove_tree_call_fails_against_the_real_registry(
     fixture_scan,  # type: ignore[no-untyped-def]

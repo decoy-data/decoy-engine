@@ -213,11 +213,11 @@ def test_panic_in_a_rayon_worker_becomes_coded_error(
     pool, unwind through the GIL-released region, and surface as the coded ``internal_panic`` error
     rather than aborting. Driven by the ``DECOY_ENGINE_NATIVE_FORCE_PANIC_IN_WORKER`` hook, which
     fires only when ``rayon::current_thread_index()`` is set: observing the coded error therefore
-    also proves the range ran on a pool worker, not inline. ``native_threads=2`` over a 2-row batch
-    forces two non-empty ranges."""
+    also proves the range ran on a pool worker, not inline. A batch stays serial below two
+    ranges of 16,384 non-null rows, so ``native_threads=2`` over 32,768 rows forces two ranges."""
     import decoy_engine_native._kernel as kernel
 
-    values = pa.array(["a", "b"], type=pa.string())
+    values = pa.array([f"v{i}" for i in range(32_768)], type=pa.string())
     mask_key = b"\x44" * 32
 
     monkeypatch.setenv("DECOY_ENGINE_NATIVE_FORCE_PANIC_IN_WORKER", "1")
@@ -232,7 +232,7 @@ def test_panic_in_a_rayon_worker_becomes_coded_error(
     out = kernel.derive_batch(
         values, mask_key=mask_key, namespace="h_email", truncate=None, native_threads=2
     )
-    assert len(out) == 2
+    assert len(out) == 32_768
 
 
 @_NEEDS_COMPANION

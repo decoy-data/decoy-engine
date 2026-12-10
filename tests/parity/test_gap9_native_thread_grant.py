@@ -31,6 +31,7 @@ from decoy_engine.execution.native._crypto_ext import (
 )
 from decoy_engine.execution.native._fpe_ext import load_compiled_fpe_kernel
 from decoy_engine.execution.native._index_ext import load_compiled_index_kernel
+from decoy_engine.execution.pipeline import run_native_threads_budget
 from tests.parity import _gap9_jobs as jobs
 
 
@@ -245,6 +246,7 @@ def test_t2_sequential_fpe_row_errors_are_identical_across_thread_counts(tmp_pat
     sources["parent"] = _bad_fpe_value(config, sources["parent"])
     with jobs.spy_kernels() as calls:
         one = _failure(lambda: jobs.run_seq(config, sources, native_threads=1))
+    assert run_native_threads_budget() is None  # a failed run leaves no budget behind
     many = _failure(lambda: jobs.run_seq(config, sources, native_threads=jobs.THREADS))
     assert "fpe" in calls.kinds()  # the native kernel produced the error, not the Python path
     assert one == many

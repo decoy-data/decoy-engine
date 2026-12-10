@@ -74,6 +74,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import pyarrow as pa
 
+from decoy_engine._run_threads import run_native_threads
 from decoy_engine.declared_casting._refusals import collect_refusals
 from decoy_engine.execution import _pipeline_context as _ctx
 from decoy_engine.execution import _pipeline_finalize
@@ -358,5 +359,6 @@ def run_pipeline(
         with collect_refusals() as refusals:
             decision = _ctx.decide_route(ctx)
             _dispatch.emit_route(_progress, decision)
-            result = _dispatch.execute_route(ctx, decision, refusals)
+            with run_native_threads(ctx.native_threads):
+                result = _dispatch.execute_route(ctx, decision, refusals)
         return stage.stamp(with_native_notice(result, ctx.plan))

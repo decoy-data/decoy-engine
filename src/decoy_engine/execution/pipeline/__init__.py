@@ -19,6 +19,8 @@ from decoy_engine.execution.pipeline._host import (
     detect_usable_cpus,
     native_thread_clamp,
     native_threads_for_run,
+    run_native_threads,
+    run_native_threads_budget,
 )
 from decoy_engine.execution.pipeline._resident_bytes import (
     TableBytesSpec,
@@ -99,6 +101,8 @@ __all__ = [
     "require_resident_fit",
     "resident_spec",
     "route_summary",
+    "run_native_threads",
+    "run_native_threads_budget",
     "select_mount",
     "store_resident_fit",
 ]

@@ -644,3 +644,42 @@ fn derive_index_thread_invariance_for_non_string_types() {
         derive_index_array(&boolean, Some(&key), "ns", 64, 1).unwrap(),
     );
 }
+
+/// The floor decides only how many ranges a batch splits into, never which rows are covered:
+/// a batch is one range until two ranges can each hold the floor, then the ranges grow to the
+/// thread count, and every row lands in exactly one range either way.
+#[test]
+fn row_floor_limits_range_count_without_dropping_rows() {
+    use super::ranges::balanced_row_ranges_with_floor;
+    for (rows, threads, floor, expected) in [
+        (16_383usize, 8usize, 16_384usize, 1usize),
+        (16_385, 8, 16_384, 1),
+        (32_767, 8, 16_384, 1),
+        (32_768, 8, 16_384, 2),
+        (100_000, 4, 16_384, 4),
+        (100_000, 26, 16_384, 6),
+        (49_153, 3, 16_384, 3),
+        // 10 rows over 8 ranges: sizes 2, 2, 1, 1, 1, 1, 1, 1.
+        (10, 8, 1, 8),
+    ] {
+        let array = StringArray::from(vec![Some("x"); rows]);
+        let ranges = balanced_row_ranges_with_floor(&array, threads, rows, floor);
+        assert_eq!(ranges.len(), expected, "rows={rows} threads={threads}");
+        assert_eq!(ranges.first().unwrap().0, 0);
+        assert_eq!(ranges.last().unwrap().1, rows);
+        assert!(ranges.windows(2).all(|w| w[0].1 == w[1].0));
+        // Every parallel range holds at least the floor, and sizes differ by at most one.
+        let sizes: Vec<usize> = ranges.iter().map(|&(lo, hi)| hi - lo).collect();
+        assert!(sizes.iter().all(|&n| n >= floor.min(rows)), "{sizes:?}");
+        assert!(
+            sizes.iter().max().unwrap() - sizes.iter().min().unwrap() <= 1,
+            "{sizes:?}"
+        );
+    }
+    let array = StringArray::from(vec![Some("x"); 49_153]);
+    let sizes: Vec<usize> = balanced_row_ranges_with_floor(&array, 3, 49_153, 16_384)
+        .iter()
+        .map(|&(lo, hi)| hi - lo)
+        .collect();
+    assert_eq!(sizes, [16_385, 16_384, 16_384]);
+}

@@ -9,6 +9,12 @@ use crate::threads::shared_native_pool;
 
 use super::BatchError;
 
+/// Fewest non-null rows a parallel range is worth. Start value for the A6 sweep. The crate's own
+/// unit tests use a floor of 1 so their small arrays still split into several ranges and keep
+/// exercising the arbitration and partition code; the floor itself is tested through
+/// `balanced_row_ranges_with_floor`.
+pub(super) const MIN_ROWS_PER_RANGE: usize = if cfg!(test) { 1 } else { 16_384 };
+
 /// One contiguous row range and the disjoint output-byte slice it fills. `split_at_mut` carves the
 /// single values buffer into these non-overlapping `&mut [u8]` windows (one per range), so workers
 /// never alias each other's memory and no `unsafe` or per-worker builder is needed (Task 1.5).
@@ -94,13 +100,29 @@ pub(super) fn balanced_row_ranges(
     threads: usize,
     non_null: usize,
 ) -> Vec<(usize, usize)> {
+    balanced_row_ranges_with_floor(array, threads, non_null, MIN_ROWS_PER_RANGE)
+}
+
+pub(super) fn balanced_row_ranges_with_floor(
+    array: &dyn Array,
+    threads: usize,
+    non_null: usize,
+    min_rows_per_range: usize,
+) -> Vec<(usize, usize)> {
     let len = array.len();
-    let nranges = threads.clamp(1, non_null);
-    let per_range = non_null.div_ceil(nranges);
+    // A range below the floor costs more in spawn and join than its rows save, now that the
+    // default thread count is the host's cores. Every range must hold at least the floor, so a
+    // batch stays serial until two ranges can each meet it (two from 2 x floor non-null rows).
+    // The count depends only on the row counts, so the output bytes do not change.
+    let nranges = threads.clamp(1, (non_null / min_rows_per_range).max(1));
+    // Sizes differ by at most one: the remainder goes one row each to the leading ranges, so no
+    // range falls below the floor that the count above guarantees.
+    let base = non_null / nranges;
+    let remainder = non_null % nranges;
     let mut ranges: Vec<(usize, usize)> = Vec::with_capacity(nranges);
     let mut row_lo = 0usize;
     let mut seen_non_null = 0usize;
-    let mut quota = per_range;
+    let mut quota = base + usize::from(remainder > 0);
     for i in 0..len {
         if array.is_valid(i) {
             seen_non_null += 1;
@@ -109,7 +131,7 @@ pub(super) fn balanced_row_ranges(
         if !is_last_range && seen_non_null >= quota {
             ranges.push((row_lo, i + 1));
             row_lo = i + 1;
-            quota += per_range;
+            quota += base + usize::from(ranges.len() < remainder);
         }
     }
     // The final range absorbs the rest (including any trailing null rows).

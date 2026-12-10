@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from decoy_engine import reasons
+from decoy_engine._run_threads import run_native_threads, run_native_threads_budget
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.pipeline._cgroup import (
     CgroupMappingError,
@@ -44,6 +45,8 @@ __all__ = [
     "detect_usable_cpus",
     "native_thread_clamp",
     "native_threads_for_run",
+    "run_native_threads",
+    "run_native_threads_budget",
 ]
 
 

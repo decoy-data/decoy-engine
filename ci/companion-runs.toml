@@ -197,6 +197,10 @@ path = "tests/unit/generation/test_windowed_date_offsets.py"
 job = "native-companion.yml:core-companion-present"
 
 [[cover]]
+path = "tests/unit/execution/native_threads/test_thread_invariance.py"
+job = "native-companion.yml:core-companion-present"
+
+[[cover]]
 path = "tests/unit/strategies/test_bucket_perturb_shape.py"
 job = "native-companion.yml:core-companion-present"
 

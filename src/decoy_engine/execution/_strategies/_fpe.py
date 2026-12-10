@@ -49,6 +49,7 @@ import pandas as pd
 
 from decoy_engine import reasons
 from decoy_engine._opaque import OpaqueBox
+from decoy_engine._run_threads import run_native_threads_budget
 from decoy_engine.determinism import derive
 from decoy_engine.errors import FpeChecksumError, FpeUnencryptableError
 from decoy_engine.execution._adapter import (
@@ -155,6 +156,19 @@ def fpe_fail_closed_message(column: str | None, code: str) -> str:
         f"column {column!r}: {FPE_ROW_ERROR_MESSAGES[code]} "
         "The engine fails closed rather than emit unmaskable or non-round-trip output."
     )
+
+
+def _usable_workers(budget: int | None) -> int:
+    if budget is None:
+        return os.cpu_count() or 1
+    # Imported here: the pipeline package imports the strategies.
+    from decoy_engine.execution import ExecutionError, pipeline
+
+    try:
+        usable = pipeline.detect_usable_cpus()
+    except ExecutionError:
+        usable = os.cpu_count() or 1
+    return max(1, min(budget, usable))
 
 
 class FpeStrategyHandler:
@@ -400,7 +414,11 @@ class FpeStrategyHandler:
         # identical for any worker count (each value's encryption is independent
         # and deterministic), so this is wall-clock only; the byte-identical
         # parity gate is unaffected.
-        workers = min(self._chunk_count, os.cpu_count() or 1)
+        # Inside a run the cap is the run's budget and the usable cores (affinity and quota, the
+        # source the default count uses), not the machine-wide `os.cpu_count()`: an explicit
+        # request above the usable cores must not oversubscribe this GIL-bound pool.
+        budget = run_native_threads_budget()
+        workers = min(self._chunk_count, _usable_workers(budget))
         if workers <= 1 or len(values) < workers:
             return [encrypt_one(v) for v in values]
         chunks = [list(chunk) for chunk in np.array_split(np.array(values, dtype=object), workers)]
