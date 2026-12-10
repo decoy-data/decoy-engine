@@ -121,3 +121,14 @@ def job_seed_for_config(config: dict[str, Any]) -> bytes:
     run path.
     """
     return _normalize_job_seed(config)
+
+
+def with_default_seed(global_settings: dict[str, Any]) -> dict[str, Any]:
+    """`global_settings` with an omitted or null seed filled in as `DEFAULT_SEED`.
+
+    The config hash reads this, so a config with no seed and one with `seed: 0` hash alike.
+    A set seed is returned untouched, and the caller's dict is never changed.
+    """
+    if global_settings.get("seed") is None:
+        return {**global_settings, "seed": DEFAULT_SEED}
+    return global_settings

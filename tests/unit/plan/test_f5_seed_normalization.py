@@ -67,4 +67,5 @@ class TestProfileBoolFallbackGuard:
         cfg = {"sources": {}, "global_settings": {"seed": 1}}
         with warnings.catch_warnings():
             warnings.simplefilter("error")
-            profile_source(cfg)  # must not raise: no "without a seed" warning
+            profile = profile_source(cfg)  # must not raise: no "without a seed" warning
+        assert profile.profile_seed == 1
