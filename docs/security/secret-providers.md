@@ -155,10 +155,14 @@ register_secret_provider(VaultKV2Provider(client_from_env()))
 - Cache isolation is structural, not a before/after comparison: a shared client switched to
   another tenant and back during a load cannot change the context the read used, because the read
   never goes through that client.
-- **Not live-verified.** The in-process fakes prove the adapter's mapping and ordering, not the
-  real `hvac` wire format, TLS verification, namespace header routing or the KV v2 metadata
-  envelope. The five live tests in `tests/secret_providers/test_vault_live.py` are skipped
-  without a Vault service and have not been run.
+- **Live-verified against Vault 1.21.4 (open source, dev server) on 2026-12-10.** The tests in
+  `tests/secret_providers/test_vault_live.py` run against a real server over TLS through
+  `scripts/ci/vault_live.sh`, with zero skips allowed. They cover the `hvac` wire format, TLS
+  verification with a private CA, an untrusted certificate, a silent server (10 second limit),
+  policy denial, missing, deleted and destroyed versions, and a no-write workload token. **Not
+  covered:** namespace header routing (Vault namespaces are an Enterprise feature) and mTLS client
+  certificates. Registry names `param` and `store` are reserved for config placeholders and cannot
+  be registered.
 
 ## Consumers
 
