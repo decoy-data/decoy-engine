@@ -48,7 +48,12 @@ def _locations(
     return tuple((*prefix, *e["loc"]) for e in errors)
 
 
-def validated(value: Any, model: type[_M], prefix: tuple[object, ...] = ()) -> _M:
+def validated(
+    value: Any,
+    model: type[_M],
+    prefix: tuple[object, ...] = (),
+    context: dict[str, Any] | None = None,
+) -> _M:
     """``value`` as ``model``, or a value-free ``RecordError`` naming only the failing locations.
 
     The one place the record code validates a model from a caller's data: the validator's error
@@ -56,7 +61,7 @@ def validated(value: Any, model: type[_M], prefix: tuple[object, ...] = ()) -> _
     """
     failed: tuple[tuple[object, ...], ...] | None = None
     try:
-        return value if isinstance(value, model) else model.model_validate(value)
+        return value if isinstance(value, model) else model.model_validate(value, context=context)
     except ValidationError as exc:
         failed = _locations(exc, prefix)
     # Raised after the except block closes: inside it the validator error would stay reachable as

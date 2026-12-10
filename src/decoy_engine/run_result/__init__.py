@@ -10,6 +10,7 @@ them; they are not part of the top-level API. The per-table projection lives in
 from decoy_engine.run_result._build import FailureInput, RouteView, RunFacts, build_run_result
 from decoy_engine.run_result._collect import RunResultCollector
 from decoy_engine.run_result._model import (
+    REDUCED_EXPORT_CONTEXT,
     RUN_RESULT_SCHEMA,
     BaselineLink,
     Check,
@@ -43,6 +44,7 @@ from decoy_engine.run_result._project import (
 )
 
 __all__ = [
+    "REDUCED_EXPORT_CONTEXT",
     "RUN_RESULT_SCHEMA",
     "BaselineLink",
     "Check",

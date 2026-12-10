@@ -36,11 +36,11 @@ from pydantic import (
     ConfigDict,
     Field,
     Strict,
+    ValidationInfo,
     model_validator,
 )
 
 from decoy_engine._canonical import canonical_json_bytes
-from decoy_engine._safe_text._locator import scan_locator
 from decoy_engine._value_free import (
     Count,
     SharedRules,
@@ -52,6 +52,7 @@ from decoy_engine._value_free import (
 from decoy_engine.errors import ConfigRuleError
 from decoy_engine.progress import safe_error_class
 from decoy_engine.reasons import REGISTRY_VERSION_RE, ReasonRecord, approve_name, approve_ref, decoy
+from decoy_engine.safe_output import scan_locator
 
 RUN_RESULT_SCHEMA: Final = "decoy-run-result/v1"
 
@@ -84,22 +85,28 @@ def _relative_path(value: str) -> bool:
 
 
 _MAX_LOCATION_LEN = 1024
+# `env:NAME`, `file:/path`, `vault:...`: a scheme with no `//` after it is the shape of a secret
+# reference, never of a location. The secret-provider grammar sits in a higher layer, so this
+# rule is structural; a test checks it against that grammar.
+_SECRET_REF_SHAPE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]+:(?!//)")
 
 
 def _safe_location(value: str) -> bool:
-    """A bound location as the caller's redaction left it: bounded, printable, no credential.
+    """A bound location as the caller's redaction left it: bounded, printable and publishable.
 
-    The caller redacts first (the CLI's one URL choke point); this is the document's own refusal
-    of what a slip would leak: a credential in the locator (the engine's one recognizer) or a
-    control character.
+    The scanner is the one recognizer. A value passes only when its publish form is the value
+    itself, so userinfo, a query, a fragment or a path under a URL host are refused. A value that
+    has the shape of a secret reference is refused too.
     """
     if (
         not value
         or len(value) > _MAX_LOCATION_LEN
         or any(ord(c) < 0x20 or ord(c) == 0x7F for c in value)
+        or _SECRET_REF_SHAPE.match(value)
     ):
         return False
-    return not scan_locator(value).carries_credentials
+    scan = scan_locator(value)
+    return not scan.carries_credentials and scan.published == value
 
 
 # The read-side stand-in for every enum: any approved identifier, so a value added in a later
@@ -449,24 +456,32 @@ def params_fingerprint(bindings: Sequence[ParamBinding]) -> str:
     return "sha256:" + hashlib.sha256(body).hexdigest()
 
 
-class _RunParamRules(WriteRules):
-    """Write side only: the two fields come together and a name is recorded once.
+# The validation context of a default export. Export reduces each recorded location, so the
+# exported bindings no longer hash to the run's fingerprint; the digest is checked on every
+# original write and carried unchanged, never recomputed, through an export.
+REDUCED_EXPORT_CONTEXT: Final = {"reduced_export": True}
 
-    The fingerprint is not recomputed here: an export reduces each recorded location, so the
-    exported bindings no longer hash to the fingerprint of the run. ``build_run_result`` is the
-    one place that computes it.
+
+class _RunParamRules(WriteRules):
+    """Write side only: both keys or neither, a name once, and the digest of the bindings.
+
+    An empty list is not a run with parameters: the builder leaves both keys out, so a writer
+    that sends one is refused. The read model does not inherit this.
     """
 
     @model_validator(mode="after")
-    def _params_and_fingerprint_agree(self) -> _RunParamRules:
+    def _params_and_fingerprint_agree(self, info: ValidationInfo) -> _RunParamRules:
         params = self.params  # type: ignore[attr-defined]
         fingerprint = self.params_fingerprint  # type: ignore[attr-defined]
         if params is None and fingerprint is None:
             return self
-        if params is None or fingerprint is None:
+        if not params or fingerprint is None:
             raise ConfigRuleError("params and params_fingerprint come together")
         if len({b.name for b in params}) != len(params):
             raise ConfigRuleError("a parameter is recorded twice")
+        reduced = info.context is not None and info.context.get("reduced_export") is True
+        if not reduced and fingerprint != params_fingerprint(params):
+            raise ConfigRuleError("params_fingerprint does not match params")
         return self
 
 

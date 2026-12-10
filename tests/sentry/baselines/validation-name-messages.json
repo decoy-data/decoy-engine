@@ -98,6 +98,9 @@
   "permitted::run_result/_model.py::_RunParamRules._params_and_fingerprint_agree::3c4d5c1dca": {
    "reason": "Name-only or fixed ConfigRuleError text; the digest pins the exact message expression and any producer return folded into it."
   },
+  "permitted::run_result/_model.py::_RunParamRules._params_and_fingerprint_agree::76e39fb907": {
+   "reason": "Name-only or fixed ConfigRuleError text; the digest pins the exact message expression and any producer return folded into it."
+  },
   "permitted::run_result/_model.py::_RunParamRules._params_and_fingerprint_agree::8461afd042": {
    "reason": "Name-only or fixed ConfigRuleError text; the digest pins the exact message expression and any producer return folded into it."
   },

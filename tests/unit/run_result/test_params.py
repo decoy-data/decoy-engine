@@ -7,6 +7,7 @@ can be a credential, a store scheme or a secret locator.
 
 from __future__ import annotations
 
+import copy
 import json
 from pathlib import Path
 from typing import Any
@@ -157,6 +158,20 @@ def test_a_secret_reference_binding_carries_no_scheme_or_locator(extra: dict[str
         RunResult.model_validate(doc)
 
 
+@pytest.mark.parametrize(
+    "binding",
+    [
+        {"name": "a", "source": "cli", "value": "data/a.csv", "kind": "secret_ref"},
+        {"name": "a", "source": "cli"},
+    ],
+)
+def test_a_binding_holds_a_value_or_a_kind_never_both_or_neither(binding: dict[str, Any]) -> None:
+    from decoy_engine.run_result import ParamBinding
+
+    with pytest.raises(ValidationError):
+        ParamBinding.model_validate(binding)
+
+
 def test_the_two_fields_come_together() -> None:
     only_params = _old()
     only_params["params"] = [_binding()]
@@ -167,10 +182,90 @@ def test_the_two_fields_come_together() -> None:
             RunResult.model_validate(doc)
 
 
-def test_an_exported_document_still_validates_after_its_locations_are_reduced() -> None:
+def test_a_stale_digest_is_refused_on_write_but_a_reduced_export_keeps_it() -> None:
+    from decoy_engine.run_result import REDUCED_EXPORT_CONTEXT
+
     doc = _with([_binding(value="/srv/clients/a/orders.csv")])
     doc["params"][0]["value"] = "orders.csv"
-    assert RunResult.model_validate(doc).params_fingerprint == doc["params_fingerprint"]
+    with pytest.raises(ValidationError):
+        RunResult.model_validate(doc)
+    kept = RunResult.model_validate(doc, context=REDUCED_EXPORT_CONTEXT)
+    assert kept.params_fingerprint == doc["params_fingerprint"]
+    assert kept.to_payload() == doc
+
+
+def test_records_build_refuses_a_stale_digest_and_an_empty_list_with_a_digest() -> None:
+    from decoy_engine.records import RecordError
+    from tests.unit.records._helpers import make
+
+    good = _with([_binding()])
+    make("run-result", copy.deepcopy(good))
+    stale = copy.deepcopy(good)
+    stale["params"][0]["value"] = "data/changed.csv"
+    empty = copy.deepcopy(good)
+    empty["params"] = []
+    empty["params_fingerprint"] = _fingerprint([])
+    for bad in (stale, empty):
+        with pytest.raises(RecordError):
+            make("run-result", bad)
+    with pytest.raises(ValidationError):
+        RunResult.model_validate(empty)
+
+
+def test_a_reduced_export_record_keeps_the_original_digest() -> None:
+    from tests.unit.records._export_kinds import DEV_VERSION, export
+    from tests.unit.records._helpers import PRODUCER, make, raw_of
+
+    doc = _with([_binding(value="/srv/clients/a/orders.csv")])
+    doc["producer"]["cli_version"] = DEV_VERSION
+    rec = raw_of(make("run-result", doc, producer={**PRODUCER, "version": DEV_VERSION}))
+    _header, item = records.read_export(export([rec]))
+    out = item.record.raw["payload"]
+    assert out["params"][0]["value"] == "orders.csv"
+    assert out["params_fingerprint"] == doc["params_fingerprint"]
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "svc:CANARY@host:/data",
+        "env:PAYROLL_KEY",
+        "env:PAYROLL_KEY?encoding=utf8",
+        "file:/etc/decoy/key",
+        "vault://secret/data/key?version=1&field=f",
+        "https://host.example/path/CANARY",
+        "https://host.example/x?token=CANARY",
+    ],
+)
+def test_a_location_is_publishable_as_written_and_never_a_secret_reference(value: str) -> None:
+    doc = _old()
+    doc["params"] = [_binding(value=value)]
+    doc["params_fingerprint"] = ZERO
+    for model in (RunResult, RunResultRead):
+        with pytest.raises(ValidationError) as caught:
+            model.model_validate(doc)
+        assert "CANARY" not in str(caught.value) and "PAYROLL" not in str(caught.value)
+
+
+def test_the_secret_reference_shape_rule_covers_what_the_provider_grammar_parses() -> None:
+    from decoy_engine.secret_providers import parse_ref
+
+    for ref in ("env:PAYROLL_KEY", "file:/etc/decoy/key", "env:K?encoding=hex"):
+        parse_ref(ref)
+        doc = _old()
+        doc["params"] = [_binding(value=ref)]
+        doc["params_fingerprint"] = ZERO
+        with pytest.raises(ValidationError):
+            RunResultRead.model_validate(doc)
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["data/orders.csv", "/srv/data/orders.csv", "C:/data/orders.csv", "s3://bucket.example:9000"],
+)
+def test_ordinary_locations_are_accepted(value: str) -> None:
+    doc = _with([_binding(value=value)])
+    assert RunResult.model_validate(doc).params[0].value == value
 
 
 def test_a_parameter_is_recorded_once() -> None:
@@ -254,7 +349,7 @@ def test_the_run_result_kind_reduces_a_bound_location_on_export() -> None:
         [
             _binding(value=f"/srv/clients/{MARKER}/orders.csv"),
             _secret(),
-            _binding("qa_path", value=f"https://host.example/{MARKER}"),
+            _binding("qa_path", value="https://host.example"),
         ]
     )
     doc["producer"]["cli_version"] = DEV_VERSION
