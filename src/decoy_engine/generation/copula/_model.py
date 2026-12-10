@@ -34,6 +34,13 @@ from decoy_engine._canonical import (
 )
 from decoy_engine.generation.copula import _floors
 from decoy_engine.generation.copula._nearest_corr import min_eigenvalue
+from decoy_engine.generation.copula._normalize import (
+    exact_int,
+    exact_number,
+    exact_pair,
+    exact_seq,
+    exact_str,
+)
 
 COPULA_MODEL_SCHEMA_VERSION = "decoy-gaussian-copula/v1"
 
@@ -48,10 +55,6 @@ KINDS = (KIND_NUMERIC, KIND_CATEGORICAL, KIND_EMPTY)
 ROLE_VALUE = "value"
 ROLE_NULL = "null"
 ROLE_STATE = "state"
-
-
-def _frozen(value: Any) -> Any:
-    return tuple(value) if isinstance(value, (list, tuple)) else value
 
 
 @dataclass(frozen=True)
@@ -69,13 +72,15 @@ class ColumnMarginal:
     other_count: int = 0
 
     def __post_init__(self) -> None:
-        # Own immutable copies, so editing the caller's lists later cannot change a validated model.
-        object.__setattr__(self, "bin_edges", _frozen(self.bin_edges))
-        object.__setattr__(self, "bin_counts", _frozen(self.bin_counts))
-        top = _frozen(self.top_values)
-        if isinstance(top, tuple):
-            top = tuple(_frozen(entry) for entry in top)
-        object.__setattr__(self, "top_values", top)
+        # Own immutable built-in copies, so editing the caller's lists later cannot change a
+        # validated model and anything accepted here reloads through the wire reader.
+        for field in ("name", "kind", "dtype"):
+            object.__setattr__(self, field, exact_str(getattr(self, field)))
+        for field in ("null_count", "non_null_count", "other_count"):
+            object.__setattr__(self, field, exact_int(getattr(self, field)))
+        object.__setattr__(self, "bin_edges", exact_seq(self.bin_edges, exact_number))
+        object.__setattr__(self, "bin_counts", exact_seq(self.bin_counts, exact_int))
+        object.__setattr__(self, "top_values", exact_seq(self.top_values, exact_pair))
 
     def __repr__(self) -> str:
         return f"ColumnMarginal(name={self.name!r}, kind={self.kind!r})"
@@ -93,6 +98,10 @@ class LatentVariable:
 class Suppression:
     variable: int
     reason: str
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "variable", exact_int(self.variable))
+        object.__setattr__(self, "reason", exact_str(self.reason))
 
 
 def latent_layout(columns: tuple[ColumnMarginal, ...]) -> tuple[LatentVariable, ...]:
@@ -139,11 +148,11 @@ def _value_error(path: str, rule: str) -> ValueError:
 
 
 def _is_int(value: object) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool)
+    return type(value) is int
 
 
 def _is_number(value: object) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+    return type(value) in (int, float)
 
 
 def _check_count(value: object, path: str) -> None:
@@ -190,7 +199,7 @@ def _validate_categorical(column: ColumnMarginal, path: str) -> None:
         if not isinstance(entry, tuple) or len(entry) != 2:
             raise _type_error(f"{path}.top_values[{i}]", "a (value, count) pair")
         label, count = entry
-        if not isinstance(label, str):
+        if type(label) is not str:
             raise _type_error(f"{path}.top_values[{i}].value", "a string")
         _check_count(count, f"{path}.top_values[{i}].count")
         if count == 0:
@@ -214,7 +223,7 @@ def _validate_column(column: object, index: int, row_count: int) -> None:
     if not isinstance(column, ColumnMarginal):
         raise _type_error(path, "a ColumnMarginal")
     for field in ("name", "dtype"):
-        if not isinstance(getattr(column, field), str):
+        if type(getattr(column, field)) is not str:
             raise _type_error(f"{path}.{field}", "a string")
     if column.kind not in KINDS:
         raise _value_error(f"{path}.kind", "is not a known kind")
@@ -343,6 +352,9 @@ class GaussianCopulaModel:
     suppressed: tuple[Suppression, ...] = ()
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "row_count", exact_int(self.row_count))
+        object.__setattr__(self, "correlation", exact_seq(self.correlation, exact_number))
+        object.__setattr__(self, "suppressed", exact_seq(self.suppressed, lambda entry: entry))
         _check_count(self.row_count, "row_count")
         if self.row_count < _floors.MIN_FIT_ROWS:
             raise _value_error("row_count", "is below the minimum rows for a copula model")

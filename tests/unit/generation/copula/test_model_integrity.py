@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import copy
+import json
+from enum import Enum, IntEnum
 from typing import Any
 
+import numpy as np
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
@@ -153,20 +156,33 @@ def test_a_bool_in_an_inactive_count_is_refused(field: bool) -> None:
         GaussianCopulaModel(100, (column,), ())
 
 
+class _Big(IntEnum):
+    ODD = 2**53 + 1
+    SMALL = 7
+
+
+class _Label(str, Enum):
+    A = "a"
+
+
 _EDGE = st.one_of(
     st.integers(-(2**64), 2**64),
     st.floats(allow_nan=True, allow_infinity=True, width=64),
-    st.sampled_from([2**53, 2**53 + 1, -(2**53) - 1]),
+    st.floats(allow_nan=False, allow_infinity=False, width=32).map(np.float32),
+    st.floats(allow_nan=True, allow_infinity=True, width=64).map(np.float64),
+    st.integers(-(2**63), 2**63 - 1).map(np.int64),
+    st.sampled_from([2**53, 2**53 + 1, -(2**53) - 1, _Big.ODD, _Big.SMALL, np.int64(2**53 + 1)]),
 )
 
 
 @settings(max_examples=300, deadline=None)
 @given(
     edges=st.lists(_EDGE, min_size=2, max_size=3),
-    rows=st.sampled_from([100, 2**63 - 1, 2**63, 2**64]),
-    other=st.sampled_from([0, False, 1]),
+    rows=st.sampled_from([100, 2**63 - 1, 2**63, 2**64, np.int64(100), _Big.SMALL]),
+    other=st.sampled_from([0, False, 1, np.int64(0), np.False_]),
 )
-def test_whatever_the_constructor_accepts_reloads(edges: list[Any], rows: int, other: Any) -> None:
+def test_whatever_the_constructor_accepts_reloads(edges: list[Any], rows: Any, other: Any) -> None:
+    n = int(rows) if not isinstance(rows, bool) else 0
     column = ColumnMarginal(
         "x",
         "numeric",
@@ -174,7 +190,7 @@ def test_whatever_the_constructor_accepts_reloads(edges: list[Any], rows: int, o
         0,
         rows,
         bin_edges=tuple(edges),
-        bin_counts=(rows,) * (len(edges) - 1) if len(edges) == 2 else (rows - 1, 1),
+        bin_counts=(rows,) * (len(edges) - 1) if len(edges) == 2 else (n - 1, 1),
         other_count=other,
     )
     try:
@@ -182,3 +198,29 @@ def test_whatever_the_constructor_accepts_reloads(edges: list[Any], rows: int, o
     except (ValueError, TypeError):
         return
     assert GaussianCopulaModel.from_dict(model.to_dict()) == model
+    assert GaussianCopulaModel.from_dict(json.loads(json.dumps(model.to_dict()))) == model
+
+
+def test_numpy_and_enum_inputs_are_stored_as_builtins() -> None:
+    column = ColumnMarginal(
+        _Label.A,  # type: ignore[arg-type]
+        "numeric",
+        "float64",
+        np.int64(0),  # type: ignore[arg-type]
+        _Big.SMALL,
+        bin_edges=(np.float64(0.5), _Big.SMALL),  # type: ignore[arg-type]
+        bin_counts=(np.int64(7),),  # type: ignore[arg-type]
+    )
+    assert type(column.name) is str and type(column.null_count) is int
+    assert [type(e) for e in column.bin_edges] == [float, int]
+    assert type(column.bin_counts[0]) is int
+
+
+def test_a_value_that_changes_in_conversion_is_refused() -> None:
+    from fractions import Fraction
+
+    column = ColumnMarginal(
+        "x", "numeric", "float64", 0, 100, bin_edges=(Fraction(1, 3), 2), bin_counts=(100,)
+    )
+    with pytest.raises(TypeError):
+        GaussianCopulaModel(100, (column,), ())
