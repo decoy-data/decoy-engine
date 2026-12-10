@@ -9,6 +9,37 @@ the exact engine it was tested with (`decoy-engine==X.Y.Z`).
 
 ## [Unreleased]
 
+## [0.28.15] - 2026-12-10
+
+### Added (starter config keeps shared key columns joinable, INIT-FK-KEYS E1, 2026-12-09)
+
+`starter_config` now gives a key-named column that appears in two or more scanned tables `hash` in
+one namespace in every one of them, so equal source keys give equal masked keys across tables. A
+name is key-named when its last word is `id`, `key`, `uuid` or `guid`, after case and `_`, `-` and
+space differences are removed (`customer_id` and `CustomerID` are one name). The bare names `id`,
+`key`, `uuid`, `guid`, `pk` and `rowid` are never shared. A declared relationship still wins.
+A group forms only when its members span two or more tables, each reads and writes `csv` or `parquet`, and all
+share one stored shape, text or integer. Any other column keeps the suggestion it had before. A key stored as float
+or as a timestamp with no zone never gets `hash`, whichever rule chose it. The namespace is the column name of the
+first table, made unique within the scan. A review that edits a grouped key to `hash` without a namespace keeps the
+group's namespace, and `shared_keys` of the reviewed result lists only members still hashed in it.
+
+New names, all additive: `StarterConfig.shared_keys` (a tuple of `SharedKey`), `ColumnSuggestion.inferred_key`,
+two `ColumnSuggestion.decided_by` values (`shared_key`, `unique_key`), and `profiling.DECIDED_BY`, the one
+ordered list of `decided_by` values. A consumer with a closed list of `decided_by` values must read
+`DECIDED_BY`; the first CLI pin past this release must read `profiling.DECIDED_BY` and drop its own
+tuple. The new modules live in the `profiling.starter` package.
+
+### Changed (Native kernels use the usable cores, NATIVE-THREADS-DEFAULT S1b, 2026-12-06)
+
+The default native thread knee of 4 is removed. A kernel call runs on the requested count, cut to the host's cores, and to `DECOY_NATIVE_MASK_THREAD_KNEE` only when that variable is set. A batch splits into one range per 16,384 rows at most, so small batches stay on one thread. Inside `run_pipeline`, the run's count now also reaches the index draws behind faker, pool and windowed_date columns, and the FF1 worker pool, which used the machine's core count and ignored CPU quota and affinity. Masked output is byte-identical at every thread count for a fixed seed.
+
+Governed and isolated memory-capped runs pass one thread, so their FF1 worker pool now has 1 worker.
+
+### Changed (one resolver for the deterministic flag, KEY-ONE E2, 2026-12-09)
+
+The pre-validation secret walk now reads `deterministic` and `allow_collisions` through the new `resolve_deterministic` and `resolve_allow_collisions` in `contracts/value_keyed.py`, so a raw config and its validated form agree on which columns need the mask secret. The walk now reads a spelled flag such as `"false"` as false, the way the config model does; before, any non-empty string counted as true. Masked output, dumps and config hashes do not change.
+
 ## [0.28.14] - 2026-12-09
 
 ### Breaking for consumers
