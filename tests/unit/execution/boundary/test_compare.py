@@ -44,7 +44,7 @@ def test_a_must_differ_path_that_is_equal_fails() -> None:
 
 
 def test_a_failing_run_compares_its_trace() -> None:
-    trace = {
+    trace: dict[str, Any] = {
         "exception": {"type": "E", "code": "c"},
         "sink_calls": ["abort"],
         "published_files": [],
