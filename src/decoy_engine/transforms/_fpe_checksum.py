@@ -97,8 +97,8 @@ def keep_bin_error(problem: KeepBinProblem) -> FpeChecksumError:
     return FpeChecksumError(keep_bin_problem_text(problem), scheme="luhn")
 
 
-def keep_bin_value(cfg: Mapping[str, Any]) -> int:
-    """The ``keep_bin`` a value call takes: 0 for off, else 6 or 8.
+def keep_bin_value(cfg: Mapping[str, Any]) -> int | None:
+    """The ``keep_bin`` a value call takes: None for off, else 6 or 8.
 
     Raises a value-free ``FpeChecksumError`` when the config cannot honour it.
     """
@@ -106,7 +106,7 @@ def keep_bin_value(cfg: Mapping[str, Any]) -> int:
     if problem is not None:
         raise keep_bin_error(problem)
     value = cfg.get(_KEEP_BIN)
-    return 0 if value is None else int(value)
+    return None if value is None else int(value)
 
 
 def raw_keep_bin(cfg: Mapping[str, Any]) -> Any:
@@ -115,20 +115,20 @@ def raw_keep_bin(cfg: Mapping[str, Any]) -> Any:
     return cfg.get(_KEEP_BIN)
 
 
-def check_keep_bin_call(keep_bin: int, checksum: str | None, charset: str, val: str) -> None:
+def check_keep_bin_call(keep_bin: int | None, checksum: str | None, charset: str, val: str) -> None:
     """Value-layer admission: refuse a ``keep_bin`` call the value path cannot honour.
 
-    Every encrypt and decrypt passes through here before any digit is extracted, so a caller
-    that skipped plan compile never has ``keep_bin`` silently ignored, an alphabet that does not
-    round-trip never reaches FF1, and a non-ASCII decimal (a fullwidth digit would be copied
-    through as a "separator") never reaches the output. Messages carry no value text.
+    Only None is off. Anything else goes through the same rule as the config boundary
+    (``keep_bin_fields_problem``), so 0, a bool or a wrong alphabet is refused here too. Every
+    encrypt and decrypt passes through before any digit is extracted, so ``keep_bin`` is never
+    silently ignored and a non-ASCII decimal (a fullwidth digit would be copied through as a
+    "separator") never reaches the output. Messages carry no value text.
     """
-    if type(keep_bin) is not int or (keep_bin != 0 and keep_bin not in KEEP_BIN_LENGTHS):
-        raise FpeChecksumError(keep_bin_problem_text("invalid"), scheme=checksum)
-    if not keep_bin:
+    if keep_bin is None:
         return
-    if checksum != "luhn" or not is_decimal_alphabet(charset):
-        raise FpeChecksumError(keep_bin_problem_text("requires_luhn"), scheme=checksum)
+    problem = keep_bin_fields_problem(keep_bin, checksum, charset)
+    if problem is not None:
+        raise FpeChecksumError(keep_bin_problem_text(problem), scheme=checksum)
     if any(ch.isdecimal() and not ch.isascii() for ch in val):
         raise FpeChecksumError(
             "FPE keep_bin needs ASCII digits; the value holds a non-ASCII digit.", scheme="luhn"
@@ -228,7 +228,7 @@ def _fpe_checksum_permute(
     scheme: str,
     *,
     forward: bool,
-    keep_bin: int = 0,
+    keep_bin: int | None = None,
 ) -> str:
     """Permute a string and recompute the check digit for the given scheme.
 

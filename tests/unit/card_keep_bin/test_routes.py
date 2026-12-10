@@ -216,14 +216,15 @@ def test_the_kernel_refuses_a_valid_keep_bin_with_the_route_code() -> None:
     assert calls == []
 
 
-def test_reference_oracle_fails_every_row_on_an_unvalidated_keep_bin() -> None:
+@pytest.mark.parametrize("keep_bin", [0, 7, False])
+def test_reference_oracle_fails_every_row_on_an_unvalidated_keep_bin(keep_bin: Any) -> None:
     # The value layer refuses anything but 6 or 8, so the oracle reports a row error, no output.
     result = reference_fpe().encrypt_batch(  # type: ignore[attr-defined]
         pa.array(["4539578763621486"], pa.string()),
         mask_key=bytes(32),
         namespace="ns",
         tweak_column="card",
-        config=FpeConfig(keep_bin=7, checksum="luhn"),
+        config=FpeConfig(keep_bin=keep_bin, checksum="luhn"),
     )
     assert result.to_pylist() == [None] and len(result.errors) == 1
 

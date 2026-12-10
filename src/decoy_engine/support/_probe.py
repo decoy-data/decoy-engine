@@ -91,7 +91,7 @@ def _fpe_part() -> list[str]:
             derive(PROBE_KEY, FPE_NAMESPACE, FF1_KEY_LABEL),
             "0123456789",
             tweak,
-            keep_bin=0,  # the golden covers plain FPE only
+            keep_bin=None,  # the golden covers plain FPE only
         )
         for value in _FPE_INPUTS
     ]

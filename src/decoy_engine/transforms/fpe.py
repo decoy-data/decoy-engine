@@ -324,7 +324,7 @@ def _fpe_pure_value(
     *,
     forward: bool,
     checksum: str | None = None,
-    keep_bin: int = 0,
+    keep_bin: int | None = None,
 ) -> str:
     """FF1-encrypt (or invert) a string consisting entirely of charset characters.
 
@@ -384,7 +384,7 @@ def _fpe_value(
     checksum: str | None = None,
     *,
     forward: bool,
-    keep_bin: int = 0,
+    keep_bin: int | None = None,
 ) -> str:
     """Shared encrypt/decrypt orchestration over one value.
 
@@ -412,8 +412,8 @@ def _fpe_value(
     ``keep_bin`` (``checksum='luhn'`` only) keeps the first 6 or 8 digits; see
     ``_fpe_checksum``. It is checked first, so it is never silently ignored."""
     try:
-        # A plain int 0 always passes the check, so the common path skips the lazy import.
-        if type(keep_bin) is not int or keep_bin:
+        # None is off and needs no check, so the common path skips the lazy import.
+        if keep_bin is not None:
             from decoy_engine.transforms._fpe_checksum import check_keep_bin_call
 
             check_keep_bin_call(keep_bin, checksum, charset, val)
@@ -521,7 +521,7 @@ def fpe_encrypt_value(
     validate_luhn: bool = False,
     checksum: str | None = None,
     *,
-    keep_bin: int = 0,
+    keep_bin: int | None = None,
 ) -> str:
     """Encrypt one value with the keyed format-preserving permutation.
 
@@ -532,7 +532,7 @@ def fpe_encrypt_value(
     ``'gtin'`` (see ``decoy_engine.checksums``).
 
     ``checksum`` takes priority over ``validate_luhn`` when both are set.
-    ``keep_bin`` (6 or 8, ``checksum='luhn'`` only; 0 is off) keeps a card's
+    ``keep_bin`` (6 or 8, ``checksum='luhn'`` only; None is off) keeps a card's
     issuer prefix in the clear.
     """
     try:
@@ -561,7 +561,7 @@ def fpe_decrypt_value(
     validate_luhn: bool = False,
     checksum: str | None = None,
     *,
-    keep_bin: int = 0,
+    keep_bin: int | None = None,
 ) -> str:
     """Invert ``fpe_encrypt_value`` under the same (key, charset, tweak, config).
 

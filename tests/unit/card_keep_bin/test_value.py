@@ -186,7 +186,7 @@ def test_keep_bin_is_never_silently_ignored(
 
 def test_zero_is_off_at_the_value_layer() -> None:
     plain = fpe_encrypt_value(_PAN, KEY, DIGITS, TWEAK, True, False, "luhn")
-    assert fpe_encrypt_value(_PAN, KEY, DIGITS, TWEAK, True, False, "luhn", keep_bin=0) == plain
+    assert fpe_encrypt_value(_PAN, KEY, DIGITS, TWEAK, True, False, "luhn", keep_bin=None) == plain
 
 
 # --- dark: configs without keep_bin are byte-identical to the base tree -------------------
@@ -248,3 +248,12 @@ def test_non_digit_non_ascii_separators_still_pass() -> None:
     nbsp = chr(0xA0)
     out = enc(nbsp.join(["4539", "5787", "6362", "1486"]), 6)
     assert out.count(nbsp) == 3
+
+
+@pytest.mark.parametrize("keep_bin", [0, False, 7, "6"])
+def test_only_none_is_off_at_the_value_api(keep_bin: object) -> None:
+    # The same rule as the config boundary: an explicit 0 is a bad value, not "off".
+    with pytest.raises(FpeChecksumError):
+        fpe_encrypt_value(
+            "4539578763621486", KEY, DIGITS, TWEAK, True, False, "luhn", keep_bin=keep_bin
+        )  # type: ignore[arg-type]

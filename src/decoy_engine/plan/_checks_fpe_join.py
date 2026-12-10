@@ -101,7 +101,6 @@ def check_column_keep_bin(col_entry: dict[str, Any], table_name: str) -> None:
     pc = col_entry.get("provider_config")
     if col_entry.get("strategy") == "nested" and isinstance(pc, dict):
         _refuse_nested_keep_bin(pc, col_entry.get("name", "?"), table_name)
-        return
     if not isinstance(pc, dict) or raw_keep_bin(pc) is None:
         return
     col_name = col_entry.get("name", "?")

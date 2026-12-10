@@ -157,3 +157,18 @@ def test_keep_bin_on_a_nested_child_is_refused_value_free(child: str) -> None:
     err = _refusal(_config(column))
     assert err.code == reasons.plan.FPE_KEEP_BIN_NON_FPE_STRATEGY
     assert "4539" not in str(err)
+
+
+def test_keep_bin_on_the_outer_nested_config_is_still_refused() -> None:
+    # The child check must not skip the outer one: a hash child ignores an outer keep_bin.
+    column = {
+        "name": "doc",
+        "strategy": "nested",
+        "provider_config": {
+            "target": "$.card",
+            "strategy": "hash",
+            "namespace": "ns",
+            "keep_bin": 6,
+        },
+    }
+    assert _refusal(_config(column)).code == reasons.plan.FPE_KEEP_BIN_NON_FPE_STRATEGY
