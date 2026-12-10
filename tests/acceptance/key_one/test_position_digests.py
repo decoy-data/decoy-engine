@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from decoy_engine.config import PipelineConfig
+from decoy_engine.secret_providers import secret_requirements_for_config
 from tests.acceptance.key_one import _digests as d
 
 
@@ -41,3 +43,23 @@ def test_composite_group_keeps_the_position_default(tmp_path: Path) -> None:
 def test_nested_faker_child_keeps_the_position_default(tmp_path: Path) -> None:
     """AT-E11: a `nested` rule with a `faker` child and no flag is not value-keyed."""
     assert d.output_digest(d.nested_columns(), d.NESTED_TABLE, tmp_path) == d.NESTED
+
+
+def test_one_sided_group_needs_no_secret_and_stays_positional() -> None:
+    """AT-E11: members named only by a peer are position-mode, and the raw config needs no secret."""
+    columns = d.one_sided_composite_columns()
+    raw = {"tables": [{"name": "people", "columns": columns}]}
+    assert secret_requirements_for_config(raw) == ()
+    config = {
+        "version": 2,
+        "global_settings": {"seed": 42},
+        "sources": {
+            "people": {"type": "file", "format": "csv", "has_header": True, "path": "in.csv"}
+        },
+        "tables": [{"name": "people", "columns": columns}],
+        "targets": {"people": {"type": "file", "format": "csv", "path": "out.csv"}},
+    }
+    dump = PipelineConfig.model_validate(config).model_dump()
+    members = {c["name"]: c for c in dump["tables"][0]["columns"]}
+    for name in ("first_name", "last_name", "email"):
+        assert members[name]["deterministic"] is False

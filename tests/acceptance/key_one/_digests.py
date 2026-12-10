@@ -34,18 +34,18 @@ COMPOSITE = "d685d50474a1e1fdd443c3d20c0d1228de968d4f0fe9f62462cdbdce5f91625e"
 NESTED = "7048d559afe823478d24cefc9eae364bc1b25ab0f3033e327d4e9e68e24bb289"
 
 # The plan's shared `people` fixture.
-PEOPLE = {
+PEOPLE: dict[str, list[Any]] = {
     "id": ["1", "2", "3", "4", "5"],
     "first_name": ["Ann", "Bob", "Ann", "Cy", "Dee"],
     "city": ["Oslo", "Rome", "Oslo", None, "Lima"],
 }
-COMPOSITE_TABLE = {
+COMPOSITE_TABLE: dict[str, list[Any]] = {
     "id": ["1", "2", "3"],
     "first_name": ["Ann", "Bob", "Ann"],
     "last_name": ["Ray", "Fox", "Ray"],
     "email": ["a@x.com", "b@x.com", "a@x.com"],
 }
-NESTED_TABLE = {
+NESTED_TABLE: dict[str, list[Any]] = {
     "id": ["1", "2", "3"],
     "payload": ['{"name": "Ann"}', '{"name": "Bob"}', '{"name": "Ann"}'],
 }
@@ -83,7 +83,7 @@ def cardinality_columns(mode: str, **extra: Any) -> list[dict[str, Any]]:
 
 
 def composite_columns() -> list[dict[str, Any]]:
-    """AT-E11: a `coherent_with` person group with no `deterministic` key."""
+    """AT-E11: a runnable `coherent_with` person group, every member naming its peers."""
     members = ("first_name", "last_name", "email")
     return [
         _passthrough("id"),
@@ -96,6 +96,25 @@ def composite_columns() -> list[dict[str, Any]]:
             )
             for name in members
         ),
+    ]
+
+
+def one_sided_composite_columns() -> list[dict[str, Any]]:
+    """AT-E11: only `first_name` names its peers; `last_name` and `email` are named by it alone.
+
+    The engine does not run this shape (a member with no `coherent_with` is a group of one), so
+    it is checked at validation and in the secret walk, where E3 could misread such a member.
+    """
+    return [
+        _passthrough("id"),
+        faker_column(
+            "first_name",
+            "composite_name_email",
+            namespace="grp",
+            coherent_with=["last_name", "email"],
+        ),
+        faker_column("last_name", "composite_name_email", namespace="grp"),
+        faker_column("email", "composite_name_email", namespace="grp"),
     ]
 
 
@@ -139,5 +158,8 @@ def output_digest(
     pacsv.write_csv(arrow, tmp_path / "people.csv")  # the profile step reads the declared path
     dump = PipelineConfig.model_validate(config).model_dump()
     result = run_pipeline(dump, sources={"people": arrow}, engine_version="key-one-e3a")
-    rows = result.outputs["people"].to_pylist()
+    output = result.outputs["people"]
+    # Row keys are sorted below, so a column swap would hide there; check the order first.
+    assert output.column_names == list(table)
+    rows = output.to_pylist()
     return hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()
