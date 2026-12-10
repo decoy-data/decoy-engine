@@ -22,8 +22,8 @@ PK / FK metadata is derived from `config["relationships"]`:
   positionally for composite FKs.
 
 S3 (Determinism Layer) replaces the RNG seeding pattern; for now,
-`seed=None` uses a non-deterministic Random instance and `seed=<int>`
-uses `random.Random(seed)`.
+`seed=None` reads the config seed and then `DEFAULT_SEED`; the sampler is always
+`random.Random(seed)`.
 """
 
 from __future__ import annotations
@@ -40,6 +40,7 @@ from decoy_engine._execution_error import source_column_unrepresentable
 from decoy_engine._field_names import DuplicateFieldNamesError
 from decoy_engine._lexeme import profile_descriptors
 from decoy_engine.contracts.column_shape import source_format_for
+from decoy_engine.contracts.job_seed import DEFAULT_SEED
 from decoy_engine.fileaccess import FileAccess, entry_point
 from decoy_engine.internal.pandas_compat import arrow_to_frame
 from decoy_engine.profile._declared_columns import (
@@ -90,8 +91,8 @@ def profile_source(
             residency="bounded", None degrades to a bounded scan with a loud
             warning (a genuine whole-column scan requires residency="full").
         seed: passed through to the RNG that drives reservoir sampling.
-            None means non-deterministic sampling (test mode + interactive
-            use); explicit int means cross-run reproducibility.
+            None reads `global_settings.seed`, then `DEFAULT_SEED` (0), so
+            sampling is the same on every run.
         residency: SC7a source-read mode.
             - "bounded" (default): read cheap `row_count()` metadata (exact for
               Parquet/fixed_width, an estimate for CSV) plus a `<= sample_rows`
@@ -131,14 +132,8 @@ def profile_source(
 
     from decoy_engine.release import __version__ as engine_version
 
-    # Q15 fix (Option B, defensive fallback): if the caller did not pass
-    # seed=, fall back to the config's global_settings.seed before
-    # surrendering to OS entropy. Some platform callers set the seed in
-    # cfg["global_settings"]["seed"] and forget the kwarg; without this
-    # fallback the profile RNG was non-deterministic for any table
-    # exceeding sample_rows, silently breaking the "same seed -> same
-    # output" invariant. The fix at the call site (Option A) is also
-    # applied in platform v2_runner.py; both belt + suspenders.
+    # A config with no seed runs as DEFAULT_SEED, the same value the plan's seed validator
+    # reads, so a profile and the plan compiled from it agree. No entropy branch, no warning.
     if seed is None:
         config_seed = (config.get("global_settings") or {}).get("seed")
         # F5 (2026-06-26): exclude bool. isinstance(True, int) is True, so
@@ -146,23 +141,10 @@ def profile_source(
         # coercing `seed: true` to be identical to `seed: 1`.
         if isinstance(config_seed, int) and not isinstance(config_seed, bool):
             seed = config_seed
+        else:
+            seed = DEFAULT_SEED
 
-    # QA-7 F3 (2026-06-01): warn loud when seed is still None after
-    # the Q15 fallback. The reservoir sampling becomes
-    # non-deterministic, which transitively makes plan compilation
-    # non-deterministic (sampled distinct counts drive cardinality
-    # mode decisions, which drive masking output). The v2_runner
-    # path always passes an explicit seed; this warning catches
-    # any future regression at the call site.
-    if seed is None:
-        warnings.warn(
-            "profile_source called without a seed: reservoir sampling "
-            "will be non-deterministic. Pass seed= explicitly OR set "
-            "global_settings.seed in config for reproducible profiles.",
-            stacklevel=2,
-        )
-
-    rng = random.Random(seed) if seed is not None else random.Random()
+    rng = random.Random(seed)
 
     relationships_config = config.get("relationships", []) or []
     pk_cols_per_table = _derive_pk_cols(relationships_config)
