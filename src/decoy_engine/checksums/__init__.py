@@ -104,7 +104,7 @@ import stdnum.iban as _iban
 import stdnum.isbn as _isbn
 import stdnum.luhn as _luhn
 
-from decoy_engine._checksum_national import NATIONAL_CHECK_DIGIT_FUNCS, NATIONAL_VALIDATORS
+from decoy_engine.checksums._national import NATIONAL_CHECK_DIGIT_FUNCS, NATIONAL_VALIDATORS
 
 # ---------------------------------------------------------------------------
 # Luhn
@@ -392,12 +392,6 @@ _KNOWN_SCHEMES: frozenset[str] = frozenset(_VALIDATORS.keys())
 # satisfied by a format-preserving permutation.
 FPE_UNSUPPORTED_SCHEMES: frozenset[str] = frozenset({"iban"})
 
-# Kept apart from _KNOWN_SCHEMES so registering a scheme never admits it to FPE. The national
-# schemes are absent: some bodies have no valid check digit and some check characters are letters.
-_FPE_CHECKSUM_SCHEMES: frozenset[str] = frozenset(
-    {"luhn", "npi", "iban", "vin", "isbn13", "ean13", "gtin"}
-)
-
 
 def required_charset(scheme: str) -> frozenset[str] | None:
     """The characters a configured FPE charset must cover for ``scheme`` (None: no requirement)."""
@@ -447,6 +441,12 @@ _SCHEME_REQUIRED_CHARSET: dict[str, frozenset[str]] = {
     # Reuses the module-level _VIN_CHARSET so the two stay in sync.
     "vin": _VIN_CHARSET,
 }
+
+# FPE-eligible schemes: those with a required-charset entry, plus iban, which FPE refuses by its
+# own code. Derived so registering a national scheme never admits it to FPE.
+_FPE_CHECKSUM_SCHEMES: frozenset[str] = (
+    frozenset(_SCHEME_REQUIRED_CHARSET) | FPE_UNSUPPORTED_SCHEMES
+)
 
 
 # ---------------------------------------------------------------------------

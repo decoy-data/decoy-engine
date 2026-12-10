@@ -87,28 +87,85 @@ def _national_calc(scheme: str, calc: Callable[[str], str | None]) -> Callable[[
     return _calc
 
 
-def _national_validate(module: ModuleType, length: int | None = None) -> Callable[[str], bool]:
+# Length of the check part of a full value, per scheme.
+_CHECK_LEN = {
+    "gb_nhs": 1,
+    "ca_sin": 1,
+    "in_aadhaar": 1,
+    "au_tfn": 1,
+    "de_idnr": 1,
+    "fr_nir": 2,
+    "es_dni": 1,
+    "es_nie": 1,
+    "it_codice_fiscale": 1,
+}
+
+
+def _consecutive_triple(digits: str) -> bool:
+    return any(digits[i] == digits[i + 1] == digits[i + 2] for i in range(len(digits) - 2))
+
+
+def _codice_day_ok(body: str) -> bool:
+    """Day field after omocodia decoding: 01-31 (male) or 41-71 (female), then a real day."""
+    omocodia = dict(zip("LMNPQRSTUV", "0123456789", strict=True))
+    day = "".join(omocodia.get(body[i], body[i]) for i in (9, 10))
+    if not day.isdigit():
+        return False
+    n = int(day)
+    return 1 <= n <= 31 or 41 <= n <= 71
+
+
+# Extra per-scheme rules the published standard states and stdnum does not enforce.
+_EXTRA_RULES: dict[str, Callable[[str], bool]] = {
+    # ELSTER IdNr spec 2.2: no digit three times in a row.
+    "de_idnr": lambda compact: not _consecutive_triple(compact[:10]),
+    "it_codice_fiscale": _codice_day_ok,
+}
+
+
+def _national_validate(
+    scheme: str, module: ModuleType, length: int | None = None
+) -> Callable[[str], bool]:
+    """Validate through stdnum, but only after the compact value passes the body shape.
+
+    stdnum's is_valid can raise with the value in the message (int() on a stray character), so
+    anything that is not the exact shape is False before stdnum sees it."""
     is_valid: Callable[[str], bool] = module.is_valid
     compact: Callable[[str], str] = module.compact
+    pattern = _NATIONAL_BODY[scheme][0]
+    extra = _EXTRA_RULES.get(scheme)
 
     def _validate(value: str) -> bool:
-        if not is_valid(value):
+        if not isinstance(value, str):
             return False
-        return length is None or len(compact(value)) == length
+        try:
+            squeezed = compact(value)
+        except (ValueError, TypeError, AttributeError):
+            return False
+        if length is not None and len(squeezed) != length:
+            return False
+        if not pattern.fullmatch(squeezed[: len(squeezed) - _CHECK_LEN[scheme]]):
+            return False
+        if extra is not None and not extra(squeezed):
+            return False
+        try:
+            return bool(is_valid(value))
+        except (ValueError, KeyError, IndexError, TypeError):
+            return False
 
     return _validate
 
 
 NATIONAL_VALIDATORS: dict[str, Callable[[str], bool]] = {
-    "gb_nhs": _national_validate(_gb_nhs),
-    "ca_sin": _national_validate(_ca_sin),
-    "in_aadhaar": _national_validate(_in_aadhaar),
-    "au_tfn": _national_validate(_au_tfn, length=9),
-    "de_idnr": _national_validate(_de_idnr),
-    "fr_nir": _national_validate(_fr_nir),
-    "es_dni": _national_validate(_es_dni),
-    "es_nie": _national_validate(_es_nie),
-    "it_codice_fiscale": _national_validate(_it_cf, length=16),
+    "gb_nhs": _national_validate("gb_nhs", _gb_nhs),
+    "ca_sin": _national_validate("ca_sin", _ca_sin),
+    "in_aadhaar": _national_validate("in_aadhaar", _in_aadhaar),
+    "au_tfn": _national_validate("au_tfn", _au_tfn, length=9),
+    "de_idnr": _national_validate("de_idnr", _de_idnr),
+    "fr_nir": _national_validate("fr_nir", _fr_nir),
+    "es_dni": _national_validate("es_dni", _es_dni),
+    "es_nie": _national_validate("es_nie", _es_nie),
+    "it_codice_fiscale": _national_validate("it_codice_fiscale", _it_cf, length=16),
 }
 
 NATIONAL_CHECK_DIGIT_FUNCS: dict[str, Callable[[str], str]] = {

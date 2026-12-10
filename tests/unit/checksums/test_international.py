@@ -13,8 +13,8 @@ import string
 
 import pytest
 
-import decoy_engine._checksum_national as _checksum_national
 import decoy_engine.checksums as checksums
+import decoy_engine.checksums._national as _checksum_national
 from decoy_engine import reasons
 from decoy_engine.errors import FpeChecksumError
 from decoy_engine.plan._checks_fpe import check_fpe_checksum_scheme
@@ -333,3 +333,58 @@ def test_calculator_errors_are_replaced_without_the_body(error: type[Exception])
     assert body not in str(excinfo.value)
     assert excinfo.value.__cause__ is None
     assert excinfo.value.__suppress_context__
+
+
+# Regression: validate must never raise with the value in the message, and must apply the same
+# body shape as calculation. Asserts carry no value text.
+_HOSTILE = (
+    ("fr_nir", "1234\n9912611193"),
+    ("fr_nir", "12345٣991261119"),
+    ("es_dni", "1234567\nL"),
+    ("es_dni", "1234567٣L"),
+    ("es_nie", "X123456\nS"),
+    ("it_codice_fiscale", "RSSMRA85T10A562\n"),
+    ("de_idnr", "6592997\n489"),
+    ("ca_sin", "04645428\n6"),
+)
+
+
+@pytest.mark.parametrize(("scheme", "value"), _HOSTILE)
+def test_validate_rejects_malformed_input_without_raising(scheme: str, value: str) -> None:
+    try:
+        result = checksums.validate(scheme, value)
+    except Exception as exc:
+        pytest.fail(f"validate raised {type(exc).__name__}")
+    assert result is False
+
+
+@pytest.mark.parametrize("scheme", NATIONAL)
+@pytest.mark.parametrize("value", [None, 5, b"x", ["a"]])
+def test_validate_rejects_non_strings(scheme: str, value: object) -> None:
+    assert checksums.validate(scheme, value) is False  # type: ignore[arg-type]
+
+
+def test_idnr_rejects_a_consecutive_triple_but_keeps_separated_triples() -> None:
+    triple = "1112345678"
+    assert (
+        checksums.validate("de_idnr", triple + checksums.calc_check_digit("de_idnr", triple))
+        is False
+    )
+    assert checksums.validate("de_idnr", "65929970489") is True
+
+
+@pytest.mark.parametrize("day", ["00", "32", "40", "72", "90", "99"])
+def test_codice_fiscale_rejects_impossible_day_codes(day: str) -> None:
+    body = f"RSSMRA85T{day}A562"
+    assert (
+        checksums.validate(
+            "it_codice_fiscale", body + checksums.calc_check_digit("it_codice_fiscale", body)
+        )
+        is False
+    )
+
+
+def test_fpe_set_is_derived_from_charsets_plus_iban() -> None:
+    assert (
+        frozenset(checksums._SCHEME_REQUIRED_CHARSET) | checksums.FPE_UNSUPPORTED_SCHEMES
+    ) == checksums._FPE_CHECKSUM_SCHEMES
