@@ -18,7 +18,7 @@ _RECORD: dict[str, Any] = {
 
 def _changed(path: list[str], value: Any) -> dict[str, Any]:
     out = copy.deepcopy(_RECORD)
-    node = out
+    node: Any = out
     for key in path[:-1]:
         node = node[key]
     node[path[-1]] = value
