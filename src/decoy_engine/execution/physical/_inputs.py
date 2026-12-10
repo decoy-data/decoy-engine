@@ -43,6 +43,7 @@ from typing import TYPE_CHECKING, Any
 import pyarrow as pa
 
 from decoy_engine._canonical import canonical_json_bytes
+from decoy_engine.behavior import without_default
 from decoy_engine.profile._readers import LazySource
 
 
@@ -92,7 +93,9 @@ def _canonical_config_json(config: Mapping[str, Any]) -> str:
     `pipeline_config_hash` -- so the identity hash pins the exact config
     content instead. A value JSON cannot hold raises `CanonicalJsonError` rather than hashing its
     repr, which could differ between two runs of the same config."""
-    return canonical_json_bytes(thaw_config(config)).decode("utf-8")
+    # An explicit default behavior version is the no-key config, so it stays out of the hash
+    # (plan 1.1d, A.2: the physical `plan_hash` is the third hash that goes through the helper).
+    return canonical_json_bytes(without_default(thaw_config(config))).decode("utf-8")
 
 
 if TYPE_CHECKING:

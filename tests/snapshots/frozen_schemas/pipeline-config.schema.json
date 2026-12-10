@@ -1381,6 +1381,10 @@
     "GlobalSettings": {
       "additionalProperties": false,
       "properties": {
+        "behavior_version": {
+          "title": "Behavior Version",
+          "type": "string"
+        },
         "categorical_retention_warn_threshold": {
           "default": 0.8,
           "maximum": 1.0,
