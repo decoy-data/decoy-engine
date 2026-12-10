@@ -11,6 +11,10 @@ the exact engine it was tested with (`decoy-engine==X.Y.Z`).
 
 ## [0.28.15] - 2026-12-10
 
+### Breaking for consumers
+
+- `ColumnSuggestion.decided_by` can now be `shared_key` or `unique_key`. A consumer that counts `decided_by` values must take its count keys from `profiling.DECIDED_BY` before it repins to 0.28.15.
+
 ### Added (starter config keeps shared key columns joinable, INIT-FK-KEYS E1, 2026-12-09)
 
 `starter_config` now gives a key-named column that appears in two or more scanned tables `hash` in
