@@ -4,7 +4,7 @@ Status: plan
 
 Rules consulted: dev-rules `README.md`, `00-universal.md`, `risk-and-exceptions.md`, `development-loop.md` (PLAN, Proportion), `reuse-first.md`, `proportionality.md`, `testing.md` (Test depth); engine `CODEMAP.md` ("Where Things Go"); catalog `docs/plans/2026-12-10-generate-speed-catalog.md` sections 3, 5, 6, 9, 11 and 12.
 
-Owner: Cam. Author: planner. Date: 2026-12-10. Revision 2, after Codex round 1 (NO-GO on `ceb5b2221`, five findings; section 15 maps each to its fix). Risk: R1 (tests and one dev script, no `src/` change).
+Owner: Cam. Author: planner. Date: 2026-12-10. Revision 3, after Codex round 1 (NO-GO on `ceb5b2221`, five findings) and round 2 (NO-GO on `8a7af5ac8`, three findings). Section 15 maps each finding to its fix. Risk: R1 (tests and one dev script, no `src/` change).
 
 Bases. `main` is engine `origin/main` `6e5ff0e81`. `C0` is routing slice C0, branch `feat/routing-c0` at `a2466ab53` (the checker as hardened after its own review), not merged yet. G0 builds on top of C0 and starts only after C0 merges. A path with no prefix is under `src/decoy_engine/`. A citation marked `C0:` was read on the C0 branch at `a2466ab53`. Every other citation was read on `main`.
 
@@ -48,10 +48,10 @@ One record per scenario, in a canonical JSON baseline file:
 
 - `tables.<t>.rows.<column>` is the sha256 of the IPC bytes of that one column. The digest is per column so that one column can be compared between two plans that put it on different routes.
 - The path `tables.<t>.rows` and `tables.<t>.schema` is the path C0 protects: no table body may change (`C0: scripts/dev/check_boundary_diff.py:208-215`). Generation records get that rule with no edit.
-- An entry holds exactly one of `route` and `refusal`. `route` is the observed public route block. It is recorded only when the API gives it: both core entries on a run that returns, and `run_pipeline`.
+- An entry never holds both `route` and `refusal`. A core entry and a `run_pipeline` entry hold exactly one of them. `route` is the observed public route block. It is recorded only when the API gives it: both core entries on a run that returns, and `run_pipeline`.
 - `execute_pinned` returns tables only (`generation/_pinned_execute.py:203-205`). A pinned entry that returns holds neither key. The entry name is the evidence of what ran.
 - A refusal holds `stage`, `type` and `code`, and no route. `stage` is `compile` when plan compile raises (for example a pinned fitted reference, `tests/unit/generation/test_pinned_generation.py:366-372`) and `execute` when the entry call raises. A run that raises gives no route: the resident callback runs only after the core returns (`generation/_plan_entry.py:286-297`).
-- `warnings` holds warning codes. No record holds a cell value, a `repr` of a warning or a message text.
+- `warnings` holds warning codes. `reproducible` is a bool, present and false only on a record that is outside the reproducibility guarantee (families 3 and 8). No record holds a cell value, a `repr` of a warning or a message text.
 - A scenario runs every entry and layout it lists. The test asserts that all of them give the same column digests. The record stores the digests once.
 
 ## 3. Scenarios
@@ -69,10 +69,12 @@ The 48 rows of catalog section 2. Names are `gen_r<NN>_<slug>`. Each row gives u
 | Record | Rows | What it pins |
 |---|---|---|
 | `gen_rNN_*` | all 48 | column digests, schema, row count, warnings, and the route block of both core entries. A row that declines the core records `legacy` and its decline codes |
-| `gen_rNN_*_leg` | the 31 rows that run on the core today | the same column beside one `formula` column with `references`, which sends the plan to the legacy route (`tests/unit/generation/stream/test_route_digests.py:257-273`). This is the legacy copy of the draw, which GEN-ONE-DRAW needs |
+| `gen_rNN_*_leg` | the 31 rows that run on the core today | the same column in a plan that also holds a forcing construct: a small `sequence` parent table and one `unique: true`, `sequential` `reference` column to it. That column declines the core (`generation/_admission.py:512-514`) and `reference` is not a held kind (`generation/stream/_column_plan.py:58-70`), so the plan runs on the legacy route. This is the legacy copy of the draw, which GEN-ONE-DRAW needs |
 | `gen_pin_rNN_*` | all 48 | pinned column digests for the 22 rows pinned mode runs. A refusal with its stage and code for the 26 rows it refuses |
 
-For each `_leg` pair, a test passes two small mappings to `assert_same_result`: the digest of the target column and the route name, from each record. The route name is in `must_differ`. The digests are equal, or the pair is in a reviewed list `KNOWN_ROUTE_DIFFERENCES` with a one-line reason.
+One rule applies to all 31 `_leg` pairs. A test passes the digest of the target column from each record to `assert_same_result`, with no `must_differ`. The digests are equal, or the pair is in a reviewed list `KNOWN_ROUTE_DIFFERENCES` with a one-line reason. The test never reads a route, so no admission can fail it.
+
+That the `_leg` record ran on the legacy route is a recorded fact, not a test-time assertion: its route block is in the baseline, and only a budgeted slice can change it. The forcing construct stays on the legacy route through catalog steps 2 to 10. Step 7 does not admit it; it admits the referenced `formula` (row 42), which is why that is not the forcing construct. GEN-UNIQUE-STREAM (step 11) admits it. Its budget row and required moves name the 31 `_leg` records (section 7). After step 11 a pair is two core runs with equal digests, which still passes.
 
 ### 3.2 Group 2: the cell families of catalog section 3
 
@@ -95,6 +97,8 @@ For each `_leg` pair, a test passes two small mappings to `assert_same_result`: 
 | 15 | `sequence` at the int64 edge, a masked string constant | 2 | the list path | `tests/unit/generation/stream/test_vector_streams.py:168`, `:210` |
 | 16 | size and null edges | see 3.3 | batch edges and null slots | group 1 configs |
 | 17 | a generate-only `run_pipeline` job | 1 | see 3.4 | `tests/unit/generation/test_gen_stream_s4b_route_block.py:25` |
+
+Family scenarios are named `gen_h<NN>_<slug>`, one name per scenario. Section 7 uses these names.
 
 ### 3.3 Edges
 
@@ -153,27 +157,40 @@ Written before the scenarios. Items 1 to 7 answer the list of catalog section 11
 5. The corpus runs on the Dell and on the Mac. A scenario that differs by CPU is stored in `gen_*_arm64_baseline.json` under the name `<scenario>__arm64`, so no name appears twice. The list goes in the PR report (catalog R19).
 6. Hostile corpus: families 1 to 15 and 17 of section 3.2 in G0a, family 16 in G0b.
 7. Route evidence is recorded only where it is observed. A core entry or `run_pipeline` entry that returns holds the public route block. A pinned entry that returns holds no route. A refusal holds stage, type and code and no route. A test fails a record whose entry has both keys or, for a core entry, neither. Seeded check: `assert_same_result` with the route name in `must_differ` fails for two mappings with the same route (`C0: tests/unit/execution/boundary/_compare.py:31-32`).
-8. The value sentry, `test_no_cell_value_in_baselines.py`. Static part: in every baseline file of the generation corpus, every string leaf has a closed form by path: 64 hex characters under `rows`; a registered reason code for a warning, a decline and a refusal; an Arrow type or a column name from the scenario's own config under `schema`; a known entry, route, stage or exception type name. Canary part: a seeded scenario puts a recognizable token in a `constant` cell, in a warning message and in a refusal message, runs every entry including `run_pipeline`, and writes its record with the real writer. The token is not in the JSON text. Mutation that must turn it red: put `to_pydict()` or `repr(w)` in `_record.py`.
+8. The value sentry, `test_no_cell_value_in_baselines.py`. Static part: a per-path schema over every leaf of every baseline file of the generation corpus, of any JSON type. A leaf at a path the schema does not list fails. The schema:
+
+   | Path | Allowed leaf |
+   |---|---|
+   | `tables.<t>.rows.<column>` | a string of exactly 64 hex characters. `<t>` and `<column>` are names from the scenario's own config |
+   | `tables.<t>.schema[i]` | a column name from the config, an Arrow type name from a closed list in the sentry, a bool |
+   | `tables.<t>.row_count` | an integer equal to the configured row count. A count path |
+   | `entries.<entry>.layouts[i]` | one of the integers 1, 7, 65536. A size path. `<entry>` is one of the four entry names |
+   | `entries.<entry>.route.route` | `streamed`, `resident` or `legacy` |
+   | `entries.<entry>.route.declines[i]` | exactly the keys `table`, `column`, `code` (`generation/stream/_route_report.py:54-58`). `table` and `column` are names from the config. `code` is a registered route code (`tests/unit/generation/test_gen_stream_s4b_route_block.py:52`) |
+   | `entries.<entry>.refusal` | `stage`: `compile` or `execute`. `type`: an exception class name from a closed list. `code`: a registered code |
+   | `warnings[i]` | a registered warning code |
+   | `reproducible` | the bool false |
+   | `tables`, `declines`, `warnings` when empty | the empty container |
+
+   No number is allowed anywhere else. Cases: a held-column record with one decline line passes; a digest replaced by a number fails; a digest of 63 characters fails; an added key fails. Canary part: a seeded scenario puts a recognizable token in a `constant` cell, in a warning message and in a refusal message, and a recognizable number in a numeric cell. It runs every entry including `run_pipeline` and writes its record with the real writer. Neither the token nor the number is in the JSON text. Mutation that must turn it red: put `to_pydict()` or `repr(w)` in `_record.py`.
 9. The S0c tie: for each S0c fixture a scenario reuses, the whole-table digest from the public entry equals the digest in `tests/unit/generation/stream/_main_digests.py:12`. It is checked on the whole table, before any column is selected.
-10. Checker cases: a slice id resolves to one corpus and an id in two is refused; the two cross-corpus guards of section 5; a budget edit in either corpus beside `src/` fails; a required move with the wrong base value, with an unchanged head value, and with a changed decline code but `route` still `legacy`, each gives `required-move-not-shown`; the committed allowlist of each corpus stays inside its budget (as `C0: tests/unit/test_check_boundary_diff.py:282`).
+10. Checker cases: a slice id resolves to one corpus and an id in two is refused; the two cross-corpus guards of section 5; a budget edit in either corpus beside `src/` fails; a required move with the wrong base value, with an unchanged head value, and with a changed decline code but `route` still `legacy`, each gives `required-move-not-shown`; every committed required move names one scenario, and the committed record at its path holds its old value or, once the slice has landed, its new value, the same for all lines of one slice; the committed allowlist of each corpus stays inside its budget (as `C0: tests/unit/test_check_boundary_diff.py:282`).
 11. `check_boundary_diff.py --base <merge base> --slice G0` passes on the G0 head with an empty generation `ALLOWED`.
 
 ## 7. Budget rows for the later GEN rows
 
 G0 commits one row per build step of catalog section 9 in `tests/unit/generation/boundary/budgets.py`. Every line names one scenario and one exact field, because an allowlist entry must equal a budget line. The kind is `evidence` in every line. No line allows a digest, schema, row count, warning or refusal path. A row changes only in a tests-only PR with a plan edit.
 
-| Slice id | Budget (`evidence`) | Required moves |
-|---|---|---|
-| `G0` | none | none |
-| `GEN-ONE-DRAW` | none | none |
-| `GEN-ARROW-HANDOFF-S1`, `-S2`, `-S3` | none | none |
-| `GEN-VECTOR-DRAWS-REF`, `-CAT`, `-STAT` | none | none |
-| `GEN-ROW-PARALLEL` | none | none |
-| `GEN-PER-COLUMN-REST` | `("entries", "*", "route", "**")` on the records of rows 11, 19, 23, 24, 25, 29, 30, 31, 34, 37, 38, 40, 42, 45 and 48 and of families 9, 10, 12 and 13. `("entries", "*", "route", "declines", "**")` on row 8, whose `condition_on` sibling stream this row owns (catalog section 6.1) | for each record named with `route`: `route.route` goes from `legacy` to `resident` under `generate_tables` and from `legacy` to `streamed` under `generate_tables_streamed`. For row 8: its `declines` list goes from the one held line to empty |
-| `KEYED-ID-NATIVE` | none | none |
-| `GEN-EXPR-ENGINE` | `("entries", "*", "route", "declines", "**")` on rows 41, 43, 44, 46 and 47 | each `declines` list goes from the one held line to empty |
-| `GEN-UNIQUE-STREAM` | the `declines` path on rows 9 and 18; the `route` path on rows 32 and 33 and families 1 and 2 | rows 9 and 18: `declines` to empty. Rows 32, 33 and the families: `legacy` to `resident` and to `streamed` |
-| `GEN-COMPOSITE-STREAM` | none | none |
+Paths: `R` is `("entries", "*", "route", "**")` and `D` is `("entries", "*", "route", "declines", "**")`. A route move is `route.route` from `legacy` to `resident` under `generate_tables` and from `legacy` to `streamed` under `generate_tables_streamed`. A declines move is the `declines` list from its held lines to empty, with `route.route` unchanged.
+
+| Slice id | Budget (`evidence`) and required moves, per scenario |
+|---|---|
+| `G0`, `GEN-ONE-DRAW`, `GEN-ARROW-HANDOFF-S1`, `-S2`, `-S3`, `GEN-VECTOR-DRAWS-REF`, `-CAT`, `-STAT`, `GEN-ROW-PARALLEL`, `KEYED-ID-NATIVE`, `GEN-COMPOSITE-STREAM` | none |
+| `GEN-PER-COLUMN-REST` | `R` and a route move on each of: the `gen_rNN_*` record of rows 11, 19, 23, 24, 25, 29, 30, 31, 34, 37, 38, 40, 42, 45 and 48; both scenarios of family 9 (legacy today, `tests/unit/generation/stream/test_lookup_stream.py:203-206`); `gen_h10_all_held`, `gen_h10_held_key_child` and `gen_h10_stat_beside_held` (legacy today, `tests/unit/generation/stream/test_route_digests.py:275`, `:254`, `:256`); `gen_h12_formula_references` (legacy today, `tests/unit/generation/stream/test_route_digests.py:257`); `gen_h13_fresh`. `D` and a declines move on `gen_r08_*` (catalog section 6.1). `gen_h10_one_held` runs on the core today (`tests/unit/generation/stream/test_route_digests.py:135`) and has no line |
+| `GEN-EXPR-ENGINE` | `D` and a declines move on the `gen_rNN_*` record of rows 41, 43, 44, 46 and 47 |
+| `GEN-UNIQUE-STREAM` | `D` and a declines move on `gen_r09_*`, `gen_r18_*` and the two unique categorical scenarios of family 2, which are held on the core today (`tests/unit/generation/stream/test_route_digests.py:87-96`, `:135`). `R` and a route move on `gen_r32_*`, `gen_r33_*`, `gen_h01_sequential_unique_reference`, the two random unique reference scenarios of family 2, and each of the 31 `gen_rNN_*_leg` records |
+
+The builder writes every line from the committed G0 record, one line per scenario name and entry, never per family. If the record of a scenario listed here for a route move does not hold `legacy`, the line is not written as listed: the builder stops and reports it, and the plan is corrected. Acceptance test 10 checks every old value against the record.
 
 A required move is checked whether or not the allowlist names the field. So a slice whose budget holds an admission cannot pass with unchanged records, and cannot pass by changing a decline code while the route stays `legacy`. The table-body rule keeps the column digests equal across the move.
 
@@ -206,7 +223,8 @@ Test depth: T0 on the touched files, T1 by impact selection. G0a edits a gate sc
 | A record changes between runs | a scenario fails on a second run on main | the scenario depends on a clock, a registry or process state. Fix the scenario, or record it without a digest as family 8 does |
 | The `os.urandom` patch in family 13 reaches other code | another column changes | patch the name in the derivation module only, inside the scenario |
 | The corpus misses a case | a golden or the output lock fails later | add the scenario on main first, in a tests-only PR, then redo the proof of that slice |
-| A required move names a value main does not have | G0's own checker run is clean but the first later slice fails on the base value | acceptance test: every required move's old value equals the committed record |
+| A required move names a value main does not have | the first later slice fails on the base value | acceptance test 10 checks every old value against the committed record, per scenario |
+| The forcing construct of a `_leg` record changes the bytes of the target column | a `_leg` pair has two digests at G0 | the same answer as the next row: record both and list the pair |
 | CPU differences | a Mac digest differs | the per-CPU file of test 5. A new difference in a later slice blocks it |
 
 ## 10. Reuse inventory
@@ -295,3 +313,11 @@ Test depth: T0 on the touched files, T1 by impact selection. G0a edits a gate sc
 | Row 8's budget is on the wrong slice | moved to `GEN-PER-COLUMN-REST` (section 7) |
 
 Also taken from the review's logged items: one `ipc_digest` helper, the S0c tie on the whole table, `_leg` pairs compared on the target column and route name, separate cases for the two checker tags, per-PR acceptance sets, the row 34 edge refusal, and distinct names for per-CPU records.
+
+Round 2, on `8a7af5ac8`:
+
+| Finding | Fix |
+|---|---|
+| Required moves start from the wrong route | moves are per scenario; families 10 and 2 list only the scenarios that move, each with the route its fixture has on main; test 10 checks each old value against the record (section 7) |
+| `_leg` pairs fail once referenced formulas are admitted | the forcing construct is a unique sequential reference, which stays on the legacy route until step 11; every pair is compared on the target-column digest only, with no `must_differ`; GEN-UNIQUE-STREAM carries the `_leg` moves (3.1, section 7) |
+| The value sentry rejects valid declines and misses numbers | a per-path schema over all leaves; numbers only at `row_count` and `layouts`; declines allow `table`, `column` and a registered `code`; an unlisted path fails; the canary also seeds a number (test 8) |
