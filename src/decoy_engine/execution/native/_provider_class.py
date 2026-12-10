@@ -13,7 +13,7 @@ Four classes, total over the registry:
 
 - `pool_native`: a bounded value pool can be built once and selected
   natively per row. Faker-bound providers the registry marks
-  `poolable=True`, and every `decoy_native` identifier provider. The
+  `poolable=True`, and every non-poolable `decoy_native` identifier provider. The
   identifier adapters themselves declare `poolable=False` (per S6 spec
   Section 3.1, `providers_v2/identifiers/__init__.py`), but that flag
   records a routing choice -- deterministic mode calls `derive_value`
@@ -29,7 +29,7 @@ Four classes, total over the registry:
   Faker-bound providers the registry marks `poolable=False` (`lorem_text`,
   `address_full` --
   their own capability entry says no bounded pool can be pre-built for
-  them) and every `composite` provider. Task 0.2's `<composite>`
+  them), the poolable `decoy_native` edge-case providers, and every `composite` provider. Task 0.2's `<composite>`
   `StrategyCapabilities` row (`_capabilities.py`) declares
   `output_type_is_static=False`, the same signal `_fallback_policy` reads
   to keep a node off the native route; this module must not contradict
@@ -104,7 +104,10 @@ def classify_provider(
 
     caps = live_registry.get_capabilities(provider_id)
     if caps.backend_type in _ALWAYS_POOL_NATIVE_BACKENDS:
-        return "pool_native"
+        # The identifier adapters declare poolable=False and are native by design. A poolable
+        # decoy_native provider (the edge-case catalogues) builds a non-string pool for some
+        # providers, which the faker pool operator does not take, so it runs in Python.
+        return "python_only" if caps.poolable else "pool_native"
     if caps.backend_type in _POOLABLE_FLAG_BACKENDS:
         if caps.draw == "computed":
             return "computed_native"

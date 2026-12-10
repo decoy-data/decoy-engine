@@ -109,10 +109,23 @@ def test_every_decoy_native_identifier_provider_is_pool_native() -> None:
         name
         for name in _REGISTRY.known_providers()
         if _REGISTRY.get_capabilities(name).backend_type == "decoy_native"
+        and not _REGISTRY.get_capabilities(name).poolable
     ]
     assert decoy_native, "expected decoy_native providers in the default registry"
     for name in decoy_native:
         assert classify_provider(name, None) == "pool_native", name
+
+
+def test_every_poolable_decoy_native_provider_is_python_only() -> None:
+    edge = [
+        name
+        for name in _REGISTRY.known_providers()
+        if _REGISTRY.get_capabilities(name).backend_type == "decoy_native"
+        and _REGISTRY.get_capabilities(name).poolable
+    ]
+    assert edge, "expected the edge-case providers in the default registry"
+    for name in edge:
+        assert classify_provider(name, None) == "python_only", name
 
 
 def test_every_composite_provider_is_python_only() -> None:

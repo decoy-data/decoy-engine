@@ -60,8 +60,10 @@ def draw_path(caps: CapabilityMatrix) -> DrawPath | None:
         return "computed"
     if caps.backend_type in ("faker", "mimesis") and caps.poolable:
         return "pool"
+    # The keyed path is for the identifier adapters. A poolable decoy_native provider (the
+    # edge-case catalogues, which are masking-only) has no generate path, so plan compile refuses it.
     if caps.backend_type == "decoy_native":
-        return "keyed"
+        return None if caps.poolable else "keyed"
     if caps.backend_type == "faker":
         return "batch"
     return None
