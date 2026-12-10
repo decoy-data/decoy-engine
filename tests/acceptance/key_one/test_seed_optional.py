@@ -137,8 +137,8 @@ def test_profile_with_no_seed_equals_seed_zero(tmp_path: Path) -> None:
     )
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        omitted = profile_source(_profile_cfg(path, {}), sample_rows=50)
-        zero = profile_source(_profile_cfg(path, {"seed": 0}), sample_rows=50)
+        omitted = profile_source(_profile_cfg(path, {}), sample_rows=50, residency="full")
+        zero = profile_source(_profile_cfg(path, {"seed": 0}), sample_rows=50, residency="full")
 
     def fields(p: Any) -> dict[str, Any]:
         d = dataclasses.asdict(p)
@@ -147,3 +147,16 @@ def test_profile_with_no_seed_equals_seed_zero(tmp_path: Path) -> None:
 
     assert fields(omitted) == fields(zero)
     assert omitted.profile_seed == zero.profile_seed == DEFAULT_SEED
+
+
+def test_omitted_seed_hashes_as_seed_zero(tmp_path: Path) -> None:
+    from decoy_engine import pipeline_config_hash
+
+    def h(seed: dict[str, Any]) -> str:
+        dump = PipelineConfig.model_validate(_mask_config(seed, tmp_path)).model_dump()
+        return pipeline_config_hash(dump)
+
+    assert h({}) == h({"seed": 0}) == h({"seed": None})
+    assert h({"seed": 7}) != h({"seed": 0})
+    # The explicit-seed hash is the one main computes (recorded on 696a0b5c).
+    assert h({"seed": 7}) == "9c7cb42d081625db38bcfc7387e64131793f49daf9a5cd0d70ac138c6ba22c4e"

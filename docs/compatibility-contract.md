@@ -366,7 +366,7 @@ runs as seed 0, as it did in the plan compiler already. `decoy_engine.contracts.
 constant for that value; the plan's seed validator and `profile_source` both read it. `profile_source` with no `seed=`
 and no config seed now samples with seed 0 and raises no warning, where it sampled from OS entropy. `starter_config`
 `seed` defaults to `None` where it defaulted to 42, and a starter config has no `seed` key unless one is passed. Every
-config valid before stays valid and keeps its output. A code rollback is safe.
+config valid before stays valid and keeps its output. `pipeline_config_hash` treats an omitted or null seed as 0. Before reverting the engine, set `seed: 0` in seedless or null-seed configs so the old schema accepts them.
 
 **Pre-GA correction (COLUMN-SHAPE E1a, 2026-11-21).** Breaking for stored artifacts, no shim. A profile
 column now carries `shape` (`text`, `date`, `timestamp_tz`, `timestamp_naive`, `integer`, `float`, `decimal`,

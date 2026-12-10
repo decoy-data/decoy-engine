@@ -53,6 +53,7 @@ from decoy_engine.config import (
 # requires a release-notes line per done-definition.md.
 from decoy_engine.config._subset_run import refuse_unapplied_subset
 from decoy_engine.contracts.column_shape import NO_SOURCES
+from decoy_engine.contracts.job_seed import DEFAULT_SEED
 from decoy_engine.determinism import SEED_PROTOCOL_VERSION
 from decoy_engine.fileaccess import FileAccess, entry_point
 from decoy_engine.plan._checks import (
@@ -669,4 +670,8 @@ def _hash_config(config: dict[str, Any]) -> str:
         semantic_config["global_settings"] = {
             k: v for k, v in global_settings.items() if k not in _NON_SEMANTIC_GLOBAL_SETTINGS
         }
+    # An omitted or null seed runs as DEFAULT_SEED, so it hashes as one; the public dump keeps None.
+    settings = semantic_config.get("global_settings")
+    if isinstance(settings, dict) and settings.get("seed") is None:
+        semantic_config["global_settings"] = {**settings, "seed": DEFAULT_SEED}
     return hashlib.sha256(canonical_config_bytes(semantic_config)).hexdigest()
