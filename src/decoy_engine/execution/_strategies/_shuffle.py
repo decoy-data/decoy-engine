@@ -22,7 +22,7 @@ from decoy_engine import reasons
 from decoy_engine.determinism import derive
 from decoy_engine.execution._adapter import StrategyContext, StrategyOption, option
 from decoy_engine.execution._errors import StrategyError
-from decoy_engine.execution._positional_keys import context_draw_identity
+from decoy_engine.execution._positional_keys import context_draw_identity, rule_bound_namespace
 from decoy_engine.execution.work_order.exact_outputs import record_gather
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.plan._types import ColumnSeed
@@ -61,7 +61,7 @@ class ShuffleStrategyHandler:
                     strategy="shuffle",
                     message=f"column {column!r} uses deterministic shuffle but has no namespace.",
                 )
-            namespace, draw_source = plan.namespace, column
+            namespace, draw_source = rule_bound_namespace(ctx, plan.namespace), column
         else:
             # The (table, outer column) identity keeps two unkeyed shuffles out of lockstep (a
             # nested child is always called `_nested_leaves`); the job seed makes a new seed
