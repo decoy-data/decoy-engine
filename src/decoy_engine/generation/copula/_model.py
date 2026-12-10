@@ -378,7 +378,8 @@ class _Wire(NamedTuple):
     suppressed: tuple[Suppression, ...]
 
 
-class _TopValue(NamedTuple):
+@dataclass(frozen=True)
+class _TopValue:
     value: str
     count: int
 
