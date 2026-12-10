@@ -37,7 +37,7 @@ def _inv_table() -> tuple[np.ndarray, np.ndarray]:
 def test_reference_table_covers_the_range() -> None:
     z, _ = _cdf_table()
     p, _ = _inv_table()
-    assert z.min() <= -37.5 and z.max() >= 9.0 and len(z) > 500
+    assert z.min() <= -38.5 and z.max() >= 9.0 and len(z) > 500
     assert p.min() <= 1e-300 and p.max() >= 1 - 1e-15 and len(p) > 500
 
 
@@ -49,6 +49,15 @@ def test_ndtr_relative_error_scaled_by_conditioning() -> None:
     rel = np.abs(got[normal] - ref[normal]) / ref[normal]
     assert np.all(rel <= tolerance[normal]), float(np.max(rel / tolerance[normal]))
     assert np.all(np.abs(got[~normal] - ref[~normal]) <= 1e-320)
+
+
+def test_ndtr_keeps_the_subnormal_tail() -> None:
+    assert ndtr(-38.47).item() == 5e-324
+    assert ndtr(-38.5).item() == 0.0
+    z, ref = _cdf_table()
+    tail = (z < -38.0) & (z > -38.485)
+    # One subnormal step is the best any double can do there.
+    assert np.all(np.abs(ndtr(z[tail]) - ref[tail]) <= 5e-324)
 
 
 def test_ndtri_error_scaled_by_conditioning() -> None:

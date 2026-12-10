@@ -70,8 +70,9 @@ _Q = (
 _SQRT_32 = 5.656854249492380195206754896838
 _ONE_OVER_SQRT_2PI = 0.398942280401432677939946059934
 _HALF_EPS = float(np.finfo(np.float64).eps) * 0.5
-# Beyond these Cody's tail formula underflows (lower) or rounds to 1 (upper).
-_LOWER_LIMIT = -38.4674
+# Beyond these the CDF is below half the smallest subnormal, so it rounds to 0 (lower), or it
+# rounds to 1 (upper). The lower value is where the CDF equals 2^-1075.
+_LOWER_LIMIT = -38.4854083356
 _UPPER_LIMIT = 8.2924
 
 

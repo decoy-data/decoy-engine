@@ -15,13 +15,23 @@ from __future__ import annotations
 
 import itertools
 import math
-from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, cast
+from typing import Any, NamedTuple, NoReturn
 
 import numpy as np
 import numpy.typing as npt
 
+from decoy_engine._canonical import (
+    CountSpec,
+    ExactSpec,
+    ListSpec,
+    ObjectSpec,
+    OneOfSpec,
+    ShapedSpec,
+    Spec,
+    SpecRefusedError,
+    attempt,
+)
 from decoy_engine.generation.copula import _floors
 from decoy_engine.generation.copula._nearest_corr import min_eigenvalue
 
@@ -36,13 +46,9 @@ ROLE_VALUE = "value"
 ROLE_NULL = "null"
 ROLE_STATE = "state"
 
-_TOP_KEYS = frozenset({"schema_version", "row_count", "columns", "correlation", "suppressed"})
-_COMMON_COLUMN_KEYS = ("name", "kind", "dtype", "null_count", "non_null_count")
-_KIND_KEYS = {
-    KIND_NUMERIC: ("bin_edges", "bin_counts"),
-    KIND_CATEGORICAL: ("top_values", "other_count"),
-    KIND_EMPTY: (),
-}
+
+def _frozen(value: Any) -> Any:
+    return tuple(value) if isinstance(value, (list, tuple)) else value
 
 
 @dataclass(frozen=True)
@@ -58,6 +64,15 @@ class ColumnMarginal:
     bin_counts: tuple[int, ...] = ()
     top_values: tuple[tuple[str, int], ...] = ()
     other_count: int = 0
+
+    def __post_init__(self) -> None:
+        # Own immutable copies, so editing the caller's lists later cannot change a validated model.
+        object.__setattr__(self, "bin_edges", _frozen(self.bin_edges))
+        object.__setattr__(self, "bin_counts", _frozen(self.bin_counts))
+        top = _frozen(self.top_values)
+        if isinstance(top, tuple):
+            top = tuple(_frozen(entry) for entry in top)
+        object.__setattr__(self, "top_values", top)
 
     def __repr__(self) -> str:
         return f"ColumnMarginal(name={self.name!r}, kind={self.kind!r})"
@@ -156,7 +171,7 @@ def _validate_numeric(column: ColumnMarginal, path: str) -> None:
         _check_count(count, f"{path}.bin_counts[{i}]")
     if sum(counts) != column.non_null_count:
         raise _value_error(f"{path}.bin_counts", "must sum to non_null_count")
-    if column.top_values or column.other_count:
+    if column.top_values or column.other_count != 0:
         raise _value_error(path, "carries categorical fields on a numeric column")
 
 
@@ -197,6 +212,9 @@ def _validate_column(column: object, index: int, row_count: int) -> None:
             raise _type_error(f"{path}.{field}", "a string")
     if column.kind not in KINDS:
         raise _value_error(f"{path}.kind", "is not a known kind")
+    for field in ("bin_edges", "bin_counts", "top_values"):
+        if not isinstance(getattr(column, field), tuple):
+            raise _type_error(f"{path}.{field}", "a sequence")
     _check_count(column.null_count, f"{path}.null_count")
     _check_count(column.non_null_count, f"{path}.non_null_count")
     if column.non_null_count != row_count - column.null_count:
@@ -205,8 +223,37 @@ def _validate_column(column: object, index: int, row_count: int) -> None:
         _validate_numeric(column, path)
     elif column.kind == KIND_CATEGORICAL:
         _validate_categorical(column, path)
-    elif column.non_null_count != 0 or column.bin_edges or column.top_values:
+    elif (
+        column.non_null_count != 0
+        or column.bin_edges
+        or column.bin_counts
+        or column.top_values
+        or column.other_count != 0
+    ):
         raise _value_error(path, "an empty column must have no values and no stats")
+
+
+def _forced_suppressions(model: GaussianCopulaModel) -> set[int]:
+    """Latent variables the stored marginals alone prove a floor suppresses. Floors that need the
+    original rows (`pair_rows`) are applied at fit time; a stored artifact cannot show them."""
+    forced: set[int] = set()
+    for index, variable in enumerate(model.latent):
+        column = model.columns[variable.column]
+        if variable.role == ROLE_VALUE:
+            bins = len(column.bin_counts)
+            if bins > column.non_null_count // _floors.ROWS_PER_BIN or (
+                column.bin_edges[0] == column.bin_edges[-1]
+            ):
+                forced.add(index)
+        elif variable.role == ROLE_STATE:
+            modal = column.top_values[0][1]
+            if column.non_null_count - modal < _floors.MIN_DISTINGUISHED_ROWS:
+                forced.add(index)
+        else:
+            rare = min(column.null_count, column.non_null_count)
+            if rare < _floors.MIN_DISTINGUISHED_ROWS:
+                forced.add(index)
+    return forced
 
 
 def _validate_correlation(model: GaussianCopulaModel, dimension: int) -> None:
@@ -246,6 +293,15 @@ def _validate_correlation(model: GaussianCopulaModel, dimension: int) -> None:
             raise _value_error(path, "names a variable with a nonzero correlation")
         seen.add(entry.variable)
         previous = entry.variable
+    for index in sorted(_forced_suppressions(model)):
+        row = matrix[index].copy()
+        row[index] = 0.0
+        if np.any(row != 0.0):
+            raise _value_error(
+                "correlation", "is nonzero for a variable the marginals require suppressed"
+            )
+        if index not in seen:
+            raise _value_error("suppressed", "omits a variable the marginals require suppressed")
     if np.any(matrix[structural_zeros(model.latent)] != 0.0):
         raise _value_error("correlation", "is nonzero between a value and its own null indicator")
     if min_eigenvalue(matrix) < _floors.MIN_EIGENVALUE:
@@ -292,131 +348,159 @@ class GaussianCopulaModel:
         )
 
     def to_dict(self) -> dict[str, Any]:
-        columns: list[dict[str, Any]] = []
-        for column in self.columns:
-            entry: dict[str, Any] = {key: getattr(column, key) for key in _COMMON_COLUMN_KEYS}
-            if column.kind == KIND_NUMERIC:
-                entry["bin_edges"] = list(column.bin_edges)
-                entry["bin_counts"] = list(column.bin_counts)
-            elif column.kind == KIND_CATEGORICAL:
-                entry["top_values"] = [{"value": v, "count": c} for v, c in column.top_values]
-                entry["other_count"] = column.other_count
-            columns.append(entry)
-        return {
-            "schema_version": COPULA_MODEL_SCHEMA_VERSION,
-            "row_count": self.row_count,
-            "columns": columns,
-            "correlation": list(self.correlation),
-            "suppressed": [{"variable": s.variable, "reason": s.reason} for s in self.suppressed],
-        }
+        return _WIRE.dump(
+            _Wire(
+                COPULA_MODEL_SCHEMA_VERSION,
+                self.row_count,
+                self.columns,
+                self.correlation,
+                self.suppressed,
+            )
+        )
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> GaussianCopulaModel:
-        """Strict reader: exact schema version, exact keys, strict JSON types; never repairs."""
-        if not isinstance(data, Mapping):
-            raise _type_error("model", "a mapping")
-        _exact_keys(data, _TOP_KEYS, "model")
-        version = data["schema_version"]
-        if not isinstance(version, str) or version != COPULA_MODEL_SCHEMA_VERSION:
-            raise _value_error("schema_version", "is not a supported copula model version")
-        raw_columns = _list(data["columns"], "columns")
-        columns = tuple(_column_from_dict(entry, i) for i, entry in enumerate(raw_columns))
-        correlation = tuple(
-            _number(v, f"correlation[{i}]")
-            for i, v in enumerate(_list(data["correlation"], "correlation"))
-        )
-        suppressed = tuple(
-            _suppression_from_dict(entry, i)
-            for i, entry in enumerate(_list(data["suppressed"], "suppressed"))
-        )
-        return cls(_int(data["row_count"], "row_count"), columns, correlation, suppressed)
+    def from_dict(cls, data: dict[str, Any]) -> GaussianCopulaModel:
+        """Strict reader: exact schema version, exact keys, strict JSON types; never repairs.
+
+        The wire shape is declared once below on the shared persisted-reader specs, so the writer
+        cannot emit what the reader refuses."""
+        wire, token = attempt(_WIRE.load, data)
+        if token is not None:
+            _refuse_wire(token)
+        return cls(wire.row_count, wire.columns, wire.correlation, wire.suppressed)
 
 
-def _exact_keys(
-    data: Mapping[str, Any], expected: frozenset[str] | tuple[str, ...], path: str
-) -> None:
-    keys = set(data)
-    if keys != set(expected):
-        missing = sorted(set(expected) - keys)
-        extra = len(keys - set(expected))
-        raise _value_error(
-            path, f"must have exactly its schema keys (missing {missing}, {extra} unknown)"
-        )
+class _Wire(NamedTuple):
+    schema_version: str
+    row_count: int
+    columns: tuple[ColumnMarginal, ...]
+    correlation: tuple[float, ...]
+    suppressed: tuple[Suppression, ...]
 
 
-def _list(value: object, path: str) -> list[Any]:
-    if not isinstance(value, list):
-        raise _type_error(path, "a list")
-    return value
+class _TopValue(NamedTuple):
+    value: str
+    count: int
 
 
-def _str(value: object, path: str) -> str:
-    if not isinstance(value, str):
-        raise _type_error(path, "a string")
-    return value
+_COUNT_LIMIT = 2**63 - 1
+_COUNT = CountSpec(_COUNT_LIMIT)
+_TEXT = ShapedSpec(".*", lambda value: True)
 
 
-def _int(value: object, path: str) -> int:
-    if not _is_int(value):
-        raise _type_error(path, "an integer")
-    return cast(int, value)
+class _NumberSpec:
+    """A finite JSON number as a float. An integer must convert to binary64 exactly: a lossy
+    conversion could reorder or merge bin edges, so it is refused rather than rounded."""
+
+    def load(self, raw: Any) -> float:
+        kind = type(raw)
+        if kind is float:
+            number = raw
+        elif kind is int:
+            number = _exact_float(raw)
+        else:
+            raise SpecRefusedError("wrong_type")
+        if not math.isfinite(number):
+            raise SpecRefusedError("out_of_range")
+        return number
+
+    def dump(self, value: Any) -> Any:
+        return value
+
+    def describe(self) -> str:
+        return "finite_number"
 
 
-def _number(value: object, path: str) -> float:
-    if not _is_number(value):
-        raise _type_error(path, "a number")
-    return float(cast(float, value))
+def _exact_float(raw: int) -> float:
+    try:
+        number = float(raw)
+    except OverflowError:
+        return math.inf
+    return number if int(number) == raw else math.nan
 
 
-def _column_from_dict(entry: object, index: int) -> ColumnMarginal:
-    path = f"columns[{index}]"
-    if not isinstance(entry, Mapping):
-        raise _type_error(path, "a mapping")
-    kind = entry.get("kind")
-    if not isinstance(kind, str) or kind not in KINDS:
-        raise _value_error(f"{path}.kind", "is not a known kind")
-    _exact_keys(entry, _COMMON_COLUMN_KEYS + _KIND_KEYS[kind], path)
-    common: dict[str, Any] = {
-        "name": _str(entry["name"], f"{path}.name"),
-        "kind": kind,
-        "dtype": _str(entry["dtype"], f"{path}.dtype"),
-        "null_count": _int(entry["null_count"], f"{path}.null_count"),
-        "non_null_count": _int(entry["non_null_count"], f"{path}.non_null_count"),
-    }
-    if kind == KIND_NUMERIC:
-        edges = _list(entry["bin_edges"], f"{path}.bin_edges")
-        counts = _list(entry["bin_counts"], f"{path}.bin_counts")
-        return ColumnMarginal(
-            **common,
-            bin_edges=tuple(_number(v, f"{path}.bin_edges[{i}]") for i, v in enumerate(edges)),
-            bin_counts=tuple(_int(v, f"{path}.bin_counts[{i}]") for i, v in enumerate(counts)),
-        )
-    if kind == KIND_CATEGORICAL:
-        top: list[tuple[str, int]] = []
-        for i, item in enumerate(_list(entry["top_values"], f"{path}.top_values")):
-            item_path = f"{path}.top_values[{i}]"
-            if not isinstance(item, Mapping):
-                raise _type_error(item_path, "a mapping")
-            _exact_keys(item, ("value", "count"), item_path)
-            top.append(
-                (
-                    _str(item["value"], f"{item_path}.value"),
-                    _int(item["count"], f"{item_path}.count"),
-                )
-            )
-        return ColumnMarginal(
-            **common,
-            top_values=tuple(top),
-            other_count=_int(entry["other_count"], f"{path}.other_count"),
-        )
-    return ColumnMarginal(**common)
+class _TopValueSpec:
+    _OBJECT = ObjectSpec(_TopValue, (("value", _TEXT), ("count", _COUNT)))
+
+    def load(self, raw: Any) -> tuple[str, int]:
+        found = self._OBJECT.load(raw)
+        return (found.value, found.count)
+
+    def dump(self, value: Any) -> Any:
+        return self._OBJECT.dump(_TopValue(*value))
+
+    def describe(self) -> str:
+        return "top_value"
 
 
-def _suppression_from_dict(entry: object, index: int) -> Suppression:
-    path = f"suppressed[{index}]"
-    if not isinstance(entry, Mapping):
-        raise _type_error(path, "a mapping")
-    _exact_keys(entry, ("variable", "reason"), path)
-    return Suppression(
-        _int(entry["variable"], f"{path}.variable"), _str(entry["reason"], f"{path}.reason")
-    )
+_NUMBER = _NumberSpec()
+_COMMON_FIELDS: tuple[tuple[str, Spec], ...] = (
+    ("name", _TEXT),
+    ("dtype", _TEXT),
+    ("null_count", _COUNT),
+    ("non_null_count", _COUNT),
+)
+
+
+def _column_object(kind: str, extra: tuple[tuple[str, Spec], ...]) -> ObjectSpec:
+    return ObjectSpec(ColumnMarginal, (("kind", ExactSpec(kind)), *_COMMON_FIELDS, *extra))
+
+
+_COLUMN_BY_KIND = {
+    KIND_NUMERIC: _column_object(
+        KIND_NUMERIC,
+        (("bin_edges", ListSpec(_NUMBER)), ("bin_counts", ListSpec(_COUNT))),
+    ),
+    KIND_CATEGORICAL: _column_object(
+        KIND_CATEGORICAL,
+        (("top_values", ListSpec(_TopValueSpec())), ("other_count", _COUNT)),
+    ),
+    KIND_EMPTY: _column_object(KIND_EMPTY, ()),
+}
+
+
+class _ColumnSpec:
+    """Picks the column shape by its `kind`; an unknown kind is a closed-token refusal."""
+
+    def load(self, raw: Any) -> ColumnMarginal:
+        if type(raw) is not dict:
+            raise SpecRefusedError("wrong_type")
+        kind = raw.get("kind")
+        if type(kind) is not str or kind not in _COLUMN_BY_KIND:
+            raise SpecRefusedError("bad_token")
+        loaded: ColumnMarginal = _COLUMN_BY_KIND[kind].load(raw)
+        return loaded
+
+    def dump(self, value: Any) -> Any:
+        if type(value) is not ColumnMarginal or value.kind not in _COLUMN_BY_KIND:
+            raise SpecRefusedError("wrong_type")
+        return _COLUMN_BY_KIND[value.kind].dump(value)
+
+    def describe(self) -> str:
+        return "column"
+
+
+_SUPPRESSION = ObjectSpec(
+    Suppression,
+    (
+        ("variable", CountSpec(_floors.MAX_LATENT)),
+        ("reason", OneOfSpec(tuple(sorted(_floors.SUPPRESSION_TOKENS)))),
+    ),
+)
+_WIRE = ObjectSpec(
+    _Wire,
+    (
+        ("schema_version", ExactSpec(COPULA_MODEL_SCHEMA_VERSION)),
+        ("row_count", _COUNT),
+        ("columns", ListSpec(_ColumnSpec())),
+        ("correlation", ListSpec(_NUMBER)),
+        ("suppressed", ListSpec(_SUPPRESSION)),
+    ),
+)
+
+
+def _refuse_wire(check: str) -> NoReturn:
+    # Raised outside the spec handler so no exception context holds a byte of the record.
+    if check == "wrong_type":
+        raise _type_error("model", "built from exact JSON types")
+    raise _value_error("model", f"was refused by the strict reader ({check})")

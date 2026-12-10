@@ -21,6 +21,9 @@ def main() -> None:
     mpmath.mp.dps = 50
     zs = sorted(
         {float(v) for v in np.linspace(-37.5, 9.0, 451)}
+        # The subnormal tail, where the CDF is still positive down to about -38.485.
+        | {round(-38.5 + 0.01 * i, 12) for i in range(101)}
+        | {-38.46, -38.47, -38.48, -38.4854, -38.4855}
         | {float(v) for v in np.linspace(-1.0, 1.0, 101)}
         | {-5.6568, -5.6569, -0.6744, -0.6745, 0.6744, 0.6745, 5.6568, 5.6569, 8.29, 8.3}
     )
