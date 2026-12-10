@@ -87,7 +87,11 @@ def _fpe_part() -> list[str]:
     tweak = build_ff1_tweak(FF1_TWEAK_SCOPE_COLUMN, FPE_TWEAK_IDENTITY)
     return [
         fpe_encrypt_value(
-            value, derive(PROBE_KEY, FPE_NAMESPACE, FF1_KEY_LABEL), "0123456789", tweak
+            value,
+            derive(PROBE_KEY, FPE_NAMESPACE, FF1_KEY_LABEL),
+            "0123456789",
+            tweak,
+            keep_bin=None,  # the golden covers plain FPE only
         )
         for value in _FPE_INPUTS
     ]
