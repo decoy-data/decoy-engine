@@ -27,6 +27,7 @@ from decoy_engine.execution.native._route_decline_codes import (
     ConfigRejection,
 )
 from decoy_engine.execution.native._route_decline_codes import RouteDeclineCode as Decline
+from decoy_engine.transforms._fpe_checksum import raw_keep_bin
 from decoy_engine.transforms.fpe import resolve_fpe_charset
 
 # Mirrors the oracle's `transforms.bucket_perturb._VALID_BUCKETS`; kept local to
@@ -424,6 +425,7 @@ def fpe_checksum_rejection(
     resolved_charset: str,
     *,
     context: FpeChecksumContext,
+    keep_bin: Any = None,
 ) -> str | None:
     """The coded reason an fpe column with a `checksum` scheme stays on the oracle, or None.
 
@@ -431,9 +433,12 @@ def fpe_checksum_rejection(
     eligibility call it, so a scheme can only become native in one place. An absent scheme
     passes. A key context declines first (FK parents and REMAP orphans stay on Python), then a
     scheme the registry does not list, then any charset symbol outside the native alphabet."""
+    reason = f"fpe_checksum_not_native:{column}"
+    # `keep_bin` is a Luhn mode the compiled kernel has no path for: it would encrypt the BIN too.
+    if keep_bin is not None:
+        return reason
     if not scheme:
         return None
-    reason = f"fpe_checksum_not_native:{column}"
     if context == "key":
         return reason
     # A non-string scheme is malformed config: decline it coded instead of hashing it.
@@ -450,11 +455,14 @@ def fpe_checksum_config_rejection(
 ) -> str | None:
     """`fpe_checksum_rejection` for a provider-config mapping: reads the scheme, resolves the
     charset without raising (config validation stays at its own gate) and forwards both. An
-    absent scheme is forwarded too: the shared decision alone says an absent scheme passes."""
+    absent scheme is forwarded too: the shared decision alone says an absent scheme passes.
+    A `keep_bin` is forwarded as well, so one decision covers the routes and the direct kernel."""
     scheme = provider_config.get("checksum") or None
     spec = provider_config.get("charset", "digits")
     charset = resolve_fpe_charset(spec) if isinstance(spec, str) else ""
-    return fpe_checksum_rejection(column, scheme, charset, context=context)
+    return fpe_checksum_rejection(
+        column, scheme, charset, context=context, keep_bin=raw_keep_bin(provider_config)
+    )
 
 
 def text_mask_config_rejection(

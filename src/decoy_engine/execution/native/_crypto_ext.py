@@ -1,10 +1,9 @@
 """Keyed-crypto + FPE native-extension contract with pure-Python references.
 
-Phase 0 of the engine-efficiency program lands the CONTRACT and the oracle
-only: the compiled Rust kernel is specified here (`CRYPTO_EXT_ABI`) but built
-in Phase 2. Two pure-Python reference kernels reproduce the SHIPPED engine
-crypto byte-for-byte so the compiled kernel can be graded against a known-good
-oracle, and known-answer vectors pin the current output.
+The compiled Rust kernel is specified here (`CRYPTO_EXT_ABI`). Two pure-Python
+reference kernels reproduce the SHIPPED engine crypto byte-for-byte so the
+compiled kernel can be graded against a known-good oracle, and known-answer
+vectors pin the current output.
 
 Crypto model (reproduced from the shipped engine, rolled nothing new):
 
@@ -23,14 +22,13 @@ Crypto model (reproduced from the shipped engine, rolled nothing new):
   `transforms/_ff1.py`, wired in via `transforms/fpe.py`'s deployable-profile
   wrapper (replaces the engine's earlier home-rolled Feistel entirely). Luhn
   mode permutes the body and appends the check digit (invertible); checksum
-  mode takes priority over `validate_luhn` when both are set. Config
-  resolution (charset uniqueness, Luhn digit-charset gate, checksum
-  priority, join-group tweak) mirrors the shipped strategy's `run` exactly.
+  mode takes priority over `validate_luhn`. Config resolution (charset
+  uniqueness, Luhn digit-charset gate, join-group tweak) mirrors `run`.
 
 Fail-closed contract (hard, tested):
 
-- A missing / None `mask_key` raises `MaskKeyRequiredError` BEFORE any output.
-- A missing or ABI-incompatible compiled extension raises
+- A missing / None `mask_key` raises `MaskKeyRequiredError` BEFORE any output;
+  a missing or ABI-incompatible compiled extension raises
   `CryptoExtensionUnavailableError` BEFORE any staging or output.
 - A per-row value that cannot be format-preserving-encrypted is recorded as a
   structured `FpeRowError` (redacted, never carrying the cell value) and its
@@ -38,8 +36,7 @@ Fail-closed contract (hard, tested):
   shipped `StrategyError` fail-closed kill (see `CRYPTO_EXT_ABI`).
 
 References:
-- RFC 5869 (HKDF-SHA256), RFC 2104 (HMAC-SHA256).
-- NIST SP 800-38G (FF1, Algorithms 5/6).
+- RFC 5869 (HKDF-SHA256), RFC 2104 (HMAC-SHA256), NIST SP 800-38G (FF1, Algorithms 5/6).
 """
 
 from __future__ import annotations
@@ -61,6 +58,7 @@ from decoy_engine.errors import (
 from decoy_engine.execution._errors import text_splice_error
 from decoy_engine.generation.pool import native_type_not_admitted_error
 from decoy_engine.generation.pool._events import QualityWarning
+from decoy_engine.transforms._fpe_checksum import raw_keep_bin
 from decoy_engine.transforms.fpe import _CHARSETS
 
 KernelInput: TypeAlias = pa.Array | pa.ChunkedArray | list[Any]
@@ -153,6 +151,7 @@ class FpeConfig:
     validate_luhn: bool = False
     checksum: str | None = None
     join_group: str | None = None
+    keep_bin: Any = None  # unvalidated; the oracle and kernel check it
 
     @classmethod
     def from_mapping(cls, cfg: Mapping[str, Any]) -> FpeConfig:
@@ -163,6 +162,7 @@ class FpeConfig:
             validate_luhn=bool(cfg.get("validate_luhn", False)),
             checksum=cfg.get("checksum") or None,
             join_group=cfg.get("fpe_join_group") or None,
+            keep_bin=raw_keep_bin(cfg),
         )
 
     def _resolve(self) -> tuple[str, bool, bool, str | None]:

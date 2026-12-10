@@ -249,7 +249,7 @@ The codes fall in three families.
   bundles) and `no_native_operator` (any other strategy without an operator). A Faker provider
   outside the native allowlist keeps `faker_provider_not_native`, and `fpe` keeps
   `fpe_checksum_not_native` for a checksum scheme or charset the native path does not run (for
-  example `iban`) and for the FK key context.
+  example `iban`), for any `keep_bin`, and for the FK key context.
 - **Config codes** say which config rule kept a column off its native operator. They exist for
   `categorical_*`, `bucket_perturb_*`, `date_shift_*`, `group_key_*`, `text_redact_*`,
   `text_mask_*`, `bucketize_*`, `truncate_*` and `redact_with_not_string`, plus

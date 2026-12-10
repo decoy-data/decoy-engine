@@ -254,7 +254,12 @@ def test_f15_t10_a_digest_without_a_path_is_refused(sources: dict[str, dict[str,
 
 def test_seed_goes_to_global_settings(sources: dict[str, dict[str, Any]]) -> None:
     assert _build(sources, seed=7).config["global_settings"] == {"seed": 7}
-    assert _build(sources).config["global_settings"] == {"seed": 42}
+    assert _build(sources, seed=0).config["global_settings"] == {"seed": 0}
+
+
+def test_starter_config_has_no_seed_by_default(sources: dict[str, dict[str, Any]]) -> None:
+    # KEY-ONE AT-E14, seed half: the keyed half (a secret requirement) lands with E3.
+    assert _build(sources).config["global_settings"] == {}
 
 
 def test_value_free_config_and_notes(sources: dict[str, dict[str, Any]]) -> None:
