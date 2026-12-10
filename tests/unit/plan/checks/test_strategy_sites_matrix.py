@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.detection import ner
 from decoy_engine.plan import PlanCompileError, compile_plan, run_config_only_checks
@@ -90,14 +91,16 @@ def test_ner_availability_reaches_every_form(
     form: str, surface: str, monkeypatch: pytest.MonkeyPatch, simple_profile: Profile
 ) -> None:
     def missing(model: Any = None, surface: Any = None) -> None:
-        raise ner.NerUnavailableError(code="ner_model_missing", message="model is not installed")
+        raise ner.NerUnavailableError(
+            code=reasons.provider.NER_MODEL_NOT_INSTALLED, message="model is not installed"
+        )
 
     monkeypatch.setattr(ner, "ensure_ner_available", missing)
     config = _config(form, surface, {"ner": True})
     for call in _entry_points(config, simple_profile):
         with pytest.raises(PlanCompileError) as err:
             call()
-        assert err.value.code == "ner_model_missing"
+        assert err.value.code == "ner_model_not_installed"
         assert err.value.path == f"{_path_of(form)}.ner"
 
 
