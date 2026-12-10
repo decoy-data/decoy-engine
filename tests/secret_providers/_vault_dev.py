@@ -15,7 +15,7 @@ import subprocess
 import tempfile
 import time
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 _READY_SECONDS = 30.0
@@ -24,7 +24,7 @@ _READY_SECONDS = 30.0
 @dataclass(frozen=True)
 class DevServer:
     addr: str
-    token: str
+    token: str = field(repr=False)
     cacert: str
 
 

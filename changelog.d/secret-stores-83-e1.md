@@ -4,4 +4,4 @@ The secret-reference parser now picks its grammar from one table, `SCHEME_GRAMMA
 
 `SecretProviderRegistry.register` now refuses a provider named `param` or `store` (`RESERVED_SCHEMES`). Those names are config placeholders and must never resolve. Every other name registers as before.
 
-The Vault adapter's five live tests now run against a real Vault dev server over TLS (`scripts/ci/vault_live.sh`) and pass with zero skips. The adapter bounds connect and read to 10 seconds and passes `raise_on_deleted_version=True` explicitly, so a hvac 3 upgrade keeps the refusal.
+The Vault adapter's live tests (nine) now run against a real Vault dev server over TLS (`scripts/ci/vault_live.sh`) and pass with zero skips. The adapter bounds connect and read to 10 seconds and passes `raise_on_deleted_version=True` explicitly, so a hvac 3 upgrade keeps the refusal.

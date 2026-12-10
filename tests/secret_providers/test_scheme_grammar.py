@@ -74,6 +74,7 @@ def test_grammar_table_names_every_builtin_scheme_with_its_kind() -> None:
     }
     assert store_schemes() == ("vault",)
     assert not set(SCHEME_GRAMMARS) & RESERVED_SCHEMES
+    assert all(key == row.scheme for key, row in SCHEME_GRAMMARS.items())
 
 
 def test_grammar_table_is_read_only() -> None:
