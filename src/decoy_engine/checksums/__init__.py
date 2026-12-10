@@ -106,6 +106,21 @@ import stdnum.luhn as _luhn
 
 from decoy_engine.checksums._national import NATIONAL_CHECK_DIGIT_FUNCS, NATIONAL_VALIDATORS
 
+# Documented internal (contract 3.6): the package is not named in section 3.4, so these names
+# take the package default tier. The census reads this list from source.
+__all__ = [
+    "EXACT_LENGTHS",
+    "FPE_UNSUPPORTED_SCHEMES",
+    "MIN_LENGTHS",
+    "calc_check_digit",
+    "classify_fpe_scheme",
+    "list_schemes",
+    "recognized_schemes",
+    "required_charset",
+    "scheme_length_ok",
+    "validate",
+]
+
 # ---------------------------------------------------------------------------
 # Luhn
 # ---------------------------------------------------------------------------
