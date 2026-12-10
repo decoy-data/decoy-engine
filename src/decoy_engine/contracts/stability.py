@@ -173,6 +173,10 @@ INTERNAL_TAGS: Final[dict[str, tuple[str, str]]] = {
         "telemetry/_vocab.py",
         "names the closed span vocabulary; no span attribute, file or --json carries it",
     ),
+    "decoy-gaussian-copula/v1": (
+        "generation/copula/_model.py",
+        "library-only model dict; nothing writes it to disk or --json yet (freeze it when wired)",
+    ),
 }
 
 # Derivation labels: the tag is an input to a key, a digest or a seed, so changing it changes
