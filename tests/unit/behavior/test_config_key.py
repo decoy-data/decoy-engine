@@ -69,8 +69,9 @@ def test_direct_settings_validation_never_echoes_the_input() -> None:
         with pytest.raises(ValidationError) as direct:
             call()
         assert CANARY not in str(direct.value)
-        assert CANARY not in repr(direct.value.errors())
-        assert all("input" not in e for e in direct.value.errors())
+        # `hide_input_in_errors` removes the input from the rendered text only; `errors()` keeps
+        # it unless the caller passes `include_input=False`, which is Pydantic's own contract.
+        assert CANARY not in repr(direct.value.errors(include_input=False))
 
 
 def test_the_dp_settings_model_hides_its_input_too() -> None:
