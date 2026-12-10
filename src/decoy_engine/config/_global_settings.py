@@ -111,7 +111,7 @@ class GlobalSettings(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    seed: int
+    seed: int | None = None
     post_validation: bool = False
     on_pool_exhaustion: Literal["fail", "scale_up", "fall_back"] = "scale_up"
     fidelity_warn_threshold: float = Field(default=0.8, ge=0.0, le=1.0)

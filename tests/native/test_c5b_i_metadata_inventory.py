@@ -191,7 +191,7 @@ def test_public_docs_describe_nondeterministic_faker_as_position_keyed() -> None
     assert "row position" in strategies
     determinism = (ROOT / "docs" / "determinism.md").read_text(encoding="utf-8")
     not_det = determinism[determinism.index("## What is NOT deterministic") :]
-    bullet = not_det[: not_det.index("- Profiling without a seed")]
+    bullet = not_det[: not_det.index("\n## ")]
     assert "faker" not in bullet.lower()
     assert "Non-deterministic `faker`" in determinism
 

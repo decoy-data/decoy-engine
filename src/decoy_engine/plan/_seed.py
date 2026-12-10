@@ -16,6 +16,7 @@ from __future__ import annotations
 from typing import Any
 
 from decoy_engine import reasons
+from decoy_engine.contracts.job_seed import DEFAULT_SEED
 from decoy_engine.plan._errors import PlanCompileError
 
 
@@ -35,7 +36,7 @@ def _normalize_job_seed_int(config: dict[str, Any]) -> int:
     rest of the engine consumes `bytes` only.
 
     Default + missing-key handling: when `global_settings.seed` is
-    absent OR explicitly set to None, the seed defaults to 0. Any
+    absent OR explicitly set to None, the seed defaults to `DEFAULT_SEED` (0). Any
     other non-numeric value (a string that does not parse as an int,
     a bool, a float, a dict, a list) raises `seed_not_numeric` instead
     of silently coercing to a plausible int. The bool + float guards
@@ -52,11 +53,11 @@ def _normalize_job_seed_int(config: dict[str, Any]) -> int:
     """
     global_settings = config.get("global_settings", {}) or {}
     if "seed" not in global_settings:
-        seed_int = 0
+        seed_int = DEFAULT_SEED
     else:
         job_seed_raw = global_settings.get("seed")
         if job_seed_raw is None:
-            seed_int = 0
+            seed_int = DEFAULT_SEED
         else:
             # QA-3 F1 (2026-05-31): bool + float guards. Python evaluates
             # `int(True) = 1` and `int(False) = 0`, and `int(1.5) = 1`,
@@ -120,3 +121,14 @@ def job_seed_for_config(config: dict[str, Any]) -> bytes:
     run path.
     """
     return _normalize_job_seed(config)
+
+
+def with_default_seed(global_settings: dict[str, Any]) -> dict[str, Any]:
+    """`global_settings` with an omitted or null seed filled in as `DEFAULT_SEED`.
+
+    The config hash reads this, so a config with no seed and one with `seed: 0` hash alike.
+    A set seed is returned untouched, and the caller's dict is never changed.
+    """
+    if global_settings.get("seed") is None:
+        return {**global_settings, "seed": DEFAULT_SEED}
+    return global_settings
