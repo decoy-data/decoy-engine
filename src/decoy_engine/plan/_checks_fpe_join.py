@@ -45,9 +45,11 @@ from collections.abc import Callable
 from typing import Any
 
 from decoy_engine import reasons
-from decoy_engine.plan._checks_fpe import check_column_keep_bin
-from decoy_engine.plan._errors import PlanCompileError
-from decoy_engine.transforms._fpe_checksum import keep_bin_value
+from decoy_engine._config_text import Name, Problem, config_refusal, config_root_position
+from decoy_engine._error_base import raise_bare
+from decoy_engine._nested_json import nested_children
+from decoy_engine.plan._errors import PlanCompileError, refusal_error
+from decoy_engine.transforms._fpe_checksum import keep_bin_problem, keep_bin_value, raw_keep_bin
 
 # FPE config keys that must match across all members of the same join group, each
 # with the fpe handler's default applied, so an omitted key compares equal to its
@@ -63,6 +65,74 @@ _SNAPSHOT: dict[str, Callable[[dict[str, Any]], Any]] = {
     "keep_bin": keep_bin_value,
 }
 _HOMOGENEITY_KEYS: tuple[str, ...] = tuple(_SNAPSHOT)
+
+
+def _refuse_nested_keep_bin(pc: dict[str, Any], col_name: Any, table_name: Any) -> None:
+    """A nested child never honours `keep_bin`: the outer strategy is not fpe, so unmask
+    could not reverse it, and a non-fpe child would ignore it."""
+    for child in nested_children(pc):
+        child_cfg = child.strategy_config
+        if not isinstance(child_cfg, dict) or raw_keep_bin(child_cfg) is None:
+            continue
+        at_child = config_root_position(
+            "tables",
+            Name(table_name),
+            "columns",
+            Name(col_name),
+            "provider_config",
+            "strategy_config",
+            "keep_bin",
+        )
+        refusal = config_refusal(
+            at_child,
+            Problem.NOT_ALLOWED,
+            hint="keep_bin is not allowed on a nested child strategy",
+        )
+        raise_bare(refusal_error(reasons.plan.FPE_KEEP_BIN_NON_FPE_STRATEGY, refusal))
+
+
+def check_column_keep_bin(col_entry: dict[str, Any], table_name: str) -> None:
+    """Refuse a column whose `keep_bin` the strategy cannot honour.
+
+    `keep_bin` is an fpe option (Luhn checksum mode only); on any other strategy it
+    would be silently ignored, so it is refused there too. Messages name the table,
+    column and config key, never a data value.
+    """
+    pc = col_entry.get("provider_config")
+    if col_entry.get("strategy") == "nested" and isinstance(pc, dict):
+        _refuse_nested_keep_bin(pc, col_entry.get("name", "?"), table_name)
+        return
+    if not isinstance(pc, dict) or raw_keep_bin(pc) is None:
+        return
+    col_name = col_entry.get("name", "?")
+    at_keep_bin = config_root_position(
+        "tables", Name(table_name), "columns", Name(col_name), "provider_config", "keep_bin"
+    )
+    if col_entry.get("strategy") != "fpe":
+        stray = config_refusal(
+            at_keep_bin,
+            Problem.NOT_ALLOWED,
+            hint="keep_bin is an fpe option (checksum: luhn) and this column uses another strategy",
+        )
+        raise_bare(refusal_error(reasons.plan.FPE_KEEP_BIN_NON_FPE_STRATEGY, stray))
+    problem = keep_bin_problem(pc)
+    if problem == "invalid":
+        invalid = config_refusal(
+            at_keep_bin,
+            Problem.NOT_ALLOWED,
+            hint="fpe keep_bin must be the integer 6 or 8 (or absent/null for off).",
+        )
+        raise_bare(refusal_error(reasons.plan.FPE_KEEP_BIN_INVALID, invalid))
+    if problem == "requires_luhn":
+        needs_luhn = config_refusal(
+            at_keep_bin,
+            Problem.NOT_ALLOWED,
+            hint=(
+                "fpe keep_bin needs checksum: luhn and the digits charset; the kept prefix is "
+                "the first digits of a Luhn-checked card number."
+            ),
+        )
+        raise_bare(refusal_error(reasons.plan.FPE_KEEP_BIN_REQUIRES_LUHN, needs_luhn))
 
 
 def check_fpe_join_groups(config: dict[str, Any]) -> tuple[str, ...]:

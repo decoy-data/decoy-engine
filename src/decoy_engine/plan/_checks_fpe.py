@@ -34,10 +34,10 @@ The same loop checks the `keep_bin` option through `check_column_keep_bin`, so i
 runs wherever the charset check runs (both compile branches and
 `run_config_only_checks`) and no compile path can skip it. The join check
 (`_checks_fpe_join.py`) calls it first for every join-group member, so a bad value
-gets its own code rather than a group-mismatch code.
+gets its own code rather than a group-mismatch code. The function lives in
+`_checks_fpe_join.py`.
 
-This module exports `check_fpe_charset_config`, `check_fpe_checksum_scheme` and
-`check_column_keep_bin`.
+This module exports `check_fpe_charset_config` and `check_fpe_checksum_scheme`.
 """
 
 from __future__ import annotations
@@ -48,12 +48,8 @@ from decoy_engine import reasons
 from decoy_engine._config_text import Name, Problem, config_refusal, config_root_position
 from decoy_engine._error_base import raise_bare
 from decoy_engine.errors import FpeUnencryptableError
+from decoy_engine.plan._checks_fpe_join import check_column_keep_bin
 from decoy_engine.plan._errors import refusal_error
-from decoy_engine.transforms._fpe_checksum import (
-    keep_bin_problem,
-    keep_bin_problem_text,
-    raw_keep_bin,
-)
 from decoy_engine.transforms.fpe import (
     _CHARSETS,
     FPE_CHARSET_DUPLICATE_TEXT,
@@ -61,36 +57,6 @@ from decoy_engine.transforms.fpe import (
     check_charset_ascii_printable,
     check_charset_unique,
 )
-
-
-def check_column_keep_bin(col_entry: dict[str, Any], table_name: str) -> None:
-    """Refuse a column whose `keep_bin` the strategy cannot honour.
-
-    `keep_bin` is an fpe option (Luhn checksum mode only); on any other strategy it
-    would be silently ignored, so it is refused there too. Messages name the table,
-    column and config key, never a data value.
-    """
-    pc = col_entry.get("provider_config")
-    if not isinstance(pc, dict) or raw_keep_bin(pc) is None:
-        return
-    col_name = col_entry.get("name", "?")
-    at_keep_bin = config_root_position(
-        "tables", Name(table_name), "columns", Name(col_name), "provider_config", "keep_bin"
-    )
-    if col_entry.get("strategy") != "fpe":
-        stray = config_refusal(
-            at_keep_bin,
-            Problem.NOT_ALLOWED,
-            hint="keep_bin is an fpe option (checksum: luhn) and this column uses another strategy",
-        )
-        raise_bare(refusal_error(reasons.plan.FPE_KEEP_BIN_NON_FPE_STRATEGY, stray))
-    problem = keep_bin_problem(pc)
-    if problem is None:
-        return
-    refusal = config_refusal(at_keep_bin, Problem.NOT_ALLOWED, hint=keep_bin_problem_text(problem))
-    if problem == "invalid":
-        raise_bare(refusal_error(reasons.plan.FPE_KEEP_BIN_INVALID, refusal))
-    raise_bare(refusal_error(reasons.plan.FPE_KEEP_BIN_REQUIRES_LUHN, refusal))
 
 
 def check_fpe_charset_config(config: dict[str, Any]) -> None:

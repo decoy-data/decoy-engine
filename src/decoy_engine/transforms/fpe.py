@@ -416,7 +416,7 @@ def _fpe_value(
         if type(keep_bin) is not int or keep_bin:
             from decoy_engine.transforms._fpe_checksum import check_keep_bin_call
 
-            check_keep_bin_call(keep_bin, checksum)
+            check_keep_bin_call(keep_bin, checksum, charset, val)
         # Empty-string reject (plan P2): a present-but-empty value is NOT a null --
         # nulls never reach this layer at all (skipped via na_mask one layer up) --
         # so an empty string here is a genuine zero-length value with a zero-length

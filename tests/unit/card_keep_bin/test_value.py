@@ -217,3 +217,34 @@ def test_existing_modes_are_byte_identical_to_main() -> None:
     out += [fpe_encrypt_value(p, KEY, DIGITS, TWEAK, True, True, None) for p in pans[:50]]
     out += [fpe_encrypt_value(p, KEY, DIGITS, TWEAK, True, False, None) for p in plain]
     assert hashlib.sha256("\n".join(out).encode()).hexdigest() == _DARK_DIGEST
+
+
+# --- admission: one guard before any digit is extracted ------------------------------------
+
+
+@pytest.mark.parametrize("charset", ["012345678", "9876543210", "0123456789A", ""])
+def test_an_alphabet_that_does_not_round_trip_is_refused(charset: str) -> None:
+    # FF1 over a smaller or reordered alphabet can emit a digit the next decrypt reads as a
+    # separator, so the value would not reverse.
+    for call in (fpe_encrypt_value, fpe_decrypt_value):
+        with pytest.raises(FpeChecksumError) as info:
+            call("4222222222222", KEY, charset, TWEAK, True, False, "luhn", keep_bin=6)
+        _assert_value_free(info.value, "4222222222222")
+
+
+@pytest.mark.parametrize("sep", [True, False])
+def test_a_non_ascii_digit_is_refused_before_extraction(sep: bool) -> None:
+    source = "4539578763621486"
+    fullwidth_zero = chr(0xFF10)
+    mixed = source[:8] + fullwidth_zero * 2 + source[10:]  # in the account part
+    for call in (fpe_encrypt_value, fpe_decrypt_value):
+        with pytest.raises(FpeChecksumError) as info:
+            call(mixed, KEY, DIGITS, TWEAK, sep, False, "luhn", keep_bin=6)
+        assert fullwidth_zero not in str(info.value)
+        _assert_value_free(info.value, source)
+
+
+def test_non_digit_non_ascii_separators_still_pass() -> None:
+    nbsp = chr(0xA0)
+    out = enc(nbsp.join(["4539", "5787", "6362", "1486"]), 6)
+    assert out.count(nbsp) == 3

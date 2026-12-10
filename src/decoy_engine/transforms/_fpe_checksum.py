@@ -62,9 +62,20 @@ def keep_bin_fields_problem(value: Any, checksum: Any, charset_spec: Any) -> Kee
         return "invalid"
     if checksum != "luhn":
         return "requires_luhn"
-    if not isinstance(charset_spec, str) or resolve_fpe_charset(charset_spec) != _DIGITS:
+    if not isinstance(charset_spec, str) or not is_decimal_alphabet(
+        resolve_fpe_charset(charset_spec)
+    ):
         return "requires_luhn"
     return None
+
+
+def is_decimal_alphabet(charset: str) -> bool:
+    """True for exactly the ordered ASCII decimal alphabet.
+
+    The one rule for "the kept prefix is the first k digits": a smaller or reordered alphabet
+    lets FF1 emit a digit the next decrypt reads as a separator, so the value would not reverse.
+    """
+    return charset == _DIGITS
 
 
 _PROBLEM_TEXT: Final[dict[str, str]] = {
@@ -104,16 +115,24 @@ def raw_keep_bin(cfg: Mapping[str, Any]) -> Any:
     return cfg.get(_KEEP_BIN)
 
 
-def check_keep_bin_call(keep_bin: int, checksum: str | None) -> None:
-    """Value-layer backstop: refuse a ``keep_bin`` the value call cannot honour.
+def check_keep_bin_call(keep_bin: int, checksum: str | None, charset: str, val: str) -> None:
+    """Value-layer admission: refuse a ``keep_bin`` call the value path cannot honour.
 
-    Every encrypt and decrypt passes through here, so a caller that skipped plan
-    compile (or built a config by hand) never has ``keep_bin`` silently ignored.
+    Every encrypt and decrypt passes through here before any digit is extracted, so a caller
+    that skipped plan compile never has ``keep_bin`` silently ignored, an alphabet that does not
+    round-trip never reaches FF1, and a non-ASCII decimal (a fullwidth digit would be copied
+    through as a "separator") never reaches the output. Messages carry no value text.
     """
     if type(keep_bin) is not int or (keep_bin != 0 and keep_bin not in KEEP_BIN_LENGTHS):
         raise FpeChecksumError(keep_bin_problem_text("invalid"), scheme=checksum)
-    if keep_bin and checksum != "luhn":
+    if not keep_bin:
+        return
+    if checksum != "luhn" or not is_decimal_alphabet(charset):
         raise FpeChecksumError(keep_bin_problem_text("requires_luhn"), scheme=checksum)
+    if any(ch.isdecimal() and not ch.isascii() for ch in val):
+        raise FpeChecksumError(
+            "FPE keep_bin needs ASCII digits; the value holds a non-ASCII digit.", scheme="luhn"
+        )
 
 
 def _check_keep_bin_shape(s: str, keep_bin: int) -> None:
@@ -320,7 +339,6 @@ def _fpe_checksum_permute(
         # single char skipped the old per-branch `len < N` floors and permuted to
         # itself) and the over-length leak/truncation (a surplus char never fit the
         # fixed-width checksum body).
-        check_keep_bin_call(keep_bin, scheme)
         _validate_scheme_length(scheme, s)
         if keep_bin:
             _check_keep_bin_shape(s, keep_bin)
@@ -353,11 +371,6 @@ def _fpe_checksum_permute(
         # keep_bin: the issuer prefix stays and is bound into the tweak; the account
         # digits up to the check digit are permuted; the Luhn digit is recomputed.
         if keep_bin:
-            if not s.isascii():
-                raise FpeChecksumError(
-                    "FPE keep_bin needs ASCII digits; the value holds another character.",
-                    scheme="luhn",
-                )
             prefix = s[:keep_bin]
             tweak_with_prefix = tweak + prefix.encode("ascii")
             account = _permute(s[keep_bin:-1], key, _DIGITS, tweak_with_prefix, forward=forward)

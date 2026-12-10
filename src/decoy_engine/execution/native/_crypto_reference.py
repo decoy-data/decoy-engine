@@ -27,7 +27,6 @@ from decoy_engine.execution._strategies._fpe import (
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.kernel._canonicalize import canonicalize_derive_source
 from decoy_engine.kernel._scalar import _array_to_pylist, _is_missing
-from decoy_engine.transforms._fpe_checksum import keep_bin_fields_problem, keep_bin_problem_text
 from decoy_engine.transforms.fpe import (
     FF1_TWEAK_SCOPE_COLUMN,
     FF1_TWEAK_SCOPE_JOIN_GROUP,
@@ -39,7 +38,6 @@ from decoy_engine.transforms.fpe import (
 from ._crypto_ext import (
     FpeBatchResult,
     FpeConfig,
-    FpeConfigError,
     FpeKernel,
     FpeRowError,
     KernelInput,
@@ -158,10 +156,10 @@ class _ReferenceFpe:
                 config.join_group or tweak_column,
             )
             key_box = OpaqueBox(derive(mask_key, namespace, FF1_KEY_LABEL))
-            keep_bin_fault = keep_bin_fields_problem(config.keep_bin, checksum, config.charset)
-            if keep_bin_fault is not None:
-                raise FpeConfigError(keep_bin_problem_text(keep_bin_fault))
-            keep_bin = config.keep_bin or 0
+            transform = fpe_encrypt_value if forward else fpe_decrypt_value
+            # An unvalidated value reaches the value layer, which refuses anything but 6 or 8
+            # on luhn (`check_keep_bin_call`).
+            keep_bin = 0 if config.keep_bin is None else config.keep_bin
 
             out: list[str | None] = []
             errors: list[FpeRowError] = []
@@ -176,21 +174,18 @@ class _ReferenceFpe:
                     out.append("")
                     continue
                 non_na_values.append(text)
-                args = (
-                    text,
-                    key_box.open()[0],
-                    charset,
-                    tweak,
-                    preserve_sep,
-                    validate_luhn,
-                    checksum,
-                )
                 try:
-                    # Two direct calls, not an alias, so the keep_bin call-site guard sees both.
                     out.append(
-                        fpe_encrypt_value(*args, keep_bin=keep_bin)
-                        if forward
-                        else fpe_decrypt_value(*args, keep_bin=keep_bin)
+                        transform(
+                            text,
+                            key_box.open()[0],
+                            charset,
+                            tweak,
+                            preserve_sep,
+                            validate_luhn,
+                            checksum,
+                            keep_bin=keep_bin,
+                        )
                     )
                 except FpeUnencryptableError as exc:
                     out.append(None)

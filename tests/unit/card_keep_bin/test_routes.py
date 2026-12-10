@@ -18,7 +18,7 @@ from decoy_engine.execution import ExecutionError
 from decoy_engine.execution._chunked import run_mask_pipeline_chunked
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._strategies._fpe import FpeStrategyHandler
-from decoy_engine.execution.native._crypto_ext import FpeConfig, FpeConfigError
+from decoy_engine.execution.native._crypto_ext import FpeConfig
 from decoy_engine.execution.native._crypto_reference import reference_fpe
 from decoy_engine.execution.native._fpe_ext import _CompiledFpeKernel
 from decoy_engine.execution.native._fpe_route import fpe_config_from_params
@@ -216,15 +216,16 @@ def test_the_kernel_refuses_a_valid_keep_bin_with_the_route_code() -> None:
     assert calls == []
 
 
-def test_reference_oracle_refuses_an_unvalidated_keep_bin() -> None:
-    with pytest.raises(FpeConfigError):
-        reference_fpe().encrypt_batch(  # type: ignore[attr-defined]
-            pa.array(["4539578763621486"], pa.string()),
-            mask_key=bytes(32),
-            namespace="ns",
-            tweak_column="card",
-            config=FpeConfig(keep_bin=7, checksum="luhn"),
-        )
+def test_reference_oracle_fails_every_row_on_an_unvalidated_keep_bin() -> None:
+    # The value layer refuses anything but 6 or 8, so the oracle reports a row error, no output.
+    result = reference_fpe().encrypt_batch(  # type: ignore[attr-defined]
+        pa.array(["4539578763621486"], pa.string()),
+        mask_key=bytes(32),
+        namespace="ns",
+        tweak_column="card",
+        config=FpeConfig(keep_bin=7, checksum="luhn"),
+    )
+    assert result.to_pylist() == [None] and len(result.errors) == 1
 
 
 @pytest.mark.parametrize(

@@ -137,3 +137,23 @@ def test_the_three_codes_are_registered_as_unreleased() -> None:
     ]
     assert sorted(e["code"] for e in entries) == list(_CODES)
     assert all(e["since"] == "unreleased" and e["owner"] == "PlanCompileError" for e in entries)
+
+
+# --- nested children -------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("child", ["fpe", "hash"])
+def test_keep_bin_on_a_nested_child_is_refused_value_free(child: str) -> None:
+    column = {
+        "name": "doc",
+        "strategy": "nested",
+        "provider_config": {
+            "target": "$.card",
+            "strategy": child,
+            "namespace": "ns",
+            "strategy_config": {"checksum": "luhn", "keep_bin": 6},
+        },
+    }
+    err = _refusal(_config(column))
+    assert err.code == reasons.plan.FPE_KEEP_BIN_NON_FPE_STRATEGY
+    assert "4539" not in str(err)

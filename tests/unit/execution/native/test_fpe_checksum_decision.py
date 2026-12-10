@@ -195,7 +195,9 @@ def test_the_mapping_adapter_delegates_an_absent_scheme_to_the_shared_decision(
     """The adapter has no pass-through of its own: the one decision says an absent scheme passes."""
     seen: list[Any] = []
 
-    def spy(column: str, scheme: Any, charset: str, *, context: str) -> str | None:
+    def spy(
+        column: str, scheme: Any, charset: str, *, context: str, keep_bin: Any = None
+    ) -> str | None:
         seen.append((column, scheme, context))
         return None
 

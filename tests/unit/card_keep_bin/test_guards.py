@@ -23,10 +23,7 @@ _FPE_MODULE = "decoy_engine.transforms.fpe"
 # The one caller that has no keep_bin: text-span masking reads its own detector table.
 # Pinned to (enclosing function, violation count) so a second call there is not hidden.
 _CALL_ALLOWLIST = {"transforms/text_mask.py": [("_mask_fpe", 1)]}
-# `_checks_fpe.py` names the key only as a config-path label in its refusal, never reads it.
-_KEY_READERS = frozenset(
-    {"transforms/_fpe_checksum.py", "plan/_checks_fpe_join.py", "plan/_checks_fpe.py"}
-)
+_KEY_READERS = frozenset({"transforms/_fpe_checksum.py", "plan/_checks_fpe_join.py"})
 
 
 def _resolve(node: ast.ImportFrom, module: str) -> str:
@@ -73,6 +70,19 @@ def violations(source: str, module: str = "decoy_engine.unmask") -> list[tuple[i
     tree = ast.parse(source)
     funcs = _bound_names(tree, module)
     good: set[int] = set()
+    # A plain local alias (`t = enc if forward else dec`) is followed: its calls must pass
+    # `keep_bin=` like a direct call, and the binding itself is not a stray use.
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign) and len(node.targets) == 1:
+            (target,) = node.targets
+            branches = (
+                [node.value.body, node.value.orelse]
+                if isinstance(node.value, ast.IfExp)
+                else [node.value]
+            )
+            if isinstance(target, ast.Name) and all(_is_use(b, funcs) for b in branches):
+                good.update(id(b) for b in branches)
+                funcs = funcs | {target.id}
     for node in ast.walk(tree):
         if isinstance(node, ast.Call) and _is_use(node.func, funcs):
             if any(k.arg == "keep_bin" for k in node.keywords):
