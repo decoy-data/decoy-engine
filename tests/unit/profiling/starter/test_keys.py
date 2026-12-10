@@ -666,6 +666,10 @@ def test_a_malformed_target_format_is_a_config_error(tmp_path: Path) -> None:
 # --- E1b: the unique key rule (AT-E6, E7, E16, and the unique cases of E17, E19, E20, G1) ----------
 
 BAD_LABELS = ("coarsens", "collapses")
+ORD_UNIQUE = ORDER_IDS[:30]
+# Matches no detector, so a unique key of these is `redact`.
+PLAIN_UNIQUE = [f"k{i}-zz" for i in range(30)]
+OFFER = "Likely key: the column name is a key name, and the values look unique in the scanned rows. Other columns may refer to it"
 GENERIC_NAMES = ["pk", "rowid", "id", "key", "uuid", "guid"]
 
 
@@ -692,34 +696,72 @@ def test_unique_key_never_gets_a_strategy_that_makes_keys_equal(tmp_path: Path) 
 
 
 @pytest.mark.parametrize("name", GENERIC_NAMES)
-def test_a_bare_generic_name_is_a_unique_key(tmp_path: Path, name: str) -> None:
-    result = starter_config(_one(tmp_path, name))
+def test_a_bare_generic_name_with_redact_is_a_unique_key(tmp_path: Path, name: str) -> None:
+    # ORD-style ids match no detector, so the strategy is `redact`: one constant, no join works.
+    result = starter_config(_one(tmp_path, name, ORD_UNIQUE))
     assert _entry(result, "t", name) == _hash(name, name)
     assert _sug(result, "t", name).decided_by == "unique_key"
     assert result.notes[("t", name)].startswith("Likely key:")
     _compile(result.config)
 
 
-def test_a_unique_key_in_a_multi_table_scan_keeps_its_strategy_and_gets_an_offer(
-    tmp_path: Path,
-) -> None:
-    # Codex R1: `diagnosis.id` is unique, but `claims.diagnosis_id` refers to it. Hashing one side
-    # alone takes the join from 60 matches to none, so both keep the strategy main gave them.
-    codes = [f"C{n:02d}0" for n in range(1, 31)]
-    pool = {"diagnosis": {"id": codes}, "claims": {"diagnosis_id": codes * 2}}
-    scan = _scan(tmp_path, "diagnosis", "claims", tables=pool)
-    result = starter_config(scan)
-    parent = _entry(result, "diagnosis", "id")
-    child = _entry(result, "claims", "diagnosis_id")
-    assert parent["strategy"] == child["strategy"] == "truncate"
-    assert parent.get("provider_config") == child.get("provider_config")
-    assert "namespace" not in parent and "namespace" not in child
-    for table, column in (("diagnosis", "id"), ("claims", "diagnosis_id")):
-        assert _sug(result, table, column).inferred_key is None
-    note = result.notes[("diagnosis", "id")]
-    assert note.startswith("Likely key:") and "Other scanned tables may refer to it" in note
-    assert "Likely key" not in result.notes[("claims", "diagnosis_id")]
+@pytest.mark.parametrize("name", GENERIC_NAMES)
+def test_a_bare_generic_name_with_truncate_gets_the_offer(tmp_path: Path, name: str) -> None:
+    result = starter_config(_one(tmp_path, name))
+    assert _entry(result, "t", name)["strategy"] == "truncate"
+    assert _sug(result, "t", name).inferred_key is None
+    assert result.notes[("t", name)].startswith(OFFER)
+
+
+def test_a_redacted_unique_key_becomes_hash_in_a_two_table_scan(tmp_path: Path) -> None:
+    pool = {"a": {"order_id": ORD_UNIQUE}, "b": {"note": [f"n {i}" for i in range(30)]}}
+    result = starter_config(_scan(tmp_path, "a", "b", tables=pool))
+    assert _entry(result, "a", "order_id") == _hash("order_id", "order_id")
+    assert _sug(result, "a", "order_id").decided_by == "unique_key"
+
+
+def _assert_offer(result: StarterConfig, parent: tuple[str, str], child: tuple[str, str]) -> None:
+    p, c = _entry(result, *parent), _entry(result, *child)
+    assert p["strategy"] == c["strategy"] == "truncate"
+    assert p.get("provider_config") == c.get("provider_config")
+    assert "namespace" not in p and "namespace" not in c
+    assert _sug(result, *parent).inferred_key is None and _sug(result, *child).inferred_key is None
+    assert result.notes[parent].startswith(OFFER)
+    assert not result.notes[child].startswith("Likely key")
     assert result.shared_keys == ()
+
+
+CODES = [f"C{n:02d}0" for n in range(1, 31)]
+
+
+def test_codex_r1_two_csv_tables_keep_truncate_and_offer(tmp_path: Path) -> None:
+    # `diagnosis.id` is unique, but `claims.diagnosis_id` refers to it. Hashing one side alone
+    # takes the join from 60 matches to none, so both keep the strategy main gave them.
+    pool = {"diagnosis": {"id": CODES}, "claims": {"diagnosis_id": CODES * 2}}
+    result = starter_config(_scan(tmp_path, "diagnosis", "claims", tables=pool))
+    _assert_offer(result, ("diagnosis", "id"), ("claims", "diagnosis_id"))
+
+
+def test_codex_r2_a_fixed_width_child_does_not_count_as_absent(tmp_path: Path) -> None:
+    layout = {
+        "columns": [
+            {"name": "diagnosis_id", "start": 0, "width": 4, "type": "str", "align": "right"}
+        ]
+    }
+    path = tmp_path / "claims.fwf"
+    write_fixed_width(pd.DataFrame({"diagnosis_id": CODES * 2}), layout, path)
+    claims = {"type": "file", "format": "fixed_width", "path": str(path), "layout": layout}
+    csv = tmp_path / "diagnosis.csv"
+    pd.DataFrame({"id": CODES}).to_csv(csv, index=False)
+    diagnosis = {"type": "file", "format": "csv", "path": str(csv), "has_header": True}
+    result = starter_config(scan_sources({"diagnosis": diagnosis, "claims": claims}))
+    _assert_offer(result, ("diagnosis", "id"), ("claims", "diagnosis_id"))
+
+
+def test_codex_r2_a_one_file_self_join_keeps_truncate_and_offers(tmp_path: Path) -> None:
+    pool = {"t": {"id": CODES, "parent_id": CODES[:10] * 3}}
+    result = starter_config(_scan(tmp_path, "t", tables=pool))
+    _assert_offer(result, ("t", "id"), ("t", "parent_id"))
 
 
 def test_non_unique_key_in_one_table_is_unchanged(tmp_path: Path) -> None:
@@ -762,13 +804,17 @@ def test_unique_key_rule_covers_the_classifier_path(tmp_path: Path, detector_id:
     today = _entry(starter_config(plain), "t", "notes")["strategy"]
     result = starter_config(keyed)
     sug = _sug(result, "t", "customer_id")
-    assert not _bad(_entry(result, "t", "customer_id")["strategy"])
     if not _bad(today):
         assert sug.inferred_key is None
         return
-    assert _entry(result, "t", "customer_id") == _hash("customer_id", "customer_id")
-    assert sug.decided_by == "unique_key"
-    assert (sug.live, sug.source, sug.model, sug.band) == (True, "regex", None, None)
+    if today == "redact":
+        assert _entry(result, "t", "customer_id") == _hash("customer_id", "customer_id")
+        assert sug.decided_by == "unique_key"
+        assert (sug.live, sug.source, sug.model, sug.band) == (True, "regex", None, None)
+    else:
+        assert _entry(result, "t", "customer_id")["strategy"] == today
+        assert sug.inferred_key is None
+        assert result.notes[("t", "customer_id")].startswith(OFFER)
     assert (
         f"classifier lgbm-v1 0.1.0: {detector_id} (band high)" in result.notes[("t", "customer_id")]
     )
@@ -808,11 +854,16 @@ def test_a_classifier_hash_on_a_not_hashable_unique_key_becomes_redact(tmp_path:
 
 def test_a_unique_key_with_the_reserved_name_gets_a_valid_namespace(tmp_path: Path) -> None:
     reserved = "decoy-set-namespace-customer_id"
-    result = starter_config(_one(tmp_path, reserved))
+    result = starter_config(
+        _patch(_one(tmp_path, reserved, PLAIN_UNIQUE), "t", reserved, matches=[])
+    )
     assert _entry(result, "t", reserved) == _hash(reserved, f"key-{reserved}")
     parse_pipeline_config(result.config)
-    both = {"t": {reserved: CUSTOMER_IDS, f"key-{reserved}": CUSTOMER_IDS}}
-    twice = starter_config(_scan(tmp_path, "t", tables=both))
+    both = {"t": {reserved: PLAIN_UNIQUE, f"key-{reserved}": PLAIN_UNIQUE}}
+    bare = _scan(tmp_path, "t", tables=both)
+    for c in both["t"]:
+        bare = _patch(bare, "t", c, matches=[])
+    twice = starter_config(bare)
     spaces = {_entry(twice, "t", c)["namespace"] for c in both["t"]}
     assert len(spaces) == 2 and not any(s.startswith("decoy-set-namespace-") for s in spaces)
     parse_pipeline_config(twice.config)
@@ -822,13 +873,25 @@ def test_a_unique_key_with_the_reserved_name_gets_a_valid_namespace(tmp_path: Pa
 
 
 def test_unique_key_evidence_does_not_say_regex_kept(tmp_path: Path) -> None:
+    # A confident regex match whose starter is `redact` is replaced by the key rule, so the note
+    # lists both views and never says the regex was kept.
+    redacting = next(
+        d
+        for d, desc in DETECTOR_DESCRIPTORS.items()
+        if desc.starter and desc.starter.strategy == "redact"
+    )
+    other = "email" if redacting != "email" else "ipv4"
     scan = _patch(
-        _scan(tmp_path, "customers"), "customers", "customer_id", hits=(_classifier("email"),)
+        _one(tmp_path, "customer_id", ORD_UNIQUE),
+        "t",
+        "customer_id",
+        matches=[DetectorMatch(detector_id=redacting, match_rate=0.95)],
+        hits=(_classifier(other),),
     )
     result = starter_config(scan)
-    note = result.notes[("customers", "customer_id")]
-    assert _entry(result, "customers", "customer_id")["strategy"] == "hash"
-    assert "regex says icd10" in note and "regex kept" not in note
+    note = result.notes[("t", "customer_id")]
+    assert _entry(result, "t", "customer_id")["strategy"] == "hash"
+    assert f"regex says {redacting}" in note and "regex kept" not in note
 
 
 @pytest.mark.parametrize("detector_id", [*DETECTOR_DESCRIPTORS, ""])
@@ -844,7 +907,11 @@ def test_no_unique_key_candidate_gets_a_key_destroying_strategy(
         _patch(base, "t", "customer_id", matches=[], hits=hit),
     ):
         result = starter_config(scan)
-        assert not _bad(_entry(result, "t", "customer_id")["strategy"])
+        strategy = _entry(result, "t", "customer_id")["strategy"]
+        # `redact` is replaced by `hash`; any other key-destroying strategy only gets the offer.
+        assert not _bad(strategy) or (
+            strategy != "redact" and result.notes[("t", "customer_id")].startswith(OFFER)
+        )
 
 
 def test_a_unique_key_in_a_fixed_width_table_keeps_its_suggestion(tmp_path: Path) -> None:

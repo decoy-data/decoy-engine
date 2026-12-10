@@ -37,6 +37,8 @@ _FALLBACK_PREFIX = "key-"
 _LISTED = 4
 # A strategy with one of these labels maps different keys to one output, so a key never keeps it.
 KEY_DESTROYING = frozenset({"coarsens", "collapses"})
+# The one strategy a unique key loses to `hash`: it writes a constant, so nothing joins through it.
+_REPLACEABLE = "redact"
 
 _HEAD = (
     "Likely shared key: {columns} have the same column name{parent}. hash with one namespace "
@@ -50,11 +52,11 @@ _UNIQUE_HEAD = (
 _UNIQUE_TAIL = (
     ", which makes different keys equal. Replace with passthrough if the key is not sensitive."
 )
-# Another scanned table may refer to this key, and a masked key that no longer matches its
-# references breaks the join. So with two or more tables the scan only offers `hash`.
+# Another column may refer to this key, and a masked key that no longer matches its references
+# breaks the join. So unless the strategy is `redact`, the scan only offers `hash`.
 _UNIQUE_OFFER = (
     "Likely key: the column name is a key name, and the values look unique in the scanned rows. "
-    "Other scanned tables may refer to it, so the scan kept the suggestion below, which can make "
+    "Other columns may refer to it, so the scan kept the suggestion below, which can make "
     "different keys equal. To keep the key, use hash in one namespace on this column and on every "
     "column that refers to it."
 )
@@ -108,25 +110,24 @@ class KeyRules:
     ) -> KeyCall | None:
         """The call for a key-named column that looks unique, given the strategy chosen so far.
 
-        In a scan with two or more eligible tables the call is an offer (`offer` true): the
-        strategy stays, because uniqueness in one table cannot show that no other table refers
-        to the key, and no namespace is taken. A scan with one eligible table replaces it.
-        None when the column is not such a key, when its table cannot hold a `hash` token (a
-        fixed-width source or target keeps its pre-key suggestion, as in a group), or when
-        `strategy` keeps keys apart. A key that
-        `hash` cannot read gets a call with no namespace, as a member left out of a group does.
-        Reads the stored shape and the profile's uniqueness, never a value.
+        A strategy that makes keys equal is replaced by `hash` only when it is `redact` and the
+        table can hold a `hash` token (csv or parquet). `redact` writes one constant, so no join
+        through that key works on main and replacing it cannot break one. Any other such strategy
+        (`truncate` can stay distinct) keeps its output, whatever the scan size or format, and
+        gets an offer (`offer` true): the note says other columns may refer to the key, and no
+        namespace is taken. None when the column is not such a key or `strategy` keeps keys apart.
+        A key `hash` cannot read gets a call with no namespace, as a member left out of a group
+        does. Reads the stored shape and the profile's uniqueness, never a value.
         """
-        if table not in self._eligible or not stats.is_likely_unique:
+        if not stats.is_likely_unique or not _unique_named(stats.name):
             return None
-        if not _unique_named(stats.name):
-            return None
-        if stats.shape in NOT_HASHABLE_SHAPES:
+        holds_hash = table in self._eligible
+        if holds_hash and stats.shape in NOT_HASHABLE_SHAPES:
             return KeyCall(None, _NOT_HASHABLE.format(shared="", shape=stats.shape.value))
         label = distribution_behavior_for(strategy, tuple(provider_config.items()))
         if label not in KEY_DESTROYING:
             return None
-        if len(self._eligible) > 1:
+        if not (holds_hash and strategy == _REPLACEABLE):
             return KeyCall(None, _UNIQUE_OFFER, offer=True)
         return KeyCall(self._spaces.take(stats.name), _UNIQUE_HEAD, _UNIQUE_TAIL)
 
