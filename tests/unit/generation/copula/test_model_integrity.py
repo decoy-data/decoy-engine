@@ -6,6 +6,8 @@ import copy
 from typing import Any
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from decoy_engine.generation.copula import ColumnMarginal, GaussianCopulaModel, Suppression
 
@@ -99,3 +101,84 @@ def test_an_empty_column_with_inactive_fields_is_refused(extra: dict[str, Any]) 
     empty = ColumnMarginal("e", "empty", "object", 100, 0, **extra)
     with pytest.raises(ValueError, match="empty column"):
         GaussianCopulaModel(100, (_numeric(), _split(50, 50), empty), (0.5,))
+
+
+def _sparse_pair(correlation: tuple[float, ...], suppressed: tuple[Suppression, ...] = ()) -> Any:
+    sparse = ColumnMarginal("a", "numeric", "float64", 60, 40, bin_edges=(0, 1), bin_counts=(40,))
+    dense = ColumnMarginal("b", "numeric", "float64", 0, 100, bin_edges=(0, 1), bin_counts=(100,))
+    return GaussianCopulaModel(100, (sparse, dense), correlation, suppressed)
+
+
+def test_nulls_count_as_their_own_state_for_the_floor() -> None:
+    half_null = ColumnMarginal(
+        "c", "categorical", "object", 50, 50, top_values=(("a", 50),), other_count=0
+    )
+    assert _model(half_null).correlation == (0.5,)
+
+
+def test_a_collapsed_tail_counts_as_one_state_for_the_floor() -> None:
+    tail = ColumnMarginal(
+        "c", "categorical", "object", 0, 100, top_values=(("a", 2),), other_count=98
+    )
+    with pytest.raises(ValueError, match="marginals require suppressed"):
+        _model(tail)
+
+
+def test_a_pair_that_cannot_share_the_floor_rows_is_refused() -> None:
+    with pytest.raises(ValueError, match="too few shared rows"):
+        _sparse_pair((0.0, 0.5, 0.0))
+
+
+def test_suppressing_the_sparse_variable_makes_the_pair_valid() -> None:
+    listed = (Suppression(0, "pair_rows"),)
+    assert _sparse_pair((0.0, 0.0, 0.0), listed).suppressed == listed
+
+
+def test_the_constructor_refuses_integer_edges_the_reader_refuses() -> None:
+    with pytest.raises(ValueError, match="exactly"):
+        GaussianCopulaModel(100, (_numeric((2**53, 2**53 + 1), (100,)), _split(50, 50)), (0.5,))
+
+
+def test_a_count_above_the_wire_limit_is_refused() -> None:
+    big = 2**63
+    column = ColumnMarginal("x", "numeric", "float64", 0, big, (0, 1), (big,))
+    with pytest.raises(ValueError, match="largest supported count"):
+        GaussianCopulaModel(big, (column,), ())
+
+
+@pytest.mark.parametrize("field", [False, True])
+def test_a_bool_in_an_inactive_count_is_refused(field: bool) -> None:
+    column = ColumnMarginal("x", "numeric", "float64", 0, 100, (0, 1), (100,), (), field)
+    with pytest.raises(TypeError):
+        GaussianCopulaModel(100, (column,), ())
+
+
+_EDGE = st.one_of(
+    st.integers(-(2**64), 2**64),
+    st.floats(allow_nan=True, allow_infinity=True, width=64),
+    st.sampled_from([2**53, 2**53 + 1, -(2**53) - 1]),
+)
+
+
+@settings(max_examples=300, deadline=None)
+@given(
+    edges=st.lists(_EDGE, min_size=2, max_size=3),
+    rows=st.sampled_from([100, 2**63 - 1, 2**63, 2**64]),
+    other=st.sampled_from([0, False, 1]),
+)
+def test_whatever_the_constructor_accepts_reloads(edges: list[Any], rows: int, other: Any) -> None:
+    column = ColumnMarginal(
+        "x",
+        "numeric",
+        "float64",
+        0,
+        rows,
+        bin_edges=tuple(edges),
+        bin_counts=(rows,) * (len(edges) - 1) if len(edges) == 2 else (rows - 1, 1),
+        other_count=other,
+    )
+    try:
+        model = GaussianCopulaModel(rows, (column,), ())
+    except (ValueError, TypeError):
+        return
+    assert GaussianCopulaModel.from_dict(model.to_dict()) == model

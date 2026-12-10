@@ -39,3 +39,14 @@ def rounding_floor(dimension: int) -> float:
     half_unit = 0.5 * 10.0**-RELEASE_DECIMALS
     # Twice the minimum leaves headroom for the eigensolver's own rounding.
     return 2 * MIN_EIGENVALUE + half_unit * (dimension * (dimension - 1)) ** 0.5
+
+
+def distinguishing_rows(row_count: int, state_counts: tuple[int, ...]) -> int:
+    """Rows that tell a variable's states apart: all rows minus the largest state. Nulls are their
+    own state, and a collapsed `other` tail counts as one state, so each is in `state_counts`."""
+    return row_count - max(state_counts)
+
+
+def pair_rows_bound(observed_a: int, observed_b: int) -> int:
+    """Most rows two variables can have in common: the smaller of their observed counts."""
+    return min(observed_a, observed_b)

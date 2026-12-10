@@ -37,6 +37,9 @@ from decoy_engine.generation.copula._nearest_corr import min_eigenvalue
 
 COPULA_MODEL_SCHEMA_VERSION = "decoy-gaussian-copula/v1"
 
+# The wire reader bounds every count here, so the constructor refuses what it would refuse.
+_COUNT_LIMIT = 2**63 - 1
+
 KIND_NUMERIC = "numeric"
 KIND_CATEGORICAL = "categorical"
 KIND_EMPTY = "empty"
@@ -148,6 +151,8 @@ def _check_count(value: object, path: str) -> None:
         raise _type_error(path, "an integer")
     if value < 0:  # type: ignore[operator]
         raise _value_error(path, "must not be negative")
+    if value > _COUNT_LIMIT:  # type: ignore[operator]
+        raise _value_error(path, "is above the largest supported count")
 
 
 def _check_finite(value: object, path: str) -> None:
@@ -155,6 +160,8 @@ def _check_finite(value: object, path: str) -> None:
         raise _type_error(path, "a number")
     if not math.isfinite(value):  # type: ignore[arg-type]
         raise _value_error(path, "must be finite")
+    if type(value) is int and math.isnan(_exact_float(value)):
+        raise _value_error(path, "must convert to a double exactly")
 
 
 def _validate_numeric(column: ColumnMarginal, path: str) -> None:
@@ -194,7 +201,6 @@ def _validate_categorical(column: ColumnMarginal, path: str) -> None:
     canonical = sorted(column.top_values, key=lambda kv: (-kv[1], kv[0]))
     if list(column.top_values) != canonical:
         raise _value_error(f"{path}.top_values", "must be ordered by count, then label")
-    _check_count(column.other_count, f"{path}.other_count")
     if sum(c for _, c in column.top_values) + column.other_count != column.non_null_count:
         raise _value_error(
             f"{path}.top_values", "counts plus other_count must equal non_null_count"
@@ -217,6 +223,7 @@ def _validate_column(column: object, index: int, row_count: int) -> None:
             raise _type_error(f"{path}.{field}", "a sequence")
     _check_count(column.null_count, f"{path}.null_count")
     _check_count(column.non_null_count, f"{path}.non_null_count")
+    _check_count(column.other_count, f"{path}.other_count")
     if column.non_null_count != row_count - column.null_count:
         raise _value_error(path, "null_count plus non_null_count must equal row_count")
     if column.kind == KIND_NUMERIC:
@@ -233,27 +240,51 @@ def _validate_column(column: object, index: int, row_count: int) -> None:
         raise _value_error(path, "an empty column must have no values and no stats")
 
 
+def _state_counts(column: ColumnMarginal, role: str) -> tuple[int, ...]:
+    if role == ROLE_NULL:
+        return (column.null_count, column.non_null_count)
+    return (column.top_values[0][1], column.other_count, column.null_count)
+
+
+def _observed_rows(column: ColumnMarginal, role: str, row_count: int) -> int:
+    """Rows where the variable has a value; a null indicator and a state variable see every row."""
+    return column.non_null_count if role == ROLE_VALUE else row_count
+
+
 def _forced_suppressions(model: GaussianCopulaModel) -> set[int]:
-    """Latent variables the stored marginals alone prove a floor suppresses. Floors that need the
-    original rows (`pair_rows`) are applied at fit time; a stored artifact cannot show them."""
+    """Latent variables the stored marginals alone prove a floor suppresses. `pair_rows` needs the
+    shared rows of each pair, which only fit can count; `_check_pair_support` bounds it."""
     forced: set[int] = set()
     for index, variable in enumerate(model.latent):
         column = model.columns[variable.column]
         if variable.role == ROLE_VALUE:
-            bins = len(column.bin_counts)
-            if bins > column.non_null_count // _floors.ROWS_PER_BIN or (
-                column.bin_edges[0] == column.bin_edges[-1]
-            ):
-                forced.add(index)
-        elif variable.role == ROLE_STATE:
-            modal = column.top_values[0][1]
-            if column.non_null_count - modal < _floors.MIN_DISTINGUISHED_ROWS:
+            too_fine = len(column.bin_counts) > column.non_null_count // _floors.ROWS_PER_BIN
+            if too_fine or column.bin_edges[0] == column.bin_edges[-1]:
                 forced.add(index)
         else:
-            rare = min(column.null_count, column.non_null_count)
-            if rare < _floors.MIN_DISTINGUISHED_ROWS:
+            counts = _state_counts(column, variable.role)
+            if (
+                _floors.distinguishing_rows(model.row_count, counts)
+                < _floors.MIN_DISTINGUISHED_ROWS
+            ):
                 forced.add(index)
     return forced
+
+
+def _check_pair_support(model: GaussianCopulaModel, listed: set[int]) -> None:
+    """Every pair of unsuppressed variables must be able to share the floor's rows."""
+    layout = model.latent
+    live = [i for i in range(len(layout)) if i not in listed]
+    for n, i in enumerate(live):
+        for j in live[n + 1 :]:
+            if layout[i].column == layout[j].column:
+                continue
+            bound = _floors.pair_rows_bound(
+                _observed_rows(model.columns[layout[i].column], layout[i].role, model.row_count),
+                _observed_rows(model.columns[layout[j].column], layout[j].role, model.row_count),
+            )
+            if bound < _floors.MIN_PAIR_ROWS:
+                raise _value_error("suppressed", "omits a pair with too few shared rows")
 
 
 def _validate_correlation(model: GaussianCopulaModel, dimension: int) -> None:
@@ -293,15 +324,9 @@ def _validate_correlation(model: GaussianCopulaModel, dimension: int) -> None:
             raise _value_error(path, "names a variable with a nonzero correlation")
         seen.add(entry.variable)
         previous = entry.variable
-    for index in sorted(_forced_suppressions(model)):
-        row = matrix[index].copy()
-        row[index] = 0.0
-        if np.any(row != 0.0):
-            raise _value_error(
-                "correlation", "is nonzero for a variable the marginals require suppressed"
-            )
-        if index not in seen:
-            raise _value_error("suppressed", "omits a variable the marginals require suppressed")
+    if not _forced_suppressions(model) <= seen:
+        raise _value_error("suppressed", "omits a variable the marginals require suppressed")
+    _check_pair_support(model, seen)
     if np.any(matrix[structural_zeros(model.latent)] != 0.0):
         raise _value_error("correlation", "is nonzero between a value and its own null indicator")
     if min_eigenvalue(matrix) < _floors.MIN_EIGENVALUE:
@@ -384,7 +409,6 @@ class _TopValue:
     count: int
 
 
-_COUNT_LIMIT = 2**63 - 1
 _COUNT = CountSpec(_COUNT_LIMIT)
 _TEXT = ShapedSpec(".*", lambda value: True)
 
