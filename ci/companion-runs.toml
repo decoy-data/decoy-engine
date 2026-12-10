@@ -563,7 +563,7 @@ kind = "host"
 
 [[skip]]
 reason = "live Vault not provided (DECOY_TEST_VAULT_ADDR/TOKEN)"
-runner = "never: no CI lane provides a live Vault server; a dev node with one runs it"
+runner = "ci.yml:vault-live"
 skips_on = ["any"]
 kind = "extra"
 tests = ["tests/secret_providers/test_vault_live.py"]
