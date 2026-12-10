@@ -163,26 +163,33 @@ def check_date_shift_group_by_refs(config: dict[str, Any]) -> None:
                 else []
             )
             if nested_date_shift:
-                # Every rule is held to the check, not only the first.
-                for child in nested_date_shift:
-                    nested_cfg = child.strategy_config or {}
-                    if isinstance(nested_cfg, dict) and nested_cfg.get("group_by"):
-                        raise PlanCompileError(
-                            code=reasons.plan.DATE_SHIFT_GROUP_BY_UNSUPPORTED_IN_NESTED,
-                            path=(
-                                f"tables.{table_name}.columns.{col_name}"
-                                f".{child.config_path}.strategy_config.group_by"
-                            ),
-                            message=(
-                                f"date_shift column {col_name!r} in table "
-                                f"{table_name!r} sets group_by inside a `nested` "
-                                "strategy. group_by is not supported there: the "
-                                "nested child masks a synthetic single-column leaf "
-                                "batch with no sibling columns, so the entity anchor "
-                                "can never be present. Move date_shift+group_by to a "
-                                "top-level column."
-                            ),
+                # A rule that sets group_by is the one refused, wherever it sits in the list.
+                nested_date_shift.sort(
+                    key=lambda c: (
+                        not (
+                            isinstance(c.strategy_config, dict)
+                            and c.strategy_config.get("group_by")
                         )
+                    )
+                )
+                nested_cfg = nested_date_shift[0].strategy_config or {}
+                if isinstance(nested_cfg, dict) and nested_cfg.get("group_by"):
+                    raise PlanCompileError(
+                        code=reasons.plan.DATE_SHIFT_GROUP_BY_UNSUPPORTED_IN_NESTED,
+                        path=(
+                            f"tables.{table_name}.columns.{col_name}"
+                            f".{nested_date_shift[0].config_path}.strategy_config.group_by"
+                        ),
+                        message=(
+                            f"date_shift column {col_name!r} in table "
+                            f"{table_name!r} sets group_by inside a `nested` "
+                            "strategy. group_by is not supported there: the "
+                            "nested child masks a synthetic single-column leaf "
+                            "batch with no sibling columns, so the entity anchor "
+                            "can never be present. Move date_shift+group_by to a "
+                            "top-level column."
+                        ),
+                    )
                 continue
 
             if col_entry.get("strategy") != "date_shift":

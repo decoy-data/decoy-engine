@@ -117,6 +117,7 @@ def test_the_seed_envelope_stamps_the_ner_version_on_every_form(
         _on(simple_config, _config(form, "text_mask", {"ner": True})),
         simple_profile,
         decoy_engine_version="0.1.0",
+        sources=NO_SOURCES,
     )
     seeds = dict(dict(plan.seed_envelope.per_table)["customers"].per_column)
     assert seeds["name"].ner_model_version == "9.9.9"
@@ -166,11 +167,13 @@ def test_top_level_and_plain_seeds_are_unchanged(
         _on(simple_config, _config("top", "text_mask", {"ner": True})),
         simple_profile,
         decoy_engine_version="0.1.0",
+        sources=NO_SOURCES,
     )
     plain = compile_plan(
         _on(simple_config, _config("top", "redact", {})),
         simple_profile,
         decoy_engine_version="0.1.0",
+        sources=NO_SOURCES,
     )
     top_seed = dict(dict(top.seed_envelope.per_table)["customers"].per_column)["name"]
     plain_seed = dict(dict(plain.seed_envelope.per_table)["customers"].per_column)["name"]
@@ -190,6 +193,7 @@ def test_a_missing_model_version_warns_with_the_unchanged_text(
         _on(simple_config, _config("top", "text_mask", {"ner": True})),
         simple_profile,
         decoy_engine_version="0.1.0",
+        sources=NO_SOURCES,
     )
     expected = (
         "ner_model_version_unavailable: column customers.name uses ner model "

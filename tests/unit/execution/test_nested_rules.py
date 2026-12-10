@@ -268,7 +268,7 @@ class TestDrawIdentityPerRule:
         assert rule0 == self._flat_shuffle(list(range(12)), "payload", 0)
 
     def test_the_rule_is_its_own_framed_component_of_the_identity(self) -> None:
-        from decoy_engine.execution._adapter import column_draw_identity
+        from decoy_engine.execution._positional_keys import column_draw_identity
 
         assert column_draw_identity("t", "payload", 0) == "1:t/7:payload/rule:0"
         assert column_draw_identity("t", "payload", 0) != column_draw_identity(
