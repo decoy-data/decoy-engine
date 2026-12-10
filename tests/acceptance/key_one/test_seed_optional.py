@@ -59,7 +59,12 @@ def _mask_config(seed: dict[str, Any], tmp_path: Path) -> dict[str, Any]:
                 "name": "people",
                 "columns": [
                     {"name": "id", "strategy": "passthrough"},
-                    {"name": "n", "strategy": "faker", "provider": "person_first_name"},
+                    {
+                        "name": "n",
+                        "strategy": "faker",
+                        "provider": "person_first_name",
+                        "deterministic": False,
+                    },
                     {
                         "name": "c",
                         "strategy": "categorical",

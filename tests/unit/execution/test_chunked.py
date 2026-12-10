@@ -334,6 +334,7 @@ class TestChunkedCompatibility:
                     "strategy": "faker",
                     "provider": "person_dob",
                     "namespace": "e_ns",
+                    "deterministic": False,
                     "provider_config": {"pool_size": 10},
                 }
             ],
