@@ -1,14 +1,16 @@
-"""RE1: `measure_checkpoint` measures one file with the artifact measurer `publish_unit` uses.
+"""RE1: `measure_checkpoint` measures one open file with the artifact measurer `publish_unit` uses.
 
 Plan `docs/plans/2026-12-10-1-1b-resume.md` 2.3 and slice RE1. Size, SHA-256 and the Parquet
 footer row count come from `measure_members`; a CSV carries no count (`rows` is `None`), as for
-a staged CSV table. A refusal carries a fixed message and no path text (classes 1 and 8).
+a staged CSV table. The caller opens the file; the measurer opens nothing and leaves the
+descriptor open. A refusal carries a fixed message and no path text (classes 1 and 8).
 """
 
 from __future__ import annotations
 
 import hashlib
 import io
+import os
 import sys
 from pathlib import Path
 
@@ -29,11 +31,19 @@ def _parquet_bytes(rows: int) -> bytes:
     return buf.getvalue()
 
 
+def _measure(path: Path) -> Artifact:
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        return measure_checkpoint(fd, path.name)
+    finally:
+        os.close(fd)
+
+
 def test_parquet_reports_size_digest_and_footer_rows(tmp_path: Path) -> None:
     data = _parquet_bytes(7)
     (tmp_path / "t0.parquet").write_bytes(data)
 
-    got = measure_checkpoint(tmp_path / "t0.parquet")
+    got = _measure(tmp_path / "t0.parquet")
 
     assert isinstance(got, Artifact)
     assert got.rows == 7
@@ -45,7 +55,7 @@ def test_csv_has_a_digest_and_size_but_no_row_count(tmp_path: Path) -> None:
     data = b'id,note\n1,"a\nb"\n2,c\n'
     (tmp_path / "t0.csv").write_bytes(data)
 
-    got = measure_checkpoint(str(tmp_path / "t0.csv"))
+    got = _measure(tmp_path / "t0.csv")
 
     assert got.rows is None
     assert got.size == len(data)
@@ -59,10 +69,7 @@ def test_one_byte_change_changes_the_digest_not_the_count(tmp_path: Path) -> Non
     flipped[8] ^= 0x01  # inside the first data page, outside magic and footer
     (tmp_path / "b.parquet").write_bytes(bytes(flipped))
 
-    first, second = (
-        measure_checkpoint(tmp_path / "a.parquet"),
-        measure_checkpoint(tmp_path / "b.parquet"),
-    )
+    first, second = _measure(tmp_path / "a.parquet"), _measure(tmp_path / "b.parquet")
 
     assert first.size == second.size
     assert first.sha256 != second.sha256
@@ -71,13 +78,13 @@ def test_one_byte_change_changes_the_digest_not_the_count(tmp_path: Path) -> Non
 def test_empty_csv_is_the_empty_digest(tmp_path: Path) -> None:
     (tmp_path / "e.csv").write_bytes(b"")
 
-    got = measure_checkpoint(tmp_path / "e.csv")
+    got = _measure(tmp_path / "e.csv")
 
     assert (got.size, got.rows) == (0, None)
     assert got.sha256 == hashlib.sha256(b"").hexdigest()
 
 
-@pytest.mark.parametrize("kind", ["missing", "empty_parquet", "bad_parquet", "directory"])
+@pytest.mark.parametrize("kind", ["empty_parquet", "bad_parquet", "directory"])
 def test_unmeasurable_file_refuses_without_path_text(tmp_path: Path, kind: str) -> None:
     secret = "secret-folder-name"
     folder = tmp_path / secret
@@ -91,47 +98,26 @@ def test_unmeasurable_file_refuses_without_path_text(tmp_path: Path, kind: str) 
         target.mkdir()
 
     with pytest.raises(ValueError) as caught:
-        measure_checkpoint(target)
+        _measure(target)
 
     assert str(caught.value) == REFUSAL
     assert caught.value.__cause__ is None and caught.value.__context__ is None
     assert secret not in repr(caught.value.args)
 
 
-def _refuses_promptly(target: Path) -> None:
-    """Run in a thread: a blocking open hangs the thread, and the join times out as a failure."""
-    import threading
+def test_bad_descriptor_refuses_with_the_fixed_message() -> None:
+    with pytest.raises(ValueError) as caught:
+        measure_checkpoint(-1, "t0.parquet")
 
-    outcome: list[BaseException | None] = []
-
-    def call() -> None:
-        try:
-            measure_checkpoint(target)
-            outcome.append(None)
-        except BaseException as exc:
-            outcome.append(exc)
-
-    worker = threading.Thread(target=call, daemon=True)
-    worker.start()
-    worker.join(timeout=10)
-    assert not worker.is_alive(), "measure_checkpoint blocked"
-    assert isinstance(outcome[0], ValueError) and str(outcome[0]) == REFUSAL
+    assert str(caught.value) == REFUSAL
+    assert caught.value.__cause__ is None and caught.value.__context__ is None
 
 
-def test_fifo_with_no_writer_refuses_without_blocking(tmp_path: Path) -> None:
-    import os
-
-    fifo = tmp_path / "t0.parquet"
-    os.mkfifo(fifo)
-
-    _refuses_promptly(fifo)
-
-
-@pytest.mark.parametrize("name", ["link.parquet", "link.csv"])
-def test_leaf_symlink_is_refused_not_followed(tmp_path: Path, name: str) -> None:
-    real = tmp_path / "real.parquet"
-    real.write_bytes(_parquet_bytes(2))
-    link = tmp_path / name
-    link.symlink_to(real)
-
-    _refuses_promptly(link)
+def test_the_descriptor_stays_open_for_the_caller(tmp_path: Path) -> None:
+    (tmp_path / "t0.csv").write_bytes(b"a\n")
+    fd = os.open(tmp_path / "t0.csv", os.O_RDONLY)
+    try:
+        measure_checkpoint(fd, "t0.csv")
+        assert os.fstat(fd).st_size == 2  # still open and usable
+    finally:
+        os.close(fd)

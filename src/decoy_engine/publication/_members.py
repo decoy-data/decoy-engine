@@ -35,7 +35,6 @@ from decoy_engine.fileaccess import (
     STAGE_MARKER,
     StageDir,
     is_valid_component,
-    open_ambient_tree,
 )
 from decoy_engine.publication._descriptor import Artifact
 from decoy_engine.publication._types import ROLES, Role, has_row_count
@@ -149,21 +148,20 @@ def measure_members(stage: StageDir, members: Iterable[Member]) -> list[Artifact
     ]
 
 
-def measure_checkpoint(path: str | os.PathLike[str]) -> Artifact:
-    """Size, SHA-256 and, for a ``*.parquet`` file, the footer row count of the one file at
-    ``path``, by the same measurer a publication unit uses (``_measure_fd``). Any other file
-    carries ``rows=None``. A file that cannot be measured (absent, not a regular file, an empty or
-    unreadable Parquet) raises ``ValueError`` with a fixed message: no path, errno text or footer
-    detail. The refusal is raised outside the handler, so no exception context rides with it."""
-    where = Path(os.fspath(path))
+def measure_checkpoint(fd: int, name: str) -> Artifact:
+    """Size, SHA-256 and, for a ``*.parquet`` file, the footer row count of the open file ``fd``,
+    by the same measurer a publication unit uses (``_measure_fd``). ``name`` is the file's base
+    name: ``*.parquet`` selects the row count, any other name carries ``rows=None``. This function
+    opens nothing; the caller opens the file through its own file access and keeps ownership of
+    ``fd``, which is not closed here. A file that cannot be measured (not a regular file, an
+    empty or unreadable Parquet, a bad name) raises ``ValueError`` with a fixed message: no path,
+    errno text or footer detail. The refusal is raised outside the handler, so no exception
+    context rides with it."""
     measured: Artifact | None = None
     try:
-        member = Member(path=where.name, role="table")
-        with (
-            open_ambient_tree(where.parent) as tree,
-            tree.open_file(member.path) as leaf,  # O_NOFOLLOW|O_NONBLOCK, regular files only
-        ):
-            measured = _measure_fd(leaf.fileno(), member)
+        measured = _measure_fd(fd, Member(path=name, role="table"))
+    except MemoryError:
+        raise
     except (OSError, ValueError, ArrowException, DecoyError):
         measured = None
     if measured is None:

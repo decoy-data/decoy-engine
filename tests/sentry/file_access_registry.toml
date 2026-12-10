@@ -1541,7 +1541,7 @@ reason = "F22 5.2: the publisher measures each staged table itself (SHA-256 over
 
 [[entry]]
 module = "decoy_engine/publication/_members.py"
-function = "_measure_one"
+function = "_measure_fd"
 sink = "pyarrow.parquet.ParquetFile"
 ordinal = 0
 rule = "a file object over a dup of the descriptor `OutputTxn.open_file` returned for a validated stage component; no path"
