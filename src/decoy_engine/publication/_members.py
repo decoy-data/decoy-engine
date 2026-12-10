@@ -26,18 +26,28 @@ from pathlib import Path
 from typing import Any
 
 import pyarrow.parquet as pq
+from pyarrow import ArrowException
 
 from decoy_engine._canonical import UNIT_PATH_MAX_DEPTH, attempt, check_unit_path, check_unit_paths
+from decoy_engine.errors import DecoyError
 from decoy_engine.fileaccess import (
     RESERVED_MEMBER_NAMES,
     STAGE_MARKER,
     StageDir,
+    handed_stage_dir,
     is_valid_component,
 )
 from decoy_engine.publication._descriptor import Artifact
 from decoy_engine.publication._types import ROLES, Role, has_row_count
 
-__all__ = ["Member", "check_member_paths", "measure_members", "stage_file_path", "stage_is_closed"]
+__all__ = [
+    "Member",
+    "check_member_paths",
+    "measure_checkpoint",
+    "measure_members",
+    "stage_file_path",
+    "stage_is_closed",
+]
 
 
 def stage_file_path(root: str, relpath: str) -> Path:
@@ -132,6 +142,25 @@ def measure_members(stage: StageDir, members: Iterable[Member]) -> list[Artifact
         _measure_one(_open_dir(stage, opened, member.path.split("/")[:-1]), member)
         for member in members
     ]
+
+
+def measure_checkpoint(path: str | os.PathLike[str]) -> Artifact:
+    """Size, SHA-256 and, for a ``*.parquet`` file, the footer row count of the one file at
+    ``path``, by the same measurer a publication unit uses (``_measure_one``). Any other file
+    carries ``rows=None``. A file that cannot be measured (absent, not a regular file, an empty or
+    unreadable Parquet) raises ``ValueError`` with a fixed message: no path, errno text or footer
+    detail. The refusal is raised outside the handler, so no exception context rides with it."""
+    where = Path(os.fspath(path))
+    measured: Artifact | None = None
+    try:
+        member = Member(path=where.name, role="table")
+        stage = handed_stage_dir(where.parent, "checkpoint")
+        measured = _measure_one(stage, member)
+    except (OSError, ValueError, ArrowException, DecoyError):
+        measured = None
+    if measured is None:
+        raise ValueError("checkpoint file cannot be measured")
+    return measured
 
 
 def stage_is_closed(stage: StageDir, paths: Iterable[str]) -> bool:
