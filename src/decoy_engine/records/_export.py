@@ -41,7 +41,7 @@ from decoy_engine.records._export_rules import declared_pass, export_name, holds
 from decoy_engine.records._grammar import RecordId, family_major, is_record_id
 from decoy_engine.records._read_model import read_model_of
 from decoy_engine.records._registry import KindSpec, kind_spec
-from decoy_engine.run_result import REDUCED_EXPORT_CONTEXT, InvocationId, UtcTimestamp
+from decoy_engine.run_result import InvocationId, UtcTimestamp
 
 __all__ = [
     "EXPORT_SCHEMA",
@@ -138,7 +138,7 @@ def _strip(
     if model is None or spec.export_rule is None:
         return None
     try:
-        projected = project(validated(payload, model, ("payload",), REDUCED_EXPORT_CONTEXT))
+        projected = project(validated(payload, model, ("payload",)))
     except RecordError:
         return None
     # Judged before any rule runs, so the flag does not depend on what the rule did.
@@ -149,7 +149,7 @@ def _strip(
     ruled, removed = result
     out = declared_pass(ruled, spec.path_fields, spec.name_fields, reserved)
     try:
-        validated(out, model, ("payload",), REDUCED_EXPORT_CONTEXT)
+        validated(out, spec.export_model or model, ("payload",))
     except RecordError:
         return None
     return out, out != payload, removed or replaced

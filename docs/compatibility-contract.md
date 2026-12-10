@@ -167,18 +167,23 @@ and sets `RunResult.sample`; `decoy_engine.run_result` exports `SampleMarker`. W
 `sample` key, so it is byte-identical to the corpus `run-result-v1.json`.
 
 **Pre-GA additive fields with PIPE-PARAMS PP-E1 (2026-12-10).** `RunResult.params` (a tuple of `ParamBinding`: `name`,
-`source` of `cli`, `file` or `default`, and either `value`, a redacted location, or `kind: secret_ref`) and
-`RunResult.params_fingerprint` are optional under `decoy-run-result/v1`. Both are left out of the written payload when
-unset, so a run with no parameter stays byte-identical to the corpus `run-result-v1.json`. The write model refuses one
-field without the other, a repeated name and a fingerprint other than `params_fingerprint(params)`, the one SHA-256 over
-each binding's name and its value or kind (the supplying layer is not hashed). The read model keeps the fields, ignores
-the write-only checks and reads a later `source` or `kind` as a checked token. A secret-reference parameter records no
-scheme, locator or store. `build_run_result` takes `params: Sequence[ParamBinding] = ()` and sets both fields;
-`decoy_engine.run_result` exports `ParamBinding` and `params_fingerprint`. The `run-result` record kind exports
-`params[].value` as a path field. New reasons: the `config` codes `param.undeclared`, `param.missing`, `param.unused`,
-`param.duplicate`, `param.invalid_value`, `param.position_unsupported`, `param.secret_ref_default`,
-`param.file_unreadable`, `param.file_malformed` and `param.command_unsupported`, and the `warning` code
-`param.file_undeclared`. The frozen schema snapshot `run-result.schema.json` gains the two properties and `ParamBinding`.
+`source` of `cli`, `file` or `default`, and either `value` or `kind: secret_ref`) and `RunResult.params_fingerprint` are
+optional under `decoy-run-result/v1`. Both are left out of the written payload when unset, so a run with no parameter stays
+byte-identical to the corpus `run-result-v1.json`. A location parameter records only the form a default export leaves
+(`recorded_location`: its file name, or `(remote location)`), so an export never changes `params`; the `Location` type is
+structural (the placeholder, or one bounded printable segment with no `/`, `\` or `:`). A secret-reference parameter records
+its kind alone. `bind_params(RawParam...)` is the one producer: it records the bindings and computes the one fingerprint (a
+SHA-256 over each name with its kind, or with the scanner's display form of its location, sorted by name; the layer that
+supplied it is not hashed; the preimage is never recorded). `params_fingerprint` is an opaque producer digest like
+`links.evidence.manifest_hash`; the record cannot recompute it. The write model refuses one field without the other, an
+empty list and a repeated name; the read model keeps the fields and reads a later `source` or `kind` as a checked token.
+The fingerprint is local-only: a default export of a run-result record removes `params_fingerprint` and keeps `params`.
+`build_run_result` takes `params: BoundParams | None = None`; `decoy_engine.run_result` exports `ParamBinding`, `RawParam`,
+`BoundParams`, `bind_params` and `recorded_location`. `records` `export_name` is `recorded_location`. New reasons: the
+`config` codes `param.undeclared`, `param.missing`, `param.unused`, `param.duplicate`, `param.invalid_value`,
+`param.position_unsupported`, `param.secret_ref_default`, `param.file_unreadable`, `param.file_malformed` and
+`param.command_unsupported`, and the `warning` code `param.file_undeclared`. The frozen schema snapshot
+`run-result.schema.json` gains the two properties and `ParamBinding`.
 
 **Pre-GA additive field with NATIVE-MISSING-WARN (2026-11-21).** `ExecutionResult.native_fallback_code: str | None`
 (default `None`, hidden from `repr`, not compared) is `native_companion_missing` when the plan needs a compiled kernel

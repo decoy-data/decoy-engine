@@ -20,9 +20,8 @@ reused here instead of a second validator.
 
 from __future__ import annotations
 
-import hashlib
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from typing import Annotated, Any, Final, Literal
 
 from annotated_types import Ge, Le, MaxLen
@@ -36,11 +35,10 @@ from pydantic import (
     ConfigDict,
     Field,
     Strict,
-    ValidationInfo,
     model_validator,
 )
+from pydantic_core import PydanticCustomError
 
-from decoy_engine._canonical import canonical_json_bytes
 from decoy_engine._value_free import (
     Count,
     SharedRules,
@@ -51,8 +49,14 @@ from decoy_engine._value_free import (
 )
 from decoy_engine.errors import ConfigRuleError
 from decoy_engine.progress import safe_error_class
-from decoy_engine.reasons import REGISTRY_VERSION_RE, ReasonRecord, approve_name, approve_ref, decoy
-from decoy_engine.safe_output import scan_locator
+from decoy_engine.reasons import (
+    REGISTRY_VERSION_RE,
+    REMOTE_LOCATION,
+    ReasonRecord,
+    approve_name,
+    approve_ref,
+    decoy,
+)
 
 RUN_RESULT_SCHEMA: Final = "decoy-run-result/v1"
 
@@ -84,29 +88,23 @@ def _relative_path(value: str) -> bool:
     )
 
 
-_MAX_LOCATION_LEN = 1024
-# `env:NAME`, `file:/path`, `vault:...`: a scheme with no `//` after it is the shape of a secret
-# reference, never of a location. The secret-provider grammar sits in a higher layer, so this
-# rule is structural; a test checks it against that grammar.
-_SECRET_REF_SHAPE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]+:(?!//)")
+_MAX_LOCATION_LEN = 255
+_SEGMENT_MARKS = frozenset("/\\:")
 
 
-def _safe_location(value: str) -> bool:
-    """A bound location as the caller's redaction left it: bounded, printable and publishable.
-
-    The scanner is the one recognizer. A value passes only when its publish form is the value
-    itself, so userinfo, a query, a fragment or a path under a URL host are refused. A value that
-    has the shape of a secret reference is refused too.
-    """
-    if (
-        not value
-        or len(value) > _MAX_LOCATION_LEN
-        or any(ord(c) < 0x20 or ord(c) == 0x7F for c in value)
-        or _SECRET_REF_SHAPE.match(value)
-    ):
-        return False
-    scan = scan_locator(value)
-    return not scan.carries_credentials and scan.published == value
+def is_recordable_location(value: str) -> bool:
+    """The only locations a run result holds: the remote placeholder, or one bounded printable
+    segment with no separator and no colon. A path, a URL, a store reference or a share never fits,
+    so no recognizer has to be complete."""
+    if value == REMOTE_LOCATION:
+        return True
+    return (
+        0 < len(value) <= _MAX_LOCATION_LEN
+        and value not in (".", "..")
+        and value.isprintable()
+        and value.strip() == value
+        and _SEGMENT_MARKS.isdisjoint(value)
+    )
 
 
 # The read-side stand-in for every enum: any approved identifier, so a value added in a later
@@ -172,9 +170,10 @@ InvocationId = Annotated[
     ),
 ]
 RelPath = Annotated[str, ValueFree("rel_path"), AfterValidator(_check("rel_path", _relative_path))]
-# A parameter-bound source or target location, already redacted by the caller. Not a RelPath: a
-# bound location may be absolute or remote, and an export reduces it like any other path field.
-Location = Annotated[str, ValueFree("location"), AfterValidator(_check("location", _safe_location))]
+# A parameter-bound location as `recorded_location` leaves it: a file name or the placeholder.
+Location = Annotated[
+    str, ValueFree("location"), AfterValidator(_check("location", is_recordable_location))
+]
 
 
 SchemaTag = Annotated[
@@ -421,7 +420,7 @@ class _ParamRules(SharedRules):
     @model_validator(mode="after")
     def _one_of_value_or_kind(self) -> _ParamRules:
         if (self.value is None) == (self.kind is None):  # type: ignore[attr-defined]
-            raise ConfigRuleError("a parameter binding holds a value or a kind, not both")
+            raise PydanticCustomError("param_binding", "a binding holds a value or a kind")
         return self
 
 
@@ -438,50 +437,24 @@ class ParamBinding(_Model, _ParamRules):
     kind: ParamKind | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
-_FINGERPRINT_DOMAIN = "decoy-run-params/v1"
-
-
-def params_fingerprint(bindings: Sequence[ParamBinding]) -> str:
-    """The one SHA-256 of a run's redacted bindings, in the ``sha256:<hex>`` form.
-
-    It covers each binding's name and its value or kind, sorted by name, and not the layer that
-    supplied it, so one set of bindings has one fingerprint however it was given. A secret-reference
-    parameter adds its name and kind only.
-    """
-    rows = [
-        {"name": b.name, **({"value": b.value} if b.value is not None else {"kind": b.kind})}
-        for b in sorted(bindings, key=lambda b: b.name)
-    ]
-    body = canonical_json_bytes({"domain": _FINGERPRINT_DOMAIN, "params": rows})
-    return "sha256:" + hashlib.sha256(body).hexdigest()
-
-
-# The validation context of a default export. Export reduces each recorded location, so the
-# exported bindings no longer hash to the run's fingerprint; the digest is checked on every
-# original write and carried unchanged, never recomputed, through an export.
-REDUCED_EXPORT_CONTEXT: Final = {"reduced_export": True}
-
-
 class _RunParamRules(WriteRules):
-    """Write side only: both keys or neither, a name once, and the digest of the bindings.
+    """Write side only: both keys or neither, a non-empty list and a name once.
 
-    An empty list is not a run with parameters: the builder leaves both keys out, so a writer
-    that sends one is refused. The read model does not inherit this.
+    ``params_fingerprint`` is an opaque producer digest, like ``links.evidence.manifest_hash``:
+    the record cannot recompute it, because the bindings it hashes are not kept. An empty list is
+    not a run with parameters, so it is refused. The read model does not inherit this.
     """
 
     @model_validator(mode="after")
-    def _params_and_fingerprint_agree(self, info: ValidationInfo) -> _RunParamRules:
+    def _params_and_fingerprint_agree(self) -> _RunParamRules:
         params = self.params  # type: ignore[attr-defined]
         fingerprint = self.params_fingerprint  # type: ignore[attr-defined]
         if params is None and fingerprint is None:
             return self
         if not params or fingerprint is None:
-            raise ConfigRuleError("params and params_fingerprint come together")
+            raise PydanticCustomError("params_pair", "params and params_fingerprint come together")
         if len({b.name for b in params}) != len(params):
-            raise ConfigRuleError("a parameter is recorded twice")
-        reduced = info.context is not None and info.context.get("reduced_export") is True
-        if not reduced and fingerprint != params_fingerprint(params):
-            raise ConfigRuleError("params_fingerprint does not match params")
+            raise PydanticCustomError("params_unique", "a parameter is recorded once")
         return self
 
 

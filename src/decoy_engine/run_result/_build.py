@@ -27,7 +27,6 @@ from decoy_engine.run_result._model import (
     FailureCategory,
     Links,
     NativeRoute,
-    ParamBinding,
     PhaseTiming,
     ProducerInfo,
     Route,
@@ -35,9 +34,9 @@ from decoy_engine.run_result._model import (
     SampleMarker,
     Timings,
     WarningEntry,
-    params_fingerprint,
 )
 from decoy_engine.run_result._outcome import derive_outcome
+from decoy_engine.run_result._params import BoundParams
 from decoy_engine.run_result._project import ExecutionFacts, ProjectedTables
 
 _MAX_CODES = 64
@@ -227,7 +226,7 @@ def build_run_result(
     pre_checks: Sequence[Check] = (),
     sink: str | None = None,
     sample: SampleMarker | None = None,
-    params: Sequence[ParamBinding] = (),
+    params: BoundParams | None = None,
 ) -> RunResult:
     """``producer`` is the CLI version; the engine and registry versions are the builder's own.
 
@@ -244,9 +243,8 @@ def build_run_result(
 
     ``sample`` is the marker of a ``--sample`` run. Left unset, the document has no ``sample`` key.
 
-    ``params`` are the run's redacted parameter bindings. The builder computes
-    ``params_fingerprint`` from them, so the two fields cannot disagree. With none, the document
-    has neither key."""
+    ``params`` is ``bind_params`` output: the recorded bindings and their one fingerprint, copied
+    as they are. Left unset, the document has neither key."""
     if tables.run_failed != (failure is not None):
         raise ValueError("tables.run_failed disagrees with failure")
     pre = tuple(_pre_check(c) for c in pre_checks)
@@ -293,6 +291,6 @@ def build_run_result(
         ),
         links=links,
         sample=sample,
-        params=tuple(params) or None,
-        params_fingerprint=params_fingerprint(params) if params else None,
+        params=None if params is None else params.params,
+        params_fingerprint=None if params is None else params.fingerprint,
     )

@@ -143,6 +143,14 @@ EVIDENCE = register_kind(
     )
 )
 
+
+def _run_result_scrub(payload: dict[str, Any]) -> bool:
+    """The parameter fingerprint is local-only: an unkeyed hash of locations that are easy to
+    guess lets a holder of an export confirm a guess, so a default export leaves it out."""
+    payload.pop("params_fingerprint", None)
+    return True
+
+
 RUN_RESULT = register_kind(
     KindSpec(
         kind="run-result",
@@ -150,7 +158,8 @@ RUN_RESULT = register_kind(
         write_model=RunResult,
         read_model=RunResultRead,
         path_fields=_RUN_RESULT_PATHS,
-        export_rule=pointer_rule(_RUN_RESULT_PATHS),
+        export_rule=pointer_rule(_RUN_RESULT_PATHS, scrub=_run_result_scrub),
+        export_model=RunResultRead,
         diff_rule="run-result",
         canary_fixture="run-result",
     )
