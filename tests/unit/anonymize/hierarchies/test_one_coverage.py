@@ -112,3 +112,30 @@ def test_a_subclass_that_drops_a_label_is_refused_by_both() -> None:
         check_hierarchy(_DropsALabel(), column)
     with pytest.raises(ValueError, match="one label per value"):
         _DropsALabel().generalize(column, 1)
+
+
+def test_level_zero_keeps_an_ordered_dictionary_whole() -> None:
+    source = pa.DictionaryArray.from_arrays(
+        pa.array([1, 0], type=pa.int8()), pa.array(["abc", "abd", "abe"]), ordered=True
+    )
+    out = prefix_hierarchy(3).generalize(pa.chunked_array([source]), 0)
+    assert out.type == source.type and out.type.ordered
+    assert out.dictionary.to_pylist() == ["abc", "abd", "abe"]
+    assert out.indices.to_pylist() == [1, 0]
+
+
+def test_level_zero_wide_chunk_dictionaries_keep_values() -> None:
+    def chunk(start: int) -> pa.Array:
+        words = pa.array([f"w{n:03d}" for n in range(start, start + 100)])
+        return words.dictionary_encode().cast(pa.dictionary(pa.int8(), pa.string()))
+
+    out = prefix_hierarchy(4).generalize(pa.chunked_array([chunk(0), chunk(100)]), 0)
+    assert out.dictionary_decode().to_pylist() == [f"w{n:03d}" for n in range(200)]
+
+
+def test_a_dropped_label_is_refused_on_an_all_null_column_too() -> None:
+    column = obj([None])
+    with pytest.raises(ValueError, match="one label per value"):
+        check_hierarchy(_DropsALabel(), column)
+    with pytest.raises(ValueError, match="one label per value"):
+        _DropsALabel().generalize(column, 1)

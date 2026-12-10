@@ -52,7 +52,7 @@ def check_hierarchy(hierarchy: Hierarchy, column: Column) -> HierarchyCheck:
     height = hierarchy.height
     per_level: list[list[object]] = [list(range(len(values)))]
     for level in range(1, height):
-        per_level.append(list[object](labels_for(hierarchy, values, level)) if values else [])
+        per_level.append(list[object](labels_for(hierarchy, values, level)))
     per_level.append([0] * len(values))
 
     has_null = rows_null > 0
