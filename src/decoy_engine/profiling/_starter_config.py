@@ -311,22 +311,19 @@ def _decide(
     """The suggestion for one column and the lead sentence of its note.
 
     `_decide_alone` decides the column by itself; the key rules then act on that result: a
-    member of a shared key group gets `hash` in the group's namespace, a unique key whose chosen
-    strategy makes keys equal gets `hash` in its own namespace, and a key whose stored type
-    `hash` cannot read never keeps `hash`. A declared key is never touched.
+    member of a shared key group gets `hash` in the group's namespace, a likely-unique key keeps
+    its strategy and gets a review note, and a key whose stored type `hash` cannot read never
+    keeps `hash`. A declared key is never touched.
     """
     suggestion, lead = _decide_alone(table, stats, decision, key, hits)
     if suggestion.is_key:
         return suggestion, lead
     call = rules.call(table, stats.name)
     if call is None:
-        # Step 4 of the key rules, on the result of either return path of `_decide_alone`.
+        # A likely-unique key is only flagged: the suggestion stays, the note offers `hash`.
         call = rules.unique_call(table, stats, suggestion.strategy, suggestion.provider_config)
         if call is None:
             return suggestion, lead
-        kind: Literal["shared", "unique"] = "unique"
-    else:
-        kind = "shared"
     if call.offer:
         return suggestion, f"{_CONTROL.sub(' ', call.head)} {lead}"
     if call.namespace is None:
@@ -335,7 +332,7 @@ def _decide(
             return suggestion, f"{sentence} {lead}"
         return _sealed(ColumnSuggestion(table, stats.name, _REDACT)), sentence
     bare = ColumnSuggestion(
-        table, stats.name, _KEY_STRATEGY, namespace=call.namespace, inferred_key=kind
+        table, stats.name, _KEY_STRATEGY, namespace=call.namespace, inferred_key="shared"
     )
     return _sealed(bare), _CONTROL.sub(" ", f"{call.head}{suggestion.strategy}{call.tail}")
 

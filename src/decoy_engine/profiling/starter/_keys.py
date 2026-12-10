@@ -37,28 +37,20 @@ _FALLBACK_PREFIX = "key-"
 _LISTED = 4
 # A strategy with one of these labels maps different keys to one output, so a key never keeps it.
 KEY_DESTROYING = frozenset({"coarsens", "collapses"})
-# The one strategy a unique key loses to `hash`: it writes a constant, so nothing joins through it.
-_REPLACEABLE = "redact"
 
 _HEAD = (
     "Likely shared key: {columns} have the same column name{parent}. hash with one namespace "
     "keeps the join after masking; the scan suggested "
 )
 _TAIL = ". Check the relationship. Change this line if the columns are not related."
-_UNIQUE_HEAD = (
-    "Likely key: the column name is a key name, and the values look unique in the scanned "
-    "rows. hash keeps one output for each key; the scan suggested "
-)
-_UNIQUE_TAIL = (
-    ", which makes different keys equal. Replace with passthrough if the key is not sensitive."
-)
-# Another column may refer to this key, and a masked key that no longer matches its references
-# breaks the join. So unless the strategy is `redact`, the scan only offers `hash`.
+# `init` only scaffolds: it never rewrites a unique key's strategy, because a join that works on
+# the suggested strategies (a composite key, a self-join, a column in a fixed-width file) would
+# break. It tells the reviewer instead.
 _UNIQUE_OFFER = (
-    "Likely key: the column name is a key name, and the values look unique in the scanned rows. "
-    "Other columns may refer to it, so the scan kept the suggestion below, which can make "
-    "different keys equal. To keep the key, use hash in one namespace on this column and on every "
-    "column that refers to it."
+    "Likely key: the column name is a key name and the values look unique in the scanned rows. "
+    "The suggestion below can make keys collide. If other columns refer to this one, give it and "
+    "them the same deterministic strategy (for example hash in one namespace) where the format "
+    "allows."
 )
 _NOT_HASHABLE = (
     "This looks like a key{shared}, but it is stored as {shape} and hash cannot read that type, "
@@ -97,8 +89,6 @@ class KeyCall:
 class KeyRules:
     groups: tuple[SharedKey, ...]
     calls: Mapping[tuple[str, str], KeyCall]
-    # The scan's one namespace allocator, shared with the groups so no two inferred keys collide.
-    _spaces: _Namespaces = field(repr=False, compare=False)
     # Tables whose source and target formats can hold a `hash` token (csv or parquet).
     _eligible: frozenset[str] = field(default=frozenset(), repr=False, compare=False)
 
@@ -110,14 +100,12 @@ class KeyRules:
     ) -> KeyCall | None:
         """The call for a key-named column that looks unique, given the strategy chosen so far.
 
-        A strategy that makes keys equal is replaced by `hash` only when it is `redact` and the
-        table can hold a `hash` token (csv or parquet). `redact` writes one constant, so no join
-        through that key works on main and replacing it cannot break one. Any other such strategy
-        (`truncate` can stay distinct) keeps its output, whatever the scan size or format, and
-        gets an offer (`offer` true): the note says other columns may refer to the key, and no
-        namespace is taken. None when the column is not such a key or `strategy` keeps keys apart.
-        A key `hash` cannot read gets a call with no namespace, as a member left out of a group
-        does. Reads the stored shape and the profile's uniqueness, never a value.
+        A likely-unique key whose strategy makes keys equal (`coarsens` or `collapses`) gets an
+        offer (`offer` true): the strategy stays, no namespace is taken, and the note asks the
+        reviewer to check what refers to the key. None when the column is not such a key or
+        `strategy` keeps keys apart. A key `hash` cannot read gets a call with no namespace, as a
+        member left out of a group does. Reads the stored shape and the profile's uniqueness,
+        never a value.
         """
         if not stats.is_likely_unique or not _unique_named(stats.name):
             return None
@@ -127,9 +115,7 @@ class KeyRules:
         label = distribution_behavior_for(strategy, tuple(provider_config.items()))
         if label not in KEY_DESTROYING:
             return None
-        if not (holds_hash and strategy == _REPLACEABLE):
-            return KeyCall(None, _UNIQUE_OFFER, offer=True)
-        return KeyCall(self._spaces.take(stats.name), _UNIQUE_HEAD, _UNIQUE_TAIL)
+        return KeyCall(None, _UNIQUE_OFFER, offer=True)
 
 
 def key_rules(
@@ -189,7 +175,7 @@ def key_rules(
         call = KeyCall(namespace, head, tail)
         for slot in used:
             calls[slot] = call
-    return KeyRules(tuple(groups), MappingProxyType(calls), spaces, frozenset(eligible))
+    return KeyRules(tuple(groups), MappingProxyType(calls), frozenset(eligible))
 
 
 def _claim_parts(members: list[tuple[str, str]], unique_in: list[str]) -> tuple[str, str]:
