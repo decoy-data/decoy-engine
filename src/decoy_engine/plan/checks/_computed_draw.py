@@ -87,6 +87,7 @@ def check_edge_case_cardinality(config: dict[str, Any]) -> None:
     values than asked, and a target above the catalogue size can never be met. Deterministic columns
     skip the cardinality modes at run time, so they are not refused here.
     """
+    from decoy_engine.contracts.value_keyed import resolve_deterministic
     from decoy_engine.providers_v2 import get_default_registry
     from decoy_engine.providers_v2.edge_cases import EdgeCaseAdapter
 
@@ -100,7 +101,7 @@ def check_edge_case_cardinality(config: dict[str, Any]) -> None:
         if col.get("cardinality_mode") in (
             "match_source_cardinality",
             "scale_source_cardinality",
-        ) and not bool(col.get("deterministic", False)):
+        ) and not resolve_deterministic(col):
             raise _located(
                 str(reasons.runtime.CARDINALITY_TARGET_EXCEEDS_POOL),
                 f"tables.{table}.columns.{column}.cardinality_mode",

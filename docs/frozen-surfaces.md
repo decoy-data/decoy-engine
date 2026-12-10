@@ -76,6 +76,7 @@ pinning test says `accepted-known-limit: <id>`, and the id is listed under
 | `phase-event/v1` | contract 3.1 | `src/decoy_engine/phase.py` | `tests/unit/phase/test_phase_contract.py`, `tests/sentry/release/test_tag_artifacts.py`, `accepted-known-limit: S7A-KL-1` |
 | `policy-expansion/v1` | contract 3.1 | `src/decoy_engine/config/policy/_expand.py` | `tests/unit/config/policy/test_prohibit.py`, `tests/sentry/release/test_tag_artifacts.py`, `accepted-known-limit: S7A-KL-1` |
 | `secret-provider/v1` | contract 3.1 | `src/decoy_engine/secret_providers/_types.py` | `tests/secret_providers/test_refs_and_descriptor.py`, `tests/sentry/release/test_tag_artifacts.py`, `accepted-known-limit: S7A-KL-1` |
+| `edge_case/v1` | contract 3.1 | `src/decoy_engine/providers_v2/edge_cases/_adapter.py` | `tests/unit/providers_v2/edge_cases/test_adapter.py` |
 | `decoy.evidence.statement/v1` | contract 3.1 | `src/decoy_engine/signed_evidence/_statement.py` | `tests/unit/signed_evidence/test_conformance_corpus.py`, `tests/sentry/release/test_tag_artifacts.py` |
 | `decoy.trust-policy/v1` | contract 3.1 | `src/decoy_engine/signed_evidence/_trust.py` | `tests/unit/signed_evidence/test_conformance_corpus.py`, `tests/sentry/release/test_tag_artifacts.py` |
 | `decoy.required-catalog/v1` | contract 3.1 | `src/decoy_engine/signed_evidence/_catalog.py` | `tests/unit/signed_evidence/test_conformance_corpus.py`, `tests/sentry/release/test_tag_artifacts.py` |
