@@ -360,6 +360,14 @@ defaults. A group forms only when its members span two or more tables, read and 
 stored shape, text or integer. `apply_review` rebuilds `shared_keys` from the reviewed config. A consumer that indexes by `decided_by` must read `DECIDED_BY`. No key is ever written as `hash` when its stored
 type is `float` or `timestamp_naive`, which the hash canonicalizer refuses.
 
+**Pre-GA change (optional seed, KEY-ONE E1, 2026-12-09).** `global_settings.seed` is optional: the frozen config
+schema drops it from `required` and types it `integer` or `null`, default `null`. A config with no seed, or `seed: null`,
+runs as seed 0, as it did in the plan compiler already. `decoy_engine.contracts.job_seed.DEFAULT_SEED` (0) is the one
+constant for that value; the plan's seed validator and `profile_source` both read it. `profile_source` with no `seed=`
+and no config seed now samples with seed 0 and raises no warning, where it sampled from OS entropy. `starter_config`
+`seed` defaults to `None` where it defaulted to 42, and a starter config has no `seed` key unless one is passed. Every
+config valid before stays valid and keeps its output. `pipeline_config_hash` treats an omitted or null seed as 0. Before reverting the engine, set `seed: 0` in seedless or null-seed configs so the old schema accepts them.
+
 **Pre-GA correction (COLUMN-SHAPE E1a, 2026-11-21).** Breaking for stored artifacts, no shim. A profile
 column now carries `shape` (`text`, `date`, `timestamp_tz`, `timestamp_naive`, `integer`, `float`, `decimal`,
 `decimal_wide`, `boolean`, `other`, `unknown`). Profile JSON gains the field and `schema_version` stays 1: a

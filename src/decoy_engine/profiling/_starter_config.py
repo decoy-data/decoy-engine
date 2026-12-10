@@ -187,7 +187,7 @@ def starter_config(
     baseline_path: str | None = None,
     baseline_sha256: str | None = None,
     targets: Mapping[str, dict[str, Any]] | None = None,
-    seed: int = 42,
+    seed: int | None = None,
     relationships: Sequence[Mapping[str, Any]] = (),
 ) -> StarterConfig:
     """Build a starter pipeline config for the tables of `scan`.
@@ -195,6 +195,7 @@ def starter_config(
     `relationships` are the user's declared `RelationshipConfig` dicts, copied unchanged; the
     scan does not carry them. `targets` maps a table to a full target descriptor that replaces
     the default. A declared relationship with no namespace gets a placeholder.
+    A starter config has no `seed` unless one is passed; a config with no seed runs as seed 0.
     """
     if baseline_sha256 is not None and baseline_path is None:
         raise ValueError("baseline_sha256 needs baseline_path")
@@ -230,7 +231,7 @@ def starter_config(
 
     config: dict[str, Any] = {
         "version": 2,
-        "global_settings": {"seed": seed},
+        "global_settings": {} if seed is None else {"seed": seed},
         "sources": sources,
         "tables": tables,
         "relationships": copy.deepcopy([dict(r) for r in relationships]),

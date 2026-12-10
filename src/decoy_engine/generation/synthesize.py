@@ -77,12 +77,6 @@ if TYPE_CHECKING:
 
     from decoy_engine.generation.pool._events import QualityWarning
 
-# QA-7 F5 (2026-06-01): seed default aligned with plan compiler's _normalize_job_seed default
-# (0). Pre-fix _DEFAULT_SEED = 42 diverged from plan/_compile.py which defaults to 0 when
-# global_settings.seed is absent. Same config, different effective seeds for generate vs mask.
-# The number 42 was historical; zero is what the rest of the determinism layer assumes.
-_DEFAULT_SEED = 0
-
 # F-5 fix: Faker() construction loads locale data + registers ~200 providers (50-200ms), so the
 # no-locale instance is cached per THREAD, not per process (memory scales with live worker
 # threads). A shared instance re-seeded via `seed_instance` races under concurrent
@@ -139,7 +133,7 @@ def _generate_tables_from_config(
     statistical_specs = statistical_specs or {}
     snapshot_index_for_column = snapshot_index_for_column or {}
     snapshot_artifacts = snapshot_artifacts or []
-    # F5: the shared validator rejects a bool/float seed; an absent seed is 0 (_DEFAULT_SEED).
+    # F5: the shared validator rejects a bool/float seed; an absent seed is DEFAULT_SEED.
     from decoy_engine.plan._seed import _normalize_job_seed_int
 
     seed = _normalize_job_seed_int(config)

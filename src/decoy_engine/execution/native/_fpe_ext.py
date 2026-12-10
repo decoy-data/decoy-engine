@@ -136,7 +136,9 @@ class _CompiledFpeKernel:
         try:
             mask_key = _require_mask_key(mask_key, "fpe")
             charset, preserve_sep, validate_luhn, checksum = config._resolve()
-            refusal = fpe_checksum_rejection(tweak_column, checksum, charset, context="payload")
+            refusal = fpe_checksum_rejection(
+                tweak_column, checksum, charset, context="payload", keep_bin=config.keep_bin
+            )
             if refusal is not None:
                 # Route admission declines first; this refuses a direct call before any FFI.
                 # The code only: the message carries no column name or value.
