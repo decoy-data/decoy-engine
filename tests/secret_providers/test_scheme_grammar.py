@@ -54,7 +54,7 @@ def test_other_names_register_as_before(name: str) -> None:
 
 
 def test_reserved_set_is_exactly_the_two_placeholder_names() -> None:
-    assert RESERVED_SCHEMES == frozenset({"param", "store"})
+    assert frozenset({"param", "store"}) == RESERVED_SCHEMES
 
 
 def test_a_reserved_name_still_parses_so_the_registry_owns_the_refusal() -> None:
