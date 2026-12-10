@@ -31,21 +31,21 @@ def check_nested_targets(config: dict[str, Any]) -> None:
             pc = col.get("provider_config")
             if not isinstance(pc, dict):
                 continue
-            (child,) = nested_children(pc)
-            # An unset or non-string target keeps its own refusal (nested_target_unset).
-            if not isinstance(child.target, str) or not child.target:
-                continue
-            found = parse_target(child.target)
-            if isinstance(found, TargetRefusal):
-                table_name, col_name = table.get("name", "?"), col.get("name", "?")
-                raise _located(
-                    str(reasons.plan.NESTED_TARGET_UNSUPPORTED),
-                    f"tables.{table_name}.columns.{col_name}.{child.config_path}.target",
-                    where=(
-                        f"table {table_name!r}, column {col_name!r}: {found.form} at position "
-                        f"{found.position}, {_shown(child.target)}"
-                    ),
-                )
+            for child in nested_children(pc):
+                # An unset or non-string target keeps its own refusal (nested_target_unset).
+                if not isinstance(child.target, str) or not child.target:
+                    continue
+                found = parse_target(child.target)
+                if isinstance(found, TargetRefusal):
+                    table_name, col_name = table.get("name", "?"), col.get("name", "?")
+                    raise _located(
+                        str(reasons.plan.NESTED_TARGET_UNSUPPORTED),
+                        f"tables.{table_name}.columns.{col_name}.{child.config_path}.target",
+                        where=(
+                            f"table {table_name!r}, column {col_name!r}: {found.form} at "
+                            f"position {found.position}, {_shown(child.target)}"
+                        ),
+                    )
 
 
 def _shown(target: str) -> str:
