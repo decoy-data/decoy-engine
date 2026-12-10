@@ -9,6 +9,7 @@ them; they are not part of the top-level API. The per-table projection lives in
 
 from decoy_engine.run_result._build import FailureInput, RouteView, RunFacts, build_run_result
 from decoy_engine.run_result._collect import RunResultCollector
+from decoy_engine.run_result._location import recorded_location
 from decoy_engine.run_result._model import (
     RUN_RESULT_SCHEMA,
     BaselineLink,
@@ -33,7 +34,7 @@ from decoy_engine.run_result._model import (
     Version,
 )
 from decoy_engine.run_result._outcome import derive_outcome
-from decoy_engine.run_result._params import BoundParams, RawParam, bind_params, recorded_location
+from decoy_engine.run_result._params import BoundParams, RawParam, bind_params
 from decoy_engine.run_result._project import (
     CollectedFacts,
     DeliveryFacts,

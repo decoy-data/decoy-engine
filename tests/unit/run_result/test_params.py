@@ -56,6 +56,7 @@ UNRECORDABLE = [
     f"//server/share/{MARKER}.csv",
     f"a/{MARKER}.csv",
     f"C:\\{MARKER}",
+    f"https%3A%2F%2Fhost%2Ffile%3Ftoken%3D{MARKER}",
 ]
 
 
@@ -144,6 +145,30 @@ def test_both_models_refuse_an_unrecordable_value_without_echoing_it(value: str)
         with pytest.raises(ValidationError) as caught:
             model.model_validate(doc)
         assert MARKER not in str(caught.value)
+
+
+@pytest.mark.parametrize("value", UNRECORDABLE)
+def test_records_build_refuses_an_unrecordable_value(value: str) -> None:
+    from tests.unit.records._helpers import make
+
+    doc = _doc(_loc())
+    doc["params"][0]["value"] = value
+    with pytest.raises(records.RecordError):
+        make("run-result", doc)
+
+
+@given(st.text(max_size=300))
+def test_the_location_type_accepts_exactly_what_recorded_location_leaves(raw: str) -> None:
+    from decoy_engine.run_result._location import is_recordable_location
+
+    assert is_recordable_location(raw) == (recorded_location(raw) == raw)
+    doc = {"name": "p", "source": "cli", "value": raw}
+    accepted = True
+    try:
+        ParamBinding.model_validate(doc)
+    except ValidationError:
+        accepted = False
+    assert accepted == is_recordable_location(raw)
 
 
 @pytest.mark.parametrize(
@@ -353,3 +378,18 @@ def test_a_reduced_export_still_validates_through_the_read_model() -> None:
     assert [p.name for p in read.params] == ["orders_path", "client_key", "qa_path"]
     with pytest.raises(ValidationError):
         RunResult.model_validate(out)
+
+
+def test_a_second_default_export_keeps_the_record() -> None:
+    from tests.unit.records._export_kinds import DEV_VERSION, export
+    from tests.unit.records._helpers import PRODUCER, make, raw_of
+
+    doc = _doc(*_mixed())
+    doc["producer"]["cli_version"] = DEV_VERSION
+    rec = raw_of(make("run-result", doc, producer={**PRODUCER, "version": DEV_VERSION}))
+    first_header, first = records.read_export(export([rec]))
+    again = export([first.record.raw])
+    second_header, second = records.read_export(again)
+    assert first_header.withheld_records == () and second_header.withheld_records == ()
+    assert second.record.raw["id"] == first.record.raw["id"]
+    assert second.record.raw["payload"] == first.record.raw["payload"]

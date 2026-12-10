@@ -51,12 +51,12 @@ from decoy_engine.errors import ConfigRuleError
 from decoy_engine.progress import safe_error_class
 from decoy_engine.reasons import (
     REGISTRY_VERSION_RE,
-    REMOTE_LOCATION,
     ReasonRecord,
     approve_name,
     approve_ref,
     decoy,
 )
+from decoy_engine.run_result._location import is_recordable_location
 
 RUN_RESULT_SCHEMA: Final = "decoy-run-result/v1"
 
@@ -85,25 +85,6 @@ def _relative_path(value: str) -> bool:
         and approve_name(part) is not None
         and re.fullmatch(r"[A-Za-z]:", part) is None
         for part in value.split("/")
-    )
-
-
-_MAX_LOCATION_LEN = 255
-_SEGMENT_MARKS = frozenset("/\\:")
-
-
-def is_recordable_location(value: str) -> bool:
-    """The only locations a run result holds: the remote placeholder, or one bounded printable
-    segment with no separator and no colon. A path, a URL, a store reference or a share never fits,
-    so no recognizer has to be complete."""
-    if value == REMOTE_LOCATION:
-        return True
-    return (
-        0 < len(value) <= _MAX_LOCATION_LEN
-        and value not in (".", "..")
-        and value.isprintable()
-        and value.strip() == value
-        and _SEGMENT_MARKS.isdisjoint(value)
     )
 
 
@@ -437,28 +418,37 @@ class ParamBinding(_Model, _ParamRules):
     kind: ParamKind | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
-class _RunParamRules(WriteRules):
-    """Write side only: both keys or neither, a non-empty list and a name once.
-
-    ``params_fingerprint`` is an opaque producer digest, like ``links.evidence.manifest_hash``:
-    the record cannot recompute it, because the bindings it hashes are not kept. An empty list is
-    not a run with parameters, so it is refused. The read model does not inherit this.
-    """
+class _ParamsListRules(SharedRules):
+    """Both models: a params list that is present is non-empty and names a parameter once."""
 
     @model_validator(mode="after")
-    def _params_and_fingerprint_agree(self) -> _RunParamRules:
+    def _params_list_is_canonical(self) -> _ParamsListRules:
         params = self.params  # type: ignore[attr-defined]
-        fingerprint = self.params_fingerprint  # type: ignore[attr-defined]
-        if params is None and fingerprint is None:
+        if params is None:
             return self
-        if not params or fingerprint is None:
-            raise PydanticCustomError("params_pair", "params and params_fingerprint come together")
+        if not params:
+            raise PydanticCustomError("params_empty", "an empty params list is not recorded")
         if len({b.name for b in params}) != len(params):
             raise PydanticCustomError("params_unique", "a parameter is recorded once")
         return self
 
 
-class RunResult(_Model, _RunParamRules):
+class _RunParamRules(WriteRules):
+    """Write side only: ``params`` and ``params_fingerprint`` come together.
+
+    ``params_fingerprint`` is an opaque producer digest, like ``links.evidence.manifest_hash``:
+    the record cannot recompute it, because the bindings it hashes are not kept. A default export
+    drops it, so the read model does not inherit this rule.
+    """
+
+    @model_validator(mode="after")
+    def _params_and_fingerprint_agree(self) -> _RunParamRules:
+        if (self.params is None) != (self.params_fingerprint is None):  # type: ignore[attr-defined]
+            raise PydanticCustomError("params_pair", "params and params_fingerprint come together")
+        return self
+
+
+class RunResult(_Model, _ParamsListRules, _RunParamRules):
     # ``schema`` would shadow ``BaseModel.schema``, so the field has another name and the wire key.
     schema_tag: SchemaTag = Field(default=RUN_RESULT_SCHEMA, alias="schema")
     invocation_id: InvocationId

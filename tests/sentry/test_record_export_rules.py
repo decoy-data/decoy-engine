@@ -216,7 +216,7 @@ def test_g2_the_basename_is_taken_only_after_the_local_check() -> None:
     rules = ast.parse((RECORDS / "_export_rules.py").read_text(encoding="utf-8"))
     assert _calls(_function(rules, "export_name"), "recorded_location")
     rule = _function(
-        ast.parse((SRC / "run_result" / "_params.py").read_text(encoding="utf-8")),
+        ast.parse((SRC / "run_result" / "_location.py").read_text(encoding="utf-8")),
         "recorded_location",
     )
     checks = [

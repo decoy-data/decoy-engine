@@ -19,26 +19,14 @@ from typing import Final, Literal
 from pydantic_core import PydanticCustomError
 
 from decoy_engine._canonical import canonical_json_bytes
-from decoy_engine.reasons import REMOTE_LOCATION, is_remote
-from decoy_engine.run_result._model import ParamBinding, ParamSource, is_recordable_location
+from decoy_engine.reasons import REMOTE_LOCATION
+from decoy_engine.run_result._location import recorded_location
+from decoy_engine.run_result._model import ParamBinding, ParamSource
 from decoy_engine.safe_output import scan_locator
 
-__all__ = ["BoundParams", "RawParam", "bind_params", "recorded_location"]
+__all__ = ["BoundParams", "RawParam", "bind_params"]
 
 _DOMAIN: Final = "decoy-run-params/v1"
-
-
-def recorded_location(raw: str) -> str:
-    """What a location leaves a run result or a default export as: its file name when it is
-    provably local and the name is recordable, else the placeholder. Total: it never raises.
-
-    The file name is never taken first, since a URL's last segment can be a token.
-    """
-    if not isinstance(raw, str) or is_remote(raw):
-        return REMOTE_LOCATION
-    parts = [p for p in raw.replace("\\", "/").split("/") if p]
-    name = parts[-1] if parts else raw
-    return name if is_recordable_location(name) else REMOTE_LOCATION
 
 
 @dataclass(frozen=True)
