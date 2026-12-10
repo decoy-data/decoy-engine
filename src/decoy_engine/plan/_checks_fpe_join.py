@@ -47,8 +47,8 @@ from typing import Any
 from decoy_engine import reasons
 from decoy_engine._config_text import Name, Problem, config_refusal, config_root_position
 from decoy_engine._error_base import raise_bare
-from decoy_engine._nested_json import nested_children
 from decoy_engine.plan._errors import PlanCompileError, refusal_error
+from decoy_engine.plan.checks._strategy_sites import column_sites
 from decoy_engine.transforms._fpe_checksum import keep_bin_problem, keep_bin_value, raw_keep_bin
 
 # FPE config keys that must match across all members of the same join group, each
@@ -67,11 +67,14 @@ _SNAPSHOT: dict[str, Callable[[dict[str, Any]], Any]] = {
 _HOMOGENEITY_KEYS: tuple[str, ...] = tuple(_SNAPSHOT)
 
 
-def _refuse_nested_keep_bin(pc: dict[str, Any], col_name: Any, table_name: Any) -> None:
+def _refuse_nested_keep_bin(col_entry: dict[str, Any], table_name: Any) -> None:
     """A nested child never honours `keep_bin`: the outer strategy is not fpe, so unmask
     could not reverse it, and a non-fpe child would ignore it."""
-    for child in nested_children(pc):
-        child_cfg = child.strategy_config
+    col_name = col_entry.get("name", "?")
+    for site in column_sites(table_name, col_entry):
+        if not site.nested:
+            continue
+        child_cfg = site.config
         if not isinstance(child_cfg, dict) or raw_keep_bin(child_cfg) is None:
             continue
         at_child = config_root_position(
@@ -99,8 +102,7 @@ def check_column_keep_bin(col_entry: dict[str, Any], table_name: str) -> None:
     column and config key, never a data value.
     """
     pc = col_entry.get("provider_config")
-    if col_entry.get("strategy") == "nested" and isinstance(pc, dict):
-        _refuse_nested_keep_bin(pc, col_entry.get("name", "?"), table_name)
+    _refuse_nested_keep_bin(col_entry, table_name)
     if not isinstance(pc, dict) or raw_keep_bin(pc) is None:
         return
     col_name = col_entry.get("name", "?")
