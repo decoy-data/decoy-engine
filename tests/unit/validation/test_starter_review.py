@@ -31,6 +31,7 @@ from decoy_engine.profile import profile_source
 from decoy_engine.profiling import (
     DETECTOR_DESCRIPTORS,
     ColumnSuggestion,
+    ModelHit,
     StarterConfig,
     detector_entry,
     scan_sources,
@@ -687,3 +688,150 @@ def test_starter_review_keeps_required_format(tmp_path: Path) -> None:
     for detector in ("iso_date", "us_date", "eu_date"):
         assert detector_entry(detector, "born") is None
         assert detector_entry(detector, "born", date_format="  ") is None
+
+
+def test_review_keeps_shared_keys(tmp_path: Path) -> None:
+    """AT-E14 (INIT-FK-KEYS E1): a review that confirms every column keeps the shared key groups."""
+    ids = [f"C{i:03d}" for i in range(1, 31)]
+    sources = {}
+    for name, values in (("customers", ids), ("orders", ids * 2)):
+        path = tmp_path / f"{name}.csv"
+        pd.DataFrame({"customer_id": values}).to_csv(path, index=False)
+        sources[name] = {"type": "file", "format": "csv", "path": str(path), "has_header": True}
+    built = starter_config(scan_sources(sources))
+    assert len(built.shared_keys) == 1
+    decisions = [
+        ReviewDecision(s.table, s.column, V.CONFIRM, confirmed=_ref(s)) for s in built.suggestions
+    ]
+    assert apply_review(built, decisions).shared_keys == built.shared_keys
+
+
+def _grouped(tmp_path: Path, names: tuple[str, ...] = ("customers", "orders")) -> StarterConfig:
+    ids = [f"C{i:03d}" for i in range(1, 31)]
+    sources = {}
+    for name in names:
+        path = tmp_path / f"{name}.csv"
+        column = "customer_id" if name == names[0] else "CustomerID"
+        values = ids if name == names[0] else ids * 2
+        pd.DataFrame({column: values, "note": ["x"] * len(values)}).to_csv(path, index=False)
+        sources[name] = {"type": "file", "format": "csv", "path": str(path), "has_header": True}
+    return starter_config(scan_sources(sources))
+
+
+def _members(result: StarterConfig) -> list[tuple[str, str]]:
+    return [slot for g in result.shared_keys for slot in g.columns]
+
+
+def test_a_hash_edit_without_a_namespace_keeps_the_group_namespace(tmp_path: Path) -> None:
+    built = _grouped(tmp_path, ("customers", "orders", "invoices"))
+    edit = ReviewDecision("orders", "CustomerID", V.EDIT, entry={"strategy": "hash"})
+    result = apply_review(built, [edit])
+    assert _entry_of(result, "orders", "CustomerID") == {
+        "name": "CustomerID",
+        "strategy": "hash",
+        "namespace": "customer_id",
+    }
+    assert _members(result) == _members(built)
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"strategy": "hash", "namespace": "other"},
+        {"strategy": "truncate", "length": 4},
+    ],
+)
+def test_an_edit_that_breaks_the_join_leaves_the_group(
+    tmp_path: Path, entry: dict[str, Any]
+) -> None:
+    built = _grouped(tmp_path, ("customers", "orders", "invoices"))
+    result = apply_review(built, [ReviewDecision("orders", "CustomerID", V.EDIT, entry=entry)])
+    assert ("orders", "CustomerID") not in _members(result)
+    assert len(_members(result)) == 2
+
+
+def test_reject_and_drop_remove_the_member(tmp_path: Path) -> None:
+    built = _grouped(tmp_path, ("customers", "orders", "invoices"))
+    for verdict in (V.REJECT, V.DROP):
+        result = apply_review(built, [ReviewDecision("orders", "CustomerID", verdict)])
+        assert ("orders", "CustomerID") not in _members(result)
+        assert len(_members(result)) == 2
+
+
+def test_a_group_left_with_one_table_disappears(tmp_path: Path) -> None:
+    built = _grouped(tmp_path)
+    result = apply_review(built, [ReviewDecision("orders", "CustomerID", V.REJECT)])
+    assert result.shared_keys == ()
+
+
+def test_a_null_namespace_on_a_hash_edit_keeps_the_group_namespace(tmp_path: Path) -> None:
+    built = _grouped(tmp_path)
+    entry = {"strategy": "hash", "namespace": None}
+    result = apply_review(built, [ReviewDecision("orders", "CustomerID", V.EDIT, entry=entry)])
+    assert _entry_of(result, "orders", "CustomerID") == {
+        "name": "CustomerID",
+        "strategy": "hash",
+        "namespace": "customer_id",
+    }
+    assert _members(result) == _members(built)
+
+
+def test_a_rejected_member_confirmed_on_the_returned_starter_restores_the_group(
+    tmp_path: Path,
+) -> None:
+    built = _grouped(tmp_path)
+    rejected = apply_review(built, [ReviewDecision("orders", "CustomerID", V.REJECT)])
+    assert rejected.shared_keys == ()
+    ref = _ref(_suggestion(rejected, "orders", "CustomerID"))
+    again = apply_review(
+        rejected, [ReviewDecision("orders", "CustomerID", V.CONFIRM, confirmed=ref)]
+    )
+    assert _members(again) == _members(built)
+
+
+def _notes_naming(result: StarterConfig, text: str) -> list[tuple[str, str]]:
+    return [slot for slot, note in result.notes.items() if text in note]
+
+
+def test_a_surviving_group_names_no_rejected_key(tmp_path: Path) -> None:
+    built = _grouped(tmp_path, ("customers", "orders", "invoices"))
+    assert len(_notes_naming(built, "orders.CustomerID")) == 3
+    result = apply_review(built, [ReviewDecision("orders", "CustomerID", V.REJECT)])
+    assert len(_members(result)) == 2
+    assert _notes_naming(result, "orders.CustomerID") == []
+    assert (
+        "customers.customer_id, invoices.CustomerID" in result.notes[("customers", "customer_id")]
+    )
+
+
+def test_a_dissolved_group_leaves_the_peers_evidence_and_warnings(tmp_path: Path) -> None:
+    ids = [f"C{i:03d}" for i in range(1, 31)]
+    sources = {}
+    for name, column, values in (
+        ("customers", "customer_id", ids),
+        ("orders", "CustomerID", ids * 2),
+    ):
+        path = tmp_path / f"{name}-w.csv"
+        pd.DataFrame({column: values}).to_csv(path, index=False)
+        sources[name] = {"type": "file", "format": "csv", "path": str(path), "has_header": True}
+    scan = scan_sources(sources)
+    first = scan.tables[0]
+    hit = ModelHit("ner", "person_name", ModelRef("m", "1"), None, ">=50%")  # type: ignore[arg-type]
+    first = dataclasses.replace(
+        first, model_hits={"customer_id": (hit,)}, leading_zero_counts={"customer_id": 3}
+    )
+    starter = starter_config(dataclasses.replace(scan, tables=(first, *scan.tables[1:])))
+    before = starter.notes[("customers", "customer_id")]
+    assert "Model evidence" in before and "keeps the join" in before
+    result = apply_review(starter, [ReviewDecision("orders", "CustomerID", V.REJECT)])
+    peer = result.notes[("customers", "customer_id")]
+    assert "Model evidence" in peer and "sampled values in this column" in peer
+    assert "keeps the join" not in peer and "Likely shared key" not in peer
+    assert result.shared_keys == ()
+
+
+def test_a_starter_built_without_scan_facts_reviews_without_error(tmp_path: Path) -> None:
+    built = _grouped(tmp_path, ("customers", "orders"))
+    bare = dataclasses.replace(built, shared_facts={})
+    result = apply_review(bare, [])
+    assert result.notes == bare.notes

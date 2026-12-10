@@ -36,12 +36,14 @@ from decoy_engine.execution import StrategyInfo, StrategyOption, strategy_catalo
 from decoy_engine.fileaccess import FileAccess, entry_point
 from decoy_engine.plan import PlanCompileError, run_config_only_checks
 from decoy_engine.profiling import (
+    SharedKey,
     StarterConfig,
     build_entry,
     check_starter_config,
     declared_key_namespaces,
     swap_placeholder_namespaces,
 )
+from decoy_engine.profiling.starter import join_claim
 from decoy_engine.reasons import ReasonCode
 
 __all__ = [
@@ -236,6 +238,8 @@ def apply_review(
     notes: dict[tuple[str, str], str] = dict(starter.notes)
     tables = {t["name"]: t for t in config["tables"]}
     keys = declared_key_namespaces(config.get("relationships") or ())
+    candidates = _candidates(starter)
+    grouped = {slot: ns for ns, slots in candidates.items() for slot in slots}
     seen: set[tuple[str, str]] = set()
     dropped: dict[str, set[str]] = {}
     for decision in decisions:
@@ -278,7 +282,7 @@ def apply_review(
         if verdict is ReviewVerdict.CONFIRM:
             entry = _confirmed_entry(starter, decision)
         else:
-            entry = _edited_entry(decision, None if key is None else key[0])
+            entry = _edited_entry(decision, None if key is None else key[0], grouped.get(slot))
         if key is not None:
             entry = pin_key_entry(decision.table, decision.column, entry, key[0])
         columns[index] = entry
@@ -288,7 +292,83 @@ def apply_review(
     problems = _validation_problems(config, file_access, base_dir)
     if problems:
         raise ReviewEntryError(f"the reviewed config fails validation ({problems})")
-    return dataclasses.replace(starter, config=config, notes=MappingProxyType(notes))
+    shared = _derived_groups(candidates, tables)
+    _write_join_claims(starter, tables, candidates, shared, notes)
+    return dataclasses.replace(
+        starter, config=config, notes=MappingProxyType(notes), shared_keys=shared
+    )
+
+
+def _write_join_claims(
+    starter: StarterConfig,
+    tables: Mapping[str, Mapping[str, Any]],
+    candidates: Mapping[str, Sequence[tuple[str, str]]],
+    shared: Sequence[SharedKey],
+    notes: dict[tuple[str, str], str],
+) -> None:
+    """Set the note of every column that is still `hash` in an inferred namespace: the join claim
+    of its final group, if it has one, then the rest of its note. Nothing else in a note changes
+    on a membership change, and no other call writes a join claim."""
+    final = {slot: g for g in shared for slot in g.columns}
+    for namespace, slots in candidates.items():
+        for slot in slots:
+            if not _is_member(tables.get(slot[0]), slot[1], namespace):
+                continue
+            facts = starter.shared_facts.get(slot)
+            if facts is None:
+                # A StarterConfig built without scan facts (the older constructor) carries no
+                # claim to keep true, so its notes stay as given.
+                continue
+            body, suggested, _ = facts
+            group = final.get(slot)
+            claim = ""
+            if group is not None:
+                unique = [
+                    t
+                    for t, c in group.columns
+                    if starter.shared_facts.get((t, c), ("", "", False))[2]
+                ]
+                claim = join_claim(list(group.columns), unique, suggested)
+            text = " ".join(part for part in (claim, body) if part)
+            if text:
+                notes[slot] = text
+            else:
+                notes.pop(slot, None)
+
+
+def _candidates(starter: StarterConfig) -> dict[str, list[tuple[str, str]]]:
+    """namespace -> the (table, column) slots the scan inferred as one shared key. The suggestions
+    never change in a review, so a later review can restore a group an earlier one broke."""
+    found: dict[str, list[tuple[str, str]]] = {}
+    for s in starter.suggestions:
+        if s.inferred_key == "shared" and s.namespace is not None:
+            found.setdefault(s.namespace, []).append((s.table, s.column))
+    return found
+
+
+def _derived_groups(
+    candidates: Mapping[str, Sequence[tuple[str, str]]], tables: Mapping[str, Mapping[str, Any]]
+) -> tuple[SharedKey, ...]:
+    """The groups the final config holds: members still `hash` in the group's namespace, and only
+    groups that span two tables."""
+    kept: list[SharedKey] = []
+    for namespace, slots in candidates.items():
+        members = tuple(
+            (table, column)
+            for table, column in slots
+            if _is_member(tables.get(table), column, namespace)
+        )
+        if len({table for table, _ in members}) >= 2:
+            kept.append(SharedKey(namespace, members))
+    return tuple(kept)
+
+
+def _is_member(table: Mapping[str, Any] | None, column: str, namespace: str) -> bool:
+    index = _index_of(table, column)
+    if table is None or index is None:
+        return False
+    entry = table["columns"][index]
+    return entry.get("strategy") == "hash" and entry.get("namespace") == namespace
 
 
 def _blank(value: object) -> bool:
@@ -398,12 +478,21 @@ def _stale(decision: ReviewDecision, differing: str) -> ReviewInputError:
     )
 
 
-def _edited_entry(decision: ReviewDecision, key_namespace: str | None) -> dict[str, Any]:
+def _edited_entry(
+    decision: ReviewDecision, key_namespace: str | None, group_namespace: str | None = None
+) -> dict[str, Any]:
     given = decision.entry
     if not isinstance(given, Mapping) or "strategy" not in given:
         raise _invalid(decision.column, "an edit needs an entry with a strategy", decision.table)
     options = {k: v for k, v in given.items() if k not in ("strategy", "namespace")}
-    namespace = given.get("namespace") if key_namespace is None else key_namespace
+    namespace: str | None
+    if key_namespace is not None:
+        namespace = key_namespace
+    elif given.get("namespace") is not None:
+        namespace = given["namespace"]
+    else:
+        # A grouped key keeps the group's namespace when the edit is `hash` and names none.
+        namespace = group_namespace if given["strategy"] == "hash" else None
     refused: ReviewInputError | None = None
     try:
         return column_entry(

@@ -37,6 +37,7 @@ from decoy_engine.profiling._snapshot_values import (
     snapshot_joint_warnings,
 )
 from decoy_engine.profiling._starter_config import (
+    DECIDED_BY,
     ColumnSuggestion,
     StarterConfig,
     build_entry,
@@ -104,6 +105,7 @@ from decoy_engine.profiling.scan_set import (
     scan_sources,
 )
 from decoy_engine.profiling.scan_set_read import ScanSetReadError, read_scan_set
+from decoy_engine.profiling.starter import SharedKey
 from decoy_engine.profiling.types import (
     ColumnProfile,
     Distribution,
@@ -113,6 +115,7 @@ from decoy_engine.profiling.types import (
 )
 
 __all__ = [
+    "DECIDED_BY",
     "DEFAULT_STRATEGY_BY_DETECTOR",
     "DETECTOR_DESCRIPTORS",
     "KEY_BATCH_ROWS",
@@ -155,6 +158,7 @@ __all__ = [
     "ScanSetReadError",
     "ScanSourceError",
     "SentinelFlag",
+    "SharedKey",
     "StarterChoice",
     "StarterConfig",
     "StrategyDefault",
