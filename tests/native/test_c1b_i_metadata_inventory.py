@@ -242,7 +242,7 @@ def test_public_docs_describe_categorical_as_seeded() -> None:
     assert "row position under the job seed" in mask_section
     determinism = (ROOT / "docs" / "determinism.md").read_text(encoding="utf-8")
     not_deterministic = determinism[determinism.index("## What is NOT deterministic") :]
-    bullet = not_deterministic[: not_deterministic.index("- Profiling without a seed")]
+    bullet = not_deterministic[: not_deterministic.index("\n## ")]
     assert "categorical" not in bullet
     assert "Non-deterministic `categorical`" in determinism
 
