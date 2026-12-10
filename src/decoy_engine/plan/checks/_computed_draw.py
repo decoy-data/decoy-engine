@@ -21,7 +21,7 @@ from decoy_engine.generation.pool import (
 from decoy_engine.plan._checks import check_non_poolable_provider_with_pool_backend
 from decoy_engine.plan.checks._generate_columns import _located
 
-__all__ = ["check_computed_draws", "check_pool_routing"]
+__all__ = ["check_computed_draws", "check_edge_case_cardinality", "check_pool_routing"]
 
 
 def _faker_columns(config: dict[str, Any]) -> list[tuple[str, str, dict[str, Any]]]:
@@ -80,7 +80,36 @@ def check_computed_draws(config: dict[str, Any]) -> None:
             raise _located(str(code), f"{base}.provider_config", where)
 
 
+def check_edge_case_cardinality(config: dict[str, Any]) -> None:
+    """Refuse match and scale cardinality on an edge-case provider.
+
+    Its pool repeats a fixed catalogue, so a target drawn from pool slots can land on fewer distinct
+    values than asked, and a target above the catalogue size can never be met. Deterministic columns
+    skip the cardinality modes at run time, so they are not refused here.
+    """
+    from decoy_engine.providers_v2 import get_default_registry
+    from decoy_engine.providers_v2.edge_cases import EdgeCaseAdapter
+
+    registry = get_default_registry()
+    for table, column, col in _faker_columns(config):
+        provider = col.get("provider")
+        if not (isinstance(provider, str) and registry.has(provider)):
+            continue
+        if not isinstance(registry.get_adapter(provider), EdgeCaseAdapter):
+            continue
+        if col.get("cardinality_mode") in (
+            "match_source_cardinality",
+            "scale_source_cardinality",
+        ) and not bool(col.get("deterministic", False)):
+            raise _located(
+                str(reasons.runtime.CARDINALITY_TARGET_EXCEEDS_POOL),
+                f"tables.{table}.columns.{column}.cardinality_mode",
+                f"table {table!r}, column {column!r}",
+            )
+
+
 def check_pool_routing(config: dict[str, Any]) -> None:
     """The pool-routing refusals as one group, so both compile entry points run the same order."""
     check_non_poolable_provider_with_pool_backend(config)
     check_computed_draws(config)
+    check_edge_case_cardinality(config)

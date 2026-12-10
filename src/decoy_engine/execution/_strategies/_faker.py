@@ -86,13 +86,13 @@ def _arrow_to_column(drawn: pa.Array) -> np.ndarray[Any, Any]:
 
 
 def _column_with_nulls(values: Any, na_mask: Any) -> Any:
-    """The drawn values with null positions None. Integer draws with nulls stay Python ints in an
-    object array: a plain list makes pandas infer float64, which rounds values past 2**53."""
+    """The drawn values with null positions None. When every drawn value is an exact int, they stay
+    Python ints in an object array: a plain list makes pandas infer float64, which rounds values
+    past 2**53. Any other draw keeps the plain list."""
     out = [None if na_mask[i] else values[i] for i in range(len(na_mask))]
-    if na_mask.any() and any(
-        isinstance(v, (int, np.integer)) and not isinstance(v, (bool, np.bool_)) for v in out
-    ):
-        return np.array([None if v is None else int(v) for v in out], dtype=object)
+    drawn = [v for v in out if v is not None]
+    if na_mask.any() and drawn and all(type(v) is int for v in drawn):
+        return np.array(out, dtype=object)
     return out
 
 

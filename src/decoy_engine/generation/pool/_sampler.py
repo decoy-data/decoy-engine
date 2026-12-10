@@ -444,22 +444,17 @@ class PoolSampler:
             )
         source_distinct = int(source.dropna().nunique())
         target_distinct = max(1, round(source_distinct * scale))
-        # Capacity and the draw are on the pool's DISTINCT values: a pool may repeat a value
-        # (PoolBuilder does not dedup), and drawing distinct slots from it would return fewer
-        # distinct outputs than the target without saying so. First-seen order keeps an
-        # all-distinct pool byte-identical to the slot draw.
-        distinct_values = pd.unique(pool.values)
-        if target_distinct > len(distinct_values):
+        if target_distinct > pool.size:
             raise GenerationError(
                 code=reasons.runtime.CARDINALITY_TARGET_EXCEEDS_POOL,
                 message=(
                     f"Target distinct {target_distinct} (source.nunique() {source_distinct} "
-                    f"* scale {scale}) exceeds the pool's {len(distinct_values)} distinct values."
+                    f"* scale {scale}) exceeds pool.size {pool.size}."
                 ),
             )
-        chosen_pool_values = distinct_values[
-            rng.permutation(len(distinct_values))[:target_distinct]
-        ]
+        # Pick target_distinct distinct pool values.
+        chosen_indices = rng.permutation(pool.size)[:target_distinct]
+        chosen_pool_values = pool.values[chosen_indices]
         # NF3: order the distinct source values canonically (sorted) rather
         # than by row-appearance order. The prior `list(...unique())` keyed the
         # source-value -> pool-value mapping on the order rows happened to

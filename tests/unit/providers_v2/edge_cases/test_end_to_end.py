@@ -144,34 +144,25 @@ def test_unique_integer_draws_stay_distinct_with_nulls(tmp_path: Path) -> None:
     assert len(got) == len(set(got)) == len(values) - values.count(None)
 
 
-def test_match_source_cardinality_delivers_the_exact_target(tmp_path: Path) -> None:
-    catalogue = len(SPECS["edge_case_string"].values)
+@pytest.mark.parametrize("mode", ["match_source_cardinality", "scale_source_cardinality"])
+def test_match_and_scale_cardinality_are_refused_at_compile(mode: str, tmp_path: Path) -> None:
     source, path = _source(tmp_path, [f"real-{i % 20}" for i in range(1000)])
-    config = _config(
-        "edge_case_string",
-        path,
-        deterministic=False,
-        cardinality_mode="match_source_cardinality",
-        pool_size=10_000,
-    )
-    assert catalogue > 20
-    out = _run(config, source).outputs["t"].column("c").to_pylist()
-    assert len(set(out)) == 20
-
-
-def test_match_source_cardinality_beyond_the_catalogue_is_refused(tmp_path: Path) -> None:
-    catalogue = len(SPECS["edge_case_string"].values)
-    source, path = _source(tmp_path, [f"real-{i % (catalogue + 20)}" for i in range(1000)])
-    config = _config(
-        "edge_case_string",
-        path,
-        deterministic=False,
-        cardinality_mode="match_source_cardinality",
-        pool_size=10_000,
-    )
+    config = _config("edge_case_string", path, deterministic=False, cardinality_mode=mode)
     with pytest.raises(DecoyError) as excinfo:
         _run(config, source)
     assert excinfo.value.code == "cardinality_target_exceeds_pool"  # type: ignore[attr-defined]
+
+
+def test_nullable_mixed_numeric_draws_are_left_alone() -> None:
+    import numpy as np
+
+    from decoy_engine.execution._strategies._faker import _column_with_nulls
+
+    mask = np.array([False, False, True])
+    assert _column_with_nulls([0, 1.5, 2], mask) == [0, 1.5, None]
+    assert _column_with_nulls([True, 1, 2], mask) == [True, 1, None]
+    exact = _column_with_nulls([2**53 + 1, 2**63 - 1, 0], mask)
+    assert list(exact) == [2**53 + 1, 2**63 - 1, None]
 
 
 def test_source_value_equal_to_an_edge_case_fails_the_leakage_scan(tmp_path: Path) -> None:

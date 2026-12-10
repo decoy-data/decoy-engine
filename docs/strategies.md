@@ -182,11 +182,11 @@ every value; a small table may still not show every category.
   `-0.0` and `False` match each other; a column that already holds `0` or
   `2024-02-29` can fail it.
 - `cardinality_mode: unique` fails once rows exceed the catalogue (20 to 80
-  values). `match_source_cardinality` and `scale_source_cardinality` return at
-  most that many distinct values without an error.
-- A nullable integer column becomes float64 (values above 2^53 lose
-  precision) and fails on the Python chunked route with
-  `chunked_schema_mismatch`; this is the shared `faker` null handling.
+  values). Non-deterministic `match_source_cardinality` and
+  `scale_source_cardinality` are refused at compile
+  (`cardinality_target_exceeds_pool`), because the pool repeats the catalogue
+  and could not deliver the target.
+- A nullable integer column stays exact int64 on every route.
 - Deterministic masking needs string, integer or time-zone-aware sources, as for
   every `faker` provider. Masking only: a `generate:` column of `type: provider` refuses them at compile.
 

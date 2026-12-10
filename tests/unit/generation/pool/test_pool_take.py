@@ -140,6 +140,7 @@ _REMAINING_GATHERS = {
     "_faker_pool.py::PooledSelector.select": 1,
     "pool/_pool_adapter.py::PoolAdapter.generate": 1,
     "pool/_sampler.py::PoolSampler._deterministic": 1,
+    "pool/_sampler.py::PoolSampler._match_source_cardinality": 1,
     "pool/_sampler.py::PoolSampler.sample_bundle": 2,
     "pool/_value_pool.py::pool_pick": 1,
     "statistical/_sample.py::_sample_shape": 2,
