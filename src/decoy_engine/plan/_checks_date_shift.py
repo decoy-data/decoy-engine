@@ -163,6 +163,15 @@ def check_date_shift_group_by_refs(config: dict[str, Any]) -> None:
                 else []
             )
             if nested_date_shift:
+                # A rule that sets group_by is the one refused, wherever it sits in the list.
+                nested_date_shift.sort(
+                    key=lambda c: (
+                        not (
+                            isinstance(c.strategy_config, dict)
+                            and c.strategy_config.get("group_by")
+                        )
+                    )
+                )
                 nested_cfg = nested_date_shift[0].strategy_config or {}
                 if isinstance(nested_cfg, dict) and nested_cfg.get("group_by"):
                     raise PlanCompileError(
@@ -334,12 +343,13 @@ def _preserve_columns(table_entry: dict[str, Any]) -> list[tuple[str, str, dict[
         pc = col_entry.get("provider_config")
         prefix = f"tables.{table_name}.columns.{name}.provider_config"
         if strategy == "nested" and isinstance(pc, dict):
-            (child,) = nested_children(pc)
-            strategy, pc, prefix = (
-                child.strategy,
-                child.strategy_config,
-                f"tables.{table_name}.columns.{name}.{child.config_path}.strategy_config",
-            )
+            for child in nested_children(pc):
+                cfg = child.strategy_config
+                if child.strategy in _PRESERVE_STRATEGIES and isinstance(cfg, dict):
+                    if has_preserve_values(cfg):
+                        path = f"tables.{table_name}.columns.{name}.{child.config_path}"
+                        found.append((name, str(child.strategy), cfg, f"{path}.strategy_config"))
+            continue
         if strategy in _PRESERVE_STRATEGIES and isinstance(pc, dict) and has_preserve_values(pc):
             found.append((name, str(strategy), pc, prefix))
     return found
