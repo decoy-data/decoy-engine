@@ -1,53 +1,51 @@
 """Exact built-in types for the model's inputs, so the constructor and the reader agree.
 
-The wire reader accepts only built-in `int`, `float` and `str`. A numpy scalar, an `IntEnum` or a
-`str` subclass would pass a looser constructor check and then fail to reload, so the constructor
-converts each input to the built-in type first and the one validator then judges the result. A
-value that changes in the conversion (a `longdouble` that rounds, a `Fraction`) is returned
-unchanged and the validator refuses it by type. `bool` is never converted.
+The wire reader accepts only built-in `int`, `float` and `str`. The constructor converts an
+explicit allowlist of input types to those and passes everything else through unchanged, so the
+one strict validator refuses it. The allowlist: built-in `int`, `float` and `str`; numpy
+`np.integer` and `np.floating` scalars (never an `ndarray`, masked or not); `IntEnum` members for
+integers; `str` subclasses for strings. No other type is ever handed to `int()`, `float()` or
+`operator.index`. `bool` is not on the list.
 """
 
 from __future__ import annotations
 
 import math
-import numbers
-import operator
+from enum import IntEnum
 from typing import Any
 
 import numpy as np
 
 
-def _is_bool(value: object) -> bool:
-    return isinstance(value, (bool, np.bool_))
-
-
 def exact_int(value: Any) -> Any:
-    """`int(value)` for anything with an integer index, else `value` unchanged."""
-    if _is_bool(value):
+    """A built-in `int` for an `int`, `np.integer` or `IntEnum`, else `value` unchanged."""
+    if type(value) is int:
         return value
-    try:
-        return operator.index(value)
-    except TypeError:
-        return value
-
-
-def exact_number(value: Any) -> Any:
-    """A built-in `int` or `float` equal to `value`, else `value` unchanged."""
-    if _is_bool(value):
-        return value
-    converted = exact_int(value)
-    if type(converted) is int:
-        return converted
-    if isinstance(value, numbers.Real):
-        as_float = float(value)
-        if as_float == value or math.isnan(as_float):
-            return as_float
+    if isinstance(value, np.integer):
+        return int(value)
+    if isinstance(value, IntEnum):
+        return int(value)
     return value
 
 
+def exact_number(value: Any) -> Any:
+    """A built-in `int` or `float` for an allowlisted number, else `value` unchanged. A
+    `np.floating` that changes when it becomes a `float` (a `longdouble`) stays unchanged."""
+    if type(value) is float:
+        return value
+    if isinstance(value, np.floating):
+        as_float = float(value)
+        if as_float == value or math.isnan(as_float):
+            return as_float
+        return value
+    return exact_int(value)
+
+
 def exact_str(value: Any) -> Any:
-    """A built-in `str` with the same code points, else `value` unchanged."""
-    if isinstance(value, str) and type(value) is not str:
+    """A built-in `str` with the same code points for a `str` or a `str` subclass, else unchanged."""
+    if type(value) is str:
+        return value
+    if isinstance(value, str):
         return value.encode("utf-8", "surrogatepass").decode("utf-8", "surrogatepass")
     return value
 

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import copy
 import json
+from collections import UserString
 from enum import Enum, IntEnum
+from fractions import Fraction
 from typing import Any
 
 import numpy as np
@@ -217,10 +219,66 @@ def test_numpy_and_enum_inputs_are_stored_as_builtins() -> None:
 
 
 def test_a_value_that_changes_in_conversion_is_refused() -> None:
-    from fractions import Fraction
-
     column = ColumnMarginal(
         "x", "numeric", "float64", 0, 100, bin_edges=(Fraction(1, 3), 2), bin_counts=(100,)
     )
     with pytest.raises(TypeError):
         GaussianCopulaModel(100, (column,), ())
+
+
+def _numeric_with(**fields: Any) -> ColumnMarginal:
+    base: dict[str, Any] = {
+        "name": "x",
+        "kind": "numeric",
+        "dtype": "float64",
+        "null_count": 0,
+        "non_null_count": 100,
+        "bin_edges": (0, 1),
+        "bin_counts": (100,),
+    }
+    return ColumnMarginal(**{**base, **fields})
+
+
+def test_the_allowlist_types_are_stored_as_builtins() -> None:
+    column = _numeric_with(
+        name=_Label.A,
+        null_count=np.int32(0),
+        non_null_count=_Big.SMALL,
+        bin_edges=(np.float32(0.5), np.int64(3), _Big.SMALL, 2.5),
+        bin_counts=(np.uint8(7),),
+    )
+    assert type(column.name) is str and type(column.null_count) is int
+    assert type(column.non_null_count) is int
+    assert [type(e) for e in column.bin_edges] == [float, int, int, float]
+    assert type(column.bin_counts[0]) is int
+    assert type(GaussianCopulaModel(100, (_numeric(), _split(50, 50)), (0.5,)).row_count) is int
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        lambda: GaussianCopulaModel(
+            100,
+            (_numeric_with(null_count=np.ma.masked_array(0)),),  # type: ignore[arg-type]
+            (),
+        ),
+        lambda: GaussianCopulaModel(
+            100,
+            (_numeric_with(kind=UserString("numeric")),),
+            (),
+        ),
+        lambda: GaussianCopulaModel(
+            100,
+            (_numeric(), _split(99, 1)),
+            (0.0,),
+            (Suppression(1, UserString("distinguished_rows")),),  # type: ignore[arg-type]
+        ),
+        lambda: GaussianCopulaModel(100, (_numeric_with(null_count=np.array(0)),), ()),
+        lambda: GaussianCopulaModel(100, (_numeric_with(bin_edges=(Fraction(1, 2), 1)),), ()),
+        lambda: GaussianCopulaModel(Fraction(100), (_numeric(),), ()),  # type: ignore[arg-type]
+        lambda: GaussianCopulaModel(100, (_numeric_with(name=UserString("x")),), ()),
+    ],
+)
+def test_a_type_off_the_allowlist_is_refused_at_construction(build: Any) -> None:
+    with pytest.raises((TypeError, ValueError)):
+        build()

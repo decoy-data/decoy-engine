@@ -222,7 +222,7 @@ def _validate_column(column: object, index: int, row_count: int) -> None:
     path = f"columns[{index}]"
     if not isinstance(column, ColumnMarginal):
         raise _type_error(path, "a ColumnMarginal")
-    for field in ("name", "dtype"):
+    for field in ("name", "kind", "dtype"):
         if type(getattr(column, field)) is not str:
             raise _type_error(f"{path}.{field}", "a string")
     if column.kind not in KINDS:
@@ -325,6 +325,8 @@ def _validate_correlation(model: GaussianCopulaModel, dimension: int) -> None:
             raise _value_error(f"{path}.variable", "is not a latent variable index")
         if entry.variable in seen or entry.variable < previous:
             raise _value_error(f"{path}.variable", "must be unique and in ascending order")
+        if type(entry.reason) is not str:
+            raise _type_error(f"{path}.reason", "a string")
         if entry.reason not in _floors.SUPPRESSION_TOKENS:
             raise _value_error(f"{path}.reason", "is not a known suppression reason")
         row = matrix[entry.variable].copy()
