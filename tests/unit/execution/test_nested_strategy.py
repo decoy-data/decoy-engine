@@ -523,6 +523,16 @@ class _SpyChild:
         return df, []
 
 
+def _text_match(path_str: str) -> Any:
+    """A match double whose `full_path` stringifies to `path_str`, for `_path_segments`."""
+
+    class _FullPath:
+        def __str__(self) -> str:
+            return path_str
+
+    return SimpleNamespace(full_path=_FullPath())
+
+
 def _match_with_path(path_str: str) -> Any:
     """A real match for the dotted `path_str`, found with the one target grammar."""
     doc: Any = 1
@@ -809,10 +819,10 @@ class TestPathSegments:
     parens are present, slicing exactly one char off each end."""
 
     def test_unbalanced_leading_paren_is_not_stripped(self):
-        assert _path_segments(_match_with_path("(user")) == ("(user",)
+        assert _path_segments(_text_match("(user")) == ("(user",)
 
     def test_balanced_parens_strip_one_char_each_end(self):
-        assert _path_segments(_match_with_path("(a.bc)")) == ("a", "bc")
+        assert _path_segments(_text_match("(a.bc)")) == ("a", "bc")
 
 
 class TestMatchPath:

@@ -269,23 +269,15 @@ class TestNestedTextMaskRunsTheTopLevelStrategyCheck:
         run_config_only_checks(_config({"rules": [child]}))
 
 
-class TestCompileResultNamesTheNestedRulesCheck:
-    def test_both_entry_points_report_it(
+class TestTheCheckListOfAPlanIsUnchanged:
+    def test_a_rules_check_adds_no_name_to_the_frozen_list(
         self, simple_config: dict, simple_profile: Profile
     ) -> None:
         plan = compile_plan(
             simple_config, simple_profile, decoy_engine_version="0.1.0", sources=NO_SOURCES
         )
-        assert plan.plan_compile.checks_passed[-1] == "nested_rules"
-        assert run_config_only_checks(simple_config)[-1] == "nested_rules"
-        no_profile = compile_plan(
-            simple_config,
-            simple_profile,
-            decoy_engine_version="0.1.0",
-            sources=NO_SOURCES,
-            no_profile=True,
-        )
-        assert "nested_rules" in no_profile.plan_compile.checks_passed
+        assert "nested_rules" not in plan.plan_compile.checks_passed
+        assert "nested_rules" not in run_config_only_checks(simple_config)
 
 
 class TestNestedRefusalsAreValueFree:
