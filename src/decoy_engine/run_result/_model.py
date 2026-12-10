@@ -40,7 +40,7 @@ from pydantic import (
 )
 
 from decoy_engine._canonical import canonical_json_bytes
-from decoy_engine._safe_text._locator import LocatorKind, scan_locator
+from decoy_engine._safe_text._locator import scan_locator
 from decoy_engine._value_free import (
     Count,
     SharedRules,
@@ -90,7 +90,8 @@ def _safe_location(value: str) -> bool:
     """A bound location as the caller's redaction left it: bounded, printable, no credential.
 
     The caller redacts first (the CLI's one URL choke point); this is the document's own refusal
-    of what a slip would leak: userinfo, a query or a fragment on a URL, or a control character.
+    of what a slip would leak: a credential in the locator (the engine's one recognizer) or a
+    control character.
     """
     if (
         not value
@@ -98,10 +99,7 @@ def _safe_location(value: str) -> bool:
         or any(ord(c) < 0x20 or ord(c) == 0x7F for c in value)
     ):
         return False
-    scan = scan_locator(value)
-    if scan.carries_credentials:
-        return False
-    return not (scan.kind is LocatorKind.URL and ("?" in value or "#" in value))
+    return not scan_locator(value).carries_credentials
 
 
 # The read-side stand-in for every enum: any approved identifier, so a value added in a later
