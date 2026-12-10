@@ -36,6 +36,7 @@ from decoy_engine.profiling import (
     scan_sources,
     starter_config,
 )
+from decoy_engine.profiling._starter_inference import infer_starter_strategy
 from decoy_engine.profiling.starter import key_rules
 
 CANARY = "CANARY-e1-9c41"
@@ -228,7 +229,7 @@ def test_prefix_and_suffix_differences_do_not_match(tmp_path: Path) -> None:
     }
     result = starter_config(_scan(tmp_path, "a", "b", "c", tables=pool))
     assert result.shared_keys == ()
-    assert all(s.inferred_key is None for s in result.suggestions)
+    assert all(s.inferred_key != "shared" for s in result.suggestions)
 
 
 def test_declared_relationship_wins(tmp_path: Path) -> None:
@@ -660,3 +661,194 @@ def test_a_malformed_target_format_is_a_config_error(tmp_path: Path) -> None:
     bad = {"type": "file", "format": ["csv"], "path": str(tmp_path / "out.csv")}
     with pytest.raises(PipelineConfigError):
         starter_config(scan, targets={"customers": bad})
+
+
+# --- E1b: the unique key rule (AT-E6, E7, E16, and the unique cases of E17, E19, E20, G1) ----------
+
+BAD_LABELS = ("coarsens", "collapses")
+GENERIC_NAMES = ["pk", "rowid", "id", "key", "uuid", "guid"]
+
+
+def _bad(strategy: str) -> bool:
+    return distribution_behavior_for(strategy) in BAD_LABELS
+
+
+def _one(tmp_path: Path, column: str, values: list[Any] = CUSTOMER_IDS) -> ScanSet:
+    return _scan(tmp_path, "t", tables={"t": {column: values}})
+
+
+def test_unique_key_never_gets_a_strategy_that_makes_keys_equal(tmp_path: Path) -> None:
+    result = starter_config(_scan(tmp_path, "orders"))
+    assert _entry(result, "orders", "order_id") == _hash("order_id", "order_id")
+    sug = _sug(result, "orders", "order_id")
+    assert (sug.decided_by, sug.inferred_key, sug.live, sug.source) == (
+        "unique_key",
+        "unique",
+        True,
+        "regex",
+    )
+    assert result.notes[("orders", "order_id")].startswith("Likely key: the column name is a key")
+    assert result.shared_keys == ()
+
+
+@pytest.mark.parametrize("name", GENERIC_NAMES)
+def test_a_bare_generic_name_is_a_unique_key(tmp_path: Path, name: str) -> None:
+    result = starter_config(_one(tmp_path, name))
+    assert _entry(result, "t", name) == _hash(name, name)
+    assert _sug(result, "t", name).decided_by == "unique_key"
+    assert result.notes[("t", name)].startswith("Likely key:")
+    _compile(result.config)
+
+
+def test_unique_keys_of_one_name_in_two_tables_get_two_namespaces(tmp_path: Path) -> None:
+    pool = {"a": {"id": CUSTOMER_IDS}, "b": {"id": CUSTOMER_IDS}}
+    result = starter_config(_scan(tmp_path, "a", "b", tables=pool))
+    assert _entry(result, "a", "id") == _hash("id", "id")
+    assert _entry(result, "b", "id") == _hash("id", "id-2")
+    assert result.shared_keys == ()
+
+
+def test_non_unique_key_in_one_table_is_unchanged(tmp_path: Path) -> None:
+    result = starter_config(_scan(tmp_path, "orders"))
+    stats = next(
+        f
+        for t in _scan(tmp_path, "orders").tables
+        for f in t.profile.fields
+        if f.name == "customer_id"
+    )
+    today = infer_starter_strategy(stats)
+    assert _entry(result, "orders", "customer_id")["strategy"] == today.strategy
+    assert result.notes[("orders", "customer_id")] == today.review
+    assert _sug(result, "orders", "customer_id").inferred_key is None
+
+
+def test_a_unique_column_that_is_not_key_named_is_unchanged(tmp_path: Path) -> None:
+    result = starter_config(_one(tmp_path, "notes"))
+    assert _sug(result, "t", "notes").inferred_key is None
+    assert not result.notes[("t", "notes")].startswith("Likely key:")
+
+
+def test_a_unique_key_that_keeps_its_strategy_is_left_alone(tmp_path: Path) -> None:
+    pool = {"t": {"order_id": list(range(1, 21))}}
+    scan = _scan(tmp_path, "t", tables=pool)
+    result = starter_config(scan)
+    today = infer_starter_strategy(scan.tables[0].profile.fields[0])
+    assert _sug(result, "t", "order_id").decided_by == "integer_key"
+    assert result.notes[("t", "order_id")] == today.review
+
+
+# --- AT-E16 -----------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("detector_id", sorted(DETECTOR_DESCRIPTORS))
+def test_unique_key_rule_covers_the_classifier_path(tmp_path: Path, detector_id: str) -> None:
+    hit = (_classifier(detector_id),)
+    plain = _patch(_one(tmp_path, "notes"), "t", "notes", matches=[], hits=hit)
+    keyed = _patch(_one(tmp_path, "customer_id"), "t", "customer_id", matches=[], hits=hit)
+    today = _entry(starter_config(plain), "t", "notes")["strategy"]
+    result = starter_config(keyed)
+    sug = _sug(result, "t", "customer_id")
+    assert not _bad(_entry(result, "t", "customer_id")["strategy"])
+    if not _bad(today):
+        assert sug.inferred_key is None
+        return
+    assert _entry(result, "t", "customer_id") == _hash("customer_id", "customer_id")
+    assert sug.decided_by == "unique_key"
+    assert (sug.live, sug.source, sug.model, sug.band) == (True, "regex", None, None)
+    assert (
+        f"classifier lgbm-v1 0.1.0: {detector_id} (band high)" in result.notes[("t", "customer_id")]
+    )
+
+
+# --- AT-E17 (unique half) ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("shape", NOT_HASHABLE)
+def test_a_not_hashable_unique_key_never_gets_hash(tmp_path: Path, shape: ColumnShape) -> None:
+    mrn = _classifier("mrn")
+    for hits in ((), (mrn,)):
+        scan = _patch(_one(tmp_path, "customer_id"), "t", "customer_id", shape=shape, hits=hits)
+        result = starter_config(scan)
+        assert _entry(result, "t", "customer_id")["strategy"] != "hash"
+        assert SENTENCE in result.notes[("t", "customer_id")]
+        assert result.shared_keys == ()
+        _compile(result.config)
+    ints = _patch(_one(tmp_path, "order_id", list(range(1, 21))), "t", "order_id", shape=shape)
+    again = starter_config(ints)
+    assert _entry(again, "t", "order_id") == {"name": "order_id", "strategy": "redact"}
+    assert _sug(again, "t", "order_id").decided_by == "fallback"
+    assert SENTENCE in again.notes[("t", "order_id")]
+
+
+def test_a_classifier_hash_on_a_not_hashable_unique_key_becomes_redact(tmp_path: Path) -> None:
+    scan = _patch(_one(tmp_path, "customer_id"), "t", "customer_id", shape=S.FLOAT, matches=[])
+    scan = _patch(scan, "t", "customer_id", hits=(_classifier("mrn"),))
+    result = starter_config(scan)
+    assert _entry(result, "t", "customer_id") == {"name": "customer_id", "strategy": "redact"}
+    assert _sug(result, "t", "customer_id").decided_by == "fallback"
+    assert SENTENCE in result.notes[("t", "customer_id")]
+
+
+# --- AT-E19 (unique half) ---------------------------------------------------------------------
+
+
+def test_a_unique_key_with_the_reserved_name_gets_a_valid_namespace(tmp_path: Path) -> None:
+    reserved = "decoy-set-namespace-customer_id"
+    result = starter_config(_one(tmp_path, reserved))
+    assert _entry(result, "t", reserved) == _hash(reserved, f"key-{reserved}")
+    parse_pipeline_config(result.config)
+    both = {"t": {reserved: CUSTOMER_IDS, f"key-{reserved}": CUSTOMER_IDS}}
+    twice = starter_config(_scan(tmp_path, "t", tables=both))
+    spaces = {_entry(twice, "t", c)["namespace"] for c in both["t"]}
+    assert len(spaces) == 2 and not any(s.startswith("decoy-set-namespace-") for s in spaces)
+    parse_pipeline_config(twice.config)
+
+
+def test_a_unique_key_never_takes_a_declared_namespace(tmp_path: Path) -> None:
+    pool = {"p": {"account_id": CUSTOMER_IDS}, "q": {"account_id": CUSTOMER_IDS * 2}}
+    pool["x"] = {"customer_id": CUSTOMER_IDS}
+    rel = {
+        "parent": {"table": "p", "columns": ["account_id"]},
+        "children": [{"table": "q", "columns": ["account_id"]}],
+        "orphan_policy": "warn",
+        "namespace": "customer_id",
+    }
+    result = starter_config(_scan(tmp_path, "p", "q", "x", tables=pool), relationships=[rel])
+    assert _entry(result, "x", "customer_id") == _hash("customer_id", "customer_id-2")
+
+
+# --- AT-E20 (unique half), G1 (unique half) ---------------------------------------------------
+
+
+def test_unique_key_evidence_does_not_say_regex_kept(tmp_path: Path) -> None:
+    scan = _patch(
+        _scan(tmp_path, "customers"), "customers", "customer_id", hits=(_classifier("email"),)
+    )
+    result = starter_config(scan)
+    note = result.notes[("customers", "customer_id")]
+    assert _entry(result, "customers", "customer_id")["strategy"] == "hash"
+    assert "regex says icd10" in note and "regex kept" not in note
+
+
+@pytest.mark.parametrize("detector_id", [*DETECTOR_DESCRIPTORS, ""])
+def test_no_unique_key_candidate_gets_a_key_destroying_strategy(
+    tmp_path: Path, detector_id: str
+) -> None:
+    base = _one(tmp_path, "customer_id")
+    match = [DetectorMatch(detector_id=detector_id, match_rate=0.95)] if detector_id else []
+    hit = (_classifier(detector_id),) if detector_id else ()
+    for scan in (
+        _patch(base, "t", "customer_id", matches=match),
+        _patch(base, "t", "customer_id", matches=match, hits=hit),
+        _patch(base, "t", "customer_id", matches=[], hits=hit),
+    ):
+        result = starter_config(scan)
+        assert not _bad(_entry(result, "t", "customer_id")["strategy"])
+
+
+def test_a_unique_key_in_a_fixed_width_table_keeps_its_suggestion(tmp_path: Path) -> None:
+    # A 64-character token does not fit a fixed-width layout, so the unique rule leaves it alone.
+    source = _fwf(tmp_path, "c", [f"C{i:03d}" for i in range(1, 31)], "str", 4)
+    result = starter_config(scan_sources({"c": source}))
+    assert _sug(result, "c", "customer_id").inferred_key is None
+    assert _entry(result, "c", "customer_id")["strategy"] != "hash"
