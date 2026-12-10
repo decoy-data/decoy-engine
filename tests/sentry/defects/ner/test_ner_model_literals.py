@@ -17,6 +17,7 @@ module-level name being assigned. An entry that no longer matches a real site fa
 from __future__ import annotations
 
 import ast
+import collections
 from pathlib import Path
 
 import pytest
@@ -34,19 +35,22 @@ LITERAL_SITES = {
     ("src/decoy_engine/detection/_ner_rate.py", "NER_MIN_RATES"),
     ("src/decoy_engine/execution/_strategies/_ner_config.py", "NER_WIZARD_OPTIONS"),
 }
-DEFAULT_READ_SITES = {
-    (NER, "resolve_ner_model"),
-    (NER, "is_default_ner_model"),
-    (NER, "installed_model_version"),
-    (NER, "model_installed"),
-    (NER, "iter_ner_spans"),
-    (NER, "iter_ner_spans_batch"),
-    ("src/decoy_engine/detection/__init__.py", "<module>"),
-    ("src/decoy_engine/config/_pre_scan.py", "<module>"),
-    ("src/decoy_engine/config/_pre_scan.py", "PreScanConfig"),
-    ("src/decoy_engine/config/_post_scan.py", "<module>"),
-    ("src/decoy_engine/config/_post_scan.py", "PostScanConfig"),
-    ("examples/ner_redaction_demo.py", "<module>"),
+# Exact count of mentions of the default per (path, innermost scope). A new read, a second
+# read in an owning scope, or a removed one all change a count and fail the test.
+DEFAULT_READS: dict[tuple[str, str], int] = {
+    (NER, "DEFAULT_NER_MODEL"): 1,
+    (NER, "resolve_ner_model"): 1,
+    (NER, "is_default_ner_model"): 1,
+    (NER, "installed_model_version"): 1,
+    (NER, "model_installed"): 1,
+    (NER, "iter_ner_spans"): 1,
+    (NER, "iter_ner_spans_batch"): 1,
+    ("src/decoy_engine/detection/__init__.py", "<module>"): 1,
+    ("src/decoy_engine/config/_pre_scan.py", "<module>"): 1,
+    ("src/decoy_engine/config/_pre_scan.py", "PreScanConfig.ner_model"): 1,
+    ("src/decoy_engine/config/_post_scan.py", "<module>"): 1,
+    ("src/decoy_engine/config/_post_scan.py", "PostScanConfig.ner_model"): 1,
+    ("examples/ner_redaction_demo.py", "<module>"): 3,
 }
 
 Sites = set[tuple[str, str]]
@@ -69,7 +73,6 @@ class _Scan(ast.NodeVisitor):
         self.mod = mod
         self.scope: list[str] = []
         self.literals: list[str] = []
-        self.reads: list[str] = []
 
     def _where(self) -> str:
         return self.scope[0] if self.scope else "<module>"
@@ -120,30 +123,79 @@ class _Scan(ast.NodeVisitor):
         else:
             self.generic_visit(node)
 
+
+class _Reads(ast.NodeVisitor):
+    """Counts every mention of the default, in any context, keyed by the innermost scope.
+
+    The scope is the enclosing class and function path. An assignment directly in a class or
+    module body adds its target name, so a field initializer and a method of one class differ.
+    """
+
+    def __init__(self) -> None:
+        self.stack: list[tuple[str, str]] = []  # (name, "class" | "function" | "assign")
+        self.counts: collections.Counter[str] = collections.Counter()
+
+    def _hit(self) -> None:
+        self.counts[".".join(name for name, _ in self.stack) or "<module>"] += 1
+
+    def _in(self, name: str, kind: str, node: ast.AST) -> None:
+        self.stack.append((name, kind))
+        self.generic_visit(node)
+        self.stack.pop()
+
+    def visit_ClassDef(self, node: ast.ClassDef) -> None:
+        self._in(node.name, "class", node)
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+        self._in(node.name, "function", node)
+
+    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
+        self._in(node.name, "function", node)
+
+    def _assign(self, node: ast.Assign | ast.AnnAssign, target: ast.expr | None) -> None:
+        at_body = not self.stack or self.stack[-1][1] == "class"
+        if at_body and isinstance(target, ast.Name):
+            self._in(target.id, "assign", node)
+        else:
+            self.generic_visit(node)
+
+    def visit_Assign(self, node: ast.Assign) -> None:
+        self._assign(node, node.targets[0] if len(node.targets) == 1 else None)
+
+    def visit_AnnAssign(self, node: ast.AnnAssign) -> None:
+        self._assign(node, node.target)
+
     def visit_Name(self, node: ast.Name) -> None:
-        if node.id == DEFAULT and isinstance(node.ctx, ast.Load):
-            self.reads.append(self._where())
+        if node.id == DEFAULT:
+            self._hit()
 
     def visit_Attribute(self, node: ast.Attribute) -> None:
         if node.attr == DEFAULT:
-            self.reads.append(self._where())
+            self._hit()
         self.generic_visit(node)
 
     def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
-        self.reads.extend(self._where() for a in node.names if a.name == DEFAULT)
+        for alias in node.names:
+            if alias.name == DEFAULT:
+                self._hit()
 
 
-def scan_tree(tree: ast.Module, rel: str, index: ModuleIndex, mod: str) -> tuple[Sites, Sites]:
-    """The `(path, scope)` sites of a family spelling and of a default read in one parsed module."""
+Reads = dict[tuple[str, str], int]
+
+
+def scan_tree(tree: ast.Module, rel: str, index: ModuleIndex, mod: str) -> tuple[Sites, Reads]:
+    """The family-spelling sites and the per-scope count of default reads in one parsed module."""
     _strip_docstrings(tree)
-    visitor = _Scan(index, mod)
-    visitor.visit(tree)
-    return {(rel, s) for s in visitor.literals}, {(rel, s) for s in visitor.reads}
+    literals = _Scan(index, mod)
+    literals.visit(tree)
+    reads = _Reads()
+    reads.visit(tree)
+    return {(rel, s) for s in literals.literals}, {(rel, k): n for k, n in reads.counts.items()}
 
 
-def real_sites() -> tuple[Sites, Sites]:
+def real_sites() -> tuple[Sites, Reads]:
     literals: Sites = set()
-    reads: Sites = set()
+    reads: Reads = {}
     for rel_dir in SCAN_DIRS:
         root = ROOT / rel_dir
         index = ModuleIndex(root)
@@ -152,7 +204,7 @@ def real_sites() -> tuple[Sites, Sites]:
                 tree, path.relative_to(ROOT).as_posix(), index, module_name(path, root)
             )
             literals |= found_l
-            reads |= found_r
+            reads.update(found_r)
     return literals, reads
 
 
@@ -163,10 +215,10 @@ def test_the_model_family_is_spelled_at_the_allowed_sites_only() -> None:
 
 def test_the_default_is_read_at_the_owning_sites_only() -> None:
     _, reads = real_sites()
-    assert reads == DEFAULT_READ_SITES
+    assert reads == DEFAULT_READS
 
 
-def _seeded(tmp_path: Path, source: str) -> tuple[Sites, Sites]:
+def _seeded(tmp_path: Path, source: str) -> tuple[Sites, Reads]:
     path = tmp_path / "seed.py"
     path.write_text(source, encoding="utf-8")
     index = ModuleIndex(tmp_path)
@@ -198,12 +250,23 @@ def test_the_scan_flags_each_seeded_spelling(tmp_path: Path, source: str) -> Non
         "from decoy_engine.detection import ner\ndef f():\n    return ner.DEFAULT_NER_MODEL\n",
         "from decoy_engine.detection.ner import DEFAULT_NER_MODEL as D\n",
         "def f(cfg):\n    return cfg.get('ner_model') or DEFAULT_NER_MODEL\n",
+        "from decoy_engine.detection import ner\ndef f():\n    return f'{ner.DEFAULT_NER_MODEL}'\n",
+        "class C:\n    ner_model: str = DEFAULT_NER_MODEL\n    def dump(self):\n        return DEFAULT_NER_MODEL\n",
     ],
-    ids=["import", "attribute", "alias", "fallback-read"],
+    ids=["import", "attribute", "alias", "fallback-read", "f-string", "method-of-owner"],
 )
 def test_the_scan_flags_each_seeded_default_read(tmp_path: Path, source: str) -> None:
     _, reads = _seeded(tmp_path, source)
     assert reads, source
+
+
+def test_a_second_read_in_an_owning_class_is_a_separate_count(tmp_path: Path) -> None:
+    _, reads = _seeded(
+        tmp_path,
+        "class C:\n    ner_model: str = DEFAULT_NER_MODEL\n    def dump(self):\n"
+        "        return DEFAULT_NER_MODEL\n",
+    )
+    assert reads == {("seed.py", "C.ner_model"): 1, ("seed.py", "C.dump"): 1}
 
 
 def test_prose_naming_a_model_is_not_a_site(tmp_path: Path) -> None:
@@ -213,4 +276,4 @@ def test_prose_naming_a_model_is_not_a_site(tmp_path: Path) -> None:
         'def f():\n    """Loads en_core_web_md."""\n    return 1\n'
         "class C:\n    '''en_core_web_sm'''\n",
     )
-    assert (literals, reads) == (set(), set())
+    assert (literals, reads) == (set(), {})
