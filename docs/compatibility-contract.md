@@ -166,6 +166,20 @@ record reads unchanged. A sample stamps `quality_metrics["subset"]["sample"]`. `
 and sets `RunResult.sample`; `decoy_engine.run_result` exports `SampleMarker`. With the default the document has no
 `sample` key, so it is byte-identical to the corpus `run-result-v1.json`.
 
+**Pre-GA additive fields with PIPE-PARAMS PP-E1 (2026-12-10).** `RunResult.params` (a tuple of `ParamBinding`: `name`,
+`source` of `cli`, `file` or `default`, and either `value`, a redacted location, or `kind: secret_ref`) and
+`RunResult.params_fingerprint` are optional under `decoy-run-result/v1`. Both are left out of the written payload when
+unset, so a run with no parameter stays byte-identical to the corpus `run-result-v1.json`. The write model refuses one
+field without the other, a repeated name and a fingerprint other than `params_fingerprint(params)`, the one SHA-256 over
+each binding's name and its value or kind (the supplying layer is not hashed). The read model keeps the fields, ignores
+the write-only checks and reads a later `source` or `kind` as a checked token. A secret-reference parameter records no
+scheme, locator or store. `build_run_result` takes `params: Sequence[ParamBinding] = ()` and sets both fields;
+`decoy_engine.run_result` exports `ParamBinding` and `params_fingerprint`. The `run-result` record kind exports
+`params[].value` as a path field. New reasons: the `config` codes `param.undeclared`, `param.missing`, `param.unused`,
+`param.duplicate`, `param.invalid_value`, `param.position_unsupported`, `param.secret_ref_default`,
+`param.file_unreadable`, `param.file_malformed` and `param.command_unsupported`, and the `warning` code
+`param.file_undeclared`. The frozen schema snapshot `run-result.schema.json` gains the two properties and `ParamBinding`.
+
 **Pre-GA additive field with NATIVE-MISSING-WARN (2026-11-21).** `ExecutionResult.native_fallback_code: str | None`
 (default `None`, hidden from `repr`, not compared) is `native_companion_missing` when the plan needs a compiled kernel
 and none that it needs is available. It is never written to a document. The reason `warning/native_companion_missing`

@@ -20,8 +20,9 @@ reused here instead of a second validator.
 
 from __future__ import annotations
 
+import hashlib
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Annotated, Any, Final, Literal
 
 from annotated_types import Ge, Le, MaxLen
@@ -35,11 +36,16 @@ from pydantic import (
     ConfigDict,
     Field,
     Strict,
+    model_validator,
 )
 
+from decoy_engine._canonical import canonical_json_bytes
+from decoy_engine._safe_text._locator import LocatorKind, scan_locator
 from decoy_engine._value_free import (
     Count,
+    SharedRules,
     ValueFree,
+    WriteRules,
     derive_read,
     has_kind,
 )
@@ -75,6 +81,27 @@ def _relative_path(value: str) -> bool:
         and re.fullmatch(r"[A-Za-z]:", part) is None
         for part in value.split("/")
     )
+
+
+_MAX_LOCATION_LEN = 1024
+
+
+def _safe_location(value: str) -> bool:
+    """A bound location as the caller's redaction left it: bounded, printable, no credential.
+
+    The caller redacts first (the CLI's one URL choke point); this is the document's own refusal
+    of what a slip would leak: userinfo, a query or a fragment on a URL, or a control character.
+    """
+    if (
+        not value
+        or len(value) > _MAX_LOCATION_LEN
+        or any(ord(c) < 0x20 or ord(c) == 0x7F for c in value)
+    ):
+        return False
+    scan = scan_locator(value)
+    if scan.carries_credentials:
+        return False
+    return not (scan.kind is LocatorKind.URL and ("?" in value or "#" in value))
 
 
 # The read-side stand-in for every enum: any approved identifier, so a value added in a later
@@ -140,6 +167,9 @@ InvocationId = Annotated[
     ),
 ]
 RelPath = Annotated[str, ValueFree("rel_path"), AfterValidator(_check("rel_path", _relative_path))]
+# A parameter-bound source or target location, already redacted by the caller. Not a RelPath: a
+# bound location may be absolute or remote, and an export reduces it like any other path field.
+Location = Annotated[str, ValueFree("location"), AfterValidator(_check("location", _safe_location))]
 
 
 SchemaTag = Annotated[
@@ -177,6 +207,8 @@ NativeState = Literal["pandas", "native", "unified_slice"]
 TableKind = Literal["mask", "generate"]
 TableOutcome = Literal["succeeded", "failed", "not_run"]
 RowsSource = Literal["outputs", "phase", "rate"]
+ParamSource = Literal["cli", "file", "default"]
+ParamKind = Literal["secret_ref"]
 TableDeliveryState = Literal["delivered", "failed", "withheld", "dropped", "none"]
 OutputFormat = Literal["csv", "parquet", "fixed_width"]
 CheckId = Literal[
@@ -378,7 +410,70 @@ class SampleMarker(_Model):
     scratch: RelPath
 
 
-class RunResult(_Model):
+class _ParamRules(SharedRules):
+    """A binding records a redacted location or the secret-reference kind, never both, never none."""
+
+    @model_validator(mode="after")
+    def _one_of_value_or_kind(self) -> _ParamRules:
+        if (self.value is None) == (self.kind is None):  # type: ignore[attr-defined]
+            raise ConfigRuleError("a parameter binding holds a value or a kind, not both")
+        return self
+
+
+class ParamBinding(_Model, _ParamRules):
+    """One run parameter: its name, the layer that supplied it and what may be recorded of it.
+
+    A location parameter records its redacted value. A parameter that supplies the mask secret
+    reference records the kind ``secret_ref`` alone: no scheme, no locator, no store.
+    """
+
+    name: SafeName
+    source: ParamSource
+    value: Location | None = Field(default=None, exclude_if=lambda v: v is None)
+    kind: ParamKind | None = Field(default=None, exclude_if=lambda v: v is None)
+
+
+_FINGERPRINT_DOMAIN = "decoy-run-params/v1"
+
+
+def params_fingerprint(bindings: Sequence[ParamBinding]) -> str:
+    """The one SHA-256 of a run's redacted bindings, in the ``sha256:<hex>`` form.
+
+    It covers each binding's name and its value or kind, sorted by name, and not the layer that
+    supplied it, so one set of bindings has one fingerprint however it was given. A secret-reference
+    parameter adds its name and kind only.
+    """
+    rows = [
+        {"name": b.name, **({"value": b.value} if b.value is not None else {"kind": b.kind})}
+        for b in sorted(bindings, key=lambda b: b.name)
+    ]
+    body = canonical_json_bytes({"domain": _FINGERPRINT_DOMAIN, "params": rows})
+    return "sha256:" + hashlib.sha256(body).hexdigest()
+
+
+class _RunParamRules(WriteRules):
+    """Write side only: the two fields come together and the fingerprint is the one computed here.
+
+    The read model does not inherit this, so a reader still accepts a document whose fingerprint
+    a later minor computes another way.
+    """
+
+    @model_validator(mode="after")
+    def _params_and_fingerprint_agree(self) -> _RunParamRules:
+        params = self.params  # type: ignore[attr-defined]
+        fingerprint = self.params_fingerprint  # type: ignore[attr-defined]
+        if params is None and fingerprint is None:
+            return self
+        if params is None or fingerprint is None:
+            raise ConfigRuleError("params and params_fingerprint come together")
+        if len({b.name for b in params}) != len(params):
+            raise ConfigRuleError("a parameter is recorded twice")
+        if fingerprint != params_fingerprint(params):
+            raise ConfigRuleError("params_fingerprint does not match params")
+        return self
+
+
+class RunResult(_Model, _RunParamRules):
     # ``schema`` would shadow ``BaseModel.schema``, so the field has another name and the wire key.
     schema_tag: SchemaTag = Field(default=RUN_RESULT_SCHEMA, alias="schema")
     invocation_id: InvocationId
@@ -399,6 +494,11 @@ class RunResult(_Model):
     # Optional under /v1 (compatibility contract section 3.1): a record that never set it keeps
     # its old wire form, so the key is left out of every dump until a sample sets it.
     sample: SampleMarker | None = Field(default=None, exclude_if=lambda v: v is None)
+    # Optional under /v1: a run with no declared parameter leaves both keys out of the document.
+    params: Annotated[tuple[ParamBinding, ...], MaxLen(256)] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+    params_fingerprint: Sha256 | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 # --- read model, derived -----------------------------------------------------------------------

@@ -20,6 +20,7 @@ from decoy_engine.run_result._model import (
     Links,
     LogLink,
     NativeRoute,
+    ParamBinding,
     RelPath,
     RunResult,
     RunResultRead,
@@ -30,6 +31,7 @@ from decoy_engine.run_result._model import (
     Token,
     UtcTimestamp,
     Version,
+    params_fingerprint,
 )
 from decoy_engine.run_result._outcome import derive_outcome
 from decoy_engine.run_result._project import (
@@ -54,6 +56,7 @@ __all__ = [
     "Links",
     "LogLink",
     "NativeRoute",
+    "ParamBinding",
     "ProjectedTables",
     "RelPath",
     "RouteView",
@@ -71,5 +74,6 @@ __all__ = [
     "Version",
     "build_run_result",
     "derive_outcome",
+    "params_fingerprint",
     "project_tables",
 ]

@@ -56,6 +56,7 @@ _RUN_RESULT_PATHS = (
     "/payload/tables/*/delivery/output",
     "/payload/links/log/path",
     "/payload/sample/scratch",
+    "/payload/params/*/value",
 )
 _SAMPLE_PATHS = ("/payload/scratch_dir", "/payload/outputs/*/path")
 
