@@ -181,7 +181,7 @@ What G0 is:
 
 - Tests only, on main, with no `src/` change. Risk R1.
 - Scenarios run through the public entries: `generate_tables` (RES), `generate_tables_streamed` with a bounded sink (STR), `execute_pinned` (PIN), and `run_pipeline` for one generate-only and one mixed job.
-- Each scenario records only what a caller can see: a digest of each output table (the IPC digest form of `tests/unit/generation/stream/test_route_digests.py`), the Arrow schema, the row count, the warnings, the error code when the run refuses, and the generation route with its decline codes.
+- Each scenario records only what a caller can see: a digest of each output table (the IPC digest form of `tests/unit/generation/stream/test_route_digests.py`), the Arrow schema, the row count, the warnings, the error code when the run refuses, and the observed generation route with its decline codes. The observed route is part of every baseline: a digest is always stored as "this digest, from this route".
 - Each scenario runs at three batch layouts where the entry takes one (1, 7 and 65,536 rows) and must give one digest.
 - It extends the existing digest fixtures (`tests/unit/generation/stream/test_route_digests.py:138`, `:205`, `_main_digests.py`); it does not add a second digest mechanism.
 - The diff budget and the checker are the routing plan's (`scripts/check_boundary_diff.py`, a budget file as data, one entry per slice, scenario, field and kind). If routing C0 has merged, G0 registers the generation corpus with that checker. If it has not, G0 waits for it or ships the checker itself and routing C0 reuses it. There is one checker in the repo, not two.
@@ -196,18 +196,20 @@ Scenarios G0 must hold. The first group is one per table row (48). The second gr
 | each of the six composites, every field | the bytes each field takes from the row digest |
 | pinned `windowed_date` with `now` and `today` | resolution against the plan's reference date |
 | pinned fitted reference, pinned statistical with no digest | the refusals and their codes |
-| parent lookup with a null child key, a missing key, and a matched parent with a null value | null, and two different errors |
+| parent lookup with a null child key, and with a matched parent whose value is null | a null, and the matched-null error. These are the two cases a valid plan can reach. A missing key cannot come from a valid plan, because the child draws from the parent's own keys; that case is the existing injected test (R8) |
+| a built-in clock-reading Faker type (`date_between`) on the streamed core, with and without a controlled clock | that it is outside the reproducibility guarantee without a clock (`tests/unit/generation/test_fr0_reproducibility.py:136`), and its values in row order with one |
 | lookup with zero rows, lookup with `null_probability: 1` | LEG and the Arrow `null` type |
 | a table with one held column, an all-held table, a held key read by a child, a statistical column beside a held column | route, decline codes, schema |
 | pooled Faker at 10 rows, 10,000 rows, 10,001 rows and 60,000 rows | the pool size rule and build order |
 | `formula` with `references` | the post-fill pass |
 | `determinism: fresh` with an injected entropy root | route parity under the same entropy |
-| declared `output_type` with one failing cell | the refusing cell and code |
+| declared `output_type`: a passing prefix, then the same prefix plus one invalid cell | the refusal code and where the failure starts, with no data value in the record |
 | `sequence` at the int64 edge, a masked string constant | the list path |
 | edges for every row | zero rows, one row, 65,535, 65,536 and 65,537 rows; `null_probability` 0, 0.5 and 1 |
 
 Rules for later slices:
 
+- LEG-only cases. Some configs can only run on LEG on main (for example `windowed_date` with `anchor_via`: admission always declines it, the held allowlist does not cover it, and dispatch picks LEG even with a bounded sink; `generation/_admission.py:409`, `generation/stream/_column_plan.py:46`, `generation/_streamed.py:339`). G0 saves the LEG digest for such a case with its observed route. Calling both public entries proves nothing there, because both run LEG. The slice that first admits the case must show a run whose observed route is the core and whose digest equals the saved LEG digest. The comparison test asserts the two observed routes differ; a test that compares LEG with itself fails.
 - A speed slice never adds, edits or deletes a scenario. A missing scenario is added on main first, in a tests-only PR.
 - A slice marked byte-safe has an empty budget for digests, schemas and errors. Its budget may name route fields (for example a decline code that goes away).
 - A gated slice adds scenarios under the new behavior version beside the 1.0 ones. The 1.0 records, the 1.0 goldens and `scripts/faker-determinism/output_lock.json` do not change.
@@ -226,7 +228,7 @@ An inventory. Gains are rough estimates from the code form and the records in 2.
 | L5 | Inherit and `anchor_via` as an Arrow lookup | 35, 40 | 3 to 10 times | byte-safe: to be proven | GEN-ARROW-HANDOFF |
 | L6 | Pool more Faker types | 16 | 100 times or more | changes bytes: gated | GEN-POOL-WIDEN |
 | L7 | Pool under the 50,000-row floor | 15 | 1 to 5 times | changes bytes: gated. Not recommended (OQ-1) | GEN-POOL-WIDEN |
-| L8 | Row-addressed draws on worker processes | 15, 16, 17, 18; 22 and 36 only with their own stream work | 8 to 20 times on the Dell | byte-safe: to be proven, for built-in providers only | GEN-ROW-PARALLEL |
+| L8 | Row-addressed draws on worker processes | 15, 16, 17, 18; 22 and 36 only with their own stream work | 8 to 20 times on the Dell | byte-safe: to be proven. Admission rule: a column goes to workers only if it is a built-in provider with no custom callback and it does not read the clock. A clock-reading type (`date_between` and the like) stays serial, with or without a controlled clock | GEN-ROW-PARALLEL |
 | L9 | Keyed kernel for the nine identifiers | 22 | 20 to 100 times | byte-safe: to be proven | KEYED-ID-NATIVE |
 | L10 | Statistical draw: A, exact replay; B, a new generator | 36 | A 5 to 10 times; B 20 times or more | A byte-safe: to be proven. B changes bytes: gated | GEN-VECTOR-DRAWS |
 | L11 | Expression kinds on DuckDB; `group_key` on the raw-hex kernel | 41 to 47 | 20 to 100 times | byte-safe: to be proven; a form that cannot match stays held or is gated | GEN-EXPR-ENGINE |
@@ -246,20 +248,20 @@ Each line is a claim an earlier revision got wrong, or a condition a review name
 |---|---|---|---|
 | R1 | A sequential unique reference takes the first n parent keys and draws nothing. A sample-at-open stream would reorder them | GEN-UNIQUE-STREAM | sequential unique reference; random unique reference; unique categorical (`generation/_unique.py:109-129`) |
 | R2 | `sample` uses `_randbelow` with retries, not one `random()` per draw | GEN-UNIQUE-STREAM, GEN-VECTOR-DRAWS | the two `sample` scenarios at several sizes |
-| R3 | A custom provider can keep state. Workers each restart it. Custom callbacks and uncontrolled clocks are outside the reproducibility guarantee (`generation/_reproducibility.py:18`) | GEN-ROW-PARALLEL | stateful custom provider: must stay on one process |
+| R3 | A custom provider can keep state. Workers each restart it. Custom callbacks and uncontrolled clocks are outside the reproducibility guarantee (`generation/_reproducibility.py:18`) | GEN-ROW-PARALLEL | stateful custom provider: must stay on one process. Clock: a worker test for the built-in `date_between`, which reads wall time on the streamed core. Chosen rule: it stays serial. The test asserts the column is not sent to a worker, with the clock uncontrolled and with it controlled, and that its output equals the one-process run under a controlled clock |
 | R4 | Editing `PerRowFakerStream` alone does not speed the keyed-provider or statistical streams | GEN-ROW-PARALLEL | route evidence per stream class |
 | R5 | `determinism: fresh` cannot be compared across routes by two same-seed runs | GEN-PER-COLUMN-REST | fresh with an injected entropy root, or LEG stays (`generators/derivation.py:295`) |
 | R6 | A composite reads several slices of one row digest. The keyed index kernel reads only the first eight bytes (`generation/composite/_name_email.py:183`, `determinism/_derive.py:302`) | GEN-COMPOSITE-STREAM | all six composites, every field; the plan needs a batch derive that keeps the full digest and the source encoding, or keeps the scalar path |
 | R7 | Pinned mode has its own resolver and refusals: `now` and `today` against the reference date, the fitted reference refusal, the digest check | GEN-ONE-DRAW | the pinned scenarios of section 3 |
-| R8 | `index_in` and a take lose the difference between a null key, a missing key and a matched parent with a null value | GEN-ARROW-HANDOFF | the three parent lookup scenarios; match status must travel with the value (`generation/_grouped_windowed_generators.py:108`) |
+| R8 | `index_in` and a take lose the difference between a null key, a missing key and a matched parent with a null value | GEN-ARROW-HANDOFF | three cases. Two are in G0 (null child key; matched parent with a null value). The third, a key with no parent, is the existing injected test `test_at11c_a_foreign_key_with_no_parent_is_the_lookups_refusal` (`tests/unit/generation/relational/test_routes.py:935`), which this row owns. The replacement lookup must pass all three before any caller moves to it; match status must travel with the value (`generation/_grouped_windowed_generators.py:108`) |
 | R9 | A zero-row lookup and `null_probability: 1` must keep LEG and the Arrow `null` type | GEN-PER-COLUMN-REST, GEN-VECTOR-DRAWS | the two lookup scenarios |
 | R10 | An all-held table, a held key read by a child, a statistical column beside a held column, and a `formula` with a post-fill reference are plan-level fallbacks with their own schemas | GEN-PER-COLUMN-REST | the held-column scenarios |
 | R11 | Holding a column keeps the table's batches and values in memory | GEN-PER-COLUMN-REST | a peak-memory check on a held table, as its own completion condition |
 | R12 | `windowed_date` scans object anchors in Python. `next_array` alone does not make it a V cell | GEN-ARROW-HANDOFF | route evidence; typed anchors and string anchors; the per-row fallback |
 | R13 | A pool cache keyed without the effective pool size returns wrong values or indexes past the end. The provider binding is part of the identity too (`generation/_faker_pool.py:108`, `generation/pool/_builder.py:138`) | GEN-POOL-CACHE | pooled Faker at 10 rows then 100 rows with one build seed; a provider override between runs |
 | R14 | The double replay for `choices` does not exist; only `choice` is replayed | GEN-VECTOR-DRAWS | a self-test against CPython; weights with ties, a zero weight, one category |
-| R15 | A declared `output_type` goes through `cast_output_values`, which refuses at the first failing cell | GEN-ARROW-HANDOFF | cast with one failing cell: same cell, same code |
-| R16 | The old per-column plan expects its S2 to change bytes for pooled `faker`, `categorical` and `distribution` | GEN-PER-COLUMN-REST, GEN-ONE-DRAW | every table row on LEG and on the core, same digest; where they differ on main today, record both |
+| R15 | A declared `output_type` goes through `cast_output_values`, which refuses at the first failing cell | GEN-ARROW-HANDOFF | a passing prefix, then the prefix plus one invalid cell: same code, same failure boundary. The refusal carries no row index (`generation/kinds/_output_type.py:237`), so the boundary comes from the two runs |
+| R16 | The old per-column plan expects its S2 to change bytes for pooled `faker`, `categorical` and `distribution` | GEN-PER-COLUMN-REST, GEN-ONE-DRAW | every table row, with its observed route. A row that main can run on both LEG and the core records both digests, and both where they differ. A LEG-only row records its LEG digest only; the slice that first admits it shows a real core run that matches it (section 3). A comparison whose two runs have the same observed route fails |
 | R17 | Wider pools cap a column at 10,000 distinct values | GEN-POOL-WIDEN | duplicate-rate check under the new version; the opt-outs still hold |
 | R18 | Expression kinds drift in type and format, most for `derived_aggregate` | GEN-EXPR-ENGINE | the held-kind scenarios with nulls, NaN and mixed types |
 | R19 | arm64 and x86 already differ for some seeded jobs (GEN-CROSS-ARCH) | every row with a float path | the corpus runs on the Dell and the Mac; a new difference blocks |
@@ -313,10 +315,10 @@ Measured from the code at `696a0b5c0`. "Copies" counts separate implementations 
 | `inherit` probe | 1 | `probe_parent_index`, called from `generation/relational/_parent_lookup.py:148` and `generation/relational/_inherit_stream.py:161` | yes |
 | null mask | 2 | `generation/synthesize.py:551`; `generation/_column_streams.py:344-373` | no |
 | column loop over a table | 3 | `generation/stream/_whole_column.py:78` (LEG and the held stage); `generation/_pinned_execute.py:250`; `generation/stream/_batches.py:86` | no |
-| Faker name to provider binding | 4 | `generation/synthesize.py:490-491`; `generation/_column_streams.py:266-267`; `generation/_faker_pool.py:277`; `generation/_admission.py:197` (and `generation/_bounds.py:146`) | no |
+| Faker name to provider binding | 2 forms, 5 call sites | the `word` fallback, written twice: `generation/synthesize.py:490-491`, `generation/_column_streams.py:266-267`. The locked resolver `resolve_pool_provider` (`internal/faker_setup.py:547`), called from `generation/_faker_pool.py:277`, `generation/_admission.py:197`, `generation/_bounds.py:146` | the three resolver callers yes; the two per-row sites no |
 | pool builder | 2 systems | `generation/_faker_pool.py:246` (Faker types); `generation/pool/_builder.py` (`PoolBuilder`, registry providers) | no, by a stated choice (`generation/_faker_pool.py:6-17`) |
 
-Summary: of 16 kinds of work, 5 have one implementation, 8 have two or three, `reference` shares one function with an extra branch on the core, the binding has four sites, and the pool has two builders.
+Summary: of 16 kinds of work, 5 have one implementation, 8 have two or three, `reference` shares one function with an extra branch on the core, the per-row Faker binding is written twice beside one shared resolver, and the pool has two builders.
 
 Should one shared implementation per kind come first? Yes, in a narrow form, after G0 and before the speed levers:
 
@@ -325,7 +327,7 @@ Should one shared implementation per kind come first? Yes, in a narrow form, aft
 - It is not a new abstraction. No new protocol or registry: the `ColumnStream` protocol exists (`generation/_column_streams.py:85`).
 - It is byte-safe only if each legacy copy equals its stream today. The module text says so (`generation/_column_streams.py:5-7`). That is to be proven against G0 per kind (R16). A kind whose two copies differ on main keeps both, and the difference is recorded.
 - Out of its scope: merging the two pool builders (a larger design, and the mask side uses `PoolBuilder`), the three column loops (GEN-PER-COLUMN-REST owns the legacy loop), and the pinned resolver and refusals (they stay; R7).
-- The Faker binding should become one function that the four sites call. That is a small slice of GEN-ONE-DRAW.
+- The two per-row sites that repeat the `word` fallback should call one function. The three callers of `resolve_pool_provider` already share one and stay as they are, so the locked pool resolution does not change. That is a small slice of GEN-ONE-DRAW.
 
 The mask side has a separate audit of per-route copies. The two should be read together before either builds a shared layer, because the Faker pool sampler and `PoolBuilder` are shared between mask and generate.
 
@@ -401,6 +403,7 @@ For this file: none, it ships no code. For G0, written before it is built:
 4. Seeded change: change one decline code. The route field differs and the digest does not.
 5. The corpus runs on the Dell and on the Mac. A scenario that differs by CPU on main is recorded per CPU and listed (R19).
 6. Hostile corpus: the cases of section 3, second group.
+7. Every record holds its observed route. Seeded check: a comparison helper given two runs with the same observed route fails.
 
 For every later slice: an empty digest budget if marked byte-safe; route evidence for each speed claim; one Dell bench at 1M and 10M rows against the pinned main head as acceptance evidence, with every run reported. No sweep.
 
@@ -508,7 +511,7 @@ Decided: byte-changing levers land after 1.0 behind BEHAVIOR-VERSION (owner, 202
 |---|---|---|---|---|---|
 | 1 | Value-bearing output | G0: the corpus records | records hold digests, schemas, codes and names only, never a cell value | a test that no record field holds a generated value | write one cell into a record: the test fails |
 | 2 | Cleanup on an exit path | N/A: no code here. GEN-ROW-PARALLEL must plan worker shutdown on every exit | the row plan | named in that plan | N/A: no code in this slice |
-| 3 | State machine and concurrency | N/A: no code here. GEN-ROW-PARALLEL adds processes; stateful providers stay on one (R3) | the row plan | the stateful-provider scenario | N/A: no code in this slice |
+| 3 | State machine and concurrency | N/A: no code here. GEN-ROW-PARALLEL adds processes; stateful providers and clock-reading types stay on one (R3) | the row plan | the stateful-provider and `date_between` scenarios | N/A: no code in this slice |
 | 4 | Route parity and silent fallback | every lever | the boundary corpus and its diff budget; every fallback keeps a registered `gen_legacy_*` code | the corpus on each entry and batch layout | swap two draws in a stream: a scenario fails (section 11, item 3) |
 | 5 | Referential integrity | L1, L2, L5, L13 | the key collector stays the one source of parent keys, in insertion order | the reference and lookup scenarios | sort the collected keys: the digest changes |
 | 6 | Untrusted producer | N/A: no new parser or child process here. GEN-ROW-PARALLEL and GEN-POOL-CACHE each add one and must plan it | the row plan | named in that plan | N/A: no code in this slice |
