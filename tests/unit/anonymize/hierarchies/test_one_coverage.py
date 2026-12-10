@@ -81,17 +81,6 @@ def test_dst_fold_times_stay_distinct() -> None:
     assert as_object.classes_per_level[1] == as_arrow.classes_per_level[1] == 1
 
 
-def test_chunked_dictionaries_that_do_not_unify_keep_level_zero() -> None:
-    def chunk(start: int) -> pa.Array:
-        words = [f"w{n:03d}" for n in range(start, start + 100)]
-        return pa.array(words).dictionary_encode().cast(pa.dictionary(pa.int8(), pa.string()))
-
-    column = pa.chunked_array([chunk(0), chunk(100)])
-    h = prefix_hierarchy(4)
-    out = h.generalize(column, 0)
-    assert len(out) == 200 and out.to_pylist()[150] == "w150"
-
-
 class _DropsALabel(Hierarchy):
     kind = "drops"
 
@@ -107,30 +96,58 @@ class _DropsALabel(Hierarchy):
 
 
 def test_a_subclass_that_drops_a_label_is_refused_by_both() -> None:
-    column = obj(["a", "b"])
+    column = obj(["aa", "bb"])
     with pytest.raises(ValueError, match="one label per value"):
         check_hierarchy(_DropsALabel(), column)
     with pytest.raises(ValueError, match="one label per value"):
         _DropsALabel().generalize(column, 1)
 
 
-def test_level_zero_keeps_an_ordered_dictionary_whole() -> None:
-    source = pa.DictionaryArray.from_arrays(
-        pa.array([1, 0], type=pa.int8()), pa.array(["abc", "abd", "abe"]), ordered=True
+def _dictionary(indices: list[int | None], words: list[str | None], *, ordered: bool) -> pa.Array:
+    return pa.DictionaryArray.from_arrays(
+        pa.array(indices, type=pa.int8()), pa.array(words, type=pa.string()), ordered=ordered
     )
-    out = prefix_hierarchy(3).generalize(pa.chunked_array([source]), 0)
-    assert out.type == source.type and out.type.ordered
-    assert out.dictionary.to_pylist() == ["abc", "abd", "abe"]
-    assert out.indices.to_pylist() == [1, 0]
 
 
-def test_level_zero_wide_chunk_dictionaries_keep_values() -> None:
+def _same_chunks(out: Any, column: pa.ChunkedArray) -> None:
+    assert out is column
+    for got, want in zip(out.chunks, column.chunks, strict=True):
+        assert got.type == want.type and got.type.ordered == want.type.ordered
+        assert got.dictionary.equals(want.dictionary) and got.indices.equals(want.indices)
+
+
+def test_level_zero_returns_the_input_unchanged() -> None:
+    source = _dictionary([1, 0], ["abc", "abd", "abe"], ordered=True)
+    column = pa.chunked_array([source])
+    out = prefix_hierarchy(3).generalize(column, 0)
+    _same_chunks(out, column)
+    assert out.chunk(0).dictionary.to_pylist() == ["abc", "abd", "abe"]
+    assert out.chunk(0).type.ordered
+    assert prefix_hierarchy(3).generalize(source, 0) is source
+
+
+def test_level_zero_keeps_a_null_dictionary_entry() -> None:
+    column = pa.chunked_array([_dictionary([0, 1], ["abc", None], ordered=False)])
+    _same_chunks(prefix_hierarchy(3).generalize(column, 0), column)
+
+
+def test_level_zero_keeps_ordered_chunks_with_different_dictionaries() -> None:
+    column = pa.chunked_array(
+        [
+            _dictionary([0, 1], ["bb", "cc"], ordered=True),
+            _dictionary([0, 1], ["aa", "bb"], ordered=True),
+        ]
+    )
+    _same_chunks(prefix_hierarchy(2).generalize(column, 0), column)
+
+
+def test_level_zero_wide_chunk_dictionaries_stay_as_given() -> None:
     def chunk(start: int) -> pa.Array:
         words = pa.array([f"w{n:03d}" for n in range(start, start + 100)])
         return words.dictionary_encode().cast(pa.dictionary(pa.int8(), pa.string()))
 
-    out = prefix_hierarchy(4).generalize(pa.chunked_array([chunk(0), chunk(100)]), 0)
-    assert out.dictionary_decode().to_pylist() == [f"w{n:03d}" for n in range(200)]
+    column = pa.chunked_array([chunk(0), chunk(100)])
+    _same_chunks(prefix_hierarchy(4).generalize(column, 0), column)
 
 
 def test_a_dropped_label_is_refused_on_an_all_null_column_too() -> None:

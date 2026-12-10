@@ -35,7 +35,8 @@ Each kind is a frozen dataclass exposing ``kind``, ``height`` and its defining
 fields (``widths``, ``cuts``, ``length`` and ``keep``, ``levels``, ``rows``).
 
 ``Hierarchy.generalize(column, level)`` takes a ``pandas.Series`` (returns a
-``Series``) or a ``pyarrow.Array``/``ChunkedArray`` (returns a ``pa.Array``)
+``Series``) or a ``pyarrow.Array``/``ChunkedArray`` (returns a ``pa.Array``; level 0
+returns the input column unchanged)
 and refuses a non-null value the hierarchy does not cover.
 ``check_hierarchy(hierarchy, column)`` reports coverage, classes per level and
 monotonicity without changing anything. ``Lattice(mapping)`` is the lattice of

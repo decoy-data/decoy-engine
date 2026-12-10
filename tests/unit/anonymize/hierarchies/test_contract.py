@@ -187,5 +187,5 @@ def test_level_zero_keeps_arrow_dictionaries_encoded() -> None:
     )
     for column in (plain, chunked):
         out = h.generalize(column, 0)
-        assert isinstance(out, pa.Array) and pa.types.is_dictionary(out.type)
+        assert out is column and pa.types.is_dictionary(out.type)
         assert out.to_pylist() == ["abc", "abd", None]

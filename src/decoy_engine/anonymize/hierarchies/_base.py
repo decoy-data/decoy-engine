@@ -95,7 +95,8 @@ class Hierarchy(abc.ABC):
         """``column`` generalized to ``level``.
 
         pandas ``Series`` in gives a ``Series`` out with the same index and
-        name; an Arrow ``Array`` or ``ChunkedArray`` gives a ``pa.Array``.
+        name; an Arrow ``Array`` or ``ChunkedArray`` gives a ``pa.Array``, except
+        at level 0, which returns the input column object unchanged.
         Raises ``ValueError`` (with a row count, never a value) when a
         non-null value is not covered.
         """
@@ -318,32 +319,10 @@ def _check_one_zone(cells: npt.NDArray[np.object_], nulls: npt.NDArray[np.bool_]
 
 
 def _identity(column: Column) -> Column:
+    # Level 0 is the column itself: no join of chunks, so dictionaries and order stay as given.
     if isinstance(column, pd.Series):
         return column.copy()
-    if isinstance(column, pa.ChunkedArray):
-        if pa.types.is_dictionary(column.type):
-            return _joined_dictionary(column)
-        return column.combine_chunks()
     return column
-
-
-def _joined_dictionary(column: pa.ChunkedArray) -> pa.Array:
-    """One dictionary array from chunks; categories, order and the ordered flag are kept."""
-    failed = False
-    try:
-        return column.unify_dictionaries().combine_chunks()
-    except pa.ArrowException:
-        failed = True  # the unified dictionary outgrew the chunks' index type
-    assert failed
-    kind = column.type
-    wide = pa.dictionary(pa.int32(), kind.value_type, kind.ordered)
-    chunks = [
-        pa.DictionaryArray.from_arrays(
-            chunk.indices.cast(pa.int32()), chunk.dictionary, ordered=kind.ordered
-        )
-        for chunk in column.chunks
-    ]
-    return pa.chunked_array(chunks, type=wide).unify_dictionaries().combine_chunks()
 
 
 def _wrap(out: npt.NDArray[np.object_], distinct: Distinct) -> Column:
