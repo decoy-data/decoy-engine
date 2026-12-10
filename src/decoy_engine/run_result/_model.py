@@ -452,10 +452,11 @@ def params_fingerprint(bindings: Sequence[ParamBinding]) -> str:
 
 
 class _RunParamRules(WriteRules):
-    """Write side only: the two fields come together and the fingerprint is the one computed here.
+    """Write side only: the two fields come together and a name is recorded once.
 
-    The read model does not inherit this, so a reader still accepts a document whose fingerprint
-    a later minor computes another way.
+    The fingerprint is not recomputed here: an export reduces each recorded location, so the
+    exported bindings no longer hash to the fingerprint of the run. ``build_run_result`` is the
+    one place that computes it.
     """
 
     @model_validator(mode="after")
@@ -468,8 +469,6 @@ class _RunParamRules(WriteRules):
             raise ConfigRuleError("params and params_fingerprint come together")
         if len({b.name for b in params}) != len(params):
             raise ConfigRuleError("a parameter is recorded twice")
-        if fingerprint != params_fingerprint(params):
-            raise ConfigRuleError("params_fingerprint does not match params")
         return self
 
 

@@ -167,12 +167,10 @@ def test_the_two_fields_come_together() -> None:
             RunResult.model_validate(doc)
 
 
-def test_the_fingerprint_must_be_the_computed_one() -> None:
-    doc = _with([_binding()], params_fingerprint=ZERO)
-    with pytest.raises(ValidationError):
-        RunResult.model_validate(doc)
-    # A reader keeps what a later minor wrote with another algorithm.
-    assert RunResultRead.model_validate(doc).params_fingerprint == ZERO
+def test_an_exported_document_still_validates_after_its_locations_are_reduced() -> None:
+    doc = _with([_binding(value="/srv/clients/a/orders.csv")])
+    doc["params"][0]["value"] = "orders.csv"
+    assert RunResult.model_validate(doc).params_fingerprint == doc["params_fingerprint"]
 
 
 def test_a_parameter_is_recorded_once() -> None:
@@ -261,7 +259,7 @@ def test_the_run_result_kind_reduces_a_bound_location_on_export() -> None:
     )
     doc["producer"]["cli_version"] = DEV_VERSION
     rec = raw_of(make("run-result", doc, producer={**PRODUCER, "version": DEV_VERSION}))
-    _header, (item,) = records.read_export(export([rec]))
+    _header, item = records.read_export(export([rec]))
     out = item.record.raw["payload"]["params"]
     assert out[0]["value"] == "orders.csv"
     assert "value" not in out[1]
