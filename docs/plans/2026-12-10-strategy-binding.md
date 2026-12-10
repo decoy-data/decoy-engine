@@ -1,36 +1,41 @@
 Status: proposal
 
-# Strategy binding: one definition per mask strategy, used by every route
+# Strategy binding: shared holders, facts and admission for mask strategies; a named allowlist for per-route apply
 
-Rules consulted: dev-rules `README.md`, `00-universal.md`, `development-loop.md` (PLAN: guarantee, size, design notes, choke point, placement, established solutions; Proportion), `risk-and-exceptions.md`, `cross-cutting-concerns.md`, `architecture.md`, `refactoring.md`, `reuse-first.md`; engine `CLAUDE.md`, `CODEMAP.md` ("Where Things Go"); the routing 1.x plan (`origin/plan/routing-1x`, `docs/plans/2026-12-10-routing-1x.md`, sections 2, 3.2, 4, 5, 6, 10); `plan-lint`.
+Rules consulted: dev-rules `README.md`, `00-universal.md`, `development-loop.md` (PLAN: guarantee, size, design notes, choke point, placement, established solutions; Proportion; the review cap), `risk-and-exceptions.md`, `cross-cutting-concerns.md`, `architecture.md`, `refactoring.md`, `reuse-first.md`; engine `CLAUDE.md`, `CODEMAP.md` ("Where Things Go"); the routing 1.x plan (`origin/plan/routing-1x`, `docs/plans/2026-12-10-routing-1x.md`, sections 2, 3.2, 4, 5, 6, 10); `plan-lint`.
 
-Owner: Cam. Author: Architect role. Date: 2026-12-10. Revision 2 (after review round 1 on `7e9d4697`, section 0). Base: engine `origin/main` `696a0b5c0` (0.28.14).
+Owner: Cam. Author: Architect role. Date: 2026-12-10. Revision 3 (a redesign after the two-round review cap, section 0). Base: engine `origin/main` `696a0b5c0` (0.28.14).
 
 Anchors: a path with no prefix is under `src/decoy_engine/`. `tests/` and `scripts/` are repository paths. Line numbers are at `696a0b5c0`. "Routing plan" is the routing 1.x plan named above.
 
-How this audit was made: by reading `origin/main` in a fresh worktree with `git grep`, and one `graphify query` on the cached graph (it confirmed the two `BoundFpeKernel` nodes). No test was run. Every "agree today" statement below comes from reading the code. Each one names the test that would prove it, or says that no test does.
+How this audit was made: by reading `origin/main` in a fresh worktree with `git grep`, and one `graphify query` on the cached graph. No test was run. Every "agree today" statement below comes from reading the code. Each one names the test that would prove it, or says that no test does.
 
-Risk: every slice is R1 (a move with a byte-identical proof) except B5a to B5c and B6, which are R2: B5 changes which code derives the sequential route's kernel arguments, and B6 may change when CH and US load two kernels. This document is an audit and a proposal. It changes no source.
+Risk: every slice is R1. No slice changes which code masks a column, how a route calls its kernel, or what a route checks and refuses. This document changes no source.
 
-Guarantee: no slice changes a masked value, a schema, a warning, a row error, a metrics key, a reason text or a public name. Non-goals: making any new cell native; changing what a route admits; the Python handlers; generation.
+Guarantee: no slice changes a masked value, a schema, a warning, a row error, a refusal, a metrics key, a reason text, a loader call count or a public name. Non-goals: one apply function for every route; one parameter reader for every route; deleting the per-strategy modules of SEQ or OOC; making any new cell native; the Python handlers; generation.
 
-## 0. Revision 2: what changed after review round 1
+## 0. Revision 3: what changed and why
 
-Review round 1 (Dennis, on `7e9d4697`) confirmed the audit facts and returned NO-GO on the design, with four blockers and two highs. Each is closed here by the simplest change found.
+**The class.** Review round 2 (Codex, on `69943d2f6`, with a Dennis cold read that agreed) found six defects, all of one class: revisions 1 and 2 forced SEQ and OOC through family A's one apply function and one parameter reader, and those cannot carry behavior that differs by route on purpose. Round 1 found the same class in other places (kernel load timing, result codes, table-level gates). Patching each case did not converge.
 
-| Finding | Closed by |
+**The redesign.** The plan now shares only what is the same on every route: kernel holders, copied facts, and column-level type admission. Each route keeps its own apply, its result check and its refusal order. The differences that justify that are written down once, per strategy, as an allowlist with a guard (section 4). Unifying the apply of one strategy is left to a later plan per strategy.
+
+| Round 2 finding | Closed by |
 |---|---|
-| 1. `run_kernel_step` loads the hash and fpe kernels on every call; SEQ and OOC load once per run | the load contract in 3.2 item 1: the two leaves take an optional pre-bound kernel, `None` keeps today's load; slice B1 |
-| 2. B0 did not see evidence or metrics, and recorded arguments at a boundary that B4 and B5 change | a third net for disposition entries and `quality_metrics`; arguments are recorded at the compiled-kernel object (4.2). The field list is corrected (section 10): six decision classes, and `spliced`, `preserved_rows`, `counts_preserved` and `select_calls` are kept |
-| 3. Result-shape codes were not placed | the table in 3.2 item 6 names each of the five codes and where its check is after B4 and B5. SEQ hash keeps its present code. No code table for result checks |
-| 4. `source_types` and `admit` could not state the CH hash rule or the table-level gates | `TypeRule` (3.2 item 3), rows keyed by route and variant, `RouteName` as a `Literal` in the registry; the group_key and date_shift gates stay with their routes |
-| 5. Guard 2 missed direct kernel-object calls | guard 2 also matches `.derive_batch(` and `.run(` (3.3) |
-| 6. OQ-2 was not an owner question | answered in 5.1: the owner strings are pinned and stay |
-| Log items | the cycle fix is a plain move with no route enum (B2a); the descriptor is proved on `hash` alone first (B2b) with a stop rule; the choke-point claim is narrowed to SEQ and OOC columns; `_hash_native.py` is counted as 100 lines; `_sequential_native_text_mask.py` is named (5.1); moved decline sites keep `value_class` |
+| B4b: OOC `bucket_perturb` must refuse an unparseable cell before publication | the slice is removed; OOC keeps `native_bucket_perturb_array` (`execution/out_of_core/_bucket_native.py:265`). Allowlist row A-4. B0 pins the refusal |
+| B5b: SEQ typed `date_shift` works on the pandas partition and restores cells | the slice is removed; SEQ keeps `date_shift_column` (`execution/_sequential_native.py:532`). Allowlist row A-5. B0 adds the typed SEQ suite to its witnesses |
+| B2c and B5c: faker positional REUSE comes from the seed-aware resolver; admission needs the live registry and per-variant kernels | the slices are removed; no route's faker admission or selection is touched. Allowlist row A-6 |
+| B3: hash `truncate` is normalized before `hash_array` on the Python and relation paths | B3a makes the rule one function and keeps each of the four normalization points where it is. `HashParams.truncate` stays raw. B0 pins widths zero, negative and valid, parent and child keys, Python path included |
+| B4 and B5a: five result contracts with different containers and different fpe check orders; REMAP bypasses `native_column` | the slices are removed; every result check stays in its route as written. Allowlist rows A-1, A-2, A-7. B0 pins a chunked string result and a result with both a row error and a bad shape |
+| B2c and B6: the three resident-type fields still have live readers | no field is deleted in this plan. `source_types` is added beside them for `hash` only (B4); folding is a later slice, after the last reader moves |
+| Log: load counts in a mixed run | no shared once-per-run loader is added. Routes keep their load blocks; one holder type replaces seven (B2). B0 records ordered loader attempts for mixed tables |
+| Log: evidence, admission evidence, guard coverage, reason claims, fan-out, F29 keys | 5.2 (B0 scope), section 4 (guard methods), sections 12 and 6.1 |
 
 ## 1. Summary
 
-The concern is confirmed, with one correction. The compiled kernels are shared: each route ends in the same leaf function (`native_keyed_hash`, `native_fpe`, `native_categorical`, `native_bucket_perturb`, `native_date_shift`, `splice_text_redact`, `native_text_mask`, `sample_faker_array`). What is repeated is the layer between the route and the leaf, the binding: kernel holder, admission, parameter derivation, the apply call, result checks and the evidence record. There are three native bindings and one Python one.
+The concern is confirmed, with one correction and one limit.
+
+The correction: the compiled kernels are shared. Each route ends in the same leaf function. What is repeated is the layer between the route and the leaf, the binding. There are three native bindings and one Python one.
 
 | Family | Routes | Spec | Parameters | Apply |
 |---|---|---|---|---|
@@ -39,17 +44,17 @@ The concern is confirmed, with one correction. The compiled kernels are shared: 
 | C, out-of-core | OOC | none; an `if` ladder (`execution/out_of_core/_mask.py:121-205`) | a config class per strategy | `native_<strategy>_array`, one module per strategy |
 | D, Python handlers | FF, FKCH, and every decline | `SCALAR_HANDLERS` (`execution/_strategies/__init__.py:73-101`) | inside each handler | the handler |
 
-Family A is already the design the owner asks for: one spec, one parameter resolver, one apply function over Arrow arrays, used by two routes, with a test that both routes hand the kernel equal arguments (`tests/native/test_r1b_cross_route_kwargs.py:173`, `:494`). Families B and C were built beside it. The proposal is to finish family A and move SEQ and OOC onto it. No new registry is added.
+The limit, learned in two review rounds: part of that repetition is not duplication. SEQ works on pandas cells and restores them, OOC has no row-error channel and must refuse, each route accepts a different result container and fails in a different order. A single apply path cannot carry those (section 4 lists them). So the binding is repeated in two kinds of places: places where every route means the same thing, and places where it does not. This plan removes the first kind and names the second.
 
 Findings:
 
 1. No case was found where two routes give different bytes for the same admitted input.
-2. Six places were found where routes differ in what they admit, how they name a decline, or how they type a batch (2.4). Each is by design or harmless today. None has a test that states the difference as a cross-route fact.
+2. Six places were found where routes differ in what they admit, how they name a decline, or how they type a batch (2.4). None has a test that states the difference as a cross-route fact.
 3. Eleven facts are copied in two to six places with no test that ties the copies (2.5).
 4. The import cycle has one root: kernel holders and admission functions were put in a route package (`out_of_core`), and a second route (SEQ) imports them at 8 sites (2.6).
-5. Cost of the pattern, measured: a new native strategy on OOC is a module of 247 to 344 lines (six exist, 1,697 lines, plus `_hash_native.py` at 100), and on SEQ a method, a call class, an admit function and an apply function (60 to 100 lines). The routing plan has 93 cells left.
+5. Cost of the pattern, measured: a new native strategy on OOC is a module of 247 to 344 lines (six exist, 1,697 lines, plus `_hash_native.py` at 100), and on SEQ a method, a call class, an admit function and an apply function (60 to 100 lines). This plan does not remove that cost. It makes the cost a recorded decision per strategy.
 
-Fourteen slices and one conditional slice (section 5). Estimated net effect: about 1,300 source lines removed, and a new strategy on a route becomes one row of data plus its parity cells.
+Eight slices and one optional slice (section 6). Estimated net effect: about 100 to 150 source lines removed. The gain is not line count: it is three test nets over SEQ and OOC that do not exist today, no cross-route import, each copied fact in one place, the hash type rule as one table, and a guard that stops a new per-route apply from being added without a stated reason.
 
 ## 2. Audit
 
@@ -66,7 +71,7 @@ Fourteen slices and one conditional slice (section 5). Estimated net effect: abo
 | Parameter derivation | `resolve_operator_params` for CH, MIX, US | SEQ: each handler resolves its config and fills a `*Call`. OOC: `TextMaskConfig` (`execution/out_of_core/_text_mask_native.py:54-86`), `TextRedactConfig` (`execution/out_of_core/_text_redact_native.py:50`), `FpeConfig` held on the decision, and inline reads in `execution/out_of_core/_mask.py:182-195` |
 | Apply call | `run_kernel_step` for CH, MIX, US (callers: `execution/native/_chunk_masking.py:218`, `:233`; `execution/physical/_shadow_operators.py:374`, `:393`) | SEQ: `_<strategy>_apply` (`execution/_sequential_native_ops.py:243-470`). OOC: seven `native_<strategy>_array` functions |
 | Null and type handling | inside the leaf kernels | OOC answers an empty or all-null categorical slice itself (`execution/out_of_core/_categorical_native.py:214-216`); SEQ casts an integer fpe key to text (`execution/_sequential_native_ops.py:312-314`); SEQ pins the Arrow input type (`execution/_sequential_native.py:604`); OOC pins it per batch (the `gate` method of six plan classes) |
-| Result checks and codes | `fpe_fail_closed_error` | "one string per input row" is checked in four OOC functions and one SEQ function, with five codes (3.2 item 6); family A does not check at this layer |
+| Result checks and codes | `fpe_fail_closed_error` | "one string per input row" is checked in four OOC functions and one SEQ function, with five codes (section 4, rows A-1, A-2, A-7); family A does not check at this layer |
 | Decline codes | the reason registry (`reasons/route/`) | raw f-string reasons written twice: `fpe_requires_namespace_stays_python`, `fpe_config_stays_python`, `fpe_source_type_not_string` (`execution/_sequential_native_ops.py:262-297`, `execution/out_of_core/_fpe_native.py:54-62`) |
 | Metrics and evidence | none | `StepResult.ran` (A); `ColumnDecision.entry` (`execution/_sequential_native_decisions.py:71`) (B); six `<Strategy>ColumnDecision.entry` methods and `HashColumnDecision` (C). The metrics keys are frozen surfaces and stay; the record types behind them are copies |
 
@@ -96,7 +101,7 @@ K kernel holder, A admission, P parameters, X apply call, N null and type handli
 
 ### 2.3 What a test pins today
 
-- US against CH, every operator, kernel arguments and literals: `tests/native/test_r1b_cross_route_kwargs.py`. This is the model for B0.
+- US against CH, kernel arguments and literals, for the operators its recorder lists (`tests/native/_r1b_support.py:49`; `fpe` and the two text operators are not on it): `tests/native/test_r1b_cross_route_kwargs.py`. This is the model for net 2.
 - OOC against SEQ, output per admitted strategy: `tests/parity/test_out_of_core_route_seam_parity.py:431`, `:583`.
 - Each route against the Python handler: the `tests/parity/test_phase_d_*` and `test_ooc_*` files, one family per route and strategy.
 - SEQ or OOC against CH or US: nothing compares them directly. They meet only through "equals the Python handler".
@@ -131,7 +136,7 @@ None of these is a wrong-output defect today. D1 to D3 are the kind that turn in
 | the pinned-type batch gate | six `Table<Strategy>Plan.gate` methods |
 | the "kernel unavailable" lazy load | three blocks (2.1) |
 
-R1b covers the US and CH copy of each parameter fact. Nothing covers SEQ or OOC.
+R1b covers the US and CH copy of a parameter fact for the operators it records. Nothing covers SEQ or OOC.
 
 ### 2.6 The import cycle, at its root
 
@@ -142,235 +147,269 @@ R1b covers the US and CH copy of each parameter fact. Nothing covers SEQ or OOC.
 
 import-linter treats `execution` as one layer (`tests/sentry/layout/test_execution_import_order.py:4-5`), so nothing reports this.
 
-The layer that both routes already import, and that imports neither, is the companion bridge `execution/native/` (one exception: `execution/native/_pool_quality.py:41-42` imports two OOC utilities; it is listed in section 9 and not fixed here). The shared pieces belong there. The contract, stated once: `kernel/` and `execution/_operator_registry.py` are leaves; `execution/native/` may import them; a route (`_sequential*`, `sequential/`, `out_of_core/`, `native/chunked/`, `_unified_slice*`, `physical/`) may import `execution/native/` and the leaves; a route never imports another route to bind a strategy.
+The layer that both routes already import, and that imports neither, is the companion bridge `execution/native/` (one exception: `execution/native/_pool_quality.py:41-42` imports two OOC utilities; it is listed in section 10 and not fixed here). The shared pieces belong there. The contract, stated once: `kernel/` and `execution/_operator_registry.py` are leaves; `execution/native/` may import them; a route (`_sequential*`, `sequential/`, `out_of_core/`, `native/chunked/`, `_unified_slice*`, `physical/`) may import `execution/native/` and the leaves; a route never imports another route to bind a strategy.
 
 ## 3. Proposed design
 
 ### 3.1 Established solutions
 
-Search run: the engine first (family A, the R1b test, the route-neutral predicates), then the public docs of two engines that solve the same problem. Two pages were fetched on 2026-12-10 and say what is quoted here. The Spark RAPIDS detail is from the routing plan's own citation and from memory of its source; its docs page was not reachable in this session, so treat that row as unverified.
+Search run: the engine first (family A, the R1b test, the route-neutral predicates), then the public docs of two engines that solve the same problem. Two pages were fetched on 2026-12-10 and say what is quoted here. The Spark RAPIDS row is from the routing plan's own citation and from memory of its source; its docs page was not reachable, so treat it as unverified.
 
 | Problem | Source followed | How it is used |
 |---|---|---|
-| One definition of a function, run by any physical operator | Apache DataFusion `ScalarUDFImpl`: the required methods are `name`, `signature`, `return_type` and `invoke_with_args`; a function is registered once and every operator that evaluates expressions calls it ([docs.rs](https://docs.rs/datafusion/latest/datafusion/logical_expr/trait.ScalarUDFImpl.html)). Arrow compute keeps functions in one registry, and "a function is implemented by one or several kernels, depending on the concrete input types" ([Arrow compute](https://arrow.apache.org/docs/cpp/compute.html)) | spec (signature and types), one apply function over Arrow arrays, called by every route |
-| Per-backend admission with a recorded reason | Spark RAPIDS decides per operator and explains each fallback (routing plan 3.3). Its override rules carry a type signature per expression (unverified, see above) | one admission function per strategy, with the admitted types as data on the spec |
-| Inside the engine | family A, and `tests/native/test_r1b_cross_route_kwargs.py` | extended to SEQ and OOC |
+| One definition of a function, run by any physical operator | Apache DataFusion `ScalarUDFImpl`: the required methods are `name`, `signature`, `return_type` and `invoke_with_args` ([docs.rs](https://docs.rs/datafusion/latest/datafusion/logical_expr/trait.ScalarUDFImpl.html)). Arrow compute keeps functions in one registry, and "a function is implemented by one or several kernels, depending on the concrete input types" ([Arrow compute](https://arrow.apache.org/docs/cpp/compute.html)) | the signature half only: admitted types as data on the spec (`TypeRule`). The invoke half is already family A; this plan does not extend it to SEQ and OOC, because those routes do more than invoke (section 4) |
+| Per-backend admission with a recorded reason | Spark RAPIDS decides per operator and explains each fallback (routing plan 3.3; unverified detail, see above) | one type rule per strategy and route, with the reason text each route already returns |
+| Repetition that hides real differences | `refactoring.md`: "DON'T replace duplication with a boundary that lacks a shared invariant". `cross-cutting-concerns.md`: a site that differs by design carries a named exemption with its reason, in a ratchet allowlist | the allowlist of section 4 and guard 2 |
 
-No new dependency. No custom mechanism beyond what family A already has.
+No new dependency.
 
-### 3.2 The pieces
+### 3.2 What is shared
 
-1. **Kernel holder and the load contract.** `KernelSet` in `execution/native/operators/_kernel_set.py` holds the crypto, index, raw-hex, fpe and text kernels and the thread budget. Each is loaded at most once per run and is `None` when the companion is absent. It replaces the holder classes and the SEQ and OOC lazy-load blocks. The routes differ today in when they load: family A loads the hash and fpe kernels inside the leaf on every call, self-test included (`execution/native/_kernels_keyed.py:62`, `execution/native/_fpe_ext.py:337`, `execution/native/_crypto_ext.py:490`), and SEQ and OOC load once per run. So the two leaves, `native_keyed_hash` and `native_fpe`, gain an optional `kernel` argument, and `None` keeps today's per-call load. `run_kernel_step` gains `kernels: KernelSet | None = None` and hands the kernels down. SEQ and OOC pass their `KernelSet`. CH and US pass `None` until B6. No route's load count or failure timing changes before B6. The R1b normalizer treats the new argument as it treats `raw_hex_kernel` (`tests/native/_r1b_support.py:79-83`), so the R1b literals stay as they are. `BoundFakerKernel` (`execution/native/draw/_kernels.py:29`) is already in the bridge and stays.
-2. **The cycle fix is a move.** The holders, the `decline_reason` functions for `hash`, `categorical` and `bucket_perturb`, `native_hash_array` and the `REASON_UNAVAILABLE` constants move from `execution/out_of_core/` to `execution/native/operators/`. One `fpe_config_rejection` replaces the two copies of the fpe gate order. This step needs no route name and no descriptor (B2a).
-3. **Type rows, as data.** `TypeRule` is a frozen dataclass in `execution/_operator_registry.py`, stdlib and pyarrow only: `exact: frozenset[pa.DataType]` and `timestamps: Literal["none", "tz_aware", "any"]`, with one method, `admits(arrow_type)`. The second field exists because the CH hash rule admits a timestamp of any unit in any zone, which is an open set. `RouteName` is a `Literal` in the same module, so the leaf sentry holds (`tests/sentry/test_operator_registry_sentry.py:84-94`). The spec gains `source_types: Mapping[tuple[RouteName, str], TypeRule]`; the second key is the variant (`default`, `key`, `positional`, `deterministic`). D1 and D2 become rows of one table. B2b proves this on `hash` alone. Stop rule: if a strategy needs a rule these two fields cannot state, the builder stops and reports. The descriptor never holds a callable.
-4. **Admission, column level only.** `admit(strategy, column, input_type, seed, route, variant) -> str | None` in `execution/native/operators/_admission.py` runs the existing config predicate, then the type row. It returns the reason text each route returns today. Table-level gates are not part of it and stay with their route: the group_key sibling gate and the date_shift typed-date and `when:` gates (`execution/native/_real_type_admission.py:318-380`, `execution/_sequential_native_ops.py:391-412`, `execution/_sequential_native_group_key.py:94`). `group_key` and `date_shift` keep their route admission functions, which already call the shared config predicates.
-5. **Parameters.** `resolve_operator_params` is the only reader of a provider config for a native column. SEQ calls it at table prep in place of the `*Call` classes. OOC calls it in `decide_table` in place of its config classes.
-6. **Apply and result checks.** `run_kernel_step` is the only apply function for a SEQ or OOC column. `StepResult` already carries the values, the "ran" flag, format-error positions, fpe row errors, text notices and preserved rows (`execution/native/_operator_step.py:257-277`). Result-shape checks stay in the route, after the call. Each check is written with its registry symbol at the call site and shares one boolean predicate, `one_string_per_row(out, n)`. There is no code table for them, so `test_no_ad_hoc_reason_codes` needs no new row.
+1. **Holders and the cycle fix, by moving (B1).** `BoundHashKernel`, `BoundIndexKernel`, one `BoundFpeKernel`, the `decline_reason` functions for `hash`, `categorical` and `bucket_perturb`, `native_hash_array` (already the one checked hash call of both SEQ and OOC) and the `REASON_UNAVAILABLE` constants move from `execution/out_of_core/` to `execution/native/operators/`. Importers move with them and no re-export is left behind. SEQ then imports nothing from `out_of_core`. The second `BoundFpeKernel` and its note are deleted.
+2. **One holder type (B2).** The seven two-field holder classes become one frozen `BoundKernel(kernel, native_threads)`. It is a record, not a loader. Each route keeps its own load blocks, with the same loader calls in the same order and the same number of attempts: SEQ caches per strategy (`execution/_sequential_native.py:184-191`), so `categorical`, `bucket_perturb` and `date_shift` each call the index loader, and OOC probes the text loader once for `text_redact` and once for `text_mask` (`execution/out_of_core/_hash_run.py:315-330`). A set with one slot per kernel family would change those counts, so none is added.
+3. **The bound-kernel argument, on hash only (B2).** `native_keyed_hash` gains an optional `kernel` argument; `None` keeps today's per-call load, which CH and US keep. `native_hash_array` calls `native_keyed_hash(kernel=bound.kernel)` in place of calling `derive_batch` itself, and keeps its result check and its code. After that the compiled hash kernel has one caller. This is proved on `hash` first because its prepared input is the same on every route; `native_fpe` gets the same argument only in a later plan.
+4. **Each copied fact, once (B3a, B3b).** A fact becomes one constant or one pure function in the lowest layer that owns it, and every reader calls it at the point where that reader normalizes today.
 
-| Code | Declared | Check today | Check after |
-|---|---|---|---|
-| `OUT_OF_CORE_HASH_NATIVE_RESULT_INVALID` | `reasons/runtime/_part1.py:393` | `execution/out_of_core/_hash_native.py:84`, reached by OOC and by SEQ | `native_hash_array`, moved whole to `execution/native/operators/_checked_calls.py` (B2a). OOC and SEQ still call it, and SEQ keeps raising this code. Renaming it for SEQ is a behavior change that this plan does not make (section 9) |
-| `OUT_OF_CORE_FPE_NATIVE_RESULT_INVALID` | `reasons/runtime/_part1.py:380` | `execution/out_of_core/_fpe_native.py:229` | the fpe call in `execution/out_of_core/_native_plan.py` (B4a) |
-| `OUT_OF_CORE_TEXT_MASK_NATIVE_RESULT_INVALID` | `reasons/runtime/_part2.py:193` | `execution/out_of_core/_text_mask_native.py:279` | the text_mask call in `_native_plan.py` (B4b) |
-| `OUT_OF_CORE_TEXT_REDACT_NATIVE_RESULT_INVALID` | `reasons/runtime/_part2.py:205` | `execution/out_of_core/_text_redact_native.py:246` | the text_redact call in `_native_plan.py` (B4b) |
-| `SEQUENTIAL_FPE_NATIVE_RESULT_INVALID` | `reasons/runtime/_part2.py:241` | `execution/_sequential_native_ops.py:327` | the fpe branch of SEQ `native_column`, same module (B5a) |
+| Fact | One site | Readers that call it, each at its present point |
+|---|---|---|
+| hash `truncate` rule | `hash_truncate`, moved to `kernel/` | the handler (`execution/_strategies/_hash.py:39-42`), OOC before `hash_array` (`execution/out_of_core/_mask.py:194-195`), the parent relation (`execution/out_of_core/_relation.py:577-580`), the family A leaf (`execution/native/_kernels_keyed.py:61`). `HashParams.truncate` stays the raw value |
+| `redact_with` default | the constant in `execution/_strategies/_redact.py:29` | `execution/native/_operator_params.py:268`, `execution/out_of_core/_mask.py:182`, `:245`, `execution/_chunked_group_key.py:183` |
+| text token default | the constant in `transforms/text_mask.py:128` | `execution/_strategies/_text_redact.py:57`, `execution/_strategies/_text_mask.py:136`, `execution/out_of_core/_mask_group_c.py:254`, `execution/out_of_core/_text_mask_native.py:48` |
+| fpe gate order | `fpe_config_rejection(column, seed, context)` in `execution/native/operators/` | SEQ (`execution/_sequential_native_ops.py:255-279`) and OOC (`execution/out_of_core/_fpe_native.py:42-63`). Each keeps its own source-type check after it |
+| fpe config defaults | `FpeConfig.from_mapping` (`execution/native/_crypto_ext.py:158-166`) | the fpe branch of `resolve_operator_params` (`execution/native/_operator_params.py:307-317`) builds its fields from it |
 
-Strategies with no check today get none. B0 records what each route does with a wrong-length result, per strategy.
+   The Python oracle readers stay as readers: the handlers, and the OOC references in `_mask_group_b.py` and `_mask_group_c.py`. They import the constants; their code is not merged with the native readers. The four readers of the `text_mask` config and of the `text_redact` detector list are not unified here; B0 pins them and section 9 logs them.
+5. **Column-level type admission as data, on hash first (B4).** `TypeRule` is a frozen dataclass in `execution/_operator_registry.py`, stdlib and pyarrow only: `exact: frozenset[pa.DataType]` and `timestamps: Literal["none", "tz_aware", "any"]`, with one method, `admits(arrow_type)`. `RouteName` is a `Literal` in the same module, so the leaf sentry holds (`tests/sentry/test_operator_registry_sentry.py:84-94`). The spec gains `source_types: Mapping[tuple[RouteName, str], TypeRule]`, filled for `hash` only: the CH row (the kernel set plus zone-aware timestamps) and the SEQ and OOC row (the same set, no timestamps). `is_admitted_native_hash_type` and the type half of the hash `decline_reason` read their row. Each route keeps its reason text and its structured decline. D1 and D2 become two rows that a test prints side by side. The US field `unified_resident_types` and the two faker fields are not touched: they have live readers (`execution/native/_operator_config_rejections.py:334`, `execution/_operator_registry.py:369-373`, `execution/pipeline/_text_boundary.py:41`, `execution/_unified_slice_resident_types.py:37-51`). Stop rule: if `hash` needs anything these two fields cannot state, the builder stops and reports. The descriptor never holds a callable.
 
-After that a route owns only: how it batches, how it gets an Arrow array of the pinned type, how it writes the result back, its result check, its own frozen codes for a missing column or a type drift, and its metrics block. For SEQ that also means REMAP minting and key columns. For OOC, one generic `ColumnDecision`, `TableNativePlan` and `gate` replace five of the six triples (`fpe`, `categorical`, `text_mask`, `text_redact`, `bucket_perturb`). `faker` keeps `FakerColumnDecision`, because its pool, draw spec and `select_calls` have no counterpart. `HashColumnDecision` stays in `execution/out_of_core/_hash_run.py:106`. The generic `gate` raises a per-strategy code (`OUT_OF_CORE_FPE_SOURCE_TYPE_DRIFT` and its siblings) read from a table of registry symbols. That is a forwarding site, so B4a adds one row to `ADAPTERS` (`tests/sentry/test_reason_registry.py:50`) for `TableNativePlan.gate`, with the rationale "forwards the registered code of the column's strategy from a table of registry symbols".
+### 3.3 What is not shared
 
-Not unified here: the Python handlers (family D) and the OOC Python references (`fpe_array`, `categorical_array`, `text_redact_array`). They are the oracle. The `if` ladders inside `resolve_operator_params` and `run_kernel_step` also stay until B7.
+Every route keeps its apply call, its parameter reading, its result check, its refusal order, its decision classes and its metrics. `run_kernel_step` and `resolve_operator_params` stay family A's. No OOC or SEQ per-strategy module is deleted, except `_hash_native.py`, whose three contents are all shared today. Table-level gates (the group_key sibling, the typed-date and `when:` gates of date_shift) stay with their routes.
 
-### 3.3 Choke point, guard and mutation
+### 3.4 Choke point, guard and mutation
 
-- Choke point: for a SEQ or OOC column, `execution/native/` is the only place that loads a kernel, decides column-level native admission, or calls a compiled kernel. CH and US already bind through family A; their type gates join in B6.
-- Guard 1 (import walk over the syntax tree): no module outside `execution/out_of_core/` imports `out_of_core._<strategy>_native`; no `execution/native/operators/` module imports a route. B2a adds it with an empty baseline. Mutation: add one such import; the guard fails.
-- Guard 2 (call walk, ratchet): outside `execution/native/`, no module calls a leaf kernel function, and none calls `.derive_batch(` or `.run(` on a kernel holder. `draw/_computed_batch.py` is allowed by name. The baseline starts with today's SEQ and OOC call sites and is empty after B4c and B5c. Mutation: call `native_categorical`, or `bound.kernel.run`, from a route module.
-- Guard 3 (totality): every strategy that `admit` serves has a `source_types` row for each route and variant that admits it, and `admit` refuses a route with no row.
-- Each guard is shown red on a seeded bypass in the slice that adds it, and runs in `tests/sentry/`, which the merge gate executes.
+- Choke point: `execution/native/operators/` is the only place that defines a kernel holder or a route-neutral admission predicate for a mask strategy. The rule "a route calls a kernel only through a listed site" is enforced by guard 2.
+- Guard 1 (import walk over the syntax tree): no module outside `execution/out_of_core/` imports an `out_of_core._<strategy>_native` module; no `execution/native/operators/` module imports a route. B1 adds it with an empty baseline. Mutation: add one such import.
+- Guard 2 (call walk, allowlist): section 4.2.
+- Guard 3: every `source_types` row names a route in `RouteName`, and `hash` has a row for each route whose admission reads one. Mutation: delete the SEQ row.
+- Each guard is shown red on its seeded bypass in the slice that adds it, and runs in `tests/sentry/`, which the merge gate executes.
 
-### 3.4 Placement and design notes
+### 3.5 Placement and design notes
 
 | New file | Directory | CODEMAP line | Beside | First consumer |
 |---|---|---|---|---|
-| `_kernel_set.py`, `_admission.py`, `_checked_calls.py`, `__init__.py` | `execution/native/operators/` (new sub-package; `execution/native/` is at its cap of 55) | "Native companion bridge": `execution/native/`, new modules in a named sub-package | `execution/native/draw/`, `execution/native/chunked/` | B1 (SEQ and OOC loaders), B2a |
-| `_native_plan.py` | `execution/out_of_core/` (41 modules after B2a; B4a adds this one and deletes `_fpe_native.py`) | the out-of-core cluster | `_hash_run.py` | B4a |
+| `__init__.py`, `_holders.py`, `_admission.py` | `execution/native/operators/` (new sub-package; `execution/native/` is at its cap of 55) | "Native companion bridge": `execution/native/`, new modules in a named sub-package | `execution/native/draw/`, `execution/native/chunked/` | B1 (SEQ and OOC) |
 | the three nets and their data | `tests/native/` and `tests/parity/` | execution tests | `tests/native/test_r1b_cross_route_kwargs.py` | B0 |
-| the three guards | `tests/sentry/` with baselines in `tests/sentry/baselines/` | sentries | `tests/sentry/test_operator_registry_sentry.py` | B2a, B2b, B4c |
+| the guards and `per-route-apply.json` | `tests/sentry/` and `tests/sentry/baselines/` | sentries | `tests/sentry/test_operator_registry_sentry.py` | B1, B4, B5 |
 
-The new sub-package is a map change: B1 adds one "Where Things Go" row to `CODEMAP.md` for it.
+No module is added to `execution/`, `execution/native/`, `execution/out_of_core/` or `execution/_strategies/`. The new sub-package is a map change: B1 adds one "Where Things Go" row to `CODEMAP.md`.
 
 Design notes:
 
-- Open/closed. The pain: adding a native strategy to a route means a new module on OOC or four new pieces on SEQ, and 93 cells are planned. The answer is one descriptor per strategy and one row per route.
-- One place per fact. The pain is the list in 2.5. Each fact keeps the site family A already has.
+- One place per fact. The pain is the list in 2.5.
 - Dependency direction. The pain is the copied holder and the cycle (2.6). The shared pieces go to the layer both routes already depend on.
-- Not applied: no abstract base class, no protocol and no plug-in loading. `KernelSet` is a typed context object in place of separate kernel arguments.
-- Named refactorings, per slice: Introduce Parameter Object (`KernelSet`, B1); Move Function (B2a); Replace Conditional with a data lookup (`TypeRule`, B2b and B2c); Combine Functions and Inline Class (the OOC triples, B4); Replace Parameter with Query (SEQ handlers stop passing resolved values, B5); Replace Conditional with a table lookup (B7).
-- Size: no public name is added or removed. Private names added: `KernelSet`, `admit`, `fpe_config_rejection`, `one_string_per_row`, `TypeRule`, `RouteName`, `OperatorSpec.source_types`, `TableNativePlan`. Files touched are listed per slice in section 5.
+- Open/closed, applied narrowly: admitted types become a row. It is not applied to the apply call, because the variants do not share an invariant there (section 4).
+- Not applied: no abstract base class, no protocol, no shared loader, no generic decision class.
+- Named refactorings: Move Function (B1); Inline Class, seven holders into one (B2); Add Parameter with a default (B2); Extract Function and Replace Magic Literal (B3a, B3b); Replace Conditional with a data lookup (B4).
+- Size: no public name is added or removed. Private names added: `BoundKernel`, `fpe_config_rejection`, `TypeRule`, `RouteName`, `OperatorSpec.source_types`. `hash_truncate` moves. Files touched are listed per slice in section 5.
 
-## 4. Proof that bytes stay identical
+## 4. The allowlist: why each route keeps its own apply
 
-### 4.1 Reuse inventory
+### 4.1 Route-specific behavior, per strategy
 
-- The boundary corpus of routing slice C0 (`feat/routing-c0`, in progress): `run_pipeline` scenarios, `scripts/check_boundary_diff.py`, `assert_same_result`. Every B slice has the budget "none": every baseline stays byte-identical.
+Each row is behavior that exists on main, differs between routes on purpose, and would be lost or changed by one shared apply path. These rows are the reason a per-route apply exists. They are also the checklist for any later plan that unifies one strategy.
+
+| # | Strategy | Route-specific behavior | Where |
+|---|---|---|---|
+| A-1 | `hash` | The result must be a `pa.Array` of strings; the check and its code are shared by SEQ and OOC through `native_hash_array`. SEQ adds orphan REMAP minting, which calls `op.apply` outside `native_column`, and exact integer arrays for widened key columns. The OOC parent relation hashes on the Python path with a normalized width | `execution/out_of_core/_hash_native.py:59-90`; `execution/_sequential_native.py:623-655`, `:329-346`; `execution/out_of_core/_relation.py:577-580` |
+| A-2 | `fpe` | OOC checks row errors before the result shape; SEQ checks the shape before row errors. Each has its own result code. SEQ casts an integer key to text, admits integer sources for keys only, and REMAP calls `op.apply` directly. Family A returns the row errors on `StepResult` and its route raises | `execution/out_of_core/_fpe_native.py:224-232`; `execution/_sequential_native_ops.py:311-330`, `:282`; `execution/_sequential_native.py:651` |
+| A-3 | `categorical` | OOC answers an empty or all-null slice with a null-typed array and no kernel call. The positional variant exists on CH only | `execution/out_of_core/_categorical_native.py:214-216`; `execution/native/_operator_step.py:436-448` |
+| A-4 | `bucket_perturb` | OOC has no row-error channel: a batch with an unparseable non-null cell aborts before publication with `BUCKET_PERTURB_UNPARSEABLE_NO_ROW_CHANNEL`. OOC also returns a handle for a declined column when `preserve_values` is active, so the Python path can count preserved rows. SEQ partitions the pandas series, sends unparseable cells to the row-error channel and has its own out-of-range refusal. Family A returns error positions on `StepResult` | `execution/out_of_core/_bucket_native.py:265`, `:173-176`; `execution/_sequential_native.py:375-413`, `:134` |
+| A-5 | `date_shift` | SEQ partitions the original pandas series, may hand the kernel no Arrow array, and restores untouched cells from that series. An object cell holding an integer must become a row error, not a date. Family A needs an Arrow source and builds the partition inside the step. OOC declines the strategy | `execution/_sequential_native.py:512-556`; `execution/native/_operator_step.py:500-511`; `tests/parity/test_date_shift_typed_seq.py:220` |
+| A-6 | `faker` | Family A takes positional REUSE parameters from a separate seed-aware resolver. SEQ resolves the effective selection namespace, the row offset and the gate positions from the handler context, reads the live provider registry, needs a different kernel per variant, and declines after the pool is built if it holds non-strings. OOC falls back to the reference index kernel, counts selects and runs computed draws | `execution/native/_operator_params.py:405-407`; `execution/_sequential_native.py:415-445`; `execution/sequential/_faker_admission.py:100-112`; `execution/out_of_core/_hash_run.py:284-303` |
+| A-7 | `text_redact`, `text_mask` | OOC accepts a string `ChunkedArray` as a result, which the text bridge returns when the output passes one array's offset limit; hash and fpe do not. Each has its own result code on OOC and none on SEQ. Sub-floor notices are summed per table on OOC and per column on SEQ. "The kernel ran" is counted differently on each route | `_arrow_types.py:271`; `execution/out_of_core/_text_redact_native.py:240-252`, `execution/out_of_core/_text_mask_native.py:268-285`; `execution/_sequential_native.py:447-492` |
+| A-8 | `group_key` | SEQ reads a sibling column and has its own admission, module and raw-hex holder | `execution/_sequential_native_group_key.py:94-207` |
+| A-9 | `code_set` | OOC only: an Arrow dictionary map over the Python corpus selector, with corpus evidence | `execution/out_of_core/_mask_group_c.py:335` |
+
+`passthrough`, `redact` and `truncate` call the shared Arrow kernels in `kernel/` from every route and need no row.
+
+### 4.2 Guard 2: no new per-route apply without a row
+
+- The walk: every module under `execution/` and outside `execution/native/`. It finds calls to the leaf kernel functions (`native_keyed_hash`, `native_fpe`, `native_categorical`, `native_categorical_positional`, `native_bucket_perturb`, `native_date_shift`, `native_group_key`, `splice_text_redact`, `native_text_mask`, `sample_faker_array`, `sample_faker_array_positional`, `native_hash_array`) and calls to the kernel-holder methods `.derive_batch(`, `.run(`, `.derive_index_batch(`, `.derive_position_index_batch(` and `.derive_hex_raw_batch(` (`execution/native/_index_ext.py:109`, `:119`; `execution/native/_group_key_ext.py:93`).
+- The allowlist: `tests/sentry/baselines/per-route-apply.json`. One entry per site found on main: file, function, callee, the strategy and the row of 4.1 that justifies it. The test fails when the walk finds a site with no entry, and when an entry names no row. The list may shrink freely; it grows only with a new row in 4.1 of the plan that adds the strategy, reviewed like any plan.
+- Seeded mutations, each shown red in B5: a call to `native_categorical` from a new function in a route module; a call to `bound.kernel.derive_index_batch` from a route module; an entry with an empty row field.
+- The realistic bypass this catches is the one in the routing plan's backlog: a new strategy bound on SEQ or OOC by copying a neighbor module. Catching every spelling of an indirect call is follow-up work.
+
+## 5. Proof that bytes stay identical
+
+### 5.1 Reuse inventory
+
+- The boundary corpus of routing slice C0 (`feat/routing-c0`, in progress): `run_pipeline` scenarios, `scripts/check_boundary_diff.py`, `assert_same_result`. Every B slice has the budget "none".
 - The r3 baselines: 33 success scenarios and 21 failure traces (`tests/unit/execution/_r3_scenarios.py:537`, `:982`).
-- The R1b recorder (`tests/native/_r1b_support.py`, `recording_kernels`): records what a route hands each kernel.
-- The per-route parity suites under `tests/parity/` (177 files) and `tests/native/`.
-- `scripts/check_pure_move.py` for the slices that only move code.
-- `tests/sentry/layout/` (fan-out, import order) and the reason baseline sentries.
+- The R1b recorder (`tests/native/_r1b_support.py:49`), for the US and CH operators on its list. It does not record `fpe` or the two text operators.
+- The per-route parity suites under `tests/parity/` (177 files) and `tests/native/`. The five files the round 2 review named as existing witnesses: `tests/parity/test_phase_d_d1b1_bucket_native.py`, `tests/parity/test_date_shift_typed_seq.py`, `tests/parity/test_phase_d_faker_seq.py`, `tests/parity/test_phase_d_fpe_int_key_seq.py`, `tests/unit/execution/strategies/test_faker_computed_variant.py`.
+- `scripts/check_pure_move.py` and the move proof of the layout sentries (`tests/sentry/layout/_moves.py:8`) for B1.
+- `tests/sentry/layout/` (fan-out, import order) and the reason sentries.
 
-### 4.2 Hostile corpus and acceptance tests, written first
+### 5.2 Hostile corpus and acceptance tests, written first
 
-The corpus has about one scenario per route and lane. It does not cover each strategy on each route, and it does not see admission. B0 adds three nets, green on main, before any source moves:
+The corpus has about one scenario per route and lane. It does not cover each strategy on each route, and it does not see admission. B0 adds three nets, green on main, before any source moves. They are the lasting gain of this plan: every later row that touches SEQ or OOC binding can use them.
 
-- **Net 1, admission matrix.** For each route's admission entry, each of the 14 operators, about 20 Arrow types (the string types, the integer widths, bool, floats, date32, timestamps with and without a zone and in two units, null, dictionary) and each config variant that changes admission: the reason text or "native". Committed as one data file. D1 to D3 appear in it as recorded rows. A slice that touches admission must leave it unchanged.
-- **Net 2, kernel calls for SEQ and OOC.** Recorded at the compiled-kernel object, the one boundary that B4 and B5 do not move: fake kernels are injected through the loaders (`load_compiled_crypto_kernel`, `load_compiled_fpe_kernel`, `load_compiled_index_kernel`, `load_compiled_raw_hex_kernel`, `load_text_redact_kernel`), and each records the method called (`derive_batch`, `run` and the index and span entries), its arguments, and how many times the loader ran. For each native strategy on SEQ (9) and OOC (8), over the admitted config corpus: defaults, every optional key, a `when:` subset on SEQ, a key column and a REMAP on SEQ, two batches on OOC. Committed as literals.
-- **Net 3, evidence.** For each strategy on SEQ and on OOC, the column's disposition entry and the `quality_metrics` blocks of a `run_pipeline` job, for these cases: a normal column, an all-null column, an empty table, a declined column (each decline family), the companion absent, and an idle text column (rows present, nothing spliced). This pins `executed_backend`, `reason`, `preserved_rows`, the faker `select_calls` reading and the "ran" rules of 2.1, which differ by strategy on purpose.
-- **Hostile cells:** a kernel that returns the wrong length or type, per strategy and per route, recording today's code or today's lack of a check (3.2 item 6); an all-null batch and an empty batch per strategy on OOC (D4); the companion absent, per route (D5); an integer fpe key widened to float on SEQ (`execution/_sequential_native_ops.py:301`); a type drift between batches on OOC; a `large_string` source on every string-only strategy.
+- **Net 1, admission.** For each route's admission entry, each of the 14 operators, about 20 Arrow types (the string types, the integer widths, bool, floats, date32, timestamps with and without a zone and in two units, null, dictionary) and each config variant that changes admission. Recorded at the route entry as the route returns it: the reason text on SEQ and OOC; the structured decline (code, text, table, column) on CH and MIX. Extra cells: two competing refusal causes on one column, a missing schema guarantee, and pandas metadata that is not the identity (`execution/native/_real_type_admission.py:259`, `:345`). D1 to D3 appear as recorded rows.
+- **Net 2, kernel calls for SEQ and OOC.** Recorded at the compiled-kernel object: fake kernels are injected through every loader a route uses (`load_compiled_crypto_kernel`, `load_compiled_fpe_kernel`, `load_compiled_index_kernel`, `load_compiled_raw_hex_kernel`, `load_text_redact_kernel`, `load_text_span_splice`, `load_splice_kernel`). Each records the method called, its arguments and the returned output or the refusal raised. It also records the ordered list of loader attempts, failed ones included, for single-strategy tables and for mixed tables (`categorical` with `bucket_perturb` and `date_shift` on SEQ; `text_redact` with `text_mask` on OOC; `faker` with `categorical`). The OOC faker select count is recorded as a number, because the entry shows only whether it is above zero (`execution/out_of_core/_faker_native.py:127`).
+- **Net 3, evidence.** For each strategy on SEQ and on OOC, the column's disposition entry and the `quality_metrics` blocks of a `run_pipeline` job, for these cases: a normal column, an all-null column, an empty table, a declined column (each decline family), the companion absent, and an idle text column.
+- **Cells for the round 2 findings**, each pinning the output or the exact refusal on main:
+  - OOC `bucket_perturb`: a batch with one valid date and one unparseable cell is refused and nothing is published; an empty and an all-null batch are null-typed; a declined column with `preserve_values` reports its preserved rows.
+  - SEQ typed `date_shift`: an object cell holding `10957` becomes a row error; a sentinel datetime keeps its time of day.
+  - `faker` on SEQ, pooled and computed: duplicate inputs, a sparse `when:`, a rebound provider, and each single-kernel outage.
+  - `hash` width zero, negative and valid, on SEQ, on OOC native, on the OOC Python path and through the parent relation: published parent and child keys are compared.
+  - A correctly sized chunked string result on the two OOC text strategies; a result with both a row error and a bad shape on OOC `fpe` and on SEQ `fpe`; a wrong-length result per strategy and route, REMAP included.
 - Each new test names its reach witness: the kernel call count, or the decision's backend.
 
 A native cell must run. A skipped cell (`-rs`) means the slice is not verified. No test runs on the devbox; builders use `vm-run` by path per the test runbook.
 
-## 5. Slices
+## 6. Slices
 
-Target: about 400 changed lines each, source and tests together; deleted lines are counted. Each slice: budget "none" on the corpus, the three B0 nets unchanged, `tests/sentry/test_module_size.py`, `tests/sentry/test_physical_seam_disconnection.py`, `tests/sentry/layout/`, the reason sentries, mypy on touched modules. Commit rules and test depth (T0 per edit, T1 by impact per commit, T2 at the gate on the exact head) go in every brief.
+Target: about 400 changed lines each, source and tests together. Each slice: budget "none" on the corpus, the three B0 nets unchanged, `tests/sentry/test_module_size.py`, `tests/sentry/test_physical_seam_disconnection.py`, `tests/sentry/layout/`, the reason sentries, mypy on touched modules. Commit rules and test depth (T0 per edit, T1 by impact per commit, T2 at the gate on the exact head) go in every brief.
 
-| Slice | What | Risk | Size | Proof beyond the corpus |
+| Slice | What | Files | Size | Proof beyond the corpus |
 |---|---|---|---|---|
-| B0 | Tests only, green on main: the three nets and the hostile cells of 4.2. If it passes 450 lines it splits by route (SEQ, OOC) | R1 | about 400 test, plus data files | the nets; the reviewer reruns them on main |
-| B1 | The load contract (3.2 item 1): `execution/native/operators/` with `KernelSet`; the `kernel` argument on `native_keyed_hash` and `native_fpe`; `kernels` on `run_kernel_step`. The SEQ and OOC lazy-load blocks call `KernelSet`; the holder classes become aliases of its parts. CH and US pass `None`. The R1b normalizer learns the new argument. The CODEMAP row | R1 | about 200 source, 120 test | net 2: the same kernel calls and one load per run on SEQ and OOC; R1b literals unchanged |
-| B2a | The cycle fix, by Move Function (3.2 item 2). `_hash_native.py` is emptied and deleted (`execution/out_of_core/` 42 to 41). The second `BoundFpeKernel` and its note go. Guard 1 with an empty baseline | R1 | about 250 source, 100 test | net 1 unchanged; `scripts/check_pure_move.py`; moved f29 rows keep `value_class` |
-| B2b | `TypeRule`, `RouteName` and the `source_types` rows for `hash` on every route; `admit` for `hash`. Guard 3. The stop rule of 3.2 item 3 applies | R1 | about 200 source, 120 test | net 1 unchanged, timestamp rows included |
-| B2c | Only if B2b held: rows and `admit` for `fpe`, `categorical`, `bucket_perturb`, `text_redact`, `text_mask`, `faker`. The three older type fields of the spec fold into `source_types` | R1 | about 300 source, 120 test | net 1 unchanged |
-| B3 | OOC parameters: `decide_table` stores `resolve_operator_params` output; `TextMaskConfig`, `TextRedactConfig` and the inline reads in `_mask.py` and `_relation.py` go. The literals of 2.5 keep one site each | R1 | about 300 | net 2 unchanged on OOC |
-| B4a | OOC apply, part 1: generic `ColumnDecision`, `TableNativePlan` and `gate` in `execution/out_of_core/_native_plan.py`, with the `ADAPTERS` row; `fpe` and `categorical` use it and call `run_kernel_step`; `_fpe_native.py` is deleted | R1 | about 400 | nets 2 and 3; `tests/parity/test_ooc_fpe_native_routing.py`, `tests/parity/test_phase_d_d1c_ooc.py` |
-| B4b | Part 2: `text_mask`, `text_redact`, `bucket_perturb` | R1 | about 400 | nets 2 and 3; `tests/parity/test_ooc_text_mask_native.py`, `tests/parity/test_ooc_text_redact_native_routing.py` |
-| B4c | Part 3: the `hash` and `faker` calls go through `run_kernel_step`; both keep their decision classes. The emptied `_<strategy>_native.py` modules are deleted; `execution/out_of_core/` ends at about 37 modules and its cap is lowered to match. Guard 2 | R1 | about 300 | nets 2 and 3; `tests/parity/test_out_of_core_route_seam_parity.py`, `tests/parity/test_ooc_faker_native.py` |
-| B5a | SEQ, part 1: `prepare_table` resolves parameters once; `hash`, `fpe`, `categorical` run through one `native_column` that calls `run_kernel_step`; their `*Call` classes and `_apply` functions go; three handlers change one call | R2 | about 350 | nets 2 and 3; `tests/parity/test_phase_d_d2a_seq_native.py`, `tests/parity/test_phase_d_fpe_key_seq.py`, `tests/parity/test_phase_d_d2c_ii_cat_seq.py` |
-| B5b | Part 2: `bucket_perturb`, `date_shift` (the two that carry a date partition and format errors); the `_date_shift_apply_unused` placeholder goes | R2 | about 350 | nets 2 and 3; `tests/parity/test_phase_d_d2c_iii_bucket_seq.py`, `tests/parity/test_phase_d_d2c_iv_date_shift_seq.py`, `tests/parity/test_date_shift_jitter_routes.py` |
-| B5c | Part 3: `faker`, `text_redact`, `text_mask`, `group_key`; `NativeOp` and `_OPS` keep only route facts (disposition key, key admission, REMAP rule); the guard 2 baseline is empty | R2 | about 400 | nets 2 and 3; `tests/parity/test_phase_d_faker_seq.py`, `tests/parity/test_phase_d_text_redact_seq.py`, `tests/parity/test_c6b_ii_text_mask_seq.py`, `tests/parity/test_phase_d_group_key_seq.py` |
-| B6 | CH and US column-level type gates read the rows through `admit`: the ladder in `execution/native/_real_type_admission.py:318-380` and `execution/_unified_slice_resident_types.py`. One named change: CH and US may pass their preflight kernels in place of `None`, which moves the hash and fpe self-test from every call to once per run. If any companion-absent cell or failure trace changes, B6 keeps `None` | R2 | about 300 | net 1 unchanged; R1b; `tests/physical/test_unified_slice_admission.py`; the CH and US companion-absent traces |
-| B7 (conditional) | Only when the next operator is added: turn the two `if` ladders into a table of bindings keyed by strategy, split by kernel family, to keep `execution/native/_operator_step.py` (596 lines) under 600 | R1 | about 400, pure move | `scripts/check_pure_move.py`; R1b |
-| B8 | `docs/execution-backends.md`; a test that builds the strategy-by-route table from the spec and compares it with the committed table | R1 | about 200 | docs build (`sphinx -W`) |
+| B0a | Tests only, green on main: net 1 and net 3 | `tests/native/`, `tests/parity/`, data files | about 400 test | the reviewer reruns them on main with `-rs` |
+| B0b | Tests only, green on main: net 2 and the cells for the round 2 findings | `tests/native/`, `tests/parity/`, data files | about 450 test | the same |
+| B1 | The cycle fix, by Move Function (3.2 item 1). `_hash_native.py` is deleted; `execution/out_of_core/` goes from 42 to 41 and its fan-out pin and baseline are lowered. Guard 1 with an empty baseline. The CODEMAP row | `execution/native/operators/` (new), `execution/out_of_core/_hash_native.py`, `_categorical_native.py`, `_bucket_native.py`, `_fpe_native.py`, `_mask.py`, `_hash_run.py`, `execution/_sequential_native.py`, `_sequential_native_ops.py`, `_sequential_native_group_key.py`, `execution/sequential/_faker_admission.py`, the tests that import the moved names | about 150 source, 150 test | the three nets; `scripts/check_pure_move.py`; guard 1 |
+| B2 | One holder type; the `kernel` argument on `native_keyed_hash`; `native_hash_array` calls it (3.2 items 2 and 3). Load blocks are not touched | `execution/native/operators/_holders.py`, `execution/native/_kernels_keyed.py`, the six modules that define a holder | about 120 source, 100 test | net 2: the same hash kernel calls, and the same ordered loader attempts in every mixed table |
+| B3a | The hash width rule in one function, called at the four present points | `kernel/_scalar.py`, `execution/_strategies/_hash.py`, `execution/out_of_core/_mask.py`, `_relation.py`, `execution/native/_kernels_keyed.py` | about 40 source, 80 test | the hash width cells of B0b, parent and child keys included |
+| B3b | The two default literals, the fpe gate order and the fpe defaults, each once (3.2 item 4) | the readers listed in 3.2 item 4 | about 120 source, 100 test | nets 1 and 2; `tests/parity/test_phase_d_fpe_int_key_seq.py`, `tests/parity/test_ooc_fpe_native_routing.py`; a fresh-interpreter import of the engine |
+| B4 | `TypeRule`, `RouteName`, the `source_types` rows for `hash`; the CH rule and the SEQ and OOC rule read them (3.2 item 5). Guard 3. No field is removed | `execution/_operator_registry.py`, `execution/native/_requirements.py`, `execution/native/operators/_admission.py` | about 120 source, 120 test | net 1 unchanged, timestamp rows included; `tests/sentry/test_operator_registry_sentry.py`; a fresh-interpreter import |
+| B5 | Guard 2 and `per-route-apply.json`; the allowlist table of 4.1 copied into `docs/execution-backends.md` | `tests/sentry/`, `docs/execution-backends.md` | about 200 test, 60 docs | the three seeded mutations; docs build (`sphinx -W`) |
+| B6 (optional) | Only if B4 held and a consumer needs it: `source_types` rows for the string-only strategies. No field is removed here either | `execution/_operator_registry.py`, `execution/native/_real_type_admission.py` | about 150 | net 1 unchanged |
 
-Order: B0, B1, B2a, B2b, B2c. Then two lanes that share no file: OOC (B3, B4a, B4b, B4c) and SEQ (B5a, B5b, B5c). Then B6 and B8. B7 waits for its trigger. One writer per worktree.
+Order: B0a and B0b (two writers, separate worktrees, no shared file except new data), then B1, B2, B3a, B3b, B4, B5. B3a and B3b do not depend on B2. B5 can run any time after B1.
 
-Estimated result: `execution/_sequential_native.py` 690 to about 450; `execution/_sequential_native_ops.py` 591 to about 250; the six OOC native modules and `_hash_native.py` 1,797 to about 700 (faker keeps most of its 344); net about 1,300 source lines removed. These are estimates from reading, not from a prototype.
+Estimated result: about 100 to 150 source lines removed (six holder classes, the second fpe gate order, the copied literals), and about 1,100 test lines added. Module counts: `execution/out_of_core/` 42 to 41. These are estimates from reading, not from a prototype.
 
-### 5.1 Size, fan-out and sentries
+### 6.1 Size, fan-out and sentries
 
-- Fan-out, direct modules against cap: `execution/` 99 of 99, `execution/native/` 55 of 55, `execution/out_of_core/` 42 of 42, `execution/_strategies/` 28 of 28 (`tests/sentry/baselines/package-fanout.json`). No slice adds a module to any of the four without deleting one in the same slice. New code goes in `execution/native/operators/` (4 modules).
-- `execution/_sequential_native_text_mask.py` (98 lines) is a root module that exists only to keep `_sequential_native_ops.py` under its size limit. B5c removes its admit and apply functions. If nothing but the route facts remain, they move into `_sequential_native_ops.py`, the module is deleted, and the `execution/` cap drops to 98.
-- Module size: goal 600, ceiling 700 (`tests/sentry/test_module_size.py:72-73`). `_sequential_native.py` is at 690 and only shrinks. `_operator_step.py` is at 596: B1 adds about four lines; if it passes 600, B1 adds its census entry with a ceiling of at most 20 lines of headroom, as the engine rule allows.
-- Physical-seam sentry: each new `execution/` module joins `GUARDED_MODULES` in its slice (`tests/sentry/test_physical_seam_disconnection.py:62`). `execution/native/operators/` never imports `execution.physical`. The unified slice reaches it through `physical/_shadow_operators.py`, which is the allowed direction.
-- Reason inventory: `tests/sentry/baselines/f29-producer-inventory.json` records which function produces each code. A move changes the file and function of those rows; the code, the text and the `value_class` of each row stay.
-- Reason owners: the catalog names an owner per code as a string (`reasons/route/_part1.py:183-220`), and the released registry pins it (`tests/fixtures/f29/reason-registry-release.json`, checked by `tests/unit/test_reason_release_pin.py`). The strings stay as they are after B2a and B4c delete the modules they name. A `git grep` over `reasons/`, `tests/sentry/` and that test found the owner used only as an exported label; nothing resolves it as a module. The builder confirms this by running the reason sentries in B2a, the first slice that deletes a named module.
-- Tests that patch a loader by module name (`execution/_sequential_native.py:137`): B1 keeps the old names as thin wrappers.
+- Fan-out, direct modules against cap: `execution/` 99 of 99, `execution/native/` 55 of 55, `execution/out_of_core/` 42 of 42, `execution/_strategies/` 28 of 28 (`tests/sentry/baselines/package-fanout.json`, pinned in `tests/sentry/layout/test_package_fanout.py:30`). No slice adds a direct module to any of the four. New code goes in the named sub-package `execution/native/operators/` (3 modules). B1 lowers the `out_of_core` pin and its baseline to 41.
+- Module size: goal 600, ceiling 700 (`tests/sentry/test_module_size.py:72-73`). No slice touches `execution/native/_operator_step.py` (596). `execution/_sequential_native.py` (690) loses its two `out_of_core` imports and nothing else. `execution/_sequential_native_text_mask.py` (98 lines, a root module) is not changed.
+- Physical-seam sentry: each new `execution/` module joins `GUARDED_MODULES` in its slice (`tests/sentry/test_physical_seam_disconnection.py:62`). `execution/native/operators/` never imports `execution.physical`.
+- Reason inventory (F29): its keys hold file, function, kind and expression (`tests/sentry/_baseline_sources.py:339`). B1 moves functions whole and keeps their names, so each changed key differs only in its file part and the move proof has a retained part. The builder lists the changed keys in the PR. No two definitions are merged into one in any slice, so no key needs a new function name. Each row's code, text and `value_class` stay.
+- Secret-material census: the moved hash functions take `mask_key`, so their rows in `tests/sentry/baselines/secret-material-census.json` change file in B1. The builder lists them with the F29 keys.
+- Reason owners: the catalog names an owner per code as a string (`reasons/route/_part1.py:183-220`), and the released registry pins its digest (`tests/unit/test_reason_release_pin.py:161`). The strings stay as they are after B1 deletes `_hash_native.py`. The builder confirms it by running the reason sentries in B1.
+- Tests that patch a loader by module name (`execution/_sequential_native.py:137`): no loader moves, so those patches keep working.
 
-## 6. What changes in the routing plan
+## 7. What changes in the routing plan
 
-| Routing slice | Rebase onto the binding? | Effect |
+Less than revisions 1 and 2 claimed. The routing plan's slice sizes stay as they are.
+
+| Routing slice | Rebase? | Effect |
 |---|---|---|
-| C0 | no | B0 builds on it. B0 starts when C0 merges |
-| F1 (FKCH dispatch) | no | F1 binds no strategy. It lets the mixed planner split an FK table, and the native half already runs `run_kernel_step`. No shrink. F1 touches `native/chunked/_mixed_route.py`, `_chunked_fk_runtime.py`, `chunked/_oracle_step.py`, `native/_chunked_entry.py`; no B slice touches them |
-| P1, P2 (hash on FF) | no, and do not wait | P2 adds a 70-line subclass of `SeqNativeRun` and promises no diff under `_sequential_native*.py` (I-P5), so it does not conflict with B1 to B5. No shrink that justifies a delay. If P2 merges first, B5a moves its dtype conditions into the `full_frame` row of `source_types`. If B5a merges first, P2 overrides one method in place of `hash_column` |
-| FF-NATIVE-SEAM N1 to N4 | yes: write that plan on the binding, after B5c | N2 and N3 today mean, per strategy, a dtype rule in code and its cells. On the binding each is a `full_frame` type row and the same cells: source from about 120 lines to about 30 per slice, tests unchanged. N4 gains more: `bucketize` and `top_code` have no SEQ seam, so today N4 would add two methods, two call classes and two ops (about 150 lines) |
-| CODE-SET-OPERATOR, BUCKET-TOPCODE-UNIFIED, OOC-DATE-BUCKET, OOC-NATIVE-GAPS, ARROW-MOVE | yes | these add an operator to a route. On OOC that is a 250 to 340 line module today and a type row after B4c. OOC-DATE-BUCKET (three strategies) falls from about 800 source lines to about 100. BUCKET-TOPCODE-UNIFIED becomes two specs moved between tuples plus type rows. OOC-NATIVE-GAPS for timestamps (D1) becomes one row |
-| U0 to U3c | no | no strategy binding. B6 touches `_unified_slice_resident_types.py` and must not touch `_unified_slice_admission.py` (599 of 600), which U2a to U3a edit. B6 runs after U3a or stops |
+| C0 | no | B0a and B0b build on it and start when C0 merges |
+| F1 (FKCH dispatch) | no | F1 binds no strategy. No file overlap |
+| P1, P2 (hash on FF) | no | P2 subclasses `SeqNativeRun` and promises no diff under `_sequential_native*.py`. B1 changes only import lines there. Whichever merges second rebases two import lines |
+| FF-NATIVE-SEAM N1 to N4 | no | planned as the routing plan says: the SEQ seam per strategy, with a dtype rule and cells for each. Gain from this plan: N1 states its `hash` dtype rule as a `(full_frame, default)` row after B4; the nets of B0 are its proof harness; no new allowlist row is needed, because full frame reuses the SEQ seam |
+| OOC-DATE-BUCKET, OOC-NATIVE-GAPS, CODE-SET-OPERATOR, ARROW-MOVE | no | each still adds a per-strategy module or seam on its route, at today's cost (250 to 340 lines on OOC). New in this plan: each must add a row to 4.1 and an entry to `per-route-apply.json` that says what the route does differently, and it reuses the moved holders and facts. OOC-NATIVE-GAPS for hash timestamps (D1) is one `TypeRule` row after B4 |
+| BUCKET-TOPCODE-UNIFIED | no | family A only; not affected |
+| U0 to U3c | no | no file overlap: this plan does not touch `_unified_slice*.py` |
 
-Edits to the routing plan text: section 2.2 (N1 to N4 are planned on the binding); section 2.3 (the five rows above depend on B4c or B5c); section 3.2 (add `_operator_step.py` 596 of 600, and the three other packages at their cap); section 9.2 (file overlap: none with F and P, `_unified_slice_resident_types.py` with U); section 11.2 (the native offer on full frame becomes a type row). After B8 the section 2 table is checked against the registry by a test.
+Edits to the routing plan text: section 3.2 (the three other packages at their cap); section 2.3 (new rows for SEQ or OOC add an allowlist row); section 11.2 (the hash dtype rule on full frame is a type row). Nothing else.
 
-## 7. Generation, noted and not planned
+A later row, not planned here: APPLY-UNIFY, one plan per strategy, to move one strategy's SEQ or OOC apply onto family A. Each such plan starts from that strategy's row in 4.1 and from the B0 nets. `hash` is the nearest: after B2 its kernel call is already shared.
+
+## 8. Generation, noted and not planned
 
 Generation shows the same pattern at an earlier stage. A column kind is dispatched by an `if` ladder in the whole-table generator (`generation/synthesize.py:316-370`). A second per-column form exists for the streamed route (`generation/_column_streams.py`, 596 lines, whose docstring says its draws are "the ones the whole-table generators in `synthesize.py` make"). `generation/stream/_provider.py` holds a third table (`DRAW_STREAMS`) for provider columns, and `generation/stream/_column_plan.py` decides per column which form runs. Computed Faker draws were unified the right way: `generation/pool/_computed_draw.py` is the one bits-to-values module for masking and generation, with route legs in `generation/stream/_computed_draw.py`, `execution/native/draw/_computed_batch.py` and `execution/sequential/_computed_faker.py`. The risk is the same as for masking: a kind added to one form and not the other. It needs its own audit before the native generation work starts.
 
-## 8. Pre-mortem: risks and rollback
+## 9. Pre-mortem: risks and rollback
 
 | Risk | Sign | Answer |
 |---|---|---|
-| A handler and `resolve_operator_params` resolve a config differently for an input no test has (B5) | net 2 or net 3 changes on SEQ | the nets are the gate. The slice stops and the difference is reported as a defect of main; it is not adjusted in the slice |
-| A frozen reason text or error code changes in a move | reason baseline sentry, admission matrix | the route keeps its text. `admit` returns today's text per route |
-| `source_types` becomes a second place for facts that `_requirements.py` also holds | two type sets for one route | B2b and B2c delete each old set in the slice that adds its row; guard 3 fails on a route with no row |
-| The generic OOC plan hides a per-strategy difference (D4, the faker reference kernel) | OOC hostile cells | B0 pins those cells first; the generic record keeps a per-strategy hook only where a cell needs it |
-| Slices collide with F, P or U work | merge conflicts | section 6 lists the files; the SEQ and OOC lanes are disjoint; B6 waits for U3a |
-| The work grows into a framework | a slice past 450 lines, or a new abstract base class | stop and report. The design adds one field, one small data class, one holder, one function and one package; anything more needs a new decision |
-| The gain does not justify fourteen slices | after B2a the owner sees no value | B0 to B2a stand alone: the nets, one holder, no cross-route import. The later slices can stop at any lane boundary |
+| A moved function changes behavior because an import-time value changes | a net changes in B1 | B1 is a pure move checked by `scripts/check_pure_move.py`; a changed net stops the slice |
+| A shared fact is read at a different point than before (the round 2 hash width defect) | the hash width cells, or net 2 | 3.2 item 4 lists each reader and its point; B3a and B3b change the body of each read, not its place |
+| The holder change alters loader attempts in a mixed table | net 2's ordered loader list | B2 does not touch a load block; a changed list stops the slice |
+| `source_types` becomes a second place for the hash type set | two hash sets for one route | B4 deletes each old hash set in the same slice that adds its row; guard 3 |
+| The allowlist becomes a formality: entries are added with thin reasons | an entry whose row repeats another's | an entry must point at a row of 4.1, and a new row arrives only inside a reviewed plan |
+| The nets are too large to land | B0a or B0b passes 500 lines | split by route (SEQ, OOC); the nets are independent |
+| The work grows into a framework again | a slice adds an apply function, a loader or a generic decision class | stop and report. Those are non-goals of this plan |
 
-Rollback: each slice is one revert. No slice changes output, a metrics key, a reason text or a public name.
+Rollback: each slice is one revert. No slice changes output, a refusal, a metrics key, a reason text, a load count or a public name.
 
-## 9. Open questions
+## 10. Open questions and follow-ups
 
-- OQ-1: start now or after the routing rows? Recommended: B0 to B2a now (they block nothing and stand alone), the descriptor and the OOC and SEQ lanes in spare builder capacity, and FF-NATIVE-SEAM planned only after B5c.
-- OQ-2: D1. Should SEQ and OOC admit timezone-aware timestamps as CH does? Not decided here. After B2b it is a one-row change with its own parity cells (OOC-NATIVE-GAPS).
-- Follow-up, not blocking: a SEQ hash result failure raises a code named for out-of-core (D3). Giving SEQ its own code is a behavior change with a new reason code; it needs its own row and is not part of this plan.
-- Follow-up, not blocking: `execution/native/_pool_quality.py:41-42` imports two OOC utilities, against the contract of 2.6.
+- OQ-1: start now or after the routing rows? Recommended: B0a and B0b as soon as C0 merges, because the routing rows that touch SEQ and OOC can use the nets; the rest in spare builder capacity. Nothing in the routing plan waits for this plan.
+- OQ-2: D1. Should SEQ and OOC admit timezone-aware timestamps for `hash` as CH does? Not decided here. After B4 it is a one-row change with its own parity cells (OOC-NATIVE-GAPS).
+- Follow-up: APPLY-UNIFY per strategy (section 7).
+- Follow-up: a shared once-per-run kernel loader. It changes load counts and failure timing on SEQ, OOC, CH and US, so it needs its own budget.
+- Follow-up: fold `unified_resident_types` and the two faker type fields into `source_types`, after each reader named in 3.2 item 5 has moved.
+- Follow-up: the four readers of the `text_mask` config and of the `text_redact` detector list (2.5).
+- Follow-up: a SEQ hash result failure raises a code named for out-of-core (D3). A SEQ code is a behavior change with a new reason.
+- Follow-up: `execution/native/_pool_quality.py:41-42` imports two OOC utilities, against the contract of 2.6.
 
-## 10. Enumerations
+## 11. Enumerations
 
 ### Exit paths
 
-- `run_kernel_step`: returns a `StepResult`, or re-raises after dropping the key (`execution/native/_operator_step.py:514-516`). Unchanged.
-- SEQ `native_column`: returns `None` when the Python handler must run (`execution/_sequential_native.py:494-510`), raises the fail-closed error of the op (`:590-593`), raises `SEQUENTIAL_FPE_KEY_INTEGER_NOT_PRESERVED` (`:577-584`), or returns values. B5 keeps all four.
-- OOC `gate`: returns `None` (Python), raises a missing-column or type-drift code, or returns a handle (`execution/out_of_core/_fpe_native.py:133-165`). B4 keeps the three, with the code from a table.
-- OOC `native_<strategy>_array`: raises "unprepared", raises "result invalid", raises the fpe fail-closed error, or returns (`execution/out_of_core/_fpe_native.py:205-230`). Unchanged per strategy.
-- Admission: returns a reason text or `None`. No admission function raises for a decline.
+No slice adds, removes or reorders an exit path. The ones the nets must hold still:
+
+- SEQ `native_column`: returns `None` when the Python handler must run (`execution/_sequential_native.py:494-510`), raises the fail-closed error of the op (`:590-593`), raises `SEQUENTIAL_FPE_KEY_INTEGER_NOT_PRESERVED` (`:577-584`), or returns values. REMAP has its own path (`:623-655`).
+- OOC `gate`, per strategy: returns `None`, raises a missing-column or type-drift code, or returns a handle (`execution/out_of_core/_fpe_native.py:133-165`); for `bucket_perturb` it also returns a reporting handle for a declined column (`execution/out_of_core/_bucket_native.py:173-176`).
+- OOC `native_<strategy>_array`: raises "unprepared", raises "result invalid", raises the fpe fail-closed error, raises the bucket unparseable refusal (`execution/out_of_core/_bucket_native.py:265`), or returns.
+- `native_hash_array`: returns, or raises `OUT_OF_CORE_HASH_NATIVE_RESULT_INVALID` (`execution/out_of_core/_hash_native.py:83`). It moves in B1 with its code.
+- Admission: returns a reason or `None`. No admission function raises for a decline.
 
 ### Routes
 
-- CH and MIX: `_mask_chunk_native` to `run_kernel_step` (`execution/native/_chunk_masking.py:218`, `:233`). Not changed until B6 (type gates, and the named kernel-load change).
-- US: `run_operator` to `run_kernel_step` (`execution/physical/_shadow_operators.py:374`, `:393`). B6 only.
-- SEQ: handler to `SeqNativeRun` (`execution/_strategies/_hash.py:80-82` and seven more handlers). B1, B2, B5.
-- OOC: `mask_batch` to `mask_column` (`execution/out_of_core/_mask.py:71`). B1 to B4.
-- FF and FKCH: the pandas adapter and handlers. Not changed. FKCH becomes a family A caller through routing slice F1.
+- CH and MIX: `_mask_chunk_native` to `run_kernel_step` (`execution/native/_chunk_masking.py:218`, `:233`). Touched only by B4 (the hash type rule reads a row) and B3 (shared constants).
+- US: `run_operator` to `run_kernel_step` (`execution/physical/_shadow_operators.py:374`, `:393`). Not touched.
+- SEQ: handler to `SeqNativeRun` (`execution/_strategies/_hash.py:80-82` and seven more handlers). B1 (imports), B2 (holder type), B3b (fpe gate order).
+- OOC: `mask_batch` to `mask_column` (`execution/out_of_core/_mask.py:71`). B1, B2, B3a, B3b.
+- FF and FKCH: the pandas adapter and handlers. B3a and B3b change where two handlers read a constant.
 
 ### FK shapes
 
-- Parent or child key on SEQ: uses `key_admit` and the exact-integer path (`execution/_sequential_native_ops.py:282`, `execution/_sequential_native.py:329-346`). B5a keeps key admission as a route fact (the `(sequential, key)` type row).
-- Orphan REMAP on SEQ: `_remap_tokens` and `remap_input_reason` (`execution/_sequential_native.py:623`). Route-owned; not moved.
-- Parent-key relation on OOC: the Python hash with its own truncate reader (`execution/out_of_core/_relation.py:577-580`). B3 points it at the one reader.
+- Parent or child key on SEQ: `key_admit` and the exact-integer path (`execution/_sequential_native_ops.py:282`, `execution/_sequential_native.py:329-346`). Not changed.
+- Orphan REMAP on SEQ: `_remap_tokens` (`execution/_sequential_native.py:623`). Not changed; B0b pins its result check.
+- Parent-key relation on OOC: the Python hash with a normalized width (`execution/out_of_core/_relation.py:577-580`). B3a calls the one rule at the same point; B0b compares parent and child keys.
 - Composite, self-reference and cycles: N/A, no slice changes which FK shapes a route admits.
 
 ### Fields
 
-- `OperatorSpec`: one field added, `source_types` (B2b); three type fields folded into it (B2c).
-- `StepResult`: no field added.
-- `NativeOp`: loses `load_kernel`, `admit` and `apply` over B1, B2 and B5; keeps `disposition_key`, `key_admit`, `remap_input_reason`, `fail_closed`, `warn`.
-- OOC decisions: there are six classes in the `_<strategy>_native.py` modules, and `HashColumnDecision` in `execution/out_of_core/_hash_run.py:106`. Five become one generic class with `table`, `column`, `backend`, `reason`, `pinned_type`, `params`, `rows`, `native_calls`, and the three fields that only some strategies set today: `spliced` (the two text strategies), `counts_preserved` and `preserved_rows` (`bucket_perturb`). `FakerColumnDecision` keeps `namespace`, `pool`, `spec` and `select_calls` and is not merged. `HashColumnDecision` is not changed.
+- `OperatorSpec`: one field added, `source_types`, filled for `hash` (B4). No field removed.
+- Holder classes: seven two-field classes become one `BoundKernel` with the same two fields (B2). `BoundFakerKernel` is not changed.
+- `HashParams.truncate`: stays the raw config value.
+- Decision classes, `NativeOp`, `StepResult`, the `*Call` classes: N/A, not changed by any slice.
 
 ### Output surfaces
 
-- Masked values, schemas, warnings, row errors: unchanged, proved by the corpus and the three nets.
-- `quality_metrics` blocks and the disposition keys (`sequential_<strategy>`, the OOC `mask_batch` entries): keys and content unchanged.
-- Decline reason texts and error codes: unchanged; the reason baseline sentries and the admission matrix check them.
+- Masked values, schemas, warnings, row errors, refusals: unchanged, proved by the corpus and the three nets.
+- `quality_metrics` blocks and the disposition keys: unchanged; net 3.
+- Decline reason texts and structured declines: unchanged; net 1. The frozen-reason sentry hashes a fixture and does not see emitted text, so net 1 is the check for this.
 - Logs: N/A, no slice adds or changes a log line.
 
-## 11. Class table
+## 12. Class table
 
 | # | Class | Applies to | Structure that closes it | Sentry or property test | Mutation that must turn it red |
 |---|---|---|---|---|---|
-| 1 | Value-bearing output | B0 (the nets hold kernel arguments and evidence) | the nets use synthetic fixtures only; decline records hold codes and column names | `tests/sentry/test_log_interpolation.py` | put a source value in a reason text (the admission matrix changes) |
-| 2 | Cleanup on an exit path | N/A: no slice adds a file, sink or handle; `KernelSet` holds loaded extensions only | the existing key-drop on error in `run_kernel_step` | existing parity failure traces | N/A: nothing new to clean up |
-| 3 | State machine and concurrency | B1 (`KernelSet` loads once per run) | one holder per run, created by the route, never module-global | a cell that asserts one load per kernel per run | load inside the batch loop (the load count cell fails) |
-| 4 | Route parity and silent fallback | every slice | one admission function; every decline is a recorded reason | nets 1 and 3; kernel-count witnesses in B0 | make `admit` return `None` for a declined type (the matrix fails) |
-| 5 | Referential integrity | B5a (SEQ key columns and REMAP) | key admission stays a route fact; REMAP is not moved | `tests/parity/test_phase_d_fpe_key_seq.py`, `tests/parity/test_phase_d_fpe_int_key_seq.py` | use the payload type row for a key column (the int-key tests fail) |
-| 6 | Untrusted producer | N/A: no new extension entry or parser; result-shape checks stay per route with their codes | existing checks | the wrong-length cells, per strategy and route | drop a result check (the cell fails) |
-| 7 | Check then use on a path (TOCTOU) | N/A for paths. The pinned type checked at admission is rechecked per batch | the generic OOC `gate` | the type-drift hostile cell | skip the per-batch type check (the cell fails) |
-| 8 | Weak tests and overclaimed evidence | every slice | the nets are committed data; native cells assert kernel counts and must not be skipped | the reviewer reruns B0 on main with `-rs` | replace a kernel with the Python reference (the count witness fails) |
-| 9 | Behavior-preserving refactor drift | every slice | corpus budget "none", the three nets, `check_pure_move.py` | `scripts/check_boundary_diff.py` | change one default in `resolve_operator_params` (R1b and net 2 fail) |
-| 10 | Frozen contract drift | every slice | no reason text, metrics key or public name changes | `tests/sentry/test_reason_baseline_frozen.py`, `tests/unit/test_public_api.py` | rename one decline reason (the baseline sentry fails) |
+| 1 | Value-bearing output | B0a, B0b (the nets hold kernel arguments and evidence) | the nets use synthetic fixtures only; decline records hold codes and column names | `tests/sentry/test_log_interpolation.py` | put a source value in a reason text (net 1 changes) |
+| 2 | Cleanup on an exit path | N/A: no slice adds a file, sink, handle or exit path | the existing key-drop on error in each apply | existing parity failure traces | N/A: nothing new to clean up |
+| 3 | State machine and concurrency | B2 (holders) | the holder is a frozen record; load blocks and their caches are not touched | net 2's ordered loader list for mixed tables | share one index load across SEQ strategies (the list changes) |
+| 4 | Route parity and silent fallback | B3a, B3b, B4 | one rule per fact, read at each route's present point; the hash type rule as rows | nets 1 and 2; the hash width cells | return the raw width from `hash_truncate` (the zero-width cell fails) |
+| 5 | Referential integrity | B3a (the parent relation) | the relation and the published column call the same width rule | the parent and child key cells of B0b | skip the rule in `_relation.py` (the negative-width cell fails) |
+| 6 | Untrusted producer | N/A: no new extension entry or parser; every result check stays where it is | existing checks | the wrong-length, chunked-result and double-failure cells of B0b | drop a result check (its cell fails) |
+| 7 | Check then use on a path (TOCTOU) | N/A: no slice opens a path or changes the per-batch pinned-type gates | existing `gate` methods | the type-drift cell | N/A: nothing changed to race |
+| 8 | Weak tests and overclaimed evidence | every slice | the nets are committed data recorded at the route entry and the kernel object; native cells assert kernel counts and must not be skipped | the reviewer reruns B0a and B0b on main with `-rs` | replace a kernel with the Python reference (the count witness fails) |
+| 9 | Behavior-preserving refactor drift | every slice | corpus budget "none", the three nets, `check_pure_move.py` | `scripts/check_boundary_diff.py` | change the `redact_with` constant (net 2 and the corpus fail) |
+| 10 | Frozen contract drift | every slice | no reason text, metrics key, owner string or public name changes | net 1 for emitted text; `tests/unit/test_reason_release_pin.py` for owners; `tests/unit/test_public_api.py` | rename one decline reason (net 1 fails) |
 
-## 12. Frozen contracts and compatibility
+## 13. Frozen contracts and compatibility
 
 | Surface | Slice | Change |
 |---|---|---|
 | `run_pipeline` signature, engine root `__all__`, route names | none | none |
-| Reason registry values and texts | none | none. Producer-inventory rows move with the code |
+| Reason registry values, texts and owner strings | none | none. F29 and census rows change file only (6.1) |
+| The five result-shape codes and the bucket unparseable refusal | none | each keeps its code, text, check order and raising route |
 | `quality_metrics` blocks and disposition keys | none | none |
-| Masked output for every admitted input | none | none |
-| `OperatorSpec` (private) | B2b, B2c | one field added, three folded |
-| The five result-shape codes | none | each keeps its code, text and raising route (3.2 item 6) |
-| Reason owner strings in the released registry | none | unchanged (5.1) |
-| Private names tests import (`BoundHashKernel`, `decline_reason`, `_fpe_admit`, loader names) | B1 to B5 | kept as aliases until the tests that import them are updated in the same slice |
+| Masked output and loader call counts for every admitted input | none | none |
+| `OperatorSpec` (private) | B4 | one field added |
+| Private names tests import (`BoundHashKernel`, `decline_reason`, holder names) | B1, B2 | the importing tests are updated in the same slice |
 
-The CLI and the platform read none of the names this plan moves. They read metrics blocks, which do not change. No changelog fragment: every slice is a `refactor` or tests only.
+The CLI and the platform read none of the names this plan moves. No changelog fragment: every slice is a `refactor` or tests only.
