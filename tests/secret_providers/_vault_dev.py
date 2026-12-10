@@ -9,6 +9,7 @@ verify the certificate: the tests prove TLS verification, never bypass it.
 from __future__ import annotations
 
 import contextlib
+import os
 import secrets
 import socket
 import subprocess
@@ -70,9 +71,11 @@ def dev_server(binary: str) -> Iterator[DevServer]:
                 "-dev",
                 "-dev-tls",
                 f"-dev-tls-cert-dir={cert_dir}",
-                f"-dev-root-token-id={token}",
+                "-dev-no-store-token",
                 f"-dev-listen-address=127.0.0.1:{port}",
             ],
+            # The token goes through the environment so it never shows in the process list.
+            env={**os.environ, "VAULT_DEV_ROOT_TOKEN_ID": token},
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )

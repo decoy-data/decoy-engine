@@ -1,6 +1,6 @@
 ### Added (secret store grammar and live Vault proof, 83-E1, 2026-12-10)
 
-The secret-reference parser now picks its grammar from one table, `SCHEME_GRAMMARS`, instead of a hard-coded `vault` branch. `store_schemes()` lists the schemes that name a secret store. A new store adds one table row.
+The secret-reference parser now picks its grammar from one internal table instead of a hard-coded `vault` branch. `store_schemes()` lists the schemes that name a secret store.
 
 `SecretProviderRegistry.register` now refuses a provider named `param` or `store` (`RESERVED_SCHEMES`). Those names are config placeholders and must never resolve. Every other name registers as before.
 
