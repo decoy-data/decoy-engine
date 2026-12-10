@@ -34,8 +34,8 @@ from decoy_engine.fileaccess import (
     RESERVED_MEMBER_NAMES,
     STAGE_MARKER,
     StageDir,
-    handed_stage_dir,
     is_valid_component,
+    open_ambient_tree,
 )
 from decoy_engine.publication._descriptor import Artifact
 from decoy_engine.publication._types import ROLES, Role, has_row_count
@@ -113,26 +113,31 @@ def _digest(fd: int, size: int) -> str:
         return hashlib.sha256(mapped).hexdigest()
 
 
-def _measure_one(directory: StageDir, member: Member) -> Artifact:
-    """Size, SHA-256 and, for a Parquet table, the footer row count of one staged file.
+def _measure_fd(fd: int, member: Member) -> Artifact:
+    """Size, SHA-256 and, for a Parquet table, the footer row count of one open file. The caller
+    owns ``fd``.
 
     The file is mapped read-only and hashed in one call, so a large table costs page cache, not
     a heap copy."""
-    name = member.path.rsplit("/", 1)[-1]
     parquet = has_row_count(member.path, member.role)
-    fd = directory.open_file(name)
+    st = os.fstat(fd)
+    if not stat.S_ISREG(st.st_mode) or (parquet and st.st_size == 0):  # no Parquet table
+        raise OSError(errno.EINVAL, os.strerror(errno.EINVAL))
+    sha256 = _digest(fd, st.st_size)
+    rows = None
+    if parquet:
+        with os.fdopen(os.dup(fd), "rb") as fh:
+            rows = pq.ParquetFile(fh).metadata.num_rows
+    return Artifact(path=member.path, role=member.role, rows=rows, sha256=sha256, size=st.st_size)
+
+
+def _measure_one(directory: StageDir, member: Member) -> Artifact:
+    """Measure one staged file, opened through ``directory`` (never through a link)."""
+    fd = directory.open_file(member.path.rsplit("/", 1)[-1])
     try:
-        st = os.fstat(fd)
-        if not stat.S_ISREG(st.st_mode) or (parquet and st.st_size == 0):  # no Parquet table
-            raise OSError(errno.EINVAL, os.strerror(errno.EINVAL))
-        sha256 = _digest(fd, st.st_size)
-        rows = None
-        if parquet:
-            with os.fdopen(os.dup(fd), "rb") as fh:
-                rows = pq.ParquetFile(fh).metadata.num_rows
+        return _measure_fd(fd, member)
     finally:
         os.close(fd)
-    return Artifact(path=member.path, role=member.role, rows=rows, sha256=sha256, size=st.st_size)
 
 
 def measure_members(stage: StageDir, members: Iterable[Member]) -> list[Artifact]:
@@ -146,7 +151,7 @@ def measure_members(stage: StageDir, members: Iterable[Member]) -> list[Artifact
 
 def measure_checkpoint(path: str | os.PathLike[str]) -> Artifact:
     """Size, SHA-256 and, for a ``*.parquet`` file, the footer row count of the one file at
-    ``path``, by the same measurer a publication unit uses (``_measure_one``). Any other file
+    ``path``, by the same measurer a publication unit uses (``_measure_fd``). Any other file
     carries ``rows=None``. A file that cannot be measured (absent, not a regular file, an empty or
     unreadable Parquet) raises ``ValueError`` with a fixed message: no path, errno text or footer
     detail. The refusal is raised outside the handler, so no exception context rides with it."""
@@ -154,8 +159,11 @@ def measure_checkpoint(path: str | os.PathLike[str]) -> Artifact:
     measured: Artifact | None = None
     try:
         member = Member(path=where.name, role="table")
-        stage = handed_stage_dir(where.parent, "checkpoint")
-        measured = _measure_one(stage, member)
+        with (
+            open_ambient_tree(where.parent) as tree,
+            tree.open_file(member.path) as leaf,  # O_NOFOLLOW|O_NONBLOCK, regular files only
+        ):
+            measured = _measure_fd(leaf.fileno(), member)
     except (OSError, ValueError, ArrowException, DecoyError):
         measured = None
     if measured is None:

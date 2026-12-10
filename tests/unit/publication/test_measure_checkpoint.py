@@ -96,3 +96,42 @@ def test_unmeasurable_file_refuses_without_path_text(tmp_path: Path, kind: str) 
     assert str(caught.value) == REFUSAL
     assert caught.value.__cause__ is None and caught.value.__context__ is None
     assert secret not in repr(caught.value.args)
+
+
+def _refuses_promptly(target: Path) -> None:
+    """Run in a thread: a blocking open hangs the thread, and the join times out as a failure."""
+    import threading
+
+    outcome: list[BaseException | None] = []
+
+    def call() -> None:
+        try:
+            measure_checkpoint(target)
+            outcome.append(None)
+        except BaseException as exc:
+            outcome.append(exc)
+
+    worker = threading.Thread(target=call, daemon=True)
+    worker.start()
+    worker.join(timeout=10)
+    assert not worker.is_alive(), "measure_checkpoint blocked"
+    assert isinstance(outcome[0], ValueError) and str(outcome[0]) == REFUSAL
+
+
+def test_fifo_with_no_writer_refuses_without_blocking(tmp_path: Path) -> None:
+    import os
+
+    fifo = tmp_path / "t0.parquet"
+    os.mkfifo(fifo)
+
+    _refuses_promptly(fifo)
+
+
+@pytest.mark.parametrize("name", ["link.parquet", "link.csv"])
+def test_leaf_symlink_is_refused_not_followed(tmp_path: Path, name: str) -> None:
+    real = tmp_path / "real.parquet"
+    real.write_bytes(_parquet_bytes(2))
+    link = tmp_path / name
+    link.symlink_to(real)
+
+    _refuses_promptly(link)
