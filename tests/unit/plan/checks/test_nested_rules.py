@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.contracts.strategy_requirements import requirement_applies, requirements_for
 from decoy_engine.plan import PlanCompileError, compile_plan, run_config_only_checks
 from decoy_engine.plan.checks import check_required_strategy_settings
@@ -34,7 +35,7 @@ def _refused(config: dict[str, Any], profile: Profile) -> list[PlanCompileError]
     errors = []
     for call in (
         lambda: run_config_only_checks(config),
-        lambda: compile_plan(config, profile, decoy_engine_version="0.1.0"),
+        lambda: compile_plan(config, profile, decoy_engine_version="0.1.0", sources=NO_SOURCES),
     ):
         with pytest.raises(PlanCompileError) as exc:
             call()
@@ -128,11 +129,11 @@ class TestChildRefusalsReachRulesAfterTheFirst:
 
 class TestRequiredSettingsForRules:
     def test_a_rules_column_needs_no_top_level_target_or_strategy(self) -> None:
-        check_required_strategy_settings(_config({"rules": [_rule()]}))
+        check_required_strategy_settings(_config({"rules": [_rule()]}), sources=NO_SOURCES)
 
     def test_the_single_form_without_target_is_refused_as_before(self) -> None:
         with pytest.raises(PlanCompileError) as exc:
-            check_required_strategy_settings(_config({"strategy": "redact"}))
+            check_required_strategy_settings(_config({"strategy": "redact"}), sources=NO_SOURCES)
         assert exc.value.code == "nested_target_unset"
         assert exc.value.path == f"{COL}.provider_config.target"
 
@@ -272,10 +273,16 @@ class TestCompileResultNamesTheNestedRulesCheck:
     def test_both_entry_points_report_it(
         self, simple_config: dict, simple_profile: Profile
     ) -> None:
-        plan = compile_plan(simple_config, simple_profile, decoy_engine_version="0.1.0")
+        plan = compile_plan(
+            simple_config, simple_profile, decoy_engine_version="0.1.0", sources=NO_SOURCES
+        )
         assert plan.plan_compile.checks_passed[-1] == "nested_rules"
         assert run_config_only_checks(simple_config)[-1] == "nested_rules"
         no_profile = compile_plan(
-            simple_config, simple_profile, decoy_engine_version="0.1.0", no_profile=True
+            simple_config,
+            simple_profile,
+            decoy_engine_version="0.1.0",
+            sources=NO_SOURCES,
+            no_profile=True,
         )
         assert "nested_rules" in no_profile.plan_compile.checks_passed

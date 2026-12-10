@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.detection import ner
 from decoy_engine.plan import PlanCompileError, compile_plan, run_config_only_checks
 from decoy_engine.plan.checks._ner_models import run_ner_models
@@ -61,7 +62,7 @@ def ner_ready(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
 def _entry_points(config: dict, profile: Profile):
     return (
         lambda: run_config_only_checks(config),
-        lambda: compile_plan(config, profile, decoy_engine_version="0.1.0"),
+        lambda: compile_plan(config, profile, decoy_engine_version="0.1.0", sources=NO_SOURCES),
     )
 
 
@@ -147,7 +148,9 @@ def test_two_ner_models_in_one_nested_column_are_each_pinned(
             }
         ]
     }
-    plan = compile_plan(_on(simple_config, config), simple_profile, decoy_engine_version="0.1.0")
+    plan = compile_plan(
+        _on(simple_config, config), simple_profile, decoy_engine_version="0.1.0", sources=NO_SOURCES
+    )
     stamp = dict(dict(plan.seed_envelope.per_table)["customers"].per_column)[
         "name"
     ].ner_model_version

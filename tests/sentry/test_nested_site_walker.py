@@ -18,10 +18,18 @@ _SRC = Path(__file__).resolve().parents[2] / "src" / "decoy_engine"
 _SCOPE = ("plan", "execution")
 _WALKER = "plan/checks/_strategy_sites.py"
 # key: `<module under src/decoy_engine>::<nested_children|rules>` -> why the module reads it.
+# These modules move onto the walker in a later row.
 _ALLOWED = {
     "plan/checks/_nested_rules.py::nested_children": "validates the rules form itself, rule by rule",
     "plan/checks/_nested_rules.py::rules": "validates the rules form itself, rule by rule",
-    "execution/_column_access.py::nested_children": "column read set of a nested child at run time",
+    "plan/_checks_bucket_perturb.py::nested_children": "bucket_perturb date_format and preserve_values check per nested child",
+    "plan/_checks_date_shift.py::nested_children": "date_shift group_by and preserve_values checks per nested child",
+    "plan/_checks_top_code.py::nested_children": "top_code refusal inside a nested child",
+    "plan/checks/_column_shapes.py::nested_children": "shape requirement of a nested child",
+    "plan/checks/_formula_types.py::nested_children": "formula typing of a nested child",
+    "plan/checks/_nested_target.py::nested_children": "target grammar check per nested child",
+    "plan/checks/_required_settings.py::nested_children": "required settings and shape casts of a nested child",
+    "plan/column_access/_declarations.py::nested_children": "column read declarations of a nested child",
     "execution/_pipeline_multi_table.py::nested_children": "run-time child lookup on a column seed",
     "execution/_strategies/nested/_handler.py::nested_children": "the nested handler runs its children",
 }
