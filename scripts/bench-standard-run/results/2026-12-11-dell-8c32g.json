@@ -1,0 +1,520 @@
+{
+  "spec": {
+    "tables": {
+      "customers": 1000000,
+      "orders": 3000000,
+      "order_items": 6000000
+    },
+    "total_rows": 10000000,
+    "columns_per_table": 12,
+    "input_format": "parquet",
+    "output_format": "parquet",
+    "config": "standard_run.decoy",
+    "runs_measured": 5,
+    "runs_warmup": 1
+  },
+  "date_cst": "2026-12-11 08:50:01 CST",
+  "engine": {
+    "git_sha": "760a2b6557cdfbebd188d4b20c79f2a39396e749",
+    "cli_git_sha": "0a27fdb0e4c43a0ae4e7b8633a27d4ee2ef8f4c9",
+    "versions": {
+      "decoy-engine": "0.28.14",
+      "decoy-engine-native": "0.2.0",
+      "decoy": null,
+      "pyarrow": "26.0.1",
+      "pandas": "2.3.3",
+      "python": "3.12.16"
+    }
+  },
+  "hardware": {
+    "cpu_model": "Intel(R) Core(TM) i9-10940X CPU @ 3.30GHz",
+    "os": "Ubuntu 22.04.5 LTS (WSL2)",
+    "kernel": "6.18.58.1-microsoft-standard-WSL2",
+    "host_threads": 26,
+    "host_mem_gib": 43.1
+  },
+  "cap": {
+    "requested": {
+      "cpus": "0-7",
+      "memory_max": "32G",
+      "swap_max": "0"
+    },
+    "applied_probe": {
+      "nproc": "8",
+      "sched_getaffinity": 8,
+      "cpu_count": 26,
+      "cgroup": "/user.slice/user-1000.slice/user@1000.service/app.slice/run-r80ccf67083ee4f27a6a410eb924fb5dd.scope",
+      "memory.max": "34359738368"
+    },
+    "method": "systemd-run --user --scope -p MemoryMax -p MemorySwapMax=0 + taskset -c"
+  },
+  "lock": "flock ~/.cache/pytest-one.lock held by the caller",
+  "all_correct": true,
+  "summary": {
+    "wall_s_median": 174.42624519695528,
+    "wall_s_max": 181.09240572107956,
+    "wall_s_min": 172.10507474211045,
+    "rows_per_s_median": 57330.821911051244,
+    "rows_per_s_at_max_wall": 55220.4271635891,
+    "peak_rss_bytes_median": 9833111552,
+    "peak_rss_bytes_max": 10016731136
+  },
+  "runs": [
+    {
+      "exit_code": 0,
+      "wall_s": 189.39292803197168,
+      "peak_rss_bytes": 9924530176,
+      "memory_max_seen": "34359738368",
+      "stderr_tail": "",
+      "label": "warmup",
+      "loadavg_before": [
+        "4.50",
+        "6.09",
+        "7.13"
+      ],
+      "loadavg_after": [
+        "8.98",
+        "8.09",
+        "7.75"
+      ],
+      "route": {
+        "execution_mode": "sequential",
+        "route_reason": "pure_mask_fk",
+        "chunked": false,
+        "native": {
+          "applicable": false,
+          "state": null
+        },
+        "sink": "run.sink_unused.post_scan"
+      },
+      "native_route": {
+        "applicable": false,
+        "state": null,
+        "label": "sequential"
+      },
+      "resources": {
+        "max_memory_bytes": 8589934592,
+        "max_memory_source": "auto",
+        "threads": 8,
+        "threads_source": "auto"
+      },
+      "per_table": [
+        {
+          "name": "customers",
+          "kind": "mask",
+          "outcome": "succeeded",
+          "rows_out": 1000000,
+          "elapsed_s": 14.87095973896794
+        },
+        {
+          "name": "orders",
+          "kind": "mask",
+          "outcome": "succeeded",
+          "rows_out": 3000000,
+          "elapsed_s": 46.26294375886209
+        },
+        {
+          "name": "order_items",
+          "kind": "mask",
+          "outcome": "succeeded",
+          "rows_out": 6000000,
+          "elapsed_s": 58.387994992081076
+        }
+      ],
+      "phases": [
+        {
+          "name": "resolve",
+          "elapsed_s": 1.4437715341337025
+        },
+        {
+          "name": "mask",
+          "elapsed_s": 119.52189848991111
+        }
+      ],
+      "cli_elapsed_s": 188.275,
+      "correct": true,
+      "problems": [],
+      "rows_per_s": 52800.28195304044
+    },
+    {
+      "exit_code": 0,
+      "wall_s": 172.10507474211045,
+      "peak_rss_bytes": 9869258752,
+      "memory_max_seen": "34359738368",
+      "stderr_tail": "",
+      "label": "run1",
+      "loadavg_before": [
+        "8.66",
+        "8.04",
+        "7.73"
+      ],
+      "loadavg_after": [
+        "8.56",
+        "8.08",
+        "7.78"
+      ],
+      "route": {
+        "execution_mode": "sequential",
+        "route_reason": "pure_mask_fk",
+        "chunked": false,
+        "native": {
+          "applicable": false,
+          "state": null
+        },
+        "sink": "run.sink_unused.post_scan"
+      },
+      "native_route": {
+        "applicable": false,
+        "state": null,
+        "label": "sequential"
+      },
+      "resources": {
+        "max_memory_bytes": 8589934592,
+        "max_memory_source": "auto",
+        "threads": 8,
+        "threads_source": "auto"
+      },
+      "per_table": [
+        {
+          "name": "customers",
+          "kind": "mask",
+          "outcome": "succeeded",
+          "rows_out": 1000000,
+          "elapsed_s": 15.251821387093514
+        },
+        {
+          "name": "orders",
+          "kind": "mask",
+          "outcome": "succeeded",
+          "rows_out": 3000000,
+          "elapsed_s": 38.847921337001026
+        },
+        {
+          "name": "order_items",
+          "kind": "mask",
+          "outcome": "succeeded",
+          "rows_out": 6000000,
+          "elapsed_s": 49.81579272495583
+        }
+      ],
+      "phases": [
+        {
+          "name": "resolve",
+          "elapsed_s": 2.0801755520515144
+        },
+        {
+          "name": "mask",
+          "elapsed_s": 103.91553544905037
+        }
+      ],
+      "cli_elapsed_s": 170.595,
+      "correct": true,
+      "problems": [],
+      "rows_per_s": 58104.0391457627
+    },
+    {
+      "exit_code": 0,
+      "wall_s": 173.9591568009928,
+      "peak_rss_bytes": 9732067328,
+      "memory_max_seen": "34359738368",
+      "stderr_tail": "",
+      "label": "run2",
+      "loadavg_before": [
+        "8.78",
+        "8.14",
+        "7.81"
+      ],
+      "loadavg_after": [
+        "9.68",
+        "8.81",
+        "8.12"
+      ],
+      "route": {
+        "execution_mode": "sequential",
+        "route_reason": "pure_mask_fk",
+        "chunked": false,
+        "native": {
+          "applicable": false,
+          "state": null
+        },
+        "sink": "run.sink_unused.post_scan"
+      },
+      "native_route": {
+        "applicable": false,
+        "state": null,
+        "label": "sequential"
+      },
+      "resources": {
+        "max_memory_bytes": 8589934592,
+        "max_memory_source": "auto",
+        "threads": 8,
+        "threads_source": "auto"
+      },
+      "per_table": [
+        {
+          "name": "customers",
+          "kind": "mask",
+          "outcome": "succeeded",
+          "rows_out": 1000000,
+          "elapsed_s": 13.648022665875033
+        },
+        {
+          "name": "orders",
+          "kind": "mask",
+          "outcome": "succeeded",
+          "rows_out": 3000000,
+          "elapsed_s": 40.29174337605946
+        },
+        {
+          "name": "order_items",
+          "kind": "mask",
+          "outcome": "succeeded",
+          "rows_out": 6000000,
+          "elapsed_s": 50.96211454202421
+        }
+      ],
+      "phases": [
+        {
+          "name": "resolve",
+          "elapsed_s": 1.5707940110005438
+        },
+        {
+          "name": "mask",
+          "elapsed_s": 104.9018805839587
+        }
+      ],
+      "cli_elapsed_s": 172.096,
+      "correct": true,
+      "problems": [],
+      "rows_per_s": 57484.75782415916
+    },
+    {
+      "exit_code": 0,
+      "wall_s": 175.58537835883908,
+      "peak_rss_bytes": 10016731136,
+      "memory_max_seen": "34359738368",
+      "stderr_tail": "",
+      "label": "run3",
+      "loadavg_before": [
+        "9.47",
+        "8.78",
+        "8.12"
+      ],
+      "loadavg_after": [
+        "8.01",
+        "8.41",
+        "8.09"
+      ],
+      "route": {
+        "execution_mode": "sequential",
+        "route_reason": "pure_mask_fk",
+        "chunked": false,
+        "native": {
+          "applicable": false,
+          "state": null
+        },
+        "sink": "run.sink_unused.post_scan"
+      },
+      "native_route": {
+        "applicable": false,
+        "state": null,
+        "label": "sequential"
+      },
+      "resources": {
+        "max_memory_bytes": 8589934592,
+        "max_memory_source": "auto",
+        "threads": 8,
+        "threads_source": "auto"
+      },
+      "per_table": [
+        {
+          "name": "customers",
+          "kind": "mask",
+          "outcome": "succeeded",
+          "rows_out": 1000000,
+          "elapsed_s": 12.826309595024213
+        },
+        {
+          "name": "orders",
+          "kind": "mask",
+          "outcome": "succeeded",
+          "rows_out": 3000000,
+          "elapsed_s": 41.489648825954646
+        },
+        {
+          "name": "order_items",
+          "kind": "mask",
+          "outcome": "succeeded",
+          "rows_out": 6000000,
+          "elapsed_s": 54.87957455101423
+        }
+      ],
+      "phases": [
+        {
+          "name": "resolve",
+          "elapsed_s": 1.4757248579990119
+        },
+        {
+          "name": "mask",
+          "elapsed_s": 109.19553297199309
+        }
+      ],
+      "cli_elapsed_s": 174.346,
+      "correct": true,
+      "problems": [],
+      "rows_per_s": 56952.35043753627
+    },
+    {
+      "exit_code": 0,
+      "wall_s": 181.09240572107956,
+      "peak_rss_bytes": 9833111552,
+      "memory_max_seen": "34359738368",
+      "stderr_tail": "",
+      "label": "run4",
+      "loadavg_before": [
+        "7.93",
+        "8.39",
+        "8.08"
+      ],
+      "loadavg_after": [
+        "8.20",
+        "8.46",
+        "8.17"
+      ],
+      "route": {
+        "execution_mode": "sequential",
+        "route_reason": "pure_mask_fk",
+        "chunked": false,
+        "native": {
+          "applicable": false,
+          "state": null
+        },
+        "sink": "run.sink_unused.post_scan"
+      },
+      "native_route": {
+        "applicable": false,
+        "state": null,
+        "label": "sequential"
+      },
+      "resources": {
+        "max_memory_bytes": 8589934592,
+        "max_memory_source": "auto",
+        "threads": 8,
+        "threads_source": "auto"
+      },
+      "per_table": [
+        {
+          "name": "customers",
+          "kind": "mask",
+          "outcome": "succeeded",
+          "rows_out": 1000000,
+          "elapsed_s": 13.504588037030771
+        },
+        {
+          "name": "orders",
+          "kind": "mask",
+          "outcome": "succeeded",
+          "rows_out": 3000000,
+          "elapsed_s": 41.766881241928786
+        },
+        {
+          "name": "order_items",
+          "kind": "mask",
+          "outcome": "succeeded",
+          "rows_out": 6000000,
+          "elapsed_s": 58.36946206679568
+        }
+      ],
+      "phases": [
+        {
+          "name": "resolve",
+          "elapsed_s": 1.6110732778906822
+        },
+        {
+          "name": "mask",
+          "elapsed_s": 113.64093134575523
+        }
+      ],
+      "cli_elapsed_s": 179.647,
+      "correct": true,
+      "problems": [],
+      "rows_per_s": 55220.4271635891
+    },
+    {
+      "exit_code": 0,
+      "wall_s": 174.42624519695528,
+      "peak_rss_bytes": 9804636160,
+      "memory_max_seen": "34359738368",
+      "stderr_tail": "",
+      "label": "run5",
+      "loadavg_before": [
+        "8.10",
+        "8.43",
+        "8.16"
+      ],
+      "loadavg_after": [
+        "7.79",
+        "8.25",
+        "8.14"
+      ],
+      "route": {
+        "execution_mode": "sequential",
+        "route_reason": "pure_mask_fk",
+        "chunked": false,
+        "native": {
+          "applicable": false,
+          "state": null
+        },
+        "sink": "run.sink_unused.post_scan"
+      },
+      "native_route": {
+        "applicable": false,
+        "state": null,
+        "label": "sequential"
+      },
+      "resources": {
+        "max_memory_bytes": 8589934592,
+        "max_memory_source": "auto",
+        "threads": 8,
+        "threads_source": "auto"
+      },
+      "per_table": [
+        {
+          "name": "customers",
+          "kind": "mask",
+          "outcome": "succeeded",
+          "rows_out": 1000000,
+          "elapsed_s": 12.628942420007661
+        },
+        {
+          "name": "orders",
+          "kind": "mask",
+          "outcome": "succeeded",
+          "rows_out": 3000000,
+          "elapsed_s": 38.78183189686388
+        },
+        {
+          "name": "order_items",
+          "kind": "mask",
+          "outcome": "succeeded",
+          "rows_out": 6000000,
+          "elapsed_s": 57.416154145030305
+        }
+      ],
+      "phases": [
+        {
+          "name": "resolve",
+          "elapsed_s": 1.510177562944591
+        },
+        {
+          "name": "mask",
+          "elapsed_s": 108.82692846190184
+        }
+      ],
+      "cli_elapsed_s": 173.162,
+      "correct": true,
+      "problems": [],
+      "rows_per_s": 57330.821911051244
+    }
+  ]
+}
