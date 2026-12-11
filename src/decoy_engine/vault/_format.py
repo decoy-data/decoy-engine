@@ -266,7 +266,11 @@ def _decode_rows(payload: bytes) -> list[tuple[str, str, str]] | None:
     import pyarrow.parquet as pq
 
     try:
-        chunk = pq.read_table(pa.BufferReader(payload))
+        # use_threads=False: the default reader pool holds a reference to `payload`'s Python buffer
+        # on an Arrow worker thread, and releasing it there at interpreter exit takes the GIL on a
+        # dying thread and aborts the process (SIGABRT after complete output). With no worker, the
+        # buffer is only ever released on the calling thread. Segments are small, so nothing is lost.
+        chunk = pq.read_table(pa.BufferReader(payload), use_threads=False)
         if chunk.schema.equals(_SCHEMA) and not any(c.null_count for c in chunk.columns):
             return [
                 (str(ns), str(masked), str(source))
