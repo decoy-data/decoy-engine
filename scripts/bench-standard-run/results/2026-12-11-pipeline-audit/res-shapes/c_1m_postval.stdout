@@ -1,0 +1,37 @@
+╭─ v decoy run ────────────────────────────────────────────────────────────────╮
+│ Pipeline    standard_run.decoy                                               │
+│ Mode        mask                                                             │
+│ Elapsed     58.00s                                                           │
+│ Tables      3                                                                │
+│ Rows        1000000                                                          │
+│ Files       3                                                                │
+│ Project     .                                                                │
+│ Run folder  out/standard_run/20261211T162455680686Z-1b126c45                 │
+│ Latest      out/standard_run/current                                         │
+│ Library     evidence 2a68693cb885 in .decoy                                  │
+│ Route       pandas (legacy adapter)                                          │
+│ Sink        run.sink_unused.post_scan                                        │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+  customers  100000 rows  out/standard_run/20261211T162455680686Z-1b126c45/out/customers.parquet
+  orders  300000 rows  out/standard_run/20261211T162455680686Z-1b126c45/out/orders.parquet
+  order_items  600000 rows  out/standard_run/20261211T162455680686Z-1b126c45/out/order_items.parquet
+
+Post-validation
+  warning: customers.first_name: 618 distinct source values map to 286 distinct outputs (332 merged, pool_size 10000). A larger pool_size or a unique column keeps them apart.
+  warning: customers.last_name: 977 distinct source values map to 495 distinct outputs (482 merged, pool_size 10000). A larger pool_size or a unique column keeps them apart.
+  warning: customers.email: 100000 distinct source values map to 9784 distinct outputs (90216 merged, pool_size 10000). A larger pool_size or a unique column keeps them apart.
+  warning: customers.phone: 100000 distinct source values map to 10000 distinct outputs (90000 merged, pool_size 10000). A larger pool_size or a unique column keeps them apart.
+  warning: customers.street_address: 4000 distinct source values map to 3331 distinct outputs (669 merged, pool_size 10000). A larger pool_size or a unique column keeps them apart.
+  warning: customers.city: 1407 distinct source values map to 1247 distinct outputs (160 merged, pool_size 10000). A larger pool_size or a unique column keeps them apart.
+  warning: customers.state: 34 distinct source values map to 24 distinct outputs (10 merged, pool_size 10000). A larger pool_size or a unique column keeps them apart.
+  warning: customers.zip: 62960 distinct source values map to 9487 distinct outputs (53473 merged, pool_size 10000). A larger pool_size or a unique column keeps them apart.
+  warning: orders.shipping_street: 4000 distinct source values map to 3331 distinct outputs (669 merged, pool_size 10000). A larger pool_size or a unique column keeps them apart.
+  warning: orders.shipping_city: 1407 distinct source values map to 1247 distinct outputs (160 merged, pool_size 10000). A larger pool_size or a unique column keeps them apart.
+  warning: orders.shipping_zip: 94316 distinct source values map to 9501 distinct outputs (84815 merged, pool_size 10000). A larger pool_size or a unique column keeps them apart.
+                                                           
+ Failed check   Detail                                     
+ ───────────────────────────────────────────────────────── 
+ leakage        post-validation scan 'leakage' hard-failed 
+                                                           
+  Note: 1 hard-failed check(s) reported; warn-only, the run still exits 0. Use --post-validate-enforce to exit with findings.

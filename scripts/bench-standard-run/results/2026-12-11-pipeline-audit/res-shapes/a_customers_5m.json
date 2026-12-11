@@ -1,0 +1,69 @@
+{
+  "exit_code": 0,
+  "wall_s": 52.96029352513142,
+  "peak_rss_bytes": 1770049536,
+  "memory_max_seen": "34359738368",
+  "stderr_tail": "",
+  "name": "a_customers_5m",
+  "argv": [
+    "run",
+    "shape_a_customers.decoy",
+    "--json"
+  ],
+  "cap_probe": {
+    "nproc": "8",
+    "sched_getaffinity": 8,
+    "cpu_count": 26,
+    "cgroup": "/user.slice/user-1000.slice/user@1000.service/app.slice/run-rbd9104e90a1541d792b0ea3d2de5ee5c.scope",
+    "memory.max": "34359738368"
+  },
+  "loadavg_before": [
+    "12.18",
+    "12.77",
+    "11.00"
+  ],
+  "wrap": "",
+  "route": {
+    "execution_mode": "chunked",
+    "route_reason": "no_relationships",
+    "chunked": true,
+    "native": {
+      "applicable": true,
+      "state": "native"
+    },
+    "sink": "used"
+  },
+  "native_route": {
+    "applicable": true,
+    "state": "native",
+    "label": "native (compiled kernel)"
+  },
+  "resources": {
+    "max_memory_bytes": 8589934592,
+    "max_memory_source": "auto",
+    "threads": 8,
+    "threads_source": "auto"
+  },
+  "phases": [
+    {
+      "name": "resolve",
+      "elapsed_s": 0.1112178850453347
+    },
+    {
+      "name": "mask",
+      "elapsed_s": 40.08891493687406
+    }
+  ],
+  "tables": [
+    {
+      "name": "customers",
+      "kind": "mask",
+      "outcome": "succeeded",
+      "rows_out": 5000000,
+      "elapsed_s": 40.08891493687406
+    }
+  ],
+  "cli_elapsed_s": 51.719,
+  "output_dir": "/home/louis/decoy/bench-std/dw/work/a_customers_5m/out/shape_a_customers/20261211T160446198261Z-7422ba7c",
+  "exit_ok": true
+}

@@ -1,0 +1,28 @@
+╭─ v decoy run ────────────────────────────────────────────────────────────────╮
+│ Pipeline    standard_run.decoy                                               │
+│ Mode        mask                                                             │
+│ Elapsed     12.09s                                                           │
+│ Tables      3                                                                │
+│ Rows        100000                                                           │
+│ Files       3                                                                │
+│ Project     .                                                                │
+│ Run folder  out/standard_run/20261211T160337199743Z-c605254f                 │
+│ Latest      out/standard_run/current                                         │
+│ Library     evidence fba1cf114f7a in .decoy                                  │
+│ Route       pandas (legacy adapter)                                          │
+│ Sink        run.sink_unused.post_scan                                        │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+  customers  10000 rows  out/standard_run/20261211T160337199743Z-c605254f/out/customers.parquet
+  orders  30000 rows  out/standard_run/20261211T160337199743Z-c605254f/out/orders.parquet
+  order_items  60000 rows  out/standard_run/20261211T160337199743Z-c605254f/out/order_items.parquet
+
+Fidelity (quick inline check)
+                                     
+ Table         Grade   Overall score 
+ ─────────────────────────────────── 
+ customers     A       0.959         
+ orders        B       0.898         
+ order_items   B       0.899         
+                                     
+  Note: a quick marginal check; a low grade does not fail the run. For the fuller post-hoc grade, run decoy report fidelity .

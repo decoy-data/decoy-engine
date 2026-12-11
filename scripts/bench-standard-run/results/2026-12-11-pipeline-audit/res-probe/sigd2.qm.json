@@ -1,0 +1,159 @@
+{
+ "chunked": false,
+ "any_generate": false,
+ "quality_metrics": {
+  "sequential_hash": [
+   {
+    "table": "customers",
+    "column": "customer_id",
+    "path": "scalar",
+    "executed_backend": "rust_companion"
+   },
+   {
+    "table": "orders",
+    "column": "order_id",
+    "path": "scalar",
+    "executed_backend": "rust_companion"
+   },
+   {
+    "table": "order_items",
+    "column": "item_id",
+    "path": "scalar",
+    "executed_backend": "rust_companion"
+   },
+   {
+    "table": "orders",
+    "column": "customer_id",
+    "path": "fk_inherited",
+    "executed_backend": "inherited",
+    "parent": "customers.customer_id",
+    "parent_backend": "rust_companion"
+   },
+   {
+    "table": "order_items",
+    "column": "order_id",
+    "path": "fk_inherited",
+    "executed_backend": "inherited",
+    "parent": "orders.order_id",
+    "parent_backend": "rust_companion"
+   }
+  ],
+  "execution": {
+   "execution_mode": "sequential",
+   "route_reason": "pure_mask_fk",
+   "eviction": "per_table",
+   "outputs_streamed": false,
+   "loaded_fully_in_memory": true,
+   "native_threads": {
+    "count": 8,
+    "source": "explicit"
+   }
+  },
+  "post_scan_integrity": {
+   "schema_version": "post-scan-integrity/v3",
+   "keys": [
+    {
+     "table": "customers",
+     "columns": [
+      "customer_id"
+     ],
+     "kind": "primary",
+     "parent": [],
+     "status": "checked",
+     "bounded": true,
+     "baseline": "measured",
+     "codes": [],
+     "source": {
+      "rows": 10000,
+      "null_key_rows": 0,
+      "duplicate_excess": 0
+     },
+     "output": {
+      "rows": 10000,
+      "null_key_rows": 0,
+      "duplicate_excess": 0
+     }
+    },
+    {
+     "table": "orders",
+     "columns": [
+      "order_id"
+     ],
+     "kind": "primary",
+     "parent": [],
+     "status": "checked",
+     "bounded": true,
+     "baseline": "measured",
+     "codes": [],
+     "source": {
+      "rows": 30000,
+      "null_key_rows": 0,
+      "duplicate_excess": 0
+     },
+     "output": {
+      "rows": 30000,
+      "null_key_rows": 0,
+      "duplicate_excess": 0
+     }
+    },
+    {
+     "table": "orders",
+     "columns": [
+      "customer_id"
+     ],
+     "kind": "foreign",
+     "parent": [
+      "customers"
+     ],
+     "status": "checked",
+     "bounded": true,
+     "baseline": "measured",
+     "codes": [],
+     "source": {
+      "rows": 30000,
+      "null_key_rows": 0,
+      "orphan_rows": 0,
+      "orphan_distinct_keys": 0
+     },
+     "output": {
+      "rows": 30000,
+      "null_key_rows": 0,
+      "orphan_rows": 0,
+      "orphan_distinct_keys": 0
+     }
+    },
+    {
+     "table": "order_items",
+     "columns": [
+      "order_id"
+     ],
+     "kind": "foreign",
+     "parent": [
+      "orders"
+     ],
+     "status": "checked",
+     "bounded": true,
+     "baseline": "measured",
+     "codes": [],
+     "source": {
+      "rows": 60000,
+      "null_key_rows": 0,
+      "orphan_rows": 0,
+      "orphan_distinct_keys": 0
+     },
+     "output": {
+      "rows": 60000,
+      "null_key_rows": 0,
+      "orphan_rows": 0,
+      "orphan_distinct_keys": 0
+     }
+    }
+   ],
+   "verdict": {
+    "blocking": false,
+    "codes": [],
+    "warnings": []
+   }
+  }
+ }
+}

@@ -1,0 +1,20 @@
+total 281.0 thread-seconds (14049 samples at 50 Hz)
+   57.0s  20.3%  post-mask key check: output scan, duckdb
+   44.6s  15.9%  FK remap: resolve_fk_node
+   33.2s  11.8%  date_shift (native kernel call + Python glue)
+   20.1s   7.1%  Parquet write (final outputs)
+   18.2s   6.5%  pandas to Arrow (table_from_pandas, convert_column)
+   16.9s   6.0%  Arrow to pandas (to_pandas, block creator)
+   15.9s   5.7%  post-mask key check: baseline (source) scan, duckdb
+   13.4s   4.8%  FK parent map build
+   13.3s   4.7%  faker (pool build + native sample + glue)
+   10.8s   3.8%  isolated worker process (separate Python)
+    8.9s   3.2%  evidence manifest: hash the outputs
+    6.8s   2.4%  redact
+    6.5s   2.3%  dispatch glue inside the mask phase (pandas assign, take, free)
+    6.0s   2.1%  publish: measure the staged outputs
+    4.4s   1.6%  CLI after-run work (render, library record, other)
+    2.9s   1.0%  hash (native kernel call + glue)
+    1.0s   0.4%  other (no rule matched)
+    1.0s   0.4%  interpreter start, imports, config compile
+    0.1s   0.0%  Parquet read

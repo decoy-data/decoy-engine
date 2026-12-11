@@ -1,0 +1,18 @@
+╭─ v decoy run ──────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Pipeline    shape_b_csv.decoy                                                                              │
+│ Mode        mask                                                                                           │
+│ Elapsed     9.33s                                                                                          │
+│ Tables      3                                                                                              │
+│ Rows        100000                                                                                         │
+│ Files       3                                                                                              │
+│ Project     .                                                                                              │
+│ Run folder  out/shape_b_csv/20261211T161624899914Z-88634ed9                                                │
+│ Latest      out/shape_b_csv/current                                                                        │
+│ Library     evidence 33b5f09a9b80 in .decoy                                                                │
+│ Route       sequential                                                                                     │
+│ Sink        run.sink_unused.post_scan                                                                      │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+  customers  10000 rows  out/shape_b_csv/20261211T161624899914Z-88634ed9/out/customers.csv
+  orders  30000 rows  out/shape_b_csv/20261211T161624899914Z-88634ed9/out/orders.csv
+  order_items  60000 rows  out/shape_b_csv/20261211T161624899914Z-88634ed9/out/order_items.csv

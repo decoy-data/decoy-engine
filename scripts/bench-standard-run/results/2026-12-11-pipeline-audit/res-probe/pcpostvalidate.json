@@ -1,0 +1,29 @@
+{
+  "exit_code": 1,
+  "wall_s": 15.56619919394143,
+  "peak_rss_bytes": 625778688,
+  "memory_max_seen": "34359738368",
+  "stderr_tail": "error: internal error (TypeError)\n  hint: rerun with --verbose for the full traceback.\n",
+  "name": "pcpostvalidate",
+  "argv": [
+    "run",
+    "standard_run.decoy",
+    "--json",
+    "--post-validate"
+  ],
+  "cap_probe": {
+    "nproc": "8",
+    "sched_getaffinity": 8,
+    "cpu_count": 26,
+    "cgroup": "/user.slice/user-1000.slice/user@1000.service/app.slice/run-r0a5859aa2914480880e9351b55616ecc.scope",
+    "memory.max": "34359738368"
+  },
+  "loadavg_before": [
+    "12.14",
+    "12.99",
+    "10.85"
+  ],
+  "wrap": "",
+  "json_parse": "failed",
+  "exit_ok": false
+}

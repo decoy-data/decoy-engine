@@ -1,0 +1,422 @@
+{
+ "chunked": false,
+ "any_generate": false,
+ "quality_metrics": {
+  "chunked_route_by_table": {
+   "customers": {
+    "table": "customers",
+    "native_admitted": true,
+    "reroute_reason": null,
+    "decline_records": [],
+    "strategy_branch_calls": {
+     "date_shift": 20,
+     "faker": 160,
+     "hash": 20,
+     "redact": 20,
+     "passthrough": 20
+    },
+    "pandas_read_passthrough": [],
+    "columns": [
+     {
+      "column": "customer_id",
+      "strategy": "hash",
+      "planned_backend": "rust_companion",
+      "executed_backend": "rust_companion",
+      "calls": 20
+     },
+     {
+      "column": "first_name",
+      "strategy": "faker",
+      "planned_backend": "rust_pool_select",
+      "executed_backend": "rust_pool_select",
+      "calls": 20
+     },
+     {
+      "column": "last_name",
+      "strategy": "faker",
+      "planned_backend": "rust_pool_select",
+      "executed_backend": "rust_pool_select",
+      "calls": 20
+     },
+     {
+      "column": "email",
+      "strategy": "faker",
+      "planned_backend": "rust_pool_select",
+      "executed_backend": "rust_pool_select",
+      "calls": 20
+     },
+     {
+      "column": "phone",
+      "strategy": "faker",
+      "planned_backend": "rust_pool_select",
+      "executed_backend": "rust_pool_select",
+      "calls": 20
+     },
+     {
+      "column": "street_address",
+      "strategy": "faker",
+      "planned_backend": "rust_pool_select",
+      "executed_backend": "rust_pool_select",
+      "calls": 20
+     },
+     {
+      "column": "city",
+      "strategy": "faker",
+      "planned_backend": "rust_pool_select",
+      "executed_backend": "rust_pool_select",
+      "calls": 20
+     },
+     {
+      "column": "state",
+      "strategy": "faker",
+      "planned_backend": "rust_pool_select",
+      "executed_backend": "rust_pool_select",
+      "calls": 20
+     },
+     {
+      "column": "zip",
+      "strategy": "faker",
+      "planned_backend": "rust_pool_select",
+      "executed_backend": "rust_pool_select",
+      "calls": 20
+     },
+     {
+      "column": "birth_date",
+      "strategy": "date_shift",
+      "planned_backend": "rust_companion",
+      "executed_backend": "rust_companion",
+      "calls": 20
+     },
+     {
+      "column": "notes",
+      "strategy": "redact",
+      "planned_backend": "arrow_python",
+      "executed_backend": "arrow_python",
+      "calls": 20
+     },
+     {
+      "column": "status",
+      "strategy": "passthrough",
+      "planned_backend": "arrow_python",
+      "executed_backend": "arrow_python",
+      "calls": 20
+     }
+    ]
+   },
+   "orders": {
+    "table": "orders",
+    "native_admitted": true,
+    "reroute_reason": null,
+    "decline_records": [],
+    "strategy_branch_calls": {
+     "passthrough": 240,
+     "hash": 120,
+     "redact": 60,
+     "date_shift": 120,
+     "faker": 180
+    },
+    "pandas_read_passthrough": [],
+    "columns": [
+     {
+      "column": "order_id",
+      "strategy": "hash",
+      "planned_backend": "rust_companion",
+      "executed_backend": "rust_companion",
+      "calls": 60
+     },
+     {
+      "column": "customer_id",
+      "strategy": "hash",
+      "planned_backend": "rust_companion",
+      "executed_backend": "rust_companion",
+      "calls": 60
+     },
+     {
+      "column": "order_date",
+      "strategy": "date_shift",
+      "planned_backend": "rust_companion",
+      "executed_backend": "rust_companion",
+      "calls": 60
+     },
+     {
+      "column": "ship_date",
+      "strategy": "date_shift",
+      "planned_backend": "rust_companion",
+      "executed_backend": "rust_companion",
+      "calls": 60
+     },
+     {
+      "column": "shipping_street",
+      "strategy": "faker",
+      "planned_backend": "rust_pool_select",
+      "executed_backend": "rust_pool_select",
+      "calls": 60
+     },
+     {
+      "column": "shipping_city",
+      "strategy": "faker",
+      "planned_backend": "rust_pool_select",
+      "executed_backend": "rust_pool_select",
+      "calls": 60
+     },
+     {
+      "column": "shipping_zip",
+      "strategy": "faker",
+      "planned_backend": "rust_pool_select",
+      "executed_backend": "rust_pool_select",
+      "calls": 60
+     },
+     {
+      "column": "notes",
+      "strategy": "redact",
+      "planned_backend": "arrow_python",
+      "executed_backend": "arrow_python",
+      "calls": 60
+     },
+     {
+      "column": "status",
+      "strategy": "passthrough",
+      "planned_backend": "arrow_python",
+      "executed_backend": "arrow_python",
+      "calls": 60
+     },
+     {
+      "column": "total_amount",
+      "strategy": "passthrough",
+      "planned_backend": "arrow_python",
+      "executed_backend": "arrow_python",
+      "calls": 60
+     },
+     {
+      "column": "tax_amount",
+      "strategy": "passthrough",
+      "planned_backend": "arrow_python",
+      "executed_backend": "arrow_python",
+      "calls": 60
+     },
+     {
+      "column": "currency",
+      "strategy": "passthrough",
+      "planned_backend": "arrow_python",
+      "executed_backend": "arrow_python",
+      "calls": 60
+     }
+    ]
+   },
+   "order_items": {
+    "table": "order_items",
+    "native_admitted": true,
+    "reroute_reason": null,
+    "decline_records": [],
+    "strategy_branch_calls": {
+     "passthrough": 960,
+     "hash": 240,
+     "redact": 120,
+     "date_shift": 120
+    },
+    "pandas_read_passthrough": [],
+    "columns": [
+     {
+      "column": "item_id",
+      "strategy": "hash",
+      "planned_backend": "rust_companion",
+      "executed_backend": "rust_companion",
+      "calls": 120
+     },
+     {
+      "column": "order_id",
+      "strategy": "hash",
+      "planned_backend": "rust_companion",
+      "executed_backend": "rust_companion",
+      "calls": 120
+     },
+     {
+      "column": "shipped_date",
+      "strategy": "date_shift",
+      "planned_backend": "rust_companion",
+      "executed_backend": "rust_companion",
+      "calls": 120
+     },
+     {
+      "column": "notes",
+      "strategy": "redact",
+      "planned_backend": "arrow_python",
+      "executed_backend": "arrow_python",
+      "calls": 120
+     },
+     {
+      "column": "product_sku",
+      "strategy": "passthrough",
+      "planned_backend": "arrow_python",
+      "executed_backend": "arrow_python",
+      "calls": 120
+     },
+     {
+      "column": "product_name",
+      "strategy": "passthrough",
+      "planned_backend": "arrow_python",
+      "executed_backend": "arrow_python",
+      "calls": 120
+     },
+     {
+      "column": "quantity",
+      "strategy": "passthrough",
+      "planned_backend": "arrow_python",
+      "executed_backend": "arrow_python",
+      "calls": 120
+     },
+     {
+      "column": "unit_price",
+      "strategy": "passthrough",
+      "planned_backend": "arrow_python",
+      "executed_backend": "arrow_python",
+      "calls": 120
+     },
+     {
+      "column": "discount",
+      "strategy": "passthrough",
+      "planned_backend": "arrow_python",
+      "executed_backend": "arrow_python",
+      "calls": 120
+     },
+     {
+      "column": "line_total",
+      "strategy": "passthrough",
+      "planned_backend": "arrow_python",
+      "executed_backend": "arrow_python",
+      "calls": 120
+     },
+     {
+      "column": "item_status",
+      "strategy": "passthrough",
+      "planned_backend": "arrow_python",
+      "executed_backend": "arrow_python",
+      "calls": 120
+     },
+     {
+      "column": "warehouse_code",
+      "strategy": "passthrough",
+      "planned_backend": "arrow_python",
+      "executed_backend": "arrow_python",
+      "calls": 120
+     }
+    ]
+   }
+  },
+  "auto_chunk": {
+   "mode": "chunked",
+   "chunk_size_rows": 50000,
+   "threshold_rows": 100000,
+   "source_rows": null,
+   "chunk_count": null,
+   "reason": "multi_table_split: 3 of 3 mask tables dispatched (customers, orders, order_items)",
+   "lane": "dispatcher",
+   "lane_reason": null,
+   "native_threads": 8,
+   "tables": [
+    {
+     "table": "customers",
+     "dispatched": true,
+     "source_rows": 1000000,
+     "chunk_count": 20,
+     "reason": "single mask table 'customers' with only chunk-safe (value-keyed) scalar strategies, no FK edges, and no generate tables, on the pandas substrate. source holds 1000000 rows, at or above the auto-chunk threshold (100000), with chunk-stable dtypes.",
+     "lane": "dispatcher",
+     "lane_reason": null,
+     "native_threads": 8,
+     "output": {
+      "mode": "streamed",
+      "reason": "eligible",
+      "row_groups": 1,
+      "byte_cut_row_groups": 0,
+      "held_back_chunks": 0,
+      "spilled_chunks": 0
+     },
+     "input": {
+      "mode": "lazy",
+      "reason": "eligible",
+      "source_row_groups": 2,
+      "source_max_row_group_rows": 500000
+     },
+     "native_thread_clamp": {
+      "requested": 8,
+      "applied": 8
+     }
+    },
+    {
+     "table": "orders",
+     "dispatched": true,
+     "source_rows": 3000000,
+     "chunk_count": 60,
+     "reason": "single mask table 'orders' with only chunk-safe (value-keyed) scalar strategies, no FK edges, and no generate tables, on the pandas substrate. source holds 3000000 rows, at or above the auto-chunk threshold (100000), with chunk-stable dtypes.",
+     "lane": "dispatcher",
+     "lane_reason": null,
+     "native_threads": 8,
+     "output": {
+      "mode": "streamed",
+      "reason": "eligible",
+      "row_groups": 3,
+      "byte_cut_row_groups": 0,
+      "held_back_chunks": 0,
+      "spilled_chunks": 0
+     },
+     "input": {
+      "mode": "lazy",
+      "reason": "eligible",
+      "source_row_groups": 6,
+      "source_max_row_group_rows": 500000
+     },
+     "native_thread_clamp": {
+      "requested": 8,
+      "applied": 8
+     }
+    },
+    {
+     "table": "order_items",
+     "dispatched": true,
+     "source_rows": 6000000,
+     "chunk_count": 120,
+     "reason": "single mask table 'order_items' with only chunk-safe (value-keyed) scalar strategies, no FK edges, and no generate tables, on the pandas substrate. source holds 6000000 rows, at or above the auto-chunk threshold (100000), with chunk-stable dtypes.",
+     "lane": "dispatcher",
+     "lane_reason": null,
+     "native_threads": 8,
+     "output": {
+      "mode": "streamed",
+      "reason": "eligible",
+      "row_groups": 6,
+      "byte_cut_row_groups": 6,
+      "held_back_chunks": 0,
+      "spilled_chunks": 0
+     },
+     "input": {
+      "mode": "lazy",
+      "reason": "eligible",
+      "source_row_groups": 12,
+      "source_max_row_group_rows": 500000
+     },
+     "native_thread_clamp": {
+      "requested": 8,
+      "applied": 8
+     }
+    }
+   ]
+  },
+  "execution": {
+   "execution_mode": "full_frame",
+   "route_reason": "no_relationships",
+   "eviction": "none",
+   "outputs_streamed": true,
+   "loaded_fully_in_memory": false,
+   "native_threads": {
+    "count": 8,
+    "source": "explicit"
+   }
+  },
+  "unified_slice_decline": {
+   "code": "slice_not_single_mask_table",
+   "table": "customers",
+   "column": null,
+   "table_wide": true,
+   "strategy": null
+  }
+ }
+}

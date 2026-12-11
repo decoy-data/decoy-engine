@@ -1,0 +1,29 @@
+{
+  "exit_code": 0,
+  "wall_s": 15.973495312966406,
+  "peak_rss_bytes": 598913024,
+  "memory_max_seen": "34359738368",
+  "stderr_tail": "",
+  "name": "pcv2",
+  "argv": [
+    "run",
+    "standard_run.decoy",
+    "--verbose",
+    "--post-validate"
+  ],
+  "cap_probe": {
+    "nproc": "8",
+    "sched_getaffinity": 8,
+    "cpu_count": 26,
+    "cgroup": "/user.slice/user-1000.slice/user@1000.service/app.slice/run-rf62b86a4240b43b287a4824b4a5fbba5.scope",
+    "memory.max": "34359738368"
+  },
+  "loadavg_before": [
+    "12.28",
+    "12.88",
+    "10.93"
+  ],
+  "wrap": "",
+  "json_parse": "failed",
+  "exit_ok": true
+}

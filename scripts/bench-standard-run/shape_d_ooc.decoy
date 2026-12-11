@@ -1,0 +1,39 @@
+# Shape d: the standard job with date_shift taken out (dates are kept), so the out-of-core route
+# can take it. date_shift makes a job out-of-core ineligible (out_of_core_row_error_strategy_unsupported).
+decoy 1
+
+pipeline shape_d_ooc {
+  seed 20261211
+  secret ref("env:DECOY_MASK_SECRET")
+
+  mask customers from parquet("in/customers.parquet") to parquet("out/customers.parquet") {
+    customer_id    : hash in customer_identity
+    first_name     : faker(person_first_name) in first_names deterministic
+    last_name      : faker(person_last_name) in last_names deterministic
+    email          : faker(person_email) in emails deterministic
+    phone          : faker(person_phone) in phones deterministic
+    street_address : faker(address_street) in streets deterministic
+    city           : faker(address_city) in cities deterministic
+    state          : faker(address_state) in states deterministic
+    zip            : faker(address_zip) in zips deterministic
+    notes          : redact
+    keep status, birth_date
+  }
+
+  mask orders from parquet("in/orders.parquet") to parquet("out/orders.parquet") {
+    order_id        : hash in order_identity
+    customer_id     <- customers.customer_id orphans fail
+    shipping_street : faker(address_street) in streets deterministic
+    shipping_city   : faker(address_city) in cities deterministic
+    shipping_zip    : faker(address_zip) in zips deterministic
+    notes           : redact
+    keep order_date, ship_date, status, total_amount, tax_amount, currency
+  }
+
+  mask order_items from parquet("in/order_items.parquet") to parquet("out/order_items.parquet") {
+    item_id      : hash in item_identity
+    order_id     <- orders.order_id orphans fail
+    notes        : redact
+    keep shipped_date, product_sku, product_name, quantity, unit_price, discount, line_total, item_status, warehouse_code
+  }
+}

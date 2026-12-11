@@ -1,0 +1,1248 @@
+{
+ "chunked": false,
+ "any_generate": false,
+ "quality_metrics": {
+  "fidelity_reports": {
+   "customers": {
+    "schema_version": "quality-report/v1",
+    "generated_at": "2026-12-11T16:24:28.758242+00:00",
+    "job_id": null,
+    "source": {
+     "kind": "frame",
+     "fingerprint": null,
+     "row_count": 100000
+    },
+    "output": {
+     "kind": "frame",
+     "fingerprint": null,
+     "row_count": 100000
+    },
+    "diagnostic": {
+     "schema_version": "quality-diagnostic/v1",
+     "passed": false,
+     "checks": [
+      {
+       "check": "column_survival",
+       "passed": true,
+       "missing_columns": [],
+       "added_columns": []
+      },
+      {
+       "check": "row_count",
+       "passed": true,
+       "expect_parity": true,
+       "source_rows": 100000,
+       "output_rows": 100000
+      },
+      {
+       "check": "kind_drift",
+       "passed": false,
+       "drifted": [
+        {
+         "column": "customer_id",
+         "source_kind": "numeric",
+         "output_kind": "freetext"
+        },
+        {
+         "column": "notes",
+         "source_kind": "freetext",
+         "output_kind": "categorical"
+        },
+        {
+         "column": "state",
+         "source_kind": "freetext",
+         "output_kind": "categorical"
+        }
+       ]
+      },
+      {
+       "check": "null_drift",
+       "passed": true,
+       "threshold_pp": 10.0,
+       "drifted": []
+      }
+     ]
+    },
+    "marginal": {
+     "score": 0.957513,
+     "columns": [
+      {
+       "column": "birth_date",
+       "similarity": 0.99475,
+       "method": "tvd",
+       "comparable": true,
+       "extra_metrics": {
+        "ks_complement": {
+         "value": 0.99974,
+         "d_statistic": 0.00026,
+         "method": "ks_complement_binned_cdf",
+         "comparable": true
+        }
+       },
+       "value_similarity": 0.99475,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "city",
+       "similarity": 0.999303,
+       "method": "length_mean_diff",
+       "comparable": true,
+       "extra_metrics": {
+        "ks_complement": {
+         "value": 0.98821,
+         "d_statistic": 0.01179,
+         "method": "ks_complement_binned_cdf",
+         "comparable": true
+        }
+       },
+       "value_similarity": 0.999303,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "customer_id",
+       "similarity": null,
+       "method": "kind_mismatch",
+       "comparable": false,
+       "value_similarity": null,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "email",
+       "similarity": 0.731847,
+       "method": "length_mean_diff",
+       "comparable": true,
+       "extra_metrics": {
+        "ks_complement": {
+         "value": 0.08162,
+         "d_statistic": 0.91838,
+         "method": "ks_complement_binned_cdf",
+         "comparable": true
+        }
+       },
+       "value_similarity": 0.731847,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "first_name",
+       "similarity": 0.988998,
+       "method": "length_mean_diff",
+       "comparable": true,
+       "extra_metrics": {
+        "ks_complement": {
+         "value": 0.7366,
+         "d_statistic": 0.2634,
+         "method": "ks_complement_binned_cdf",
+         "comparable": true
+        }
+       },
+       "value_similarity": 0.988998,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "last_name",
+       "similarity": 0.998973,
+       "method": "length_mean_diff",
+       "comparable": true,
+       "extra_metrics": {
+        "ks_complement": {
+         "value": 0.95734,
+         "d_statistic": 0.04266,
+         "method": "ks_complement_binned_cdf",
+         "comparable": true
+        }
+       },
+       "value_similarity": 0.998973,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "notes",
+       "similarity": null,
+       "method": "kind_mismatch",
+       "comparable": false,
+       "value_similarity": null,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "phone",
+       "similarity": 0.904766,
+       "method": "length_mean_diff",
+       "comparable": true,
+       "extra_metrics": {
+        "ks_complement": {
+         "value": 0.32774,
+         "d_statistic": 0.67226,
+         "method": "ks_complement_binned_cdf",
+         "comparable": true
+        }
+       },
+       "value_similarity": 0.904766,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "state",
+       "similarity": null,
+       "method": "kind_mismatch",
+       "comparable": false,
+       "value_similarity": null,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "status",
+       "similarity": 1.0,
+       "method": "tvd",
+       "comparable": true,
+       "extra_metrics": {
+        "chi_cramers_v": {
+         "value": 1.0,
+         "cramers_v": 0.0,
+         "chi2_statistic": 0.0,
+         "method": "chi_square_common_partition_cramers_v",
+         "comparable": true
+        }
+       },
+       "value_similarity": 1.0,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "street_address",
+       "similarity": 0.998979,
+       "method": "length_mean_diff",
+       "comparable": true,
+       "extra_metrics": {
+        "ks_complement": {
+         "value": 0.90518,
+         "d_statistic": 0.09482,
+         "method": "ks_complement_binned_cdf",
+         "comparable": true
+        }
+       },
+       "value_similarity": 0.998979,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "zip",
+       "similarity": 1.0,
+       "method": "length_mean_diff",
+       "comparable": true,
+       "extra_metrics": {
+        "ks_complement": {
+         "value": 1.0,
+         "d_statistic": 0.0,
+         "method": "ks_complement_binned_cdf",
+         "comparable": true
+        }
+       },
+       "value_similarity": 1.0,
+       "missing_value_similarity": 1.0
+      }
+     ]
+    },
+    "pairwise": {
+     "score": null,
+     "joints": []
+    },
+    "overall_score": 0.957513,
+    "grade": "A",
+    "sampled": false,
+    "sample_size": null,
+    "warnings": [
+     {
+      "source": "diagnostic",
+      "code": "kind_drift",
+      "detail": {
+       "drifted": [
+        {
+         "column": "customer_id",
+         "source_kind": "numeric",
+         "output_kind": "freetext"
+        },
+        {
+         "column": "notes",
+         "source_kind": "freetext",
+         "output_kind": "categorical"
+        },
+        {
+         "column": "state",
+         "source_kind": "freetext",
+         "output_kind": "categorical"
+        }
+       ]
+      }
+     }
+    ],
+    "omissions": [
+     {
+      "kind": "column",
+      "name": "customer_id",
+      "reason": "kind_mismatch"
+     },
+     {
+      "kind": "column",
+      "name": "notes",
+      "reason": "kind_mismatch"
+     },
+     {
+      "kind": "column",
+      "name": "state",
+      "reason": "kind_mismatch"
+     }
+    ],
+    "shape_fidelity": {
+     "schema_version": "quality-shape-fidelity/v1",
+     "marginal": {
+      "shape_score": 0.876796,
+      "columns": [
+       {
+        "column": "birth_date",
+        "shape_similarity": 0.99835,
+        "method": "year_bins_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "city",
+        "shape_similarity": 0.97314,
+        "method": "length_bins_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "customer_id",
+        "shape_similarity": null,
+        "method": "kind_mismatch",
+        "comparable": false
+       },
+       {
+        "column": "email",
+        "shape_similarity": 0.84088,
+        "method": "length_bins_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "first_name",
+        "shape_similarity": 0.96561,
+        "method": "length_bins_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "last_name",
+        "shape_similarity": 0.94499,
+        "method": "length_bins_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "notes",
+        "shape_similarity": null,
+        "method": "kind_mismatch",
+        "comparable": false
+       },
+       {
+        "column": "phone",
+        "shape_similarity": 0.23844,
+        "method": "length_bins_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "state",
+        "shape_similarity": null,
+        "method": "kind_mismatch",
+        "comparable": false
+       },
+       {
+        "column": "status",
+        "shape_similarity": 1.0,
+        "method": "freq_vector_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "street_address",
+        "shape_similarity": 0.92975,
+        "method": "length_bins_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "zip",
+        "shape_similarity": 1.0,
+        "method": "length_bins_sorted_tvd",
+        "comparable": true
+       }
+      ]
+     },
+     "pairwise": {
+      "shape_score": null,
+      "joints": []
+     },
+     "overall_shape_score": 0.876796
+    }
+   },
+   "orders": {
+    "schema_version": "quality-report/v1",
+    "generated_at": "2026-12-11T16:24:34.411098+00:00",
+    "job_id": null,
+    "source": {
+     "kind": "frame",
+     "fingerprint": null,
+     "row_count": 300000
+    },
+    "output": {
+     "kind": "frame",
+     "fingerprint": null,
+     "row_count": 300000
+    },
+    "diagnostic": {
+     "schema_version": "quality-diagnostic/v1",
+     "passed": false,
+     "checks": [
+      {
+       "check": "column_survival",
+       "passed": true,
+       "missing_columns": [],
+       "added_columns": []
+      },
+      {
+       "check": "row_count",
+       "passed": true,
+       "expect_parity": true,
+       "source_rows": 300000,
+       "output_rows": 300000
+      },
+      {
+       "check": "kind_drift",
+       "passed": false,
+       "drifted": [
+        {
+         "column": "customer_id",
+         "source_kind": "numeric",
+         "output_kind": "freetext"
+        },
+        {
+         "column": "order_id",
+         "source_kind": "numeric",
+         "output_kind": "freetext"
+        }
+       ]
+      },
+      {
+       "check": "null_drift",
+       "passed": true,
+       "threshold_pp": 10.0,
+       "drifted": []
+      }
+     ]
+    },
+    "marginal": {
+     "score": 0.898273,
+     "columns": [
+      {
+       "column": "currency",
+       "similarity": 1.0,
+       "method": "tvd",
+       "comparable": true,
+       "extra_metrics": {
+        "chi_cramers_v": {
+         "value": 1.0,
+         "cramers_v": 0.0,
+         "chi2_statistic": 0.0,
+         "method": "chi_square_common_partition_cramers_v",
+         "comparable": true
+        }
+       },
+       "value_similarity": 1.0,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "customer_id",
+       "similarity": null,
+       "method": "kind_mismatch",
+       "comparable": false,
+       "value_similarity": null,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "notes",
+       "similarity": 0.0,
+       "method": "tvd",
+       "comparable": true,
+       "extra_metrics": {
+        "chi_cramers_v": {
+         "value": null,
+         "method": "chi_square_common_partition_cramers_v",
+         "comparable": false,
+         "reason": "insufficient_identifiable_support"
+        }
+       },
+       "value_similarity": 0.0,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "order_date",
+       "similarity": 0.991843,
+       "method": "tvd",
+       "comparable": true,
+       "extra_metrics": {
+        "ks_complement": {
+         "value": 0.997587,
+         "d_statistic": 0.002413,
+         "method": "ks_complement_binned_cdf",
+         "comparable": true
+        }
+       },
+       "value_similarity": 0.991843,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "order_id",
+       "similarity": null,
+       "method": "kind_mismatch",
+       "comparable": false,
+       "value_similarity": null,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "ship_date",
+       "similarity": 0.992363,
+       "method": "tvd",
+       "comparable": true,
+       "extra_metrics": {
+        "ks_complement": {
+         "value": 0.99819,
+         "d_statistic": 0.00181,
+         "method": "ks_complement_binned_cdf",
+         "comparable": true
+        }
+       },
+       "value_similarity": 0.992363,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "shipping_city",
+       "similarity": 0.999828,
+       "method": "length_mean_diff",
+       "comparable": true,
+       "extra_metrics": {
+        "ks_complement": {
+         "value": 0.988717,
+         "d_statistic": 0.011283,
+         "method": "ks_complement_binned_cdf",
+         "comparable": true
+        }
+       },
+       "value_similarity": 0.999828,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "shipping_street",
+       "similarity": 0.998701,
+       "method": "length_mean_diff",
+       "comparable": true,
+       "extra_metrics": {
+        "ks_complement": {
+         "value": 0.903648,
+         "d_statistic": 0.096352,
+         "method": "ks_complement_binned_cdf",
+         "comparable": true
+        }
+       },
+       "value_similarity": 0.998701,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "shipping_zip",
+       "similarity": 1.0,
+       "method": "length_mean_diff",
+       "comparable": true,
+       "extra_metrics": {
+        "ks_complement": {
+         "value": 1.0,
+         "d_statistic": 0.0,
+         "method": "ks_complement_binned_cdf",
+         "comparable": true
+        }
+       },
+       "value_similarity": 1.0,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "status",
+       "similarity": 1.0,
+       "method": "tvd",
+       "comparable": true,
+       "extra_metrics": {
+        "chi_cramers_v": {
+         "value": 1.0,
+         "cramers_v": 0.0,
+         "chi2_statistic": 0.0,
+         "method": "chi_square_common_partition_cramers_v",
+         "comparable": true
+        }
+       },
+       "value_similarity": 1.0,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "tax_amount",
+       "similarity": 1.0,
+       "method": "length_mean_diff",
+       "comparable": true,
+       "extra_metrics": {
+        "ks_complement": {
+         "value": 1.0,
+         "d_statistic": 0.0,
+         "method": "ks_complement_binned_cdf",
+         "comparable": true
+        }
+       },
+       "value_similarity": 1.0,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "total_amount",
+       "similarity": 1.0,
+       "method": "length_mean_diff",
+       "comparable": true,
+       "extra_metrics": {
+        "ks_complement": {
+         "value": 1.0,
+         "d_statistic": 0.0,
+         "method": "ks_complement_binned_cdf",
+         "comparable": true
+        }
+       },
+       "value_similarity": 1.0,
+       "missing_value_similarity": 1.0
+      }
+     ]
+    },
+    "pairwise": {
+     "score": null,
+     "joints": []
+    },
+    "overall_score": 0.898273,
+    "grade": "B",
+    "sampled": false,
+    "sample_size": null,
+    "warnings": [
+     {
+      "source": "diagnostic",
+      "code": "kind_drift",
+      "detail": {
+       "drifted": [
+        {
+         "column": "customer_id",
+         "source_kind": "numeric",
+         "output_kind": "freetext"
+        },
+        {
+         "column": "order_id",
+         "source_kind": "numeric",
+         "output_kind": "freetext"
+        }
+       ]
+      }
+     },
+     {
+      "source": "fidelity",
+      "code": "gof_unavailable",
+      "detail": {
+       "column": "notes",
+       "metric": "chi_cramers_v",
+       "reason": "insufficient_identifiable_support"
+      }
+     }
+    ],
+    "omissions": [
+     {
+      "kind": "column",
+      "name": "customer_id",
+      "reason": "kind_mismatch"
+     },
+     {
+      "kind": "column",
+      "name": "order_id",
+      "reason": "kind_mismatch"
+     }
+    ],
+    "shape_fidelity": {
+     "schema_version": "quality-shape-fidelity/v1",
+     "marginal": {
+      "shape_score": 0.899365,
+      "columns": [
+       {
+        "column": "currency",
+        "shape_similarity": 1.0,
+        "method": "freq_vector_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "customer_id",
+        "shape_similarity": null,
+        "method": "kind_mismatch",
+        "comparable": false
+       },
+       {
+        "column": "notes",
+        "shape_similarity": 0.10113,
+        "method": "freq_vector_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "order_date",
+        "shape_similarity": 0.99296,
+        "method": "year_bins_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "order_id",
+        "shape_similarity": null,
+        "method": "kind_mismatch",
+        "comparable": false
+       },
+       {
+        "column": "ship_date",
+        "shape_similarity": 0.993973,
+        "method": "year_bins_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "shipping_city",
+        "shape_similarity": 0.976163,
+        "method": "length_bins_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "shipping_street",
+        "shape_similarity": 0.929423,
+        "method": "length_bins_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "shipping_zip",
+        "shape_similarity": 1.0,
+        "method": "length_bins_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "status",
+        "shape_similarity": 1.0,
+        "method": "freq_vector_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "tax_amount",
+        "shape_similarity": 1.0,
+        "method": "length_bins_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "total_amount",
+        "shape_similarity": 1.0,
+        "method": "length_bins_sorted_tvd",
+        "comparable": true
+       }
+      ]
+     },
+     "pairwise": {
+      "shape_score": null,
+      "joints": []
+     },
+     "overall_shape_score": 0.899365
+    }
+   },
+   "order_items": {
+    "schema_version": "quality-report/v1",
+    "generated_at": "2026-12-11T16:24:47.456601+00:00",
+    "job_id": null,
+    "source": {
+     "kind": "frame",
+     "fingerprint": null,
+     "row_count": 600000
+    },
+    "output": {
+     "kind": "frame",
+     "fingerprint": null,
+     "row_count": 600000
+    },
+    "diagnostic": {
+     "schema_version": "quality-diagnostic/v1",
+     "passed": false,
+     "checks": [
+      {
+       "check": "column_survival",
+       "passed": true,
+       "missing_columns": [],
+       "added_columns": []
+      },
+      {
+       "check": "row_count",
+       "passed": true,
+       "expect_parity": true,
+       "source_rows": 600000,
+       "output_rows": 600000
+      },
+      {
+       "check": "kind_drift",
+       "passed": false,
+       "drifted": [
+        {
+         "column": "item_id",
+         "source_kind": "numeric",
+         "output_kind": "freetext"
+        },
+        {
+         "column": "order_id",
+         "source_kind": "numeric",
+         "output_kind": "freetext"
+        }
+       ]
+      },
+      {
+       "check": "null_drift",
+       "passed": true,
+       "threshold_pp": 10.0,
+       "drifted": []
+      }
+     ]
+    },
+    "marginal": {
+     "score": 0.899186,
+     "columns": [
+      {
+       "column": "discount",
+       "similarity": 1.0,
+       "method": "length_mean_diff",
+       "comparable": true,
+       "extra_metrics": {
+        "ks_complement": {
+         "value": 1.0,
+         "d_statistic": 0.0,
+         "method": "ks_complement_binned_cdf",
+         "comparable": true
+        }
+       },
+       "value_similarity": 1.0,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "item_id",
+       "similarity": null,
+       "method": "kind_mismatch",
+       "comparable": false,
+       "value_similarity": null,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "item_status",
+       "similarity": 1.0,
+       "method": "tvd",
+       "comparable": true,
+       "extra_metrics": {
+        "chi_cramers_v": {
+         "value": 1.0,
+         "cramers_v": 0.0,
+         "chi2_statistic": 0.0,
+         "method": "chi_square_common_partition_cramers_v",
+         "comparable": true
+        }
+       },
+       "value_similarity": 1.0,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "line_total",
+       "similarity": 1.0,
+       "method": "length_mean_diff",
+       "comparable": true,
+       "extra_metrics": {
+        "ks_complement": {
+         "value": 1.0,
+         "d_statistic": 0.0,
+         "method": "ks_complement_binned_cdf",
+         "comparable": true
+        }
+       },
+       "value_similarity": 1.0,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "notes",
+       "similarity": 0.0,
+       "method": "tvd",
+       "comparable": true,
+       "extra_metrics": {
+        "chi_cramers_v": {
+         "value": null,
+         "method": "chi_square_common_partition_cramers_v",
+         "comparable": false,
+         "reason": "insufficient_identifiable_support"
+        }
+       },
+       "value_similarity": 0.0,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "order_id",
+       "similarity": null,
+       "method": "kind_mismatch",
+       "comparable": false,
+       "value_similarity": null,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "product_name",
+       "similarity": 1.0,
+       "method": "length_mean_diff",
+       "comparable": true,
+       "extra_metrics": {
+        "ks_complement": {
+         "value": 1.0,
+         "d_statistic": 0.0,
+         "method": "ks_complement_binned_cdf",
+         "comparable": true
+        }
+       },
+       "value_similarity": 1.0,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "product_sku",
+       "similarity": 1.0,
+       "method": "length_mean_diff",
+       "comparable": true,
+       "extra_metrics": {
+        "ks_complement": {
+         "value": 1.0,
+         "d_statistic": 0.0,
+         "method": "ks_complement_binned_cdf",
+         "comparable": true
+        }
+       },
+       "value_similarity": 1.0,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "quantity",
+       "similarity": 1.0,
+       "method": "quantile_rmse",
+       "comparable": true,
+       "extra_metrics": {
+        "ks_complement": {
+         "value": 1.0,
+         "d_statistic": 0.0,
+         "method": "ks_complement_binned_cdf",
+         "comparable": true
+        }
+       },
+       "value_similarity": 1.0,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "shipped_date",
+       "similarity": 0.991862,
+       "method": "tvd",
+       "comparable": true,
+       "extra_metrics": {
+        "ks_complement": {
+         "value": 0.997572,
+         "d_statistic": 0.002428,
+         "method": "ks_complement_binned_cdf",
+         "comparable": true
+        }
+       },
+       "value_similarity": 0.991862,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "unit_price",
+       "similarity": 1.0,
+       "method": "length_mean_diff",
+       "comparable": true,
+       "extra_metrics": {
+        "ks_complement": {
+         "value": 1.0,
+         "d_statistic": 0.0,
+         "method": "ks_complement_binned_cdf",
+         "comparable": true
+        }
+       },
+       "value_similarity": 1.0,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "warehouse_code",
+       "similarity": 1.0,
+       "method": "tvd",
+       "comparable": true,
+       "extra_metrics": {
+        "chi_cramers_v": {
+         "value": 1.0,
+         "cramers_v": 0.0,
+         "chi2_statistic": 0.0,
+         "method": "chi_square_common_partition_cramers_v",
+         "comparable": true
+        }
+       },
+       "value_similarity": 1.0,
+       "missing_value_similarity": 1.0
+      }
+     ]
+    },
+    "pairwise": {
+     "score": null,
+     "joints": []
+    },
+    "overall_score": 0.899186,
+    "grade": "B",
+    "sampled": false,
+    "sample_size": null,
+    "warnings": [
+     {
+      "source": "diagnostic",
+      "code": "kind_drift",
+      "detail": {
+       "drifted": [
+        {
+         "column": "item_id",
+         "source_kind": "numeric",
+         "output_kind": "freetext"
+        },
+        {
+         "column": "order_id",
+         "source_kind": "numeric",
+         "output_kind": "freetext"
+        }
+       ]
+      }
+     },
+     {
+      "source": "fidelity",
+      "code": "gof_unavailable",
+      "detail": {
+       "column": "notes",
+       "metric": "chi_cramers_v",
+       "reason": "insufficient_identifiable_support"
+      }
+     }
+    ],
+    "omissions": [
+     {
+      "kind": "column",
+      "name": "item_id",
+      "reason": "kind_mismatch"
+     },
+     {
+      "kind": "column",
+      "name": "order_id",
+      "reason": "kind_mismatch"
+     }
+    ],
+    "shape_fidelity": {
+     "schema_version": "quality-shape-fidelity/v1",
+     "marginal": {
+      "shape_score": 0.90939,
+      "columns": [
+       {
+        "column": "discount",
+        "shape_similarity": 1.0,
+        "method": "length_bins_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "item_id",
+        "shape_similarity": null,
+        "method": "kind_mismatch",
+        "comparable": false
+       },
+       {
+        "column": "item_status",
+        "shape_similarity": 1.0,
+        "method": "freq_vector_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "line_total",
+        "shape_similarity": 1.0,
+        "method": "length_bins_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "notes",
+        "shape_similarity": 0.100392,
+        "method": "freq_vector_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "order_id",
+        "shape_similarity": null,
+        "method": "kind_mismatch",
+        "comparable": false
+       },
+       {
+        "column": "product_name",
+        "shape_similarity": 1.0,
+        "method": "length_bins_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "product_sku",
+        "shape_similarity": 1.0,
+        "method": "length_bins_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "quantity",
+        "shape_similarity": 1.0,
+        "method": "bin_counts_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "shipped_date",
+        "shape_similarity": 0.993508,
+        "method": "year_bins_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "unit_price",
+        "shape_similarity": 1.0,
+        "method": "length_bins_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "warehouse_code",
+        "shape_similarity": 1.0,
+        "method": "freq_vector_sorted_tvd",
+        "comparable": true
+       }
+      ]
+     },
+     "pairwise": {
+      "shape_score": null,
+      "joints": []
+     },
+     "overall_shape_score": 0.90939
+    }
+   }
+  },
+  "execution": {
+   "execution_mode": "full_frame",
+   "route_reason": "byte_estimate_full_frame_fits",
+   "eviction": "none",
+   "outputs_streamed": false,
+   "loaded_fully_in_memory": true,
+   "native_threads": {
+    "count": 8,
+    "source": "explicit"
+   }
+  },
+  "unified_slice_decline": {
+   "code": "fidelity_report_requested",
+   "table": "customers",
+   "column": null,
+   "table_wide": true,
+   "strategy": null
+  },
+  "post_scan_integrity": {
+   "schema_version": "post-scan-integrity/v3",
+   "keys": [
+    {
+     "table": "customers",
+     "columns": [
+      "customer_id"
+     ],
+     "kind": "primary",
+     "parent": [],
+     "status": "checked",
+     "bounded": true,
+     "baseline": "measured",
+     "codes": [],
+     "source": {
+      "rows": 100000,
+      "null_key_rows": 0,
+      "duplicate_excess": 0
+     },
+     "output": {
+      "rows": 100000,
+      "null_key_rows": 0,
+      "duplicate_excess": 0
+     }
+    },
+    {
+     "table": "orders",
+     "columns": [
+      "order_id"
+     ],
+     "kind": "primary",
+     "parent": [],
+     "status": "checked",
+     "bounded": true,
+     "baseline": "measured",
+     "codes": [],
+     "source": {
+      "rows": 300000,
+      "null_key_rows": 0,
+      "duplicate_excess": 0
+     },
+     "output": {
+      "rows": 300000,
+      "null_key_rows": 0,
+      "duplicate_excess": 0
+     }
+    },
+    {
+     "table": "orders",
+     "columns": [
+      "customer_id"
+     ],
+     "kind": "foreign",
+     "parent": [
+      "customers"
+     ],
+     "status": "checked",
+     "bounded": true,
+     "baseline": "measured",
+     "codes": [],
+     "source": {
+      "rows": 300000,
+      "null_key_rows": 0,
+      "orphan_rows": 0,
+      "orphan_distinct_keys": 0
+     },
+     "output": {
+      "rows": 300000,
+      "null_key_rows": 0,
+      "orphan_rows": 0,
+      "orphan_distinct_keys": 0
+     }
+    },
+    {
+     "table": "order_items",
+     "columns": [
+      "order_id"
+     ],
+     "kind": "foreign",
+     "parent": [
+      "orders"
+     ],
+     "status": "checked",
+     "bounded": true,
+     "baseline": "measured",
+     "codes": [],
+     "source": {
+      "rows": 600000,
+      "null_key_rows": 0,
+      "orphan_rows": 0,
+      "orphan_distinct_keys": 0
+     },
+     "output": {
+      "rows": 600000,
+      "null_key_rows": 0,
+      "orphan_rows": 0,
+      "orphan_distinct_keys": 0
+     }
+    }
+   ],
+   "verdict": {
+    "blocking": false,
+    "codes": [],
+    "warnings": []
+   }
+  }
+ }
+}

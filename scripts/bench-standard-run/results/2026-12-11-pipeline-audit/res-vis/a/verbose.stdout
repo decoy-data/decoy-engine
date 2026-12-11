@@ -1,0 +1,16 @@
+╭─ v decoy run ──────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Pipeline    shape_a_customers.decoy                                                                        │
+│ Mode        mask                                                                                           │
+│ Elapsed     8.00s                                                                                          │
+│ Tables      1                                                                                              │
+│ Rows        100000                                                                                         │
+│ Files       1                                                                                              │
+│ Project     .                                                                                              │
+│ Run folder  out/shape_a_customers/20261211T161551383442Z-a3a48ccf                                          │
+│ Latest      out/shape_a_customers/current                                                                  │
+│ Library     evidence 84cbf748766a in .decoy                                                                │
+│ Route       native (compiled kernel)                                                                       │
+│ Sink        used                                                                                           │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+  customers  100000 rows  out/shape_a_customers/20261211T161551383442Z-a3a48ccf/out/customers.parquet

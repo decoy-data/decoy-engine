@@ -1,0 +1,18 @@
+╭─ v decoy run ──────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Pipeline    shape_e_small.decoy                                                                            │
+│ Mode        mask                                                                                           │
+│ Elapsed     8.86s                                                                                          │
+│ Tables      2                                                                                              │
+│ Rows        30000                                                                                          │
+│ Files       2                                                                                              │
+│ Project     .                                                                                              │
+│ Run folder  out/shape_e_mixed/20261211T161840687923Z-a1da636c                                              │
+│ Latest      out/shape_e_mixed/current                                                                      │
+│ Library     evidence 4c8876e23c51 in .decoy                                                                │
+│ Route       full_frame                                                                                     │
+│ Sink        used                                                                                           │
+│ Generation  resident                                                                                       │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+  tickets  20000 rows  out/shape_e_mixed/20261211T161840687923Z-a1da636c/out/tickets.parquet
+  customers  10000 rows  out/shape_e_mixed/20261211T161840687923Z-a1da636c/out/customers.parquet

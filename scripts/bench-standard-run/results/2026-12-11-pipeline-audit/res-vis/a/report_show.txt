@@ -1,0 +1,51 @@
+╭─ v decoy report show ──────────────────────────────────────────────────────────────────────────────────────╮
+│ Schema version        cli-local-1                                                                          │
+│ Producer              decoy-cli                                                                            │
+│ Run ID                71424b0c-c9df-48...                                                                  │
+│ Run timestamp         2026-12-11T16:15:47.167840+00:00                                                     │
+│ CLI version           0.1.0                                                                                │
+│ Engine version        0.28.14                                                                              │
+│ Pipeline              /home/louis/decoy/bench-std/dw/work/vis_a/shape_a_customers.decoy                    │
+│ Pipeline fingerprint  sha256:d6dd043584531add...                                                           │
+│ Key label             (none)                                                                               │
+│ Manifest hash         ok (unkeyed integrity check)                                                         │
+│ Warnings              0                                                                                    │
+│ Timings recorded      12                                                                                   │
+│                                                                                                            │
+│ Next:                 decoy report verify /home/louis/decoy/bench-std/dw/res-vis/a/evidence.json           │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+                                              Input fingerprints                                              
+                                                                                                              
+ Table       Path                                               Fingerprint (prefix)         Method   Size    
+ ──────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+ customers   /home/louis/decoy/bench-std/input-1m/customers.…   sha256:7d1e0b6014836204...   full     7352522 
+                                                                                                              
+                                             Output fingerprints                                              
+                                                                                                              
+ Table       Path                                               Fingerprint (prefix)         Method   Size    
+ ──────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+ customers   /home/louis/decoy/bench-std/dw/work/vis_a/out/s…   sha256:01586ba653ac0c5b...   full     8361424 
+                                                                                                              
+            Masking strategies            
+                                          
+ Table       Column           Strategy    
+ ──────────────────────────────────────── 
+ customers   customer_id      hash        
+ customers   first_name       faker       
+ customers   last_name        faker       
+ customers   email            faker       
+ customers   phone            faker       
+ customers   street_address   faker       
+ customers   city             faker       
+ customers   state            faker       
+ customers   zip              faker       
+ customers   birth_date       date_shift  
+ customers   notes            redact      
+ customers   status           passthrough 
+                                          
+     Row counts     
+                    
+ Table       Rows   
+ ────────────────── 
+ customers   100000 
+                    

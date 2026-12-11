@@ -1,0 +1,18 @@
+╭─ v decoy run ──────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Pipeline    standard_run.decoy                                                                             │
+│ Mode        mask                                                                                           │
+│ Elapsed     9.14s                                                                                          │
+│ Tables      3                                                                                              │
+│ Rows        100000                                                                                         │
+│ Files       3                                                                                              │
+│ Project     .                                                                                              │
+│ Run folder  out/standard_run/20261211T161449281547Z-3949951e                                               │
+│ Latest      out/standard_run/current                                                                       │
+│ Library     evidence ff10e746e6ca in .decoy                                                                │
+│ Route       sequential                                                                                     │
+│ Sink        run.sink_unused.post_scan                                                                      │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+  customers  10000 rows  out/standard_run/20261211T161449281547Z-3949951e/out/customers.parquet
+  orders  30000 rows  out/standard_run/20261211T161449281547Z-3949951e/out/orders.parquet
+  order_items  60000 rows  out/standard_run/20261211T161449281547Z-3949951e/out/order_items.parquet

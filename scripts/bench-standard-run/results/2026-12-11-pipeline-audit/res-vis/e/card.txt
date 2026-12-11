@@ -1,0 +1,19 @@
+Evidence: /home/louis/decoy/bench-std/dw/res-vis/e/evidence.json
+╭─ v decoy run ──────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Pipeline    shape_e_small.decoy                                                                            │
+│ Mode        mask                                                                                           │
+│ Elapsed     12.43s                                                                                         │
+│ Tables      2                                                                                              │
+│ Rows        30000                                                                                          │
+│ Files       2                                                                                              │
+│ Project     .                                                                                              │
+│ Run folder  out/shape_e_mixed/20261211T161827752943Z-ace68d94                                              │
+│ Latest      out/shape_e_mixed/current                                                                      │
+│ Library     evidence 1a50ee85bccf in .decoy                                                                │
+│ Route       full_frame                                                                                     │
+│ Sink        used                                                                                           │
+│ Generation  resident                                                                                       │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+  tickets  20000 rows  out/shape_e_mixed/20261211T161827752943Z-ace68d94/out/tickets.parquet
+  customers  10000 rows  out/shape_e_mixed/20261211T161827752943Z-ace68d94/out/customers.parquet

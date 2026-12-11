@@ -1,0 +1,3555 @@
+{
+ "chunked": false,
+ "any_generate": false,
+ "quality_metrics": {
+  "fidelity_reports": {
+   "customers": {
+    "schema_version": "quality-report/v1",
+    "generated_at": "2026-12-11T16:02:52.180957+00:00",
+    "job_id": null,
+    "source": {
+     "kind": "frame",
+     "fingerprint": null,
+     "row_count": 10000
+    },
+    "output": {
+     "kind": "frame",
+     "fingerprint": null,
+     "row_count": 10000
+    },
+    "diagnostic": {
+     "schema_version": "quality-diagnostic/v1",
+     "passed": false,
+     "checks": [
+      {
+       "check": "column_survival",
+       "passed": true,
+       "missing_columns": [],
+       "added_columns": []
+      },
+      {
+       "check": "row_count",
+       "passed": true,
+       "expect_parity": true,
+       "source_rows": 10000,
+       "output_rows": 10000
+      },
+      {
+       "check": "kind_drift",
+       "passed": false,
+       "drifted": [
+        {
+         "column": "customer_id",
+         "source_kind": "numeric",
+         "output_kind": "freetext"
+        },
+        {
+         "column": "notes",
+         "source_kind": "freetext",
+         "output_kind": "categorical"
+        },
+        {
+         "column": "state",
+         "source_kind": "freetext",
+         "output_kind": "categorical"
+        }
+       ]
+      },
+      {
+       "check": "null_drift",
+       "passed": true,
+       "threshold_pp": 10.0,
+       "drifted": []
+      }
+     ]
+    },
+    "marginal": {
+     "score": 0.958548,
+     "columns": [
+      {
+       "column": "birth_date",
+       "similarity": 0.987,
+       "method": "tvd",
+       "comparable": true,
+       "extra_metrics": {
+        "ks_complement": {
+         "value": 0.9992,
+         "d_statistic": 0.0008,
+         "method": "ks_complement_binned_cdf",
+         "comparable": true
+        }
+       },
+       "value_similarity": 0.987,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "city",
+       "similarity": 0.999174,
+       "method": "length_mean_diff",
+       "comparable": true,
+       "extra_metrics": {
+        "ks_complement": {
+         "value": 0.984,
+         "d_statistic": 0.016,
+         "method": "ks_complement_binned_cdf",
+         "comparable": true
+        }
+       },
+       "value_similarity": 0.999174,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "customer_id",
+       "similarity": null,
+       "method": "kind_mismatch",
+       "comparable": false,
+       "value_similarity": null,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "email",
+       "similarity": 0.748284,
+       "method": "length_mean_diff",
+       "comparable": true,
+       "extra_metrics": {
+        "ks_complement": {
+         "value": 0.0942,
+         "d_statistic": 0.9058,
+         "method": "ks_complement_binned_cdf",
+         "comparable": true
+        }
+       },
+       "value_similarity": 0.748284,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "first_name",
+       "similarity": 0.990382,
+       "method": "length_mean_diff",
+       "comparable": true,
+       "extra_metrics": {
+        "ks_complement": {
+         "value": 0.7286,
+         "d_statistic": 0.2714,
+         "method": "ks_complement_binned_cdf",
+         "comparable": true
+        }
+       },
+       "value_similarity": 0.990382,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "last_name",
+       "similarity": 0.998691,
+       "method": "length_mean_diff",
+       "comparable": true,
+       "extra_metrics": {
+        "ks_complement": {
+         "value": 0.9534,
+         "d_statistic": 0.0466,
+         "method": "ks_complement_binned_cdf",
+         "comparable": true
+        }
+       },
+       "value_similarity": 0.998691,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "notes",
+       "similarity": null,
+       "method": "kind_mismatch",
+       "comparable": false,
+       "value_similarity": null,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "phone",
+       "similarity": 0.905595,
+       "method": "length_mean_diff",
+       "comparable": true,
+       "extra_metrics": {
+        "ks_complement": {
+         "value": 0.3304,
+         "d_statistic": 0.6696,
+         "method": "ks_complement_binned_cdf",
+         "comparable": true
+        }
+       },
+       "value_similarity": 0.905595,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "state",
+       "similarity": null,
+       "method": "kind_mismatch",
+       "comparable": false,
+       "value_similarity": null,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "status",
+       "similarity": 1.0,
+       "method": "tvd",
+       "comparable": true,
+       "extra_metrics": {
+        "chi_cramers_v": {
+         "value": 1.0,
+         "cramers_v": 0.0,
+         "chi2_statistic": 0.0,
+         "method": "chi_square_common_partition_cramers_v",
+         "comparable": true
+        }
+       },
+       "value_similarity": 1.0,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "street_address",
+       "similarity": 0.997803,
+       "method": "length_mean_diff",
+       "comparable": true,
+       "extra_metrics": {
+        "ks_complement": {
+         "value": 0.902,
+         "d_statistic": 0.098,
+         "method": "ks_complement_binned_cdf",
+         "comparable": true
+        }
+       },
+       "value_similarity": 0.997803,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "zip",
+       "similarity": 1.0,
+       "method": "length_mean_diff",
+       "comparable": true,
+       "extra_metrics": {
+        "ks_complement": {
+         "value": 1.0,
+         "d_statistic": 0.0,
+         "method": "ks_complement_binned_cdf",
+         "comparable": true
+        }
+       },
+       "value_similarity": 1.0,
+       "missing_value_similarity": 1.0
+      }
+     ]
+    },
+    "pairwise": {
+     "score": null,
+     "joints": []
+    },
+    "overall_score": 0.958548,
+    "grade": "A",
+    "sampled": false,
+    "sample_size": null,
+    "warnings": [
+     {
+      "source": "diagnostic",
+      "code": "kind_drift",
+      "detail": {
+       "drifted": [
+        {
+         "column": "customer_id",
+         "source_kind": "numeric",
+         "output_kind": "freetext"
+        },
+        {
+         "column": "notes",
+         "source_kind": "freetext",
+         "output_kind": "categorical"
+        },
+        {
+         "column": "state",
+         "source_kind": "freetext",
+         "output_kind": "categorical"
+        }
+       ]
+      }
+     }
+    ],
+    "omissions": [
+     {
+      "kind": "column",
+      "name": "customer_id",
+      "reason": "kind_mismatch"
+     },
+     {
+      "kind": "column",
+      "name": "notes",
+      "reason": "kind_mismatch"
+     },
+     {
+      "kind": "column",
+      "name": "state",
+      "reason": "kind_mismatch"
+     }
+    ],
+    "shape_fidelity": {
+     "schema_version": "quality-shape-fidelity/v1",
+     "marginal": {
+      "shape_score": 0.884367,
+      "columns": [
+       {
+        "column": "birth_date",
+        "shape_similarity": 0.9942,
+        "method": "year_bins_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "city",
+        "shape_similarity": 0.9684,
+        "method": "length_bins_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "customer_id",
+        "shape_similarity": null,
+        "method": "kind_mismatch",
+        "comparable": false
+       },
+       {
+        "column": "email",
+        "shape_similarity": 0.9187,
+        "method": "length_bins_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "first_name",
+        "shape_similarity": 0.9652,
+        "method": "length_bins_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "last_name",
+        "shape_similarity": 0.9415,
+        "method": "length_bins_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "notes",
+        "shape_similarity": null,
+        "method": "kind_mismatch",
+        "comparable": false
+       },
+       {
+        "column": "phone",
+        "shape_similarity": 0.2335,
+        "method": "length_bins_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "state",
+        "shape_similarity": null,
+        "method": "kind_mismatch",
+        "comparable": false
+       },
+       {
+        "column": "status",
+        "shape_similarity": 1.0,
+        "method": "freq_vector_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "street_address",
+        "shape_similarity": 0.9378,
+        "method": "length_bins_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "zip",
+        "shape_similarity": 1.0,
+        "method": "length_bins_sorted_tvd",
+        "comparable": true
+       }
+      ]
+     },
+     "pairwise": {
+      "shape_score": null,
+      "joints": []
+     },
+     "overall_shape_score": 0.884367
+    }
+   },
+   "orders": {
+    "schema_version": "quality-report/v1",
+    "generated_at": "2026-12-11T16:02:52.749059+00:00",
+    "job_id": null,
+    "source": {
+     "kind": "frame",
+     "fingerprint": null,
+     "row_count": 30000
+    },
+    "output": {
+     "kind": "frame",
+     "fingerprint": null,
+     "row_count": 30000
+    },
+    "diagnostic": {
+     "schema_version": "quality-diagnostic/v1",
+     "passed": false,
+     "checks": [
+      {
+       "check": "column_survival",
+       "passed": true,
+       "missing_columns": [],
+       "added_columns": []
+      },
+      {
+       "check": "row_count",
+       "passed": true,
+       "expect_parity": true,
+       "source_rows": 30000,
+       "output_rows": 30000
+      },
+      {
+       "check": "kind_drift",
+       "passed": false,
+       "drifted": [
+        {
+         "column": "customer_id",
+         "source_kind": "numeric",
+         "output_kind": "freetext"
+        },
+        {
+         "column": "order_id",
+         "source_kind": "numeric",
+         "output_kind": "freetext"
+        }
+       ]
+      },
+      {
+       "check": "null_drift",
+       "passed": true,
+       "threshold_pp": 10.0,
+       "drifted": []
+      }
+     ]
+    },
+    "marginal": {
+     "score": 0.897971,
+     "columns": [
+      {
+       "column": "currency",
+       "similarity": 1.0,
+       "method": "tvd",
+       "comparable": true,
+       "extra_metrics": {
+        "chi_cramers_v": {
+         "value": 1.0,
+         "cramers_v": 0.0,
+         "chi2_statistic": 0.0,
+         "method": "chi_square_common_partition_cramers_v",
+         "comparable": true
+        }
+       },
+       "value_similarity": 1.0,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "customer_id",
+       "similarity": null,
+       "method": "kind_mismatch",
+       "comparable": false,
+       "value_similarity": null,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "notes",
+       "similarity": 0.0,
+       "method": "tvd",
+       "comparable": true,
+       "extra_metrics": {
+        "chi_cramers_v": {
+         "value": null,
+         "method": "chi_square_common_partition_cramers_v",
+         "comparable": false,
+         "reason": "insufficient_identifiable_support"
+        }
+       },
+       "value_similarity": 0.0,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "order_date",
+       "similarity": 0.990333,
+       "method": "tvd",
+       "comparable": true,
+       "extra_metrics": {
+        "ks_complement": {
+         "value": 0.997567,
+         "d_statistic": 0.002433,
+         "method": "ks_complement_binned_cdf",
+         "comparable": true
+        }
+       },
+       "value_similarity": 0.990333,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "order_id",
+       "similarity": null,
+       "method": "kind_mismatch",
+       "comparable": false,
+       "value_similarity": null,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "ship_date",
+       "similarity": 0.9911,
+       "method": "tvd",
+       "comparable": true,
+       "extra_metrics": {
+        "ks_complement": {
+         "value": 0.997933,
+         "d_statistic": 0.002067,
+         "method": "ks_complement_binned_cdf",
+         "comparable": true
+        }
+       },
+       "value_similarity": 0.9911,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "shipping_city",
+       "similarity": 0.999117,
+       "method": "length_mean_diff",
+       "comparable": true,
+       "extra_metrics": {
+        "ks_complement": {
+         "value": 0.988967,
+         "d_statistic": 0.011033,
+         "method": "ks_complement_binned_cdf",
+         "comparable": true
+        }
+       },
+       "value_similarity": 0.999117,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "shipping_street",
+       "similarity": 0.999156,
+       "method": "length_mean_diff",
+       "comparable": true,
+       "extra_metrics": {
+        "ks_complement": {
+         "value": 0.9091,
+         "d_statistic": 0.0909,
+         "method": "ks_complement_binned_cdf",
+         "comparable": true
+        }
+       },
+       "value_similarity": 0.999156,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "shipping_zip",
+       "similarity": 1.0,
+       "method": "length_mean_diff",
+       "comparable": true,
+       "extra_metrics": {
+        "ks_complement": {
+         "value": 1.0,
+         "d_statistic": 0.0,
+         "method": "ks_complement_binned_cdf",
+         "comparable": true
+        }
+       },
+       "value_similarity": 1.0,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "status",
+       "similarity": 1.0,
+       "method": "tvd",
+       "comparable": true,
+       "extra_metrics": {
+        "chi_cramers_v": {
+         "value": 1.0,
+         "cramers_v": 0.0,
+         "chi2_statistic": 0.0,
+         "method": "chi_square_common_partition_cramers_v",
+         "comparable": true
+        }
+       },
+       "value_similarity": 1.0,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "tax_amount",
+       "similarity": 1.0,
+       "method": "length_mean_diff",
+       "comparable": true,
+       "extra_metrics": {
+        "ks_complement": {
+         "value": 1.0,
+         "d_statistic": 0.0,
+         "method": "ks_complement_binned_cdf",
+         "comparable": true
+        }
+       },
+       "value_similarity": 1.0,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "total_amount",
+       "similarity": 1.0,
+       "method": "length_mean_diff",
+       "comparable": true,
+       "extra_metrics": {
+        "ks_complement": {
+         "value": 1.0,
+         "d_statistic": 0.0,
+         "method": "ks_complement_binned_cdf",
+         "comparable": true
+        }
+       },
+       "value_similarity": 1.0,
+       "missing_value_similarity": 1.0
+      }
+     ]
+    },
+    "pairwise": {
+     "score": null,
+     "joints": []
+    },
+    "overall_score": 0.897971,
+    "grade": "B",
+    "sampled": false,
+    "sample_size": null,
+    "warnings": [
+     {
+      "source": "diagnostic",
+      "code": "kind_drift",
+      "detail": {
+       "drifted": [
+        {
+         "column": "customer_id",
+         "source_kind": "numeric",
+         "output_kind": "freetext"
+        },
+        {
+         "column": "order_id",
+         "source_kind": "numeric",
+         "output_kind": "freetext"
+        }
+       ]
+      }
+     },
+     {
+      "source": "fidelity",
+      "code": "gof_unavailable",
+      "detail": {
+       "column": "notes",
+       "metric": "chi_cramers_v",
+       "reason": "insufficient_identifiable_support"
+      }
+     }
+    ],
+    "omissions": [
+     {
+      "kind": "column",
+      "name": "customer_id",
+      "reason": "kind_mismatch"
+     },
+     {
+      "kind": "column",
+      "name": "order_id",
+      "reason": "kind_mismatch"
+     }
+    ],
+    "shape_fidelity": {
+     "schema_version": "quality-shape-fidelity/v1",
+     "marginal": {
+      "shape_score": 0.899353,
+      "columns": [
+       {
+        "column": "currency",
+        "shape_similarity": 1.0,
+        "method": "freq_vector_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "customer_id",
+        "shape_similarity": null,
+        "method": "kind_mismatch",
+        "comparable": false
+       },
+       {
+        "column": "notes",
+        "shape_similarity": 0.1026,
+        "method": "freq_vector_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "order_date",
+        "shape_similarity": 0.993233,
+        "method": "year_bins_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "order_id",
+        "shape_similarity": null,
+        "method": "kind_mismatch",
+        "comparable": false
+       },
+       {
+        "column": "ship_date",
+        "shape_similarity": 0.993033,
+        "method": "year_bins_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "shipping_city",
+        "shape_similarity": 0.975733,
+        "method": "length_bins_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "shipping_street",
+        "shape_similarity": 0.928933,
+        "method": "length_bins_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "shipping_zip",
+        "shape_similarity": 1.0,
+        "method": "length_bins_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "status",
+        "shape_similarity": 1.0,
+        "method": "freq_vector_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "tax_amount",
+        "shape_similarity": 1.0,
+        "method": "length_bins_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "total_amount",
+        "shape_similarity": 1.0,
+        "method": "length_bins_sorted_tvd",
+        "comparable": true
+       }
+      ]
+     },
+     "pairwise": {
+      "shape_score": null,
+      "joints": []
+     },
+     "overall_shape_score": 0.899353
+    }
+   },
+   "order_items": {
+    "schema_version": "quality-report/v1",
+    "generated_at": "2026-12-11T16:02:53.940367+00:00",
+    "job_id": null,
+    "source": {
+     "kind": "frame",
+     "fingerprint": null,
+     "row_count": 60000
+    },
+    "output": {
+     "kind": "frame",
+     "fingerprint": null,
+     "row_count": 60000
+    },
+    "diagnostic": {
+     "schema_version": "quality-diagnostic/v1",
+     "passed": false,
+     "checks": [
+      {
+       "check": "column_survival",
+       "passed": true,
+       "missing_columns": [],
+       "added_columns": []
+      },
+      {
+       "check": "row_count",
+       "passed": true,
+       "expect_parity": true,
+       "source_rows": 60000,
+       "output_rows": 60000
+      },
+      {
+       "check": "kind_drift",
+       "passed": false,
+       "drifted": [
+        {
+         "column": "item_id",
+         "source_kind": "numeric",
+         "output_kind": "freetext"
+        },
+        {
+         "column": "order_id",
+         "source_kind": "numeric",
+         "output_kind": "freetext"
+        }
+       ]
+      },
+      {
+       "check": "null_drift",
+       "passed": true,
+       "threshold_pp": 10.0,
+       "drifted": []
+      }
+     ]
+    },
+    "marginal": {
+     "score": 0.899133,
+     "columns": [
+      {
+       "column": "discount",
+       "similarity": 1.0,
+       "method": "length_mean_diff",
+       "comparable": true,
+       "extra_metrics": {
+        "ks_complement": {
+         "value": 1.0,
+         "d_statistic": 0.0,
+         "method": "ks_complement_binned_cdf",
+         "comparable": true
+        }
+       },
+       "value_similarity": 1.0,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "item_id",
+       "similarity": null,
+       "method": "kind_mismatch",
+       "comparable": false,
+       "value_similarity": null,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "item_status",
+       "similarity": 1.0,
+       "method": "tvd",
+       "comparable": true,
+       "extra_metrics": {
+        "chi_cramers_v": {
+         "value": 1.0,
+         "cramers_v": 0.0,
+         "chi2_statistic": 0.0,
+         "method": "chi_square_common_partition_cramers_v",
+         "comparable": true
+        }
+       },
+       "value_similarity": 1.0,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "line_total",
+       "similarity": 1.0,
+       "method": "length_mean_diff",
+       "comparable": true,
+       "extra_metrics": {
+        "ks_complement": {
+         "value": 1.0,
+         "d_statistic": 0.0,
+         "method": "ks_complement_binned_cdf",
+         "comparable": true
+        }
+       },
+       "value_similarity": 1.0,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "notes",
+       "similarity": 0.0,
+       "method": "tvd",
+       "comparable": true,
+       "extra_metrics": {
+        "chi_cramers_v": {
+         "value": null,
+         "method": "chi_square_common_partition_cramers_v",
+         "comparable": false,
+         "reason": "insufficient_identifiable_support"
+        }
+       },
+       "value_similarity": 0.0,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "order_id",
+       "similarity": null,
+       "method": "kind_mismatch",
+       "comparable": false,
+       "value_similarity": null,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "product_name",
+       "similarity": 1.0,
+       "method": "length_mean_diff",
+       "comparable": true,
+       "extra_metrics": {
+        "ks_complement": {
+         "value": 1.0,
+         "d_statistic": 0.0,
+         "method": "ks_complement_binned_cdf",
+         "comparable": true
+        }
+       },
+       "value_similarity": 1.0,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "product_sku",
+       "similarity": 1.0,
+       "method": "length_mean_diff",
+       "comparable": true,
+       "extra_metrics": {
+        "ks_complement": {
+         "value": 1.0,
+         "d_statistic": 0.0,
+         "method": "ks_complement_binned_cdf",
+         "comparable": true
+        }
+       },
+       "value_similarity": 1.0,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "quantity",
+       "similarity": 1.0,
+       "method": "quantile_rmse",
+       "comparable": true,
+       "extra_metrics": {
+        "ks_complement": {
+         "value": 1.0,
+         "d_statistic": 0.0,
+         "method": "ks_complement_binned_cdf",
+         "comparable": true
+        }
+       },
+       "value_similarity": 1.0,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "shipped_date",
+       "similarity": 0.991333,
+       "method": "tvd",
+       "comparable": true,
+       "extra_metrics": {
+        "ks_complement": {
+         "value": 0.997783,
+         "d_statistic": 0.002217,
+         "method": "ks_complement_binned_cdf",
+         "comparable": true
+        }
+       },
+       "value_similarity": 0.991333,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "unit_price",
+       "similarity": 1.0,
+       "method": "length_mean_diff",
+       "comparable": true,
+       "extra_metrics": {
+        "ks_complement": {
+         "value": 1.0,
+         "d_statistic": 0.0,
+         "method": "ks_complement_binned_cdf",
+         "comparable": true
+        }
+       },
+       "value_similarity": 1.0,
+       "missing_value_similarity": 1.0
+      },
+      {
+       "column": "warehouse_code",
+       "similarity": 1.0,
+       "method": "tvd",
+       "comparable": true,
+       "extra_metrics": {
+        "chi_cramers_v": {
+         "value": 1.0,
+         "cramers_v": 0.0,
+         "chi2_statistic": 0.0,
+         "method": "chi_square_common_partition_cramers_v",
+         "comparable": true
+        }
+       },
+       "value_similarity": 1.0,
+       "missing_value_similarity": 1.0
+      }
+     ]
+    },
+    "pairwise": {
+     "score": null,
+     "joints": []
+    },
+    "overall_score": 0.899133,
+    "grade": "B",
+    "sampled": false,
+    "sample_size": null,
+    "warnings": [
+     {
+      "source": "diagnostic",
+      "code": "kind_drift",
+      "detail": {
+       "drifted": [
+        {
+         "column": "item_id",
+         "source_kind": "numeric",
+         "output_kind": "freetext"
+        },
+        {
+         "column": "order_id",
+         "source_kind": "numeric",
+         "output_kind": "freetext"
+        }
+       ]
+      }
+     },
+     {
+      "source": "fidelity",
+      "code": "gof_unavailable",
+      "detail": {
+       "column": "notes",
+       "metric": "chi_cramers_v",
+       "reason": "insufficient_identifiable_support"
+      }
+     }
+    ],
+    "omissions": [
+     {
+      "kind": "column",
+      "name": "item_id",
+      "reason": "kind_mismatch"
+     },
+     {
+      "kind": "column",
+      "name": "order_id",
+      "reason": "kind_mismatch"
+     }
+    ],
+    "shape_fidelity": {
+     "schema_version": "quality-shape-fidelity/v1",
+     "marginal": {
+      "shape_score": 0.90972,
+      "columns": [
+       {
+        "column": "discount",
+        "shape_similarity": 1.0,
+        "method": "length_bins_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "item_id",
+        "shape_similarity": null,
+        "method": "kind_mismatch",
+        "comparable": false
+       },
+       {
+        "column": "item_status",
+        "shape_similarity": 1.0,
+        "method": "freq_vector_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "line_total",
+        "shape_similarity": 1.0,
+        "method": "length_bins_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "notes",
+        "shape_similarity": 0.1018,
+        "method": "freq_vector_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "order_id",
+        "shape_similarity": null,
+        "method": "kind_mismatch",
+        "comparable": false
+       },
+       {
+        "column": "product_name",
+        "shape_similarity": 1.0,
+        "method": "length_bins_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "product_sku",
+        "shape_similarity": 1.0,
+        "method": "length_bins_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "quantity",
+        "shape_similarity": 1.0,
+        "method": "bin_counts_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "shipped_date",
+        "shape_similarity": 0.9954,
+        "method": "year_bins_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "unit_price",
+        "shape_similarity": 1.0,
+        "method": "length_bins_sorted_tvd",
+        "comparable": true
+       },
+       {
+        "column": "warehouse_code",
+        "shape_similarity": 1.0,
+        "method": "freq_vector_sorted_tvd",
+        "comparable": true
+       }
+      ]
+     },
+     "pairwise": {
+      "shape_score": null,
+      "joints": []
+     },
+     "overall_shape_score": 0.90972
+    }
+   }
+  },
+  "execution": {
+   "execution_mode": "full_frame",
+   "route_reason": "byte_estimate_full_frame_fits",
+   "eviction": "none",
+   "outputs_streamed": false,
+   "loaded_fully_in_memory": true,
+   "native_threads": {
+    "count": 8,
+    "source": "explicit"
+   }
+  },
+  "unified_slice_decline": {
+   "code": "fidelity_report_requested",
+   "table": "customers",
+   "column": null,
+   "table_wide": true,
+   "strategy": null
+  },
+  "quality_summary": {
+   "distinct_counts": {
+    "customers.customer_id": {
+     "source_distinct": 10000,
+     "output_distinct": 10000
+    },
+    "customers.first_name": {
+     "source_distinct": 618,
+     "output_distinct": 286
+    },
+    "customers.last_name": {
+     "source_distinct": 977,
+     "output_distinct": 495
+    },
+    "customers.email": {
+     "source_distinct": 10000,
+     "output_distinct": 6191
+    },
+    "customers.phone": {
+     "source_distinct": 10000,
+     "output_distinct": 6330
+    },
+    "customers.street_address": {
+     "source_distinct": 3654,
+     "output_distinct": 3092
+    },
+    "customers.city": {
+     "source_distinct": 1404,
+     "output_distinct": 1244
+    },
+    "customers.state": {
+     "source_distinct": 34,
+     "output_distinct": 24
+    },
+    "customers.zip": {
+     "source_distinct": 9480,
+     "output_distinct": 5978
+    },
+    "customers.birth_date": {
+     "source_distinct": 8361,
+     "output_distinct": 7169
+    },
+    "customers.notes": {
+     "source_distinct": 10000,
+     "output_distinct": 1
+    },
+    "customers.status": {
+     "source_distinct": 4,
+     "output_distinct": 4
+    },
+    "orders.order_id": {
+     "source_distinct": 10000,
+     "output_distinct": 30000
+    },
+    "orders.customer_id": {
+     "source_distinct": 6272,
+     "output_distinct": 9484
+    },
+    "orders.order_date": {
+     "source_distinct": 3406,
+     "output_distinct": 2365
+    },
+    "orders.ship_date": {
+     "source_distinct": 3436,
+     "output_distinct": 2372
+    },
+    "orders.shipping_street": {
+     "source_distinct": 3689,
+     "output_distinct": 3329
+    },
+    "orders.shipping_city": {
+     "source_distinct": 1406,
+     "output_distinct": 1247
+    },
+    "orders.shipping_zip": {
+     "source_distinct": 9507,
+     "output_distinct": 8818
+    },
+    "orders.notes": {
+     "source_distinct": 10,
+     "output_distinct": 1
+    },
+    "orders.status": {
+     "source_distinct": 6,
+     "output_distinct": 6
+    },
+    "orders.total_amount": {
+     "source_distinct": 9798,
+     "output_distinct": 28287
+    },
+    "orders.tax_amount": {
+     "source_distinct": 7930,
+     "output_distinct": 15766
+    },
+    "orders.currency": {
+     "source_distinct": 3,
+     "output_distinct": 3
+    },
+    "order_items.item_id": {
+     "source_distinct": 10000,
+     "output_distinct": 60000
+    },
+    "order_items.order_id": {
+     "source_distinct": 8467,
+     "output_distinct": 25949
+    },
+    "order_items.shipped_date": {
+     "source_distinct": 3415,
+     "output_distinct": 2365
+    },
+    "order_items.notes": {
+     "source_distinct": 10,
+     "output_distinct": 1
+    },
+    "order_items.product_sku": {
+     "source_distinct": 9442,
+     "output_distinct": 43826
+    },
+    "order_items.product_name": {
+     "source_distinct": 1200,
+     "output_distinct": 1200
+    },
+    "order_items.quantity": {
+     "source_distinct": 5,
+     "output_distinct": 5
+    },
+    "order_items.unit_price": {
+     "source_distinct": 8844,
+     "output_distinct": 31125
+    },
+    "order_items.discount": {
+     "source_distinct": 1754,
+     "output_distinct": 6548
+    },
+    "order_items.line_total": {
+     "source_distinct": 9534,
+     "output_distinct": 45782
+    },
+    "order_items.item_status": {
+     "source_distinct": 4,
+     "output_distinct": 4
+    },
+    "order_items.warehouse_code": {
+     "source_distinct": 24,
+     "output_distinct": 24
+    }
+   },
+   "null_counts": {
+    "customers.customer_id": {
+     "source_nulls": 0,
+     "output_nulls": 0
+    },
+    "customers.first_name": {
+     "source_nulls": 0,
+     "output_nulls": 0
+    },
+    "customers.last_name": {
+     "source_nulls": 0,
+     "output_nulls": 0
+    },
+    "customers.email": {
+     "source_nulls": 0,
+     "output_nulls": 0
+    },
+    "customers.phone": {
+     "source_nulls": 0,
+     "output_nulls": 0
+    },
+    "customers.street_address": {
+     "source_nulls": 0,
+     "output_nulls": 0
+    },
+    "customers.city": {
+     "source_nulls": 0,
+     "output_nulls": 0
+    },
+    "customers.state": {
+     "source_nulls": 0,
+     "output_nulls": 0
+    },
+    "customers.zip": {
+     "source_nulls": 0,
+     "output_nulls": 0
+    },
+    "customers.birth_date": {
+     "source_nulls": 0,
+     "output_nulls": 0
+    },
+    "customers.notes": {
+     "source_nulls": 0,
+     "output_nulls": 0
+    },
+    "customers.status": {
+     "source_nulls": 0,
+     "output_nulls": 0
+    },
+    "orders.order_id": {
+     "source_nulls": 0,
+     "output_nulls": 0
+    },
+    "orders.customer_id": {
+     "source_nulls": 0,
+     "output_nulls": 0
+    },
+    "orders.order_date": {
+     "source_nulls": 0,
+     "output_nulls": 0
+    },
+    "orders.ship_date": {
+     "source_nulls": 0,
+     "output_nulls": 0
+    },
+    "orders.shipping_street": {
+     "source_nulls": 0,
+     "output_nulls": 0
+    },
+    "orders.shipping_city": {
+     "source_nulls": 0,
+     "output_nulls": 0
+    },
+    "orders.shipping_zip": {
+     "source_nulls": 0,
+     "output_nulls": 0
+    },
+    "orders.notes": {
+     "source_nulls": 0,
+     "output_nulls": 0
+    },
+    "orders.status": {
+     "source_nulls": 0,
+     "output_nulls": 0
+    },
+    "orders.total_amount": {
+     "source_nulls": 0,
+     "output_nulls": 0
+    },
+    "orders.tax_amount": {
+     "source_nulls": 0,
+     "output_nulls": 0
+    },
+    "orders.currency": {
+     "source_nulls": 0,
+     "output_nulls": 0
+    },
+    "order_items.item_id": {
+     "source_nulls": 0,
+     "output_nulls": 0
+    },
+    "order_items.order_id": {
+     "source_nulls": 0,
+     "output_nulls": 0
+    },
+    "order_items.shipped_date": {
+     "source_nulls": 0,
+     "output_nulls": 0
+    },
+    "order_items.notes": {
+     "source_nulls": 0,
+     "output_nulls": 0
+    },
+    "order_items.product_sku": {
+     "source_nulls": 0,
+     "output_nulls": 0
+    },
+    "order_items.product_name": {
+     "source_nulls": 0,
+     "output_nulls": 0
+    },
+    "order_items.quantity": {
+     "source_nulls": 0,
+     "output_nulls": 0
+    },
+    "order_items.unit_price": {
+     "source_nulls": 0,
+     "output_nulls": 0
+    },
+    "order_items.discount": {
+     "source_nulls": 0,
+     "output_nulls": 0
+    },
+    "order_items.line_total": {
+     "source_nulls": 0,
+     "output_nulls": 0
+    },
+    "order_items.item_status": {
+     "source_nulls": 0,
+     "output_nulls": 0
+    },
+    "order_items.warehouse_code": {
+     "source_nulls": 0,
+     "output_nulls": 0
+    }
+   },
+   "fk_validity": {
+    "customers.customer_id -> orders.customer_id": {
+     "relationship": "customers.customer_id -> orders.customer_id",
+     "namespace": "customer_identity",
+     "orphan_policy": "fail",
+     "child_row_count": 30000,
+     "parent_match_count": 30000,
+     "orphan_count": 0,
+     "invalid_count": 0
+    },
+    "orders.order_id -> order_items.order_id": {
+     "relationship": "orders.order_id -> order_items.order_id",
+     "namespace": "order_identity",
+     "orphan_policy": "fail",
+     "child_row_count": 60000,
+     "parent_match_count": 60000,
+     "orphan_count": 0,
+     "invalid_count": 0
+    }
+   },
+   "duplicate_counts": {
+    "customers.customer_id": 0,
+    "orders.order_id": 0
+   },
+   "sampled_values": {
+    "customers.customer_id": [
+     "cd95935cbde803e90aa369fe5e55767d3444c9091abe7293768b1b51302d7837",
+     "573b17fe207d8a1a6a8694b3c20c04a682c78b51190b66baadf8b186ab15e633",
+     "55ae0577916d3d9c779a69e16e3b3568a855327db2310ee88fdfb9c0d38029e9",
+     "22fdf7f9c0b4eba7bc6d1d77600f23e97348fe321c58211449ac3d8343cbcfce",
+     "e8c180e749fd8cc0d25eee5ec44c35f8d497f39bf7189505bb907ac8dd132545",
+     "85588e72d566efabac5cf6c2b47eca9e9a72bbf83fd4aff7c2bbf8c020fd4685",
+     "243814f7fae0fc0b8882a5ba53e9b8762328c8cdb5bc9a523f329003ad56b1cb",
+     "bc6725db35aeb1b7e39eeaa512206a7a8e2c8de441ec411784abbf4dbe0b3b68",
+     "3ae6fa1a0b7152f31a567c6b0e3b1db5ba718a9ffc659cf0bfc8870f597ffb7b",
+     "1b43578593fbb69e869a2f92ad4bce83214ccf0570373c617f1c56e22f71794f",
+     "793e6437d7729807faf38f62d222f53a9607bde0500f0c4ae1ad29d170bf7db0",
+     "242c827e286918e309a98bb1e336cda347086141f6758f80acd1ab5dd0fe145e",
+     "390684193ddcf5671bffaede611e97c2a653fe13e7ac748f4e5eea0dc460e754",
+     "69309ed0e344f97fb621ed72afb75767d0a2ce2b0b98174dc40d11b48bd530f9",
+     "5d20d5aea6325985c80a1f267f1c76f88f00cfc1372cf283d45cf2f693140ba3",
+     "95351df2c5bcb7e029b64db8072143c86a50dd19b3e7da0ed263b7a09e996b9f",
+     "4973a9aa83a443a45d35b35c2a393bb7fd8da146906fb213dbb392132a4c5b3d",
+     "31f5a2b083991796b5cf739ae4e3e0ab56060a4e3342d9ab7820afb4f0355a25",
+     "73b26ddc4d37410d6ffeb8d5400108d19ad4d66a096b92a51d5ce64454adc688",
+     "5aeb585b9a56b7be8a1a58193d80c9bcee949b48c8c1456b2f93f2dd6013a498",
+     "00e1c393a5e9cae9939cd76223305b2fde9400944208b11a202d56b499f45a75",
+     "a4e97e0c76d019fcd37dd61b4ba832620b2e8796affe5874a6e44dd3340345b9",
+     "892bd311ad74a40273578ce1dfca107c6d27add54bcfe16b1c9df92d0f974a8b",
+     "885fa7ee127ea92b680a296be7e89647e35e3d29fb1ca09c6433f0547bf70525",
+     "8fba0356f4ed719b5f4d11759e60eab910061ae74640d939089da1cae9dc5fbe",
+     "b7623919b2b8473896529374b4817075e4910479cadb5f2b4e829950c68c4316",
+     "f945763997d7e323fb06c6f26144bfeb2c6e319f2970f4a28d1821651aeb677b",
+     "90b684caaf23ba8247014e24f4c57f15c7d7273f4395f18d085d9e56477e8e33",
+     "41e10e7fd454ad2328e48160589318b96099f382a198af927fd89ae90c95b4f2",
+     "6296baf522e5d5827b4aaf0f1bbaf1ab1deca740bb3d1cea9b2b2cc2fb5621b9",
+     "d0e82b2aadb3266a4a49302932b731258998a6691a6b4e9af7a829617941ffcf",
+     "c2a3fd30a30a1fe1a33712ed689f2035db1ab506c6faf0d00a7dffa0be2d211a",
+     "305b514e336f8e051d426a95f4a5801347939dde4587197a21d90f5f357cd151",
+     "75ad543ded1ac1cb80576844fbc08a58ce52414e0c69f2aeb95bc7686a07ecf7",
+     "e5c613c17c5b5151ded7c1af06610bfde8663c9ec0503f5f25b8f048d64b3d28",
+     "cbfe3c608bae362ff62aa81ce19eade07793fc5ba142d5e6b951ba4c968ed066",
+     "5ab5ced933dd0e9d3543da861aade1da58e5db5cb3252d514f0a8656f3228950",
+     "6a165cc6ea62239c22be1d9d6f0dcc28b1628ba10c019e53dd5d32eb5bf05791",
+     "a90e9f55d929e51b803f5b1bfe2a511db318d2dc9eb718600839ff169c8259a8",
+     "3a27bd626b4e58534f479583a17698645e634d94eeeebaafe89ff9f464fe55b9",
+     "8ae1ecd261749a429ea742b6bbe303116957ff786350218f31a5f35b845a33b3",
+     "cbddf2d8047ff0a4a72942249b07ea2f90dd76d8fb0792abac7d9e1bc952dde5",
+     "20644c959b221d57732efd85065716a1949b1e1230697f8ab9188622ee9ea1d3",
+     "5745e55a5691f8193355abfd943909e507e1702181ee3d4ff2267ef78af48a8a",
+     "d02011ac47eeb391dcfb5392455db387bb321ab4f0334033d72529f093c6cc9b",
+     "be0d72085583dda5629f94646476265bc37b6dff860e010405f54e2b57a2482d",
+     "2002bd5cf8175ec8cb572c6e00a2973beb6d910189fdbdc866ccd0bc730cd750",
+     "514f1ad565c9d88f3f0368d1f56a598f2384687df42860761224df0c1b3a888e",
+     "de680b3e237d98e6f4194c839b2d2785ddbb989ff17e90b32d9c0e9361a59fb6",
+     "ef80d1e5cf00f11431f9bbf707311a5f54a846620ec60f8c6f9e3bc4af7b24ca",
+     "8cb024ea13ef34d9c42cb3bb7f5e51051296252c78003c7402f6c6c55e56d8ca",
+     "9d839362bcf004e268907b2466c15abad3bb3ad0bfa31a7e9ab7204673f29f2d",
+     "6ebb8019dd784ceed1ede86ef4787354f22fa54a3ef644c53cfc3336a02b1e5c",
+     "84e471e1792ad2e6a3bc0f4b8f99e74ea6447ce6ea5de0ae1219940a228150e9",
+     "6e0c9c4de85be8db4df1266af0b704354dbd91dab164ca966647dce8fd125537",
+     "5cc2eb0544e7af023e9afad0ec54355a9746c11ee3b78a73aa4b336cd97f9ea7",
+     "818e9e9ad19d2314e1c67f0d106f7390913e8106be2f303793a870cc261c2079",
+     "3e571c8fb7cc67f9641c8e23730d2fffedff65f3700b233ff770af8c0f94b47b",
+     "4b4a680f31ad415d89f3387d3c6a122690e5c7bc8ac7995fd81a954df0204d7e",
+     "958f087e834ccc7e4536225240940ac2f41d32b65256c28714280aa223022cea",
+     "4e1e458fdda9ce7a840c014dfc490f1ac725f24b7587d0c58bae1986fd0eddf1",
+     "994b2a954263d150229d8b23c9a6803a379df6f09ffc0cbf3630b7144e67d187",
+     "7e233e7f722b78706c01369d851e75380e518dc0406dd72a59ae80b1601a5859",
+     "17edb9dac5910965df262a249a2475a0078b673e66c4297143f93e513d6185a6",
+     "b6cc11646055a7a6a9b064dba6dd2c05995fd865e8210e3ee65c3868326b20d2",
+     "37596c1a40b5f9fcb40b7a229a575996998fdb4ec31ff9b07856cf2de68fb246",
+     "220e7f02a7fb50d6ced85f94f13e4eab4bb73d3d80f06019b64197c837aa1a22",
+     "55812ea5d60a87ee5d66a59dc0cf1430956b9288237c03ef7cb830cfe18ebf22",
+     "dff0ebdfa63a5c5fa99e526188597806b7243eb7331ed8ccbb9100f7557e6577",
+     "ae94b09bd6fe53f83bf7dd17dc69308e7d9198ab2ac0e5aa2e283e5f1b4c7494",
+     "ca9a132f90e9e1ab56e289884d8b97e527f669955c4ad0d1784cc3bad29e070f",
+     "a1b655638aa64b27f031fee7d113a9f7f6cd48a02b2aa76db977f2be984717dd",
+     "8832945552a07368b17f46f44f7e26308971fb03b00e449122fddb41a3a9b7f6",
+     "4d1eb4e054ec859de742a71948da1c00be7082651264a0c122b04e49034a7995",
+     "e974e7e1d5fda3ecff08c380596567d1eb746bf8ced2415f7af9ddf19294c359",
+     "1333890d3ce7a5adb8cf195dfcdcc6bfe376caf89ff857b1f88c854774bfdb71",
+     "55013068d577bec384a539f656bb570c1068e6e9baeb93e3f9ae4f8c05e306fd",
+     "441662c6c9db985f3d77650f5730126c28e0b5ca27d367d2f4368775f3097191",
+     "e20679f92cebcb101844b223ae33ea61ce9c748abcfdbd73195db8010884a7b2",
+     "26aec66dbe77d706556ca884d32eaa050f5ed15ea43e7f972f7881f8a5d97804",
+     "127c17d79d21ab6b6482b323a9d57a57f7e000ed0944829b7f16f5ac4531238e",
+     "7aac6fdd97629c731f50381ad1b7c7a509c0b25fbd3a93cc534aec47cc47c5c2",
+     "21c2f2fa6ef93579c381c558656ba31f5d281b6d7bfbb3a3cb11e7e1213fde4d",
+     "5fe0058dbfe0c1fa37dc2be401b0b10381262c12976cd3b5f232d4bdc4259dbb",
+     "e8e9f41e8bd41071fc5d49f64a36b2012964a588b400ff4fd2eaf688b578c888",
+     "8e43f5b0301d46e64086e625e1c51fb855c8426fd2f6408d4c5aa641b23f401c",
+     "4451285176eb9f52b0d0a2b82c12b180a1cce12416bde5c415c4ac776d610fda",
+     "c3152ca4bb87f150fde51eae7e69bb0de5ae81dbab1853f6b0a5bcca1a80205c",
+     "95a402b90b4ebe8f6078879bff21bf42a26261ec7710b536cf4eb3879674f8ae",
+     "3ec54b93d82d93051e243f245e8133cacc1a5ced0a6d31db5d8483ee0d3cfa3b",
+     "29d1938d6c6d1f612ff973d5821475df1b6eb17c72ac49fe2ea416806aa70d7e",
+     "81cb831aa3849edee9b28da4a4f7fe7825041f9aba2538a7d4a0aa335b2d9545",
+     "990ad81cf027fec37bb48e51a30dbd7dd2fec1ab727f33422468bcea60e50c4e",
+     "8d6f925f11937bc00e05b46140611501cfdb4bd3905c348f254aad581663ebd8",
+     "98bf4b88ce9397fb03b1d6d80b5ebc219e6d93882f2e822787bd6deb6a5bc21b",
+     "0bed4075d64c581ac3faa8e3cbf0b3f09b235c288be19063e97a8f6b32ca9ba1",
+     "c0815f7622c596028cf82b046ef975198197e251375367a28fa21c395466a58f",
+     "8ed33b7ee0040b502c5cf3c51a8e37828eba668d989c9b2a6e202ee009685d3b",
+     "ae11e3e396e70cc6b4acc4ed56289a813245997a8343018f638313b2992a3f9f",
+     "913e7e5e0107ea03c69bb782eaaeda2acc786d2985f5c0dafa7ec2e84e077691"
+    ],
+    "customers.first_name": [
+     "Spencer"
+    ],
+    "customers.last_name": [
+     "Farley"
+    ],
+    "customers.email": [
+     "lhall@example.net",
+     "ataylor@example.net",
+     "iwilliams@example.net",
+     "abigail52@example.net",
+     "jenkinssandra@example.net",
+     "ktaylor@example.net",
+     "karendillon@example.org",
+     "john38@example.com",
+     "april40@example.com",
+     "russell97@example.org",
+     "hutchinsonmatthew@example.org",
+     "rita73@example.net",
+     "zwolfe@example.net",
+     "robertsmith@example.org",
+     "david40@example.net",
+     "hunterjeffrey@example.com",
+     "garyhale@example.org",
+     "bakerperry@example.org",
+     "stevenromero@example.net",
+     "vanessa60@example.com",
+     "bmoore@example.net",
+     "aguilarjames@example.org",
+     "mknox@example.com",
+     "jimmy52@example.org",
+     "hbrown@example.com",
+     "katherine18@example.net",
+     "reillypaul@example.org",
+     "meganestrada@example.com",
+     "fishergeorge@example.com",
+     "llee@example.org",
+     "bassleslie@example.org",
+     "oprice@example.com",
+     "tamararaymond@example.net",
+     "kathleen37@example.net",
+     "nicole56@example.org",
+     "gonzalessamuel@example.net",
+     "victoriashaw@example.com",
+     "andrew25@example.org",
+     "fhardy@example.net",
+     "gomezlouis@example.com",
+     "nfrey@example.net",
+     "heathergarcia@example.org",
+     "zschmidt@example.org",
+     "lauren62@example.com",
+     "pennycampbell@example.org",
+     "michaelbrown@example.com",
+     "chelseacurtis@example.com",
+     "ybrooks@example.org",
+     "kkennedy@example.net",
+     "michaelwilson@example.com",
+     "zlee@example.net",
+     "franklindesiree@example.org",
+     "ijackson@example.com",
+     "jfriedman@example.net",
+     "christian43@example.com",
+     "matthewmcdonald@example.org",
+     "lauren28@example.net",
+     "larry12@example.org",
+     "craig79@example.com",
+     "castillorobin@example.org",
+     "karenwilkinson@example.org",
+     "kimberlyalexander@example.net",
+     "harpercassandra@example.net",
+     "nathaniel18@example.net",
+     "robertjones@example.com",
+     "despinoza@example.com",
+     "megan81@example.com",
+     "gpeters@example.org",
+     "chelseacurtis@example.com",
+     "angelica97@example.com",
+     "alexandermatthew@example.com",
+     "gentryjade@example.com",
+     "daniel91@example.net",
+     "hsmith@example.org",
+     "robertschroeder@example.org",
+     "mccalldanielle@example.net",
+     "bryanoconnell@example.net",
+     "zsnyder@example.com",
+     "ymassey@example.org",
+     "chenellen@example.net",
+     "michael49@example.com",
+     "jason92@example.org",
+     "bradykim@example.org",
+     "zflores@example.com",
+     "rnicholson@example.net",
+     "joann96@example.net",
+     "ybarnes@example.net",
+     "ghudson@example.net",
+     "luis68@example.net",
+     "jamesmurray@example.net",
+     "collin28@example.com",
+     "paigewhite@example.net",
+     "fletcherjasmine@example.com",
+     "vlester@example.com",
+     "davidsonmarcus@example.net",
+     "zdoyle@example.net",
+     "steven46@example.net",
+     "tbell@example.org",
+     "glennolson@example.net",
+     "justingomez@example.net"
+    ],
+    "customers.phone": [
+     "(214)502-9974x3405",
+     "(542)748-9740x1560",
+     "001-840-426-1270x413",
+     "001-904-281-0095x103",
+     "(705)703-9840",
+     "001-324-563-8101x4434",
+     "223-580-8330x1233",
+     "201.239.0006x3645",
+     "(556)391-3388x11592",
+     "001-349-920-7422x9032",
+     "802-382-2218x028",
+     "702.838.0058",
+     "001-817-733-0107x910",
+     "(758)636-1879x3487",
+     "787-707-2984x994",
+     "786.298.0203x5982",
+     "742.852.4073x65532",
+     "614.384.5417x7782",
+     "+1-553-730-4417x375",
+     "476-879-2177x9154",
+     "502-422-6376x767",
+     "3245648451",
+     "642.587.2172",
+     "001-718-857-2656x98478",
+     "+1-717-978-3127",
+     "001-623-801-5798x64301",
+     "392.277.7184x151",
+     "(539)430-0214",
+     "(209)412-5684",
+     "001-372-780-8966x03685",
+     "+1-668-949-3066x3701",
+     "872-248-0630x49840",
+     "480.260.5232",
+     "9513930628",
+     "(333)408-6312x74999",
+     "395.402.6333",
+     "001-792-709-8059",
+     "623.275.6933x349",
+     "799.251.9885x3034",
+     "482-202-5630x89906",
+     "001-907-837-0522",
+     "+1-465-591-3391x2775",
+     "347.486.3218x0149",
+     "001-822-240-1261x451",
+     "001-418-719-1992",
+     "547-464-2750",
+     "4127801333",
+     "+1-547-497-0258x866",
+     "+1-804-323-6254",
+     "001-297-350-8332x923",
+     "+1-204-879-5453x23262",
+     "7144570566",
+     "742-956-5449x63583",
+     "359-605-9659x53846",
+     "(838)280-5607x537",
+     "+1-959-250-5375",
+     "695-642-8726x168",
+     "+1-903-817-6471x3297",
+     "+1-806-404-4405",
+     "387-594-9867",
+     "(679)674-4457x719",
+     "001-472-454-3764x8274",
+     "001-792-694-8843x1007",
+     "+1-848-704-9633x6287",
+     "4814522128",
+     "001-821-922-5261x437",
+     "(372)231-4340x3627",
+     "871-257-8991x80626",
+     "001-438-749-2854x904",
+     "(748)293-1872",
+     "001-921-895-7498x317",
+     "+1-560-422-9812x40215",
+     "001-919-369-6604x462",
+     "452.824.3224x1158",
+     "001-472-454-3764x8274",
+     "461.592.4844",
+     "282.336.8154x40971",
+     "(337)714-7647x551",
+     "570.879.0229x5221",
+     "479.490.5502x3952",
+     "(254)958-4940x31526",
+     "879-749-6068x46351",
+     "495.958.4463x90575",
+     "(258)264-7019x24915",
+     "949.544.8725",
+     "(901)437-3128x136",
+     "001-464-339-8188x1464",
+     "+1-758-214-8928x9211",
+     "(277)805-4760x647",
+     "(798)529-8551",
+     "(767)358-0367",
+     "001-680-946-8841x3110",
+     "+1-353-633-7097x05992",
+     "617-617-5194",
+     "+1-234-311-8398x42057",
+     "533.994.9537",
+     "8214087706",
+     "001-751-411-9437x2028",
+     "370.280.6175",
+     "(873)941-2850x188"
+    ],
+    "customers.street_address": [
+     "39780 Jordan Canyon",
+     "5072 Lewis Parkways",
+     "558 Mitchell Meadow Suite 574",
+     "34613 Mario Via Suite 299",
+     "54765 Patricia Drive",
+     "4076 Steven Club Apt. 308",
+     "691 White Curve",
+     "24617 Ruiz Burgs",
+     "77637 Miller Burgs",
+     "5868 David Square Apt. 142",
+     "16083 Daniel Brook Suite 540",
+     "19188 Baird View Apt. 123",
+     "2954 Kevin Glens",
+     "24222 Deleon Tunnel",
+     "779 Robinson Locks Suite 397",
+     "06878 Mays Light",
+     "75860 Guzman Parks Apt. 201",
+     "62981 Scott Place",
+     "80089 Toni View Apt. 828",
+     "4933 Jonathan Cove Apt. 901",
+     "1210 Crystal Ways",
+     "319 Susan Skyway Suite 998",
+     "73375 Kathy Estates",
+     "806 Stephanie Squares",
+     "359 Amanda Forks Apt. 755",
+     "579 Williams Squares Apt. 920",
+     "935 Sean Passage Suite 524",
+     "4196 Chad Brooks Suite 808",
+     "1454 Margaret Island",
+     "087 Richardson Land",
+     "512 Joseph Square Suite 089",
+     "1791 Villa Overpass Apt. 867",
+     "3046 Decker Stravenue Suite 499",
+     "1232 Lisa Course Apt. 701",
+     "9245 Eric Ramp",
+     "4570 Lisa Brooks",
+     "73963 Sanchez Stravenue Suite 794",
+     "3984 Derek Shore",
+     "6411 John Lake Apt. 452",
+     "80411 Maria Station",
+     "5156 Myers Course Apt. 074",
+     "4231 Bethany Trail Apt. 303",
+     "11773 Sarah Manors Suite 980",
+     "496 Wilson Mountain Suite 092",
+     "3310 Tristan Isle",
+     "41568 Romero Spring Apt. 906",
+     "1398 Edward Orchard Suite 347",
+     "6706 Tracey Harbors",
+     "581 Michelle Turnpike Apt. 975",
+     "8726 Foster Harbor",
+     "1792 Thomas Club Suite 065",
+     "951 Frank Trace",
+     "65259 Williams Plaza Suite 523",
+     "69809 David Dam Apt. 532",
+     "9053 Miller Lodge",
+     "1708 Nathan Flat",
+     "4117 Vicki Stravenue Suite 371",
+     "894 Greg Brook",
+     "8886 Robertson Road",
+     "117 Hughes Harbors",
+     "3492 Berry Lane",
+     "8040 Micheal Fields Suite 835",
+     "8143 Arnold Port Apt. 098",
+     "798 Rocha Cliffs Apt. 247",
+     "2605 Whitney Coves",
+     "00743 Larry Grove",
+     "26316 Collins Fort",
+     "2550 Tyler Cliffs Suite 396",
+     "06692 Whitney Landing Apt. 039",
+     "341 Lisa Harbors Apt. 532",
+     "570 Juan Wall",
+     "978 Casey Mount Apt. 080",
+     "83906 John Turnpike Suite 137",
+     "7058 Douglas Views",
+     "327 Smith Spring",
+     "96529 Angela Turnpike",
+     "525 Mark Shores",
+     "67682 Roberts Route",
+     "94361 Bryan Plains Suite 542",
+     "4863 Leslie Summit Apt. 798",
+     "27733 Castaneda Street Suite 369",
+     "72924 James Camp Suite 465",
+     "632 Patterson Rapid Apt. 970",
+     "4920 Jarvis Run Suite 194",
+     "95486 Wilson Crescent Suite 904",
+     "1716 Schmidt Common Suite 750",
+     "228 Mcdonald Summit Suite 854",
+     "8884 Jessica Hills Suite 022",
+     "160 Lance Lock",
+     "45672 Sarah Lake Apt. 488",
+     "859 Jasmin Ferry Suite 289",
+     "75962 Banks Walk Suite 602",
+     "62990 Martinez Cliffs",
+     "4840 Daniel Village",
+     "77331 Brown Street Apt. 698",
+     "2379 Duncan Crescent",
+     "52805 Timothy Camp Apt. 545",
+     "3845 Hart Crossroad",
+     "1644 James Landing Apt. 037",
+     "927 Perez Orchard"
+    ],
+    "customers.city": [
+     "Martintown",
+     "Meghanshire",
+     "South Gary",
+     "Bassland",
+     "Klinestad",
+     "Hansonfurt",
+     "Smallchester",
+     "Wrightstad",
+     "New Heidi",
+     "Marquezberg",
+     "North Steven",
+     "Cassandrafurt",
+     "South Lindseyville",
+     "Lake Sandra",
+     "North Sabrinafort",
+     "New Kaylee",
+     "South Karen",
+     "Juanstad",
+     "New Patrickbury",
+     "Lake Lonnietown",
+     "Sethhaven",
+     "Bullockside",
+     "Charlesstad",
+     "Saraland",
+     "New Wanda",
+     "Grahamport",
+     "Morenoview",
+     "West Christophermouth",
+     "West Davidburgh",
+     "Carpenterfurt",
+     "Boyerberg",
+     "Port Hector",
+     "Vargaschester",
+     "Ericchester",
+     "Campbellville",
+     "Jenniferfurt",
+     "South Brian",
+     "Lake Evelynport",
+     "Rachelburgh",
+     "Maryfort",
+     "Port Kimberlyville",
+     "Robertville",
+     "East Matthewfort",
+     "Lake Amandastad",
+     "East Markchester",
+     "New Valeriebury",
+     "Moranville",
+     "New Ashleybury",
+     "Michelestad",
+     "Schmidtborough",
+     "East Richard",
+     "Christopherchester",
+     "Port Kimberlyville",
+     "Bakerfurt",
+     "Mooreview",
+     "West Steven",
+     "Whitefort",
+     "Kimport",
+     "Port Grace",
+     "South Michael",
+     "Lake Lonnietown",
+     "Nelsonville",
+     "Jeffersonland",
+     "Saraland",
+     "Carterhaven",
+     "Joseview",
+     "East William",
+     "North Lisamouth",
+     "New Dawnberg",
+     "Port Tina",
+     "Franciscoport",
+     "Stephanieshire",
+     "East William",
+     "West Brittany",
+     "Meganbury",
+     "North Jacqueline",
+     "Chelseaport",
+     "Stephanieton",
+     "Lake John",
+     "Simmonsberg",
+     "Bakermouth",
+     "Lake Mark",
+     "Cabreramouth",
+     "Jenningsland",
+     "Lopezchester",
+     "Jonesborough"
+    ],
+    "customers.state": [
+     "New Hampshire",
+     "Alabama",
+     "Maryland",
+     "Florida",
+     "Connecticut",
+     "Arkansas",
+     "Idaho",
+     "Illinois",
+     "Nevada",
+     "Tennessee",
+     "Nevada",
+     "Connecticut",
+     "North Carolina",
+     "New Hampshire",
+     "Georgia",
+     "New Hampshire",
+     "South Dakota",
+     "Indiana",
+     "Connecticut",
+     "Hawaii",
+     "Wyoming",
+     "Nevada",
+     "South Dakota",
+     "Wyoming",
+     "Rhode Island",
+     "Florida",
+     "Arkansas",
+     "Colorado",
+     "California",
+     "Colorado",
+     "Tennessee",
+     "Georgia",
+     "Rhode Island",
+     "Arizona",
+     "Rhode Island",
+     "Connecticut",
+     "Nevada",
+     "South Dakota",
+     "Colorado",
+     "South Dakota",
+     "New Hampshire",
+     "South Dakota",
+     "Tennessee",
+     "Rhode Island",
+     "Rhode Island",
+     "Maryland",
+     "Connecticut",
+     "Georgia",
+     "New Hampshire",
+     "Idaho",
+     "Nevada",
+     "South Dakota",
+     "Georgia",
+     "Idaho",
+     "New Hampshire",
+     "Kentucky",
+     "Delaware",
+     "South Dakota",
+     "Rhode Island",
+     "Nevada",
+     "Hawaii",
+     "Kentucky",
+     "Florida",
+     "Georgia",
+     "Nevada",
+     "Florida",
+     "North Carolina",
+     "Indiana",
+     "Colorado",
+     "Washington",
+     "Connecticut",
+     "Alabama",
+     "New Hampshire",
+     "Delaware",
+     "Georgia",
+     "Delaware",
+     "Nevada",
+     "New Hampshire",
+     "Connecticut",
+     "North Carolina",
+     "North Carolina",
+     "Hawaii",
+     "South Dakota",
+     "Washington",
+     "Colorado",
+     "Hawaii",
+     "Florida",
+     "Illinois",
+     "Washington",
+     "California",
+     "South Dakota",
+     "New Hampshire",
+     "Georgia",
+     "Idaho",
+     "Connecticut",
+     "Nevada",
+     "New Hampshire",
+     "Kentucky",
+     "Idaho",
+     "Arkansas"
+    ],
+    "customers.zip": [
+     "42439",
+     "75379",
+     "97806",
+     "49312",
+     "43472",
+     "10719",
+     "22511",
+     "21110",
+     "36556",
+     "05181",
+     "13570",
+     "13106",
+     "39228",
+     "30790",
+     "58274",
+     "71630",
+     "60484",
+     "76782",
+     "28554",
+     "15342",
+     "10173",
+     "20409",
+     "34239",
+     "14546",
+     "16286",
+     "28243",
+     "22166",
+     "56445",
+     "02690",
+     "89393",
+     "12411",
+     "33188",
+     "62826",
+     "01220",
+     "47388",
+     "98200",
+     "24741",
+     "84442",
+     "37172",
+     "39003",
+     "33631",
+     "95702",
+     "55281",
+     "58274",
+     "20487",
+     "27190",
+     "61148",
+     "09202",
+     "56477",
+     "31757",
+     "92813",
+     "96995",
+     "23393",
+     "70975",
+     "60149",
+     "81463",
+     "16873",
+     "64749",
+     "54833",
+     "44210",
+     "37469",
+     "55025",
+     "66210",
+     "29041",
+     "26153",
+     "21361",
+     "47252",
+     "95971",
+     "29089",
+     "63469",
+     "59755",
+     "35490",
+     "96545",
+     "15975",
+     "00503",
+     "57225",
+     "67887",
+     "09869",
+     "09694",
+     "58563",
+     "38558",
+     "13376",
+     "09244",
+     "17207",
+     "64420",
+     "22532",
+     "21687",
+     "45826",
+     "53413",
+     "42228",
+     "03066",
+     "96294",
+     "05218"
+    ],
+    "customers.birth_date": [
+     "1957-08-16",
+     "1926-08-21",
+     "1976-03-22",
+     "1936-02-20",
+     "1942-08-28",
+     "1939-07-30",
+     "1957-12-06",
+     "1964-06-27",
+     "1986-08-03",
+     "1991-08-08",
+     "1922-03-26",
+     "1953-04-16",
+     "1961-03-04",
+     "1974-08-13",
+     "1959-08-15",
+     "1957-06-01",
+     "1940-09-20",
+     "1976-03-07",
+     "1985-04-14",
+     "1959-07-22",
+     "1935-10-27",
+     "1981-10-28",
+     "1982-12-14",
+     "1928-03-20",
+     "1933-03-03",
+     "1933-11-04",
+     "1956-07-01",
+     "1920-12-11",
+     "1952-12-08",
+     "1958-05-30",
+     "1961-04-22",
+     "1926-05-30",
+     "1968-09-28",
+     "1963-12-13",
+     "1966-06-02",
+     "1945-10-10",
+     "1986-01-15",
+     "1921-12-11",
+     "1950-11-28",
+     "1949-11-05",
+     "1948-02-19",
+     "1932-11-12",
+     "1961-01-04",
+     "1986-03-01",
+     "1925-06-15",
+     "1932-10-07",
+     "1937-11-18",
+     "1921-10-01",
+     "1952-03-09",
+     "1968-10-12",
+     "1920-12-08",
+     "1983-10-16",
+     "1931-10-11",
+     "1966-05-19",
+     "1955-09-15",
+     "1993-02-07",
+     "1962-09-08",
+     "1931-11-12",
+     "1943-05-20",
+     "1934-09-21",
+     "1941-10-10",
+     "1983-03-10",
+     "1991-08-24",
+     "1925-05-05"
+    ],
+    "customers.notes": [
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED"
+    ],
+    "orders.order_id": [
+     "e1817d41fdd73cf5f6b903c881a30ef11a268f274b058b772c5fd871cff36009",
+     "6f5cd5eebd9dd4f7eae896aa9478c8efe0b16d8ba004c115e1e58a3380124a2e",
+     "afc699b3295c33c260ac8301161b27091dc7efc1545e8818683460ba030bdffd",
+     "210d84e257b56c0dd4adb94bed654029de8792bbc7b59a2d8cc0a4315cc81d0a",
+     "fb016da89f2c53c4998b9dec2336bb228106ac5344b81d6c6a0d5af4d0e7b11e",
+     "2988fefa528d507deb4535c13f7ba05636d0eac54a111983f13cf2b84d1f7358",
+     "9bcf631d05faa1afd45d1f43b6db92cb53040234fb9a70978150e7327d610ccf",
+     "8c72c6d215a474cb4fffd1ed1b8a5adc281b5e3248376d89c77573846bb7ee0f",
+     "2ca77370721aca7fc4b89e6f5b6c6abb5045ab8330b316ce663b28b8797395fc",
+     "e0c7e1a3018716f5f683d7118dc0732a4da2ec79aa601e47d454726295b360e5",
+     "add3a93af111cc84ef2ca74625082f47324d5aaa15ecd5395404229b52681044",
+     "87be0a55d8d34d6f8465251a2ad5e0a9b90209e0a2275c71e5cac20f02767992",
+     "192f8731fe8785472660759a7f922a4c52bd50191f17fef2b25f1915be801c57",
+     "0f4ecfcd2fcca09ad6cbc50445ca3c0400d815d4c02399722a4110b4883ffffa",
+     "defc500acf649aeea5315d7cafc557a1e317a703a8bed62f8eeea84617f3a658",
+     "898ac765af2a2ac44d5a18445f899d020b1c438603e3cb8cc6510e467e1fb333",
+     "9e7b5727d4c43790d8ba75e9ce0e262ad5cad181e97b0f26c3ca30c5b5206cd8",
+     "7aedae0fec541bca6159b54481c0eb714d3409a47ab5f4ed83576bd5afa1d523",
+     "055871c1a7055cf0b5be2202b0b881c5461e026688fbc3d098aca5f7072790ea",
+     "78a00e711371abadcbeef1d061250f8d20c4f245e9469919042967998652d8b9",
+     "c18affd1c4e4a869a71866ebafe624506bc30164c96cb7e7e3da646608bc5f52",
+     "4274700ed373318a464b52fbf6b2ff0376f103639e405697a772d1f0a12af30e",
+     "d83030954f4a960b4d1eb5ad9bf3c7baf69cf3d2aff742b678ded952e7771abd",
+     "0bcefd82977421db39900740ff8e8ed31599a3d8e94d85572e08acaac714add2",
+     "4fac9936c9cc98e0529f3b86b19832aadd6ece3bbd2f22e57fd47576bfe4a8d6",
+     "4fa3676b2a3235614a46e9c924a3e5f0e73c8a5aedfaaefbd0231c52995a08f5",
+     "43126307326d52942fcaf54a4f8c4eb04728115e46689080c46edc716feab4db",
+     "cdf30660200735c078b51d6bc0a13c4385a347f005fbea603f2d28cb3054dada",
+     "64f0daa91a5115d19e1f4164ba80244ab1768c756bb5f1df9f0445489012b15d",
+     "34cbed8b0b0aefe63e7f4efb3d0e1e38fa7b0ecb06679c676496832593714545",
+     "704a7af332ce701a8b846e02a5fe1b397e75f0a03f5383b027b2f026e5090de2",
+     "35a99a7cff80aa6c2ba2316bb640613d73f19b3cdb85342fbfb50d0b461c66f9",
+     "b8b28461eb904c48a0c76b5e727b95cce3ca296cb25b31d0b01a3faf8537a598",
+     "c248a7e64c636cc2a1d66f3c531282a43c5c2ec23cfdac515d5fcec8f910efb4",
+     "8074ca11d304f5b20d56093ca6fe314e4a96743f7eaa45d1a086b7b75db06102",
+     "41026132ecee4389d13539941b8b2f090ef9f3d5fa2507ab65e69dd79ca6b06b",
+     "2568840f7eb4158cd13ce28a81587c3a6fbfce37cc8a88713531133375612caf",
+     "f9389312b8b48fb381e4c4b54f1a6eca78602fbf8baf5121d6d6ab9ed6246506",
+     "fd1a4a6d0a4700e7904d87b393804e411f24cad9e2e44eba3a721ba071413f73",
+     "2f00089dacc3fc4a85364c173915237c08f690a6560fa0f3786b56a90131e4b1",
+     "e5ab9b24d6c7a03469a57e1d48b7f13ffbd30c94ef8a68798543693590b2c830",
+     "4f78b018d87af629b64f6ed655405427e8ecf6673624157a52fb40cd5fba6529",
+     "33209183f9ab05253d5edf18a6191ac3748a1041784829cd70a4934afebd686d",
+     "c75ffe740037759294a01a5554db436da1a8c2745ded2a0f1a1a19189a77ea88",
+     "9fc66c0094920ca3312fb4010c943f81f2ca917e5d0adc7fef1f130d6fa6b038",
+     "1f5280711baa9ab35096bf376bb9ff8956c99e00ec2045a676372cead6d68d9f",
+     "572fc8bc8b1fb197f7ae3ab77e2ad249c35c4a4864501b5b90deaf3ea8b0f658",
+     "20f9da30ec506ff204faf681eb53bfeb07d76ea409db8acffd1b2433fc8b0b34",
+     "0d3ba32da65fe7b766933f042eb4866812998861727262ed072f9772b68e1cc5",
+     "651754b0937588ab45d2c1ec940c07bcba6e61a5837d45b6d1152b3b3321c062",
+     "84f5c194e959cb0fa346c9549d98bfe6d6bce0fff8e4dc4c9c922d007d6171fc",
+     "432639d93d2c4af447650c76aa0f35f9abb5c08a2be0117c232bf41ee2b2997a",
+     "5fe94b65c8b12d2557f8afd481d2cbd38bf19b87c63bf9b032698caeb89a94c3",
+     "f5c1153c91aa898446631e6f61dea4c5ddba0eb3471c3c0e401cd38e69616dc2",
+     "f74035c68e211b43cb22eddd1e4c757ef7219f6b7ede9972128a6079545dcdf0",
+     "c8553f6637183b5664610bdf69b074b1f89c0b72c2bb00fb74c3b18fa74271d3",
+     "f7dd19ae379e89430f6f6b79e9e9a73f9f1ad70439d8e753d66d8be19a133595",
+     "fa4c256536591e5de306d560cc63e12c95d1a686271f23c9c722cf6a0aaff1fa",
+     "e6f35102a83a6716c31f6f1c321b752b7a3c93b653d5361f44018b95c32b693a",
+     "d0afffa7e13b493319e1afca47e60d9e7c410cf3cadafd886b87f576e5e1b423",
+     "de983abf9673fc67d03ae19ec695241d8aceedeb1a43b9297d28741859527470",
+     "f723d88d2bf2e5cd5b95539bce75c62789e047aa83218719eb20a445d35ec6ce",
+     "f7cd52a6324c8b74d49365e14d915bc288c85f434e07f870bef3e1f0c81b3bab",
+     "1159778ec2a684d19852412d0583c9b63c30de7816fecc97a7c12270247ba808",
+     "bd0f43d3eacb8a9c43894a08e58f58ab12defa5504eea5664a1ab65c6bcc33c3",
+     "93cd948cc166ea91ea1cff9bc97324008bfc81e33a2efa5d19e096482df9548d",
+     "321ea3aa9b302169b2d68b050c703b13160349824c2b3bbabba4ab2b49ba0be8",
+     "784ad50e1c5d5c25dd86dda6732584883703f500a6bf0221d18918c05e819429",
+     "bcc20713bd73491e0a98f03a13e3b1f8efc9e509af97d0a953ea723d5a20d0be",
+     "a890a95109026728a6bf24d38cd9f057a8aa3cde7d9ccfbbb08cb87efd19673d",
+     "b9b0bc2d2540c6aa3a546a5d9f05c4dc4c751aa7159b8fdf6fda418b9a08019b",
+     "227905a2d325071b31b7e831c6f1000ff5b65c3dd24725a4e889dde0d8e34094",
+     "39809ee4a0ad84c74ea309f4e903b24a102c914d6efc27e76ca6ea55df47c581",
+     "99d91ad2f1e9c833df292cf4123c8d874fcdb8464d32371ca15fafe8f03302a6",
+     "feba76414e70171468c758b55fa4da15c0aa2042171119380cdecd9ff80b1751",
+     "61d00d09f225cf290212dc2d118bc3c67851c8908e62e0f2419281b4cafe4dfe",
+     "48bb395c76a0ad054ae27ae7b06faacf809e721cebf8d80816fb8d1948534764",
+     "f5f757e4afff4a7d95edbd567f5879a94960ff1b9597c80b420c3088df8f3a11",
+     "0393341b3f1f46097471cca4035564193f807261d31c1d4b526b5045fe47a8cd",
+     "a6cba9545fde24dcee3f523ee31fde5119789bdca38effdfecdedea4bb39a0f3",
+     "70204ed792b6dbf01cfceea5b125319c780b89464472a89a7ae99856b2690afe",
+     "2b1e493a3a79b9b978796269f8a29f2d7384d4a753fe9939dc9e190c982c7fa4",
+     "5313138d323cf45f6e64bac5b82f28a2b680a57da51c68d72f26909b1a2bba53",
+     "4b99c2a275aceb363b994913d1becc35281bebff147b512e16e4fef501ef7eda",
+     "b90d43e079441d9ca150833af7592916384025de7d8a8c482ece0b9e02bee43d",
+     "497693e8032367fea146af619c67de6252a40766cce5c4ce347ff078d9a7dacc",
+     "849d61f0c1cd5058483f1b9f8f1175c509081dcf1f0dc90df29ddabe7c49cd34",
+     "648c974ecb081f6eb91693edc662ae32a595ace50e73cf1244487de57442a997",
+     "58a1989dffd71810828af5a181144726090bc50bef6117dccf53e6057b8dd541",
+     "daf1ba6b7cc95ec4cedf8890307d7bd3da64456ae8976637a4cc305c63190aee",
+     "a634811660524ba0689260c02f098e4e574f30c1b9a9985bbfea5727e3dbdfad",
+     "a9f5247cab15eae0ef635ca455ac0338a1e609a8b1928f78211076a52aacc374",
+     "dc2ea357a7643ed598334aa56ba652b82cf7acca4ea2bd29e8650016c065b9fe",
+     "59b66d2f196f167f007dcd4a7563664dcaf1dccd24cac1ec69acbd0c3df8b244",
+     "6e830c37e52aa1d63f6fe100a83fddecf912137812a46fa4f043e327a073f526",
+     "19886b5f6cf02ddced96c6cafdd80d56509171a7bd3b7949312527025638bfe0",
+     "0aa8ac0e9b82db0e0ac97d5f635656fd47253837fc5ec979d7582164f9ba9b27",
+     "c997377dfc07302f19f420e0cd5c763972f1a4d7b81d19281e84ff2d6bd4bea8",
+     "6e51d45fe1e56b0db6a4d4fed8dfe0f799bff3c70f85f4402403665e8b49da29",
+     "23374649d9da66178def27afeef35d3b84f67293a66779f0a7ba7c5713270783"
+    ],
+    "orders.customer_id": [
+     "337cb580f5105548958211af750eb96799a552fe3c1d4b08eef3743e1a707a37",
+     "6fd4aa34b9ac0e9dc9214f094ab4c69ba3e10a17718918223cb7881c868553f4",
+     "a17dbee9de77268cc756849c3b1ebdf718e5dac19f154afdc3a0ae89c4ce2e1d",
+     "cda7178df632fe88106357959fe1071687f22a8e356d1f01e0ff265931a5a4f8",
+     "fc52004574a578b9b11014a759686ff38ebbc6ec7c26b880e9fb991a66ab05d7",
+     "6b20a8ccc7afe80feb79628e11edeb4c6fb6e3f8e39c7e8f2143d1bcc1a8953d",
+     "9bd7ff836c6fe52bc285d9aac5858b04965ac9868a06842c81cbf471f67f95dd",
+     "19035120a37824627a17aa1e214caae09f28aaad4b5f4422f8658ffc0dcb66a5",
+     "647f8427a7e09fd4f8e86e31d49f3ac1cfd412de4f467ba068804f740d4b4458",
+     "35fefd949aacbbfa86c9a62f636b154292c84de3b55fb4938ebb34720b2bc574",
+     "f67111faf93d01147d68cf52f53d4f9870a45bb574f20829db2671febfa2e007",
+     "12917b670305fa224c7aa98e790fafbff3b8c5e957d10ad024a0b75ac718fbd2",
+     "6acc2dd6087c57eee967aa35f710dcc0cc7177d362336e2b9c7c1931662b385a",
+     "21bb5f0885ab139d6a517ed1b7073c10f95245f644a52a333c4b1e70c361754b",
+     "a709afd54831bf7551e68e5d9b4bdddaaa8da51eefb0ce31c98ae96594f9a9e7",
+     "46fd8da42d57ce4c8d1c7d8ec5cefe65418339e79c3de7a23a8de2c26a10b6a1",
+     "dcfd2838d56a522cfd76465932f2f4f2dbac377f5a89e453778fb178e9fd0d0f",
+     "7ae92e913810edca8bacf95eb2fa87350b26e5a0a69de0ddb2e08964b1537176",
+     "27e34ffd0a1da2bc7ec6a6b46158303eb4261a8395ba6021fa5e473530f69108",
+     "c9b79bc87863de6b9941518f4113b4a9a86cadeb72711473d9fd8d792e9e203c",
+     "e9c8620093c3aaf484f62ef062364c77aa94a6dd715d5d0951313d865b29f25e",
+     "603b477e81b7def8edbb8a4776a6c9dae63c3c4b253781086c21fb338c93db1e",
+     "fcf29edfc42d27c2627ceb87fd587f4d2f229bdc5e4f89ea8bf7423b7a017177",
+     "25b433d204082d0c310fa9ce847e67c06932b6c261323ed3b124559d432ec6fd",
+     "ab1a5791cc81a8d13b59944e358cef0c5078d1d14f39b89041305cef9dcf0a5e",
+     "5e7fb898e0feca78b8c39ee884b824dfa93568f48234d5356c0377d1aa78d081",
+     "407d90556d6928630e8b5dc2c9965d76711dee3a6bb583c342bd9874bf1f2dd9",
+     "24ad99ce61d3290e42d8441b7ef79f03b19a5d97bf971c4d7f6efb21d28e23aa",
+     "c32d720974fa6a5f7cc9d9d0fe99b56f61d0fc65323cf9b4feec193f730bc031",
+     "1002cc685f2d9c8694693a4f110db96098a6a2c10ab5bf90a562d8effda14d2c",
+     "12f048d169d31673a43343eb159ff083d412cdd723efcd68c08a2e39f931abd2",
+     "8c5cf37464fcee4124eeb1aab5a0c769585575ecba15af1a7d20703ca78dc640",
+     "5d4964908695b9ce1e0c06201ed710df846fa99a4d0597f62c383df7be5d4f50",
+     "86d5509d46611b361a436ca0a2647046728ba060bba24764ca32d66612a800a2",
+     "8c6f49900bbe9a64d4f0786a0ab8c06acbed4af96edb5ac59663b4b6a45e9e00",
+     "c49c90d1478a57d01f97ae57ac3b77188d4d4d06b48508a6cde0c6a14fb18432",
+     "cd9a7c938a84bbf494cc113bd6c79d12f523bfe392917e95d4d32f33a52d8f21",
+     "9d2787996f97821f5c072fb78bd338a4a37f66846b88d8db0c4e563edc5036de",
+     "acdb4de129a37e48ed9da1f116fe2ba327651d02bd76df4741cacfb8e6f93ddb",
+     "6a1ab9633146179c39cb77dadc232417860978a1bf1ece275c817b2a7f3cc3dc",
+     "d7b5cf49af5877cac398d043cf8d5e2b1b77fe77d36fc59f347a143e3bdf63ff",
+     "56e39d864dc0e1c30e36768569f87d5d99c6d4bb8d16727d9b26ec7ed69ee033",
+     "047a0af4dc2014a1b12e06bf3c5ddf60908ead85801559c34ff79643a66b37ea",
+     "f3f3786a332bac2214e59f54d014a6807d971f122545891bf8ebde0b375ac065",
+     "06ef13bd7d8ce0319a20fd9b491720a2440de066685aae81b2d7aa2a299f7cee",
+     "b454db068ebfd8e6b3e435fed6d3c94632fdd01ca1abb0b09ea835047df373dd",
+     "c89237a1db5bb953e3b9a89cd5c2187a6e827641b95582831673ba17115cdb7e",
+     "1f4557d3323a863883cdf360ae93f3e43d5af7a4148c58260a3c63b09642eba0",
+     "cdb197387510940d334e928104e60fcd229de52d9a1552ac1da3f7d8f38d6fdc",
+     "ad8df59ad61f40c22bb7b9836e28992b1ae8154153b4705dc834e312355f2b61",
+     "f9ca2daf254b9a2f9729b5e3820001052fa5903a5b363cced9fcdfeaa19d373c",
+     "d3ae29d6f490942fd21fc8b40291ac0528f8d37cfce1d44a727f84b7c683cd3a",
+     "b0dbf5af5c3d8eb0ab890723de1fddbe94854a2c565e44c67b5d4de2f3c2397c",
+     "74cfd6acfa16e7bea2a0a51673e56e4497eb834f488f0a94921e0b55a98f194b",
+     "5147f42b007ff5e57d7484259102afd1d06264461b3d62b663e94030fab67e94",
+     "cea577e8914b5f498081ec84d04ba407d9320eb3e4b8af74445e94c9ceef816f",
+     "f0649e8ce3b702b005d5d38748fc2ab339b51fb2075f9667ed5ec9670d082a3e",
+     "59810c0b1bbdb42194f49567a8bcda108e821133805a1b5a639300df718986cf",
+     "16bc0893eea0c4467c00c24e5847cf003066ef8e0580c926b33d61a27cc6d327",
+     "68c2051fa3b3f1453fdfd54a10a03b6f8ee4dc6c48b803c612aee499239dd31f",
+     "67e21420b2c2a1c773b73e482ecd6286bb864c4a5e30fff503634681b0014e56",
+     "23616a50a87d4a40c8a12d9808b0ec7de0e515017a2a99461dd3422de2ef0de0",
+     "e15137d1a77911c646f84960754d8f02a115a1314e45d61a734ec8d539417642",
+     "42e852ba40126b82092429d4d4c388d9520c5690174bdb4247bcf76b9384ed94",
+     "26ee34e1c7db342cf225b50229a2528c4e3d3810d00e3372c5b4053241444652",
+     "a8c244e3babc20193ebbe80b3cd4172f57cacd12b0805c11907ce8146db07f9f",
+     "190f0ac06106eb5bd47e2720eb99cf61fcfe01bfaa06f9fd080e6db07cfb4394",
+     "19f3f2b402260250c9a74e15275ff74fed088bb85249a0e38db85a87b29d50da",
+     "205c2f5cad5437a0020e3500f7e660d8e9132d905f112d741e244903cfda1fd1",
+     "0d51be4e0b060c83e602074ec54067fcacaa84db8577189e566b9d4010099641",
+     "0d6e7d50f9114595cbbdaa640e1ea6ba8350a97c6b9a98b61e899d2ef3813efc",
+     "bad43433b6dde75d3fd1da3db56a12972b12c9dbb3b2fd1968b2cfa7705ed37a",
+     "711b2134c2417a9687acc593d6aff2c50aad939f9ecfd505a51e5791d256f0de",
+     "e8c180e749fd8cc0d25eee5ec44c35f8d497f39bf7189505bb907ac8dd132545",
+     "c79c24a937e2a483493d51a130ad71bfcb88e3579384357571fe930fe1a98a87",
+     "47b2f1f4dd9e23ec4515bff66d8a1c81b1347843641ce06ef5c2a500cd8d0722",
+     "8c6ca068217c2022ba4d7080f5254f34e225b5bac9837489a1b8da77666f74fe",
+     "d0245e124e81080cafabb77da76214e5e27231e4ecb699ef34258fa3c45c02a8",
+     "0e682e28362fa5eb9efd2d43ddaeca96cc5b169f7a635a6ae96298c7705c6463",
+     "62d6c170d18c57767e5df6273a5c04fc63114f59fae3e8c888ffae5069e39f4c",
+     "7beee9c7dab23592273102aeb4114672215ec424e07ebc50009e5155316c3b67",
+     "5eca93f31e0fa3c0653198f9c7c86a6f1db258903c4f291ae5694cd82ba81a2f",
+     "f766102ec7c683f575c6beb9023bcb77587c597a8e6ff4e9ed749a720307f3ad",
+     "2d62452b0375c680bcd3238308e457f37b9309c7e5bef14892fce90bf80134d8",
+     "87068684030900f5ca35c60028df1ec0ceb2b27cf99cabec4a26a48d9b292a76",
+     "4a962de91cd55a63e6c11436463262137a79373ddb2529ed2bc742450da595f5",
+     "a6184f205b99f14fca3aab550a30eeeb28ce038fc588d9430e5af1a92d85d192",
+     "4fe4a4299bc8c312a94b798f33908b52397ddfe41e8c1acf3fc188f24f3a4306",
+     "931d3f6bec1a3010b546e671e44e66869719ea6990c06da9b18cd608c8fd0148",
+     "00e1c393a5e9cae9939cd76223305b2fde9400944208b11a202d56b499f45a75",
+     "7829c8e4263932e3bc4d03b94c8b0e8df1e8841ad7880395e3bb07ce35f885a1",
+     "5a36f819bd1e6ad7ecbe8384e5a637e8ea4d5726a8a60cdf22b3f82ba1477ea8",
+     "63d5ef78e65610d1cfad997187232771d447eb84b78f2b7f850450761f8dc462",
+     "016698aed253648226b9dca7cc06fe93ea3ace001cc2df11fb63474d24700f2b",
+     "87fd9631bc2fca4f935b6b6827faea838886c53ce3a2afeb175e52c49bdcdc07",
+     "ae3d530e2bb1bdd6d94932fc136c166b7f03d22b5aee07fe2b6c3e43f87df044",
+     "2f2ac0c70ab8226a9ded8ba28a5ae5005a08c2f9d65b3de81d7b32c98fac784e",
+     "b6caf928225bfa563e70fa1bb9a8d060a7b45d1b6aa6dce527b0fec42cf7815a",
+     "dbd7f022cec362bd6c9223d391797d68b978961caaf456e71ce4f273e8592f2a",
+     "95f7523d5692cfa51c91a780aaa7b54fd03fabf32b7af04afd0bfeb59a5fa431"
+    ],
+    "orders.shipping_street": [
+     "058 Scott Park",
+     "54315 John Wall Apt. 891",
+     "3538 Lisa Forges Suite 530",
+     "912 White Coves",
+     "768 Rivera Trafficway",
+     "27733 Castaneda Street Suite 369",
+     "621 Allen Springs",
+     "23903 Jordan Manor",
+     "4325 Foster Rue",
+     "7001 Kayla Dam Suite 205",
+     "5814 Melinda Curve",
+     "392 Smith Ridge",
+     "545 Adam Roads",
+     "1031 Bradley Ville",
+     "3348 Jackson Trafficway",
+     "4199 Wagner Loaf",
+     "484 Carrillo Street",
+     "326 Casey Valley",
+     "43711 Breanna Viaduct Suite 453",
+     "423 Jesse Terrace",
+     "809 Thompson Pines",
+     "35698 Glenn Locks",
+     "71965 Trevor Tunnel",
+     "660 Hinton Prairie Suite 931",
+     "456 Justin Springs Suite 817",
+     "909 Taylor Junction Suite 810",
+     "1530 Montoya Crossroad Suite 712",
+     "03205 Morris Loaf Suite 298",
+     "097 Alexander Junction Suite 550",
+     "218 Adam Freeway Suite 377",
+     "9773 Jason Orchard",
+     "001 Clark Burgs",
+     "8353 Jamie Village",
+     "0514 Trevino Well",
+     "728 Green Trail Apt. 869",
+     "9575 Julie Summit Suite 439",
+     "029 William Corners Apt. 406",
+     "169 Zachary Prairie",
+     "2352 Alvarado Turnpike Suite 560",
+     "623 Hampton Drive Suite 700",
+     "13766 Christopher Drive Suite 705",
+     "206 Hull Manor Apt. 709",
+     "54765 Patricia Drive",
+     "04530 Cody Throughway Apt. 469",
+     "473 Williams Hill Suite 339",
+     "67962 Thompson Unions Suite 756",
+     "06515 Thomas Wells",
+     "12727 David Garden Suite 743",
+     "61628 Dodson Walk Apt. 421",
+     "689 Leslie Trail Apt. 549",
+     "75798 Ferguson Coves",
+     "53499 Jeremy Forest Apt. 758",
+     "29792 Jodi Walk Apt. 279",
+     "5102 Sharon Skyway",
+     "182 Williams Glens Apt. 237",
+     "673 Whitaker Neck",
+     "7805 Smith Port",
+     "611 Brian Park Suite 803",
+     "462 Durham Isle Suite 909",
+     "3088 Jessica Ridges Suite 708",
+     "98749 Jones Vista",
+     "089 Samuel Curve",
+     "5452 Hall Springs",
+     "91792 Ferguson Route Suite 854",
+     "74742 Chang Valleys Suite 872",
+     "4803 Smith Stream Apt. 508",
+     "3596 Wayne Alley Suite 593",
+     "83110 Hobbs Mountains",
+     "879 Paula Dale",
+     "648 Kevin Crest Suite 810",
+     "1583 George Ford",
+     "978 Casey Mount Apt. 080",
+     "76580 Jamie Coves Apt. 194",
+     "29133 Savage Land Apt. 747",
+     "62876 Nolan Villages Apt. 730",
+     "78015 James Greens Suite 563",
+     "3764 Aaron Station",
+     "52290 Holland Islands Suite 645",
+     "365 Melissa Port Apt. 201",
+     "39415 Kristin Corner",
+     "139 Megan Village Suite 038",
+     "550 Wanda Harbors",
+     "42688 Joseph Oval Suite 556",
+     "4699 Mendoza Fields Apt. 316",
+     "138 Cox Well Apt. 144",
+     "446 Freeman Heights Suite 886",
+     "673 Whitaker Neck",
+     "684 Caleb Village",
+     "58210 Jennifer Circle",
+     "7420 Reese Isle Apt. 121",
+     "619 Bray Ports Suite 303",
+     "2704 Henderson Highway Suite 400",
+     "2116 Chad Island",
+     "9645 Peter Ford",
+     "7260 Leslie Prairie Suite 288",
+     "50175 Jeremy Hills",
+     "2954 Kevin Glens",
+     "445 Armstrong Dale Suite 843",
+     "6328 Michael Plaza Apt. 840",
+     "9600 Alexander Knolls Apt. 063"
+    ],
+    "orders.shipping_city": [
+     "South Keithbury",
+     "Georgeborough",
+     "Brandonport",
+     "Kimton",
+     "Lake Jessica",
+     "Tamaraport",
+     "Jenniferbury",
+     "North Steven",
+     "Rayton",
+     "Reneefort",
+     "Webermouth",
+     "North Carlosport",
+     "Hughesberg",
+     "Samanthamouth",
+     "Lake Joanna",
+     "Raymondfurt",
+     "South Yvonnetown",
+     "Lake Valerie",
+     "Reneefort",
+     "New Jasonland",
+     "North Angelastad",
+     "Jenniferfurt",
+     "North George",
+     "Mirandaland",
+     "New Daniel",
+     "Brownville",
+     "Port Mistyton",
+     "North Brandiland",
+     "Lake Jessicafort",
+     "East Meganton",
+     "North Christopherville",
+     "New Anthony",
+     "Douglasbury",
+     "Jordanside",
+     "Laneport",
+     "West Deniseville",
+     "Cherylchester",
+     "Andrewton",
+     "North Edgarville",
+     "Phillipsstad",
+     "Port Lisa",
+     "South Dominicburgh",
+     "Port Charles",
+     "New Michelle",
+     "Sharonland",
+     "Stephenfort",
+     "Christopherchester",
+     "West Melvinview",
+     "Kathleenport",
+     "West Nicoleside",
+     "West Ian",
+     "Jamesshire",
+     "Ryanshire",
+     "Hicksfurt",
+     "East Meganton",
+     "Stephanieshire",
+     "Bethburgh",
+     "North Jacob",
+     "Hughesberg",
+     "South Patrickshire",
+     "Aaronport",
+     "Gilbertberg",
+     "Stephenfort",
+     "West Samantha",
+     "Frosttown",
+     "Everettside",
+     "West Jamesstad",
+     "West John",
+     "Phillipsstad",
+     "Lake Evelynport",
+     "East Briannaburgh",
+     "Lake Tamaraton",
+     "South Angelashire",
+     "Lake Sandratown",
+     "East Christopherland",
+     "Harrisstad",
+     "Lake Benjaminshire",
+     "Burgesstown",
+     "Port Linda",
+     "West Saraside",
+     "Feliciaberg",
+     "New Christy",
+     "Andrewton",
+     "Moranfort",
+     "Snyderton",
+     "New Deborah"
+    ],
+    "orders.shipping_zip": [
+     "16769",
+     "31386",
+     "56662",
+     "34538",
+     "29839",
+     "23543",
+     "94306",
+     "23514",
+     "48449",
+     "74009",
+     "22819",
+     "63746",
+     "27084",
+     "02576",
+     "95098",
+     "81646",
+     "85864",
+     "32826",
+     "79684",
+     "20954",
+     "84107",
+     "79457",
+     "10875",
+     "39492",
+     "89302",
+     "57277",
+     "21635",
+     "73707",
+     "78709",
+     "35705",
+     "99360",
+     "50052",
+     "22111",
+     "53575",
+     "91160",
+     "23546",
+     "29747",
+     "97733",
+     "16365",
+     "08596",
+     "92842",
+     "21213",
+     "09883",
+     "61437",
+     "95403",
+     "56671",
+     "29452",
+     "91004",
+     "33413",
+     "08825",
+     "89706",
+     "82054",
+     "27918",
+     "41038",
+     "62889",
+     "82397",
+     "27369",
+     "34677",
+     "93532",
+     "37087",
+     "89938",
+     "97021",
+     "93561",
+     "90390",
+     "42213",
+     "78442",
+     "90526",
+     "90351",
+     "29305",
+     "72998",
+     "74202",
+     "50799",
+     "07693",
+     "46697",
+     "93464",
+     "52086",
+     "63746",
+     "33524"
+    ],
+    "orders.notes": [
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED"
+    ],
+    "order_items.item_id": [
+     "346c9c3c18f9ef2e0eb84db1de9d7d554176ee49737d804f5d01d724f0d81d25",
+     "1b2cc85a34f05934b310cafe1b3ee89d5e36b8eb97b49f0da20109c2fd81fc9d",
+     "84dc251e2d80cbe4222777f32b4fb64798ff242e9e49fb5d0727280723c9e973",
+     "4514379d3e185bbde281781d0c589ee42bb2b8a8733718a5a6372a653689eff1",
+     "462b7b9403ae431c82cf9941b962c390e4170ea82cd271c6b08149e68b9d3bb8",
+     "b954324854609c45a33f0a95650a91d43136a5eb0c9b84533675ee5b170e347b",
+     "ab7b9e821b8511301d83d608e602077ca65ebcbc88f9b73433a17034ece36515",
+     "4f12e1f09084c0620ef5e6ef9fd549e839abc7aadf67cd437a3b83b7052a303d",
+     "2169072831d6a4982123c28834de9052675b2c517e03bb5deebd0aee0e64e3e9",
+     "4c7ccc77a3b1e1d8be38432169ffc4aad81570c442669ee78bcd0bb6077e5c22",
+     "533c4be78619448724aa0251b984d47cd05a3ce0321c8caf5f011c5a46b72262",
+     "96269d2eb9a615aa39e366132f57f222639b03e61a2706b59a9c44fa7ee802ce",
+     "b293cbe93837af3fb05c72916783323e33063424e4e9ad59ea5a04456c64010c",
+     "a1e3b1a164fc354f08d0a6764e5cc6046fbc2ad9f211e60f72950cbd2a55c30f",
+     "d7183cc6cc43b8aa2d020d45f6b409ac2943c4c8fb538ccfcdfc144dc0f792c5",
+     "280dcc95b4a1597c1848b1a39e694e431db24df5f02b8ab87fecc9bdcd7208b5",
+     "d4e5d3a5ec28b7110bfe0ec49437b16e69a16b62efc55943ce22d8bf26af6b5d",
+     "ac93d2cc9ac6431b3aea2c5faf9ae8c81591a31813afdc93390c3fe4e4c069c8",
+     "e7824dd3f888ab4d9b48c9dd7c8adcad9c2b6d350caed0d35057ec242c7b3e72",
+     "f3c13d8f5528b393ca0bcc6ca6aa748d8527465ae9ef77a9e4b778fc82cd336a",
+     "c1a57bdb71b94f6e7e061e8d8b85510926cec01975a72831fc18ebc8d5a85dd4",
+     "3a38e128106b8dc5a5ba88ee94d5b2b9b68191ae2e46008981e89fd20f73bad9",
+     "5cbfd61e53715858241b22d1706b7529914c4d3d47a4a12235190070348a3299",
+     "a398269124ccc0b480c2da7dc016abd68add863b2bf88369808f29dd079eb6be",
+     "f7c6f627fbb81687ec01f8bd7db6384d9bfcb2feb6d7efa9c7c0d7ec8b6d30b9",
+     "b6f814302280f73d7c4fa6aab2eda470cf14be87c9c5ffc298785fbd29f4297e",
+     "28bdaf6c2ea87e89893909bd1f1602ac1705a706a27712e5a94ed23a13c7f907",
+     "e38eb3664d5cc2600954986243acbebbbbcb93c7ebb985ac6f95c087e7ad5eea",
+     "51c47e38f8a96745740c3272e18812ca85c534daf9ce346e865ad0fdade7b433",
+     "370174ab49f15995283eafd2215f9d40c9c6ab7f9e4b175a72e7df84fe588cdc",
+     "68314cf90a9c2297193b8f1e53af400ab124b59d4d9e9eb19a19b95eceb59388",
+     "d05420d24c766c98e81f9e89781f0a138dd9fcf97fe887faadb97567ace2b70f",
+     "9044e17147182454332b2a9725bd7c497b12ef82aa0f78ef87cdf51c46e0ae4e",
+     "5f65af5e2d0ee149b7af1d798a0375568865842b35c63eb49e8294f7600790ad",
+     "03ba76956a1e97e51e55f3d18b52804de7af53987a0e3f7f2a5860019b56e26c",
+     "48ec3e6cb41b27feb377976e85d0792518bd46aa70c96c1017c9f04826b06357",
+     "64b534e2ae0866afd86369ab1f2ddc9e2abc2a36cfd4ef12e45305c6ade4bd88",
+     "ccbb4dd53a98d63eb4e0c714bb81356744d41f60d734d2c7fe6b75a4c8b5aa03",
+     "bca05535b91cd1c1e22e6f992be2e2b6729ad0f4da55dd87ab11964f335f720f",
+     "83b3f7021ed5c69c9fb044b306b67ff121bb841758f22fc4ba1cfad559954ec1",
+     "0c460e5a415a995f95035bd4c5f5100ea97f56e374609303633379cae1e8e970",
+     "590356d6a4a90a3ab2c4aebf3f89d26218ba6b6344dc318dfde0d13b0692b4f3",
+     "fa73140f7172958b68b6827157095b8cf3eb5fdc1366b8deb73bd1a26cf8597c",
+     "58740cbcc239eb813575f36616c8271066b48fcb3757aa6f084461f2d5d34fd2",
+     "c7fc2a5247914353edb9cb7ff32ff407af6f4feeab8571e5f13cee35281c0925",
+     "1bb7a18e3a957d767d6c0e345bf68bd599a725805cef394e9ac13f0e997c57cf",
+     "0a623c51ef58cdd4397997ab93924d6ad646cc9aa231abac3bac1da4702ca727",
+     "b8b2b5c55c819fa674e87cf1cd2545493605cc4c92696863c25fe79c4963b9b9",
+     "97adf0f823e91947c95c6a0ee43fca88a7e64a38731f82b085259eca372980b0",
+     "e652cef288c7a8aad693875e971ff2908442657b8321585d1a241c8e7ee2652a",
+     "6afcdc8ebb79f7d1d68b735f1cfdb4df9cacd13e2391824834c2ca239bd37532",
+     "45139decbd6887125272756b69dcb56a576b31be425144d2212efa37ea47e595",
+     "c9a0347cbff45c3e6118ce2e2cc0ae73095bfc480bdd305eb10189d5e5d89a01",
+     "c30105cc71bcf9b34e5d8a4c2e51d815152bf924500e1e18a2846de1cc193719",
+     "a2a3fee30aa96a4d38c621c7bf258b744e0b58149096e7c0e1726af5bb53bc95",
+     "c81bce8ab6cc5d8f280d2e95881f87cc8fb79c92cd2e3cc32ee97a34cbfabd6e",
+     "65b81a563919afad4b45d7ca9109425067d8c6efe000291619dd94377edd7622",
+     "11d8f996e5d25a56213dc93ec8dc2c4898bd8c98ba2238d2ba95ac6ff0881b30",
+     "79ac3f1a8cb17ec7ffcf319317b1e2299954a63d09ceade8285e5ad8b0f6417d",
+     "929c161c4b519cc986e987e5f62d7fd4c00502d73c8023a5c002e3e4d12592d6",
+     "45766e0fc24c89ee6abba00de3a900845a67f9c48717fe361f442f25e88c8b87",
+     "919a7cd26f82315a0be8611b88f438bb765edf24fc2867472fdac0936dcbebe7",
+     "fa27c768817ba1892621502f16b15eba368c52f2149fcc76c3841b18d4ed7f94",
+     "e400a6dbb4cb3540b497b1a58ceea7119992ed7cf7b13b14709c29ef689f679b",
+     "83904b29fbcbbe05f30f4be078e97f65aaeecf18b6a62ee2d6eab3476f29968e",
+     "e90fb5aa6ef0236600df5c464bcb1c0217991491365c78b96d4355627f46e4b0",
+     "d578205bb3e935f8715332a05e742543532dc8bd878768a2e71433442cf5c870",
+     "63fe8426532c8883ba7b0b3fcd1dc71f1e3333901054f91378c51cfb9398e351",
+     "c7e2f9254ae9cd720c64e8b4b7192ac9be0ba11429f40055ae9914c0d08e98c3",
+     "bedec9f1c928c1050a8270646430275539bb3ced527c6a93cc85bfd51f2e8f6f",
+     "f92a3a23947f0eae54d3a54c321ed7a117b4e9f5418429213e3fe122aacfd8ff",
+     "64443fcde2027b239517dead80cd0888745d8e0dec1f33ce8cf4a9bd928f80c6",
+     "a3521072ab229f455aa7753eaa21ca35035415bc79e08400dcd37a664a13a862",
+     "489e32cc4b59cc292a4cb161940aa882389a7a34f798ac2d95706a11855588dc",
+     "67998c5fd1a5e6e22e871a545c93511fa830e66738122756c0eace2056ac73e7",
+     "27b3c77310e5e1ed78e89b9bfd5989bebc62e7faa4ddce0f7b395c22c53fd719",
+     "fe2331a6a9bea8536277adfef26ef2067c92733fd0fd0fe17751222e658547b9",
+     "e9abc5eff096959ad2a9be890415e4e6e8ccb39bb5becec80170fe002a3410e3",
+     "1dfd5e9e69399c27e427e976eb735d773ab9c56a8003d84f419b49fe47359146",
+     "044a072cbe0b2e0f6ae652d3d99383ee2469fc45de627394ddf352d07c81f1a7",
+     "eb9a381bdb8474cf889b80d14aacac2555ebb5c529940c4a5492474539397f47",
+     "3b8eaa7f48655aac659e3c2e870202aef16d85ce9c5d8960066fdf06c49235db",
+     "353484ac38eb0e94431388e237932ca66b1402dc45aa3e2a701b9bab9223b8f1",
+     "14a5a4f7a4caaa1119dba52277ce54a0c84522c02e9c2caab1e17a55aeea1a82",
+     "9784d4fd2b8787fce403c8c83bbb5a50e316031927c4ace855416018a5fd08dd",
+     "b901897e9284a75235f5bea93f6c37d654effa927c5fb549abe06c3faf89f2a2",
+     "e507f34f47e4acadf5663337de643d92a9f9686c8a744a8ccfe7a4ef8a6ddb80",
+     "34ddc4ae931eda67e4272625808123e340a611dec7c035fb06b7b00e09e43c2f",
+     "0d9a32f65b53d3dd04438bd6196bf51d254f77b5abd93fb0e9d01eeba5b251c2",
+     "50281ff8755f57d216a38b37119e9db7bec46883c7b711223a42c9f85cf4dc6c",
+     "8a239e40c63386ccb78ff2e7a5c8a17707eea23e3f143635ed2d4b3f6420b834",
+     "4b2db78efd69df282708a0e7fdf841b69952e42da137681946f136e80e6718a9",
+     "3a7c4e6d4df394edff5f4873a32199632589cc00eea9b010d767d52242de1e8c",
+     "81207e153c564220deb384471c11fcf61ce5ce949f9ba291cca2f08117363576",
+     "baedf624219325c1303288536ff20c9559323cf00978237c41fdfbcce2da864e",
+     "6bc6424cac6af5381ffe54f30371c2c1de09b992e8b54a8bd79b06bc28753e7f",
+     "b8cdb5eb5f7abde12343e3d187ef5a4a4112aad48b113d46cd67e217b08497dd",
+     "86ab1290eaeb025d8eef132d4f8a5fd3b43244ebb84f873ce19e4717db6476e4",
+     "6ec8917050ff3af78bffc225f39c5ba6fe8f33aec1194f894138bb6924fa1def",
+     "d3c043bad0a7affca9452375b6f352ac2ccc51f615f60b83a748af7b45cfe4c7"
+    ],
+    "order_items.order_id": [
+     "1e147d05b60c6261bf1ff9b0fdf76c59a9e8f9259989e6315886ede9ef611af9",
+     "d2c0d1ecb5e7b75573f3b49ef6099e4bb42499cd070c34c59de65463cfa9c0c2",
+     "404ddb79826238fd5cc5c399b9d42fabe8173bd7c8a9c6657db69d90541be191",
+     "dc57a1cb5b533564d4221c9f4510b3603d2ea9a7f5584594159d7f5a19879da0",
+     "0848641985312db2de56f34099710f67878b72d71011092657202bcdb3b60478",
+     "4074c838b130641a43f2268e0ee5688540aab3bcae7bd67d7e87ee15a5d9f843",
+     "4f2bf07a474b21f29ee6f3e07e7a58ac4fee55834037d4335c48c1f91190ad75",
+     "424a6975947bacd8a8a594588348d8f88c59c9c9ad2b13ea5b64443ea63b2760",
+     "40df565cb877f43993aa7a4a6dd73547eae79c8f88288fcf53487620c97d90dd",
+     "f74a2db0f0ba55703a6e83b9400f9e5b3638497a4e25b5b9a932acfc75f275dd",
+     "41a3d62d718d83a487acafdc3c477adcb52fea8efdd92504584c1f253eeb688e",
+     "47ee14ef2e78fcbfff34a42f082a67087a0c13c1ccf6e402f2cc31bf3b2ced31",
+     "032fac0c98874a973b6bb52fa6547d6a862af05010813f3dd0931d38f0ea96dc",
+     "dfcfffa51b2b4dd45d39b404eb0278d4885ae213fc3ceedaad04166855fa6333",
+     "609ea14638b616a93cd5bc0347936b96fb4e702322ac93f8345525a39d1e545a",
+     "332e679dd6d7dbbea4a63b8213796fa0a7c1602067fb2856749c47d5e942339c",
+     "36facf7c4e249531f57588b20cb746b965b73e243e650e8cda638930e1976dfc",
+     "77a6a8a3375fb61224e896aba3bf4c85ae37a4d4312f34a19e0c1d8886d557c6",
+     "b6d3c070ba3d5735b2f65075a56d1665feedd2130669364547035d89db0dc3ef",
+     "66f286c64a03b282c90149f2a0be35861bc6e61d67adda528b2da7ddf454337e",
+     "59d5b2c7edecae78be3c170256807c83ec23423d09778f9416847249e3c1d3fb",
+     "3fbdeadc3fa5f82df91c055fb3ce640dcfa98162bd4598d3085a71d68a3aba9d",
+     "49432c4cfd530a0a832f9b84616cfe3b9575cc76b47291a89d5eb6e83a0ba016",
+     "ba57d9e1359682b62796f11c99618f5952924ef129c128ec4b36410959b64c13",
+     "b56872c9efb2502ed6491b95c6ec1fa08ebc56e76e7bb37fc58184b5aeed0274",
+     "baea9dc2325c4a1595a0419526d724bfb0600bef0d2ff28b4f88dd97df149ea2",
+     "9b65af1a72607e03ce54a90883015b297cee1f8c077e1fa2279cc0376a66d571",
+     "7d735e9f15e38bc1d3db96c90c6feb87648014b23d6ba86f42d8c1998b1b2ca1",
+     "c615e93f5c8064b1cf4bffdcc3b16b4f5b669f8eaa7ad37c6f6417b757cc7bc6",
+     "88c219b78d5321ea5dffda2b32b2e8273a3d6bafbc21e78dd7e11bfa542d1905",
+     "35ac8ecbe73a7d811943b6e90cb226f5ee44e0597b9a78fc4ec323de8e03a943",
+     "81395e0d6ae8fa5bd4a1c27f83692d28aea4e415cccfd6e8ee1c0c14bd01fdb4",
+     "bdf80aaf94b7f8e927a7170644addc1421f0ad7cbbcbaae8c82f0825b32cd7c8",
+     "8adb9cbe009d96d95d1b0ecf156a7f97e2b977cda212a6f6ead5ea510944dfba",
+     "9982ec65ec4d6cbbd2b0e7455dee6d0294d96a56eb8f61870b737254acfa239b",
+     "1e8fede0dd962956b9856e9bcfe87178ba64b04f81d0a5eab1ec09be71ee5088",
+     "006e4b4edff9b1db224f2c9031312f1a66d6d5701059a7fd3e1d38a27fb5ecc2",
+     "80c24e7ad220e88713d8ef226e28fd83b9de8dd411f7e3b2d388104b74598089",
+     "fd4bd5fdc094586da04bd2d09e1927f81a8659f6f4fa6c2585c9fda904a4a832",
+     "f9264a07a60a0c4ec18ff558aafdf5157a754138653c1641ccd82303a12c47cb",
+     "646ba4f895309c5fe25e743402c394d9738c952e929b009d5adbcbfe4b573889",
+     "20d3d5dfec1287d659fffd6b39755aec1b71c3db645fc8ef33462dbd0646415e",
+     "453a52a4691c11d8e5ba8a8d7bc2e4724e53f7fd7c9daa6c2bbd56301a4ec283",
+     "c0e1468a790234e3699d2a58356a8ce61ee09d60441aa32bce49aa7d28c6be70",
+     "2bc0fdd0a0a7511fa3d6d666872034dccfb2c18c511f3f77b4d1b3e35b0c223b",
+     "6883e4942bd678e6978ee6b69c95f08e238d2b25079bf5e6413b38929aa1b6a1",
+     "782c7d8dfb8522a10e309154a7ab2f064d3e2d7f3b6c3cb63971912772c27c7a",
+     "bf7244e80af88df0f52d32d8ad4dda0433471420a42152945dd30a12f9404ffc",
+     "3d755fb2d36c5eb56394226a586a461fef812240315af409a3ba9e628af094c8",
+     "531431315652eb4dcd65a9367c46d6ae1f151cda2bd576f45922ad53ea92d970",
+     "ab4361d3291f0a2159a13729d20bbdb7f4177afd2e58af1fa63c7596599d55af",
+     "5354713e083e0c9d7a03acfb676031dda7377cde1e589cf8cce338cf1299a86f",
+     "d287970ef7e0222fc8b07d739782ab24ac7eaffda7eefe145d5c948ab9f55a39",
+     "c28d374360c12859293ba6e13df03de52822127f7be01309cc0c2fd301dcf153",
+     "3c5f89ab53ae0f256bc0a76a3feca03b4b8977422ec96e8f843e6a08ef52a623",
+     "000e01a6ad92ca50eb3ec75086fd901a164f7a4b3567f2a76d1d16ed7d00a9e9",
+     "e7c0f65d321ab46e95e68f032c26b0411f7b43e21885b72adc1c9b42ae420c14",
+     "f59f1f415ed8f4012ac6fd1ef916a30a2b57e457f9e1e099fc9bb1e727c2083f",
+     "8a7712ccbd0c43db5bc0c34c479ba90afbb76ba7b0c8661e8deac7d057f51236",
+     "2a31b67235ee7e4ee70095a8abfb5cf02ffcdba15c2dd2f1c68469cb32bdebd2",
+     "59877d603e2556845eaedf0fec43dadf46a3472c045085bba97ad0e9cf05e7bd",
+     "d8eddebb1a7a2a05ad599ad746fcc2a6b8801e02cdc3506f4cda49c4d2b754ca",
+     "44ff6920cdb4ae80a236ec911d857c3f6aacf66454637945fa0461d26a52f51a",
+     "dd627865b471d4aa11bd12ccd0b08e8828f7b5909ab2c6909c84d695a04bd1db",
+     "911927122ce262aca07caf68f95f464bbb2269780dba20ec4ac3a232d0aac5e8",
+     "eb85a16c202dc9f30e4f475733bc8b63ce47f2382f17514c7cdfac7c2866eefc",
+     "ac279f148a882088d46cd80c23e55b5f873ec12603dd0d5e3847000087ed0302",
+     "52ae223a7ce73dc7799e805feac57734294cf441be0d90893d1148cd94fad706",
+     "bc8cb04049c468ee31273100a3fc325507d2a99bd147f735bcc794cd82bf1d81",
+     "33aa6d008860e08ddbbc3386a5cbeb18da7a26b183aae7762a31f1aa72f09c92",
+     "d08e9e90537b9017c3ca2b651b2957a32081949eb900bd144e5d8783b9d5d5eb",
+     "852663f43d1cf015c79f8d3372d48e5bc66bbd19cad629e00b18dc1b15adbf5f",
+     "0a70a50d8f6c8a8104e00d72fd2c3bc445c4371a1904c882aeff3a438849a0b9",
+     "d35213bd40e92fea7355cfd9496c8f5550b021af54adc63a33e1635905bd9102",
+     "fb285b57161a546334b433fb98cf14295fde2433c885ddd9a242221d4b8d2339",
+     "78f120912233528f005f7a169b4de7ffd6f78bc6db4e9a4612c324c19eee03ed",
+     "e1cdb7b889adff288b0133067279e1385095b314357066c887dd4ee3dca2ec1e",
+     "4932f58e81d27800e7b9debc29d51f4cadeb671c2a40599fd8b1e60a412e0a2f",
+     "9202f17c2cc40ae277ea621b2aed08a3100b16f1948295a16596883bdb7325e8",
+     "f5c35038507c9fc4d5ceab6d7cef3d6359a14b7bb4041bf5e3d09e0e187e7919",
+     "5972aec779b0ed6a8b3e78f2047ec6f516ae96f507e6fdbf89a2308036c0cdc4",
+     "c94458ddb46e9fafeb10dd44d6b8c9a4c21f451c3acac672afaf6abe93d51bfa",
+     "73e13fe225104c9062dc713680925258c4b86fa808c6f93d588db1463b2e1554",
+     "8fab130c36f29c4c48bb116198d267f7e1455b08a791fc729fcfd3c8d1dd2de7",
+     "377d67e2fd6d9ac5ed679d35e659e3ed638e859d7c1d93b87f59a7e720da70a8",
+     "b8f9345d16f22193dd48227c75d71ee2d0916b02b7df9014d8587b7ac7a4be6c",
+     "11294f575590cdaa81c26dbbc228bef0f5a8fda0147b8c3ed9c397e2b74f6b8e",
+     "cd6879747398eedacd60e4c60c22dc73c300f049e600ac5ee116a0d4485a36ee",
+     "b3b5fd6c04e4c5bec6162f2dcdcca23c9deaaf31f3df76d19f44f160b27d2d5b",
+     "1893ed5764aace41268ad43f0890fb1b4782f56a734942f55ee3aa30189a129f",
+     "051a74d9a5cf015c66a69c29703e5a0192c68307b74063279a2d37d0fa42ac0b",
+     "7966133e392b6c564ff6598e159c0a9f766f895297c93e23bcc15305dd1ed599",
+     "6fa0bdfaebb0ab76a87a831dd5b4fd04613f80713c59d7d38147a558b5c2ba98",
+     "bcf96bc61729611fcc8d8b499d06815b970cf5b94327fb41d9546cad7969a3bb",
+     "4b8a431c4592608fc0dba742df376577c1f0b633f59f57186449976ad09bb0eb",
+     "6a4274f986348339fc50bd7947ed4c52d68855d07d481cf6c93735cdf536069e",
+     "0b8beb8f85ea2c570801983ac1c461590569f9408add0d6bc7114b921bbc3525",
+     "b3d4a0b916529ee1ceff13aaf4776099646bf93819cb3d7dc7c78b478a24b99d",
+     "d1b807a883dbd3aa2ee89f7750261b87a3020212392afe5aed3885b331f761ec",
+     "a5880649cfe8d10cb7ce14528a2e95e45c103b300c794fc8f671cf3aba72ab74"
+    ],
+    "order_items.notes": [
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED",
+     "REDACTED"
+    ]
+   },
+   "quality_warnings": [
+    {
+     "code": "cardinality_collisions",
+     "provider": "person_first_name",
+     "column": "first_name",
+     "detail": {
+      "table": "customers",
+      "source_distinct": 618,
+      "output_distinct": 286,
+      "distinct_lost": 332,
+      "pool_size": 10000
+     }
+    },
+    {
+     "code": "cardinality_collisions",
+     "provider": "person_last_name",
+     "column": "last_name",
+     "detail": {
+      "table": "customers",
+      "source_distinct": 977,
+      "output_distinct": 495,
+      "distinct_lost": 482,
+      "pool_size": 10000
+     }
+    },
+    {
+     "code": "cardinality_collisions",
+     "provider": "person_email",
+     "column": "email",
+     "detail": {
+      "table": "customers",
+      "source_distinct": 10000,
+      "output_distinct": 6191,
+      "distinct_lost": 3809,
+      "pool_size": 10000
+     }
+    },
+    {
+     "code": "cardinality_collisions",
+     "provider": "person_phone",
+     "column": "phone",
+     "detail": {
+      "table": "customers",
+      "source_distinct": 10000,
+      "output_distinct": 6330,
+      "distinct_lost": 3670,
+      "pool_size": 10000
+     }
+    },
+    {
+     "code": "cardinality_collisions",
+     "provider": "address_street",
+     "column": "street_address",
+     "detail": {
+      "table": "customers",
+      "source_distinct": 3654,
+      "output_distinct": 3092,
+      "distinct_lost": 562,
+      "pool_size": 10000
+     }
+    },
+    {
+     "code": "cardinality_collisions",
+     "provider": "address_city",
+     "column": "city",
+     "detail": {
+      "table": "customers",
+      "source_distinct": 1404,
+      "output_distinct": 1244,
+      "distinct_lost": 160,
+      "pool_size": 10000
+     }
+    },
+    {
+     "code": "cardinality_collisions",
+     "provider": "address_state",
+     "column": "state",
+     "detail": {
+      "table": "customers",
+      "source_distinct": 34,
+      "output_distinct": 24,
+      "distinct_lost": 10,
+      "pool_size": 10000
+     }
+    },
+    {
+     "code": "cardinality_collisions",
+     "provider": "address_zip",
+     "column": "zip",
+     "detail": {
+      "table": "customers",
+      "source_distinct": 9480,
+      "output_distinct": 5978,
+      "distinct_lost": 3502,
+      "pool_size": 10000
+     }
+    },
+    {
+     "code": "cardinality_collisions",
+     "provider": "address_street",
+     "column": "shipping_street",
+     "detail": {
+      "table": "orders",
+      "source_distinct": 3998,
+      "output_distinct": 3329,
+      "distinct_lost": 669,
+      "pool_size": 10000
+     }
+    },
+    {
+     "code": "cardinality_collisions",
+     "provider": "address_city",
+     "column": "shipping_city",
+     "detail": {
+      "table": "orders",
+      "source_distinct": 1407,
+      "output_distinct": 1247,
+      "distinct_lost": 160,
+      "pool_size": 10000
+     }
+    },
+    {
+     "code": "cardinality_collisions",
+     "provider": "address_zip",
+     "column": "shipping_zip",
+     "detail": {
+      "table": "orders",
+      "source_distinct": 25882,
+      "output_distinct": 8818,
+      "distinct_lost": 17064,
+      "pool_size": 10000
+     }
+    },
+    {
+     "code": "source_value_leak",
+     "provider": "faker",
+     "column": "first_name",
+     "detail": {
+      "table": "customers",
+      "leaked_count": 280
+     }
+    },
+    {
+     "code": "source_value_leak",
+     "provider": "faker",
+     "column": "last_name",
+     "detail": {
+      "table": "customers",
+      "leaked_count": 486
+     }
+    },
+    {
+     "code": "source_value_leak",
+     "provider": "faker",
+     "column": "city",
+     "detail": {
+      "table": "customers",
+      "leaked_count": 123
+     }
+    },
+    {
+     "code": "source_value_leak",
+     "provider": "faker",
+     "column": "zip",
+     "detail": {
+      "table": "customers",
+      "leaked_count": 552
+     }
+    },
+    {
+     "code": "source_value_leak",
+     "provider": "date_shift",
+     "column": "birth_date",
+     "detail": {
+      "table": "customers",
+      "leaked_count": 2237
+     }
+    },
+    {
+     "code": "source_value_leak",
+     "provider": "date_shift",
+     "column": "order_date",
+     "detail": {
+      "table": "orders",
+      "leaked_count": 2351
+     }
+    },
+    {
+     "code": "source_value_leak",
+     "provider": "date_shift",
+     "column": "ship_date",
+     "detail": {
+      "table": "orders",
+      "leaked_count": 2357
+     }
+    },
+    {
+     "code": "source_value_leak",
+     "provider": "faker",
+     "column": "shipping_city",
+     "detail": {
+      "table": "orders",
+      "leaked_count": 123
+     }
+    },
+    {
+     "code": "source_value_leak",
+     "provider": "faker",
+     "column": "shipping_zip",
+     "detail": {
+      "table": "orders",
+      "leaked_count": 2279
+     }
+    },
+    {
+     "code": "source_value_leak",
+     "provider": "date_shift",
+     "column": "shipped_date",
+     "detail": {
+      "table": "order_items",
+      "leaked_count": 2352
+     }
+    }
+   ],
+   "composite_coherence": {},
+   "timing_per_phase": {
+    "post_validation_phase_ms": 1958.0356231890619
+   },
+   "failed_checks": [
+    "leakage"
+   ]
+  },
+  "failed_checks": [
+   {
+    "code": "leakage",
+    "message": "post-validation scan 'leakage' hard-failed"
+   }
+  ],
+  "post_validation_enforce": false,
+  "post_scan_integrity": {
+   "schema_version": "post-scan-integrity/v3",
+   "keys": [
+    {
+     "table": "customers",
+     "columns": [
+      "customer_id"
+     ],
+     "kind": "primary",
+     "parent": [],
+     "status": "checked",
+     "bounded": true,
+     "baseline": "measured",
+     "codes": [],
+     "source": {
+      "rows": 10000,
+      "null_key_rows": 0,
+      "duplicate_excess": 0
+     },
+     "output": {
+      "rows": 10000,
+      "null_key_rows": 0,
+      "duplicate_excess": 0
+     }
+    },
+    {
+     "table": "orders",
+     "columns": [
+      "order_id"
+     ],
+     "kind": "primary",
+     "parent": [],
+     "status": "checked",
+     "bounded": true,
+     "baseline": "measured",
+     "codes": [],
+     "source": {
+      "rows": 30000,
+      "null_key_rows": 0,
+      "duplicate_excess": 0
+     },
+     "output": {
+      "rows": 30000,
+      "null_key_rows": 0,
+      "duplicate_excess": 0
+     }
+    },
+    {
+     "table": "orders",
+     "columns": [
+      "customer_id"
+     ],
+     "kind": "foreign",
+     "parent": [
+      "customers"
+     ],
+     "status": "checked",
+     "bounded": true,
+     "baseline": "measured",
+     "codes": [],
+     "source": {
+      "rows": 30000,
+      "null_key_rows": 0,
+      "orphan_rows": 0,
+      "orphan_distinct_keys": 0
+     },
+     "output": {
+      "rows": 30000,
+      "null_key_rows": 0,
+      "orphan_rows": 0,
+      "orphan_distinct_keys": 0
+     }
+    },
+    {
+     "table": "order_items",
+     "columns": [
+      "order_id"
+     ],
+     "kind": "foreign",
+     "parent": [
+      "orders"
+     ],
+     "status": "checked",
+     "bounded": true,
+     "baseline": "measured",
+     "codes": [],
+     "source": {
+      "rows": 60000,
+      "null_key_rows": 0,
+      "orphan_rows": 0,
+      "orphan_distinct_keys": 0
+     },
+     "output": {
+      "rows": 60000,
+      "null_key_rows": 0,
+      "orphan_rows": 0,
+      "orphan_distinct_keys": 0
+     }
+    }
+   ],
+   "verdict": {
+    "blocking": false,
+    "codes": [],
+    "warnings": []
+   }
+  }
+ }
+}

@@ -1,0 +1,2 @@
+error: fk_full_frame_oom_risk_rejected: FK full frame OOM risk rejected.
+  hint: rerun with --verbose for the full traceback.

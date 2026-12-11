@@ -1,0 +1,32 @@
+╭─ v decoy run ──────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Pipeline    shape_e_small.decoy                                                                            │
+│ Mode        mask                                                                                           │
+│ Elapsed     12.13s                                                                                         │
+│ Tables      2                                                                                              │
+│ Rows        30000                                                                                          │
+│ Files       2                                                                                              │
+│ Project     .                                                                                              │
+│ Run folder  out/shape_e_mixed/20261211T161850818400Z-81796b68                                              │
+│ Latest      out/shape_e_mixed/current                                                                      │
+│ Library     evidence 85bff59ba479 in .decoy                                                                │
+│ Route       full_frame                                                                                     │
+│ Sink        used                                                                                           │
+│ Generation  resident                                                                                       │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+  tickets  20000 rows  out/shape_e_mixed/20261211T161850818400Z-81796b68/out/tickets.parquet
+  customers  10000 rows  out/shape_e_mixed/20261211T161850818400Z-81796b68/out/customers.parquet
+
+Execution route
+  Mode: pandas_fallback
+  Reason: no faster execution mode admitted this job; pandas is the universal fallback.
+                                                                                                              
+ Lane declined              Why                                                                               
+ ──────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+ chunked                    generate-kind table(s) tickets present; chunked execution masks existing data and 
+                            has no generation mode; source holds 10000 rows, below the auto-chunk threshold   
+                            (100000); full-frame is cheaper than streaming at this size                       
+ sequential_relationship    no FK relationship edges; relationship routes do not apply.                       
+ out_of_core_relationship   no FK relationship edges; relationship routes do not apply.                       
+                                                                                                              
+  Note: this is the execution ROUTE decision, not the per-column masking rationale. For that, run decoy validate compile --explain before the run.

@@ -1,0 +1,1325 @@
+[
+ {
+  "name": "t10m_default",
+  "dir": "res-main",
+  "exit_code": 0,
+  "wall_s": 179.9,
+  "peak_rss_gib": 9.17,
+  "route": {
+   "execution_mode": "sequential",
+   "route_reason": "pure_mask_fk",
+   "chunked": false,
+   "native": {
+    "applicable": false,
+    "state": null
+   },
+   "sink": "run.sink_unused.post_scan"
+  },
+  "phases": {
+   "resolve": 1.5,
+   "mask": 100.7
+  },
+  "tables": [
+   [
+    "customers",
+    1000000,
+    12.9
+   ],
+   [
+    "orders",
+    3000000,
+    37.0
+   ],
+   [
+    "order_items",
+    6000000,
+    50.9
+   ]
+  ],
+  "resources": {
+   "max_memory_bytes": 8589934592,
+   "max_memory_source": "auto",
+   "threads": 8,
+   "threads_source": "auto"
+  },
+  "execution": {
+   "execution_mode": "sequential",
+   "route_reason": "pure_mask_fk",
+   "eviction": "per_table",
+   "outputs_streamed": false,
+   "loaded_fully_in_memory": true,
+   "native_threads": {
+    "count": 8,
+    "source": "explicit"
+   }
+  },
+  "backends": {
+   "sequential_hash:rust_companion": 3,
+   "sequential_hash:inherited": 2,
+   "sequential_date_shift:rust_companion": 4,
+   "sequential_faker:rust_companion": 11
+  },
+  "memory_max": "34359738368",
+  "loadavg_before": [
+   "10.51",
+   "10.13",
+   "7.70"
+  ],
+  "argv": [
+   "run",
+   "standard_run.decoy",
+   "--json"
+  ]
+ },
+ {
+  "name": "t10m_threads8",
+  "dir": "res-main",
+  "exit_code": 0,
+  "wall_s": 215.8,
+  "peak_rss_gib": 9.12,
+  "route": {
+   "execution_mode": "sequential",
+   "route_reason": "pure_mask_fk",
+   "chunked": false,
+   "native": {
+    "applicable": false,
+    "state": null
+   },
+   "sink": "run.sink_unused.post_scan"
+  },
+  "phases": {
+   "resolve": 1.6,
+   "mask": 135.6
+  },
+  "tables": [
+   [
+    "customers",
+    1000000,
+    18.2
+   ],
+   [
+    "orders",
+    3000000,
+    51.8
+   ],
+   [
+    "order_items",
+    6000000,
+    65.6
+   ]
+  ],
+  "resources": {
+   "max_memory_bytes": 8589934592,
+   "max_memory_source": "auto",
+   "threads": 8,
+   "threads_source": "flag"
+  },
+  "execution": {
+   "execution_mode": "sequential",
+   "route_reason": "pure_mask_fk",
+   "eviction": "per_table",
+   "outputs_streamed": false,
+   "loaded_fully_in_memory": true,
+   "native_threads": {
+    "count": 8,
+    "source": "explicit"
+   }
+  },
+  "backends": {
+   "sequential_hash:rust_companion": 3,
+   "sequential_hash:inherited": 2,
+   "sequential_date_shift:rust_companion": 4,
+   "sequential_faker:rust_companion": 11
+  },
+  "memory_max": "34359738368",
+  "loadavg_before": [
+   "11.17",
+   "10.31",
+   "8.22"
+  ],
+  "argv": [
+   "run",
+   "standard_run.decoy",
+   "--json",
+   "--threads",
+   "8"
+  ]
+ },
+ {
+  "name": "sweep1m_t1",
+  "dir": "res-sweep",
+  "exit_code": 0,
+  "wall_s": 24.2,
+  "peak_rss_gib": 1.41,
+  "route": {
+   "execution_mode": "sequential",
+   "route_reason": "pure_mask_fk",
+   "chunked": false,
+   "native": {
+    "applicable": false,
+    "state": null
+   },
+   "sink": "run.sink_unused.post_scan"
+  },
+  "phases": {
+   "resolve": 0.7,
+   "mask": 15.3
+  },
+  "tables": [
+   [
+    "customers",
+    100000,
+    4.7
+   ],
+   [
+    "orders",
+    300000,
+    5.9
+   ],
+   [
+    "order_items",
+    600000,
+    4.8
+   ]
+  ],
+  "resources": {
+   "max_memory_bytes": 8589934592,
+   "max_memory_source": "auto",
+   "threads": 1,
+   "threads_source": "flag"
+  },
+  "execution": {
+   "execution_mode": "sequential",
+   "route_reason": "pure_mask_fk",
+   "eviction": "per_table",
+   "outputs_streamed": false,
+   "loaded_fully_in_memory": true,
+   "native_threads": {
+    "count": 1,
+    "source": "explicit"
+   }
+  },
+  "backends": {
+   "sequential_hash:rust_companion": 3,
+   "sequential_hash:inherited": 2,
+   "sequential_date_shift:rust_companion": 4,
+   "sequential_faker:rust_companion": 11
+  },
+  "memory_max": "34359738368",
+  "loadavg_before": [
+   "11.87",
+   "9.96",
+   "7.33"
+  ],
+  "argv": [
+   "run",
+   "standard_run.decoy",
+   "--json",
+   "--threads",
+   "1"
+  ]
+ },
+ {
+  "name": "sweep1m_t2",
+  "dir": "res-sweep",
+  "exit_code": 0,
+  "wall_s": 21.8,
+  "peak_rss_gib": 1.4,
+  "route": {
+   "execution_mode": "sequential",
+   "route_reason": "pure_mask_fk",
+   "chunked": false,
+   "native": {
+    "applicable": false,
+    "state": null
+   },
+   "sink": "run.sink_unused.post_scan"
+  },
+  "phases": {
+   "resolve": 0.7,
+   "mask": 14.0
+  },
+  "tables": [
+   [
+    "customers",
+    100000,
+    4.8
+   ],
+   [
+    "orders",
+    300000,
+    4.5
+   ],
+   [
+    "order_items",
+    600000,
+    4.7
+   ]
+  ],
+  "resources": {
+   "max_memory_bytes": 8589934592,
+   "max_memory_source": "auto",
+   "threads": 2,
+   "threads_source": "flag"
+  },
+  "execution": {
+   "execution_mode": "sequential",
+   "route_reason": "pure_mask_fk",
+   "eviction": "per_table",
+   "outputs_streamed": false,
+   "loaded_fully_in_memory": true,
+   "native_threads": {
+    "count": 2,
+    "source": "explicit"
+   }
+  },
+  "backends": {
+   "sequential_hash:rust_companion": 3,
+   "sequential_hash:inherited": 2,
+   "sequential_date_shift:rust_companion": 4,
+   "sequential_faker:rust_companion": 11
+  },
+  "memory_max": "34359738368",
+  "loadavg_before": [
+   "11.87",
+   "10.11",
+   "7.45"
+  ],
+  "argv": [
+   "run",
+   "standard_run.decoy",
+   "--json",
+   "--threads",
+   "2"
+  ]
+ },
+ {
+  "name": "sweep1m_t26",
+  "dir": "res-sweep",
+  "exit_code": 0,
+  "wall_s": 20.7,
+  "peak_rss_gib": 1.41,
+  "route": {
+   "execution_mode": "sequential",
+   "route_reason": "pure_mask_fk",
+   "chunked": false,
+   "native": {
+    "applicable": false,
+    "state": null
+   },
+   "sink": "run.sink_unused.post_scan"
+  },
+  "phases": {
+   "resolve": 0.8,
+   "mask": 12.8
+  },
+  "tables": [
+   [
+    "customers",
+    100000,
+    4.3
+   ],
+   [
+    "orders",
+    300000,
+    3.6
+   ],
+   [
+    "order_items",
+    600000,
+    5.0
+   ]
+  ],
+  "resources": {
+   "max_memory_bytes": 8589934592,
+   "max_memory_source": "auto",
+   "threads": 26,
+   "threads_source": "flag"
+  },
+  "execution": {
+   "execution_mode": "sequential",
+   "route_reason": "pure_mask_fk",
+   "eviction": "per_table",
+   "outputs_streamed": false,
+   "loaded_fully_in_memory": true,
+   "native_threads": {
+    "count": 26,
+    "source": "explicit"
+   }
+  },
+  "backends": {
+   "sequential_hash:rust_companion": 3,
+   "sequential_hash:inherited": 2,
+   "sequential_date_shift:rust_companion": 4,
+   "sequential_faker:rust_companion": 11
+  },
+  "memory_max": "34359738368",
+  "loadavg_before": [
+   "10.11",
+   "9.95",
+   "7.56"
+  ],
+  "argv": [
+   "run",
+   "standard_run.decoy",
+   "--json",
+   "--threads",
+   "26"
+  ]
+ },
+ {
+  "name": "sweep1m_t4",
+  "dir": "res-sweep",
+  "exit_code": 0,
+  "wall_s": 20.4,
+  "peak_rss_gib": 1.42,
+  "route": {
+   "execution_mode": "sequential",
+   "route_reason": "pure_mask_fk",
+   "chunked": false,
+   "native": {
+    "applicable": false,
+    "state": null
+   },
+   "sink": "run.sink_unused.post_scan"
+  },
+  "phases": {
+   "resolve": 0.7,
+   "mask": 12.1
+  },
+  "tables": [
+   [
+    "customers",
+    100000,
+    4.2
+   ],
+   [
+    "orders",
+    300000,
+    3.8
+   ],
+   [
+    "order_items",
+    600000,
+    4.2
+   ]
+  ],
+  "resources": {
+   "max_memory_bytes": 8589934592,
+   "max_memory_source": "auto",
+   "threads": 4,
+   "threads_source": "flag"
+  },
+  "execution": {
+   "execution_mode": "sequential",
+   "route_reason": "pure_mask_fk",
+   "eviction": "per_table",
+   "outputs_streamed": false,
+   "loaded_fully_in_memory": true,
+   "native_threads": {
+    "count": 4,
+    "source": "explicit"
+   }
+  },
+  "backends": {
+   "sequential_hash:rust_companion": 3,
+   "sequential_hash:inherited": 2,
+   "sequential_date_shift:rust_companion": 4,
+   "sequential_faker:rust_companion": 11
+  },
+  "memory_max": "34359738368",
+  "loadavg_before": [
+   "11.38",
+   "10.12",
+   "7.51"
+  ],
+  "argv": [
+   "run",
+   "standard_run.decoy",
+   "--json",
+   "--threads",
+   "4"
+  ]
+ },
+ {
+  "name": "sweep1m_t8",
+  "dir": "res-sweep",
+  "exit_code": 0,
+  "wall_s": 20.7,
+  "peak_rss_gib": 1.42,
+  "route": {
+   "execution_mode": "sequential",
+   "route_reason": "pure_mask_fk",
+   "chunked": false,
+   "native": {
+    "applicable": false,
+    "state": null
+   },
+   "sink": "run.sink_unused.post_scan"
+  },
+  "phases": {
+   "resolve": 0.7,
+   "mask": 12.9
+  },
+  "tables": [
+   [
+    "customers",
+    100000,
+    4.7
+   ],
+   [
+    "orders",
+    300000,
+    3.7
+   ],
+   [
+    "order_items",
+    600000,
+    4.4
+   ]
+  ],
+  "resources": {
+   "max_memory_bytes": 8589934592,
+   "max_memory_source": "auto",
+   "threads": 8,
+   "threads_source": "flag"
+  },
+  "execution": {
+   "execution_mode": "sequential",
+   "route_reason": "pure_mask_fk",
+   "eviction": "per_table",
+   "outputs_streamed": false,
+   "loaded_fully_in_memory": true,
+   "native_threads": {
+    "count": 8,
+    "source": "explicit"
+   }
+  },
+  "backends": {
+   "sequential_hash:rust_companion": 3,
+   "sequential_hash:inherited": 2,
+   "sequential_date_shift:rust_companion": 4,
+   "sequential_faker:rust_companion": 11
+  },
+  "memory_max": "34359738368",
+  "loadavg_before": [
+   "10.57",
+   "10.01",
+   "7.53"
+  ],
+  "argv": [
+   "run",
+   "standard_run.decoy",
+   "--json",
+   "--threads",
+   "8"
+  ]
+ },
+ {
+  "name": "a_customers_5m",
+  "dir": "res-shapes",
+  "exit_code": 0,
+  "wall_s": 53.0,
+  "peak_rss_gib": 1.65,
+  "route": {
+   "execution_mode": "chunked",
+   "route_reason": "no_relationships",
+   "chunked": true,
+   "native": {
+    "applicable": true,
+    "state": "native"
+   },
+   "sink": "used"
+  },
+  "phases": {
+   "resolve": 0.1,
+   "mask": 40.1
+  },
+  "tables": [
+   [
+    "customers",
+    5000000,
+    40.1
+   ]
+  ],
+  "resources": {
+   "max_memory_bytes": 8589934592,
+   "max_memory_source": "auto",
+   "threads": 8,
+   "threads_source": "auto"
+  },
+  "execution": {
+   "execution_mode": "full_frame",
+   "route_reason": "no_relationships",
+   "eviction": "none",
+   "outputs_streamed": true,
+   "loaded_fully_in_memory": false,
+   "native_threads": {
+    "count": 8,
+    "source": "explicit"
+   }
+  },
+  "backends": {
+   "chunked:hash:rust_companion": 1,
+   "chunked:faker:rust_pool_select": 8,
+   "chunked:date_shift:rust_companion": 1,
+   "chunked:redact:arrow_python": 1,
+   "chunked:passthrough:arrow_python": 1
+  },
+  "memory_max": "34359738368",
+  "loadavg_before": [
+   "12.18",
+   "12.77",
+   "11.00"
+  ],
+  "argv": [
+   "run",
+   "shape_a_customers.decoy",
+   "--json"
+  ]
+ },
+ {
+  "name": "b_csv_10m",
+  "dir": "res-shapes",
+  "exit_code": 0,
+  "wall_s": 300.7,
+  "peak_rss_gib": 8.97,
+  "route": {
+   "execution_mode": "sequential",
+   "route_reason": "pure_mask_fk",
+   "chunked": false,
+   "native": {
+    "applicable": false,
+    "state": null
+   },
+   "sink": "run.sink_unused.post_scan"
+  },
+  "phases": {
+   "resolve": 98.7,
+   "mask": 123.3
+  },
+  "tables": [
+   [
+    "customers",
+    1000000,
+    14.1
+   ],
+   [
+    "orders",
+    3000000,
+    42.6
+   ],
+   [
+    "order_items",
+    6000000,
+    66.5
+   ]
+  ],
+  "resources": {
+   "max_memory_bytes": 8589934592,
+   "max_memory_source": "auto",
+   "threads": 8,
+   "threads_source": "auto"
+  },
+  "execution": {
+   "execution_mode": "sequential",
+   "route_reason": "pure_mask_fk",
+   "eviction": "per_table",
+   "outputs_streamed": false,
+   "loaded_fully_in_memory": true,
+   "native_threads": {
+    "count": 8,
+    "source": "explicit"
+   }
+  },
+  "backends": {
+   "sequential_hash:rust_companion": 3,
+   "sequential_hash:inherited": 2,
+   "sequential_date_shift:rust_companion": 4,
+   "sequential_faker:rust_companion": 11
+  },
+  "memory_max": "34359738368",
+  "loadavg_before": [
+   "11.95",
+   "12.62",
+   "11.05"
+  ],
+  "argv": [
+   "run",
+   "shape_b_csv.decoy",
+   "--json"
+  ]
+ },
+ {
+  "name": "c1_fidelity",
+  "dir": "res-shapes",
+  "exit_code": 3,
+  "wall_s": 16.3,
+  "peak_rss_gib": 3.05,
+  "route": {
+   "execution_mode": null,
+   "route_reason": null,
+   "chunked": false,
+   "native": null,
+   "sink": "run.sink_unused.post_scan"
+  },
+  "phases": {
+   "resolve": 1.3
+  },
+  "tables": [
+   [
+    "customers",
+    null,
+    0
+   ],
+   [
+    "orders",
+    null,
+    0
+   ],
+   [
+    "order_items",
+    null,
+    0
+   ]
+  ],
+  "resources": null,
+  "execution": null,
+  "backends": {},
+  "memory_max": "34359738368",
+  "loadavg_before": [
+   "12.05",
+   "12.28",
+   "11.33"
+  ],
+  "argv": [
+   "run",
+   "standard_run.decoy",
+   "--json",
+   "--fidelity"
+  ]
+ },
+ {
+  "name": "c2_postvalidate",
+  "dir": "res-shapes",
+  "exit_code": 3,
+  "wall_s": 16.5,
+  "peak_rss_gib": 3.06,
+  "route": null,
+  "phases": {},
+  "tables": [],
+  "resources": null,
+  "execution": null,
+  "backends": {},
+  "memory_max": "34359738368",
+  "loadavg_before": [
+   "12.37",
+   "12.34",
+   "11.37"
+  ],
+  "argv": [
+   "run",
+   "standard_run.decoy",
+   "--post-validate"
+  ]
+ },
+ {
+  "name": "c_1m_fidelity",
+  "dir": "res-shapes",
+  "exit_code": 0,
+  "wall_s": 53.9,
+  "peak_rss_gib": 1.91,
+  "route": {
+   "execution_mode": "full_frame",
+   "route_reason": "byte_estimate_full_frame_fits",
+   "chunked": false,
+   "native": {
+    "applicable": true,
+    "state": "pandas"
+   },
+   "sink": "run.sink_unused.post_scan"
+  },
+  "phases": {
+   "resolve": 0.7,
+   "mask": 24.9
+  },
+  "tables": [
+   [
+    "customers",
+    100000,
+    0
+   ],
+   [
+    "orders",
+    300000,
+    0
+   ],
+   [
+    "order_items",
+    600000,
+    0
+   ]
+  ],
+  "resources": {
+   "max_memory_bytes": 8589934592,
+   "max_memory_source": "auto",
+   "threads": 8,
+   "threads_source": "auto"
+  },
+  "execution": {
+   "execution_mode": "full_frame",
+   "route_reason": "byte_estimate_full_frame_fits",
+   "eviction": "none",
+   "outputs_streamed": false,
+   "loaded_fully_in_memory": true,
+   "native_threads": {
+    "count": 8,
+    "source": "explicit"
+   }
+  },
+  "backends": {},
+  "memory_max": "34359738368",
+  "loadavg_before": [
+   "12.42",
+   "13.31",
+   "12.62"
+  ],
+  "argv": [
+   "run",
+   "standard_run.decoy",
+   "--json",
+   "--fidelity"
+  ]
+ },
+ {
+  "name": "c_1m_plain",
+  "dir": "res-shapes",
+  "exit_code": 0,
+  "wall_s": 21.9,
+  "peak_rss_gib": 1.42,
+  "route": {
+   "execution_mode": "sequential",
+   "route_reason": "pure_mask_fk",
+   "chunked": false,
+   "native": {
+    "applicable": false,
+    "state": null
+   },
+   "sink": "run.sink_unused.post_scan"
+  },
+  "phases": {
+   "resolve": 0.6,
+   "mask": 13.8
+  },
+  "tables": [
+   [
+    "customers",
+    100000,
+    4.8
+   ],
+   [
+    "orders",
+    300000,
+    4.0
+   ],
+   [
+    "order_items",
+    600000,
+    5.0
+   ]
+  ],
+  "resources": {
+   "max_memory_bytes": 8589934592,
+   "max_memory_source": "auto",
+   "threads": 8,
+   "threads_source": "auto"
+  },
+  "execution": {
+   "execution_mode": "sequential",
+   "route_reason": "pure_mask_fk",
+   "eviction": "per_table",
+   "outputs_streamed": false,
+   "loaded_fully_in_memory": true,
+   "native_threads": {
+    "count": 8,
+    "source": "explicit"
+   }
+  },
+  "backends": {
+   "sequential_hash:rust_companion": 3,
+   "sequential_hash:inherited": 2,
+   "sequential_date_shift:rust_companion": 4,
+   "sequential_faker:rust_companion": 11
+  },
+  "memory_max": "34359738368",
+  "loadavg_before": [
+   "12.51",
+   "13.41",
+   "12.63"
+  ],
+  "argv": [
+   "run",
+   "standard_run.decoy",
+   "--json"
+  ]
+ },
+ {
+  "name": "c_1m_postval",
+  "dir": "res-shapes",
+  "exit_code": 0,
+  "wall_s": 60.4,
+  "peak_rss_gib": 1.64,
+  "route": null,
+  "phases": {},
+  "tables": [],
+  "resources": null,
+  "execution": {
+   "execution_mode": "full_frame",
+   "route_reason": "byte_estimate_full_frame_fits",
+   "eviction": "none",
+   "outputs_streamed": false,
+   "loaded_fully_in_memory": true,
+   "native_threads": {
+    "count": 8,
+    "source": "explicit"
+   }
+  },
+  "backends": {},
+  "memory_max": "34359738368",
+  "loadavg_before": [
+   "11.84",
+   "12.98",
+   "12.55"
+  ],
+  "argv": [
+   "run",
+   "standard_run.decoy",
+   "--post-validate"
+  ]
+ },
+ {
+  "name": "c_3m_fidelity",
+  "dir": "res-shapes",
+  "exit_code": 3,
+  "wall_s": 17.2,
+  "peak_rss_gib": 1.44,
+  "route": {
+   "execution_mode": null,
+   "route_reason": null,
+   "chunked": false,
+   "native": null,
+   "sink": "run.sink_unused.post_scan"
+  },
+  "phases": {
+   "resolve": 1.0
+  },
+  "tables": [
+   [
+    "customers",
+    null,
+    0
+   ],
+   [
+    "orders",
+    null,
+    0
+   ],
+   [
+    "order_items",
+    null,
+    0
+   ]
+  ],
+  "resources": null,
+  "execution": null,
+  "backends": {},
+  "memory_max": "34359738368",
+  "loadavg_before": [
+   "11.59",
+   "12.70",
+   "12.47"
+  ],
+  "argv": [
+   "run",
+   "standard_run.decoy",
+   "--json",
+   "--fidelity"
+  ]
+ },
+ {
+  "name": "d_mem8g",
+  "dir": "res-shapes",
+  "exit_code": -9,
+  "wall_s": 83.5,
+  "peak_rss_gib": 8.06,
+  "route": null,
+  "phases": {},
+  "tables": [],
+  "resources": null,
+  "execution": null,
+  "backends": {},
+  "memory_max": "8589934592",
+  "loadavg_before": [
+   "12.29",
+   "12.33",
+   "11.38"
+  ],
+  "argv": [
+   "run",
+   "standard_run.decoy",
+   "--json"
+  ]
+ },
+ {
+  "name": "d_mem8g_sig",
+  "dir": "res-shapes",
+  "exit_code": -9,
+  "wall_s": 80.2,
+  "peak_rss_gib": 8.06,
+  "route": null,
+  "phases": {},
+  "tables": [],
+  "resources": null,
+  "execution": null,
+  "backends": {},
+  "memory_max": "8589934592",
+  "loadavg_before": [
+   "10.10",
+   "11.26",
+   "11.96"
+  ],
+  "argv": [
+   "run",
+   "standard_run.decoy",
+   "--json"
+  ]
+ },
+ {
+  "name": "d_ns_32g",
+  "dir": "res-shapes",
+  "exit_code": 0,
+  "wall_s": 65.6,
+  "peak_rss_gib": 1.62,
+  "route": {
+   "execution_mode": "chunked",
+   "route_reason": "no_relationships",
+   "chunked": true,
+   "native": {
+    "applicable": true,
+    "state": "native"
+   },
+   "sink": "used"
+  },
+  "phases": {
+   "resolve": 0.4,
+   "mask": 41.7
+  },
+  "tables": [
+   [
+    "customers",
+    1000000,
+    7.7
+   ],
+   [
+    "orders",
+    3000000,
+    16.6
+   ],
+   [
+    "order_items",
+    6000000,
+    17.5
+   ]
+  ],
+  "resources": {
+   "max_memory_bytes": 8589934592,
+   "max_memory_source": "auto",
+   "threads": 8,
+   "threads_source": "auto"
+  },
+  "execution": {
+   "execution_mode": "full_frame",
+   "route_reason": "no_relationships",
+   "eviction": "none",
+   "outputs_streamed": true,
+   "loaded_fully_in_memory": false,
+   "native_threads": {
+    "count": 8,
+    "source": "explicit"
+   }
+  },
+  "backends": {
+   "chunked:hash:rust_companion": 5,
+   "chunked:faker:rust_pool_select": 11,
+   "chunked:date_shift:rust_companion": 4,
+   "chunked:redact:arrow_python": 3,
+   "chunked:passthrough:arrow_python": 13
+  },
+  "memory_max": "34359738368",
+  "loadavg_before": [
+   "12.95",
+   "13.65",
+   "12.57"
+  ],
+  "argv": [
+   "run",
+   "shape_d_namespace.decoy",
+   "--json"
+  ]
+ },
+ {
+  "name": "d_ns_8g",
+  "dir": "res-shapes",
+  "exit_code": 0,
+  "wall_s": 65.3,
+  "peak_rss_gib": 1.74,
+  "route": {
+   "execution_mode": "chunked",
+   "route_reason": "no_relationships",
+   "chunked": true,
+   "native": {
+    "applicable": true,
+    "state": "native"
+   },
+   "sink": "used"
+  },
+  "phases": {
+   "resolve": 0.3,
+   "mask": 42.2
+  },
+  "tables": [
+   [
+    "customers",
+    1000000,
+    7.5
+   ],
+   [
+    "orders",
+    3000000,
+    17.4
+   ],
+   [
+    "order_items",
+    6000000,
+    17.4
+   ]
+  ],
+  "resources": {
+   "max_memory_bytes": 2147483648,
+   "max_memory_source": "auto",
+   "threads": 8,
+   "threads_source": "auto"
+  },
+  "execution": {
+   "execution_mode": "full_frame",
+   "route_reason": "no_relationships",
+   "eviction": "none",
+   "outputs_streamed": true,
+   "loaded_fully_in_memory": false,
+   "native_threads": {
+    "count": 8,
+    "source": "explicit"
+   }
+  },
+  "backends": {
+   "chunked:hash:rust_companion": 5,
+   "chunked:faker:rust_pool_select": 11,
+   "chunked:date_shift:rust_companion": 4,
+   "chunked:redact:arrow_python": 3,
+   "chunked:passthrough:arrow_python": 13
+  },
+  "memory_max": "8589934592",
+  "loadavg_before": [
+   "13.56",
+   "13.74",
+   "12.68"
+  ],
+  "argv": [
+   "run",
+   "shape_d_namespace.decoy",
+   "--json"
+  ]
+ },
+ {
+  "name": "d_ns_keep",
+  "dir": "res-shapes",
+  "exit_code": 0,
+  "wall_s": 62.6,
+  "peak_rss_gib": 2.24,
+  "route": {
+   "execution_mode": "chunked",
+   "route_reason": "no_relationships",
+   "chunked": true,
+   "native": {
+    "applicable": true,
+    "state": "native"
+   },
+   "sink": "used"
+  },
+  "phases": {
+   "resolve": 0.4,
+   "mask": 43.2
+  },
+  "tables": [
+   [
+    "customers",
+    1000000,
+    7.9
+   ],
+   [
+    "orders",
+    3000000,
+    16.4
+   ],
+   [
+    "order_items",
+    6000000,
+    18.9
+   ]
+  ],
+  "resources": {
+   "max_memory_bytes": 8589934592,
+   "max_memory_source": "auto",
+   "threads": 8,
+   "threads_source": "auto"
+  },
+  "execution": {
+   "execution_mode": "full_frame",
+   "route_reason": "no_relationships",
+   "eviction": "none",
+   "outputs_streamed": true,
+   "loaded_fully_in_memory": false,
+   "native_threads": {
+    "count": 8,
+    "source": "explicit"
+   }
+  },
+  "backends": {
+   "chunked:hash:rust_companion": 5,
+   "chunked:faker:rust_pool_select": 11,
+   "chunked:date_shift:rust_companion": 4,
+   "chunked:redact:arrow_python": 3,
+   "chunked:passthrough:arrow_python": 13
+  },
+  "memory_max": "34359738368",
+  "loadavg_before": [
+   "12.57",
+   "12.78",
+   "12.54"
+  ],
+  "argv": [
+   "run",
+   "shape_d_namespace.decoy",
+   "--json"
+  ]
+ },
+ {
+  "name": "e_mixed",
+  "dir": "res-shapes",
+  "exit_code": 0,
+  "wall_s": 79.2,
+  "peak_rss_gib": 1.25,
+  "route": {
+   "execution_mode": "other",
+   "route_reason": "mixed_generate_mask_chunked",
+   "chunked": false,
+   "native": {
+    "applicable": false,
+    "state": null
+   },
+   "sink": "used"
+  },
+  "phases": {
+   "resolve": 0.1,
+   "generate": 60.7,
+   "mask": 6.5
+  },
+  "tables": [
+   [
+    "customers",
+    1000000,
+    6.5
+   ],
+   [
+    "tickets",
+    2000000,
+    60.7
+   ]
+  ],
+  "resources": {
+   "max_memory_bytes": 8589934592,
+   "max_memory_source": "auto",
+   "threads": 8,
+   "threads_source": "auto"
+  },
+  "execution": {
+   "execution_mode": "mixed",
+   "route_reason": "mixed_generate_mask_chunked",
+   "eviction": "none",
+   "outputs_streamed": true,
+   "loaded_fully_in_memory": false,
+   "native_threads": {
+    "count": 8,
+    "source": "explicit"
+   }
+  },
+  "backends": {
+   "mixed:hash:rust_companion": 1,
+   "mixed:faker:rust_pool_select": 8,
+   "mixed:date_shift:rust_companion": 1,
+   "mixed:redact:arrow_python": 1,
+   "mixed:passthrough:arrow_python": 1
+  },
+  "memory_max": "34359738368",
+  "loadavg_before": [
+   "13.53",
+   "12.69",
+   "11.59"
+  ],
+  "argv": [
+   "run",
+   "shape_e_mixed.decoy",
+   "--json"
+  ]
+ },
+ {
+  "name": "e_prof",
+  "dir": "res-shapes",
+  "exit_code": 0,
+  "wall_s": 109.4,
+  "peak_rss_gib": 1.31,
+  "route": null,
+  "phases": {},
+  "tables": [],
+  "resources": null,
+  "execution": {
+   "execution_mode": "mixed",
+   "route_reason": "mixed_generate_mask_chunked",
+   "eviction": "none",
+   "outputs_streamed": true,
+   "loaded_fully_in_memory": false,
+   "native_threads": {
+    "count": 8,
+    "source": "explicit"
+   }
+  },
+  "backends": {
+   "mixed:hash:rust_companion": 1,
+   "mixed:faker:rust_pool_select": 8,
+   "mixed:date_shift:rust_companion": 1,
+   "mixed:redact:arrow_python": 1,
+   "mixed:passthrough:arrow_python": 1
+  },
+  "memory_max": "34359738368",
+  "loadavg_before": [
+   "12.05",
+   "12.75",
+   "12.49"
+  ],
+  "argv": [
+   "run",
+   "shape_e_mixed.decoy",
+   "--json"
+  ]
+ }
+]

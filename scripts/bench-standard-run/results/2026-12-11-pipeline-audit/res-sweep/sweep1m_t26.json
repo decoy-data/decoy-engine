@@ -1,0 +1,85 @@
+{
+  "exit_code": 0,
+  "wall_s": 20.662667789962143,
+  "peak_rss_bytes": 1519263744,
+  "memory_max_seen": "34359738368",
+  "stderr_tail": "",
+  "name": "sweep1m_t26",
+  "argv": [
+    "run",
+    "standard_run.decoy",
+    "--json",
+    "--threads",
+    "26"
+  ],
+  "cap_probe": {
+    "nproc": "8",
+    "sched_getaffinity": 8,
+    "cpu_count": 26,
+    "cgroup": "/user.slice/user-1000.slice/user@1000.service/app.slice/run-rf6cb7580ae8c4403b6fb2f1507c65a1c.scope",
+    "memory.max": "34359738368"
+  },
+  "loadavg_before": [
+    "10.11",
+    "9.95",
+    "7.56"
+  ],
+  "wrap": "",
+  "route": {
+    "execution_mode": "sequential",
+    "route_reason": "pure_mask_fk",
+    "chunked": false,
+    "native": {
+      "applicable": false,
+      "state": null
+    },
+    "sink": "run.sink_unused.post_scan"
+  },
+  "native_route": {
+    "applicable": false,
+    "state": null,
+    "label": "sequential"
+  },
+  "resources": {
+    "max_memory_bytes": 8589934592,
+    "max_memory_source": "auto",
+    "threads": 26,
+    "threads_source": "flag"
+  },
+  "phases": [
+    {
+      "name": "resolve",
+      "elapsed_s": 0.7810107651166618
+    },
+    {
+      "name": "mask",
+      "elapsed_s": 12.830638196785003
+    }
+  ],
+  "tables": [
+    {
+      "name": "customers",
+      "kind": "mask",
+      "outcome": "succeeded",
+      "rows_out": 100000,
+      "elapsed_s": 4.2824725289829075
+    },
+    {
+      "name": "orders",
+      "kind": "mask",
+      "outcome": "succeeded",
+      "rows_out": 300000,
+      "elapsed_s": 3.5545899539720267
+    },
+    {
+      "name": "order_items",
+      "kind": "mask",
+      "outcome": "succeeded",
+      "rows_out": 600000,
+      "elapsed_s": 4.993575713830069
+    }
+  ],
+  "cli_elapsed_s": 19.625,
+  "output_dir": "/home/louis/decoy/bench-std/dw/work/sweep1m_t26/out/standard_run/20261211T154827408109Z-bf3f2f54",
+  "exit_ok": true
+}

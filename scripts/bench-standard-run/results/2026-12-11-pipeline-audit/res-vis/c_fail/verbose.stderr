@@ -1,0 +1,78 @@
+error: fk_full_frame_oom_risk_rejected: FK full frame OOM risk rejected.
+  hint: rerun with --verbose for the full traceback.
+╭───────────────────────────────────────────────────────── Traceback (most recent call last) ──────────────────────────────────────────────────────────╮
+│ /home/louis/decoy/bench-std/venv/lib/python3.12/site-packages/decoy/cli/run/_flow.py:246 in _phases                                                  │
+│                                                                                                                                                      │
+│   243 │   │   │   │   _note_leftover_scratch(ctx)                                                                                                    │
+│   244 │   │   │   │   _prepare.prepare(ctx, _scopes)                                                                                                 │
+│   245 │   │   │   │   _sample.attach_request(ctx)                                                                                                    │
+│ ❱ 246 │   │   │   │   _execute.execute(ctx)                                                                                                          │
+│   247 │   │   │   else:                                                                                                                              │
+│   248 │   │   │   │   _prepare.prepare_preview(ctx)                                                                                                  │
+│   249 │   │   │   │   _execute.execute_preview(ctx)                                                                                                  │
+│                                                                                                                                                      │
+│ /home/louis/decoy/bench-std/venv/lib/python3.12/site-packages/decoy/cli/run/_execute.py:372 in execute                                               │
+│                                                                                                                                                      │
+│   369 │   }                                                                                                                                          │
+│   370 │   ctx._post_scan_file = report_file(ctx.integrity_out, layout, ctx.config_dict, ctx.co                                                       │
+│   371 │   with ExitStack():                                                                                                                          │
+│ ❱ 372 │   │   result = run_pipeline(                                                                                                                 │
+│   373 │   │   │   resolved_source_config(ctx.config_dict, ctx.config.parent),                                                                        │
+│   374 │   │   │   ctx.sources,                                                                                                                       │
+│   375 │   │   │   engine_version=ctx.engine_version,                                                                                                 │
+│                                                                                                                                                      │
+│ /home/louis/decoy/bench-std/venv/lib/python3.12/site-packages/decoy_engine/fileaccess/_entry.py:321 in wrapper                                       │
+│                                                                                                                                                      │
+│   318 │   │   del args, kwargs                                                                                                                       │
+│   319 │   │   token = _CURRENT.set(_resolve(call.kwargs.get("file_access")))                                                                         │
+│   320 │   │   try:                                                                                                                                   │
+│ ❱ 321 │   │   │   result = fn(*call.args, **call.kwargs)                                                                                             │
+│   322 │   │   │   if isinstance(result, Iterator):                                                                                                   │
+│   323 │   │   │   │   return bind_iterator(_CURRENT.get(), result)  # type: ignore[arg-type]                                                         │
+│   324 │   │   │   return result                                                                                                                      │
+│                                                                                                                                                      │
+│ /home/louis/decoy/bench-std/venv/lib/python3.12/site-packages/decoy_engine/execution/_pipeline.py:360 in run_pipeline                                │
+│                                                                                                                                                      │
+│   357 │   │   )                                                                                                                                      │
+│   358 │   │   ctx = _dispatch.with_post_scan_detectors(ctx, detectors)                                                                               │
+│   359 │   │   with collect_refusals() as refusals:                                                                                                   │
+│ ❱ 360 │   │   │   decision = _ctx.decide_route(ctx)                                                                                                  │
+│   361 │   │   │   _dispatch.emit_route(_progress, decision)                                                                                          │
+│   362 │   │   │   with run_native_threads(ctx.native_threads):                                                                                       │
+│   363 │   │   │   │   result = _dispatch.execute_route(ctx, decision, refusals)                                                                      │
+│                                                                                                                                                      │
+│ /home/louis/decoy/bench-std/venv/lib/python3.12/site-packages/decoy_engine/execution/_pipeline_context.py:514 in decide_route                        │
+│                                                                                                                                                      │
+│   511 │   │                                                                                                                                          │
+│   512 │   │   return _stream.decide_stream_route(ctx, decide_route)                                                                                  │
+│   513 │   mixed = _mixed_static_plan(ctx)                                                                                                            │
+│ ❱ 514 │   route, route_reason = _pipeline_routing.resolve_execution_route(                                                                           │
+│   515 │   │   routing_profile(ctx.profile, ctx.caller_sources, ctx.prepared.prepared),                                                               │
+│   516 │   │   plan=ctx.plan,                                                                                                                         │
+│   517 │   │   registry=ctx.registry,                                                                                                                 │
+│                                                                                                                                                      │
+│ /home/louis/decoy/bench-std/venv/lib/python3.12/site-packages/decoy_engine/execution/_pipeline_routing_signals.py:592 in resolve_execution_route     │
+│                                                                                                                                                      │
+│   589 │   │   engine_version=engine_version,                                                                                                         │
+│   590 │   │   prepared_tables=prepared_tables,                                                                                                       │
+│   591 │   )                                                                                                                                          │
+│ ❱ 592 │   route, route_reason = decide_execution_route(                                                                                              │
+│   593 │   │   profile,                                                                                                                               │
+│   594 │   │   has_generate_table=has_generate_table,                                                                                                 │
+│   595 │   │   has_mask_table=has_mask_table,                                                                                                         │
+│                                                                                                                                                      │
+│ /home/louis/decoy/bench-std/venv/lib/python3.12/site-packages/decoy_engine/execution/_pipeline_routing.py:477 in decide_execution_route              │
+│                                                                                                                                                      │
+│   474 │   │   byte_estimate_full_frame_reason = (                                                                                                    │
+│   475 │   │   │   reasons.route.CROSS_TABLE_CYCLE if (eligible and cyclic) else route_reason                                                         │
+│   476 │   │   )                                                                                                                                      │
+│ ❱ 477 │   │   raise ExecutionError(                                                                                                                  │
+│   478 │   │   │   code=reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED,                                                                              │
+│   479 │   │   │   message=(                                                                                                                          │
+│   480 │   │   │   │   "FK job rejected before read: the byte-level memory estimator "                                                                │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ExecutionError: [fk_full_frame_oom_risk_rejected] FK job rejected before read: the byte-level memory estimator 
+(docs/plans/2026-07-10-oom-avoidance-routing-redesign.md §13) predicts this job would not fit the full_frame budget within margin, and no bounded route 
+applies -- the job is not out-of-core-eligible (out_of_core_row_error_strategy_unsupported) and not sequential-eligible (fidelity_report_requested). 
+Reduce the job size, make it out-of-core-eligible (supported strategies + an acyclic single-parent FK graph), or force execution_mode='full_frame' to 
+override at your own memory risk.

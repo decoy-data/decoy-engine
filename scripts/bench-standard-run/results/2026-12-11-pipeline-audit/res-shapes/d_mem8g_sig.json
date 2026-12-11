@@ -1,0 +1,28 @@
+{
+  "exit_code": -9,
+  "wall_s": 80.17314491793513,
+  "peak_rss_bytes": 8657309696,
+  "memory_max_seen": "8589934592",
+  "stderr_tail": "",
+  "name": "d_mem8g_sig",
+  "argv": [
+    "run",
+    "standard_run.decoy",
+    "--json"
+  ],
+  "cap_probe": {
+    "nproc": "8",
+    "sched_getaffinity": 8,
+    "cpu_count": 26,
+    "cgroup": "/user.slice/user-1000.slice/user@1000.service/app.slice/run-r459f625328554753bb9eba873abe13df.scope",
+    "memory.max": "8589934592"
+  },
+  "loadavg_before": [
+    "10.10",
+    "11.26",
+    "11.96"
+  ],
+  "wrap": "",
+  "json_parse": "failed",
+  "exit_ok": false
+}

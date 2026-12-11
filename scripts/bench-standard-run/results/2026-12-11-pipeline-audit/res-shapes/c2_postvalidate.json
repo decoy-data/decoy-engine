@@ -1,0 +1,28 @@
+{
+  "exit_code": 3,
+  "wall_s": 16.4902820950374,
+  "peak_rss_bytes": 3281567744,
+  "memory_max_seen": "34359738368",
+  "stderr_tail": "error: fk_full_frame_oom_risk_rejected: FK full frame OOM risk rejected.\n  hint: rerun with --verbose for the full traceback.\n",
+  "name": "c2_postvalidate",
+  "argv": [
+    "run",
+    "standard_run.decoy",
+    "--post-validate"
+  ],
+  "cap_probe": {
+    "nproc": "8",
+    "sched_getaffinity": 8,
+    "cpu_count": 26,
+    "cgroup": "/user.slice/user-1000.slice/user@1000.service/app.slice/run-r6151b7d157bd4f02a18bd54e58ee5b91.scope",
+    "memory.max": "34359738368"
+  },
+  "loadavg_before": [
+    "12.37",
+    "12.34",
+    "11.37"
+  ],
+  "wrap": "",
+  "json_parse": "failed",
+  "exit_ok": false
+}

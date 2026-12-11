@@ -1,0 +1,30 @@
+{
+ "ooc_rejections": [
+  [
+   "out_of_core_row_error_strategy_unsupported",
+   "customers.('birth_date',): date_shift records per-value format errors (D8-quarantined full-frame) and needs whole-column format detection that does not chunk; the out-of-core route has neither, so it falls back to sequential/full-frame."
+  ],
+  [
+   "out_of_core_row_error_strategy_unsupported",
+   "order_items.('shipped_date',): date_shift records per-value format errors (D8-quarantined full-frame) and needs whole-column format detection that does not chunk; the out-of-core route has neither, so it falls back to sequential/full-frame."
+  ],
+  [
+   "out_of_core_strategy_unsupported",
+   "strategy 'from_parent' is not in the out-of-core strategy surface."
+  ],
+  [
+   "out_of_core_row_error_strategy_unsupported",
+   "orders.('order_date',): date_shift records per-value format errors (D8-quarantined full-frame) and needs whole-column format detection that does not chunk; the out-of-core route has neither, so it falls back to sequential/full-frame."
+  ],
+  [
+   "out_of_core_strategy_unsupported",
+   "strategy 'from_parent' is not in the out-of-core strategy surface."
+  ],
+  [
+   "out_of_core_row_error_strategy_unsupported",
+   "orders.('ship_date',): date_shift records per-value format errors (D8-quarantined full-frame) and needs whole-column format detection that does not chunk; the out-of-core route has neither, so it falls back to sequential/full-frame."
+  ]
+ ],
+ "out_of_core_routing_signals": "(False, 'out_of_core_row_error_strategy_unsupported', 1800000, True)",
+ "admission_signals": "(False, None, False)"
+}

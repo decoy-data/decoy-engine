@@ -1,0 +1,21 @@
+╭─ v decoy run ──────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Pipeline    shape_a_customers.decoy                                                                        │
+│ Mode        mask                                                                                           │
+│ Elapsed     6.67s                                                                                          │
+│ Tables      1                                                                                              │
+│ Rows        100000                                                                                         │
+│ Files       1                                                                                              │
+│ Project     .                                                                                              │
+│ Run folder  out/shape_a_customers/20261211T161559971618Z-25121a39                                          │
+│ Latest      out/shape_a_customers/current                                                                  │
+│ Library     evidence 616eb4c1769b in .decoy                                                                │
+│ Route       native (compiled kernel)                                                                       │
+│ Sink        used                                                                                           │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+  customers  100000 rows  out/shape_a_customers/20261211T161559971618Z-25121a39/out/customers.parquet
+
+Execution route
+  Mode: chunked
+  Reason: single mask table 'customers' with only chunk-safe (value-keyed) scalar strategies, no FK edges, and no generate tables, on the pandas substrate. source holds 100000 rows, at or above the auto-chunk threshold (100000), with chunk-stable dtypes.
+  Note: this is the execution ROUTE decision, not the per-column masking rationale. For that, run decoy validate compile --explain before the run.

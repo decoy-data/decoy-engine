@@ -1,0 +1,146 @@
+{
+ "chunked": false,
+ "any_generate": false,
+ "quality_metrics": {
+  "chunked_route": {
+   "table": "customers",
+   "native_admitted": true,
+   "reroute_reason": null,
+   "decline_records": [],
+   "strategy_branch_calls": {
+    "date_shift": 100,
+    "faker": 800,
+    "hash": 100,
+    "redact": 100,
+    "passthrough": 100
+   },
+   "pandas_read_passthrough": [],
+   "columns": [
+    {
+     "column": "customer_id",
+     "strategy": "hash",
+     "planned_backend": "rust_companion",
+     "executed_backend": "rust_companion",
+     "calls": 100
+    },
+    {
+     "column": "first_name",
+     "strategy": "faker",
+     "planned_backend": "rust_pool_select",
+     "executed_backend": "rust_pool_select",
+     "calls": 100
+    },
+    {
+     "column": "last_name",
+     "strategy": "faker",
+     "planned_backend": "rust_pool_select",
+     "executed_backend": "rust_pool_select",
+     "calls": 100
+    },
+    {
+     "column": "email",
+     "strategy": "faker",
+     "planned_backend": "rust_pool_select",
+     "executed_backend": "rust_pool_select",
+     "calls": 100
+    },
+    {
+     "column": "phone",
+     "strategy": "faker",
+     "planned_backend": "rust_pool_select",
+     "executed_backend": "rust_pool_select",
+     "calls": 100
+    },
+    {
+     "column": "street_address",
+     "strategy": "faker",
+     "planned_backend": "rust_pool_select",
+     "executed_backend": "rust_pool_select",
+     "calls": 100
+    },
+    {
+     "column": "city",
+     "strategy": "faker",
+     "planned_backend": "rust_pool_select",
+     "executed_backend": "rust_pool_select",
+     "calls": 100
+    },
+    {
+     "column": "state",
+     "strategy": "faker",
+     "planned_backend": "rust_pool_select",
+     "executed_backend": "rust_pool_select",
+     "calls": 100
+    },
+    {
+     "column": "zip",
+     "strategy": "faker",
+     "planned_backend": "rust_pool_select",
+     "executed_backend": "rust_pool_select",
+     "calls": 100
+    },
+    {
+     "column": "birth_date",
+     "strategy": "date_shift",
+     "planned_backend": "rust_companion",
+     "executed_backend": "rust_companion",
+     "calls": 100
+    },
+    {
+     "column": "notes",
+     "strategy": "redact",
+     "planned_backend": "arrow_python",
+     "executed_backend": "arrow_python",
+     "calls": 100
+    },
+    {
+     "column": "status",
+     "strategy": "passthrough",
+     "planned_backend": "arrow_python",
+     "executed_backend": "arrow_python",
+     "calls": 100
+    }
+   ]
+  },
+  "auto_chunk": {
+   "mode": "chunked",
+   "chunk_size_rows": 50000,
+   "threshold_rows": 100000,
+   "source_rows": 5000000,
+   "chunk_count": 100,
+   "reason": "single mask table 'customers' with only chunk-safe (value-keyed) scalar strategies, no FK edges, and no generate tables, on the pandas substrate. source holds 5000000 rows, at or above the auto-chunk threshold (100000), with chunk-stable dtypes.",
+   "lane": "dispatcher",
+   "lane_reason": null,
+   "native_threads": 8,
+   "native_thread_clamp": {
+    "requested": 8,
+    "applied": 8
+   },
+   "output": {
+    "mode": "streamed",
+    "reason": "eligible",
+    "row_groups": 5,
+    "byte_cut_row_groups": 0,
+    "held_back_chunks": 0,
+    "spilled_chunks": 0
+   },
+   "input": {
+    "mode": "lazy",
+    "reason": "eligible",
+    "source_row_groups": 10,
+    "source_max_row_group_rows": 500000
+   }
+  },
+  "execution": {
+   "execution_mode": "full_frame",
+   "route_reason": "no_relationships",
+   "eviction": "none",
+   "outputs_streamed": true,
+   "loaded_fully_in_memory": false,
+   "native_threads": {
+    "count": 8,
+    "source": "explicit"
+   }
+  }
+ }
+}

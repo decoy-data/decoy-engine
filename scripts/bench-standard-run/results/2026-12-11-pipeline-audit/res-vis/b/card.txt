@@ -1,0 +1,19 @@
+Evidence: /home/louis/decoy/bench-std/dw/res-vis/b/evidence.json
+╭─ v decoy run ──────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Pipeline    shape_b_csv.decoy                                                                              │
+│ Mode        mask                                                                                           │
+│ Elapsed     10.43s                                                                                         │
+│ Tables      3                                                                                              │
+│ Rows        100000                                                                                         │
+│ Files       3                                                                                              │
+│ Project     .                                                                                              │
+│ Run folder  out/shape_b_csv/20261211T161613885870Z-2157dd91                                                │
+│ Latest      out/shape_b_csv/current                                                                        │
+│ Library     evidence 2e2e712a25aa in .decoy                                                                │
+│ Route       sequential                                                                                     │
+│ Sink        run.sink_unused.post_scan                                                                      │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+  customers  10000 rows  out/shape_b_csv/20261211T161613885870Z-2157dd91/out/customers.csv
+  orders  30000 rows  out/shape_b_csv/20261211T161613885870Z-2157dd91/out/orders.csv
+  order_items  60000 rows  out/shape_b_csv/20261211T161613885870Z-2157dd91/out/order_items.csv

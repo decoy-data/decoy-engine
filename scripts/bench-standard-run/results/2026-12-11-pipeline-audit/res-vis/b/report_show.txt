@@ -1,0 +1,81 @@
+╭─ v decoy report show ──────────────────────────────────────────────────────────────────────────────────────╮
+│ Schema version        cli-local-1                                                                          │
+│ Producer              decoy-cli                                                                            │
+│ Run ID                2157dd91-6a5c-43...                                                                  │
+│ Run timestamp         2026-12-11T16:16:21.041719+00:00                                                     │
+│ CLI version           0.1.0                                                                                │
+│ Engine version        0.28.14                                                                              │
+│ Pipeline              /home/louis/decoy/bench-std/dw/work/vis_b/shape_b_csv.decoy                          │
+│ Pipeline fingerprint  sha256:96f3bc51f8d47c69...                                                           │
+│ Key label             (none)                                                                               │
+│ Manifest hash         ok (unkeyed integrity check)                                                         │
+│ Warnings              0                                                                                    │
+│ Timings recorded      36                                                                                   │
+│                                                                                                            │
+│ Next:                 decoy report verify /home/louis/decoy/bench-std/dw/res-vis/b/evidence.json           │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+                                              Input fingerprints                                              
+                                                                                                              
+ Table         Path                                             Fingerprint (prefix)         Method   Size    
+ ──────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+ customers     /home/louis/decoy/bench-std/input-100k-csv/cu…   sha256:0de03c5cdae936b4...   full     2469605 
+ orders        /home/louis/decoy/bench-std/input-100k-csv/or…   sha256:6e0432582b2b4182...   full     5003699 
+ order_items   /home/louis/decoy/bench-std/input-100k-csv/or…   sha256:5bff3d72c2e8c137...   full     9623483 
+                                                                                                              
+                                             Output fingerprints                                              
+                                                                                                              
+ Table         Path                                            Fingerprint (prefix)         Method   Size     
+ ──────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+ customers     /home/louis/decoy/bench-std/dw/work/vis_b/ou…   sha256:3f0f3586b12b7439...   full     2223931  
+ orders        /home/louis/decoy/bench-std/dw/work/vis_b/ou…   sha256:d4c8214abb42f87e...   full     7638510  
+ order_items   /home/louis/decoy/bench-std/dw/work/vis_b/ou…   sha256:fa8afe8fec1233c3...   full     14952143 
+                                                                                                              
+             Masking strategies              
+                                             
+ Table         Column            Strategy    
+ ─────────────────────────────────────────── 
+ customers     customer_id       hash        
+ customers     first_name        faker       
+ customers     last_name         faker       
+ customers     email             faker       
+ customers     phone             faker       
+ customers     street_address    faker       
+ customers     city              faker       
+ customers     state             faker       
+ customers     zip               faker       
+ customers     birth_date        date_shift  
+ customers     notes             redact      
+ customers     status            passthrough 
+ orders        order_id          hash        
+ orders        customer_id       from_parent 
+ orders        order_date        date_shift  
+ orders        ship_date         date_shift  
+ orders        shipping_street   faker       
+ orders        shipping_city     faker       
+ orders        shipping_zip      faker       
+ orders        notes             redact      
+ orders        status            passthrough 
+ orders        total_amount      passthrough 
+ orders        tax_amount        passthrough 
+ orders        currency          passthrough 
+ order_items   item_id           hash        
+ order_items   order_id          from_parent 
+ order_items   shipped_date      date_shift  
+ order_items   notes             redact      
+ order_items   product_sku       passthrough 
+ order_items   product_name      passthrough 
+ order_items   quantity          passthrough 
+ order_items   unit_price        passthrough 
+ order_items   discount          passthrough 
+ order_items   line_total        passthrough 
+ order_items   item_status       passthrough 
+ order_items   warehouse_code    passthrough 
+                                             
+     Row counts      
+                     
+ Table         Rows  
+ ─────────────────── 
+ customers     10000 
+ orders        30000 
+ order_items   60000 
+                     

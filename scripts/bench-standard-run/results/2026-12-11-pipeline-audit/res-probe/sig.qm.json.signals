@@ -1,0 +1,4 @@
+{
+ "out_of_core_routing_signals": "(False, 'out_of_core_row_error_strategy_unsupported', 60000, True)",
+ "admission_signals": "(True, None, False)"
+}

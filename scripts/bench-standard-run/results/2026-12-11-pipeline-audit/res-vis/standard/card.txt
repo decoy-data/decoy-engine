@@ -1,0 +1,19 @@
+Evidence: /home/louis/decoy/bench-std/dw/res-vis/standard/evidence.json
+╭─ v decoy run ──────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Pipeline    standard_run.decoy                                                                             │
+│ Mode        mask                                                                                           │
+│ Elapsed     9.82s                                                                                          │
+│ Tables      3                                                                                              │
+│ Rows        100000                                                                                         │
+│ Files       3                                                                                              │
+│ Project     .                                                                                              │
+│ Run folder  out/standard_run/20261211T161439122188Z-5ca26238                                               │
+│ Latest      out/standard_run/current                                                                       │
+│ Library     evidence 2f0842c21f55 in .decoy                                                                │
+│ Route       sequential                                                                                     │
+│ Sink        run.sink_unused.post_scan                                                                      │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+  customers  10000 rows  out/standard_run/20261211T161439122188Z-5ca26238/out/customers.parquet
+  orders  30000 rows  out/standard_run/20261211T161439122188Z-5ca26238/out/orders.parquet
+  order_items  60000 rows  out/standard_run/20261211T161439122188Z-5ca26238/out/order_items.parquet

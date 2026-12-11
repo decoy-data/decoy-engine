@@ -1,0 +1,28 @@
+{
+  "exit_code": 0,
+  "wall_s": 130.29077599500306,
+  "peak_rss_bytes": 3016658944,
+  "memory_max_seen": "34359738368",
+  "stderr_tail": "",
+  "name": "prof_b_csv",
+  "argv": [
+    "run",
+    "shape_b_csv.decoy",
+    "--json"
+  ],
+  "cap_probe": {
+    "nproc": "8",
+    "sched_getaffinity": 8,
+    "cpu_count": 26,
+    "cgroup": "/user.slice/user-1000.slice/user@1000.service/app.slice/run-r9d5be11e6b9941069722f59f6f452a42.scope",
+    "memory.max": "34359738368"
+  },
+  "loadavg_before": [
+    "11.39",
+    "12.34",
+    "12.40"
+  ],
+  "wrap": "/home/louis/decoy/bench-std/venv/bin/py-spy record --native --subprocesses --rate 50 --duration 130 -f raw -o /home/louis/decoy/bench-std/dw/res-prof/prof_b_csv.raw --",
+  "json_parse": "failed",
+  "exit_ok": true
+}

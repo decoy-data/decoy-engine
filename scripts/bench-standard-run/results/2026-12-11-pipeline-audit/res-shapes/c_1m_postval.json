@@ -1,0 +1,28 @@
+{
+  "exit_code": 0,
+  "wall_s": 60.366406781831756,
+  "peak_rss_bytes": 1765572608,
+  "memory_max_seen": "34359738368",
+  "stderr_tail": "",
+  "name": "c_1m_postval",
+  "argv": [
+    "run",
+    "standard_run.decoy",
+    "--post-validate"
+  ],
+  "cap_probe": {
+    "nproc": "8",
+    "sched_getaffinity": 8,
+    "cpu_count": 26,
+    "cgroup": "/user.slice/user-1000.slice/user@1000.service/app.slice/run-rfe4acb419c0044e2823b263809872151.scope",
+    "memory.max": "34359738368"
+  },
+  "loadavg_before": [
+    "11.84",
+    "12.98",
+    "12.55"
+  ],
+  "wrap": "",
+  "json_parse": "failed",
+  "exit_ok": true
+}

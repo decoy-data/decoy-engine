@@ -1,0 +1,169 @@
+{
+  "schema_version": "cli-local-1",
+  "producer": "decoy-cli",
+  "run_id": "71424b0c-c9df-4882-9040-79c2e6e6f181",
+  "run_timestamp": "2026-12-11T16:15:47.167840+00:00",
+  "cli_version": "0.1.0",
+  "engine_version": "0.28.14",
+  "pipeline_path": "/home/louis/decoy/bench-std/dw/work/vis_a/shape_a_customers.decoy",
+  "pipeline_fingerprint": "sha256:d6dd043584531addff22d10ef5e2da07b9d1f1d4223d615760e9c8a893cf78a8",
+  "input_fingerprints": {
+    "customers": {
+      "path": "/home/louis/decoy/bench-std/input-1m/customers.parquet",
+      "fingerprint": "sha256:7d1e0b6014836204728c82afd63c256dd3b80e795932b6681bbddb5ba2d0d2f2",
+      "fingerprint_method": "full",
+      "size_bytes": 7352522
+    }
+  },
+  "output_fingerprints": {
+    "customers": {
+      "path": "/home/louis/decoy/bench-std/dw/work/vis_a/out/shape_a_customers/20261211T161542323499Z-71424b0c/out/customers.parquet",
+      "format": "parquet",
+      "fingerprint": "sha256:01586ba653ac0c5bde7cd6d759bf0690581c025f1fbcc1d92ab414ebe7a8afc1",
+      "fingerprint_method": "full",
+      "size_bytes": 8361424
+    }
+  },
+  "row_counts": {
+    "customers": 100000
+  },
+  "key_label": null,
+  "warnings": [],
+  "timings": [
+    {
+      "strategy_type": "date_shift",
+      "column": "birth_date",
+      "elapsed_ms": 81.89072972163558,
+      "peak_memory_delta_kb": 0
+    },
+    {
+      "strategy_type": "faker",
+      "column": "city",
+      "elapsed_ms": 47.43960569612682,
+      "peak_memory_delta_kb": 0
+    },
+    {
+      "strategy_type": "hash",
+      "column": "customer_id",
+      "elapsed_ms": 41.275147115811706,
+      "peak_memory_delta_kb": 0
+    },
+    {
+      "strategy_type": "faker",
+      "column": "email",
+      "elapsed_ms": 135.89422311633825,
+      "peak_memory_delta_kb": 0
+    },
+    {
+      "strategy_type": "faker",
+      "column": "first_name",
+      "elapsed_ms": 47.65801108442247,
+      "peak_memory_delta_kb": 0
+    },
+    {
+      "strategy_type": "faker",
+      "column": "last_name",
+      "elapsed_ms": 63.08158906176686,
+      "peak_memory_delta_kb": 0
+    },
+    {
+      "strategy_type": "redact",
+      "column": "notes",
+      "elapsed_ms": 6.648585898801684,
+      "peak_memory_delta_kb": 0
+    },
+    {
+      "strategy_type": "faker",
+      "column": "phone",
+      "elapsed_ms": 74.28885181434453,
+      "peak_memory_delta_kb": 0
+    },
+    {
+      "strategy_type": "faker",
+      "column": "state",
+      "elapsed_ms": 71.03292993269861,
+      "peak_memory_delta_kb": 0
+    },
+    {
+      "strategy_type": "passthrough",
+      "column": "status",
+      "elapsed_ms": 1.1092398781329393,
+      "peak_memory_delta_kb": 0
+    },
+    {
+      "strategy_type": "faker",
+      "column": "street_address",
+      "elapsed_ms": 132.73517484776676,
+      "peak_memory_delta_kb": 0
+    },
+    {
+      "strategy_type": "faker",
+      "column": "zip",
+      "elapsed_ms": 100.963942008093,
+      "peak_memory_delta_kb": 0
+    }
+  ],
+  "strategies": [
+    {
+      "table": "customers",
+      "column": "customer_id",
+      "strategy": "hash"
+    },
+    {
+      "table": "customers",
+      "column": "first_name",
+      "strategy": "faker"
+    },
+    {
+      "table": "customers",
+      "column": "last_name",
+      "strategy": "faker"
+    },
+    {
+      "table": "customers",
+      "column": "email",
+      "strategy": "faker"
+    },
+    {
+      "table": "customers",
+      "column": "phone",
+      "strategy": "faker"
+    },
+    {
+      "table": "customers",
+      "column": "street_address",
+      "strategy": "faker"
+    },
+    {
+      "table": "customers",
+      "column": "city",
+      "strategy": "faker"
+    },
+    {
+      "table": "customers",
+      "column": "state",
+      "strategy": "faker"
+    },
+    {
+      "table": "customers",
+      "column": "zip",
+      "strategy": "faker"
+    },
+    {
+      "table": "customers",
+      "column": "birth_date",
+      "strategy": "date_shift"
+    },
+    {
+      "table": "customers",
+      "column": "notes",
+      "strategy": "redact"
+    },
+    {
+      "table": "customers",
+      "column": "status",
+      "strategy": "passthrough"
+    }
+  ],
+  "manifest_hash": "sha256:4618b86a928cd135e20eea3483656ebe031f77e2d6bad50e23bd2eb38dc6e9e3"
+}

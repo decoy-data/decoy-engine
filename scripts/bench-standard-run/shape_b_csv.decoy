@@ -1,0 +1,43 @@
+# Shape b: the standard 3-table job, CSV in and CSV out. Same rules as standard_run.decoy.
+decoy 1
+
+pipeline shape_b_csv {
+  seed 20261211
+  secret ref("env:DECOY_MASK_SECRET")
+
+  let shift = date_shift(min_days: -30, max_days: 30, date_format: "%Y-%m-%d") in dates
+
+  mask customers from csv("in/customers.csv", header: true) to csv("out/customers.csv") {
+    customer_id    : hash in customer_identity
+    first_name     : faker(person_first_name) in first_names deterministic
+    last_name      : faker(person_last_name) in last_names deterministic
+    email          : faker(person_email) in emails deterministic
+    phone          : faker(person_phone) in phones deterministic
+    street_address : faker(address_street) in streets deterministic
+    city           : faker(address_city) in cities deterministic
+    state          : faker(address_state) in states deterministic
+    zip            : faker(address_zip) in zips deterministic
+    birth_date     : shift
+    notes          : redact
+    keep status
+  }
+
+  mask orders from csv("in/orders.csv", header: true) to csv("out/orders.csv") {
+    order_id        : hash in order_identity
+    customer_id     <- customers.customer_id orphans fail
+    order_date, ship_date : shift
+    shipping_street : faker(address_street) in streets deterministic
+    shipping_city   : faker(address_city) in cities deterministic
+    shipping_zip    : faker(address_zip) in zips deterministic
+    notes           : redact
+    keep status, total_amount, tax_amount, currency
+  }
+
+  mask order_items from csv("in/order_items.csv", header: true) to csv("out/order_items.csv") {
+    item_id      : hash in item_identity
+    order_id     <- orders.order_id orphans fail
+    shipped_date : shift
+    notes        : redact
+    keep product_sku, product_name, quantity, unit_price, discount, line_total, item_status, warehouse_code
+  }
+}

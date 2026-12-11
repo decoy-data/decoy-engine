@@ -1,0 +1,46 @@
+# Shape d: the standard job, but child keys use the parent's namespace (hash in the same namespace)
+# and no `<-` link is declared. The keys still match across tables, and the router sees no
+# relationship edges. The `<-` form is out-of-core ineligible: 'from_parent' is not in the
+# out-of-core strategy surface (checked with hook_run.py, ooc_rejections).
+decoy 1
+
+pipeline shape_d_namespace {
+  seed 20261211
+  secret ref("env:DECOY_MASK_SECRET")
+
+  let shift = date_shift(min_days: -30, max_days: 30) in dates
+
+  mask customers from parquet("in/customers.parquet") to parquet("out/customers.parquet") {
+    customer_id    : hash in customer_identity
+    first_name     : faker(person_first_name) in first_names deterministic
+    last_name      : faker(person_last_name) in last_names deterministic
+    email          : faker(person_email) in emails deterministic
+    phone          : faker(person_phone) in phones deterministic
+    street_address : faker(address_street) in streets deterministic
+    city           : faker(address_city) in cities deterministic
+    state          : faker(address_state) in states deterministic
+    zip            : faker(address_zip) in zips deterministic
+    birth_date     : shift
+    notes          : redact
+    keep status
+  }
+
+  mask orders from parquet("in/orders.parquet") to parquet("out/orders.parquet") {
+    order_id        : hash in order_identity
+    customer_id     : hash in customer_identity
+    order_date, ship_date : shift
+    shipping_street : faker(address_street) in streets deterministic
+    shipping_city   : faker(address_city) in cities deterministic
+    shipping_zip    : faker(address_zip) in zips deterministic
+    notes           : redact
+    keep status, total_amount, tax_amount, currency
+  }
+
+  mask order_items from parquet("in/order_items.parquet") to parquet("out/order_items.parquet") {
+    item_id      : hash in item_identity
+    order_id     : hash in order_identity
+    shipped_date : shift
+    notes        : redact
+    keep product_sku, product_name, quantity, unit_price, discount, line_total, item_status, warehouse_code
+  }
+}

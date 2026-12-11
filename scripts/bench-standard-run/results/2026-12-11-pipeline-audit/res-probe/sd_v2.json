@@ -1,0 +1,39 @@
+{
+  "exit_code": 1,
+  "wall_s": 2.4904051299672574,
+  "peak_rss_bytes": 195473408,
+  "memory_max_seen": "8589934592",
+  "stderr_tail": "",
+  "name": "sd_v2",
+  "argv": [
+    "run",
+    "d_v2.decoy",
+    "--json"
+  ],
+  "cap_probe": {
+    "nproc": "8",
+    "sched_getaffinity": 8,
+    "cpu_count": 26,
+    "cgroup": "/user.slice/user-1000.slice/user@1000.service/app.slice/run-r8b799993b0804b988ef3ef28318306fc.scope",
+    "memory.max": "8589934592"
+  },
+  "loadavg_before": [
+    "15.31",
+    "14.11",
+    "12.61"
+  ],
+  "wrap": "",
+  "route": {
+    "execution_mode": null,
+    "route_reason": null,
+    "chunked": false,
+    "native": null
+  },
+  "native_route": null,
+  "resources": null,
+  "phases": [],
+  "tables": [],
+  "cli_elapsed_s": null,
+  "output_dir": null,
+  "exit_ok": false
+}

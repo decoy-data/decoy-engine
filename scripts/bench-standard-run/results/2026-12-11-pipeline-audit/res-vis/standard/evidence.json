@@ -1,0 +1,461 @@
+{
+  "schema_version": "cli-local-1",
+  "producer": "decoy-cli",
+  "run_id": "5ca26238-6682-447b-9ab7-fb93c7e5994d",
+  "run_timestamp": "2026-12-11T16:14:45.552983+00:00",
+  "cli_version": "0.1.0",
+  "engine_version": "0.28.14",
+  "pipeline_path": "/home/louis/decoy/bench-std/dw/work/vis_standard/standard_run.decoy",
+  "pipeline_fingerprint": "sha256:c1c45a9817c712a04f1cb735aad7588ea5c4acc0098273ad82b6f780791903c2",
+  "input_fingerprints": {
+    "customers": {
+      "path": "/home/louis/decoy/bench-std/input-100k/customers.parquet",
+      "fingerprint": "sha256:2d6e469d1d25b8c170c7163aad9af63dbe989052cc1283cdf23556386828de88",
+      "fingerprint_method": "full",
+      "size_bytes": 881877
+    },
+    "orders": {
+      "path": "/home/louis/decoy/bench-std/input-100k/orders.parquet",
+      "fingerprint": "sha256:6fd3e46fa0204e20fac090d2fd3d4d6cc9ebc5d3d88d88891257f4867a69e5ff",
+      "fingerprint_method": "full",
+      "size_bytes": 1108051
+    },
+    "order_items": {
+      "path": "/home/louis/decoy/bench-std/input-100k/order_items.parquet",
+      "fingerprint": "sha256:904a54375523757abe8377b2cf673c7eda0719bd8aa1ed02dad5d194f5ac1f1f",
+      "fingerprint_method": "full",
+      "size_bytes": 1906255
+    }
+  },
+  "output_fingerprints": {
+    "customers": {
+      "path": "/home/louis/decoy/bench-std/dw/work/vis_standard/out/standard_run/20261211T161439122188Z-5ca26238/out/customers.parquet",
+      "format": "parquet",
+      "fingerprint": "sha256:c26a0449697c0dceb7f4a01122e8153588413ff50600a8cf829bc3dc9b29e3c1",
+      "fingerprint_method": "full",
+      "size_bytes": 1088299
+    },
+    "orders": {
+      "path": "/home/louis/decoy/bench-std/dw/work/vis_standard/out/standard_run/20261211T161439122188Z-5ca26238/out/orders.parquet",
+      "format": "parquet",
+      "fingerprint": "sha256:c32258ecd5c6cdc0bee337d39295478c1608673dff974bb3b96bfad30903f75b",
+      "fingerprint_method": "full",
+      "size_bytes": 3387363
+    },
+    "order_items": {
+      "path": "/home/louis/decoy/bench-std/dw/work/vis_standard/out/standard_run/20261211T161439122188Z-5ca26238/out/order_items.parquet",
+      "format": "parquet",
+      "fingerprint": "sha256:a6404e8bb7538fcb5b6d4d86be1578b39b9d88b6962b0f3dcfcb61fbfb9e55e6",
+      "fingerprint_method": "full",
+      "size_bytes": 8761017
+    }
+  },
+  "row_counts": {
+    "customers": 10000,
+    "orders": 30000,
+    "order_items": 60000
+  },
+  "key_label": null,
+  "warnings": [],
+  "timings": [
+    {
+      "strategy_type": "date_shift",
+      "column": "birth_date",
+      "elapsed_ms": 24.228309048339725,
+      "peak_memory_delta_kb": 128
+    },
+    {
+      "strategy_type": "faker",
+      "column": "city",
+      "elapsed_ms": 465.50211193971336,
+      "peak_memory_delta_kb": 136
+    },
+    {
+      "strategy_type": "hash",
+      "column": "customer_id",
+      "elapsed_ms": 8.319905027747154,
+      "peak_memory_delta_kb": 32
+    },
+    {
+      "strategy_type": "faker",
+      "column": "email",
+      "elapsed_ms": 782.4579838197678,
+      "peak_memory_delta_kb": 0
+    },
+    {
+      "strategy_type": "faker",
+      "column": "first_name",
+      "elapsed_ms": 560.8643880113959,
+      "peak_memory_delta_kb": 124
+    },
+    {
+      "strategy_type": "faker",
+      "column": "last_name",
+      "elapsed_ms": 692.8189571481198,
+      "peak_memory_delta_kb": 528
+    },
+    {
+      "strategy_type": "redact",
+      "column": "notes",
+      "elapsed_ms": 5.182577995583415,
+      "peak_memory_delta_kb": 1936
+    },
+    {
+      "strategy_type": "faker",
+      "column": "phone",
+      "elapsed_ms": 223.22489391081035,
+      "peak_memory_delta_kb": 1260
+    },
+    {
+      "strategy_type": "faker",
+      "column": "state",
+      "elapsed_ms": 59.633017051965,
+      "peak_memory_delta_kb": 604
+    },
+    {
+      "strategy_type": "passthrough",
+      "column": "status",
+      "elapsed_ms": 0.01274910755455494,
+      "peak_memory_delta_kb": 0
+    },
+    {
+      "strategy_type": "faker",
+      "column": "street_address",
+      "elapsed_ms": 932.210996048525,
+      "peak_memory_delta_kb": 1420
+    },
+    {
+      "strategy_type": "faker",
+      "column": "zip",
+      "elapsed_ms": 59.316202998161316,
+      "peak_memory_delta_kb": 948
+    },
+    {
+      "strategy_type": "passthrough",
+      "column": "currency",
+      "elapsed_ms": 0.010799150913953781,
+      "peak_memory_delta_kb": 0
+    },
+    {
+      "strategy_type": "fk_resolve",
+      "column": "customer_id",
+      "elapsed_ms": 50.441697938367724,
+      "peak_memory_delta_kb": 1052
+    },
+    {
+      "strategy_type": "redact",
+      "column": "notes",
+      "elapsed_ms": 7.959709968417883,
+      "peak_memory_delta_kb": 4756
+    },
+    {
+      "strategy_type": "date_shift",
+      "column": "order_date",
+      "elapsed_ms": 114.66636206023395,
+      "peak_memory_delta_kb": 464
+    },
+    {
+      "strategy_type": "hash",
+      "column": "order_id",
+      "elapsed_ms": 40.557964937761426,
+      "peak_memory_delta_kb": 1392
+    },
+    {
+      "strategy_type": "date_shift",
+      "column": "ship_date",
+      "elapsed_ms": 120.67938805557787,
+      "peak_memory_delta_kb": 0
+    },
+    {
+      "strategy_type": "faker",
+      "column": "shipping_city",
+      "elapsed_ms": 57.00415815226734,
+      "peak_memory_delta_kb": 48
+    },
+    {
+      "strategy_type": "faker",
+      "column": "shipping_street",
+      "elapsed_ms": 69.3466579541564,
+      "peak_memory_delta_kb": 1464
+    },
+    {
+      "strategy_type": "faker",
+      "column": "shipping_zip",
+      "elapsed_ms": 49.38962310552597,
+      "peak_memory_delta_kb": 1248
+    },
+    {
+      "strategy_type": "passthrough",
+      "column": "status",
+      "elapsed_ms": 0.013334909453988075,
+      "peak_memory_delta_kb": 0
+    },
+    {
+      "strategy_type": "passthrough",
+      "column": "tax_amount",
+      "elapsed_ms": 0.004485016688704491,
+      "peak_memory_delta_kb": 0
+    },
+    {
+      "strategy_type": "passthrough",
+      "column": "total_amount",
+      "elapsed_ms": 0.004081986844539642,
+      "peak_memory_delta_kb": 0
+    },
+    {
+      "strategy_type": "passthrough",
+      "column": "discount",
+      "elapsed_ms": 0.015144934877753258,
+      "peak_memory_delta_kb": 0
+    },
+    {
+      "strategy_type": "hash",
+      "column": "item_id",
+      "elapsed_ms": 61.31823803298175,
+      "peak_memory_delta_kb": 624
+    },
+    {
+      "strategy_type": "passthrough",
+      "column": "item_status",
+      "elapsed_ms": 0.014793826267123222,
+      "peak_memory_delta_kb": 0
+    },
+    {
+      "strategy_type": "passthrough",
+      "column": "line_total",
+      "elapsed_ms": 0.0061979517340660095,
+      "peak_memory_delta_kb": 0
+    },
+    {
+      "strategy_type": "redact",
+      "column": "notes",
+      "elapsed_ms": 14.499670825898647,
+      "peak_memory_delta_kb": 4108
+    },
+    {
+      "strategy_type": "passthrough",
+      "column": "product_name",
+      "elapsed_ms": 0.009559094905853271,
+      "peak_memory_delta_kb": 0
+    },
+    {
+      "strategy_type": "passthrough",
+      "column": "product_sku",
+      "elapsed_ms": 0.0030330847948789597,
+      "peak_memory_delta_kb": 0
+    },
+    {
+      "strategy_type": "passthrough",
+      "column": "quantity",
+      "elapsed_ms": 0.002489890903234482,
+      "peak_memory_delta_kb": 0
+    },
+    {
+      "strategy_type": "date_shift",
+      "column": "shipped_date",
+      "elapsed_ms": 107.1697911247611,
+      "peak_memory_delta_kb": 3696
+    },
+    {
+      "strategy_type": "passthrough",
+      "column": "unit_price",
+      "elapsed_ms": 0.01044408418238163,
+      "peak_memory_delta_kb": 0
+    },
+    {
+      "strategy_type": "passthrough",
+      "column": "warehouse_code",
+      "elapsed_ms": 0.002845190465450287,
+      "peak_memory_delta_kb": 0
+    },
+    {
+      "strategy_type": "fk_resolve",
+      "column": "order_id",
+      "elapsed_ms": 117.74579202756286,
+      "peak_memory_delta_kb": 672
+    }
+  ],
+  "strategies": [
+    {
+      "table": "customers",
+      "column": "customer_id",
+      "strategy": "hash"
+    },
+    {
+      "table": "customers",
+      "column": "first_name",
+      "strategy": "faker"
+    },
+    {
+      "table": "customers",
+      "column": "last_name",
+      "strategy": "faker"
+    },
+    {
+      "table": "customers",
+      "column": "email",
+      "strategy": "faker"
+    },
+    {
+      "table": "customers",
+      "column": "phone",
+      "strategy": "faker"
+    },
+    {
+      "table": "customers",
+      "column": "street_address",
+      "strategy": "faker"
+    },
+    {
+      "table": "customers",
+      "column": "city",
+      "strategy": "faker"
+    },
+    {
+      "table": "customers",
+      "column": "state",
+      "strategy": "faker"
+    },
+    {
+      "table": "customers",
+      "column": "zip",
+      "strategy": "faker"
+    },
+    {
+      "table": "customers",
+      "column": "birth_date",
+      "strategy": "date_shift"
+    },
+    {
+      "table": "customers",
+      "column": "notes",
+      "strategy": "redact"
+    },
+    {
+      "table": "customers",
+      "column": "status",
+      "strategy": "passthrough"
+    },
+    {
+      "table": "orders",
+      "column": "order_id",
+      "strategy": "hash"
+    },
+    {
+      "table": "orders",
+      "column": "customer_id",
+      "strategy": "from_parent"
+    },
+    {
+      "table": "orders",
+      "column": "order_date",
+      "strategy": "date_shift"
+    },
+    {
+      "table": "orders",
+      "column": "ship_date",
+      "strategy": "date_shift"
+    },
+    {
+      "table": "orders",
+      "column": "shipping_street",
+      "strategy": "faker"
+    },
+    {
+      "table": "orders",
+      "column": "shipping_city",
+      "strategy": "faker"
+    },
+    {
+      "table": "orders",
+      "column": "shipping_zip",
+      "strategy": "faker"
+    },
+    {
+      "table": "orders",
+      "column": "notes",
+      "strategy": "redact"
+    },
+    {
+      "table": "orders",
+      "column": "status",
+      "strategy": "passthrough"
+    },
+    {
+      "table": "orders",
+      "column": "total_amount",
+      "strategy": "passthrough"
+    },
+    {
+      "table": "orders",
+      "column": "tax_amount",
+      "strategy": "passthrough"
+    },
+    {
+      "table": "orders",
+      "column": "currency",
+      "strategy": "passthrough"
+    },
+    {
+      "table": "order_items",
+      "column": "item_id",
+      "strategy": "hash"
+    },
+    {
+      "table": "order_items",
+      "column": "order_id",
+      "strategy": "from_parent"
+    },
+    {
+      "table": "order_items",
+      "column": "shipped_date",
+      "strategy": "date_shift"
+    },
+    {
+      "table": "order_items",
+      "column": "notes",
+      "strategy": "redact"
+    },
+    {
+      "table": "order_items",
+      "column": "product_sku",
+      "strategy": "passthrough"
+    },
+    {
+      "table": "order_items",
+      "column": "product_name",
+      "strategy": "passthrough"
+    },
+    {
+      "table": "order_items",
+      "column": "quantity",
+      "strategy": "passthrough"
+    },
+    {
+      "table": "order_items",
+      "column": "unit_price",
+      "strategy": "passthrough"
+    },
+    {
+      "table": "order_items",
+      "column": "discount",
+      "strategy": "passthrough"
+    },
+    {
+      "table": "order_items",
+      "column": "line_total",
+      "strategy": "passthrough"
+    },
+    {
+      "table": "order_items",
+      "column": "item_status",
+      "strategy": "passthrough"
+    },
+    {
+      "table": "order_items",
+      "column": "warehouse_code",
+      "strategy": "passthrough"
+    }
+  ],
+  "manifest_hash": "sha256:04451abf97a28fbff62bf5449e0eda923baf0f93a5b17bbae5b1f48b203bd535"
+}

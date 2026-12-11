@@ -1,0 +1,39 @@
+╭─ v decoy run ──────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Pipeline    shape_b_csv.decoy                                                                              │
+│ Mode        mask                                                                                           │
+│ Elapsed     11.34s                                                                                         │
+│ Tables      3                                                                                              │
+│ Rows        100000                                                                                         │
+│ Files       3                                                                                              │
+│ Project     .                                                                                              │
+│ Run folder  out/shape_b_csv/20261211T161636163366Z-790e9eab                                                │
+│ Latest      out/shape_b_csv/current                                                                        │
+│ Library     evidence af73c0a14638 in .decoy                                                                │
+│ Route       sequential                                                                                     │
+│ Sink        run.sink_unused.post_scan                                                                      │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+  customers  10000 rows  out/shape_b_csv/20261211T161636163366Z-790e9eab/out/customers.csv
+  orders  30000 rows  out/shape_b_csv/20261211T161636163366Z-790e9eab/out/orders.csv
+  order_items  60000 rows  out/shape_b_csv/20261211T161636163366Z-790e9eab/out/order_items.csv
+
+Execution route
+  Mode: pandas_fallback
+  Reason: job has FK relationship edges (relationship-route candidate); the live relationship route is chosen by run_pipeline's decide_execution_route (sequential / out-of-core / full-frame), not by this planner.
+                                                                                                              
+ Lane declined              Why                                                                               
+ ──────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+ chunked                    chunked execution masks one table per run; job declares 3 mask tables (customers, 
+                            order_items, orders); chunked_relationships_unsupported: configs with FK          
+                            relationships cannot run chunked (resolving a child key reads the whole parent    
+                            frame)                                                                            
+ sequential_relationship    DEFERRED to the live router: job has FK relationship edges (relationship-route    
+                            candidate); the sequential-vs-out-of-core-vs-full-frame decision is made by       
+                            run_pipeline's decide_execution_route from job size + out-of-core compatibility,  
+                            not by this planner (PLANNER_ROUTING_ENABLED stays False).                        
+ out_of_core_relationship   DEFERRED to the live router: job has FK relationship edges (relationship-route    
+                            candidate); the sequential-vs-out-of-core-vs-full-frame decision is made by       
+                            run_pipeline's decide_execution_route from job size + out-of-core compatibility,  
+                            not by this planner (PLANNER_ROUTING_ENABLED stays False).                        
+                                                                                                              
+  Note: this is the execution ROUTE decision, not the per-column masking rationale. For that, run decoy validate compile --explain before the run.

@@ -1,0 +1,24 @@
+{
+ "chunked": false,
+ "any_generate": false,
+ "quality_metrics": {
+  "execution": {
+   "execution_mode": "full_frame",
+   "route_reason": "no_relationships",
+   "eviction": "none",
+   "outputs_streamed": false,
+   "loaded_fully_in_memory": true,
+   "native_threads": {
+    "count": 8,
+    "source": "explicit"
+   }
+  },
+  "unified_slice_decline": {
+   "code": "slice_not_single_mask_table",
+   "table": "customers",
+   "column": null,
+   "table_wide": true,
+   "strategy": null
+  }
+ }
+}

@@ -1,0 +1,47 @@
+╭─ v decoy run ──────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Pipeline    standard_run.decoy                                                                             │
+│ Mode        mask                                                                                           │
+│ Elapsed     13.46s                                                                                         │
+│ Tables      3                                                                                              │
+│ Rows        100000                                                                                         │
+│ Files       3                                                                                              │
+│ Project     .                                                                                              │
+│ Run folder  out/standard_run/20261211T161707894920Z-b08eb1de                                               │
+│ Latest      out/standard_run/current                                                                       │
+│ Library     evidence b95aa2dc5c94 in .decoy                                                                │
+│ Route       pandas (legacy adapter)                                                                        │
+│ Sink        run.sink_unused.post_scan                                                                      │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+  customers  10000 rows  out/standard_run/20261211T161707894920Z-b08eb1de/out/customers.parquet
+  orders  30000 rows  out/standard_run/20261211T161707894920Z-b08eb1de/out/orders.parquet
+  order_items  60000 rows  out/standard_run/20261211T161707894920Z-b08eb1de/out/order_items.parquet
+
+Fidelity (quick inline check)
+                                     
+ Table         Grade   Overall score 
+ ─────────────────────────────────── 
+ customers     A       0.955         
+ orders        B       0.898         
+ order_items   B       0.900         
+                                     
+  Note: a quick marginal check; a low grade does not fail the run. For the fuller post-hoc grade, run decoy report fidelity .
+
+Post-validation
+  warning: customers.first_name: 618 distinct source values map to 284 distinct outputs (334 merged, pool_size 10000). A larger pool_size or a unique column keeps them apart.
+  warning: customers.last_name: 977 distinct source values map to 461 distinct outputs (516 merged, pool_size 10000). A larger pool_size or a unique column keeps them apart.
+  warning: customers.email: 10000 distinct source values map to 6218 distinct outputs (3782 merged, pool_size 10000). A larger pool_size or a unique column keeps them apart.
+  warning: customers.phone: 10000 distinct source values map to 6300 distinct outputs (3700 merged, pool_size 10000). A larger pool_size or a unique column keeps them apart.
+  warning: customers.street_address: 3654 distinct source values map to 3061 distinct outputs (593 merged, pool_size 10000). A larger pool_size or a unique column keeps them apart.
+  warning: customers.city: 1404 distinct source values map to 1261 distinct outputs (143 merged, pool_size 10000). A larger pool_size or a unique column keeps them apart.
+  warning: customers.state: 34 distinct source values map to 22 distinct outputs (12 merged, pool_size 10000). A larger pool_size or a unique column keeps them apart.
+  warning: customers.zip: 9480 distinct source values map to 5994 distinct outputs (3486 merged, pool_size 10000). A larger pool_size or a unique column keeps them apart.
+  warning: orders.shipping_street: 3998 distinct source values map to 3299 distinct outputs (699 merged, pool_size 10000). A larger pool_size or a unique column keeps them apart.
+  warning: orders.shipping_city: 1407 distinct source values map to 1264 distinct outputs (143 merged, pool_size 10000). A larger pool_size or a unique column keeps them apart.
+  warning: orders.shipping_zip: 25882 distinct source values map to 8844 distinct outputs (17038 merged, pool_size 10000). A larger pool_size or a unique column keeps them apart.
+                                                           
+ Failed check   Detail                                     
+ ───────────────────────────────────────────────────────── 
+ leakage        post-validation scan 'leakage' hard-failed 
+                                                           
+  Note: 1 hard-failed check(s) reported; warn-only, the run still exits 0. Use --post-validate-enforce to exit with findings.

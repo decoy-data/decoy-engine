@@ -1,0 +1,37 @@
+# Shape e: mask one real table and generate a synthetic table in the same pipeline.
+# customers come from Parquet and are masked. tickets are generated on their own. A generated table
+# cannot take a foreign key to a masked table (validate refuses it), so customer_id is a random id.
+decoy 1
+
+pipeline shape_e_mixed {
+  seed 20261211
+  secret ref("env:DECOY_MASK_SECRET")
+
+  let shift = date_shift(min_days: -30, max_days: 30) in dates
+
+  mask customers from parquet("in/customers.parquet") to parquet("out/customers.parquet") {
+    customer_id    : hash in customer_identity
+    first_name     : faker(person_first_name) in first_names deterministic
+    last_name      : faker(person_last_name) in last_names deterministic
+    email          : faker(person_email) in emails deterministic
+    phone          : faker(person_phone) in phones deterministic
+    street_address : faker(address_street) in streets deterministic
+    city           : faker(address_city) in cities deterministic
+    state          : faker(address_state) in states deterministic
+    zip            : faker(address_zip) in zips deterministic
+    birth_date     : shift
+    notes          : redact
+    keep status
+  }
+
+  generate tickets rows 2000000 to parquet("out/tickets.parquet") {
+    ticket_id   = sequence(1, step: 1)
+    customer_id = faker(random_int, faker_kwargs: {min: 1, max: 1000000})
+    opened_on   = faker(date_this_year)
+    channel     = categorical({Email: 0.4, Phone: 0.3, Chat: 0.2, Web: 0.1})
+    priority    = categorical({Low: 0.5, Normal: 0.35, High: 0.15})
+    agent_name  = faker(name)
+    agent_email = faker(email)
+    minutes     = distribution(uniform, low: 1, high: 240, output_type: "decimal(2)")
+  }
+}

@@ -1,0 +1,217 @@
+{
+  "schema_version": "cli-local-1",
+  "producer": "decoy-cli",
+  "run_id": "ace68d94-2811-4805-8d39-ae51bbfae167",
+  "run_timestamp": "2026-12-11T16:18:37.187427+00:00",
+  "cli_version": "0.1.0",
+  "engine_version": "0.28.14",
+  "pipeline_path": "/home/louis/decoy/bench-std/dw/work/vis_e/shape_e_small.decoy",
+  "pipeline_fingerprint": "sha256:37777e34d99a36906682ffae5014ffad6c887f046b7963dbaa232aad3898d54c",
+  "input_fingerprints": {
+    "customers": {
+      "path": "/home/louis/decoy/bench-std/input-100k/customers.parquet",
+      "fingerprint": "sha256:2d6e469d1d25b8c170c7163aad9af63dbe989052cc1283cdf23556386828de88",
+      "fingerprint_method": "full",
+      "size_bytes": 881877
+    }
+  },
+  "output_fingerprints": {
+    "customers": {
+      "path": "/home/louis/decoy/bench-std/dw/work/vis_e/out/shape_e_mixed/20261211T161827752943Z-ace68d94/out/customers.parquet",
+      "format": "parquet",
+      "fingerprint": "sha256:820d1592f1edd0aa9e16dde052b49d6f4f4d4e8aa05eb64df3f122b9a86f2683",
+      "fingerprint_method": "full",
+      "size_bytes": 1088632
+    },
+    "tickets": {
+      "path": "/home/louis/decoy/bench-std/dw/work/vis_e/out/shape_e_mixed/20261211T161827752943Z-ace68d94/out/tickets.parquet",
+      "format": "parquet",
+      "fingerprint": "sha256:3f9c861bc1813f7622a2a8f9b83cca65febce39e7f8d96a433afcc1dfbb03d27",
+      "fingerprint_method": "full",
+      "size_bytes": 740310
+    }
+  },
+  "row_counts": {
+    "tickets": 20000,
+    "customers": 10000
+  },
+  "key_label": null,
+  "warnings": [],
+  "timings": [
+    {
+      "strategy_type": "date_shift",
+      "column": "birth_date",
+      "elapsed_ms": 37.17145277187228,
+      "peak_memory_delta_kb": 1296
+    },
+    {
+      "strategy_type": "faker",
+      "column": "city",
+      "elapsed_ms": 477.8871180023998,
+      "peak_memory_delta_kb": 192
+    },
+    {
+      "strategy_type": "hash",
+      "column": "customer_id",
+      "elapsed_ms": 99.80631805956364,
+      "peak_memory_delta_kb": 1124
+    },
+    {
+      "strategy_type": "faker",
+      "column": "email",
+      "elapsed_ms": 1005.7658480945975,
+      "peak_memory_delta_kb": 0
+    },
+    {
+      "strategy_type": "faker",
+      "column": "first_name",
+      "elapsed_ms": 609.2833990696818,
+      "peak_memory_delta_kb": 12
+    },
+    {
+      "strategy_type": "faker",
+      "column": "last_name",
+      "elapsed_ms": 989.335655933246,
+      "peak_memory_delta_kb": 0
+    },
+    {
+      "strategy_type": "redact",
+      "column": "notes",
+      "elapsed_ms": 4.751018946990371,
+      "peak_memory_delta_kb": 3164
+    },
+    {
+      "strategy_type": "faker",
+      "column": "phone",
+      "elapsed_ms": 218.30538311041892,
+      "peak_memory_delta_kb": 1384
+    },
+    {
+      "strategy_type": "faker",
+      "column": "state",
+      "elapsed_ms": 59.8712470382452,
+      "peak_memory_delta_kb": 36
+    },
+    {
+      "strategy_type": "passthrough",
+      "column": "status",
+      "elapsed_ms": 0.013554934412240982,
+      "peak_memory_delta_kb": 0
+    },
+    {
+      "strategy_type": "faker",
+      "column": "street_address",
+      "elapsed_ms": 826.5720349736512,
+      "peak_memory_delta_kb": 0
+    },
+    {
+      "strategy_type": "faker",
+      "column": "zip",
+      "elapsed_ms": 35.432386212050915,
+      "peak_memory_delta_kb": 624
+    }
+  ],
+  "strategies": [
+    {
+      "table": "customers",
+      "column": "customer_id",
+      "strategy": "hash"
+    },
+    {
+      "table": "customers",
+      "column": "first_name",
+      "strategy": "faker"
+    },
+    {
+      "table": "customers",
+      "column": "last_name",
+      "strategy": "faker"
+    },
+    {
+      "table": "customers",
+      "column": "email",
+      "strategy": "faker"
+    },
+    {
+      "table": "customers",
+      "column": "phone",
+      "strategy": "faker"
+    },
+    {
+      "table": "customers",
+      "column": "street_address",
+      "strategy": "faker"
+    },
+    {
+      "table": "customers",
+      "column": "city",
+      "strategy": "faker"
+    },
+    {
+      "table": "customers",
+      "column": "state",
+      "strategy": "faker"
+    },
+    {
+      "table": "customers",
+      "column": "zip",
+      "strategy": "faker"
+    },
+    {
+      "table": "customers",
+      "column": "birth_date",
+      "strategy": "date_shift"
+    },
+    {
+      "table": "customers",
+      "column": "notes",
+      "strategy": "redact"
+    },
+    {
+      "table": "customers",
+      "column": "status",
+      "strategy": "passthrough"
+    },
+    {
+      "table": "tickets",
+      "column": "ticket_id",
+      "strategy": "generate"
+    },
+    {
+      "table": "tickets",
+      "column": "customer_id",
+      "strategy": "generate"
+    },
+    {
+      "table": "tickets",
+      "column": "opened_on",
+      "strategy": "generate"
+    },
+    {
+      "table": "tickets",
+      "column": "channel",
+      "strategy": "generate"
+    },
+    {
+      "table": "tickets",
+      "column": "priority",
+      "strategy": "generate"
+    },
+    {
+      "table": "tickets",
+      "column": "agent_name",
+      "strategy": "generate"
+    },
+    {
+      "table": "tickets",
+      "column": "agent_email",
+      "strategy": "generate"
+    },
+    {
+      "table": "tickets",
+      "column": "minutes",
+      "strategy": "generate"
+    }
+  ],
+  "manifest_hash": "sha256:4f791ea491c06c470c4e26fa39765e90b26309c9c626d5902339659be3672efb"
+}

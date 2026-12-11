@@ -1,0 +1,30 @@
+{
+  "exit_code": 0,
+  "wall_s": 292.02282057888806,
+  "peak_rss_bytes": 9929814016,
+  "memory_max_seen": "34359738368",
+  "stderr_tail": "",
+  "name": "prof10m_t8",
+  "argv": [
+    "run",
+    "standard_run.decoy",
+    "--json",
+    "--threads",
+    "8"
+  ],
+  "cap_probe": {
+    "nproc": "8",
+    "sched_getaffinity": 8,
+    "cpu_count": 26,
+    "cgroup": "/user.slice/user-1000.slice/user@1000.service/app.slice/run-r210e916607a646cfa5e727f25051cf95.scope",
+    "memory.max": "34359738368"
+  },
+  "loadavg_before": [
+    "12.25",
+    "11.59",
+    "9.21"
+  ],
+  "wrap": "/home/louis/decoy/bench-std/venv/bin/py-spy record --native --subprocesses --rate 50 -f raw -o /home/louis/decoy/bench-std/dw/res-prof/prof10m_t8.raw --",
+  "json_parse": "failed",
+  "exit_ok": true
+}

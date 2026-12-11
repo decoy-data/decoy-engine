@@ -1,0 +1,3 @@
+card exit 0
+verbose exit 0
+explain exit 0

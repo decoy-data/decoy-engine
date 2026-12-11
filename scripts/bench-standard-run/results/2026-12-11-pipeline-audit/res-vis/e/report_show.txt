@@ -1,0 +1,61 @@
+╭─ v decoy report show ──────────────────────────────────────────────────────────────────────────────────────╮
+│ Schema version        cli-local-1                                                                          │
+│ Producer              decoy-cli                                                                            │
+│ Run ID                ace68d94-2811-48...                                                                  │
+│ Run timestamp         2026-12-11T16:18:37.187427+00:00                                                     │
+│ CLI version           0.1.0                                                                                │
+│ Engine version        0.28.14                                                                              │
+│ Pipeline              /home/louis/decoy/bench-std/dw/work/vis_e/shape_e_small.decoy                        │
+│ Pipeline fingerprint  sha256:37777e34d99a3690...                                                           │
+│ Key label             (none)                                                                               │
+│ Manifest hash         ok (unkeyed integrity check)                                                         │
+│ Warnings              0                                                                                    │
+│ Timings recorded      12                                                                                   │
+│                                                                                                            │
+│ Next:                 decoy report verify /home/louis/decoy/bench-std/dw/res-vis/e/evidence.json           │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+                                              Input fingerprints                                              
+                                                                                                              
+ Table       Path                                                Fingerprint (prefix)         Method   Size   
+ ──────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+ customers   /home/louis/decoy/bench-std/input-100k/customers…   sha256:2d6e469d1d25b8c1...   full     881877 
+                                                                                                              
+                                             Output fingerprints                                              
+                                                                                                              
+ Table       Path                                               Fingerprint (prefix)         Method   Size    
+ ──────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+ customers   /home/louis/decoy/bench-std/dw/work/vis_e/out/s…   sha256:820d1592f1edd0aa...   full     1088632 
+ tickets     /home/louis/decoy/bench-std/dw/work/vis_e/out/s…   sha256:3f9c861bc1813f76...   full     740310  
+                                                                                                              
+            Masking strategies            
+                                          
+ Table       Column           Strategy    
+ ──────────────────────────────────────── 
+ customers   customer_id      hash        
+ customers   first_name       faker       
+ customers   last_name        faker       
+ customers   email            faker       
+ customers   phone            faker       
+ customers   street_address   faker       
+ customers   city             faker       
+ customers   state            faker       
+ customers   zip              faker       
+ customers   birth_date       date_shift  
+ customers   notes            redact      
+ customers   status           passthrough 
+ tickets     ticket_id        generate    
+ tickets     customer_id      generate    
+ tickets     opened_on        generate    
+ tickets     channel          generate    
+ tickets     priority         generate    
+ tickets     agent_name       generate    
+ tickets     agent_email      generate    
+ tickets     minutes          generate    
+                                          
+    Row counts     
+                   
+ Table       Rows  
+ ───────────────── 
+ tickets     20000 
+ customers   10000 
+                   
