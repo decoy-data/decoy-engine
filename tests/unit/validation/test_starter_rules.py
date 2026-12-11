@@ -268,3 +268,18 @@ def test_a_hash_and_a_faker_rule_with_no_namespace_load() -> None:
     ]
     ruleset = parse_rule_set("client", [("keys.yaml", _doc(*rules))])
     assert [r.namespace for r in ruleset.rules] == [None, None]
+
+
+def test_an_entry_that_does_not_read_back_as_the_rule_is_refused(monkeypatch) -> None:
+    from decoy_engine.validation import starter_rules
+
+    real = starter_rules.column_entry
+
+    def drifting(strategy, column, *, options=None, namespace=None):
+        entry = real(strategy, column, options=options, namespace=namespace)
+        return {**entry, "deterministic": True}
+
+    monkeypatch.setattr(starter_rules, "column_entry", drifting)
+    (line,) = _problems("client", ("keys.yaml", _doc(_rule("bad", strategy="hash"))))
+    assert line["type"] == "entry_invalid"
+    assert "does not read back" in line["msg"]

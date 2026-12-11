@@ -104,9 +104,13 @@ GRID = [
 @pytest.mark.parametrize(("first", "second", "other"), GRID)
 def test_pick_rule_and_expand_policy_agree(first: int, second: int, other: int) -> None:
     rules = _rules(first, second, other)
-    pick = pick_rule([PolicyRule.model_validate(r) for r in rules], _FACTS)
+    parsed = [PolicyRule.model_validate(r) for r in rules]
+    pick = pick_rule(parsed, _FACTS)
     raw = raw_config([table("orders", col("customer_id", classification="email"))])
     assert pick.matched == ("r0", "r1")
+    # Independent of the ranking: a clash needs one level and two different decisions.
+    same_level = selector_level(parsed[0].select) == selector_level(parsed[1].select)
+    assert (pick.conflict is not None) == (same_level and other == 1)
     if pick.conflict is None:
         _, expansion = expand(raw, {"rules": rules})
         (field,) = expansion.fields
