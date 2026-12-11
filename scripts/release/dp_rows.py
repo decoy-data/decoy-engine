@@ -246,9 +246,15 @@ def insert_rows(text: str, key: str, dev: list[str], cli: list[str]) -> str:
 
     for rows, lo, hi in ((fresh(cli), mark, end), (fresh(dev), begin, mark)):
         top = next((i for i in range(lo, hi) if _HASH_LINE.match(lines[i])), -1)
-        if top < 0:
+        if top < 0 and lo == mark and hi == end:
+            # A block with no row yet (a new CPython key before its first release stamp): the
+            # rows go at the end of the set, under the block's comment.
+            top = hi
+            indent = lines[mark][: len(lines[mark]) - len(lines[mark].lstrip())]
+        elif top < 0:
             raise DpRowError(f"the {key} row set has no row to insert above")
-        indent = _HASH_LINE.match(lines[top]).group(1)  # type: ignore[union-attr]
+        else:
+            indent = _HASH_LINE.match(lines[top]).group(1)  # type: ignore[union-attr]
         lines[top:top] = [f'{indent}"{row}",' for row in rows]
         have.update(rows)
     return "\n".join(lines)
