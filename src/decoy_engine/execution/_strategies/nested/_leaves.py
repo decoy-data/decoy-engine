@@ -9,6 +9,8 @@ the warning detail holds the row position only.
 from __future__ import annotations
 
 import math
+from datetime import date, datetime, time, timedelta, timezone
+from decimal import Decimal
 from typing import Any
 
 import pandas as pd
@@ -34,7 +36,7 @@ _FAULTS: dict[str, tuple[str, str]] = {
     "out_of_range": ("mask_error", "a selected number is too long to read as an integer"),
     "child_non_finite": (
         "mask_error",
-        "a nested child returned a value that is not a finite number",
+        "a nested child returned a value that cannot be written as JSON",
     ),
 }
 
@@ -153,13 +155,29 @@ def leaf_frame(name: str, leaves: list[Any]) -> pd.DataFrame:
 
 
 def written_leaf(value: Any) -> tuple[Any, bool]:
-    """A child output as JSON-writable, and whether it is finite.
+    """A child output as JSON-writable, and whether it can be written.
 
-    A pandas null (``None``, ``NaN``, ``pd.NA``) becomes ``None``, written as JSON ``null``. An
-    infinite float is not written: the second item is ``False`` and the caller fails the row.
+    A pandas null (``None``, ``NaN``, ``pd.NA``, ``NaT``) becomes ``None``, written as JSON
+    ``null``. A date is written as its ISO 8601 text and a timezone-aware datetime as UTC ISO text,
+    the form the pool canonicalizer keys on. An infinite float, a naive datetime or a type JSON
+    has no spelling for (decimal, time, duration, bytes) is not written: the second item is
+    ``False`` and the caller fails the row with a fixed reason.
     """
     if isinstance(value, float) and math.isinf(value):
         return value, False
-    if value is None or value is pd.NA or (isinstance(value, float) and math.isnan(value)):
+    if (
+        value is None
+        or value is pd.NA
+        or value is pd.NaT
+        or (isinstance(value, float) and math.isnan(value))
+    ):
         return None, True
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            return value, False
+        return value.astimezone(timezone.utc).isoformat(), True
+    if isinstance(value, date):
+        return value.isoformat(), True
+    if isinstance(value, (Decimal, time, timedelta, bytes, bytearray)):
+        return value, False
     return value, True
