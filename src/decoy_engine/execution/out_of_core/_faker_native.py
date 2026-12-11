@@ -60,6 +60,7 @@ from decoy_engine.execution.native._real_type_admission import (
 from decoy_engine.execution.native._requirements import faker_pool_precondition_met_seed
 from decoy_engine.execution.native.draw import BoundFakerKernel, deterministic_computed_array
 from decoy_engine.generation.pool import ComputedDrawSpec
+from decoy_engine.generation.pool._identity import pool_namespace
 
 if TYPE_CHECKING:
     from decoy_engine.execution.out_of_core._faker_pool import OocFakerPoolContext
@@ -266,7 +267,7 @@ def decide_table(
             )
         prepared = faker_pool.prepare(
             provider=provider,
-            namespace=seed.namespace,
+            namespace=pool_namespace(seed.namespace, deterministic=seed.deterministic),
             cfg=provider_config_to_dict(seed.provider_config),
             plan_pool_size=seed.pool_size,
         )

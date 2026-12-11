@@ -291,3 +291,26 @@ def test_config_only_checks_accept_the_dump(tmp_path: Path, explicit: bool) -> N
     seeds = dict(table_seed.per_column)
     assert seeds["first_name"].deterministic is True
     assert seeds["first_name"].namespace == "people.first_name"
+
+
+def test_namespaces_share_one_pool_build_and_still_differ(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Value-keyed rules of one provider share a single pool build, whatever their namespaces.
+
+    The namespace picks the entry, so one source value still maps to different fakes in two
+    namespaces."""
+    from decoy_engine.generation.pool import _builder
+
+    real = _builder.PoolBuilder.build
+    builds: list[str] = []
+
+    def counting(self: Any, provider: str, **kw: Any) -> Any:
+        builds.append(provider)
+        return real(self, provider, **kw)
+
+    monkeypatch.setattr(_builder.PoolBuilder, "build", counting)
+    separate = _two_table_config(tmp_path, dict(_FIRST_RULE), dict(_FIRST_RULE))
+    people, staff = _run_two(tmp_path, separate)
+    assert builds == ["person_first_name"]
+    assert any(people[n] != staff[n] for n in NAMES)
