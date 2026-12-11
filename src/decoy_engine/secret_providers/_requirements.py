@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any
 from decoy_engine import reasons
 from decoy_engine._nested_json import NestedChild, nested_children
 from decoy_engine._opaque import OpaqueBox
-from decoy_engine.contracts.value_keyed import resolve_allow_collisions, resolve_deterministic
+from decoy_engine.contracts import value_keyed
 from decoy_engine.expressions import formula_draws, formula_may_draw, parse_formula
 from decoy_engine.keyprovider import MaskSecretError, SecretKeyProvider
 from decoy_engine.secret_providers._errors import (
@@ -274,13 +274,15 @@ def _walk_keyed_columns(config: Mapping[str, Any]) -> Iterator[KeyedColumn]:
     for table in config.get("tables") or []:
         if not isinstance(table, dict):
             continue
+        composite = value_keyed.composite_member_names(table.get("columns") or [])
         for col in table.get("columns") or []:
             if not isinstance(col, dict):
                 continue
             pcfg = col.get("provider_config")
             if column_is_keyed(
                 col.get("strategy"),
-                deterministic=resolve_deterministic(col) or resolve_allow_collisions(col),
+                deterministic=value_keyed.resolve_deterministic(col, composite)
+                or value_keyed.resolve_allow_collisions(col),
                 vault=bool(col.get("vault")),
                 provider_config=pcfg if isinstance(pcfg, dict) else {},
             ):

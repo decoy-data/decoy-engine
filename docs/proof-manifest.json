@@ -576,13 +576,13 @@
       ],
       "output": [
         {
-          "first_name": "Debbie"
+          "first_name": "Tristan"
         },
         {
-          "first_name": "Andrew"
+          "first_name": "Shane"
         },
         {
-          "first_name": "Daniel"
+          "first_name": "Elizabeth"
         }
       ],
       "invariant": "Values are replaced with synthetic provider output drawn from a value pool, not the originals."

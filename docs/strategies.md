@@ -86,22 +86,33 @@ last section.
 ### faker
 
 Replaces each value with a synthetic value drawn from a named provider (for
-example `person_email`, `person_first_name`). In deterministic mode the same
-source value maps to the same synthetic value within a namespace, which keeps
-joins intact. Non-deterministic mode ignores the source value. In the default
-`reuse` cardinality mode it picks from the pool by row position under the job
-seed: the same seed and input give the same output, but equal source values do
-not map to equal outputs, so it does not preserve joins. Without a `namespace`
-each column gets its own stream; columns that share a namespace share one. A job
-large enough to auto-chunk runs this mode chunked, with the same output as the
-whole-frame run, when the column sets an explicit `pool_size`, uses
-`person_first_name` or `person_last_name`, and has no `when:`; otherwise it runs
-whole-frame. The `unique`, `match_source_cardinality` and `scale_source_cardinality`
-modes draw a seeded whole-column stream from the job seed.
+example `person_email`, `person_first_name`). By default the rule is keyed by the
+source value: the same source value maps to the same synthetic value within a
+namespace, whatever the row order, the rows in the run or the route, which keeps
+joins intact. It needs the mask secret; with none the run refuses with
+`keyed_strategy_requires_secret` before it reads any source. Without a `namespace`
+a column uses `<table>.<column>`, so two columns agree only when they share a
+`namespace` (or a `namespaces:` block or relationship binds them). Adding a
+`namespace` later changes that column's values once. The pool is built from the
+job seed, and an omitted seed means seed 0, so two environments agree when they
+share the mask secret and either both omit the seed or set the same one. A
+changed seed changes pooled values and leaves `uuid`, `random_int_range` and
+`random_choice` alone.
+
+Set `deterministic: false` to draw by row position under the job seed instead: the
+same seed and input give the same output, but equal source values do not map to
+equal outputs, so it does not preserve joins, and it needs no secret. The
+`unique`, `match_source_cardinality` and `scale_source_cardinality` modes, a
+`coherent_with` group and a `nested` child keep this position default when
+`deterministic` is omitted. A position-mode job large enough to auto-chunk runs
+chunked, with the same output as the whole-frame run, when the column sets an
+explicit `pool_size`, uses `person_first_name` or `person_last_name`, and has no
+`when:`; otherwise it runs whole-frame. The whole-column modes draw a seeded
+whole-column stream from the job seed.
 
 - `provider`: the provider name (required). Providers come from the engine's
   default registry.
-- `namespace`: scopes determinism and joinability.
+- `namespace`: scopes determinism and joinability. Omitted on a value-keyed rule, it is `<table>.<column>`.
 
 Deterministic `faker` is a keyed many-to-one pick. Each source value selects one
 slot of a fixed pool, so two distinct source values can share one output. With

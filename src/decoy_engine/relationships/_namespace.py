@@ -33,6 +33,7 @@ from typing import Any
 
 from decoy_engine import reasons
 from decoy_engine.config import classify_table_kinds
+from decoy_engine.contracts.value_keyed import composite_member_names, declared_namespace_bindings
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.profile._types import Profile, Relationship
 
@@ -209,25 +210,13 @@ def build_namespace_registry(
     column_owner: dict[tuple[str, tuple[str, ...]], str] = {}
     namespace_to_columns: dict[str, list[tuple[str, tuple[str, ...]]]] = defaultdict(list)
 
-    namespaces_block = config.get("namespaces", {})
-    if isinstance(namespaces_block, dict):
-        for ns_name in sorted(namespaces_block.keys()):
-            ns_body = namespaces_block[ns_name]
-            if not isinstance(ns_body, dict):
-                continue
-            declared_entries = ns_body.get("declared_by", []) or []
-            for entry in declared_entries:
-                # Entry format: "table.col" or "table.col1__col2" for composite.
-                if not isinstance(entry, str) or "." not in entry:
-                    continue
-                table, col_part = entry.split(".", 1)
-                cols = tuple(col_part.split("__")) if "__" in col_part else (col_part,)
-                key = (table, cols)
-                if key in column_owner and column_owner[key] != ns_name:
-                    _raise_ambiguity(table, cols, sorted({column_owner[key], ns_name}))
-                column_owner[key] = ns_name
-                if key not in namespace_to_columns[ns_name]:
-                    namespace_to_columns[ns_name].append(key)
+    for key, ns_name in declared_namespace_bindings(config.get("namespaces", {})):
+        table, cols = key
+        if key in column_owner and column_owner[key] != ns_name:
+            _raise_ambiguity(table, cols, sorted({column_owner[key], ns_name}))
+        column_owner[key] = ns_name
+        if key not in namespace_to_columns[ns_name]:
+            namespace_to_columns[ns_name].append(key)
 
     # Step 2: auto-bind FK child columns into the parent's namespace.
     # Walks `profile.relationships`. When a relationship declares a
@@ -366,7 +355,9 @@ def composite_bindings(
         if not isinstance(table_entry, dict):
             continue
         table_name = table_entry.get("name", "?")
-        for col_entry in table_entry.get("columns", []) or []:
+        columns = table_entry.get("columns", []) or []
+        composite_columns |= {(table_name, m) for m in composite_member_names(columns)}
+        for col_entry in columns:
             if not isinstance(col_entry, dict):
                 continue
             coherent = [c for c in (col_entry.get("coherent_with") or []) if isinstance(c, str)]
@@ -375,9 +366,6 @@ def composite_bindings(
             col_name = col_entry.get("name", "?")
             group = tuple(sorted({col_name, *coherent}))
             group_key = (table_name, group)
-            composite_columns.add((table_name, col_name))
-            for ref in coherent:
-                composite_columns.add((table_name, ref))
             explicit_ns = col_entry.get("namespace")
             if explicit_ns:
                 prev = composite_group_ns.get(group_key)

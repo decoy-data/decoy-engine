@@ -77,6 +77,7 @@ from decoy_engine.config._targets import (
 )
 from decoy_engine.config._validators import QuarantineConfig, ValidatorEntry
 from decoy_engine.contracts.declared_casting import ProtectedQuarantineConfig
+from decoy_engine.contracts.value_keyed import stamp_value_keyed_faker
 from decoy_engine.errors import ConfigRuleError
 
 _PIPELINE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
@@ -219,6 +220,19 @@ class PipelineConfig(BaseModel):
         from decoy_engine.config._declared_casting import require_protected_block
 
         require_protected_block(self)
+        return self
+
+    @model_validator(mode="after")
+    def _stamp_value_keyed_faker(self) -> PipelineConfig:
+        """Write the value-keyed default into the config, so every later reader sees plain facts.
+
+        A flag that was written stays as written, and a dump that is validated again does not
+        change: only a first validation of a raw config can see an omitted flag.
+        """
+        declared = {name: {"declared_by": ns.declared_by} for name, ns in self.namespaces.items()}
+        stamp_value_keyed_faker(
+            self.tables, declared, [rel.model_dump() for rel in self.relationships]
+        )
         return self
 
     @model_validator(mode="after")

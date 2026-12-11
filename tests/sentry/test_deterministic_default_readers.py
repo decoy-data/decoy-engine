@@ -80,8 +80,10 @@ def test_the_raw_secret_walk_uses_the_resolver() -> None:
             n
             for n in ast.walk(tree)
             if isinstance(n, ast.Call)
-            and isinstance(n.func, ast.Name)
-            and n.func.id == "resolve_deterministic"
+            and (
+                (isinstance(n.func, ast.Name) and n.func.id == "resolve_deterministic")
+                or (isinstance(n.func, ast.Attribute) and n.func.attr == "resolve_deterministic")
+            )
         ]
         assert calls, f"{rel} must call resolve_deterministic"
 
