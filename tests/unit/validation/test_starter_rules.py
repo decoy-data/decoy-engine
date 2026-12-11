@@ -185,6 +185,27 @@ def test_a_location_keeps_only_fixed_names_and_list_positions() -> None:
     assert line["loc"] == ("client", 0, "rules", 0, "provider_config", "<key>", "<key>")
 
 
+def test_a_name_that_is_a_field_elsewhere_is_still_a_key_here() -> None:
+    root = _problems("client", (_NAME, {**_doc(), "provider": 1}))
+    assert [line["loc"] for line in root] == [("client", 0, "<key>")]
+    rule_key = _doc({**_rule("r", strategy="hash"), "column": 1, "table": 2})
+    config_key = _doc(
+        _rule(
+            "r",
+            strategy="faker",
+            provider="person_email",
+            provider_config={"column": 1, "provider": 2, "ner": {"table": 3}},
+        )
+    )
+    locs = [line["loc"] for line in _problems("client", (_NAME, rule_key))]
+    assert locs == [("client", 0, "rules", 0, "<key>")] * 2
+    for document in (rule_key, config_key):
+        for line in _problems("client", (_NAME, document)):
+            for name in ("column", "table", "provider'"):
+                assert name not in repr(line["loc"]), name
+    assert "provider" not in str(_problems("client", (_NAME, {**_doc(), "provider": 1})))
+
+
 def test_the_rule_file_model_is_strict() -> None:
     for bad in ({"rules": []}, {"kind": "decoy-rules/v2", "rules": []}, {"kind": KIND}):
         assert _problems("client", ("a.yaml", bad))[0]["type"] == "policy_block_invalid"

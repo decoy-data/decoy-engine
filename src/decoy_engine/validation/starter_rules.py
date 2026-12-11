@@ -57,13 +57,15 @@ _RULE_CODES: Final = frozenset({_BLOCK, _SELECTOR, _CLASSIFICATION, _ENTRY})
 # catalog option of the same name at the `column` location, and is passed only when it differs
 # from the `ColumnDecision` default.
 _COLUMN_MEMBERS: Final = ("provider", "deterministic", "allow_collisions")
-# The one allowlist of names a location may show: the field names of the file. Any other part of a
-# pydantic location is a key or a value the author chose and shows as `<key>`.
-_FIXED_NAMES: Final = frozenset(
-    {"kind", "rules", "ner", "entities"} | set(Selector.model_fields) | set(PolicyRule.model_fields)
-)
-# A list position is kept only after one of these list fields.
-_LIST_FIELDS: Final = frozenset({"rules", "classification", "entities"})
+# The shape of a rule file, for `_safe_loc`: a dict is an object with declared fields, a one-item
+# tuple is a list of that item, and None is a leaf or a mapping the author keys freely.
+_Node = dict[str, Any] | tuple[Any] | None
+_SELECT: Final[_Node] = {
+    name: ((None,) if name in ("classification", "tag", "logical_type", "role") else None)
+    for name in Selector.model_fields
+}
+_RULE: Final[_Node] = {name: None for name in PolicyRule.model_fields} | {"select": _SELECT}
+_FILE: Final[_Node] = {"kind": None, "rules": (_RULE,)}
 
 _Problem = tuple[str, tuple[str | int, ...], str]
 
@@ -161,15 +163,21 @@ def parse_rule_set(area: str, files: Sequence[tuple[str, Any]]) -> RuleSet:
 
 
 def _safe_loc(raw: Sequence[str | int]) -> tuple[str | int, ...]:
-    """The one sanitizer: a fixed field name stays, a list position stays only after a list field,
-    and every other part (a key or a position inside a mapping) becomes `<key>`."""
+    """The one sanitizer: walk the location down the shape of a rule file. A part stays only when
+    it is a declared field at that position, or a list position right after a declared list
+    field. Every other part (an unknown key, a mapping key, anything below one) is `<key>`."""
     out: list[str | int] = []
+    node: _Node = _FILE
     for part in raw:
-        if isinstance(part, int) and not isinstance(part, bool):
-            keep = bool(out) and out[-1] in _LIST_FIELDS
+        if isinstance(node, dict) and isinstance(part, str) and part in node:
+            out.append(part)
+            node = node[part]
+        elif isinstance(node, tuple) and isinstance(part, int) and not isinstance(part, bool):
+            out.append(part)
+            node = node[0]
         else:
-            keep = isinstance(part, str) and part in _FIXED_NAMES
-        out.append(part if keep else "<key>")
+            out.append("<key>")
+            node = None
     return tuple(out)
 
 
