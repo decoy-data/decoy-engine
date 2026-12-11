@@ -226,13 +226,9 @@ def test_chunked_native_entry_falls_back_to_the_oracle_for_int_faker(tmp_path: P
     assert out.column("n").to_pylist() == _whole(tmp_path, table).column("n").to_pylist()
 
 
-def test_numeric_output_drift_between_chunks_is_still_rejected_on_concat(
-    tmp_path: Path,
-) -> None:
-    # Known limit: a numeric-output provider yields int64 for a chunk with no null and double
-    # for one with a null, and the chunk concatenation refuses to promote. Sampling cannot fix it.
+def test_int_faker_chunk_with_a_null_stays_int64_and_concats(tmp_path: Path) -> None:
+    # Ints with nulls stay Python ints, so a chunk with a null stays int64 like one without.
     from decoy_engine.execution._chunked import concat_masked_chunks
-    from decoy_engine.execution._errors import ExecutionError
 
     table = pa.table({"n": pa.array([1, 2, 3, None], type=pa.int64())})
     pq.write_table(table, tmp_path / "in.parquet")
@@ -248,9 +244,22 @@ def test_numeric_output_drift_between_chunks_is_still_rejected_on_concat(
             registry=sup.int_registry(),
         )
     )
-    assert [o.schema.field("n").type for o in out] == [pa.int64(), pa.float64()]
+    assert [o.schema.field("n").type for o in out] == [pa.int64(), pa.int64()]
+    merged = concat_masked_chunks(out, table="t")
+    n = merged.column("n").to_pylist()
+    assert merged.schema.field("n").type == pa.int64()
+    assert n[3] is None
+    assert all(type(v) is int and v >= 100 for v in n[:3])  # IntAdapter pool values start at 100
+
+
+def test_numeric_drift_between_chunks_is_rejected_on_concat() -> None:
+    from decoy_engine.execution._chunked import concat_masked_chunks
+    from decoy_engine.execution._errors import ExecutionError
+
+    int_chunk = pa.table({"n": pa.array([100, 101], type=pa.int64())})
+    float_chunk = pa.table({"n": pa.array([100.5, None], type=pa.float64())})
     with pytest.raises(ExecutionError) as exc:
-        concat_masked_chunks(out, table="t")
+        concat_masked_chunks([int_chunk, float_chunk], table="t")
     assert exc.value.code == "chunked_schema_mismatch"
 
 
