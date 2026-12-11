@@ -16,7 +16,7 @@ The leak contract differs by strategy class (Dennis S10 B1 fix):
 ROW-LEVEL strategies (faker, date_shift) draw from a small shared domain (names, cities,
 zips, a +-30 day window), so a masked value often equals some OTHER row's source value without
 leaking anything. They are compared row by row (owner decision 2026-12-11): output[i] equal to
-source[i] is the leak. date_shift allows a zero shift (its range includes 0), so a kept date is not
+source[i] is the leak, above the same 0.02 ratio validators/_leak_check.py uses (one shared helper). date_shift allows a zero shift (its range includes 0), so a kept date is not
 a leak; only a column where no row moved at all (every compared row equal) fails.
 
 The comparison mode of each strategy is one declared choice, `_LEAK_MODE` below.
@@ -37,6 +37,10 @@ from decoy_engine.validation.post._scan import (
     column_values,
     masked_columns,
 )
+from decoy_engine.validators._leak_check import (
+    DEFAULT_MAX_IDENTICAL_RATIO,
+    identical_ratio_exceeds,
+)
 
 _NAME = "leakage"
 # Strategies whose output re-emits source values by design; set-membership leakage
@@ -48,7 +52,7 @@ _NO_MOVE_MIN_ROWS = 3
 
 class _Mode(Enum):
     VALUE_SET = "value_set"  # any source value in the output is a leak
-    ROW_EQUAL = "row_equal"  # output[i] == source[i] is a leak
+    ROW_EQUAL = "row_equal"  # own-row matches above the shared ratio are a leak
     ROW_EQUAL_ALLOW_ZERO = "row_equal_allow_zero"  # equal rows fine; fail only if none moved
 
 
@@ -69,7 +73,7 @@ def _row_leaks(mode: _Mode, out_vals: list[object], src_vals: list[object]) -> i
     same = sum(1 for o, s in pairs if o == s)
     if mode is _Mode.ROW_EQUAL_ALLOW_ZERO:
         return same if pairs and same == len(pairs) >= _NO_MOVE_MIN_ROWS else 0
-    return same
+    return same if identical_ratio_exceeds(same, len(pairs), DEFAULT_MAX_IDENTICAL_RATIO) else 0
 
 
 def run_leakage(ctx: ScanContext) -> ScanOutcome:

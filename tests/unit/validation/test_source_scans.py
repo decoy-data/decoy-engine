@@ -123,16 +123,22 @@ class TestLeakageRowLevel:
         assert outcome.failed is False
         assert outcome.warnings == ()
 
-    def test_faker_equal_to_own_row_fails_count_only(self) -> None:
-        ctx = _ctx(
-            (("a", _seed("faker")),),
-            output=pa.table({"a": ["Al", "Cy", "Bo"]}),  # row 0 kept its own value
-            source=pa.table({"a": ["Al", "Bo", "Cy"]}),
+    @staticmethod
+    def _faker_ctx(matches: int) -> ScanContext:
+        src = [f"s{i}" for i in range(100)]
+        out = [src[i] if i < matches else f"o{i}" for i in range(100)]
+        return _ctx(
+            (("a", _seed("faker")),), output=pa.table({"a": out}), source=pa.table({"a": src})
         )
-        outcome = run_leakage(ctx)
+
+    def test_faker_one_percent_own_row_matches_passes(self) -> None:
+        assert run_leakage(self._faker_ctx(1)).failed is False
+
+    def test_faker_five_percent_own_row_matches_fails_count_only(self) -> None:
+        outcome = run_leakage(self._faker_ctx(5))
         assert outcome.failed is True
-        assert outcome.warnings[0].detail["leaked_count"] == 1
-        assert "Al" not in str(outcome.warnings[0])
+        assert outcome.warnings[0].detail["leaked_count"] == 5
+        assert "s0" not in str(outcome.warnings[0])
 
     def test_date_shift_with_some_zero_shifts_passes(self) -> None:
         ctx = _ctx(
