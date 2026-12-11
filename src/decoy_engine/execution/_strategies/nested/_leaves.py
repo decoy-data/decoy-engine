@@ -9,16 +9,17 @@ the warning detail holds the row position only.
 from __future__ import annotations
 
 import math
-from datetime import date, datetime, time, timedelta, timezone
-from decimal import Decimal
+from datetime import date, datetime, timezone
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from decoy_engine import reasons
 from decoy_engine._canonical import (
     MASK_CELL_BYTES,
     MASK_MAX_DEPTH,
+    JsonNumber,
     strict_json_read,
 )
 from decoy_engine.execution._errors import StrategyError
@@ -157,14 +158,18 @@ def leaf_frame(name: str, leaves: list[Any]) -> pd.DataFrame:
 def written_leaf(value: Any) -> tuple[Any, bool]:
     """A child output as JSON-writable, and whether it can be written.
 
-    A pandas null (``None``, ``NaN``, ``pd.NA``, ``NaT``) becomes ``None``, written as JSON
-    ``null``. A date is written as its ISO 8601 text and a timezone-aware datetime as UTC ISO text,
-    the form the pool canonicalizer keys on. An infinite float, a naive datetime or a type JSON
-    has no spelling for (decimal, time, duration, bytes) is not written: the second item is
-    ``False`` and the caller fails the row with a fixed reason.
+    The one allowlist for what a nested child may put in a cell. JSON types are written as they
+    are (a list, tuple or dict with text keys is checked member by member). A pandas null
+    (``None``, ``NaN``, ``pd.NA``, ``NaT``) is written as JSON ``null``. A date becomes its ISO 8601
+    text and a timezone-aware datetime UTC ISO text, the form the pool canonicalizer keys on. A
+    NumPy scalar is read as its Python value first. Anything else (an infinite float, a naive
+    datetime, a decimal, UUID, time, duration, bytes, any other object) is not written: the second
+    item is ``False`` and the caller fails the row with a fixed reason.
     """
-    if isinstance(value, float) and math.isinf(value):
-        return value, False
+    if isinstance(value, np.generic):
+        if isinstance(value, (np.datetime64, np.timedelta64, np.void)):
+            return value, False
+        value = value.item()
     if (
         value is None
         or value is pd.NA
@@ -172,12 +177,22 @@ def written_leaf(value: Any) -> tuple[Any, bool]:
         or (isinstance(value, float) and math.isnan(value))
     ):
         return None, True
+    if isinstance(value, float):
+        return value, math.isfinite(value)
+    if isinstance(value, (bool, int, str, JsonNumber)):
+        return value, True
     if isinstance(value, datetime):
         if value.tzinfo is None:
             return value, False
         return value.astimezone(timezone.utc).isoformat(), True
     if isinstance(value, date):
         return value.isoformat(), True
-    if isinstance(value, (Decimal, time, timedelta, bytes, bytearray)):
-        return value, False
-    return value, True
+    if isinstance(value, (list, tuple)):
+        items = [written_leaf(member) for member in value]
+        return [item for item, _ in items], all(ok for _, ok in items)
+    if isinstance(value, dict) and all(isinstance(key, str) for key in value):
+        members = {key: written_leaf(member) for key, member in value.items()}
+        return {key: item for key, (item, _) in members.items()}, all(
+            ok for _, ok in members.values()
+        )
+    return value, False
