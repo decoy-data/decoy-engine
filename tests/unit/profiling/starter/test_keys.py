@@ -228,7 +228,7 @@ def test_prefix_and_suffix_differences_do_not_match(tmp_path: Path) -> None:
     }
     result = starter_config(_scan(tmp_path, "a", "b", "c", tables=pool))
     assert result.shared_keys == ()
-    assert all(s.inferred_key is None for s in result.suggestions)
+    assert all(s.inferred_key != "shared" for s in result.suggestions)
 
 
 def test_declared_relationship_wins(tmp_path: Path) -> None:

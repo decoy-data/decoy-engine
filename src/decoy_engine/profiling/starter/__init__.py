@@ -5,6 +5,14 @@
 a rule module.
 """
 
+from decoy_engine.profiling.starter._check import check_starter_config, swap_placeholder_namespaces
 from decoy_engine.profiling.starter._keys import KeyRules, SharedKey, join_claim, key_rules
 
-__all__ = ["KeyRules", "SharedKey", "join_claim", "key_rules"]
+__all__ = [
+    "KeyRules",
+    "SharedKey",
+    "check_starter_config",
+    "join_claim",
+    "key_rules",
+    "swap_placeholder_namespaces",
+]

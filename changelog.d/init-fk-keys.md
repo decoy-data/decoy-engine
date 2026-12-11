@@ -8,7 +8,7 @@ space differences are removed (`customer_id` and `CustomerID` are one name). The
 A group forms only when its members span two or more tables, each reads and writes `csv` or `parquet`, and all
 share one stored shape, text or integer. Any other column keeps the suggestion it had before. A key stored as float
 or as a timestamp with no zone never gets `hash`, whichever rule chose it. The namespace is the column name of the
-first table, made unique within the scan. A review that edits a grouped key to `hash` without a namespace keeps the
+first table, made unique within the scan. A key-named column whose values look unique (or a bare `id`, `key`, `uuid`, `guid`, `pk`, `rowid`) whose suggestion makes different keys equal (`redact`, `truncate` and the like) keeps that suggestion and gets a review note that says it can make keys collide and what to do if other columns refer to it. The starter never changes a strategy for a unique key, because a join that works on the suggested strategies would break. A review that edits a grouped key to `hash` without a namespace keeps the
 group's namespace, and `shared_keys` of the reviewed result lists only members still hashed in it.
 
 New names, all additive: `StarterConfig.shared_keys` (a tuple of `SharedKey`), `ColumnSuggestion.inferred_key`,

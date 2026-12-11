@@ -17,6 +17,7 @@ from typing import Any
 
 from decoy_engine.config import NAMESPACE_PLACEHOLDER_PREFIX
 from decoy_engine.contracts.column_shape import ColumnShape
+from decoy_engine.contracts.distribution_behavior import distribution_behavior_for
 from decoy_engine.profiling.features import tokenize_header
 from decoy_engine.profiling.scan_set import ScanSet
 
@@ -34,12 +35,23 @@ ALLOWED_FORMATS = frozenset({"csv", "parquet"})
 NOT_HASHABLE_SHAPES = frozenset({ColumnShape.FLOAT, ColumnShape.TIMESTAMP_NAIVE})
 _FALLBACK_PREFIX = "key-"
 _LISTED = 4
+# A strategy with one of these labels maps different keys to one output, so a key never keeps it.
+KEY_DESTROYING = frozenset({"coarsens", "collapses"})
 
 _HEAD = (
     "Likely shared key: {columns} have the same column name{parent}. hash with one namespace "
     "keeps the join after masking; the scan suggested "
 )
 _TAIL = ". Check the relationship. Change this line if the columns are not related."
+# `init` only scaffolds: it never rewrites a unique key's strategy, because a join that works on
+# the suggested strategies (a composite key, a self-join, a column in a fixed-width file) would
+# break. It tells the reviewer instead.
+_UNIQUE_OFFER = (
+    "Likely key: the column name is a key name and the values look unique in the scanned rows. "
+    "The suggestion below can make keys collide. If other columns refer to this one, give it and "
+    "them the same deterministic strategy (for example hash in one namespace) where the format "
+    "allows."
+)
 _NOT_HASHABLE = (
     "This looks like a key{shared}, but it is stored as {shape} and hash cannot read that type, "
     "so the key is not kept. Store the key as text or as a whole number, then run decoy init "
@@ -78,6 +90,21 @@ class KeyRules:
 
     def call(self, table: str, column: str) -> KeyCall | None:
         return self.calls.get((table, column))
+
+    def unique_call(
+        self, stats: Any, strategy: str, provider_config: Mapping[str, Any]
+    ) -> str | None:
+        """The review note for a key-named column that looks unique, or None.
+
+        Advisory only: it never changes a strategy or a namespace, and it never looks at the
+        stored shape, so every column writes what the scan alone would write. The note is for a
+        likely-unique key whose `strategy` makes keys equal (`coarsens` or `collapses`). Reads the
+        profile's uniqueness and the column name, never a value.
+        """
+        if not stats.is_likely_unique or not _unique_named(stats.name):
+            return None
+        label = distribution_behavior_for(strategy, tuple(provider_config.items()))
+        return _UNIQUE_OFFER if label in KEY_DESTROYING else None
 
 
 def key_rules(
@@ -170,6 +197,12 @@ def _joined(name: str) -> str | None:
 def _key_named(name: str) -> bool:
     words = tokenize_header(name)
     return bool(words) and bool(KEY_WORD.fullmatch(words[-1])) and _joined(name) is not None
+
+
+def _unique_named(name: str) -> bool:
+    """A key name for the unique rule: a key-named column, or a bare generic name (`pk`)."""
+    joined = _joined(name)
+    return _key_named(name) or (joined is not None and GENERIC_NAME.fullmatch(joined) is not None)
 
 
 def _listed(names: list[str]) -> str:
