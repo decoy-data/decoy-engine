@@ -233,10 +233,12 @@ _VALUES = st.recursive(
 @settings(max_examples=300, deadline=None)
 @example(JsonNumber(None, "NaN"))
 @example([JsonNumber(float("inf"), "Infinity")])
+@example(10**20)
 @given(_VALUES)
 def test_written_leaf_never_raises_and_a_yes_is_valid_json(value: Any) -> None:
     out, ok = written_leaf(value)
     if not ok:
         return
     text = strict_json_write({"v": out})
-    strict_json_read(text, non_finite="refuse")
+    # The nested cell reader sets no integer digit limit, so the check reads back the same way.
+    strict_json_read(text, non_finite="refuse", max_int_digits=None)
