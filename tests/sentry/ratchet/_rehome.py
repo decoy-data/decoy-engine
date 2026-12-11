@@ -88,9 +88,12 @@ def admit(
         except read_errors as exc:
             raise mv.ReadError(path) from exc
 
+    def raw_renames() -> dict[str, str]:
+        return helper.checkout_renames(root, tree.sha)
+
     def renames() -> dict[str, str]:
         try:
-            return helper.checkout_renames(root, tree.sha)
+            return raw_renames()
         except read_errors as exc:
             raise mv.ReadError("renames") from exc
 
@@ -131,7 +134,7 @@ def admit(
     def proves(po: Any, pn: Any) -> str | None:
         return mv.prove(po, pn, shape, read_base, read_head, renames)
 
-    moves, ties = mv.infer_moves(pool_lost, pool_grown, shape, renames, proves)
+    moves, ties = mv.infer_moves(pool_lost, pool_grown, shape, raw_renames, proves)
     for move in moves:
         remaining.discard(move.new)
         report.append(f"{sid}: moved {move.old} -> {move.new} (inferred; {move.proof})")

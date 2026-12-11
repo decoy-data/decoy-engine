@@ -38,10 +38,13 @@ class BaseReadError(Exception):
 
 
 def _git(root: Path, what: str, *args: str, side: str = "base") -> bytes:
-    res = subprocess.run(  # noqa: S603 - fixed argv, no shell
-        ["git", "-C", str(root), *args],  # noqa: S607
-        capture_output=True,
-    )
+    try:
+        res = subprocess.run(  # noqa: S603 - fixed argv, no shell
+            ["git", "-C", str(root), *args],  # noqa: S607
+            capture_output=True,
+        )
+    except OSError:
+        raise BaseReadError(what, side) from None
     if res.returncode != 0:
         raise BaseReadError(what, side)
     return res.stdout
