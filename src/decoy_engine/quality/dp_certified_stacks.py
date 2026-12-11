@@ -17,10 +17,10 @@ CERTIFIED_ROWS: dict[str, frozenset[str]] = {
             # compute_lock_fingerprint). A stamp moves only the engine version; old snapshots stay.
             "c33be682d5d0f24aac0d84504a5624eb518f708390cb320f34ff53ce83c50441",
             # decoy-cli pristine RUNTIME profile: the release bundle's CPython 3.12.16 with the
-            # `runtime-linux-x86_64.lock` pins (49) plus decoy-engine 0.28.14 and decoy-cli 0.1.0.
+            # `runtime-linux-x86_64.lock` pins (50, python-dateutil 2.9.0.post0, six and markdown-it-py 3.0.0 as in uv.lock) plus decoy-engine 0.28.14 and decoy-cli 0.1.0.
             # Reproduced in a pristine uv venv (`uv pip install --no-deps` of the pins and the engine;
             # the CLI joins the set as cert_smoke.py sees it). Release prep re-stamps it per release.
-            "391a07aa43bb6030d50218c066ceab315e770e8a08af62edc5ec573209f779ca",
+            "df5fcbc1c745baff9fcdabe3ff772bbbb09e7d7bcaff95b437e10338a145ea58",
         }
     ),
     "3.10.20.final": frozenset(
