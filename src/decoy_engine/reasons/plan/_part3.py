@@ -153,17 +153,17 @@ CONFIG_VALUE_NOT_JSON = _d(
 FPE_KEEP_BIN_INVALID = _d(
     "fpe_keep_bin_invalid",
     "An fpe keep_bin is not the integer 6 or 8.",
-    since=UNRELEASED,
+    since="1.42.0",
 )
 FPE_KEEP_BIN_NON_FPE_STRATEGY = _d(
     "fpe_keep_bin_non_fpe_strategy",
     "A keep_bin is set on a column whose strategy is not fpe.",
-    since=UNRELEASED,
+    since="1.42.0",
 )
 FPE_KEEP_BIN_REQUIRES_LUHN = _d(
     "fpe_keep_bin_requires_luhn",
     "An fpe keep_bin needs checksum luhn and the digits charset.",
-    since=UNRELEASED,
+    since="1.42.0",
 )
 GENERATE_CATEGORIES_MIXED = _d(
     "generate_categories_mixed",

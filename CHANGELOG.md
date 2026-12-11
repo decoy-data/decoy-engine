@@ -9,6 +9,88 @@ the exact engine it was tested with (`decoy-engine==X.Y.Z`).
 
 ## [Unreleased]
 
+## [0.28.15] - 2026-12-11
+
+### Breaking for consumers
+
+- `starter_config` `seed` no longer defaults to 42; a starter config has no seed. Regenerating a starter config can change seed-dependent masked values; set `seed: 42` to reproduce the old starter output.
+
+### Fixed (vault open no longer aborts at exit, VAULT-EXIT-ABORT, 2026-12-11)
+
+Opening a vault, for example with `decoy report vault`, no longer crashes the process at exit some of the time after the output is complete.
+
+### Added (compiled pipeline fingerprint in run evidence, LANG-SIDECAR FP-E1, 2026-12-10)
+
+The `cli-local-1` evidence payload accepts the optional `compiled_pipeline_fingerprint`: 64 lowercase hex digits, the SHA-256 of the YAML a `.decoy` pipeline compiles to. A manifest without it reads as before. A value in any other form is refused. A reader from before this change refuses the key, so the CLI writes it only after it pins this release. `Hex64` is now exported from `decoy_engine.run_result`.
+
+### Fixed (nested keep_bin check uses the shared walker, RED-MAIN FPE-WALKER, 2026-12-10)
+
+The plan check that refuses `keep_bin` inside a `nested` column now finds the nested sites through the shared strategy-site walker. It reads the same sites as every other nested check, so each nested form, the `rules` list included, gets the same refusal. A config without a nested `keep_bin` plans as before.
+
+### Added (several rules per nested column, 82-E3b, 2026-11-18)
+
+A `nested` column can take `provider_config.rules`, a list of rules that each have a `target`, a child `strategy` and an optional `namespace`. Every rule matches on the parsed cell before anything is written, and each rule draws on its own identity. Two rules that reach the same position, or an ancestor and its descendant, fail the column. A rule takes only `target`, `strategy`, `strategy_config` and `namespace`, and a `faker` rule can name its own provider. The single `target` and `strategy` form works as before.
+
+New reason codes: `plan/nested_rules_and_target_both_set`, `plan/nested_rules_empty`, `plan/nested_rule_target_duplicate`, `plan/nested_rules_code_set_repeated` and `plan/nested_rule_key_unknown`, `plan/nested_rule_namespace_invalid`, `plan/nested_rule_faker_provider_missing`, `plan/nested_rule_provider_invalid` and `runtime/nested_rules_overlap`.
+
+### Added (card mask that keeps the BIN, MASK-KEEP.2, 2026-12-10)
+
+`fpe` with `checksum: luhn` takes an opt-in `keep_bin: 6` or `keep_bin: 8`. The masked card keeps its first 6 digits (BIN) or 8 digits (ISO/IEC 7812-1:2017 IIN), its length and its separators, and ends in a valid Luhn digit. The account digits are FF1-encrypted with the kept prefix added to the tweak, so the same seed gives the same output and `unmask` reverses it. Nothing changes unless a config names the option.
+
+Plan compile refuses a bad value or combination with three new codes: `plan/fpe_keep_bin_invalid`, `plan/fpe_keep_bin_requires_luhn` and `plan/fpe_keep_bin_non_fpe_strategy`. The Python handler runs the option on every route. The compiled kernel has no path for it, so every native route declines the column with `fpe_checksum_not_native` and the kernel refuses a direct call. `strategy_catalog()` does not offer the option yet. What the kept prefix reveals is in `docs/what-we-cannot-prove.md`.
+
+### Changed (seed is optional, KEY-ONE E1, 2026-12-09)
+
+`global_settings.seed` is optional and means seed 0 when omitted. The new constant `DEFAULT_SEED` (0) in
+`decoy_engine.contracts.job_seed` is read by the plan's seed validator and by `profile_source`. `profile_source` with no
+`seed=` and no config seed now samples with seed 0 and no longer warns or reads OS entropy. `starter_config` takes
+`seed: int | None = None` and writes a `seed` key only when one is passed. The frozen config schema drops `seed` from
+`required`. Every config that was valid keeps its output.
+
+An omitted or null seed hashes as seed 0, so `pipeline_config_hash` of a config with no seed equals that of the same config with `seed: 0`. Hashes of configs with an explicit seed do not change.
+
+### Added (generalization hierarchies, V2-3.1, 2026-11-07)
+
+V2 track, built ahead, opt-in by import only. `decoy_engine.anonymize.hierarchies` builds per-column
+generalization hierarchies for quasi-identifiers: `interval_hierarchy` (fixed widths), `band_hierarchy`
+(cut points), `prefix_hierarchy` (fixed-length codes such as ZIPs), `date_hierarchy` (month, quarter,
+year) and `category_hierarchy` (a user tree). Levels run from 0 (the value) to the top (`"*"` for
+every row); coarser levels only merge classes, and a label depends only on the value.
+`check_hierarchy` reports coverage, classes per level and monotonicity without values; `Lattice` gives
+the level vectors a search walks and applies one to a pandas or Arrow table.
+`decoy_engine.anonymize.type_family` is the shared value-identity rule (`1`, `1.0` and `True` are
+three values). No config key, strategy, catalog row, planner check or reason code is added, and
+`import decoy_engine` does not load the package.
+
+### Added (starter config keeps shared key columns joinable, INIT-FK-KEYS E1, 2026-12-09)
+
+`starter_config` now gives a key-named column that appears in two or more scanned tables `hash` in
+one namespace in every one of them, so equal source keys give equal masked keys across tables. A
+name is key-named when its last word is `id`, `key`, `uuid` or `guid`, after case and `_`, `-` and
+space differences are removed (`customer_id` and `CustomerID` are one name). The bare names `id`,
+`key`, `uuid`, `guid`, `pk` and `rowid` are never shared. A declared relationship still wins.
+A group forms only when its members span two or more tables, each reads and writes `csv` or `parquet`, and all
+share one stored shape, text or integer. Any other column keeps the suggestion it had before. A key stored as float
+or as a timestamp with no zone never gets `hash`, whichever rule chose it. The namespace is the column name of the
+first table, made unique within the scan. A review that edits a grouped key to `hash` without a namespace keeps the
+group's namespace, and `shared_keys` of the reviewed result lists only members still hashed in it.
+
+New names, all additive: `StarterConfig.shared_keys` (a tuple of `SharedKey`), `ColumnSuggestion.inferred_key`,
+two `ColumnSuggestion.decided_by` values (`shared_key`, `unique_key`), and `profiling.DECIDED_BY`, the one
+ordered list of `decided_by` values. A consumer with a closed list of `decided_by` values must read
+`DECIDED_BY`; the first CLI pin past this release must read `profiling.DECIDED_BY` and drop its own
+tuple. The new modules live in the `profiling.starter` package.
+
+### Changed (Native kernels use the usable cores, NATIVE-THREADS-DEFAULT S1b, 2026-12-06)
+
+The default native thread knee of 4 is removed. A kernel call runs on the requested count, cut to the host's cores, and to `DECOY_NATIVE_MASK_THREAD_KNEE` only when that variable is set. A batch splits into one range per 16,384 rows at most, so small batches stay on one thread. Inside `run_pipeline`, the run's count now also reaches the index draws behind faker, pool and windowed_date columns, and the FF1 worker pool, which used the machine's core count and ignored CPU quota and affinity. Masked output is byte-identical at every thread count for a fixed seed.
+
+Governed and isolated memory-capped runs pass one thread, so their FF1 worker pool now has 1 worker.
+
+### Changed (one resolver for the deterministic flag, KEY-ONE E2, 2026-12-09)
+
+The pre-validation secret walk now reads `deterministic` and `allow_collisions` through the new `resolve_deterministic` and `resolve_allow_collisions` in `contracts/value_keyed.py`, so a raw config and its validated form agree on which columns need the mask secret. The walk now reads a spelled flag such as `"false"` as false, the way the config model does; before, any non-empty string counted as true. Masked output, dumps and config hashes do not change.
+
 ## [0.28.14] - 2026-12-09
 
 ### Breaking for consumers
