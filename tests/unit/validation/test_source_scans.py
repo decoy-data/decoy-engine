@@ -110,6 +110,58 @@ class TestLeakage:
         assert run_leakage(ctx).failed is False
 
 
+class TestLeakageRowLevel:
+    """faker and date_shift compare row by row; a value shared with another row is no leak."""
+
+    def test_faker_reusing_another_rows_source_value_passes(self) -> None:
+        ctx = _ctx(
+            (("a", _seed("faker")),),
+            output=pa.table({"a": ["Bo", "Cy", "Al"]}),  # every value is in the source column
+            source=pa.table({"a": ["Al", "Bo", "Cy"]}),
+        )
+        outcome = run_leakage(ctx)
+        assert outcome.failed is False
+        assert outcome.warnings == ()
+
+    def test_faker_equal_to_own_row_fails_count_only(self) -> None:
+        ctx = _ctx(
+            (("a", _seed("faker")),),
+            output=pa.table({"a": ["Al", "Cy", "Bo"]}),  # row 0 kept its own value
+            source=pa.table({"a": ["Al", "Bo", "Cy"]}),
+        )
+        outcome = run_leakage(ctx)
+        assert outcome.failed is True
+        assert outcome.warnings[0].detail["leaked_count"] == 1
+        assert "Al" not in str(outcome.warnings[0])
+
+    def test_date_shift_with_some_zero_shifts_passes(self) -> None:
+        ctx = _ctx(
+            (("d", _seed("date_shift")),),
+            output=pa.table({"d": ["2020-01-01", "2020-02-05", "2020-03-01", "2020-04-09"]}),
+            source=pa.table({"d": ["2020-01-01", "2020-02-01", "2020-03-01", "2020-04-01"]}),
+        )
+        assert run_leakage(ctx).failed is False
+
+    def test_date_shift_that_moved_nothing_fails(self) -> None:
+        dates = ["2020-01-01", "2020-02-01", "2020-03-01"]
+        ctx = _ctx(
+            (("d", _seed("date_shift")),),
+            output=pa.table({"d": dates}),
+            source=pa.table({"d": dates}),
+        )
+        outcome = run_leakage(ctx)
+        assert outcome.failed is True
+        assert outcome.warnings[0].detail["leaked_count"] == 3
+
+    def test_value_set_strategy_still_fails_on_shared_value(self) -> None:
+        ctx = _ctx(
+            (("a", _seed("fpe")),),
+            output=pa.table({"a": ["y", "MZ"]}),  # "y" is row 1's source value, now on row 0
+            source=pa.table({"a": ["x", "y"]}),
+        )
+        assert run_leakage(ctx).failed is True
+
+
 class TestLeakageValueReuse:
     """B1: value-reuse strategies (shuffle/categorical) re-emit source values by
     design; set-membership must NOT hard-fail them. A positional fixed-point is a

@@ -13,11 +13,21 @@ The leak contract differs by strategy class (Dennis S10 B1 fix):
   expected to be rare and are a WARNING, never a hard fail (a documented
   fixed-point allowance).
 
+ROW-LEVEL strategies (faker, date_shift) draw from a small shared domain (names, cities,
+zips, a +-30 day window), so a masked value often equals some OTHER row's source value without
+leaking anything. They are compared row by row (owner decision 2026-12-11): output[i] equal to
+source[i] is the leak. date_shift allows a zero shift (its range includes 0), so a kept date is not
+a leak; only a column where no row moved at all (every compared row equal) fails.
+
+The comparison mode of each strategy is one declared choice, `_LEAK_MODE` below.
+
 passthrough is excluded entirely (its output equals the source by design). Every
 warning carries only a COUNT, never the value, so the manifest never echoes PII.
 """
 
 from __future__ import annotations
+
+from enum import Enum
 
 from decoy_engine import reasons
 from decoy_engine.generation.pool._events import QualityWarning
@@ -32,6 +42,34 @@ _NAME = "leakage"
 # Strategies whose output re-emits source values by design; set-membership leakage
 # is wrong for them (it would flag every row), so they get a positional check.
 _VALUE_REUSE_STRATEGIES = frozenset({"shuffle", "categorical"})
+# Fewest compared rows before "no row moved" counts as a failure; below it, equality is chance.
+_NO_MOVE_MIN_ROWS = 3
+
+
+class _Mode(Enum):
+    VALUE_SET = "value_set"  # any source value in the output is a leak
+    ROW_EQUAL = "row_equal"  # output[i] == source[i] is a leak
+    ROW_EQUAL_ALLOW_ZERO = "row_equal_allow_zero"  # equal rows fine; fail only if none moved
+
+
+# Strategy -> comparison mode. A strategy not listed uses the value-set check.
+_LEAK_MODE: dict[str, _Mode] = {
+    "faker": _Mode.ROW_EQUAL,
+    "date_shift": _Mode.ROW_EQUAL_ALLOW_ZERO,
+}
+
+
+def _row_leaks(mode: _Mode, out_vals: list[object], src_vals: list[object]) -> int:
+    """Count of leaking rows under a row-level mode (0 when the lengths do not pair up)."""
+    if len(out_vals) != len(src_vals):
+        return 0
+    pairs = [
+        (o, s) for o, s in zip(out_vals, src_vals, strict=True) if o is not None and s is not None
+    ]
+    same = sum(1 for o, s in pairs if o == s)
+    if mode is _Mode.ROW_EQUAL_ALLOW_ZERO:
+        return same if pairs and same == len(pairs) >= _NO_MOVE_MIN_ROWS else 0
+    return same
 
 
 def run_leakage(ctx: ScanContext) -> ScanOutcome:
@@ -69,7 +107,22 @@ def run_leakage(ctx: ScanContext) -> ScanOutcome:
                 )
             continue
 
-        # Substitution strategy: any source value in the output is genuine leakage.
+        mode = _LEAK_MODE.get(strategy, _Mode.VALUE_SET)
+        if mode is not _Mode.VALUE_SET:
+            leaked_rows = _row_leaks(mode, list(out_vals), list(src_vals))
+            if leaked_rows:
+                failed = True
+                warnings.append(
+                    QualityWarning(
+                        code=reasons.warning.SOURCE_VALUE_LEAK,
+                        provider=strategy,
+                        column=col_name,
+                        detail={"table": table_name, "leaked_count": leaked_rows},
+                    )
+                )
+            continue
+
+        # Value-set strategy: any source value in the output is genuine leakage.
         source_values = {v for v in src_vals if v is not None}
         if not source_values:
             continue
