@@ -181,15 +181,14 @@ def test_every_nullable_integer_width_is_chunked_and_equals_the_oracle(
 def test_a_faker_with_the_allow_collisions_alias_matches_the_oracle(
     tmp_path: Path, layout: str
 ) -> None:
-    """The shared predicate admits the alias at the dtype gate, but the chunked strategy rule
-    still requires `deterministic: true`, so the table runs full-frame. Pinned: output equals
-    the oracle either way, and a change of route shows up here."""
+    """A faker rule without a `deterministic` key is value-keyed by default, so it takes the
+    chunked route. Pinned: output equals the oracle, and a change of route shows up here."""
     table = source_table("int64_nulls", layout)
     entry = {**support.faker_col("p"), "allow_collisions": True}
     del entry["deterministic"]
     cfg = _cfg(tmp_path, table, entry)
     got = _run(table, cfg)
-    assert got.quality_metrics["auto_chunk"]["mode"] == "full_frame"
+    assert got.quality_metrics["auto_chunk"]["mode"] == "chunked"
     base = _oracle(table, cfg).outputs[support.TABLE]
     out = got.outputs[support.TABLE]
     assert out.schema.field("p").type == base.schema.field("p").type

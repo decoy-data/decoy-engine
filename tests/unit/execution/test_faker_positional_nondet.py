@@ -46,7 +46,7 @@ from decoy_engine.generation.pool import (
     _sampler,
 )
 from decoy_engine.generation.pool._cache import PoolCache
-from decoy_engine.generation.pool._identity import resolve_faker_pool_identity
+from decoy_engine.generation.pool._identity import pool_namespace, resolve_faker_pool_identity
 from decoy_engine.plan._types import ColumnSeed, SeedEnvelope, TableSeed
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships._graph import RelationshipGraph
@@ -136,14 +136,15 @@ def _run(
 
 
 def _pool(seed: ColumnSeed, job_seed: bytes = JOB) -> ValuePool:
-    """The pool the handler builds, rebuilt here with the ORIGINAL plan namespace."""
+    """The pool the handler builds, rebuilt here: a keyed column shares one pool across namespaces."""
     cfg = provider_config_to_dict(seed.provider_config)
     builder = PoolBuilder(_REG)
+    built_under = pool_namespace(seed.namespace, deterministic=seed.deterministic)
     size, locale, build_config, _ = resolve_faker_pool_identity(
         builder=builder,
         provider=seed.provider or "",
         plan_pool_size=seed.pool_size,
-        namespace=seed.namespace,
+        namespace=built_under,
         job_seed=job_seed,
         cfg=cfg,
     )
@@ -153,7 +154,7 @@ def _pool(seed: ColumnSeed, job_seed: bytes = JOB) -> ValuePool:
         job_seed=job_seed,
         locale=locale,
         config=build_config,
-        namespace=seed.namespace,
+        namespace=built_under,
     )
 
 

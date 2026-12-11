@@ -287,25 +287,21 @@ def test_large_string_faker_source_still_admits_native() -> None:
     assert {r.column: r.route for r in sink[0].node_routes} == {"FIRST": "native_pool"}
 
 
-def test_missing_namespace_on_deterministic_column_never_reaches_native_admission() -> None:
-    # A deterministic column with no namespace never reaches
-    # `faker_pool_precondition_met` at all: `compile_plan`'s own namespace
-    # binder (relationships/_namespace.py) already hard-rejects it before
-    # `compile_native_plan` runs. The precondition's own namespace check
-    # (_requirements.py) is defense-in-depth for this same rule, not the
-    # reachable gate for this exact combination.
-    from decoy_engine.relationships._namespace import NamespaceConfigError
+@_NEEDS_COMPANION
+def test_missing_namespace_on_deterministic_column_is_stamped_and_admitted() -> None:
+    # A value-keyed `faker` column with no namespace takes `<table>.<column>` when the config
+    # validates, so the native admission sees an ordinary bound column.
+    decision = plan_native_route(
+        _config(_faker_column(namespace=None)),
+        _profile("FIRST"),
+        table="t",
+        engine_version=_ENGINE_VERSION,
+        registry=get_default_registry(),
+        siblings=NO_SOURCES,
+    ).evidence
 
-    config = _config(_faker_column(namespace=None))
-    with pytest.raises(NamespaceConfigError):
-        plan_native_route(
-            config,
-            _profile("FIRST"),
-            table="t",
-            engine_version=_ENGINE_VERSION,
-            registry=get_default_registry(),
-            siblings=NO_SOURCES,
-        )
+    assert decision.native_admitted is True
+    assert {r.column: r.route for r in decision.node_routes} == {"FIRST": "native_pool"}
 
 
 def test_faker_never_folded_into_native_kernel_strategies() -> None:

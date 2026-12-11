@@ -248,13 +248,14 @@ def test_lifecycle_counters_under_a_shared_and_distinct_identity_a_b_a_order(
 
     monkeypatch.setattr(PoolBuilder, "build", _counting_build)
 
-    # Visit order A -> B -> A2: A and A2 share provider+namespace+pool_size
-    # (the same PoolIdentity); B is a distinct identity. Proves build-once
+    # Visit order A -> B -> A2: A and A2 share provider+pool_size (the same PoolIdentity; a
+    # value-keyed pool is built without its namespace); B differs in pool size, so it is a
+    # distinct identity. Proves build-once
     # holds under adversarial order, not merely "first node wins." The coordinator
     # visits nodes in the oracle's sorted-column order, so the A/B/A2 shape is
     # carried by the names (col1 < col2 < col3) and the plan lists them REVERSED.
     node_a = _faker_node("col1", namespace="ns_shared")
-    node_b = _faker_node("col2", namespace="ns_b")
+    node_b = _faker_node("col2", namespace="ns_b", plan_pool_size=40)
     node_a2 = _faker_node("col3", namespace="ns_shared")
     plan = _plan_with_nodes(node_a2, node_b, node_a)
 
@@ -272,9 +273,9 @@ def test_lifecycle_counters_under_a_shared_and_distinct_identity_a_b_a_order(
     result = ShadowCoordinator(ctx=ctx, registry=get_default_registry()).run(plan, snapshot)
 
     assert load_calls["n"] == 1  # loaded once per RUN, not once per node
-    assert resolve_calls == ["ns_shared", "ns_b", "ns_shared"]  # once per NODE
+    assert resolve_calls == [None, None, None]  # once per NODE, under the shared pool namespace
     assert len(build_calls) == 2  # once per unique IDENTITY -- A2 reuses A's build
-    assert {ns for _, ns in build_calls} == {"ns_shared", "ns_b"}
+    assert {ns for _, ns in build_calls} == {None}
     # batch_size=2 over 5 rows -> batches of [2, 2, 1] = 3 per node x 3 nodes.
     assert kernel.batch_calls == 9
 
