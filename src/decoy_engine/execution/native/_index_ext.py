@@ -163,7 +163,7 @@ class _CompiledIndexKernel:
         derive_index_batch_fn: Callable[..., pa.Array],
         derive_position_index_batch_fn: Callable[..., pa.Array],
     ) -> None:
-        self._derive_index_batch_fn = derive_index_batch_fn
+        self._derive_index_batch_fn = _hash_distinct_values(derive_index_batch_fn)
         self._derive_position_index_batch_fn = derive_position_index_batch_fn
 
     def derive_position_index_batch(
@@ -515,3 +515,34 @@ __all__ = [
     "load_compiled_index_kernel",
     "reference_index_derivation",
 ]
+
+
+# Below this many rows the encode costs more than the hashes it saves.
+_DEDUPE_MIN_ROWS = 1024
+
+
+def _hash_distinct_values(derive: Callable[..., pa.Array]) -> Callable[..., pa.Array]:
+    """`derive` with repeated source values hashed once.
+
+    The index of a value does not depend on its row, so a column with repeats goes to the
+    kernel as its distinct values and the indices are spread back with `take`: same bytes,
+    fewer hashes. Only null-free string and integer columns qualify (Arrow equality is then
+    canonical equality), and only when at least half the rows repeat; anything else keeps
+    the plain call.
+    """
+
+    def derive_distinct(array: pa.Array, **kwargs: object) -> pa.Array:
+        t = array.type
+        plain = pa.types.is_string(t) or pa.types.is_large_string(t)
+        if (
+            not (plain or pa.types.is_integer(t))
+            or array.null_count
+            or len(array) < _DEDUPE_MIN_ROWS
+        ):
+            return derive(array, **kwargs)
+        encoded = array.dictionary_encode()
+        if len(encoded.dictionary) * 2 > len(array):
+            return derive(array, **kwargs)
+        return derive(encoded.dictionary, **kwargs).take(encoded.indices)
+
+    return derive_distinct
