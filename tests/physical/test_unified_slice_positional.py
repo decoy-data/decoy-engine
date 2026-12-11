@@ -84,8 +84,13 @@ def nd_faker(
     pool_size: int | None = POOL_SIZE,
     **extra: Any,
 ) -> dict[str, Any]:
-    """The non-deterministic REUSE Faker: `deterministic` unset, explicit `pool_size`."""
-    col: dict[str, Any] = {"name": name, "strategy": "faker", "provider": provider}
+    """The position-mode REUSE Faker: `deterministic: false` written out, explicit `pool_size`."""
+    col: dict[str, Any] = {
+        "name": name,
+        "strategy": "faker",
+        "provider": provider,
+        "deterministic": False,
+    }
     if pool_size is not None:
         col["pool_size"] = pool_size
     if namespace is not None:

@@ -337,7 +337,12 @@ def test_text_mask_sub_floor_warning_forwarded_with_parity(tmp_path: Path) -> No
     ("payload_col_cfg", "payload_vals", "code"),
     [
         (
-            {"strategy": "faker", "namespace": "dns", "provider": "person_full_name"},
+            {
+                "strategy": "faker",
+                "namespace": "dns",
+                "provider": "person_full_name",
+                "deterministic": False,
+            },
             ["1", "2", "3"],
             "out_of_core_faker_pool_unsupported",
         ),
