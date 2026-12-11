@@ -39,6 +39,7 @@ from decoy_engine.config.policy import (
     selector_level,
 )
 from decoy_engine.execution import StrategyInfo, strategy_catalog
+from decoy_engine.safe_output import validation_structure
 from decoy_engine.validation.starter_review import ReviewInputError, column_entry
 
 __all__ = ["RuleSet", "parse_rule_set"]
@@ -66,6 +67,9 @@ _SELECT: Final[_Node] = {
 }
 _RULE: Final[_Node] = {name: None for name in PolicyRule.model_fields} | {"select": _SELECT}
 _FILE: Final[_Node] = {"kind": None, "rules": (_RULE,)}
+
+_SELECTOR_HINT: Final = "A rule selects with table, column and classification only."
+_SHAPE_HINT: Final = "The value has the wrong shape or an unknown key."
 
 _Problem = tuple[str, tuple[str | int, ...], str]
 
@@ -181,17 +185,14 @@ def _safe_loc(raw: Sequence[str | int]) -> tuple[str | int, ...]:
     return tuple(out)
 
 
-def _problem(
-    area: str, file: int, code: str, loc: Sequence[str | int], detail: str, *, own: bool = False
-) -> _Problem:
+def _problem(area: str, file: int, code: str, loc: Sequence[str | int], detail: str) -> _Problem:
     """One problem at a location that is already safe (built by hand from positions and fixed
-    names, or returned by `_safe_loc`), with fixed text naming the file and rule positions. `own`
-    marks a detail that already carries the code's registry summary."""
+    names, or returned by `_safe_loc`), with fixed text naming the file and rule positions."""
     where = f"area {area}, file {file}"
     if len(loc) > 1 and loc[0] == "rules" and isinstance(loc[1], int):
         where += f", rule {loc[1]}"
-    summary = "" if own else f"{reasons.lookup(code)[0].summary} "
-    return code, (area, file, *loc), f"{where}: {summary}{detail}".rstrip()
+    summary = reasons.lookup(code)[0].summary
+    return code, (area, file, *loc), f"{where}: {summary} {detail}".rstrip()
 
 
 def _model_of(
@@ -203,16 +204,16 @@ def _model_of(
     try:
         return _RuleFileModel.model_validate(dict(document))
     except _ModelError as err:
-        lines = err.errors(include_input=False, include_url=False, include_context=False)
-    for line in lines:
+        lines = validation_structure(err)
+    for err_type, raw_loc in lines:
         # The one read of a raw location: everything after this reads the safe one.
-        loc = _safe_loc(line["loc"])
-        own = line["type"] in _RULE_CODES
+        loc = _safe_loc(raw_loc)
+        own = err_type in _RULE_CODES
         in_selector = len(loc) > 2 and loc[0] == "rules" and loc[2] == "select"
-        code = line["type"] if own else (_SELECTOR if in_selector else _BLOCK)
-        # A coded line carries fixed registry text; a built-in pydantic line carries nothing safe.
-        detail = line["msg"] if own else "The value has the wrong shape or an unknown key."
-        problems.append(_problem(area, file, code, loc, detail, own=own))
+        code = err_type if own else (_SELECTOR if in_selector else _BLOCK)
+        # The text is the registry summary plus fixed text chosen by the code, never pydantic's.
+        detail = _SELECTOR_HINT if code in (_SELECTOR, _CLASSIFICATION) else _SHAPE_HINT
+        problems.append(_problem(area, file, code, loc, detail))
     return None
 
 
