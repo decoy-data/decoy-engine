@@ -172,3 +172,42 @@ def test_keep_bin_on_the_outer_nested_config_is_still_refused() -> None:
         },
     }
     assert _refusal(_config(column)).code == reasons.plan.FPE_KEEP_BIN_NON_FPE_STRATEGY
+
+
+def test_keep_bin_on_a_nested_rule_is_refused_at_the_child_keep_bin_path() -> None:
+    column = {
+        "name": "doc",
+        "strategy": "nested",
+        "provider_config": {
+            "rules": [
+                {"target": "$.a", "strategy": "hash", "namespace": "ns"},
+                {
+                    "target": "$.card",
+                    "strategy": "fpe",
+                    "namespace": "ns",
+                    "strategy_config": {"checksum": "luhn", "keep_bin": 6},
+                },
+            ]
+        },
+    }
+    err = _refusal(_config(column))
+    assert err.code == reasons.plan.FPE_KEEP_BIN_NON_FPE_STRATEGY
+    assert err.path == "tables.payments.columns.doc.provider_config.strategy_config.keep_bin"
+
+
+@pytest.mark.parametrize(
+    "strategy_config", [{"checksum": "luhn"}, {"checksum": "luhn", "keep_bin": None}]
+)
+def test_nested_child_without_keep_bin_compiles(strategy_config: dict[str, Any]) -> None:
+    column = {
+        "name": "doc",
+        "strategy": "nested",
+        "provider_config": {
+            "target": "$.card",
+            "strategy": "fpe",
+            "namespace": "ns",
+            "strategy_config": strategy_config,
+        },
+    }
+    check_fpe_join_groups(_config(column))
+    check_fpe_charset_config(_config(column))
