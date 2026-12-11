@@ -532,7 +532,7 @@ decoy-support-bundle/v1 decoy-reasons/v1          decoy-model-pack/v1
 dps-marginal/v3         post-scan-integrity/v2    canary-span-report/v1
 flagged-redacted/v1     phase-result/v1           phase-event/v1
 decoy.evidence.statement/v1    decoy.trust-policy/v1    decoy.required-catalog/v1
-policy-expansion/v1     secret-provider/v1
+policy-expansion/v1     secret-provider/v1    decoy-rules/v1
 ```
 
 **Tags added with the freeze batch (FREEZE-S7a, 2026-11-20).** Every `"<name>/vN"` literal in engine source
