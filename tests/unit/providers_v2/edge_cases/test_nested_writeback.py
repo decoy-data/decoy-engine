@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -14,13 +15,18 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
+from hypothesis import example, given, settings
+from hypothesis import strategies as st
 
+from decoy_engine._canonical import JsonNumber, strict_json_read, strict_json_write
 from decoy_engine.config import PipelineConfig
 from decoy_engine.execution import run_pipeline
+from decoy_engine.execution._strategies.nested._handler import NestedStrategyHandler
 from decoy_engine.execution._strategies.nested._leaves import written_leaf
 from decoy_engine.providers_v2 import register_faker_provider_v2
 from decoy_engine.providers_v2._faker_adapter import _unregister_faker_provider_v2
 from decoy_engine.providers_v2.edge_cases import EDGE_CASE_SPECS
+from tests.unit.execution._nested_strategy_support import _FakeCtx, _seed
 
 SPECS = {spec.provider: spec for spec in EDGE_CASE_SPECS}
 
@@ -146,3 +152,91 @@ def test_a_uuid_callback_fails_the_row_and_the_job_continues(tmp_path: Path) -> 
     assert "00000000-0000-0000-0000-000000000001" not in json.dumps(
         result.outputs["t"].column("c").to_pylist()
     )
+
+
+class _FixedChild:
+    """A child that answers every leaf with one fixed value."""
+
+    def __init__(self, answer: Any) -> None:
+        self.answer = answer
+
+    def run(self, df: pd.DataFrame, column: str, plan: Any, ctx: Any) -> tuple[pd.DataFrame, list]:
+        df[column] = pd.Series([self.answer] * len(df), index=df.index, dtype=object)
+        return df, []
+
+
+def _handler_run(answer: Any, monkeypatch: pytest.MonkeyPatch) -> tuple[str, Any]:
+    import decoy_engine.execution._strategies as strat
+
+    monkeypatch.setitem(strat.SCALAR_HANDLERS, "fixed_child", _FixedChild(answer))
+    cell = '{"v": "secret-1"}'
+    ctx: Any = _FakeCtx()
+    config = {"target": "$.v", "strategy": "fixed_child"}
+    out, _ = NestedStrategyHandler().run(pd.DataFrame({"data": [cell]}), "data", _seed(config), ctx)
+    return out["data"].iloc[0], ctx
+
+
+def _own_digit_limit(limit: int) -> Any:
+    previous = sys.get_int_max_str_digits()
+    sys.set_int_max_str_digits(limit)
+    return previous
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        pytest.param(10**5000, id="int-over-the-digit-limit"),
+        pytest.param(datetime.min.replace(tzinfo=timezone(timedelta(hours=1))), id="utc-overflow"),
+        pytest.param(JsonNumber(None, "NaN"), id="json-number-nan"),
+        pytest.param(UUID(int=1), id="uuid"),
+    ],
+)
+def test_an_unwritable_child_output_fails_the_row_and_keeps_the_input(
+    answer: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    previous = _own_digit_limit(4300)
+    try:
+        text, ctx = _handler_run(answer, monkeypatch)
+    finally:
+        sys.set_int_max_str_digits(previous)
+    assert text == '{"v": "secret-1"}'
+    assert len(ctx.row_errors) == 1
+    assert (
+        ctx.row_errors[0].reason == "a nested child returned a value that cannot be written as JSON"
+    )
+    assert "secret-1" not in ctx.row_errors[0].reason
+
+
+_LEAVES = st.one_of(
+    st.none(),
+    st.booleans(),
+    st.integers(min_value=-(10**5000), max_value=10**5000),
+    st.floats(allow_nan=True, allow_infinity=True),
+    st.text(),
+    st.dates(),
+    st.datetimes(timezones=st.timezones()),
+    st.datetimes(),
+    st.uuids(),
+    st.decimals(allow_nan=True, allow_infinity=True),
+    st.binary(),
+    st.builds(JsonNumber, st.one_of(st.none(), st.integers(), st.floats()), st.text()),
+)
+_VALUES = st.recursive(
+    _LEAVES,
+    lambda inner: st.one_of(
+        st.lists(inner, max_size=4), st.dictionaries(st.text(), inner, max_size=4)
+    ),
+    max_leaves=12,
+)
+
+
+@settings(max_examples=300, deadline=None)
+@example(JsonNumber(None, "NaN"))
+@example([JsonNumber(float("inf"), "Infinity")])
+@given(_VALUES)
+def test_written_leaf_never_raises_and_a_yes_is_valid_json(value: Any) -> None:
+    out, ok = written_leaf(value)
+    if not ok:
+        return
+    text = strict_json_write({"v": out})
+    strict_json_read(text, non_finite="refuse")

@@ -19,8 +19,9 @@ from decoy_engine import reasons
 from decoy_engine._canonical import (
     MASK_CELL_BYTES,
     MASK_MAX_DEPTH,
-    JsonNumber,
+    StrictJsonError,
     strict_json_read,
+    strict_json_write,
 )
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._row_errors import RowError
@@ -155,20 +156,21 @@ def leaf_frame(name: str, leaves: list[Any]) -> pd.DataFrame:
     return pd.DataFrame({name: leaves})
 
 
-def written_leaf(value: Any) -> tuple[Any, bool]:
-    """A child output as JSON-writable, and whether it can be written.
+def _plain(value: Any, depth: int = 0) -> Any:
+    """``value`` as plain JSON data (None, bool, int, float, str, list, dict), or ``TypeError``.
 
-    The one allowlist for what a nested child may put in a cell. JSON types are written as they
-    are (a list, tuple or dict with text keys is checked member by member). A pandas null
-    (``None``, ``NaN``, ``pd.NA``, ``NaT``) is written as JSON ``null``. A date becomes its ISO 8601
-    text and a timezone-aware datetime UTC ISO text, the form the pool canonicalizer keys on. A
-    NumPy scalar is read as its Python value first. Anything else (an infinite float, a naive
-    datetime, a decimal, UUID, time, duration, bytes, any other object) is not written: the second
-    item is ``False`` and the caller fails the row with a fixed reason.
+    A pandas null becomes ``None``. A float that is not finite is refused. A NumPy scalar is read
+    as its Python value. A date becomes ISO 8601 text and a timezone-aware datetime UTC ISO text,
+    the form the pool canonicalizer keys on.
+    A list or tuple, and a dict with text keys, are converted member by member, to the same
+    nesting depth a cell may have. Any other type, such as a decimal, UUID, time, duration, bytes
+    or a naive datetime, is refused.
     """
+    if depth > MASK_MAX_DEPTH:
+        raise TypeError("nested child output is too deep")
     if isinstance(value, np.generic):
         if isinstance(value, (np.datetime64, np.timedelta64, np.void)):
-            return value, False
+            raise TypeError("unsupported NumPy scalar")
         value = value.item()
     if (
         value is None
@@ -176,23 +178,37 @@ def written_leaf(value: Any) -> tuple[Any, bool]:
         or value is pd.NaT
         or (isinstance(value, float) and math.isnan(value))
     ):
-        return None, True
+        return None
     if isinstance(value, float):
-        return value, math.isfinite(value)
-    if isinstance(value, (bool, int, str, JsonNumber)):
-        return value, True
+        if not math.isfinite(value):
+            raise TypeError("non-finite float")
+        return value
+    if isinstance(value, (bool, int, str)):
+        return value
     if isinstance(value, datetime):
         if value.tzinfo is None:
-            return value, False
-        return value.astimezone(timezone.utc).isoformat(), True
+            raise TypeError("naive datetime")
+        return value.astimezone(timezone.utc).isoformat()
     if isinstance(value, date):
-        return value.isoformat(), True
+        return value.isoformat()
     if isinstance(value, (list, tuple)):
-        items = [written_leaf(member) for member in value]
-        return [item for item, _ in items], all(ok for _, ok in items)
+        return [_plain(member, depth + 1) for member in value]
     if isinstance(value, dict) and all(isinstance(key, str) for key in value):
-        members = {key: written_leaf(member) for key, member in value.items()}
-        return {key: item for key, (item, _) in members.items()}, all(
-            ok for _, ok in members.values()
-        )
-    return value, False
+        return {key: _plain(member, depth + 1) for key, member in value.items()}
+    raise TypeError("unsupported child output type")
+
+
+def written_leaf(value: Any) -> tuple[Any, bool]:
+    """A child output as JSON-writable, and whether it can be written.
+
+    The one gate for what a nested child may put in a cell: ``_plain`` converts it, then the
+    engine's strict JSON writer is the check. So an integer too long to print, or a datetime the
+    UTC conversion cannot hold, is not written either. When it cannot be written the second item
+    is ``False`` and the caller fails the row with a fixed reason.
+    """
+    try:
+        plain = _plain(value)
+        strict_json_write(plain)
+    except (StrictJsonError, ValueError, OverflowError, TypeError, RecursionError):
+        return value, False
+    return plain, True
