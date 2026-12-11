@@ -17,8 +17,7 @@ CERTIFIED_ROWS: dict[str, frozenset[str]] = {
             # compute_lock_fingerprint). A stamp moves only the engine version; old snapshots stay.
             "01568ee0296eb6649c48a847f504be40790caefd6627c7f371f58c37a1a1ff94",
             # decoy-cli pristine RUNTIME profile: the release bundle on CPython 3.12.16. No row yet:
-            # release prep stamps it from a pristine install of the shipped runtime lock, after the
-            # CLI runtime locks carry the engine's pins (python-dateutil 2.9.0.post0, six, markdown-it-py 3.0.0).
+            # the bundle row is stamped later, from the CLI runtime lock at a CLI release commit.
         }
     ),
     "3.10.20.final": frozenset(
