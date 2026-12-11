@@ -660,3 +660,37 @@ def test_a_passing_check_never_raises_the_head_total(
         if findings:
             return
         assert _total(entries(head)) <= _total(entries(base))
+
+
+# --- an unreadable rename list is reported as such, never as generic bad input -------------------
+
+
+def _git_launch_fails(monkeypatch: pytest.MonkeyPatch, only: str | None) -> None:
+    real = subprocess.run
+
+    def run(argv: list[str], *args: object, **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        if only is None or only in argv:
+            raise OSError("cannot launch git")
+        return real(argv, *args, **kwargs)  # type: ignore[call-overload]
+
+    monkeypatch.setattr(subprocess, "run", run)
+
+
+def test_a_git_launch_failure_is_a_base_read_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    helper = _ratchet._integrity()
+    _git_launch_fails(monkeypatch, None)
+    with pytest.raises(helper.BaseReadError) as caught:
+        helper._git(Path("."), "the rename list", "status")
+    assert (caught.value.what, caught.value.side) == ("the rename list", "base")
+
+
+def test_an_unreadable_rename_list_is_named_in_the_finding(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = "src/decoy_engine/"
+    _seed(repo, EVAL, root, {"p/a.py": BODY}, {"p/a.py": {}})
+    _git(repo, "mv", f"{root}p/a.py", f"{root}p/b.py")
+    _put(repo, EVAL, {"p/b.py": {}})
+    _git_launch_fails(monkeypatch, "-M")
+    findings, _ = _ratchet.check(repo, "HEAD")
+    assert findings == ["cannot read the rename list from the head commit"]
