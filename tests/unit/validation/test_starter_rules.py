@@ -206,6 +206,16 @@ def test_a_name_that_is_a_field_elsewhere_is_still_a_key_here() -> None:
     assert "provider" not in str(_problems("client", (_NAME, {**_doc(), "provider": 1})))
 
 
+def test_an_unknown_root_key_gives_one_public_error_whatever_its_spelling() -> None:
+    seen = []
+    for key in ("select", "provider", "rules_x", "kind_", "column"):
+        (line,) = _problems("client", (_NAME, {**_doc(), key: 1}))
+        seen.append((line["type"], line["msg"], line["loc"]))
+    assert len(set(seen)) == 1
+    assert seen[0][0] == "policy_block_invalid"
+    assert seen[0][2] == ("client", 0, "<key>")
+
+
 def test_the_rule_file_model_is_strict() -> None:
     for bad in ({"rules": []}, {"kind": "decoy-rules/v2", "rules": []}, {"kind": KIND}):
         assert _problems("client", ("a.yaml", bad))[0]["type"] == "policy_block_invalid"

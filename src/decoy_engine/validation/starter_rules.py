@@ -182,11 +182,11 @@ def _safe_loc(raw: Sequence[str | int]) -> tuple[str | int, ...]:
 
 
 def _problem(
-    area: str, file: int, code: str, raw_loc: Sequence[str | int], detail: str, *, own: bool = False
+    area: str, file: int, code: str, loc: Sequence[str | int], detail: str, *, own: bool = False
 ) -> _Problem:
-    """One problem: its location through `_safe_loc`, and fixed text with the file and rule
-    positions. `own` marks a detail that already carries the code's registry summary."""
-    loc = _safe_loc(raw_loc)
+    """One problem at a location that is already safe (built by hand from positions and fixed
+    names, or returned by `_safe_loc`), with fixed text naming the file and rule positions. `own`
+    marks a detail that already carries the code's registry summary."""
     where = f"area {area}, file {file}"
     if len(loc) > 1 and loc[0] == "rules" and isinstance(loc[1], int):
         where += f", rule {loc[1]}"
@@ -205,12 +205,14 @@ def _model_of(
     except _ModelError as err:
         lines = err.errors(include_input=False, include_url=False, include_context=False)
     for line in lines:
-        raw_loc = line["loc"]
+        # The one read of a raw location: everything after this reads the safe one.
+        loc = _safe_loc(line["loc"])
         own = line["type"] in _RULE_CODES
-        code = line["type"] if own else (_SELECTOR if "select" in raw_loc else _BLOCK)
+        in_selector = len(loc) > 2 and loc[0] == "rules" and loc[2] == "select"
+        code = line["type"] if own else (_SELECTOR if in_selector else _BLOCK)
         # A coded line carries fixed registry text; a built-in pydantic line carries nothing safe.
         detail = line["msg"] if own else "The value has the wrong shape or an unknown key."
-        problems.append(_problem(area, file, code, raw_loc, detail, own=own))
+        problems.append(_problem(area, file, code, loc, detail, own=own))
     return None
 
 
