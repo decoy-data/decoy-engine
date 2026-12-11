@@ -84,21 +84,21 @@ def check_edge_case_cardinality(config: dict[str, Any]) -> None:
     from decoy_engine.providers_v2.edge_cases import EdgeCaseAdapter
 
     registry = get_default_registry()
-    for table, column, col in _faker_columns(config):
-        provider = col.get("provider")
-        if not (isinstance(provider, str) and registry.has(provider)):
+    for site in strategy_sites(config):
+        provider = site.provider
+        if site.strategy != "faker" or not (isinstance(provider, str) and registry.has(provider)):
             continue
         if not isinstance(registry.get_adapter(provider), EdgeCaseAdapter):
             continue
-        if col.get("cardinality_mode") in (
+        if site.cardinality_mode in (
             "match_source_cardinality",
             "scale_source_cardinality",
-        ) and not resolve_deterministic(col):
-            raise _located(
-                str(reasons.runtime.CARDINALITY_TARGET_EXCEEDS_POOL),
-                f"tables.{table}.columns.{column}.cardinality_mode",
-                f"table {table!r}, column {column!r}",
+        ) and not resolve_deterministic(site.entry):
+            path = f"tables.{site.table}.columns.{site.column}.cardinality_mode"
+            where = f"table {site.table!r}, column {site.column!r}" + (
+                f", rule {site.rule}" if site.rule is not None else ""
             )
+            raise _located(str(reasons.runtime.CARDINALITY_TARGET_EXCEEDS_POOL), path, where)
 
 
 def check_pool_routing(config: dict[str, Any]) -> None:
