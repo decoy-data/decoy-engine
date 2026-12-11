@@ -68,6 +68,8 @@ class Seen:
         self.children: list[tuple[int, str]] = []
         self.arenas_at_first_add: int | None = None
         self.spilled: set[int] = set()
+        # Keeps each spill alive so a freed spill's `id` cannot be handed to the next one.
+        self.spills: list[Any] = []
         self.replayed = 0
         self.left_after_close: list[str] = []
         self.beside_names: set[str] = set()
@@ -95,6 +97,7 @@ class Seen:
             if seen.arenas_at_first_add is None:
                 seen.arenas_at_first_add = len(seen.arenas)
             real_add(this, chunk)
+            seen.spills.append(this)
             seen.spilled.add(id(this))
             seen.beside_names |= {p.name for p in seen.beside.iterdir()}
 

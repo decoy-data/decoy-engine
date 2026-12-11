@@ -221,6 +221,11 @@ class StrategyContext:
     # mirroring `_orphan.py`'s prior_table save/restore since nested
     # dispatch can itself run mid-dispatch of an enclosing node.
     nested_outer_column: str = ""
+    # The index of the rule of a nested column that is running, so two rules never share a draw.
+    # It is a separate component of the draw identity, never joined into the column name, because
+    # column names are unrestricted. `None` for the single form and outside a nested child.
+    # `nested_outer_column` stays the real column for evidence.
+    nested_rule_index: int | None = None
     # Codex round-7 P2 CROSS-INVOCATION MASKING/EVIDENCE DIVERGENCE
     # remediation: the job-wide pinned corpus record per (table, column). The
     # round-6 fix pinned one corpus record within a SINGLE `CodeSetHandler.run`

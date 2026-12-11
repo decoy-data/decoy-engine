@@ -94,6 +94,7 @@ from decoy_engine.plan._generation import (
 from decoy_engine.plan._graph import _build_namespaces, _build_relationships
 
 # Seed normalization lives in `plan/_seed.py` (single shared validator, F5).
+from decoy_engine.plan._seed import with_default_seed
 from decoy_engine.plan._seed_envelope import _build_seed_envelope
 from decoy_engine.plan._types import (
     PLAN_VERSION,
@@ -105,7 +106,7 @@ from decoy_engine.plan._types import (
 from decoy_engine.plan.checks import (
     DEFERRED,
     check_generate_columns,
-    check_nested_targets,
+    check_nested_columns,
     check_pool_routing,
     check_required_strategy_settings,
     column_shape_warnings,
@@ -206,7 +207,7 @@ def compile_plan(
     # Row 30 (TX-2): text_mask `ner` opt-in needs the same spacy extra + model on THIS host.
     check_text_mask_ner_available(config)
     check_text_mask_strategies(config)  # E-F0: detector ids and strategy pairs text_mask can run
-    check_nested_targets(config)  # NESTED-FREEZE: the one JSONPath subset, before any read
+    check_nested_columns(config)  # NESTED-FREEZE: rule types, then the one JSONPath subset
     # Row 14 (deferred follow-up 1, 2026-06-12): vault: true needs a
     # namespace and a one-way strategy. Config-only; both branches +
     # run_config_only_checks.
@@ -532,7 +533,7 @@ def run_config_only_checks(
     check_text_redact_ner_available(config)
     check_text_mask_ner_available(config)  # Row 30 (TX-2): config-only
     check_text_mask_strategies(config)  # E-F0: detector ids and strategy pairs text_mask can run
-    check_nested_targets(config)  # NESTED-FREEZE: same refusal as compile_plan
+    check_nested_columns(config)  # NESTED-FREEZE: same refusals as compile_plan
     # Row 14 (vault): vault: true needs a namespace + a one-way strategy.
     check_vault_columns(config)
     # Row 15 (SP-04): reject unknown or structurally unsupported FPE checksum schemes.
@@ -663,10 +664,7 @@ def _hash_config(config: dict[str, Any]) -> str:
     if (hashed_scan := pre_scan_hash_input(config.get("pre_scan"))) is not None:
         semantic_config["pre_scan"] = hashed_scan
     global_settings = semantic_config.get("global_settings")
-    if isinstance(global_settings, dict) and any(
-        key in global_settings for key in _NON_SEMANTIC_GLOBAL_SETTINGS
-    ):
-        semantic_config["global_settings"] = {
-            k: v for k, v in global_settings.items() if k not in _NON_SEMANTIC_GLOBAL_SETTINGS
-        }
+    if isinstance(global_settings, dict):
+        kept = {k: v for k, v in global_settings.items() if k not in _NON_SEMANTIC_GLOBAL_SETTINGS}
+        semantic_config["global_settings"] = with_default_seed(kept)
     return hashlib.sha256(canonical_config_bytes(semantic_config)).hexdigest()

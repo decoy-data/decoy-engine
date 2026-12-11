@@ -30,6 +30,13 @@ Reuses `_CHARSETS` / `check_charset_unique` / `check_charset_ascii_printable`
 from `transforms/fpe.py` as the single source of truth for named charsets and
 these two rules (no duplicated table or check to drift out of sync).
 
+The same loop checks the `keep_bin` option through `check_column_keep_bin`, so it
+runs wherever the charset check runs (both compile branches and
+`run_config_only_checks`) and no compile path can skip it. The join check
+(`_checks_fpe_join.py`) calls it first for every join-group member, so a bad value
+gets its own code rather than a group-mismatch code. The function lives in
+`_checks_fpe_join.py`.
+
 This module exports `check_fpe_charset_config` and `check_fpe_checksum_scheme`.
 """
 
@@ -41,6 +48,7 @@ from decoy_engine import reasons
 from decoy_engine._config_text import Name, Problem, config_refusal, config_root_position
 from decoy_engine._error_base import raise_bare
 from decoy_engine.errors import FpeUnencryptableError
+from decoy_engine.plan._checks_fpe_join import check_column_keep_bin
 from decoy_engine.plan._errors import refusal_error
 from decoy_engine.transforms.fpe import (
     _CHARSETS,
@@ -87,6 +95,8 @@ def check_fpe_charset_config(config: dict[str, Any]) -> None:
         for col_entry in table_entry.get("columns", []) or []:
             if not isinstance(col_entry, dict):
                 continue
+            # Above the strategy skip: keep_bin on a non-fpe column is refused too.
+            check_column_keep_bin(col_entry, table_name)
             if col_entry.get("strategy") != "fpe":
                 continue
             col_name = col_entry.get("name", "?")

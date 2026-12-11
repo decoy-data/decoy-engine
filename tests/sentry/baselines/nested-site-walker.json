@@ -1,0 +1,42 @@
+{
+ "sentry_id": "nested-site-walker",
+ "created_in": "F07-E3B",
+ "entries": {
+  "plan/checks/_nested_rules.py::nested_children": {
+   "reason": "validates the rules form itself, rule by rule"
+  },
+  "plan/checks/_nested_rules.py::rules": {
+   "reason": "validates the rules form itself, rule by rule"
+  },
+  "execution/_pipeline_multi_table.py::nested_children": {
+   "reason": "run-time child lookup on a column seed"
+  },
+  "execution/_strategies/nested/_handler.py::nested_children": {
+   "reason": "the nested handler runs its children"
+  },
+  "plan/_checks_bucket_perturb.py::nested_children": {
+   "reason": "bucket_perturb date_format and preserve_values check per nested child"
+  },
+  "plan/_checks_date_shift.py::nested_children": {
+   "reason": "date_shift group_by and preserve_values checks per nested child"
+  },
+  "plan/_checks_top_code.py::nested_children": {
+   "reason": "top_code refusal inside a nested child"
+  },
+  "plan/checks/_column_shapes.py::nested_children": {
+   "reason": "shape requirement of a nested child"
+  },
+  "plan/checks/_formula_types.py::nested_children": {
+   "reason": "formula typing of a nested child"
+  },
+  "plan/checks/_nested_target.py::nested_children": {
+   "reason": "target grammar check per nested child"
+  },
+  "plan/checks/_required_settings.py::nested_children": {
+   "reason": "required settings and shape casts of a nested child"
+  },
+  "plan/column_access/_declarations.py::nested_children": {
+   "reason": "column read declarations of a nested child"
+  }
+ }
+}
