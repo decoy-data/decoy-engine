@@ -10,6 +10,19 @@ certified manifest"). `dp_provenance._CERTIFIED_STACKS` keys these sets by the c
 from __future__ import annotations
 
 CERTIFIED_ROWS: dict[str, frozenset[str]] = {
+    "3.12.16.final": frozenset(
+        {
+            # decoy-engine dev/CI profile as `uv.lock` resolves it on CPython 3.12.16 (`uv export
+            # --frozen` for linux x86_64). The dev lock moves to the bundle pins at the floor raise;
+            # a stamp then adds the new row and keeps this one.
+            "84fd661d819ad9d0b9f04821a3edcedc861ebf8d84d4c12e1044c9a934a36283",
+            # decoy-cli pristine RUNTIME profile: the release bundle's CPython 3.12.16 with the
+            # `runtime-linux-x86_64.lock` pins (49) plus decoy-engine 0.28.14 and decoy-cli 0.1.0.
+            # Reproduced in a pristine uv venv (`uv pip install --no-deps` of the pins and the engine;
+            # the CLI joins the set as cert_smoke.py sees it). Release prep re-stamps it per release.
+            "391a07aa43bb6030d50218c066ceab315e770e8a08af62edc5ec573209f779ca",
+        }
+    ),
     "3.10.20.final": frozenset(
         {
             # decoy-engine dev/CI profile (`uv sync --frozen --extra dev --extra lint --extra vault

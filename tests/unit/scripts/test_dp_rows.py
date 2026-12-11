@@ -129,6 +129,7 @@ def _run(clone: Path, argv: list[str]) -> int:
 
 def _blocks(text: str) -> tuple[list[str], list[str]]:
     """(dev rows, cli rows) in file order, split at the decoy-cli comment."""
+    text = text[text.index('"3.10.20.final"') :]  # the stamp targets the lock profile's key
     cut = text.index(_CLI_MARK)
     return _ROW.findall(text[:cut]), _ROW.findall(text[cut:])
 
