@@ -62,7 +62,7 @@ from decoy_engine.execution._adapter import (
     provider_config_to_dict,
 )
 from decoy_engine.execution._errors import StrategyError
-from decoy_engine.execution._positional_keys import row_positions
+from decoy_engine.execution._positional_keys import row_positions, rule_bound_namespace
 from decoy_engine.generation.pool import derive_positional_indices
 from decoy_engine.generation.pool._canonicalize import _canonicalize_source
 from decoy_engine.generation.pool._events import QualityWarning
@@ -325,7 +325,7 @@ class CategoricalStrategyHandler:
                 na_mask=na_mask,
                 categories=categories,
                 cdf=cdf,
-                namespace=plan.namespace,
+                namespace=rule_bound_namespace(ctx, plan.namespace),
             )
             df[column] = picks
             return df, []

@@ -24,6 +24,7 @@ from decoy_engine.execution._positional_keys import (
     context_draw_identity,
     positional_key_array,
     row_positions,
+    rule_bound_namespace,
 )
 from decoy_engine.generation.pool import (
     ComputedDrawSpec,
@@ -55,7 +56,7 @@ def faker_selection_namespace(table: str, column: str, namespace: str | None) ->
 def resolve_selection_namespace(ctx: Any, column: str, namespace: str | None) -> str:
     """`faker_selection_namespace` from the context, failing closed on an unstamped table."""
     if namespace:
-        return namespace
+        return rule_bound_namespace(ctx, namespace)
     return f"faker-nd/{context_draw_identity(ctx, column, strategy='faker')}"
 
 
