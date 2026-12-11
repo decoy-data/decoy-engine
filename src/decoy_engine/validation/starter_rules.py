@@ -120,7 +120,7 @@ class RuleSet:
 
     @property
     def rules(self) -> tuple[PolicyRule, ...]:
-        """Every rule of the area: files in the order given, rules in file order."""
+        """Every rule of the area, with files in the order given and rules in file order."""
         return tuple(rule for file in self.files for rule in file.rules)
 
 
