@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import datetime
+from pathlib import Path
 from types import SimpleNamespace
 
 import pyarrow as pa
@@ -197,25 +198,69 @@ class TestLeakageEligibleAndAligned:
         with pytest.raises(ValidatorStateError):
             run_leakage(ctx)
 
-    def test_three_unchanged_rendered_dates_give_a_finding(self) -> None:
-        seed = _seed_cfg("date_shift", provider_config=(("date_format", "%d/%m/%Y"),))
-        src = pa.table({"d": pa.array([datetime.date(2020, 1, 2)] * 3, pa.date32())})
-        out = pa.table({"d": ["02/01/2020"] * 3})
-        outcome = run_leakage(_ctx((("d", seed),), output=out, source=src))
+    @staticmethod
+    def _f06_ctx(tmp_path: Path, src_dates: list[datetime.date], out: list[str]) -> ScanContext:
+        """A date column the engine really renders: typed source, F06 output_format %m/%d/%Y."""
+        from decoy_engine.plan._checks_declared_casting import compile_declared_casting_contract
+        from tests.acceptance._f06_support import column, config, validate, write_csv
+
+        fmt = {"id": "date/strftime/v1", "format": "%m/%d/%Y"}
+        cols = [
+            column(
+                "d",
+                logical_type="date",
+                parse_format={"id": "date/strptime/v1", "format": "%m/%d/%Y"},
+                output_format=fmt,
+            )
+        ]
+        path = write_csv(tmp_path / "t.csv", ["d"], [["01/02/2020"]])
+        plan = compile_declared_casting_contract(
+            validate(config(cols, source_path=path, table="t"))
+        )
+        seed = _seed("date_shift")
+        ctx = _ctx(
+            (("d", seed),),
+            output=pa.table({"d": out}),
+            source=pa.table({"d": pa.array(src_dates, pa.date32())}),
+        )
+        return dataclasses.replace(
+            ctx, plan=SimpleNamespace(seed_envelope=ctx.plan.seed_envelope, declared_casting=plan)
+        )  # type: ignore[arg-type]
+
+    def test_f06_date_that_moved_nothing_fails(self, tmp_path: Path) -> None:
+        days = [datetime.date(2020, 1, 2 + i) for i in range(3)]
+        ctx = self._f06_ctx(tmp_path, days, [d.strftime("%m/%d/%Y") for d in days])
+        outcome = run_leakage(ctx)
         assert outcome.failed is True
         assert "2020" not in str(outcome.warnings)
 
-    def test_rendered_source_dates_do_not_reach_sampled_evidence(self) -> None:
+    def test_f06_zero_shift_row_is_stripped_from_sampled_values(self, tmp_path: Path) -> None:
         from decoy_engine.execution._pipeline_finalize import (
             _filter_sampled_values_source_equality,
         )
 
-        src = pa.table({"d": pa.array([datetime.date(2020, 1, 2)], pa.date32())})
-        summary: dict[str, object] = {"sampled_values": {"t.d": ["02/01/2020", "09/09/2021"]}}
+        days = [datetime.date(2020, 1, 2), datetime.date(2020, 1, 3)]
+        ctx = self._f06_ctx(tmp_path, days, ["01/02/2020", "02/09/2020"])  # row 0 shifted by 0
+        summary: dict[str, object] = {"sampled_values": {"t.d": ["01/02/2020", "02/09/2020"]}}
         _filter_sampled_values_source_equality(
-            summary, {"t": src}, date_formats={"t.d": "%d/%m/%Y"}
+            summary, ctx.sources, outputs=ctx.outputs, plan=ctx.plan
         )
-        assert summary["sampled_values"] == {"t.d": ["09/09/2021"]}
+        assert summary["sampled_values"] == {"t.d": ["02/09/2020"]}
+
+    def test_typed_date_with_ignored_date_format_that_moved_nothing_fails(self) -> None:
+        # plain date_shift writes a typed date back and ignores date_format
+        seed = _seed_cfg("date_shift", provider_config=(("date_format", "%d/%m/%Y"),))
+        days = pa.array([datetime.date(2020, 1, 2 + i) for i in range(3)], pa.date32())
+        ctx = _ctx((("d", seed),), output=pa.table({"d": days}), source=pa.table({"d": days}))
+        assert run_leakage(ctx).failed is True
+
+    def test_masked_column_absent_from_source_is_skipped(self) -> None:
+        ctx = _ctx(
+            (("a", _seed("faker")),),
+            output=pa.table({"a": ["x", "y"]}),
+            source=pa.table({"z": ["p", "q"]}),
+        )
+        assert run_leakage(ctx).failed is False
 
     def test_only_predicate_false_rows_unchanged_is_clean(self) -> None:
         seed = _seed_cfg("faker", when="g == 'go'")

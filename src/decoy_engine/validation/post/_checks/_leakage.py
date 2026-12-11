@@ -28,19 +28,17 @@ warning carries only a COUNT, never the value, so the manifest never echoes PII.
 from __future__ import annotations
 
 from enum import Enum
+from typing import Any
 
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine.declared_casting._source_view import source_as_output
 from decoy_engine.errors import ValidatorStateError
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.internal.cell_identity import identity_facts
 from decoy_engine.plan._types import ColumnSeed
-from decoy_engine.validation.post._row_identity import (
-    eligible_rows,
-    filter_column,
-    source_as_output_text,
-)
+from decoy_engine.validation.post._row_identity import eligible_rows, filter_column
 from decoy_engine.validation.post._scan import (
     ScanContext,
     ScanOutcome,
@@ -74,7 +72,13 @@ _LEAK_MODE: dict[str, _Mode] = {
 
 
 def _row_leaks(
-    mode: _Mode, seed: ColumnSeed, table: str, column: str, out_table: pa.Table, src_table: pa.Table
+    mode: _Mode,
+    plan: Any,
+    seed: ColumnSeed,
+    table: str,
+    column: str,
+    out_table: pa.Table,
+    src_table: pa.Table,
 ) -> int:
     """Count of leaking rows under a row-level mode, over the rows meant to change.
 
@@ -82,17 +86,21 @@ def _row_leaks(
         ValidatorStateError: the aligned source and the output differ in length, which the
             alignment should have removed; the scan fails rather than read it as clean.
     """
-    if src_table.num_rows != out_table.num_rows or column not in src_table.column_names:
+    if column not in src_table.column_names or column not in out_table.column_names:
+        return 0  # a column one side does not have is skipped, as the value-set check skips it
+    if src_table.num_rows != out_table.num_rows:
         raise ValidatorStateError(
             code=reasons.runtime.VALIDATOR_SOURCE_PAIRING_MISMATCH,
             message=f"the source rows for table {table!r} do not line up with its output rows.",
         )
     cfg = dict(seed.provider_config)
     keep = eligible_rows(seed, src_table, column, cfg)
-    src = filter_column(
-        source_as_output_text(src_table.column(column), cfg.get("date_format")), keep
+    out_col = out_table.column(column)
+    src_col = source_as_output(
+        plan, table, column, src_table.column(column), out_col.type, cfg.get("date_format")
     )
-    out = filter_column(out_table.column(column), keep)
+    src = filter_column(src_col, keep)
+    out = filter_column(out_col, keep)
     facts = identity_facts(src, out)
     if mode is _Mode.ROW_EQUAL_ALLOW_ZERO:
         moved_none = facts.identical == facts.comparable >= _NO_MOVE_MIN_ROWS
@@ -151,7 +159,9 @@ def run_leakage(ctx: ScanContext) -> ScanOutcome:
             aligned_src = aligned.get(table_name)
             if seed is None or aligned_src is None:
                 continue
-            leaked_rows = _row_leaks(mode, seed, table_name, col_name, out_table, aligned_src)
+            leaked_rows = _row_leaks(
+                mode, ctx.plan, seed, table_name, col_name, out_table, aligned_src
+            )
             if leaked_rows:
                 failed = True
                 warnings.append(

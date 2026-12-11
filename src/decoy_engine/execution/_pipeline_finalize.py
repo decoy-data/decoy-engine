@@ -228,21 +228,11 @@ def _align_sources_to_output(
     return aligned
 
 
-def _declared_date_formats(plan: Plan) -> dict[str, Any]:
-    """`table.column` -> the declared ``date_format`` of each column that sets one."""
-    found: dict[str, Any] = {}
-    for table, table_seed in plan.seed_envelope.per_table:
-        for column, seed in table_seed.per_column:
-            fmt = dict(seed.provider_config).get("date_format")
-            if fmt:
-                found[f"{table}.{column}"] = fmt
-    return found
-
-
 def _filter_sampled_values_source_equality(
     quality_summary: dict[str, Any],
     sources: Mapping[str, pa.Table],
-    date_formats: Mapping[str, Any] | None = None,
+    outputs: Mapping[str, pa.Table] | None = None,
+    plan: Plan | None = None,
 ) -> None:
     """Strip any sampled value equal to a source value in the same column (R18).
 
@@ -256,14 +246,14 @@ def _filter_sampled_values_source_equality(
     shuffle column) drops its entry entirely rather than surfacing an empty list:
     it has no synthetic evidence to show. Filters against the full pre-quarantine
     source (not the row-aligned one) so a value that moved out of a quarantined
-    row's position still cannot slip through. A date source is also compared by its text (ISO and
-    the column's declared ``date_format``, ``date_formats`` keyed ``table.column``), because the
-    output renders it as text; the leakage scan reads the same rendering.
+    row's position still cannot slip through. A typed source is also compared as the output
+    wrote it (``declared_casting._source_view.source_as_output``, given ``outputs`` and ``plan``),
+    because a rendered date is text; the leakage scan reads the same rendering.
     """
     sampled: dict[str, list[Any]] = quality_summary.get("sampled_values") or {}
     if not sampled:
         return
-    from decoy_engine.validation.post._row_identity import render_source_values
+    from decoy_engine.declared_casting._source_view import column_date_format, source_as_output
 
     # Build the key -> source-value-set map from the REAL (table, column) pairs in
     # `sources`, never by splitting the "table.column" key. But `f"{table}.{col}"`
@@ -281,13 +271,24 @@ def _filter_sampled_values_source_equality(
         for col in table.column_names:
             key = f"{table_name}.{col}"
             if key in needed:
-                source_by_key.setdefault(key, set()).update(
-                    v
-                    for v in render_source_values(
-                        table.column(col).to_pylist(), (date_formats or {}).get(key)
-                    )
-                    if v is not None
+                column = table.column(col)
+                out_table = (outputs or {}).get(table_name)
+                out_type = (
+                    out_table.schema.field(col).type
+                    if out_table is not None and col in out_table.column_names
+                    else None
                 )
+                seen = column.to_pylist()
+                if plan is not None:
+                    seen += source_as_output(
+                        plan,
+                        table_name,
+                        col,
+                        column,
+                        out_type,
+                        column_date_format(plan, table_name, col),
+                    ).to_pylist()
+                source_by_key.setdefault(key, set()).update(v for v in seen if v is not None)
     filtered: dict[str, list[Any]] = {}
     for key, values in sampled.items():
         source_values = source_by_key.get(key)
@@ -380,7 +381,7 @@ def compute_post_validation(
     # into the mutable dict the frozen ExecutionResult holds.
     quality_summary = dataclasses.asdict(summary)
     _filter_sampled_values_source_equality(
-        quality_summary, sources, date_formats=_declared_date_formats(plan)
+        quality_summary, sources, outputs=execution_result.outputs, plan=plan
     )
     qm["quality_summary"] = quality_summary
     qm["failed_checks"] = [

@@ -6,9 +6,9 @@ A faker or date_shift column is compared row by row. Three rules keep that hones
   out, or a date on a declared `preserve_values` sentinel, stays unchanged on purpose. The
   predicate and the sentinel decision are the ones the run used (`execution._when_gate`,
   `verification.postmask._date_sentinels`), not copies.
-- A typed source date against its rendered output text is read under the declared date format
-  before the identity compare, so a kept date is not hidden by its rendering.
-- The same rendering rule filters the sampled evidence, so source date text cannot reach it.
+- A typed source against rendered output text is read the way the output was rendered
+  (`declared_casting._source_view.source_as_output`), so a kept date is not hidden by its
+  rendering. The sampled evidence filter uses the same function.
 
 Messages built from this module carry counts only.
 """
@@ -22,29 +22,6 @@ import numpy as np
 import pyarrow as pa
 
 from decoy_engine.plan._types import ColumnSeed
-
-
-def source_as_output_text(source: pa.ChunkedArray | pa.Array, date_format: object) -> Any:
-    """A date or timestamp source column rendered with the declared format, else unchanged."""
-    kind = source.type
-    if not isinstance(date_format, str) or not date_format.strip():
-        return source
-    if not (pa.types.is_date(kind) or pa.types.is_timestamp(kind)):
-        return source
-    rendered = [None if v is None else v.strftime(date_format) for v in source.to_pylist()]
-    return pa.array(rendered, pa.string())
-
-
-def render_source_values(values: list[Any], date_format: object) -> list[Any]:
-    """Source cells plus, for date-like cells, their text under the declared format."""
-    out = list(values)
-    for v in values:
-        if v is None or not hasattr(v, "strftime"):
-            continue
-        out.append(v.isoformat())
-        if isinstance(date_format, str) and date_format.strip():
-            out.append(v.strftime(date_format))
-    return out
 
 
 def eligible_rows(
