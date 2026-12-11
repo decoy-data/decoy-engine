@@ -70,14 +70,29 @@ def admit(
     """
     base_side, head_side = helper.Side("base", root, tree), helper.Side("head", root)
 
-    def read_base(path: str) -> str | None:
-        return helper.open_input(base_side, path)
+    # The moves module cannot import the helper's error types, so it knows one ``ReadError``.
+    read_errors = (helper.InputReadError, helper.BaseReadError)
 
-    def read_head(path: str) -> str | None:
+    def read_base(path: str) -> str | None:
+        try:
+            return helper.open_input(base_side, path)
+        except read_errors as exc:
+            raise mv.ReadError(path) from exc
+
+    def raw_head(path: str) -> str | None:
         return helper.open_input(head_side, path)
 
+    def read_head(path: str) -> str | None:
+        try:
+            return raw_head(path)
+        except read_errors as exc:
+            raise mv.ReadError(path) from exc
+
     def renames() -> dict[str, str]:
-        return helper.checkout_renames(root, tree.sha)
+        try:
+            return helper.checkout_renames(root, tree.sha)
+        except read_errors as exc:
+            raise mv.ReadError("renames") from exc
 
     shape = ident.IDENTITY.get(sid)
     claims: dict[str, list[str]] = {}
@@ -97,7 +112,7 @@ def admit(
             old_parts, new_parts = _site_parts(old), _site_parts(new)
             ok = old_parts is not None and new_parts is not None and old_parts[2] == new_parts[2]
             ok = ok and (not counted or mv.entry_match(lost[old], head_entries[new]))
-            proof = "old site gone" if ok and site_gone(old, tree, read_head, mv) else None
+            proof = "old site gone" if ok and site_gone(old, tree, raw_head, mv) else None
         elif shape is not None and mv.entry_match(lost[old], head_entries[new]):
             po, pn = mv.parse_key(old, shape), mv.parse_key(new, shape)
             same = po is not None and pn is not None
