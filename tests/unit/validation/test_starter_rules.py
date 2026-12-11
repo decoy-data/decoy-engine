@@ -78,11 +78,11 @@ BAD_RULES = [
 def test_each_bad_rule_is_refused_with_its_area(label: str, rule: dict[str, Any], code: str):
     (line,) = _problems("client", ("keys.yaml", _doc(rule)))
     assert line["type"] == code, label
-    assert "area client" in line["msg"]
-    assert "file keys.yaml" in line["msg"]
-    assert line["loc"][:2] == ("client", "keys.yaml")
-    if rule["id"] == "bad":
-        assert "rule bad" in line["msg"]
+    assert line["msg"].startswith("area client, file 0")
+    assert line["loc"][:2] == ("client", 0)
+    assert "keys.yaml" not in str(line)
+    if code == "entry_invalid" or "select" in str(line["loc"]):
+        assert "rule 0" in line["msg"]
 
 
 def test_a_wrong_kind_a_missing_list_and_a_non_mapping_are_refused() -> None:
@@ -103,9 +103,8 @@ def test_an_id_used_twice_in_one_area_is_refused_across_files() -> None:
     other = _rule("ids", {"column": "id"}, strategy="hash")
     (line,) = _problems("client", ("a.yaml", _doc(good)), ("b.yaml", _doc(other)))
     assert line["type"] == "policy_block_invalid"
-    assert "rule ids" in line["msg"]
-    assert "file b.yaml" in line["msg"]
-    assert line["loc"] == ("client", "b.yaml", "rules", 0, "id")
+    assert "file 1, rule 0" in line["msg"]
+    assert line["loc"] == ("client", 1, "rules", 0, "id")
 
 
 def test_every_problem_of_an_area_is_reported_together() -> None:
@@ -120,34 +119,93 @@ def test_every_problem_of_an_area_is_reported_together() -> None:
         "policy_block_invalid",
         "policy_selector_invalid",
     ]
-    assert {line["loc"][1] for line in lines} == {"a.yaml", "b.yaml", "c.yaml"}
+    assert {line["loc"][1] for line in lines} == {0, 1, 2}
 
 
-def test_a_key_the_file_chose_and_a_value_are_not_in_the_refusal() -> None:
-    schema = _doc(
-        _rule("one", strategy="hash", **{MARKER: 1}),
-        {**_rule("four", strategy="hash"), "why": MARKER, MARKER: MARKER},
+# Each case plants a marker where a file author chooses text; none may reach a message or a
+# location, in `str(exc)` or in any structured `loc`.
+_ID = "9988776655"
+_NAME = "acct-5521-keys.yaml"
+_SEL = "acct_sel_77"
+_LEAKS = [
+    ("all-digit rule id", _doc(_rule(_ID, strategy="nope")), _ID),
+    (
+        "all-digit rule id twice",
+        _doc(_rule(_ID, strategy="hash"), _rule(_ID, strategy="hash")),
+        _ID,
+    ),
+    (
+        "int provider_config key",
+        _doc(_rule("r", strategy="faker", provider="person_email", provider_config={4471: 1})),
+        "4471",
+    ),
+    (
+        "int ner key",
+        _doc(_rule("r", strategy="text_mask", provider_config={"ner": {4472: 1}})),
+        "4472",
+    ),
+    (
+        "string provider_config key",
+        _doc(_rule("r", strategy="faker", provider="person_email", provider_config={MARKER: 1})),
+        MARKER,
+    ),
+    ("top-level unknown key", {**_doc(), MARKER: 1}, MARKER),
+    ("rule unknown key", _doc({**_rule("r", strategy="hash"), MARKER: 1}), MARKER),
+    ("selector unknown key", _doc(_rule("r", select={_SEL: "x"}, strategy="hash")), _SEL),
+    ("selector value", _doc(_rule("r", select={"classification": _SEL}, strategy="hash")), _SEL),
+    ("selector tag value", _doc(_rule("r", select={"tag": _SEL}, strategy="hash")), _SEL),
+    ("over-long column", _doc(_rule("r", select={"column": MARKER * 40}, strategy="hash")), MARKER),
+    ("strategy name", _doc(_rule("r", strategy=MARKER)), MARKER),
+    ("why text", _doc({**_rule("r", strategy="hash"), "why": MARKER, MARKER: 1}), MARKER),
+    (
+        "namespace value",
+        _doc(_rule("r", strategy="hash", namespace="decoy-set-namespace-" + MARKER)),
+        MARKER,
+    ),
+    ("kind value", {"kind": MARKER, "rules": []}, MARKER),
+]
+
+
+@pytest.mark.parametrize(("label", "document", "marker"), _LEAKS, ids=[x[0] for x in _LEAKS])
+def test_nothing_the_author_chose_reaches_a_message_or_a_location(label, document, marker) -> None:
+    with pytest.raises(ValidationError) as caught:
+        parse_rule_set("client", [(_NAME, document)])
+    assert marker not in str(caught.value), label
+    assert _NAME not in str(caught.value)
+    for line in caught.value.errors():
+        assert marker not in repr(line["loc"]) and marker not in line["msg"], label
+        assert _NAME not in repr(line["loc"])
+
+
+def test_a_location_keeps_only_fixed_names_and_list_positions() -> None:
+    document = _doc(
+        _rule("r", strategy="faker", provider="person_email", provider_config={4471: 1})
     )
-    catalog = _doc(
-        _rule(
-            "two",
-            strategy="faker",
-            provider="person_email",
-            provider_config={MARKER: MARKER, "ner": {MARKER: MARKER}},
-        ),
-        _rule("three", strategy=MARKER),
-    )
-    lines = _problems("client", ("schema.yaml", schema), ("catalog.yaml", catalog))
-    assert len(lines) == 4
-    assert MARKER not in repr(lines)
-    assert MARKER not in str(lines)
+    (line,) = _problems("client", (_NAME, document))
+    assert line["loc"] == ("client", 0, "rules", 0, "provider_config", "<key>", "<key>")
+
+
+def test_the_rule_file_model_is_strict() -> None:
+    for bad in ({"rules": []}, {"kind": "decoy-rules/v2", "rules": []}, {"kind": KIND}):
+        assert _problems("client", ("a.yaml", bad))[0]["type"] == "policy_block_invalid"
+    for extra in ({"prohibit": []}, {"default": {"strategy": "hash"}}):
+        assert _problems("client", ("a.yaml", {**_doc(), **extra}))
+    ok = [_rule(f"r{i}", {"column": f"c{i}"}, strategy="hash") for i in range(200)]
+    assert len(parse_rule_set("client", [("a.yaml", _doc(*ok))]).rules) == 200
+
+
+def test_the_three_scan_selector_keys_are_accepted() -> None:
+    selects = [{"table": "orders"}, {"column": "*_id"}, {"classification": "email"}]
+    rules = [_rule(f"r{i}", s, strategy="hash") for i, s in enumerate(selects)]
+    assert len(parse_rule_set("client", [("a.yaml", _doc(*rules))]).rules) == 3
 
 
 def test_a_bad_area_or_file_name_is_a_code_error() -> None:
     with pytest.raises(ValueError, match="printable"):
         parse_rule_set("client", [("bad\nname.yaml", _doc())])
-    with pytest.raises(ValueError, match="printable"):
-        parse_rule_set("", [])
+    for area in ("", "team", "Client"):
+        with pytest.raises(ValueError, match="area must be"):
+            parse_rule_set(area, [])
 
 
 # -- the parsed set --------------------------------------------------------------------------

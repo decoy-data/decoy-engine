@@ -27,7 +27,6 @@ from decoy_engine.config.policy._policy import (
 )
 from decoy_engine.config.policy._precedence import PrecedenceLevel, selector_level
 from decoy_engine.config.policy._prohibit import ProhibitionMatch
-from decoy_engine.config.policy._project_rules import ProjectRules
 from decoy_engine.config.policy._selectors import FieldFacts, Selector
 
 __all__ = [
@@ -44,7 +43,6 @@ __all__ = [
     "PrecedenceLevel",
     "Prohibition",
     "ProhibitionMatch",
-    "ProjectRules",
     "RuleMatch",
     "RulePick",
     "Selector",

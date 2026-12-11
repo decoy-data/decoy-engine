@@ -1,4 +1,4 @@
-"""INIT-RULES E1: the rule-file model, the scan selector allowlist and the one ranking (IR-E15)."""
+"""INIT-RULES E1: `pick_rule` and `expand_policy` share one ranking (IR-E15)."""
 
 from __future__ import annotations
 
@@ -6,14 +6,12 @@ from itertools import combinations_with_replacement
 from typing import Any
 
 import pytest
-from pydantic import ValidationError
 
 from decoy_engine.config.policy import (
     ColumnDecision,
     FieldFacts,
     PolicyRule,
     PrecedenceLevel,
-    ProjectRules,
     pick_rule,
     selector_level,
 )
@@ -25,53 +23,6 @@ _FACTS = FieldFacts(table="orders", column="customer_id", classification="email"
 
 def _rule(rule_id: str, select: dict[str, Any], **decision: Any) -> dict[str, Any]:
     return {"id": rule_id, "select": select, "strategy": "hash", **decision}
-
-
-def test_a_file_needs_the_kind_and_a_rules_list() -> None:
-    parsed = ProjectRules.model_validate({"kind": KIND, "rules": []})
-    assert parsed.rules == []
-    for bad in ({"rules": []}, {"kind": "decoy-rules/v2", "rules": []}, {"kind": KIND}):
-        with pytest.raises(ValidationError):
-            ProjectRules.model_validate(bad)
-
-
-def test_unknown_keys_and_a_prohibition_are_refused() -> None:
-    for extra in ({"prohibit": []}, {"default": {"strategy": "hash"}}, {"disguise": None}):
-        with pytest.raises(ValidationError):
-            ProjectRules.model_validate({"kind": KIND, "rules": [], **extra})
-
-
-def test_a_file_holds_at_most_two_hundred_rules() -> None:
-    rules = [_rule(f"r{i}", {"column": f"c{i}"}) for i in range(201)]
-    with pytest.raises(ValidationError):
-        ProjectRules.model_validate({"kind": KIND, "rules": rules})
-    assert len(ProjectRules.model_validate({"kind": KIND, "rules": rules[:200]}).rules) == 200
-
-
-@pytest.mark.parametrize(
-    ("select", "key"),
-    [
-        ({"tag": "pii"}, "tag"),
-        ({"logical_type": "integer"}, "logical_type"),
-        ({"role": "parent_key"}, "role"),
-        ({"column": "a", "tag": "pii"}, "tag"),
-    ],
-)
-def test_a_key_a_scan_cannot_match_is_refused_with_the_rule_id_and_key(
-    select: dict[str, Any], key: str
-) -> None:
-    with pytest.raises(ValidationError) as caught:
-        ProjectRules.model_validate({"kind": KIND, "rules": [_rule("keyed", select)]})
-    (line,) = caught.value.errors()
-    assert line["type"] == "policy_selector_invalid"
-    assert "keyed" in line["msg"]
-    assert key in line["msg"]
-
-
-def test_the_three_scan_keys_are_accepted() -> None:
-    selects = [{"table": "orders"}, {"column": "*_id"}, {"classification": "email"}]
-    rules = [_rule(f"r{i}", s) for i, s in enumerate(selects)]
-    assert len(ProjectRules.model_validate({"kind": KIND, "rules": rules}).rules) == 3
 
 
 # -- IR-E15: pick_rule and expand_policy share one ranking ---------------------------------------

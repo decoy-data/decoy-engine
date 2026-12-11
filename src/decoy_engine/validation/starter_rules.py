@@ -1,29 +1,31 @@
 """Rule sets for `decoy init`: parse and check the rule files of one area.
 
-A rule file (`ProjectRules`, `kind: decoy-rules/v1`) holds `PolicyRule` entries. A rule may set
-exactly what a reviewer can write by hand for a column, so `parse_rule_set` checks every rule
-against the strategy catalog at load time with the review's own entry writer, `column_entry`. It
-flattens the rule decision into review options (the inverse of the placement `column_entry` does,
-driven by each catalog option's `location`), builds an entry, and checks that the entry reads back
-as the same decision. A rule that names an unknown or not offered strategy, an option the strategy
-does not declare, a wrong value or a reserved namespace is refused at load, with the area and the
-rule id.
+A rule file (`kind: decoy-rules/v1`) holds `PolicyRule` entries. A rule may set exactly what a
+reviewer can write by hand for a column, so `parse_rule_set` checks every rule against the strategy
+catalog at load time with the review's own entry writer, `column_entry`. It flattens the rule
+decision into review options (the inverse of the placement `column_entry` does, driven by each
+catalog option's `location`), builds an entry, and checks that the entry reads back as the same
+decision. A rule that names an unknown or not offered strategy, an option the strategy does not
+declare, a wrong value or a reserved namespace is refused at load.
 
-The problems of all files of an area are reported together as one `ValidationError`. A file
-whose structure is wrong is reported before its rules are checked against the catalog. A message holds the
-area, a file name, a rule id (a slug), a catalog option name and fixed text. A location holds
-fixed field names and list positions, and shows any other key as `<key>`. No cell value and no
-value from a rule file is in either.
+`parse_rule_set` is the one validation boundary; the file model is private to this module. The
+problems of all files of an area are reported together as one `ValidationError`. A file whose
+structure is wrong is reported before its rules are checked against the catalog.
+
+Nothing the file author chose reaches a message or a location: no file name, rule id, mapping key
+or value. A file is named by its position in `files`, a rule by its position in the file's `rules`
+list (both 0-based), and a location holds only the fixed area name, those positions and fixed field
+names. The caller maps positions back to names under its own display rule.
 """
 
 from __future__ import annotations
 
-import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Any, Final
+from typing import Any, Final, Literal
 
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic import ValidationError as _ModelError
 from pydantic_core import InitErrorDetails, PydanticCustomError, ValidationError
 
@@ -33,7 +35,7 @@ from decoy_engine.config.policy import (
     ColumnDecision,
     PolicyRule,
     PrecedenceLevel,
-    ProjectRules,
+    Selector,
     selector_level,
 )
 from decoy_engine.execution import StrategyInfo, strategy_catalog
@@ -41,6 +43,9 @@ from decoy_engine.validation.starter_review import ReviewInputError, column_entr
 
 __all__ = ["RuleSet", "parse_rule_set"]
 
+AREAS: Final = frozenset({"client", "global", "file"})
+_MAX_RULES: Final = 200
+_SCAN_SELECTOR_KEYS: Final = frozenset({"table", "column", "classification"})
 _PROBE_COLUMN: Final = "column"
 _NER_PREFIX: Final = "ner_"
 _BLOCK = str(reasons.config.POLICY_BLOCK_INVALID)
@@ -52,15 +57,40 @@ _RULE_CODES: Final = frozenset({_BLOCK, _SELECTOR, _CLASSIFICATION, _ENTRY})
 # catalog option of the same name at the `column` location, and is passed only when it differs
 # from the `ColumnDecision` default.
 _COLUMN_MEMBERS: Final = ("provider", "deterministic", "allow_collisions")
-# Names a location may show: the field names of the rule file. Any other key shows as `<key>`.
+# The one allowlist of names a location may show: the field names of the file. Any other part of a
+# pydantic location is a key or a value the author chose and shows as `<key>`.
 _FIXED_NAMES: Final = frozenset(
-    {"kind", "rules", "id", "select", "why", "table", "column", "classification"}
-    | set(ColumnDecision.model_fields)
+    {"kind", "rules", "ner", "entities"} | set(Selector.model_fields) | set(PolicyRule.model_fields)
 )
-# The `Slug` shape of a rule id. A rule id is shown in a message only when it matches.
-_RULE_ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
+# A list position is kept only after one of these list fields.
+_LIST_FIELDS: Final = frozenset({"rules", "classification", "entities"})
 
 _Problem = tuple[str, tuple[str | int, ...], str]
+
+
+class _ScanRule(PolicyRule):
+    """A `PolicyRule` whose selector uses only the keys a scan can read."""
+
+    @model_validator(mode="after")
+    def _selector_keys_are_scannable(self) -> _ScanRule:
+        unusable = sorted(self.select.present_keys() - _SCAN_SELECTOR_KEYS)
+        if unusable:
+            summary = reasons.lookup(_SELECTOR)[0].summary
+            raise PydanticCustomError(
+                _SELECTOR,
+                "{summary} A scan cannot match the key {key}.",
+                {"summary": summary, "key": unusable[0]},
+            )
+        return self
+
+
+class _RuleFileModel(BaseModel):
+    """One rule file, strict: unknown keys are refused and at most 200 rules."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True, hide_input_in_errors=True)
+
+    kind: Literal["decoy-rules/v1"]
+    rules: list[_ScanRule] = Field(max_length=_MAX_RULES)
 
 
 @dataclass(frozen=True)
@@ -91,29 +121,33 @@ class RuleSet:
 def parse_rule_set(area: str, files: Sequence[tuple[str, Any]]) -> RuleSet:
     """Experimental: check the parsed files of one area and return the `RuleSet`.
 
-    `files` holds `(file name, parsed YAML document)` pairs; the caller reads the files. Raises
-    one `pydantic_core.ValidationError` that lists every problem of the area.
+    `area` is `client`, `global` or `file`. `files` holds `(file name, parsed YAML document)`
+    pairs; the caller reads the files, and the names are kept on the result and never shown in an
+    error. Raises one `pydantic_core.ValidationError` that lists every problem of the area.
     """
-    _require_text(area)
+    if area not in AREAS:
+        raise ValueError("the area must be client, global or file")
     catalog = {info.name: info for info in strategy_catalog()}
     problems: list[_Problem] = []
     seen: set[str] = set()
     parsed: list[RuleFile] = []
-    for name, document in files:
-        _require_text(name)
-        model, found = _model_of(area, name, document)
-        problems.extend(found)
+    for position, (name, document) in enumerate(files):
+        if not isinstance(name, str) or not name or not name.isprintable():
+            raise ValueError("a file name must be non-empty printable text")
+        model = _model_of(area, position, document, problems)
         if model is None:
             continue
         for index, rule in enumerate(model.rules):
-            loc = (area, name, "rules", index)
             if rule.id in seen:
-                text = _text(area, name, rule.id, _BLOCK, "The id is used twice in the area.")
-                problems.append((_BLOCK, (*loc, "id"), text))
+                problems.append(
+                    _problem(
+                        area, position, _BLOCK, ("rules", index, "id"), "The id is used twice."
+                    )
+                )
             seen.add(rule.id)
             detail = _catalog_problem(rule, catalog)
             if detail is not None:
-                problems.append((_ENTRY, loc, _text(area, name, rule.id, _ENTRY, detail)))
+                problems.append(_problem(area, position, _ENTRY, ("rules", index), detail))
         parsed.append(RuleFile(name, tuple(model.rules)))
     if problems:
         details: list[InitErrorDetails] = [
@@ -126,49 +160,49 @@ def parse_rule_set(area: str, files: Sequence[tuple[str, Any]]) -> RuleSet:
     return RuleSet(area, tuple(parsed), levels)
 
 
-def _require_text(value: object) -> None:
-    """The caller passes a printable area slug and file name; anything else is a code error."""
-    if not isinstance(value, str) or not value or not value.isprintable():
-        raise ValueError("an area and a file name must be non-empty printable text")
+def _safe_loc(raw: Sequence[str | int]) -> tuple[str | int, ...]:
+    """The one sanitizer: a fixed field name stays, a list position stays only after a list field,
+    and every other part (a key or a position inside a mapping) becomes `<key>`."""
+    out: list[str | int] = []
+    for part in raw:
+        if isinstance(part, int) and not isinstance(part, bool):
+            keep = bool(out) and out[-1] in _LIST_FIELDS
+        else:
+            keep = isinstance(part, str) and part in _FIXED_NAMES
+        out.append(part if keep else "<key>")
+    return tuple(out)
 
 
-def _text(area: str, file: str, rule_id: str | None, code: str, detail: str) -> str:
-    where = f"area {area}, file {file}" + (f", rule {rule_id}" if rule_id else "")
-    return f"{where}: {reasons.lookup(code)[0].summary} {detail}".rstrip()
+def _problem(
+    area: str, file: int, code: str, raw_loc: Sequence[str | int], detail: str, *, own: bool = False
+) -> _Problem:
+    """One problem: its location through `_safe_loc`, and fixed text with the file and rule
+    positions. `own` marks a detail that already carries the code's registry summary."""
+    loc = _safe_loc(raw_loc)
+    where = f"area {area}, file {file}"
+    if len(loc) > 1 and loc[0] == "rules" and isinstance(loc[1], int):
+        where += f", rule {loc[1]}"
+    summary = "" if own else f"{reasons.lookup(code)[0].summary} "
+    return code, (area, file, *loc), f"{where}: {summary}{detail}".rstrip()
 
 
-def _model_of(area: str, name: str, document: Any) -> tuple[ProjectRules | None, list[_Problem]]:
+def _model_of(
+    area: str, file: int, document: Any, problems: list[_Problem]
+) -> _RuleFileModel | None:
     if not isinstance(document, Mapping):
-        text = _text(area, name, None, _BLOCK, "The file is not a mapping.")
-        return None, [(_BLOCK, (area, name), text)]
+        problems.append(_problem(area, file, _BLOCK, (), "The file is not a mapping."))
+        return None
     try:
-        return ProjectRules.model_validate(dict(document)), []
+        return _RuleFileModel.model_validate(dict(document))
     except _ModelError as err:
         lines = err.errors(include_input=False, include_url=False, include_context=False)
-    found: list[_Problem] = []
     for line in lines:
         raw_loc = line["loc"]
-        loc = tuple(p if isinstance(p, int) or p in _FIXED_NAMES else "<key>" for p in raw_loc)
-        own_code = line["type"] in _RULE_CODES
-        code = line["type"] if own_code else (_SELECTOR if "select" in raw_loc else _BLOCK)
+        own = line["type"] in _RULE_CODES
+        code = line["type"] if own else (_SELECTOR if "select" in raw_loc else _BLOCK)
         # A coded line carries fixed registry text; a built-in pydantic line carries nothing safe.
-        detail = line["msg"] if own_code else "The value has the wrong shape or an unknown key."
-        text = _text(area, name, _rule_id(document, raw_loc), code, detail)
-        found.append((code, (area, name, *loc), text))
-    return None, found
-
-
-def _rule_id(document: Mapping[str, Any], loc: tuple[str | int, ...]) -> str | None:
-    """The id of the rule at `loc`, when the file gives one that has the slug shape."""
-    rules = document.get("rules")
-    if len(loc) < 2 or loc[0] != "rules" or not isinstance(loc[1], int):
-        return None
-    if not isinstance(rules, list) or not 0 <= loc[1] < len(rules):
-        return None
-    rule = rules[loc[1]]
-    rule_id = rule.get("id") if isinstance(rule, Mapping) else None
-    if isinstance(rule_id, str) and _RULE_ID.fullmatch(rule_id):
-        return rule_id
+        detail = line["msg"] if own else "The value has the wrong shape or an unknown key."
+        problems.append(_problem(area, file, code, raw_loc, detail, own=own))
     return None
 
 

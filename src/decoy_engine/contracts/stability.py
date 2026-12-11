@@ -60,7 +60,6 @@ EXPERIMENTAL_MODULE: Final = "decoy_engine.sdk"
 EXPERIMENTAL_OBJECTS: Final[tuple[tuple[str, str], ...]] = (
     ("decoy_engine.config.policy._expand", "RulePick"),
     ("decoy_engine.config.policy._expand", "pick_rule"),
-    ("decoy_engine.config.policy._project_rules", "ProjectRules"),
     ("decoy_engine.contracts.column_shape", "SourceFacts"),
     ("decoy_engine.internal.faker_setup", "atomic_swap_db_providers"),
     ("decoy_engine.internal.faker_setup", "load_custom_providers"),
