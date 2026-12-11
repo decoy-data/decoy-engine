@@ -21,6 +21,10 @@ path = "tests/native"
 job = "native-companion.yml:core-companion-present"
 
 [[cover]]
+path = "tests/native/f31_canary/test_native_canary.py"
+job = "native-companion.yml:core-companion-present"
+
+[[cover]]
 path = "tests/native/test_c6a_fpe_chunked.py"
 job = "native-companion.yml:core-companion-present"
 
