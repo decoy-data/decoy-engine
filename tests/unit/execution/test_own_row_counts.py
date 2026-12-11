@@ -1,0 +1,108 @@
+"""Own-row counts recorded where faker and date_shift run (the leakage scan reads them)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import numpy as np
+import pandas as pd
+import pyarrow as pa
+
+from decoy_engine.execution._adapter import StrategyContext
+from decoy_engine.execution._strategies._date_shift import _offsets
+from decoy_engine.execution._when_gate import run_with_when_gate
+from decoy_engine.generation.pool import PoolCache
+from decoy_engine.plan._types import ColumnSeed
+from decoy_engine.providers_v2 import get_default_registry
+from decoy_engine.relationships._graph import RelationshipGraph
+from decoy_engine.relationships._namespace import NamespaceRegistry
+
+_BIG = 9007199254740993  # 2**53 + 1: not exact as a float64
+
+
+def _ctx() -> StrategyContext:
+    return StrategyContext(
+        registry=get_default_registry(),
+        pool_cache=PoolCache(),
+        relationship_graph=RelationshipGraph(edges=(), ordering=()),
+        namespace_registry=NamespaceRegistry(bindings=()),
+        job_seed=b"\x01" * 8,
+        current_table="t",
+        source_snapshot_columns={},
+    )
+
+
+def _seed(when: str | None = None) -> ColumnSeed:
+    return ColumnSeed(
+        namespace="ns",
+        strategy="faker",
+        provider="person_name",
+        backend_type="faker",
+        backend_version="v",
+        cardinality_mode="reuse",
+        deterministic=True,
+        provider_config=(),
+        coherent_with=(),
+        when=when,
+    )
+
+
+class _Copy:
+    """A handler that leaves every cell it is given unchanged (a faker copy)."""
+
+    def run(self, df: pd.DataFrame, column: str, plan: Any, ctx: Any) -> tuple[pd.DataFrame, list]:
+        return df, []
+
+
+class _Fresh:
+    def run(self, df: pd.DataFrame, column: str, plan: Any, ctx: Any) -> tuple[pd.DataFrame, list]:
+        df[column] = [f"new{i}" for i in range(len(df))]
+        return df, []
+
+
+def test_faker_copies_on_selected_big_ints_are_counted_exactly() -> None:
+    # Three int64 above 2**53 widen to one float64 value in pandas; the exact Arrow source and
+    # the `when:` selection keep them apart, and the null row is not selected.
+    ctx = _ctx()
+    exact = pa.chunked_array([pa.array([_BIG, _BIG, _BIG, None], pa.int64())])
+    ctx.exact_int_sources[("t", "a")] = exact
+    df = pd.DataFrame(
+        {
+            "a": pd.Series([_BIG, _BIG, _BIG, None], dtype=object),
+            "g": pd.Series([_BIG, _BIG, _BIG, None], dtype=object),
+        }
+    )
+    run_with_when_gate(_Copy(), df, "a", _seed("g > 9007199254740992"), ctx)  # type: ignore[arg-type]
+    assert ctx.own_row_counts[("t", "a")] == [3, 3]
+
+
+def test_predicate_false_rows_are_not_counted() -> None:
+    ctx = _ctx()
+    df = pd.DataFrame({"a": [f"s{i}" for i in range(10)], "g": ["skip"] * 3 + ["go"] * 7})
+    run_with_when_gate(_Fresh(), df, "a", _seed("g == 'go'"), ctx)  # type: ignore[arg-type]
+    assert ctx.own_row_counts[("t", "a")] == [7, 0]
+
+
+def test_a_copied_faker_string_is_counted_before_any_f06_padding() -> None:
+    ctx = _ctx()
+    df = pd.DataFrame({"a": ["ab", "cd", "ef"]})
+    run_with_when_gate(_Copy(), df, "a", _seed(), ctx)  # type: ignore[arg-type]
+    assert ctx.own_row_counts[("t", "a")] == [3, 3]
+
+
+def test_date_shift_offsets_record_eligible_and_unchanged_rows() -> None:
+    ctx = _ctx()
+    ctx.own_row_counts.clear()
+    values = ["2020-01-02"] * 4
+    # A one-day window starting at 0: every offset is 0, so no eligible row moves.
+    _offsets(
+        values,
+        np.array([0, 1, 2]),
+        None,
+        ctx,
+        "ns",
+        0,
+        1,
+        column="d",
+    )
+    assert ctx.own_row_counts[("t", "d")] == [3, 3]

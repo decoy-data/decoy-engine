@@ -276,6 +276,7 @@ def _offsets(
     min_days: int,
     range_size: int,
     *,
+    column: str,
     sources: list[bytes] | None = None,
 ) -> list[int]:
     """The keyed day offset of every row (0 for a row not in ``usable_idx``).
@@ -297,6 +298,8 @@ def _offsets(
         )
         for i, d in zip(usable_idx, digests, strict=True):
             shifts[i] = min_days + (int.from_bytes(d[:8], "big") % range_size)
+    # Rows given a shift and those left on offset 0, for the leakage scan (counts only).
+    ctx.record_own_row(column, len(usable_idx), sum(1 for i in usable_idx if shifts[i] == 0))
     return shifts
 
 
@@ -384,7 +387,15 @@ def _shift_dates(
         for i in usable_idx:
             values[i] = cells[i].date() if isinstance(cells[i], datetime.datetime) else cells[i]
     shifts = _offsets(
-        values, usable_idx, anchor_col, ctx, namespace, min_days, range_size, sources=keyed
+        values,
+        usable_idx,
+        anchor_col,
+        ctx,
+        namespace,
+        min_days,
+        range_size,
+        column=partition.column,
+        sources=keyed,
     )
     moved = shift_typed_days(partition=partition, offsets=np.array(shifts, dtype=np.int64))
     shifted = moved.take(pa.array(rows)).to_pylist()
@@ -420,7 +431,14 @@ def _shift_text(
     # loop used, e.g. a Python int rather than numpy.int64 for numeric dtypes.
     values = list(col)
     shifts = _offsets(
-        values, np.flatnonzero(~unusable), anchor_col, ctx, namespace, min_days, range_size
+        values,
+        np.flatnonzero(~unusable),
+        anchor_col,
+        ctx,
+        namespace,
+        min_days,
+        range_size,
+        column=partition.column,
     )
 
     fmt = domain.date_format

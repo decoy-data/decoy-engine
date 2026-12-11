@@ -265,6 +265,7 @@ def _run_full_frame(
             quality_metrics=quality_metrics,
             table_kinds=ctx.table_kinds,
             row_errors=step.mask_row_errors,
+            own_row_counts=step.mask_own_row_counts,
         )
 
         # A1: opt-in post-execution scan suite. Runs only on this full-frame finalize
@@ -284,6 +285,9 @@ def _run_full_frame(
             post_validation_skip=ctx.post_validation_skip,
             post_validation_sample_size=ctx.post_validation_sample_size,
             post_validation_enforce=ctx.post_validation_enforce,
+            cast_dropped_tables=(
+                cast_run.rows_dropped_tables() if cast_run is not None else frozenset()
+            ),
         )
         # Before the cast run seals and before the commit: a block commits nothing. An executor
         # called outside `execute_route` has no bound gate.

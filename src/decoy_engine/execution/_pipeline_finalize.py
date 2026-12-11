@@ -228,79 +228,6 @@ def _align_sources_to_output(
     return aligned
 
 
-def _filter_sampled_values_source_equality(
-    quality_summary: dict[str, Any],
-    sources: Mapping[str, pa.Table],
-    outputs: Mapping[str, pa.Table] | None = None,
-    plan: Plan | None = None,
-) -> None:
-    """Strip any sampled value equal to a source value in the same column (R18).
-
-    `sampled_values` is read from the masked OUTPUT of non-passthrough columns, on
-    the assumption the output is synthetic. That holds for substitution strategies
-    but not universally: a value-reuse strategy (shuffle, categorical) re-emits
-    source values by design, and a leaking substitution echoes one by accident, so
-    an output-only read can carry source PII into the manifest. This per-column
-    source-equality filter removes any sampled value that also appears in that
-    column's source. A column whose sampled values are all source-equal (e.g. a
-    shuffle column) drops its entry entirely rather than surfacing an empty list:
-    it has no synthetic evidence to show. Filters against the full pre-quarantine
-    source (not the row-aligned one) so a value that moved out of a quarantined
-    row's position still cannot slip through. A typed source is also compared as the output
-    wrote it (``declared_casting._source_view.source_as_output``, given ``outputs`` and ``plan``),
-    because a rendered date is text; the leakage scan reads the same rendering.
-    """
-    sampled: dict[str, list[Any]] = quality_summary.get("sampled_values") or {}
-    if not sampled:
-        return
-    from decoy_engine.declared_casting._source_view import column_date_format, source_as_output
-
-    # Build the key -> source-value-set map from the REAL (table, column) pairs in
-    # `sources`, never by splitting the "table.column" key. But `f"{table}.{col}"`
-    # is not injective: table "a.b"/column "c" and table "a"/column "b.c" both
-    # flatten to "a.b.c", so a plain assignment would let whichever pair iterates
-    # LAST overwrite the other, and a sample could then be filtered against the
-    # WRONG column and a source value survive. Accumulate the UNION of every
-    # colliding column's source values instead, so a sampled value is stripped
-    # when it equals a source value in ANY pair that maps to its key -- the result
-    # no longer depends on `sources` insertion order, and no source value slips
-    # through a dotted-name collision.
-    needed = set(sampled)
-    source_by_key: dict[str, set[Any]] = {}
-    for table_name, table in sources.items():
-        for col in table.column_names:
-            key = f"{table_name}.{col}"
-            if key in needed:
-                column = table.column(col)
-                out_table = (outputs or {}).get(table_name)
-                out_type = (
-                    out_table.schema.field(col).type
-                    if out_table is not None and col in out_table.column_names
-                    else None
-                )
-                seen = column.to_pylist()
-                if plan is not None:
-                    seen += source_as_output(
-                        plan,
-                        table_name,
-                        col,
-                        column,
-                        out_type,
-                        column_date_format(plan, table_name, col),
-                    ).to_pylist()
-                source_by_key.setdefault(key, set()).update(v for v in seen if v is not None)
-    filtered: dict[str, list[Any]] = {}
-    for key, values in sampled.items():
-        source_values = source_by_key.get(key)
-        if source_values is None:
-            filtered[key] = values  # no resolvable source column: leave untouched
-            continue
-        kept = [v for v in values if v not in source_values]
-        if kept:
-            filtered[key] = kept
-    quality_summary["sampled_values"] = filtered
-
-
 def compute_post_validation(
     execution_result: ExecutionResult,
     *,
@@ -315,6 +242,7 @@ def compute_post_validation(
     post_validation_skip: list[str],
     post_validation_sample_size: int,
     post_validation_enforce: bool,
+    cast_dropped_tables: frozenset[str] = frozenset(),
 ) -> None:
     """A1: opt-in, default-OFF post-execution scan suite wired into the run path.
 
@@ -339,10 +267,8 @@ def compute_post_validation(
 
     Privacy (R18): `sampled_values` is read from the masked output, but a
     value-reuse strategy or a leaking substitution can echo a source value into
-    it, so this wiring runs a per-column source-equality filter over the runner's
-    output before it reaches `quality_metrics` (see
-    `_filter_sampled_values_source_equality`); no source PII survives into the
-    manifest.
+    it, so `PostValidationRunner.run` filters the samples before it returns them (see
+    `validation.post._sample_filter`); no source PII survives into the manifest.
 
     Quarantine alignment: when quarantine removed rows, the output has fewer rows
     than `sources`. Positional / row-count scans (null_audit) run against the
@@ -364,6 +290,7 @@ def compute_post_validation(
         execution_result=execution_result,
         sources=aligned_sources,
         full_sources=sources,
+        cast_dropped_tables=cast_dropped_tables,
         profile=profile,
         registry=registry,
         relationship_graph=relationship_graph,
@@ -380,9 +307,6 @@ def compute_post_validation(
     # The orchestrator owns attachment: the runner returns a value and never writes
     # into the mutable dict the frozen ExecutionResult holds.
     quality_summary = dataclasses.asdict(summary)
-    _filter_sampled_values_source_equality(
-        quality_summary, sources, outputs=execution_result.outputs, plan=plan
-    )
     qm["quality_summary"] = quality_summary
     qm["failed_checks"] = [
         {"code": name, "message": f"post-validation scan {name!r} hard-failed"}

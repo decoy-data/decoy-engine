@@ -49,9 +49,9 @@ class ScanContext:
     relationship_graph: RelationshipGraph
     namespace_registry: NamespaceRegistry
     sample_size: int = 100  # rows per column for the sampled_values evidence (R18)
-    # The row-ALIGNED source (quarantine-dropped rows removed) when `sources` holds the full
-    # pre-quarantine one. Row-level comparisons read this; None means `sources` is aligned.
-    aligned_sources: Mapping[str, pa.Table] | None = None
+    # Own-row counts recorded where faker and date_shift ran, keyed (table, column):
+    # `(compared, identical)` for faker, `(eligible, unchanged)` for date_shift.
+    own_row_counts: Mapping[tuple[str, str], tuple[int, int]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

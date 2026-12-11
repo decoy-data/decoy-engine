@@ -15,9 +15,14 @@ The leak contract differs by strategy class (Dennis S10 B1 fix):
 
 ROW-LEVEL strategies (faker, date_shift) draw from a small shared domain (names, cities,
 zips, a +-30 day window), so a masked value often equals some OTHER row's source value without
-leaking anything. They are compared row by row (owner decision 2026-12-11): output[i] equal to
-source[i] is the leak, above the same 0.02 ratio validators/_leak_check.py uses (one shared helper). date_shift allows a zero shift (its range includes 0), so a kept date is not
-a leak; only a column where no row moved at all (every compared row equal) fails.
+leaking anything. They are judged row by row (owner decision 2026-12-11) on counts the execution
+recorded where the strategy ran (`ExecutionResult.own_row_counts`), over the rows it was meant to
+change, so this scan never re-derives which rows those were or how a cell was rendered:
+
+- faker: own-row matches above the same 0.02 ratio `validators/_leak_check.py` uses fail.
+- date_shift: a zero shift is allowed (its range includes 0); only a column where no eligible row
+  moved (at least 3 eligible rows, none shifted) fails.
+- A row-level column with no recorded counts fails as "not checked", never as clean.
 
 The comparison mode of each strategy is one declared choice, `_LEAK_MODE` below.
 
@@ -28,17 +33,9 @@ warning carries only a COUNT, never the value, so the manifest never echoes PII.
 from __future__ import annotations
 
 from enum import Enum
-from typing import Any
-
-import pyarrow as pa
 
 from decoy_engine import reasons
-from decoy_engine.declared_casting._source_view import source_as_output
-from decoy_engine.errors import ValidatorStateError
 from decoy_engine.generation.pool._events import QualityWarning
-from decoy_engine.internal.cell_identity import identity_facts
-from decoy_engine.plan._types import ColumnSeed
-from decoy_engine.validation.post._row_identity import eligible_rows, filter_column
 from decoy_engine.validation.post._scan import (
     ScanContext,
     ScanOutcome,
@@ -71,62 +68,56 @@ _LEAK_MODE: dict[str, _Mode] = {
 }
 
 
-def _row_leaks(
-    mode: _Mode,
-    plan: Any,
-    seed: ColumnSeed,
-    table: str,
-    column: str,
-    out_table: pa.Table,
-    src_table: pa.Table,
-) -> int:
-    """Count of leaking rows under a row-level mode, over the rows meant to change.
-
-    Raises:
-        ValidatorStateError: the aligned source and the output differ in length, which the
-            alignment should have removed; the scan fails rather than read it as clean.
-    """
-    if column not in src_table.column_names or column not in out_table.column_names:
-        return 0  # a column one side does not have is skipped, as the value-set check skips it
-    if src_table.num_rows != out_table.num_rows:
-        raise ValidatorStateError(
-            code=reasons.runtime.VALIDATOR_SOURCE_PAIRING_MISMATCH,
-            message=f"the source rows for table {table!r} do not line up with its output rows.",
-        )
-    cfg = dict(seed.provider_config)
-    keep = eligible_rows(seed, src_table, column, cfg)
-    out_col = out_table.column(column)
-    src_col = source_as_output(
-        plan, table, column, src_table.column(column), out_col.type, cfg.get("date_format")
-    )
-    src = filter_column(src_col, keep)
-    out = filter_column(out_col, keep)
-    facts = identity_facts(src, out)
+def _row_leaks(mode: _Mode, compared: int, identical: int) -> int:
+    """Leaking rows under a row-level mode, from the counts recorded at execution."""
     if mode is _Mode.ROW_EQUAL_ALLOW_ZERO:
-        moved_none = facts.identical == facts.comparable >= _NO_MOVE_MIN_ROWS
-        return facts.identical if moved_none else 0
-    exceeds = identical_ratio_exceeds(
-        facts.identical, facts.comparable, DEFAULT_MAX_IDENTICAL_RATIO
-    )
-    return facts.identical if exceeds else 0
+        return identical if identical == compared >= _NO_MOVE_MIN_ROWS else 0
+    exceeds = identical_ratio_exceeds(identical, compared, DEFAULT_MAX_IDENTICAL_RATIO)
+    return identical if exceeds else 0
 
 
 def run_leakage(ctx: ScanContext) -> ScanOutcome:
     failed = False
     warnings: list[QualityWarning] = []
-    seeds = {
-        (t, c): seed
-        for t, table_seed in ctx.plan.seed_envelope.per_table
-        for c, seed in table_seed.per_column
+    fk_children = {
+        (edge.child_table, col)
+        for edge in ctx.relationship_graph.edges
+        for col in edge.child_columns
     }
-    # Row-level modes read the row-aligned source; the value-set check reads the full one.
-    aligned = ctx.aligned_sources if ctx.aligned_sources is not None else ctx.sources
     for table_name, col_name, strategy in masked_columns(ctx.plan):
         if strategy == "passthrough":
             continue  # passthrough output == source by design; not a leak
         out_table = ctx.outputs.get(table_name)
         src_table = ctx.sources.get(table_name)
         if out_table is None or src_table is None:
+            continue
+        mode = _LEAK_MODE.get(strategy, _Mode.VALUE_SET)
+        if mode is not _Mode.VALUE_SET:
+            if (table_name, col_name) in fk_children:
+                continue  # its values come from the parent's masked key map, not the strategy
+            counts = ctx.own_row_counts.get((table_name, col_name))
+            if counts is None:
+                failed = True
+                warnings.append(
+                    QualityWarning(
+                        code=reasons.warning.LEAK_CHECK_COLUMN_NOT_CHECKED,
+                        provider=strategy,
+                        column=col_name,
+                        detail={"table": table_name, "reason": "no_own_row_counts"},
+                    )
+                )
+                continue
+            leaked_rows = _row_leaks(mode, *counts)
+            if leaked_rows:
+                failed = True
+                warnings.append(
+                    QualityWarning(
+                        code=reasons.warning.SOURCE_VALUE_LEAK,
+                        provider=strategy,
+                        column=col_name,
+                        detail={"table": table_name, "leaked_count": leaked_rows},
+                    )
+                )
             continue
         out_vals = column_values(out_table, col_name)
         src_vals = column_values(src_table, col_name)
@@ -149,27 +140,6 @@ def run_leakage(ctx: ScanContext) -> ScanOutcome:
                         provider=strategy,
                         column=col_name,
                         detail={"table": table_name, "fixed_point_count": fixed_points},
-                    )
-                )
-            continue
-
-        mode = _LEAK_MODE.get(strategy, _Mode.VALUE_SET)
-        if mode is not _Mode.VALUE_SET:
-            seed = seeds.get((table_name, col_name))
-            aligned_src = aligned.get(table_name)
-            if seed is None or aligned_src is None:
-                continue
-            leaked_rows = _row_leaks(
-                mode, ctx.plan, seed, table_name, col_name, out_table, aligned_src
-            )
-            if leaked_rows:
-                failed = True
-                warnings.append(
-                    QualityWarning(
-                        code=reasons.warning.SOURCE_VALUE_LEAK,
-                        provider=strategy,
-                        column=col_name,
-                        detail={"table": table_name, "leaked_count": leaked_rows},
                     )
                 )
             continue

@@ -34,6 +34,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine.errors import ValidationError
@@ -67,6 +68,8 @@ from decoy_engine.expressions._when_parser import (
     when_literals_by_ref,
     when_refusal_codes,
 )
+from decoy_engine.internal.cell_identity import CellNotComparableError, identity_facts
+from decoy_engine.internal.cell_text import UnreadableCellError
 
 _log = logging.getLogger(__name__)
 
@@ -78,6 +81,45 @@ if TYPE_CHECKING:
     from decoy_engine.execution.work_order.commits import Selection
     from decoy_engine.generation.pool._events import QualityWarning
     from decoy_engine.plan._types import ColumnSeed
+
+
+def _faker_source_cells(df: pd.DataFrame, column: str, ctx: StrategyContext) -> Any:
+    """The column's source cells before a faker run: exact Arrow integers when the frame widened
+    them, else a copy of the frame column. None when the column is not in the frame."""
+    if column not in df.columns:
+        return None
+    exact = getattr(ctx, "exact_int_sources", {}).get((getattr(ctx, "current_table", ""), column))
+    if exact is not None and len(exact) == len(df):
+        return exact
+    return df[column].copy()
+
+
+def _record_faker_own_rows(
+    ctx: StrategyContext,
+    column: str,
+    before: Any,
+    after: pd.DataFrame,
+    positions: np.ndarray[Any, Any] | None,
+) -> None:
+    """Book the faker rows whose masked cell equals their own source cell (counts only).
+
+    Runs on the rows the strategy ran on (the `when:` selection), before any declared-cast
+    rendering. A cell the identity rule cannot read books nothing, so the scan reports the column
+    as not checked instead of passing it.
+    """
+    if before is None or column not in after.columns:
+        return
+    if positions is None:
+        src, out = before, after[column]
+    else:
+        take = pa.array(positions) if isinstance(before, pa.ChunkedArray) else positions
+        src = before.take(take) if isinstance(before, pa.ChunkedArray) else before.iloc[take]
+        out = after[column].iloc[positions]
+    try:
+        facts = identity_facts(src, out)
+    except (CellNotComparableError, UnreadableCellError, ValueError, pa.ArrowException):
+        return
+    ctx.record_own_row(column, facts.comparable, facts.identical)
 
 
 def _remap_gated_row_errors(
@@ -525,10 +567,14 @@ def run_with_when_gate(
     passing-through a misconfigured gate.
     """
     table = getattr(ctx, "current_table", "")  # test doubles may omit it
+    own_rows = plan.strategy == "faker"
+    before = _faker_source_cells(df, column, ctx) if own_rows else None
     if plan.when is None:
         rows = df.index
         out, warnings = handler.run(df, column, plan, ctx)
         require_same_rows(rows, out, column=column, strategy=plan.strategy, table=table)
+        if own_rows:
+            _record_faker_own_rows(ctx, column, before, out, None)
         return out, warnings
 
     # A handler's fail-closed preflight (e.g. CodeSetHandler validating its corpus) would be
@@ -545,6 +591,8 @@ def run_with_when_gate(
     if selection is not None:
         selection.positions = positions
     if not positions.size:
+        if own_rows:
+            ctx.record_own_row(column, 0, 0)
         return df, []
 
     # Rows travel by position from here on: the handler sees `df.iloc[positions]` (labels kept
@@ -580,4 +628,6 @@ def run_with_when_gate(
         stitch_rows(df, out_col, produced, positions)
         if out_col != column:
             release_written_output(ctx, out_col)
+    if own_rows:
+        _record_faker_own_rows(ctx, column, before, df, positions)
     return df, warnings

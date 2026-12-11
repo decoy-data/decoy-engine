@@ -513,7 +513,9 @@ class TestConfigRoundTripPrivacyCombined:
         )
         summary = skipped.quality_metrics["quality_summary"]
         assert "leakage" not in summary["failed_checks"]
-        assert "t.code" in summary["sampled_values"]  # the rest of the suite still ran
+        # The rest of the suite still ran: the sampled_values scan sampled the truncate column and
+        # the filter withheld its text samples (truncate is not a fresh-text strategy).
+        assert any(w["code"] == "sampled_values_withheld" for w in summary["quality_warnings"])
 
         # sample_size caps the per-column evidence.
         hcfg, hsrc = _hash_config(tmp_path, [f"u{i}@x.com" for i in range(10)])
@@ -556,8 +558,10 @@ class TestConfigRoundTripPrivacyCombined:
         # The shuffle column is entirely source-equal -> its entry is dropped
         # (no synthetic evidence to show), rather than surfacing an empty list.
         assert "t.name" not in sampled
-        # The leaking truncate keeps only its non-source prefix.
-        assert sampled.get("t.code") == ["BBB"]
+        # truncate is not a fresh-text strategy, so its text samples are withheld outright.
+        assert "t.code" not in sampled
+        notes = r.quality_metrics["quality_summary"]["quality_warnings"]
+        assert any(w["code"] == "sampled_values_withheld" for w in notes)
 
     def test_fidelity_and_post_validation_both_on(self, tmp_path: Path) -> None:
         # Both are full-frame-forcing report attachments; both must appear.
@@ -628,19 +632,29 @@ class TestDottedNameCollision:
         # whichever colliding column iterated LAST (here a.b."c" = {"XXX"}) and let
         # "AAA" survive. The union-over-collisions fix strips it regardless of the
         # `sources` insertion order.
-        from decoy_engine.execution._pipeline_finalize import (
-            _filter_sampled_values_source_equality,
-        )
+        from types import SimpleNamespace
+
+        from decoy_engine.plan._types import SeedEnvelope, TableSeed
+        from decoy_engine.validation.post._sample_filter import filter_samples
+        from tests.unit.validation.test_sample_filter import _seed
 
         sources = {
             "a": pa.table({"b.c": pa.array(["AAA"], type=pa.string())}),
             "a.b": pa.table({"c": pa.array(["XXX"], type=pa.string())}),
         }
-        quality_summary: dict[str, Any] = {"sampled_values": {"a.b.c": ["AAA", "SYNTH"]}}
-        _filter_sampled_values_source_equality(quality_summary, sources)
-        kept = quality_summary["sampled_values"]["a.b.c"]
-        assert "AAA" not in kept  # the source value is stripped despite the collision
-        assert kept == ["SYNTH"]  # a genuinely synthetic value still survives
+        plan = SimpleNamespace(
+            seed_envelope=SeedEnvelope(
+                job_seed=b"\x00" * 8,
+                per_table=(
+                    ("a", TableSeed(per_column=(("b.c", _seed("faker")),), per_group=())),
+                    ("a.b", TableSeed(per_column=(("c", _seed("faker")),), per_group=())),
+                ),
+            )
+        )
+        kept, _ = filter_samples(
+            {"a.b.c": ["AAA", "SYNTH"]}, plan=plan, outputs=sources, sources=sources
+        )
+        assert kept["a.b.c"] == ["SYNTH"]  # the source value is stripped despite the collision
 
 
 # --------------------------------------------------------------------------

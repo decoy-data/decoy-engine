@@ -77,6 +77,10 @@ class GenerateMaskStepResult:
     inputs_streamed: bool
     # Generation-side `QualityWarning`s (the fidelity gate), ahead of `mask_warnings` in the result.
     generate_warnings: tuple[Any, ...] = ()
+    # Own-row counts the full-frame mask recorded (see `ExecutionResult.own_row_counts`).
+    mask_own_row_counts: dict[tuple[str, str], tuple[int, int]] = dataclasses.field(
+        default_factory=dict
+    )
 
 
 def run_generate_and_mask_steps(
@@ -163,6 +167,7 @@ def run_generate_and_mask_steps(
     # a routed job that reaches this point is never eligible for row-error
     # quarantine (same policy the manual chunked entrypoint enforces).
     mask_row_errors: tuple[Any, ...] = ()
+    mask_own_row_counts: dict[tuple[str, str], tuple[int, int]] = {}
     if has_mask_table:
         # Merge generate outputs into the sources dict the mask adapter
         # reads. A mask table whose FK parent is a generate table reads the
@@ -337,6 +342,7 @@ def run_generate_and_mask_steps(
             mask_warnings = mask_result.warnings
             mask_quality_metrics = dict(mask_result.quality_metrics)
             mask_row_errors = mask_result.row_errors
+            mask_own_row_counts = dict(mask_result.own_row_counts)
             # Token vault (deferred follow-up 1): collect source->masked pairs
             # for vault: true columns. Opt-in via the kwarg; the caller writes
             # the artifact. The chunked route accumulates the same entries
@@ -383,6 +389,7 @@ def run_generate_and_mask_steps(
         mask_warnings=mask_warnings,
         mask_quality_metrics=mask_quality_metrics,
         mask_row_errors=mask_row_errors,
+        mask_own_row_counts=mask_own_row_counts,
         fidelity_reports=fidelity_reports,
         sources=sources,
         inputs_streamed=bool(sources) and all(isinstance(v, LazySource) for v in sources.values()),

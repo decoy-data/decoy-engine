@@ -361,6 +361,7 @@ class PandasExecutionAdapter:
             warnings=tuple(warnings),
             quality_metrics={**ctx.code_set_corpora_metrics(), **ctx.date_preserve_metrics()},
             row_errors=tuple(row_error_records),
+            own_row_counts={k: (v[0], v[1]) for k, v in ctx.own_row_counts.items()},
         )
 
     def _dispatch_mask_node(

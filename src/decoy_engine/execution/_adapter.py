@@ -77,6 +77,9 @@ class ExecutionResult:
     # table-attributed by the adapter's drain point. Additive; default empty
     # tuple leaves every existing ExecutionResult construction unchanged.
     row_errors: tuple[RowErrorRecord, ...] = ()
+    # Own-row counts for the post-run leakage scan, keyed (table, column): `(compared, identical)`
+    # for faker, `(eligible, unchanged)` for date_shift. Empty on a route that records none.
+    own_row_counts: dict[tuple[str, str], tuple[int, int]] = field(default_factory=dict)
     # F06: the serializable, value-free token that opens this run's protected quarantine
     # artifact. None when no row was quarantined. Hidden from repr and never serialized into
     # evidence, because possessing it is the read right.
@@ -299,6 +302,11 @@ class StrategyContext:
     # D1c: rows a date operator emitted unchanged because they matched `preserve_values`,
     # summed per (table, column). A count only, never a value; empty unless a column opts in.
     date_preserved: dict[tuple[str, str], int] = field(default_factory=dict)
+    # Own-row counts the post-run leakage scan reads, keyed (table, column): `[compared, identical]`
+    # for faker (rows the strategy ran on whose masked cell equals the same row's source cell) and
+    # `[eligible, unchanged]` for date_shift (rows given a shift, those left on offset 0). Counts
+    # only, never a value, recorded where the strategy ran so the scan does not re-derive them.
+    own_row_counts: dict[tuple[str, str], list[int]] = field(default_factory=dict)
     # D2a: the sequential route's per-run hash decisions. Set only by `run_sequential`; every
     # other caller leaves it None, so the hash handler stays the Python path there.
     seq_native: SeqNativeRun | None = None
@@ -349,6 +357,14 @@ class StrategyContext:
         """Add ``count`` sentinel rows a date operator passed through for ``column``."""
         key = (self.current_table, self.nested_outer_column or column)
         self.date_preserved[key] = self.date_preserved.get(key, 0) + count
+
+    def record_own_row(self, column: str, compared: int, identical: int) -> None:
+        """Add one batch of own-row counts for ``column`` (a nested child records none)."""
+        if self.nested_outer_column:
+            return
+        entry = self.own_row_counts.setdefault((self.current_table, column), [0, 0])
+        entry[0] += compared
+        entry[1] += identical
 
     def date_preserve_metrics(self) -> dict[str, Any]:
         """The D1c aggregate preserved-row counts, or {} when no column preserved a row."""
