@@ -28,9 +28,7 @@ from typing import Any, Literal
 from decoy_engine import reasons
 from decoy_engine.config import (
     NAMESPACE_PLACEHOLDER_PREFIX,
-    PipelineConfig,
     PipelineConfigError,
-    parse_pipeline_config,
 )
 from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.contracts.strategy_requirements import requirement_applies, requirements_for
@@ -50,7 +48,13 @@ from decoy_engine.profiling._starter_targets import (
     refuse_shared_destinations,
 )
 from decoy_engine.profiling.scan_set import SCAN_SET_SCHEMA, ScanSet, TableScan
-from decoy_engine.profiling.starter import KeyRules, SharedKey, key_rules
+from decoy_engine.profiling.starter import (
+    KeyRules,
+    SharedKey,
+    check_starter_config,
+    key_rules,
+    swap_placeholder_namespaces,
+)
 from decoy_engine.safe_output import ConfigProblem
 
 __all__ = [
@@ -68,7 +72,6 @@ __all__ = [
 _KEY_STRATEGY = "hash"
 _REDACT = "redact"
 _DATE_FALLBACK_STRATEGY = _REDACT
-_CHECK_NAMESPACE = "starter-check"
 # A note is one line: model and detector ids come from a pack file, so any control character in
 # one is folded to a space before it can reach a YAML comment or a `.decoy` note.
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
@@ -560,45 +563,3 @@ def _evidence(stats: Any, hits: Sequence[ModelHit], *, keyed: bool = False) -> s
         else:
             parts.append(f"{model}: {hit.detector_id} ({qualifier})")
     return " ".join(_CONTROL.sub(" ", "; ".join(parts)).split())
-
-
-def _problems_of(raw: dict[str, Any]) -> tuple[ConfigProblem, ...] | None:
-    """The value-free problems `raw` fails with, or None when it validates."""
-    try:
-        parse_pipeline_config(raw)
-    except PipelineConfigError as err:
-        return err.problems
-    return None
-
-
-def swap_placeholder_namespaces(config: dict[str, Any]) -> tuple[dict[str, Any], int]:
-    """A copy of `config` with every placeholder namespace set to a real one, and how many."""
-    swapped = copy.deepcopy(config)
-    placeholders = 0
-    for table in swapped["tables"]:
-        for column in table["columns"]:
-            if str(column.get("namespace", "")).startswith(NAMESPACE_PLACEHOLDER_PREFIX):
-                column["namespace"] = _CHECK_NAMESPACE
-                placeholders += 1
-    return swapped, placeholders
-
-
-def check_starter_config(config: dict[str, Any]) -> PipelineConfig:
-    """Validate the config; a placeholder must be the only thing that fails it.
-
-    A failure here is a builder bug, so the error names codes and locations, never values.
-    """
-    expected = str(reasons.config.NAMESPACE_PLACEHOLDER_UNSET)
-    swapped, placeholders = swap_placeholder_namespaces(config)
-    failed = _problems_of(swapped)
-    if failed is not None:
-        raise PipelineConfigError.from_problems(failed, prefix="starter config failed validation")
-    validated = parse_pipeline_config(swapped)
-    if not placeholders:
-        return validated
-    problems = _problems_of(config)
-    if problems is None:
-        raise PipelineConfigError("starter config accepted a placeholder namespace")
-    if problems and all(p.code == expected for p in problems):
-        return validated
-    raise PipelineConfigError.from_problems(problems, prefix="starter config failed validation")
