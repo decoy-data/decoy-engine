@@ -27,7 +27,7 @@ from pydantic import (
 from pydantic_core import InitErrorDetails, PydanticCustomError
 
 from decoy_engine._value_free import Count, SharedRules
-from decoy_engine.run_result import SafeName, Sha256
+from decoy_engine.run_result import Hex64, SafeName, Sha256
 
 __all__ = ["EvidencePayload", "ExportLayout", "SampleRunPayload"]
 
@@ -147,6 +147,9 @@ class EvidencePayload(_Model, _BindingRules):
     # Additive to cli-local-1: the pipeline's scan baseline, hashed at run start. Absent when the
     # pipeline names none; a path with a null fingerprint when the file could not be read.
     scan_baseline: FileFingerprint | None = None
+    # Additive to cli-local-1: SHA-256 (bare hex, no `sha256:` tag) of the YAML a `.decoy` pipeline
+    # compiles to. Absent for a YAML run and for older manifests; never given a stored default.
+    compiled_pipeline_fingerprint: Hex64 | None = None
 
 
 class ColumnRef(_Model):
