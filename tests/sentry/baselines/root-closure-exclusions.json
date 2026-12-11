@@ -146,6 +146,7 @@
  "decoy_engine.run_result._model._Base": {"reason": "via:RunResultRead _Base is part of the \u00a73.1 run-result model reached through RunResultRead.", "category": "contract-run-result"},
  "decoy_engine.run_result._model._Model": {"reason": "via:decoy_engine.run_result._model.BaselineLink BaselineLink inherits _Model.", "category": "contract-run-result"},
  "decoy_engine.run_result._model._ParamRules": {"reason": "via:decoy_engine.run_result._model.ParamBinding ParamBinding inherits _ParamRules.", "category": "contract-run-result"},
+ "decoy_engine.run_result._model._ParamsListRules": {"reason": "via:RunResult RunResult inherits _ParamsListRules.", "category": "contract-run-result"},
  "decoy_engine.run_result._model._ReadBase": {"reason": "via:decoy_engine.run_result._model.EvidenceLinkRead _ReadBase is part of the \u00a73.1 run-result model reached through EvidenceLinkRead.", "category": "contract-run-result"},
  "decoy_engine.run_result._model._RunParamRules": {"reason": "via:RunResult RunResult inherits _RunParamRules.", "category": "contract-run-result"},
  "decoy_engine.run_result._outcome.Outcome": {"reason": "via:derive_outcome derive_outcome returns Outcome or a result containing it.", "category": "contract-run-result"},
