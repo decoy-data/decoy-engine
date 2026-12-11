@@ -96,7 +96,11 @@ class PostValidationRunner:
         # Value-membership scans read the full pre-quarantine source; every other
         # scan keeps the aligned `sources`. Same context object when the caller
         # draws no distinction, so the existing single-source callers are unchanged.
-        full_ctx = ctx if full_sources is None else replace(ctx, sources=full_sources)
+        full_ctx = (
+            ctx
+            if full_sources is None
+            else replace(ctx, sources=full_sources, aligned_sources=sources)
+        )
 
         outcomes: list[ScanOutcome] = []
         for name, scan in SCANS:

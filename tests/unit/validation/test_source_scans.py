@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import dataclasses
+import datetime
 from types import SimpleNamespace
 
 import pyarrow as pa
+import pytest
 
+from decoy_engine.errors import ValidatorStateError
 from decoy_engine.plan._types import ColumnSeed, SeedEnvelope, TableSeed
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships._graph import RelationshipGraph
@@ -166,6 +170,70 @@ class TestLeakageRowLevel:
             source=pa.table({"a": ["x", "y"]}),
         )
         assert run_leakage(ctx).failed is True
+
+
+def _seed_cfg(strategy: str, **extra: object) -> ColumnSeed:
+    return dataclasses.replace(_seed(strategy), **extra)  # type: ignore[type-var]
+
+
+class TestLeakageEligibleAndAligned:
+    def test_retained_copies_after_middle_row_quarantine_give_a_finding(self) -> None:
+        full = pa.table({"a": ["n0", "n1", "n2", "n3"]})
+        aligned = full.take([0, 2, 3])  # row 1 quarantined
+        ctx = dataclasses.replace(
+            _ctx((("a", _seed("faker")),), output=aligned, source=full),
+            aligned_sources={"t": aligned},
+        )
+        outcome = run_leakage(ctx)  # output equals its aligned source on every kept row
+        assert outcome.failed is True
+        assert outcome.warnings[0].detail["leaked_count"] == 3
+
+    def test_unexplained_length_mismatch_fails_the_scan(self) -> None:
+        ctx = _ctx(
+            (("a", _seed("faker")),),
+            output=pa.table({"a": ["x", "y"]}),
+            source=pa.table({"a": ["p", "q", "r"]}),
+        )
+        with pytest.raises(ValidatorStateError):
+            run_leakage(ctx)
+
+    def test_three_unchanged_rendered_dates_give_a_finding(self) -> None:
+        seed = _seed_cfg("date_shift", provider_config=(("date_format", "%d/%m/%Y"),))
+        src = pa.table({"d": pa.array([datetime.date(2020, 1, 2)] * 3, pa.date32())})
+        out = pa.table({"d": ["02/01/2020"] * 3})
+        outcome = run_leakage(_ctx((("d", seed),), output=out, source=src))
+        assert outcome.failed is True
+        assert "2020" not in str(outcome.warnings)
+
+    def test_rendered_source_dates_do_not_reach_sampled_evidence(self) -> None:
+        from decoy_engine.execution._pipeline_finalize import (
+            _filter_sampled_values_source_equality,
+        )
+
+        src = pa.table({"d": pa.array([datetime.date(2020, 1, 2)], pa.date32())})
+        summary: dict[str, object] = {"sampled_values": {"t.d": ["02/01/2020", "09/09/2021"]}}
+        _filter_sampled_values_source_equality(
+            summary, {"t": src}, date_formats={"t.d": "%d/%m/%Y"}
+        )
+        assert summary["sampled_values"] == {"t.d": ["09/09/2021"]}
+
+    def test_only_predicate_false_rows_unchanged_is_clean(self) -> None:
+        seed = _seed_cfg("faker", when="g == 'go'")
+        src = pa.table({"a": [f"s{i}" for i in range(10)], "g": ["skip"] * 3 + ["go"] * 7})
+        out = pa.table({"a": ["s0", "s1", "s2"] + [f"o{i}" for i in range(3, 10)]})
+        assert run_leakage(_ctx((("a", seed),), output=out, source=src)).failed is False
+        # control: the same unchanged rows fail without the gate
+        again = pa.table({"a": ["s0", "s1", "s2"] + [f"o{i}" for i in range(3, 10)]})
+        assert run_leakage(_ctx((("a", _seed("faker")),), output=again, source=src)).failed is True
+
+    def test_only_sentinels_unchanged_is_clean(self) -> None:
+        seed = _seed_cfg(
+            "date_shift",
+            provider_config=(("date_format", "%Y-%m-%d"), ("preserve_values", ["9999-12-31"])),
+        )
+        src = pa.table({"d": ["9999-12-31"] * 3 + ["2020-01-01"]})
+        out = pa.table({"d": ["9999-12-31"] * 3 + ["2020-01-09"]})
+        assert run_leakage(_ctx((("d", seed),), output=out, source=src)).failed is False
 
 
 class TestLeakageValueReuse:
