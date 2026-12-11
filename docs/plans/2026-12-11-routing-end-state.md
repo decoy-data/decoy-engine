@@ -2,7 +2,7 @@ Status: proposal
 
 # Routing end state: one router decides how a job runs
 
-Date: 2026-12-11. Revision 2 (section 14 lists what changed). Base: engine `origin/main` `cff935f5d`. This document changes no code.
+Date: 2026-12-11. Revision 3 (section 14 lists what changed). Base: engine `origin/main` `cff935f5d`. This document changes no code.
 
 Rules consulted: dev-rules `README.md`, `00-universal.md`, `risk-and-exceptions.md`, `development-loop.md` (PLAN: guarantee, choke point, established solutions), `architecture.md`, `cross-cutting-concerns.md`, `documentation.md`; engine `docs/execution-backends.md`; `docs/plans/2026-12-10-routing-1x.md`.
 
@@ -62,7 +62,7 @@ One package, `execution/pipeline/routing/`, holds every rule that picks a job ty
 flowchart LR
   C[config, plan, footers, host limits] --> F[facts]
   F --> R[rules]
-  R -->|refusal with numbers| X[typed error]
+  R -->|capacity refusal| X[typed error]
   R --> D[decision record]
   D --> E[one dispatcher: execute_route]
   E --> T[typed transitions]
@@ -82,9 +82,9 @@ In this order:
 
 1. **Job type.** Mask, generate, or both. It comes from the table kinds. It is a field of the job, not a route.
 2. **Table groups.** Tables joined by relationships form one group. A table with no relationship is a group of one. Each group gets its own route. One group never sets the route of another.
-3. **Route per group.** From table facts only: links, `needs_join` (1.5), cycles, size against the memory budget, and the forced mode. The rules read no strategy name and no backend capability.
+3. **Route per group.** From group kind and table facts: links, `needs_join` (1.5), cycles, size against the memory budget, and the forced mode. The rules read no strategy name and no backend capability.
 4. **Backend per column.** A kernel or Python (1.5).
-5. **Memory verdict.** An estimate, the budget, the host limit and the result (1.6).
+5. **Memory verdict.** The available estimate, the budget, the host limit and the result (1.6).
 
 ### 1.3 The decision record
 
@@ -100,7 +100,7 @@ One record per run. It is value-free. Table and column names are config names.
 | `resources` | threads and their source |
 | `transitions` | ordered records of changes after the decision, each with a registered code |
 
-The record holds no job-level route. The job-level label is a view that one function derives: the route when every group shares it, else one line per table.
+The record holds no job-level route. The job-level label is a view that one function derives: the route when every group shares it, else one line per table. The card shows the job type with the route. It labels a table with both kernel and Python columns `split`.
 
 Readers. Each one only reads the record and derives nothing:
 
@@ -118,16 +118,16 @@ Three routes, one enum. The set is closed. A route belongs to a table group. Mas
 
 | Route | Its job | Memory | On main today |
 |---|---|---|---|
-| `chunked` | Work on a table in row batches. Mask: a table with no relationship, each table of a multi-table job with no relationship, and a linked table whose `needs_join` fact is false. Generate: the streamed core. | A fixed bound (the chunk size) plus priced parts (1.6) | Not a route name. For masking it is `full_frame` with a `route_chunked` flag set in a second layer (`execution/_pipeline_chunk_route.py:44`, `execution/_pipeline_context.py:148`), plus a separate stream decision (`execution/pipeline/_stream.py:313`). For generation it is the streamed core (`generation/_streamed.py:214`). |
-| `out_of_core` | Mask a linked group whose `needs_join` fact is true. DuckDB does the join and spills to disk. Kernels run per batch. | A fixed bound (the budget) plus priced parts (1.6) | A layer-1 route (`execution/_pipeline_routing.py:432`, `:463`, `:492`). One unsupported strategy declines the whole job (`execution/out_of_core/_compat.py:65`, `:81`, `:107`). |
-| `full_frame` | A small group. Whole tables stay in memory as Arrow. It is also the route for a relationship cycle, for whole-table generation, and the forced override. | Not bounded. Admitted only when the memory verdict is `fit`, or when forced. | A layer-1 route with three sub-paths tried in order: the unified slice (`execution/_pipeline_full_frame.py:131`), the chunked lane, and the pandas adapter (the generate-and-mask step called at `execution/_pipeline_full_frame.py:152`). |
+| `chunked` | Work on a table in row batches. Mask: a table with no relationship, each table of a multi-table job with no relationship, and a linked mask group whose `needs_join` fact is false. Generate: the streamed core. | A fixed bound (the chunk size) plus priced parts (1.6) | Not a route name. For masking it is `full_frame` with a `route_chunked` flag set in a second layer (`execution/_pipeline_chunk_route.py:44`, `execution/_pipeline_context.py:148`), plus a separate stream decision (`execution/pipeline/_stream.py:313`). For generation it is the streamed core (`generation/_streamed.py:214`). |
+| `out_of_core` | Join a linked mask-only group whose `needs_join` fact is true. DuckDB does the join and spills to disk. Kernels run per batch. | A fixed bound (the budget) plus priced parts (1.6) | A layer-1 route (`execution/_pipeline_routing.py:432`, `:463`, `:492`). One unsupported strategy declines the whole job (`execution/out_of_core/_compat.py:65`, `:81`, `:107`). |
+| `full_frame` | A small group. Whole tables stay in memory as Arrow. It is also the route for a relationship cycle, for whole-table generation, for a connected generate-and-mask group that needs a join and fits, and for the forced override. | Not bounded. Admitted only when the memory verdict is `fit`, or when forced. | A layer-1 route with three sub-paths tried in order: the unified slice (`execution/_pipeline_full_frame.py:131`), the chunked lane, and the pandas adapter (the generate-and-mask step called at `execution/_pipeline_full_frame.py:152`). |
 
 What changes against main, from the code:
 
 1. **`chunked` becomes a named route.** Today the engine reports `full_frame` for a chunked run and the CLI builds its own label (`CLI:src/decoy/_native_gate.py:327`). That is why the two outputs disagree.
 2. **`full_frame` becomes one path.** The unified slice is the route. The pandas adapter stops being a sub-path that takes the whole table. It becomes the Python backend for single columns (1.5).
-3. **A linked table has two bounded routes.** One with no join need runs on `chunked`. The lane exists on main but only `execution_mode="stream"` reaches it (`execution/pipeline/_stream.py:189`, `fk_split`). The audit measured a join-free form of the standard job at 65 s and 1.6 GB against 180 s and 9.2 GB.
-4. **`mixed` stops being a route.** Today it is a fourth layer-1 route (`execution/_pipeline_routing.py:403`). In the end state `job.type` is `both`, the generate tables take `chunked` or `full_frame`, and each mask group takes the route it would take alone. The route name `mixed` and its reason code get tombstones.
+3. **A linked mask group has two bounded routes.** One with no join need runs on `chunked`. The lane exists on main but only `execution_mode="stream"` reaches it (`execution/pipeline/_stream.py:189`, `fk_split`). The audit measured a join-free form of the standard job at 65 s and 1.6 GB against 180 s and 9.2 GB.
+4. **`mixed` stops being a route.** Today it is a fourth layer-1 route (`execution/_pipeline_routing.py:403`). In the end state `job.type` is `both`, independent generate tables take `chunked` or `full_frame`, and independent mask groups keep their own routes. A connected generate-and-mask group that needs a join takes `full_frame` when the whole group fits. The existing FK bridge reads a materialized Arrow parent and resolves the child key across the whole column (`execution/_mixed_fk_bridge.py:4-10`, `:31-34`, `:82-96`). The group verdict prices both inputs. The out-of-core executor handles mask groups only. The route name `mixed` and its reason code get tombstones.
 5. **`sequential` retires.**
 
 Why `sequential` retires, from the code:
@@ -155,21 +155,21 @@ A backend decline has column scope. It changes the backend of that column and no
 
 **(b) Data dependency. It becomes a table fact.**
 
-One strategy-dependency registry gives every strategy exactly one class. It is the single place where a strategy name maps to a dependency.
+One function in the strategy-dependency registry maps the strategy, column role and relevant config to exactly one class. It uses source facts when the class depends on type or nulls. A relationship key takes the key classification first. For payload columns, `date_shift` can need a format sample and `bucketize` can produce different types across batches (`execution/_chunked.py:24-32`). The out-of-core gate defers both today (`execution/out_of_core/_compat.py:71-94`).
 
 | Class | What the column reads | Examples | What the route must give it |
 |---|---|---|---|
-| `row_local` | its own row | `hash`, `fpe`, `redact`, `date_shift`, `faker` | nothing: any batch will do |
+| `row_local` | its own row | payload `hash`, `date_shift` with explicit `provider_config.date_format`, `bucketize` on a known null-free numeric column | nothing: any batch will do |
 | `key_pure` | its own value, as a key | a key masked by a pure function of the value, such as `hash` with a namespace | nothing: parent and child agree with no join |
-| `whole_column` | every row of the column, or of a group | `shuffle`, `geo_generalize`, `derived_aggregate`, `grouped_series` | a column pre-pass: one pass keeps a small state, the next pass splices it in by row offset |
+| `whole_column` | every row of the column, or of a group | payload `date_shift` without explicit `provider_config.date_format`, payload `bucketize` unless the column is known to be null-free numeric, `shuffle`, `geo_generalize`, `derived_aggregate`, `grouped_series` | a pre-pass across batches to resolve the format, output type or other column state before applying it |
 | `cross_table` | a row of another table | `from_parent`, a read of a parent or of a reference table (`joint_mask`), a key that is not `key_pure` | a join |
 
-One fact builder reads the registry and the relationship edges and produces one table fact, `needs_join`. It is true when any column of the table is `cross_table`, or when an edge of the table needs a parent lookup (an orphan policy that checks the parent, for example). The route rules read `needs_join`. They never read a strategy name.
+One fact builder reads the registry and the relationship edges and produces one table fact, `needs_join`. It is true when any column of the table is `cross_table`, or when an edge of the table needs a parent lookup (an orphan policy that checks the parent, for example). The same fact builder sets the group’s `needs_join` to true if any table in it has `needs_join` true. The route rules read the group fact. They never read a strategy name.
 
 The result:
 
-- `needs_join` true: the group runs on `out_of_core`, or on `full_frame` when it is small. It never runs on `chunked`. The join of the route serves the `cross_table` columns, so `from_parent` needs no special tier.
-- `needs_join` false: the table runs on `chunked`, linked or not.
+- Group `needs_join` true: a mask-only group uses `out_of_core` for a bounded join or `full_frame` when it fits. A generate-and-mask group uses `full_frame` when it fits (1.4). Neither group runs on `chunked` when it needs a join. The join of the route serves the `cross_table` columns, so `from_parent` needs no special tier.
+- Group `needs_join` false: the bounded mask route is `chunked` for the whole group.
 - A `whole_column` strategy does not set the route. It adds a pre-pass to the route the table already has, and its memory is priced (1.6).
 
 This keeps the direction of section 0: the backend of a column never moves its table. Only a real data dependency can.
@@ -190,9 +190,9 @@ Generation follows the same two rules. A column whose kind cannot stream is held
 | Out-of-core reorder map | distinct parent keys | `execution/out_of_core/_route_policy.py:95` |
 | Held generation columns | the rows of the held columns | `generation/_streamed.py:342` |
 
-3. `full_frame` needs a `fit` verdict or a forced mode.
-4. When no route fits, the router refuses before any read. The refusal carries the numbers: estimate, budget, host limit and the blocker codes.
-5. A part that cannot be priced gives the verdict `unknown`. The job runs and the record says so (D-7).
+3. `full_frame` needs a `fit` verdict or a forced mode. In 1.x an explicit `--max-memory` cap also applies to forced routes (D-4).
+4. When no route fits, the router refuses before any read. R7 supplies the byte counts for a priced refusal or a registered reason code for an unpriced refusal.
+5. A part that cannot be priced gives the verdict `unknown`. A V1 `auto` job already routed to `sequential` runs and prints the available numbers (D-7). The `full_frame` admission rule still applies.
 6. One budget. The host or cgroup limit and `--max-memory` feed one number that every route respects. Today `--max-memory` sets the out-of-core budget only (`docs/execution-backends.md`, "The ceiling ignores `--max-memory`").
 
 ## 2. Invariants
@@ -203,11 +203,11 @@ Each invariant has one choke point, one sentry that walks the syntax tree or a g
 |---|---|---|---|---|
 | R1 | One decider. A route, a reason or a column backend comes only from the routing package. | The `Decision` constructor and the rule list in `execution/pipeline/routing/` | AST ratchet, landed first as tests only (step 1b): it counts every site that builds a route decision or holds a route-name literal, by path, starting from today's copies (G1 to G6). A count may only go down. When ROUTE-RULES lands, the allowlist is the routing package alone. | Build a `Decision` in `_pipeline_mixed_route.py` |
 | R2 | Executors do not decide. | `execute_route` (`execution/_pipeline_route_dispatch.py:113`) passes each executor the decision and a narrow input | AST ratchet, landed with R1 at step 1b: it counts the calls from executor modules to `classify_job`, `check_out_of_core_compatibility`, `cheap_admission` and the rule functions, by path. A count may only go down. At the end the only calls left are at registered transition points. | Call `classify_job` in `physical/_compiler.py` |
-| R3 | A column backend never moves a route. Only `needs_join` carries a column's data dependency to the route rules. | The strategy-dependency registry and the one fact builder (1.5). The facts type has no strategy field and no backend field. | (1) A test walks the rule list and lists the fact fields each rule reads: the set must equal the declared route facts (links, `needs_join`, cycle, size, mode), and the routing rules module holds no strategy-name literal. (2) A registry test: every registered strategy has exactly one dependency class. (3) A generated contract test: the count of strategy-by-route cells that decline a route starts at 55 (`docs/plans/2026-12-10-routing-1x.md` section 2) and only goes down, to 0. | Class `from_parent` as `row_local`: the contract test must fail because a join-free linked table with a `cross_table` column was routed to `chunked`. Second mutation: read a strategy name in a rule. |
+| R3 | A column backend never moves a route. Only `needs_join` carries a column's data dependency to the route rules. | The strategy-dependency registry and the one fact builder (1.5). The facts type has no strategy field and no backend field. | (1) A test walks the rule list and lists the fact fields each rule reads: the set must equal the declared route facts (group kind, links, group `needs_join`, cycle, size, mode), and the routing rules module holds no strategy-name literal. (2) The registry function is total over the strategy-by-role matrix and returns exactly one class. Exercise the relevant config and source facts for each role. (3) A generated contract test: baseline the count of declining cells on the 75-cell axis (4.3). It may only go down, to 0. | Class `from_parent` as `row_local`: the contract test must fail because a join-free linked table with a `cross_table` column was routed to `chunked`. Read a strategy name in a rule to fail the rule-list test. Classify payload `date_shift` without an explicit format as `row_local`. A corpus case where batch samples imply different formats must fail byte parity with the whole-column result. |
 | R4 | One record, read only. | One builder for the record. `route_summary` reads it. | Engine: each boundary-corpus scenario asserts that the label, `--json`, the evidence file and the record agree. CLI: no route or backend name literal outside the one renderer. | Compute a label from a metrics block in the CLI |
 | R5 | The plan shown is the plan run. | `--explain-plan` calls the same rule list on the same facts | Corpus test: the record printed before the run equals the record after it, except executed backends and transitions | Let `--explain-plan` read `ExecutionPlan.mode` |
 | R6 | The record is value-free. | The record type. Every string field is a registered code, an enum member or a `ConfigName`. A `ConfigName` can be built only by one constructor that checks the name is in the plan's declared table and column names. | Schema test over the type, and a canary test: a run over data that holds marker strings has no marker in the record, the logs or a refusal message | Add a free-text field that copies an exception message |
-| R7 | No run without a memory verdict. A capacity refusal has numbers. | `execute_route` checks the verdict. One factory builds capacity refusals and requires the byte counts as integers. | AST sentry: a capacity reason code is raised only through the factory. Corpus tests: every route has a verdict; a job with a pre-pass column, and a job with a vault, on a bounded route carry a priced verdict, not a default `fit`. | Dispatch a `full_frame` decision whose verdict is `unknown` and not forced. Second mutation: drop the pre-pass column from the estimate. |
+| R7 | No run without a memory verdict. Each capacity refusal is priced or unpriced. | `execute_route` checks the verdict. One capacity-refusal factory takes a closed sum type. The priced case requires integer byte counts for the estimate, budget and host limit. The unpriced case takes only a registered reason code. | An AST sentry checks that every capacity raise uses the factory. A factory test rejects free text in the unpriced case. Corpus tests: every route has a verdict; a job with a pre-pass column, and a job with a vault, on a bounded route carry a priced verdict, not a default `fit`. | Dispatch a `full_frame` decision whose verdict is `unknown` and not forced. Drop the pre-pass column from the estimate. Allow an unpriced refusal with free text in place of the registered code. Each mutation must fail its check. |
 | R8 | The route set is closed. | One enum of routes | Frozen-set sentry in the style of `tests/sentry/test_reason_baseline_frozen.py`. A retired route leaves a tombstone. The coverage table uses the same enum as its axis. | Add a fourth route name |
 | R9 | The route contract cannot drift. | One table generated from the rule list: job shape, route, reason code, blockers | CI regenerates the table and compares it with the copy in `docs/execution-backends.md` | Change a rule and leave the doc |
 | R10 | A source is parsed once before masking. | One source reader. The record holds `parse_passes` per table. | Corpus test with a loader spy: at most one full parse per table and format | Count CSV rows with a second full parse |
@@ -265,7 +265,7 @@ Proof method for every slice that touches routing: the boundary corpus and its d
 | G25 | A vault writer or a resident post-scan does the same. One vault case is lifted. | `execution/_pipeline_routing.py:155-159`, `:334-349` | Phase D slices D3a and D3b, state to confirm |
 | G26 | A lazy source with table transforms on a linked job goes to `sequential`. Out-of-core declines transforms. | `execution/_pipeline_routing.py:405`; `execution/_transforms_admission.py:362-383` | No row yet |
 | G27 | Under `auto`, a linked table with no join need never reaches the chunked lane. No `needs_join` fact exists: each gate reads strategy names itself. | `execution/pipeline/_stream.py:189`; `execution/_chunked_fk.py:67` | No row yet |
-| G28 | A relationship cycle has no bounded route. | `execution/_pipeline_routing.py:77` | A decision, not a row: kept as it is (decided 2026-10-13). It ends as `full_frame` when it fits and a refusal with numbers when it does not. |
+| G28 | A relationship cycle has no bounded route. | `execution/_pipeline_routing.py:77` | A decision, not a row: kept as it is (decided 2026-10-13). It uses `full_frame` when it fits. Otherwise the router issues the R7 refusal. |
 | G29 | The route depends on row-count thresholds beside the byte estimate. | `execution/_planner.py:111`; `execution/_pipeline_routing.py:491-557` | No row yet. ROUTE-RULES keeps the thresholds on purpose. |
 | G35 | A self-referencing key is not out-of-core compatible, so the job goes to `sequential`. | `execution/out_of_core/_compat.py:528` | No row yet (new row OOC-SELF-REF) |
 
@@ -275,7 +275,7 @@ Proof method for every slice that touches routing: the boundary corpus and its d
 |---|---|---|---|
 | G30 | `sequential` is chosen with no memory check. The kernel kills the job with no message. | `execution/_pipeline_routing.py:266`, `:465`, `:494` | No row yet. V1 item V1-1. |
 | G31 | A capacity refusal on a linked job carries no byte counts. | `fk_full_frame_oom_risk_rejected` at `execution/_pipeline_routing.py:268`, `:478`, `:543`; the `_estimated` code at `:527` | No row yet. V1 item V1-1. |
-| G32 | `--max-memory` does not move the full-frame ceiling. | `docs/execution-backends.md`, "The ceiling ignores `--max-memory`" | No row yet (logged for 2.0) |
+| G32 | `--max-memory` does not move the full-frame ceiling. | `docs/execution-backends.md`, "The ceiling ignores `--max-memory`" | Step 12 in 1.x (D-4) |
 | G33 | The out-of-core reorder driver holds one entry per distinct parent key. | `execution/out_of_core/_route_policy.py:95` | Phase D slices D4a to D4c, state to confirm |
 | G36 | The bounded routes have parts that grow with the data and are not priced: the pre-pass state, the vault writer, held generation columns. | 1.6 | No row yet. G33 is the fourth such part. |
 | G34 | CSV input is parsed twice before masking: once to count rows for the router, once to load. | the audit findings file, section 4 item 3; the count rule is described at `execution/_pipeline_routing_signals.py:129-141` | No row yet. V1 item V1-3 (decided 2026-12-11). |
@@ -312,7 +312,7 @@ Related plans that are not in the 14: `2026-11-19-nonfk-oom` (built, #816) gives
 | Slice | Matches the end state? | What must change |
 |---|---|---|
 | C0, the boundary corpus (PR #1042) | Yes | Nothing. It is the proof for every later step. A later tests-only slice adds scenarios that compare the record with the outputs (R4, R5). |
-| FK-CHUNKED-NATIVE (F0 to F2) | Yes | It applies the column rule on linked tables. On its own it pays off only under `execution_mode="stream"`, because `auto` never reaches the lane (G27). Add a slice F3 that lets `auto` choose the lane. F3's predicate is the first form of the `needs_join` fact: one pure function, called only from the router (`decide_execution_route` through `resolve_execution_route`), never from `execution/pipeline/_stream.py`. The stream gate then calls the same function. Its invariant "the legacy entry runs today's code" holds until the legacy entry is deleted (G19). |
+| FK-CHUNKED-NATIVE (F0 to F2) | Yes | It applies the column rule on linked tables. On its own it pays off only under `execution_mode="stream"`, because `auto` never reaches the lane (G27). Add a slice F3 that lets `auto` choose the lane. F3's predicate is the first form of the `needs_join` fact: one pure function defined beside the router. The stream gate imports it. The F0 to F2 invariant "the legacy entry runs today's code" holds until the legacy entry is deleted (G19). |
 | PER-COLUMN-ROUTING-S2 (P0 to P3) | Yes for the column backends. No for the carrier. | P2 keeps the pandas frame as the carrier and lets the `hash` handler call the kernel. The end state carries Arrow and uses Python for single columns. Accept P2 as planned: it has a ship rule (wall-time ratio 0.8 or less) and a rollback. Do not start FF-NATIVE-SEAM N2 to N6 on the pandas carrier. Decide the carrier in the FF-NATIVE-SEAM plan, after UNIFIED-MULTI-TABLE shows how many jobs still reach the adapter. |
 | UNIFIED-MULTI-TABLE (U0 to U3c) | Yes | It makes the slice the main path of `full_frame` and routes per table. Change: its per-table lane rule must be a pure function placed beside the router, which `cheap_admission` calls. It must not be new logic inside `cheap_admission` (`execution/_unified_slice_admission.py:226`), which is on the executor side. If its plan keeps the rule inside, that needs an explicit entry in the R2 ratchet that names ROUTE-RULES slice A11 as its removal step. |
 | ROUTE-RULES (plan needed; design of record is revision 2 of the routing 1.x plan at `14867b98`, sections 3 to 5) | Yes, and it must grow | Its guarantee "no routing outcome changes" stays for its own slices. Its `Decision` needs these additions: the route enum of 1.4 (`chunked` added, `mixed` removed as a route); a route per table group; the `needs_join` fact and its builder; a `columns` block; a `memory` block with priced parts; blockers per table (its `disqualifiers` tuple already holds all of them at once). Its non-goal "removing row-count routing" moves to a later slice (G29). Its sentry is the end of the R1 and R2 ratchets that step 1b starts. |
@@ -335,10 +335,10 @@ The V1 bar is a function break, data loss or a leak. Each item is one small PR. 
 
 | Item | What | Size | Why V1 |
 |---|---|---|---|
-| V1-1 | One check after the decision, in `resolve_execution_route` (`execution/_pipeline_routing_signals.py:517`): when the route is `sequential` under `auto`, price the largest mask table held whole against the host limit, with the lower bound the check for jobs with no relationship already uses. Above the limit, refuse before the read. This covers all three returns (`execution/_pipeline_routing.py:266`, `:465`, `:494`). The lazy-transform return at `:266` cannot be priced, so its verdict is `unknown`: it runs and prints one line (D-7). Build the capacity-refusal factory now. It requires the byte counts as integers and is the choke point of R7. Move the three `fk_full_frame_oom_risk_rejected` raises (`:268`, `:478`, `:543`) and the `_estimated` raise (`:527`) onto it, each with its estimate and budget. | Engine, one PR | A silent kill is a function break (G30, G31) |
+| V1-1 | One check after the decision, in `resolve_execution_route` (`execution/_pipeline_routing_signals.py:517`): when the route is `sequential` under `auto`, price the largest mask table held whole against the host limit, with the lower bound the check for jobs with no relationship already uses. Above the limit, refuse before the read. This covers all three returns (`execution/_pipeline_routing.py:266`, `:465`, `:494`). The lazy-transform return at `:266` cannot be priced, so its verdict is `unknown`: it runs and prints the available numbers with the estimate marked unknown (D-7). Use the R7 factory for the new refusal and all four existing raises. The lazy-transform refusal at `:268` is unpriced with `fk_full_frame_oom_risk_rejected`. At `:478`, `:527` and `:543`, use priced counts when available. Any site without a byte estimate uses unpriced with its registered code. This includes row-count refusals for generate-and-mask jobs. Keep the exact or estimated row count and threshold visible for those refusals. Preserve the distinct `_estimated` code at `:527`. | Engine, one PR | A silent kill is a function break (G30, G31) |
 | V1-2 | `--explain-plan` and the run card read `route_summary`. The chunk classifier's `pandas_fallback` is shown as the chunk class and never as the route. The CLI field `native.applicable` is derived from the executed backends or renamed. | CLI, one PR; engine only if a field is missing | It meets the bar as wrong output: the product states a route and a backend that did not run (G9, G10) |
 | V1-3 | Read CSV once: count rows during the load, or route from the byte estimate that already exists (decided 2026-12-11). | Engine, one PR. If it does not fit one small slice, it stops and reports. | Decided for V1. About 60 s on the 10M CSV job (G34). |
-| V1-4 | Contract notes before the freeze, docs only: `execution_mode="sequential"` is deprecated; the per-route metrics blocks are not a stable contract; the reported route value may change (`chunked` added, `mixed` removed); `--max-memory` may refuse more jobs in 1.x. | Docs, one PR | After the freeze each of these is a 2.0 break (D-1, D-4, D-5) |
+| V1-4 | Contract notes before the freeze, docs only: `execution_mode="sequential"` is deprecated; the per-route metrics blocks are not a stable contract; the card shows job type and route (D-2). The route set adds `chunked` and retires `mixed`. In 1.x `--max-memory` caps every route (D-4). | Docs, one PR | After the freeze each of these is a 2.0 break (D-1, D-4, D-5) |
 
 Two audit findings are V1 work but not routing: the `leakage` warning from `--post-validate`, and the `--json --post-validate` crash. They are tracked outside this document.
 
@@ -353,15 +353,15 @@ Smallest safe steps first. Each step names what it unlocks.
 | 2 | ROUTE-RECORD R1: the record type and its one builder, filled from today's `RouteDecision` and evidence blocks. No behavior change. `route_summary` reads it. The `ConfigName` type lands here. | R4, R6; G8 |
 | 3 | ROUTE-RECORD R2: the CLI label, `--json`, `--explain-plan` and the evidence file read the record. The CLI copy is deleted. The contract table is generated and checked. | R5, R9; G9 to G12 |
 | 4 | Run events from the record: `run.route`, `run.column`, `run.refused`, `run.input`, `run.resources`, then stage times | G13. Every later speed step can be measured. |
-| 5 | Two tracks side by side. Track F: FK-CHUNKED-NATIVE F0 to F2, then F3 (the `needs_join` predicate; `auto` may choose `chunked` for a linked table). Track P: PER-COLUMN-ROUTING-S2 P0 to P3. | G17, G27, part of G20; the first half of R3 |
+| 5 | Two tracks side by side. Track F: FK-CHUNKED-NATIVE F0 to F2, then F3 (the `needs_join` predicate; `auto` may choose `chunked` for a join-free linked mask group). Track P: PER-COLUMN-ROUTING-S2 P0 to P3. | G17, G27, part of G20; the first half of R3 |
 | 6 | The out-of-core track, in this order: OOC-QUARANTINE (the row-error channel), OOC-DATE-BUCKET, `from_parent` on out-of-core, then OOC-COLUMN-FALLBACK (Python for any `row_local` strategy), then OOC-NATIVE-GAPS | G14, G15. The standard job leaves `sequential`: toward 65 s and 2 GB. |
 | 7 | UNIFIED-MULTI-TABLE U0 to U3c | G21 |
 | 8 | ROUTE-RULES, with the additions of 4.2: the dependency registry, the fact builder and the route enum. Write its plan after U3b, as decided. | R1, R2, R3, R8, R11; G1 to G6 |
 | 9 | Job features on bounded routes: the fidelity report and post-validation for linked jobs; table transforms on out-of-core; the parent-key surface; OOC-SELF-REF (self-referencing keys) | G16, G24, G26, G35 |
 | 10 | WHOLE-COLUMN-PREPASS, then OOC-WHOLE-COLUMN. Price every unbounded part of 1.6 in the verdict. | G18, G36; R3 count toward 0; R7 on bounded routes |
-| 11 | `auto` stops choosing `sequential`. Entry criterion: with the change, the boundary corpus and the QA corpus show zero new refusals, except shapes that a dated decision lists by blocker code. Steps 6, 9 and 10 are prerequisites. | R7 on every route |
-| 12 | Each table group takes its own route. One byte rule replaces the row thresholds. One memory budget. | G7, G29, G32 |
-| 13 | Delete `sequential`, the `mixed` route, the legacy chunked entry and the pandas adapter as a table path. Tombstone their reason codes. TNR-ROUTES wave 2. | The three-route set of 1.4 |
+| 11 | `auto` stops choosing `sequential`. Check both the boundary corpus and the QA corpus. Every previously running shape must still run unless a dated decision lists it with its blocker code. Steps 6, 9 and 10 are prerequisites. | R7 on every route |
+| 12 | Each table group takes its own route. One byte rule replaces the row thresholds. `--max-memory` caps every route. | G7, G29, G32 |
+| 13 | Once bounded routes cover the jobs served by `sequential`, remove its public value and code. Delete the `mixed` route, the legacy chunked entry and the pandas adapter as a table path. Tombstone their reason codes. TNR-ROUTES wave 2. | The three-route set of 1.4 |
 
 Steps 5 and 6 can swap if capacity is short. Step 6 gives the larger gain on the standard job. Step 5 is already planned and gated.
 
@@ -373,23 +373,20 @@ Rule for steps 2 to 7, which run before ROUTE-RULES: a slice that needs new deci
 
 | # | Decision |
 |---|---|
+| D-1 | Deprecate `sequential` before the 1.0 freeze. In 1.x `auto` stops choosing it. Remove the value once bounded routes cover its jobs. (decided 2026-12-11) |
+| D-2 | Remove `mixed` from the vocabulary. The card shows job type and route. Show one line per table when routes differ. A table with kernel and Python columns is `split`. (decided 2026-12-11) |
 | D-3 | Read CSV once is in V1 (V1-3). |
+| D-4 | In 1.x `--max-memory` caps every route. Publish the contract note before the freeze. (decided 2026-12-11) |
 | D-5 | The per-route metrics blocks are marked unstable before the freeze, derived from the record, and removed at step 13. |
-| D-6 | The coverage goal is measured on the end-state routes. With the route enum of 1.4 that is 75 cells, not the 100 of revision 1 (4.3 item 1). |
+| D-6 | Count coverage on the three routes in 1.4. With 25 strategies that gives 75 cells. (decided 2026-12-11) |
+| D-7 | V1 refuses `auto` on `sequential` only when the lower bound exceeds the limit. An unknown fit runs and prints the available numbers. (decided 2026-12-11) |
 | D-8 | A "killed" message is 1.x: a run marker at start, and the next CLI call reports the last stage, the peak memory and the limit. V1 has the preflight refusal only. |
+| D-9 | For a linked job blocked by fidelity reporting or post-validation, V1 gives a clear refusal with the available numbers. The route fix ships in 1.x at step 9. (decided 2026-12-11) |
+| D-10 | No job shape becomes a refusal unless a dated decision lists the shape and its blocker code. (decided 2026-12-11) |
 
 ### 6.2 Open
 
-Each has a recommended answer. None is decided here.
-
-| # | Question | Recommended answer |
-|---|---|---|
-| D-1 | Does `sequential` retire as a public `execution_mode` value? | Yes. Mark it deprecated in the compatibility contract before the 1.0 freeze (V1-4). `auto` stops choosing it at step 11. Remove the value at step 13. |
-| D-2 | Which words does the run card use? Today `mixed` means two things: a generate-and-mask job, and a table that ran kernel and Python columns ("chunked stream (mixed)"). | `mixed` leaves the vocabulary. The card shows the job type (mask, generate, or generate and mask) and the route (`chunked`, `out_of_core`, `full_frame`), one line per table when routes differ. A table with kernel and Python columns is called `split`. This replaces the first form of this question, which kept `mixed` for the job type. |
-| D-4 | Does `--max-memory` cap every route? | Yes, in 1.x (step 12). Say so in the contract before the freeze, because more jobs will be refused. |
-| D-7 | In V1, does the engine refuse a `sequential` job only when the lower bound is above the host limit, or also when the fit is unknown? | Only when it is certain (lower bound above the limit). An unknown fit runs and prints one line with the numbers. This matches the rule for jobs with no relationship. |
-| D-9 | The fidelity report and post-validation on linked tables are refused from 3M rows. Is a better message enough for V1? | Yes. V1: the refusal message gets its numbers (V1-1). The route fix is step 9. |
-| D-10 | When `auto` stops choosing `sequential` (step 11), may any job shape stay a refusal? | Only shapes listed by a dated decision, each with its blocker code. The default is none. |
+No open questions.
 
 ## 7. Not decided here
 
@@ -418,10 +415,10 @@ This document orders no build, so it adds no test. It fixes the tests each row's
 |---|---|---|
 | The standard job under `auto` takes a bounded route | It takes `sequential` (G14, G15) | step 6 |
 | A linked job with one Python-only column keeps its route, and only that column reports a Python backend | The job moves to `sequential` | OOC-COLUMN-FALLBACK |
-| A linked table with a `from_parent` column and join-free keys is not routed to `chunked` | No `needs_join` fact exists | F3 |
+| A mask group with join-free keys and a `from_parent` column on just one table keeps every table off `chunked` | No `needs_join` fact exists | F3 |
 | A job with a pre-pass column or a vault on a bounded route carries a priced verdict | The verdict does not exist | step 10 |
 | The record printed by `--explain-plan` equals the record of the run | `--explain-plan` reads the chunk class (G10) | V1-2, then ROUTE-RECORD R2 |
-| The run card label equals the engine route for a chunked job and a mixed job | The CLI derives its own label (G9) | V1-2 |
+| The run card label equals the engine route for a chunked job and a generate-and-mask job | The CLI derives its own label (G9) | V1-2 |
 | The standard job under a host limit below its lower bound is refused before the read, with byte counts | The job starts and is killed (G30) | V1-1 |
 | A CSV job parses each source once before masking | It parses twice (G34) | V1-3 |
 | A run over data with marker strings leaves no marker in the record, the logs or a refusal | The record does not exist | ROUTE-RECORD R1 |
@@ -438,7 +435,7 @@ Filled from the code at the base commit.
 - A linked job that fits no route raises `fk_full_frame_oom_risk_rejected` (`execution/_pipeline_routing.py:268`, `:478`, `:543`) or its `_estimated` form (`:527`).
 - A job with no relationship that does not fit raises `nonfk_full_frame_capacity_exceeded` (`docs/execution-backends.md`, "Large jobs with no foreign keys").
 - A stream request that cannot stream raises `streaming_unavailable` (`execution/pipeline/_stream.py:129`).
-- A mixed job that declines after generation falls back to `full_frame` (`execution/_pipeline_mixed_route.py:114`). In the end state this is a transition.
+- A generate-and-mask job that declines after generation falls back to `full_frame` (`execution/_pipeline_mixed_route.py:114`). In the end state this is a transition.
 - The unified slice declines and the pandas adapter runs the table (`execution/_pipeline_full_frame.py:131`, `:152`). In the end state this is a column fallback.
 
 ### Routes
@@ -451,9 +448,9 @@ Filled from the code at the base commit.
 
 ### FK shapes
 
-- Single-column edge, `needs_join` false (key-pure keys, no `cross_table` column): `chunked` in the end state; `sequential` or `out_of_core` under `auto` today.
-- Any edge on a table with a `cross_table` column such as `from_parent`: `out_of_core`, never `chunked`.
-- Single-column edge that needs a join, and a multi-parent child: `out_of_core` (`docs/execution-backends.md`, "The two routing layers").
+- Single-column edge in a mask group with `needs_join` false (key-pure keys, no `cross_table` column): `chunked` in the end state; `sequential` or `out_of_core` under `auto` today.
+- A group with a `cross_table` column such as `from_parent` needs a join. Its routes are the ones in 1.4 and 1.5.
+- For a mask-only group with a single-column join or a multi-parent child, the bounded route is `out_of_core` (`docs/execution-backends.md`, "The two routing layers").
 - Composite key: refused by the chunked gate (`execution/_chunked.py:139`); the out-of-core state is for its row plan to confirm.
 - Self-referencing key: not out-of-core compatible today, so it goes to `sequential`. New row OOC-SELF-REF, a prerequisite of step 11 (G35).
 - Cross-table cycle: `full_frame` when it fits, else a refusal (`execution/_pipeline_routing.py:77`). Unchanged.
@@ -465,13 +462,13 @@ Filled from the code at the base commit.
 - `RouteSummary` (`execution/pipeline/_route_summary.py:72`): becomes a view of the record.
 - `ExecutionResult`: no field is added or removed by this document.
 - New in the record: `job`, `tables`, `columns`, `memory`, `input`, `resources`, `transitions` (1.3).
-- New facts: `needs_join` per table, from the strategy-dependency registry (1.5).
+- New facts: `needs_join` per table and group, from the strategy-dependency registry (1.5).
 
 ### Output surfaces
 
 - `quality_metrics` blocks: derived from the record, then removed (D-5).
 - The CLI run card, `--json`, `--explain-plan`, the evidence file: readers of the record (1.3).
-- Refusal messages: one factory, with numbers (R7).
+- Capacity refusals use the priced or unpriced case of the R7 factory.
 - Log lines and run events: codes, counts, times and config names only (R6).
 - Progress events, stdout and output files: N/A, the route design adds and changes none of them.
 
@@ -485,7 +482,7 @@ The recurring defect classes, checked against the end state. Row plans repeat th
 | 2 | Cleanup on an exit path | N/A: this document moves no sink, file or publish step. Each row plan that changes when a route fails owns this class. | the existing publish context, unchanged | the failure traces of the boundary corpus | N/A: nothing is opened or closed here |
 | 3 | State machine and concurrency | transitions on the record | the record is frozen; a transition makes a new record through one function; executed columns do not change | a test that each run-time change appends exactly one transition | mutate the record in place in an executor |
 | 4 | Route parity and silent fallback | every route and every column backend | every backend fallback is a registered code at column scope; only `needs_join` reaches the route rules (R3); the contract table is generated (R9) | the three tests of R3 and the drift check of R9 | class `from_parent` as `row_local` |
-| 5 | Referential integrity | linked tables on `chunked` and `out_of_core` | key columns keep their guarded path; a table reaches `chunked` only when `needs_join` is false (1.5) | the FK scenarios of the boundary corpus; each row plan adds its shapes (section 10) | send a key that needs a join to `chunked` |
+| 5 | Referential integrity | linked tables on `chunked` and `out_of_core` | key columns keep their guarded path; a table reaches `chunked` only when its group has `needs_join` false (1.5) | the FK scenarios of the boundary corpus; each row plan adds its shapes (section 10) | send a key that needs a join to `chunked` |
 | 6 | Untrusted producer | N/A: the design adds no child process, parser or extension entry. Kernels are the ones called today behind their existing checks. | the existing companion gates | the existing companion gate tests | N/A: no new producer |
 | 7 | Check then use (TOCTOU) | facts gathered before a read and used after it | facts are built again at each stage and are never carried across a read (ROUTE-RULES design of record); a late fact is a transition | a test with a table whose transform moves its row count across a threshold | reuse stage-0 facts at stage 2 |
 | 8 | Weak tests and overclaimed evidence | every row plan | a scenario shows on main that it reaches its route before the behavior slice (the reach witness of the boundary corpus) | the corpus witness test | assert a route without running the job |
@@ -498,10 +495,10 @@ The compatibility contract becomes binding when the release phase flips to GA. T
 
 | Surface | Change | When |
 |---|---|---|
-| `execution_mode` value `sequential` | deprecated, then removed | note in V1; removal at step 13 (D-1) |
+| `execution_mode` value `sequential` | deprecated, then removed | note before the 1.0 freeze. In 1.x `auto` stops choosing it at step 11. Remove the value at step 13 once bounded routes cover its jobs (D-1) |
 | The route values reported | `chunked` is added, where a chunked run reports `full_frame` today; `mixed` is removed and the job type carries that fact | note in V1; ROUTE-RECORD R2 |
 | Per-route `quality_metrics` blocks | marked unstable, derived, then removed | note in V1; removal at step 13 (D-5) |
-| `--max-memory` | caps every route | note in V1; step 12 (D-4) |
+| `--max-memory` | caps every route | contract note before the freeze. The cap applies at step 12 in 1.x (D-4) |
 | Route reason codes of `sequential` and `mixed` | tombstoned, as the 2026-09-20 route deletion did | step 13 |
 | `run_pipeline` signature | no change in this document | none |
 
@@ -513,7 +510,7 @@ Output values do not change because of routing. A column that moves from a Pytho
 |---|---|---|
 | The record becomes a ninth copy beside the eight | a reader still derives a label | R4 and the R1 ratchet; step 3 deletes the CLI copy in the same slice that adds the reader |
 | A Python column on out-of-core is slower than `sequential` for some job | wall time goes up on a corpus bench | each step-6 slice ships with a wall-time and peak-memory bench on the standard job; `auto` keeps `sequential` until step 11 |
-| `sequential` cannot retire because one shape has no bounded answer | the refusal count at step 11 is not zero on the corpora | the entry criterion of step 11; a shape with no answer is listed with its blocker code and kept as a refusal only by decision (D-10) |
+| `sequential` cannot retire because one shape has no bounded answer | the refusal count at step 11 is not zero on the corpora | step 11 checks both corpora against any exceptions recorded under D-10 |
 | A strategy gets the wrong dependency class | a linked job gives wrong keys on `chunked` | the registry test and the first mutation of R3; class 5 of section 11 |
 | A bounded route is killed by a part nobody priced | a kill on `chunked` or `out_of_core` | the priced parts of 1.6 and the second corpus test of R7 |
 | The memory verdict refuses jobs that would have run | new refusals on jobs that pass today | V1 refuses only on a certain lower bound (D-7) |
@@ -522,16 +519,18 @@ Output values do not change because of routing. A column that moves from a Pytho
 
 Rollback: every step of 5.2 is one or more slices with their own revert. Steps 2 to 4 change outputs only. Step 11 is one rule and can be reverted alone. Step 13 is a deletion and is last for that reason.
 
-## 14. Changes in revision 2
+## 14. Changes in revision 3
 
-| Finding | Change |
-|---|---|
-| The column rule contradicted the route rule | 1.5 splits column facts into backend capability and data dependency. A registry classes each strategy, one fact builder gives `needs_join`, and the route rules read only that (1.2, 1.4, R3). `from_parent` is `cross_table`: `out_of_core`, never `chunked`. |
-| Route taxonomy | Three routes on one enum, per group. `mixed` is not a route; `job.type` carries it. Generation uses the same enum. The job label is a derived view. The coverage axis is the same enum: 75 cells (1.3, 1.4, 4.3, D-2, D-6). |
-| Two deciders with no guard before ROUTE-RULES | Step 1b lands the R1 and R2 ratchets as tests only. F3's predicate and the UNIFIED-MULTI-TABLE lane rule are pure functions beside the router (4.2, 5.2). |
-| `auto` left `sequential` before the pre-pass existed | The pre-pass is step 10 and the `auto` change is step 11, with OOC-SELF-REF as a prerequisite and an entry criterion (5.2, G35, D-10). |
-| Bounded routes are not fully bounded | 1.6 lists the unbounded parts and prices them; R7 tests it; G36. |
-| V1-1 missed one `sequential` return and miscounted the raises | One check after the decision, the factory now, the right lines (5.1, G30, G31). |
-| Config names were not checked | The `ConfigName` type (R6). |
-| R3 was not tied to the facts | The rule-list walk (R3). |
-| Small fixes | G28 is a decision; the `mixed` and pandas-call line numbers; the stale comment at `_pipeline_routing.py:414`; V1-2 named as wrong output; D-3, D-5, D-6 and D-8 recorded as decided. |
+- D-1. Deprecate `sequential` before the 1.0 freeze. In 1.x `auto` stops choosing it. Remove the value once bounded routes cover its jobs.
+- D-2. Remove `mixed` from the vocabulary. The card shows job type and route. Show one line per table when routes differ. A table with kernel and Python columns is `split`.
+- D-4. In 1.x `--max-memory` caps every route. Publish the contract note before the freeze.
+- D-6. Count coverage on the three routes in 1.4. With 25 strategies that gives 75 cells.
+- D-7. V1 refuses `auto` on `sequential` only when the lower bound exceeds the limit. An unknown fit runs and prints the available numbers.
+- D-9. For a linked job blocked by fidelity reporting or post-validation, V1 gives a clear refusal with the available numbers. The route fix ships in 1.x at step 9.
+- D-10. No job shape becomes a refusal unless a dated decision lists the shape and its blocker code.
+- The registry classifies each strategy by column role, config and relevant source facts. R3 tests the matrix and date-format parity across batches.
+- The capacity factory accepts priced byte counts or an unpriced reason code. R7 tests that the unpriced case rejects free text.
+- A generate-and-mask group that needs a join uses `full_frame` when both inputs fit together.
+- The fact builder derives group `needs_join` from all tables in the group.
+- F3 defines the predicate beside the router. The stream gate imports it.
+- The run-card acceptance test names the generate-and-mask job type.
