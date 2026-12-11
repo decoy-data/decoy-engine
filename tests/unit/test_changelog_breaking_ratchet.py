@@ -32,6 +32,15 @@ _KEY_CHARS = 60
 
 # (release, the entry's first 60 normalized characters) -> why it is not a separate break.
 TRIAGED: dict[tuple[str, str], str] = {
+    ("0.28.15", "The `cli-local-1` evidence payload accepts the optional `com"): (
+        "an optional key is added to the evidence payload; a manifest without it reads as before, and only a reader from before this change refuses the new key, so no existing call changes"
+    ),
+    ("0.28.15", "The plan check that refuses `keep_bin` inside a `nested` col"): (
+        "the refusal of keep_bin inside a nested column already existed; the check now finds every nested form, and no config that planned before is refused for another reason"
+    ),
+    ("0.28.15", "Plan compile refuses a bad value or combination with three n"): (
+        "the three codes apply only to the new opt-in keep_bin option, so no config that compiled before is refused"
+    ),
     ("0.28.12", "On the chunked routes, `bucketize` on an `int8` to `int64`, "): (
         "a native column beside a pandas column still returns every row error, in order, as the pandas path does; no call that worked now fails"
     ),
