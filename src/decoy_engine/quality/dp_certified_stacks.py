@@ -12,10 +12,10 @@ from __future__ import annotations
 CERTIFIED_ROWS: dict[str, frozenset[str]] = {
     "3.12.16.final": frozenset(
         {
-            # decoy-engine dev/CI profile as `uv.lock` resolves it on CPython 3.12.16 (`uv export
-            # --frozen` for linux x86_64). The dev lock moves to the bundle pins at the floor raise;
-            # a stamp then adds the new row and keeps this one.
-            "84fd661d819ad9d0b9f04821a3edcedc861ebf8d84d4c12e1044c9a934a36283",
+            # decoy-engine dev/CI profile (`uv sync --frozen --extra dev --extra lint --extra vault
+            # --extra cloud`, Python 3.12.16). Re-pin from a fresh sync (installed_distribution_set,
+            # compute_lock_fingerprint). A stamp moves only the engine version; old snapshots stay.
+            "c33be682d5d0f24aac0d84504a5624eb518f708390cb320f34ff53ce83c50441",
             # decoy-cli pristine RUNTIME profile: the release bundle's CPython 3.12.16 with the
             # `runtime-linux-x86_64.lock` pins (49) plus decoy-engine 0.28.14 and decoy-cli 0.1.0.
             # Reproduced in a pristine uv venv (`uv pip install --no-deps` of the pins and the engine;

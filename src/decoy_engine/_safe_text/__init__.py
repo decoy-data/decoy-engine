@@ -34,8 +34,7 @@ from decoy_engine._safe_text._path import local_display_text
 
 if TYPE_CHECKING:
     from types import FrameType
-
-    from typing_extensions import LiteralString
+    from typing import LiteralString
 
 __all__ = [
     "WITHHELD",

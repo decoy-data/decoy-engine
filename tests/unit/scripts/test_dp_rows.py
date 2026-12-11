@@ -129,7 +129,8 @@ def _run(clone: Path, argv: list[str]) -> int:
 
 def _blocks(text: str) -> tuple[list[str], list[str]]:
     """(dev rows, cli rows) in file order, split at the decoy-cli comment."""
-    text = text[text.index('"3.10.20.final"') :]  # the stamp targets the lock profile's key
+    start = text.index('"3.12.16.final"')  # the stamp targets the lock profile's key
+    text = text[start : text.index('"3.10.20.final"')]
     cut = text.index(_CLI_MARK)
     return _ROW.findall(text[:cut]), _ROW.findall(text[cut:])
 
@@ -162,7 +163,7 @@ def test_inserting_the_same_rows_again_adds_nothing(clone: Path, pins: dict[str,
     assert _run(clone, _args(pins)) == 0
     once = (clone / PROVENANCE).read_text("utf-8")
     dev, cli = _blocks(once)
-    again = dp_rows.insert_rows(once, "3.10.20.final", dev[:1], cli[:2])
+    again = dp_rows.insert_rows(once, "3.12.16.final", dev[:1], cli[:2])
     assert again == once
 
 

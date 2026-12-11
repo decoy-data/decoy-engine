@@ -15,17 +15,12 @@ from __future__ import annotations
 import importlib.metadata
 import json
 import re
-import sys
+import tomllib
 from pathlib import Path
 
 from packaging.version import Version
 
 import decoy_engine
-
-if sys.version_info >= (3, 11):
-    import tomllib
-else:
-    import tomli as tomllib
 
 ROOT = Path(__file__).resolve().parents[2]
 

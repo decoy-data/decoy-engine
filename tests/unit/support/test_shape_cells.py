@@ -81,7 +81,7 @@ def _bundle() -> SupportBundle:
         sdk=Version("1.0"),
         registry=Version("1.3.0"),
         product=Version("0.18.0"),
-        python=Version("3.10.20"),
+        python=Version("3.12.16"),
         seed_protocol=1,
         platform=PlatformFamily.LINUX,
         native=NativeStatus.ABSENT,

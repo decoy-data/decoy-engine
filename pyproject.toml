@@ -10,12 +10,12 @@ name = "decoy-engine"
 version = "0.28.14"
 description = "Data masking and synthetic generation engine. Validates pipeline configs, compiles execution plans, runs masking + generate jobs on a pandas substrate. Used by the decoy-cli CLI and the decoy-platform commercial product."
 readme = "README.md"
-requires-python = ">=3.10,<3.13"
+requires-python = ">=3.12,<3.13"
 license = "FSL-1.1-ALv2"
 license-files = ["LICENSE", "NOTICE"]
 authors = [{ name = "Decoy", email = "decoy@trydecoy.com" }]
 
-# PyPI Trove classifiers. OS-independent; Python 3.10/3.11/3.12;
+# PyPI Trove classifiers. OS-independent; Python 3.12 only (decided 2026-12-11);
 # topic taxonomy that library callers search for. Library-only
 # (Environment :: Other Environment, not Console).
 classifiers = [
@@ -27,8 +27,6 @@ classifiers = [
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
-    "Programming Language :: Python :: 3.10",
-    "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Topic :: Database",
     "Topic :: Security",
@@ -439,7 +437,7 @@ markers = [
     "ml: Pre-scan field-recognition ML tests (scikit-learn + lightgbm, base dependencies). Run by the ml-gate CI job (pytest -m ml); they also run in the default gate, and skip through tests/_ml.py only where scikit-learn or lightgbm cannot import (macOS without libomp, Linux without libgomp1). Mark a new ML test module by adding pytestmark = pytest.mark.ml at module top so coverage stays automatic rather than a hand-maintained path list.",
     "ner: tests that load the real spaCy model (the [ner] extra plus the pinned en_core_web_sm wheel). Run by the ner-gate CI job (pytest -m ner). They skip when spaCy or the model is missing, as in the default gate; with DECOY_REQUIRE_NER=1 (set by ner-gate) a missing install fails instead.",
     "packaging: build-artifact tests that shell out to the wheel build frontend (DE-07 wheel-membership gate). Run by the packaging-gate CI job (pytest -m packaging with `build` installed); importorskip out of the default loop where `build` is absent.",
-    "dp_certified: requires the certified DP proof-stack (fit_dp_snapshot only completes in the 79-dist dev+lint+vault 3.10.20 profile); tests/conftest.py's pytest_collection_modifyitems skips these off that profile. Run by the dp-certified-gate CI job.",
+    "dp_certified: requires the certified DP proof-stack (fit_dp_snapshot only completes in the dev+lint+vault 3.12.16 profile); tests/conftest.py's pytest_collection_modifyitems skips these off that profile. Run by the dp-certified-gate CI job.",
     "serial: needs the whole host (a wall-clock budget, a process or host memory envelope, a CPU speedup ratio, an absolute thread count). scripts/dev/gates.sh runs it in a separate pass without xdist and deselects it from the parallel pass; plain `pytest` runs it like any test. Directory marks come from SERIAL_DIRS in tests/conftest.py.",
 ]
 
@@ -450,7 +448,7 @@ markers = [
 # question #2). See decoy-platform docs/audit/from-engine/v2-app-audit-findings-2026-06-02.md F-AUDIT for related items (moved out of this repo 2026-06-02).
 
 [tool.ruff]
-target-version = "py310"
+target-version = "py312"
 line-length = 100
 src = ["src", "tests"]
 # The sentry fixtures are deliberately bad code that is parsed, never imported or run.
@@ -473,6 +471,12 @@ ignore = [
     "SIM102", # nested-if-collapse: sometimes clearer split
     "SIM108", # ternary-instead-of-if: ternaries are often less readable
     "E731",   # lambda assignment: occasional in callback wiring
+    # Python 3.12 idioms the floor raise (decided 2026-12-11) makes available; adopt in their own pass.
+    "UP017",  # datetime.UTC alias
+    "UP040",  # PEP 695 `type` aliases
+    "UP042",  # StrEnum: changes str() of existing str-mixin enums
+    "UP046",  # PEP 695 generic classes
+    "UP047",  # PEP 695 generic functions
     "B904",   # raise-without-from: cosmetic; high-volume; cleanup as touched
     "RUF012", # mutable-class-default: false positives on dataclass-like defaults
     # RUF002 / RUF003 (ambiguous unicode in docstrings / comments) are NOT
@@ -581,7 +585,7 @@ indent-style = "space"
 line-ending = "auto"
 
 [tool.black]
-target-version = ["py310"]
+target-version = ["py312"]
 line-length = 100
 include = '\.pyi?$'
 extend-exclude = '''
@@ -593,7 +597,7 @@ extend-exclude = '''
 '''
 
 [tool.mypy]
-python_version = "3.10"
+python_version = "3.12"
 check_untyped_defs = true
 warn_redundant_casts = true
 warn_unused_ignores = true

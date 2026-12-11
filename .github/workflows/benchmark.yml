@@ -43,7 +43,6 @@ jobs:
       - uses: ./.github/actions/lock-env
         with:
           extras: "dev"
-          python: "3.11.9"
       # Run the benchmark. The `-s` flag keeps print() output visible (the
       # benchmarks emit decision messages to stdout). The `-m benchmark`
       # filter only runs tests marked `@pytest.mark.benchmark` — keeps
@@ -87,7 +86,7 @@ jobs:
               : result;
             const body = [
               '### Benchmark results',
-              '_Runner: `ubuntu-latest` · 4 vCPU · 16 GB · Python 3.11_',
+              '_Runner: `ubuntu-latest` · 4 vCPU · 16 GB · Python 3.12_',
               '',
               '```',
               truncated,

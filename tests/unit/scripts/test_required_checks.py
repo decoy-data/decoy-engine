@@ -27,20 +27,12 @@ HEAD = "b" * 40
 NOW = datetime(2026, 11, 12, 12, 0, tzinfo=timezone.utc)
 GATE_CONTEXT = "engine-gate/verdict"
 
-# The 16 names GitHub showed for native-companion.yml in run 42170946535, plus the two path-scope
-# jobs and core-companion-wide: 19 in all.
+# The names native-companion.yml reports (one Python minor since 2026-12-11), plus the two path-scope
+# jobs and core-companion-wide.
 NATIVE_NAMES = [
-    "companion-wheel-linux (3.10, x86_64)",
-    "companion-wheel-linux (3.10, aarch64)",
-    "companion-wheel-linux (3.11, x86_64)",
-    "companion-wheel-linux (3.11, aarch64)",
     "companion-wheel-linux (3.12, x86_64)",
     "companion-wheel-linux (3.12, aarch64)",
-    "companion-wheel-windows (3.10)",
-    "companion-wheel-windows (3.11)",
     "companion-wheel-windows (3.12)",
-    "companion-wheel-macos (3.10)",
-    "companion-wheel-macos (3.11)",
     "companion-wheel-macos (3.12)",
     "companion-rust-lint",
     "core-companion-present",
@@ -66,10 +58,8 @@ CI_NAMES = [
     "determinism",
     "pg-gate",
 ]
-IMPORT_SMOKE = ["import-smoke (3.11.9)", "import-smoke (3.12.7)"]
+IMPORT_SMOKE = ["import-smoke (3.12.7)"]
 FAKER_LOCK = [
-    "faker-output-lock (3.10.20)",
-    "faker-output-lock (3.11.9)",
     "faker-output-lock (3.12.7)",
 ]
 MERGE = {
@@ -273,7 +263,7 @@ def test_contexts_prints_the_merge_tier_as_json(
     out = capsys.readouterr().out
     got = json.loads(out)
     assert sorted(got) == sorted(n for names in MERGE.values() for n in names)
-    assert len(got) == len(set(got)) == 31
+    assert len(got) == len(set(got)) == 22
 
 
 # --- AT-21: verify --tier merge -------------------------------------------------------------
@@ -314,7 +304,7 @@ def test_a_missing_matrix_leg_is_red() -> None:
             drop(
                 green_pr(),
                 "native-companion.yml",
-                "companion-wheel-linux (3.11, aarch64)",
+                "companion-wheel-linux (3.12, aarch64)",
             )
         )
         == 1

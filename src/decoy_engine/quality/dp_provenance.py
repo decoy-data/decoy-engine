@@ -401,12 +401,7 @@ def assert_lock_matches_installed(lock_path: str | Path | None = None) -> None:
     ``dp_lock_parse_error`` if the lockfile is missing or unreadable. The TOML
     parser and marker evaluator are imported lazily so the fit-time gate
     (``check_fit_environment``) never pays for them."""
-    # Version-guarded (not try/except) so mypy under python_version 3.10 does
-    # not try to resolve stdlib `tomllib`, which does not exist before 3.11.
-    if sys.version_info >= (3, 11):
-        import tomllib as toml_reader
-    else:
-        import tomli as toml_reader  # 3.10 backport, pinned in the lock
+    import tomllib as toml_reader
 
     from packaging.markers import Marker
 

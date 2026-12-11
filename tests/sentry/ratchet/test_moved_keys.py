@@ -12,8 +12,8 @@ from __future__ import annotations
 import copy
 import json
 import subprocess
-import sys
 import tempfile
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -45,11 +45,6 @@ from tests.sentry.test_ratchet_check import (
     _run,
     _write,
 )
-
-if sys.version_info >= (3, 11):
-    import tomllib
-else:
-    import tomli as tomllib
 
 BL = "tests/sentry/baselines/mv.json"
 

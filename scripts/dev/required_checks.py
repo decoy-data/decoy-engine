@@ -47,12 +47,9 @@ from typing import Any
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # the sibling module, also run by path
-from gate_tree_proof import github_fetch
+import tomllib
 
-if sys.version_info >= (3, 11):
-    import tomllib
-else:
-    import tomli as tomllib
+from gate_tree_proof import github_fetch
 
 REPO = "decoy-data/decoy-engine"
 MAX_NIGHTLY_AGE = timedelta(hours=26)
