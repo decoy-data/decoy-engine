@@ -53,6 +53,14 @@ def test_naive_timestamp_source_runs_and_keys_by_value(tmp_path: Path) -> None:
     assert rows["1"]["seen"] != rows["2"]["seen"]
 
 
+def _key_column(name: str, mode: str) -> dict[str, Any]:
+    """The keyed FK column: the default faker on the sequential route; `hash` out-of-core, whose
+    parent-key surface admits only hash, redact, truncate and passthrough."""
+    if mode == "out_of_core":
+        return {"name": name, "strategy": "hash", "namespace": "k_ns"}
+    return faker_column(name, "person_first_name")
+
+
 def _fk_output(
     tmp_path: Path, parent: pa.Array, child: pa.Array, mode: str, *, policy: str = "remap"
 ) -> dict[str, Any]:
@@ -73,12 +81,12 @@ def _fk_output(
             n: {**source, "path": str(tmp_path / f"{n}.parquet")} for n in ("parent", "child")
         },
         "tables": [
-            {"name": "parent", "columns": [faker_column("k", "person_first_name")]},
+            {"name": "parent", "columns": [_key_column("k", mode)]},
             {
                 "name": "child",
                 "columns": [
                     {"name": "row", "strategy": "passthrough"},
-                    faker_column("k_ref", "person_first_name"),
+                    _key_column("k_ref", mode),
                 ],
             },
         ],
@@ -148,9 +156,10 @@ def test_orphan_bool_under_an_int_parent_keeps_the_int_fake(tmp_path: Path, mode
     assert orphan == matched
 
 
-@pytest.mark.parametrize("mode", ROUTES)
+@pytest.mark.parametrize("mode", ["sequential"])
 def test_orphan_float_fk_above_2_pow_53_keeps_its_fake(tmp_path: Path, mode: str) -> None:
-    """A float key of 2**54 is an integer; the orphan and the parent row key alike."""
+    """A float key of 2**54 is an integer; the orphan and the parent row key alike. (`hash` refuses
+    floats, so the out-of-core route has no float parent key; its domain rule is in the law test.)"""
     big = 2.0**54
     child = pa.array([big])
     orphan = _fk_output(tmp_path / "a", pa.array([1.0]), child, mode)

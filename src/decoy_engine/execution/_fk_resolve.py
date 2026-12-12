@@ -195,25 +195,51 @@ def resolve_fk_keys(
     return masked, warnings, cascade
 
 
-def parent_key_domains(
+def record_parent_key_domains(
     edge: RelationshipEdge,
     frames: Mapping[str, pd.DataFrame],
     source_snapshots: Mapping[tuple[str, str], pd.Series],
-) -> list[KeyDomain | None]:
-    """The key domain of each parent column of `edge`, read from its source values.
+    store: dict[tuple[str, str], KeyDomain | None],
+) -> None:
+    """Remember the key domain of each parent column of `edge` while its source values exist.
 
-    The pre-mask snapshot when the parent column was masked, else the frame column (unmasked,
-    so still the source), else unknown (`None`). REMAP mints orphans in these domains.
+    Read from the pre-mask snapshot when the parent column was masked, else the frame column
+    (unmasked, so still the source). The sequential route evicts both once a table is done, so it
+    calls this before eviction; a column already recorded is kept.
     """
-    domains: list[KeyDomain | None] = []
     parent_frame = frames.get(edge.parent_table)
     for col in edge.parent_columns:
-        snapshot = source_snapshots.get((edge.parent_table, col))
-        if snapshot is None and parent_frame is not None:
-            snapshot = parent_frame[col]
-        # No parent frame (not loaded on this route): the domain is unknown, so REMAP keeps the
-        # orphan's own type, the rule for a mixed column.
-        domains.append(None if snapshot is None else column_key_domain(snapshot))
+        key = (edge.parent_table, col)
+        if key in store:
+            continue
+        series = source_snapshots.get(key)
+        if series is None and parent_frame is not None:
+            series = parent_frame[col]
+        if series is not None:
+            store[key] = column_key_domain(series)
+
+
+def parent_key_domains(
+    edge: RelationshipEdge, store: Mapping[tuple[str, str], KeyDomain | None]
+) -> list[KeyDomain | None]:
+    """The recorded key domain of each parent column of `edge`; `None` is a mixed column.
+
+    Under REMAP an orphan is minted in its parent column's domain, so a parent column whose
+    source type was never recorded is an error, not a reason to key the orphan by its own type.
+    Other policies never mint, so they need no domain.
+    """
+    domains: list[KeyDomain | None] = []
+    for col in edge.parent_columns:
+        key = (edge.parent_table, col)
+        if key not in store and edge.orphan_policy is OrphanPolicy.REMAP:
+            raise ExecutionError(
+                code=reasons.runtime.ORPHAN_REMAP_PARENT_MISSING,
+                message=(
+                    f"REMAP needs the source type of the parent column {key[0]}.{key[1]}, "
+                    "but it was not read before the parent table was released."
+                ),
+            )
+        domains.append(store.get(key))
     return domains
 
 

@@ -13,17 +13,38 @@ from typing import TYPE_CHECKING
 
 import pyarrow as pa
 
+from decoy_engine import reasons
+from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.out_of_core._join import _fk_key_value_roundtrip_type
 from decoy_engine.internal.key_domain import KeyDomain, column_key_domain
+from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge
 
 if TYPE_CHECKING:
     from decoy_engine.execution.out_of_core._relation import ParentKeyRelation
 
 
-def parent_key_domains(relation: ParentKeyRelation, width: int) -> tuple[KeyDomain | None, ...]:
-    """The key domain of each of `width` parent key columns, from the relation's source types."""
-    types = relation.source_key_types or (None,) * width
-    return tuple(None if t is None else column_key_domain(t) for t in types)
+def parent_key_domains(
+    relation: ParentKeyRelation, edge: RelationshipEdge
+) -> tuple[KeyDomain | None, ...]:
+    """The key domain of each parent key column of `edge`, from the relation's source types.
+
+    Under REMAP an orphan is minted in its parent column's domain, so a source type the relation
+    did not record is an error, not a reason to key the orphan by its own type. Other policies
+    never mint, so they need no domain.
+    """
+    width = len(edge.parent_columns)
+    types = relation.source_key_types
+    if len(types) != width or any(t is None for t in types):
+        if edge.orphan_policy is OrphanPolicy.REMAP:
+            raise ExecutionError(
+                code=reasons.runtime.ORPHAN_REMAP_PARENT_MISSING,
+                message=(
+                    f"REMAP needs the source type of the parent key {edge.parent_table}, "
+                    "but its parent relation did not record it."
+                ),
+            )
+        return (None,) * width
+    return tuple(column_key_domain(t) for t in types if t is not None)
 
 
 def remap_input_type(child_type: pa.DataType, parent: KeyDomain | None) -> pa.DataType:

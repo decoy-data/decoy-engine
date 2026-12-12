@@ -161,7 +161,7 @@ class ChildFkBatchJoiner:
             masked_types = tuple(
                 relation_schema.field(name).type for name in parent_relation.masked_key_columns
             )
-            self._parents = parent_key_domains(parent_relation, len(edge.child_columns))
+            self._parents = parent_key_domains(parent_relation, edge)
             self._output_types = _resolve_output_types(
                 edge=edge,
                 masked_types=masked_types,
