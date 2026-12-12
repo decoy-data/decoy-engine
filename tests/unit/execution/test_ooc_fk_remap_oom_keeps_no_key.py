@@ -91,21 +91,18 @@ def _shared(key: pa.Array) -> Any:
         CANARY,
         child_table="orders",
         child_columns=["customer_id"],
-        parents=[None],
     )
 
 
 def _batch_joiner(key: pa.Array) -> Any:
     joiner = object.__new__(_batch_join.ChildFkBatchJoiner)
     joiner._edge, joiner._remap_seeds, joiner._job_seed = _EDGE, (_SEED,), CANARY
-    joiner._parents = (None,)
     return joiner._batch_remap_values(pa.record_batch({"customer_id": key}))
 
 
 def _stream_joiner(key: pa.Array) -> Any:
     joiner = object.__new__(StreamFkJoiner)
     joiner._edge, joiner._remap_seeds, joiner._job_seed = _EDGE, (_SEED,), CANARY
-    joiner._parents = (None,)
     return joiner._batch_remap_values(pa.record_batch({"__decoy_src_0": key}))
 
 

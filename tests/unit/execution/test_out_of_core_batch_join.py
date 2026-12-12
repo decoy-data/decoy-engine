@@ -27,7 +27,6 @@ import pytest
 from decoy_engine.execution import ExecutionError
 from decoy_engine.execution._fk_keys import fk_join_key_tuple
 from decoy_engine.execution.out_of_core import _batch_join as _batch_join_mod
-from decoy_engine.execution.out_of_core import _batch_join as batch_join_mod
 from decoy_engine.execution.out_of_core._batch_join import ChildFkBatchJoiner
 from decoy_engine.execution.out_of_core._compat import _column_seed
 from decoy_engine.execution.out_of_core._join import mask_child_fk
@@ -36,6 +35,7 @@ from decoy_engine.execution.out_of_core._relation import (
     ParentKeyRelation,
     build_parent_key_relation_from_tables,
 )
+from decoy_engine.execution.out_of_core.remap import _mint as remap_mint_mod
 from decoy_engine.plan._types import ColumnSeed, GroupSeed, SeedEnvelope, TableSeed
 from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge
 
@@ -334,7 +334,10 @@ def test_all_integral_numeric_output_widens_where_whole_child_narrows(
     whole, _warnings = _whole_child_oracle(plan, edge, relation, child, tmp_path / "whole")
     rebuilt, orphans = _batched_output(plan, edge, relation, child, tmp_path / "batched")
 
-    assert whole.column("customer_id").type == pa.int64()
+    # A REMAP orphan is masked from its raw float, so the whole-child output stays float64 and the
+    # two paths agree; PRESERVE and WARN fold the key to an int first.
+    narrowed = pa.float64() if policy is OrphanPolicy.REMAP else pa.int64()
+    assert whole.column("customer_id").type == narrowed
     assert whole.column("customer_id").to_pylist() == [5, 7]
     assert rebuilt.column("customer_id").type == pa.float64()
     assert rebuilt.column("customer_id").to_pylist() == [5.0, 7.0]
@@ -452,13 +455,13 @@ def test_remap_masks_per_batch_not_per_child(tmp_path, monkeypatch) -> None:
     whole, _warnings = _whole_child_oracle(plan, edge, relation, child, tmp_path / "whole")
 
     lengths: list[int] = []
-    real_mask_column = batch_join_mod.mask_column
+    real_mask_column = remap_mint_mod.mask_column
 
     def spy(values, *args, **kwargs):
         lengths.append(len(values))
         return real_mask_column(values, *args, **kwargs)
 
-    monkeypatch.setattr(batch_join_mod, "mask_column", spy)
+    monkeypatch.setattr(remap_mint_mod, "mask_column", spy)
     rebuilt, _orphans = _batched_output(plan, edge, relation, child, tmp_path / "batched")
 
     assert rebuilt.equals(whole)

@@ -71,11 +71,6 @@ from decoy_engine.execution.out_of_core._memory_estimate import (
 )
 from decoy_engine.execution.out_of_core._multi_parent import resolve_incoming
 from decoy_engine.execution.out_of_core._preflight import run_preflight
-from decoy_engine.execution.out_of_core._remap_mint import (
-    RemapMintTally,
-    bind_remap_mint_tally,
-    unbind_remap_mint_tally,
-)
 from decoy_engine.execution.out_of_core._rewrite_pass import (  # noqa: F401 -- patch seams
     _iter_source_batches,
     _stream_table,
@@ -89,6 +84,11 @@ from decoy_engine.execution.out_of_core._route_policy import (
 from decoy_engine.execution.out_of_core._stream_driver import stream_table
 from decoy_engine.execution.out_of_core._stream_driver_support import (  # noqa: F401 -- one resolver
     _code_set_records_and_evidence_for_table,
+)
+from decoy_engine.execution.out_of_core.remap._mint import (
+    RemapMintTally,
+    bind_remap_mint_tally,
+    unbind_remap_mint_tally,
 )
 from decoy_engine.execution.pipeline._validation_point import judge_then_seal
 from decoy_engine.fileaccess import FileAccess, ScratchArena, entry_point, stage_scratch

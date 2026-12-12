@@ -149,7 +149,6 @@ from decoy_engine.execution._adapter import ExecutionResult, StrategyContext
 from decoy_engine.execution._chunked_carry import untouched_columns
 from decoy_engine.execution._exact_int_sources import register_exact_int_sources, release_table
 from decoy_engine.execution._fk_keys import lossless_int_columns, to_pandas_fk_safe
-from decoy_engine.execution._fk_resolve import record_parent_key_domains
 from decoy_engine.execution._guards import run_chunk_ingest_guards
 from decoy_engine.execution._output_projection import (
     UnconfiguredColumnPolicy,
@@ -491,11 +490,6 @@ def run_sequential(
                             parent_map_cache,
                             key_error_rows=key_error_rows,
                             errored_keys_cache=errored_keys_cache,
-                        )
-                        # The parent frame and snapshots are evicted below; a child resolved
-                        # later mints REMAP orphans in the key domain recorded here.
-                        record_parent_key_domains(
-                            edge, frames, source_snapshots, ctx.parent_key_domains
                         )
 
                 t1 = time.perf_counter()

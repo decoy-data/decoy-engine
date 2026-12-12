@@ -30,16 +30,13 @@ before and after the extraction.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from typing import TYPE_CHECKING
-
-import pandas as pd
 
 from decoy_engine import reasons
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._row_errors import RowError
 from decoy_engine.generation.pool._events import QualityWarning
-from decoy_engine.internal.key_domain import KeyDomain, column_key_domain
 from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge
 
 if TYPE_CHECKING:
@@ -127,8 +124,9 @@ def resolve_fk_keys(
     when-gate limitation NOTE below and docs/relationships-memory-scaling.md.
 
     `remap_sources` (default None: the normalized `child_keys`) carries the same rows with the
-    typed source values REMAP hands the parent's handler, so a boolean orphan key reaches a
-    keyed handler as a boolean and not as the integer the join folded it to.
+    raw child values REMAP hands the parent's handler. A declared key pair makes a raw child value
+    a parent value, so a boolean orphan key reaches a keyed handler as a boolean and not as the
+    integer the join folded it to.
     """
     masked: list[_KeyTuple | None] = [None] * len(child_keys)
     orphan_positions: list[int] = []
@@ -193,54 +191,6 @@ def resolve_fk_keys(
     if policy is OrphanPolicy.WARN:
         warnings.append(orphan_fk_warning(edge, len(orphan_positions)))
     return masked, warnings, cascade
-
-
-def record_parent_key_domains(
-    edge: RelationshipEdge,
-    frames: Mapping[str, pd.DataFrame],
-    source_snapshots: Mapping[tuple[str, str], pd.Series],
-    store: dict[tuple[str, str], KeyDomain | None],
-) -> None:
-    """Remember the key domain of each parent column of `edge` while its source values exist.
-
-    Read from the pre-mask snapshot when the parent column was masked, else the frame column
-    (unmasked, so still the source). The sequential route evicts both once a table is done, so it
-    calls this before eviction; a column already recorded is kept.
-    """
-    parent_frame = frames.get(edge.parent_table)
-    for col in edge.parent_columns:
-        key = (edge.parent_table, col)
-        if key in store:
-            continue
-        series = source_snapshots.get(key)
-        if series is None and parent_frame is not None:
-            series = parent_frame[col]
-        if series is not None:
-            store[key] = column_key_domain(series)
-
-
-def parent_key_domains(
-    edge: RelationshipEdge, store: Mapping[tuple[str, str], KeyDomain | None]
-) -> list[KeyDomain | None]:
-    """The recorded key domain of each parent column of `edge`; `None` is a mixed column.
-
-    Under REMAP an orphan is minted in its parent column's domain, so a parent column whose
-    source type was never recorded is an error, not a reason to key the orphan by its own type.
-    Other policies never mint, so they need no domain.
-    """
-    domains: list[KeyDomain | None] = []
-    for col in edge.parent_columns:
-        key = (edge.parent_table, col)
-        if key not in store and edge.orphan_policy is OrphanPolicy.REMAP:
-            raise ExecutionError(
-                code=reasons.runtime.ORPHAN_REMAP_PARENT_MISSING,
-                message=(
-                    f"REMAP needs the source type of the parent column {key[0]}.{key[1]}, "
-                    "but it was not read before the parent table was released."
-                ),
-            )
-        domains.append(store.get(key))
-    return domains
 
 
 def gather_errored_parent_keys(

@@ -1,8 +1,8 @@
-"""REMAP minting for the out-of-core FK joiners: orphan keys in the parent column's domain.
+"""REMAP minting for the out-of-core FK joiners: an orphan key is masked from its raw child value.
 
-An orphan key is normalized like the oracle's child keys and minted in the type its parent column
-holds (`fk_remap_source`), then masked by the parent strategy, so it keys like the parent row that
-later holds the same value.
+The key types of the edge are a declared pair (`REMAP_KEY_PAIRS`, checked by `remap_key_classes`
+before a row is read), so the raw child value already is a parent value. It is masked by the
+parent strategy and keys like the parent row that later holds the same value.
 """
 
 from __future__ import annotations
@@ -15,45 +15,79 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.execution.out_of_core._join import _fk_key_value_roundtrip_type
-from decoy_engine.internal.key_domain import KeyDomain, column_key_domain
+from decoy_engine.execution._fk_keys import NULL_FK_KEY, fk_key_value, remap_key_classes
+from decoy_engine.execution.out_of_core._join import _python_roundtrip_type, fk_output_array
+from decoy_engine.execution.out_of_core._mask import mask_column
 from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from decoy_engine.execution.out_of_core._relation import ParentKeyRelation
+    from decoy_engine.internal.key_domain import KeyDomain
+    from decoy_engine.plan._types import ColumnSeed
 
 
-def parent_key_domains(
-    relation: ParentKeyRelation, edge: RelationshipEdge
-) -> tuple[KeyDomain | None, ...]:
-    """The key domain of each parent key column of `edge`, from the relation's source types.
+def relation_remap_key_classes(
+    relation: ParentKeyRelation,
+    edge: RelationshipEdge,
+    child_key_types: Sequence[pa.DataType],
+) -> tuple[KeyDomain, ...]:
+    """The key class of each component of a REMAP `edge`, from the relation's source types.
 
-    Under REMAP an orphan is minted in its parent column's domain, so a source type the relation
-    did not record is an error, not a reason to key the orphan by its own type. Other policies
-    never mint, so they need no domain.
+    A source type the relation did not record is an error: the pair cannot be judged, and an
+    orphan must not be keyed by its own type. Other policies never mint and need no class.
     """
-    width = len(edge.parent_columns)
+    if edge.orphan_policy is not OrphanPolicy.REMAP:
+        return ()
     types = relation.source_key_types
-    if len(types) != width or any(t is None for t in types):
-        if edge.orphan_policy is OrphanPolicy.REMAP:
-            raise ExecutionError(
-                code=reasons.runtime.ORPHAN_REMAP_PARENT_MISSING,
-                message=(
-                    f"REMAP needs the source type of the parent key {edge.parent_table}, "
-                    "but its parent relation did not record it."
-                ),
-            )
-        return (None,) * width
-    return tuple(column_key_domain(t) for t in types if t is not None)
+    if len(types) != len(edge.parent_columns) or any(t is None for t in types):
+        raise ExecutionError(
+            code=reasons.runtime.ORPHAN_REMAP_PARENT_MISSING,
+            message=(
+                f"REMAP needs the source type of the parent key {edge.parent_table}, "
+                "but its parent relation did not record it."
+            ),
+        )
+    return remap_key_classes(edge, tuple(t for t in types if t is not None), child_key_types)
 
 
-def remap_input_type(child_type: pa.DataType, parent: KeyDomain | None) -> pa.DataType:
-    """The type an orphan key has when it reaches the parent's strategy (see `fk_remap_source`)."""
-    if parent is KeyDomain.BOOL and (
-        pa.types.is_boolean(child_type) or pa.types.is_integer(child_type)
-    ):
-        return pa.bool_()
-    return _fk_key_value_roundtrip_type(child_type)
+def remap_input_type(child_type: pa.DataType) -> pa.DataType:
+    """The type an orphan key has when it reaches the parent's strategy: its own round-trip type."""
+    return _python_roundtrip_type(child_type)
+
+
+def mint_remap_values(
+    keys: Sequence[pa.Array],
+    seeds: Sequence[ColumnSeed],
+    job_seed: bytes,
+    *,
+    child_table: str,
+    child_columns: Sequence[str],
+) -> tuple[pa.Array, ...]:
+    """REMAP values for one batch of raw child keys, shared by every joiner.
+
+    Each raw key is masked by its parent strategy at its own round-trip type
+    (`remap_input_type`). A tz-naive timestamp key is built at its own unit by the seam,
+    separate from the output type.
+    """
+    try:
+        remapped = []
+        for column, seed in zip(keys, seeds, strict=True):
+            values = [None if fk_key_value(v) is NULL_FK_KEY else v for v in column.to_pylist()]
+            strategy_input = fk_output_array(values, remap_input_type(column.type))
+            remapped.append(mask_column(strategy_input, seed, job_seed))
+        # The one place every joiner hashes child keys in Python; the run's disposition reads it.
+        # Counted per child column, so each REMAP entry carries its own rows.
+        tally = ACTIVE_MINTS.get()
+        if tally is not None:
+            for name, column in zip(child_columns, keys, strict=True):
+                target = (child_table, name)
+                tally.rows[target] = tally.rows.get(target, 0) + len(column)
+        return tuple(remapped)
+    except BaseException:
+        del job_seed
+        raise
 
 
 @dataclass
@@ -73,13 +107,3 @@ def bind_remap_mint_tally(tally: RemapMintTally) -> Token[RemapMintTally | None]
 
 def unbind_remap_mint_tally(token: Token[RemapMintTally | None]) -> None:
     ACTIVE_MINTS.reset(token)
-
-
-__all__ = [
-    "ACTIVE_MINTS",
-    "RemapMintTally",
-    "bind_remap_mint_tally",
-    "parent_key_domains",
-    "remap_input_type",
-    "unbind_remap_mint_tally",
-]

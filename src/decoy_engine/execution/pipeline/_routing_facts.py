@@ -133,4 +133,9 @@ def build_routing_facts(
         )
     else:
         graph = RelationshipGraph(edges=(), ordering=())
+    # An undeclared REMAP key pair is refused here, before routing and before any output.
+    from decoy_engine.execution._fk_keys import refuse_unpaired_remap_keys
+
+    key_schemas = {**(source_loader_schemas or {}), **schemas}
+    refuse_unpaired_remap_keys(graph.edges, key_schemas)
     return RoutingFacts(declared, profile, plan, graph, ns_registry, caller_sources)

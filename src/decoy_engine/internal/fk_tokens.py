@@ -21,8 +21,6 @@ from typing import Final
 
 import pandas as pd
 
-from decoy_engine.internal.key_domain import KeyDomain
-
 
 @dataclass(frozen=True)
 class _NullFkKey:
@@ -201,36 +199,17 @@ def fk_join_key_tuple(values: tuple[object, ...]) -> str:
     return "".join(f"{len(part)}:{part}" for part in parts)
 
 
-def fk_remap_source(value: object, parent: KeyDomain | None) -> object:
-    """The orphan value as the parent column would hold it, for the parent's masking handler.
-
-    The join folds `True` onto `1` and `2.0` onto `2` so unlike-typed keys match; a keyed handler
-    reads them as different source values. An orphan must therefore reach the handler in the
-    parent column's domain, or its fake changes when a parent row with that key appears. A
-    boolean under a boolean parent stays a boolean, an int 0 or 1 becomes one, and any other
-    value takes its normalized key (`fk_key_value`). With no known parent domain (a mixed column)
-    a boolean stays a boolean. A value outside the parent's domain keeps its own type: its join
-    token can never equal a parent row's, so it never gets a second fake.
-    """
-    key = fk_key_value(value)
-    if parent is None:
-        return value if isinstance(value, bool) else key
-    if parent is KeyDomain.BOOL and type(key) is int and key in (0, 1):
-        return bool(key)
-    return key
-
-
 def fk_child_keys(
     columns: list[list[object]],
     null_rows: Sequence[bool],
     n: int,
-    parents: Sequence[KeyDomain | None],
 ) -> tuple[list[tuple[object, ...] | None], list[tuple[object, ...] | None]]:
     """The per-row child FK keys of one edge: the normalized lookup keys and the REMAP sources.
 
-    `columns` holds one value list per child key column, `parents` the domain of each parent key
-    column, and `null_rows[i]` marks a null FK (kept as `None` in both lists: preserved, never an
-    orphan). Both lists are row-aligned.
+    `columns` holds one value list per child key column and `null_rows[i]` marks a null FK (kept
+    as `None` in both lists: preserved, never an orphan). The REMAP source of a row is its raw
+    child values: a declared key pair (`REMAP_KEY_PAIRS`) makes the raw child value a parent value.
+    Both lists are row-aligned.
     """
     keys: list[tuple[object, ...] | None] = []
     sources: list[tuple[object, ...] | None] = []
@@ -240,9 +219,5 @@ def fk_child_keys(
             sources.append(None)
         else:
             keys.append(tuple(fk_key_value(col[i]) for col in columns))
-            sources.append(
-                tuple(
-                    fk_remap_source(col[i], dom) for col, dom in zip(columns, parents, strict=True)
-                )
-            )
+            sources.append(tuple(col[i] for col in columns))
     return keys, sources

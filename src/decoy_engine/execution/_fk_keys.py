@@ -65,8 +65,8 @@ from decoy_engine.internal.fk_tokens import (  # noqa: F401  re-exported for eve
     fk_join_key,
     fk_join_key_tuple,
     fk_key_value,
-    fk_remap_source,
 )
+from decoy_engine.internal.key_domain import KeyDomain, remap_key_class
 from decoy_engine.internal.pandas_compat import (
     exact_int_types_mapper,
     table_to_pandas_exact_ints,
@@ -89,6 +89,71 @@ if TYPE_CHECKING:
 # (tests/parity/SEMANTIC_DIFFERENCES.md, test_out_of_core_fk_parity.py) for a
 # cosmetic rename.
 FK_KEY_DTYPE_UNSUPPORTED_CODE: Final = reasons.runtime.OUT_OF_CORE_FK_KEY_DTYPE_UNSUPPORTED
+
+
+def remap_key_classes(
+    edge: RelationshipEdge,
+    parent_types: Sequence[pa.DataType],
+    child_types: Sequence[pa.DataType],
+) -> tuple[KeyDomain, ...]:
+    """The key class of each REMAP key component, or one coded refusal for an undeclared pair.
+
+    An orphan is minted from its raw child value and masked by the parent's strategy, so it
+    keys like a parent row only when the two types are a declared pair (`REMAP_KEY_PAIRS`). The
+    message names the two columns and their classes, never a value.
+    """
+    classes: list[KeyDomain] = []
+    for parent_col, child_col, parent_type, child_type in zip(
+        edge.parent_columns, edge.child_columns, parent_types, child_types, strict=True
+    ):
+        shared = remap_key_class(parent_type, child_type)
+        if shared is None:
+            raise ExecutionError(
+                code=FK_KEY_DTYPE_UNSUPPORTED_CODE,
+                message=(
+                    f"REMAP cannot mint orphans of {edge.child_table}.{child_col} "
+                    f"({_key_class_label(child_type)}) in the key of "
+                    f"{edge.parent_table}.{parent_col} ({_key_class_label(parent_type)}): "
+                    "the two key types are not a declared pair."
+                ),
+            )
+        classes.append(shared)
+    return tuple(classes)
+
+
+def _key_class_label(typ: pa.DataType) -> str:
+    if pa.types.is_dictionary(typ):
+        typ = typ.value_type
+    return str(typ)
+
+
+def refuse_unpaired_remap_keys(
+    edges: Iterable[RelationshipEdge],
+    schemas: Mapping[str, pa.Schema],
+) -> None:
+    """Refuse every REMAP edge whose key types are not a declared pair, before a row is read.
+
+    An edge whose parent or child schema (or key column) is unknown is left to the joiner that
+    sees its types.
+    """
+    from decoy_engine.relationships._graph import OrphanPolicy
+
+    for edge in edges:
+        if edge.orphan_policy is not OrphanPolicy.REMAP:
+            continue
+        parent_schema, child_schema = schemas.get(edge.parent_table), schemas.get(edge.child_table)
+        if parent_schema is None or child_schema is None:
+            continue
+        if not all(c in parent_schema.names for c in edge.parent_columns) or not all(
+            c in child_schema.names for c in edge.child_columns
+        ):
+            continue
+        remap_key_classes(
+            edge,
+            tuple(parent_schema.field(c).type for c in edge.parent_columns),
+            tuple(child_schema.field(c).type for c in edge.child_columns),
+        )
+
 
 # pyarrow's safe cast rejects (and this module's own round-trip check treats
 # as lossy) any int64 -> float64 conversion for a magnitude outside this
@@ -502,9 +567,10 @@ __all__ = [
     "fk_join_key_tuple",
     "fk_key_value",
     "fk_nullable_int_array",
-    "fk_remap_source",
     "lossless_fk_int_values",
     "lossless_int_columns",
     "lossless_int_columns_from_config",
+    "refuse_unpaired_remap_keys",
+    "remap_key_classes",
     "to_pandas_fk_safe",
 ]

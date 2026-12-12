@@ -1,14 +1,16 @@
 """KEY-ONE E3 review: an orphan FK value keys like the parent row that later holds it.
 
-The law: when the join calls a child value `c` and a parent value `p` equal
-(`fk_join_key(p) == fk_join_key(c)`), minting the orphan in the parent column's domain gives the
-same faker key bytes as the parent value, so a parent row appearing never changes the fake.
+The law: for a declared REMAP key pair (`REMAP_KEY_PAIRS`), when the join calls a child value `c`
+and a parent value `p` equal (`fk_join_key(p) == fk_join_key(c)`), the raw child value has the same
+faker key bytes as the parent value, so a parent row appearing never changes the fake. The pairs
+the table does not admit are refused before a row is read (test_remap_key_pairs.py).
 """
 
 from __future__ import annotations
 
 import itertools
-from datetime import datetime
+from datetime import date, datetime, timezone
+from decimal import Decimal
 from typing import Any
 
 import pandas as pd
@@ -17,8 +19,13 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from decoy_engine.generation.pool._canonicalize import faker_key_bytes
-from decoy_engine.internal.fk_tokens import fk_join_key, fk_remap_source
-from decoy_engine.internal.key_domain import KeyDomain, column_key_domain, key_domain
+from decoy_engine.internal.fk_tokens import fk_join_key
+from decoy_engine.internal.key_domain import (
+    REMAP_KEY_PAIRS,
+    KeyDomain,
+    column_key_domain,
+    key_domain,
+)
 
 POOL: list[Any] = [
     True,
@@ -49,17 +56,13 @@ POOL: list[Any] = [
     pd.Timestamp("2024-01-02 03:04:05.000000007"),
 ]
 
-# Named exclusion: a Decimal key is its text with the scale ("1.50"), and the join folds the scale
-# and an integer Decimal onto an int, so a Decimal parent can still re-key an orphan. That exists
-# on main for every strategy and needs the parent's Arrow scale in `KeyDomain` (own row).
-EXCLUDED_DOMAINS = ("decimal",)
-
 
 def _check(parent: Any, child: Any) -> None:
+    if (key_domain(parent), key_domain(child)) not in REMAP_KEY_PAIRS:
+        return
     if fk_join_key(parent) != fk_join_key(child):
         return
-    minted = fk_remap_source(child, key_domain(parent))
-    assert faker_key_bytes(minted) == faker_key_bytes(parent), (parent, child)
+    assert faker_key_bytes(child) == faker_key_bytes(parent), (parent, child)
 
 
 @pytest.mark.parametrize(("parent", "child"), list(itertools.product(POOL, POOL)))
@@ -73,45 +76,25 @@ def test_law_over_sampled_values(parent: Any, child: Any) -> None:
     _check(parent, child)
 
 
-@pytest.mark.parametrize(
-    ("parent", "child", "expected"),
-    [
-        (KeyDomain.BOOL, 1, True),
-        (KeyDomain.BOOL, 0, False),
-        (KeyDomain.BOOL, True, True),
-        (KeyDomain.INT, True, 1),
-        (KeyDomain.INT, False, 0),
-        (KeyDomain.FLOAT, 2.0**54, 2**54),
-        (None, True, True),
-        (None, 5, 5),
-    ],
-)
-def test_remap_source_table(parent: KeyDomain | None, child: Any, expected: Any) -> None:
-    minted = fk_remap_source(child, parent)
-    assert minted == expected
-    assert type(minted) is type(expected)
-
-
-def test_a_value_outside_the_parent_domain_keeps_its_own_type() -> None:
-    """Child 2 under a bool parent can never equal a parent row's join token."""
-    assert fk_remap_source(2, KeyDomain.BOOL) == 2
-    assert type(fk_remap_source(2, KeyDomain.BOOL)) is int
-
-
-def test_column_domain_of_columns_and_types() -> None:
-    import pyarrow as pa
-
+def test_column_domain_of_columns() -> None:
     assert column_key_domain(pd.Series([True, False])) is KeyDomain.BOOL
     assert column_key_domain(pd.Series([1, 2])) is KeyDomain.INT
     assert column_key_domain(pd.Series([1.5])) is KeyDomain.FLOAT
     assert column_key_domain(pd.Series(["a"])) is KeyDomain.TEXT
     assert column_key_domain(pd.Series(["a", 1])) is None
+    assert column_key_domain(pd.Series([True, 2])) is None
     assert column_key_domain(pd.Series(pd.to_datetime(["2024-01-01"]))) is KeyDomain.TS_NAIVE
-    assert column_key_domain(pd.Series(pd.to_datetime(["2024-01-01"], utc=True))) is None
-    assert column_key_domain(pa.bool_()) is KeyDomain.BOOL
-    assert column_key_domain(pa.uint8()) is KeyDomain.INT
-    assert column_key_domain(pa.float32()) is KeyDomain.FLOAT
-    assert column_key_domain(pa.large_string()) is KeyDomain.TEXT
-    assert column_key_domain(pa.timestamp("us")) is KeyDomain.TS_NAIVE
-    assert column_key_domain(pa.timestamp("us", tz="UTC")) is None
-    assert column_key_domain(pa.date32()) is None
+    assert (
+        column_key_domain(pd.Series(pd.to_datetime(["2024-01-01"], utc=True))) is KeyDomain.TS_AWARE
+    )
+    assert column_key_domain(pd.Series([date(2024, 1, 1)], dtype=object)) is KeyDomain.EXACT
+    assert column_key_domain(pd.Series([Decimal("1.5")], dtype=object)) is KeyDomain.EXACT
+
+
+def test_a_datetime_object_column_is_naive_aware_or_mixed() -> None:
+    naive = datetime(2024, 1, 1)
+    aware = datetime(2024, 1, 1, tzinfo=timezone.utc)
+    assert column_key_domain(pd.Series([naive, naive], dtype=object)) is KeyDomain.TS_NAIVE
+    assert column_key_domain(pd.Series([aware, aware], dtype=object)) is KeyDomain.TS_AWARE
+    assert column_key_domain(pd.Series([aware, naive], dtype=object)) is None
+    assert column_key_domain(pd.Series([naive, aware], dtype=object)) is None

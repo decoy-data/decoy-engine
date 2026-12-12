@@ -58,13 +58,12 @@ from decoy_engine.execution._fk_keys import (
     fk_nullable_int_array,
     lossless_fk_int_values,
     lossless_int_columns,
+    refuse_unpaired_remap_keys,
     to_pandas_fk_safe,
 )
 from decoy_engine.execution._fk_resolve import (
     cascade_row_errors,
     gather_errored_parent_keys,
-    parent_key_domains,
-    record_parent_key_domains,
     resolve_fk_keys,
 )
 from decoy_engine.execution._gated_string_guard import require_same_rows
@@ -200,6 +199,9 @@ class PandasExecutionAdapter:
         # adapters reject identically (no silent cross-substrate divergence). FK
         # children are exempt (resolved via the edge, not masked).
         run_chunk_ingest_guards(plan, sources, registry, relationship_graph)
+        refuse_unpaired_remap_keys(
+            relationship_graph.edges, {t: x.schema for t, x in sources.items()}
+        )
         t0 = time.perf_counter()
         # DE-10 and its successors: every column that must stay an exact integer (FK keys, source
         # anchors, top_code, group_key siblings, declared integers, columns a `when:` reads) is
@@ -575,9 +577,7 @@ class PandasExecutionAdapter:
             if len(child_cols) > 1
             else child_frame[child_cols[0]].isna().to_numpy()
         )
-        record_parent_key_domains(edge, frames, source_snapshots, ctx.parent_key_domains)
-        parent_domains = parent_key_domains(edge, ctx.parent_key_domains)
-        child_keys, remap_sources = fk_child_keys(col_vals_lists, na_array, n, parent_domains)
+        child_keys, remap_sources = fk_child_keys(col_vals_lists, na_array, n)
 
         remap_fn = make_remap_fn(edge, node_by_key, ctx, self._handlers)
         masked_keys, warnings, cascade = resolve_fk_keys(

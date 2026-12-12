@@ -39,7 +39,6 @@ if TYPE_CHECKING:
     from decoy_engine.execution._sequential_native import SeqNativeRun
     from decoy_engine.execution.work_order.exact_outputs import ExactOutputs
     from decoy_engine.generation.pool._cache import PoolCache
-    from decoy_engine.internal.key_domain import KeyDomain
     from decoy_engine.keyprovider import KeyProvider
     from decoy_engine.plan._types import ColumnSeed, Plan
     from decoy_engine.plan.checks import StrategyRequirement
@@ -196,9 +195,6 @@ class StrategyContext:
     # `ExecutionResult.quality_metrics['code_set_corpora']` at the end of the
     # job. Same mutate-in-place pattern as `row_errors` above.
     code_set_corpora: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
-    # (table, column) -> the key domain of a parent FK column's source values, read before the
-    # parent table is released; REMAP mints orphans in it (`_fk_resolve.record_parent_key_domains`).
-    parent_key_domains: dict[tuple[str, str], KeyDomain | None] = field(default_factory=dict)
     # Codex P2 MULTI-TABLE EVIDENCE COLLISION remediation: the table the
     # in-flight scalar handler dispatch belongs to. Mutated via
     # `object.__setattr__` (frozen dataclass, same escape hatch as `mask_key`'s
