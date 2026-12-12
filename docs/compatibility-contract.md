@@ -1420,7 +1420,8 @@ pinned version for every locale. The rules for a Faker bump in a 1.x release:
   that passes a sink must accept that shape; a caller that passes none, or sets
   `stream_chunked_output=False`, gets the resident outputs as before. Validators,
   quarantine, `fidelity_report` and `post_validation` keep the run resident, each with a
-  recorded reason. (EXPECT-OFF-ROUTE S2, 2026-11-24: validators no longer decline the unified
+  recorded reason. With `post_validation` on, the chunked lane and the multi-table split decline with
+  `route/post_validation_requested` and the job runs full frame. (EXPECT-OFF-ROUTE S2, 2026-11-24: validators no longer decline the unified
   slice, the mixed route or the physical drivers; they run on the output of the route chosen.
   The physical plan hash no longer includes the validator count. Validators do not change what a
   plain callable `sink` receives. On the unified slice, full frame, the mixed route and the physical
