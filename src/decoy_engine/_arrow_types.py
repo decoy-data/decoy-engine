@@ -25,6 +25,32 @@ CALENDAR_FIRST_DAY_NUMBER = -719_162
 CALENDAR_LAST_DAY_NUMBER = 2_932_896
 
 
+# The native-hash kernel's admitted input set (decoy-engine-native/src/canonicalize.rs::
+# is_admitted_type), mirrored exactly: a value the compiled derive_batch can canonicalize without
+# falling back to the pure-Python per-value path. Float and a tz-naive timestamp are NOT
+# admitted; a tz-AWARE timestamp is (any unit).
+_ADMITTED_NATIVE_HASH_TYPES = (
+    pa.utf8(),
+    pa.large_utf8(),
+    pa.bool_(),
+    pa.int8(),
+    pa.int16(),
+    pa.int32(),
+    pa.int64(),
+    pa.uint8(),
+    pa.uint16(),
+    pa.uint32(),
+    pa.uint64(),
+)
+
+
+def is_admitted_native_hash_type(arrow_type: pa.DataType) -> bool:
+    """Whether `arrow_type` is in the compiled hash kernel's admitted set."""
+    if pa.types.is_timestamp(arrow_type):
+        return arrow_type.tz is not None
+    return arrow_type in _ADMITTED_NATIVE_HASH_TYPES
+
+
 def is_variable_width(arrow_type: pa.DataType) -> bool:
     """True for a type whose cells have no fixed bit width (text, binary, lists)."""
     try:

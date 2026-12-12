@@ -21,6 +21,7 @@ from typing import Any, Literal
 
 import pyarrow as pa
 
+from decoy_engine._arrow_types import is_admitted_native_hash_type
 from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._operator_registry import NATIVE_OPERATORS, OPERATORS
@@ -89,33 +90,6 @@ _DTYPE_TO_ARROW: dict[str, pa.DataType] = {
 # datetime column to "datetime64[ns, <tz>]" regardless of source resolution,
 # so this is the one pattern needed to recover the zone for pa.timestamp.
 _TZ_DATETIME_LABEL = re.compile(r"^datetime64\[ns, (?P<tz>.+)\]\Z")
-
-# The native-hash kernel's admitted input set (decoy-engine-native/src/
-# canonicalize.rs::is_admitted_type), mirrored exactly: a value the compiled
-# derive_batch can canonicalize without falling back to the pure-Python
-# per-value path. Float and a tz-naive timestamp are NOT admitted; a
-# tz-AWARE timestamp is (any unit).
-_ADMITTED_NATIVE_HASH_TYPES = (
-    pa.utf8(),
-    pa.large_utf8(),
-    pa.bool_(),
-    pa.int8(),
-    pa.int16(),
-    pa.int32(),
-    pa.int64(),
-    pa.uint8(),
-    pa.uint16(),
-    pa.uint32(),
-    pa.uint64(),
-)
-
-
-def is_admitted_native_hash_type(arrow_type: pa.DataType) -> bool:
-    """Whether `arrow_type` is in the compiled hash kernel's admitted set."""
-    if pa.types.is_timestamp(arrow_type):
-        return arrow_type.tz is not None
-    return arrow_type in _ADMITTED_NATIVE_HASH_TYPES
-
 
 # The exact set of mask strategies with a compiled native kernel this phase:
 # `_kernels_scalar.py` (native_passthrough, native_redact, native_truncate)

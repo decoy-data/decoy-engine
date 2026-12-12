@@ -124,7 +124,7 @@ ALLOWLIST: dict[str, int] = {
     # resident Arrow type resolution and the faker seed/node precondition pair (one predicate, two
     # entry points, so the chunked and sequential routes cannot drift); move the type resolution
     # into its own module with the next operator gate.
-    "src/decoy_engine/execution/native/_requirements.py": 677,
+    "src/decoy_engine/execution/native/_requirements.py": 646,
     # SeqNativeRun: one bespoke per-strategy seam method per tenant around a shared admit/pin/apply
     # core; cohesive, the descriptors and decision types are already split out, and text_mask +
     # group_key keep their seam in sibling modules (_sequential_native_text_mask/_group_key).

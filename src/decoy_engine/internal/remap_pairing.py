@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import Protocol
 
 import pyarrow as pa
 
@@ -19,10 +19,34 @@ from decoy_engine import reasons
 from decoy_engine._execution_error import ExecutionError
 from decoy_engine.internal.key_domain import remap_key_class
 
-if TYPE_CHECKING:
-    from decoy_engine.relationships._graph import RelationshipEdge
+
+class _PolicyValue(Protocol):
+    @property
+    def value(self) -> str: ...
+
+
+class RemapEdge(Protocol):
+    """The edge fields REMAP judges. `relationships.RelationshipEdge` satisfies it structurally,
+    so this layer never imports the layer above it."""
+
+    @property
+    def parent_table(self) -> str: ...
+
+    @property
+    def parent_columns(self) -> tuple[str, ...]: ...
+
+    @property
+    def child_table(self) -> str: ...
+
+    @property
+    def child_columns(self) -> tuple[str, ...]: ...
+
+    @property
+    def orphan_policy(self) -> _PolicyValue: ...
+
 
 __all__ = [
+    "RemapEdge",
     "RemapPairing",
     "remap_key_classes",
     "remap_pairing_of",
@@ -55,7 +79,7 @@ def _pairing_missing() -> ExecutionError:
 
 
 def remap_key_classes(
-    edge: RelationshipEdge,
+    edge: RemapEdge,
     parents: Sequence[tuple[str, Sequence[pa.DataType | None]]],
     child_types: Sequence[pa.DataType | None],
 ) -> RemapPairing:
@@ -96,16 +120,14 @@ def remap_type_holds(judged: pa.DataType, real: pa.DataType) -> bool:
 
 
 def remap_pairing_of(
-    edges: Sequence[RelationshipEdge], schemas: Mapping[str, pa.Schema]
+    edges: Sequence[RemapEdge], schemas: Mapping[str, pa.Schema]
 ) -> RemapPairing | None:
     """The pairing of a REMAP child tuple from the post-cast schemas of its tables, else `None`.
 
     Every parent edge is judged; a table or column the schemas lack is an unknown type, a refusal.
     """
-    from decoy_engine.relationships._graph import OrphanPolicy
-
     first = edges[0]
-    if first.orphan_policy is not OrphanPolicy.REMAP:
+    if first.orphan_policy.value != "remap":
         return None
 
     def types(table: str, columns: tuple[str, ...]) -> list[pa.DataType | None]:

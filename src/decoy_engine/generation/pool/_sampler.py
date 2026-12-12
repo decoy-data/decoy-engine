@@ -21,6 +21,7 @@ Cardinality-mode dispatch (S5 §5 + §6 R6 matrix):
 
 from __future__ import annotations
 
+from functools import cache
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -28,17 +29,16 @@ import pandas as pd
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._arrow_types import is_admitted_native_hash_type
 from decoy_engine._run_threads import run_native_threads_budget
 from decoy_engine.determinism import check_pool_size, seed_bytes_to_int
+from decoy_engine.generation.pool._canonicalize import faker_key_bytes
 from decoy_engine.generation.pool._capacity import unique_capacity_ok
 from decoy_engine.generation.pool._cardinality import CardinalityMode
 from decoy_engine.generation.pool._errors import (
     GenerationError,
     native_type_not_admitted_error,
     raise_uniqueness_impossible,
-)
-from decoy_engine.generation.pool._keyed_draw import (
-    faker_reference_kernel as _faker_reference_kernel,
 )
 from decoy_engine.generation.pool._keyed_draw import native_key_array, refuse_mixed_key_column
 from decoy_engine.generation.pool._value_pool import pool_pick
@@ -88,6 +88,14 @@ def reference_index_kernel() -> IndexDerivationKernel:
     return _REFERENCE_INDEX_KERNEL
 
 
+@cache
+def _faker_reference_kernel() -> IndexDerivationKernel:
+    """The reference derivation over `faker_key_bytes`; it also keys floats and naive timestamps."""
+    from decoy_engine.execution.native._index_ext import reference_index_derivation
+
+    return reference_index_derivation(faker_key_bytes)
+
+
 def validated_index_array(idx: Any, *, expected_len: int, pool_size: int) -> np.ndarray[Any, Any]:
     """Fail-closed checks on the kernel's own result before it indexes a pool.
 
@@ -127,8 +135,6 @@ def validated_index_array(idx: Any, *, expected_len: int, pool_size: int) -> np.
 
 
 def _is_admitted_array(values: Any) -> bool:
-    from decoy_engine.execution.native._requirements import is_admitted_native_hash_type
-
     return isinstance(values, pa.Array) and is_admitted_native_hash_type(values.type)
 
 
