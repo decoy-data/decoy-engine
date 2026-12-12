@@ -113,6 +113,13 @@ dependencies = [
     # closed grammar so arbitrary Python execution is impossible.
     # Core dep: derived/case_when are core strategies, not optional.
     "lark>=1.1",
+    # Pinned Unicode data for the derive-input canonicalizer (key-one E3 review). The native
+    # companion's normalization crate is locked to Unicode 17.0.0 (tests/parity/
+    # test_phase_d_d1a_hash_native.py); the stdlib `unicodedata` follows the interpreter
+    # (13.0 on 3.10, 14.0 on 3.11, 15.0 on 3.12), so the two routes composed different bytes
+    # for text with characters added after the interpreter's Unicode version and a keyed
+    # faker picked different fakes. Exact pin: the data version is part of the key contract.
+    "unicodedata2==17.0.1",
     # DPS Scope B (2026-07-22): OpenDP supplies every per-column DP mechanism
     # and its certified privacy map; exact pin because the implementation
     # depends on privacy-critical `contrib`-gated APIs (make_find_bin,
@@ -939,6 +946,9 @@ module = [
     # Per the established convention (same pattern as duckdb, faker, etc.).
     "lark",
     "lark.*",
+    # unicodedata2 (Apache-2.0) ships no py.typed marker; the pinned Unicode data of the
+    # derive-input canonicalizer (generation/pool/_canonicalize.py).
+    "unicodedata2",
     # dp_accounting (Google, Apache-2.0) ships no py.typed marker; DPS
     # Scope B's composition accountant (quality/dp_budget.py). opendp
     # itself ships stubs and needs no override.

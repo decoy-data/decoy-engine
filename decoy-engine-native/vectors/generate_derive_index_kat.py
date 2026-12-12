@@ -199,6 +199,19 @@ def build_cases() -> list[dict[str, Any]]:
             pool_size=1000,
         )
     )
+    # A pair that composes only in the newest Unicode data (U+105D2 U+0307 -> U+105C9, Todhri,
+    # Unicode 16). The stdlib `unicodedata` of an older interpreter leaves it unchanged, so a
+    # route that normalizes with the interpreter's data picks a different index than one that
+    # uses the pinned data. Both routes must key on the composed bytes f0909789.
+    cases.append(
+        build_case(
+            "utf8_nfc_composes_in_pinned_unicode_only",
+            arrow_type={"kind": "utf8"},
+            logical_values=["\U000105d2\u0307", "\U000105c9"],
+            namespace="pool.city",
+            pool_size=1000,
+        )
+    )
     # Framing boundary: "ab"+"c" vs "a"+"bc" share a raw concatenation but must
     # select different indices, proving the length-prefixed namespace/source frame.
     cases.append(

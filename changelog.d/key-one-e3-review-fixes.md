@@ -1,0 +1,6 @@
+### Fixed (keyed `faker` default, KEY-ONE E3 review, 2026-12-12)
+
+- A `faker` column over non-null floats or timezone-naive timestamps no longer fails under the value-keyed default. The faker key reads a float as its IEEE-754 bits (an integral float up to 2**53 keys like the integer, -0.0 is 0.0, every NaN is one value) and a naive timestamp as its wall-clock text with no zone. The hash strategies still refuse both.
+- Text keys are normalized with pinned Unicode 17.0.0 data (new dependency `unicodedata2==17.0.1`) on the Python route, the version the native companion already uses. Before, text with characters newer than the interpreter's Unicode version, such as U+105D2 U+0307, got a different fake on each route. This changes `hash` and other text-keyed output only for such characters.
+- An orphan boolean foreign key under `orphan_policy: remap` reaches the parent's handler as a boolean, so its fake no longer changes when the parent gains that value.
+- The default namespace `<table>.<column>` escapes a dot or backslash inside a name, so table `sales.eu` with column `name` and table `sales` with column `eu.name` no longer share a namespace. Names without those characters keep their namespace.

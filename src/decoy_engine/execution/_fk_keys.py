@@ -61,9 +61,11 @@ from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.internal.fk_tokens import (  # noqa: F401  re-exported for every FK route
     NULL_FK_KEY,
     _decimal_join_token,
+    fk_child_keys,
     fk_join_key,
     fk_join_key_tuple,
     fk_key_value,
+    fk_remap_source,
 )
 from decoy_engine.internal.pandas_compat import (
     exact_int_types_mapper,
@@ -494,11 +496,13 @@ __all__ = [
     "NULL_FK_KEY",
     "LosslessInts",
     "fk_all_null_array",
+    "fk_child_keys",
     "fk_columns_for_table",
     "fk_join_key",
     "fk_join_key_tuple",
     "fk_key_value",
     "fk_nullable_int_array",
+    "fk_remap_source",
     "lossless_fk_int_values",
     "lossless_int_columns",
     "lossless_int_columns_from_config",

@@ -14,6 +14,7 @@ import datetime as dt
 import decimal
 import math
 import numbers
+from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Final
@@ -27,6 +28,17 @@ class _NullFkKey:
 
 
 NULL_FK_KEY: Final = _NullFkKey()
+
+
+def fk_remap_source(value: object) -> object:
+    """The source value an orphan REMAP hands the parent's masking handler.
+
+    It is the normalized FK key (`fk_key_value`) except for a boolean, which stays a boolean:
+    the join folds `True` onto `1` so a bool parent key matches an int child key, but a keyed
+    handler reads `True` and `1` as different source values, so an orphan `True` must reach it
+    as `True` to get the fake the parent row `True` gets once that row exists.
+    """
+    return value if isinstance(value, bool) else fk_key_value(value)
 
 
 def fk_key_value(value: object) -> object:
@@ -196,3 +208,23 @@ def fk_join_key_tuple(values: tuple[object, ...]) -> str:
     """
     parts = [fk_join_key(value) for value in values]
     return "".join(f"{len(part)}:{part}" for part in parts)
+
+
+def fk_child_keys(
+    columns: list[list[object]], null_rows: Sequence[bool], n: int
+) -> tuple[list[tuple[object, ...] | None], list[tuple[object, ...] | None]]:
+    """The per-row child FK keys of one edge: the normalized lookup keys and the REMAP sources.
+
+    `columns` holds one value list per child key column and `null_rows[i]` marks a null FK
+    (kept as `None` in both lists: preserved, never an orphan). Both lists are row-aligned.
+    """
+    keys: list[tuple[object, ...] | None] = []
+    sources: list[tuple[object, ...] | None] = []
+    for i in range(n):
+        if null_rows[i]:
+            keys.append(None)
+            sources.append(None)
+        else:
+            keys.append(tuple(fk_key_value(col[i]) for col in columns))
+            sources.append(tuple(fk_remap_source(col[i]) for col in columns))
+    return keys, sources

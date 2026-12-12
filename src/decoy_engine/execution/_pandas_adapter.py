@@ -53,6 +53,7 @@ from decoy_engine.execution._exact_int_sources import register_exact_int_sources
 from decoy_engine.execution._faker_degenerate_pin import apply_degenerate_faker_pin
 from decoy_engine.execution._fk_keys import (
     fk_all_null_array,
+    fk_child_keys,
     fk_key_value,
     fk_nullable_int_array,
     lossless_fk_int_values,
@@ -572,12 +573,7 @@ class PandasExecutionAdapter:
             if len(child_cols) > 1
             else child_frame[child_cols[0]].isna().to_numpy()
         )
-        child_keys: list[_KeyTuple | None] = []
-        for i in range(n):
-            if na_array[i]:
-                child_keys.append(None)  # null FK: preserved, never an orphan
-            else:
-                child_keys.append(tuple(fk_key_value(col[i]) for col in col_vals_lists))
+        child_keys, remap_sources = fk_child_keys(col_vals_lists, na_array, n)
 
         remap_fn = make_remap_fn(edge, node_by_key, ctx, self._handlers)
         masked_keys, warnings, cascade = resolve_fk_keys(
@@ -586,6 +582,7 @@ class PandasExecutionAdapter:
             edge,
             remap_fn=remap_fn,
             errored_parent_keys=errored_parent_keys or None,
+            remap_sources=remap_sources,
         )
 
         for j, c in enumerate(child_cols):

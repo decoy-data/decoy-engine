@@ -399,34 +399,23 @@ def test_legacy_oracle_bundle_shares_one_index_per_row() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_error_parity_float_source() -> None:
-    source = pd.Series([1.5, 2.5], dtype="float64")
-    with pytest.raises(GenerationError) as exc:
-        PoolSampler().sample(
+def test_float_and_naive_datetime_sources_key_by_value() -> None:
+    """The keyed faker reads floats and naive datetimes (the hash strategies still refuse them,
+    see test_faker_key_values.py), so equal values agree and nothing raises."""
+    for source in (
+        pd.Series([1.5, 2.5, 1.5], dtype="float64"),
+        pd.Series([datetime(2020, 1, 1), datetime(2021, 1, 1), datetime(2020, 1, 1)], dtype=object),
+    ):
+        out = PoolSampler().sample(
             _POOL,
-            2,
+            3,
             mode=CardinalityMode.REUSE,
             seed=_MASK_KEY,
             source=source,
             namespace=_NS,
             deterministic=True,
         )
-    assert exc.value.code == "float_canonicalization_unsupported"
-
-
-def test_error_parity_tz_naive_datetime() -> None:
-    source = pd.Series([datetime(2020, 1, 1), datetime(2021, 1, 1)], dtype=object)
-    with pytest.raises(GenerationError) as exc:
-        PoolSampler().sample(
-            _POOL,
-            2,
-            mode=CardinalityMode.REUSE,
-            seed=_MASK_KEY,
-            source=source,
-            namespace=_NS,
-            deterministic=True,
-        )
-    assert exc.value.code == "timezone_naive_datetime"
+        assert out[0] == out[2]
 
 
 def test_error_parity_source_length_mismatch() -> None:

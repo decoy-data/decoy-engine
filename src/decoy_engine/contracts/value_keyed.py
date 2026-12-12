@@ -92,9 +92,18 @@ def resolve_deterministic(column: Mapping[str, Any], composite: Collection[str] 
     return _defaults_to_value_keyed(column, composite)
 
 
+def _escape_part(part: str) -> str:
+    return part.replace("\\", "\\\\").replace(".", "\\.")
+
+
 def default_namespace(table: str, column: str) -> str:
-    """The namespace of a value-keyed rule that names none: plain text a user can write too."""
-    return f"{table}.{column}"
+    """The namespace of a value-keyed rule that names none: plain text a user can write too.
+
+    `<table>.<column>`, with a dot or backslash inside a name escaped by a backslash, so
+    table `sales.eu` with column `name` and table `sales` with column `eu.name` never share a
+    namespace and so never share a mapping. A name without either character is unchanged.
+    """
+    return f"{_escape_part(table)}.{_escape_part(column)}"
 
 
 def declared_namespace_bindings(

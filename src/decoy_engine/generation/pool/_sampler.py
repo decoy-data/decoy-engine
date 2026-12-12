@@ -30,6 +30,7 @@ import pyarrow as pa
 from decoy_engine import reasons
 from decoy_engine._run_threads import run_native_threads_budget
 from decoy_engine.determinism import check_pool_size, seed_bytes_to_int
+from decoy_engine.generation.pool._canonicalize import faker_key_series
 from decoy_engine.generation.pool._capacity import unique_capacity_ok
 from decoy_engine.generation.pool._cardinality import CardinalityMode
 from decoy_engine.generation.pool._errors import GenerationError, raise_uniqueness_impossible
@@ -198,6 +199,8 @@ def derive_pool_indices(
     admitted Arrow types identically to the per-row path (the index KAT).
     """
     try:
+        # The keyed faker accepts floats and naive timestamps the hash strategies refuse.
+        nonnull_source = faker_key_series(nonnull_source)
         raw_values = nonnull_source.tolist()
         compiled = compiled_index_kernel()
         if compiled is not None:

@@ -99,6 +99,7 @@ def resolve_fk_keys(
     *,
     remap_fn: Callable[[list[_KeyTuple]], list[_KeyTuple]],
     errored_parent_keys: dict[_KeyTuple, str] | None = None,
+    remap_sources: list[_KeyTuple | None] | None = None,
 ) -> tuple[list[_KeyTuple | None], list[QualityWarning], list[tuple[int, str]]]:
     """Map each child source key to its masked key, applying the orphan policy.
 
@@ -121,6 +122,10 @@ def resolve_fk_keys(
     value. A `parent_map` entry can carry a raw when-gate-unmasked value (the
     identity-map contract), so branch (1) can yield raw data. See the accepted
     when-gate limitation NOTE below and docs/relationships-memory-scaling.md.
+
+    `remap_sources` (default None: the normalized `child_keys`) carries the same rows with the
+    typed source values REMAP hands the parent's handler, so a boolean orphan key reaches a
+    keyed handler as a boolean and not as the integer the join folded it to.
     """
     masked: list[_KeyTuple | None] = [None] * len(child_keys)
     orphan_positions: list[int] = []
@@ -168,7 +173,12 @@ def resolve_fk_keys(
         raise orphan_fk_violation_error(edge, len(orphan_positions))
 
     if policy is OrphanPolicy.REMAP:
-        remapped = remap_fn(orphan_keys)
+        sources = (
+            orphan_keys
+            if remap_sources is None
+            else [typed for pos in orphan_positions if (typed := remap_sources[pos]) is not None]
+        )
+        remapped = remap_fn(sources)
         for pos, val in zip(orphan_positions, remapped, strict=True):
             masked[pos] = val
         return masked, [], cascade

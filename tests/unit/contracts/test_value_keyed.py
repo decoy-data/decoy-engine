@@ -8,7 +8,11 @@ import pytest
 from pydantic import ValidationError
 
 from decoy_engine.config import ColumnConfig, PipelineConfig
-from decoy_engine.contracts.value_keyed import composite_member_names, resolve_deterministic
+from decoy_engine.contracts.value_keyed import (
+    composite_member_names,
+    default_namespace,
+    resolve_deterministic,
+)
 from decoy_engine.secret_providers import secret_requirements_for_config
 
 
@@ -164,3 +168,30 @@ def test_validation_stamps_the_default_and_the_namespace() -> None:
     first, second = PipelineConfig.model_validate(full).model_dump()["tables"][0]["columns"]
     assert (first["deterministic"], first["namespace"]) == (True, "people.first_name")
     assert (second["deterministic"], second["namespace"]) == (False, None)
+
+
+@pytest.mark.parametrize(
+    ("table", "column", "expected"),
+    [
+        ("people", "first_name", "people.first_name"),
+        ("sales.eu", "name", "sales\\.eu.name"),
+        ("sales", "eu.name", "sales.eu\\.name"),
+        ("a\\", "b", "a\\\\.b"),
+        ("a", "\\.b", "a.\\\\\\.b"),
+    ],
+)
+def test_default_namespace_escapes_dots_and_backslashes(
+    table: str, column: str, expected: str
+) -> None:
+    """A plain name keeps `<table>.<column>`; a dot or backslash inside a name is escaped."""
+    assert default_namespace(table, column) == expected
+
+
+def test_default_namespace_is_injective_over_dotted_names() -> None:
+    """Table `sales.eu` + column `name` and table `sales` + column `eu.name` get two namespaces."""
+    names = ["a", "a.b", "a\\", "b", "b.c", "c", "\\", "."]
+    seen: dict[str, tuple[str, str]] = {}
+    for table in names:
+        for column in names:
+            namespace = default_namespace(table, column)
+            assert seen.setdefault(namespace, (table, column)) == (table, column)
