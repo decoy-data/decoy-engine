@@ -22,6 +22,7 @@ streaming rule and DuckDB's row-group scan unit; see `_chunked_input`'s docstrin
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
@@ -123,6 +124,7 @@ def decide_chunk_route(
             dispatcher_lane=dispatcher_enabled,
             chunked_declined=str(reasons.route.POST_VALIDATION_REQUESTED),
         )
+        decision = dataclasses.replace(decision, reason=decision.rejections["chunked"])
     route_chunked = auto_chunk and decision.mode == "chunked"
     keep_lazy = _chunked_input.lazy_stream_candidates(
         facts,

@@ -195,6 +195,7 @@ def classify_job(
     ignore_size_threshold: bool = False,
     stream_required: bool = False,
     dispatcher_lane: bool = True,
+    chunked_declined: str | None = None,
 ) -> ExecutionPlan:
     """Classify a job into exactly one execution mode, without executing.
 
@@ -204,19 +205,16 @@ def classify_job(
     the only valid masking substrate), passed explicitly so the planner never
     reads the environment itself.
 
-    `source_tables` are the caller-loaded Arrow frames (what
-    `run_pipeline` receives as `sources`). When provided, the chunked
-    classification additionally applies the RUNTIME gates: the source
-    must exist, hold at least `auto_chunk_threshold_rows` rows, and
-    carry only chunk-stable dtypes. When None (a static, pre-load
-    classification) those gates are skipped and `chunked` means
-    admissible-by-contract only.
+    `source_tables` are the caller-loaded Arrow frames (what `run_pipeline` receives as `sources`).
+    When provided, the chunked classification additionally applies the RUNTIME gates: the source
+    must exist, hold at least `auto_chunk_threshold_rows` rows, and carry only chunk-stable
+    dtypes. When None (a static, pre-load classification) those gates are skipped and `chunked`
+    means admissible-by-contract only.
 
-    Pure and deterministic: every admissibility check is a static read
-    of the compiled plan / config (the chunked gate reuses
-    `check_chunked_compatibility`); `source_tables`
-    contributes only Arrow metadata (row/null counts, schema types); a `LazySource`
-    contributes its footer facts (the `source_facts` snapshot, else one footer read).
+    Pure and deterministic: every admissibility check is a static read of the compiled plan /
+    config (the chunked gate reuses `check_chunked_compatibility`); `source_tables` contributes
+    only Arrow metadata; a `LazySource` contributes its footer facts (the `source_facts`
+    snapshot, else one footer read).
 
     `ignore_size_threshold` drops the row-count gate. `stream_required` (a run that requires
     streaming) also drops it, plus the auto-route `fpe_join_group` and frame-scoped `when` vetoes.
@@ -259,6 +257,7 @@ def classify_job(
         carry_exempt=not has_fk and dispatcher_lane,
         plan=plan,
     ) or declared_rejection("chunked", plan=plan)  # F06: declared casting is full-frame only
+    chunked_rejection = chunked_declined or chunked_rejection  # caller's reason (post-validation)
     if chunked_rejection is None:
         reason = (
             f"single mask table {mask_tables[0]!r} with only chunk-safe "

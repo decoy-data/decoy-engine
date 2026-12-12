@@ -14,10 +14,9 @@ Phases (each frozen at its own phase boundary):
    full_frame-only and are created inside the full_frame executor, never here, so a bounded
    route can still return or reject before any source is materialized.
 
-Freezing is shallow: field bindings cannot change, but the source mappings, sink, registry
-and caches keep whatever mutability the code relied on. The context carries RESOLVED values
-under the plain names (the raw arguments are not kept), so no executor can reach for the
-unresolved form by mistake.
+Freezing is shallow: field bindings cannot change, but the source mappings, sink, registry and
+caches keep whatever mutability the code relied on. The context carries RESOLVED values under the
+plain names (the raw arguments are not kept), so no executor can reach for the unresolved form.
 
 `classify_table_kinds` lives in `decoy_engine.config`; it is re-exported here and by `_pipeline`.
 """

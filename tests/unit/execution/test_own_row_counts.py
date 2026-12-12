@@ -134,13 +134,13 @@ def test_positional_execution_result_still_fills_quarantine_access() -> None:
 def test_a_failed_identity_read_leaves_the_column_without_counts(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from decoy_engine.execution import _when_gate
+    from decoy_engine.execution import _own_rows
     from decoy_engine.internal.cell_text import UnreadableCellError
 
     def boom(*_a: Any) -> Any:
         raise UnreadableCellError
 
-    monkeypatch.setattr(_when_gate, "identity_facts", boom)
+    monkeypatch.setattr(_own_rows, "identity_facts", boom)
     ctx = _ctx()
     df = pd.DataFrame({"a": ["x", "y"]})
     run_with_when_gate(_Copy(), df, "a", _seed(), ctx)  # type: ignore[arg-type]

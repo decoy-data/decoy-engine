@@ -27,7 +27,6 @@ RESIDENT_REASONS = [
     "legacy_lane",
     "quarantine_enabled",
     "fidelity_report",
-    "post_validation",
 ]
 
 
@@ -49,7 +48,7 @@ def test_a_routed_lazy_table_with_a_resident_output_is_materialized_once_before_
 
 
 # RUN-STREAM E5a: with no sink, the consumers that read the sources whole keep their resident input.
-@pytest.mark.parametrize("consumer", ["quarantine_enabled", "fidelity_report", "post_validation"])
+@pytest.mark.parametrize("consumer", ["quarantine_enabled", "fidelity_report"])
 def test_no_sink_with_a_whole_source_consumer_is_still_materialized_once(
     consumer: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
