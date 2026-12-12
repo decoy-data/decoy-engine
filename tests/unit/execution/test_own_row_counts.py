@@ -1,4 +1,4 @@
-"""Own-row counts recorded where faker and date_shift run (the leakage scan reads them)."""
+"""The eligible-row recorder: who may write a mask, and what the `when:` gate records."""
 
 from __future__ import annotations
 
@@ -6,13 +6,14 @@ import dataclasses
 from types import SimpleNamespace
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import pyarrow as pa
 import pytest
 
 from decoy_engine.execution._adapter import StrategyContext
 from decoy_engine.execution._when_gate import run_with_when_gate
-from decoy_engine.execution.work_order.own_rows import final_own_row_counts
+from decoy_engine.execution.work_order.own_rows import OwnRowSelection, take_rows
 from decoy_engine.generation.pool import PoolCache
 from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.providers_v2 import get_default_registry
@@ -31,6 +32,7 @@ def _ctx() -> StrategyContext:
         job_seed=b"\x01" * 8,
         current_table="t",
         source_snapshot_columns={},
+        own_rows=OwnRowSelection(),
     )
 
 
@@ -62,83 +64,136 @@ class _Fresh:
         return df, []
 
 
-def _plan(seed: ColumnSeed, column: str = "a") -> Any:
-    table_seed = SimpleNamespace(per_column=[(column, seed)])
-    return SimpleNamespace(seed_envelope=SimpleNamespace(per_table=[("t", table_seed)]))
+def _op(kind: str = "scalar", writes: tuple[str, ...] = ("a",), wildcard: bool = False) -> Any:
+    return SimpleNamespace(kind=kind, table="t", writes=frozenset(writes), wildcard=wildcard)
 
 
-def _counts(ctx: StrategyContext, seed: ColumnSeed, src: pa.Table, out: pa.Table, col: str = "a"):
-    return final_own_row_counts(_plan(seed, col), ctx.own_row_selection, {"t": src}, {"t": out})
+def _rows(ctx: StrategyContext) -> dict[tuple[str, str], list[int]]:
+    assert ctx.own_rows is not None
+    return {k: np.flatnonzero(v).tolist() for k, v in ctx.own_rows.rows.items()}
 
 
-def test_faker_copies_on_selected_big_ints_are_counted_exactly() -> None:
-    # Three int64 above 2**53 widen to one float64 value in pandas; the Arrow cells keep them
-    # apart, and the `when:` selection leaves out the null row.
+def _scoped(op: Any = None, n_rows: int = 4) -> StrategyContext:
     ctx = _ctx()
-    big = pa.array([_BIG, _BIG, _BIG, None], pa.int64())
-    df = pd.DataFrame(
-        {
-            "a": pd.Series([_BIG, _BIG, _BIG, None], dtype=object),
-            "g": pd.Series([_BIG, _BIG, _BIG, None], dtype=object),
-        }
-    )
-    seed = _seed("g > 9007199254740992")
-    run_with_when_gate(_Copy(), df, "a", seed, ctx)  # type: ignore[arg-type]
-    table = pa.table({"a": big})
-    assert _counts(ctx, seed, table, table)[("t", "a")] == (3, 3)
+    assert ctx.own_rows is not None
+    ctx.own_rows.begin_node(op or _op(), n_rows)
+    return ctx
 
 
-def test_predicate_false_rows_are_not_counted() -> None:
+def test_no_scope_means_no_write() -> None:
     ctx = _ctx()
+    ctx.record_own_rows("a", np.array([0, 1]), 4)
+    assert _rows(ctx) == {}
+
+
+def test_an_fk_node_scope_means_no_write() -> None:
+    ctx = _scoped(_op("fk"))
+    ctx.record_own_rows("a", np.array([0, 1]), 4)
+    assert _rows(ctx) == {}
+
+
+def test_a_column_the_node_does_not_write_means_no_write() -> None:
+    ctx = _scoped(_op(writes=("b",)))
+    ctx.record_own_rows("a", np.array([0]), 4)
+    assert _rows(ctx) == {}
+
+
+def test_a_wildcard_node_may_record_any_column() -> None:
+    ctx = _scoped(_op(writes=(), wildcard=True))
+    ctx.record_own_rows("a", np.array([2]), 4)
+    assert _rows(ctx) == {("t", "a"): [2]}
+
+
+def test_a_frame_of_another_row_count_means_no_write() -> None:
+    # An orphan remap runs the handler on a scratch frame shorter than the table.
+    ctx = _scoped(n_rows=4)
+    ctx.record_own_rows("a", np.array([0, 1]), 2)
+    assert _rows(ctx) == {}
+
+
+def test_the_key_uses_the_scope_table_not_the_context_table() -> None:
+    ctx = _scoped()
+    object.__setattr__(ctx, "current_table", "scratch")
+    ctx.record_own_rows("a", np.array([1]), 4)
+    assert _rows(ctx) == {("t", "a"): [1]}
+
+
+def test_two_gated_calls_on_disjoint_rows_give_the_union() -> None:
+    ctx = _scoped()
+    ctx.record_own_rows("a", np.array([0]), 4)
+    ctx.record_own_rows("a", np.array([3]), 4)
+    assert _rows(ctx) == {("t", "a"): [0, 3]}
+
+
+def test_a_gated_date_call_maps_its_positions_through_the_gate() -> None:
+    from decoy_engine.execution._exact_int_sources import gated_context
+
+    ctx = _scoped()
+    gated = gated_context(ctx, "a", np.array([1, 3]), 4)
+    gated.record_own_rows("a", np.array([1]), 2)  # frame row 1 of the 2-row gated frame
+    assert _rows(ctx) == {("t", "a"): [3]}
+
+
+def test_a_nested_child_records_nothing() -> None:
+    ctx = _scoped()
+    object.__setattr__(ctx, "nested_outer_column", "a")
+    ctx.record_own_rows("a", np.array([0]), 4)
+    assert _rows(ctx) == {}
+
+
+def test_a_gated_faker_records_its_selected_rows() -> None:
+    ctx = _scoped(n_rows=10)
     df = pd.DataFrame({"a": [f"s{i}" for i in range(10)], "g": ["skip"] * 3 + ["go"] * 7})
-    src = pa.table({"a": pa.array(list(df["a"]))})
-    seed = _seed("g == 'go'")
-    out_df, _ = run_with_when_gate(_Fresh(), df, "a", seed, ctx)  # type: ignore[arg-type]
-    out = pa.table({"a": pa.array(list(out_df["a"]))})
-    assert _counts(ctx, seed, src, out)[("t", "a")] == (7, 0)
+    run_with_when_gate(_Fresh(), df, "a", _seed("g == 'go'"), ctx)  # type: ignore[arg-type]
+    assert _rows(ctx) == {("t", "a"): list(range(3, 10))}
 
 
-def test_a_copied_faker_string_is_counted_before_any_f06_padding() -> None:
-    ctx = _ctx()
-    src = pa.table({"a": ["ab", "cd", "ef"]})
-    seed = _seed()
-    run_with_when_gate(_Copy(), pd.DataFrame({"a": ["ab", "cd", "ef"]}), "a", seed, ctx)  # type: ignore[arg-type]
-    assert _counts(ctx, seed, src, src)[("t", "a")] == (3, 3)
+def test_a_gate_with_no_selected_row_records_an_empty_mask() -> None:
+    for strategy in ("faker", "date_shift"):
+        ctx = _scoped()
+        seed = dataclasses.replace(_seed("g == 'yes'"), strategy=strategy)
+        df = pd.DataFrame({"a": ["x"] * 4, "g": ["no"] * 4})
+        run_with_when_gate(_Copy(), df, "a", seed, ctx)  # type: ignore[arg-type]
+        assert _rows(ctx) == {("t", "a"): []}, strategy
 
 
-def test_the_counts_follow_the_delivered_cells_not_the_handler_that_ran_first() -> None:
-    # The handler masked every row, but a later writer put the source cells back.
-    ctx = _ctx()
-    src = pa.table({"a": ["ab", "cd", "ef"]})
-    seed = _seed()
-    run_with_when_gate(_Fresh(), pd.DataFrame({"a": ["ab", "cd", "ef"]}), "a", seed, ctx)  # type: ignore[arg-type]
-    assert _counts(ctx, seed, src, src)[("t", "a")] == (3, 3)
-
-
-def test_date_shift_compares_only_the_rows_the_handler_gave_a_shift() -> None:
-    ctx = _ctx()
-    seed = dataclasses.replace(_seed(), strategy="date_shift")
-    ctx.record_own_rows("d", [0, 1, 2], 4)  # row 3 is a sentinel
-    src = pa.table({"d": ["2020-01-02"] * 4})
-    out = pa.table({"d": ["2020-01-02", "2020-01-09", "2020-02-01", "2020-01-02"]})
-    assert _counts(ctx, seed, src, out, "d")[("t", "d")] == (3, 1)
-
-
-def test_every_column_is_counted_even_when_no_row_is_selected() -> None:
-    ctx = _ctx()
-    df = pd.DataFrame({"a": ["x", "y"], "g": ["no", "no"]})
-    seed = _seed("g == 'yes'")
+def test_a_gated_date_shift_leaves_the_rows_to_its_handler() -> None:
+    ctx = _scoped()
+    seed = dataclasses.replace(_seed("g == 'go'"), strategy="date_shift")
+    df = pd.DataFrame({"a": ["x"] * 4, "g": ["go"] * 4})
     run_with_when_gate(_Copy(), df, "a", seed, ctx)  # type: ignore[arg-type]
-    src = pa.table({"a": ["x", "y"]})
-    assert _counts(ctx, seed, src, src)[("t", "a")] == (0, 0)
+    assert _rows(ctx) == {}
 
 
-def test_a_zero_row_frame_is_counted() -> None:
-    ctx = _ctx()
-    seed = _seed()
-    run_with_when_gate(_Fresh(), pd.DataFrame({"a": pd.Series([], dtype=object)}), "a", seed, ctx)  # type: ignore[arg-type]
-    empty = pa.table({"a": pa.array([], pa.string())})
-    assert _counts(ctx, seed, empty, empty)[("t", "a")] == (0, 0)
+def test_a_gated_redact_never_calls_the_recorder(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(*_a: Any) -> None:
+        raise AssertionError("recorder called for a non-row-level strategy")
+
+    monkeypatch.setattr(OwnRowSelection, "record", refuse)
+    ctx = _scoped()
+    seed = dataclasses.replace(_seed("g == 'go'"), strategy="redact")
+    for when in ("g == 'go'", "g == 'no'"):  # a match and an empty selection
+        seed = dataclasses.replace(seed, when=when)
+        df = pd.DataFrame({"a": ["x", "y"], "g": ["go", "go"]})
+        run_with_when_gate(_Copy(), df, "a", seed, ctx)  # type: ignore[arg-type]
+
+
+def test_take_rows_cuts_each_mask_with_its_tables_kept_rows() -> None:
+    sel = {("t", "a"): np.array([True, False, True, True]), ("u", "b"): np.array([True, True])}
+    cut = take_rows(sel, {"t": [0, 2, 3]})
+    assert cut[("t", "a")].tolist() == [True, True, True]
+    assert cut[("u", "b")].tolist() == [True, True]
+
+
+def test_align_cuts_the_masks_with_the_same_keep_array_as_the_source() -> None:
+    from decoy_engine.execution._pipeline_finalize import _align_sources_to_output
+
+    src = pa.table({"a": ["w", "x", "y", "z"]})
+    sel = {("t", "a"): np.array([True, True, False, True])}
+    aligned, picked = _align_sources_to_output({"t": src}, {"t": {1}}, sel)
+    assert aligned["t"].column("a").to_pylist() == ["w", "y", "z"]
+    assert picked[("t", "a")].tolist() == [True, False, True]
+    assert aligned["t"].num_rows == len(picked[("t", "a")])
 
 
 def test_positional_execution_result_still_fills_quarantine_access() -> None:
@@ -146,24 +201,3 @@ def test_positional_execution_result_still_fills_quarantine_access() -> None:
 
     result = ExecutionResult({}, (), 0.0, (), {}, {}, (), "token")  # type: ignore[arg-type]
     assert result.quarantine_access == "token"
-
-
-def test_a_failed_identity_read_leaves_the_column_without_counts(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from decoy_engine.execution.work_order import own_rows as _own_rows
-    from decoy_engine.internal.cell_text import UnreadableCellError
-
-    def boom(*_a: Any) -> Any:
-        raise UnreadableCellError
-
-    monkeypatch.setattr(_own_rows, "identity_facts", boom)
-    src = pa.table({"a": ["x", "y"]})
-    # the scan then fails the column as not checked
-    assert ("t", "a") not in _counts(_ctx(), _seed(), src, src)
-
-
-def test_only_faker_and_date_shift_columns_are_counted() -> None:
-    src = pa.table({"a": ["x", "y"]})
-    seed = dataclasses.replace(_seed(), strategy="hash")
-    assert _counts(_ctx(), seed, src, src) == {}

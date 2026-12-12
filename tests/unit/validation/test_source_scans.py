@@ -6,6 +6,7 @@ import dataclasses
 from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
 import pyarrow as pa
 
 from decoy_engine.plan._types import ColumnSeed, SeedEnvelope, TableSeed
@@ -113,10 +114,21 @@ class TestLeakage:
 
 
 def _counted(strategy: str, counts: dict[tuple[str, str], tuple[int, int]] | None) -> ScanContext:
-    """A leakage context for one column "a" whose own-row counts the execution recorded."""
-    out = pa.table({"a": ["x"] * 3})
-    ctx = _ctx((("a", _seed(strategy)),), output=out, source=out)
-    return dataclasses.replace(ctx, own_row_counts=counts or {})
+    """A leakage context for column "a" whose rows give `(compared, identical)` as the counts.
+
+    `None` builds a column the scan cannot check: its eligible-row mask has the wrong length.
+    """
+    if counts is None:
+        out = pa.table({"a": ["x"] * 3})
+        ctx = _ctx((("a", _seed(strategy)),), output=out, source=out)
+        return dataclasses.replace(ctx, own_row_selection={("t", "a"): np.zeros(2, dtype=bool)})
+    compared, identical = counts[("t", "a")]
+    n = max(compared, 3)
+    src = [f"s{i}" for i in range(n)]
+    out = src[:identical] + [f"m{i}" for i in range(identical, n)]
+    ctx = _ctx((("a", _seed(strategy)),), output=pa.table({"a": out}), source=pa.table({"a": src}))
+    mask = np.arange(n) < compared  # the rows execution meant to change
+    return dataclasses.replace(ctx, own_row_selection={("t", "a"): mask} if compared < n else {})
 
 
 class TestLeakageRowLevel:
@@ -219,6 +231,35 @@ class TestLeakageFkChild:
         assert outcome.failed is True
         assert outcome.warnings[0].code == "source_value_leak"
         assert outcome.warnings[0].detail["leaked_count"] == 3
+
+
+class TestLeakageRowLevelRegistry:
+    """`ROW_LEVEL` is the one mapping: every key gets a row-level verdict from the scan."""
+
+    def test_every_registered_strategy_is_judged_row_by_row(self) -> None:
+        from decoy_engine.internal.row_level_leak import ROW_LEVEL
+
+        for strategy in ROW_LEVEL:
+            ctx = _counted(strategy, {("t", "a"): (4, 4)})  # every compared row kept its source
+            outcome = run_leakage(ctx)
+            assert outcome.failed is True, strategy
+            assert outcome.warnings[0].code == "source_value_leak", strategy
+            assert outcome.warnings[0].detail["leaked_count"] == 4, strategy
+
+    def test_a_copied_faker_cell_is_counted_on_the_delivered_padded_text(
+        self, tmp_path: Path
+    ) -> None:
+        from tests.unit.validation.test_sample_filter import _padded_plan
+
+        src = ["Al", "Bo", "Cy", "Di"]
+        out = pa.table({"a": [f"{v:<4}" for v in src]})  # F06 published every cell padded
+        ctx = _ctx((("a", _seed("faker")),), output=out, source=pa.table({"a": src}))
+        plan = SimpleNamespace(
+            seed_envelope=ctx.plan.seed_envelope, declared_casting=_padded_plan(tmp_path, "a")
+        )
+        outcome = run_leakage(dataclasses.replace(ctx, plan=plan))  # type: ignore[arg-type]
+        assert outcome.failed is True
+        assert outcome.warnings[0].detail["leaked_count"] == 4
 
 
 class TestLeakageEmptySelections:

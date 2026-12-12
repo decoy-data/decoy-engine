@@ -37,7 +37,6 @@ def _run(
     src: pa.Array,
     out: pa.Array,
     *,
-    counts: dict[tuple[str, str], tuple[int, int]] | None = None,
     dropped: frozenset[str] | None = frozenset(),
     declared: Any = None,
 ) -> Any:
@@ -48,7 +47,7 @@ def _run(
         ),
         declared_casting=declared,
     )
-    result = ExecutionResult(outputs={"t": pa.table({"c": out})}, own_row_counts=counts or {})
+    result = ExecutionResult(outputs={"t": pa.table({"c": out})})
     return PostValidationRunner().run(
         plan=plan,
         execution_result=result,
@@ -71,7 +70,7 @@ def _withheld(summary: Any) -> list[Any]:
 
 def test_text_date_shift_with_zero_shift_fails_and_withholds_samples() -> None:
     days = pa.array(["2020-1-2"] * 3)
-    summary = _run("date_shift", days, days, counts={("t", "c"): (3, 3)})
+    summary = _run("date_shift", days, days)
     assert "leakage" in summary.failed_checks
     assert summary.sampled_values == {}
     assert _withheld(summary)
@@ -80,14 +79,14 @@ def test_text_date_shift_with_zero_shift_fails_and_withholds_samples() -> None:
 def test_copied_typed_date_is_stripped_when_runner_is_called_directly() -> None:
     src = pa.array([datetime.date(2020, 1, 2), datetime.date(2020, 1, 3)], pa.date32())
     out = pa.array([datetime.date(2020, 1, 2), datetime.date(2020, 2, 9)], pa.date32())
-    summary = _run("date_shift", src, out, counts={("t", "c"): (2, 1)})
+    summary = _run("date_shift", src, out)
     assert summary.sampled_values == {"t.c": [datetime.date(2020, 2, 9)]}
 
 
 def test_table_with_a_cast_quarantined_row_withholds_its_samples() -> None:
     src = pa.array([datetime.date(2020, 1, 2), datetime.date(2020, 1, 3)], pa.date32())
     out = pa.array([datetime.date(2020, 1, 3), datetime.date(2020, 2, 9)], pa.date32())
-    summary = _run("date_shift", src, out, counts={("t", "c"): (2, 0)}, dropped=frozenset({"t"}))
+    summary = _run("date_shift", src, out, dropped=frozenset({"t"}))
     assert summary.sampled_values == {}
     assert _withheld(summary)
 
@@ -108,7 +107,7 @@ def test_nested_struct_source_is_withheld_and_the_run_completes() -> None:
 
 def test_typed_date_source_with_text_output_is_withheld() -> None:
     src = pa.array([datetime.date(2020, 1, 2)], pa.date32())
-    summary = _run("date_shift", src, pa.array(["2020-01-02"]), counts={("t", "c"): (1, 1)})
+    summary = _run("date_shift", src, pa.array(["2020-01-02"]))
     assert summary.sampled_values == {}
     assert _withheld(summary)
 
@@ -118,7 +117,6 @@ def test_fresh_text_strategy_keeps_samples_minus_source_values() -> None:
         "faker",
         pa.array(["Al", "Bo"]),
         pa.array(["Al", "Cy"]),
-        counts={("t", "c"): (2, 1)},
     )
     assert summary.sampled_values == {"t.c": ["Cy"]}
 
@@ -153,7 +151,6 @@ def test_public_runner_call_withholds_a_column_the_plan_renders(tmp_path: Path) 
         "faker",
         pa.array(["Al", "Bo"]),
         pa.array(["Al  ", "Cy  "]),
-        counts={("t", "c"): (2, 0)},
         declared=_padded_plan(tmp_path),
     )
     assert "Al  " not in str(summary.sampled_values)
@@ -167,7 +164,6 @@ def test_old_call_without_cast_dropped_tables_works_on_a_plan_without_declared_c
         "faker",
         pa.array(["Al", "Bo"]),
         pa.array(["Cy", "Di"]),
-        counts={("t", "c"): (2, 0)},
         dropped=None,
     )
     assert summary.sampled_values == {"t.c": ["Cy", "Di"]}
@@ -183,7 +179,6 @@ def test_missing_cast_dropped_tables_fails_closed_when_the_plan_declares_casting
             "faker",
             pa.array(["Al"]),
             pa.array(["Cy  "]),
-            counts={("t", "c"): (1, 0)},
             dropped=None,
             declared=_padded_plan(tmp_path),
         )

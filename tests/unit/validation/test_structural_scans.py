@@ -181,14 +181,12 @@ class TestRunnerMergeAndSkip:
                 per_table=(("t", TableSeed(per_column=(("id", _seed("unique")),), per_group=())),),
             )
         )
-        # Distinct source and recorded own-row counts so the leakage scan does not fire (this test is about
+        # Distinct source and output rows so the leakage scan does not fire (this test is about
         # pk_uniqueness + cardinality populating failed_checks).
         sources = {"t": pa.table({"id": ["x", "y", "z"]})}
         return PostValidationRunner().run(
             plan=plan,  # type: ignore[arg-type]
-            execution_result=ExecutionResult(
-                outputs=outputs, warnings=(), own_row_counts={("t", "id"): (3, 0)}
-            ),
+            execution_result=ExecutionResult(outputs=outputs, warnings=()),
             sources=sources,
             profile=profile,
             registry=_REG,
