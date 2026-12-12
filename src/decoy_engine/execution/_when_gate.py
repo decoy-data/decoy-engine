@@ -48,13 +48,13 @@ from decoy_engine.execution._gated_string_guard import (
     require_same_rows,
     widen_numeric_target_for_strings,
 )
-from decoy_engine.execution._own_rows import (
+from decoy_engine.execution._row_errors import RowError
+from decoy_engine.execution.work_order.commits import stitch_rows
+from decoy_engine.execution.work_order.own_rows import (
     _book_own_rows,
     _faker_source_cells,
     _record_faker_own_rows,
 )
-from decoy_engine.execution._row_errors import RowError
-from decoy_engine.execution.work_order.commits import stitch_rows
 from decoy_engine.execution.work_order.rows import snapshot_rows
 from decoy_engine.expressions._when_parser import (
     Compare,

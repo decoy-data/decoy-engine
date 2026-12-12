@@ -28,6 +28,10 @@ RESIDENT_REASONS = [
     "quarantine_enabled",
     "fidelity_report",
 ]
+# post_validation declines the chunked lane (the leakage scan needs full-frame own-row counts), so it
+# is never a resident-output reason of a lane run. It keeps the two lazy-input cells below, on the
+# full_frame route.
+FULL_FRAME_REASONS = ["post_validation"]
 
 
 def _lazy_of_cfg(cfg: dict[str, Any]) -> LazySource:
@@ -45,6 +49,21 @@ def test_a_routed_lazy_table_with_a_resident_output_is_materialized_once_before_
 ) -> None:
     cfg, kwargs, sink = _resident_case(reason, tmp_path)
     _assert_materialized_once(cfg, kwargs, sink, reason, monkeypatch)
+
+
+@pytest.mark.parametrize("reason", FULL_FRAME_REASONS)
+def test_a_lazy_table_with_post_validation_is_materialized_once_on_the_full_frame_route(
+    reason: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cfg, kwargs, sink = _resident_case(reason, tmp_path)
+    _assert_materialized_once(cfg, kwargs, sink, None, monkeypatch)
+
+
+def test_no_sink_post_validation_is_materialized_once_on_the_full_frame_route(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cfg, kwargs, _sink = _resident_case("post_validation", tmp_path)
+    _assert_materialized_once(cfg, kwargs, None, None, monkeypatch)
 
 
 # RUN-STREAM E5a: with no sink, the consumers that read the sources whole keep their resident input.
@@ -123,7 +142,7 @@ def _assert_materialized_once(
     cfg: dict[str, Any],
     kwargs: dict[str, Any],
     sink: Any,
-    reason: str,
+    reason: str | None,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from decoy_engine.execution import _pipeline_finalize
@@ -176,6 +195,11 @@ def _assert_materialized_once(
     assert b6b.strip_input_leaves(got.quality_metrics) == b6b.strip_input_leaves(
         want.quality_metrics
     )
+    if reason is None:  # full_frame: the lane never ran, so there is no lane output or input block
+        assert got.quality_metrics["execution"]["execution_mode"] == "full_frame"
+        assert "lane" not in order
+        assert "output" not in got.quality_metrics.get("auto_chunk", {})
+        return
     block = b6b.input_block(got)
     out_reason = got.quality_metrics["auto_chunk"]["output"]["reason"]
     assert block == {"mode": "resident", "reason": out_reason} and out_reason == reason
