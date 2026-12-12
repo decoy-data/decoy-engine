@@ -330,10 +330,7 @@ def _run_full(
     build_t0 = time.perf_counter()
     if source_dir is None:
         fixture = build_fk_relational(rows=rows, width=width, orphan_frac=orphan_frac)
-        # `build_fk_relational`'s own plan never seeds payload columns (kept
-        # that way so every OTHER caller of it stays byte-identical to before
-        # BENCH-CODE-1); the probe's synthetic path overrides it with one that
-        # does, matching the `width` payload columns `fixture.sources` holds.
+        # The fixture's own plan seeds no payload columns (other callers rely on that); override it.
         plan = make_plan(width=width, strategy=strategy) if strategy is not None else make_plan()
     else:
         fixture = _fixture_from_dir(source_dir)
@@ -590,8 +587,7 @@ def _run_out_of_core(
         tracemalloc.start()
         mask_t0 = time.perf_counter()
         try:
-            # A real source_dir need not carry payload_NN columns, so the strategy knob
-            # applies only to the generated chain, as in `main()` and the other modes.
+            # A real source_dir need not carry payload_NN columns: the knob is for the generated chain.
             plan = (
                 make_plan(width=width, strategy=strategy)
                 if (source_dir is None and strategy is not None)
