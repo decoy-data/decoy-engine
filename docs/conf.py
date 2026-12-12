@@ -212,6 +212,10 @@ nitpick_ignore = [
     # measured at 117 warnings with the same targets still missing, so each
     # target is listed here instead. This clears the warning; it does not
     # give these public classes a page.
+    # Rule-file signatures name re-exported policy classes and the rule file record.
+    ("py:class", "decoy_engine.config.policy.PolicyRule"),
+    ("py:class", "decoy_engine.config.policy.PrecedenceLevel"),
+    ("py:class", "RuleFile"),
     ("py:obj", "decoy_engine.errors.DecoyError"),
     ("py:class", "decoy_engine.fileaccess.FileAccess"),
     ("py:class", "decoy_engine.fileaccess.FileHandle"),

@@ -58,6 +58,8 @@ EXPERIMENTAL_MODULE: Final = "decoy_engine.sdk"
 # Experimental objects that live outside `sdk`, by identity: `(defining module, qualified name)`.
 # Every export of the object, at the root, in `providers` or elsewhere, takes the tier.
 EXPERIMENTAL_OBJECTS: Final[tuple[tuple[str, str], ...]] = (
+    ("decoy_engine.config.policy._expand", "RulePick"),
+    ("decoy_engine.config.policy._expand", "pick_rule"),
     ("decoy_engine.contracts.column_shape", "SourceFacts"),
     ("decoy_engine.internal.faker_setup", "atomic_swap_db_providers"),
     ("decoy_engine.internal.faker_setup", "load_custom_providers"),
@@ -69,6 +71,8 @@ EXPERIMENTAL_OBJECTS: Final[tuple[tuple[str, str], ...]] = (
     ("decoy_engine.internal.pandas_compat", "arrow_to_series"),
     ("decoy_engine.internal.pandas_compat", "widened_columns"),
     ("decoy_engine.providers_v2._faker_adapter", "register_faker_provider_v2"),
+    ("decoy_engine.validation.starter_rules", "RuleSet"),
+    ("decoy_engine.validation.starter_rules", "parse_rule_set"),
 )
 
 # Public packages (paths under `decoy_engine`) that declare no `__all__`, so export nothing the

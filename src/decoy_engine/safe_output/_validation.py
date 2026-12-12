@@ -253,3 +253,14 @@ def validation_problems(exc: ValidationError) -> tuple[ConfigProblem, ...]:
     is read: not ``input``, not the rendered ``msg``, not ``ctx`` beyond the allowlisted keys.
     """
     return tuple(_problem(e) for e in exc.errors(include_url=False, include_input=False))
+
+
+def validation_structure(exc: ValidationError) -> tuple[tuple[str, tuple[str | int, ...]], ...]:
+    """The value-free structure of ``exc``: per error, its type and its raw ``loc`` tuple.
+
+    For a caller that must sanitize a location itself. No ``msg``, ``ctx``, ``input`` or url is
+    read. The ``loc`` can hold a key or position the submitter chose, so the caller shows it only
+    after its own allowlist.
+    """
+    errors = exc.errors(include_url=False, include_input=False, include_context=False)
+    return tuple((str(e["type"]), tuple(e["loc"])) for e in errors)
