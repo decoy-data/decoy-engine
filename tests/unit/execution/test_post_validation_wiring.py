@@ -680,6 +680,53 @@ class TestDottedNameCollision:
         )
         assert kept["a.b.c"] == ["SYNTH"]
 
+    def test_a_dictionary_encoded_colliding_source_column_still_strips_its_value(self) -> None:
+        # The undeclared a.b."c" is dictionary-encoded. Its values are decoded and stripped too.
+        from types import SimpleNamespace
+
+        from decoy_engine.plan._types import SeedEnvelope, TableSeed
+        from decoy_engine.validation.post._sample_filter import filter_samples
+        from tests.unit.validation.test_sample_filter import _seed
+
+        sources = {
+            "a": pa.table({"b.c": pa.array(["AAA"], type=pa.string())}),
+            "a.b": pa.table({"c": pa.array(["XXX"], type=pa.string()).dictionary_encode()}),
+        }
+        plan = SimpleNamespace(
+            seed_envelope=SeedEnvelope(
+                job_seed=b"\x00" * 8,
+                per_table=(("a", TableSeed(per_column=(("b.c", _seed("faker")),), per_group=())),),
+            )
+        )
+        kept, _ = filter_samples(
+            {"a.b.c": ["XXX", "SYNTH"]}, plan=plan, outputs=sources, sources=sources
+        )
+        assert kept["a.b.c"] == ["SYNTH"]
+
+    def test_a_nested_colliding_source_column_withholds_the_samples(self) -> None:
+        # A colliding source column the filter cannot read withholds the key, never passes it.
+        from types import SimpleNamespace
+
+        from decoy_engine.plan._types import SeedEnvelope, TableSeed
+        from decoy_engine.validation.post._sample_filter import filter_samples
+        from tests.unit.validation.test_sample_filter import _seed
+
+        sources = {
+            "a": pa.table({"b.c": pa.array(["AAA"], type=pa.string())}),
+            "a.b": pa.table({"c": pa.array([["XXX"]], type=pa.list_(pa.string()))}),
+        }
+        plan = SimpleNamespace(
+            seed_envelope=SeedEnvelope(
+                job_seed=b"\x00" * 8,
+                per_table=(("a", TableSeed(per_column=(("b.c", _seed("faker")),), per_group=())),),
+            )
+        )
+        kept, notes = filter_samples(
+            {"a.b.c": ["XXX", "SYNTH"]}, plan=plan, outputs=sources, sources=sources
+        )
+        assert "a.b.c" not in kept
+        assert [n.detail["reason"] for n in notes] == ["not_hashable"]
+
 
 # --------------------------------------------------------------------------
 # Loader-backed job forced to full_frame: real outputs, not silent empties

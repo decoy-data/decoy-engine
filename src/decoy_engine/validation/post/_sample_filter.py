@@ -24,7 +24,7 @@ from typing import Any
 import pyarrow as pa
 
 from decoy_engine import reasons
-from decoy_engine.generation.pool._events import QualityWarning
+from decoy_engine.generation.pool import QualityWarning
 from decoy_engine.validation.post._scan import masked_columns
 
 FRESH_TEXT_STRATEGIES: frozenset[str] = frozenset({"faker", "hash", "tokenize", "fpe"})
@@ -91,10 +91,14 @@ def filter_samples(
     notes: list[QualityWarning] = []
     for key, values in sampled.items():
         source_values: set[Any] = set()
-        for held in holders.get(key, ()):
-            if not _unhashable(held.type):
-                source_values.update(v for v in held.to_pylist() if v is not None)
         why: str | None = None
+        for held in holders.get(key, ()):
+            if pa.types.is_dictionary(held.type):
+                held = held.cast(held.type.value_type)
+            if pa.types.is_nested(held.type):
+                why = "not_hashable"  # a source the filter cannot read: withhold, never pass
+                continue
+            source_values.update(v for v in held.to_pylist() if v is not None)
         for table, column, strategy in pairs.get(key, ()):
             src_table, out_table = sources.get(table), outputs.get(table)
             if src_table is None or out_table is None:
