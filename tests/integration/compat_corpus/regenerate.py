@@ -28,9 +28,11 @@ do it only when intentionally re-baselining.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
-import shutil
-from collections.abc import Callable, Sequence
+import os
+import tempfile
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -169,28 +171,68 @@ def _real_artifacts(out: Path, names: dict[str, str]) -> list[dict]:
     return [vault, snapshot]
 
 
-# The files default regeneration writes, by tag. The v2 vault is carried forward, not written.
+# The synthetic corpus, by tag. Code owns it: the v2 vault is carried forward from `HERE`, whose
+# bytes are pinned below, and is never read from a manifest or from the destination.
 _SYNTHETIC_NAMES = {
     "decoy-vault/v3": "decoy-vault-v3__synthetic.vault",
+    "decoy-vault/v2": "decoy-vault-v2__synthetic.vault",
     "distribution-snapshot/v1": "distribution-snapshot-v1__synthetic.json",
+}
+_FROZEN_V2_SHA256 = "a4144d7a7423bd787f74275199160246f06649240cd1394504b76ebe1bf6d3bd"
+_FROZEN_V2_RECORD: dict[str, Any] = {
+    "tag": "decoy-vault/v2",
+    "kind": "vault",
+    "synthetic": True,
+    "produced_by_engine_version": "0.17.0",
+    "seed_protocol_version": 7,
+    "path": _SYNTHETIC_NAMES["decoy-vault/v2"],
+    "mask_key_hex": "c0ffee0badc0de01c0ffee0badc0de02c0ffee0badc0de03c0ffee0badc0de04",
+    "entries_written": 5,
+    "expected_mapping": {
+        "person_identity\x1fJordan Avery": "Maria Gonzalez",
+        "person_identity\x1fRiley Chen": "David Okafor",
+        "member_id\x1fMBR-100001": "843-22-9981",
+        "member_id\x1fMBR-100002": "771-04-3325",
+        "email_pool\x1fuser01@example.net": "real.person@hospital.org",
+    },
+}
+_MANIFEST_HEADER = {
+    "corpus_version": 2,
+    "note": (
+        "Cross-version compatibility corpus. Each artifact was written by "
+        "produced_by_engine_version and must stay readable by every later "
+        "engine within the major (compatibility-contract section 3.1/3.2). "
+        "At GA, capture a real (synthetic=False) artifact of each read-back "
+        "kind, not just the vault."
+    ),
 }
 
 
-def _synthetic_artifacts(out: Path, frozen_v2: dict) -> list[dict]:
+def _entry_key(entry: dict) -> str:
+    """JSON text of the identity fields: `1` and `True` differ, a missing key is an error."""
+    return json.dumps([entry["tag"], entry["path"], entry["synthetic"]])
+
+
+_OWNED_KEYS = sorted(
+    _entry_key({"tag": t, "path": n, "synthetic": True}) for t, n in _SYNTHETIC_NAMES.items()
+)
+
+
+def _synthetic_artifacts(stage: Path) -> list[dict]:
     from tests.unit.vault._support import vault_writer  # test helper: synthetic path only
 
     snap = compute_distribution_snapshot(_snapshot_frame(), joint_columns=[("state", "active")])
     return [
         _vault_record(
-            out,
+            stage,
             vault_writer(_SYNTHETIC_MASK_KEY),
             _SYNTHETIC_NAMES["decoy-vault/v3"],
             _SYNTHETIC_MASK_KEY,
             synthetic=True,
         ),
-        frozen_v2,
+        dict(_FROZEN_V2_RECORD),
         _snapshot_record(
-            out,
+            stage,
             snap,
             "distribution-snapshot/v1",
             _SYNTHETIC_NAMES["distribution-snapshot/v1"],
@@ -204,46 +246,26 @@ def _read_manifest(out: Path) -> dict | None:
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
 
 
-def _frozen_vault_v2_record() -> dict:
-    """The v2 entry, carried forward as it is: no engine writes v2, so it cannot be minted again.
-
-    Always read from this directory's committed corpus, never from the corpus being checked.
-    """
-    manifest = _read_manifest(HERE) or {}
-    (kept,) = [a for a in manifest.get("artifacts", []) if a.get("tag") == "decoy-vault/v2"]
-    return kept
+def _frozen_v2_bytes() -> bytes:
+    """The committed v2 vault, whatever `--out` is, checked against the pin before use."""
+    blob = (HERE / _SYNTHETIC_NAMES["decoy-vault/v2"]).read_bytes()
+    if hashlib.sha256(blob).hexdigest() != _FROZEN_V2_SHA256:
+        raise SystemExit("refusing to regenerate: the frozen v2 vault does not match its pin")
+    return blob
 
 
-def _allowed_entries(frozen_v2: dict) -> list[Callable[[dict], bool]]:
-    """The complete set of manifest records default regeneration may find and discard or keep.
-
-    One matcher per record it emits (synthetic, at the path from `_SYNTHETIC_NAMES`; the producer
-    version is what a re-mint changes) plus the frozen v2 record, which must match in every field.
-    """
-    emitted = [
-        (lambda a, t=tag, n=name: (a.get("tag"), a.get("synthetic"), a.get("path")) == (t, True, n))
-        for tag, name in _SYNTHETIC_NAMES.items()
-    ]
-    return [*emitted, lambda a: a == frozen_v2]
-
-
-def _preflight_synthetic(out: Path, frozen_v2: dict) -> None:
-    """Refuse before any write unless every existing entry is one allowed record, each used once."""
-    manifest = _read_manifest(out)
-    if manifest is None:
+def _admit_synthetic_destination(out: Path) -> None:
+    """Admit no manifest, or exactly the synthetic set this module owns; anything else is refused."""
+    if not (out / "manifest.json").exists():
         return
-    unused = _allowed_entries(frozen_v2)
-    foreign = 0
-    for entry in manifest["artifacts"]:
-        hit = next((m for m in unused if m(entry)), None)
-        if hit is None:
-            foreign += 1
-        else:
-            unused.remove(hit)
-    if foreign:
+    try:
+        keys = sorted(_entry_key(a) for a in (_read_manifest(out) or {})["artifacts"])
+    except (KeyError, TypeError, AttributeError, ValueError):
+        keys = None
+    if keys != _OWNED_KEYS:
         raise SystemExit(
-            f"refusing to regenerate: {out.name}/manifest.json holds {foreign} entries that "
-            "regeneration would not re-emit (real, unknown, other path or duplicate). "
+            f"refusing to regenerate: {out.name}/manifest.json holds entries that regeneration "
+            "would not re-emit (real, unknown, other path, duplicate or malformed). "
             "Use --real to append."
         )
 
@@ -256,9 +278,15 @@ def _preflight_real(out: Path, manifest: dict, names: dict[str, str]) -> None:
         raise SystemExit(f"refusing to capture: {clash} already exist in the corpus")
 
 
-def _write_manifest(out: Path, manifest: dict) -> None:
-    (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-    print("wrote manifest.json")
+def _publish(stage: Path, out: Path, names: list[str]) -> None:
+    """Move staged files into `out`, the manifest last: its replace is the commit point."""
+    for name in [*names, "manifest.json"]:
+        os.replace(stage / name, out / name)
+        print(f"wrote {name}")
+
+
+def _write_staged_manifest(stage: Path, manifest: dict) -> None:
+    (stage / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
 
 def capture_real(out: Path) -> None:
@@ -267,8 +295,16 @@ def capture_real(out: Path) -> None:
         raise SystemExit(f"refusing to capture: {out} holds no manifest.json to append to")
     names = _real_names()
     _preflight_real(out, manifest, names)
-    manifest["artifacts"] = [*manifest["artifacts"], *_real_artifacts(out, names)]
-    _write_manifest(out, manifest)
+    with tempfile.TemporaryDirectory(dir=out, prefix=".staging-") as stage_dir:
+        stage = Path(stage_dir)
+        manifest["artifacts"] = [*manifest["artifacts"], *_real_artifacts(stage, names)]
+        _write_staged_manifest(stage, manifest)
+        try:
+            _publish(stage, out, list(names.values()))
+        except BaseException:
+            for name in names.values():  # preflight proved these were absent: a retry is allowed
+                (out / name).unlink(missing_ok=True)
+            raise
 
 
 def regenerate_synthetic(out: Path) -> None:
@@ -278,23 +314,15 @@ def regenerate_synthetic(out: Path) -> None:
     # Plan YAML (plan_from_yaml) and Profile JSON (profile_from_json) have real
     # cross-version readers but are in-process artifacts today; add them here
     # once the platform persists plans/profiles to disk for cross-version reuse.
-    frozen_v2 = _frozen_vault_v2_record()
-    _preflight_synthetic(out, frozen_v2)  # every refusal comes before the first write
+    frozen = _frozen_v2_bytes()
+    _admit_synthetic_destination(out)  # every refusal comes before the first write
     out.mkdir(parents=True, exist_ok=True)
-    if not (out / frozen_v2["path"]).exists():
-        shutil.copyfile(HERE / frozen_v2["path"], out / frozen_v2["path"])
-    manifest = {
-        "corpus_version": 2,
-        "note": (
-            "Cross-version compatibility corpus. Each artifact was written by "
-            "produced_by_engine_version and must stay readable by every later "
-            "engine within the major (compatibility-contract section 3.1/3.2). "
-            "At GA, capture a real (synthetic=False) artifact of each read-back "
-            "kind, not just the vault."
-        ),
-        "artifacts": _synthetic_artifacts(out, frozen_v2),
-    }
-    _write_manifest(out, manifest)
+    with tempfile.TemporaryDirectory(dir=out, prefix=".staging-") as stage_dir:
+        stage = Path(stage_dir)
+        (stage / _SYNTHETIC_NAMES["decoy-vault/v2"]).write_bytes(frozen)
+        manifest = {**_MANIFEST_HEADER, "artifacts": _synthetic_artifacts(stage)}
+        _write_staged_manifest(stage, manifest)
+        _publish(stage, out, list(_SYNTHETIC_NAMES.values()))
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -303,10 +331,10 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
     parser.add_argument("--real", action="store_true", help="append real, version-named artifacts")
     parser.add_argument(
-        "--out", type=Path, default=HERE, help="corpus directory (default: this one)"
+        "--out", type=Path, default=None, help="corpus directory (default: this one)"
     )
     args = parser.parse_args(argv)
-    out = args.out.resolve()
+    out = (args.out or HERE).resolve()
     (capture_real if args.real else regenerate_synthetic)(out)
 
 

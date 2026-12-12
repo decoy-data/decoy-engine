@@ -16,9 +16,11 @@ To re-baseline or capture a real artifact, see regenerate.py in this directory.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -274,22 +276,6 @@ def test_renamed_synthetic_bytes_are_refused(tmp_path: Path) -> None:
     assert len(_real_entry_problems(out, entries)) == 2
 
 
-def test_default_regeneration_reads_v1_snapshot_and_keeps_frozen_v2(tmp_path: Path) -> None:
-    out = tmp_path / "corpus"
-    out.mkdir()
-    regenerate.main(["--out", str(out)])
-    got = {a["tag"]: a for a in json.loads((out / "manifest.json").read_text())["artifacts"]}
-    committed = {a["tag"]: a for a in _artifacts()}
-    assert got["decoy-vault/v2"] == committed["decoy-vault/v2"]
-    assert (out / got["decoy-vault/v2"]["path"]).read_bytes() == (
-        HERE / committed["decoy-vault/v2"]["path"]
-    ).read_bytes()
-    snap = got["distribution-snapshot/v1"]
-    assert snap["expected_specs"] == committed["distribution-snapshot/v1"]["expected_specs"]
-    for a in got.values():
-        _assert_round_trips(a, out)
-
-
 def test_default_regeneration_refuses_a_corpus_with_real_entries(tmp_path: Path) -> None:
     out = _seed_corpus(tmp_path / "corpus")
     regenerate.main(["--real", "--out", str(out)])
@@ -362,3 +348,133 @@ def test_default_regeneration_refuses_a_changed_v2_entry(tmp_path: Path, change:
     with pytest.raises(SystemExit, match="would not re-emit"):
         regenerate.main(["--out", str(out)])
     assert _snapshot_bytes(out) == before
+
+
+def _v2_path() -> str:
+    return regenerate._SYNTHETIC_NAMES["decoy-vault/v2"]
+
+
+def _edit_manifest(base: Path, edit) -> None:
+    manifest = json.loads((base / "manifest.json").read_text(encoding="utf-8"))
+    edit(manifest["artifacts"])
+    (base / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+
+
+def test_frozen_v2_is_pinned_in_code() -> None:
+    blob = (HERE / _v2_path()).read_bytes()
+    assert hashlib.sha256(blob).hexdigest() == regenerate._FROZEN_V2_SHA256
+    committed = next(a for a in _artifacts() if a["tag"] == "decoy-vault/v2")
+    assert committed == regenerate._FROZEN_V2_RECORD
+
+
+def test_default_regeneration_twice(tmp_path: Path) -> None:
+    out = tmp_path / "corpus"
+    regenerate.main(["--out", str(out)])
+    regenerate.main(["--out", str(out)])
+    artifacts = json.loads((out / "manifest.json").read_text(encoding="utf-8"))["artifacts"]
+    for a in artifacts:
+        _assert_round_trips(a, out)
+    assert (out / _v2_path()).read_bytes() == (HERE / _v2_path()).read_bytes()
+    assert (
+        next(a for a in artifacts if a["tag"] == "decoy-vault/v2") == regenerate._FROZEN_V2_RECORD
+    )
+    v1 = next(a for a in artifacts if a["tag"] == "distribution-snapshot/v1")
+    committed_v1 = next(a for a in _artifacts() if a["tag"] == "distribution-snapshot/v1")
+    assert v1["expected_specs"] == committed_v1["expected_specs"]
+    assert not list(out.glob(".staging-*"))
+
+
+@pytest.mark.parametrize("tag", ["decoy-vault/v2", "decoy-vault/v3"])
+def test_default_destination_with_a_real_entry_is_refused(
+    tmp_path: Path, monkeypatch, tag: str
+) -> None:
+    """The no-argument run writes to HERE; its own manifest must not vouch for itself."""
+    here = _seed_corpus(tmp_path / "here")
+    _edit_manifest(
+        here, lambda arts: next(a for a in arts if a["tag"] == tag).update(synthetic=False)
+    )
+    monkeypatch.setattr(regenerate, "HERE", here)
+    before = _snapshot_bytes(here)
+    with pytest.raises(SystemExit, match="would not re-emit"):
+        regenerate.main([])
+    assert _snapshot_bytes(here) == before
+
+
+@pytest.mark.parametrize("value", [1, "true", 1.0, None], ids=["int", "str", "float", "missing"])
+def test_default_refuses_non_boolean_synthetic(tmp_path: Path, value: object) -> None:
+    out = _seed_corpus(tmp_path / "corpus")
+
+    def edit(arts: list) -> None:
+        entry = next(a for a in arts if a["tag"] == "decoy-vault/v3")
+        entry.pop("synthetic") if value is None else entry.update(synthetic=value)
+
+    _edit_manifest(out, edit)
+    before = _snapshot_bytes(out)
+    with pytest.raises(SystemExit, match="would not re-emit"):
+        regenerate.main(["--out", str(out)])
+    assert _snapshot_bytes(out) == before
+
+
+def test_default_refuses_a_repeated_synthetic_entry(tmp_path: Path) -> None:
+    out = _seed_corpus(tmp_path / "corpus")
+    _edit_manifest(out, lambda arts: arts.append(dict(arts[0])))
+    before = _snapshot_bytes(out)
+    with pytest.raises(SystemExit, match="would not re-emit"):
+        regenerate.main(["--out", str(out)])
+    assert _snapshot_bytes(out) == before
+
+
+@pytest.mark.parametrize("with_manifest", [False, True], ids=["no-manifest", "valid-manifest"])
+def test_default_replaces_a_stale_v2_file(tmp_path: Path, with_manifest: bool) -> None:
+    out = _seed_corpus(tmp_path / "corpus")
+    if not with_manifest:
+        (out / "manifest.json").unlink()
+    (out / _v2_path()).write_bytes(b"truncated")
+    regenerate.main(["--out", str(out)])
+    assert (out / _v2_path()).read_bytes() == (HERE / _v2_path()).read_bytes()
+    for a in json.loads((out / "manifest.json").read_text(encoding="utf-8"))["artifacts"]:
+        _assert_round_trips(a, out)
+
+
+def test_default_refuses_a_corrupt_frozen_source(tmp_path: Path, monkeypatch) -> None:
+    here = _seed_corpus(tmp_path / "here")
+    blob = bytearray((here / _v2_path()).read_bytes())
+    blob[-1] ^= 0xFF
+    (here / _v2_path()).write_bytes(bytes(blob))
+    monkeypatch.setattr(regenerate, "HERE", here)
+    out = tmp_path / "corpus"
+    with pytest.raises(SystemExit, match="pin"):
+        regenerate.main(["--out", str(out)])
+    assert not out.exists()
+
+
+def test_default_failure_before_publish_changes_nothing(tmp_path: Path, monkeypatch) -> None:
+    out = _seed_corpus(tmp_path / "corpus")
+    before = _snapshot_bytes(out)
+
+    def boom(*args: object, **kwargs: object) -> dict:
+        raise RuntimeError("stop before publish")
+
+    monkeypatch.setattr(regenerate, "_snapshot_record", boom)
+    with pytest.raises(RuntimeError):
+        regenerate.main(["--out", str(out)])
+    assert _snapshot_bytes(out) == before
+
+
+def test_real_capture_failure_keeps_manifest_and_allows_retry(tmp_path: Path, monkeypatch) -> None:
+    out = _seed_corpus(tmp_path / "corpus")
+    before = _snapshot_bytes(out)
+    real_replace = regenerate.os.replace
+
+    def fail_on_manifest(src: object, dst: object) -> None:
+        if Path(str(dst)).name == "manifest.json":
+            raise OSError("disk full")
+        real_replace(src, dst)  # type: ignore[arg-type]
+
+    with monkeypatch.context() as m:
+        m.setattr(regenerate, "os", SimpleNamespace(replace=fail_on_manifest))
+        with pytest.raises(OSError, match="disk full"):
+            regenerate.main(["--real", "--out", str(out)])
+    assert _snapshot_bytes(out) == before
+    regenerate.main(["--real", "--out", str(out)])
+    assert set(regenerate._real_names().values()) <= set(_snapshot_bytes(out))
