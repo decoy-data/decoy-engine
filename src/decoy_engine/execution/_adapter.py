@@ -195,6 +195,9 @@ class StrategyContext:
     # `ExecutionResult.quality_metrics['code_set_corpora']` at the end of the
     # job. Same mutate-in-place pattern as `row_errors` above.
     code_set_corpora: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
+    # table -> the schema it is joined under (after any declared cast); REMAP judges its key
+    # pairs from it (`remap_pairing_of`). The route fills it as it loads each table.
+    source_schemas: dict[str, pa.Schema] = field(default_factory=dict)
     # Codex P2 MULTI-TABLE EVIDENCE COLLISION remediation: the table the
     # in-flight scalar handler dispatch belongs to. Mutated via
     # `object.__setattr__` (frozen dataclass, same escape hatch as `mask_key`'s

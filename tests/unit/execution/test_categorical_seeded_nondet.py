@@ -43,6 +43,7 @@ from decoy_engine.plan._types import ColumnSeed, SeedEnvelope, TableSeed
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships._graph import RelationshipGraph
 from decoy_engine.relationships._namespace import NamespaceRegistry
+from tests._remap_pairing import pairing_for
 
 MK = (0x0123456789).to_bytes(8, "big")
 MK_OTHER = (0x77).to_bytes(8, "big")
@@ -413,6 +414,7 @@ class TestHandlerFrameOrdinal:
         node = SimpleNamespace(plan_slice=pseed, strategy="categorical")
         edge = SimpleNamespace(parent_table="p", parent_columns=("pk",))
         remap = make_remap_fn(
+            pairing_for(edge),
             edge,  # type: ignore[arg-type]
             {("p", ("pk",)): node},  # type: ignore[dict-item]
             _Ctx(),  # type: ignore[arg-type]

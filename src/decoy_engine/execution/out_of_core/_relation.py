@@ -67,6 +67,9 @@ class ParentKeyRelation:
     # The source type of each parent key column (None when the source has no schema). REMAP mints
     # an orphan in this domain, so it keys like a parent row with the same value.
     source_key_types: tuple[pa.DataType | None, ...] = ()
+    # Every parent merged into this relation, with its key types: REMAP judges each one against
+    # the child (`source_key_types` alone is the first parent's). Empty for a single parent.
+    member_key_types: tuple[tuple[str, tuple[pa.DataType | None, ...]], ...] = ()
 
     @property
     def masked_key_column(self) -> str:

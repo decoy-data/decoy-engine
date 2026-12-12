@@ -65,7 +65,7 @@ from decoy_engine import reasons
 from decoy_engine._arrow_types import TextWidthState, promoted_text_type
 from decoy_engine._duckdb_read import fetch_scalar
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.execution._fk_keys import FK_KEY_DTYPE_UNSUPPORTED_CODE
+from decoy_engine.execution._fk_keys import FK_KEY_DTYPE_UNSUPPORTED_CODE, RemapPairing
 from decoy_engine.execution._fk_resolve import orphan_fk_violation_error
 from decoy_engine.execution.out_of_core._duckdb import connect_duckdb
 from decoy_engine.execution.out_of_core._join import (
@@ -84,7 +84,7 @@ from decoy_engine.execution.out_of_core._relation import ParentKeyRelation, _col
 from decoy_engine.execution.out_of_core._scratch import duckdb_spill_child, read_footer
 from decoy_engine.execution.out_of_core.remap._mint import (
     mint_remap_values,
-    relation_remap_key_classes,
+    relation_pairing,
     remap_input_type,
 )
 from decoy_engine.fileaccess import scratch_native, scratch_native_iter
@@ -154,7 +154,7 @@ class ChildFkBatchJoiner:
                 relation_schema.field(name).type for name in parent_relation.masked_key_columns
             )
             # A REMAP pair the allowlist does not admit is refused before any row is read.
-            relation_remap_key_classes(parent_relation, edge, child_key_types)
+            self._pairing = relation_pairing(parent_relation, edge, child_key_types)
             self._output_types = _resolve_output_types(
                 edge=edge,
                 masked_types=masked_types,
@@ -365,7 +365,10 @@ class ChildFkBatchJoiner:
         # number unchanged (rows are batch-local here, the staging table is
         # numbered from zero). Bounded by batch size, never child cardinality.
         keys = [batch.column(col) for col in self._edge.child_columns]
+        if self._pairing is None:
+            raise AssertionError("remap pairing judged at construction")
         return mint_remap_values(
+            self._pairing,
             keys,
             self._remap_seeds,
             self._job_seed,
@@ -509,6 +512,7 @@ def _cast_chunks(chunks: list[pa.Array], target: pa.DataType) -> pa.Array:
 
 
 def _remap_values(
+    pairing: RemapPairing,
     plan: Plan,
     edge: RelationshipEdge,
     source_child: pa.Table,
@@ -519,25 +523,24 @@ def _remap_values(
     against. `mask_key` (DE-02) defaults to `job_seed` when absent (byte-identical)."""
     try:
         mask_key = mask_key if mask_key is not None else plan.seed_envelope.job_seed
-        remapped: list[pa.Array] = []
-        for parent_column, child_column in zip(
-            edge.parent_columns, edge.child_columns, strict=True
-        ):
+        seeds: list[ColumnSeed] = []
+        for parent_column in edge.parent_columns:
             parent_seed = _column_seed(plan, edge.parent_table, parent_column)
             if parent_seed is None:
                 raise ExecutionError(
                     code=reasons.runtime.OUT_OF_CORE_PARENT_SEED_MISSING,
                     message=f"parent key {edge.parent_table}.{parent_column} is not in the plan.",
                 )
-            column = source_child.column(child_column).combine_chunks()
-            remapped += mint_remap_values(
-                [column],
-                [parent_seed],
-                mask_key,
-                child_table=edge.child_table,
-                child_columns=[child_column],
-            )
-        return tuple(remapped)
+            seeds.append(parent_seed)
+        columns = [source_child.column(c).combine_chunks() for c in edge.child_columns]
+        return mint_remap_values(
+            pairing,
+            columns,
+            seeds,
+            mask_key,
+            child_table=edge.child_table,
+            child_columns=edge.child_columns,
+        )
     except BaseException:
         del mask_key
         raise

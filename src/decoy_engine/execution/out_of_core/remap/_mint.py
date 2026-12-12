@@ -1,7 +1,7 @@
 """REMAP minting for the out-of-core FK joiners: an orphan key is masked from its raw child value.
 
-The key types of the edge are a declared pair (`REMAP_KEY_PAIRS`, checked by `remap_key_classes`
-before a row is read), so the raw child value already is a parent value. It is masked by the
+The key types of every parent are a declared pair (`REMAP_KEY_PAIRS`; `remap_key_classes` judges
+them and hands back the `RemapPairing` every mint demands), so the raw child value already is a parent value. It is masked by the
 parent strategy and keys like the parent row that later holds the same value.
 """
 
@@ -15,7 +15,12 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.execution._fk_keys import NULL_FK_KEY, fk_key_value, remap_key_classes
+from decoy_engine.execution._fk_keys import (
+    NULL_FK_KEY,
+    RemapPairing,
+    fk_key_value,
+    remap_key_classes,
+)
 from decoy_engine.execution.out_of_core._join import _python_roundtrip_type, fk_output_array
 from decoy_engine.execution.out_of_core._mask import mask_column
 from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge
@@ -24,32 +29,23 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from decoy_engine.execution.out_of_core._relation import ParentKeyRelation
-    from decoy_engine.internal.key_domain import KeyDomain
     from decoy_engine.plan._types import ColumnSeed
 
 
-def relation_remap_key_classes(
+def relation_pairing(
     relation: ParentKeyRelation,
     edge: RelationshipEdge,
     child_key_types: Sequence[pa.DataType],
-) -> tuple[KeyDomain, ...]:
-    """The key class of each component of a REMAP `edge`, from the relation's source types.
+) -> RemapPairing | None:
+    """The key pairing of a REMAP `edge`, judged over EVERY parent merged into `relation`.
 
-    A source type the relation did not record is an error: the pair cannot be judged, and an
-    orphan must not be keyed by its own type. Other policies never mint and need no class.
+    A source type the relation did not record is a refusal: the pair cannot be judged, and an
+    orphan must not be keyed by its own type. Other policies never mint and need no pairing.
     """
     if edge.orphan_policy is not OrphanPolicy.REMAP:
-        return ()
-    types = relation.source_key_types
-    if len(types) != len(edge.parent_columns) or any(t is None for t in types):
-        raise ExecutionError(
-            code=reasons.runtime.ORPHAN_REMAP_PARENT_MISSING,
-            message=(
-                f"REMAP needs the source type of the parent key {edge.parent_table}, "
-                "but its parent relation did not record it."
-            ),
-        )
-    return remap_key_classes(edge, tuple(t for t in types if t is not None), child_key_types)
+        return None
+    members = relation.member_key_types or ((edge.parent_table, relation.source_key_types),)
+    return remap_key_classes(edge, members, list(child_key_types))
 
 
 def remap_input_type(child_type: pa.DataType) -> pa.DataType:
@@ -58,6 +54,7 @@ def remap_input_type(child_type: pa.DataType) -> pa.DataType:
 
 
 def mint_remap_values(
+    pairing: RemapPairing,
     keys: Sequence[pa.Array],
     seeds: Sequence[ColumnSeed],
     job_seed: bytes,
@@ -72,6 +69,7 @@ def mint_remap_values(
     separate from the output type.
     """
     try:
+        _check_keys_match(pairing, keys)
         remapped = []
         for column, seed in zip(keys, seeds, strict=True):
             values = [None if fk_key_value(v) is NULL_FK_KEY else v for v in column.to_pylist()]
@@ -88,6 +86,25 @@ def mint_remap_values(
     except BaseException:
         del job_seed
         raise
+
+
+def _check_keys_match(pairing: RemapPairing, keys: Sequence[pa.Array]) -> None:
+    """The keys minted are the child keys that were judged: same count, same value types."""
+
+    def value_type(typ: pa.DataType) -> pa.DataType:
+        return typ.value_type if pa.types.is_dictionary(typ) else typ
+
+    if len(keys) != len(pairing.child_types) or any(
+        value_type(key.type) != value_type(judged)
+        for key, judged in zip(keys, pairing.child_types, strict=True)
+    ):
+        raise ExecutionError(
+            code=reasons.runtime.OUT_OF_CORE_FK_KEY_DTYPE_UNSUPPORTED,
+            message=(
+                f"REMAP keys of {pairing.child_table} are not the key types its pair was judged "
+                "over."
+            ),
+        )
 
 
 @dataclass

@@ -28,6 +28,7 @@ from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge, RelationshipGraph
 from decoy_engine.relationships._namespace import NamespaceRegistry
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
+from tests._remap_pairing import child_pairing
 
 _SEED = b"\x00" * 8
 # The pandas route in these comparisons is keyed by the shared throwaway secret, so the
@@ -1217,7 +1218,7 @@ def _decimal_passthrough_plan() -> Any:
 
 @pytest.mark.parametrize(
     "policy",
-    [OrphanPolicy.FAIL, OrphanPolicy.WARN, OrphanPolicy.PRESERVE, OrphanPolicy.REMAP],
+    [OrphanPolicy.FAIL, OrphanPolicy.WARN, OrphanPolicy.PRESERVE],  # REMAP refuses this pair
 )
 def test_child_fk_join_normalizes_decimal_parent_against_numeric_child(
     tmp_path, policy: OrphanPolicy
@@ -1265,7 +1266,7 @@ def test_child_fk_join_normalizes_decimal_parent_against_numeric_child(
     )
     remap_values = None
     if policy is OrphanPolicy.REMAP:
-        remap_values = _batch_join_mod._remap_values(plan, edge, child)
+        remap_values = _batch_join_mod._remap_values(child_pairing(edge, child), plan, edge, child)
     out, warnings = mask_child_fk(
         child=child,
         edge=edge,
@@ -1291,7 +1292,7 @@ def test_child_fk_join_normalizes_decimal_parent_against_numeric_child(
 
 @pytest.mark.parametrize(
     "policy",
-    [OrphanPolicy.FAIL, OrphanPolicy.WARN, OrphanPolicy.PRESERVE, OrphanPolicy.REMAP],
+    [OrphanPolicy.FAIL, OrphanPolicy.WARN, OrphanPolicy.PRESERVE],  # REMAP refuses this pair
 )
 def test_child_fk_join_fractional_float_parent_matches_fractional_decimal_child(
     tmp_path, policy: OrphanPolicy
@@ -1339,7 +1340,7 @@ def test_child_fk_join_fractional_float_parent_matches_fractional_decimal_child(
     )
     remap_values = None
     if policy is OrphanPolicy.REMAP:
-        remap_values = _batch_join_mod._remap_values(plan, edge, child)
+        remap_values = _batch_join_mod._remap_values(child_pairing(edge, child), plan, edge, child)
     out, warnings = mask_child_fk(
         child=child,
         edge=edge,
@@ -1398,7 +1399,7 @@ def test_child_fk_join_decimal_parent_does_not_over_normalize_distinct_keys(tmp_
 
 @pytest.mark.parametrize(
     "policy",
-    [OrphanPolicy.FAIL, OrphanPolicy.WARN, OrphanPolicy.PRESERVE, OrphanPolicy.REMAP],
+    [OrphanPolicy.FAIL, OrphanPolicy.WARN, OrphanPolicy.PRESERVE],  # REMAP refuses this pair
 )
 def test_child_fk_join_bool_parent_matches_int_child(tmp_path, policy: OrphanPolicy) -> None:
     """Codex round-4 Finding A regression test.
@@ -1435,7 +1436,7 @@ def test_child_fk_join_bool_parent_matches_int_child(tmp_path, policy: OrphanPol
     )
     remap_values = None
     if policy is OrphanPolicy.REMAP:
-        remap_values = _batch_join_mod._remap_values(plan, edge, child)
+        remap_values = _batch_join_mod._remap_values(child_pairing(edge, child), plan, edge, child)
     out, warnings = mask_child_fk(
         child=child,
         edge=edge,

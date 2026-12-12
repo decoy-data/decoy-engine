@@ -155,6 +155,21 @@ def declared_integer_columns(plan: Any) -> dict[str, set[str]]:
     return out
 
 
+def typed_key_schema(plan: Any, table: str, schema: pa.Schema) -> pa.Schema:
+    """`schema` with each declared column of `table` at the type the declared cast gives it.
+
+    The cast runs before a table is joined, so a key pair is judged over these types, not the
+    raw source ones (`arrow_type` is the type the cast builds each parsed column with).
+    """
+    block = getattr(plan, "declared_casting", None)
+    typed = {
+        c.column: arrow_type(contract_model(c))
+        for c in getattr(block, "columns", None) or ()
+        if c.table == table
+    }
+    return pa.schema([pa.field(f.name, typed.get(f.name, f.type)) for f in schema])
+
+
 def declared_date_shift_columns(plan: Any) -> frozenset[tuple[str, str]]:
     """(table, column) of each date_shift column that declares a date parse format.
 

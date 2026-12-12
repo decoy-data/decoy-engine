@@ -58,7 +58,8 @@ from decoy_engine.execution._fk_keys import (
     fk_nullable_int_array,
     lossless_fk_int_values,
     lossless_int_columns,
-    refuse_unpaired_remap_keys,
+    refuse_unpaired_remap_loader,
+    remap_pairing_of,
     to_pandas_fk_safe,
 )
 from decoy_engine.execution._fk_resolve import (
@@ -199,9 +200,6 @@ class PandasExecutionAdapter:
         # adapters reject identically (no silent cross-substrate divergence). FK
         # children are exempt (resolved via the edge, not masked).
         run_chunk_ingest_guards(plan, sources, registry, relationship_graph)
-        refuse_unpaired_remap_keys(
-            relationship_graph.edges, {t: x.schema for t, x in sources.items()}
-        )
         t0 = time.perf_counter()
         # DE-10 and its successors: every column that must stay an exact integer (FK keys, source
         # anchors, top_code, group_key siblings, declared integers, columns a `when:` reads) is
@@ -252,6 +250,7 @@ class PandasExecutionAdapter:
             declared_date_columns=declared_date_shift_columns(plan),
             column_shapes=plan_column_shapes(plan),
             exact_outputs=exact,
+            source_schemas={t: x.schema for t, x in sources.items()},
         )
 
         run_state = WorkOrderRun(order, exact)
@@ -491,6 +490,7 @@ class PandasExecutionAdapter:
         table's write/eviction. Implemented in execution/_sequential.py; see
         docs/relationships-memory-scaling.md."""
         validate_plan_when(plan)
+        refuse_unpaired_remap_loader(relationship_graph.edges, source_loader)
         return _run_sequential(
             self,
             plan,
@@ -538,6 +538,7 @@ class PandasExecutionAdapter:
         (parent row-errored) -- drained by the same drain point as any other
         row error on this node."""
         edge = edges[0]
+        pairing = remap_pairing_of(edges, ctx.source_schemas)
         parent_map = self._parent_map(
             edge,
             frames,
@@ -565,12 +566,11 @@ class PandasExecutionAdapter:
         child_cols = edge.child_columns
         n = len(child_frame)
 
-        # S21 Q7 fix (2026-05-30): batch-materialize each child column to a
-        # plain Python list once + compute the row-level null mask once. The
-        # prior implementation called `v.iloc[i]` for every (row, column)
-        # pair, paying pandas scalar-unboxing overhead O(n*k) times. For a
-        # 1M-row child table with a 3-column FK that was ~3M `.iloc[i]`
-        # calls. QA Q7 + ISO/IEC 25010 §5.2.2 (performance efficiency).
+        # S21 Q7 fix (2026-05-30): batch-materialize each child column to a plain Python list
+        # once + compute the row-level null mask once, instead of `v.iloc[i]` per (row, column)
+        # pair (pandas scalar-unboxing overhead O(n*k); ~3M calls for a 1M-row 3-column FK).
+        # QA Q7 + ISO/IEC 25010 5.2.2 (performance efficiency).
+        # The key types were judged above (`pairing`), before any row is read.
         col_vals_lists = [child_frame[c].tolist() for c in child_cols]
         na_array = (
             child_frame[list(child_cols)].isna().any(axis=1).to_numpy()
@@ -579,7 +579,7 @@ class PandasExecutionAdapter:
         )
         child_keys, remap_sources = fk_child_keys(col_vals_lists, na_array, n)
 
-        remap_fn = make_remap_fn(edge, node_by_key, ctx, self._handlers)
+        remap_fn = make_remap_fn(pairing, edge, node_by_key, ctx, self._handlers)
         masked_keys, warnings, cascade = resolve_fk_keys(
             child_keys,
             parent_map,

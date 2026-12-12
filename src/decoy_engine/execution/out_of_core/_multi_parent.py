@@ -97,6 +97,7 @@ def resolve_incoming(
         member_relations = tuple(parent_relations[edge] for edge in members)
         parent_relations[first] = merge_parent_relations(
             member_relations,
+            parent_tables=tuple(edge.parent_table for edge in members),
             temp_dir=temp_dir / f"group_{merged_count}",
             memory_limit=memory_limit,
         )
@@ -115,6 +116,7 @@ def resolve_incoming(
 def merge_parent_relations(
     relations: Sequence[ParentKeyRelation],
     *,
+    parent_tables: Sequence[str] = (),
     temp_dir: Path,
     memory_limit: str | None,
 ) -> ParentKeyRelation:
@@ -194,6 +196,13 @@ def merge_parent_relations(
             masked_key_columns=masked_columns,
             max_sort_payload_row_bytes=max(r.max_sort_payload_row_bytes for r in relations),
             source_key_types=first.source_key_types,
+            member_key_types=tuple(
+                (
+                    parent_tables[i] if i < len(parent_tables) else f"parent {i + 1}",
+                    r.source_key_types,
+                )
+                for i, r in enumerate(relations)
+            ),
         )
     return merged
 

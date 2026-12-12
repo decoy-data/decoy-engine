@@ -38,6 +38,7 @@ from decoy_engine.execution.out_of_core._relation import (
 from decoy_engine.execution.out_of_core.remap import _mint as remap_mint_mod
 from decoy_engine.plan._types import ColumnSeed, GroupSeed, SeedEnvelope, TableSeed
 from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge
+from tests._remap_pairing import child_pairing
 
 _SEED = b"\x00" * 8
 _BATCH = 3
@@ -115,7 +116,7 @@ def _relation_for(plan: Any, edge: RelationshipEdge, parent: pa.Table, temp_dir)
 
 def _whole_child_oracle(plan, edge, relation, child, temp_dir):
     remap_values = (
-        _batch_join_mod._remap_values(plan, edge, child)
+        _batch_join_mod._remap_values(child_pairing(edge, child), plan, edge, child)
         if edge.orphan_policy is OrphanPolicy.REMAP
         else None
     )

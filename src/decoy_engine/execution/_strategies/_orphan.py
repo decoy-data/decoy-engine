@@ -82,6 +82,7 @@ if TYPE_CHECKING:
 
     from decoy_engine.execution._adapter import StrategyContext, StrategyHandler
     from decoy_engine.execution._runner import WorkNode
+    from decoy_engine.internal.remap_pairing import RemapPairing
 
 _KeyTuple = tuple[object, ...]
 _NodeKey = tuple[str, tuple[str, ...]]
@@ -98,6 +99,7 @@ __all__ = [
 
 
 def make_remap_fn(
+    pairing: RemapPairing | None,
     edge: RelationshipEdge,
     node_by_key: dict[_NodeKey, WorkNode],
     ctx: StrategyContext,
@@ -116,6 +118,12 @@ def make_remap_fn(
     def remap(orphan_keys: list[_KeyTuple]) -> list[_KeyTuple]:
         if not orphan_keys:
             return []
+        if pairing is None:
+            # Only a REMAP edge mints, and it always carries its pairing; refuse any other caller.
+            raise ExecutionError(
+                code=reasons.runtime.ORPHAN_REMAP_PARENT_MISSING,
+                message="REMAP minting requires a judged key pairing.",
+            )
         masked_cols: list[list[object]] = []
         for j, pcol in enumerate(pcols):
             pnode = node_by_key.get((ptable, (pcol,)))

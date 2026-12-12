@@ -26,6 +26,7 @@ from decoy_engine.execution.out_of_core._stream_join import (
 )
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.relationships._graph import OrphanPolicy
+from tests._remap_pairing import child_pairing
 from tests.parity.test_out_of_core_fk_parity import _assert_value_equal
 
 from ._ooc_fixtures import OocEdgeFixture
@@ -42,7 +43,7 @@ def oracle_output(
     whole child, exactly as `test_out_of_core_batch_join.py`'s own
     `_whole_child_oracle` drives it for the resident-parent joiner."""
     remap_values = (
-        _remap_values(fx.plan, fx.edge, fx.child)
+        _remap_values(child_pairing(fx.edge, fx.child), fx.plan, fx.edge, fx.child)
         if fx.edge.orphan_policy is OrphanPolicy.REMAP
         else None
     )

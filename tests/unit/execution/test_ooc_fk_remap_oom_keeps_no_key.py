@@ -24,6 +24,7 @@ from decoy_engine.execution.out_of_core import _join as join_mod
 from decoy_engine.execution.out_of_core._stream_join import StreamFkJoiner
 from decoy_engine.plan._types import ColumnSeed, SeedEnvelope, TableSeed
 from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge
+from tests._remap_pairing import pairing_for
 from tests.fileaccess.census_support import leaks
 
 CANARY = b"REMAP-OOM-CANARY-" + b"k" * 15
@@ -81,11 +82,18 @@ class _ArrowWithExhaustedBuild:
 
 
 def _whole_child(key: pa.Array) -> Any:
-    return _batch_join._remap_values(_PLAN, _EDGE, pa.table({"customer_id": key}), mask_key=CANARY)
+    return _batch_join._remap_values(
+        pairing_for(_EDGE, [key.type]),
+        _PLAN,
+        _EDGE,
+        pa.table({"customer_id": key}),
+        mask_key=CANARY,
+    )
 
 
 def _shared(key: pa.Array) -> Any:
     return _batch_join.mint_remap_values(
+        pairing_for(_EDGE, [key.type]),
         [key],
         [_SEED],
         CANARY,
@@ -97,12 +105,14 @@ def _shared(key: pa.Array) -> Any:
 def _batch_joiner(key: pa.Array) -> Any:
     joiner = object.__new__(_batch_join.ChildFkBatchJoiner)
     joiner._edge, joiner._remap_seeds, joiner._job_seed = _EDGE, (_SEED,), CANARY
+    joiner._pairing = pairing_for(_EDGE, [key.type])
     return joiner._batch_remap_values(pa.record_batch({"customer_id": key}))
 
 
 def _stream_joiner(key: pa.Array) -> Any:
     joiner = object.__new__(StreamFkJoiner)
     joiner._edge, joiner._remap_seeds, joiner._job_seed = _EDGE, (_SEED,), CANARY
+    joiner._pairing = pairing_for(_EDGE, [key.type])
     return joiner._batch_remap_values(pa.record_batch({"__decoy_src_0": key}))
 
 
