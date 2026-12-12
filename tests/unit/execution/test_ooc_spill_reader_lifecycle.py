@@ -206,3 +206,31 @@ def test_raw_parent_key_spill_exhaust_abandon_and_reopen(tmp_path: Path) -> None
     assert sum(b.num_rows for b in spill) == 5
     assert sum(b.num_rows for b in spill) == 5  # re-readable from row 0
     assert _open_fds(spill._path) == 0
+
+
+@pytest.mark.parametrize("rows", [2, 0])
+def test_raw_parent_spill_keeps_its_schema(tmp_path: Path, rows: int) -> None:
+    """A relation built from the spill records the key column types, for a spill with rows and
+    for a zero-row one: REMAP judges its key pair from them."""
+    from decoy_engine.execution.out_of_core._relation import build_parent_key_relation_aligned
+    from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge
+
+    schema = pa.schema([pa.field("id", pa.int32())])
+    spill = RawParentKeySpill(tmp_path / "raw.arrow", schema)
+    if rows:
+        spill.append(pa.record_batch({"id": pa.array([1, 2], type=pa.int32())}))
+    spill.finalize()
+    assert spill.schema == schema
+    edge = RelationshipEdge(
+        parent_table="p",
+        parent_columns=("id",),
+        child_table="c",
+        child_columns=("pid",),
+        namespace="ns",
+        orphan_policy=OrphanPolicy.REMAP,
+    )
+    masked = pa.table({"id": pa.array([1, 2][:rows], type=pa.int32())})
+    relation = build_parent_key_relation_aligned(
+        source_parent=spill, masked_parent=masked, edge=edge, temp_dir=tmp_path
+    )
+    assert relation.source_key_types == (pa.int32(),)

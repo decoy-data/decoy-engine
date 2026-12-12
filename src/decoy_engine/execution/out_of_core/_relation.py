@@ -349,11 +349,8 @@ def _parent_source_schema(parent: ParentSource) -> pa.Schema | None:
     per batch inside `_parent_key_batches` instead, and only strategies whose
     output type is source-independent can be typed for them.
     """
-    if isinstance(parent, pa.Table):
-        return parent.schema
-    if isinstance(parent, LazySource):
-        return parent.schema
-    return None
+    schema = getattr(parent, "schema", None)  # a table, a lazy source or a raw-key spill
+    return schema if isinstance(schema, pa.Schema) else None
 
 
 def _parent_key_batches(
