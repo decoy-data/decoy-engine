@@ -30,6 +30,7 @@ from decoy_engine.plan._types import ColumnSeed, SeedEnvelope, TableSeed
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge, RelationshipGraph
 from decoy_engine.relationships._namespace import NamespaceRegistry
+from tests._declared_schema import UNDECLARED_ON_PURPOSE_SETTINGS
 from tests.native._b8_support import run_mask_chunked_below_gate
 
 ABOVE_UINT64 = 2**64 + 7  # 18446744073709551623
@@ -281,7 +282,7 @@ def test_chunked_read_passthrough_unrepresentable_value_is_value_free() -> None:
     chunks = [pa.table({"s": s, "x": bad, "c": forced})]
     config = make_config(
         [{**redact("s"), "when": "x != 'q'"}, force_oracle("c")],
-        global_settings={"unconfigured_column_policy": "warn"},
+        global_settings=UNDECLARED_ON_PURPOSE_SETTINGS,
     )
     with pytest.raises(ExecutionError) as caught:
         next(
