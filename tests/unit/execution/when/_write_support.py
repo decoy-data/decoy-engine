@@ -12,7 +12,6 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from decoy_engine.execution import PandasExecutionAdapter
-from decoy_engine.execution._output_projection import UnconfiguredColumnPolicy
 from decoy_engine.plan import ColumnSeed, GroupSeed, SeedEnvelope, TableSeed
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships._graph import (
@@ -89,7 +88,7 @@ def run(
     table: pa.Table,
     graph: Any = NO_GRAPH,
     bound: tuple[tuple[str, ...], ...] = (("first_name",),),
-    unconfigured_column_policy: UnconfiguredColumnPolicy | None = None,
+    unconfigured_column_policy: str | None = None,
 ) -> pa.Table:
     """`run` over one table with `nm` bound to each column tuple in `bound` of table `t`."""
     bindings = (NamespaceBinding("nm", tuple(("t", cols) for cols in bound)),)
@@ -104,6 +103,27 @@ def run(
             relationship_graph=graph,
             namespace_registry=NamespaceRegistry(bindings=bindings),
             unconfigured_column_policy=unconfigured_column_policy,
+        )
+        .output
+    )
+
+
+def run_single(
+    seed_plan: Any,
+    table: pa.Table,
+    graph: Any = NO_GRAPH,
+    bound: tuple[tuple[str, ...], ...] = (("first_name",),),
+) -> pa.Table:
+    """The real `run_single` entry point, which takes no policy."""
+    bindings = (NamespaceBinding("nm", tuple(("t", cols) for cols in bound)),)
+    return (
+        PandasExecutionAdapter()
+        .run_single(
+            seed_plan,
+            table,
+            registry=REG,
+            relationship_graph=graph,
+            namespace_registry=NamespaceRegistry(bindings=bindings),
         )
         .output
     )
@@ -132,7 +152,7 @@ def run_sequential(
     table: pa.Table,
     graph: Any = NO_GRAPH,
     bound: tuple[tuple[str, ...], ...] = (("first_name",),),
-    unconfigured_column_policy: UnconfiguredColumnPolicy | None = None,
+    unconfigured_column_policy: str | None = None,
 ) -> pa.Table:
     """`run_sequential` over one table `t`, collected through a callable sink."""
     bindings = (NamespaceBinding("nm", tuple(("t", cols) for cols in bound)),)

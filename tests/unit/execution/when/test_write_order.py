@@ -204,7 +204,7 @@ def test_a_real_value_cycle_still_raises_on_every_entry_point() -> None:
     cyclic = ws.plan([("a", ws.derived('concat(b, "!")')), ("b", ws.derived('concat(a, "?")'))])
     for entry in (ws.run, ws.run_sequential):
         with pytest.raises(ExecutionError) as err:
-            entry(cyclic, table, bound=(("a",),), unconfigured_column_policy=UNDECLARED_ON_PURPOSE)
+            entry(cyclic, table, bound=(("a",),))
         assert err.value.code == "cyclic_work_ordering"
     with pytest.raises(ExecutionError) as err:
         ws.classify(cyclic, table)
@@ -436,7 +436,6 @@ def test_self_fk_reads_shared_tenant_before_commit() -> None:
         table,
         graph,
         bound=(("tenant", "id"),),
-        unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
     )
     assert out.column("tenant").to_pylist() == ["A", "A", "B", "B"]
     assert out.column("id").to_pylist() == ["a1!", "a2!", "b1!", "b2!"]
@@ -528,8 +527,6 @@ def test_fk_composite_provider_snapshots_child_ref(run: object) -> None:
         ]
     )
     graph = ws.fk_graph("parent", "ref")
-    out = run(  # type: ignore[operator]
-        seed_plan, table, graph, bound=(("ref",),), unconfigured_column_policy=UNDECLARED_ON_PURPOSE
-    )
+    out = run(seed_plan, table, graph, bound=(("ref",),))  # type: ignore[operator]
     assert out.column("ref").to_pylist() == ["X", "X"]
     assert out.column("z_secret").to_pylist() == ["REDACTED", "two"]

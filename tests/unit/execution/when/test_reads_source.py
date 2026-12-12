@@ -721,6 +721,6 @@ def test_a_stored_pandas_index_with_a_repeated_label_selects_by_position(sequent
     from tests.unit.execution.when import _write_support as ws
 
     run = ws.run_sequential if sequential else ws.run
-    out = run(seed_plan, table, bound=(), unconfigured_column_policy=UNDECLARED_ON_PURPOSE)
+    out = run(seed_plan, table, bound=())
     assert out.column("zz_target").to_pylist() == ["REDACTED", "t1"]
     assert out.column("status").to_pylist() == ["REDACTED", "REDACTED"]

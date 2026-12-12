@@ -85,12 +85,7 @@ def test_date_shift_uses_original_group_key() -> None:
         bound=(("d",),),
         unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
     )
-    masked = ws.run(
-        ws.plan([("d", ds), ("grp", ws.seed("redact"))]),
-        table,
-        bound=(("d",),),
-        unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
-    )
+    masked = ws.run(ws.plan([("d", ds), ("grp", ws.seed("redact"))]), table, bound=(("d",),))
     assert set(masked.column("grp").to_pylist()) == {"REDACTED"}
     assert masked.column("d").to_pylist() == base.column("d").to_pylist()
     assert len(set(base.column("d").to_pylist())) > 1  # the shifts differ per group

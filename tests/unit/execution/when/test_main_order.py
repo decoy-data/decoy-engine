@@ -134,12 +134,8 @@ def test_two_derived_columns_reading_each_other_are_refused(entry: str) -> None:
     cyclic = ws.plan([("a", ws.derived('concat(b, "!")')), ("b", ws.derived('concat(a, "?")'))])
     call = {
         "classify_job": lambda: ws.classify(cyclic, table),
-        "run_single": lambda: ws.run(
-            cyclic, table, bound=(("a",),), unconfigured_column_policy=UNDECLARED_ON_PURPOSE
-        ),
-        "run_sequential": lambda: ws.run_sequential(
-            cyclic, table, bound=(("a",),), unconfigured_column_policy=UNDECLARED_ON_PURPOSE
-        ),
+        "run_single": lambda: ws.run_single(cyclic, table, bound=(("a",),)),
+        "run_sequential": lambda: ws.run_sequential(cyclic, table, bound=(("a",),)),
     }[entry]
     with pytest.raises(ExecutionError) as err:
         call()
